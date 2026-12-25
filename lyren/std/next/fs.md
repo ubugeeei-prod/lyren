@@ -48,7 +48,7 @@ backup: absent.txt: there is no such file
 | `create_dir path` | `fs.write` | Makes a directory |
 | `create_dir_all path` | both | Makes it and what is missing above it, and is content with one that is there |
 | `remove_dir path` | `fs.write` | Removes an empty directory |
-| `remove_dir_all path` | both, `diverge` | Removes a directory and all that is in it. It never goes along a link |
+| `remove_dir_all path` | both, `diverge` | Removes a directory and all that is in it. It goes along no link that it finds |
 | `read_dir path` | `fs.read` | The names in a directory, for `entries` |
 | `entries step made found` | that of `step` | Gives the kind and the name of each entry to `step`, one after another |
 | `metadata path` | `fs.read` | The `facts` of what stands there or where a link leads |
@@ -93,4 +93,7 @@ it only reads, which is an effect error.
   [6 MiB in all](../../generate/program.md#operations-of-the-host). `copy` takes none of
   it, so it can copy a file of any size.
 - Neither system locks a tree. Another program can change it between two calls, also
-  between those of `remove_dir_all`.
+  between those of `remove_dir_all`. If it puts a link where a directory was, the
+  directory behind that link is emptied. So a program with more rights than others must
+  not remove a tree that they can write to, see
+  [the issue](https://github.com/ubugeeei-prod/lyren/issues/3007).
