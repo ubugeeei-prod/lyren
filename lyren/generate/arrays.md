@@ -56,7 +56,9 @@ let main :=
   or written before. An element in the same call as the use counts as a name, as the call
   may lend it. Any other use makes a block with `block_copy`. A function value that uses
   an array by value owns a copy, and a use of that function, as a call, copies what it
-  owns. [moves.lyr](moves.lyr) decides which it is.
+  owns. [moves.lyr](moves.lyr) decides which it is. If the function also writes the
+  array, it borrows it instead, and each use by value there makes a copy, see
+  `copies_lent` in [lending.lyr](lending.lyr).
 - **Names of a literal.** The words of the elements take names of the generated function
   until the block has them. A literal with six of them or more, the block's included,
   gives them back and keeps one for its handle, so later values can have them. The cost

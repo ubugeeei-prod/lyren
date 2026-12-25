@@ -87,6 +87,7 @@ then, and drops it where nothing calls the function.
 | taken_two | A clause takes two boxes. | `value 10` |
 | taken_field | Clauses read a field of a record with a box, which stays outside. | `value 27` |
 | taken_forked | A task takes a box. | unsupported expression at `fork` |
+| taken_copies | Clauses write a captured array and copy it, and one writes a captured number twice. | see its `.out` |
 
 Each box drops once. The checker accepts all but taken_escapes, whose region it leaves
 unsupported. The evaluator gives the same values and `value 5` for taken_forked. It
