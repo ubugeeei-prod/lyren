@@ -467,7 +467,12 @@ have the rules for [guards and patterns](guards.md) and for
   Here every such partial application is unsupported `effects`, also one
   whose wider type would be the better. So is one whose type needs two
   variables in one row, and a failure that meets a payload of another type
-  through a variable.
+  through a variable. A local whose effects a call left open gives each use
+  effects of its own. A cell and a local that is lent exclusively are one
+  place for all uses, and [chapter 9](../.x/spec/09-types.md#inference-contract)
+  never generalizes what can be written. So such a use is unsupported until the
+  local states its type, as `let held : cell (u32 -> u32 / log) := cell (make 1)`
+  does.
 - **Handlers.** `with h (e)` evaluates the handler `h` once, then checks
   `e` as a computation of its own, as
   [handler values](../.x/spec/28-computation.md#handler-values) asks.
