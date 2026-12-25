@@ -1,0 +1,32 @@
+# Written modules
+
+Suite 67 builds the parse filter, the checker and the [writer](../../../lyren/modules/)
+of S0 modules and gives them each case of [cases.txt](cases.txt). A case is a line with
+a name and what comes of it, then the source up to the next such line:
+
+| Behind the name | What the suite checks |
+| --- | --- |
+| A number | The public function `answer` of the written module gives it. |
+| `unsupported type: wide` | The writer refuses the module with these words, and the source goes on with `wide` at the place that it names. |
+
+All written modules are closed modules of one S0 program, which C0 compiles.
+[driver.lyr](driver.lyr) prints what each `answer` gives. The checker has to accept every
+source, also those that the writer refuses.
+
+Each of these changes to the writer made the suite fail:
+
+| Change | Case |
+| --- | --- |
+| Cut a signed result without half of the span | `sign_stays` |
+| Order signed numbers as unsigned ones | `sign_stays` |
+| Look for a hidden name among the locals alone | `hidden_declaration` |
+| Look for it among the declarations alone | `hidden_name` |
+| Take `size` for a free name | `public_name_reserved` |
+| Keep names that look like those of the writer | `number_behind_name` |
+| Leave the last numeral of a `u1` in place of `_` | `last_numeral` |
+| Give the name of the second truth value nothing | `named_truth` |
+| Write a product of one part | `product_of_one` |
+| Accept every effect | `log_requested` |
+| Divide signed numbers | `signed_division` |
+| Leave out the clauses of `new t with` | `several_clauses` |
+| Turn `≤` into `>` | `order_of_operands` |

@@ -49,7 +49,8 @@ files. The second starts with the first six of them.
    which needs no type.
 6. [masks.lyr](masks.lyr) holds effect sets and what the other files read and
    make them with. [marks.lyr](marks.lyr) notes the type and the meaning of
-   each node for the filters behind the checker. The settling filter goes without.
+   each node for the filters behind the checker, which read them with
+   [marked.lyr](marked.lyr). The settling filter goes without.
    [rows.lyr](rows.lyr) compares and joins sets that name variables, regions and
    payloads, and solves the variables of one.
 7. [unify.lyr](unify.lyr) copies and unifies types.

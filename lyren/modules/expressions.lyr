@@ -1,0 +1,366 @@
+// Expressions. S0 and the next dialect share their calls, matches, bindings and
+// parentheses, so an expression keeps its form. What differs is written out: the
+// width of a small integer, "and", "or" and "not", the fields of a record and what S0 has
+// only one of, as < beside >. What this file does not name stops the writer at its
+// place.
+let say_expression :=
+  | (b e o : bytes) (node : u32) : u32 -> (
+    let at := node_start b node;
+    match descend_by e 7 at with
+      | false -> 0
+      | true  -> ascend_by e 7 (say_node b e o node at)
+  )
+
+let say_node :=
+  | (b e o : bytes) (node at : u32) : u32 -> match node_kind b node with
+    | 1  -> say_value b e o node at
+    | 6  -> say_infix b e o node at
+    | 7  -> say_call  b e o node at
+    | 8  -> say_group b e o node at
+    | 9  -> (
+      let _ := put_byte o 40;
+      let _ := say_tuple b e o (first_child b node) at;
+      put_byte o 41
+    )
+    | 10 -> say_block b e o node
+    | 17 -> say_match   b e o node at
+    | 25 -> say_store   b e o node at
+    | 26 -> say_field   b e o node at
+    | 30 -> say_index   b e o node at
+    | _ when numeral_node b node -> say_numeral b e o node at
+    | 27 when node_detail b node = 33 -> (
+      let _ := say o "(match ";
+      let _ := say_expression b e o (first_child b node);
+      say o " with | true -> false | false -> true)"
+    )
+    | _                               -> unsupported e missing_expression at
+
+let say_value :=
+  | (b e o : bytes) (node at : u32) : u32 -> match prelude_code b e node with
+    | 2 -> say_option b e o "none" (node_type b e node) at
+    | 3 -> say o "true"
+    | 4 -> say o "false"
+    | 0 when is_function e (node_type b e node) -> unsupported e missing_expression at
+    | 0 -> say_name b e o node
+    | _ -> unsupported e missing_expression at
+
+// Whether a type is that of a function, which S0 has no value for.
+let is_function :=
+  | (e : bytes) (t : u32) : bool -> match type_kind e t with
+    | 10 -> true
+    | 12 -> true
+    | 49 -> true
+    | _  -> false
+
+// S0 computes with 32 bits. A type of fewer cuts the result, and a signed one
+// copies its sign bit up, as in the programs of lyren/generate.
+let say_infix :=
+  | (b e o : bytes) (node at : u32) : u32 -> (
+    let left     := first_child b node;
+    let right    := next_sibling b left;
+    let operator := node_detail b node;
+    match operator with
+      | 43 -> say_wrapping b e o node left right at
+      | 45 -> say_wrapping b e o node left right at
+      | 42 -> say_wrapping b e o node left right at
+      | 60 -> say_less b e o left right at
+      | 62 -> say_more b e o left right at
+      | 15 -> say_denied b e o left right at true
+      | 16 -> say_denied b e o left right at false
+      | 61 -> say_equal b e o left right at
+      | 17 -> (
+        let _ := say o "(match ";
+        let _ := say_expression b e o left;
+        let _ := say o " with | true -> ";
+        let _ := say_expression b e o right;
+        say o " | false -> false)"
+      )
+      | 11 -> (
+        let _ := say o "(match ";
+        let _ := say_expression b e o left;
+        let _ := say o " with | true -> true | false -> ";
+        let _ := say_expression b e o right;
+        put_byte o 41
+      )
+      | _  -> unsupported e missing_expression at
+  )
+
+let say_wrapping :=
+  | (b e o : bytes) (node left right at : u32) : u32 -> (
+    let t    := node_type b e node;
+    let span := word_span e t;
+    let half := match is_signed e t with
+      | true  -> span / 2
+      | false -> 0;
+    match is_word e t with
+      | false -> unsupported e missing_expression at
+      | true  -> match span with
+        | 0 -> say_joined b e o left (node_detail b node) right
+        | _ -> (
+          let _ := say o "((";
+          let _ := say_joined b e o left (node_detail b node) right;
+          let _ := say_offset o " + "  half;
+          let _ := say_offset o ") % " span;
+          let _ := say_offset o " - "  half;
+          put_byte o 41
+        )
+    )
+
+// How many values an integer has, which is zero for all 32 bits.
+let word_span :=
+  | (e : bytes) (t : u32) : u32 -> two_to (integer_form e t % integer_signed)
+
+let two_to :=
+  | (n : u32) : u32 -> match n with
+    | 0 -> 1
+    | _ -> 2 * two_to (n - 1)
+
+let is_signed :=
+  | (e : bytes) (t : u32) : bool -> integer_signed - 1 < integer_form e t
+
+let say_joined :=
+  | (b e o : bytes) (left operator right : u32) : u32 -> (
+    let _ := say_expression b e o left;
+    let _ := put_byte o 32;
+    let _ := put_byte o operator;
+    let _ := put_byte o 32;
+    say_expression b e o right
+  )
+
+let say_offset :=
+  | (o operator : bytes) (n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ -> (
+      let _ := say o operator;
+      say_number o n
+    )
+
+let say_less :=
+  | (b e o : bytes) (left right at : u32) : u32 -> (
+    let offset := ordered_offset b e left right at;
+    let _      := say_expression b e o left;
+    let _      := say o offset;
+    let _      := say o " < ";
+    let _      := say_expression b e o right;
+    say o offset
+  )
+
+// The types of two operands, whose order S0 has if both are words of one kind. A
+// signed one is moved up by half of the range first.
+let ordered_offset :=
+  | (b e : bytes) (left right at : u32) : bytes -> (
+    let first  := node_type b e left;
+    let second := node_type b e right;
+    let _      := match true with
+      | _ when opposite (is_word e first)  -> unsupported e missing_expression at
+      | _ when opposite (is_word e second) -> unsupported e missing_expression at
+      | _ when integer_form e first = integer_form e second -> 0
+      | _ -> unsupported e missing_expression at;
+    match is_signed e first with
+      | true  -> " + 2147483648"
+      | false -> ""
+  )
+
+// left > right is right < left, but the left operand still runs first.
+let say_more :=
+  | (b e o : bytes) (left right at : u32) : u32 -> match settled b left with
+    | true  -> say_less b e o right left at
+    | false -> (
+      let offset := ordered_offset b e left right at;
+      let _      := say o "(let ";
+      let _      := say_made o "left" left;
+      let _      := say o " := ";
+      let _      := say_expression b e o left;
+      let _      := say o "; ";
+      let _      := say_expression b e o right;
+      let _      := say o offset;
+      let _      := say o " < ";
+      let _      := say_made o "left" left;
+      let _      := say o offset;
+      put_byte o 41
+    )
+
+// Whether a value is a name or a number, so nothing runs when it is written later.
+let settled :=
+  | (b : bytes) (node : u32) : bool -> (
+    let inner := unwrapped b node;
+    match node_kind b inner with
+      | 1 -> true
+      | _ -> numeral_node b inner
+  )
+
+// "At most" denies the greater and "at least" denies the less.
+let say_denied :=
+  | (b e o : bytes) (left right at : u32) (more : bool) : u32 -> (
+    let _ := say o "(match ";
+    let _ := match more with
+      | true  -> say_more b e o left right at
+      | false -> say_less b e o left right at;
+    say o " with | true -> false | false -> true)"
+  )
+
+let say_equal :=
+  | (b e o : bytes) (left right at : u32) : u32 -> (
+    let t := node_type b e left;
+    match type_kind e t with
+      | 1 -> say_agreement b e o left right
+      | _ when is_word e t -> say_joined b e o left 61 right
+      | _                  -> unsupported e missing_expression at
+  )
+
+// S0 compares numbers alone. The second truth value runs even if the first one is
+// false.
+let say_agreement :=
+  | (b e o : bytes) (left right : u32) : u32 -> (
+    let _ := say o "(let (";
+    let _ := say_made o "left" left;
+    let _ := say o ", ";
+    let _ := say_made o "right" right;
+    let _ := say o ") := (";
+    let _ := say_expression b e o left;
+    let _ := say o ", ";
+    let _ := say_expression b e o right;
+    let _ := say o "); match ";
+    let _ := say_made o "left" left;
+    let _ := say o " with | true -> ";
+    let _ := say_made o "right" right;
+    let _ := say o " | false -> (match ";
+    let _ := say_made o "right" right;
+    say o " with | true -> false | false -> true))"
+  )
+
+// A tuple writes its own parentheses.
+let say_group :=
+  | (b e o : bytes) (node at : u32) : u32 -> (
+    let inner := first_child b node;
+    match node_detail b node with
+      | _ when opposite (node_detail b node = 40) -> unsupported e missing_expression at
+      | _ when inner = 0 -> say o "()"
+      | _ when node_kind b inner = tree_sequence -> say_expression b e o inner
+      | _ when node_kind b inner = tree_tuple    -> say_expression b e o inner
+      | _ -> (
+        let _ := put_byte o 40;
+        let _ := say_expression b e o inner;
+        put_byte o 41
+      )
+  )
+
+// S0 has no product of one part.
+let say_tuple :=
+  | (b e o : bytes) (part at : u32) : u32 -> match next_sibling b part with
+    | 0 -> unsupported e missing_expression at
+    | _ -> say_components b e o part
+
+let say_components :=
+  | (b e o : bytes) (part : u32) : u32 -> (
+    let _ := say_expression b e o part;
+    match next_sibling b part with
+      | 0 -> 0
+      | _ -> (
+        let _ := say o ", ";
+        say_components b e o (next_sibling b part)
+      )
+  )
+
+let say_block :=
+  | (b e o : bytes) (node : u32) : u32 -> (
+    let count := binding_count e;
+    let _     := put_byte o 40;
+    let _     := indent o;
+    let _     := say_steps b e o (first_child b node);
+    let _     := outdent o;
+    let _     := line o ")";
+    pop_bindings e count
+  )
+
+let say_steps :=
+  | (b e o : bytes) (step : u32) : u32 -> (
+    let next := next_sibling b step;
+    let at   := node_start b step;
+    let _    := line o "";
+    match node_kind b step with
+      | 22 when next = 0 -> unsupported e missing_expression at
+      | 22 -> (
+        let _ := say_binding b e o step at;
+        say_steps b e o next
+      )
+      | _ when next = 0 -> say_expression b e o step
+      | _ -> (
+        let _ := match type_kind e (node_type b e step) with
+          | 4 -> 0
+          | _ -> say o "let _ := ";
+        let _ := say_expression b e o step;
+        let _ := say o ";";
+        say_steps b e o next
+      )
+  )
+
+// let p := v. A name in the value denotes what the checker found, never the pattern.
+let say_binding :=
+  | (b e o : bytes) (step at : u32) : u32 -> (
+    let pattern := first_child b (first_child b step);
+    let after   := next_sibling b (first_child b step);
+    let value   := match node_kind b after = tree_signature with
+      | true  -> next_sibling b after
+      | false -> after;
+    let _ := say o "let ";
+    let _ := say_pattern b e o pattern at;
+    let _ := say o " := ";
+    let _ := say_expression b e o value;
+    put_byte o 59
+  )
+
+// xs[i] := v writes an octet. S0 stores the low byte of a word, and v is one.
+let say_store :=
+  | (b e o : bytes) (node at : u32) : u32 -> (
+    let target := unwrapped b (first_child b node);
+    let value  := next_sibling b (first_child b node);
+    let base   := first_child b target;
+    let place  := first_child b (next_sibling b base);
+    let writes := match node_kind b target = tree_index with
+      | true  -> of_octets e (node_type b e base)
+      | false -> false;
+    match writes with
+      | false -> unsupported e missing_expression at
+      | true  -> (
+        let _ := say o "(let _ := put (";
+        let _ := say_expression b e o base;
+        let _ := say o ", ";
+        let _ := say_expression b e o place;
+        let _ := say o ", ";
+        let _ := say_expression b e o value;
+        say o "); ())"
+      )
+  )
+
+// xs[i] of octets. The checker has shown that the index is below the length, and S0
+// tests it once more.
+let say_index :=
+  | (b e o : bytes) (node at : u32) : u32 -> (
+    let base  := first_child b node;
+    let place := first_child b (next_sibling b base);
+    match of_octets e (node_type b e base) with
+      | false -> unsupported e missing_expression at
+      | true  -> (
+        let _ := say o "get (";
+        let _ := say_expression b e o base;
+        let _ := say o ", ";
+        let _ := say_expression b e o place;
+        put_byte o 41
+      )
+  )
+
+// A numeral that is read as an index or a bound has no type of its own.
+let say_numeral :=
+  | (b e o : bytes) (node at : u32) : u32 -> (
+    let number := unsigned_number b node;
+    let t      := node_type b e node;
+    let fits   := match t with
+      | 0 -> true
+      | _ -> is_word e t;
+    match true with
+      | _ when opposite fits -> unsupported e missing_expression at
+      | _ when opposite (plain_word b number) -> unsupported e missing_expression at
+      | _ when number = node -> say_number o (digits_of b number)
+      | _                    -> say_number o (0 - digits_of b number)
+  )

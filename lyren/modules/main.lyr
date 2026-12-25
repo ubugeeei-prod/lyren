@@ -1,0 +1,280 @@
+// Write a checked module as a module of S0. Read the image that request M of the
+// checker writes and the tree image that it checked. Print the module, or one verdict
+// line and trap. The settling filter has to accept the unit first.
+
+let main :=
+  | (_ : u32) -> (
+    let b     := alloc syntax_arena_size;
+    let e     := alloc marked_arena_size;
+    let o     := alloc output_size;
+    let _     := elaborate_reset e;
+    let root  := load_marked b e;
+    let _     := link_names b e 0;
+    let first := first_child b root;
+    let _     := name_declarations b e o first;
+    let _ := say o "// Written from a module of the next dialect. Change that one.\n";
+    let _ := say_declarations b e o first;
+    let _ := say_instances    b e o 0;
+    let _ := say_helpers o;
+    let _ := match load_word o 0 with
+      | _ when load_word o 0 = text_limit -> exhausted e limit_steps 0
+      | _                                 -> 0;
+    match verdict e with
+      | 0 -> write_text o text_base (text_base + load_word o 0)
+      | _ -> (
+        let _ := print_verdict e;
+        write 256
+      )
+  )
+
+// Link the declarations into the buckets of their names, whose heads the image does
+// not hold.
+let link_names :=
+  | (b e : bytes) (i : u32) : u32 -> match declaration_count e - i with
+    | 0 -> 0
+    | _ -> (
+      let bucket := name_bucket b (declaration_name e i);
+      let _      := store_word e (bucket_row bucket) (i + 1);
+      link_names b e (i + 1)
+    )
+
+// Name each declaration of the module and its constructors before the first use.
+let name_declarations :=
+  | (b e o : bytes) (node : u32) : u32 -> match node with
+    | 0 -> 0
+    | _ when elaborate_failed e -> 0
+    | _ -> (
+      let name   := bound_name b node;
+      let public := is_public b node;
+      let index  := find_declaration b e name;
+      let _      := match index with
+        | 0 -> unsupported e missing_expression (node_start b name)
+        | _ -> name_declared b e o name public;
+      let _ := match index with
+        | 0 -> 0
+        | _ -> match declares_sum e (index - 1) with
+          | true  -> (
+            let first := first_constructor e (index - 1);
+            name_constructors b e o (index - 1) first public
+          )
+          | false -> 0;
+      name_declarations b e o (next_sibling b node)
+    )
+
+let bound_name :=
+  | (b : bytes) (declaration : u32) : u32 -> match scope_group b declaration with
+    | 0 -> first_child b declaration
+    | _ -> next_sibling b (scope_group b declaration)
+
+// The binding scope before a name, as {public}, or zero.
+let scope_group :=
+  | (b : bytes) (declaration : u32) : u32 -> (
+    let head := first_child b declaration;
+    match braced b head with
+      | true  -> head
+      | false -> 0
+  )
+
+// Whether another module may read the name. {self} is the scope of a declaration
+// without one.
+let is_public :=
+  | (b : bytes) (declaration : u32) : bool -> (
+    let scope := first_child b (scope_group b declaration);
+    match scope_group b declaration with
+      | 0 -> false
+      | _ -> opposite (listed b (node_start b scope) (node_end b scope) "self " 0)
+  )
+
+let name_declared :=
+  | (b e o : bytes) (name : u32) (public : bool) : u32 -> match true with
+    | _ when 0 < name_module b name ->
+      unsupported e missing_import (node_start b name)
+    | _ when keeps_name b name -> set_name o name own_name
+    | _ when opposite public   -> set_name o name numbered_name
+    | _ when readable b name   -> set_name o name own_name
+    | _                        -> unsupported e missing_expression (node_start b name)
+
+// A record with type parameters is a family too, and it has no constructor.
+let declares_sum :=
+  | (e : bytes) (index : u32) : bool -> match declaration_kind e index with
+    | 6 -> opposite (family_record e index)
+    | _ -> false
+
+let name_constructors :=
+  | (b e o : bytes) (index constructor : u32) (public : bool) : u32 -> (
+    let _     := name_declared b e o (declaration_name e constructor) public;
+    let later := later_constructor e index constructor;
+    match later with
+      | 0 -> 0
+      | _ -> name_constructors b e o index later public
+  )
+
+let say_declarations :=
+  | (b e o : bytes) (node : u32) : u32 -> match node with
+    | 0 -> 0
+    | _ when elaborate_failed e -> 0
+    | _ -> (
+      let name := bound_name b node;
+      let kept := match names_alias b e name with
+        | true  -> is_public b node
+        | false -> true;
+      let _ := match kept with
+        | true  -> say_declaration b e o node name
+        | false -> 0;
+      say_declarations b e o (next_sibling b node)
+    )
+
+// Whether a declaration gives a type one more name. Each use has the type itself, so
+// only another module can want the name.
+let names_alias :=
+  | (b e : bytes) (name : u32) : bool -> (
+    let index := find_declaration b e name - 1;
+    let own   := type_kind e (resolve e (declaration_type e index));
+    match declaration_kind e index with
+      | 1 -> opposite (own = type_nominal)
+      | 8 -> true
+      | 9 -> true
+      | _ -> false
+  )
+
+let say_declaration :=
+  | (b e o : bytes) (node name : u32) : u32 -> (
+    let at    := node_start b name;
+    let index := find_declaration b e name - 1;
+    let value := declaration_value e index;
+    let ty    := resolve e (declaration_type e index);
+    let scope := scope_group b node;
+    let _     := say o "\nlet ";
+    let _     := match scope with
+      | 0 -> 0
+      | _ -> (
+        let _ := say_spelled b o scope;
+        put_byte o 32
+      );
+    let _ := say_named b e o name at;
+    match declaration_kind e index with
+      | 1 when type_kind e ty = type_nominal -> say_nominal b e o ty at
+      | 1 -> say_alias   b e o ty at
+      | 2 -> say_function b e o ty value at
+      | 3 when node_kind b value = tree_clauses -> unsupported e missing_clause_set at
+      | 3 -> (
+        let _ := say o " : ";
+        let _ := say_type b e o ty at;
+        let _ := say o " := ";
+        let _ := say_expression b e o value;
+        put_byte o 10
+      )
+      | 6 when type_first e ty = 0 -> (
+        let _ := say o " := (";
+        let _ := say_alternatives b e o ty (first_constructor e index) at;
+        say o "\n)\n"
+      )
+      | _                          -> unsupported e missing_type_form at
+  )
+
+let say_nominal :=
+  | (b e o : bytes) (ty at : u32) : u32 -> (
+    let _ := say o " := new ";
+    match fields_of e ty with
+      | _ when 0 < constructors_of e ty -> unsupported e missing_clause_set at
+      | 0 -> (
+        let _ := say_type b e o (type_second e ty) at;
+        put_byte o 10
+      )
+      | _ -> (
+        let _ := put_byte o 40;
+        let _ := say_fields b e o (fields_of e ty) at;
+        say o "\n)\n"
+      )
+  )
+
+let say_fields :=
+  | (b e o : bytes) (field at : u32) : u32 -> match field with
+    | 0 -> 0
+    | _ -> (
+      let _ := say o "\n  ";
+      let _ := say_label b o (label_of b e field);
+      let _ := say o " : ";
+      let _ := say_type b e o (field_type e field) at;
+      let _ := put_byte o 44;
+      say_fields b e o (next_field e field) at
+    )
+
+// S0 has another name only for a type that has one.
+let say_alias :=
+  | (b e o : bytes) (ty at : u32) : u32 -> match type_kind e ty with
+    | 44 -> unsupported e missing_type_form at
+    | 4  -> unsupported e missing_type_form at
+    | _  -> (
+      let _ := say o " := ";
+      let _ := say_type b e o ty at;
+      put_byte o 10
+    )
+
+let say_function :=
+  | (b e o : bytes) (ty value at : u32) : u32 -> (
+    let clause := only_clause b value;
+    let _      := match clause with
+      | 0 -> unsupported e missing_clause_set at
+      | _ -> say o " :=\n  |";
+    let result := say_inputs b e o ty (first_child b (first_child b clause)) at;
+    let _      := say o " : ";
+    let _      := say_type b e o result at;
+    let _      := say o " -> ";
+    let _      := store_word o 4 2;
+    let _      := say_expression b e o (clause_body b clause);
+    let _      := store_word o 4 0;
+    let _      := pop_bindings e 0;
+    put_byte o 10
+  )
+
+// Each input takes the next arrow of the type. What is left is the result.
+let say_inputs :=
+  | (b e o : bytes) (ty pattern at : u32) : u32 -> (
+    let arrow := resolve e ty;
+    match pattern with
+      | _ when elaborate_failed e -> arrow
+      | 0 -> arrow
+      | _ when opposite (type_kind e arrow = type_arrow) ->
+        unsupported e missing_type_form at
+      | _ when unit_group b pattern -> (
+        let _ := say o " ()";
+        say_inputs b e o (checked_effects e arrow at) (next_sibling b pattern) at
+      )
+      | _ -> (
+        let _ := say o " (";
+        let _ := say_pattern b e o pattern at;
+        let _ := say o " : ";
+        let _ := say_type b e o (type_first e arrow) at;
+        let _ := put_byte o 41;
+        say_inputs b e o (checked_effects e arrow at) (next_sibling b pattern) at
+      )
+  )
+
+// The result of an arrow whose call requests nothing that a module lacks here.
+let checked_effects :=
+  | (e : bytes) (arrow at : u32) : u32 -> (
+    let state := effect_state + effect_diverge;
+    let word  := type_effects e arrow;
+    match true with
+      | _ when 0 < names_of word -> unsupported e missing_effect_set at
+      | _ when mask_within (effect_bits word) state 1 -> type_second e arrow
+      | _ -> unsupported e missing_effect_set at
+  )
+
+let say_alternatives :=
+  | (b e o : bytes) (t constructor at : u32) : u32 -> (
+    let payload := payload_type e constructor t at;
+    let _       := say o "\n  | ";
+    let _       := say_named b e o (declaration_name e constructor) at;
+    let _       := match payload with
+      | 0 -> 0
+      | _ -> (
+        let _ := put_byte o 32;
+        say_type b e o payload at
+      );
+    let later := later_constructor e (type_second e t) constructor;
+    match later with
+      | 0 -> 0
+      | _ -> say_alternatives b e o t later at
+  )

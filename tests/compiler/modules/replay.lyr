@@ -1,0 +1,195 @@
+// Suite 67 writes modules of the next dialect as modules of S0, see lyren/modules/.
+// cases.txt has a section for each one: a line with its name and what comes of it,
+// then the source. A number is what its public function answer gives in a program of
+// S0 that holds all of the written modules. Anything else is the verdict of the
+// writer, a colon and the text at the place of the verdict.
+let main :=
+  | (_ : u32) -> (
+    let _      := select_output 2;
+    let _      := require (argc 0 = 3) "usage: modules LOWER0 DIR";
+    let dir    := append_bytes (path_arg 2) "/";
+    let buffer := alloc 65536;
+    let _      := build_tools dir buffer;
+    show (written_cases dir buffer)
+  )
+
+let build_tools :=
+  | (dir buffer : bytes) : u32 -> (
+    let parser   := next_parser dir buffer;
+    let loader   := next_loader dir buffer;
+    let parse    := next_parse_unit  dir buffer parser;
+    let checkers := next_checkers    dir buffer loader;
+    let writer   := next_writer_unit dir buffer loader;
+    let pid      := checked (host_fork 0) "tools fork";
+    match pid with
+      | 0 -> (
+        let trim := compile dir "lyren/build/native/bind_input.lyr" "modules-trim";
+        let _    := trimmed_tool dir trim parse "modules-parse";
+        let _    := checker_tools dir trim "modules" checkers;
+        let _    := trimmed_tool dir trim writer "modules-write";
+        process_exit 0
+      )
+      | _ -> expect_exit pid 0 "modules tools"
+  )
+
+let written_cases :=
+  | (dir buffer : bytes) : bytes -> (
+    let text := whole_file buffer "tests/compiler/modules/cases.txt";
+    let unit := append_bytes dir "written.lyr";
+    let fd   := checked (open_file unit 577 384) unit;
+    let all  := write_cases dir buffer text fd 0 (no_totals 0);
+    let totals (imports, arms, lines, counts) := all;
+    let _ := write_whole fd imports;
+    let _ := write_whole fd "\nlet answer :=\n  | (n : u32) : bool -> match n with\n";
+    let _ := write_whole fd arms;
+    let _ := write_whole fd "    | _ -> false\n\n";
+    let _ := source_part fd buffer "tests/compiler/modules/driver.lyr";
+    let _ := checked (host_close fd) unit;
+    let _ := observe dir (compile_wide dir unit "written") "" 0 lines;
+    let (values, refused) := counts;
+    let said := append_bytes (digits values) " written modules give what they should, ";
+    let rest := append_bytes (digits refused) " others are refused at their places\n";
+    append_bytes said rest
+  )
+
+// The imports and the arms of the function answer for the modules so far, the lines
+// that the program has to print, and how many modules gave a value or a verdict.
+let totals := new (bytes, bytes, bytes, (u32, u32))
+
+let no_totals :=
+  | (_ : u32) : totals -> totals ("", "", "", (0, 0))
+
+let write_cases :=
+  | (dir buffer text : bytes) (fd at : u32) (found : totals) : totals ->
+    match size text - at with
+      | 0 -> found
+      | _ -> (
+        let end     := line_end text at;
+        let next    := next_section text end;
+        let space   := name_end text (at + 4);
+        let name    := slice text (at    + 4) space;
+        let outcome := slice text (space + 1) end;
+        let source  := slice text (end   + 1) next;
+        let now     := write_case dir buffer fd name outcome source found;
+        write_cases dir buffer text fd next now
+      )
+
+let line_end :=
+  | (text : bytes) (at : u32) : u32 -> match get (text, at) with
+    | 10 -> at
+    | _  -> line_end text (at + 1)
+
+let name_end :=
+  | (text : bytes) (at : u32) : u32 -> match get (text, at) with
+    | 32 -> at
+    | _  -> name_end text (at + 1)
+
+// Where the section after the line that ends at at begins, or the end of the text.
+let next_section :=
+  | (text : bytes) (at : u32) : u32 -> match size text - at - 1 with
+    | 0 -> at + 1
+    | _ when get (text, at + 1) = 61 -> at + 1
+    | _                              -> next_section text (line_end text (at + 1))
+
+let write_case :=
+  | (dir buffer : bytes) (fd : u32) (name outcome source : bytes)
+    (found : totals) : totals -> (
+    let totals (imports, arms, lines, counts) := found;
+    let (values, refused) := counts;
+    let gives  := get (outcome, 0) < 58;
+    let output := append_bytes dir "case-written";
+    let _      := write_module dir buffer name source output gives;
+    match gives with
+      | false -> (
+        let _ := check_refusal name outcome source (whole_file buffer output);
+        totals (imports, arms, lines, (values, refused + 1))
+      )
+      | true  -> (
+        let path  := append_bytes "env.case." name;
+        let _     := source_part fd buffer output;
+        let _     := write_whole fd (append_bytes "\nlet env.module := " path);
+        let _     := write_whole fd "\n\n";
+        let taken := append_bytes "let " (append_bytes path "\n");
+        let line  := append_bytes name (append_bytes " " (append_bytes outcome "\n"));
+        let more  := append_bytes arms (answer_arm name values);
+        let now   := (values + 1, refused);
+        totals (append_bytes imports taken, more, append_bytes lines line, now)
+      )
+  )
+
+// | 3 -> line "name" (name.answer ())
+let answer_arm :=
+  | (name : bytes) (number : u32) : bytes -> (
+    let left  := append_bytes "    | " (append_bytes (digits number) " -> line \"");
+    let right := append_bytes "\" (" (append_bytes name ".answer ())\n");
+    append_bytes left (append_bytes name right)
+  )
+
+// Check a source and give the writer the marked image and the tree. A source that the
+// checker refuses tests nothing here.
+let write_module :=
+  | (dir buffer name source output : bytes) (gives : bool) : u32 -> (
+    let path  := append_bytes dir "case-source";
+    let _     := save path source;
+    let image := append_bytes dir "case-image";
+    let input := staged_request dir buffer "I" path "";
+    let _     := run dir (append_bytes dir "modules-parse") input image 0;
+    let known := append_bytes dir "next-checked";
+    let asked := staged_request dir buffer "M" image "";
+    let _     := run dir (append_bytes dir "modules-check") asked known 0;
+    let said  := append_bytes dir "case-said";
+    let _     := settle_image dir buffer "modules" "C" image said;
+    let _     := require (equal_prefix (whole_file buffer said) "accepted\n" 9)
+      (append_bytes "the checker must accept " name);
+    let given := append_bytes dir "case-marked";
+    let fd    := checked (open_file given 577 384) given;
+    let _     := source_part fd buffer known;
+    let _     := source_part fd buffer image;
+    let _     := checked (host_close fd) given;
+    run dir (append_bytes dir "modules-write") given output (match gives with
+      | true  -> 0
+      | false -> 1
+    )
+  )
+
+// The verdict of the writer is a word pair, @ and an offset. The outcome names the
+// pair and, after a colon and a space, how the source goes on at that offset.
+let check_refusal :=
+  | (name outcome source said : bytes) : u32 -> (
+    let mark  := byte_place said    64 0;
+    let colon := byte_place outcome 58 0;
+    let here  := offset_after said (mark + 1) 0;
+    let text  := slice outcome (colon + 2) (size outcome);
+    let left  := slice source here (size source);
+    let wrong := append_bytes "another verdict or place for " name;
+    let _     := require (mark = colon) wrong;
+    let _     := require (equal_prefix said outcome colon) wrong;
+    require (starts_with left text) wrong
+  )
+
+let starts_with :=
+  | (text start : bytes) : bool -> match size text < size start with
+    | true  -> false
+    | false -> equal_prefix text start (size start)
+
+let byte_place :=
+  | (text : bytes) (byte at : u32) : u32 -> match size text - at with
+    | 0 -> at
+    | _ when get (text, at) = byte -> at
+    | _                            -> byte_place text byte (at + 1)
+
+let offset_after :=
+  | (said : bytes) (at n : u32) : u32 -> match get (said, at) with
+    | 10 -> n
+    | _  -> offset_after said (at + 1) (n * 10 + get (said, at) - 48)
+
+let write_whole :=
+  | (fd : u32) (text : bytes) : u32 -> write_part fd text 0 (size text)
+
+let whole_file :=
+  | (buffer path : bytes) : bytes -> (
+    let n    := checked (read_file path buffer) path;
+    let file := alloc n;
+    let _    := checked (read_file path file) path;
+    file
+  )

@@ -1,0 +1,69 @@
+// Read what request M of the checker wrote, for the filters behind it: the types, the
+// declarations and the marks of a unit without a verdict, see marks.lyr and
+// settle.lyr. The arena is that of the checker with the marks behind it, so each
+// table stands where the checker had it.
+
+// The type of a node, or zero without a mark. Parentheses mean what they hold.
+let marked_type :=
+  | (b e : bytes) (node : u32) : u32 -> (
+    let number := load_half e (mark_row node);
+    match number with
+      | 0 when node = unwrapped b node -> 0
+      | 0 -> marked_type b e (unwrapped b node)
+      | _ -> resolve e (elaborate_type_base + (number - 1) * 16)
+  )
+
+// What a name denotes. The binder is a node, the declaration an index.
+let denotation := (
+  | means_nothing
+  | means_local    u32
+  | means_declared u32
+  | means_prelude
+)
+
+let marked_meaning :=
+  | (e : bytes) (name : u32) : denotation -> (
+    let mark := load_half e (mark_row name + 2);
+    match mark with
+      | 0 -> means_nothing
+      | _ when mark = prelude_mark  -> means_prelude
+      | _ when declared_mark < mark -> means_declared (mark - declared_mark - 1)
+      | _                           -> means_local (syntax_node_base + (mark - 1) * 20)
+  )
+
+let pass_bytes :=
+  | (count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let _ := read 0;
+      pass_bytes (count - 1)
+    )
+
+// Load the marked image, then the tree image that the checker read, and return the
+// root. Trap on an image that request M did not write, and on one of a unit with a
+// verdict, which has no marks.
+let load_marked :=
+  | (b e : bytes) : u32 -> (
+    let header := alloc 32;
+    let _      := read_image_bytes header 0 32;
+    let last   := load_word header 16;
+    let count  := load_word header 20;
+    let _      := match load_word header 0 with
+      | 827151436 when elaborate_resolution_base   < last  -> write 256
+      | 827151436 when elaborate_declaration_limit < count -> write 256
+      | 827151436 -> 0
+      | _         -> write 256;
+    let _     := read_image_bytes e elaborate_type_base last;
+    let _     := read_image_bytes e elaborate_declaration_base (declaration_row count);
+    let _     := store_word e 12 last;
+    let _     := store_word e 36 count;
+    let _     := pass_bytes (load_word header 24 * 12 + load_word header 28 * 8);
+    let marks := read_image_word 0;
+    let _     := match marked_arena_size < mark_base + marks with
+      | true  -> write 256
+      | false -> read_image_bytes e mark_base (mark_base + marks);
+    let root := load_tree b;
+    match root with
+      | 0 -> write 256
+      | _ -> root
+  )

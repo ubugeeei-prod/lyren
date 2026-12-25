@@ -1,0 +1,195 @@
+// Names. A module keeps the names of its source where S0 can read them. S0 has no
+// shadowing, fewer letters and more reserved words, so a binder or a private
+// declaration takes the number of its node behind its name where that one is not free,
+// as in count_at41. A public name never changes, so the module is refused if S0
+// cannot read it.
+//
+// What a name denotes comes from the marks of the checker, never from its spelling.
+// Four bytes for each node hold the name of a binder or a declaration: nothing before
+// the walk has reached it, own_name, numbered_name, or the node of what it is one more
+// name for. That is another binder, or a match whose subject has a name, see
+// say_match.
+let own_name      := 1
+
+let numbered_name := 2
+
+// What C0 keeps for itself, and what names from this writer start with.
+let reserved_names := "alloc size get put get4 put4 read write slack bytes when u32 "
+
+let made_names     := "option some none checked "
+
+// Bring a binder into scope. It keeps its name if nothing in scope has it.
+let introduce :=
+  | (b e o : bytes) (binder : u32) : u32 -> (
+    let hides := find_local b e binder + find_declaration b e binder;
+    let _     := push_binding b e binder 0;
+    match hides with
+      | 0 when keeps_name b binder -> set_name o binder own_name
+      | _                          -> set_name o binder numbered_name
+  )
+
+// Whether a name that no other module sees may stay: S0 reads it and no name of this
+// writer begins like it.
+let keeps_name :=
+  | (b : bytes) (name : u32) : bool -> match readable b name with
+    | false -> false
+    | true  -> (
+      let from := node_start b name;
+      let stop := first_word b from (node_end b name);
+      opposite (listed b from stop made_names 0)
+    )
+
+// Whether S0 reads a name as it is and this writer makes no such name.
+let readable :=
+  | (b : bytes) (name : u32) : bool -> (
+    let from := node_start b name;
+    let stop := node_end   b name;
+    match true with
+      | _ when opposite (plain_letters b name)     -> false
+      | _ when listed b from stop reserved_names 0 -> false
+      | _                                          -> opposite (numbered b from stop)
+  )
+
+// Whether S0 reads the letters of a name: small ones, digits and _.
+let plain_letters :=
+  | (b : bytes) (name : u32) : bool ->
+    letters_from b (node_start b name) (node_end b name)
+
+let letters_from :=
+  | (b : bytes) (i stop : u32) : bool -> match i < stop with
+    | false -> true
+    | true  -> (
+      let c := source_byte b i;
+      match c with
+        | 95                 -> letters_from b (i + 1) stop
+        | _ when c - 97 < 26 -> letters_from b (i + 1) stop
+        | _ when c - 48 < 10 -> letters_from b (i + 1) stop
+        | _                  -> false
+    )
+
+// Whether the bytes from one offset to another are a word of a list, in which a space
+// follows each word.
+let listed :=
+  | (b : bytes) (from stop : u32) (words : bytes) (i : u32) : bool ->
+    match i < size words with
+      | false -> false
+      | true  -> (
+        let last := word_stop words i;
+        match last - i = stop - from with
+          | false -> listed b from stop words (last + 1)
+          | true  -> match spelled_there b from words i last with
+            | true  -> true
+            | false -> listed b from stop words (last + 1)
+      )
+
+let word_stop :=
+  | (words : bytes) (i : u32) : u32 -> match get (words, i) with
+    | 32 -> i
+    | _  -> word_stop words (i + 1)
+
+let spelled_there :=
+  | (b : bytes) (from : u32) (words : bytes) (i stop : u32) : bool ->
+    match stop - i with
+      | 0 -> true
+      | _ when source_byte b from = get (words, i) ->
+        spelled_there b (from + 1) words (i + 1) stop
+      | _                                          -> false
+
+// Whether a name ends in _at and digits, as those with a number do.
+let numbered :=
+  | (b : bytes) (from stop : u32) : bool -> match stop - from < 5 with
+    | true  -> false
+    | false -> match source_byte b (stop - 1) - 48 < 10 with
+      | false -> false
+      | true  -> match spelled_there b (stop - 4) "_at" 0 3 with
+        | true  -> true
+        | false -> numbered b from (stop - 1)
+
+// The first word of a name, up to a _, or all of it.
+let first_word :=
+  | (b : bytes) (i stop : u32) : u32 -> match i < stop with
+    | false -> stop
+    | true  -> match source_byte b i with
+      | 95 -> i
+      | _  -> first_word b (i + 1) stop
+
+let set_name :=
+  | (o : bytes) (node name : u32) : u32 -> store_word o (named_row node) name
+
+let named_row :=
+  | (node : u32) : u32 -> named_base + (node - syntax_node_base) / 20 * 4
+
+// A pattern can give what already has a name one more, which the text leaves out.
+let introduce_as :=
+  | (b e o : bytes) (binder other : u32) : u32 -> (
+    let _ := push_binding b e binder 0;
+    set_name o binder other
+  )
+
+// Write what a name denotes. A function stands alone only at the head of a call.
+let say_name :=
+  | (b e o : bytes) (name : u32) : u32 -> (
+    let at := node_start b name;
+    match marked_meaning e name with
+      | means_local binder   -> say_named b e o binder at
+      | means_declared index -> say_named b e o (declaration_name e index) at
+      | means_prelude        -> unsupported e missing_expression at
+      | means_nothing        -> unsupported e missing_expression at
+  )
+
+// The name of a binder, a declaration or a match.
+let say_named :=
+  | (b e o : bytes) (node at : u32) : u32 -> (
+    let name := load_word o (named_row node);
+    match name with
+      | 0 -> unsupported e missing_expression at
+      | 1 -> say_spelled b o node
+      | 2 when node_kind b node = tree_name -> match plain_letters b node with
+        | true  -> (
+          let _ := say_spelled b o node;
+          say_numbered o node
+        )
+        | false -> say_made o "x" node
+      | 2 -> say_made o "it" node
+      | _ -> say_named b e o name at
+  )
+
+let say_spelled :=
+  | (b o : bytes) (name : u32) : u32 ->
+    say_source o b (node_start b name) (node_end b name)
+
+let say_numbered :=
+  | (o : bytes) (node : u32) : u32 -> (
+    let _ := say o "_at";
+    say_number o (node_number node)
+  )
+
+let node_number :=
+  | (node : u32) : u32 -> (node - syntax_node_base) / 20
+
+// A name that this writer made, as the subject of a match.
+let say_made :=
+  | (o word : bytes) (node : u32) : u32 -> (
+    let _ := say o word;
+    say_numbered o node
+  )
+
+// The code of a word of the prelude that a name denotes, or zero.
+let prelude_code :=
+  | (b e : bytes) (name : u32) : u32 -> match node_kind b name with
+    | 1 -> match marked_meaning e name with
+      | means_prelude    -> word_code b name
+      | means_local _    -> 0
+      | means_declared _ -> 0
+      | means_nothing    -> 0
+    | _ -> 0
+
+// The declaration that a name denotes, counted from one, or zero.
+let declared_as :=
+  | (b e : bytes) (name : u32) : u32 -> match node_kind b name with
+    | 1 -> match marked_meaning e name with
+      | means_declared index -> index + 1
+      | means_local _        -> 0
+      | means_prelude        -> 0
+      | means_nothing        -> 0
+    | _ -> 0

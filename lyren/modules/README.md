@@ -1,0 +1,82 @@
+# Modules of the next dialect in S0
+
+This library writes a checked module of the next dialect as a module of S0, so a tool
+that C0 compiles can import it. It is the filter `next_module`. The
+[generator](../generate/) makes a whole program with an entry and a `main`. This filter
+makes one module without them, and its text can be read beside its source:
+
+| Source | Written module |
+| --- | --- |
+| `let {public} digit : u8 -> bool :=` | `let {public} digit :=` |
+| <code>&#124; code -> code - 48 < 10</code> | <code>&#124; (code : u32) : bool -> ((code + 208) % 256) < 10</code> |
+
+The writer reads the image that request `M` of the [checker](../elaborate/) writes and,
+behind it, the tree image that the checker read. It takes the type of each node and what
+each name denotes from the [marks](../elaborate/marks.lyr) and computes neither again.
+It trusts them, so let the settling filter accept the unit first.
+
+```bash
+printf I | cat - module.lyr > request && lsp_parse < request > tree
+printf M | cat - tree > request && lsp_check < request > marked
+printf C | cat - marked tree > request && lsp_settle < request # accepted
+cat marked tree | next_module > written.lyr
+```
+
+A form that is not in the table below ends the filter with exit 1 and one line with the
+place of the form, as `unsupported type@40`. The writer never guesses.
+
+## What it writes
+
+| Next dialect | S0 |
+| --- | --- |
+| `bool`, `()` | the same |
+| `u1` to `u32`, `i1` to `i32`, `fin n` | `u32`. A signed number has its sign bit in all bits above it, so `-1` is 4294967295 in each type. |
+| `+`, `-` and `*` on fewer than 32 bits | The operation in `u32` and `%` by the span of the type |
+| `<` and `>` on signed numbers | Both sides with half a span added, which orders the patterns as the numbers |
+| `≤`, `≥`, `∧`, `∨`, `¬` | Matches on `<`, `>` or the first operand |
+| A tuple | A tuple |
+| A record, `new t` | A product with the same labels, `new t`. A field is read through a pattern. |
+| A sum | A sum with the same constructors |
+| `option t` | `option` for numbers, `option_bool` or `option_name` for others |
+| `checked.add`, `checked.sub` and `checked.mul` of `u32` | A function `checked_add` and so on, which the module gets with the first use |
+| `div`, `mod`, `quot` and `rem` of unsigned numbers | `/` and `%` |
+| A name of a type for another one | Nothing, unless it is public |
+| `x |> f a` | `f a x`. If `x` is not a name or a numeral, it gets a name first, so it still runs first. |
+| `/ diverge` | Nothing. S0 names no effects. |
+
+A call in last position stays one, so C0 makes a loop of it.
+
+A public name keeps its spelling, and the module is refused if S0 cannot read it. Any
+other name changes when S0 would refuse or mistake it: when it hides another one, is a
+word that S0 keeps, as `size`, has letters other than `a` to `z`, or looks like a name
+of the writer. It then ends in the number of its node, as `count_at41`.
+
+## Not yet
+
+Every form that the table leaves out: numbers of 64 and 128 bits, floating point, texts,
+functions as values, type parameters, slices, arrays, cells and stores, effects other than
+`diverge`, a pattern inside another one, a guard on a constructor, `new t with` and names
+from other modules. S0 has the [limits](../bootstrap/c0/core/README.md) of C0, and a
+module that passes them is refused by C0 and not here: 62 words in the frame of a
+function and 48 levels of expressions.
+
+A public function takes a `u8` as a `u32` and does not check its range, so a caller in S0
+has to give a number that its type has.
+
+## Files
+
+Concatenate [memory.lyr](memory.lyr), `lyren/syntax/arena.lyr`, `tree.lyr` and the files
+from `arena.lyr` to `marks.lyr` in the [order of the checker](../elaborate/README.md),
+then `marked.lyr`, `scope.lyr` and `report.lyr` from there and these files.
+[.x/workspace.lyr](../../.x/workspace.lyr) builds the filter from the same list.
+
+1. [output.lyr](output.lyr) holds the written text and counts what the module needs.
+2. [names.lyr](names.lyr) chooses a name for each binder and declaration.
+3. [types.lyr](types.lyr) writes types and collects the options.
+4. [expressions.lyr](expressions.lyr) writes expressions, operators and bindings.
+5. [calls.lyr](calls.lyr) writes calls and the forms of the prelude.
+6. [records.lyr](records.lyr) writes constructions and reads fields.
+7. [matches.lyr](matches.lyr) writes matches and patterns.
+8. [main.lyr](main.lyr) writes the declarations and is the filter.
+
+[Suite 67](../../tests/compiler/modules/README.md) runs written modules in S0.
