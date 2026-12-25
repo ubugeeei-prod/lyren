@@ -91,7 +91,9 @@ Reject cycles through helper compilation as well as target cycles.
 ## Development scopes
 
 A component can own a nested .x/.config.lyr using the same language and
-library. Tests, documentation and benchmarks may depend on the product.
+library. The .x directory is a package of its own, so `env.package` starts
+there in each of its files. Tests, documentation and benchmarks may depend on
+the product.
 Production planning must not discover, parse, hash or evaluate .x trees,
 even via a recursive source selector. Reject explicit and indirect edges
 back into development scopes, including symlink aliases. Exclude these

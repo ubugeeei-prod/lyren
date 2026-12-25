@@ -12,9 +12,10 @@
 # in let env.path.(name), and that import goes.
 #
 # The path of a module follows from the member of .config.lyr that holds the
-# file, or else from the path of the file below the root. NAME.VARIANT.lyr is
-# the module NAME, and a unit holds one file for each module. See
-# lyren/build/packages.md#modules for the rules.
+# file, or else from the path of the file below the root. A .x directory is a
+# package of its own, called x. NAME.VARIANT.lyr is the module NAME, and a unit
+# holds one file for each module. See lyren/build/packages.md#modules for the
+# rules.
 #
 # A list names the files of one tool, or only its last one. The modules that
 # a file imports from its package, another member or std, and those that these
@@ -30,9 +31,12 @@ function field(row, label) {
     return substr(row, RSTART + length(label) + 5, RLENGTH - length(label) - 6)
 }
 
-# Return the path of the module. Leave that of its package in package.
+# Return the path of the module. Leave that of its package in package, and the
+# development directory around the file, or nothing, in scope.
 function locate(path, dir, best, last) {
-    for (dir in member)
+    scope = match(path, /^(.*\/)?[.]x\//) ? substr(path, 1, RLENGTH) : ""
+    if (scope != "") path = "x/" substr(path, RLENGTH + 1)
+    else for (dir in member)
         if (index(path, dir "/") == 1 && length(dir) > length(best)) best = dir
     if (best != "") path = member[best] substr(path, length(best) + 1)
     sub(/^\./, "", path)
@@ -61,8 +65,9 @@ function starts_import(path, row) {
 
 # Return the file of the module that this row of a file imports, or nothing.
 # Its path starts with the name of a member, which alone means the root file of
-# that package. Outside of the members, the package is a directory of the root.
-function imported(row, dir, path, last) {
+# that package. Outside of the members, the package is a directory of the root,
+# and x is the development directory around the file, if there is one.
+function imported(row, around, dir, path, last) {
     if (row !~ /^let ([{][^}]*[}] )?env[.]/) return ""
     sub(/^let ([{][^}]*[}] )?env[.]/, "", row)
     sub(/[.]?[^a-z0-9_.].*$/, "", row)
@@ -75,6 +80,7 @@ function imported(row, dir, path, last) {
             break
         }
     gsub(/[.]/, "/", path)
+    if (around != "") sub(/^x\//, around, path)
     if (row != member[dir] && exists(path ".lyr")) return path ".lyr"
     path = path "/" last ".lyr"
     return exists(path) ? path : ""
@@ -82,14 +88,15 @@ function imported(row, dir, path, last) {
 
 # Collect the modules that a file imports, each behind its own imports. A
 # listed variant stands for its module.
-function follow(path, row, file, own) {
+function follow(path, row, file, own, around) {
     locate(path)
     own = package
+    around = scope
     while ((getline row < path) > 0) {
         if (row !~ /^let /) continue
         if (row !~ /^let ([{][^}]*[}] )?env[.]/) break
         sub(/env[.]package/, "env." own, row)
-        file = imported(row)
+        file = imported(row, around)
         if (file == "" || locate(file) in known) continue
         known[locate(file)] = 1
         follow(file)

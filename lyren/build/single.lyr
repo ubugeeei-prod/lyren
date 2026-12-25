@@ -62,8 +62,9 @@ let quote_end :=
     | 92 when 0 < get (b, i + 1) -> quote_end b (i + 2)
     | _                          -> quote_end b (i + 1)
 
-// Where imports lead: the directory of a workspace, or 0, and its rows.
-let surroundings := new (u32, bytes)
+// Where imports lead: the directory of a workspace, or 0, its rows, and the path
+// of the development directory around the file up to its dot, or nothing.
+let surroundings := new (u32, bytes, u32)
 
 // The workspace is the one around the file, or else the one around the current
 // directory, where the file has no name. The second result is the row of the
@@ -79,14 +80,25 @@ let home_of :=
       | 0 -> (
         let (near, _, others, _) := find_root here true;
         let row := unit_row 0 0 (literal "-.lyr") source;
-        (surroundings (near, buffer others), row)
+        (surroundings (near, buffer others, 0), row)
       )
       | _ -> (
         let owners := buffer rows;
         let below  := slice full (length dir + 1) (length full);
-        (surroundings (dir, owners), own_row owners below source)
+        let scope  := scope_place (buffer below) 0 0;
+        let front  := slice below 0 scope;
+        let row    := own_row owners below scope source;
+        (surroundings (dir, owners, front), row)
       )
   )
+
+// The place behind the dot of the last development directory in the path, or 0.
+let scope_place :=
+  | (b : bytes) (i last : u32) : u32 -> match get (b, i) with
+    | 0  -> last
+    | 47 -> scope_place b (i + 1) last
+    | _ when equal_chunk b i ".x/" 0 3 -> scope_place b (i + 3) (i + 1)
+    | _                                -> scope_place b (component_end b i) last
 
 // The path from the root on without a . or .. in it.
 let short_path :=
@@ -128,24 +140,30 @@ let unit_row :=
     cat head count source
   )
 
-// The row of the file at the path below the workspace. It belongs to the
-// member with the deepest directory around it. Outside of every member its
-// path starts at the root, without the dot of a hidden directory there.
+// The row of the file at the path below the workspace. A development directory
+// is a package of its own, which is called x.
 let own_row :=
-  | (owners : bytes) (below source : u32) : u32 -> (
+  | (owners : bytes) (below scope source : u32) : u32 -> (
     let path := buffer below;
-    let (at, depth) := member_around owners path 0 (0, 0);
-    let from := match depth with
-      | 0 when get (path, 0) = 46 -> 1
-      | 0 -> 0
-      | _ -> depth - 1;
-    let owner := match depth with
-      | 0 -> 0
-      | _ -> column owners at;
+    let (owner, from) := match scope with
+      | 0 -> place_below owners path
+      | _ -> (0, scope);
     let leaf := match spells_module path from with
       | true  -> slice below from (length below)
       | false -> literal "-.lyr";
     unit_row 0 owner leaf source
+  )
+
+// The file belongs to the member with the deepest directory around it. Outside
+// of every member its path starts at the root, without the dot of a hidden
+// directory there.
+let place_below :=
+  | (owners path : bytes) : (u32, u32) -> (
+    let (at, depth) := member_around owners path 0 (0, 0);
+    match depth with
+      | 0 when get (path, 0) = 46 -> (0, 1)
+      | 0 -> (0, 0)
+      | _ -> (column owners at, depth - 1)
   )
 
 // Where the name of that member stands, and one more than the bytes of the
@@ -251,30 +269,43 @@ let found_module := (
 // variants has neither, since a target of a build chooses one.
 let find_module :=
   | (around : surroundings) (owner module : u32) : found_module -> (
-    let surroundings (dir, owners) := around;
-    let key          := cat (literal "member\t") owner (literal "\t");
-    let folder_place := match true with
+    let surroundings (dir, owners, front) := around;
+    let key    := cat (literal "member\t") owner (literal "\t");
+    let folder := match true with
       | _ when dir = 0          -> no_folder
-      | _ when length owner = 0 -> in_folder 0
-      | _                       -> folder_of owners (buffer key) 0;
-    match folder_place with
-      | no_folder -> no_module
-      | in_folder place -> (
-        let suffix := literal ".lyr";
-        let plain  := append module suffix;
-        match read_module dir place plain with
-          | module_file found -> module_file found
-          | no_module -> (
-            let nested := cat module (literal "/") (append (basename module) suffix);
-            read_module dir place nested
-          )
+      | _ when 0 < length owner -> folder_of owners (buffer key) 0
+      | _ when length front = 0 -> in_folder 0
+      | _ when equal_chunk (buffer module) 0 "x/" 0 2 -> in_scope front
+      | _                                             -> in_folder 0;
+    let suffix := literal ".lyr";
+    match read_module dir folder (append module suffix) with
+      | module_file found -> module_file found
+      | no_module -> (
+        let nested := cat module (literal "/") (append (basename module) suffix);
+        read_module dir folder nested
       )
   )
 
+// What the path of a file has in front of that of its module. In a development
+// directory it ends with the dot, since the path of the module starts with x.
+let package_folder := (
+  | in_folder u32
+  | in_scope u32
+  | no_folder
+)
+
 let read_module :=
-  | (dir place leaf : u32) : found_module -> (
-    let shown  := append place leaf;
-    let path   := relative_path dir shown;
+  | (dir : u32) (folder : package_folder) (leaf : u32) : found_module -> (
+    let (shown, path) := match folder with
+      | no_folder -> (0, 0)
+      | in_folder front -> (
+        let shown := append front leaf;
+        (shown, relative_path dir shown)
+      )
+      | in_scope front  -> (
+        let scope := cat dir (literal "/") (append front (literal "x"));
+        (append front leaf, path_in_scope scope (slice leaf 2 (length leaf)))
+      );
     let source := match path with
       | 0 -> 0
       | _ -> optional path;
@@ -283,15 +314,9 @@ let read_module :=
       | _ -> module_file (shown, leaf, source)
   )
 
-// What stands in front of a path below a member in one below the workspace.
-let member_folder := (
-  | in_folder u32
-  | no_folder
-)
-
 // The key is what a row starts with that names the owner.
 let folder_of :=
-  | (owners key : bytes) (i : u32) : member_folder -> match get (owners, i) with
+  | (owners key : bytes) (i : u32) : package_folder -> match get (owners, i) with
     | 0  -> no_folder
     | 10 -> no_folder
     | _ when equal_chunk owners i key 0 (size key - 1) -> (
