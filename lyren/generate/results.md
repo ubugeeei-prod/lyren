@@ -32,13 +32,28 @@ let main :=
 - Its type has a record in the table of [products.lyr](products.lyr), so equal types
   are equal words. A result goes wherever an option of that length goes.
 - `ok x` and `err x` take the type that is expected where they stand and tell `x`
-  its side of it. One without any is unsupported `expression`.
+  its side of it. One without any is unsupported `expression`. A `let` always
+  [has one](#types-that-a-let-leaves-open).
 - A match takes `ok` and `err` with a pattern for what they carry, and guards. The
   arms must cover both, but for the side of a `never`.
 
 - A [sum without a name](../elaborate/results.md#sums-without-a-name), `(a | b)`, has the
   words of a result, with the tag 0 for `inl` and 1 for `inr`. All of the above holds for
   it, also with owners inside. It is a type of its own.
+
+## Types that a let leaves open
+
+`let r := ok ();` does not say what `r` may fail with, and a later use may. The arms of
+a match may each tell a part, as `| 0 -> none` and `| _ -> some (u64 5)` do. The
+generator lowers a value before it reads its uses, so the checker hands over the whole
+type of such a `let`, see `ask_value` in
+[local_types.lyr](../elaborate/local_types.lyr). It stands in [told.lyr](told.lyr) under
+the name that the `let` binds, and `bind_value` expects it as it would a written one.
+
+A part that nothing settles is a `u32` here: a numeral has that type then, and no other
+value of the part is ever made. A type that has no form here tells nothing, as that of a
+loan, and neither does a row behind the first 4,096 words of them. Then a constructor
+without a type stays unsupported.
 
 ## Raising
 

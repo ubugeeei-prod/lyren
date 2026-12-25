@@ -260,23 +260,21 @@ and each count is below the width. A place that the program has to check is not 
 them. For a conversion it is the other way round: the name at its head is among them if
 the program has to check that the number fits, and any other number fits. The name `fork`
 is among them if its task may run on a copy of the memory, see `note_leaving` in
-[tasks.lyr](tasks.lyr). Then come the
-fields and elements that a value lends exclusively because a type demands it, as the
-result `mut {r} u32` of `| p -> p.y` does, and a zero. Then comes
-what each use of a
-declaration gave its inputs `{n : nat}`, four words each, and a zero: where the name of
-the use starts and the name node of `n`, then the name node of an input of the
-declaration around the use and how often it is taken. One row for each such input comes
-first, and a row with a zero and the number to add ends each index. After the zero come
-the types that uses gave the type parameters which an
-[entry names](handlers.md#entries-with-parameters), and a zero: where the name of the
-use starts, the name node of the parameter and the type. An array literal whose elements
-are options, results, sums, tuples or of a type with arguments has such a row for their
-type, under its own node. `write_type` in
-[answers.lyr](answers.lyr) lists the three words of each part of a type. Last come
-the attempts around [several failures](results.md#several-failures), each by where it
-starts and the type of its error, and a zero. Any other unit makes `E` write nothing
-and trap.
+[tasks.lyr](tasks.lyr). Then come the fields and elements that a value lends exclusively
+because a type demands it, as the result `mut {r} u32` of `| p -> p.y` does, and a zero.
+Then comes what each use of a declaration gave its inputs `{n : nat}`, four words each,
+and a zero: where the name of the use starts and the name node of `n`, then the name
+node of an input of the declaration around the use and how often it is taken. One row
+for each such input comes first, and a row with a zero and the number to add ends each
+index. After the zero come the types that uses gave the type parameters which an [entry
+names](handlers.md#entries-with-parameters), and a zero: where the name of the use
+starts, the name node of the parameter and the type. An array literal whose elements are
+options, results, sums, tuples or of a type with arguments has such a row for their type
+under its own node. So has a `let` without a written type under the name that it binds,
+if its value is of such a type and leaves a part open or ends in arms. `write_type` in
+[answers.lyr](answers.lyr) lists the three words of each part of a type. Last come the
+attempts around [several failures](results.md#several-failures), each by where it starts
+and the type of its error, and a zero. Any other unit makes `E` write nothing and trap.
 
 ```text
 $ printf I | cat - lyren/.x/tests/guards/log.lyr | parse > log.image

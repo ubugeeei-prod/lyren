@@ -22,6 +22,8 @@ An output of 4,096 bytes or more shows its length.
 | [captured](captured.lyr) | 200,000 attempts around [storage and an index](../../../lyren/elaborate/results.md#several-failures), of which five of eight fail behind a list. |
 | [deep](deep.lyr) | The drop of a list with far more cells than B0 has frames. |
 | [elements](elements.lyr) | [Array literals](../../../lyren/generate/arrays.md) and a table where no element tells the type of all, so the checker does. |
+| [let_types](let_types.lyr) | Results, options and tuples in [lets](../../../lyren/generate/results.md#types-that-a-let-leaves-open) whose type a later use settles, or nothing. |
+| [let_parts](let_parts.lyr) | Arms of a match in a let that each tell a part: floats, a wide number, a sum with type parameters, boxes and the letter of a local function. |
 | [lent](lent.lyr) | 100,000 loans of an element of a [vector](../../../lyren/generate/vectors.md), each of which ends with its call. |
 | [output](output.lyr) | An output that is longer than the buffer. |
 | [lines](lines.lyr) | 10,000 rounds of a loop that logs before it calls itself. |
