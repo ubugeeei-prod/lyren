@@ -1,4 +1,4 @@
-# Calls for files, folders, signals and waits
+# Calls for files, folders, signals, waits and sockets
 
 Suite 71 checks the [calls](../../../lyren/compiler/backends/native/file_process.lyr) that
 an LRP7 program has for files, folders and links.
@@ -28,6 +28,11 @@ epoll on Linux. macOS has none and says so, see [no_queues.txt](no_queues.txt).
 [rings](../../../lyren/compiler/backends/native/ring_process.lyr) that LRPB adds, which are
 io_uring on Linux. It reads a pipe that is empty at first and a file that is not open. A
 system without them, or a Linux before 6.5, says `no rings`, and the suite passes with a line about it.
+
+[sockets.lyr](sockets.lyr) asks for the
+[sockets](../../../lyren/compiler/backends/native/socket_process.lyr) that LRPC adds, both
+ends of one connection over the address 127.0.0.1. macOS says `no sockets` until it has
+that call, see [no_sockets.txt](no_sockets.txt).
 
 An LRP6 program has the same calls without those for reports. The
 [file module](../../../lyren/std/next/fs.md) of the next dialect runs on it.

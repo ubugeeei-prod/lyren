@@ -47,6 +47,7 @@ at its colon, as [EFF.HOST.002](../.x/tests/effects/host/operations.lyr) shows.
 | `run_command` | `u32 -> u32 -> string -> result (u32, string) u32 / async, process` | The same as above, and the other tasks run until the program ends, see [programs](../generate/turns.md#programs-beside-the-tasks) |
 | `take_file` | `string -> result bytes u32 / async, fs.read` | The same as above, and the other tasks run until the file is read, see [files](../generate/turns.md#files-beside-the-tasks) |
 | `take_text` | `string -> result string u32 / async, fs.read` | The same for the text of a file |
+| `open_port`, `read_port`, `drop_peer`, `take_peer`, `call_peer`, `hear_peer`, `tell_peer` | See [connections](#connections) | Connections over TCP |
 
 - An `err` holds the number that the system gives the error.
 - The name chooses the operation, in whatever module it stands. The declaration
@@ -65,6 +66,27 @@ at its colon, as [EFF.HOST.002](../.x/tests/effects/host/operations.lyr) shows.
 [chapter 30](../.x/spec/30-execution.md#program-entry) says. `check_entry` of
 [host.lyr](host.lyr) refuses a `main` whose row has `unsafe`, see
 [EFF.HOST.011](../.x/tests/effects/host/operations.lyr).
+
+## Connections
+
+A port and a connection are numbers, which the system gives. A program should use
+[`env.std.net.tcp`](../std/next/tcp.md) instead, which does not forget to close them.
+
+| Operation | Type | Answer |
+| --- | --- | --- |
+| `open_port` | `string -> u32 -> result u32 u32 / net` | Listens at an address and a port, where 0 stands for a free one |
+| `read_port` | `u32 -> result u32 u32 / net` | The number of the port at which a listener is |
+| `drop_peer` | `u32 -> result () u32 / net` | Closes a listener or a connection |
+| `take_peer` | `u32 -> result u32 u32 / async, net` | The next caller of a listener |
+| `call_peer` | `string -> u32 -> result u32 u32 / async, net` | A connection to an address and a port |
+| `hear_peer` | `u32 -> u32 -> result bytes u32 / async, net` | The next bytes, at most as many as the second input says and at most 65,536. None mean that the other end sends no more |
+| `tell_peer` | `u32 -> bytes -> result u32 u32 / async, net` | How many of the bytes the system took. 0 means that there was no room and now there is |
+
+An address has the form `127.0.0.1`. Another text is `err 22`, and so is a port above
+65,535. The four with `async` have no form without it, and the other tasks run until they
+are complete, see [connections beside the tasks](../generate/turns.md#connections-beside-the-tasks).
+
+## Handlers and recorded runs
 
 A clause for `run_command`, `take_file` or `take_text` answers it with and without
 `async`, as [EFF.HOST.052](../.x/tests/effects/host/waits.lyr) shows. A recorded run has

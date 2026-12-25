@@ -5,8 +5,8 @@
 //   0   loop_point
 //   1   the seconds of its deadline and 2 the nanoseconds
 //   3   the round in which it was asked last and 4 the next request
-//   5   what it asks for: 0 a time, 1 a program, 2 the octets of a file and
-//       3 its text
+//   5   what it asks for: 0 a time, 1 a program, 2 the octets of a file, 3 its text
+//       and from 4 on something of a connection, see program_net.lyr
 //   6   zero, or one more than the descriptor for which it waits, or 4294967295 if it
 //       waits for something else. The driver sets it to zero once the system has an
 //       answer. The deadline is over by then
@@ -23,6 +23,8 @@
 //   driver_submit m request          takes a request and gives the time
 //   driver_command m request how count text   starts the program of a request
 //   driver_file m request path       starts to read the file of a request
+//   driver_net m request first second third   begins what a connection is asked for
+//   driver_ready m request           whether there is an answer, for a connection only
 //   driver_finish m request          the three words of the answer once it is due
 //   driver_cancel m request          gives it up, see chapter 29
 //   driver_wait m seconds nanos idle  sets words 1 and 2 of the loop to the time and
@@ -38,6 +40,8 @@ let loops_register := 1208
 let commands_register := 1212
 
 let files_register := 1216
+
+let net_register := 1220
 
 let waits_for_times :=
   | (g : bytes) : bool -> 0 < pause_register g loops_register
@@ -60,6 +64,9 @@ let emit_loops_runtime :=
       let _ := match pause_register g files_register with
         | 0 -> 0
         | _ -> emit_file_runtime g;
+      let _ := match pause_register g net_register with
+        | 0 -> 0
+        | _ -> emit_net_runtime g;
       emit_wait_runtime g
     )
 
@@ -143,6 +150,22 @@ let emit_file_runtime :=
     emit_text g "    request\n  )\n"
   )
 
+// A connection can be ready without an answer, as when another task took it. So the
+// driver has the last word on whether a request is due.
+let emit_net_runtime :=
+  | (g : bytes) : u32 -> (
+    let _ := emit_text g "\nlet loop_net :=\n";
+    let _ := emit_text g "  | (m : bytes) (kind first second third : u32) : u32 -> (\n";
+    let _ := emit_text g "    let request := loop_submit m 0 0;\n";
+    let _ := emit_text g "    let _ := block_put m request 5 kind;\n";
+    let _ := emit_text g "    let _ := driver_net m request first second third;\n";
+    let _ := emit_text g "    request\n  )\n\nlet loop_ready :=\n";
+    let _ := emit_text g "  | (m : bytes) (request : u32) : bool -> match ";
+    let _ := emit_text g "loop_due m request with\n";
+    let _ := emit_text g "    | true  -> driver_ready m request\n";
+    emit_text g "    | false -> false\n"
+  )
+
 let emit_deadline_runtime :=
   | (g : bytes) : u32 -> (
     let _ := emit_text g "\nlet loop_next :=\n";
@@ -180,7 +203,10 @@ let emit_wait_runtime :=
     let _ := emit_text g "      let _ := match block_word m request 3 = loop_word m 3 ";
     let _ := emit_text g "with\n";
     let _ := emit_text g "        | true  -> loop_wait m\n        | false -> 0;\n";
-    let _ := emit_text g "      match loop_due m request with\n        | true  -> (\n";
+    let _ := match pause_register g net_register with
+      | 0 -> emit_text g "      match loop_due m request with\n"
+      | _ -> emit_text g "      match loop_ready m request with\n";
+    let _ := emit_text g "        | true  -> (\n";
     let _ := emit_text g "          let (first, second, third) := ";
     let _ := emit_text g "driver_finish m request;\n";
     let _ := emit_text g "          let _ := keep m 0 second + keep m 1 third;\n";

@@ -156,3 +156,96 @@ let reading_answered := (
   ),
   execute := (status := pass, value := "ok \"/a!\"", native := pass),
 )
+
+// Both ends of a connection, each with the answers of the recorded run.
+let talking_tasks := (
+  id := "EFF.HOST.056",
+  source := raw """
+    let take_peer : u32 -> result u32 u32 / async, net
+
+    let call_peer : string -> u32 -> result u32 u32 / async, net
+
+    let hear_peer : u32 -> u32 -> result bytes u32 / async, net
+
+    let tell_peer : u32 -> bytes -> result u32 u32 / async, net
+
+    let heard : u32 -> result bytes u32 / async, net :=
+      | port -> match take_peer port with
+        | err e   -> err e
+        | ok peer -> hear_peer peer 9
+
+    let told : u32 -> result u32 u32 / async, net :=
+      | port -> match call_peer "127.0.0.1" port with
+        | err e   -> err e
+        | ok peer -> tell_peer peer (bytes "hey")
+
+    let main : () -> (result bytes u32, result u32 u32) / async, net :=
+      | () -> (join (future (heard 3), future (told 4000))).await
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    host := raw """
+      take_peer 3 = ok 5
+      call_peer "127.0.0.1" 4000 = ok 4
+      hear_peer 5 9 = ok (bytes "hey")
+      tell_peer 4 (bytes "hey") = ok 3
+      """,
+    value := "(ok (bytes \"hey\"), ok 3)",
+    native := pass,
+  ),
+)
+
+let blocking_port := (
+  id := "EFF.HOST.057",
+  source := raw """
+    let open_port : string -> u32 -> result u32 u32 / net
+
+    let read_port : u32 -> result u32 u32 / net
+
+    let drop_peer : u32 -> result () u32 / net
+
+    let main : () -> (result u32 u32, result () u32, result () u32) / net :=
+      | () -> match open_port "127.0.0.1" 0 with
+        | err e -> (err e, ok (), ok ())
+        | ok n  -> (read_port n, drop_peer n, drop_peer n)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    host := raw """
+      open_port "127.0.0.1" 0 = ok 3
+      read_port 3 = ok 4000
+      drop_peer 3 = ok ()
+      drop_peer 3 = err 9
+      """,
+    value := "(ok 4000, ok (), err 9)",
+    native := pass,
+  ),
+)
+
+let caller_without_async := (
+  id := "EFF.HOST.058",
+  source := raw """
+    let take_peer : u32 -> result u32 u32 / net
+
+    let main : () -> result u32 u32 / net :=
+      | () -> take_peer 3
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 1, text := ":"),
+    message := "A task waits for a caller, so take_peer names async too.",
+  ),
+)

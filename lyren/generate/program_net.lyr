@@ -1,0 +1,264 @@
+// The connections of a program of a user, see program_loop.lyr for how it waits. A
+// connection or a port is a descriptor, which the program has as a number. No call
+// blocks: one that has no answer yet waits until the system is ready for it.
+//
+// The answer to take_peer, call_peer and hear_peer comes when the task asks its request
+// for it, so nothing is taken for a task that was given up. Until then word 7 of the
+// request is the number of the connection and word 8 how much it wants. tell_peer gives
+// its octets at once, since a text can move while a task waits. If there is no room for
+// them, it waits for some and says that it has given none.
+//
+// The kinds are 4 for take_peer, 5 for call_peer, 6 for hear_peer and 7 for tell_peer. A
+// request that has its answer is of kind 8, and its last three words are the answer.
+//
+// The errors of Linux that are none here: 11, there is nothing yet, 103, a caller has
+// left before the program took it, 106, the connection stands, and 114 and 115, it
+// does not stand yet.
+
+// A stream that does not block and that closes at exec.
+let stream_kind := 526337
+
+// An address of IPv4 takes 16 octets: 2, the port with its high octet first, the four
+// numbers and zeros. Nothing waits here, so it lies where the records of a wait do.
+let peer_address :=
+  | (m : bytes) (host port : u32) : (bool, bytes) -> (
+    let (start, length) := text_span m host;
+    let place := waiting_records 8;
+    let _     := set_word place 0 (2 + port / 256 * 65536 + port % 256 * 16777216);
+    let _     := set_word place 8  0;
+    let _     := set_word place 12 0;
+    match port < 65536 with
+      | true  -> (read_address m place 4 start (start + length) 0 0, place)
+      | false -> (false, place)
+  )
+
+// The numbers of an address, as 127.0.0.1, from the octet i to the end. No number has a
+// zero in front.
+let read_address :=
+  | (m place : bytes) (at i end value digits : u32) : bool -> (
+    let c := match i < end with
+      | true  -> get (m, i)
+      | false -> 46;
+    match true with
+      | _ when c - 48 < 10 -> (
+        let next := value * 10 + c - 48;
+        match true with
+          | _ when 255 < next -> false
+          | _ when digits = 0 -> read_address m place at (i + 1) end next 1
+          | _ when value = 0  -> false
+          | _                 -> read_address m place at (i + 1) end next 1
+      )
+      | _ when digits = 0  -> false
+      | _ when 46 < c -> false
+      | _ when c < 46 -> false
+      | _ -> (
+        let _ := put (place, at, value);
+        match true with
+          | _ when at = 7  -> i = end
+          | _ when i < end -> read_address m place (at + 1) (i + 1) end 0 0
+          | _              -> false
+      )
+  )
+
+// The option 2 lets a program that starts again have its port at once. Any word but zero
+// sets it, so the first one of the address does.
+let host_open_port :=
+  | (m : bytes) (host port : u32) : (u32, u32) -> (
+    let (known, place) := peer_address m host port;
+    match known with
+      | false -> (1, 22)
+      | true  -> (
+        let socket := host_socket (82, 2, stream_kind, 0, "");
+        match host_failed socket with
+          | true  -> (1, 0 - socket)
+          | false -> (
+            let _      := host_socket (108, socket, 1, 2,  place);
+            let bound  := host_socket (99,  socket, 0, 16, place);
+            let opened := match bound with
+              | 0 -> host_socket (100, socket, 128, 0, "")
+              | _ -> bound;
+            kept_socket socket opened
+          )
+      )
+  )
+
+let kept_socket :=
+  | (socket answer : u32) : (u32, u32) -> match host_failed answer with
+    | false -> (0, socket)
+    | true  -> (
+      let _ := host_close socket;
+      (1, 0 - answer)
+    )
+
+let host_read_port :=
+  | (m : bytes) (socket : u32) : (u32, u32) -> (
+    let place  := waiting_records 8;
+    let _      := set_word place 0  0;
+    let _      := set_word place 32 28;
+    let at     := host_ring (0, 0, 0, place);
+    let answer := host_socket (102, socket, at, at + 32, "");
+    match host_failed answer with
+      | true  -> (1, 0 - answer)
+      | false -> (0, get (place, 2) * 256 + get (place, 3))
+  )
+
+// First end both ways, since a task that waits holds a second descriptor.
+let host_drop_peer :=
+  | (_ : bytes) (socket : u32) : (u32, u32) -> (
+    let _ := host_socket (96, socket, 2, 0, "");
+    settled (host_close socket)
+  )
+
+let driver_net :=
+  | (m : bytes) (request first second third : u32) : u32 ->
+    match block_word m request 5 with
+      | 4 -> ask_later m request third 0
+      | 5 -> begin_call m request second third
+      | 6 -> ask_later m request second third
+      | _ -> (
+        let given := host_socket (89, first, second, third, m);
+        match given with
+          | 4294967285 -> (
+            let _ := block_put m request 7 first;
+            wait_ready m request
+          )
+          | _          -> settle_net m request given
+      )
+
+let ask_later :=
+  | (m : bytes) (request socket count : u32) : u32 -> (
+    let _ := block_put m request 7 socket;
+    block_put m request 8 count
+  )
+
+let begin_call :=
+  | (m : bytes) (request host port : u32) : u32 -> (
+    let (known, place) := peer_address m host port;
+    match known with
+      | false -> answer_net m request 1 22 0
+      | true  -> (
+        let socket := host_socket (82, 2, stream_kind, 0, "");
+        match host_failed socket with
+          | true  -> settle_net m request socket
+          | false -> (
+            let _ := ask_later m request socket (word_at place 0);
+            let _ := block_put m request 9 (word_at place 4);
+            call_again m request
+          )
+      )
+  )
+
+// Ask for the connection, or whether it stands. The words of the address are kept, since
+// the call has it each time.
+let call_again :=
+  | (m : bytes) (request : u32) : u32 -> (
+    let place  := waiting_records 8;
+    let socket := block_word m request 7;
+    let _      := set_word place 0 (block_word m request 8);
+    let _      := set_word place 4 (block_word m request 9);
+    let _      := set_word place 8  0;
+    let _      := set_word place 12 0;
+    let answer := host_socket (85, socket, 0, 16, place);
+    match 0 - answer with
+      | 0   -> 1
+      | 106 -> 1
+      | 114 -> wait_ready m request
+      | 115 -> wait_ready m request
+      | _   -> (
+        let _ := host_close socket;
+        settle_net m request answer
+      )
+  )
+
+// Wait on a second descriptor for the same connection. Two tasks can wait for one, and
+// epoll takes a descriptor only once.
+let wait_ready :=
+  | (m : bytes) (request : u32) : u32 -> (
+    let socket := block_word m request 7;
+    let second := host_socket (144, socket, 1030, 0, "");
+    match host_failed second with
+      | false -> (
+        let _ := begin_wait m request second;
+        0
+      )
+      | true  -> (
+        let _ := match block_word m request 5 with
+          | 5 -> host_close socket
+          | _ -> 0;
+        settle_net m request second
+      )
+  )
+
+let settle_net :=
+  | (m : bytes) (request answer : u32) : u32 -> match host_failed answer with
+    | true  -> answer_net m request 1 (0 - answer) 0
+    | false -> answer_net m request 0 answer 0
+
+let answer_net :=
+  | (m : bytes) (request tag first second : u32) : u32 -> (
+    let _ := block_put m request 5 8;
+    let _ := block_put m request 7 tag;
+    let _ := block_put m request 8 first;
+    let _ := block_put m request 9 second;
+    1
+  )
+
+// Whether the request has its answer. The task takes that at once.
+let driver_ready :=
+  | (m : bytes) (request : u32) : bool -> (
+    let ready := match block_word m request 5 with
+      | 4 -> take_caller m request
+      | 5 -> match call_again m request with
+        | 0 -> 0
+        | _ -> match block_word m request 5 with
+          | 5 -> settle_net m request (block_word m request 7)
+          | _ -> 1
+      | 6 -> hear_octets m request
+      | 7 -> answer_net m request 0 0 0
+      | _ -> 1;
+    ready = 1
+  )
+
+// The new connection takes neither of the two marks of the port.
+let take_caller :=
+  | (m : bytes) (request : u32) : u32 -> (
+    let caller := host_socket (86, block_word m request 7, 0, 0, "");
+    match 0 - caller with
+      | 11  -> wait_ready m request
+      | 103 -> take_caller m request
+      | _ when host_failed caller -> settle_net m request caller
+      | _ -> (
+        let _ := host_socket (144, caller, 2, 1,    "");
+        let _ := host_socket (144, caller, 4, 2048, "");
+        settle_net m request caller
+      )
+  )
+
+// At most 64 KiB at a time. The octets lie behind the built texts.
+let hear_octets :=
+  | (m : bytes) (request : u32) : u32 -> (
+    let wanted := block_word m request 8;
+    let count  := match wanted < 65536 with
+      | true  -> wanted
+      | false -> 65536;
+    let at    := built_room m count;
+    let given := host_read (block_word m request 7, at, count, m);
+    match given with
+      | 4294967285               -> wait_ready m request
+      | _ when host_failed given -> settle_net m request given
+      | _                        -> answer_net m request 0 (built_octets m given) given
+  )
+
+let finish_net :=
+  | (m : bytes) (request : u32) : (u32, u32, u32) ->
+    (block_word m request 7, block_word m request 8, block_word m request 9)
+
+let cancel_net :=
+  | (m : bytes) (request : u32) : u32 -> (
+    let _ := match block_word m request 6 with
+      | 0 -> 0
+      | _ -> end_wait m request;
+    match block_word m request 5 with
+      | 5 -> host_close (block_word m request 7)
+      | _ -> 0
+  )
