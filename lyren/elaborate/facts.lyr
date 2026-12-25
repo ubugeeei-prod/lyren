@@ -1,0 +1,326 @@
+// What the path to a call proves of the numbers that a function takes, for
+// the recursion on numbers of chapter 08. Clauses that took a numeral, a guard
+// that holds and what a failed guard leaves are facts, as for a division.
+//
+// A fact compares two terms, each a numeral or an input of the function whose
+// calls are read. An input is known by its position, so a fact outlives the
+// names that an arm or a clause gives it, and every local that keeps the size of
+// an input stands for it. The arena keeps the facts of the path as a stack. After the
+// word that counts them each one takes five words: the form and the value of
+// both terms and how they compare. Numerals above a word, below zero or in any
+// spelling but decimal digits are not read. A fact with one is left out and noted
+// as a gap, so that a group which needs it is unsupported and never rejected.
+let fact_count_at := 86124
+
+let fact_gap_at   := 86128
+
+let fact_row_base := 86132
+
+let fact_limit    := 64
+
+// The forms of a term: no term at all, a numeral, an input, whose value is its
+// position from zero on, and a numeral that is not read.
+let term_none    := 0
+
+let term_numeral := 1
+
+let term_input   := 2
+
+let term_unread  := 3
+
+// How a fact compares its first term with its second one.
+let fact_less    := 0
+
+let fact_most    := 1
+
+let fact_differs := 2
+
+let fact_count :=
+  | (g : bytes) : u32 -> load_word g fact_count_at
+
+let fact_row :=
+  | (index : u32) : u32 -> fact_row_base + index * 20
+
+let keep_facts :=
+  | (g : bytes) (count : u32) : u32 -> store_word g fact_count_at count
+
+let note_gap :=
+  | (g : bytes) : u32 -> store_word g fact_gap_at 1
+
+let term_of :=
+  | (b e : bytes) (node : u32) : (u32, u32) -> (
+    let whole := unwrapped b node;
+    let sized := local_size b e whole;
+    match true with
+      | _ when numeral_node b whole -> match true with
+        | _ when number_size b (unsigned_number b whole) = 0 -> (term_numeral, 0)
+        | _ when opposite (node_kind b whole = tree_number)  -> (term_unread,  0)
+        | _ when plain_word b whole -> (term_numeral, digits_of b whole)
+        | _                         -> (term_unread, 0)
+      | _ when size_relation sized = size_equal -> (term_input, size_input sized)
+      | _                                       -> (term_none, 0)
+  )
+
+let add_fact :=
+  | (g : bytes) (left right : (u32, u32)) (relation : u32) : u32 -> (
+    let (first, x)  := left;
+    let (second, y) := right;
+    let index := fact_count g;
+    let row   := fact_row index;
+    let about := match first with
+      | 2 -> true
+      | _ -> second = term_input;
+    match true with
+      | _ when opposite about       -> 0
+      | _ when first = term_none    -> 0
+      | _ when second = term_none   -> 0
+      | _ when first = term_unread  -> note_gap g
+      | _ when second = term_unread -> note_gap g
+      | _ when index = fact_limit   -> note_gap g
+      | _ -> (
+        let _ := store_word g row first;
+        let _ := store_word g (row + 4)  x;
+        let _ := store_word g (row + 8)  second;
+        let _ := store_word g (row + 12) y;
+        let _ := store_word g (row + 16) relation;
+        keep_facts g (index + 1)
+      )
+  )
+
+// What a comparison says if it holds, and what if it does not.
+let note_comparison :=
+  | (b e g : bytes) (node : u32) (holds : bool) : u32 -> (
+    let first := first_child b node;
+    let left  := term_of b e first;
+    let right := term_of b e (next_sibling b first);
+    match node_detail b node with
+      | 60 -> note_order g left  right fact_less holds
+      | 62 -> note_order g right left  fact_less holds
+      | 15 -> note_order g left  right fact_most holds
+      | 16 -> note_order g right left  fact_most holds
+      | 61 -> note_equal g left right holds
+      | _  -> 0
+  )
+
+// x < y fails where y <= x, and x <= y where y < x.
+let note_order :=
+  | (g : bytes) (left right : (u32, u32)) (relation : u32) (holds : bool) : u32 ->
+    match holds with
+      | true  -> add_fact g left right relation
+      | false -> add_fact g right left (1 - relation)
+
+let note_equal :=
+  | (g : bytes) (left right : (u32, u32)) (holds : bool) : u32 -> match holds with
+    | false -> add_fact g left right fact_differs
+    | true  -> (
+      let _ := add_fact g left right fact_most;
+      add_fact g right left fact_most
+    )
+
+// Add what a condition says if it holds, or if it does not. Both sides of a
+// conjunction hold with it, and both sides of a disjunction fail with it.
+let note_condition :=
+  | (b e g : bytes) (condition : u32) (holds : bool) : u32 -> (
+    let node  := unwrapped b condition;
+    let first := first_child b node;
+    let both  := match node_detail b node with
+      | 17 -> holds
+      | 11 -> opposite holds
+      | _  -> false;
+    match node_kind b node with
+      | _ when opposite (load_word g 28 = pass_calls)          -> 0
+      | _ when opposite (elaborate_step e (node_start b node)) -> 0
+      | 27 when node_detail b node = 33 -> note_condition b e g first (opposite holds)
+      | 6 when both -> (
+        let _ := note_condition b e g first holds;
+        note_condition b e g (next_sibling b first) holds
+      )
+      | 6 -> note_comparison b e g node holds
+      | 7 when decides_equality b e first ->
+        note_condition b e g (next_sibling b first) holds
+      | _                                 -> 0
+  )
+
+let decides_equality :=
+  | (b e : bytes) (head : u32) : bool -> match word_code b head with
+    | 66 -> undeclared b e head
+    | _  -> false
+
+// Whether a name means its word of the prelude and nothing of the unit.
+let undeclared :=
+  | (b e : bytes) (name : u32) : bool -> find_local b e name + referent b e name = 0
+
+// The parts of a product past its parentheses, or zero.
+let parts_within :=
+  | (b : bytes) (node : u32) : u32 -> match node_kind b node = tree_tuple with
+    | true  -> first_child b node
+    | false -> 0
+
+// A pattern that takes every value: a name, _ or one of these with a type, or
+// a product of them.
+let takes_all :=
+  | (b e g : bytes) (pattern : u32) : bool -> (
+    let node  := unwrapped b pattern;
+    let parts := parts_within b node;
+    match node_kind b node with
+      | 1                -> opposite (constructs b e g node 0)
+      | 11               -> takes_all b e g (first_child b node)
+      | _ when parts = 0 -> false
+      | _                -> all_take b e g parts
+  )
+
+let all_take :=
+  | (b e g : bytes) (part : u32) : bool -> match true with
+    | _ when part = 0             -> true
+    | _ when takes_all b e g part -> all_take b e g (next_sibling b part)
+    | _                           -> false
+
+// Add what a pattern that took its subject says of it, or one that did not.
+// A numeral is the number or another one, and true and false tell whether a
+// condition holds. A product took each part of a product. It leaves one only where no
+// more than one part could have refused.
+let note_pattern :=
+  | (b e g : bytes) (pattern subject : u32) (took : bool) : u32 -> (
+    let node    := unwrapped b pattern;
+    let whole   := unwrapped b subject;
+    let parts   := parts_within b node;
+    let against := parts_within b whole;
+    let word    := match node_kind b node with
+      | 1 when undeclared b e node -> word_code b node
+      | _                          -> 0;
+    match true with
+      | _ when opposite (load_word g 28 = pass_calls) -> 0
+      | _ when node_kind b node = tree_ascription     ->
+        note_pattern b e g (first_child b node) whole took
+      | _ when numeral_node b node ->
+        note_equal g (term_of b e whole) (term_of b e node) took
+      | _ when word = 3    -> note_condition b e g whole took
+      | _ when word = 4    -> note_condition b e g whole (opposite took)
+      | _ when parts = 0   -> 0
+      | _ when against = 0 -> 0
+      | _ when took        -> note_parts   b e g parts against
+      | _                  -> note_refusal b e g parts against
+  )
+
+let note_parts :=
+  | (b e g : bytes) (part against : u32) : u32 -> match true with
+    | _ when part = 0    -> 0
+    | _ when against = 0 -> 0
+    | _ -> (
+      let _ := note_pattern b e g part against true;
+      note_parts b e g (next_sibling b part) (next_sibling b against)
+    )
+
+let note_refusal :=
+  | (b e g : bytes) (part against : u32) : u32 -> match true with
+    | _ when part = 0    -> 0
+    | _ when against = 0 -> 0
+    | _ when takes_all b e g part ->
+      note_refusal b e g (next_sibling b part) (next_sibling b against)
+    | _ when all_take b e g (next_sibling b part) ->
+      note_pattern b e g part against false
+    | _                                           -> 0
+
+// The nodes after the patterns of a clause or an arm: its result type, its
+// guard and its body, which runs only after the guard gave true.
+let walk_guarded :=
+  | (b e g : bytes) (node : u32) : u32 -> match node with
+    | 0 -> 0
+    | _ -> (
+      let _ := walk b e g node;
+      let _ := match node_kind b node = tree_guard with
+        | true  -> note_condition b e g (first_child b node) true
+        | false -> 0;
+      walk_guarded b e g (next_sibling b node)
+    )
+
+let connects :=
+  | (b : bytes) (node : u32) : bool -> match node_detail b node with
+    | 11 -> true
+    | 17 -> true
+    | _  -> false
+
+// The right side of && runs only where the left one holds, and that of || only
+// where it does not.
+let walk_connected :=
+  | (b e g : bytes) (node : u32) : u32 -> (
+    let left  := first_child b node;
+    let facts := fact_count g;
+    let _     := walk b e g left;
+    let _     := note_condition b e g left (node_detail b node = operator_and);
+    let _     := walk b e g (next_sibling b left);
+    keep_facts g facts
+  )
+
+// An arm's constructor refers to its sum, and its payload patterns bind
+// values smaller than the subject. A lone name binds the whole subject.
+// The parts of a product pattern bind those of a product subject, as
+// (succ p, q) does in match (m, n) with, so p is smaller than m, and as
+// (p, q) binds m and n in let (p, q) := (m, n).
+let bind_arm :=
+  | (b e g : bytes) (first subject : u32) : u32 -> (
+    let rest    := next_sibling b first;
+    let sized   := size_at b e g subject;
+    let parts   := product_parts b first;
+    let against := product_parts b subject;
+    match true with
+      | _ when constructs b e g first rest -> (
+        let _ := refer b e g first;
+        bind_payloads b e g rest (payload_size b e g first sized)
+      )
+      | _ when parts = 0   -> bind_payloads b e g first sized
+      | _ when against = 0 -> bind_payloads b e g first sized
+      | _                  -> bind_parts    b e g parts against
+  )
+
+// Each part of a product pattern has the size of the subject's part in
+// the same position. A part that the subject lacks has none. Each part
+// takes a step, as arena.lyr asks of every loop.
+let bind_parts :=
+  | (b e g : bytes) (pattern part : u32) : u32 -> match true with
+    | _ when pattern = 0 -> 0
+    | _ when opposite (elaborate_step e (node_start b pattern)) -> 0
+    | _ -> (
+      let _ := bind_payload b e g pattern (size_at b e g part);
+      bind_parts b e g (next_sibling b pattern) (next_sibling b part)
+    )
+
+// The facts of an arm hold in its body. A later arm runs where this one did not:
+// its pattern refused the subject or, if that takes everything, its guard failed.
+let walk_arms :=
+  | (b e g : bytes) (arm subject returned : u32) : u32 -> match arm with
+    | 0 -> 0
+    | _ -> (
+      let mark     := binding_count e;
+      let facts    := fact_count g;
+      let patterns := first_child b arm;
+      let first    := first_child b patterns;
+      let after    := next_sibling b patterns;
+      let single   := next_sibling b first = 0;
+      let _        := carry_place g (last_sibling b patterns) returned;
+      let _        := bind_arm b e g first subject;
+      let _        := match single with
+        | true  -> note_pattern b e g first subject true
+        | false -> 0;
+      let _ := walk_guarded b e g after;
+      let _ := keep_facts g facts;
+      let _ := match true with
+        | _ when opposite single -> 0
+        | _ when opposite (node_kind b after = tree_guard) ->
+          note_pattern b e g first subject false
+        | _ when takes_all b e g first ->
+          note_condition b e g (first_child b after) false
+        | _                            -> 0;
+      let _ := pop_bindings e mark;
+      walk_arms b e g (next_sibling b arm) subject returned
+    )
+
+let walk_match :=
+  | (b e g : bytes) (node returned : u32) : u32 -> (
+    let subject := first_child b node;
+    let facts   := fact_count g;
+    let _       := walk b e g subject;
+    let arms    := first_child b (next_sibling b subject);
+    let _       := walk_arms b e g arms subject returned;
+    keep_facts g facts
+  )

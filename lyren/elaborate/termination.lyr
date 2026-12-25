@@ -2,6 +2,7 @@
 // call of a member records how the callee's inputs relate in size to the
 // caller's: smaller, equal or unknown. A payload bound by decomposing an
 // inductive value is smaller than the value, and an alias keeps its size.
+// A number that comes closer to a bound counts too, see steps.lyr.
 // Rebuilding a value, a call's result and anything else relate to no
 // input. The graphs are closed under composition, and every idempotent
 // graph from a member back to itself must shrink one input on its
@@ -22,8 +23,8 @@
 // group would hold: such a use breaks productivity like an escape.
 //
 // A graph is a 28-byte record: the caller, the callee, the call it starts
-// with and 16 entries for the first four inputs of each, 0 unknown, 1
-// equal and 2 smaller.
+// with and 16 entries for the first four inputs of each: 0 unknown or a
+// relation of steps.lyr.
 let graph_row :=
   | (graph : u32) : u32 -> group_graph_base + graph * 28
 
@@ -171,13 +172,12 @@ let relate_arguments :=
       relate_arguments b e g graph (next_sibling b argument) j
     | _ when opposite (j < width_of g (graph_callee g graph)) -> 0
     | _ -> (
-      let sized    := size_at b e argument;
-      let input    := sized / 2 - 1;
-      let relation := sized % 2 + 1;
-      let _        := match true with
+      let sized := size_at b e g argument;
+      let input := size_input sized;
+      let _     := match true with
         | _ when sized = 0 -> 0
         | _ when 3 < input -> 0
-        | _                -> set_entry g graph j input relation;
+        | _                -> set_entry g graph j input (sized % 64);
       relate_arguments b e g graph (next_sibling b argument) (j + 1)
     )
 
@@ -427,7 +427,7 @@ let walk_constructed :=
 let shrinks_diagonal :=
   | (g : bytes) (graph i : u32) : bool -> match i = 4 with
     | true  -> false
-    | false -> match entry g graph i i = 2 with
+    | false -> match size_equal < entry g graph i i with
       | true  -> true
       | false -> shrinks_diagonal g graph (i + 1)
 
@@ -553,6 +553,7 @@ let read_calls :=
         | false -> 0
         | true  -> (
           let _ := bind_binders b e g (first_child b signature);
+          let _ := read_forms b e g member;
           let _ := store_word g 48 member;
           let _ := store_word g 36 value;
           let _ := carry_place g value 1;
@@ -597,15 +598,20 @@ let check_calls :=
       | true  -> store_word g 56 1
       | false -> store_word g 56 0;
     let wide    := set_widths b e g start stop false;
+    let _       := store_word g fact_gap_at 0;
     let _       := read_calls b e g start stop;
+    let _       := settle_bounds g (stop - start = 1) 0 0;
     let _       := close_graphs e g 0;
     let escaped := load_word g 40;
-    let valued  := match endless with
+    let unread  := match load_word g fact_gap_at with
+      | 0 -> wide
+      | _ -> true;
+    let valued := match endless with
       | true  -> 0
       | false -> value_member e g start stop;
     let (certified, broken, unknown) := match endless with
       | true  -> (group_productive, rule_productivity, false)
-      | false -> (group_total, rule_termination, wide);
+      | false -> (group_total, rule_termination, unread);
     let (failing, unproved) := match true with
       | _ when 0 < escaped -> (escaped, false)
       | _ when 0 < valued  -> (valued,  false)

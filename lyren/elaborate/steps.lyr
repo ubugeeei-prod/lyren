@@ -1,0 +1,363 @@
+// Recursion on numbers, chapter 08. A call may bring a number closer to a bound,
+// and the distance to it is then a size like that of a payload. The table of
+// the chapter lists the arguments that do so and the condition that the path to
+// the call has to prove, which facts.lyr reads.
+//
+// A size is zero for a value without a known relation to an input, else the
+// input's position, counted from one, times 64, plus a relation. Equal and smaller
+// are those of a payload. A number that goes down is smaller too. One that goes
+// up to a numeral is a relation of its own, as a loop that goes up in one call
+// and down in the next never ends. The last two are closer to another input from
+// above or from below and hold its position, times 8, as well. They count only
+// if every call of the group leaves that input as it is, which settle_bounds asks once
+// all of them are read.
+let size_equal   := 1
+
+let size_smaller := 2
+
+let size_greater := 3
+
+let size_rising  := 4
+
+let size_falling := 5
+
+let sized_input :=
+  | (position relation : u32) : u32 -> (position + 1) * 64 + relation
+
+let size_relation :=
+  | (sized : u32) : u32 -> sized % 8
+
+let size_input :=
+  | (sized : u32) : u32 -> sized / 64 - 1
+
+// A part of a value that a constructor holds is smaller than the value. A
+// number has no such part.
+let strictly_smaller :=
+  | (sized : u32) : u32 -> match size_relation sized with
+    | 1 -> sized + 1
+    | 2 -> sized
+    | _ -> 0
+
+// The size of a local that a name stands for, or zero for any other expression.
+let local_size :=
+  | (b e : bytes) (node : u32) : u32 -> (
+    let found := find_local b e node;
+    match found with
+      | 0 -> 0
+      | _ -> size_of e (found - 1)
+  )
+
+// The size of an expression that names a local, possibly in parentheses, or that
+// brings a number closer to a bound. Anything else, a rebuilt value or
+// a call's result among them, has none.
+let size_at :=
+  | (b e g : bytes) (node : u32) : u32 -> (
+    let inner := alone b node;
+    let first := first_child b inner;
+    match node_kind b inner with
+      | _ when opposite (load_word g 28 = pass_calls) -> 0
+      | 1 -> local_size b e inner
+      | 6 -> stepped b e g (node_detail b inner) first (next_sibling b first)
+      | 7 when next_sibling b (next_sibling b (next_sibling b first)) = 0 ->
+        match undeclared b e first with
+          | true  -> (
+            let left := next_sibling b first;
+            divided_size b e g (division_word b first) left (next_sibling b left)
+          )
+          | false -> 0
+      | _                                                                 -> 0
+  )
+
+// The four words from group_form_base on hold what each of the first four inputs
+// of the function being read counts with, see number_form.
+let group_form_base := 86108
+
+let form_exact      := 131072
+
+let form_at :=
+  | (g : bytes) (input : u32) : u32 -> match input < 4 with
+    | true  -> load_word g (group_form_base + input * 4)
+    | false -> 0
+
+let signed_form :=
+  | (form : u32) : bool -> form % 2 = 1
+
+// Whether a type has room for a number of that many bits above zero.
+let holds_bits :=
+  | (form bits : u32) : bool -> opposite (form / 2 < bits)
+
+// What an integer type counts with, or zero for any other type: twice the bits
+// of its greatest value, plus one if it has a sign. nat and int have form_exact
+// bits. An alias is the type that it names.
+let number_form :=
+  | (b e : bytes) (ty steps : u32) : u32 -> (
+    let node  := alone b ty;
+    let found := referent b e node;
+    match word_code b node with
+      | _ when opposite (node_kind b node = tree_name) -> 0
+      | _ when 0 < find_local b e node                 -> 0
+      | _ when 0 < found -> match steps with
+        | 8 -> 0
+        | _ -> number_form b e (declaration_value e (found - 1)) (steps + 1)
+      | 6  -> 64
+      | 18 -> 16
+      | 28 -> 128
+      | 35 -> 32
+      | 39 -> 256
+      | 33 -> 15
+      | 34 -> 31
+      | 36 -> 63
+      | 37 -> 127
+      | 38 -> 255
+      | 30 -> form_exact * 2
+      | 72 -> form_exact * 2 + 1
+      | _ when integer_scalar b node -> spelled_form b node
+      | _                            -> 0
+  )
+
+// The form of a type such as u24 or i7. The checker rejects a width of zero.
+let spelled_form :=
+  | (b : bytes) (node : u32) : u32 -> (
+    let start := node_start b node;
+    let width := spelled_width b (start + 1) (node_end b node) 0;
+    match source_byte b start with
+      | 117              -> width * 2
+      | _ when width = 0 -> 0
+      | _                -> width * 2 - 1
+  )
+
+// Read the forms of a function's inputs from its signature, before a name in its
+// clauses can hide a type.
+let read_forms :=
+  | (b e g : bytes) (index : u32) : u32 -> (
+    let signature := declaration_signature b (declaration_name e index);
+    let _         := clear_words g group_form_base (group_form_base + 16);
+    let _         := keep_facts g 0;
+    match signature with
+      | 0 -> 0
+      | _ -> read_form b e g (after_binders b (first_child b signature)) 0
+  )
+
+let read_form :=
+  | (b e g : bytes) (arrow input : u32) : u32 -> match true with
+    | _ when input = 4 -> 0
+    | _ when opposite (node_with b arrow tree_infix 10) -> 0
+    | _ -> (
+      let domain := first_child b arrow;
+      let _      := store_word g (group_form_base + input * 4)
+        (number_form b e domain 0);
+      read_form b e g (next_sibling b domain) (input + 1)
+    )
+
+// The least value that the facts leave an input, plus one, or zero if they
+// name none. Nothing of a type without a sign lies below zero.
+let least_of :=
+  | (g : bytes) (input : u32) : u32 -> match form_at g input with
+    | 0 -> 0
+    | _ when signed_form (form_at g input) -> raise_least g input 0 0
+    | _                                    -> raise_least g input 1 0
+
+// Start again after each fact that raises the bound, since n <> 1 says more
+// after n <> 0. Each fact raises it once at most.
+let raise_least :=
+  | (g : bytes) (input least index : u32) : u32 -> (
+    let row    := fact_row index;
+    let form   := load_word g row;
+    let value  := load_word g (row + 4);
+    let raised := match true with
+      | _ when index = fact_count g -> least
+      | _ -> match load_word g (row + 16) with
+        | 2 -> passed_over g row input least
+        | _ when opposite (names_input g (row + 8) input) -> least
+        | _ when form = term_numeral ->
+          value + (2 - load_word g (row + 16))
+        | 0 when opposite (signed_form (form_at g value)) -> 2
+        | _                                               -> least;
+    match true with
+      | _ when index = fact_count g -> least
+      | _ when least < raised       -> raise_least g input raised 0
+      | _                           -> raise_least g input least (index + 1)
+  )
+
+// A fact that the input is not its least value raises that by one.
+let passed_over :=
+  | (g : bytes) (row input least : u32) : u32 -> (
+    let other := match true with
+      | _ when names_input g row input       -> row + 8
+      | _ when names_input g (row + 8) input -> row
+      | _                                    -> 0;
+    match true with
+      | _ when least = 0 -> least
+      | _ when other = 0 -> least
+      | _ when opposite (load_word g other = term_numeral)    -> least
+      | _ when opposite (load_word g (other + 4) + 1 = least) -> least
+      | _                                                     -> least + 1
+  )
+
+let names_input :=
+  | (g : bytes) (term input : u32) : bool -> match load_word g term with
+    | 2 -> load_word g (term + 4) = input
+    | _ -> false
+
+// The numeral that an input is below, or the one above a numeral that it is at
+// most, or zero if no fact names one.
+let limit_of :=
+  | (g : bytes) (input index limit : u32) : u32 -> (
+    let row   := fact_row index;
+    let above := load_word g (row + 12) + load_word g (row + 16);
+    let about := match load_word g (row + 16) with
+      | 2 -> false
+      | _ when load_word g (row + 8) = term_numeral -> names_input g row input
+      | _                                           -> false;
+    match true with
+      | _ when index = fact_count g  -> limit
+      | _ when opposite about        -> limit_of g input (index + 1) limit
+      | _ when above - 1 < limit - 1 -> limit_of g input (index + 1) above
+      | _                            -> limit_of g input (index + 1) limit
+  )
+
+// The other input, plus one, that a fact puts an input below, where over is 0,
+// or above, where it is 1, or zero. Both have to be integers.
+let compared_input :=
+  | (g : bytes) (input over index : u32) : u32 -> (
+    let row   := fact_row index;
+    let term  := row + over * 8;
+    let other := row + (8 - over * 8);
+    let about := match true with
+      | _ when 0 < load_word g (row + 16)                -> false
+      | _ when opposite (load_word g other = term_input) -> false
+      | _ when form_at g (load_word g (other + 4)) = 0   -> false
+      | _                                                -> names_input g term input;
+    match true with
+      | _ when index = fact_count g -> 0
+      | _ when about                -> load_word g (other + 4) + 1
+      | _                           -> compared_input g input over (index + 1)
+  )
+
+// The size of n - k, n + k and n >> k. A step by 0 leads nowhere, and a numeral that
+// is not read leaves a gap.
+let stepped :=
+  | (b e g : bytes) (operator left right : u32) : u32 -> (
+    let (first, x)  := term_of b e left;
+    let (second, y) := term_of b e right;
+    match operator with
+      | 43 when first  = term_input -> taken_up   g x second y
+      | 43 when second = term_input -> taken_up   g y first  x
+      | 45 when first = term_input  -> taken_down g x second y
+      | 21 when first = term_input  -> shrunk g x second y 1
+      | _                           -> 0
+  )
+
+// n + k with n < b, which does not wrap. Below a numeral the type has to hold
+// the sum of the greatest n and k. Below another input that is known for k = 1, or in
+// a type without a greatest value.
+let taken_up :=
+  | (g : bytes) (input kind step : u32) : u32 -> (
+    let form  := form_at g input;
+    let limit := limit_of g input 0 0;
+    let other := compared_input g input 0 0;
+    let most  := limit - 1 + step;
+    let bits  := match most < step with
+      | true  -> 33
+      | false -> bits_of most 0;
+    match true with
+      | _ when form = 0           -> 0
+      | _ when kind = term_unread -> closer_gap g
+      | _ when opposite (kind = term_numeral) -> 0
+      | _ when step = 0             -> 0
+      | _ when limit = 0            -> closer_input g input other step form size_rising
+      | _ when holds_bits form bits -> sized_input input size_greater
+      | _                           -> closer_input g input other step form size_rising
+  )
+
+// Closer to another input, plus one, which the relation keeps.
+let closer_input :=
+  | (g : bytes) (input other step form relation : u32) : u32 -> match true with
+    | _ when other = 0 -> 0
+    | _ when 4 < other -> closer_gap g
+    | _ when step = 1  -> sized_input input ((other - 1) * 8 + relation)
+    | _ when opposite (relation = size_rising) -> 0
+    | _ when form / 2 = form_exact ->
+      sized_input input ((other - 1) * 8 + relation)
+    | _                            -> closer_gap g
+
+let closer_gap :=
+  | (g : bytes) : u32 -> (
+    let _ := note_gap g;
+    0
+  )
+
+// n - k with b + k <= n. Any numeral b of the type will do, so without a sign n
+// has to be k at least. A signed n may go below zero as far as its type does.
+let taken_down :=
+  | (g : bytes) (input kind step : u32) : u32 -> (
+    let form  := form_at g input;
+    let least := least_of g input;
+    let known := match true with
+      | _ when least = 0        -> false
+      | _ when step < least     -> true
+      | _ when signed_form form -> holds_bits form (bits_of (step - least) 0)
+      | _                       -> false;
+    match true with
+      | _ when form = 0           -> 0
+      | _ when kind = term_unread -> closer_gap g
+      | _ when opposite (kind = term_numeral) -> 0
+      | _ when step = 0 -> 0
+      | _ when known    -> sized_input input size_smaller
+      | _ -> closer_input g input (compared_input g input 1 0) step form size_falling
+  )
+
+// div n k with k above 1 and n >> k with k above 0 make a number above 0 smaller.
+let shrunk :=
+  | (g : bytes) (input kind count least : u32) : u32 -> match true with
+    | _ when form_at g input = 0            -> 0
+    | _ when kind = term_unread             -> closer_gap g
+    | _ when opposite (kind = term_numeral) -> 0
+    | _ when count < least        -> 0
+    | _ when 1 < least_of g input -> sized_input input size_smaller
+    | _                           -> 0
+
+// A remainder by a number above 0 is smaller than that number.
+let divided_size :=
+  | (b e g : bytes) (word left right : u32) : u32 -> (
+    let (first, x)  := term_of b e left;
+    let (second, y) := term_of b e right;
+    match word with
+      | 1 when first = term_input  -> shrunk g x second       y 2
+      | 2 when second = term_input -> shrunk g y term_numeral 0 0
+      | 4 when second = term_input -> shrunk g y term_numeral 0 0
+      | _                          -> 0
+  )
+
+// A step towards another input counts if the group has one function and each of
+// its calls passes that input on in its place. Otherwise the input
+// may move as fast as the number, or this filter cannot follow it, and the
+// group has a gap. The first pass over the entries decides and the second one
+// rewrites them, so that what follows reads three relations.
+let settle_bounds :=
+  | (g : bytes) (alone_there : bool) (graph at : u32) : u32 -> match true with
+    | _ when graph = graph_count g -> 0
+    | _ when at = 16               -> settle_bounds g alone_there (graph + 1) 0
+    | _ -> (
+      let row   := graph_row graph + (12 + at);
+      let kept  := get (g, row);
+      let bound := kept / 8;
+      let _     := match true with
+        | _ when kept < size_rising   -> 0
+        | _ when opposite alone_there -> drop_bound g row
+        | _ when stays g bound 0      -> put (g, row, 7 - kept % 8)
+        | _                           -> drop_bound g row;
+      settle_bounds g alone_there graph (at + 1)
+    )
+
+let drop_bound :=
+  | (g : bytes) (row : u32) : u32 -> (
+    let _ := note_gap g;
+    put (g, row, 0)
+  )
+
+let stays :=
+  | (g : bytes) (input graph : u32) : bool -> match true with
+    | _ when graph = graph_count g -> true
+    | _ when entry g graph input input = size_equal -> stays g input (graph + 1)
+    | _                                             -> false

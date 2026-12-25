@@ -11,12 +11,12 @@ returns a stream, is productive. It checks the
 [binding scopes](README.md#binding-scopes) first. A unit goes on
 to the checker only once the filter accepts it. Concatenate
 `lyren/syntax/arena.lyr`, `tree.lyr`, `words.lyr`, `print.lyr`, `arena.lyr`,
-`scope.lyr` and `report.lyr`, which give it the checker's declaration
+`nodes.lyr`, `scope.lyr` and `report.lyr`, which give it the checker's declaration
 table, scope rules, limits and verdicts without any type, then these
 files and [recursion.lyr](recursion.lyr) for the filter. The checker's
 effect sets, moved states and default resolutions stay in its own files,
-so this unit does not carry them. Trimmed, it takes 98,000 bytes and
-25,900 tokens of the 163,838 that the wide compiler reads.
+so this unit does not carry them. Trimmed, it takes 130,000 bytes and
+34,400 tokens of the 163,838 that the wide compiler reads.
 
 1. [groups.lyr](groups.lyr) holds the filter's arena and reads what each
    declaration is: a sum, which declares its constructors as names of
@@ -48,6 +48,9 @@ so this unit does not carry them. Trimmed, it takes 98,000 bytes and
 5. [termination.lyr](termination.lyr) reads the calls of each group of
    functions as size-change graphs, has them closed and decides from
    their loops.
+6. [facts.lyr](facts.lyr) walks the arms of a match and keeps what the path to a
+   call proves of the numbers that a function takes, and
+   [steps.lyr](steps.lyr) decides which arguments bring one closer to a bound.
 
 The walk over the names also checks the phases of
 [values at build time](stages.md) with [phases.lyr](phases.lyr), where a
@@ -179,8 +182,23 @@ that starts a failing loop or at the escaping use.
   product pattern takes the size of the product's part in its position:
   in `match (m, n) with | (succ p, q) -> f p q`, `p` is smaller than
   `m`, and `let (p, q) := (m, n)` gives `p` the size of `m`.
+- **Numbers.** An argument that brings an input of an integer type closer to a
+  bound shrinks it too, by the table of
+  [chapter 08](../.x/spec/08-recursion.md#recursion-on-numbers). The type comes
+  from the written signature, also through an alias. The facts come from clauses
+  and arms that took or refused a numeral, `true` or `false`, from a guard that
+  holds or fails and from the left side of `∧` and `∨`. They compare an input with a
+  numeral in decimal digits or with another input. A local keeps the size of a
+  step that it names, as `m` in `let m := n - 1;`. A step up to a bound and one
+  down are two relations, and a call of each in a row relates nothing, so a loop
+  that goes up and down is not certified.
+- **Bounds that are inputs.** `i + 1` with `i < n` counts if the group has one
+  function and each of its calls passes `n` on in its place. Where another call changes
+  `n`, or two functions share the loop, the group is unsupported `recursion` and not
+  rejected, and so is one with a numeral that is below 0, needs more than 32 bits
+  or has another spelling than decimal digits, as `0xff`.
 - **Graphs.** Each call of a member records how the callee's first four
-  inputs relate to the caller's: smaller, equal or unknown. The graphs
+  inputs relate to the caller's: smaller, closer to a bound above, equal or unknown. The graphs
   are closed under composition, and every idempotent graph of a member
   back to itself must shrink one input on its diagonal. A call that
   swaps two inputs, as `f n m` in `| (succ m) (n : nat) -> f n m`,
