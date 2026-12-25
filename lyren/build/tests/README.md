@@ -117,8 +117,9 @@ and the reason. Put that line into [refused.txt](coda_tools/refused.txt) if the
 filter is right and only too large.
 
 On a Mac the same program goes further, see [coda_native.lyr](coda_native.lyr).
-It links what Coda made and compares each of these programs with the one of the
-boot: the output, the lines for the user and the status. First the filters take
+It links what Coda made and compares each of these programs with one that the
+binder and the process linker make of the same unit: the output, the lines for
+the user and the status. First the filters take
 the inputs of the table, then three of them work on the units of all filters.
 After that [draw.lyr](coda_tools/draw.lyr) writes units of S0, each from a seed. A
 unit has 24 programs, and each of them runs with seven inputs. They divide by
