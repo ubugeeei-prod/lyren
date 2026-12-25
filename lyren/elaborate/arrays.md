@@ -11,7 +11,9 @@ knows, as `4`, `size` or `2 * size + 1`. A literal checked against the type must
 checked against `t`. Without one they share the type of the first, which an
 [open numeral](rules.md) takes from another element or from a use: `[3, u8 4]`
 holds octets, and so does `[3, 4]` where `xs[0]` is an octet. Elements must
-copy, and no array is an element of another yet.
+copy, or be records or tuples that only move since they hold a text: `all[0].name` reads
+such an element in place, and `let e := all[0]` is unsupported. No array is an element
+of another yet.
 
 `xs[i]` reads an element in place, also through a `ref` or `mut` loan, and
 lends `xs` while the index runs. An element that is a loan itself is no loan

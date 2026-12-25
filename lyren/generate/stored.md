@@ -63,7 +63,16 @@ may be called again, and accepts it where none is written and one call follows, 
 `match some (| (n : u32) -> n + eat b) with | some f -> f 1 | none -> 0`. An option, a
 tuple and a record hold no other owner here either.
 
-A unit has at most 128 functions in places, or limit 14 ends it. A place takes four of
+A unit has at most 512 functions in places, or limit 14 ends it. A place takes four of
 the 57 words of names that limit 6 gives a function, and putting a function there four
-more, so a long table needs several functions that build it. The value programs are in
-[stored](../../tests/compiler/placement/stored.md).
+more, so a local literal of a table is short. A [constant
+table](arrays.md#constant-tables) that the unit declares takes no names:
+
+```lyren
+let passes : array pass 2 := [
+  pass (name := "inc", run := inc),
+  pass (name := "square", run := | (n : u32) -> n * n)
+]
+```
+
+The value programs are in [stored](../../tests/compiler/placement/stored.md).

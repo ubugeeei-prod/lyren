@@ -186,7 +186,7 @@ masks.lyr come these.
 6. [external.lyr](external.lyr) checks an external binding's metadata
    record, and [pairs.lyr](pairs.lyr) the import against the export of a
    symbol.
-7. [bounds.lyr](bounds.lyr) checks that elements copy and that an index is
+7. [bounds.lyr](bounds.lyr) checks what an array may hold and that an index is
    below the length, by its type or by a proof. It decides what becomes of a place
    without a proof.
 8. [spelling.lyr](spelling.lyr) spells the type of the declaration `target`.

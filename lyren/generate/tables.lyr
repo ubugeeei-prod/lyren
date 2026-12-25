@@ -120,7 +120,8 @@ let all_constant :=
       | false -> false
 
 // Whether to lower an expression writes nothing: a numeral, one after the name of its
-// type, a truth value, a text without holes and a tuple of these.
+// type, a truth value, a text without holes, a function of the unit, a clause, and a
+// tuple or a record of these. A clause here has no local around it, so it holds nothing.
 let constant_element :=
   | (g b : bytes) (node : u32) : bool -> match true with
     | _ when numeral_node b node           -> true
@@ -131,7 +132,10 @@ let constant_element :=
     | _ when node_kind b node = tree_name   -> match find_declared g b node with
       | 0 when true_word b node -> true
       | 0 -> false_word b node
-      | _ -> false
+      | _ -> declared_kind g (find_declared g b node - 1) = kind_function
+    | _ when node_kind b node = tree_clauses   -> true
+    | _ when 0 < whole_record g b node ->
+      fields_constant g b (given_field b node)
     | _ when node_kind b node = tree_apply  -> (
       let head  := first_child b node;
       let value := next_sibling b head;
@@ -142,6 +146,27 @@ let constant_element :=
         | _                                 -> numeral_node b (unwrapped b value)
     )
     | _                                     -> false
+
+// The record that a node constructs with a value for each field, as its declaration's
+// index plus one, or zero.
+let whole_record :=
+  | (g b : bytes) (node : u32) : u32 -> match node_kind b node = tree_apply with
+    | false -> 0
+    | true  -> match given_field b node with
+      | 0 -> 0
+      | _ -> applied_record g b node
+
+let given_field :=
+  | (b : bytes) (node : u32) : u32 ->
+    first_part b (next_sibling b (first_child b node))
+
+let fields_constant :=
+  | (g b : bytes) (given : u32) : bool -> match true with
+    | _ when given = 0 -> true
+    | _ when opposite (node_kind b given = tree_assignment) -> false
+    | _ when constant_element g b (unwrapped b (explicit_value b given)) ->
+      fields_constant g b (next_sibling b given)
+    | _ -> false
 
 // Find the type of the elements and give the table its place. What does not fit is left
 // to lower_array, which says why.
@@ -173,10 +198,14 @@ let found_element :=
       | _ when first = 0 -> 0
       | _ when typed = 0 -> type_word
       | _ when node_kind b (unwrapped b typed) = tree_tuple -> 0
-      | _ -> (
-        let (ty, _) := lower g b typed;
-        ty
-      )
+      | _ -> match whole_record g b (unwrapped b typed) with
+        | 0 -> (
+          let (ty, _) := lower g b typed;
+          match is_function ty with
+            | true  -> place_for g b ty (node_start b typed)
+            | false -> ty
+        )
+        | _ -> record_type g b (whole_record g b (unwrapped b typed) - 1)
   )
 
 let words_agree :=
@@ -186,18 +215,53 @@ let words_agree :=
       | true  -> words_agree g b (next_sibling b node) element
       | false -> false
 
-// A tuple agrees part by part.
+// A tuple agrees part by part and a record field by field.
 let constant_agrees :=
   | (g b : bytes) (node ty : u32) : bool -> (
     let inner := unwrapped b node;
-    match node_kind b inner = tree_tuple with
-      | true  -> parts_agree g b (first_child b inner) ty 0
-      | false -> (
+    match true with
+      | _ when is_stored ty -> 0 < constant_arm g b node ty
+      | _ when node_kind b inner = tree_tuple ->
+        parts_agree g b (first_child b inner) ty 0
+      | _ when 0 < whole_record g b inner -> match record_agrees g b inner ty with
+        | false -> false
+        | true  -> fields_agree g b (first_field g b ty) (given_field b inner) ty 0
+      | _ -> (
         let (found, _) := constant_words g b node ty;
         match generation_failed g with
           | true  -> false
           | false -> 0 < checked_type g b node found ty
       )
+  )
+
+let record_agrees :=
+  | (g b : bytes) (node ty : u32) : bool ->
+    record_type g b (whole_record g b node - 1) = ty
+
+let fields_agree :=
+  | (g b : bytes) (field given ty index : u32) : bool -> match true with
+    | _ when generation_failed g -> false
+    | _ when field = 0           -> given = 0
+    | _ when opposite (sets_field b field given) -> false
+    | _ when constant_agrees g b (explicit_value b given) (part_type g ty index) ->
+      fields_agree g b (next_sibling b field) (next_sibling b given) ty (index + 1)
+    | _ -> false
+
+// The number that a function has in a place of type ty, plus one, or zero for one that
+// holds something. The function does not know the place, so to lower it writes nothing.
+let constant_arm :=
+  | (g b : bytes) (node ty : u32) : u32 -> (
+    let at         := node_start b node;
+    let (found, _) := lower g b node;
+    let known      := match true with
+      | _ when generation_failed g          -> 0
+      | _ when opposite (is_function found) -> 0
+      | _                                   -> function_for g b found ty at;
+    match true with
+      | _ when generation_failed g   -> 0
+      | _ when known = 0             -> 0
+      | _ when 0 < words_of known    -> 0
+      | _ -> arm_number g b known (dispatcher g b ty 0 at) 0 at + 1
   )
 
 let parts_agree :=
@@ -319,9 +383,13 @@ let fill_elements :=
 let fill_constant :=
   | (g b : bytes) (index node ty place : u32) : u32 -> (
     let inner := unwrapped b node;
-    match node_kind b inner = tree_tuple with
-      | true  -> fill_parts g b index (first_child b inner) ty 0 place
-      | false -> (
+    match true with
+      | _ when is_stored ty -> fill_arm g b index node ty place
+      | _ when node_kind b inner = tree_tuple ->
+        fill_parts g b index (first_child b inner) ty 0 place
+      | _ when 0 < whole_record g b inner ->
+        fill_fields g b index (given_field b inner) ty 0 place
+      | _ -> (
         let (_, operand) := constant_words g b node ty;
         fill_words g b index operand place (place + words_of ty)
       )
@@ -334,6 +402,23 @@ let fill_parts :=
       let next := fill_constant g b index part (part_type g ty number) place;
       fill_parts g b index (next_sibling b part) ty (number + 1) next
     )
+
+let fill_fields :=
+  | (g b : bytes) (index given ty number place : u32) : u32 -> match given with
+    | 0 -> place
+    | _ -> (
+      let own  := part_type g ty number;
+      let next := fill_constant g b index (explicit_value b given) own place;
+      fill_fields g b index (next_sibling b given) ty (number + 1) next
+    )
+
+// The number of the function, then zeros, since it holds nothing.
+let fill_arm :=
+  | (g b : bytes) (index node ty place : u32) : u32 -> (
+    let number := constant_arm g b node ty - 1;
+    let next   := fill_words g b index (constant_operand number) place (place + 1);
+    fill_words g b index 0 next (place + words_of ty)
+  )
 
 let fill_words :=
   | (g b : bytes) (index operand place stop : u32) : u32 -> match place = stop with

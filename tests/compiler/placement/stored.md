@@ -26,13 +26,12 @@ evaluator say of them.
 | stored_short | Too few arguments for the function there. | unsupported input at the call |
 | stored_shown | main gives a function. | unsupported result at `main` |
 | stored_once | The function takes a captured box. | unsupported expression at the function |
-| stored_many | 129 functions in places. | limit 14 |
+| stored_many | 129 functions in places. | `value 8385` |
 | stored_other | A function of a text for an arrow from a number. | unsupported expression at the function |
 
 The checker rejects stored_other as a type error at the function, and accepts the
 others but five. It leaves the captures of stored_effects, stored_failure, stored_lent
-and stored_sum unsupported `generic`, and the fields of stored_record, whose type
-nothing says before the array ends, unsupported `expression`. The evaluator does not run
-stored_record either, so its value is worked out by hand: 4 + 1, times 3. For the rest
-that pass the evaluator gives the same values and drops. It gives 10 for stored_inside,
+and stored_sum unsupported `generic`, and `let last := passes[1]` of stored_record, which
+takes a record with a text out of the array, unsupported `expression`. For those that
+pass the evaluator gives the same values and drops. It gives 10 for stored_inside,
 32 for stored_short, 11 for stored_wide and 6 for stored_once.

@@ -168,7 +168,8 @@ let main :=
 ## Constant tables
 
 An array that a value of the unit holds is a table if each element is a numeral, one
-after its type as in `u8 7`, a truth value, a text without holes or a tuple of these:
+after its type as in `u8 7`, a truth value, a text without holes, a function of the unit,
+a clause, or a tuple or a record of these:
 
 ```lyren
 let primes : array u32 5 := [2, 3, 5, 7, 11]
@@ -183,6 +184,9 @@ time](../interpret/stages.md). [tables.lyr](tables.lyr) finds these.
 - **Once.** The program fills its tables before `main` runs, a line for eight words, and
   `primes[3]` is `block_word m 32 (3)`, one load. An array of the unit with any other
   element is still made where its name stands.
+- **Functions.** An element is the [number of the function](stored.md#value). A clause of
+  a unit's value has no local around it, so it holds nothing. A record gives each field
+  in the order of its declaration, or the array is made where its name stands.
 - **Loans.** The table lends its elements to an index, a range, `slice.len` and a
   `ref (array t n)`. A slice of it may go anywhere, since the table never ends.
 - **Place.** S0 has no data beside its instructions, so a table lies in the space for
