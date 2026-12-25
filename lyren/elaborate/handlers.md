@@ -28,6 +28,7 @@ unit gets wrong.
 | A clause that ends with `k`, with inputs of the handler as its state | Yes | Yes |
 | A clause that works on after `k`, as `k n + 1` | Yes | Yes |
 | An operation that never comes back, `stop : u32 -> a / stop` | Yes | Yes |
+| An [operation of the host](host.md), `(give_text _ _ k)`, but `give_turn` | Yes | Yes |
 | A clause that stores `k` or hands it on | No | No |
 | An entry with parameters, `get s` | No | No |
 | An operation with `async` | No | No |
@@ -37,7 +38,8 @@ unit gets wrong.
 
 - The inputs and the answer of an operation are plain data: numbers, truth values,
   texts, bytes, and products, options and records of them. No loan, no function and no
-  type parameter crosses to a handler yet.
+  type parameter crosses to a handler yet. Only an operation of the host answers with a
+  `result`.
 - The inputs that a handler keeps hold no loan.
 - A value that must be consumed is no input of a handler by clauses.
 - What a clause requests is known. A callback that may do anything, as one with the row
@@ -100,6 +102,19 @@ With an operation that never comes back, `ANSWERS` gives a result: `err` of what
 handler held and what was requested, or `ok` of what it gives without one. With several
 such operations the error is a result again, whose `ok` stands for the first of them.
 
+An operation of the host asks the host at once, as `TAKE_TIME ()` does, see
+[host.md](host.md#how-it-works). If a clause of the program names it, each declaration
+of it becomes a request with the word below, and the host answers where no handler
+does:
+
+```text
+let take_time : () -> (u32, u32) / clock :=
+  | () -> REQUEST[TAKE_TIME] ()
+```
+
+`left_open` of [requests.lyr](requests.lyr) takes `clock` out of a row only if the
+handler has a clause for each operation whose type names `clock`.
+
 | Part | Where |
 | --- | --- |
 | `REQUEST` or `LOST` in a declaration without a value, or a mark for one whose row does not name it | [operations.lyr](operations.lyr) |
@@ -161,6 +176,10 @@ The handler gives its block back at the end, also after a failure.
 The link owns what the inputs own. A clause cannot fail before it gives the next ones, so
 no exit finds a link without them. If the computation leaves the handler, a helper such
 as `close_u4` closes the link and drops its owners. At the end the inputs move out of it.
+
+The function of a request to the host has one more arm, for `0` in the place of the
+link: no handler is left, so it calls `host_time`. A program whose `main` may not ask
+the host has no such arm, since a handler answers there in any case.
 
 A request that never comes back leaves as a failure does, with the status 1:
 

@@ -1,0 +1,341 @@
+// EFF.HANDLE - chapter 28, handlers by clauses, rule 10: a clause names an operation of
+// the host. The host answers what no handler does, from the recorded run of a case.
+
+// A handler that answers the only operation of clock leaves nothing for the host, so
+// main has no row. The input of the handler is the time.
+let clock_answered := (
+  id := "EFF.HANDLE.106",
+  source := raw """
+    let take_time : () -> (u32, u32) / clock
+
+    let ticking : u32 -> (() -> a / (clock, e)) -> a / e :=
+      | n (take_time () k) -> k (n + 1) (n, 0)
+      | _ x                -> x
+
+    let main : () -> (u32, u32) :=
+      | () -> with (ticking 5) (
+        let (first, _)  := take_time ();
+        let (second, _) := take_time ();
+        (first, second)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(5, 6)",
+    native := pass,
+  ),
+)
+
+// With a clause for each operation of io the handler is the host of the computation.
+// What it writes comes back as a text.
+let io_answered := (
+  id := "EFF.HANDLE.107",
+  source := raw """
+    let argument : u32 -> option string / io
+
+    let give_text : u32 -> string -> result () u32 / io
+
+    let take_input : () -> result (option bytes) u32 / io
+
+    let give_bytes : u32 -> bytes -> result () u32 / io
+
+    let script : string -> (() -> a / (io, e)) -> (a, string) / e :=
+      | out (argument n k)       -> k out (match n with | 0 -> some "Ada" | _ -> none)
+      | out (take_input () k)    -> k out (ok none)
+      | out (give_bytes _ _ k)   -> k out (err 9)
+      | out (give_text _ text k) -> k "${out}${text}" (ok ())
+      | out x                    -> (x, out)
+
+    let greet : () -> u32 / io :=
+      | () -> (
+        let who := match argument 0 with
+          | some name -> name
+          | none      -> "nobody";
+        let _ := give_text 1 "hello ${who}";
+        match take_input () with
+          | ok none -> 7
+          | _       -> 8
+      )
+
+    let main : () -> (u32, string) :=
+      | () -> with (script "") (greet ())
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(7, \"hello Ada\")",
+    native := pass,
+  ),
+)
+
+// A handler with a clause for one operation of io answers that one. The row keeps io,
+// and the host answers the argument and what is outside of the handler.
+let text_answered := (
+  id := "EFF.HANDLE.108",
+  source := raw """
+    let argument : u32 -> option string / io
+
+    let give_text : u32 -> string -> result () u32 / io
+
+    let quiet : (() -> a / (io, e)) -> a / (io, e) :=
+      | (give_text _ _ k) -> k (ok ())
+      | x                 -> x
+
+    let said : string -> u32 / io :=
+      | text -> match give_text 1 text with
+        | ok _  -> 0
+        | err n -> n
+
+    let present : option string -> bool :=
+      | some _ -> true
+      | none   -> false
+
+    let main : () -> (u32, u32, bool) / io :=
+      | () -> (
+        let within := with quiet (said "in");
+        let beyond := said "out";
+        let given  := with quiet (present (argument 3));
+        (within, beyond, given)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    host := raw """
+      give_text 1 "out" = err 9
+      argument 3 = some "x"
+      """,
+    value := "(0, 9, true)",
+    native := pass,
+  ),
+)
+
+// A clause runs outside of its handler, so what it asks goes to the next handler and
+// then to the host.
+let text_passed_on := (
+  id := "EFF.HANDLE.109",
+  source := raw """
+    let give_text : u32 -> string -> result () u32 / io
+
+    let said : string -> u32 / io :=
+      | text -> match give_text 1 text with
+        | ok _  -> 0
+        | err n -> n
+
+    let loud : (() -> a / (io, e)) -> a / (io, e) :=
+      | (give_text n text k) -> k (give_text n "${text}!")
+      | x                    -> x
+
+    let main : () -> u32 / io :=
+      | () -> with loud (with loud (said "hi"))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    host := raw """
+      give_text 1 "hi!!" = ok ()
+      """,
+    value := "0",
+    native := pass,
+  ),
+)
+
+// An operation with a part of its inputs is a function like any other, and the handler
+// around the call answers it.
+let function_answered := (
+  id := "EFF.HANDLE.110",
+  source := raw """
+    let give_text : u32 -> string -> result () u32 / io
+
+    let numbered : (() -> a / (io, e)) -> a / (io, e) :=
+      | (give_text n _ k) -> k (err n)
+      | x                 -> x
+
+    let status : (string -> result () u32 / io) -> u32 / io :=
+      | f -> match f "a" with
+        | ok _  -> 0
+        | err n -> n
+
+    let main : () -> (u32, u32) / io :=
+      | () -> (with numbered (status (give_text 7)), status (give_text 8))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    host := raw """
+      give_text 8 "a" = ok ()
+      """,
+    value := "(7, 0)",
+    native := pass,
+  ),
+)
+
+// Two modules declare give_text. It is one operation of the host, so the clause of one
+// module answers what the other one asks.
+let modules_answered := (
+  id := "EFF.HANDLE.111",
+  source := raw """
+    let give_text : u32 -> string -> result () u32 / io
+
+    let {public} print : string -> u32 / io :=
+      | text -> match give_text 1 text with
+        | ok _  -> 0
+        | err n -> n
+
+    let env.module := env.demo.out
+
+    let env.demo.out.(print)
+
+    let give_text : u32 -> string -> result () u32 / io
+
+    let main : () -> u32 / io :=
+      | () -> with refused (print "a")
+
+    let refused : (() -> a / (io, e)) -> a / (io, e) :=
+      | (give_text _ _ k) -> k (err 5)
+      | x                 -> x
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "5",
+    native := pass,
+  ),
+)
+
+// copy_path has two effects, and each of them has more operations. So both stay in the
+// row.
+let copy_answered := (
+  id := "EFF.HANDLE.112",
+  source := raw """
+    let copy_path : string -> string -> result () u32 / fs.read, fs.write
+
+    let still : (() -> a / (fs.read, fs.write, e)) -> a / (fs.read, fs.write, e) :=
+      | (copy_path _ _ k) -> k (err 13)
+      | x                 -> x
+
+    let main : () -> u32 / fs.read, fs.write :=
+      | () -> with still (match copy_path "a" "b" with | ok _ -> 0 | err n -> n)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "13",
+    native := pass,
+  ),
+)
+
+// A handler that answers one operation of io claims that the computation asks the host
+// for nothing.
+let io_kept := (
+  id := "EFF.HANDLE.113",
+  source := raw """
+    let give_text : u32 -> string -> result () u32 / io
+
+    let quiet : (() -> a / (io, e)) -> a / e :=
+      | (give_text _ _ k) -> k (ok ())
+      | x                 -> x
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 3, text := ": (() -> a / ("),
+    message := "quiet answers only one operation of io, so its result still has io.",
+  ),
+)
+
+// The row of the computation does not name io, so only e could hide the request that
+// the clause answers.
+let io_unnamed := (
+  id := "EFF.HANDLE.114",
+  source := raw """
+    let give_text : u32 -> string -> result () u32 / io
+
+    let quiet : (() -> a / e) -> a / e :=
+      | (give_text _ _ k) -> k (ok ())
+      | x                 -> x
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 4, text := "| (give_text _"),
+    message := "The input of quiet does not name io, which give_text asks for.",
+  ),
+)
+
+// e may hold io, which quiet answers, and the caller of hush does not see that.
+let io_hidden := (
+  id := "EFF.HANDLE.115",
+  source := raw """
+    let give_text : u32 -> string -> result () u32 / io
+
+    let quiet : (() -> a / (io, e)) -> a / (io, e) :=
+      | (give_text _ _ k) -> k (ok ())
+      | x                 -> x
+
+    let hush : (() -> a / e) -> a / (io, e) :=
+      | c -> with quiet (c ())
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 8, text := "quiet (c ())"),
+    message := "e may hold io, which quiet answers here. Name io in the row of c.",
+  ),
+)
+
+// The host answers once, so a clause for one of its operations runs the rest on each
+// path.
+let text_unanswered := (
+  id := "EFF.HANDLE.116",
+  source := raw """
+    let give_text : u32 -> string -> result () u32 / io
+
+    let quiet : (() -> u32 / (io, e)) -> u32 / (io, e) :=
+      | (give_text _ _ k) -> 7
+      | x                 -> x
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 4, text := "7"),
+    message := "give_text comes back, so the clause has to use k.",
+  ),
+)

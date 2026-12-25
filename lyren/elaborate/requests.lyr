@@ -18,6 +18,7 @@ let request_word :=
       | 0 -> 0
       | _ when opposite (node_kind b call = tree_apply) -> 0
       | _ -> match word_code b (first_child b call) with
+        | 240 when known_operation b (first_child b (first_child b call)) -> 0
         | 240 -> word_request
         | 241 -> word_lost
         | _   -> 0
@@ -42,10 +43,18 @@ let operation_entry :=
 // The type of word_request below a declaration is the one that this writes. Its row
 // holds the entry of the operation and nothing else. What crosses to a handler and
 // back is plain data so far. Nobody makes the answer of an operation that never comes
-// back, see operations.lyr.
+// back, see operations.lyr. An operation of the host has the type of its word.
 let requested_type :=
   | (b e : bytes) (word : u32) : u32 -> (
     let name  := first_child b word;
+    let known := operation_type e (node_fact b name) (node_start b word);
+    match known with
+      | 0 -> own_request b e name
+      | _ -> known
+  )
+
+let own_request :=
+  | (b e : bytes) (name : u32) : u32 -> (
     let index := find_declaration b e name - 1;
     let entry := name_effects (operation_entry b e name);
     let ty    := declaration_type e index;
@@ -80,6 +89,70 @@ let refuse_clause :=
     | 245 -> reject_rule e rule_coverage  at
     | 246 -> reject_rule e rule_type      at
     | _   -> unsupported e missing_expression at
+
+// What a clause for this operation takes out of a row.
+let answered_effects :=
+  | (b e : bytes) (name : u32) : u32 -> (
+    let known := operation_type e (node_fact b name) (node_start b name);
+    match known with
+      | 0 -> name_effects (operation_entry b e name)
+      | _ -> last_effects e known
+  )
+
+// The row without what the operations from name on answer. An effect of the host has
+// several operations, and no row tells which of them a computation calls. So it goes
+// only if names has all of them.
+let left_open :=
+  | (b e : bytes) (names name word : u32) : u32 -> match name with
+    | 0 -> word
+    | _ -> (
+      let asked := names_of (answered_effects b e name);
+      let rest  := less_answered b e names asked word;
+      left_open b e names (next_sibling b name) rest
+    )
+
+let less_answered :=
+  | (b e : bytes) (names entries word : u32) : u32 -> match entries with
+    | 0 -> word
+    | _ -> (
+      let entry := first_name e entries;
+      let whole := match is_request entry with
+        | true  -> names_all b e names entry operation_first
+        | false -> true;
+      let less := match whole with
+        | true  -> entry_answered e word entry
+        | false -> word;
+      less_answered b e names (later_names e entries) less
+    )
+
+// Whether each operation of the host from code on that has the effect is among names.
+let names_all :=
+  | (b e : bytes) (names entry code : u32) : bool -> (
+    let known := operation_type e code nowhere;
+    let word  := match known with
+      | 0 -> 0
+      | _ -> last_effects e known;
+    let clear := match has_name e (names_of word) entry with
+      | true  -> names_code b names code
+      | false -> true;
+    match known with
+      | 0 -> true
+      | _ -> match clear with
+        | true  -> names_all b e names entry (code + 1)
+        | false -> false
+  )
+
+let has_names :=
+  | (e : bytes) (all some : u32) : bool -> match some with
+    | 0 -> true
+    | _ when has_name e all (first_name e some) -> has_names e all (later_names e some)
+    | _                                         -> false
+
+let names_code :=
+  | (b : bytes) (name code : u32) : bool -> match name with
+    | 0 -> false
+    | _ when node_fact b name = code -> true
+    | _                              -> names_code b (next_sibling b name) code
 
 // A letter beside an entry in the row of an input holds no such entry, rule 8 of
 // handlers by clauses. For
@@ -120,12 +193,16 @@ let leave_input :=
 let stand_beside :=
   | (e : bytes) (word : u32) : u32 -> match load_word e side_word with
     | 0 -> word
-    | _ when opposite (holds_entry e word)  -> word
-    | _ when opposite (holds_letter e word) -> word
+    | _ when opposite (names_asks e (names_of word)) -> word
+    | _ when opposite (holds_letter e word)          -> word
     | _ -> (
       let _ := pair_letters e (names_of word) (names_of word);
       word
     )
+
+// Whether a name is something that a handler answers.
+let names_asks :=
+  | (e : bytes) (names : u32) : bool -> tells e names effect_asks
 
 let pair_letters :=
   | (e : bytes) (names all : u32) : u32 -> match names with
@@ -145,8 +222,8 @@ let pair_entries :=
       let name  := first_name e names;
       let count := load_word e beside_count;
       let _     := match true with
-        | _ when opposite (is_operation name) -> 0
-        | _ when stands_apart e letter name 0 -> 0
+        | _ when opposite (told_effect name = effect_asks) -> 0
+        | _ when stands_apart e letter name 0              -> 0
         | _ when count = beside_limit -> unsupported e missing_effect_set nowhere
         | _ -> (
           let _ := store_word e (beside_rows + count * 8) letter;

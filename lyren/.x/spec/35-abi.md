@@ -101,7 +101,10 @@ literals.
    before code generation. Anywhere else it is an error, since the linker resolves a
    declaration and no value that a program computes.
 2. The inputs and the result need a place in the C signature of the target, and the
-   effects need to meet the failure policy.
+   effects need to meet the failure policy. An effect of the host is none of them: it
+   stands for requests, which a [handler](28-computation.md#handlers-by-clauses) may
+   answer, and a foreign function asks nobody. One that reads or writes by itself
+   names `unsafe`.
 3. Nobody checks the symbol against the signature. The word `foreign` is the explicit
    unsafe declaration: its author vouches that the symbol keeps the signature and the
    rules of memory. So all that a program trusts outside of itself stands behind one

@@ -36,6 +36,97 @@ let lower_asked :=
       )
   )
 
+// A request that no handler answers goes to the host. The answer lands where that of a
+// clause does. If main cannot ask the host, the handlers have answered everything.
+let emit_unanswered :=
+  | (g b : bytes) (operation code words : u32) : u32 -> match asks_beyond g b with
+    | false -> 0
+    | true  -> (
+      let ty    := declared_meaning g operation;
+      let count := words_of ty;
+      let _     := emit_text g "link with\n    | 0 -> (\n      let ";
+      let _     := emit_answer_names g count 0;
+      let _     := emit_text g " := ";
+      let _     := emit_text g (operation_function (asked_operation code));
+      let _     := emit_members g 1 (words + 1);
+      let _     := emit_text g ";\n      let _ := 0";
+      let _     := emit_answer_kept g (further_words ty) 0;
+      let _     := match ty = type_option with
+        | false -> emit_text g ";\n      (0, h0)"
+        | true  -> emit_text g ";\n      (h0, h1)";
+      emit_text g "\n    )\n    | _ -> match "
+    )
+
+let emit_answer_names :=
+  | (g : bytes) (count i : u32) : u32 -> match i = count with
+    | true  -> end_list g count
+    | false -> (
+      let _ := emit_comma g count i;
+      let _ := emit_byte    g 104;
+      let _ := emit_decimal g i;
+      emit_answer_names g count (i + 1)
+    )
+
+let emit_answer_kept :=
+  | (g : bytes) (count i : u32) : u32 -> match i = count with
+    | true  -> 0
+    | false -> (
+      let _ := emit_text    g " + keep m ";
+      let _ := emit_decimal g i;
+      let _ := emit_text    g " h";
+      let _ := emit_decimal g (i + 1);
+      emit_answer_kept g count (i + 1)
+    )
+
+// Whether main may ask the host. Its row says so, unless the signature is missing or
+// puts the row in another place.
+let asks_beyond :=
+  | (g b : bytes) : bool -> (
+    let found := find_main g b 0;
+    let after := match found with
+      | 0 -> 0
+      | _ -> sibling_of b (declared_name g (found - 1));
+    let arrow := match after with
+      | 0 -> 0
+      | _ when node_kind b after = tree_signature -> first_child b after
+      | _                                         -> 0;
+    let result := match arrow with
+      | 0 -> 0
+      | _ when opposite (node_kind b arrow = tree_infix) -> 0
+      | _ when node_detail b arrow = 10 -> next_sibling b (first_child b arrow)
+      | _                               -> 0;
+    match result with
+      | 0 -> true
+      | _ when node_with b result tree_infix 47 ->
+        names_beyond g b (row_entries b (next_sibling b (first_child b result)))
+      | _                                       -> groups_infix b result
+  )
+
+// Whether parentheses hold a type with a row.
+let groups_infix :=
+  | (b : bytes) (ty : u32) : bool -> match node_with b ty tree_group 40 with
+    | false -> false
+    | true  -> (
+      let inner := first_child b ty;
+      match inner with
+        | 0 -> false
+        | _ when node_with b inner tree_infix 47 -> true
+        | _                                      -> groups_infix b inner
+    )
+
+let names_beyond :=
+  | (g b : bytes) (entry : u32) : bool -> match entry with
+    | 0 -> false
+    | _ when 0 < inner_row g b entry -> true
+    | _ -> match host_effect_of b entry with
+      | host_none     -> names_beyond g b (next_sibling b entry)
+      | host_io       -> true
+      | host_fs_read  -> true
+      | host_fs_write -> true
+      | host_process  -> true
+      | host_clock    -> true
+      | host_random   -> true
+
 let lower_inputs :=
   | (g b : bytes) (input count : u32) : u32 -> match true with
     | _ when input = 0           -> count
@@ -111,14 +202,14 @@ let answer_type :=
     | op_save_bytes  -> outcome_type g type_unit   type_word lacking_instance at
     | op_copy_path   -> outcome_type g type_unit   type_word lacking_instance at
     | op_run_command -> (
-      let _     := keep_part g type_word lacking_instance at;
+      let _     := keep_part g type_word   lacking_instance at;
       let _     := keep_part g type_string lacking_instance at;
       let ended := close_product g 0 2 lacking_instance at;
       outcome_type g ended type_word lacking_instance at
     )
     // lower_turn reads it.
     | op_give_turn   -> 0
-    | op_none        -> 0
+    | op_none -> 0
 
 // The type of so many numbers in a row.
 let words_product :=

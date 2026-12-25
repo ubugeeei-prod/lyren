@@ -24,7 +24,8 @@
 //
 // The answer runs outside of its handler, so word 36 names the link around it until the
 // answer is there. The inputs of an operation and its answer are values that copy here.
-// An operation that never comes back is in leaving.lyr.
+// An operation that never comes back is in leaving.lyr. One of the host asks the host
+// where no link is left, see host.lyr.
 //
 // The link owns what the inputs of the handler own while c () runs. A clause takes them
 // and gives the ones for the next request. It cannot fail before that, so no exit finds
@@ -34,8 +35,33 @@
 // the rows and 1 once the program needs links. Each row has six words: the operation,
 // the call, the function that answers, where the words that it holds start in the link
 // and how many there are, and how many the inputs of the handler have, plus one, or
-// zero for a handler without inputs.
+// zero for a handler without inputs. An operation is the number of its declaration. One
+// of the host may have several, so its code from asked_base on stands for it.
 let link_inputs := 3
+
+let asked_base  := 65536
+
+let operation_key :=
+  | (g b : bytes) (operation : u32) : u32 -> (
+    let name := child_of b (operation_head g b operation);
+    match name with
+      | 0 -> operation
+      | _ when known_operation b name -> asked_base + node_fact b name
+      | _                             -> operation
+  )
+
+// The declaration of what a handler answers, counted from one, or zero.
+let find_asked :=
+  | (g b : bytes) (name : u32) : u32 -> match known_operation b name with
+    | false -> find_declared g b name
+    | true  -> find_known g b (asked_base + node_fact b name) 0
+
+let find_known :=
+  | (g b : bytes) (key index : u32) : u32 -> match index < unit_count g with
+    | false -> 0
+    | true  -> match operation_key g b index = key with
+      | true  -> index + 1
+      | false -> find_known g b key (index + 1)
 
 let answer_register :=
   | (g : bytes) (i : u32) : u32 -> load_word g (generate_answer_base + i * 4)
@@ -103,6 +129,11 @@ let lower_request :=
     let at    := node_start b node;
     let ty    := load_word g 112;
     let count := wait_copies g b first 0;
+    let _     := match known_operation b (first_child b (first_child b node)) with
+      | false -> 0
+      | true  -> match asks_beyond g b with
+        | true  -> store_word g generate_asks 1
+        | false -> 0;
     match true with
       | _ when generation_failed g     -> (0, 0)
       | _ when opposite (printable ty) -> failed_pair (lacking g lacking_result at)
@@ -220,7 +251,7 @@ let wait_functions :=
     | _ when prelude_code b asked = word_lost ->
       wait_functions g b (next_sibling b asked) clause call states before
     | _ -> (
-      let found   := find_declared g b asked;
+      let found   := find_asked g b asked;
       let reached := match found with
         | 0 -> 0
         | _ -> wait_function g b (found - 1) clause call states before;
@@ -253,7 +284,7 @@ let wait_function :=
         let _ := match true with
           | _ when generation_failed g -> 0
           | _ when gives_answer g b operation given states at ->
-            note_answer g operation call index place held inputs at
+            note_answer g (operation_key g b operation) call index place held inputs at
           | _ -> lacking g lacking_result at;
         let summary := declared_field g index 3;
         call_regions g summary (unwind_count g - held + 1) held 0
@@ -483,12 +514,17 @@ let emit_request :=
     let _     := emit_request_name g operation;
     let _     := emit_text         g " :=\n  | (m : bytes) (top link";
     let _     := emit_members g 1 (words + 1);
-    let _     := emit_text g " : u32) : (u32, u32) -> match link_call m link with";
-    let _     := emit_answers g b operation words 0;
-    let _     := emit_text         g "\n    | _ -> ";
-    let _     := emit_request_name g operation;
-    let _     := emit_text         g " m top (block_word m link 0)";
-    let _     := emit_members g 1 (words + 1);
+    let _     := emit_text g " : u32) : (u32, u32) -> match ";
+    let key   := operation_key g b operation;
+    let _     := match key < asked_base with
+      | true  -> 0
+      | false -> emit_unanswered g b operation (key - asked_base) words;
+    let _ := emit_text g "link_call m link with";
+    let _ := emit_answers g b key words 0;
+    let _ := emit_text         g "\n    | _ -> ";
+    let _ := emit_request_name g operation;
+    let _ := emit_text         g " m top (block_word m link 0)";
+    let _ := emit_members g 1 (words + 1);
     emit_byte g 10
   )
 
