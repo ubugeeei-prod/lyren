@@ -17,5 +17,5 @@ does not start with the digests.
 other modules have suites in the `.config.lyr` of their package, which
 `./x std_tests` runs.
 
-Run the suite alone as the [native replay](../native/README.md) describes, with
-the parts of row 53 of [suites.lyr](../suites.lyr).
+Run the suite alone as the [native replay](../native/README.md#run-one-suite)
+describes.

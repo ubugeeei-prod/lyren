@@ -57,11 +57,10 @@ Case 13 also checks all rows of the remaining-inputs example from
 ## Build and run on Linux
 
 Set `LOWER0` to the supplied executable path. Use these terminal commands
-from the repository root. Change `H` if the staged LRP2 files move.
+from the repository root.
 
 ```sh
 set -e
-H=lyren/build/native
 C=lyren/bootstrap/c0/core
 N=lyren/compiler/backends/native
 T=tests/compiler/typefacts
@@ -69,8 +68,7 @@ mkdir -p .work/typefacts
 D=$(mktemp -d .work/typefacts/run.XXXXXX)
 sed '/^[[:space:]]*\/\//d' "$C"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$N/process_entry.lyr" > "$D/bind.lyr"
 bash .x/join.sh "$N"/{process_table,linux_{x64,code,records,segments,threads,process}}.lyr | sed '/^[[:space:]]*\/\//d' > "$D/link.lyr"
-bash .x/join.sh "$N"/{process,host_process}.lyr "$H/host.lyr" tests/compiler/core.lyr \
-    "$T/cases.lyr" "$T/check.lyr" "$T/replay.lyr" > "$D/replay.lyr"
+bash .x/join.sh "$T/replay.lyr" > "$D/replay.lyr"
 ```
 
 Only the runner needs the process binder and linker. The host library's
@@ -108,8 +106,7 @@ SDK=$(/usr/bin/xcrun --sdk macosx --show-sdk-path)
     -lSystem -o "$D/c0" "$D/c0.o"
 
 { sed '/^[[:space:]]*\/\//d' "$C"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr; echo; cat lyren/compiler/types.lyr; } > "$D/types.lyr"
-bash .x/join.sh "$N"/{process,host_process}.lyr "$H/host.lyr" tests/compiler/core.lyr \
-    "$T/cases.lyr" "$T/check.lyr" "$T/probe.lyr" > "$D/probe.lyr"
+bash .x/join.sh "$T/probe.lyr" > "$D/probe.lyr"
 cat "$N/linux_x64.lyr" "$N/lower_entry.lyr" > "$D/lower0.lyr"
 
 for P in types probe bind link lower0; do

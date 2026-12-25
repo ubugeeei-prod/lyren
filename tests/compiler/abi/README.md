@@ -1,8 +1,8 @@
 # C boundary probes
 
-Suite 44 of the [native replay](../native/) runs [replay.lyr](replay.lyr),
-joined after [tools.lyr](tools.lyr), which holds the builders and the run
-helpers. It builds twelve programs from the [C profile modules](../../../lyren/compiler/backends/native/abi/README.md)
+Suite 44 of the [native replay](../native/) runs [replay.lyr](replay.lyr).
+[tools.lyr](tools.lyr) holds its builders and the run helpers. The suite builds
+twelve programs from the [C profile modules](../../../lyren/compiler/backends/native/abi/README.md)
 and the [Wasm boundary modules](../../../lyren/compiler/backends/wasm/abi/README.md),
 each compiled by the suite's C0 and run once with
 [abi.jsonl](../../../lyren/.x/tests/abi.jsonl) on stdin. The object
