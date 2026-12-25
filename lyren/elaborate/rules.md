@@ -113,9 +113,8 @@ have the rules for [guards and patterns](guards.md) and for
   local that the value took with it is not dropped, as `b` in
   `(let b := box 3; some b)`. So `(let x := e; r)` gives what
   `match e with | x -> r` does, a value of any type. A pattern takes the
-  value apart, see [below](#bindings-of-a-pattern). `let x := mut e;` is
-  unsupported for anything but an [array](arrays.md#writes) or a
-  [vector](vectors.md).
+  value apart, see [below](#bindings-of-a-pattern). `let x := mut e;` makes a
+  [mutable place](#mutable-places).
 - **Arithmetic.** Both operands of `+`, `-` and `*` have one integer
   type, any of `u8` to `u128`, `i8` to `i128` and the other widths, which
   the result has too, and it wraps at that width, as
@@ -593,6 +592,30 @@ have the rules for [guards and patterns](guards.md) and for
   ownership error if it is used again, see [loans.md](loans.md).
 
 What it asks of effects, handlers and failures stands in [effects.md](effects.md).
+
+## Mutable places
+
+`let x := mut e;` takes the value of `e` and makes `x` a place that may change, as
+[chapter 21](../.x/spec/21-resources.md) asks of every exclusive loan. `mut y` copies
+`y` or moves its owner, so an owned input `h` gets such a place by `let h := mut h;`.
+[places.lyr](places.lyr) asks the question for every way to such a loan: an argument
+of a `mut` input, `ptr.from_mut x`, a range `mut xs[a..b]`, and `xs[i] := e;`.
+
+- What a plain `let`, a declaration, an owned input or a name of a pattern binds is
+  never lent exclusively, an ownership error at that place. It holds for values that
+  copy too, since a copy made earlier or later could otherwise see the write.
+- What lies behind an exclusive loan may be lent on. A new value, such as the result
+  of a call, is a place of its own.
+- The value may be a number, a truth value, a text, a product, a record, a sum, an
+  option, a result, a cell, a box, an atomic cell, an owner of a nominal type, an
+  array or a vector. It may hold no loan, for a write could store another one there,
+  which nothing follows yet.
+- Unsupported are a place for a function, a future, a task, a provider or a value of a
+  type parameter, `mut p.x` and `mut xs[0]`, which could ask for a loan of the part,
+  an exclusive loan of a field, and `x := e`. `ptr.write` through `ptr.from_mut x`
+  changes a number or a truth value, and other types only pass the checker.
+
+`tests/soundness/ownership/place_*` shows each type with and without `mut`.
 
 ## Bindings of a pattern
 

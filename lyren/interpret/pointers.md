@@ -12,7 +12,7 @@ observe them.
 ```lyren
 let main :=
   | () -> (
-    let x := u32 42;
+    let x := mut (u32 42);
     let p := ptr.from_mut x;
     with unsafe (ptr.write p 7);
     x

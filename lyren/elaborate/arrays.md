@@ -42,7 +42,7 @@ packed record is unsupported. TYP.ARRAY shows each case, for
 ## Writes
 
 `xs[i] := e;` writes an element. `xs` is a local that `let xs := mut e;` bound
-to an array, for a call or a literal `e`, or an exclusive loan of an array or a
+to an array, or an exclusive loan of an array or a
 slice, such as an input `s : mut (slice u8 2)`. The index has the bound rule of
 a read, and `e` runs after it and has the type of the elements. The write comes
 last, as [chapter 10](../.x/spec/10-elaboration.md#binding-update-and-equality)
@@ -55,16 +55,12 @@ A write through a shared loan is a type error. An array that a plain `let` or a
 declaration bound is not written by name, an ownership error, since
 [chapter 02](../.x/spec/02-language.md) gives `mut` for a mutable place, and so
 is a write in a guard. An exclusive slice of such an array is the same error, also
-where a `mut` input or `simd.store` takes `xs[a..b]`, and one of an array that an
-input or a pattern owns is unsupported. No declaration of any type is lent
-exclusively. `mut h` of a plain local `h` that is no array and no vector is still
-accepted, though chapter 21 forbids it. Only `ptr.from_mut` can write through such a
-loan, and what an arm or a `let` tells about `h` ends with the loan.
+where a `mut` input or `simd.store` takes `xs[a..b]`. So is every exclusive loan of
+a place that no `mut` made, see [mutable places](rules.md#mutable-places).
 
 Writing to an owned input, a name of a pattern or what a clause value or a future
 captured is unsupported, and so are an element that is a loan or keeps storage of
-an arena, `xs[a..b] := e`, `xs[0][1] := e`, `r.xs[0] := e`, `x := e`, and
-`mut e` of a value that is no array or [vector](vectors.md).
+an arena, `xs[a..b] := e`, `xs[0][1] := e`, `r.xs[0] := e` and `x := e`.
 [TYP.ARRAY](../.x/tests/types/arrays/writes.lyr) shows each case.
 
 ## Storage in a frame

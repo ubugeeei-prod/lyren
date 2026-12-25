@@ -18,6 +18,7 @@ seeds are always the same, so the next run draws it again.
 ```lyren
 let work :=
   | (h0 : one) (h1 : mut two) (h2 : ref three) : u32 -> (
+    let h0 := mut h0;
     let h3 := view h1;
     let h4 := future (size h3);
     let h5 := | () -> h4.await + size h2;
@@ -31,7 +32,9 @@ the next name: a new owner, a loan of a name or of a loan, another name, an opti
 pair or a cell with an owner, a function, a partial application, a future, a match with
 two arms, an attempt that may fail, a sequence with an owner of its own, or a scope with
 a task. Each owner has a type of its own, so the line of the evaluator tells which one
-was destroyed. [functions.lyr](functions.lyr) has the functions that a program calls.
+was destroyed. An owner, or an option, a pair or a cell with one, stands in a mutable
+place, so a later step may lend it exclusively. [functions.lyr](functions.lyr) has the
+functions that a program calls.
 
 A step that breaks a rule goes away again three times out of four. Else the program ends
 with it. So accepted programs get long, and a refused one breaks its rule at the end.
