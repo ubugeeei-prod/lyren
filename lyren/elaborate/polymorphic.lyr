@@ -1,0 +1,312 @@
+// Types that take type parameters of their own, as that of the input f in
+// let use : ({a : type} -> a -> a) -> (u32, bool). See declarations.md,
+// Polymorphic inputs.
+//
+// The record of such a type holds the function type behind the binders and the
+// newest parameter that they make. It is the type of an input or an alias, and a
+// part of no other type, so no unknown stands for it.
+let type_polymorphic := 57
+
+// Binders in one type, which a walk over them nests.
+let polymorphic_binders := 16
+
+let writes_binders :=
+  | (b : bytes) (node : u32) : bool -> match node_with b node tree_infix 10 with
+    | true  -> braced b (first_child b node)
+    | false -> false
+
+let polymorphic :=
+  | (e : bytes) (ty : u32) : bool -> match resolve e ty with
+    | 0 -> false
+    | _ -> type_kind e (resolve e ty) = type_polymorphic
+
+// The type of an input, which alone may take type parameters of its own.
+let domain_type :=
+  | (b e : bytes) (written : u32) : u32 -> (
+    let node  := unwrapped b written;
+    let alias := polymorphic_alias b e node;
+    match true with
+      | _ when writes_binders b node -> polymorphic_type b e node
+      | _ when 0 < alias             -> alias
+      | _                            -> type_of_tree b e written
+  )
+
+// The type that a name such as poly in let poly := {a : type} -> a -> a stands
+// for, or zero for any other type.
+let polymorphic_alias :=
+  | (b e : bytes) (name : u32) : u32 -> (
+    let found := match node_kind b name = tree_name with
+      | false -> 0
+      | true  -> match find_local b e name with
+        | 0 -> find_declaration b e name
+        | _ -> 0;
+    match found with
+      | 0 -> 0
+      | _ -> (
+        let value := unwrapped b (declaration_value e (found - 1));
+        match writes_binders b value with
+          | true  -> check_declaration b e (found - 1)
+          | false -> 0
+      )
+  )
+
+// The binders hold in the function type behind them alone. A letter that this
+// introduces is one of the signature around it.
+let polymorphic_type :=
+  | (b e : bytes) (node : u32) : u32 -> (
+    let mark := binding_count e;
+    let (written, newest) := own_binders b e node;
+    let bound := binding_count e;
+    let body  := type_of_tree b e written;
+    let named := bound < binding_count e;
+    let _     := pop_bindings e mark;
+    let at    := node_start b node;
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when named              -> unsupported e missing_region at
+      | _ when opposite (type_kind e body = type_arrow) ->
+        unsupported e missing_generic at
+      | _ when binders_fit b e newest body polymorphic_binders ->
+        new_type e type_polymorphic body newest 0 at
+      | _ -> unsupported e missing_generic at
+  )
+
+// Bind the names in braces apart from the parameters in scope. Return what
+// stands behind them and the newest parameter.
+let own_binders :=
+  | (b e : bytes) (node : u32) : (u32, u32) -> (
+    let outer   := load_word e 120;
+    let opens   := load_word e 124;
+    let _       := store_word e 120 0;
+    let _       := store_word e 124 1;
+    let written := signature_binders b e node;
+    let newest  := load_word e 120;
+    let _       := store_word e 120 outer;
+    let _       := store_word e 124 opens;
+    (written, newest)
+  )
+
+// A use finds out what a parameter stands for from the function type, so that
+// has to name it. A level, and a name that is in scope already, are left to a
+// later rule.
+let binders_fit :=
+  | (b e : bytes) (parameter body left : u32) : bool -> (
+    let name := type_first e parameter;
+    match true with
+      | _ when parameter = 0 -> true
+      | _ when left = 0      -> false
+      | _ when parameter_sort e parameter = sort_level -> false
+      | _ when 0 < find_local b e name                 -> false
+      | _ when 0 < find_parameter b e name (load_word e 120) -> false
+      | _ when opposite (holds e body parameter)             -> false
+      | _ -> binders_fit b e (type_second e parameter) body (left - 1)
+  )
+
+// What the parameters stand for where such a type is opened: an unknown of this
+// use each, or a type that nothing is known of, as chapter 10 asks for an
+// argument. Its record is a parameter that no signature has, with any_type in
+// its third word.
+let opening := (
+  | opened_by_use
+  | opened_for_any
+)
+
+let any_type := 1
+
+// The function type of a polymorphic type, opened. The parameters keep in their
+// third word what they stand for, as those of a declaration do, see used_type.
+// A base that is no address says that all others stay, see opens_one.
+let opened_function :=
+  | (e : bytes) (t : u32) (way : opening) (at : u32) : u32 -> (
+    let end := load_word e 12;
+    let _   := next_walk e;
+    let _   := open_parameters e (type_second e t) way at;
+    instantiate e (type_first e t) (end - 3) at
+  )
+
+let opens_one :=
+  | (base : u32) : bool -> 0 < base % 4
+
+let open_parameters :=
+  | (e : bytes) (parameter : u32) (way : opening) (at : u32) : u32 ->
+    match parameter with
+      | 0 -> 0
+      | _ -> (
+        let made := match way with
+          | opened_by_use  -> new_type e (type_meta + owned_only) 0 0 0 at
+          | opened_for_any -> any_parameter e parameter at;
+        let _ := store_word e (parameter + 12) made;
+        open_parameters e (type_second e parameter) way at
+      )
+
+let any_parameter :=
+  | (e : bytes) (parameter at : u32) : u32 ->
+    new_type e (noted_word e parameter) (type_first e parameter) 0 any_type at
+
+// Whether a type is a parameter, or an application of one, that an opening made.
+let opened_for_all :=
+  | (e : bytes) (t : u32) : bool -> match type_kind e t with
+    | 42 -> type_effects e t = any_type
+    | 48 -> opened_for_all e (type_second e t)
+    | _  -> false
+
+// A local that takes type parameters gives each use a function type of its own.
+let opened_use :=
+  | (e : bytes) (ty at : u32) : u32 -> match polymorphic e ty with
+    | true  -> opened_function e (resolve e ty) opened_by_use at
+    | false -> ty
+
+let local_callee :=
+  | (e : bytes) (index at : u32) : u32 ->
+    opened_use e (renewed e (binding_type e index) at) at
+
+// The inner binders of a type that a use copies become new ones, so that the use
+// instantiates those of its declaration alone.
+let copied_polymorphic :=
+  | (e : bytes) (t base at : u32) : u32 -> match walk_into e at with
+    | false -> 0
+    | true  -> (
+      let newest := copied_parameters e (type_second e t) at;
+      let body   := instantiate e (type_first e t) base at;
+      ascend_by e 2 (new_type e type_polymorphic body newest 0 at)
+    )
+
+let copied_parameters :=
+  | (e : bytes) (parameter at : u32) : u32 -> match parameter with
+    | 0 -> 0
+    | _ -> (
+      let earlier := copied_parameters e (type_second e parameter) at;
+      let word    := noted_word e parameter;
+      let made    := new_type e word (type_first e parameter) earlier 0 at;
+      store_word e (parameter + 12) made
+    )
+
+// The second byte of an unknown that stands for no loan. The clause that a
+// polymorphic input gets may write no type, and then the stages after this one
+// let it take its argument, see takes_whole.
+let owned_only := 256
+
+let stays_owned :=
+  | (e : bytes) (unknown ty : u32) : bool -> match get (e, unknown + 1) with
+    | 0 -> true
+    | _ -> match type_kind e ty with
+      | 8  -> false
+      | 9  -> false
+      | 28 -> false
+      | 11 -> (
+        let _ := put (e, ty + 1, 1);
+        true
+      )
+      | _  -> true
+
+// An argument for a polymorphic input is checked for a type that nothing is known
+// of in the place of each parameter. None of them may get out, as into the type
+// of a local around the argument.
+let check_polymorphic :=
+  | (b e : bytes) (node target how : u32) : bool -> (
+    let at    := node_start b node;
+    let since := load_word e 12;
+    let body  := opened_function e target opened_for_any at;
+    match descend_by e 2 at with
+      | false -> false
+      | true  -> (
+        let fits := check_against b e node body how;
+        let _    := ascend_by e 2 0;
+        match fits with
+          | true  -> opposite (letter_escapes e since at)
+          | false -> false
+      )
+  )
+
+// Two such types agree if their function types do for the same unknown types in
+// the places of their parameters, whatever the names of those are.
+let unify_polymorphic :=
+  | (e : bytes) (left right : u32) : bool -> (
+    let since := load_word e 12;
+    match pair_parameters e (type_second e left) (type_second e right) with
+      | false -> false
+      | true  -> (
+        let _      := next_walk e;
+        let wanted := instantiate e (type_first e left) (since - 3) nowhere;
+        let _      := next_walk e;
+        let found  := instantiate e (type_first e right) (since - 3) nowhere;
+        match unify e wanted found with
+          | true  -> opposite (letter_escapes e since nowhere)
+          | false -> false
+      )
+  )
+
+// Whether two lists hold as many parameters, each of the sort of the one in its
+// place. No chapter says how {a : type} and {a : type 0} meet there.
+let pair_parameters :=
+  | (e : bytes) (left right : u32) : bool -> match left with
+    | 0                -> right = 0
+    | _ when right = 0 -> false
+    | _ -> (
+      let made  := any_parameter e left nowhere;
+      let _     := store_word e (left  + 12) made;
+      let _     := store_word e (right + 12) made;
+      let sort  := parameter_sort e left;
+      let other := parameter_sort e right;
+      match true with
+        | _ when sort = other ->
+          pair_parameters e (type_second e left) (type_second e right)
+        | _ when sort = sort_constructor  -> false
+        | _ when other = sort_constructor -> false
+        | _                               -> 0 < unsupported e missing_generic nowhere
+    )
+
+// What a walk over a type seeks besides an unknown, whose address holds asks for:
+// one more than an address stands for the parameters that openings made from
+// there on, and two more for the unknown at the address or any polymorphic type.
+let finds :=
+  | (e : bytes) (t aim : u32) : bool -> match aim % 4 with
+    | 0 -> t = aim
+    | 1 -> match type_kind e t = type_parameter with
+      | false -> false
+      | true  -> match type_effects e t = any_type with
+        | true  -> aim < t + 2
+        | false -> false
+    | _ -> match t = aim - 2 with
+      | true  -> true
+      | false -> type_kind e t = type_polymorphic
+
+// Whether a parameter that an opening made since the type table ended at since
+// is in a type from before. Records change in an unknown that is solved and in
+// the effects of a function, and what they hold since then is new too. So may be
+// the payload that a call found for its effects.
+let letter_escapes :=
+  | (e : bytes) (since at : u32) : bool -> (
+    let records := (since - elaborate_type_base) / 1024;
+    match elaborate_steps e (records + 1) at with
+      | false -> false
+      | true  -> match record_escapes e elaborate_type_base since with
+        | true  -> true
+        | false -> row_escapes e elaborate_solution_base since
+  )
+
+let record_escapes :=
+  | (e : bytes) (t since : u32) : bool -> match t < since with
+    | false -> false
+    | true  -> (
+      let held := match type_kind e t with
+        | 11 -> type_first e t
+        | 10 -> payload_of (type_effects e t)
+        | 14 -> payload_of (type_effects e t)
+        | _  -> 0;
+      match newly_held e held since with
+        | true  -> true
+        | false -> record_escapes e (t + 16) since
+    )
+
+let row_escapes :=
+  | (e : bytes) (row since : u32) : bool -> match row < load_word e 60 with
+    | false -> false
+    | true  -> match newly_held e (payload_of (load_word e (row + 4))) since with
+      | true  -> true
+      | false -> row_escapes e (row + 8) since
+
+let newly_held :=
+  | (e : bytes) (ty since : u32) : bool -> match ty < since with
+    | true  -> false
+    | false -> holds e ty (since + 1)

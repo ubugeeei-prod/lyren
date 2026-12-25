@@ -1,7 +1,8 @@
 # Rules of declarations in the next-dialect checker
 
 What the [checker](README.md) asks of signatures, the inputs of clauses,
-type parameters, also of a [higher kind](#higher-kinds), sums, records and
+type parameters, also of a [higher kind](#higher-kinds), inputs that take
+[type parameters of their own](#polymorphic-inputs), sums, records and
 overload sets. The [other rules](rules.md) hold inside them.
 
 - **Signatures.** A written signature is the type every use sees. The
@@ -359,9 +360,65 @@ let lift : {f : type -> type} -> ((a -> b) -> f a -> f b) -> (a -> b) -> f a -> 
   types. A unit may declare a function with a constructor or with names in
   braces, and only a use of it is unsupported there.
 - **Unsupported.** Other sorts, as `type -> type -> type` and
-  `(type -> type) -> type`, a sum or a record with such a parameter, and a
-  function with parameters of its own as an input or a field, since that is a
-  higher rank. A dictionary holds its operations at the types where the
+  `(type -> type) -> type`, and a sum or a record with such a parameter. A
+  dictionary holds its operations at the types where the
   function uses them, each as an input of its own, as `map` in `lift`, in a
   product or in a record, see
   [INF.KIND.034 and 035](../.x/tests/inference/constructors/functions.lyr).
+
+## Polymorphic inputs
+
+An input may be a function that works for every type, so the body can use it at
+several. Its type has binders in parentheses, or a name that stands for it:
+
+```lyren
+let poly := {a : type} -> a -> a
+
+let use : poly -> (u32, bool) :=
+  | f -> (f (u32 7), f true)
+
+let main :=
+  | () -> use (| x -> x)
+```
+
+- **The type.** Binders in braces before a function type make a polymorphic
+  one. It is the type of an input, as `(({a : type} -> a -> a) -> b) -> b` nests
+  them, or of an alias such as `poly`. As any other type, such as a result, a
+  part of an `option` or the type of a declaration, it is unsupported `type`,
+  or `generic` where an alias names it. The function type has to name each parameter, since a use could
+  not tell it otherwise. It may name letters of the signature around it too,
+  as `b` in `({a : type} -> a -> b) -> b`, and those are one type for all uses.
+- **A use** of the input gives each parameter an unknown of its own, as a use of
+  a declared function does. Two uses are apart, but a local such as `let g := f`
+  is one use.
+- **An argument** has to work for a type that nothing is known of, as
+  [chapter 10](../.x/spec/10-elaboration.md#check-a-known-domain) asks. That is a
+  clause value, a declared function with type parameters, or another polymorphic
+  input, where the names of the parameters do not count. A function on `u32`
+  alone is a type error. So is one that lets the unknown type out, into the
+  result of the call, the payload of a failure or a cell around the argument.
+- **Clause values** write no type for such an input, since no name stands for
+  it. `| x -> x` takes its argument. An input of a type such as `ref a`, which
+  lends, needs a declared function that says so.
+- **No loan for a parameter.** The stages after this one learn from the written
+  type of an input whether it lends, and a clause value writes none here. So a
+  use at a loan or a slice is unsupported `region`. An `option` of a loan is
+  fine, since an input of that type takes it.
+- **One level.** A type with a polymorphic input lives above the types that
+  `{a : type 0}` ranges over. No unknown stands for one: `id use` is
+  unsupported `generic`, and never a type error.
+- **Representation.** The record of a polymorphic type, kind 57, holds the
+  function type and the newest of its parameters. To open one, each parameter
+  gets an unknown or, for an argument, a parameter that no signature has, and
+  the function type is copied around it. After an argument the checker looks
+  through all records and payloads from before it for such a parameter, which
+  costs a step for each 1,024 records.
+- **Other stages.** The [reference evaluator](../interpret/) reads no type and
+  runs such a program as any other. The [generator](../generate/) says that an
+  input of such a type is unsupported.
+- **Unsupported.** A level or an effect as a parameter, more than 16
+  parameters, a name that the signature has already, a named region, and the
+  type of an input that only its uses tell, as in `| f -> (f true, use f)`. So
+  is a function that takes a polymorphic input over `type` where one over
+  `type 0` is asked for, or the other way round, since this checker compares no
+  levels.

@@ -78,6 +78,8 @@ inferred, since another type may fit.
   value which none of the places above receives, or that is called with some of its
   arguments. After that a function that runs once is unsupported `generic` as the
   argument.
+- The uses of a [polymorphic input](declarations.md#polymorphic-inputs) are not
+  counted, so there a function that runs once is unsupported `generic` as well.
 - A function that a call gives counts as holding all that the call was given, also
   an owner that the body dropped. So it may be rejected where it could run again.
 - A function that calls itself and gives a function that runs once is unsupported

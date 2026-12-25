@@ -124,7 +124,7 @@ cat "$s/arena.lyr" \
   "$e"/{candidates,literals,scope,flow,loan_types,loans,uses,parts}.lyr \
   "$e"/{passing,stores,payloads,ownership,effects,expressions}.lyr \
   "$e"/{operators,exact,bits,division,lanes,conversions,arrays,slices}.lyr \
-  "$e"/{guards,forms,kinds,arguments,binders,declarations,records,sums,variants}.lyr \
+  "$e"/{guards,forms,kinds,polymorphic,arguments,binders,declarations,records,sums,variants}.lyr \
   "$e"/{results,products,futures,tasks,atomics,vectors,regions}.lyr \
   "$e"/{storage,writes,arenas,owners,raises,constants,main}.lyr > "$in/check.lyr"
 "$work/trim" < "$in/check.lyr" > "$in/check-trimmed.lyr"
