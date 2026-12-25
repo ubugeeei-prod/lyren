@@ -1,15 +1,63 @@
-// S0 stays the default dialect. Only --next before the file selects the
-// next dialect, and a further argument fails instead of being ignored.
+// S0 stays the default dialect. Only --next right behind fmt selects the next
+// one, and a further argument fails instead of being ignored.
 let fmt_command :=
   | (path : u32) : u32 -> match matches path "--next" with
-    | false -> fmt_file "fmt" path (option 3)
-    | true  -> fmt_file "fmt_next" (option 3) (option 4)
+    | false -> format_command "fmt" 2
+    | true  -> format_command "fmt_next" 3
 
-let fmt_file :=
-  | (formatter : bytes) (path extra : u32) : u32 -> (
-    let one_file := match path with
-      | 0 -> false
-      | _ -> extra = 0;
-    let _ := ensure one_file "Expected lyren fmt [--next] FILE.";
-    out (execute (formatter, source_file path))
+let format_usage := "Expected lyren fmt [--next] [--write|--check] FILE."
+
+// One file goes to stdout as it would be laid out. Behind --write and --check
+// stands any number of files.
+let format_command :=
+  | (formatter : bytes) (at : u32) : u32 -> (
+    let first := option at;
+    let files := at + 1;
+    match first with
+      | 0 -> ensure false format_usage
+      | _ when matches first "--write" -> format_files formatter rewrites files
+      | _ when matches first "--check" -> format_files formatter compares files
+      | _ -> (
+        let _ := ensure (option files = 0) format_usage;
+        out (invoke_image (tool formatter) (source_file first) first 0)
+      )
+  )
+
+// What happens to a file with another layout: it gets the new one, or the
+// command fails in the end. Both print its path on a line of stdout.
+let format_mode := (
+  | rewrites
+  | compares
+)
+
+let format_files :=
+  | (formatter : bytes) (mode : format_mode) (first : u32) : u32 -> (
+    let _     := ensure (0 < option first) format_usage;
+    let moved := format_from formatter mode first 0;
+    match mode with
+      | rewrites -> 0
+      | compares -> match moved with
+        | 0 -> 0
+        | _ -> process_exit 1
+  )
+
+// The files from argument i on, and how many of them have another layout.
+let format_from :=
+  | (formatter : bytes) (mode : format_mode) (i moved : u32) : u32 -> (
+    let path := option i;
+    match path with
+      | 0 -> moved
+      | _ -> (
+        let source := source_file path;
+        let laid   := invoke_image (tool formatter) source path 0;
+        match same source laid with
+          | true  -> format_from formatter mode (i + 1) moved
+          | false -> (
+            let _ := out (append path (lf 0));
+            let _ := match mode with
+              | rewrites -> write_file path laid
+              | compares -> 0;
+            format_from formatter mode (i + 1) (moved + 1)
+          )
+      )
   )

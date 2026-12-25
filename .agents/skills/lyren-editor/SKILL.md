@@ -21,7 +21,8 @@ cmp "$work/once.lyr" tests/compiler/fmt/sample.out
 cmp "$work/once.lyr" "$work/twice.lyr"
 ```
 
-- Default fmt is S0. Put --next before the path. Never redirect onto the
+- Default fmt is S0. Put --next before the path. `fmt --write FILE...` lays
+  files out in place, `fmt --check FILE...` names those that would change. Never redirect onto the
   input. For broken trees check preservation and unaffected siblings.
 - LSP Content-Length counts UTF-8 bytes. Positions use zero-based UTF-16
   code units. Test ASCII, a supplementary scalar, a combining mark and CRLF.
