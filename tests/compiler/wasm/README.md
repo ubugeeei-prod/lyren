@@ -136,12 +136,9 @@ of their single-function lowering. Both modules of every execution case
 also pass the static reader, which knows where a slot helper or frame
 step starts.
 
-The engine is the C0 unit [engine_state.lyr](engine_state.lyr),
-[engine_run.lyr](engine_run.lyr), [engine_wide.lyr](engine_wide.lyr),
-[engine_calls.lyr](engine_calls.lyr), [engine_module.lyr](engine_module.lyr)
-and [engine_entry.lyr](engine_entry.lyr) joined with LF. It shares no code
-with the emitters and knows nothing about B0 or Coda. It decodes MVP
-modules with i32 and i64 code, one table, one memory, mutable globals and
+The engine is [engine.lyr](engine/engine.lyr) with the modules beside it. It
+shares no code with the emitters and knows nothing about B0 or Coda. It decodes
+MVP modules with i32 and i64 code, one table, one memory, mutable globals and
 the env or WASI Preview 1 byte imports, then calls the `run` or `_start`
 export. Beyond the MVP it knows functions with several results and
 `return_call`. Decoding checks every body before
@@ -205,7 +202,7 @@ bash .x/join.sh "$W/wasi1.lyr" > "$D/wasi1.lyr"
 cat lyren/build/plan.lyr > "$D/plan.lyr"
 sed '/^[[:space:]]*\/\//d' "$C"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$N/process_entry.lyr" > "$D/bind.lyr"
 bash .x/join.sh "$N"/{process_table,linux_{x64,code,records,segments,threads,process}}.lyr | sed '/^[[:space:]]*\/\//d' > "$D/link.lyr"
-for f in state run wide calls module entry; do cat "$T/engine_$f.lyr"; echo; done > "$D/engine.lyr"
+bash .x/join.sh "$T/engine/engine.lyr" > "$D/engine.lyr"
 ```
 
 Run this build command sequence for each of `probe`, `wasm1`, `wasi1`,

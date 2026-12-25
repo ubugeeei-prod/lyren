@@ -1,0 +1,76 @@
+// The memory of the guest.
+let env.package.compiler.wasm.engine.layout
+let env.package.compiler.wasm.engine.state
+let env.package.compiler.wasm.engine.state.(half_at, set_half, set_word, stop, word_at)
+
+let {super} load :=
+  | (vm : bytes) (address width : u32) : u32 -> match width with
+    | 1 -> byte_at vm address
+    | 2 -> byte_at vm address + byte_at vm (address + 1) * 256
+    | _ -> load vm address 2 + load vm (address + 2) 2 * 65536
+
+let {super} byte_at :=
+  | (vm : bytes) (address : u32) : u32 -> (
+    let chunk := half_at vm (chunk_entry address);
+    match chunk with
+      | 0 -> 0
+      | _ -> get (vm, pool_offset vm chunk address)
+  )
+
+// Guest memory: 4 KiB chunks from the pool, assigned by the first store
+// to each chunk. Bytes that were never stored read as zero.
+let chunk_entry :=
+  | (address : u32) : u32 -> layout.directory_at + address / 4096 * 4
+
+let pool_offset :=
+  | (vm : bytes) (chunk address : u32) : u32 ->
+    word_at vm layout.pool + ((chunk - 1) * 4096 + address % 4096)
+
+let {super} store :=
+  | (vm : bytes) (address value width : u32) : u32 -> match width with
+    | 0 -> 0
+    | _ -> (
+      let _ := store_byte vm address (value % 256);
+      store vm (address + 1) (value / 256) (width - 1)
+    )
+
+let {super} store_byte :=
+  | (vm : bytes) (address value : u32) : u32 -> (
+    let present := half_at vm (chunk_entry address);
+    let chunk   := match present with
+      | 0 -> new_chunk vm address
+      | _ -> present;
+    match chunk with
+      | 0 -> 0
+      | _ -> put (vm, pool_offset vm chunk address, value)
+  )
+
+let new_chunk :=
+  | (vm : bytes) (address : u32) : u32 -> (
+    let used := word_at vm layout.chunks;
+    match word_at vm layout.pool_chunks - used with
+      | 0 -> stop vm state.limit
+      | _ -> (
+        let _ := set_word vm layout.chunks (used + 1);
+        set_half vm (chunk_entry address) (used + 1)
+      )
+  )
+
+// Where bytes lie that the guest asks for: past the end of the memory, or
+// inside it from an address on.
+let {super} span := (
+  | outside
+  | inside u32
+)
+
+// The width bytes from base plus offset. Check the sum before it can wrap.
+let {super} span_at :=
+  | (vm : bytes) (base offset width : u32) : span -> (
+    let limit   := word_at vm layout.pages * 65536;
+    let address := base + offset;
+    match address with
+      | _ when address < base          -> outside
+      | _ when limit < width           -> outside
+      | _ when limit - width < address -> outside
+      | _                              -> inside address
+  )

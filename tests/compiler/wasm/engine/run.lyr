@@ -1,10 +1,27 @@
+// Running the instructions of a function body.
+let env.package.compiler.wasm.engine.calls
+let env.package.compiler.wasm.engine.layout
+let env.package.compiler.wasm.engine.leb
+let env.package.compiler.wasm.engine.memory
+let env.package.compiler.wasm.engine.memory.(inside, outside)
+let env.package.compiler.wasm.engine.stack
+let env.package.compiler.wasm.engine.stack.(no_operands, operands_at)
+let env.package.compiler.wasm.engine.state
+let env.package.compiler.wasm.engine.state.(half_at, word_at, set_half, set_word)
+let env.package.compiler.wasm.engine.state.(invalid, stop, stopped, trap, flag, negate)
+let env.package.compiler.wasm.engine.wide
+
+// Below the engine's own native budget of five billion B0 instructions,
+// at about 20,000 per Wasm instruction.
+let step_budget := 200000
+
 // Run until a stop or the budget. A stop before the first step runs
 // nothing.
-let execute :=
+let {super} execute :=
   | (vm : bytes) (at steps : u32) : u32 -> match true with
-    | _ when 0 < get (vm, r_stop) -> steps
-    | _ when steps = step_budget  -> (let _ := stop vm outcome_limit; steps)
-    | _                           -> execute vm (step vm at) (steps + 1)
+    | _ when 0 < get (vm, layout.stop) -> steps
+    | _ when steps = step_budget       -> (let _ := stop vm state.limit; steps)
+    | _                                -> execute vm (step vm at) (steps + 1)
 
 // Decode and execute one instruction. Decoding admitted only opcodes
 // that these ranges handle. Return the next position.
@@ -30,11 +47,11 @@ let control :=
     | 4  -> enter_if vm at
     | 11 -> leave_block vm at
     | 12 -> branch_by_index vm at 1
-    | 13 -> branch_by_index vm at (pop32 vm)
-    | 15 -> return_call vm
-    | 16 -> call_direct vm at
-    | 18 -> call_tail   vm at
-    | _  -> call_table  vm at
+    | 13 -> branch_by_index vm at (stack.pop32 vm)
+    | 15 -> calls.return_call vm
+    | 16 -> calls.direct   vm at
+    | 18 -> calls.tail     vm at
+    | _  -> calls.indirect vm at
 
 // Decoding admits only the empty block type, so a body starts after it.
 let enter_block :=
@@ -45,26 +62,26 @@ let enter_block :=
 
 let push_control :=
   | (vm : bytes) (kind start : u32) : u32 -> (
-    let count := half_at vm r_controls;
+    let count := half_at vm layout.controls;
     match count with
-      | 1024 -> stop vm outcome_limit
+      | 1024 -> stop vm state.limit
       | _    -> (
         let at := control_at count;
         let _  := put (vm, at, kind);
         let _  := set_word vm (at + 4) start;
-        let _  := set_half vm (at + 8) (half_at vm r_values);
-        set_half vm r_controls (count + 1)
+        let _  := set_half vm (at + 8) (half_at vm layout.values);
+        set_half vm layout.controls (count + 1)
       )
   )
 
 // A control entry is its kind, the start of its body and the value count
 // at entry. Kinds: 0 block, 1 loop, 2 if.
 let control_at :=
-  | (index : u32) : u32 -> controls_at + index * 12
+  | (index : u32) : u32 -> layout.controls_at + index * 12
 
 // A false condition continues past the end. Decoding refuses else.
 let enter_if :=
-  | (vm : bytes) (at : u32) : u32 -> match pop32 vm with
+  | (vm : bytes) (at : u32) : u32 -> match stack.pop32 vm with
     | 0 -> block_end vm (at + 1) 0 + 1
     | _ -> enter_block vm 2 at
 
@@ -79,7 +96,7 @@ let block_end :=
         | _ -> block_end vm (at + 1) (depth - 1)
       | _ when op - 2 < 3 -> block_end vm (at + 2) (depth + 1)
       | _ -> (
-        let next := after_immediates vm op (at + 1) (word_at vm r_body_end);
+        let next := after_immediates vm op (at + 1) (word_at vm layout.body_end);
         block_end vm next depth
       )
   )
@@ -87,44 +104,44 @@ let block_end :=
 // The position after an instruction's immediates, or a fault for every
 // opcode the engine cannot execute. Decoding uses it to check bodies, so
 // a scan at run time never misreads an immediate.
-let after_immediates :=
+let {super} after_immediates :=
   | (vm : bytes) (op at limit : u32) : u32 -> match true with
     | _ when op < 2  -> at
-    | _ when op < 5  -> match code_byte vm at limit with
+    | _ when op < 5  -> match leb.byte_at vm at limit with
       | 64 -> at + 1
       | _  -> invalid vm
     | _ when op < 11 -> invalid vm
     | _ when op = 11 -> at
-    | _ when op < 14 -> (let (_, next) := uleb vm at limit 0 1; next)
+    | _ when op < 14 -> (let (_, next) := leb.unsigned vm at limit 0 1; next)
     | _ when op = 14 -> invalid vm
     | _ when op = 15 -> at
-    | _ when op = 16 -> (let (_, next) := uleb vm at limit 0 1; next)
-    | _ when op = 18 -> (let (_, next) := uleb vm at limit 0 1; next)
+    | _ when op = 16 -> (let (_, next) := leb.unsigned vm at limit 0 1; next)
+    | _ when op = 18 -> (let (_, next) := leb.unsigned vm at limit 0 1; next)
     | _ when op = 17 -> (
-      let (_, next) := uleb vm at limit 0 1;
-      match code_byte vm next limit with
+      let (_, next) := leb.unsigned vm at limit 0 1;
+      match leb.byte_at vm next limit with
         | 0 -> next + 1
         | _ -> invalid vm
     )
     | _ when op < 26 -> invalid vm
     | _ when op < 28 -> at
     | _ when op < 32 -> invalid vm
-    | _ when op < 37 -> (let (_, next) := uleb vm at limit 0 1; next)
+    | _ when op < 37 -> (let (_, next) := leb.unsigned vm at limit 0 1; next)
     | _              -> numeric_immediates vm op at limit
 
 let numeric_immediates :=
   | (vm : bytes) (op at limit : u32) : u32 -> match true with
     | _ when memory_opcode op -> (
-      let (_, after_align) := uleb vm at limit 0 1;
-      let (_, next) := uleb vm after_align limit 0 1;
+      let (_, after_align) := leb.unsigned vm at limit 0 1;
+      let (_, next) := leb.unsigned vm after_align limit 0 1;
       next
     )
-    | _ when op = 65 -> (let (_, next) := sleb vm at limit 0 1; next)
-    | _ when op = 66 -> (let (_, _, next) := sleb64 vm at limit 0 0 0; next)
+    | _ when op = 65 -> (let (_, next) := leb.signed vm at limit 0 1; next)
+    | _ when op = 66 -> (let (_, _, next) := leb.signed64 vm at limit 0 0 0; next)
     | _ when supported_numeric op -> at
     | _                           -> invalid vm
 
-let memory_opcode :=
+let {super} memory_opcode :=
   | (op : u32) : bool -> match op with
     | 40 -> true
     | 45 -> true
@@ -145,26 +162,26 @@ let supported_numeric :=
 
 let leave_block :=
   | (vm : bytes) (at : u32) : u32 -> (
-    let open := half_at vm r_controls;
-    match open - half_at vm r_control_base with
-      | 0 -> return_call vm
+    let open := half_at vm layout.controls;
+    match open - half_at vm layout.control_base with
+      | 0 -> calls.return_call vm
       | _ -> (let _ := close_control vm (open - 1); at)
   )
 
 // Leaving a block requires the value count it was entered with.
 let close_control :=
   | (vm : bytes) (index : u32) : u32 -> (
-    let _ := match half_at vm (control_at index + 8) - half_at vm r_values with
+    let _ := match half_at vm (control_at index + 8) - half_at vm layout.values with
       | 0 -> 0
       | _ -> invalid vm;
-    set_half vm r_controls index
+    set_half vm layout.controls index
   )
 
 // br has a condition that always holds. A condition of zero goes on with
 // the next instruction.
 let branch_by_index :=
   | (vm : bytes) (at condition : u32) : u32 -> (
-    let (depth, next) := immediate vm at 0 1;
+    let (depth, next) := leb.immediate vm at 0 1;
     match condition with
       | _ when stopped vm -> 0
       | 0                 -> next
@@ -175,11 +192,11 @@ let branch_by_index :=
 // returns like the final end.
 let branch :=
   | (vm : bytes) (depth : u32) : u32 -> (
-    let open := half_at vm r_controls - half_at vm r_control_base;
+    let open := half_at vm layout.controls - half_at vm layout.control_base;
     match true with
-      | _ when depth = open -> return_call vm
+      | _ when depth = open -> calls.return_call vm
       | _ when open < depth -> invalid vm
-      | _                   -> jump_to_label vm (half_at vm r_controls - (depth + 1))
+      | _ -> jump_to_label vm (half_at vm layout.controls - (depth + 1))
   )
 
 // A branch drops the values above its label. A loop label stays open and
@@ -188,12 +205,12 @@ let jump_to_label :=
   | (vm : bytes) (index : u32) : u32 -> (
     let at    := control_at index;
     let start := word_at vm (at + 4);
-    let _     := set_half vm r_values (half_at vm (at + 8));
+    let _     := set_half vm layout.values (half_at vm (at + 8));
     match get (vm, at) with
-      | 1 -> (let _ := set_half vm r_controls (index + 1); start)
+      | 1 -> (let _ := set_half vm layout.controls (index + 1); start)
       | _ -> (
         let close := block_end vm start 0;
-        let _     := set_half vm r_controls index;
+        let _     := set_half vm layout.controls index;
         close + 1
       )
   )
@@ -201,59 +218,59 @@ let jump_to_label :=
 // drop, and select, which keeps the first operand on a nonzero condition.
 let parametric :=
   | (vm : bytes) (op : u32) : u32 -> match op with
-    | 26 -> pop_slot vm
+    | 26 -> stack.pop_slot vm
     | _  -> (
-      let condition := pop32 vm;
-      let second    := pop_slot vm;
-      let first     := pop_slot vm;
+      let condition := stack.pop32    vm;
+      let second    := stack.pop_slot vm;
+      let first     := stack.pop_slot vm;
       let _         := match get (vm, first) - get (vm, second) with
         | 0 -> 0
         | _ -> invalid vm;
       let _ := match condition with
-        | 0 -> copy_value vm second first
+        | 0 -> stack.copy_value vm second first
         | _ -> 0;
-      set_half vm r_values (half_at vm r_values + 1)
+      set_half vm layout.values (half_at vm layout.values + 1)
     )
 
 // local.get, local.set, local.tee, global.get and global.set.
 let variable :=
   | (vm : bytes) (op at : u32) : u32 -> (
-    let (index, next) := immediate vm at 0 1;
+    let (index, next) := leb.immediate vm at 0 1;
     let _ := match op with
-      | 32 -> push_copy vm (local_slot vm index)
+      | 32 -> stack.push_copy vm (local_slot vm index)
       | 33 -> (
         let target := local_slot vm index;
-        assign vm target (pop_slot vm)
+        stack.assign vm target (stack.pop_slot vm)
       )
       | 34 -> tee_local vm (local_slot vm index)
-      | 35 -> push_copy vm (global_slot index)
-      | _  -> assign vm (global_slot index) (pop_slot vm);
+      | 35 -> stack.push_copy vm (global_slot index)
+      | _  -> stack.assign vm (global_slot index) (stack.pop_slot vm);
     next
   )
 
 // Decoding checked every local and global index and that each stored
 // global is mutable.
 let local_slot :=
-  | (vm : bytes) (index : u32) : u32 -> value_at (half_at vm r_frame + index)
+  | (vm : bytes) (index : u32) : u32 -> stack.value_at (half_at vm layout.frame + index)
 
 let tee_local :=
   | (vm : bytes) (target : u32) : u32 -> (
-    let count := half_at vm r_values;
-    match count - half_at vm r_operands with
+    let count := half_at vm layout.values;
+    match count - half_at vm layout.operands with
       | 0 -> invalid vm
-      | _ -> assign vm target (value_at (count - 1))
+      | _ -> stack.assign vm target (stack.value_at (count - 1))
   )
 
 // A global is a mutability byte followed by a value slot.
 let global_slot :=
-  | (index : u32) : u32 -> globals_at + index * 10 + 1
+  | (index : u32) : u32 -> layout.globals_at + index * 10 + 1
 
 // i32 loads and stores of one, two and four bytes. The alignment hint
 // does not change the result. Decoding admits no other memory opcode.
 let memory_access :=
   | (vm : bytes) (op at : u32) : u32 -> (
-    let (_, after_align) := immediate vm at 0 1;
-    let (offset, next) := immediate vm after_align 0 1;
+    let (_, after_align) := leb.immediate vm at 0 1;
+    let (offset, next) := leb.immediate vm after_align 0 1;
     let _ := match op with
       | 40 -> load_op vm offset 4
       | 45 -> load_op vm offset 1
@@ -267,28 +284,28 @@ let memory_access :=
 // An instruction's memory access traps when any byte lies outside.
 let load_op :=
   | (vm : bytes) (offset width : u32) : u32 ->
-    match memory_span vm (pop32 vm) offset width with
+    match memory.span_at vm (stack.pop32 vm) offset width with
       | outside        -> trap vm
-      | inside address -> push32 vm (load_bytes vm address width)
+      | inside address -> stack.push32 vm (memory.load vm address width)
 
 let store_op :=
   | (vm : bytes) (offset width : u32) : u32 -> (
-    let value := pop32 vm;
-    match memory_span vm (pop32 vm) offset width with
+    let value := stack.pop32 vm;
+    match memory.span_at vm (stack.pop32 vm) offset width with
       | outside        -> trap vm
-      | inside address -> store_bytes vm address value width
+      | inside address -> memory.store vm address value width
   )
 
 let constant :=
   | (vm : bytes) (op at : u32) : u32 -> match op with
     | 65 -> (
-      let (value, next) := signed_immediate vm at 0 1;
-      let _ := push32 vm value;
+      let (value, next) := leb.signed_immediate vm at 0 1;
+      let _ := stack.push32 vm value;
       next
     )
     | _  -> (
-      let (low, high, next) := sleb64 vm at (word_at vm r_body_end) 0 0 0;
-      let _ := push64 vm low high;
+      let (low, high, next) := leb.signed64 vm at (word_at vm layout.body_end) 0 0 0;
+      let _ := stack.push64 vm low high;
       next
     )
 
@@ -308,7 +325,7 @@ let numeric :=
 
 // i32.eqz and i64.eqz rewrite the top value in place as an i32.
 let test_zero :=
-  | (vm : bytes) (tag : u32) : u32 -> match top_slot vm tag with
+  | (vm : bytes) (tag : u32) : u32 -> match stack.top_slot vm tag with
     | no_operands    -> invalid vm
     | operands_at at -> (
       let high := match tag with
@@ -323,7 +340,7 @@ let test_zero :=
 
 // Binary i32 operations replace the lower operand with the result.
 let binary32 :=
-  | (vm : bytes) (op : u32) : u32 -> match top_pair vm 127 with
+  | (vm : bytes) (op : u32) : u32 -> match stack.top_pair vm 127 with
     | no_operands -> invalid vm
     | operands_at lower -> (
       let left  := word_at vm (lower + 1);
@@ -339,12 +356,12 @@ let combine32 :=
     | _ when op = 106  -> left + right
     | _ when op = 107  -> left - right
     | _ when op = 108  -> left * right
-    | _ when 115 < op  -> shift32 (op - 116) left (right % 32)
-    | _ when 112 < op  -> bits32 (op - 113) left right 1 0
+    | _ when 115 < op  -> wide.shift32 (op - 116) left (right % 32)
+    | _ when 112 < op  -> wide.bits32 (op - 113) left right 1 0
     | _ when right = 0 -> trap vm
-    | _ when op = 109  -> divide_signed32 vm left right
+    | _ when op = 109  -> wide.divide_signed32 vm left right
     | _ when op = 110  -> left / right
-    | _ when op = 111  -> rest_signed32 left right
+    | _ when op = 111  -> wide.rest_signed32 left right
     | _                -> left % right
 
 // i32 comparisons in opcode order from eq.
@@ -368,8 +385,8 @@ let signed_less :=
 // the signed order into the unsigned one.
 let compare64 :=
   | (vm : bytes) (op : u32) : u32 -> (
-    let (right_low, right_high) := pop64 vm;
-    let (left_low, left_high) := pop64 vm;
+    let (right_low, right_high) := stack.pop64 vm;
+    let (left_low, left_high) := stack.pop64 vm;
     let equal := match left_high - right_high with
       | 0 -> left_low = right_low
       | _ -> false;
@@ -378,8 +395,8 @@ let compare64 :=
       | _ -> 2147483648;
     let left_top  := left_high + shift;
     let right_top := right_high + shift;
-    let below     := less64 left_low  left_top  right_low right_top;
-    let above     := less64 right_low right_top left_low  left_top;
+    let below     := wide.less64 left_low  left_top  right_low right_top;
+    let above     := wide.less64 right_low right_top left_low  left_top;
     let result    := match (op - 81) / 2 with
       | 0 when op = 81 -> equal
       | 0              -> negate equal
@@ -387,25 +404,19 @@ let compare64 :=
       | 2              -> above
       | 3              -> negate above
       | _              -> negate below;
-    push32 vm (flag result)
+    stack.push32 vm (flag result)
   )
-
-let less64 :=
-  | (left_low left_high right_low right_high : u32) : bool ->
-    match left_high - right_high with
-      | 0 -> left_low < right_low
-      | _ -> left_high < right_high
 
 // Binary i64 operations replace the lower operand with the result.
 let binary64 :=
-  | (vm : bytes) (op : u32) : u32 -> match top_pair vm 126 with
+  | (vm : bytes) (op : u32) : u32 -> match stack.top_pair vm 126 with
     | no_operands -> invalid vm
     | operands_at lower -> (
       let al := word_at vm (lower + 1);
       let ah := word_at vm (lower + 5);
       let bl := word_at vm (lower + 10);
       let bh := word_at vm (lower + 14);
-      let (low, high) := combine64 vm op al ah bl bh;
+      let (low, high) := wide.combine64 vm op al ah bl bh;
       let _ := set_word vm (lower + 1) low;
       set_word vm (lower + 5) high
     )
@@ -414,11 +425,11 @@ let binary64 :=
 let conversion :=
   | (vm : bytes) (op : u32) : u32 -> match op with
     | 167 -> (
-      let (low, _) := pop64 vm;
-      push32 vm low
+      let (low, _) := stack.pop64 vm;
+      stack.push32 vm low
     )
     | 172 -> (
-      let value := pop32 vm;
-      push64 vm value (4294967295 * flag (2147483647 < value))
+      let value := stack.pop32 vm;
+      stack.push64 vm value (4294967295 * flag (2147483647 < value))
     )
-    | _   -> push64 vm (pop32 vm) 0
+    | _   -> stack.push64 vm (stack.pop32 vm) 0

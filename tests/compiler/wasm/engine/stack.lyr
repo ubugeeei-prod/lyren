@@ -1,0 +1,127 @@
+// The values of the current call.
+let env.package.compiler.wasm.engine.layout
+let env.package.compiler.wasm.engine.state
+let env.package.compiler.wasm.engine.state.(half_at, word_at, set_half, set_word)
+let env.package.compiler.wasm.engine.state.(invalid, stop)
+
+// What an instruction finds on top of the current call's values: the slot
+// that also takes its result, or no operands of the type it needs.
+let {super} operands := (
+  | no_operands
+  | operands_at u32
+)
+
+let {super} push32 :=
+  | (vm : bytes) (value : u32) : u32 -> (
+    let count := half_at vm layout.values;
+    match count with
+      | 4096 -> stop vm state.limit
+      | _    -> (
+        let at := value_at count;
+        let _  := put (vm, at, 127);
+        let _  := set_word vm (at + 1) value;
+        set_half vm layout.values (count + 1)
+      )
+  )
+
+// The value stack holds a type tag, then the low and high words. An i32
+// slot keeps only its tag and low word. Tags: 127 i32, 126 i64.
+let {super} value_at :=
+  | (index : u32) : u32 -> layout.values_at + index * 9
+
+let {super} push64 :=
+  | (vm : bytes) (low high : u32) : u32 -> (
+    let count := half_at vm layout.values;
+    match count with
+      | 4096 -> stop vm state.limit
+      | _    -> (
+        let at := value_at count;
+        let _  := put (vm, at, 126);
+        let _  := set_word vm (at + 1) low;
+        let _  := set_word vm (at + 5) high;
+        set_half vm layout.values (count + 1)
+      )
+  )
+
+let {super} pop32 :=
+  | (vm : bytes) : u32 -> (
+    let at := pop_slot vm;
+    match get (vm, at) with
+      | 127 -> word_at vm (at + 1)
+      | _   -> invalid vm
+  )
+
+// Remove the top value of the current call and return its slot. The
+// slot keeps its bytes until the next push.
+let {super} pop_slot :=
+  | (vm : bytes) : u32 -> (
+    let count := half_at vm layout.values;
+    match count - half_at vm layout.operands with
+      | 0 -> (let _ := invalid vm; value_at count)
+      | _ -> (
+        let _ := set_half vm layout.values (count - 1);
+        value_at (count - 1)
+      )
+  )
+
+let {super} pop64 :=
+  | (vm : bytes) : (u32, u32) -> (
+    let at := pop_slot vm;
+    match get (vm, at) with
+      | 126 -> (word_at vm (at + 1), word_at vm (at + 5))
+      | _   -> (invalid vm, 0)
+  )
+
+// The lower slot of the top two values when both have the tag.
+let {super} top_pair :=
+  | (vm : bytes) (tag : u32) : operands -> (
+    let count := half_at vm layout.values;
+    let lower := value_at (count - 2);
+    match count with
+      | _ when count < half_at vm layout.operands + 2 -> no_operands
+      | _ when get (vm, lower) + get (vm, lower + 9) = tag + tag -> (
+        let _ := set_half vm layout.values (count - 1);
+        operands_at lower
+      )
+      | _                                                        -> no_operands
+  )
+
+// The top slot when it has the tag.
+let {super} top_slot :=
+  | (vm : bytes) (tag : u32) : operands -> (
+    let count := half_at vm layout.values;
+    let at    := value_at (count - 1);
+    match count - half_at vm layout.operands with
+      | 0 -> no_operands
+      | _ when get (vm, at) = tag -> operands_at at
+      | _                         -> no_operands
+  )
+
+let {super} push_copy :=
+  | (vm : bytes) (source : u32) : u32 -> (
+    let count := half_at vm layout.values;
+    match count with
+      | 4096 -> stop vm state.limit
+      | _    -> (
+        let _ := copy_value vm source (value_at count);
+        set_half vm layout.values (count + 1)
+      )
+  )
+
+// Copy a value's tag and low word, and the high word of an i64.
+let {super} copy_value :=
+  | (vm : bytes) (source target : u32) : u32 -> (
+    let tag := get (vm, source);
+    let _   := put (vm, target, tag);
+    let _   := set_word vm (target + 1) (word_at vm (source + 1));
+    match tag with
+      | 127 -> 0
+      | _   -> set_word vm (target + 5) (word_at vm (source + 5))
+  )
+
+// Assignments keep the type of their destination.
+let {super} assign :=
+  | (vm : bytes) (target source : u32) : u32 ->
+    match get (vm, target) - get (vm, source) with
+      | 0 -> copy_value vm source target
+      | _ -> invalid vm

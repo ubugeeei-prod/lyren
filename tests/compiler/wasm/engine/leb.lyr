@@ -1,0 +1,94 @@
+// Reading the numbers of a module, which have seven bits in each byte.
+let env.package.compiler.wasm.engine.state.(invalid)
+
+// Unsigned LEB128 of at most five bytes. The last one has only four bits
+// of the value. Return the value and the position after it.
+let {super} unsigned :=
+  | (vm : bytes) (at limit value scale : u32) : (u32, u32) -> (
+    let x    := byte_at vm at limit;
+    let next := value + x % 128 * scale;
+    match scale with
+      | 268435456 when x < 16 -> (next, at + 1)
+      | 268435456             -> (invalid vm, at + 1)
+      | _ when x < 128        -> (next, at + 1)
+      | _                     -> unsigned vm (at + 1) limit next (scale * 128)
+  )
+
+// Module bytes at or past the limit read as a fault, never as data.
+let {super} byte_at :=
+  | (vm : bytes) (at limit : u32) : u32 -> match at with
+    | _ when at < limit -> get (vm, at)
+    | _                 -> invalid vm
+
+// Signed LEB128 for i32. A sign bit in the last byte extends the value
+// through bit 31. At the fifth byte the subtracted power wraps to zero, and
+// the bits past bit 31 have to be copies of it.
+let {super} signed :=
+  | (vm : bytes) (at limit value scale : u32) : (u32, u32) -> (
+    let x    := byte_at vm at limit;
+    let next := value + x % 128 * scale;
+    match scale with
+      | 268435456 when 127 < x     -> (invalid vm, at + 1)
+      | 268435456 when x - 8 < 112 -> (invalid vm, at + 1)
+      | 268435456      -> (next, at + 1)
+      | _ when x < 64  -> (next, at + 1)
+      | _ when x < 128 -> (next - scale * 128, at + 1)
+      | _              -> signed vm (at + 1) limit next (scale * 128)
+  )
+
+// Signed LEB128 for i64 as two words. The byte at shift 28 carries bits
+// 28 to 34, so it adds to both words. The tenth byte has only bit 63 and
+// its copies.
+let {super} signed64 :=
+  | (vm : bytes) (at limit low high shift : u32) : (u32, u32, u32) -> (
+    let x        := byte_at vm at limit;
+    let bits     := x % 128;
+    let low_next := match shift with
+      | _ when shift < 32 -> low + bits * power2 shift
+      | _                 -> low;
+    let high_next := match shift with
+      | _ when shift < 28 -> high
+      | 28                -> high + bits / 16
+      | _                 -> high + bits * power2 (shift - 32)
+    ;
+    match true with
+      | _ when shift = 63 -> match x with
+        | 0   -> (low_next, high_next, at + 1)
+        | 127 -> (low_next, high_next, at + 1)
+        | _   -> (invalid vm, 0, at + 1)
+      | _ when x < 64     -> (low_next, high_next, at + 1)
+      | _ when x < 128    -> sign_extend64 low_next high_next (shift + 7) (at + 1)
+      | _                 -> signed64 vm (at + 1) limit low_next high_next (shift + 7)
+  )
+
+let power2 :=
+  | (n : u32) : u32 -> match n with
+    | 0 -> 1
+    | _ -> 2 * power2 (n - 1)
+
+let sign_extend64 :=
+  | (low high filled next : u32) : (u32, u32, u32) -> match true with
+    | _ when filled < 32 -> (low - power2 filled, 4294967295, next)
+    | _ when filled < 64 -> (low, high - power2 (filled - 32), next)
+    | _                  -> (low, high, next)
+
+// Decoding checked every immediate of a body, so execution reads them
+// without limits.
+let {super} immediate :=
+  | (vm : bytes) (at value scale : u32) : (u32, u32) -> (
+    let x    := get (vm, at);
+    let next := value + x % 128 * scale;
+    match x / 128 with
+      | 0 -> (next, at + 1)
+      | _ -> immediate vm (at + 1) next (scale * 128)
+  )
+
+let {super} signed_immediate :=
+  | (vm : bytes) (at value scale : u32) : (u32, u32) -> (
+    let x    := get (vm, at);
+    let next := value + x % 128 * scale;
+    match true with
+      | _ when x < 64  -> (next, at + 1)
+      | _ when x < 128 -> (next - scale * 128, at + 1)
+      | _              -> signed_immediate vm (at + 1) next (scale * 128)
+  )
