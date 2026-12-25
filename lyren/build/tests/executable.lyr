@@ -287,15 +287,18 @@ let expect_file :=
     let _      := save input stdin;
     let status := capture_in program input root;
     let _      := ensure (length (stream 2) = 0) "Scenario wrote stderr.\n";
-    let output := stream 1;
-    match same output (file expected) with
-      | true  -> ensure (status = 0) "Unexpected scenario status.\n"
-      | false -> (
-        let _ := log output;
-        let _ := log (cat (literal " differs from ") expected (lf 0));
-        fail "Unexpected scenario output.\n"
-      )
+    let _      := expect_output (stream 1) expected;
+    ensure (status = 0) "Unexpected scenario status.\n"
   )
+
+let expect_output :=
+  | (output expected : u32) : u32 -> match output with
+    | _ when same output (file expected) -> 0
+    | _ -> (
+      let _ := log output;
+      let _ := log (cat (literal " differs from ") expected (lf 0));
+      fail "Unexpected scenario output.\n"
+    )
 
 // containers.jsonl: the replay looks up digests of the target descriptor
 // it builds and of each interface it frames. This table spells the
@@ -472,20 +475,14 @@ let storage_programs :=
     library_program root driver random_library "services/" "sample"
   )
 
-let ptr_file :=
-  | (leaf : bytes) : u32 -> file (append (literal "lyren/std/ptr/") (literal leaf))
-
-// operations_region runs on the pointer library of lyren/std/ptr and the
-// helpers of the provenance programs.
-let region_program :=
-  | (root driver : u32) -> (
-    let origins := cat (ptr_file "slots.lyr")   (lf 0) (ptr_file "origin.lyr");
-    let pools   := cat (ptr_file "loan.lyr")    (lf 0) (ptr_file "pool.lyr");
-    let devices := cat (ptr_file "foreign.lyr") (lf 0) (ptr_file "device.lyr");
-    let helpers := file (literal "lyren/.x/tests/provenance/io.lyr");
-    let outside := cat devices (lf 0) helpers;
-    let library := cat origins (lf 0) (cat pools (lf 0) outside);
-    library_program root driver library "operations/" "region"
+// A scenario program that imports what it uses. lyren exec finds these files
+// from the place of the program, so it runs in the repository.
+let imported_program :=
+  | (driver : u32) (tests name : bytes) : u32 -> (
+    let base    := scenario_base tests name;
+    let program := cat base (literal ".lyr") (literal "");
+    let output  := must_run (cat driver (literal "\t--ai\texec\t") program) 0 0;
+    expect_output output (append base (literal ".out"))
   )
 
 // The cost query is the C0 core followed by lyren/compiler/cost.lyr, the
@@ -564,7 +561,7 @@ let main :=
     let _ := traversal_programs root driver;
     let _ := adapter_programs root driver;
     let _ := storage_programs root driver;
-    let _ := region_program root driver;
+    let _ := imported_program driver "operations/" "region";
     let _ := cost_queries root driver;
     out (literal "Checked executable builds passed.\n")
   )

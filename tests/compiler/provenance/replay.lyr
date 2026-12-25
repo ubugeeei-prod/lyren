@@ -1,68 +1,38 @@
 // Suite 40 replays lyren/.x/tests/provenance.jsonl through the pointer
-// library in lyren/std/ptr. A row with a program in
-// lyren/.x/tests/provenance/ joins the library, io.lyr and that program in
-// one unit, which this checkout's C0 compiles. A built program runs, and
-// its first line must say allowed exactly when the row allows the access.
-// A rejected unit counts only for a denied row, only as the type mismatch
-// E11 and only inside the program. The adjacent programs after the rows
-// must build and run. The listing must match rows.txt.
+// library in lyren/std/ptr. A row can have a program in
+// lyren/.x/tests/provenance/, which imports the library and io.lyr. This
+// checkout's C0 compiles the program with its modules. A built program runs,
+// and its first line must say allowed exactly when the row allows the access. A
+// rejected program counts only for a denied row, only as the type mismatch E11
+// and only inside the program. The adjacent programs after the rows must build
+// and run. The listing must match rows.txt.
 
 let main :=
   | (_ : u32) -> (
     let _       := select_output 2;
     let _       := require (argc 0 = 3) "usage: provenance LOWER0 DIR";
     let dir     := append_bytes (path_arg 2) "/";
-    let buffer  := alloc 65536;
-    let _       := join_library dir buffer;
-    let prefix  := program_prefix dir buffer;
     let _       := save (append_bytes dir "empty") (alloc 0);
     let rows    := alloc 8192;
     let jsonl   := "lyren/.x/tests/provenance.jsonl";
     let length  := checked (read_file jsonl rows) jsonl;
     let listing := append_bytes dir "provenance-rows.out";
     let fd      := checked (open_file listing 577 384) listing;
-    let _       := replay_rows dir buffer rows fd prefix 0 length;
-    let _       := replay_adjacent dir buffer (adjacent_programs 0) fd prefix 0;
+    let _       := replay_rows dir rows fd 0 length;
+    let _       := replay_adjacent dir fd 0;
     let _       := checked (host_close fd) listing;
     let _       := identical "tests/compiler/provenance/rows.txt" listing;
     show "provenance rows passed through the pointer library\n"
   )
 
-// join takes three files, so the library comes together in three steps, each
-// file after those that it uses.
-let join_library :=
-  | (dir buffer : bytes) : u32 -> (
-    let table   := append_bytes dir "provenance-table.lyr";
-    let core    := append_bytes dir "provenance-core.lyr";
-    let slots   := "lyren/std/ptr/slots.lyr";
-    let origins := "lyren/std/ptr/origin.lyr";
-    let pools   := "lyren/std/ptr/pool.lyr";
-    let _       := join buffer table slots origins "lyren/std/ptr/loan.lyr";
-    let _       := join buffer core  table pools   "lyren/std/ptr/foreign.lyr";
-    join buffer (library_source dir) core "" "lyren/std/ptr/device.lyr"
-  )
-
-// The library files joined in binding order, once per run.
-let library_source :=
-  | (dir : bytes) : bytes -> append_bytes dir "provenance-library.lyr"
-
-// The library and io.lyr precede every program, each followed by one LF.
-let program_prefix :=
-  | (dir buffer : bytes) : u32 -> (
-    let library := checked (read_file (library_source dir) buffer) "library";
-    let helpers := checked (read_file (helper_source  0)   buffer) "io.lyr";
-    library + 1 + (helpers + 1)
-  )
-
 let replay_rows :=
-  | (dir buffer rows : bytes) (fd prefix start length : u32) : u32 ->
-    match start < length with
-      | false -> 0
-      | true  -> (
-        let stop := byte_at_or_stop rows start length 10;
-        let _    := replay_row dir buffer rows fd prefix start stop;
-        replay_rows dir buffer rows fd prefix (stop + 1) length
-      )
+  | (dir rows : bytes) (fd start length : u32) : u32 -> match start < length with
+    | false -> 0
+    | true  -> (
+      let stop := byte_at_or_stop rows start length 10;
+      let _    := replay_row dir rows fd start stop;
+      replay_rows dir rows fd (stop + 1) length
+    )
 
 let byte_at_or_stop :=
   | (b : bytes) (i stop target : u32) : u32 -> match true with
@@ -71,24 +41,31 @@ let byte_at_or_stop :=
     | _                          -> byte_at_or_stop b (i + 1) stop target
 
 let replay_row :=
-  | (dir buffer rows : bytes) (fd prefix start stop : u32) : u32 -> (
+  | (dir rows : bytes) (fd start stop : u32) : u32 -> (
     let id       := string_field rows "\"id\": \"" start stop;
     let scenario := string_field rows "\"scenario\": \"" start stop;
     let allow_at := after_key rows "\"allow\": " start stop;
     let _        := require (allow_at < stop) "provenance: row without allow";
-    let allowing := match get (rows, allow_at) with
-      | 116 -> 1
-      | _   -> 2;
-    let fixture := fixture_path id;
-    let _       := write_text fd id;
-    let _       := write_text fd " ";
-    match readable fixture with
+    let access   := match get (rows, allow_at) with
+      | 116 -> allowed_access
+      | _   -> refused_access;
+    let _ := write_text fd id;
+    let _ := write_text fd " ";
+    match readable (fixture_path id) with
       | false -> write_text fd "pending\n"
       | true  -> (
-        let _ := check_header fixture id scenario;
-        observe_unit dir buffer fixture fd prefix allowing
+        let _ := check_header (fixture_path id) id scenario;
+        observe_program dir id fd access
       )
   )
+
+// What the first line of a program must say. An adjacent program has no row
+// that decides it.
+let expected_access := (
+  | allowed_access
+  | refused_access
+  | any_access
+)
 
 // The text of a string field, which in these rows never escapes a quote.
 let string_field :=
@@ -96,7 +73,7 @@ let string_field :=
     let from  := after_key rows key start stop;
     let until := byte_at_or_stop rows from stop 34;
     let _     := require (until < stop) "provenance: row lacks a field";
-    copy_span rows from until
+    slice rows from until
   )
 
 // The offset just after key in b from i on, or stop when the line lacks it.
@@ -113,30 +90,8 @@ let same_at :=
       | true  -> same_at b key i (k + 1)
       | false -> false
 
-let copy_span :=
-  | (b : bytes) (start stop : u32) : bytes ->
-    copy_from b (alloc (stop - start)) start 0
-
-let copy_from :=
-  | (b span : bytes) (start i : u32) : bytes -> match i < size span with
-    | false -> span
-    | true  -> (
-      let _ := put (span, i, get (b, start + i));
-      copy_from b span start (i + 1)
-    )
-
 let fixture_path :=
-  | (name : bytes) : bytes ->
-    append_bytes (fixture_directory 0) (append_bytes name ".lyr")
-
-let adjacent_programs :=
-  | (_ : u32) : bytes -> "integer_derived space_mapped exhaustive"
-
-let fixture_directory :=
-  | (_ : u32) : bytes -> "lyren/.x/tests/provenance/"
-
-let helper_source :=
-  | (_ : u32) : bytes -> "lyren/.x/tests/provenance/io.lyr"
+  | (name : bytes) : bytes -> source_path "lyren/.x/tests/provenance/" name
 
 let write_text :=
   | (fd : u32) (text : bytes) : u32 -> write_part fd text 0 (size text)
@@ -163,25 +118,36 @@ let check_header :=
     require (same_at source header 0 0) "provenance: a program names another row"
   )
 
-let observe_unit :=
-  | (dir buffer fixture : bytes) (fd prefix allowing : u32) : u32 -> (
-    let unit := append_bytes dir "provenance.lyr";
-    let _    := join buffer unit (library_source dir) (helper_source 0) fixture;
-    let (status, program, offset) := compile_or_reject dir unit prefix;
-    match status with
-      | 0 -> run_program dir program fd allowing
-      | _ -> (
-        let _ := require (allowing = 2) "provenance: an allowed row was rejected";
-        let _ := write_text fd "rejected E11 at program byte ";
-        let _ := write_text fd (digits offset);
+let observe_program :=
+  | (dir name : bytes) (fd : u32) (access : expected_access) : u32 -> (
+    let unit := join_unit (fixture_path name) (append_bytes dir "provenance.lyr");
+    match compiled dir unit with
+      | built program  -> run_program dir program fd access
+      | mismatch_at at -> (
+        let _ := allow_rejection access;
+        let (line, column) := place_in_program unit name at;
+        let _ := write_text fd "rejected E11 at line ";
+        let _ := write_text fd (digits line);
+        let _ := write_text fd ", column ";
+        let _ := write_text fd (digits column);
         write_text fd "\n"
       )
   )
 
-// Compile the joined unit. Returns 0 and the program after a build, or
-// 1 and the rejected byte offset within the program.
-let compile_or_reject :=
-  | (dir unit : bytes) (prefix : u32) : (u32, bytes, u32) -> (
+// C0 may reject only the program of a denied row.
+let allow_rejection : expected_access -> u32 :=
+  | refused_access -> 0
+  | allowed_access -> fail "provenance: an allowed row was rejected"
+  | any_access     -> fail "provenance: an adjacent program was rejected"
+
+// A program that runs, or the byte offset in the unit where C0 rejects it.
+let compilation := (
+  | built       bytes
+  | mismatch_at u32
+)
+
+let compiled :=
+  | (dir unit : bytes) : compilation -> (
     let image    := append_bytes dir "provenance.b0";
     let error    := append_bytes dir "stderr";
     let compiler := append_bytes dir "c3";
@@ -195,23 +161,21 @@ let compile_or_reject :=
       | 0 -> (
         let program := append_bytes dir "provenance-program";
         let _       := build dir (append_bytes dir "lower3") image program;
-        (0, program, 0)
+        built program
       )
-      | 1 -> (1, image, rejection_offset image prefix)
-      | _ -> (unexpected "provenance compile" " exit " status, image, 0)
+      | 1 -> mismatch_at (rejection_offset image)
+      | _ -> mismatch_at (unexpected "provenance compile" " exit " status)
   )
 
 // C0 writes E, the reason, @, the byte offset and LF, then stops with
-// status 1. Only E11 inside the program counts as a rejection.
+// status 1. Only E11 counts as a rejection.
 let rejection_offset :=
-  | (image : bytes) (prefix : u32) : u32 -> (
+  | (image : bytes) : u32 -> (
     let diagnostic := alloc 32;
     let n          := checked (read_file image diagnostic) image;
     let mismatch   := same_at diagnostic "E11@" 0 0;
     let _          := require mismatch "provenance: rejected without E11";
-    let offset     := decimal_from diagnostic 4 (n - 1) 0;
-    let _ := require (at_least offset prefix) "provenance: E11 inside the library";
-    offset - prefix
+    decimal_from diagnostic 4 (n - 1) 0
   )
 
 let decimal_from :=
@@ -223,40 +187,52 @@ let decimal_from :=
       | _                -> decimal_from b (i + 1) stop (value * 10 + digit)
   )
 
-let at_least :=
-  | (offset prefix : u32) : bool -> match offset < prefix with
-    | true  -> false
-    | false -> true
+// The line and the column of a rejection in the file of the program, which
+// stands last in the unit and starts with the comment that names its row.
+let place_in_program :=
+  | (unit name : bytes) (at : u32) : (u32, u32) -> (
+    let text  := alloc 131072;
+    let n     := checked (read_file unit text) unit;
+    let first := append_bytes "// row " (append_bytes name ": ");
+    let start := after_key text first 0 n - size first;
+    let _     := require (start < at) "provenance: E11 inside the library";
+    place_from text at start 1 1
+  )
+
+let place_from :=
+  | (text : bytes) (at i line column : u32) : (u32, u32) -> match i with
+    | _ when i = at             -> (line, column)
+    | _ when get (text, i) = 10 -> place_from text at (i + 1) (line + 1) 1
+    | _                         -> place_from text at (i + 1) line (column + 1)
 
 // Run a built program with empty stdin and append its output to the
-// listing. When allowing is 1 or 2, the first word must be allowed or
-// refused.
+// listing. The first word must be the one that the row expects.
 let run_program :=
-  | (dir program : bytes) (fd allowing : u32) : u32 -> (
+  | (dir program : bytes) (fd : u32) (access : expected_access) : u32 -> (
     let output     := append_bytes dir "provenance.out";
     let _          := run dir program (append_bytes dir "empty") output 0;
     let listing    := alloc 4096;
     let n          := checked (read_file output listing) output;
-    let first_word := match allowing with
-      | 1 -> "allowed "
-      | 2 -> "refused "
-      | _ -> "";
+    let first_word := match access with
+      | allowed_access -> "allowed "
+      | refused_access -> "refused "
+      | any_access     -> "";
     let agrees := same_at listing first_word 0 0;
     let _      := require agrees "provenance: verdict differs from the row";
     write_part fd listing 0 n
   )
 
-// The adjacent programs, separated by spaces, live in the fixture
-// directory too. Their verdicts are pinned in rows.txt alone.
+// The adjacent programs live in the fixture directory too. Their verdicts are
+// pinned in rows.txt alone.
 let replay_adjacent :=
-  | (dir buffer names : bytes) (fd prefix start : u32) : u32 ->
-    match start < size names with
-      | false -> 0
-      | true  -> (
-        let stop := byte_at_or_stop names start (size names) 32;
-        let name := copy_span names start stop;
-        let _    := write_text fd name;
-        let _    := write_text fd " ";
-        let _    := observe_unit dir buffer (fixture_path name) fd prefix 0;
-        replay_adjacent dir buffer names fd prefix (stop + 1)
+  | (dir : bytes) (fd at : u32) : u32 -> (
+    let names := "integer_derived space_mapped exhaustive";
+    match list_entry_at names at with
+      | no_entry -> 0
+      | one_entry (name, next) -> (
+        let _ := write_text fd name;
+        let _ := write_text fd " ";
+        let _ := observe_program dir name fd any_access;
+        replay_adjacent dir fd next
       )
+  )
