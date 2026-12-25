@@ -1,0 +1,399 @@
+// Compare the numbers of arithmetic.lyr with arithmetic on drawn terms.
+// Stdin is one byte that picks a part of the cases, which also starts the draw. The
+// output is K if every case of the part agrees.
+//
+// A drawn term is a tree of sums and products over three factors and numerals. The
+// library builds its normal form, and this program computes its value at a point, which
+// gives each factor a number, from the tree alone. It computes exactly where the values
+// are small, and modulo a prime below 2^16 elsewhere.
+//
+// The degree of a drawn term is 16 or less. Two terms that differ have the same value
+// modulo 65521 at a drawn point with a chance of 16 in 65521 at most, so three points
+// tell them apart.
+let env.package.dependent.arena
+let env.package.dependent.arena.(first, load32, node, second, store32, tag_of, third)
+let env.package.dependent.arithmetic
+let env.package.dependent.syntax.(limb, split_nat)
+
+// A tree has cells of 12 bytes: a kind, then the places of two trees, the number of a
+// factor or a numeral of the library.
+let factor  := 1
+
+let literal := 2
+
+let sum     := 3
+
+let product := 4
+
+let main :=
+  | (_ : u32) -> (
+    let b    := alloc 964096;
+    let t    := alloc 1024;
+    let part := read 0;
+    let _    := ensure (part < 24);
+    let _    := store32 b 20 65620;
+    let keys := (node b 1 0 0 0 0, node b 1 0 0 0 0, node b 1 0 0 0 0);
+    let _    := store32 t 0 (part * 7919 + 1);
+    let _    := match part with
+      | 22 -> check_large b t 60
+      | 23 -> (
+        let _ := check_alone b keys;
+        check_room b (arithmetic.numeral b 10) 12
+      )
+      | _  -> check_draws b t keys 30;
+    write 75
+  )
+
+let ensure :=
+  | (holds : bool) : u32 -> match holds with
+    | true  -> 0
+    | false -> write 256
+
+// Numerals of up to six limbs. A sum and a product have the values of their parts
+// modulo two primes, and a numeral is less than itself with one more.
+let check_large :=
+  | (b t : bytes) (left : u32) : u32 -> match left with
+    | 0 -> 0
+    | _ -> (
+      let base := load32 b 20;
+      let x    := large b t (draw t 6);
+      let y    := large b t (draw t 6);
+      let _    := check_modulo b x y 65521;
+      let _    := check_modulo b x y 251;
+      let more := arithmetic.plus b x (arithmetic.numeral b 1);
+      let _    := ensure (arithmetic.at_most b x more);
+      let _    := refuse (arithmetic.at_most     b more x);
+      let _    := refuse (arithmetic.same_number b x    more);
+      let _    := refuse (arena.failed b);
+      let _    := store32 b 20 base;
+      check_large b t (left - 1)
+    )
+
+let large :=
+  | (b t : bytes) (limbs : u32) : u32 ->
+    arithmetic.numeral b (lower_limbs b t limbs (1 + digits t % 999999999))
+
+let lower_limbs :=
+  | (b t : bytes) (left high : u32) : u32 -> match left with
+    | 0 -> high
+    | _ -> lower_limbs b t (left - 1) (limb b (digits t) high)
+
+// One limb. The least and the largest one are drawn more often than others.
+let digits :=
+  | (t : bytes) : u32 -> match draw t 6 with
+    | 0 -> 0
+    | 1 -> 999999999
+    | _ -> draw t 65536 * 15259 + draw t 15259
+
+// The state of the draw is the first word of the tree's bytes, and the place of the
+// next cell the second one.
+let draw :=
+  | (t : bytes) (range : u32) : u32 -> (
+    let state := store32 t 0 (load32 t 0 * 1664525 + 1013904223);
+    state / 65536 % range
+  )
+
+let check_modulo :=
+  | (b : bytes) (x y p : u32) : u32 -> (
+    let left  := residue b p (first b x);
+    let right := residue b p (first b y);
+    let added := residue b p (first b (arithmetic.plus  b x y));
+    let both  := residue b p (first b (arithmetic.times b x y));
+    let _     := ensure (added = (left + right) % p);
+    ensure (both = left * right % p)
+  )
+
+let residue :=
+  | (b : bytes) (p n : u32) : u32 -> (
+    let (low, high) := split_nat b n;
+    match high with
+      | 0 -> low % p
+      | _ -> (low % p + 1000000000 % p * residue b p high) % p
+  )
+
+let refuse :=
+  | (holds : bool) : u32 -> match holds with
+    | true  -> write 256
+    | false -> 0
+
+// A factor that counts once is the number itself and no sum around it.
+let check_alone :=
+  | (b : bytes) ((_, x, _) : (u32, u32, u32)) : u32 -> (
+    let _ := ensure (arithmetic.plus b x (arithmetic.numeral b 0) = x);
+    let _ := ensure (arithmetic.plus b (arithmetic.numeral b 0) x = x);
+    let _ := ensure (arithmetic.times b x (arithmetic.numeral b 1) = x);
+    ensure (arithmetic.times b (arithmetic.numeral b 1) x = x)
+  )
+
+// Square a number until the arena has no room for the next one. Each square before
+// that is right, and the last one is an error of a limit instead of a wrong number.
+let check_room :=
+  | (b : bytes) (x left : u32) : u32 -> (
+    let next := arithmetic.times b x x;
+    match left with
+      | 0 -> write 256
+      | _ when arena.failed b -> ensure (load32 b 28 = 39)
+      | _ -> (
+        let _ := check_square b x next 65521;
+        let _ := check_square b x next 251;
+        check_room b next (left - 1)
+      )
+  )
+
+let check_square :=
+  | (b : bytes) (x square p : u32) : u32 -> (
+    let root := residue b p (first b x);
+    ensure (residue b p (first b square) = root * root % p)
+  )
+
+let check_draws :=
+  | (b t : bytes) (keys : (u32, u32, u32)) (left : u32) : u32 -> match left with
+    | 0 -> 0
+    | _ -> (
+      let base  := load32 b 20;
+      let _     := store32 t 4 8;
+      let depth := 1 + draw t 4;
+      let x     := drawn t depth;
+      let y     := drawn t depth;
+      let _     := check_pair b t keys x y;
+      let _     := check_moved b t keys x;
+      let _     := check_moved b t keys y;
+      let _     := check_loose b t keys x y;
+      let _     := refuse (arena.failed b);
+      let _     := store32 b 20 base;
+      check_draws b t keys (left - 1)
+    )
+
+// A tree of the given depth or less, with numerals up to 3.
+let drawn :=
+  | (t : bytes) (depth : u32) : u32 -> match draw t 4 with
+    | _ when depth = 0 -> leaf t
+    | 0                -> leaf t
+    | 1 -> (
+      let x := drawn t (depth - 1);
+      cell t product x (drawn t (depth - 1))
+    )
+    | _ -> (
+      let x := drawn t (depth - 1);
+      cell t sum x (drawn t (depth - 1))
+    )
+
+let leaf :=
+  | (t : bytes) : u32 -> match draw t 3 with
+    | 0 -> cell t literal (draw t 4) 0
+    | _ -> cell t factor  (draw t 3) 0
+
+let cell :=
+  | (t : bytes) (kind x y : u32) : u32 -> (
+    let at := load32 t 4;
+    let _  := store32 t 4 (at + 12);
+    let _  := store32 t at kind;
+    let _  := store32 t (at + 4) x;
+    let _  := store32 t (at + 8) y;
+    at
+  )
+
+// Two terms convert if and only if they have one value at every point. If all that
+// one of them has is in the other, it is not larger at any point.
+let check_pair :=
+  | (b t : bytes) (keys : (u32, u32, u32)) (x y : u32) : u32 -> (
+    let left  := built b t keys x;
+    let right := built b t keys y;
+    let same  := arithmetic.same_number b left right;
+    let below := arithmetic.at_most     b left right;
+    let _     := check_grid t x y same below 0;
+    let _     := match agrees t x y 3 with
+      | true  -> ensure same
+      | false -> refuse same;
+    let more := arithmetic.plus b left right;
+    let _    := ensure (arithmetic.at_most b left more);
+    ensure (arithmetic.at_most b right more)
+  )
+
+// The library's term of a tree. The second factor is a call, and each place of it has
+// a record of its own.
+let built :=
+  | (b t : bytes) (keys : (u32, u32, u32)) (x : u32) : u32 -> (
+    let left := load32 t (x + 4);
+    match load32 t x with
+      | _ when load32 t x = literal -> arithmetic.numeral b left
+      | _ when load32 t x = factor  -> atom b keys left
+      | _ -> (
+        let one   := built b t keys left;
+        let other := built b t keys (load32 t (x + 8));
+        match load32 t x = sum with
+          | true  -> arithmetic.plus  b one other
+          | false -> arithmetic.times b one other
+      )
+  )
+
+let atom :=
+  | (b : bytes) ((f, x, y) : (u32, u32, u32)) (n : u32) : u32 -> match n with
+    | 0 -> x
+    | 1 -> node b 10 0 f x 0
+    | _ -> y
+
+// All 64 points that give each factor a number up to 3. A tree has 16 leaves or
+// less, so no value exceeds 3 to the power of 16.
+let check_grid :=
+  | (t : bytes) (x y : u32) (same below : bool) (point : u32) : u32 -> match point with
+    | 64 -> 0
+    | _  -> (
+      let left  := exact t point x;
+      let right := exact t point y;
+      let _     := match same with
+        | true  -> ensure (left = right)
+        | false -> 0;
+      let _ := match below with
+        | true  -> refuse (right < left)
+        | false -> 0;
+      check_grid t x y same below (point + 1)
+    )
+
+let exact :=
+  | (t : bytes) (point x : u32) : u32 -> (
+    let left := load32 t (x + 4);
+    match load32 t x with
+      | _ when load32 t x = literal -> left
+      | _ when load32 t x = factor  -> match left with
+        | 0 -> point % 4
+        | 1 -> point / 4 % 4
+        | _ -> point / 16
+      | _ when load32 t x = sum -> exact t point left + exact t point (load32 t (x + 8))
+      | _                       -> exact t point left * exact t point (load32 t (x + 8))
+  )
+
+let agrees :=
+  | (t : bytes) (x y points : u32) : bool -> match points with
+    | 0 -> true
+    | _ -> (
+      let point := (draw t 65521, draw t 65521, draw t 65521);
+      let left  := value t 65521 point x;
+      match left = value t 65521 point y with
+        | true  -> agrees t x y (points - 1)
+        | false -> false
+    )
+
+// The value of a tree at a point modulo p, which is less than 2^16.
+let value :=
+  | (t : bytes) (p : u32) (point : (u32, u32, u32)) (x : u32) : u32 -> (
+    let left := load32 t (x + 4);
+    match load32 t x with
+      | _ when load32 t x = literal -> left % p
+      | _ when load32 t x = factor  -> place point left % p
+      | _ -> (
+        let one   := value t p point left;
+        let other := value t p point (load32 t (x + 8));
+        match load32 t x = sum with
+          | true  -> (one + other) % p
+          | false -> one * other % p
+      )
+  )
+
+let place :=
+  | ((x, y, z) : (u32, u32, u32)) (n : u32) : u32 -> match n with
+    | 0 -> x
+    | 1 -> y
+    | _ -> z
+
+// Build a tree in another order. The laws of numbers say that nothing changes, and the
+// normal form itself must have the value of the tree.
+let check_moved :=
+  | (b t : bytes) (keys : (u32, u32, u32)) (x : u32) : u32 -> (
+    let plain := built b t keys x;
+    let other := moved b t keys x;
+    let _     := ensure (arithmetic.same_number b plain other);
+    let _     := ensure (arithmetic.same_number b other plain);
+    let point := (draw t 65521, draw t 65521, draw t 65521);
+    let _     := check_value b t keys point x plain 65521;
+    let _     := check_value b t keys point x other 65521;
+    check_value b t keys point x other 251
+  )
+
+// x + y as y + x, x * y as y * x and x * (y + z) as x * y + x * z, if the draw says so.
+let moved :=
+  | (b t : bytes) (keys : (u32, u32, u32)) (x : u32) : u32 -> (
+    let kind  := load32 t x;
+    let left  := load32 t (x + 4);
+    let right := load32 t (x + 8);
+    match draw t 2 with
+      | _ when kind < sum -> built b t keys x
+      | 0 when kind = sum -> (
+        let one := moved b t keys right;
+        arithmetic.plus b one (moved b t keys left)
+      )
+      | _ when kind = sum -> (
+        let one := moved b t keys left;
+        arithmetic.plus b one (moved b t keys right)
+      )
+      | _ when load32 t right = sum -> (
+        let one   := moved b t keys left;
+        let near  := moved b t keys (load32 t (right + 4));
+        let far   := moved b t keys (load32 t (right + 8));
+        let other := arithmetic.times b far one;
+        arithmetic.plus b (arithmetic.times b one near) other
+      )
+      | _ -> (
+        let one := moved b t keys right;
+        arithmetic.times b one (moved b t keys left)
+      )
+  )
+
+let check_value :=
+  | (b t : bytes) (keys point : (u32, u32, u32)) (x term p : u32) : u32 ->
+    ensure (value t p point x = measured b keys point p term)
+
+// The value of a number of the library at a point modulo p.
+let measured :=
+  | (b : bytes) (keys point : (u32, u32, u32)) (p x : u32) : u32 -> (
+    let (_, key, _) := keys;
+    match tag_of b x with
+      | 2              -> residue b p (first b x)
+      | 1 when x = key -> place point 0 % p
+      | 1              -> place point 2 % p
+      | 10             -> place point 1 % p
+      | 69 -> (
+        let one := measured b keys point p (first b x);
+        one * measured b keys point p (second b x) % p
+      )
+      | 68 -> (
+        let one   := measured b keys point p (first  b x);
+        let count := measured b keys point p (second b x);
+        (one * count % p + measured b keys point p (third b x)) % p
+      )
+      | _  -> write 256
+  )
+
+// Records that are no normal form can come from damaged evidence alone. The library may
+// miss that two of them are one number, but it must not say so of different ones, and
+// their sum and their product have the right values.
+let check_loose :=
+  | (b t : bytes) (keys : (u32, u32, u32)) (x y : u32) : u32 -> (
+    let left  := loose b t keys x;
+    let right := loose b t keys y;
+    let same  := arithmetic.same_number b left right;
+    let below := arithmetic.at_most     b left right;
+    let _     := check_grid t x y same below 0;
+    let point := (draw t 65521, draw t 65521, draw t 65521);
+    let more  := arithmetic.plus  b left right;
+    let both  := arithmetic.times b left right;
+    let _     := check_value b t keys point (cell t sum x y) more 65521;
+    check_value b t keys point (cell t product x y) both 65521
+  )
+
+// Any number can stand for a product or a factor here, and for the rest of a sum.
+let loose :=
+  | (b t : bytes) (keys : (u32, u32, u32)) (x : u32) : u32 -> (
+    let kind := load32 t x;
+    match kind < sum with
+      | true  -> built b t keys x
+      | false -> (
+        let one   := loose b t keys (load32 t (x + 4));
+        let other := loose b t keys (load32 t (x + 8));
+        match draw t 4 with
+          | 0 when kind = sum -> arithmetic.plus  b one other
+          | 0                 -> arithmetic.times b one other
+          | _ when kind = sum -> node b 68 0 one (arithmetic.numeral b 1) other
+          | _                 -> node b 69 0 one other 0
+      )
+  )
