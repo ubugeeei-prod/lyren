@@ -231,16 +231,23 @@ let new_term :=
 let value_of :=
   | (ctx commands : bytes) (i : u32) : u32 -> match load_word ctx (80 + i) with
     | 0 -> undefined ctx
-    | _ -> match exact ctx with
-      | true  ->
+    | _ -> match arithmetic_of ctx with
+      | wrapping -> name_word ctx i 3
+      | exact    ->
         new_number ctx commands (name_word ctx i 3) (load_word ctx (240 + i))
-      | false -> name_word ctx i 3
 
-// Whether the row is about naturals or integers.
-let exact :=
-  | (ctx : bytes) : bool -> match row_sort ctx with
-    | 1 -> true
-    | _ -> of_integers ctx
+// How the numbers of a row compute. Words of eight bits wrap, and naturals and
+// integers are exact.
+let arithmetic := (
+  | wrapping
+  | exact
+)
+
+let arithmetic_of :=
+  | (ctx : bytes) : arithmetic -> match row_sort ctx with
+    | 1 -> exact
+    | 7 -> exact
+    | _ -> wrapping
 
 let of_integers :=
   | (ctx : bytes) : bool -> row_sort ctx = 7
@@ -250,9 +257,9 @@ let of_integers :=
 let new_number :=
   | (ctx commands : bytes) (low high : u32) : u32 -> (
     let x    := new_term ctx;
-    let sign := match of_integers ctx with
-      | true  -> high / 2147483648
-      | false -> 0;
+    let sign := match row_sort ctx with
+      | 7 -> high / 2147483648
+      | _ -> 0;
     match x with
       | _ when x < (numbers.room commands) -> numbers.set commands x low high sign
       | _                                  -> undefined ctx
@@ -288,36 +295,35 @@ let {super} read_decimal :=
 // The solver reads constants of one word. A longer numeral is its digits before the
 // last nine, times 10^9, plus those nine.
 let long_numeral :=
-  | (text ctx commands : bytes) (start stop : u32) : u32 -> match exact ctx with
-    | false -> unsupported ctx
-    | true  -> match 9 < (stop - start) with
-      | false -> unsupported ctx
-      | true  -> (
-        let high   := numeral text ctx commands start (stop - 9);
-        let scaled := combine ctx commands 4 high (constant ctx commands 1000000000);
-        let low    := numeral text ctx commands (stop - 9) stop;
-        combine ctx commands 3 scaled low
-      )
+  | (text ctx commands : bytes) (start stop : u32) : u32 ->
+    match arithmetic_of ctx with
+      | wrapping -> unsupported ctx
+      | exact    -> match start with
+        | _ when 9 < (stop - start) -> (
+          let high   := numeral text ctx commands start (stop - 9);
+          let scaled := combine ctx commands 4 high (constant ctx commands 1000000000);
+          let low    := numeral text ctx commands (stop - 9) stop;
+          combine ctx commands 3 scaled low
+        )
+        | _                         -> unsupported ctx
 
 // The constant of a word, which for integers holds the sign too.
 let constant :=
   | (ctx commands : bytes) (n : u32) : u32 -> match mode ctx with
+    | 0 -> n
     | 1 -> emit_term ctx commands 3 (row_sort ctx) n 0 2
-    | 2 when exact ctx -> (
-      let high := match of_integers ctx with
-        | true  -> 0 - (n / 2147483648)
-        | false -> 0;
-      new_number ctx commands n high
-    )
-    | _                -> n
+    | _ -> match row_sort ctx with
+      | 1 -> new_number ctx commands n 0
+      | 7 -> new_number ctx commands n (0 - (n / 2147483648))
+      | _ -> n
 
 let combine :=
   | (ctx commands : bytes) (kind left right : u32) : u32 -> match mode ctx with
     | 0 -> 0
     | 1 -> emit_term ctx commands (kind + 1) (row_sort ctx) left right 3
-    | _ -> match exact ctx with
-      | true  -> exact_value ctx commands kind left right
-      | false -> match kind with
+    | _ -> match arithmetic_of ctx with
+      | exact    -> exact_value ctx commands kind left right
+      | wrapping -> match kind with
         | 3 -> (left + right) % 256
         | _ -> (left * right) % 256
 
@@ -332,9 +338,8 @@ let exact_value :=
       | 3 -> match (first / 12) + (second / 12) with
         | 0 -> numbers.add commands out left right 0 0
         | _ -> undefined ctx
-      | _ -> match (first + second) < 12 with
-        | true  -> numbers.multiply commands out left right 0
-        | false -> undefined ctx
+      | _ when (first + second) < 12 -> numbers.multiply commands out left right 0
+      | _                            -> undefined ctx
   )
 
 // A numeral behind the minus sign is a constant if there is one. Any other atom is
@@ -348,9 +353,9 @@ let negative_atom :=
     let n := match small with
       | word n  -> n
       | no_word -> 4294967295;
-    match n < 2147483649 with
-      | true  -> (after, constant ctx commands (0 - n))
-      | false -> (
+    match n with
+      | _ when n < 2147483649 -> (after, constant ctx commands (0 - n))
+      | _ -> (
         let (next, value) := parse_atom text ctx commands p stop;
         (next, negated ctx commands value)
       )
@@ -410,9 +415,9 @@ let {super} parse_comparisons :=
       | 2 -> store_word ctx 1 0
       | _ -> 0;
     let (middle, left) := parse_comparison text ctx commands p stop;
-    let (next, value) := match exact ctx with
-      | true  -> comparison_tail text ctx commands middle stop left
-      | false -> (middle, left);
+    let (next, value) := match arithmetic_of ctx with
+      | wrapping -> (middle, left)
+      | exact    -> comparison_tail text ctx commands middle stop left;
     whole_form text ctx next stop value
   )
 
@@ -422,13 +427,13 @@ let parse_comparison :=
   | (text ctx commands : bytes) (p stop : u32) : (u32, u32) -> (
     let start := skip_spaces text p stop;
     let (_, after) := token_kind text start stop;
-    match keyword text start after "false" with
-      | true  -> (
+    match after with
+      | _ when keyword text start after "false" -> (
         let one  := constant ctx commands 1;
         let zero := constant ctx commands 0;
         (after, relation ctx commands 8 one zero)
       )
-      | false -> compared_sums text ctx commands start stop
+      | _ -> compared_sums text ctx commands start stop
   )
 
 let relation :=
@@ -439,9 +444,9 @@ let relation :=
       let (x, y) := match kind with
         | 7 -> (left, right)
         | _ -> (right, left);
-      let below := match exact ctx with
-        | true  -> numbers.less commands x y
-        | false -> x < y;
+      let below := match arithmetic_of ctx with
+        | wrapping -> x < y
+        | exact    -> numbers.less commands x y;
       match kind with
         | 7 -> truth below
         | _ -> 1 - truth below
