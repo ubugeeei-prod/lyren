@@ -466,6 +466,10 @@ let main : () -> (u32, bool) :=
   block or a name. `let c : cell (option a) := cell none;` would take a number and give
   a box. A new letter in the type of such a local is unsupported `generic`. To assign to
   a local with letters is an ownership error.
+- **Inputs alone.** Without a signature the inputs of the clause introduce the letters, as
+  in `let run := | (f : u32 -> u32 / e) (n : u32) -> f n;`. Each use of `run` has the
+  effects of its own argument. The generator takes such a local with letters for
+  effects, and none with a letter for a type.
 - **The surroundings.** They hold one type each, so nothing of them may depend on a
   letter of the local. `| x -> cell.set c x` with a cell from outside is a type error,
   or unsupported `generic` where the type of the cell is still open. An effect of a
