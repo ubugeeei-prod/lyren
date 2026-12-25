@@ -66,5 +66,7 @@ without the mask of a scope that closes
 4. Run the replay. It leaves the new listing as `listing` in its directory.
    Read each difference against the chapter before the file replaces the pinned
    one.
-5. C0 stops with `E6` when a unit has too many instructions. The scheduler
-   model is close to that, and its timelines are the largest part of it.
+5. The replay compiles a model with the
+   [wide limits](../../../lyren/bootstrap/c0/core/README.md#units-with-more-tokens)
+   of C0. The plain ones stop the scheduler model with `E6`, too many
+   instructions, and its timelines are the largest part of it.
