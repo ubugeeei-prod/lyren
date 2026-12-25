@@ -1,4 +1,4 @@
-// The routines of file_process.lyr on macOS, appended after darwin_host.lyr. The
+// The routines of file_process.lyr and signal_process.lyr on macOS, appended after darwin_host.lyr. The
 // numbers of the calls are the places of their names in darwin_process.lyr, where
 // those of files follow the ones that LRP3 or LRP4 has.
 let file_name :=
@@ -14,6 +14,10 @@ let file_name :=
   | 9  -> "_readlink\x00"
   | 10 -> "___getdirentries64\x00"
   | 11 -> "_getcwd\x00"
+  | 12 -> "_sigprocmask\x00"
+  | 13 -> "_poll\x00"
+  | 14 -> "_sigpending\x00"
+  | 15 -> "_sigwait\x00"
   | _  -> ""
 
 let path_call :=
@@ -119,6 +123,69 @@ let working_folder :=
     checked_result b 2 0
   )
 
+// The set lies at 128 of the frame and what the system answers at 132.
+let signal_call :=
+  | (b : bytes) (index : u32) -> (
+    let _ := require_words b 2;
+    // ldur w9,[x20,#-8] / cmp w9,#2
+    let _ := arm b "\x89\x82\x5f\xb8\x3f\x09\x00\x71";
+    let _ := condition b above trap;
+    // ldur w2,[x20,#-4] / cmp w2,#1000
+    let _ := arm b "\x82\xc2\x5f\xb8\x5f\xa0\x0f\x71";
+    let _ := condition b at_least trap;
+    // mov w10,#0x4007 / movk w10,#0x802,lsl #16 / str w10,[sp,#128] / cmp w9,#2
+    let _    := arm b "\xea\x00\x88\x52\x4a\x00\xa1\x72\xea\x83\x00\xb9";
+    let _    := arm b "\x3f\x09\x00\x71";
+    let take := pending b equal;
+    let _    := signal_mask b index;
+    // mov w0,#0 / cmp w0,#0
+    let _    := arm b "\x00\x00\x80\x52\x1f\x00\x00\x71";
+    let done := pending b equal;
+    let _    := resolve b take;
+    let none := signal_take b index;
+    let _    := resolve b none;
+    let _    := resolve b done;
+    scalar (b, 2)
+  )
+
+// macOS drops a blocked SIGWINCH that nobody handles, so it gets a handler, the ret
+// here. Then sigprocmask (request + 1, set, NULL).
+let signal_mask :=
+  | (b : bytes) (index : u32) : u32 -> (
+    // mov w0,#28 / adr x1,.+8 / b .+8 / ret
+    let _ := arm b "\x80\x03\x80\x52\x41\x00\x00\x10\x02\x00\x00\x14";
+    let _ := arm b "\xc0\x03\x5f\xd6";
+    let _ := library_call b 4;
+    // ldur w9,[x20,#-8] / add w0,w9,#1 / add x1,sp,#128 / mov x2,#0
+    let _ := arm b "\x89\x82\x5f\xb8\x20\x05\x00\x11\xe1\x03\x02\x91";
+    let _ := arm b "\x02\x00\x80\xd2";
+    library_call b index
+  )
+
+// There is no sigtimedwait. poll waits without a descriptor, and sigwait returns at
+// once for a signal that is pending. Give the branch for none.
+let signal_take :=
+  | (b : bytes) (index : u32) : u32 -> (
+    // mov x0,#0 / mov w1,#0
+    let _ := arm b "\x00\x00\x80\xd2\x01\x00\x80\x52";
+    let _ := library_call b (index + 1);
+    // add x0,sp,#132
+    let _ := arm b "\xe0\x13\x02\x91";
+    let _ := library_call b (index + 2);
+    // ldr w9,[sp,#132] / ldr w10,[sp,#128] / ands w9,w9,w10 / str w9,[sp,#128]
+    let _ := arm b "\xe9\x87\x40\xb9\xea\x83\x40\xb9\x29\x01\x0a\x6a";
+    // mov w0,#0
+    let _    := arm b "\xe9\x83\x00\xb9\x00\x00\x80\x52";
+    let none := pending b equal;
+    // add x0,sp,#128 / add x1,sp,#132
+    let _ := arm b "\xe0\x03\x02\x91\xe1\x13\x02\x91";
+    let _ := library_call b (index + 3);
+    // ldr w0,[sp,#132] / cmp w0,#18 / mov w9,#20 / csel w0,w9,w0,eq
+    let _ := arm b "\xe0\x87\x40\xb9\x1f\x48\x00\x71\x89\x02\x80\x52";
+    let _ := arm b "\x20\x01\x80\x1a";
+    none
+  )
+
 let file_routine :=
   | (b : bytes) (routine first : u32) -> (
     let index := first + routine;
@@ -135,5 +202,6 @@ let file_routine :=
       | 9  -> link_text b index
       | 10 -> folder_entries b index
       | 11 -> working_folder b index
+      | 12 -> signal_call b index
       | _  -> write 256
   )
