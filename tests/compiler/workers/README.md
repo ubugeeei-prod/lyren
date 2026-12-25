@@ -72,6 +72,20 @@ thread.
 [primes.lyr](primes.lyr) is an example of a program with a team. It has to write
 the same lines with one worker and with four.
 
+[copy.lyr](copy.lyr) is an example that reads and writes files on its workers.
+`copy WORKERS SOURCE TARGET [SOURCE TARGET]...` gives each pair a worker, which
+opens, copies and closes both files. A target must be a new file. An error of the
+system stands behind the name of its target, as in `x: error 2`, and the target of
+such a copy may be incomplete. The suite compares the copies of one worker and of
+four. It also copies from a pipe whose bytes come from the target of the next job,
+which only works if both jobs run at the same time.
+
+A worker finds no arguments, so the program reads the paths before its first job.
+Build the example from the root of the repository, with
+[the commands for primes](../../../lyren/std/thread/README.md#build-a-program-with-workers)
+and this file in place of `squares.lyr`. Then `copy 4 a.txt b.txt` prints
+`b.txt: 8 bytes` for a file of 8 bytes.
+
 ## Run it
 
 A hang in an emulator says little. Under `qemu-x86_64` a forked child can wait

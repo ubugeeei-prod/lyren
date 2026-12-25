@@ -1,0 +1,156 @@
+// Copy files on worker threads:
+//
+//   copy WORKERS SOURCE TARGET [SOURCE TARGET]...
+//
+// Each pair is a job of its own. Its worker opens both files, moves the bytes
+// and closes them, so up to WORKERS files are read and written at once. The
+// output names the targets in the order of the arguments, for any number of
+// workers. A target must be a new file, so no copy can destroy one. The program
+// ends with 1 if a pair fails, and the others are copied even then.
+let env.deps.compiler.backends.native.host_process.(host_close, host_write)
+let env.deps.compiler.backends.native.process.(argc, process_exit)
+let env.deps.driver.native.host
+let env.std.cmp.(larger, smaller)
+let env.std.encoding.little
+let env.std.io.print
+let env.std.num.digits
+let env.std.thread
+
+// The name of the program, the number of workers and a pair for each job make an
+// even number of words.
+let main :=
+  | () : () -> (
+    let count := argc 0;
+    let ready := smaller (smaller (workers ()) 1) (1 - count % 2);
+    match ready with
+      | 1 when 3 < count -> (
+        let region := alloc 8;
+        let pairs  := pairs_from 2 count;
+        let team   := thread.team_of (workers ()) region (count / 2 - 1);
+        let _      := process_exit (report team region pairs 0);
+        ()
+      )
+      | _ -> (
+        let _ := print.line "Usage: copy WORKERS SOURCE TARGET [SOURCE TARGET]...";
+        let _ := process_exit 2;
+        ()
+      )
+  )
+
+// An argument that is no number asks for no worker.
+let workers :=
+  | () : u32 -> match digits.read_decimal (argument 1) 0 with
+    | digits.spells (word := word, ..) -> word
+    | digits.no_digit  _               -> 0
+    | digits.too_large _               -> 0
+
+let argument :=
+  | (index : u32) : bytes -> (
+    let (_, text) := host.argument index;
+    text
+  )
+
+let pair := new (source : bytes, target : bytes)
+
+// A worker has no arguments, so the program reads them before the first job.
+let pairs_from :=
+  | (index count : u32) : [pair] -> match count - index with
+    | 0 -> []
+    | _ -> (
+      let first := pair (source := argument index, target := argument (index + 1));
+      [first, ..pairs_from (index + 2) count]
+    )
+
+// Write a line for each pair and return the status of the program. The region
+// holds how a copy ended: the error of the system or 0, and the number of bytes.
+let report :=
+  | (team : thread.team) (region : bytes) (pairs : [pair]) (status : u32) : u32 ->
+    match thread.next team with
+      | thread.work job -> (
+        let pair (source := source, target := target) := pair_at pairs job;
+        let _ := copy source target region;
+        thread.finish team 8;
+        0
+      )
+      | thread.done (job := job, ..)   -> (
+        let pair (target := target, ..) := pair_at pairs job;
+        let cause := little.load region 0;
+        let _     := print.text target;
+        let _     := match cause with
+          | 0 -> outcome ": " (little.load region 4) " bytes"
+          | _ -> outcome ": error " (0 - cause) "";
+        report team region pairs (larger status (smaller cause 1))
+      )
+      | thread.failed (job := job, ..) -> (
+        let pair (target := target, ..) := pair_at pairs job;
+        let _ := print.text target;
+        let _ := print.line ": no worker finished it";
+        report team region pairs 1
+      )
+      | thread.over -> status
+
+let pair_at :=
+  | (pairs : [pair]) (index : u32) : pair -> match pairs with
+    | [first, ..rest] -> match index with
+      | 0 -> first
+      | _ -> pair_at rest (index - 1)
+    | [] -> pair (source := "", target := "")
+
+let outcome :=
+  | (before : bytes) (number : u32) (after : bytes) : u32 -> (
+    let _ := print.text    before;
+    let _ := print.decimal number;
+    print.line after
+  )
+
+// Workers share the descriptors of the program, so each copy closes its own.
+let copy :=
+  | (source target region : bytes) : u32 -> (
+    let from := host.open_file source 0 0;
+    match from with
+      | _ when host.host_error from -> ended region 0 from
+      | _ -> (
+        let into := host.open_file target create_new 420;
+        let _    := match into with
+          | _ when host.host_error into -> ended region 0 into
+          | _                           -> move from into (alloc 65536) region 0;
+        host_close from
+      )
+  )
+
+// Create a file for writing, and fail if there is one. Its mode is 420, rw-r--r--.
+let create_new := 193
+
+let ended :=
+  | (region : bytes) (count cause : u32) : u32 ->
+    little.store region cause 0 |> little.store region count
+
+// One buffer after the other, up to the end of the source. The target closes
+// before the copy counts as done, since a full disk can show up as late as that.
+let move :=
+  | (from into : u32) (buffer region : bytes) (count : u32) : u32 -> (
+    let filled := host.transfer true from buffer 0;
+    let cause  := match filled with
+      | _ when host.host_error filled -> filled
+      | _                             -> drain into buffer 0 filled;
+    match cause with
+      | 0 when 0 < filled -> move from into buffer region (count + filled)
+      | 0                 -> host_close into |> ended region count
+      | _ -> (
+        let _ := host_close into;
+        ended region count cause
+      )
+  )
+
+// Write the bytes from start up to stop. The answer is 0 or an error, and a
+// write that takes no byte is error 5, as in the transfers of the host.
+let drain :=
+  | (into : u32) (buffer : bytes) (start stop : u32) : u32 -> match stop - start with
+    | 0 -> 0
+    | _ -> (
+      let written := host_write (into, start, stop - start, buffer);
+      match written with
+        | 0 -> 0 - 5
+        | _ when host.host_error written -> written
+        | _                              -> drain into buffer (start + written) stop
+    )
