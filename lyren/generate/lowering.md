@@ -574,8 +574,9 @@ value. Status 1 means it failed and already dropped what it held.
   some of them. A name that passes such a loan on, as `k` in `let j := k;`, gives these
   numbers, and any other use reads the value. The checker tells which, see `passes_loan`
   in [conversions.lyr](conversions.lyr). A function that gives a `mut t` back returns
-  these numbers, and its caller writes there or, as the operand of an operator, reads.
-  Such a call may lend no element: the records that stand for `xs[i]` end with the call.
+  these numbers, and its caller writes there or reads what the place holds. An element
+  `xs[i]` that such a call takes or gives is the [place of its words](lent_parts.lyr) in
+  the block of `xs`. Unsupported is one of less than a word, as a `u8`.
   A `ptr_mut t` is one number, and a guard proves nothing about such a local. An access
   that the [evaluator](../interpret/pointers.md) ends as invalid is not found here.
   Unsupported are a pointer to anything but a named number or bool, one in a

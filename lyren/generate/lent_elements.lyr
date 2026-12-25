@@ -101,7 +101,8 @@ let held_element :=
   )
 
 let pass_element :=
-  | (g b : bytes) (row pattern argument expected at : u32) : u32 -> (
+  | (g b : bytes) (row pattern argument expected : u32) (named : bool) (at : u32)
+    : u32 -> (
     let node    := rooted b argument;
     let operand := first_child b node;
     let index   := child_of b (sibling_of b operand);
@@ -122,7 +123,7 @@ let pass_element :=
       | shared_loan    -> failed_pair (refuse g violated_type start)
       | writable_place -> match held with
         | false -> failed_pair (refuse g violated_ownership start)
-        | true  -> copy_element g b argument index expected;
+        | true  -> copy_element g b argument index expected named;
     let taken := match generation_failed g with
       | true  -> 0
       | false -> fit_argument g b row pattern argument expected expected;
@@ -199,8 +200,42 @@ let place_in_buffer :=
       )
   )
 
+// A call that gives a loan back may give one of the element. So it takes the element where
+// it lies, see bind_inside. Nothing has to go back or end then. An element of less than
+// a word has no such place.
+let takes_words :=
+  | (g : bytes) (element : u32) (named : bool) : bool -> match named with
+    | true  -> packed_bytes g element = 0
+    | false -> false
+
+let words_named :=
+  | (g b : bytes) (block start place width i left at : u32) : u32 -> match left with
+    | 0 -> 0
+    | _ -> (
+      let _ := emit_binding g (fresh_variable g at);
+      let _ := emit_text    g "inner_place (block_spot m ";
+      let _ := emit_operand g b block;
+      let _ := emit_text    g " (";
+      let _ := emit_spot    g b start place width i;
+      let _ := emit_text    g " * 4));";
+      words_named g b block start place width (i + 1) (left - 1) at
+    )
+
+// An element that a function gives back, or a part of one.
+let name_element :=
+  | (g b : bytes) (node : u32) : (u32, u32) -> (
+    let place   := rooted b node;
+    let operand := first_child b place;
+    let index   := child_of b (sibling_of b operand);
+    let storage := place_of_type (element_named g b node);
+    let (action, first) := copy_element g b node index storage true;
+    match action with
+      | 0 -> (storage, first)
+      | _ -> not_lowered g (node_start b node)
+  )
+
 let copy_element :=
-  | (g b : bytes) (argument index expected : u32) : (u32, u32) -> (
+  | (g b : bytes) (argument index expected : u32) (named : bool) : (u32, u32) -> (
     let node    := rooted b argument;
     let operand := first_child b node;
     let at      := node_start b node;
@@ -216,6 +251,14 @@ let copy_element :=
       | _ when words_of ty = 0             -> not_lowered g at
       | _ when opposite (place_of_type ty = expected) ->
         failed_pair (refuse g violated_type at)
+      | _ when takes_words g element named -> (
+        let first := load_word g 36 + 1;
+        let _     := note_cell_use g uses_read;
+        let _     := note_cell_use g uses_inner;
+        let _     := words_named g b block start place (words_of element) skipped
+          (words_of ty) at;
+        (0, first)
+      )
       | _ -> (
         let count  := words_of ty;
         let value  := read_part g b (block, start, place) element skipped count at;
