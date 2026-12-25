@@ -290,6 +290,7 @@ only they need: `proofs`, `effects`, `eta` and `quotients`.
 | `path` | Proofs of equality and how to join them | Library: [for the dependent checker](proof/README.md#proofs-about-paths) | `proofs` | none | small |
 | `algebra` | Laws, monoids and groups as values | Next dialect: [monoids of numbers, bools, orders and pairs, and `gather`](next/algebra.md). Library: [laws for the dependent checker](algebra/README.md#operations-with-laws) | `dictionaries`, `proofs` | none | medium |
 | `fold` | Summaries that share one pass | None | `dictionaries`, `closures` | caller's | small |
+| `state`, `reader`, `writer` | A value to replace, a value to ask for and a list of notes, as requests | Next dialect: [three operations and their handlers](next/handlers.md) | `effects` | caller's, alloc for `collect` | small |
 | `focus` | Paths to the parts of nested data | None | `effects`, `closures` | caller's | medium |
 | `parser` | Parsers for text and bytes | Tool: [next-dialect parser](../syntax/README.md) | `failure`, `views`, `closures` | caller's | medium |
 | `testing.sample` | Tests that draw values and shrink failures | Tool: [fuzzer](../fuzz/README.md) | `proofs`, `random` module | none | medium |
