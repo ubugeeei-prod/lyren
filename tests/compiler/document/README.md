@@ -6,3 +6,7 @@ documents](../../../lyren/document/tests/README.md) one after another in a singl
 executable slot. Each run gets a fresh arena. From the same slot it then builds
 the [next-dialect syntax tests](../syntax/) and, with
 [shards.lyr](shards.lyr), the [conformance shards](../../../lyren/.x/tests/).
+
+The lists of these shards then give the [evidence for the
+rules](../../../.x/coverage.md#rules-and-their-evidence). [rules.txt](rules.txt)
+is a sample of such evidence, and [rules.out](rules.out) is its page.
