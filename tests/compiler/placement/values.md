@@ -429,6 +429,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | array_length | Two elements for `array u32 3`. | rejected type at `[` |
 | array_element | `[1, true]`. | rejected type at `true` |
 | array_mixed | An `array i8 2` for an `array u32 2`. | rejected type at `ys` |
+| array_open | `[none, some (u64 5000000000), none]` and others whose first elements leave the type open. | `value ((none, some 5000000000, some 3), (node 5000000002, some (some true)))` |
 | array_word | `n[0]` of a word. | rejected type at `0` |
 | attempt_moved | An owned local moves into `attempt` before a request that an arena refuses. | `heap+5 heap+6 r!1 heap-5 heap-6`, then `value 6` |
 | attempt_owner | One would move after such a request. | unsupported expression at the protected call |
