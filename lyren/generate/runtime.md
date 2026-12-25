@@ -7,9 +7,12 @@ and the providers of a machine and prints a value,
 [runtime_vectors.lyr](runtime_vectors.lyr) for [vectors](vectors.md), and
 [runtime_utf8.lyr](runtime_utf8.lyr), which finds where octets stop being UTF-8.
 A program that names `f32` or `f64`
-says so in its first line and joins [runtime_floats.lyr](runtime_floats.lyr), too.
+says so in its first line and joins the files of [floats.files](floats.files), too:
+[runtime_floats.lyr](runtime_floats.lyr) and [runtime_fused.lyr](runtime_fused.lyr).
+The second one is `fma`: it adds `z` to the exact product, in two words or, at `f64`, in
+four, and rounds once.
 C0 leaves out the functions that a program does not reach, so the condition saves
-the others no instruction, but 13,700 of the bytes and 4,100 of the tokens that C0
+the others no instruction, but 19,400 of the bytes and 5,900 of the tokens that C0
 reads.
 
 The rest depends on who runs it. [runtime_events.lyr](runtime_events.lyr) is for a

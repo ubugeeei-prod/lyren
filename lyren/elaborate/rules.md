@@ -264,6 +264,14 @@ have the rules for [guards and patterns](guards.md) and for
   runs them at every width. A member counts by its own spelling, so an
   import that renames `sub` does not change `checked.sub`. `sub` and `mul`
   are no prelude words and stay free as names.
+- **Fused product and sum.** `fma x y z` takes three numbers of one floating type and
+  gives that type. [Chapter 14](../.x/spec/14-data.md#arithmetic) shows its order, and
+  by [chapter 15](../.x/spec/15-numeric.md#floating-semantics) `x * y + z` is rounded
+  once. One operand has to show the type: `fma 2.0 3.0 z` takes that of `z`. Three
+  numerals are unsupported, whatever the call is checked against, and so are integers,
+  vectors, a call without exactly three operands and `fma` as a value. A local or a
+  declaration may take the name. In `z |> fma x y` the input is `z`. The
+  [evaluator](../interpret/floats.md#operators) runs every format.
 - **Comparisons of floating numbers.** `ieee.equal x y` and `bits.equal x y`
   take two numbers of one floating type by the rule of `+` and give a `bool`.
   [Chapter 10](../.x/spec/10-elaboration.md#binding-update-and-equality)

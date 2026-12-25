@@ -50,7 +50,18 @@ failure: `f64 1 / 0` is `inf`, `f64 1 / (-0.0)` is `-inf` and `f64 0 / 0` is
 `<`, `>`, `≤` and `≥` compare the numbers: the two zeros are equal, and a NaN
 stands in no order, not even with itself. So `x < y` and `x ≥ y` may both be
 false. An operation counts as a step more than one on integers, a quotient as four
-more, and at `float 128` each as 16 or 32 on top of that. The
+more, and at `float 128` each as 16 or 32 on top of that.
+
+[fused.lyr](fused.lyr) runs `fma x y z`, which is `x * y + z` rounded once, so
+`fma x x (-16785408)` of the `f32` 4097 is `1`, where `x * x - 16785408` is `0`. The
+product is a whole number times a power of two, and `z` is moved to the same power and
+added before the one rounding. An invalid product or sum gives the NaN above, also where
+`z` is a NaN. A sum of zero has the sign of a sum of two terms. The operands run from
+left to right, and a `z` that a pipeline gives runs first.
+[RUN.NUM fused](../.x/tests/evaluation/numbers/fused.lyr) and
+[float_fused](../../tests/compiler/execution/cases/float_fused.lyr) pin it.
+
+The
 [RUN.NUM operators](../.x/tests/evaluation/numbers/float_operators.lyr), the
 [cases of 128 bits](../.x/tests/evaluation/numbers/quadruple.lyr) and the rows
 [float_operators](../../tests/compiler/execution/cases/float_operators.lyr) and

@@ -274,6 +274,8 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | float_arithmetic | `+`, `-` and `*` at `f32` and `f64`: ties, numbers just above one, carries, subnormal numbers, zeros and overflow, as bits. | logs one `y` for each |
 | float_invalid | `inf - inf` and `inf * 0` give one NaN, which no order holds for. | logs ` nnnn` and ` ny` twice, then `value nan` |
 | float_quotient | `/` at `f32` and `f64`: thirds, a remainder far below, subnormal numbers, a tie, a zero divisor and overflow, as bits. | logs ` yyyyyy` twice |
+| float_fused | `fma` at `f32` and `f64`: numbers for which two roundings differ from one, as bits, and the order of its operands. | logs ` yyyyyyy` twice, then `x y z z x y` a line each, then `value (7, 7, 4, -inf)` |
+| float_fused_whole | `fma (u32 2) 3 1`. | unsupported expression at `u32` |
 | float_whole_quotient | `u32 4 / 2`, since `div` divides integers. | unsupported expression at `u32` |
 | float_bounded | `div (f32 3) 2`, which takes integers. | unsupported expression at `div` |
 | cell_region | A write through a loan of region `r`, as EFF.STATE.001. | `value 7` |
