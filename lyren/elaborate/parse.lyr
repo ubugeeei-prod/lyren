@@ -13,15 +13,22 @@ let write_image_word :=
 
 let write_arena_bytes :=
   | (b : bytes) (i stop : u32) : u32 -> match true with
-    | _ when i + 3 < stop -> (
-      let _ := load_word b i |> write_image_word;
-      write_arena_bytes b (i + 4) stop
+    | _ when i + 15 < stop -> (
+      let first  := load_word b i;
+      let second := load_word b (i + 4);
+      let third  := load_word b (i + 8);
+      let fourth := load_word b (i + 12);
+      let _      := write_image_word first;
+      let _      := write_image_word second;
+      let _      := write_image_word third;
+      let _      := write_image_word fourth;
+      write_arena_bytes b (i + 16) stop
     )
-    | _ when i < stop     -> (
+    | _ when i < stop -> (
       let _ := write (get (b, i));
       write_arena_bytes b (i + 1) stop
     )
-    | _                   -> 0
+    | _               -> 0
 
 // The parser's own codes of its first thirty-five kinds, up to the hole,
 // which tree.lyr checks.
@@ -514,15 +521,41 @@ let write_image :=
     write_arena_bytes b syntax_node_base last
   )
 
+let hold_source_byte :=
+  | (b : bytes) (i c : u32) : u32 -> match true with
+    | _ when c = 4294967295          -> i
+    | _ when syntax_source_limit < i -> i
+    | _ when i = syntax_source_limit -> i + 1
+    | _ -> (
+      let _ := put (b, syntax_source_base + i, c);
+      i + 1
+    )
+
+// Four bytes at once. Behind the end of the input each byte that comes is none, so the
+// last one of four tells whether they are all there. A source that is too long ends
+// one byte behind the limit.
 let read_parse_source :=
   | (b : bytes) (i : u32) : u32 -> (
-    let c := read 0;
-    match true with
-      | _ when c = 4294967295          -> i
-      | _ when i = syntax_source_limit -> i + 1
-      | _ -> (
-        let _ := put (b, syntax_source_base + i, c);
-        read_parse_source b (i + 1)
+    let first  := read 0;
+    let second := read 0;
+    let third  := read 0;
+    let fourth := read 0;
+    let word   := first + 256 * second + 65536 * third + 16777216 * fourth;
+    let whole  := match fourth < 256 with
+      | true  -> i + 3 < syntax_source_limit
+      | false -> false;
+    match whole with
+      | true  -> (
+        let _ := put4 (b, syntax_source_base + i, word);
+        read_parse_source b (i + 4)
+      )
+      | false -> (
+        let next := hold_source_byte b (hold_source_byte b i    first) second;
+        let last := hold_source_byte b (hold_source_byte b next third) fourth;
+        match true with
+          | _ when last < i + 4               -> last
+          | _ when syntax_source_limit < last -> last
+          | _                                 -> read_parse_source b last
       )
   )
 
