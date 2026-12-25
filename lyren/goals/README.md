@@ -133,9 +133,10 @@ cat "$core"/{layout_wide,lexer,modules,image,signatures,expressions}.lyr \
   "$work/c0" | "$work/lower" > "$work/c0_wide"
 chmod 700 "$work/c0_wide"
 bash .x/join.sh "$dependent"/{dialect,arena,syntax,terms,faces,substitution}.lyr \
-  "$dependent"/{arithmetic,composition,transport,kernel,kernel_paths}.lyr \
-  "$dependent"/{kernel_sums,higher,uses,numbers,paths,modules,pairs,sums,groups}.lyr \
-  "$dependent"/{check,declarations,facts,display,goals,goals_main}.lyr \
+  "$dependent"/{arithmetic,composition,transport,glue,kernel,kernel_paths}.lyr \
+  "$dependent"/{kernel_sums,higher,kernel_glue,uses,numbers,paths,univalence}.lyr \
+  "$dependent"/{modules,pairs,sums,groups,check,declarations}.lyr \
+  "$dependent"/{facts,display,goals,goals_main}.lyr \
   > "$work/goals.lyr"
 "$work/c0_wide" < "$work/goals.lyr" > "$work/goals.b0"
 "$work/wasm1" < "$work/goals.b0" > "$ext/goals.wasm"

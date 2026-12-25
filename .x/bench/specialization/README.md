@@ -54,9 +54,9 @@ b=.x/bench/specialization
 d=lyren/compiler/dependent
 cat "$b"/{case,generate}.lyr > "$w/generate.lyr"
 bash .x/join.sh "$d"/{arena,syntax,terms,faces,substitution,arithmetic}.lyr \
-  "$d"/{composition,transport,kernel,kernel_paths,kernel_sums}.lyr \
-  "$d"/{higher,uses,numbers,paths,modules,pairs,sums,groups,check}.lyr \
-  "$d"/{declarations,facts,specialize}.lyr \
+  "$d"/{composition,transport,glue,kernel,kernel_paths,kernel_sums,higher}.lyr \
+  "$d"/{kernel_glue,uses,numbers,paths,univalence,modules,pairs,sums}.lyr \
+  "$d"/{groups,check,declarations,facts,specialize}.lyr \
   "$d/tests/function_entry.lyr" > "$w/pass.lyr"
 ```
 

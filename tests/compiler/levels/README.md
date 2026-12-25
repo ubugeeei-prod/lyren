@@ -100,9 +100,10 @@ request byte.
 
 ```text
 bash .x/join.sh lyren/compiler/dependent/{dialect,arena,syntax,terms}.lyr \
-  lyren/compiler/dependent/{faces,substitution,arithmetic,composition,transport}.lyr \
-  lyren/compiler/dependent/{kernel,kernel_paths,kernel_sums,higher,uses,numbers,paths}.lyr \
-  lyren/compiler/dependent/{modules,pairs,sums,groups,check}.lyr \
+  lyren/compiler/dependent/{faces,substitution,arithmetic,composition,transport,glue}.lyr \
+  lyren/compiler/dependent/{kernel,kernel_paths,kernel_sums,higher,kernel_glue}.lyr \
+  lyren/compiler/dependent/{uses,numbers,paths,univalence,modules}.lyr \
+  lyren/compiler/dependent/{pairs,sums,groups,check}.lyr \
   lyren/compiler/dependent/{declarations,facts,display}.lyr \
   lyren/compiler/dependent/{specialize,executable}.lyr > cli.lyr
 # c0_wide, lower and ld the unit, then:

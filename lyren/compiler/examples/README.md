@@ -67,6 +67,7 @@ lyr check --dependent lyren/compiler/examples/dependent/reject/levels.lyr
 | [constant](dependent/constant.lyr) | A path that stays at one point equals `refl`, by an induction that computes | [`refl` in place of that proof](dependent/reject/constant.lyr) |
 | [compose](dependent/compose.lyr) | One path after the other, computed for functions, and a number that moves over both | [A path followed by one that stays](dependent/reject/compose.lyr) |
 | [circle](dependent/circle.lyr) | A type with a path of its own, a map that runs around it the other way, and a truncation | [`refl` in place of the path](dependent/reject/circle.lyr) |
+| [equivalence](dependent/equivalence.lyr) | Two types with a map and its inverse between them are equal, and so are their function types | [A map that misses an element](dependent/reject/equivalence.lyr) |
 | [vectors](dependent/vectors.lyr) | A list whose type says how long it is | [An empty list where a value is needed](dependent/reject/vectors.lyr) |
 | [append](dependent/append.lyr) | A list append and the law of its length | [An append that drops words](dependent/reject/append.lyr) |
 | [insert](dependent/insert.lyr) | An insert into an ordered list, for every order | [The two cases of the comparison swapped](dependent/reject/insert.lyr) |
