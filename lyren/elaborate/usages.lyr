@@ -24,7 +24,9 @@ let duty_held    := 1
 
 let duty_done    := 2
 
-let duty_open    := 3
+let duty_moved   := 3
+
+let duty_open    := 4
 
 let lay_aside :=
   | (e : bytes) : u32 -> (
@@ -50,15 +52,25 @@ let inherit_duty :=
       inherit_duty e (index + 1) owing
     )
 
-// The argument went into an input of the callee.
+// The argument went into an input of the callee. One without a usage may use a value
+// that copies twice. An owner moves to it, which by chapter 10 is one use.
 let give_duty :=
   | (e : bytes) (callee held : u32) : u32 -> (
     let given := match take_up e held with
       | 0 -> 0
-      | _ when usage_of e callee = used_once -> duty_done
-      | _                                    -> duty_open;
+      | _ when usage_of e callee = used_once      -> duty_done
+      | _ when owns_alone e (type_first e callee) -> duty_moved
+      | _                                         -> duty_open;
     put (e, carried_duty, newer held given)
   )
+
+// A box, a vector and what new makes never copy, whatever they hold.
+let owns_alone :=
+  | (e : bytes) (ty : u32) : bool -> match type_kind e (resolve e ty) with
+    | 6  -> true
+    | 29 -> true
+    | 30 -> true
+    | _  -> false
 
 // What a place keeps past the expression, as xs[i] := x does, is not counted here.
 let refuse_duty :=
@@ -69,7 +81,8 @@ let refuse_duty :=
 // The end of a call, which started without a duty. A constructor holds its arguments in
 // the value that it makes. A partial call holds them too, but it runs its function as
 // often as anyone calls it. Neither an input without a usage nor storage, as that of a
-// vector, says what becomes of its value.
+// vector, says what becomes of a value that copies. An owner that moved may lie in the
+// result, unless that copies.
 let hand_over :=
   | (b e : bytes) (node named callee result held : u32) (stores : bool) : u32 -> (
     let head  := first_child b node;
@@ -83,9 +96,10 @@ let hand_over :=
         | false -> 0
       | _ when constructs b e head (find_local b e head) callee -> duty_held
       | 2 -> 0
-      | _ -> duty_open;
+      | 3 when copyable e result -> 0
+      | _                        -> duty_open;
     match after with
-      | 3 -> unsupported e missing_expression (node_start b node)
+      | 4 -> unsupported e missing_expression (node_start b node)
       | _ -> put (e, carried_duty, newer held after)
   )
 

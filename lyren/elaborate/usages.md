@@ -40,10 +40,12 @@ A name for the value is counted as `x` is, or a `let` would undo the promise:
 - Each name that an arm of `match x with` gives to a part. A wildcard drops its part.
 
 An operator, a text, a conversion and an input that is used once itself take the
-value over, so their result is not counted. These are unsupported:
+value over, so their result is not counted. An input without a usage takes over a box,
+a vector and a value of a `new` type, since none of them ever copies. These are
+unsupported:
 
-- An input without a usage, `expression` at the call, as its function may use the
-  value twice.
+- An input without a usage for any other value, `expression` at the call, as its
+  function may use the value twice, and for an owner where the result may hold it.
 - A use of a part as `x.0`, one in a guard and one in a function or a future that
   runs later, `expression` at the use.
 - A partial call that holds `x`, and a place that stores it, as `xs[0] := x`.
