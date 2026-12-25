@@ -33,7 +33,7 @@ are unsupported. So are a pointer to a text, a slice or a function, which may
 not be thin, a plain record, whose fields
 [chapter 24](../.x/spec/24-layout.md#explicit-layouts) leaves in an open order
 unless an interface contract places them, a record under an alignment,
-as for the [fields of layout c](README.md#explicit-layouts), a fast type,
+as for the [fields of layout c](layouts.md#explicit-layouts), a fast type,
 whose contract no C signature states, and 64-bit integers and floats on the
 board, which
 [chapter 36](../.x/spec/36-freestanding.md#board-contract) leaves open. A
