@@ -50,6 +50,8 @@ files. The second starts with the first six of them.
 6. [masks.lyr](masks.lyr) holds effect sets and what the other files read and
    make them with. [marks.lyr](marks.lyr) notes the type and the meaning of
    each node for the filters behind the checker. The settling filter goes without.
+   [rows.lyr](rows.lyr) compares and joins sets that name variables, regions and
+   payloads, and solves the variables of one.
 7. [unify.lyr](unify.lyr) copies and unifies types.
 8. [numerals.lyr](numerals.lyr) solves the type of a numeral from what uses
    it, and gives it the default last.
@@ -72,8 +74,8 @@ files. The second starts with the first six of them.
 18. [ownership.lyr](ownership.lyr) decides how a use treats a place, walks the
     arguments of a call, whose places it lends to the call, and orders those
     of a pipeline.
-19. [effects.lyr](effects.lyr) solves effect variables per call, unifies
-    effects and checks handler scopes.
+19. [effects.lyr](effects.lyr) solves effect variables per call and checks
+    handler scopes.
 20. [expressions.lyr](expressions.lyr) checks names, applications, groups,
     sequences and their local bindings and clause values. A call checked
     against a type meets it before its arguments.
@@ -334,8 +336,9 @@ An implicit input `{e : effect}` binds an effect variable, which a
 function type in the same clause may name: `(f : a -> b / e)` and the
 result `: b / e` or `: b / log, e`. The variable takes no argument. A
 signature binds one for each unbound letter after a slash, as
-[declarations.md](declarations.md) says. A row of two variables, or of the
-states of two regions, is unsupported.
+[declarations.md](declarations.md) says. A row may hold several variables, the
+states of several regions and several types of failure, as in
+`/ log, state r, fail u8, fail u16, e`.
 
 An expression is a name, a number, a string, an application, also with
 [type arguments](declarations.md#higher-kinds) in braces, a pipeline

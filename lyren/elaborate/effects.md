@@ -13,6 +13,15 @@ What the [checker](README.md) asks of effect rows, handlers and failures.
   it. Effects named beside a variable are not part of what the variable
   stands for, so a function with `/ log, e` never fits where pure is
   expected. `io` and `fs.read` are two effects, and neither covers the other.
+  A row holds any number of variables, regions and failure types, each an entry
+  of its own: `/ e, f` needs both, `/ state r, state s` allows writes to the two
+  regions, and `/ fail u8, fail u16` fails with either type. An alias names the
+  same type, so `/ fail u16, fail small` with `let small := u16` has one entry.
+  A bare `fail` stands for a failure of any type and `state` for any region, and
+  both cover the entries that name one. Where a signature lists the failures, one
+  of another type is an effect error.
+  [EFF.ROW](../.x/tests/effects/rows/several.lyr) and
+  [EFF.FAIL](../.x/tests/effects/failure/several.lyr) show rows of several entries.
 - **Effect variables.** A variable is rigid in the clause that binds it, and
   an [effect parameter](declarations.md) in its whole declaration.
   Each use of a function has variables of its own, as
@@ -37,9 +46,10 @@ What the [checker](README.md) asks of effect rows, handlers and failures.
   and log too. Neither is the better, and
   [chapter 28](../.x/spec/28-computation.md#effects) asks for an annotation.
   Here every such partial application is unsupported `effects`, also one
-  whose wider type would be the better. So is one whose type needs two
-  variables in one row, and a failure that meets a payload of another type
-  through a variable. A local whose effects a call left open gives each use
+  whose wider type would be the better. So are a row with several open variables
+  that meets one with more effects than the variables name, since no rule says
+  which of them takes the rest, and a failure that meets a payload of another
+  type through a variable. A local whose effects a call left open gives each use
   effects of its own. A cell and a local that is lent exclusively are one
   place for all uses, and [chapter 9](../.x/spec/09-types.md#inference-contract)
   never generalizes what can be written. So such a use is unsupported until the

@@ -89,24 +89,45 @@ let raise_region :=
       | false -> escape_at e region (type_second e region)
   )
 
+// What a failure may carry: nothing of an arena, storage, or a value of a type
+// that nothing names.
+let carried := (
+  | carries_none
+  | carries_storage
+  | carries_any
+)
+
+let carried_by :=
+  | (e : bytes) (ran : u32) : carried -> match true with
+    | _ when payload_stores e (payloads_of e ran) -> carries_storage
+    | _ when holds_letter e ran        -> carries_any
+    | _ when unnamed e ran effect_fail -> carries_any
+    | _                                -> carries_none
+
+let payload_stores :=
+  | (e : bytes) (payloads : u32) : bool -> match payloads with
+    | 0 -> false
+    | _ when can_keep e (payload_at e payloads) -> true
+    | _ -> payload_stores e (more_payloads e payloads)
+
 // What a call with these effects may raise of an arena past the arena's end. The
-// type of its failures tells whether they can carry storage. One that names no
+// types of its failures tell whether they can carry storage. One that names no
 // payload may carry some only if a function of the unit raises any, which is known
 // at the end, see check_raised.
 let check_failing :=
   | (e : bytes) (ran word at : u32) : u32 -> (
-    let payload := payload_of e ran;
-    let end     := ending_now e word;
-    let spared  := match payload with
-      | 0 -> opposite (may_have e ran effect_fail)
-      | _ -> opposite (can_keep e payload);
+    let end    := ending_now e word;
+    let raised := carried_by e ran;
     match true with
       | _ when end = 0 -> 0
-      | _ when spared  -> 0
-      | _ when opposite (leaves_arena e end at) ->
-        join_into e region_raised (loosened word)
-      | _ when payload = 0 -> note_risk e at
-      | _                  -> unsupported e missing_region at
+      | _ when leaves_arena e end at -> match raised with
+        | carries_none    -> 0
+        | carries_storage -> unsupported e missing_region at
+        | carries_any     -> note_risk e at
+      | _ -> match raised with
+        | carries_none    -> 0
+        | carries_storage -> join_into e region_raised (loosened word)
+        | carries_any     -> join_into e region_raised (loosened word)
   )
 
 // Note the first call that may raise storage of an arena past the arena's end.

@@ -159,9 +159,9 @@ let effect_word_of :=
     | _    -> ""
 
 // A slash and the effects of an arrow, or nothing for a pure one. Chapter 21
-// writes a failure last, as in fs.read, alloc, fail oom. It gives no order to
-// the other effects, so a row with two of them has no spelling, and neither
-// has a failure whose payload is not one type.
+// writes failures last, as in fs.read, alloc, fail oom. It gives no order to the
+// other effects, so a row with two of them has no spelling, and neither has a
+// failure that names no payload.
 let spell_effects :=
   | (b e out : bytes) (i word : u32) : u32 -> (
     let mask    := effect_bits word;
@@ -172,26 +172,133 @@ let spell_effects :=
     let named := effect_word_of others;
     let slash := spell_text out i " / " 0;
     match true with
-      | _ when word = 0 -> i
+      | _ when word = 0          -> i
+      | _ when names_open e word -> 0
       | _ when size named = 0 -> match others with
-        | 0 -> spell_failure b e out slash word
+        | 0 -> spell_failure b e out slash (payloads_of e word)
         | _ -> 0
       | _ when failing -> (
         let first := spell_text out (spell_text out slash named 0) ", " 0;
-        spell_failure b e out first word
+        spell_failure b e out first (payloads_of e word)
       )
-      | _ when names_any word -> 0
-      | _                     -> spell_text out slash named 0
+      | _              -> spell_text out slash named 0
   )
 
-// fail and the type of its payload, or no spelling where the word names none.
+// fail and the type of each payload. The spellings of two that are compared have
+// buffers for this row, since a payload may hold a row of its own.
 let spell_failure :=
-  | (b e out : bytes) (i word : u32) : u32 -> (
-    let payload := payload_of e word;
-    match payload with
-      | 0 -> 0
-      | _ -> spell_part b e out (spell_text out i "fail" 0) payload
+  | (b e out : bytes) (i payloads : u32) : u32 ->
+    match more_payloads e payloads with
+      | _ when payloads = 0 -> 0
+      | 0 -> spell_payload b e out i (payload_at e payloads)
+      | _ -> (
+        let texts := (alloc spelling_size, alloc spelling_size);
+        spell_failures b e out texts payloads i 0
+      )
+
+let spell_payload :=
+  | (b e out : bytes) (i payload : u32) : u32 ->
+    spell_part b e out (spell_text out i "fail" 0) payload
+
+// The failures in the order of chapter 21, after the last one that stands there.
+let spell_failures :=
+  | (b e out : bytes) (texts : (bytes, bytes)) (payloads i last : u32) : u32 -> (
+    let next  := least_after b e texts payloads last 0;
+    let comma := match last with
+      | 0 -> i
+      | _ -> spell_text out i ", " 0;
+    match true with
+      | _ when i = 0    -> 0
+      | _ when next = 0 -> i
+      | _ -> (
+        let end := spell_payload b e out comma next;
+        spell_failures b e out texts payloads end next
+      )
   )
+
+// The first payload in that order behind last, which is zero at the start. Payloads
+// of one type count once.
+let least_after :=
+  | (b e : bytes) (texts : (bytes, bytes)) (payloads last least : u32) : u32 ->
+    match payloads with
+      | 0 -> least
+      | _ -> (
+        let payload := payload_at e payloads;
+        let behind  := match last with
+          | 0 -> true
+          | _ -> spelled_before b e texts last payload;
+        let sooner := match least with
+          | 0 -> behind
+          | _ -> match behind with
+            | true  -> spelled_before b e texts payload least
+            | false -> false;
+        let found := match sooner with
+          | true  -> payload
+          | false -> least;
+        least_after b e texts (more_payloads e payloads) last found
+      )
+
+// Chapter 21 compares the heads of two types and then their arguments, so the
+// spellings decide in the order in which they are written.
+let spelled_before :=
+  | (b e : bytes) (texts : (bytes, bytes)) (left right : u32) : bool -> (
+    let (first, second) := texts;
+    let end  := spell_type b e first  1 left  place_whole;
+    let stop := spell_type b e second 1 right place_whole;
+    text_before first second 1 end stop
+  )
+
+// Both texts are the same up to i.
+let text_before :=
+  | (first second : bytes) (i end stop : u32) : bool -> match true with
+    | _ when end < i + 1  -> i < stop
+    | _ when stop < i + 1 -> false
+    | _ when get (first, i) = get (second, i) ->
+      text_before first second (i + 1) end stop
+    | _ -> (
+      let from  := digits_start first i;
+      let left  := digit_count first  from end  0;
+      let right := digit_count second from stop 0;
+      match true with
+        | _ when opposite (counts_digits first from) ->
+          get (first, i) < get (second, i)
+        | _ when left = right -> get (first, i) < get (second, i)
+        | _                   -> left < right
+    )
+
+let digits_start :=
+  | (text : bytes) (i : u32) : u32 -> match i with
+    | 1 -> 1
+    | _ when get (text, i - 1) - 48 < 10 -> digits_start text (i - 1)
+    | _                                  -> i
+
+let digit_count :=
+  | (text : bytes) (i end count : u32) : u32 -> match true with
+    | _ when i = end                 -> count
+    | _ when get (text, i) - 48 < 10 -> digit_count text (i + 1) end (count + 1)
+    | _                              -> count
+
+// Whether digits from i on are a width, as in u16, or a number of their own and
+// no part of a name.
+let counts_digits :=
+  | (text : bytes) (i : u32) : bool -> match i with
+    | 1 -> true
+    | _ -> (
+      let letter := get (text, i - 1);
+      match true with
+        | _ when word_begins text i -> true
+        | _ when letter = 117       -> word_begins text (i - 1)
+        | _ when letter = 105       -> word_begins text (i - 1)
+        | _                         -> false
+    )
+
+let word_begins :=
+  | (text : bytes) (i : u32) : bool -> match i with
+    | 1 -> true
+    | _ -> match get (text, i - 1) with
+      | 32 -> true
+      | 40 -> true
+      | _  -> false
 
 let spell_node :=
   | (b out : bytes) (i node : u32) : u32 ->
