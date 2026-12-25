@@ -8,7 +8,7 @@ together are a [target](../targets/README.md).
 | --- | --- | --- | --- |
 | [aarch64](aarch64/README.md) | aarch64, as in Apple silicon | [macOS](../system/README.md#macos), [Linux](../system/README.md#linux) | Programs, and for macOS functions that C can call |
 | [loongarch64](loongarch64/README.md) | loongarch64, as in desktops and servers | [Linux](../system/README.md#linux) | Programs |
-| [ppc64le](ppc64le/README.md) | ppc64le, POWER8 or later | [Linux](../system/README.md#linux) | Programs, whose output [fails on a real machine](../targets/README.md#known-fault) |
+| [ppc64le](ppc64le/README.md) | ppc64le, POWER8 or later | [Linux](../system/README.md#linux) | Programs |
 | [riscv64](riscv64/README.md) | riscv64, the base rv64im | [Linux](../system/README.md#linux) | Programs |
 | [s390x](s390x/README.md) | s390x, z13 or later | [Linux](../system/README.md#linux) | Programs |
 | [x64](x64/README.md) | x86-64 | [Linux](../system/README.md#linux) | Programs |
@@ -105,6 +105,31 @@ differ from it, the lowerer writes a test or another instruction.
 | An access outside of the memory | A trap | A comparison in front | A comparison in front | A comparison in front | A comparison in front | No page is there, and a handler makes the fault a trap |
 | A word in the memory | Its lowest byte first | As the processor has it | As the processor has it | As the processor has it | The access turns the bytes around | As the processor has it |
 
+## What the system may change
+
+A program holds values in registers while it asks the system for something. So the code has
+to know which registers a call of the system leaves alone. This is what Linux 6.12 does:
+
+| Processor | A call changes | Where the source of Linux says so |
+| --- | --- | --- |
+| aarch64 | x0 | `kernel_exit` in [entry.S](https://github.com/torvalds/linux/blob/v6.12/arch/arm64/kernel/entry.S) loads all others again |
+| loongarch64 | r4, r12 to r20 | `handle_syscall` in [entry.S](https://github.com/torvalds/linux/blob/v6.12/arch/loongarch/kernel/entry.S) does not save r12 to r20 |
+| ppc64le | r0, r3 to r12, the flags, `ctr` and `xer` | `.Lsyscall_exit` in [interrupt_64.S](https://github.com/torvalds/linux/blob/v6.12/arch/powerpc/kernel/interrupt_64.S) sets r0 and r4 to r12 to zero. The [rules](https://github.com/torvalds/linux/blob/v6.12/Documentation/arch/powerpc/syscall64-abi.rst) are in a page of their own |
+| riscv64 | x10 | `ret_from_exception` in [entry.S](https://github.com/torvalds/linux/blob/v6.12/arch/riscv/kernel/entry.S) loads all others again |
+| s390x | r2 | `system_call` in [entry.S](https://github.com/torvalds/linux/blob/v6.12/arch/s390/kernel/entry.S) loads all others again |
+| x86-64 | rax, rcx, r11 | The instruction itself takes rcx and r11, see [entry_64.S](https://github.com/torvalds/linux/blob/v6.12/arch/x86/entry/entry_64.S) |
+
+At the start of a program only the stack pointer has a meaning. The handler for faults,
+which only x86-64 has, gets rdi, rsi, rdx and the stack pointer. It takes everything else
+from the context that rdx points to. A program starts no thread, and its handler never
+returns.
+
+QEMU leaves more registers alone than Linux does. So a program that relies on one of them
+still runs there and fails on a real machine. The [suite](../../tests/compiler/coda/linux/README.md#a-strange-system)
+therefore also runs programs that fill all these registers with garbage themselves. That
+shows whether the code keeps to the table. No test can show whether the table is right:
+someone has to read the source.
+
 ## Add a processor
 
 1. Write `encoder` with a line for each function in a table of words or bytes from
@@ -118,5 +143,8 @@ differ from it, the lowerer writes a test or another instruction.
 4. [Add the target](../targets/README.md#add-a-target). Its list has one file of the
    processor and one of the system in front of
    [program_main.lyr](../machine/program_main.lyr).
-5. Give the target a [suite](../../tests/compiler/coda/linux/README.md) that runs the
-   modules of the others and compares them with the interpreter.
+5. Read in the source of the system what a call [changes](#what-the-system-may-change), and
+   add a row to that table.
+6. Give the target a [suite](../../tests/compiler/coda/linux/README.md) that runs the
+   modules of the others and compares them with the interpreter. Its file has the registers
+   of that table.

@@ -59,8 +59,6 @@ at any address.
 
 ## Programs
 
-Output [fails on a real machine](../../targets/README.md#known-fault) so far.
-
 `//coda:ppc64le_linux` reads a module and writes a program that needs no linker and no
 library. Build and start it [as for riscv64](../riscv64/README.md#programs), with
 `qemu-ppc64le-static`. There is no measurement of this target, since an emulator says
@@ -68,8 +66,8 @@ nothing about speed.
 
 A call of the system has its number in r0 and may change r0 and r3 to r12. So
 [streams.lyr](../../machine/streams.lyr) saves the values among them, which the list `lost`
-in [bank.lyr](bank.lyr) names. QEMU changes none of these registers but r3, so no test here
-can notice one that is missing in the list.
+in [bank.lyr](bank.lyr) names. The page of all processors says
+[where that is written](../README.md#what-the-system-may-change).
 
 Linux says in a flag whether a call failed, and the answer is the number of the error then.
 The encoder makes that a number below zero, as on the other processors.

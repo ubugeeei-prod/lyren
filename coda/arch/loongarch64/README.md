@@ -22,9 +22,8 @@ and without vectors. These processors load and store a word at
 | r21 | Reserved |
 
 A call of the system may change r12 to r20. So [streams.lyr](../../machine/streams.lyr)
-saves the values among them, which the list `lost` in [bank.lyr](bank.lyr) names. QEMU
-changes none of these registers, so no test here can notice one that is missing in the
-list.
+saves the values among them, which the list `lost` in [bank.lyr](bank.lyr) names. The
+page of all processors says [where that is written](../README.md#what-the-system-may-change).
 
 ## Instructions
 

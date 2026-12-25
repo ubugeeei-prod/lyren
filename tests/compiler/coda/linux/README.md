@@ -42,7 +42,24 @@ writes a word and reads its bytes, and divides the smallest numbers by -1. Anoth
 NAME | MODULE | REQUEST | END
 ```
 
-The table of mistakes puts each of them into the lowerer, and the program has to end in
+## A strange system
+
+An emulator leaves registers alone that a real system
+[may change](../../../../coda/arch/README.md#what-the-system-may-change). A program that
+relies on one would pass here and fail on a real machine. So the suite makes a second
+lowerer, whose programs fill these registers with garbage themselves:
+
+- behind each call of the system, those that Linux may change,
+- where the program starts, all but the stack pointer,
+- where the handler for a fault starts, all that the system does not promise.
+
+The programs of `programs.txt` have to end the same way with both lowerers. The file of each
+target has the three lists. Those for aarch64 have more registers than Linux changes, since
+the code does not rely on them either.
+
+## Mistakes
+
+The table of mistakes puts each of them into the second lowerer, and the program has to end in
 another way. The first OLD in the joined source becomes NEW, so `|` cannot be part
 of it.
 

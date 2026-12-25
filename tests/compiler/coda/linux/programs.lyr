@@ -12,7 +12,8 @@ let main :=
     let _     := select_output 2;
     let _     := require (argc 0 = 3) "usage: coda-linux LOWER0 DIR";
     let dir   := append_bytes (path_arg 2) "/";
-    let _     := in_child dir "tools" built;
+    let _     := in_child dir "tools"   built;
+    let _     := in_child dir "strange" estranged;
     let _     := every_line dir (graph_file "runs.txt")    wrapped;
     let _     := every_line dir (graph_file "actions.txt") wrapped;
     let _     := show "the runs did the same as programs\n";
@@ -22,7 +23,7 @@ let main :=
     let _     := every_seed dir "crowded " grown 1 40;
     let _     := show "80 generated modules did the same\n";
     let rows  := every_line dir (fixture "programs.txt") stated;
-    let _     := report rows " programs ended as stated\n";
+    let _     := report rows " programs ended as stated, also on a strange system\n";
     let _     := in_child dir "unread" unread;
     let _     := show "a closed pipe ended a program\n";
     let wrong := append_bytes target ".wrong.txt" |> fixture;
@@ -33,6 +34,7 @@ let main :=
 // What a line is for.
 let task := (
   | built
+  | estranged
   | wrapped
   | lifted
   | grown
@@ -43,13 +45,14 @@ let task := (
 
 let answer_line :=
   | (dir line : bytes) (use : task) : u32 -> match use with
-    | built    -> build_tools dir
-    | wrapped  -> wrap_line dir line
-    | lifted   -> lift_line dir line
-    | grown    -> seed_line dir line
-    | stated   -> state_line dir line
-    | unread   -> closed_pipe dir
-    | mistaken -> mistake_line dir line
+    | built     -> build_tools   dir
+    | estranged -> build_strange dir
+    | wrapped   -> wrap_line dir line
+    | lifted    -> lift_line dir line
+    | grown     -> seed_line dir line
+    | stated    -> state_line dir line
+    | unread    -> closed_pipe dir
+    | mistaken  -> mistake_line dir line
 
 let build_tools :=
   | (dir : bytes) : u32 -> (
@@ -60,6 +63,51 @@ let build_tools :=
     let _ := build_writer dir "grow";
     build_tool dir "tests/compiler/coda/machine/wrap.lyr" "wrap"
   )
+
+// An emulator leaves registers alone that a real system may change, so a program that
+// relies on one still runs there. This makes a second lowerer out of the first one. Its
+// programs put garbage into these registers themselves, as a strange system would. They
+// have to do the same as the others, and the mistakes go into this lowerer.
+let build_strange :=
+  | (dir : bytes) : u32 -> (
+    let call  := "encoder.system_call b to";
+    let start := " |> linux.begin b";
+    let _     := disturb dir "program.lyr" call call after_call "";
+    let _     := disturb dir "strange.lyr" "linux.begin b entry" "entry" at_start start;
+    let _     := disturb_handler dir at_fault;
+    let _     := compile_wide dir (append_bytes dir "strange.lyr") "strange";
+    0
+  )
+
+// Only x86-64 has a handler. Its first instruction loads from the context.
+let disturb_handler :=
+  | (dir : bytes) (registers : [u32]) : u32 -> match registers with
+    | [] -> 0
+    | [_, .._] -> (
+      let old := "(encoder.rdx, 96)) to";
+      let new := "(encoder.rdx, 96)) (to";
+      let _   := disturb dir "strange.lyr" old new registers ")";
+      0
+    )
+
+// Write the program LEAF again. The code that OLD writes gets garbage behind BEFORE.
+let disturb :=
+  | (dir leaf old before : bytes) (registers : [u32]) (after : bytes) : bytes -> (
+    let new := append_bytes (append_bytes before (garbage registers)) after;
+    write_edited dir leaf old new "strange"
+  )
+
+// The number has no meaning as an address, a size or a count.
+let garbage :=
+  | (registers : [u32]) : bytes -> match registers with
+    | [] -> ""
+    | [x, ..rest] ->
+      append_bytes (digits x) " 1515870810 1515870810"
+        |> append_bytes " |> encoder.literal b "
+        |> before_all (garbage rest)
+
+let before_all :=
+  | (rest first : bytes) : bytes -> append_bytes first rest
 
 let listed :=
   | (leaf : bytes) : bytes -> append_bytes "coda/targets/" leaf
@@ -127,7 +175,8 @@ let state_line :=
   | (dir line : bytes) : u32 -> (
     let request := part line 2;
     let module  := run_as_program dir (part line 1) request;
-    must_end dir "program" module request (part line 3)
+    let _       := must_end dir "program" module request (part line 3);
+    must_end dir "strange" module request (part line 3)
   )
 
 let must_end :=
@@ -214,7 +263,7 @@ let mistake_line :=
     let edit    := part line 1;
     let arrow   := place_of edit " => " 0;
     let new     := slice edit (arrow + 4) (size edit);
-    let unit    := write_edited dir "program.lyr" (slice edit 0 arrow) new "wrong";
+    let unit    := write_edited dir "strange.lyr" (slice edit 0 arrow) new "wrong";
     let _       := compile_wide dir unit "wrong";
     let request := part line 3;
     let module  := run_as_program dir (part line 2) request;
