@@ -1,0 +1,123 @@
+// The names (x : mut t) in a pattern against a mut loan, which stand for a part of the
+// place that the loan is of.
+
+// Whether a pattern writes a type mut t for what it names.
+let asks_place :=
+  | (b : bytes) (pattern : u32) : bool -> (
+    let inner := unwrapped b pattern;
+    let first := first_child b inner;
+    match node_kind b inner with
+      | _ when inner = 0 -> false
+      | 25               -> asks_place b (next_sibling b first)
+      | 11               -> (
+        let written := unwrapped b (next_sibling b first);
+        prelude_code b (first_child b written) = word_mut
+      )
+      | _                -> false
+  )
+
+// A part of a place whose words may be written, under a name of its own. It is lent, so
+// the name drops nothing.
+let bind_origin :=
+  | (g b : bytes) (name ty operand : u32) : u32 -> (
+    let at     := node_start b name;
+    let record := get (g, origin_place g operand);
+    let place  := part_in_place g ty;
+    match true with
+      | _ when wildcard_name b name -> 0
+      | _ when record = 0           -> lacking g lacking_expression at
+      | _ when place = 0            -> lacking g lacking_expression at
+      | _                           -> push_place g name place record at
+  )
+
+let push_place :=
+  | (g : bytes) (name place first at : u32) : u32 -> match places_owner place with
+    | true  -> push_local g name place first local_changes at
+    | false -> push_local g name place first 0 at
+
+// The type of the place of a part, or zero for one whose words may not be written there.
+let part_in_place :=
+  | (g : bytes) (ty : u32) : u32 -> (
+    let own := match true with
+      | _ when shows_product ty -> ty - lent_mark + owner_mark
+      | _ when is_loan ty       -> lent_inside ty
+      | _                       -> ty;
+    match true with
+      | _ when holds_owner own   -> place_of_type own
+      | _ when slot_in_place own -> place_of_type own
+      | _ when holds_words g own -> place_of_type own
+      | _                        -> 0
+  )
+
+// Places inside a slot or a block. The part of a list or a box that a pattern names with
+// a type mut t lies in a slot, or in the block of a payload of several words. Such a word
+// has no record in the table of the cells, so its place is a number above all of these:
+// inner_base plus the word of the machine where it lies. cell_read, cell_set and
+// cell_swap tell the two apart, in a program that has such places. A call, a write and a
+// result then take the place as they take any other, and nothing is copied back.
+//
+// While the loan lives nobody drops or replaces the value around it, which the checker
+// proves, so the slot stays where it is.
+let bind_inside :=
+  | (g b : bytes) (name ty handle above word : u32) : u32 -> (
+    let at    := node_start b name;
+    let count := words_of ty;
+    let place := part_in_place g ty;
+    match true with
+      | _ when above = 0 -> lacking g lacking_expression at
+      | _ when count = 0 -> bind_copy g b name ty 0
+      | _ when place = 0 -> lacking g lacking_expression at
+      | _ -> (
+        let first := load_word g 36 + 1;
+        let _     := note_cell_use g uses_read;
+        let _     := note_cell_use g uses_inner;
+        let _     := number_inside g b handle above word count at;
+        push_place g name place first at
+      )
+  )
+
+// The places of the words from word on, in variables one after the other.
+let number_inside :=
+  | (g b : bytes) (handle above word count at : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let value := fresh_variable g at;
+      let _     := set_region g value (region_of g handle);
+      let _     := emit_binding g value;
+      let _     := emit_text g "inner_place (";
+      let far   := word - block_word_base;
+      let _     := match word < block_word_base with
+        | true  -> (
+          let _ := emit_text   g "slot_record ";
+          let _ := emit_handle g b handle above;
+          emit_offset g " + " (4 + word * 4)
+        )
+        | false -> (
+          let _ := emit_text      g "block_spot m (";
+          let _ := emit_slot_word g b handle above (far / block_word_room);
+          let _ := emit_text      g ") ";
+          emit_decimal g (far % block_word_room * 4)
+        );
+      let _ := emit_text g ");";
+      number_inside g b handle above (word + 1) (count - 1) at
+    )
+
+let places_inside :=
+  | (g : bytes) : bool -> mask_has (get (g, 127)) uses_inner
+
+let emit_inner_helpers :=
+  | (g : bytes) : u32 -> (
+    let _ := emit_text g "\nlet inner_base := 1073741824\n";
+    let _ := emit_text g "\nlet inner_place :=\n";
+    let _ := emit_text g "  | (at : u32) : u32 -> inner_base + at / 4\n";
+    let _ := emit_text g "\nlet word_place :=\n";
+    let _ := emit_text g "  | (cell : u32) : u32 -> match cell < inner_base with\n";
+    let _ := emit_text g "    | true  -> cell_record cell + 4\n";
+    emit_text g "    | false -> (cell - inner_base) * 4\n"
+  )
+
+// Where the contents of a place lie in the machine.
+let emit_word_place :=
+  | (g : bytes) : u32 -> match places_inside g with
+    | true  -> emit_text g "word_place cell"
+    | false -> emit_text g "cell_record cell + 4"

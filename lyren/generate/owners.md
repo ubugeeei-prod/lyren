@@ -73,8 +73,13 @@ A value made for the loan waits with that mark on its action. The caller drops i
 the call, and if a later argument fails, before the failure goes on.
 
 A `mut` loan of a tuple or a record is the same copy where the unit writes no local.
-Elsewhere it is a place. A pattern reads what lies there, but a name with a type `mut t`
-in it is unsupported.
+Elsewhere it is a place. A pattern reads what lies there. A name `(x : mut t)` in it
+stands for the records of its part, see [lent_parts.lyr](lent_parts.lyr). A part in a slot
+or a block, as the tail in `cons (_, (xs : mut list))`, has no record. Its place is
+`inner_base` plus the word of the machine where it lies, and `cell_read` and `cell_set`
+tell the two apart in a program that has such places. So a write goes to the part itself
+and nothing is copied back. Unsupported is such a name for a part that is an array, a
+vector, a slice, a function or a cell.
 
 ## Places
 

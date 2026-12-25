@@ -1,0 +1,76 @@
+// A name with a type mut t in a pattern stands for a part of the place behind the loan.
+let list := (
+  | nil
+  | cons (u32, list)
+)
+
+let digits : ref list -> u32 -> u32 :=
+  | nil d           -> d
+  | (cons (h, t)) d -> digits t (d * 10 + h)
+
+let append : mut list -> u32 -> () / state, alloc, fail oom, diverge :=
+  | xs n -> match xs with
+    | cons (_, (rest : mut list)) -> append rest n
+    | nil                         -> (xs := cons (n, nil);)
+
+let clear : mut list -> () / state :=
+  | cons (_, (rest : mut list)) -> (rest := nil;)
+  | nil                         -> ()
+
+// 1, 2, 3 becomes 3, 4 and then 3 + 4.
+let change : mut list -> () / state, alloc, fail oom :=
+  | cons ((a : mut u32), cons ((b : mut u32), (rest : mut list))) -> (
+    a := b + 1;
+    b := a + 1;
+    rest := cons (a + b, nil);
+  )
+  | _ -> ()
+
+let kept := (count : u32, last : option (box u32))
+
+let see : ref kept -> u32 :=
+  | (count := _, last := some (box n)) -> n
+  | (count := _, last := none)         -> 0
+
+// The box that a write replaces goes back, so 16 MiB hold all rounds.
+let step : mut kept -> u32 -> () / state, alloc, fail oom :=
+  | (count := (c : mut u32), last := some (b : mut (box u32))) n -> (
+    c := c + 1;
+    b := box n;
+  )
+  | (count := (c : mut u32), last := (o : mut (option (box u32)))) n -> (
+    c := c + 1;
+    o := some (box n);
+  )
+
+let rounds : u32 -> mut kept -> mut list -> () / state, alloc, fail oom, diverge :=
+  | 0 _ _  -> ()
+  | n k xs -> (
+    step k n;
+    append xs 5;
+    clear xs;
+    rounds (n - 1) k xs
+  )
+
+let turn : mut (box (u32, u32)) -> () / state :=
+  | box ((a : mut u32), (b : mut u32)) -> (mem.swap a b;)
+
+let opened : ref (box (u32, u32)) -> (u32, u32) :=
+  | box p -> p
+
+let main :=
+  | () -> (
+    let l : list := mut nil;
+    append l 1;
+    append l 2;
+    append l 3;
+    let first := digits l 0;
+    change l;
+    let second := digits l 0;
+    let k := mut (kept (count := 0, last := none));
+    rounds 100000 k l;
+    let p : box (u32, u32) := mut (box (7, 4));
+    turn p;
+    let ones := see k - 1;
+    (first, k.count, opened p, second, ones)
+  )
