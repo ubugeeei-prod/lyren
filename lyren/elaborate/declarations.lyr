@@ -217,7 +217,8 @@ let check_clause :=
       | 0 -> fresh_meta e (node_start b clause)
       | _ -> expected;
     let first := first_child b patterns;
-    let (ty, inner, stated) := bind_parameters b e first result goal;
+    let input := clause_binders b e first;
+    let (ty, inner, stated) := bind_parameters b e input result goal;
     let _     := enter_clause e expected ty;
     let bound := match annotated with
       | true  -> fix_result b e slot result after
@@ -396,7 +397,7 @@ let elaborate_declaration :=
       | _ when nominal_value b value    -> (kind_nominal, nominal_type b e index value)
       | _ when 0 < aliased              -> (kind_nominal, aliased)
       | _ when 0 < declared_sum b value -> (kind_sum, sum_type b e index value)
-      | _ when node_kind b value = tree_clauses -> checked_function b e value written
+      | _ when node_kind b value = tree_clauses -> checked_function b e index written
       | _ when imported b e index               -> (kind_library, 0)
       | _ when record_value b value -> (kind_nominal, record_type b e index value)
       | _                           -> (kind_value,   check_value b e value written)
@@ -406,20 +407,22 @@ let elaborate_declaration :=
 // introduce type parameters. Under a signature the clause has those that
 // the signature introduced.
 let checked_function :=
-  | (b e : bytes) (clauses written : u32) : (u32, u32) -> (
-    let _ := match next_sibling b (first_child b clauses) + written with
+  | (b e : bytes) (index written : u32) : (u32, u32) -> (
+    let clauses := declaration_value e index;
+    let _       := match next_sibling b (first_child b clauses) + written with
       | 0 -> store_word e 124 1
       | _ -> 0;
     let goal := match written with
       | 0 -> goal_open
       | _ -> goal_function written;
     let ty := check_function b e clauses goal;
-    (function_kind e, ty)
+    (function_kind e index, ty)
   )
 
-// Each use of a function with type parameters instantiates them.
+// Each use of a function with type parameters instantiates those that its
+// declaration keeps.
 let function_kind :=
-  | (e : bytes) : u32 -> match load_word e 120 with
+  | (e : bytes) (index : u32) : u32 -> match keep_parameters e index with
     | 0 -> kind_function
     | _ -> kind_generic
 
@@ -433,7 +436,7 @@ let written_type :=
       | _  -> 0;
     let ty := match signature with
       | 0 -> 0
-      | _ -> type_of_tree b e (first_child b signature);
+      | _ -> type_of_tree b e (signature_binders b e (first_child b signature));
     let _ := store_word e 124 0;
     ty
   )
@@ -534,7 +537,7 @@ let check_fresh :=
     let _                := store_word e 64 saved_top;
     let _                := clear_words e 120 128;
     let written          := written_type b e index;
-    let _                := set_declaration e index 1 (function_kind e) written;
+    let _                := set_declaration e index 1 (function_kind e index) written;
     let (kind, found) := elaborate_declaration b e index written;
     let ty := check_signature b e index found written;
     let _  := settle_rows e ty saved_top (node_start b (declaration_name e index));
@@ -623,7 +626,7 @@ let declaration_value_type :=
       | 4 -> unsupported e missing_generic   at
       | 6 -> unsupported e missing_type_form at
       | _ when holds_kind e ty type_meta -> unsupported e missing_generic   at
-      | 5 -> used_type e ty at
+      | 5 -> generic_use e index ty at
       | 1 -> match constructors_of e ty with
         | 0 when type_kind e ty = type_bytes -> unsupported e missing_type_form at
         | 0 -> scalar_constructor e (type_second e ty) ty at

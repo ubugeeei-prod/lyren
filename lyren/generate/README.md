@@ -338,7 +338,9 @@ one with another effect, one of several clauses without a pattern and one of
 anything but a function are unsupported. When such a signature names a type
 parameter, only a use of its function is, as of
 `uncurry : (a -> b -> c) -> (a, b) -> c`. So a unit may join a library for the
-functions whose types are read here.
+functions whose types are read here. A function whose type parameters braces
+name, as `item` in `{item : type} -> item -> item`, waits for a use too, since
+no instance is made of one yet.
 
 Every constructor has no payload, one field or a parenthesized pair of
 them, as in `( | nil | cons (a, list a) )`. A field is the type

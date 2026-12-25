@@ -1,0 +1,224 @@
+// The type parameters that a signature or a clause names in braces, as in
+// {a : type} -> a -> a, and their sorts. See declarations.md, Higher kinds.
+//
+// The second byte of a parameter's record holds its sort: a type of any
+// level, a type of level zero alone or the level of a universe. All types of
+// this checker live in level zero, so a level only names itself.
+let sort_type  := 0
+
+let sort_small := 1
+
+let sort_level := 2
+
+// The binders at the start of a signature. Their names hold in the rest of
+// it, which this returns, and in the clause of the declaration.
+let signature_binders :=
+  | (b e : bytes) (ty : u32) : u32 -> (
+    let group := first_child b ty;
+    match true with
+      | _ when elaborate_failed e -> ty
+      | _ when opposite (node_with b ty tree_infix 10) -> ty
+      | _ when opposite (braced b group)               -> ty
+      | _ -> (
+        let _ := bind_group b e group;
+        signature_binders b e (next_sibling b group)
+      )
+  )
+
+// The binders before the inputs of a clause, among which {e : effect} binds
+// an effect variable. Return the first input, or zero where the clause binds
+// effects alone.
+let clause_binders :=
+  | (b e : bytes) (pattern : u32) : u32 -> match true with
+    | _ when pattern = 0                 -> 0
+    | _ when opposite (braced b pattern) -> pattern
+    | _ -> (
+      let next   := next_sibling b pattern;
+      let effect := word_code b (binder_sort b pattern) = word_effect;
+      let _      := match effect with
+        | true  -> bind_implicit b e pattern
+        | false -> bind_group    b e pattern;
+      match next with
+        | 0 when effect -> 0
+        | 0             -> unsupported e missing_pattern (node_start b pattern)
+        | _             -> clause_binders b e next
+    )
+
+// The sort that a binder in braces writes after its names, or zero.
+let binder_sort :=
+  | (b : bytes) (group : u32) : u32 -> (
+    let inner := first_child b group;
+    match node_kind b inner with
+      | 11 -> next_sibling b (first_child b inner)
+      | _  -> 0
+  )
+
+// {a b : type} binds two parameters. Their sort is read once, before any
+// of the names is in scope.
+let bind_group :=
+  | (b e : bytes) (group : u32) : u32 -> (
+    let written := binder_sort b group;
+    let names   := first_child b (first_child b group);
+    let sort    := match written with
+      | 0 -> unsupported e missing_binder_type (node_start b group)
+      | _ -> sort_of_tree b e written;
+    match node_kind b names with
+      | 7 -> bind_names b e (first_child b names) sort
+      | _ -> bind_sorted b e names sort
+  )
+
+let bind_names :=
+  | (b e : bytes) (name sort : u32) : u32 -> match name with
+    | 0 -> 0
+    | _ -> (
+      let _ := bind_sorted b e name sort;
+      bind_names b e (next_sibling b name) sort
+    )
+
+// A binder makes a parameter and a local whose type is that parameter. A
+// name that the signature has already used or that has a meaning in types is
+// left to a later rule.
+let bind_sorted :=
+  | (b e : bytes) (name sort : u32) : u32 -> (
+    let at     := node_start b name;
+    let newest := load_word e 120;
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when opposite (node_kind b name = tree_name) ->
+        unsupported e missing_binder_type at
+      | _ when wildcard b name     -> unsupported e missing_binder_type at
+      | _ when load_word e 124 = 0 -> unsupported e missing_generic     at
+      | _ when 0 < find_parameter b e name newest -> unsupported e missing_generic at
+      | _ when means_type b e name                -> unsupported e missing_generic at
+      | _ -> push_binding b e name (introduce e name sort at)
+  )
+
+// Whether a declaration or the prelude gives the name a meaning in a type. The
+// stages after this one read it there without asking what a binder hides. A
+// word that is no type alone, such as result, may name one.
+let means_type :=
+  | (b e : bytes) (name : u32) : bool -> match true with
+    | _ when 0 < find_declaration b e name -> true
+    | _ when integer_scalar b name         -> true
+    | _                                    -> whole_type (word_code b name)
+
+// Make a parameter, the newest one in scope.
+let introduce :=
+  | (e : bytes) (name sort at : u32) : u32 -> (
+    let kind := type_parameter + sort * 256;
+    store_word e 120 (new_type e kind name (load_word e 120) 0 at)
+  )
+
+// The parameters of a declaration, which its uses instantiate, the newest
+// first.
+let keep_parameters :=
+  | (e : bytes) (index : u32) : u32 ->
+    store_word e (elaborate_scheme_base + index * 4) (load_word e 120)
+
+let parameters_of :=
+  | (e : bytes) (index : u32) : u32 -> load_word e (elaborate_scheme_base + index * 4)
+
+// The type of a use of a generic function. An argument tells what a
+// parameter stands for if the type names it, so any other stays open.
+let generic_use :=
+  | (e : bytes) (index ty at : u32) : u32 -> (
+    let base := load_word e 12;
+    let used := used_type e ty at;
+    match all_named e (parameters_of e index) base with
+      | true  -> used
+      | false -> unsupported e missing_generic at
+  )
+
+// Whether instantiate gave each parameter of a type an unknown above base. A
+// level that a universe names has a mark in that place, see level_name.
+let all_named :=
+  | (e : bytes) (parameter base : u32) : bool -> match type_kind e parameter with
+    | _ when parameter = 0 -> true
+    | 42 when type_effects e parameter < base -> false
+    | _ -> all_named e (type_second e parameter) base
+
+let level_named := 4294967295
+
+// The parameter that a binder gives this name, or zero. Its local has the
+// record as its type whose name is the local's own.
+let bound_parameter :=
+  | (b e : bytes) (node : u32) : u32 -> (
+    let found := find_local b e node;
+    match found with
+      | 0 -> 0
+      | _ when binds_parameter e (found - 1) -> binding_type e (found - 1)
+      | _                                    -> 0
+  )
+
+let binds_parameter :=
+  | (e : bytes) (index : u32) : bool -> (
+    let ty := binding_type e index;
+    match type_kind e ty with
+      | 42 -> type_first e ty = binding_name e index
+      | _  -> false
+  )
+
+// Whether a local names a type or an effect, which a program does not keep.
+let erased :=
+  | (e : bytes) (index : u32) : bool ->
+    match type_kind e (binding_type e index) = type_effect_variable with
+      | true  -> true
+      | false -> binds_parameter e index
+
+// A parameter stands alone for a type unless it is a level.
+let parameter_alone :=
+  | (e : bytes) (parameter at : u32) : u32 -> match parameter_sort e parameter with
+    | 2 -> reject_rule e rule_type at
+    | _ -> parameter
+
+let parameter_sort :=
+  | (e : bytes) (parameter : u32) : u32 -> get (e, parameter + 1)
+
+// The sort that a binder writes: type, whose level is open, type 0, type u
+// or level.
+let sort_of_tree :=
+  | (b e : bytes) (written : u32) : u32 -> (
+    let node := unwrapped b written;
+    let head := first_child b node;
+    match node_kind b node with
+      | 1 when word_code b node = word_type  -> sort_type
+      | 1 when word_code b node = word_level -> sort_level
+      | 7 when word_code b head = word_type  -> universe b e (next_sibling b head)
+      | _ -> unsupported e missing_binder_type (node_start b written)
+  )
+
+// The level of a universe: zero, or a name for any level.
+let universe :=
+  | (b e : bytes) (level : u32) : u32 -> (
+    let at    := node_start b level;
+    let digit := source_byte b at - 48;
+    match node_kind b level with
+      | _ when 0 < next_sibling b level -> unsupported e missing_binder_type at
+      | 1 -> level_name b e level at
+      | 2 when plain_word b level -> match digits_of b level with
+        | 0 -> sort_small
+        | _ -> unsupported e missing_binder_type at
+      | _                         -> unsupported e missing_binder_type at
+  )
+
+// A letter in a level is a parameter of the signature, as chapter 10 says,
+// and shares its name with no type. A longer name needs a binder.
+let level_name :=
+  | (b e : bytes) (name at : u32) : u32 -> (
+    let found := find_parameter b e name (load_word e 120);
+    let known := find_local b e name + find_declaration b e name;
+    match true with
+      | _ when 0 < found -> match parameter_sort e found with
+        | 2 -> name_level e found
+        | _ -> reject_rule e rule_type at
+      | _ when 0 < known + word_code b name -> unsupported e missing_binder_type at
+      | _ when opposite (parameter_letter b name) -> reject_rule e rule_scope at
+      | _ when load_word e 124 = 0                -> unsupported e missing_generic at
+      | _ -> name_level e (introduce e name sort_level at)
+  )
+
+let name_level :=
+  | (e : bytes) (level : u32) : u32 -> (
+    let _ := store_word e (level + 12) level_named;
+    sort_type
+  )

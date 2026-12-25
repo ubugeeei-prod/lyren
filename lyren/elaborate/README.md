@@ -87,28 +87,29 @@ files. The second starts with the first six of them.
 27. [slices.lyr](slices.lyr) checks the type of a slice and the range `xs[a..b]`.
 28. [guards.lyr](guards.lyr) checks match arms, their patterns and guards.
 29. [forms.lyr](forms.lyr) reads the type that a tree denotes.
-30. [declarations.lyr](declarations.lyr) checks clauses and declarations
+30. [kinds.lyr](kinds.lyr) binds the type parameters that braces name.
+31. [declarations.lyr](declarations.lyr) checks clauses and declarations
     and provides `elaborate_unit`.
-31. [records.lyr](records.lyr) checks record declarations with field
+32. [records.lyr](records.lyr) checks record declarations with field
     initializers, the construction of records by label, the projection
     of their fields and the unit operation that a `default` call runs.
-32. [sums.lyr](sums.lyr) checks declared sums, their constructors and what
+33. [sums.lyr](sums.lyr) checks declared sums, their constructors and what
     may copy.
-33. [variants.lyr](variants.lyr) checks the patterns on a sum.
-34. [results.lyr](results.lyr) checks the type `result t e`, its constructors
+34. [variants.lyr](variants.lyr) checks the patterns on a sum.
+35. [results.lyr](results.lyr) checks the type `result t e`, its constructors
     `ok` and `err` and the patterns on them.
-35. [products.lyr](products.lyr) checks products, their types and the
+36. [products.lyr](products.lyr) checks products, their types and the
     patterns that take one apart.
-36. [futures.lyr](futures.lyr) checks `join` and `race` over a product of
+37. [futures.lyr](futures.lyr) checks `join` and `race` over a product of
     futures.
-37. [tasks.lyr](tasks.lyr) checks `with scope (e)` and `fork f` in it.
-38. [atomics.lyr](atomics.lyr) checks atomic cells and the orders of operations.
-39. [regions.lyr](regions.lyr), [storage.lyr](storage.lyr),
+38. [tasks.lyr](tasks.lyr) checks `with scope (e)` and `fork f` in it.
+39. [atomics.lyr](atomics.lyr) checks atomic cells and the orders of operations.
+40. [regions.lyr](regions.lyr), [storage.lyr](storage.lyr),
     [writes.lyr](writes.lyr), [arenas.lyr](arenas.lyr), [owners.lyr](owners.lyr)
     and [raises.lyr](raises.lyr), in this order, reject a box that outlives its
     [arena](regions.md). The last one also checks `.await`.
-40. [constants.lyr](constants.lyr) checks `comptime e` and the index of a type.
-41. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
+41. [constants.lyr](constants.lyr) checks `comptime e` and the index of a type.
+42. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
     writes the checked image.
 
 The settling filter goes on after masks.lyr with these files.
@@ -255,7 +256,7 @@ used that way.
 | `let shape := \| a -> ( \| leaf a \| empty )` | A sum of at most one type parameter. Each constructor has no payload or one, which may be a product. |
 | `let size : option a -> u32 := \| none -> 0 \| some x -> 1` | [Clauses by pattern](declarations.md): one function that matches its input. |
 | `let same := \| (x : a) : a -> x` | A generic function: its one clause introduces the type parameter `a`, which each use instantiates. |
-| `let same : a -> a := \| x -> x` | The same with a written signature, which introduces `a` for the whole declaration and gives `x` its type. |
+| `let same : a -> a := \| x -> x` | The same with a written signature, which introduces `a` for the whole declaration and gives `x` its type. A [binder](declarations.md) in braces, as in `{item : type} -> item -> item`, may give a longer name. |
 | `let run : (a -> b / e) -> a -> b / e := \| f x -> f x` | A function that passes on the effects `e` of the one that it takes. |
 | `let describe := \| (m : meters) -> 1 \| (s : seconds) -> true` | An overload set: one candidate per head of the first input, selected by it. |
 | `let v : t := e` | A value. Top-level initialization has no effect. |
