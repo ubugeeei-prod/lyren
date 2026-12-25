@@ -538,7 +538,7 @@ where a program names it, since no call of foreign code is lowered yet.
 | 9 | 15 providers |
 | 10 | 8 functions typed within one another, which only a cycle, what stands above it and a chain of generic functions need |
 | 11 | 16 local providers per function |
-| 12 | 64 decoded text literals with 4,096 bytes of text |
+| 12 | 256 decoded text literals with 16,384 bytes of text |
 | 13 | 256 arms of a match on a bool, an option, a result or a sum, whose patterns look at 128 places |
 | 14 | 64 instances and calls choosing one, with 8 type parameters and functions each, 128 kinds of function values and 2,048 words for the types of tuples and records |
 | 15 | 96 types of options, results, [arrays and `fin`s](arrays.md#limits) that a `none` and literals are checked against |
@@ -586,8 +586,8 @@ callee up. Only a cycle has no last one, so its fifth function reaches limit
 10 at its name. The program leaves out each function that `main` never
 reaches, once it is typed like the others. The collect filter counts every
 literal of the tree that decodes, run or not, before any program is written, so
-limit 12 is its verdict: 64 texts of 64 bytes fit, and a 65th text or a
-4,097th byte reaches it at that literal.
+limit 12 is its verdict: 256 texts of 64 bytes fit, and a 257th text or a
+16,385th byte reaches it at that literal.
 
 A decision takes a level of depth for each place that it tests one inside
 another, and one variable however deep it is. Limit 7 counts those places
@@ -619,8 +619,8 @@ parse in progress, 1,917 bytes and 565 tokens, which live in
 lyren/syntax/tokens.lyr. The second filter reads the image again: on
 darwin-01 a unit of 240 functions, a 77,824-byte image, took 0.07 s to
 collect and 0.15 s to generate, as long as one filter took for both.
-The runtime of a test holds 4,096 slots, 64 literal texts, 256 built ones and
-64 KiB of arrays in 164,032 bytes and walks trees recursively for drops and the
+The runtime of a test holds 4,096 slots, 256 literal texts, 256 built ones and
+64 KiB of arrays in 183,488 bytes and walks trees recursively for drops and the
 final check.
 
 ## Not yet
