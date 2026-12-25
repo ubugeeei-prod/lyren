@@ -88,15 +88,41 @@ let build :=
     let parts  := arg (native, arg (entry, no_args));
     let _      := build_parts dir c0 lower error validator parts;
 
-    // The seed refuses an image that asks for more than one MiB, which the
-    // emitter does.
-    let _        := invoke (c0, backend, data, error, false, 0);
-    let _        := invoke (validator, data, emitter, error, true, 0);
+    // The seed refuses an image that asks for more than one MiB, as those of the
+    // next lowerer and of the emitter do.
+    let compact  := compact_lowerer dir c0 validator error;
+    let _        := invoke (compact, core,    c0,      error, true,  0);
+    let _        := invoke (c0,      backend, data,    error, false, 0);
+    let _        := invoke (compact, data,    emitter, error, true,  0);
     let slots    := append_bytes dir "/slots";
     let compiler := core_path dir;
     let probes   := "lyren/compiler/backends/native/slot_cases.lyr";
     let files    := arg (compiler, arg (probes, no_args));
-    build_parts dir c0 lower error slots files
+    build_parts dir c0 compact error slots files
+  )
+
+// A program of LOWER0 calls the system for each byte and spends its fuel for each
+// record. The lowerer of the workspace makes programs that buffer both streams and
+// pay for several records at once. The joiner puts its line about memory first.
+let compact_lowerer :=
+  | (dir c0 lower error : bytes) : bytes -> (
+    let shared  := "lyren/compiler/backends/native/linux_x64.lyr";
+    let code    := "lyren/compiler/backends/native/linux_code.lyr";
+    let records := "lyren/compiler/backends/native/linux_records.lyr";
+    let program := "lyren/compiler/backends/native/linux_segments.lyr";
+    let entry   := "lyren/compiler/backends/native/filter_entry.lyr";
+    let last    := arg (records, arg (program, arg (entry, no_args)));
+    let parts   := arg (".x/join.sh", arg (shared, arg (code, last)));
+    let unit    := append_bytes dir "/compact.lyr";
+    let data    := append_bytes dir "/compact.b0";
+    let compact := append_bytes dir "/compact";
+    let args    := arg ("/bin/bash", parts);
+    let pid     := host.spawn args "/dev/null" unit error false;
+    let _       := check_exit (host.wait_process pid) 0 unit;
+    let _       := expect_file error (alloc 0);
+    let _       := invoke (c0,    unit, data,    error, false, 0);
+    let _       := invoke (lower, data, compact, error, true,  0);
+    compact
   )
 
 // Every compiler and program invocation has separate files for its
@@ -110,10 +136,22 @@ let invoke :=
     executable : bool,
     code       : u32
   ) : u32 -> (
+    let _ := start (exe, input, output, error, executable, code);
+    expect_file error (alloc 0)
+  )
+
+let start :=
+  | (
+    exe        : bytes,
+    input      : bytes,
+    output     : bytes,
+    error      : bytes,
+    executable : bool,
+    code       : u32
+  ) : u32 -> (
     let args := arg (exe, no_args);
     let pid  := host.spawn args input output error executable;
-    let _    := check_exit (host.wait_process pid) code exe;
-    expect_file error (alloc 0)
+    check_exit (host.wait_process pid) code exe
   )
 
 let check_exit :=
@@ -258,10 +296,12 @@ let run_case :=
         let _ := save data b;
         observe (append_bytes dir "/llvm") data ir error 1 "image limit\n"
       )
-      | cases.program (b, stdin, code, expected)   -> (
+      | cases.program (b, stdin, code, expected) -> (
         let _ := save data b;
         check_program dir data error (size b) stdin ir code expected
       )
+      | cases.counted (b, code, expected) ->
+        check_counted dir data error b ir code expected
       | cases.source (path, stdin, code, expected) ->
         check_source dir data error path stdin ir code expected
       | cases.slot (selector, code, expected) ->
@@ -339,6 +379,24 @@ let consume :=
     let pid   := host.spawn args input log error false;
     let _     := check_exit (host.wait_process pid) 0 cc;
     observe exe input out error code expected
+  )
+
+// A loop of five billion steps. A program of the compact lowerer runs it several
+// times faster than one of LOWER0. It says so when its fuel is gone.
+let check_counted :=
+  | (dir data error b ir : bytes) (code : u32) (expected : bytes) : u32 -> (
+    let input := append_bytes dir "/input";
+    let exe   := append_bytes dir "/native";
+    let out   := append_bytes dir "/native.out";
+    let _     := save input (alloc 0);
+    let _     := save data b;
+    let _     := invoke (append_bytes dir "/compact", data, exe, error, true, 0);
+    let _     := start (exe, input, out, error, false, code);
+    let _     := expect_file out expected;
+    let _     := match code with
+      | 0 -> expect_file error (alloc 0)
+      | _ -> expect_file error "native: Out of fuel after 5 billion steps\n";
+    replay_text dir data error ((size b - 4) / 5) input ir code expected
   )
 
 let check_source :=

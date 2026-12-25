@@ -14,7 +14,10 @@ replay LOWER0 DIR [CLANG]
 LOWER0 reads a valid B0 image on stdin and writes a static Linux x86-64
 executable on stdout. The suite builds C0 from the repository image,
 then compiles the LLVM emitter, Linux validator and slot generator from
-Lyren. Each valid test program is lowered by LOWER0 and executed directly.
+Lyren. The [lowerer of the workspace][filters] makes the emitter, the generator
+and a second C0. Each valid test program is lowered by LOWER0 and executed directly.
+Only the three loops of cases 48 to 50 come from the lowerer of the workspace,
+because a program of LOWER0 pays for each of their five billion steps alone.
 The separate validator allows malformed inputs to be tested without
 relying on the seed's handling of invalid images.
 
@@ -149,3 +152,5 @@ with MAC_C0, MAC_LOWER and the same Darwin link command as for the probe.
 Feed the complete replay.lyr through those native tools in order. Check
 the LRP2 prefix and use `file` on the final ELF. Actual LRP2 process
 execution requires Linux x86-64.
+
+[filters]: ../../../lyren/compiler/backends/native/README.md#file-filters-on-linux-x86-64
