@@ -10,6 +10,9 @@
 // then falls through to the record after the Call. Each inlined call
 // skips the Call, the Return and one return stack entry and nothing else,
 // so a program that halts within its fuel writes the same bytes.
+//
+// A call in tail position is a Jump to the callee behind the end of the frame.
+// Its copy ends with a Jump to the caller's Return instead of the callee's own.
 let env.package.inspect.words
 
 let env.package.inspect.say
@@ -109,7 +112,7 @@ let {public} mark_blocked :=
     )
 
 // How record i enters function k: by a call that a copy can replace, or
-// by a branch, by a call from the runtime or into the middle.
+// by another branch, by a call from the runtime or into the middle.
 let entry := (
   | replaceable
   | fixed
@@ -128,10 +131,11 @@ let block_entry :=
 
 let entry_of :=
   | (entries : bytes) (k i op target runtime : u32) : entry -> match op with
-    | 14 when runtime < i + 1 -> match target - functions.load entries k 0 with
+    | 13 -> fixed
+    | _ when runtime < i + 1 -> match target - functions.load entries k 0 with
       | 0 -> replaceable
       | _ -> fixed
-    | _                       -> fixed
+    | _                      -> fixed
 
 let {public} copy_length :=
   | (entries : bytes) (k : u32) : u32 ->
@@ -151,7 +155,7 @@ let {public} collect_sites :=
     | 0 -> 0
     | _ -> (
       let _ := match callee_of image entries plan i with
-        | copied k -> add_site entries sites plan i k
+        | copied k -> records_at image entries i k |> add_site entries sites plan i k
         | no_copy  -> 0;
       collect_sites image entries sites plan (i + 1) n
     )
@@ -160,14 +164,21 @@ let callee_of :=
   | (image entries plan : bytes) (i : u32) : callee -> (
     let target := functions.operand image i;
     match functions.opcode image i with
-      | 14 when planned plan runtime_end < target + 1 -> (
-        let k := functions.holding entries 0 (planned plan function_count) target;
-        match target - functions.load entries k 0 with
-          | 0 when inlinable entries k -> copied k
-          | _                          -> no_copy
-      )
-      | _                                             -> no_copy
+      | 12 -> function_at entries plan i target
+      | 14 -> function_at entries plan i target
+      | _  -> no_copy
   )
+
+let function_at :=
+  | (entries plan : bytes) (i target : u32) : callee -> match true with
+    | _ when target < planned plan runtime_end -> no_copy
+    | _ -> (
+      let k := functions.holding entries 0 (planned plan function_count) target;
+      match target - functions.load entries k 0 with
+        | _ when functions.within entries k i -> no_copy
+        | 0 when inlinable entries k          -> copied k
+        | _                                   -> no_copy
+    )
 
 let inlinable :=
   | (entries : bytes) (k : u32) : bool ->
@@ -175,8 +186,14 @@ let inlinable :=
       | 1 -> functions.load entries k 4 = 0
       | _ -> false
 
+// The records that stand at site i then.
+let records_at :=
+  | (image entries : bytes) (i k : u32) : u32 -> match functions.opcode image i with
+    | 12 -> copy_length entries k + 1
+    | _  -> copy_length entries k
+
 let add_site :=
-  | (entries sites plan : bytes) (i k : u32) : u32 -> (
+  | (entries sites plan : bytes) (i k records : u32) : u32 -> (
     let j     := planned plan site_count;
     let added := planned plan added_records;
     let _     := match site_capacity - j with
@@ -186,7 +203,7 @@ let add_site :=
     let _ := set_site sites j 1 k;
     let _ := set_site sites j 2 added;
     let _ := functions.store entries k 5 (functions.load entries k 5 + 1);
-    let _ := set_planned plan added_records (added + copy_length entries k - 1);
+    let _ := set_planned plan added_records (added + records - 1);
     set_planned plan site_count (j + 1)
   )
 

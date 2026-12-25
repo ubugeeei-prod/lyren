@@ -207,7 +207,8 @@ let cost_effects :=
         | 18 -> 2
         | 19 -> 4
         | 14 -> cost_called b table n at
-        | _  -> 0;
+        | 12 when cost_hands_over b table n at -> cost_called b table n at
+        | _                                    -> 0;
       cost_effects b table n (at + 1) e (cost_union found own)
     )
 
@@ -235,6 +236,14 @@ let cost_callee_of :=
       | _ when target < word b at_runtime_end -> helper
       | _                                     -> cost_find table 0 n target
   )
+
+// A jump to a function is a call in tail position. Its own frame is gone by then.
+let cost_hands_over :=
+  | (b table : bytes) (n at : u32) : bool -> match cost_callee_of b table n at with
+    | function _  -> true
+    | allocation  -> false
+    | helper      -> false
+    | no_function -> false
 
 // Calls reach functions only at their first instruction.
 let cost_find :=
@@ -276,16 +285,21 @@ let cost_path :=
     let after  := match at with
       | _ when at = e -> 0
       | _             -> cost_best b (at + 1);
-    let weight := match op with
-      | 14 -> cost_call b table bits n at quantity
-      | _  -> 0;
+    let calls := match op with
+      | 14 -> true
+      | 12 -> cost_hands_over b table n at
+      | _  -> false;
+    let weight := match calls with
+      | true  -> cost_call b table bits n at quantity
+      | false -> 0;
     let value := match op with
-      | 0  -> 0
-      | 15 -> 0
-      | 12 -> cost_branch b s e at target
-      | 13 -> cost_max after (cost_branch b s e at target)
-      | 14 -> cost_add weight after
-      | _  -> after;
+      | 0             -> 0
+      | 15            -> 0
+      | 12 when calls -> weight
+      | 12            -> cost_branch b s e at target
+      | 13            -> cost_max after (cost_branch b s e at target)
+      | 14            -> cost_add weight after
+      | _             -> after;
     let _ := save b (token_rows + at * 4) value;
 
     // A jump or a branch back into the function makes a loop.

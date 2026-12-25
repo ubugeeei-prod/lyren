@@ -108,7 +108,8 @@ the arena bytes they reserve. A clause name gets one row per overload.
 ```
 
 The effects list alloc, read and write in that order, each at most once
-however often a call requests it. Requests and bytes include callees.
+however often a call requests it. Requests and bytes include callees, also
+those that the function jumps to in tail position.
 Sequential code adds them, and a choice takes the larger count and the
 larger size separately. C0 never frees the arena during a run, so the
 bytes are also the most a call can add to the arena's peak. Its frames

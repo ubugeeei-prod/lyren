@@ -183,6 +183,10 @@ let pass :=
     match image.code_at b i with
       | _ when gives = unknown                -> 0
       | _ when room.most_words < left + gives -> refusal.record b i
+      | 12 when hands_over b i -> (
+        let _ := cells.store b (room.ways + 2 * stop) (left + gives);
+        0
+      )
       | 12 -> (
         let _ := mark b i stop left;
         0
@@ -213,9 +217,11 @@ let effect :=
     | image.copy      -> (1, 2)
     | image.swap      -> (2, 2)
     | image.compute _ -> (2, 1)
-    | image.jump    _ -> (0, 0)
-    | image.unless  _ -> (1, 0)
-    | image.call    to -> match runtime.routine_at to with
+    | image.jump    to -> match hands_over b i with
+      | true  -> starting_at b i to |> shape b
+      | false -> (0, 0)
+    | image.unless _   -> (1, 0)
+    | image.call   to  -> match runtime.routine_at to with
       | runtime.store_slot -> (2, 0)
       | runtime.load_slot  -> (1, 1)
       | runtime.load_word  -> (1, 1)
@@ -223,15 +229,23 @@ let effect :=
       | runtime.address    -> (3, 1)
       | runtime.write_word -> (2, 1)
       | runtime.allocate   -> (1, 2)
-      | runtime.function -> (
-        let n := starting_at b i to;
-        (inputs b n, results b n)
-      )
+      | runtime.function   -> starting_at b i to |> shape b
     | image.back   -> (0, 0)
     | image.load   -> (1, 1)
     | image.store  -> (2, 0)
     | image.input  -> (0, 1)
     | image.output -> (1, 0)
+
+let shape :=
+  | (b : bytes) (n : u32) : (u32, u32) -> (inputs b n, results b n)
+
+// Whether a jump calls another function. It stands behind the end of the frame,
+// so that function returns to the caller of this one. A frame begins with a
+// number below zero.
+let {public} hands_over :=
+  | (b : bytes) (i : u32) : bool -> match runtime.moves_frame b (i - 1) with
+    | true  -> image.operand b (i - 2) < runtime.frame_bytes
+    | false -> false
 
 // The function that starts at a record. The call at i asks for it.
 let {public} starting_at :=

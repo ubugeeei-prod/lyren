@@ -223,6 +223,57 @@ let move_frame :=
     call_helper b at_move (0 - 1)
   )
 
+// Call a function whose inputs are on the stack, or copy it, see keep_leaf. The
+// row of a value of the unit keeps its uses instead.
+let direct :=
+  | (b : bytes) (id : u32) : u32 -> (
+    let taken  := input_words b id;
+    let change := width (b, word b (id + 12)) - taken;
+    let dest   := word b (id + 16);
+    let kept   := word b (id + 20);
+    match dest with
+      | 0 -> save b (id + 20) (call_at b kept taken change)
+      | _ when is_copied b id -> copy_leaf b kept change
+      | _                     -> call_at b dest taken change
+  )
+
+let is_copied :=
+  | (b : bytes) (id : u32) : bool -> match 0 < word b (id + 20) with
+    | false -> false
+    | true  -> match word b (id + 16) with
+      | 0 -> false
+      | _ -> word b (id + 8) < 4294967291
+
+// The inputs for the function are on the stack. One that calls itself keeps its
+// frame. Any other call gives the frame back first and then jumps, so the function
+// returns to the caller of this one. The size of the frame is known at the end,
+// see leave.
+let hand_over :=
+  | (b : bytes) (id : u32) : u32 -> match id = word b at_function with
+    | true  -> emit b 12 (word b at_reentry)
+    | false -> (
+      let change := width (b, word b (id + 12)) - input_words b id;
+      let dest   := word b (id + 16);
+      let _      := save b at_tails (lit b (word b at_tails));
+      let _      := call_helper b at_move (0 - 1);
+      match dest with
+        | 0 -> save b (id + 20) (emit_words b 12 (word b (id + 20)) change)
+        | _ -> emit_words b 12 dest change
+    )
+
+// The words below the inputs wait until the function returns.
+let call_at :=
+  | (b : bytes) (dest taken change : u32) : u32 -> (
+    let waiting := keep_most b at_waiting (words_now b - taken);
+    emit_words b 14 dest change
+  )
+
+// A value of the unit takes nothing from the stack.
+let input_words :=
+  | (b : bytes) (id : u32) : u32 -> match word b (id + 8) with
+    | 4294967291 -> 0
+    | _          -> width (b, word b (id + 8))
+
 // The first instruction of a function takes its frame. The size is known at
 // its end, see leave.
 let enter :=
@@ -242,6 +293,7 @@ let leave :=
     let id     := word b at_function;
     let start  := word b (id + 16);
     let opened := patch b start (0 - taken);
+    let _      := link (b, word b at_tails, taken);
     let leaf   := match word b (id + 8) with
       | 4294967291 -> 0
       | _          -> keep_leaf b id (start + 2);
@@ -307,6 +359,7 @@ let leaves_slots :=
       | 14 when target = 0 -> false
       | 14 when target = word b at_store_slot -> false
       | 14 when target = word b at_load_slot  -> false
+      | 14 when target = word b at_move       -> false
       | 14 -> target < word b at_runtime_end
       | _  -> true
   )

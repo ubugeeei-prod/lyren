@@ -58,7 +58,7 @@ let block :=
     | _   -> (
       let place := position b;
       let t     := match peek b with
-        | 129 -> branch b depth tail
+        | 129 -> match_ends b tail |> branch b depth
         | _   -> expr b depth tail;
       match peek b with
         | 59 -> (
@@ -84,34 +84,6 @@ let link : (bytes, u32, u32) -> u32 :=
       link (b, next, target)
     )
 
-// Call a function whose inputs are on the stack, or copy it, see keep_leaf. The
-// row of a value of the unit keeps its uses instead.
-let direct :=
-  | (b : bytes) (id : u32) : u32 -> (
-    let taken  := input_words b id;
-    let change := width (b, word b (id + 12)) - taken;
-    let dest   := word b (id + 16);
-    let kept   := word b (id + 20);
-    match dest with
-      | 0 -> save b (id + 20) (call_at b kept taken change)
-      | _ when word b (id + 8) = 4294967291 -> call_at b dest taken change
-      | _ when 0 < kept -> copy_leaf b kept change
-      | _               -> call_at b dest taken change
-  )
-
-// The words below the inputs wait until the function returns.
-let call_at :=
-  | (b : bytes) (dest taken change : u32) : u32 -> (
-    let waiting := keep_most b at_waiting (words_now b - taken);
-    emit_words b 14 dest change
-  )
-
-// A value of the unit takes nothing from the stack.
-let input_words :=
-  | (b : bytes) (id : u32) : u32 -> match word b (id + 8) with
-    | 4294967291 -> 0
-    | _          -> width (b, word b (id + 8))
-
 let operation : u32 -> u32 :=
   | k -> match k with
     | 43 -> 5
@@ -123,17 +95,24 @@ let operation : u32 -> u32 :=
     | 60 -> 11
     | _  -> 0
 
-// Whether the function has nothing left to do at pos. A bar ends one arm, so
-// what follows the last arm of its match decides.
+// Whether the function has nothing left to do at pos, where an expression in tail
+// position ends. A bar ends an arm of a match that is in tail position, too.
 let ending :=
   | (b : bytes) (pos : u32) : bool -> match word b pos with
     | 0   -> true
     | 128 -> true
     | 41  -> ending b (pos + 12)
-    | 124 -> ending b (arms_end b (pos + 12) 0)
+    | 124 -> true
     | _   -> false
 
-// The first token behind the arms that go on at p.
+// Whether the match that starts here is in tail position. Something can follow its
+// last arm only in a group.
+let match_ends :=
+  | (b : bytes) (tail : bool) : bool -> match tail with
+    | true  -> arms_end b (position b) 0 |> ending b
+    | false -> false
+
+// The first token behind the match that goes on at p.
 let arms_end :=
   | (b : bytes) (p depth : u32) : u32 -> match word b p with
     | 0  -> p
@@ -196,18 +175,16 @@ let invoke : (bytes, u32, u32, u32, bool) -> u32 :=
       | _                     -> fail b 11
   )
 
+// A function that has nothing left to do hands its frame over to the one that it
+// calls. A copy needs none.
 let dispatch :=
   | (b : bytes) (id : u32) (tail : bool) : u32 -> (
-    let recur := match tail with
-      | false -> false
-      | true  -> match id = word b at_function with
-        | true  -> ending b (position b)
-        | false -> false
-    ;
-    let called := match recur with
-      | true  -> emit b 12 (word b at_reentry)
+    let _ := match tail with
       | false -> direct b id
-    ;
+      | true  -> match true with
+        | _ when is_copied b id        -> direct b id
+        | _ when ending b (position b) -> hand_over b id
+        | _                            -> direct b id;
     word b (id + 12)
   )
 
@@ -553,9 +530,10 @@ let open_function :=
     let _     := link (b, word b (id + 20), start);
     let _     := save b (id + 20) 0;
     let _     := set_words b (input_words b id);
-    let _     := save b at_peak     free_words;
-    let _     := save b at_waiting  1;
-    let _     := save b at_slots    0;
+    let _     := save b at_peak    free_words;
+    let _     := save b at_waiting 1;
+    let _     := save b at_slots   0;
+    let _     := save b at_tails   0;
     restore b binding_rows 0
   )
 
