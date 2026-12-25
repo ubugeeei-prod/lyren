@@ -4,11 +4,11 @@ From the repository root, use the checker directly or build its standalone
 entry point. These commands require a driver packed from this revision.
 
 ```
-lyren check tests/dependent/identity.lyr
-lyren --ai check --dependent tests/dependent/substitution.lyr
-lyren check tests/dependent/overloads.lyr
-lyren test //editor:overloads
-lyren build //compiler:dependent
+lyr check tests/dependent/identity.lyr
+lyr --ai check --dependent tests/dependent/substitution.lyr
+lyr check tests/dependent/overloads.lyr
+lyr test //editor:overloads
+lyr build //compiler:dependent
 ```
 
 The first three commands check files without executing them. The fourth
@@ -87,7 +87,7 @@ reads. So the [wide compiler](../../bootstrap/c0/core/README.md#units-with-more-
 builds each of them: the editor's `lsp_render`, the CLI's `specialize`, the
 goal reporter, the solver's kernel adapter and the programs of the native
 suites. The adapter joins `arena.lyr` through `declarations.lyr` with the
-files of [solver](solver/). `lyren build` uses that compiler for every target. Its
+files of [solver](solver/). `lyr build` uses that compiler for every target. Its
 image equals that of the plain C0 for a unit that both read.
 
 The term, substitution and display helpers take curried inputs, as in
@@ -116,7 +116,7 @@ Add `--ai` before `check` for one JSON object per diagnostic.
 
 ## Selecting a grammar
 
-Ordinary `lyren check`, `lyren types` and editor snapshots use the same
+Ordinary `lyr check`, `lyr types` and editor snapshots use the same
 [token scan](dialect.lyr). The scan skips line comments, escaped
 quoted bytes and whitespace. It recognizes a ranked `type`, a `: level`
 annotation, `∀ (` or `forall (`. S0 has no `@` or braces, so either one selects
@@ -162,7 +162,7 @@ unit and a rejection ends the check. The two fragments do not combine
 S0 arithmetic or execution with dependent terms. A file named
 `.config.lyr` uses the [configuration front end](../build/).
 
-`lyren types` and hover publish occurrences only after every declaration
+`lyr types` and hover publish occurrences only after every declaration
 checks. The [proof example](../../../tests/dependent/proof.lyr) instantiates
 a polymorphic identity at `p n`. Changing the index of the witness
 [breaks the result](../../../tests/dependent/reject/proof.lyr). A separate
@@ -385,7 +385,7 @@ The type of an opaque definition is what its statement says. An input that only 
 leaves unused counts as used, so the body can change without its users.
 
 If the statement stands in the text, as the result of the clause or behind a colon,
-`lyren check` reads it alone first. Then the kernel sees the proof at that type, and the
+`lyr check` reads it alone first. Then the kernel sees the proof at that type, and the
 records of the proof make room for the next one. A module of 60 proofs like
 [this one](../../std/proof/README.md#equations) with 7 steps each takes 0.7 s and
 no more room than its text and its statements. With open steps two of them spend

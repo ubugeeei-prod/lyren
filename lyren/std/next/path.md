@@ -32,7 +32,7 @@ let output : str -> string :=
     let object := "${path.stem rest}.o";
     string.view folder |> path.join (string.view object)
   )
-$ lyren exec outputs.lyr
+$ lyr exec outputs.lyr
 src/main.lyr -> out/main.o
 src/text/find.lyr -> out/text/find.o
 srcs/other.lyr is not below src

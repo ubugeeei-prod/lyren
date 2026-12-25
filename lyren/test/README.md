@@ -18,8 +18,8 @@ env.test (
 )
 ```
 
-Run a file with `lyren test FILE`, or a declared suite target with
-`lyren test //PACKAGE:NAME`. This suite prints
+Run a file with `lyr test FILE`, or a declared suite target with
+`lyr test //PACKAGE:NAME`. This suite prints
 
 ```
 ok should add
@@ -31,7 +31,7 @@ one ok line. A failing case prints FAIL and its title once, then a line
 for each failed expectation: the file, the one-based line and column of
 its expect, the expected value and the actual value. The totals come
 last. With `(2 + 3) to_be 4` on line 6 and a second case named wraps,
-`lyren test sum.lyr` reports
+`lyr test sum.lyr` reports
 
 ```
 FAIL should add
@@ -45,14 +45,14 @@ the workspace. It names FILE as given, or the absolute path that a test task
 reads. A label suite names its source relative to its package, as in
 `spec.lyr:295:7` for `//std:spec`, and counts lines within that file even
 though its libraries come first in the unit. After a failure the program
-traps once the totals are out. lyren passes the report through to stdout
-unchanged and exits with status 1. On stderr it adds `lyren: Test failed.`
+traps once the totals are out. lyr passes the report through to stdout
+unchanged and exits with status 1. On stderr it adds `lyr: Test failed.`
 for a B0 suite, or the program path and its exit status for a native
 one.
 
 ## Several targets
 
-`lyren test A B C` runs several files, labels or `.x` scopes at once, each in
+`lyr test A B C` runs several files, labels or `.x` scopes at once, each in
 a process of its own. `--jobs N` limits how many run at a time, from 1 to
 64. The default is the number of processors that `nproc` or `getconf`
 reports. A target listed twice runs once.
@@ -67,7 +67,7 @@ FAIL should add
   wrong.lyr:5:7  expected 4, actual 5
 ok wraps
 1 passed, 1 failed
-lyren: Test failed.
+lyr: Test failed.
 FAIL wrong.lyr
 targets: 1 passed, 1 failed
 ```
@@ -75,21 +75,21 @@ targets: 1 passed, 1 failed
 Each target's output is written whole and in the order of the arguments,
 so N never changes it. `==` names the target. Its stdout and stderr both
 follow on stdout, so a message stays below the target that it is about.
-The end names each failed target again and counts the targets. lyren exits with status 1 if any failed, also when one
+The end names each failed target again and counts the targets. lyr exits with status 1 if any failed, also when one
 does not compile or a signal stops it. An unknown label or option fails
 before any target runs.
 
 One target alone prints only its own report, as above. The
 [lanes](../cli/lanes.lyr) follow those of the
-[native suites](../../tests/compiler/lanes.lyr). `lyren build` without a label
-and [the steps of `lyren run`](../build/README.md#native-workspace-driver) use
+[native suites](../../tests/compiler/lanes.lyr). `lyr build` without a label
+and [the steps of `lyr run`](../build/README.md#native-workspace-driver) use
 them too. The CLI harness replays
 [a transcript](../../tests/lanes/transcript.txt) of both forms.
 
 ## Selected cases
 
 Set `LYREN_TEST_CASE` to run only the cases whose titles contain its text.
-`LYREN_TEST_CASE=wraps lyren test sum.lyr` prints
+`LYREN_TEST_CASE=wraps lyr test sum.lyr` prints
 
 ```
 ok wraps
@@ -98,7 +98,7 @@ ok wraps
 
 A filtered case prints nothing and evaluates none of its expressions.
 A filter that selects no case fails with `0 passed, 2 filtered out`, so
-a misspelled title cannot pass unnoticed. lyren gives the text to every
+a misspelled title cannot pass unnoticed. lyr gives the text to every
 test program on stdin, a binary included. The suite runtime reads all
 of stdin as the filter and stops before the first case when it exceeds
 255 bytes, the longest title. With several targets each one needs a
@@ -111,9 +111,9 @@ The runtime is a module of its own, so a helper may take any other name.
 
 ## Function entries
 
-`lyren test --profile` also counts how often each suite entered its functions.
+`lyr test --profile` also counts how often each suite entered its functions.
 [entries.lyr](../../tests/lanes/entries.lyr) has a wrong expectation on
-line 24, and `lyren test --profile entries.lyr` reports
+line 24, and `lyr test --profile entries.lyr` reports
 
 ```
 ok calls itself
@@ -149,14 +149,14 @@ here. A run that writes more than 4 MiB with its trace is refused with
 `run limit`. `origins` refuses a suite with more than 512 functions or more
 than 4,096 bytes of names, the libraries and the runner included.
 
-`lyren test --profile //bootstrap:spec` shows [the work of the compiler
+`lyr test --profile //bootstrap:spec` shows [the work of the compiler
 itself](../bootstrap/c0/core/README.md#counting-the-compilers-work).
 
 `LYREN_TEST_CASE` selects cases as above, which profiles one case. Several
 targets run in lanes, each with counts of its own. The option comes before
 the first target. After a label `--profile NAME` chooses a build profile in
-`lyren build`, so `lyren test //app:main --profile b0` stays an error. A binary
-target is refused, and [`lyren profile FILE`](../compiler/inspect/README.md#session)
+`lyr build`, so `lyr test //app:main --profile b0` stays an error. A binary
+target is refused, and [`lyr profile FILE`](../compiler/inspect/README.md#session)
 counts the entries of a program.
 
 ## Expansion
@@ -177,7 +177,7 @@ expanded program. Type errors refer to the expanded source.
 
 The input may end with a mark, a line that starts with byte 1: the path
 to report, then optionally the input lines on which the suite's own file
-starts and on which its module starts, each behind a tab. lyren appends
+starts and on which its module starts, each behind a tab. lyr appends
 `LF, 1, FILE` to a file suite. In mode T the
 [interface linker](../build/interfaces.lyr) appends the last unit's
 package-relative path and these lines. The translator escapes the path into

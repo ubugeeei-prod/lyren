@@ -24,7 +24,7 @@ let seat : string -> string / get u32, put u32 :=
 
 let main : () -> ((string, string), u32) :=
   | () -> with (run 1) (seat "Ada", seat "Alan")
-$ lyren exec lyren/std/next/state.lyr tickets.lyr
+$ lyr exec lyren/std/next/state.lyr tickets.lyr
 value (("Ada has 1", "Alan has 2"), 3)
 ```
 

@@ -164,8 +164,8 @@ changes: an unknown key, a digit outside the alphabet, nonzero spare
 bits, text that is not UTF-8 or a program over 81,919 bytes leaves the
 editor as it was. Input is limited to 65,536 bytes.
 
-A rejection reports the C0 code, line and column, as `lyren --ai check`
-would, followed by the title and hint that lyren check shows for that code.
+A rejection reports the C0 code, line and column, as `lyr --ai check`
+would, followed by the title and hint that lyr check shows for that code.
 Lint runs the [source lint](../lint/README.md#source-lint) and lists every
 warning the same way, L1 to L6. L6 needs the `// lint: width=88` first
 line. Like the editor, the page never runs a repository's own lint rules.
@@ -206,11 +206,11 @@ Linux in the native job.
 
 * Five real C0 rejections, including CR LF lines and characters needing one
   or two UTF-16 units, are placed by the native locator built from the
-  page's B0 image. The lyren check renderer must report the same line,
+  page's B0 image. The lyr check renderer must report the same line,
   column and offset. Malformed replies exit 1 without output.
 * The native lint, built from the lint module's B0 image, reports L4 for
   declarations without a blank line, with LF and with CR LF lines. The
-  locator places it where the lyren renderer does. A line or column of zero
+  locator places it where the lyr renderer does. A line or column of zero
   and a line past the end are refused.
 * The native inspector summarizes a one-instruction image and its module:
   the fixed sections that the wasm1 backend writes, then a 490-byte code

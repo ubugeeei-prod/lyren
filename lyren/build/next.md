@@ -1,8 +1,8 @@
 # Check, run and build the full dialect
 
-`lyren check FILE...` checks a unit of the
-[full dialect](../syntax/), and `lyren exec FILE...` runs one that the
-checks accept. `lyren build FILE...` makes a
+`lyr check FILE...` checks a unit of the
+[full dialect](../syntax/), and `lyr exec FILE...` runs one that the
+checks accept. `lyr build FILE...` makes a
 [native program](#native-programs) of it. Many texts call this dialect the next one,
 since the toolchain itself is still written in S0.
 
@@ -18,7 +18,7 @@ let {public} project := package (dialect := full,)
 
 `full` is Lyren as its [specification](../.x/spec/) describes it. `s0` is
 [the part of it](../.x/spec/s0/README.md) in which Lyren itself is written. The text of a
-source never decides. `lyren check`, `exec`, `build` and `fmt` take the first of these
+source never decides. `lyr check`, `exec`, `build` and `fmt` take the first of these
 that names a dialect:
 
 1. `--dialect full` or `--dialect s0` right behind the command.
@@ -39,11 +39,11 @@ accepts says so. The [implementation](dialect.lyr) has the rules in one place.
 ## Units
 
 ```text
-$ lyren exec hello.lyr
+$ lyr exec hello.lyr
 hello next, 5
 two\nlines
 value retries 3
-$ lyren check type.lyr
+$ lyr check type.lyr
 type.lyr:4:7  error[N30] Rejected by the type check
   | let n : bool := f 1
   |       ^
@@ -52,10 +52,10 @@ type.lyr:4:7  error[N30] Rejected by the type check
 The [parse filter](../elaborate/) reads the unit first, and then the
 [group filter](../elaborate/recursion.md) and the checker read its tree at
 the same time. The first finding in this order ends the command. A broken source
-shows each of its syntax errors. `lyren exec` then runs `main` in the
+shows each of its syntax errors. `lyr exec` then runs `main` in the
 [reference evaluator](../interpret/) without compiling it. Each entry of
 `log` takes a line, spelled as in a literal, and the last line is main's
-value. The program reads no input, but `lyren exec --host RECORD FILE...`
+value. The program reads no input, but `lyr exec --host RECORD FILE...`
 answers what it asks of the host from a [recorded run](../interpret/record.md).
 
 ### Modules and files
@@ -66,7 +66,7 @@ A file and all that it imports make one unit. Each file is a
 
 | Import | File |
 | --- | --- |
-| `env.std.text.ascii` | `text/ascii.lyr` of the member `std` of the workspace, or else of the library that comes with `lyren` |
+| `env.std.text.ascii` | `text/ascii.lyr` of the member `std` of the workspace, or else of the library that comes with `lyr` |
 | `env.deps.kit.lines` | `lines.lyr` of the package `kit` of the workspace |
 | `env.text.lines` | `text/lines.lyr` beside the file that the command names, if that belongs to no package |
 
@@ -84,7 +84,7 @@ let env.steps.(step)
 
 let main :=
   | () -> u32.greatest (step 1) 9
-$ lyren exec largest.lyr
+$ lyr exec largest.lyr
 value 9
 ```
 
@@ -100,10 +100,10 @@ an import leads to, so a file can stand at any place if its header says the modu
 starts with `let env.demo.scale.(double)`:
 
 ```text
-$ lyren exec scale.lyr uses.lyr
+$ lyr exec scale.lyr uses.lyr
 twice
 value 42
-$ lyren check scale.lyr misuse.lyr
+$ lyr check scale.lyr misuse.lyr
 misuse.lyr:4:18  error[N30] Rejected by the type check
   |   | () -> double true
   |                  ^
@@ -126,7 +126,7 @@ let {public} app := package (
 )
 ```
 
-`lyren build //app:hello`, `lyren build` and `lyren test //app:hello` make a
+`lyr build //app:hello`, `lyr build` and `lyr test //app:hello` make a
 [native program](#native-programs) of the host at `.work/PROFILE/app/hello`. Its profile
 needs `backend := native`, with or without `optimize`, which changes nothing here. A
 target in S0 cannot depend on a library in the full dialect yet, and a library in the
@@ -140,13 +140,13 @@ unit that the checks accept, since one without a value stops a build. With
 [stage.lyr](../../tests/next/stage.lyr):
 
 ```text
-$ lyren check stage.lyr
+$ lyr check stage.lyr
 stage.lyr:3:12  error[N34] comptime failed with "zero"
   |     | 0 -> fail "zero"
   |            ^
 ```
 
-`lyren build` puts the values into the program. A function value or a
+`lyr build` puts the values into the program. A function value or a
 record has no literal there yet, so it is N38 at its `comptime`.
 
 | Exit status | Meaning | Codes |
@@ -157,14 +157,14 @@ record has no literal there yet, so it is N38 at its `comptime`.
 | 3 | a limit of the parser, the checker, the evaluator or the generator | N21 to N28, N32, N36, N39 |
 
 N1 to N33 are the [codes of the editor](../lsp/README.md#sources-in-the-full-dialect),
-the evaluator gives [N34 to N37](../interpret/README.md#reports-for-lyren) and
+the evaluator gives [N34 to N37](../interpret/README.md#reports-for-lyr) and
 the generator N38 and N39.
 [transcript.txt](../../tests/next/transcript.txt) records each kind.
 [cli/next.lyr](../cli/next.lyr) joins the filters.
 
 ## Native programs
 
-`lyren build FILE... [--out PROGRAM]` checks the unit and compiles it.
+`lyr build FILE... [--out PROGRAM]` checks the unit and compiles it.
 Units inside the [direct Coda fragment](../coda/README.md) compile straight
 from checked terms through `next_coda`, `optimize`, and the host target
 (`x64_linux` to a compact static ELF on Linux, `aarch64_macos` to an arm64
@@ -175,16 +175,16 @@ these filters refuses the unit with a line such as `unsupported type@12` or
 each unit with `comptime`. What each of the two ways reads is ready by then, since
 [its tools](../cli/next.lyr) run beside the checks. A filter that ends in any other way
 has an error, and the build stops with `The direct compiler failed in next_coda`.
-The program prints what `lyren exec` prints and needs nothing of Lyren
+The program prints what `lyr exec` prints and needs nothing of Lyren
 to run:
 
 ```text
-$ lyren build total.lyr --out total
+$ lyr build total.lyr --out total
    Built  total  100136 bytes
 $ ./total
 adds up to 42
 value 42
-$ lyren build total.lyr --out total
+$ lyr build total.lyr --out total
   Reused  total  100136 bytes
 ```
 
@@ -200,12 +200,12 @@ disturb each other, also those of one unit: the first one makes the program, and
 the others wait for it.
 You can delete the directory when no build runs.
 
-`lyren exec --native FILE... [-- ARGUMENT...]` builds the unit in the same
+`lyr exec --native FILE... [-- ARGUMENT...]` builds the unit in the same
 way and runs the program from there with these arguments. Only a native program
 reads arguments, its input and files, through the [host module](../std/next/host.md):
 
 ```text
-$ lyren exec --native tests/next/host/cat.lyr -- notes.txt
+$ lyr exec --native tests/next/host/cat.lyr -- notes.txt
 some notes
 ```
 
@@ -231,11 +231,11 @@ part that it lacks, and N39 where it reaches one of its
 [limits](../generate/limits.md):
 
 ```text
-$ lyren build hello.lyr
+$ lyr build hello.lyr
 hello.lyr:11:10  warning[N38] Not compiled yet: unsupported input
   |   | () : retries -> (
   |          ^
-  = help: Run it in the evaluator with lyren exec.
+  = help: Run it in the evaluator with lyr exec.
 ```
 
 It compiles functions, also generic ones and those that take or give a function,

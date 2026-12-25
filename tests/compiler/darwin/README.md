@@ -124,7 +124,7 @@ frame and one operand per level.
 ## Programs in memory
 
 [loaded.lyr](loaded.lyr) runs the host and the report from their files and
-through [lyren-run](../../../lyren/build/native_darwin.md#programs-in-memory).
+through [lyr-run](../../../lyren/build/native_darwin.md#programs-in-memory).
 Status, output and messages must be the same and as expected. This covers the
 arguments, a child, the descriptors, the environment, the streams, traps, exit
 codes and the name in the report about fuel. Programs without host calls also

@@ -78,8 +78,8 @@ dialect refuses three layouts that S0 takes:
 - A tab in front of the first token of a line makes the line go on with the step
   above it. Indent with spaces.
 
-`lyren fmt` leaves the steps of a block on their lines, and a whole file as it is
-if the layout would change a step. [`lyren fmt --blocks`](../../../fmt/blocks.md)
+`lyr fmt` leaves the steps of a block on their lines, and a whole file as it is
+if the layout would change a step. [`lyr fmt --blocks`](../../../fmt/blocks.md)
 turns parentheses and semicolons into blocks.
 
 ## Tools that read a source
@@ -91,18 +91,18 @@ the signs as C0 does. The next dialect has a reader of its own, in
 
 | Tool | How it reads blocks |
 | --- | --- |
-| C0, and with it `lyren check`, `types`, `cost`, `lyren build` of a configuration | The lexer draws the signs |
+| C0, and with it `lyr check`, `types`, `cost`, `lyr build` of a configuration | The lexer draws the signs |
 | The [trimmer](../../../build/native/bind_input.lyr) of the runtime texts | Keeps the line breaks and the columns that C0 compares |
 | [Interface linker](../../../build/interfaces.lyr) | Shared reader |
 | [Macros](../../../compiler/macros/README.md) | Tokens of C0 |
-| [Origins](../../../compiler/inspect/README.md) of `lyren inspect` | Tokens of C0 |
+| [Origins](../../../compiler/inspect/README.md) of `lyr inspect` | Tokens of C0 |
 | [Clause report](../../../compiler/clauses/README.md) | Tokens of C0 |
 | [Choice of the grammar](../../../compiler/dependent/README.md) of a unit, and the dependent checker | Shared reader |
-| `lyren fmt` | Shared reader. Keeps the form of the source, and writes blocks with [`--blocks`](../../../fmt/blocks.md) |
-| `lyren fmt`, `lyren check`, `lyren exec` and the editor for the full dialect | Lexer of lyren/syntax |
-| [`lyren lint`](../../../lint/README.md) | Shared reader |
+| `lyr fmt` | Shared reader. Keeps the form of the source, and writes blocks with [`--blocks`](../../../fmt/blocks.md) |
+| `lyr fmt`, `lyr check`, `lyr exec` and the editor for the full dialect | Lexer of lyren/syntax |
+| [`lyr lint`](../../../lint/README.md) | Shared reader |
 | Rules for [width](../../../../.x/lint/code_width.lyr), [length](../../../../.x/lint/lines.lyr) and [order](../../../../.x/lint/order.lyr) | Need no steps. A declaration starts at the margin |
-| [`lyren docs`](../../../docs/docs.lyr) | Needs no steps. Only a line at the margin ends a declaration |
-| [`lyren test`](../../../test/README.md) | Needs no steps. An `expect` stands on one line, and helpers pass through |
-| Hover, definitions and hints of the [editor](../../../lsp/README.md) for S0 | Need no steps. The rows come from `lyren types` |
+| [`lyr docs`](../../../docs/docs.lyr) | Needs no steps. Only a line at the margin ends a declaration |
+| [`lyr test`](../../../test/README.md) | Needs no steps. An `expect` stands on one line, and helpers pass through |
+| Hover, definitions and hints of the [editor](../../../lsp/README.md) for S0 | Need no steps. The rows come from `lyr types` |
 | Highlighting in the [editors](../../../editors/README.md) and in the book | Needs no steps |

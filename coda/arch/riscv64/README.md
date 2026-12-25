@@ -34,7 +34,7 @@ needs more than that for a jump or a call is refused with `unsupported size`.
 library. QEMU runs it on another processor:
 
 ```sh
-lyren build //coda:riscv64_linux --profile dev
+lyr build //coda:riscv64_linux --profile dev
 tools=$(dirname "$(cat .work/boot-path)")/workspace-tools
 P=.work/dev/coda
 "$tools/darwin_arm64" < "$P/riscv64_linux.b0" > "$P/riscv64_linux.o"

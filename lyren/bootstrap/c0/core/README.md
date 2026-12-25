@@ -136,12 +136,12 @@ bash ../../../../.x/join.sh {layout_wide,lexer,modules,image,signatures,expressi
 ```
 
 It accepts the same language and writes the same image for a unit that both
-read. lyren carries it as `c0_wide` for
+read. lyr carries it as `c0_wide` for
 [the targets that it builds](../../../build/README.md#limits-of-a-target). The
 workspace builder uses it for every packaged filter but `lower`, the
 conformance replay for its filters and the native suites through
 `compile_wide`. The binder that the builder makes has the same layout, so the
-processes `lyren`, `lsp` and `editor` have these limits as well. Give a new
+processes `lyr`, `lsp` and `editor` have these limits as well. Give a new
 place a name in both files.
 
 ## Output and diagnostics
@@ -228,7 +228,7 @@ runs the image. With `--profile` it shows which functions of the compiler
 that program enters, exactly and the same on every host.
 
 ```
-$ lyren test --profile //bootstrap:spec
+$ lyr test --profile //bootstrap:spec
 ok compiles a program that counts the ways to make change
 1 passed
 entries 6139
@@ -239,13 +239,13 @@ hot 514 of 6139 peek lyren/bootstrap/c0/core/signatures.lyr:5:5
 ```
 
 The machine that runs the image is one function that loops, so it counts
-once. To count a whole build of C0, give its sources to `lyren profile` both
+once. To count a whole build of C0, give its sources to `lyr profile` both
 as the program and as its input.
 
 ```bash
 c=lyren/bootstrap/c0/core work=$(mktemp -d)
 sed '/^[[:space:]]*\/\//d' "$c"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses,b0_entry}.lyr > "$work/c0.lyr"
-lyren profile "$work/c0.lyr" "$work/c0.b0" < "$work/c0.lyr"
+lyr profile "$work/c0.lyr" "$work/c0.b0" < "$work/c0.lyr"
 cmp "$work/c0.b0" "$c/compiler.b0"
 ```
 

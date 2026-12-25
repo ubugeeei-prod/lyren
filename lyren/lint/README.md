@@ -15,7 +15,7 @@ segment below it and a missing source.
 
 ## Write a rule
 
-`lyren run tabs` builds the rule for the build host, Darwin arm64 or Linux
+`lyr run tabs` builds the rule for the build host, Darwin arm64 or Linux
 x86-64, with the packaged compiler. Then it runs the program on every text
 file that Git tracks, in the order of `git ls-files` and with the contents of
 the working tree. An untracked file does not count, and neither do links,
@@ -47,32 +47,32 @@ that is not for all files looks at the path first, as the three rules of this
 repository do: the [line rule](../../.x/lint/lines.lyr) reports L7, the
 [width rule](../../.x/lint/code_width.lyr) L8 and the
 [order rule](../../.x/lint/order.lyr) L9. The tasks `lint_file_length`,
-`lint_code_width` and `lint_file_order` run under `lyren run check`. Try a rule
+`lint_code_width` and `lint_file_order` run under `lyr run check`. Try a rule
 on one file like this:
 
 ~~~console
-{ printf 'notes.md\0'; cat notes.md; } | lyren exec .x/lint/lines.lyr
+{ printf 'notes.md\0'; cat notes.md; } | lyr exec .x/lint/lines.lyr
 ~~~
 
 ## Trust and limits
 
-A rule runs only when a task names it. `lyren lint`, `lyren check`, builds,
+A rule runs only when a task names it. `lyr lint`, `lyr check`, builds,
 dry runs and the editor never build or run one. The program has no host
 imports. It can only read its input and write its report, within the
 fuel budget and 1 MiB of memory of any generated program. There is no
 wall-clock timeout. Every task run compiles the rule again and runs it from
 memory, so it leaves no program under `.work` that a later run could trust.
-`lyren --linked run TASK` runs it from a file in `.work/linked` instead, for a
+`lyr --linked run TASK` runs it from a file in `.work/linked` instead, for a
 profiler or a debugger.
 
 The files are divided into groups of about a hundred, but the first one has a
 group of its own. A run has files up to 1 MiB in all, or a longer one alone, and
 a group with more text has several runs. The groups go on side by side, as many
-as `--jobs` of [lyren run](../build/README.md#native-workspace-driver) allows, and
+as `--jobs` of [lyr run](../build/README.md#native-workspace-driver) allows, and
 the findings keep the order of the files. If the program traps,
 runs out of fuel or answers another number of files, each half of the files
 gets a run of its own, down to a single file. So the fuel has to suffice for a
-file and not for the tree. A file that fails alone stops the task. lyren names
+file and not for the tree. A file that fails alone stops the task. lyr names
 it, after the program's own line about its fuel. The renderer checks each
 record before it writes it. It refuses other output, including control bytes,
 and names the file too. Up to 200 findings per file are shown.
@@ -81,7 +81,7 @@ and names the file too. Up to 200 findings per file are shown.
 
 A clean task writes a stamp, `.work/lint.HASH.key`, with an entry for each file
 that Git takes for unchanged: the mode, the object and the path. HASH names the
-rule path. The stamp starts with the identity of lyren, the program and what starts
+rule path. The stamp starts with the identity of lyr, the program and what starts
 it. So an edited rule checks every file again, and a warm task does not open an
 unchanged file. A file that differs from its object is checked each time, and so is
 every file outside a checkout. A failed task publishes nothing. The built-in linter
@@ -119,10 +119,10 @@ byte, its text and a zero byte. Its answer is its findings and a zero byte. Any
 other text that starts with a zero byte is empty.
 
 ~~~console
-{ printf '\0\36a.lyr\0'; cat a.lyr; printf '\0'; } | lyren exec lyren/lint/lint.lyr
+{ printf '\0\36a.lyr\0'; cat a.lyr; printf '\0'; } | lyr exec lyren/lint/lint.lyr
 ~~~
 
-A lint task and `lyren lint` without a file hand out the sources in groups of up
+A lint task and `lyr lint` without a file hand out the sources in groups of up
 to 256 KiB, side by side like the groups of a rule. The fuel of a run would do for
 four times as much of the sources here, but the costliest text, which is nothing but
 parentheses, takes most of it.
@@ -147,7 +147,7 @@ A repository adds its own checks as [lint rules](#repository-lint-rules).
 
 The built-in linter sets no line limit. This repository keeps every text file
 at 666 physical lines or fewer with its own [rule](../../.x/lint/lines.lyr),
-which the `lint_file_length` task in `lyren run check` runs. The rule names the
+which the `lint_file_length` task in `lyr run check` runs. The rule names the
 only two exceptions: the index of the language rules, which is one table, and
 the design book, which is an archive. Each LF ends one line,
 including in CRLF. Blank lines and comments count. A nonempty suffix
@@ -194,10 +194,10 @@ The [tooling suite](../../tests/compiler/tooling/layout.lyr) runs the rule on
 This repository enables [code width](../../.x/lint/code_width.lyr) with
 the `lint_code_width` task in [the workspace](../../.config.lyr). It reports
 L8 without per-file settings, in every `.lyr` file and in the blocks of
-Markdown whose fence names `lyren`. Run `./x lint_code_width` or `./x check`.
+Markdown whose fence names `lyr`. Run `./x lint_code_width` or `./x check`.
 
 For standalone L6 feedback, put `// lint: width=88` exactly on the first line of a source file to enable
-L6. Use the usual `lyren lint FILE` command. The directive is an ordinary comment
+L6. Use the usual `lyr lint FILE` command. The directive is an ordinary comment
 to the compiler. Leaving it out keeps L1 through L5 unchanged.
 
 L6 points to the first code byte beyond column 88 on each line. A name

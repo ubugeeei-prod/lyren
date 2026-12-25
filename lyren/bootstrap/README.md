@@ -11,14 +11,14 @@ older revision.
 1. [Rebuild C0](c0/core/) twice and compare each image with the original.
 2. Compile the Linux backend and use it to reproduce both executables.
 3. [Build standalone tools](../compiler/standalone/) and reproduce
-   `lyrenc` and `lyren-check` from source with the direct compiler.
+   `lyrenc` and `lyr-check` from source with the direct compiler.
 
 The [bootstrap package](.config.lyr), a module of
 [env.std.build](../std/build/), exposes `//bootstrap:core` and
 `//bootstrap:compiler`. core brings all units of C0 in the order of the
 compiler. A tool of another package depends on it and on each unit whose names
 the tool uses. The [compiler package](../compiler/) owns the
-other entry points and backends. The [workspace adapter](../build/#run-lyren)
+other entry points and backends. The [workspace adapter](../build/#run-lyr)
 is separate from the native bootstrap.
 The [early hand translations](../../tests/bootstrap/c0/) are fixtures.
 

@@ -9,7 +9,7 @@ above zero: an accepted program, a refused one, a run of the reference
 evaluator and a run of native code. So a tick with nothing but green checks is
 still open while no program with it runs. No number stands on this page. One
 command counts, from the root of the repository with a [built
-lyren](../../../.x/setup.md):
+lyr](../../../.x/setup.md):
 
 ```bash
 cat lyren/.x/tests/finish.md \

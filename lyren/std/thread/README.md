@@ -60,7 +60,7 @@ region, and the program finds it there when it hears that the job is done.
 - `close` leaves the region as it is, and nothing runs after it.
 
 [Suite 60](../../../tests/compiler/workers/README.md#teams) checks them with
-workers. `lyren test //std/thread:spec` checks `share` and a team without jobs,
+workers. `lyr test //std/thread:spec` checks `share` and a team without jobs,
 which need none.
 
 ## What a job can see
@@ -98,8 +98,8 @@ gets `no_thread`, and so do all jobs of a team that a worker makes.
 
 ## Build a program with workers
 
-Only a native program has threads, and `lyren build` makes none that has them
-yet. In a program of `lyren build`, `lyren exec` or `lyren test` the first job
+Only a native program has threads, and `lyr build` makes none that has them
+yet. In a program of `lyr build`, `lyr exec` or `lyr test` the first job
 traps. The tools of the workspace make one from the four files with the calls of
 the system and the file of the program:
 
@@ -113,7 +113,7 @@ chmod 700 "$work/squares" && "$work/squares"
 
 On Linux `link` writes the program. On a Mac it writes an object, which the
 system linker takes with the options that
-[native_darwin.md](../../build/native_darwin.md#build-lyren) shows.
+[native_darwin.md](../../build/native_darwin.md#build-lyr) shows.
 
 ## What it saves
 

@@ -140,17 +140,17 @@ are
 | `test "//app:main"` | Build and run a target, or run a suite file below the root |
 | `run ["printf", "%s", "text"]` | Run a program with exactly these arguments, without a shell |
 
-`lyren tasks` lists exactly the tasks of the workspace, in its order. `lyren
+`lyr tasks` lists exactly the tasks of the workspace, in its order. `lyr
 run NAME` first runs the tasks that NAME waits for, each at most once, then the
 action of NAME. Tasks that do not wait for each other
 [can run side by side](../../build/README.md#native-workspace-driver), and the
 report has them from left to right. Every task that another
 task waits for and every profile of a build must be listed with the same
 value, so a name in a row always stands for the value that the module
-built. Describing a task or a program runs nothing. In the example `lyren run
+built. Describing a task or a program runs nothing. In the example `lyr run
 check` lints and builds `//app:main` with `dev`.
 
-A task that runs `lyren` runs the driver that runs the task. A workspace can
+A task that runs `lyr` runs the driver that runs the task. A workspace can
 pin another release of it, or any other program, in its `tools`, such as
 `tool (name := "cc", version := "2.1")`. A pin selects an [executable below
 `LYREN_HOME`](../../build/README.md#local-toolchains) before any task or
@@ -173,7 +173,7 @@ faster programs:
 let release := profile (name := "release", backend := native, optimize := true)
 ```
 
-Then [Coda](../../../coda/arch/x64/README.md#programs-of-lyren-build) makes the
+Then [Coda](../../../coda/arch/x64/README.md#programs-of-lyr-build) makes the
 binaries for Linux, [macOS](../../../coda/arch/aarch64/README.md#programs) and
 WASI Preview 1, which often run several times as fast. Suites do not change. With
 any other backend, or with a linker of the profile, `optimize := true` is refused
@@ -183,7 +183,7 @@ any other backend, or with a linker of the profile, `optimize := true` is refuse
 program and its arguments:
 
 ```lyren
-let link    := ["lyren", "exec", "tools/link driver.lyr"]
+let link    := ["lyr", "exec", "tools/link driver.lyr"]
 
 let release := profile (name := "release", backend := x64_linux (linker := link))
 ```
@@ -232,17 +232,17 @@ let {public} demo := workspace (
 )
 ```
 
-`lyren tasks` and `lyren run` name the tasks of a member `MEMBER#TASK`, here
-`app#build` and `app#test`. `lyren run -r NAME` selects `NAME` in every member
+`lyr tasks` and `lyr run` name the tasks of a member `MEMBER#TASK`, here
+`app#build` and `app#test`. `lyr run -r NAME` selects `NAME` in every member
 that lists it, in member order, as one plan. Every step of that plan is
 planned before the first runs, so an invalid step stops the command before
-any effect. Both `lyren run app#test` and `lyren run -r test` build `//app:main`,
+any effect. Both `lyr run app#test` and `lyr run -r test` build `//app:main`,
 then run it.
 
 A task waits for task values. When its own list has a task of that name,
 that one must be the same value. Otherwise exactly one list of the
 workspace, the root's or a member's, must hold the value, so the root's
 `ci` can wait for `lint`, the app's `check` and the shared library's
-`build`, and `lyren run ci --explain` names them `lint`, `app#check` and
+`build`, and `lyr run ci --explain` names them `lint`, `app#check` and
 `shared#build`. A value that no list holds, or that two members hold, is
 refused (C8).

@@ -72,7 +72,7 @@ it and compares what the witness says.
 [first page](../README.md#try-it) shows how to build the tools of Coda.
 
 ```sh
-lyren build //coda:spots --profile release
+lyr build //coda:spots --profile release
 P=.work/release/coda
 "$P/spots" < coda/examples/sum.json
 ```

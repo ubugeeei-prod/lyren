@@ -1,7 +1,7 @@
 # Memory
 
 Sharing of storage. This package is `//std/mem` and has one library, `rc`. Run
-`lyren test //std/mem:spec` to check it. Raw addresses are in
+`lyr test //std/mem:spec` to check it. Raw addresses are in
 [ptr](../ptr/README.md).
 
 ## Counted sharing

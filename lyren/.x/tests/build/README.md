@@ -1,7 +1,7 @@
 # Build acceptance replay
 
 This replay sends every scenario in [build.jsonl](../build.jsonl) to the
-packaged `lyren` and reports one verdict per id. It follows the
+packaged `lyr` and reports one verdict per id. It follows the
 [test protocol](../../spec/33-build.md#test-protocol). Each scenario starts
 from a fresh copy of the [package example](package/) with no cache. The
 example is written in the C0 dialect of
@@ -20,7 +20,7 @@ between paired runs.
 A rejection passes only with exit status 1, an `--ai` error object
 carrying a code and no file below `.work` outside `.work/.config`. A
 trap or crash has no such object. Before any scenario, the replay runs
-cold, warm, evicted and edited builds of a `lyren new` project. Those
+cold, warm, evicted and edited builds of a `lyr new` project. Those
 controls prove that each observer detects reuse, rebuilds and rejection
 with the same tools. A failed control or scenario exits 1.
 
@@ -29,7 +29,7 @@ with the same tools. A failed control or scenario exits 1.
 * **Products.** A product action writes below `.work`. Paired runs
   backdate every product after the first run. A file newer than a
   sentinel after the second run was written again.
-* **Plans.** `lyren plan` prints the normalized plan. Scenarios compare its
+* **Plans.** `lyr plan` prints the normalized plan. Scenarios compare its
   bytes or count the lines that name a source or generated output.
 * **Generators.** The tool case pins `touch` 1.0 with `tool` and
   `generated` from env.std.build. A private `LYREN_HOME` holds a copy of
@@ -77,7 +77,7 @@ the spelling here when the driver and build library settle it.
 
 | Use | Spelling |
 | --- | --- |
-| Requests | `lyren build`, `lyren plan` and `lyren test .x` from the package |
+| Requests | `lyr build`, `lyr plan` and `lyr test .x` from the package |
 | Worker count, product target | `--workers N`, `--target arm64` |
 | Explicit output | `placed (target, path)` |
 | Existence | `source_exists path` |
@@ -85,7 +85,7 @@ the spelling here when the driver and build library settle it.
 | Workspace root | `workspace (members := [member (name := "package", path := "project")],)` |
 
 Negative scenarios gate each spelling with an adjacent valid case.
-Positive scenarios gate it with `lyren check .config.lyr`. An unknown spelling
+Positive scenarios gate it with `lyr check .config.lyr`. An unknown spelling
 therefore makes a scenario unsupported, never passed or failed.
 
 ## Run it

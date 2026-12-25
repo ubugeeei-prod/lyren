@@ -2,7 +2,7 @@
 
 Generators with a seed, and the protocol of secure entropy. This package is
 `//std/random`. It has the libraries `random` and `entropy`. Run
-`lyren test //std/random:spec` to check them.
+`lyr test //std/random:spec` to check them.
 
 ## Secure entropy
 

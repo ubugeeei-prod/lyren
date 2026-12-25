@@ -1,6 +1,6 @@
-# lyren lsp
+# lyr lsp
 
-Launch the server with `lyren lsp` using standard input and output. It
+Launch the server with `lyr lsp` using standard input and output. It
 accepts LSP Content-Length framing with CRLF headers and UTF-8 JSON.
 Positions use zero-based lines and UTF-16 character offsets.
 
@@ -18,7 +18,7 @@ inserts λ. The server offers 29 symbols without running the checker.
 This input aid does not change which tokens the compiler accepts.
 
 The server lints each snapshot with the built-in linter. It checks a file
-named `.config.lyr` as `lyren check` does: the front end for
+named `.config.lyr` as `lyr check` does: the front end for
 [configuration modules](../compiler/build/) checks it after the packaged
 prelude without running it, so a rejection such as C12 for a module without
 a root sits in the module. Ordinary source uses the
@@ -28,7 +28,7 @@ tasks, tests, user programs or [repository lint rules](../lint/README.md).
 Whole-document formatting returns edits without writing files. A source in the
 [full dialect](#sources-in-the-full-dialect) has tools of its own.
 
-The server decides for each document as [`lyren check`](../build/next.md#dialects)
+The server decides for each document as [`lyr check`](../build/next.md#dialects)
 does: the first `.config.lyr` around the file that names a dialect counts, a workspace
 that names none has S0 sources, and a file outside of every workspace is in the full
 dialect. It never infers the dialect from a text. A document without a file, such as
@@ -54,7 +54,7 @@ does not reuse facts from earlier versions.
 For dependent source the checker also reports the name that introduces
 each occurrence: the declaration it declares or uses, or the binder of
 a parameter, even where that parameter hides a declaration with the same
-spelling. Hover shows the `///` block that [lyren docs](../build/docs.md)
+spelling. Hover shows the `///` block that [lyr docs](../build/docs.md)
 reads above a declaration, so the comment of `pick` below appears at its
 declaration and at every call. Binders have no documentation.
 
@@ -71,7 +71,7 @@ let main : u32 -> u32 := pick 4294967295
 
 Markdown lists the two signatures of `pick` on separate lines at its
 declaration. At the call it shows the first signature and *clause 1 of 2*
-below it. Plain text keeps the single line of `lyren types` and the comment.
+below it. Plain text keeps the single line of `lyr types` and the comment.
 
 In S0 a name spelled like a top-level declaration always uses it,
 because C0 rejects a local that reuses a top-level name (E17) and a
@@ -121,14 +121,14 @@ source limits. The server publishes up to 200 lint findings per snapshot.
 
 For the standalone Linux host, see the [native build and stdio tests](native/).
 It uses the workspace's prebuilt tools and starts directly on standard input.
-To connect an editor, run `lyren editor setup` as described in
+To connect an editor, run `lyr editor setup` as described in
 [Editor setup](../editors/).
 
 ## Imports
 
 A source whose first `let` is an import is checked as
 [one file](../build/packages.md#one-file), together with the files that its
-imports lead to. The server starts `lyren` for that. The path in a `file:` URI
+imports lead to. The server starts `lyr` for that. The path in a `file:` URI
 decides the workspace and the module, and a document with another URI belongs to
 no package. The text is that of the buffer. The other files and the
 configurations are read from the disk again after every edit, so a change of
@@ -167,7 +167,7 @@ the checker never rejects one.
 | N32 | Warning | A [checker limit](../elaborate/limits.md) stopped it, as in `Not checked: the checker's nesting limit was reached` |
 | N33 | Warning | The checker gave no verdict, as after a trap, or its [two replays](../audit/README.md) of a proof disagree |
 
-`lyren check` shows the same items with the same codes, as errors or
+`lyr check` shows the same items with the same codes, as errors or
 warnings. It also asks the [group filter](../elaborate/README.md#recursive-groups),
 whose N31 for `let {public} n := 3` is
 `Not checked yet: unsupported visibility without a written type`.
@@ -249,7 +249,7 @@ rest of a literal with a hole or over one with a rejected escape,
 answers `null`, since such a literal has no contents before it runs.
 
 Formatting a next-dialect source runs the same filter as
-`lyren fmt`. A source gets its [layout](../syntax/README.md#layout)
+`lyr fmt`. A source gets its [layout](../syntax/README.md#layout)
 with [related lines aligned](../fmt/README.md#alignment) as one edit of the
 whole text, so `let b :=` and `| x -> x` on the next line become `let b :=`
 and an indented `  | x -> x`. A declaration that
@@ -430,15 +430,15 @@ cursor word for hover, then packets for URI or ID, snapshot and tool
 output. Operations 6–8, 15 and 18 also carry a lint packet. Operation 11 reports
 formatter failure.
 
-These replies are always operation 12. For S0 the host runs `lyren types`
+These replies are always operation 12. For S0 the host runs `lyr types`
 on the snapshot. For operation 13 it sends the checker image 13, the
 cursor word and the snapshot packet. The renderer checks the snapshot and
-writes the `lyren types` row of the occurrence under the cursor, if any.
+writes the `lyr types` row of the occurrence under the cursor, if any.
 Two columns follow: the byte offset of the name that introduces it, a
 declaration or a binder, and the clause a use selected, or 0. A name with
 two signatures then lists each one in a column. For references and
 highlights the renderer instead writes the offset and spelling of every
-occurrence with that origin, and for inlay hints the `lyren types` row of
+occurrence with that origin, and for inlay hints the `lyr types` row of
 every occurrence.
 The facts packet is empty on analysis failure. The router reads one TSV
 row at a time, with a 256 KiB limit per row including LF, and checks the

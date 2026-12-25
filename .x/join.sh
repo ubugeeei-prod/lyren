@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Join the source files of one unit in the given order, as lyren build does.
+# Join the source files of one unit in the given order, as lyr build does.
 #
 #     bash .x/join.sh FILE... [-- FILE...]
 #
@@ -25,7 +25,7 @@
 # A unit names the files of one tool, or only its last one. The modules that
 # a file imports from its package, another member or std, and those that these
 # import, come right before it without being listed. That is the order of
-# lyren build, so both make the same image.
+# lyr build, so both make the same image.
 #
 # A line that holds only a comment comes out empty. C0 reads a limited number of
 # bytes, and every line keeps its number. The lines of a multiline string stay.

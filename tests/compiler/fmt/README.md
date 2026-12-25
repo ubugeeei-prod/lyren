@@ -1,6 +1,6 @@
 # Formatter tests
 
-[runner.lyr](runner.lyr) runs `lyren fmt` the way a user does, with the
+[runner.lyr](runner.lyr) runs `lyr fmt` the way a user does, with the
 driver and filters of the package. The Linux bootstrap job stages it
 from the [workspace fixtures](../../../lyren/build/tests/workspace.lyr).
 Each expected layout was written from the
@@ -29,19 +29,19 @@ laid out and may pass 88 columns, so it is no `.lyr` source of the tree.
 | Alignment | [aligned.in](aligned.in), its layout and a CRLF copy | [aligned.out](aligned.out), the same again, and CRLF |
 | Labels | [labels.in](labels.in), its layout and a CRLF copy | [labels.out](labels.out), the same again, and CRLF |
 | Tabbed string | A multiline string whose closing line indents with a tab, then its layout | Spaces in place of the tab, the same again |
-| Attachment | [attached.in](attached.in) and its layout | [attached.out](attached.out), the same again, and the same `lyren docs` page for both |
+| Attachment | [attached.in](attached.in) and its layout | [attached.out](attached.out), the same again, and the same `lyr docs` page for both |
 | Recovery | [recovered.in](recovered.in), its layout, and units with a broken group, a stray `)` and a broken last declaration | [recovered.out](recovered.out) and written layouts, the same again: each broken declaration as written, the others laid out, exit 0 |
 | Kept | A unit of one broken declaration, three broken expressions and an S0 fixture | Every byte unchanged, exit 0 |
-| Source limit | 65,536 and then 65,535 spaces | `lyren: Source limit at byte 65535`, then the spaces |
-| Depth limit | 20 nested groups | `lyren: Depth limit at byte 16` |
-| Layout limit | 2,099 elements of a sequence in 14 groups, 16 then 17 of them `ab;` | A 65,535-byte layout that formats to itself, then `lyren: The layout exceeds 65535 bytes` |
-| Moved string limit | A top-level multiline string of 16,379 and then 16,380 lines at the margin | A 65,535-byte layout that formats to itself, then `lyren: The layout exceeds 65535 bytes` |
+| Source limit | 65,536 and then 65,535 spaces | `lyr: Source limit at byte 65535`, then the spaces |
+| Depth limit | 20 nested groups | `lyr: Depth limit at byte 16` |
+| Layout limit | 2,099 elements of a sequence in 14 groups, 16 then 17 of them `ab;` | A 65,535-byte layout that formats to itself, then `lyr: The layout exceeds 65535 bytes` |
+| Moved string limit | A top-level multiline string of 16,379 and then 16,380 lines at the margin | A 65,535-byte layout that formats to itself, then `lyr: The layout exceeds 65535 bytes` |
 | Aligned layout limit | Two declarations and a comment whose layout takes 65,535 bytes aligned, then 65,536, and the two with 8,191 and then 8,192 lines | The aligned layout, then the layout without alignment, each the same again |
 | Marks of the alignment | The two declarations with a zero byte in a comment, then with a byte 254 and a byte 255 in a broken declaration | The layout without alignment, the same again |
 | Crowded line | `let x := f` and 5,459 groups `(a)` on one line, two tokens below the limit | A layout within the filter's fuel and the width pass's step budget that formats to itself |
-| Dialect | [sample.in](sample.in) in a workspace that names no dialect, and `lyren help fmt` | [sample.s0](sample.s0), the layout by the rules of S0, and the usage |
-| Arguments | `--dialect` after the file, no file, an extra argument, `--dialect` with `--blocks` | `lyren: Expected lyren fmt [--dialect full\|s0\|--blocks] [--write\|--check] FILE.` |
-| Missing file | A path that does not exist, in both dialects, then an empty file | `lyren: Missing source file PATH`, then nothing |
+| Dialect | [sample.in](sample.in) in a workspace that names no dialect, and `lyr help fmt` | [sample.s0](sample.s0), the layout by the rules of S0, and the usage |
+| Arguments | `--dialect` after the file, no file, an extra argument, `--dialect` with `--blocks` | `lyr: Expected lyr fmt [--dialect full\|s0\|--blocks] [--write\|--check] FILE.` |
+| Missing file | A path that does not exist, in both dialects, then an empty file | `lyr: Missing source file PATH`, then nothing |
 | S0 | The first seven [S0 layout fixtures](../tooling/layout/) | Their `.out` files |
 | S0 bodies | [bodies.in](bodies.in), its layout and a CRLF copy, in S0 | [bodies.out](bodies.out), the same again, and CRLF |
 | S0 blocks | [sequences.in](sequences.in), its layout and a CRLF copy, with `--blocks`, then the layout without it | [sequences.out](sequences.out), the same again, and CRLF. C0 gives one image for both files |
@@ -227,7 +227,7 @@ second pass. The runner also formats a string whose closing line indents
 with a tab, which spaces replace on every line that has it, and a string
 of 16,379 lines at the margin, whose move takes its layout to exactly
 65,535 bytes: it formats to itself, and one more line fails with
-`lyren: The layout exceeds 65535 bytes`.
+`lyr: The layout exceeds 65535 bytes`.
 
 The expressions fixture holds next-dialect forms whose tree a space
 changes, as [the syntax rules](../../../lyren/syntax/README.md) read
@@ -245,7 +245,7 @@ one that puts them through the layout, the checker and the respaced
 variants. A layout that joins `map .name` into `map.name`, or `m [2]`
 into `m[2]`, fails the checker with `tree changed`.
 
-The S0 bodies fixture goes through `lyren fmt` as S0. Each
+The S0 bodies fixture goes through `lyr fmt` as S0. Each
 declaration starts its first clause on its `let` line, as the curry
 tests do, and continues on later lines: a sibling clause, a group body, a
 body on the next line, a match whose arms follow, a group body before a
@@ -256,7 +256,7 @@ and the inline arms land one level past their match. The S0 formatter
 before this left those lines where they were, so the arms of a match on
 the let line read like sibling clauses and a body closed at the margin.
 
-The sequences fixture goes through `lyren fmt --blocks`. It is a whole program, so
+The sequences fixture goes through `lyr fmt --blocks`. It is a whole program, so
 that C0 can compare the two spellings. Its functions hold a group in each place that
 [blocks.md](../../../lyren/fmt/blocks.md) names: those that become blocks, and those
 that keep their parentheses because an argument, a tuple, an operator, a later arm, a
@@ -274,7 +274,7 @@ default and recursion cases, the accepted and rejected typed clauses of
 [tests/compiler/clauses](../clauses/), as
 [04-typed-clauses.md](../../../lyren/.x/spec/04-typed-clauses.md) asks, and
 every example of [tests/cases](../../cases/), whichever dialect each one
-keeps. [corpus.lyr](corpus.lyr) lists them. A second `lyren fmt` over
+keeps. [corpus.lyr](corpus.lyr) lists them. A second `lyr fmt` over
 each result must print it unchanged. [check.lyr](check.lyr), built after the
 syntax library, then judges the first result without the layout pass:
 
@@ -389,8 +389,8 @@ the Linux filter, so replace it with one that takes their paths as the
 third and fourth arguments. On Apple silicon both scans over 547 sources
 took 64 s, mostly in process start-up, over 1,287 sources 1:56 and over
 2,190 sources 2:46. A
-source starts `lyren` twice in the first scan and the checker once, and in
-the second a `t` or `b` variant starts both one more time. Each `lyren`
+source starts `lyr` twice in the first scan and the checker once, and in
+the second a `t` or `b` variant starts both one more time. Each `lyr`
 starts its filter.
 
 The runner's arena is never freed and its fuel is one budget, so each

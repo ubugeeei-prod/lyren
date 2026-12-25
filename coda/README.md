@@ -23,7 +23,7 @@ the repository. These programs are for Linux x86-64.
 
 ```sh
 for tool in verify evaluate compile optimize; do
-  lyren build "//coda:$tool" --profile release
+  lyr build "//coda:$tool" --profile release
 done
 P=.work/release/coda
 "$P/verify" < coda/examples/sum.json
@@ -40,7 +40,7 @@ On a Mac with Apple silicon, build a B0 image and lower it with the tools of
 `./x boot`. This works for each target of Coda.
 
 ```sh
-lyren build //coda:evaluate --profile dev
+lyr build //coda:evaluate --profile dev
 tools=$(dirname "$(cat .work/boot-path)")/workspace-tools
 P=.work/dev/coda
 "$tools/darwin_arm64" < "$P/evaluate.b0" > "$P/evaluate.o"

@@ -6,7 +6,7 @@ root with a driver packed from this revision.
 ## Bootstrap language
 
 The compiler and its tools are written in [S0](../../.x/spec/s0/README.md).
-`lyren exec FILE < /dev/null` runs an example. Both write the letter A.
+`lyr exec FILE < /dev/null` runs an example. Both write the letter A.
 
 | Example | What it shows |
 | --- | --- |
@@ -15,14 +15,14 @@ The compiler and its tools are written in [S0](../../.x/spec/s0/README.md).
 
 ## Next dialect
 
-`lyren exec FILE` checks a file of the [next dialect](../../build/next.md)
+`lyr exec FILE` checks a file of the [next dialect](../../build/next.md)
 and runs it in the [reference evaluator](../../interpret/README.md). The last line
 is the value of `main`. Each file of the same name in [reject](next/reject/) makes
-one mistake, and `lyren check` says where.
+one mistake, and `lyr check` says where.
 
 ```sh
-lyren exec lyren/compiler/examples/next/tasks.lyr
-lyren check lyren/compiler/examples/next/reject/tasks.lyr
+lyr exec lyren/compiler/examples/next/tasks.lyr
+lyr check lyren/compiler/examples/next/reject/tasks.lyr
 ```
 
 | Example | What it shows | Rejected twin |
@@ -38,20 +38,20 @@ lyren check lyren/compiler/examples/next/reject/tasks.lyr
 | [tables](next/tables.lyr) | A table that the compiler computes | |
 | [arenas](next/arenas.lyr) | Storage from a named arena | [A box that would outlive its arena](next/reject/arenas.lyr) |
 
-`lyren build FILE` makes a native program of each of them. The
+`lyr build FILE` makes a native program of each of them. The
 [transcript](next/transcript.txt) holds each command with its exact output. [Everyday
 programs](../../.x/tests/evaluation/programs/) show what the dialect still lacks.
 
 ## Dependent checker
 
-`lyren check --dependent FILE` checks the types and proofs of a file without
+`lyr check --dependent FILE` checks the types and proofs of a file without
 running it. It prints nothing when all of them hold. Each file starts with a
 short explanation. The file of the same name in [reject](dependent/reject/)
 makes one mistake, and the checker names the type that it expected:
 
 ```sh
-lyren check --dependent lyren/compiler/examples/dependent/levels.lyr
-lyren check --dependent lyren/compiler/examples/dependent/reject/levels.lyr
+lyr check --dependent lyren/compiler/examples/dependent/levels.lyr
+lyr check --dependent lyren/compiler/examples/dependent/reject/levels.lyr
 ```
 
 | Example | What it shows | Rejected twin |

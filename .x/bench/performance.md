@@ -7,7 +7,7 @@ state, linking and correctness checks. We have no matched Go latency baseline.
 
 ## Mac baseline · 2026-12-21
 
-macOS 26.6.2 arm64, checkout `af91b7618759`, local [CLI](../../lyren/build/README.md#run-lyren)
+macOS 26.6.2 arm64, checkout `af91b7618759`, local [CLI](../../lyren/build/README.md#run-lyr)
 `lr192` (1,342,944 bytes,
 SHA-256 `0a68034e4f955ea1bbe12333582adf27c14cc0500af63684506f9ebe2b8dd97d`).
 Its sources still ended in `.lr`. This page writes the new names.
@@ -137,18 +137,18 @@ with the text of eight colors as its output. Each number is the middle one of th
 medians of 40 runs in milliseconds, each run has a new directory, and the revisions
 took turns. The first one is from before this work.
 
-| Revision | `lyren check` | `lyren exec` | `lyren build` |
+| Revision | `lyr check` | `lyr exec` | `lyr build` |
 | --- | ---: | ---: | ---: |
 | `b5a15f33f` | 38.9 | 59.1 | 100.6 |
 | `cfb2b2bf6`, with filters that Coda compiled | 16.7 | 25.4 | 40.7 |
 | `d8f88d9d3`, with names from a table and images by words | 14.5 | 21.6 | 37.7 |
 | The next one, where [independent filters](../../lyren/cli/next.lyr) run at once | 11.9 | 17.6 | 28.4 |
 
-The last step needs a second processor. On one processor `lyren build` does the check for
+The last step needs a second processor. On one processor `lyr build` does the check for
 `next_coda` also for a unit that turns out to have an error.
 
 A first version of this table had a unit with sixteen colors. The evaluator of
-`b5a15f33f` stopped at a limit there, so its time for `lyren exec` was too short.
+`b5a15f33f` stopped at a limit there, so its time for `lyr exec` was too short.
 
 These are the instructions of the filters on the unit with sixteen colors, in millions:
 
@@ -165,7 +165,7 @@ These are the instructions of the filters on the unit with sixteen colors, in mi
 Later on the same day the machine was faster, so this table starts again with the first
 revision. The numbers come about as those above.
 
-| Revision | `lyren check` | `lyren exec` | `lyren build` |
+| Revision | `lyr check` | `lyr exec` | `lyr build` |
 | --- | ---: | ---: | ---: |
 | `b5a15f33f` | 38.3 | 55.2 | 91.4 |
 | `1f9b2e499` | 12.3 | 17.7 | 27.7 |
@@ -200,7 +200,7 @@ wall milliseconds. Changes are cumulative and runner load can vary.
 | 10,000 nodes | 5 | 1121.19 | 1154.00 | 596.07 |
 | 100,000 nodes | 5 | 8808.33 | 9036.13 | 4834.10 |
 
-The compiler rows run `lyren build //bootstrap:compiler`. A miss moves
+The compiler rows run `lyr build //bootstrap:compiler`. A miss moves
 only the target key aside after warmup. Filesystem caches remain warm.
 The hit still included startup, manifest parsing, planning and validation.
 See the separate [Mac phase measurements](latency.md) for the cost of

@@ -26,7 +26,7 @@ so put the library before the program:
 
 ```sh
 cat lyren/std/proof/path.lyr tests/dependent/path/carry.lyr > unit.lyr
-lyren check --dependent unit.lyr
+lyr check --dependent unit.lyr
 ```
 
 Along `refl` each function reduces to its input. A path is used once and
@@ -100,7 +100,7 @@ The files have no imports, so put both libraries before a program:
 ```sh
 cat lyren/std/proof/numbers.lyr lyren/std/proof/words.lyr \
   tests/dependent/words/middle.lyr > unit.lyr
-lyren check --dependent unit.lyr
+lyr check --dependent unit.lyr
 ```
 
 The two files take about 0.2 seconds and three fifths of the instructions that one check

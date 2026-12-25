@@ -4,7 +4,7 @@ Run `./x boot` from a trusted checkout. Apple silicon links
 `darwin-arm64.o` against libSystem using the installed macOS SDK and
 linker. Linux x86-64 uses [linux0.static](linux0.static).
 Neither path downloads or runs a compiler from a release, invokes
-another compiler, or requires an existing lyren installation.
+another compiler, or requires an existing lyr installation.
 
 Both seeds read a B0 image on stdin. The Linux seed writes an executable.
 The Mac seed writes a Mach-O object. Start with
@@ -163,11 +163,11 @@ uses. If it has removed any, it says so, for example
 `Removed 3 old installs (61 MiB)`. These stay:
 
 - The install that `.work/boot-path` names and the one before it.
-- An install whose `lyren` runs. Each `lyren` command holds a shared lock on the
-  file `workspace-tools/lock` until it ends, and `lyren lsp` leaves it to the
+- An install whose `lyr` runs. Each `lyr` command holds a shared lock on the
+  file `workspace-tools/lock` until it ends, and `lyr lsp` leaves it to the
   language server. A boot removes only what it can lock for itself at once. A
   server that somebody starts as `workspace-tools/lsp` holds no lock.
-- An install that an editor starts. `lyren editor setup` lists the files that
+- An install that an editor starts. `lyr editor setup` lists the files that
   name its driver in `workspace-tools/editors`. The install stays as long as
   one of them does so.
 - An unfinished install, for a day. By then its boot has ended without success.

@@ -82,9 +82,9 @@ of Tono it reads that none of its other dependencies reach, so certificates
 lists replay alone. Those dependencies and theirs hold every file that the
 library reads, so each library compiles with them alone. A library of std stands
 in the list of each one that imports it. In a workspace with the members `tono`
-and `std`, `lyren build //tono:solver` writes the
+and `std`, `lyr build //tono:solver` writes the
 image that the recipe above lowers. On Linux `--profile release` makes the fastest
-solver, [with Coda](../coda/arch/x64/README.md#measurements). `lyren build
+solver, [with Coda](../coda/arch/x64/README.md#measurements). `lyr build
 //tono:session` writes a B0
 library whose header names `run_session` and `run_words`. The
 [prover](../lyren/prove/README.md) of the next-dialect checker is such a client.
@@ -623,6 +623,6 @@ than replay accepts.
 
 The solver is about 260 KB of source with 45,900 tokens. The wide compiler
 reads 1,310,719 bytes and 327,678 tokens, so a further theory fits in the same
-unit. [lyren build](../lyren/build/README.md#limits-of-a-target) has the same
+unit. [lyr build](../lyren/build/README.md#limits-of-a-target) has the same
 limits. The image of the solver has about 49,700 instructions, of which there
 may be 455,000, and 65,536 for WebAssembly and LLVM.

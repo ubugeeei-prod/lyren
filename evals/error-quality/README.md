@@ -1,6 +1,6 @@
 # Quality of compile errors
 
-Agents score what `lyren check` says about 18 programs with one mistake each.
+Agents score what `lyr check` says about 18 programs with one mistake each.
 The scores say which messages to improve first. They are only worth something if the
 [rubric](rubric.md) is, so each round also measures the rubric, and the report says what
 to change in it. [history.md](history.md) records what each round changed and why.

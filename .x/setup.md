@@ -4,9 +4,9 @@ Run setup and builds only in a checkout that you trust or in an isolated environ
 Even the [frozen mode](../lyren/build/packages.md) does not put tasks in a sandbox.
 Every command runs from the root of the repository.
 
-`./x boot` builds `lyren` and its tools from the [native
+`./x boot` builds `lyr` and its tools from the [native
 seeds](../lyren/bootstrap/b0/native/README.md) of the repository and writes the path of
-the new `lyren` to `.work/boot-path`. `./x` uses it from then on. Run `./x boot` again
+the new `lyr` to `.work/boot-path`. `./x` uses it from then on. Run `./x boot` again
 after a pull, or set `LYREN` to the absolute path of another driver.
 
 ## With Nix

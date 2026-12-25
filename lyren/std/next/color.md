@@ -26,7 +26,7 @@ let label : str -> string :=
 
 let main :=
   | () -> (label "#1e90ff", label "#306", label "blue")
-$ lyren exec --native label.lyr
+$ lyr exec --native label.lyr
 value ("#000000", "#ffffff", "no color")
 ```
 

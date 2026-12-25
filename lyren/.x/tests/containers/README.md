@@ -50,7 +50,7 @@ and 15 rows agree.
 
 ## Replay
 
-On Apple silicon, build `lyren` and the workspace package as in
+On Apple silicon, build `lyr` and the workspace package as in
 [the Darwin guide](../../../build/native_darwin.md#workspace-integration),
 then join and bind the CLI suite after the
 [record store](../../../build/native/records.lyr),

@@ -3,7 +3,7 @@
 Each program realizes one row of [provenance.jsonl](../provenance.jsonl)
 with the [pointer library](../../../std/ptr/). Its first line repeats the
 row's id and scenario. It imports the library and [io.lyr](io.lyr) by
-name, so `lyren exec` runs it, except where C0 rejects it. The
+name, so `lyr exec` runs it, except where C0 rejects it. The
 [provenance replay](../../../../tests/compiler/provenance/) checks that
 a program's first line says `allowed` exactly when the row allows the
 access, and pins every line it prints.

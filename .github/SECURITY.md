@@ -19,7 +19,7 @@ and observed behavior, likely impact and a minimal synthetic example if
 safe to share. Remove credentials, personal information and proprietary
 source. Keep sensitive details out of public issues, commits and CI logs.
 
-`internal proof` as the verdict of `lyren check` means that two checks of one proof
+`internal proof` as the verdict of `lyr check` means that two checks of one proof
 disagree. Lyren does not accept that program, but one of the two is wrong, and it may
 take a wrong proof elsewhere. Report the program as a suspected unsound proof.
 
@@ -31,7 +31,7 @@ detects accidental changes. It provides no publisher authentication.
 Frozen builds do not isolate tasks. Check the [implementation stage](../lyren/.x/spec/contracts.md)
 before relying on a design guarantee.
 
-A proof about numbers that lets `lyren check` leave a check out counts only if [two
+A proof about numbers that lets `lyr check` leave a check out counts only if [two
 replays](../lyren/audit/README.md) that share no code accept its certificate. No kernel
 checks it. What both replays rest on is [listed](../lyren/audit/README.md#what-it-cannot-see).
 

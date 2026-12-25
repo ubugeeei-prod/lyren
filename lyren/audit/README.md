@@ -49,7 +49,7 @@ It knows naturals, integers, comparisons and `∨`, which is all that the prover
 ## What it costs
 
 The programs that it checks run as before, since a proof leaves nothing behind. For the
-614 programs of [tests/soundness](../../tests/soundness/README.md) `lyren check` takes
+614 programs of [tests/soundness](../../tests/soundness/README.md) `lyr check` takes
 0.5 % longer, and for 300 drawn programs full of proofs 1.9 %. That is at most 0.7 ms for
 one program.
 

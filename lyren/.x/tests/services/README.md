@@ -170,7 +170,7 @@ binder writes the table of the services that a unit declares, called or not,
 and the emitter takes only an image without one. Both arms of optional print
 the same, so the suite does not show which one ran.
 
-`lyren build` compiles with C0 alone, without the binder. C0 leaves a process
+`lyr build` compiles with C0 alone, without the binder. C0 leaves a process
 service as a trap, so the driver does not refuse a missing one yet.
 
 ## Replay

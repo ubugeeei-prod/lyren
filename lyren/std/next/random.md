@@ -16,7 +16,7 @@ let two_dice : random.source -> string / diverge :=
 
 let main :=
   | () -> two_dice (random.xoshiro 2026)
-$ lyren exec dice.lyr
+$ lyr exec dice.lyr
 value "6 and 1"
 ```
 
@@ -74,7 +74,7 @@ let numbered : u32 -> u32 :=
 
 let main :=
   | () -> (winner 40 (random.split_mix 7), winner 0 (random.split_mix 7))
-$ lyren exec --native drawn.lyr
+$ lyr exec --native drawn.lyr
 value ("ticket 132", "no ticket was sold")
 ```
 

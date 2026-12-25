@@ -26,7 +26,7 @@ let main :=
   | () -> match with attempt (left ()) with
     | ok rest -> rational.shown rest
     | err _   -> "none"
-$ lyren exec num/f64.lyr \
+$ lyr exec num/f64.lyr \
     num/wide.lyr num/rational.lyr cake.lyr
 value "4/9"
 ```
@@ -89,7 +89,7 @@ let parts : decimal -> string :=
     | ok s  ->
       "${s.extra} pay ${decimal.shown s.larger}, others ${decimal.shown s.smaller}"
     | err _ -> "none"
-$ lyren exec bill.lyr
+$ lyr exec bill.lyr
 value ("41.83", "3 pay 10.46, others 10.45")
 ```
 

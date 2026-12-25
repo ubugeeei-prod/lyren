@@ -3,7 +3,7 @@
 These programs realize rows of [computation.jsonl](../computation.jsonl)
 with the native toolchain. The [CLI suite](../../../build/tests/executable.lyr)
 builds each one with `--profile release` as the `app` member of a
-`lyren new` project. It checks the exit status and both output streams, or
+`lyr new` project. It checks the exit status and both output streams, or
 the row that the [cost query](../../../compiler/README.md#effects-and-arena-cost)
 prints for a function.
 

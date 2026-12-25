@@ -49,7 +49,7 @@ header of its module, and a program imports it by that path.
 `let env.std.sized.(len)` needs no file, since the stages have the
 [general `len`](../../elaborate/slices.md#general-length).
 
-`lyren` [finds the files](../../build/next.md#modules-and-files) of what a program imports:
+`lyr` [finds the files](../../build/next.md#modules-and-files) of what a program imports:
 
 ```text
 $ cat name.lyr
@@ -75,7 +75,7 @@ let shown : option user -> string :=
 
 let main :=
   | () -> shown (some (user (age := 30, name := "Ada")))
-$ lyren exec name.lyr
+$ lyr exec name.lyr
 value "Ada"
 ```
 
@@ -99,7 +99,7 @@ let add : u32 -> option u32 -> u32 :=
 
 let main :=
   | () -> some 3 |> add 4
-$ lyren exec add.lyr
+$ lyr exec add.lyr
 value 7
 ```
 
@@ -144,7 +144,7 @@ let price : order -> u32 :=
 
 let minus : u32 -> u32 -> u32 :=
   | x y -> x - y
-$ lyren exec tea.lyr
+$ lyr exec tea.lyr
 tea for 10
 value 7
 ```
@@ -249,7 +249,7 @@ let affordable : u32 -> result u32 string :=
   | n -> match n with
     | _ when n < 10 -> ok n
     | _             -> err "too much"
-$ lyren exec shop.lyr
+$ lyr exec shop.lyr
 value err "too much"
 ```
 
@@ -325,7 +325,7 @@ let main :=
       admitted ("Ada", 30),
       admitted ("Bob", 9)
     ) |> container.both (result.from_option "too young")
-$ lyren exec admit.lyr
+$ lyr exec admit.lyr
 value (ok ("Ada", 30), err "too young")
 ```
 
@@ -365,7 +365,7 @@ let main :=
     log "${10 |> u64.clamp 12 53} teeth, root ${u64.root 2000000}";
     (ratio 48 18, u64.lcm 48 18, 10 |> u64.power 20)
   )
-$ lyren exec gear.lyr
+$ lyr exec gear.lyr
 12 teeth, root 1414
 value ((8, 3), ok 144, err too_large)
 ```
@@ -451,7 +451,7 @@ let score : ref player -> u32 :=
 
 let name : ref player -> str :=
   | p -> string.view p.name
-$ lyren exec winner.lyr
+$ lyr exec winner.lyr
 value "Ada"
 ```
 
@@ -508,7 +508,7 @@ let env.std.num.u32
 
 let main :=
   | () -> u32.rotate_left 1 2147483648 + u32.count_ones 7
-$ lyren exec turn.lyr
+$ lyr exec turn.lyr
 value 4
 ```
 
@@ -547,7 +547,7 @@ let main :=
     u64.reverse_bits rook |> u64.leading_zeros,
     rook |> u64.rotate_left 1 |> u64.count_ones
   )
-$ lyren exec rook.lyr
+$ lyr exec rook.lyr
 value (14, 1, 1, 14)
 ```
 
@@ -575,7 +575,7 @@ let main :=
     2.5 |> f64.to_i64,
     sum |> f64.to_f32
   )
-$ lyren exec sum.lyr
+$ lyr exec sum.lyr
 value (some (0x1.4p+0, 3), true, none, 0x1.333334p-2)
 ```
 
@@ -650,7 +650,7 @@ as native programs, and the first two in the reference evaluator.
   the causes of two steps needs a
   [semigroup](../functional.md#structures) of them, and the checker does not
   read such a record.
-- **Native code.** `lyren build` runs `env.std.function`, all but `curry`,
+- **Native code.** `lyr build` runs `env.std.function`, all but `curry`,
   `uncurry` and `tap`, and `env.std.option`, all but `filter` and `flatten`. An
   option holds a `u32` alone there, a loan is one of a cell, and a function
   takes no pair and no result. A call of any other function is unsupported, and

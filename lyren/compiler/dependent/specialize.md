@@ -1,7 +1,7 @@
 # Specializing a checked unit to S0
 
 Build the [standalone target](../.config.lyr) with
-`lyren build //compiler:specialize --profile release`.
+`lyr build //compiler:specialize --profile release`.
 
 [The standalone entry](specialize_main.lyr) reads a [dependent unit](README.md)
 on stdin and writes a complete S0 program on stdout. Its root must be named

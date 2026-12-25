@@ -8,7 +8,7 @@ against generated packages and checks cache reuse and failure behavior.
 
 The [native report](native.lyr) uses the [comparison driver](../compare.lyr)
 in the same child process as the specialization benchmarks. That process first
-[builds and checks a standalone Linux lyren](../standalone.lyr).
+[builds and checks a standalone Linux lyr](../standalone.lyr).
 That compiler builds [mix.lyr](mix.lyr) and its independent
 [reference](reference.lyr). The only external-language sources in this
 probe are three short [comparison inputs](../../tests/bench/).

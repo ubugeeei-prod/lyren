@@ -2,7 +2,7 @@
 
 This package is `//std/iter`. It implements the traversal part of the
 [required operation contracts](../../.x/spec/19-services.md#required-operation-contracts)
-for words. Run `lyren test //std/iter:spec` to check it. Each library uses
+for words. Run `lyr test //std/iter:spec` to check it. Each library uses
 those above it, and most of them the checked operations of
 [arithmetic.lyr](../num/arithmetic.lyr).
 

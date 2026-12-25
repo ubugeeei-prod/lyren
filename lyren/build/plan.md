@@ -48,8 +48,8 @@ the working directory, so a product command issued inside a development
 scope never reads a configuration there. A workspace inside a `.x` directory
 is therefore not found from within it.
 
-Only an explicit request reads a development configuration. `lyren test .x`
-or `lyren test SCOPE/.x` checks `.x/.config.lyr` and reports a broken one
+Only an explicit request reads a development configuration. `lyr test .x`
+or `lyr test SCOPE/.x` checks `.x/.config.lyr` and reports a broken one
 like any other, without planning or building anything. The configuration
 service evaluates it for a package named `development`, and its rejection is
 located in the module. A valid configuration without targets passes. Running
@@ -89,7 +89,7 @@ the first wrong target.
 
 ## Print the whole plan
 
-`lyren plan` sends the request line `@plan` and prints one row per target of
+`lyr plan` sends the request line `@plan` and prints one row per target of
 the workspace or standalone package, dependencies first. For the package
 example of the [build replay](../.x/tests/build/) it prints
 
@@ -102,8 +102,8 @@ A row holds the kind, the label and the path in its package, separated by
 tabs, so nothing in it depends on where the workspace is. A `generate`
 row, from `generated` in [env.std.build](../std/build/), adds the pinned
 tool, its version and the arguments of its one invocation. Planning runs
-no generator. `lyren plan` takes no arguments and publishes no cache entry.
-`lyren pkg` sends `@packages`, which lists source paths without generators
+no generator. `lyr plan` takes no arguments and publishes no cache entry.
+`lyr pkg` sends `@packages`, which lists source paths without generators
 because a lock covers sources only.
 
 A generator's output may neither leave its package nor enter `.x`, like a

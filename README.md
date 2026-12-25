@@ -72,7 +72,7 @@ let worth : coin -> u32 :=
 - **Top to bottom.** `main` comes first and what it uses follows, in any order.
 - **Few parentheses.** Functions take their inputs one by one, and `some 4 |> map grow`
   reads in the order in which it runs.
-- **Nobody aligns by hand.** `lyren fmt` lines up arrows, labels and `:=`.
+- **Nobody aligns by hand.** `lyr fmt` lines up arrows, labels and `:=`.
 
 ## Effects in the type
 
@@ -179,15 +179,15 @@ again](lyren/bootstrap/c0/core/README.md#rebuild-the-compiler), byte for byte.
 | Step | Time |
 | --- | ---: |
 | `./x boot` in a fresh checkout, the whole toolchain from source | 12 s |
-| `lyren build` of all 63 programs of this workspace | 1.7 s |
+| `lyr build` of all 63 programs of this workspace | 1.7 s |
 | The same after a change in one file, or in none | 0.1 s |
-| `lyren check` of the example above | 0.03 s |
+| `lyr check` of the example above | 0.03 s |
 
 Measured on 25 December 2026 on an Apple M5 Pro that had other work to do.
 
 - **Nothing is built twice.** A product is used again if its whole input is the same,
   byte for byte and not only by a hash. All others build side by side.
-- **Kind to your disk.** After those steps `.work` took 37 MB. What lyren keeps there has
+- **Kind to your disk.** After those steps `.work` took 37 MB. What lyr keeps there has
   a [budget](lyren/build/README.md#budget-of-the-cache), 512 MiB unless you set another
   one, and what was not used for the longest time goes first.
 - **Kind to your memory.** Building the compiler peaks at 2.2 MB. CI has a
@@ -209,9 +209,9 @@ Build the toolchain, then run the example and compile it:
 
 ```sh
 ./x boot
-lyren=$(cat .work/boot-path)
-"$lyren" exec lyren/compiler/examples/next/frames.lyr
-"$lyren" build lyren/compiler/examples/next/frames.lyr
+lyr=$(cat .work/boot-path)
+"$lyr" exec lyren/compiler/examples/next/frames.lyr
+"$lyr" build lyren/compiler/examples/next/frames.lyr
 .work/next/frames
 ```
 
@@ -226,12 +226,12 @@ do if a boot fails.
 | `./x boot` | Build the toolchain again after a pull |
 | `./x check` | Run lint and tests side by side |
 | `./x build` | Build every program of the workspace |
-| `lyren check FILE` | Check a file without running it |
-| `lyren exec FILE` | Check a file and run it in the evaluator |
-| `lyren build FILE` | Compile a file to a native program |
-| `lyren fmt --write FILE` | Format a file in place |
-| `lyren new NAME` | Start a [project](lyren/build/README.md#native-binaries-in-new-projects) |
-| `lyren editor setup` | Connect [your editor](lyren/editors/README.md) |
+| `lyr check FILE` | Check a file without running it |
+| `lyr exec FILE` | Check a file and run it in the evaluator |
+| `lyr build FILE` | Compile a file to a native program |
+| `lyr fmt --write FILE` | Format a file in place |
+| `lyr new NAME` | Start a [project](lyren/build/README.md#native-binaries-in-new-projects) |
+| `lyr editor setup` | Connect [your editor](lyren/editors/README.md) |
 
 ## What works today
 

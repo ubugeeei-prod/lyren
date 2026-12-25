@@ -13,7 +13,7 @@ let around :=
   | {a : type 0} {x y : a} (h : x = y) : x = x -> path.trans h (back h)
 ```
 
-`lyren check` and `lyren types` find the files of the modules and their imports. An import of
+`lyr check` and `lyr types` find the files of the modules and their imports. An import of
 a module gives its name, here `path`, and one with a list gives the names in it. Only a
 `{public}` declaration can be imported, and a sum gives its constructors too.
 
@@ -32,9 +32,9 @@ a module gives its name, here `path`, and one with a list gives the names in it.
 
 ## Checked once
 
-`lyren check` proves the modules one after the other, each behind those that it stands
+`lyr check` proves the modules one after the other, each behind those that it stands
 on. For each one that the kernel accepts it writes the whole unit into `.work/proofs`,
-behind the SHA-256 of `lyren` and of the checker. The next check takes the module as
+behind the SHA-256 of `lyr` and of the checker. The next check takes the module as
 accepted if a file there has the same bytes, up to the last module, and names the
 same two programs. The name of that file is only a hash, so it counts for nothing.
 
@@ -61,5 +61,5 @@ number of the accepted bytes in front of the unit, see [executable.lyr](executab
 arena. A header moves them into a record of the module, so a lookup never meets the names
 of another one. The [cases](../../.x/tests/evidence/units/modules.lyr) pin the scopes.
 
-A program with imports is not specialized yet: `lyren exec` and a build take a proof file
+A program with imports is not specialized yet: `lyr exec` and a build take a proof file
 that imports nothing.

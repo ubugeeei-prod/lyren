@@ -266,7 +266,7 @@ The programs in [make](make/) read the files of
 Each table names its files and their SHA-256 digests at its top.
 
 ```sh
-lyren build //std/text/unicode:make_kinds --profile release
+lyr build //std/text/unicode:make_kinds --profile release
 make=$PWD/.work/release/std+text+unicode/make_kinds
 cd DIRECTORY # with the files
 set -- UnicodeData.txt DerivedCoreProperties.txt
@@ -290,28 +290,28 @@ lines of its files and compares the table.
 
 ## Tests
 
-`lyren test //std/text/unicode:spec` checks samples of every category and both
+`lyr test //std/text/unicode:spec` checks samples of every category and both
 sides of every class. Then it turns the answers for all 1,114,112 code points into
 one number. The expected number comes from a program that shares no code with
 this package and reads `DerivedGeneralCategory.txt`, `DerivedCoreProperties.txt`
 and `PropList.txt`. A single wrong answer changes the number, so a changed entry
 of the table fails. The suite also does this on purpose.
 
-`lyren test //std/text/unicode:cluster_spec` has every row of
+`lyr test //std/text/unicode:cluster_spec` has every row of
 [GraphemeBreakTest.txt](https://www.unicode.org/Public/17.0.0/ucd/auxiliary/GraphemeBreakTest.txt),
 most of them as a square of 19 code points. It checks the table in the same way
 as the first suite. Another number covers 120,393 texts, which bring every kind of
 code point into every state of the rules. A change of any single rule changes that
 number. All scalars go through `into` and `decode` of [text.scalar](../scalar.lyr).
 
-`lyren test //std/text/unicode:case_spec` maps every code point alone and every one
+`lyr test //std/text/unicode:case_spec` maps every code point alone and every one
 that can have a case as a text. The expected sums come from a program that reads
 `UnicodeData.txt`, `SpecialCasing.txt` and `CaseFolding.txt`. The package makes
 its case folding from the two other cases, so the last file is a check and no
 source. Another sum covers the properties that decide about Σ. Texts with Σ and
 with letters that become longer stand in rows.
 
-`lyren test //std/text/unicode:normal_spec` has rows of every part of
+`lyr test //std/text/unicode:normal_spec` has rows of every part of
 [NormalizationTest.txt](https://www.unicode.org/Public/17.0.0/ucd/NormalizationTest.txt)
 and more for what the parts leave out, such as runs of 1,998 accents and bytes that
 are no part of a scalar. It turns the facts about all code points into one number,

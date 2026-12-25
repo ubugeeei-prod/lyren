@@ -7,9 +7,9 @@ interpreter of Coda, go through its passes and become a
 [program for a processor](../arch/README.md), and C0 stays as it is.
 
 ```sh
-lyren build //coda:lift --profile release
-lyren build //coda:evaluate --profile release
-lyren build //coda:verify --profile dev
+lyr build //coda:lift --profile release
+lyr build //coda:evaluate --profile release
+lyr build //coda:verify --profile dev
 P=.work/release/coda
 "$P/lift" < .work/dev/coda/verify.b0 > "$P/verify.json"
 { echo '600000/1000000000 main'; cat "$P/verify.json" coda/examples/sum.json; } \

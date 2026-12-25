@@ -2,10 +2,10 @@
 
 Run [scale.lyr](scale.lyr) with one decimal size and LF on standard input.
 It accepts 1000, 10000 or 100000. For example, from the workspace root
-with lyren on PATH, run this command.
+with lyr on PATH, run this command.
 
 ```
-printf '10000\n' | lyren exec .x/bench/scale.lyr
+printf '10000\n' | lyr exec .x/bench/scale.lyr
 ```
 
 Expected output

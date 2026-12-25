@@ -73,7 +73,7 @@ it.
 
 [An array](arrays.md) is such a value too: `let table := comptime [1, f 2, 3]`
 evaluates its elements once, and `table[1]` reads one of them. Request `K`
-[writes it as a literal](../interpret/stages.md), so `lyren build` takes
+[writes it as a literal](../interpret/stages.md), so `lyr build` takes
 it. The native program makes [the table](../generate/arrays.md#constant-tables)
 once. A generated one, as
 `comptime (make_table 256)`, also needs an operation that fills an array and

@@ -6,7 +6,7 @@ the types of these terms again, from the records alone. This page lists the code
 has to be right before the answer means anything. Nothing here is proved. What a claim
 of soundness needs is in [chapter 12](../../.x/spec/12-kernel.md#soundness-obligations),
 and proofs that a solver finds rest on more, see
-[Tono and the kernel](../../../tono/kernel.md). `lyren check` has no kernel for
+[Tono and the kernel](../../../tono/kernel.md). `lyr check` has no kernel for
 those. It lets [two replays](../../audit/README.md) decide.
 
 ## What an accepted unit means
@@ -15,7 +15,7 @@ Every program of the checker calls `check_all` in [declarations.lyr](declaration
 It calls [kernel.lyr](kernel.lyr) for a theorem as soon as that has no error, since the
 records of its proof are dropped then, and for all other declarations at the end. The
 unit is accepted only if neither half finds an error. So both halves have to agree.
-What `lyren check` keeps from [an earlier run](modules.md#checked-once) is trusted too.
+What `lyr check` keeps from [an earlier run](modules.md#checked-once) is trusted too.
 Then these hold for the records:
 
 - The value of each declaration has its type. So do both arms of an overload.

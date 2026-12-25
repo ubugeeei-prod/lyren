@@ -35,7 +35,7 @@ let served : queue.queue string -> () / log, alloc, fail oom, diverge :=
       log "then ${name}";
       served rest
     )
-$ lyren exec tickets.lyr
+$ lyr exec tickets.lyr
 Ada is first, 1 behind
 then Leo
 then Mio

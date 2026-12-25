@@ -1,6 +1,6 @@
 ---
 name: lyren-profiling
-description: Use to profile a native Lyren process such as the seed, c0, bind, link, a packaged filter or lyren with hyperfine, valgrind, cachegrind or massif, or to compare those costs between revisions.
+description: Use to profile a native Lyren process such as the seed, c0, bind, link, a packaged filter or lyr with hyperfine, valgrind, cachegrind or massif, or to compare those costs between revisions.
 ---
 
 # Profile native processes
@@ -22,12 +22,12 @@ whole run to the entry point 0x400120. Every B0 record still owns one
 an address gives its record. [Attribute](#attribute-a-seed-lowered-tool)
 the cost to B0 functions that way. The [compact
 programs](../../../lyren/compiler/backends/native/README.md#compact-linux-programs)
-of a boot and what `link` builds, such as lyren or the corpus runner, have no
+of a boot and what `link` builds, such as lyr or the corpus runner, have no
 such slots. Report them per process.
 
 To see which functions of the compiler do the work, count their entries.
-`lyren test --profile //bootstrap:spec` compiles a small program, and
-`lyren profile` with the joined [C0 sources](../../../lyren/bootstrap/c0/core/)
+`lyr test --profile //bootstrap:spec` compiles a small program, and
+`lyr profile` with the joined [C0 sources](../../../lyren/bootstrap/c0/core/)
 as FILE and as input compiles C0 itself. Both numbers are exact and do not
 depend on the host.
 
