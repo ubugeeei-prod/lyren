@@ -378,9 +378,10 @@ have the rules for [guards and patterns](guards.md) and for
   else, also exclusively. A function or a future whose effects have `state` may
   retain a cell, and its type does not say which. So `fork` of what uses one is
   `unsupported sync` at its name. A function with `async` in its row may give a
-  task what its letters and type parameters stand for. So a call is `unsupported
-  sync` if a letter stands for `state` there or a parameter for a type that does
-  not cross.
+  task what its letters and type parameters stand for. So may one whose type has such
+  a function in any part, as an option of one that it gives or an input of its
+  callback. A use of either is `unsupported sync` if a letter of that row stands for
+  `state` or a parameter for a type that does not cross.
 - **Cells.** A cell owns its contents and never copies. `cell.set`
   needs only a shared loan, yet it replaces the contents, so it adds
   `state`: shared access does not make interior mutation pure, see
