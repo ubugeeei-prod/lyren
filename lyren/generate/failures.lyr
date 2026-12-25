@@ -7,8 +7,8 @@
 // the body of an attempt:
 //
 //   0    the types of the values, see raised.lyr
-//   4    what may fail it without a value, each a bit: reason_refused, reason_own,
-//        reason_oom, reason_zero, reason_bounds, reason_shift and reason_range
+//   4    what may fail it without a value, each a bit: reason_oom, reason_zero,
+//        reason_bounds, reason_shift and reason_range
 //   8    the types that a written row or the type of the result asks of a value, or
 //        asked_unknown
 //   12   the node whose value a sequence discards
@@ -20,22 +20,16 @@ let asked_unknown := 4294967295
 // The type of the program tells of storage that box and the constructors of a
 // recursive sum ask for, of a division by zero, of an index that is not below the
 // length, of a shift by the width or more and of a conversion to a type that does not
-// hold the number, in the order of fixed_failure. It says nothing of the slots
-// that other values take here. The provider of the caller refuses one of those, or one
-// that the function installed itself.
-let reason_refused := 1
+// hold the number, in the order of fixed_failure.
+let reason_oom    := 1
 
-let reason_own     := 2
+let reason_zero   := 2
 
-let reason_oom     := 4
+let reason_bounds := 4
 
-let reason_zero    := 8
+let reason_shift  := 8
 
-let reason_bounds  := 16
-
-let reason_shift   := 32
-
-let reason_range   := 64
+let reason_range  := 16
 
 // The bit of one of the five failures of the language.
 let fixed_reason :=
@@ -45,11 +39,11 @@ let fixed_reason :=
 // failure_code.
 let emit_failed :=
   | (g : bytes) (reason : u32) : u32 -> match reason with
-    | 4  -> emit_text g "refused_failed m"
-    | 8  -> emit_text g "zero_failed m"
-    | 16 -> emit_text g "bounds_failed m"
-    | 32 -> emit_text g "failed_with m 772"
-    | _  -> emit_text g "failed_with m 773"
+    | 1 -> emit_text g "refused_failed m"
+    | 2 -> emit_text g "zero_failed m"
+    | 4 -> emit_text g "bounds_failed m"
+    | 8 -> emit_text g "failed_with m 772"
+    | _ -> emit_text g "failed_with m 773"
 
 let failure_record :=
   | (index : u32) : u32 -> generate_failure_base + 20 + index * 4
@@ -95,10 +89,7 @@ let note_callee :=
   | (g : bytes) (index : u32) : u32 -> (
     let (ty, reasons) := recorded_failures g index;
     let _ := note_raised g ty;
-    let _ := match reasons % 2 with
-      | 0 -> 0
-      | _ -> note_refusal g;
-    note_reasons g (reasons / reason_own * reason_own) 1
+    note_reasons g reasons 1
   )
 
 let recorded_failures :=
@@ -112,12 +103,6 @@ let same_failures :=
       | true  -> others = reasons
       | false -> false
   )
-
-// The type of the program does not tell of this slot.
-let note_refusal :=
-  | (g : bytes) : u32 -> match load_word g 68 with
-    | 0 -> note_reason g reason_refused
-    | _ -> note_reason g reason_own
 
 let note_reason :=
   | (g : bytes) (reason : u32) : u32 -> (
@@ -464,7 +449,7 @@ let expect_last :=
 let failure_mixed := 1073741823
 
 let caught_type :=
-  | (g : bytes) (raised reasons : u32) : u32 -> match reasons / reason_oom with
+  | (g : bytes) (raised reasons : u32) : u32 -> match reasons with
     | _ when 1 < raised_count g raised -> failure_mixed
     | 0                 -> raised
     | 2 when 0 < raised -> raised
@@ -478,10 +463,10 @@ let caught_type :=
 
 // The result of an attempt that nothing discards. It stands in variables of its own:
 // what the body gave under a status of 0, and else the value that the machine kept,
-// which has the type raised. The flags tell of refused slots that it has to pass on.
+// which has the type raised.
 // The status and the first word of the body are in the variables from status on.
 let keep_result :=
-  | (g : bytes) (ty status given raised flags at : u32) : (u32, u32) -> (
+  | (g : bytes) (ty status given raised at : u32) : (u32, u32) -> (
     let whole := match given with
       | 0 -> outcome_kept g ty raised at
       | _ -> given;
@@ -502,12 +487,7 @@ let keep_result :=
     match true with
       | _ when generation_failed g -> (0, 0)
       | _ when opposite meets      -> not_lowered g at
-      | _ when 1 < flags           -> failed_pair (lacking g lacking_handler at)
       | _ -> (
-        let _ := match flags with
-          | 0 -> 0
-          | _ when cause = type_oom -> 0
-          | _                       -> pass_refusal g status at;
         let first := result_words g value cause (words_of whole) status at;
         let _     := match holds_owner whole with
           | true  -> set_region g first (region_of g status)
@@ -527,17 +507,6 @@ let outcome_kept :=
       | _ when raised = failure_mixed  -> lacking g lacking_handler at
       | _ when opposite (holdable ty) -> lacking g lacking_handler at
       | _                              -> outcome_type g ty cause lacking_handler at
-  )
-
-// A refused slot fails what is around the attempt too, since no result carries it.
-let pass_refusal :=
-  | (g : bytes) (failed at : u32) : u32 -> (
-    let _ := note_refusal g;
-    let _ := note_effect  g;
-    let (status, _) := begin_step g at;
-    let _ := emit_text     g "refused_again m ";
-    let _ := emit_variable g failed;
-    end_step g status at
   )
 
 let result_words :=

@@ -21,7 +21,7 @@ Two more look at a value through a loan, and their arms take nothing:
 
 | Program | Shows | Observed |
 | --- | --- | --- |
-| shown_boxes | A function names the boxes of a list twice before the list is taken apart. | No box goes before `heap-5 heap-4` at the end, then `value 4` |
+| shown_boxes | A function names the boxes of a list twice before the list is taken apart. | No box goes before `heap-4 heap-N heap-5` at the end, the box that the arm names first, then `value 4` |
 | shown_temporary | A pattern looks two levels into a tree that is made for the call. | The tree goes after the call, `heap-4` to `heap-1`, then `value 14` |
 
 The rows given_early, given_late and given_none of the

@@ -556,6 +556,7 @@ let written_type :=
 // The layout byte tells the runtime which payload words a slot has and which of them
 // hold owned handles: bit 0 and 1 for the first word, 2 and 3 for the
 // second. Bit 4 says that the first word names a block, and bit 6 that the second does.
+// With bit 5 or 7 that block owns something, see own_block.
 let field_bits :=
   | (ty : u32) : u32 -> match payload_words ty with
     | 0 -> 0
@@ -564,13 +565,22 @@ let field_bits :=
       | false -> 1
     | _ -> 5
 
+// Whether a field owns something else than a slot, as a cell, a vector or a tuple of
+// boxes. Its words lie in a block behind the number of its type, which tells the drop.
+let own_block :=
+  | (ty : u32) : bool -> match in_slot ty with
+    | true  -> false
+    | false -> owned ty
+
 // The payload words of a slot. Where the fields of a constructor take more, one of
 // several words lies in a block of its own, which its word of the slot names.
 let payload_limit := 2
 
 let fields_fit :=
-  | (first second : u32) : bool ->
-    payload_words first + payload_words second < payload_limit + 1
+  | (first second : u32) : bool -> match true with
+    | _ when own_block first  -> false
+    | _ when own_block second -> false
+    | _ -> payload_words first + payload_words second < payload_limit + 1
 
 // The number of the first word of a field of the constructor index. From
 // block_word_base on it counts the words of the first word's block, and
@@ -583,11 +593,13 @@ let payload_start :=
   | (g : bytes) (index number : u32) : u32 -> (
     let first  := declared_field g index 1;
     let second := declared_field g index 2;
-    let words  := payload_words (declared_field g index number);
+    let field  := declared_field g index number;
+    let block  := block_word_base + (number - 1) * block_word_room;
     match true with
       | _ when fields_fit first second -> (number - 1) * payload_words first
-      | _ when 1 < words -> block_word_base + (number - 1) * block_word_room
-      | _                -> number - 1
+      | _ when own_block field         -> block + 1
+      | _ when 1 < payload_words field -> block
+      | _                              -> number - 1
   )
 
 // The words of a field, or none where a constructor has no such field.

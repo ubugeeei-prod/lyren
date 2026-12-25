@@ -25,13 +25,13 @@ let machine_slot_base       := 1088
 let machine_generation_base := 66624
 
 // For each provider how many vectors it serves, a word each.
-let machine_vector_base     := 66752
+let machine_vector_base    := 66752
 
-let machine_built_base      := 71616
+let machine_built_base     := 71616
 
-let machine_built_limit     := 256
+let machine_built_limit    := 256
 
-let machine_built_bytes     := 73664
+let machine_built_bytes    := 73664
 
 // The records of cells follow, see emit_cell_helpers in cells.lyr.
 let machine_cell_base  := 90048
@@ -323,16 +323,19 @@ let print_label :=
 // request or - for a cleanup, then the payload: N when it holds a handle or a block,
 // otherwise its first word.
 let print_event :=
-  | (m : bytes) (provider sign layout first : u32) : u32 -> (
-    let _ := print_label m (provider_record provider) 0;
-    let _ := write sign;
-    let _ := match layout / 2 % 2 with
-      | 1 -> write 78
-      | _ -> match layout / 8 with
-        | 0 -> machine_decimal m first
-        | _ -> write 78;
-    write 10
-  )
+  | (m : bytes) (provider sign layout first : u32) : u32 ->
+    match provider = hidden_provider with
+      | true  -> 0
+      | false -> (
+      let _ := print_label m (provider_record provider) 0;
+      let _ := write sign;
+      let _ := match layout / 2 % 2 with
+        | 1 -> write 78
+        | _ -> match layout / 8 with
+          | 0 -> machine_decimal m first
+          | _ -> write 78;
+      write 10
+    )
 
 // A destination starts uninitialized and is written once: live with its
 // payload, or reserved for a direct initializer that fills it later.
@@ -347,6 +350,23 @@ let fill_slot :=
     let _ := put (m, slot + 3, state);
     let _ := set_word m (slot + 4) first;
     set_word m (slot + 8) second
+  )
+
+// The provider of a slot that the program did not ask for, see hold_slot in
+// applications.lyr. Nothing prints or counts it.
+let hidden_provider := 255
+
+let slot_hold :=
+  | (m : bytes) (layout tag first second : u32) : u32 -> (
+    let granted := word_at m 4;
+    let slot    := machine_slot_base + granted * 16;
+    match granted = machine_slot_limit with
+      | true  -> machine_full m "slot table"
+      | false -> (
+        let _ := set_word m 4 (granted + 1);
+        let _ := fill_slot m slot hidden_provider layout tag first second slot_live;
+        granted + 1
+      )
   )
 
 // Request one slot from the selected provider and initialize it with the
@@ -390,7 +410,7 @@ let slot_free :=
     | true  -> machine_fault m "free of a slot that is not live"
     | false -> (
       let slot := slot_record handle;
-      let _    := drop_blocks m slot (get (m, slot + 1));
+      let _    := free_blocks m slot (get (m, slot + 1));
       put (m, slot + 3, slot_dropped)
     )
 
@@ -445,7 +465,10 @@ let drop_from :=
   | (m : bytes) (handle waiting : u32) : u32 -> match waiting with
     | 0 when immediate handle -> 0
     | _ when immediate handle -> (
-      let first := word_at m (slot_record waiting + 4);
+      let slot   := slot_record waiting;
+      let layout := get (m, slot + 1);
+      let first  := owned_field m slot layout 2 4;
+      let _      := drop_block m slot (layout / 16) 4;
       drop_from m first (word_at m (waiting_at waiting))
     )
     | _ when opposite_live m handle -> machine_fault m "drop of a slot that is not live"
@@ -456,15 +479,26 @@ let drop_from :=
       let last   := owned_field m slot layout 8 8;
       let _      := put (m, slot + 3, slot_dropped);
       let _      := print_event m (get (m, slot)) 45 layout (word_at m (slot + 4));
-      let _      := drop_blocks m slot layout;
       match waiting with
-        | _ when immediate first -> drop_from m last  waiting
-        | _ when immediate last  -> drop_from m first waiting
+        | _ when immediate last -> (
+          let _ := drop_blocks m slot layout;
+          drop_from m first waiting
+        )
+        | _ when drops_last first layout -> (
+          let _ := drop_blocks m slot layout;
+          drop_from m last waiting
+        )
         | _ -> (
           let _ := set_word m (waiting_at handle) waiting;
           drop_from m last handle
         )
     )
+
+// Whether a slot owns nothing before its second field.
+let drops_last :=
+  | (first layout : u32) : bool -> match immediate first with
+    | true  -> layout / 32 % 2 = 0
+    | false -> false
 
 let waiting_at :=
   | (handle : u32) : u32 -> slot_record handle + 12
