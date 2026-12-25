@@ -513,11 +513,15 @@ have the rules for [guards and patterns](guards.md) and for
 - **Loans.** A local lent to a call, perhaps in parentheses, stays lent
   until the call returns, after its later arguments. While it is lent it
   may be lent shared again or copied: moving it and lending it
-  exclusively are rejected. An exclusive loan takes effect as its call
-  starts, so a shared loan to another argument of the same call
-  conflicts with it, as in `append stream stream` for a `mut` and a
-  `ref` input. A reader inside an argument's own call has ended by then,
-  so `reserve stream (size stream)` is accepted, and so is a copy.
+  exclusively are rejected. What an exclusive loan or a pointer may write
+  agrees in its effects both ways, so a local that holds a pure function
+  fits no `mut (u32 -> u32 / log)`: the call could leave one that logs. An
+  argument that is no name is a new value and may take that type at once, as
+  [EFF.ROW](../.x/tests/effects/rows/places.lyr) shows. An exclusive loan
+  takes effect as its call starts, so a shared loan to another argument of
+  the same call conflicts with it, as in `append stream stream` for a `mut`
+  and a `ref` input. A reader inside an argument's own call has ended by
+  then, so `reserve stream (size stream)` is accepted, and so is a copy.
 - **Pipelines.** `x |> f a` is the call `f a x`, as
   [chapter 02](../.x/spec/02-language.md#checking-and-evaluation) says, and
   `x |> (f a)` calls what `f a` gives. The input runs first, so if both
