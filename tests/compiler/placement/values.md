@@ -90,6 +90,8 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | typed_provider | `let p : provider := arena 3;`. | unsupported expression at `arena` |
 | typed_instance | A local of a sum of `bool`. | unsupported instance at `box_of` |
 | bit_model | `&`, `\|`, `^`, `~`, a shift each way and a mask of low bits, on 0, 2^31 and 2^32 - 1 and on eleven random pairs. | the lines that Python's integers give |
+| bit_widths | The same operators, a mask and a `\|` with a numeral in hex and both shifts at `u8`, `i8`, `u16`, `i16` and `i32`, at the ends of each and on drawn pairs. | the lines that Python's integers give |
+| bit_wide | The same at `u64` and `i64`: shifts within a half, by one and past one, and masks of which a half is zero, all ones or neither. | the lines that Python's integers give |
 | bit_dynamic | A count that is no numeral, which needs a check that may fail. | unsupported expression at `n` |
 | bit_width | `u32 1 << 32`. | rejected type at `32` |
 | bit_truth | `true & false`, which no chapter gives. | unsupported expression at `true` |
@@ -141,11 +143,11 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | int_twice | The patterns `0` and `(-0)`. | unsupported expression at the second |
 | int_cover | One arm of an `i8`. | rejected coverage at `3` |
 | int_option | `some (u8 3)`. | `value some 3` |
-| int_hex | `u8 0xff`. | unsupported expression at `0xff` |
+| int_hex | Numerals in hex, in both cases, of four types and as a pattern. | `value (255, 4294967295, 2989, 1311768467463790320, -32768)` |
 | int_field | A constructor's field of type `u8`. | `value 3` |
-| int_bits | `u8 5 & 1`: bits are read at `u32` alone. | unsupported expression at `u8` |
-| int_not | `~(i16 5)`. | unsupported expression at `i16` |
-| int_shift | `u8 5 << 1`. | unsupported expression at `u8` |
+| int_bits | `u8 5 & 1`. | `value 1` |
+| int_not | `~(i16 5)`. | `value -6` |
+| int_shift | `u8 5 << 1`. | `value 10` |
 | int_outside | `n + (-1)` after `let n := 3;`. | unsupported expression at the numeral |
 | int_below | The pattern `(-1)` of such an `n`. | unsupported expression at the pattern |
 | int_masked | `n & u8 1` of such an `n`. | unsupported expression at `u8` |
@@ -166,7 +168,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | wide_box | `box (i64 3)`. | unsupported expression at `box` |
 | wide_more | `u128 3`. | unsupported name at `u128` |
 | wide_field | A constructor's field of type `u64`. | `value 3` |
-| wide_bits | `u64 5 & 1`. | unsupported expression at `u64` |
+| wide_bits | `u64 5 & 1`. | `value 1` |
 | wide_word | `u64 1 + n` after `let n := 4294967296;`. | unsupported expression at the numeral |
 | wide_payload | The payload `4294967296` of a field `u32`. | rejected type at the numeral |
 | wide_inputs | A `u64` as the fourteenth input after 13 words. | `value 4294967296` |
@@ -331,8 +333,8 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | generic_cell | A parameter that stands for a cell, and one for the contents of a cell or a loan. | `log a`, then `value 8` |
 | generic_loan | A loan for a parameter alone. | unsupported instance at `c` |
 | generic_plain | An instance at a bool calls a plain function of a `tree a`. | `value 4` |
-| arena_hex | `arena 0x2` as a declaration. | unsupported expression at `0x2` |
-| arena_hex_local | `arena 0x2` as a local. | unsupported expression at `0x2` |
+| arena_hex | `arena 0x2` as a declaration. | `value 3` |
+| arena_hex_local | `arena 0x2` as a local. | `value 3` |
 | closure_name | `compose inc (compose inc (compose inc inc))`, which nests `compose` in itself. | `value 7` |
 | closure_held | Clauses that hold a word, a text and another clause, before `k` is bound again. | `log n2n2.`, then `value 126` |
 | closure_hidden | A clause whose input has the name of a local. | `value 38` |
@@ -494,9 +496,9 @@ and logs, does not read the recursion of int_tail, and rejects int_wide,
 int_negative, int_mixed and int_arm at the generator's offsets, or at the
 parenthesis before one, and int_cover at its `match`.
 int_word and int_twice are unsupported there too, and so are int_outside,
-already at its `let`, int_below and int_count. It accepts int_bits, int_not,
-int_shift, int_width, int_two, int_guessed, int_masked and int_parameter, whose
-runs give 1, -6, 10, 3, 3, 4, 1 and `true`.
+already at its `let`, int_below and int_count. It accepts int_bits, int_not
+and int_shift, whose runs give the same values, and int_width, int_two,
+int_guessed, int_masked and int_parameter, whose runs give 3, 3, 4, 1 and `true`.
 It accepts int_arms_open, int_subject_open and int_payload_open, whose runs give
 1, `false` and 4, and rejects int_arms_written at the same offset. It accepts
 int_alone and int_hole, whose runs give `false` and `"x=4294967296"`.
@@ -609,9 +611,6 @@ result, field, many, guessed and loan, whose verdicts are the generator's own. I
 gives 9 for generic_owned and fails with `oom` for generic_failure, as the
 programs do. The events of both come from the rules of
 [lowering](../../../lyren/generate/lowering.md).
-
-The checker accepts arena_hex and arena_hex_local, and the evaluator gives 3
-for both.
 
 The checker accepts every closure program but six. It leaves closure_tail and
 closure_growth unsupported, whose recursion nothing certifies, closure_failure
