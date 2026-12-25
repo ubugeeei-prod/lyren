@@ -406,6 +406,16 @@ have the rules for [guards and patterns](guards.md) and for
   guard only reads, keeps the coarse effect. Where a declaration names a
   region, only a loan of that region fits it. A slice has the region of what it
   borrows, see [its state](slices.md#state).
+- **Regions of functions.** Two function types that name regions have to agree in
+  what each result borrows from. So `second`, which gives its second loan back, does
+  not fit a field, an element or an arm of type
+  `ref {a} t -> ref {b} t -> ref {a} t`, and `flip second` does. The names do not
+  matter. Two functions are a type error there though no call of them could go
+  wrong, which is the price of comparing types alone and no defect. A clause value
+  takes part with the type that it has by itself, so `| (x y : ref t) -> x`, whose
+  result may lend each input, does not fit. Nor does a function that wants two
+  loans of one region, as `ref {a} t -> ref {a} t -> u32`, where the type keeps
+  them apart.
 - **Fin.** `fin n` holds the naturals below `n`, so `fin 4` takes 3 and
   no 4, and `fin 0` takes nothing. A numeral checked against `fin n` is a
   type error unless it is such a natural. The tree image keeps the width of a

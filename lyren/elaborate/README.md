@@ -63,6 +63,8 @@ start with `lyren/syntax/arena.lyr`, [tree.lyr](tree.lyr) and the first six of t
    [rows.lyr](rows.lyr) compares and joins sets that name variables, regions and
    payloads, and solves the variables of one.
 7. [unify.lyr](unify.lyr) copies and unifies types.
+   [function_regions.lyr](function_regions.lyr) tells whether a function lends what
+   the type that it meets says.
 8. [numerals.lyr](numerals.lyr) solves the type of a numeral from what uses
    it, and gives it the default last.
 9. [candidates.lyr](candidates.lyr) selects a candidate of an overload set

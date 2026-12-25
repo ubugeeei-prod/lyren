@@ -1,0 +1,154 @@
+// The regions of two function types that meet. A signature may say which argument a
+// result borrows from, as ref {a} t -> ref {b} t -> ref {a} t does. A function that
+// gives its second loan back is none of that type, though it is one of
+// ref {a} t -> ref {b} t -> ref {b} t.
+//
+// Unification compares one loan at a time, and there a region that no signature in
+// scope binds may be any other. So the outermost of two functions is compared once
+// more if a named region met another. A region of the second function has to mean one
+// region of the first wherever it stands, and the inputs give it that meaning.
+
+// 0 outside of two functions, or one of the numbers below.
+let elaborate_functions := 33920
+
+let functions_meet      := 1
+
+let regions_meet        := 2
+
+// Where a part of the two types stands: the loan that an input takes, what lies
+// deeper in an input, or anything that a call gives.
+let region_place := (
+  | whole_input
+  | inside_input
+  | given_result
+)
+
+let note_regions :=
+  | (e : bytes) (left right : u32) : u32 -> match load_word e elaborate_functions with
+    | 1 when 0 < named_region left + named_region right ->
+      store_word e elaborate_functions regions_meet
+    | _                                                 -> 0
+
+let unify_arrows :=
+  | (e : bytes) (left right : u32) : bool -> match load_word e elaborate_functions with
+    | 0 -> (
+      let _     := store_word e elaborate_functions functions_meet;
+      let agree := arrows_agree e left right;
+      let met   := load_word e elaborate_functions;
+      let _     := store_word e elaborate_functions 0;
+      match true with
+        | _ when opposite agree     -> false
+        | _ when met = regions_meet -> keeps_regions e left right
+        | _                         -> true
+    )
+    | _ -> arrows_agree e left right
+
+// The rows of the stack from first on say what each region of the second function
+// means.
+let keeps_regions :=
+  | (e : bytes) (stated given : u32) : bool -> (
+    let first := load_word e 60;
+    let kept  := same_regions e stated given given_result first;
+    let _     := store_word e 60 first;
+    kept
+  )
+
+let same_regions :=
+  | (e : bytes) (stated given : u32) (place : region_place) (first : u32) : bool -> (
+    let left  := resolve e stated;
+    let right := resolve e given;
+    let kind  := type_kind e left;
+    let (one, two) := places_below (kind = type_arrow) place;
+    match true with
+      | _ when opposite (meets_region e left right place first) -> false
+      | _ when opposite (holds_part kind)          -> true
+      | _ when opposite (kind = type_kind e right) -> false
+      | _ when opposite (branch e 0)               -> false
+      | _ when opposite (ascended e (
+        same_regions e (type_first e left) (type_first e right) one first
+      )) -> false
+      | _ when holds_second kind ->
+        same_regions e (type_second e left) (type_second e right) two first
+      | _                        -> true
+  )
+
+let places_below :=
+  | (arrow : bool) (place : region_place) : (region_place, region_place) ->
+    match place with
+      | whole_input  -> (inside_input, inside_input)
+      | inside_input -> (inside_input, inside_input)
+      | given_result -> match arrow with
+        | true  -> (whole_input,  given_result)
+        | false -> (given_result, given_result)
+
+// An input whose loan has no region takes any, and a result without one may borrow
+// from every argument. So there the two types may differ.
+let meets_region :=
+  | (e : bytes) (left right : u32) (place : region_place) (first : u32) : bool -> (
+    let stated := named_region (loan_region e left);
+    let given  := named_region (loan_region e right);
+    match place with
+      | given_result -> match stated with
+        | 0 -> true
+        | _ -> means e given stated first
+      | whole_input  -> match given with
+        | 0 -> true
+        | _ -> takes_region e given stated first
+      | inside_input -> match given with
+        | 0 -> stated = 0
+        | _ -> takes_region e given stated first
+  )
+
+// Whether a region of the second function stands for this one of the first. One that
+// no input has named is only itself, as that of a loan which the function keeps.
+let means :=
+  | (e : bytes) (given stated first : u32) : bool -> (
+    let known := match given with
+      | 0 -> 0
+      | _ -> find_solution e given first;
+    match known with
+      | 0 -> given = stated
+      | _ -> load_word e (known + 4) = stated
+  )
+
+let takes_region :=
+  | (e : bytes) (given stated first : u32) : bool ->
+    match find_solution e given first with
+      | 0 -> (
+        let _ := add_row e given stated;
+        true
+      )
+      | _ -> means e given stated first
+
+// The region of a loan type, or zero.
+let loan_region :=
+  | (e : bytes) (t : u32) : u32 -> match type_kind e t with
+    | 8  -> type_second  e t
+    | 9  -> type_second  e t
+    | 28 -> type_effects e t
+    | _  -> 0
+
+let named_region :=
+  | (word : u32) : u32 -> match is_region word with
+    | true  -> word
+    | false -> 0
+
+// Whether a type names a region that no signature in scope binds.
+let leaves_region :=
+  | (e : bytes) (ty : u32) : bool -> (
+    let t      := resolve e ty;
+    let kind   := type_kind e t;
+    let region := named_region (loan_region e t);
+    match true with
+      | _ when region = 0            -> parts_leave e t kind
+      | _ when region_bound e region -> parts_leave e t kind
+      | _                            -> true
+  )
+
+let parts_leave :=
+  | (e : bytes) (t kind : u32) : bool -> match true with
+    | _ when opposite (holds_part kind) -> false
+    | _ when opposite (branch e 0)      -> true
+    | _ when ascended e (leaves_region e (type_first e t)) -> true
+    | _ when holds_second kind -> leaves_region e (type_second e t)
+    | _                        -> false

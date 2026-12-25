@@ -299,6 +299,10 @@ from an edge of the control flow, never from the body of a callee.
   without a region in the result may hold every loan that came in, so name
   the region to keep the others free. For `first : a -> b -> a`, the result
   of `first (view x) (view y)` keeps the loan of x alone.
+- **Functions as values.** Where a function meets a type that names regions, as in
+  a field, an element, an arm or an argument, some choice of its own regions has to
+  give that type. One that lends its second argument is no value of
+  `ref {a} t -> ref {b} t -> ref {a} t`.
 - **Partial applications.** The function value retains each argument it was
   given. What its calls give follows the declared type like any other
   result, also through a name bound to the function value. With
