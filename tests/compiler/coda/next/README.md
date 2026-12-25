@@ -7,8 +7,9 @@ Suite 75 tests [`next_coda`](../../../../lyren/coda/README.md) end-to-end.
    `main` value in `//coda/graph:evaluate` is compared directly against the Lyren
    reference evaluator (`next_run` + `next_observe`).
 2. Every row in [cases.txt](cases.txt) is checked in `//coda/graph:evaluate`, after
-   `//coda/graph:optimize` (re-verified with `//coda/graph:verify`), and in compiled
-   WebAssembly (`//coda/graph:compile` + the Wasm reference engine).
+   `//coda/graph:optimize` (re-verified with `//coda/graph:verify`), after
+   `//coda/graph:halves`, which writes it without an `i64` for processors of 32 bits,
+   and in compiled WebAssembly (`//coda/graph:compile` + the Wasm reference engine).
 3. Selected cases are wrapped with [`wrap.lyr`](../machine/wrap.lyr), lowered
    to standalone Linux x86-64 binaries with `//coda/targets:x64_linux`, executed
    natively, and compared with `//coda/graph:evaluate`.
