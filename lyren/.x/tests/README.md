@@ -549,7 +549,7 @@ The [document runner](../../../tests/compiler/document/shards.lyr) includes thes
 checks in the Linux bootstrap job. For focused runs on Linux x86-64
 use Bash from the repository root with an executable private directory.
 The next dialect's parse filter,
-checker and evaluator come from the last [boot](../../elaborate/README.md#run-the-filters-by-hand).
+checker, evaluator and generator come from the last [boot](../../elaborate/README.md#run-the-filters-by-hand).
 
 ```bash
 set -eo pipefail
@@ -579,11 +579,11 @@ bash .x/join.sh "${common[@]}" "${helpers[@]}" \
 bash .x/join.sh "${common[@]}" "${helpers[@]}" lyren/.x/runner/matrix.lyr |
   "$work/c0" | "$work/lower" > "$work/matrix"
 t=$(dirname "$(cat .work/boot-path)")/workspace-tools
-bash .x/join.sh lyren/generate/collect.files |
-  "$work/c0_wide" | "$seed" > "$work/collect"
-bash .x/join.sh lyren/generate/generate.files |
-  "$work/c0_wide" | "$work/lower" > "$work/generate"
-d=lyren/compiler/dependent
+# The generator has more code than these lowerers take, so both of its filters are the
+# ones of the boot.
+cp "$t/next_collect" "$work/collect"
+cp "$t/next_generate" "$work/generate"
+g=lyren/generate d=lyren/compiler/dependent
 bash .x/join.sh "$d"/{dialect,arena,syntax,terms,faces,substitution,arithmetic}.lyr \
   "$d"/{composition,transport,glue,kernel,kernel_paths,kernel_sums,higher}.lyr \
   "$d"/{kernel_glue,uses,numbers,paths,univalence,modules,pairs,sums}.lyr \
@@ -617,7 +617,7 @@ while read -r leaf <&3; do
       if test -s "$work/record"; then
         printf H | cat - "$work/record" > "$work/answers"
       fi
-      printf L | cat - "$work/image" "$work/solved" "$work/answers" |
+      printf D | cat - "$work/image" "$work/solved" "$work/answers" |
         "$t/next_run" | "$t/next_observe" |
         paste -s -d ' ' - >> "$work/observed"
       printf K | cat - "$work/image" "$work/solved" | "$t/next_run" > "$work/staged"
