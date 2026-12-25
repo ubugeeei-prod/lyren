@@ -238,9 +238,11 @@ Use `(u + 1)` for a successor and `max u v` for a maximum, as in
   `let first : ∀ {a : type 0} -> a -> a -> a := | x y -> x`. A name takes the
   type, the usage or the level of its input from the function that is expected
   there. The signature of a declaration, the domain of an argument, a pair type
-  and the motive of `elim` give one. The clause passes over the implicit inputs
-  in front of it, whose names stay in scope. A name that has no explicit input is
-  an error (E36). Without an arrow the names start [a sum](sums.md).
+  and the motive of `elim` give one. A name that has no explicit input is an error
+  (E36). Without an arrow the names start [a sum](sums.md).
+- A clause passes over each [implicit input](#implicit-inputs) that it does not
+  bind. The names of these inputs stay in scope, unless the clause uses them for
+  other inputs.
 
 For example, the following declarations exercise grouped parameters,
 type-valued functions, partial application and a value-dependent domain.

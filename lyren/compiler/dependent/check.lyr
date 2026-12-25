@@ -358,33 +358,59 @@ let inferred_call :=
 let quantified :=
   | (b : bytes) (env term : u32) : u32 -> (
     let outer := terms.push_multiplier b 0;
-    let ty    := telescope b env env term false 0 0 0;
+    let ty    := telescope b term env term false 0 0 0;
     let _     := terms.pop_multiplier b outer;
     ty
   )
 
-// A telescope shares its outer environment for duplicate detection.
-// Adjacent grouped parameters reuse the original checked domain even if
-// one of the names shadows a top-level definition used in that domain.
-// A clause input with a written usage must meet it once the body checks.
+// The binders of a clause or a quantifier from term on. head is the first one. A
+// clause passes over each implicit input that it does not bind.
 let telescope :=
-  | (b : bytes) (outer env term : u32) (prefix : bool) (previous cached expected : u32)
+  | (b : bytes) (head env term : u32) (prefix : bool) (previous cached expected : u32)
     : u32 -> (
     let depth := arena.enter b;
 
     // At a binder the goal is the function type still expected from it
     // on, as before an introduction. Without a signature there is none.
-    let _       := probe b env term expected;
+    let _      := probe b env term expected;
+    let result := match unbound_implicit b term expected with
+      | true  -> passed b head env term prefix previous cached expected
+      | false -> bound b head env term prefix previous cached expected;
+    arena.leave b result
+  )
+
+// An implicit input that a clause does not bind comes from the expected type,
+// under the signature's name, as in
+// let id : forall {u : level} -> forall {a : type u} -> a -> a := | (x : a) -> x.
+let passed :=
+  | (b : bytes) (head env term : u32) (prefix : bool) (previous cached expected : u32)
+    : u32 -> (
+    let old    := first b expected;
+    let domain := second b expected;
+    let key    := node b 1 0 0 (second b old) (third b old);
+    let flags  := arena.mark_braces b key 1;
+    let value  := substitution.parameter b key domain;
+    let inner  := node b 18 0 (third b old) (typed b value domain) env;
+    let rest   := substitution.instance b expected value;
+    let body   := telescope b head inner term prefix previous cached rest;
+    let lambda := node b 12 0 key domain (first b body);
+    typed b lambda (node b (tag_of b expected) 0 key domain (second b body))
+  )
+
+// Adjacent grouped parameters reuse the original checked domain even if
+// one of the names shadows a top-level definition used in that domain.
+// A clause input with a written usage must meet it once the body checks.
+let bound :=
+  | (b : bytes) (head env term : u32) (prefix : bool) (previous cached expected : u32)
+    : u32 -> (
     let kind    := tag_of b term;
     let id      := first b term;
     let written := second b term;
     let input   := input_type b id written expected;
     let tail    := third b term;
-    let unique  := match id with
-      | 0 -> 0
-      | _ -> match terms.lookup b env outer id with
-        | 0 -> 0
-        | _ -> reject_at b 33 id;
+    let unique  := match repeated b head term id with
+      | true  -> reject_at b 33 id
+      | false -> 0;
     let schema := tag_of b input = 4;
     let usage  := match written with
       | 0 -> second b (first b expected)
@@ -423,7 +449,7 @@ let telescope :=
     let body := match true with
       | _ when arena.failed b -> 0
       | _ when tag_of b tail = kind ->
-        telescope b outer inner tail schema input entry target
+        telescope b head inner tail schema input entry target
       | _ when kind = 12 -> clause_body b inner tail target
       | _                -> contextual b inner tail target;
     let met := match kind with
@@ -458,8 +484,16 @@ let telescope :=
         let right := terms.sort b body  (at_pos b tail);
         universe b (terms.maximum b left right)
       );
-    arena.leave b (typed b result ty)
+    typed b result ty
   )
+
+// Whether a binder from item up to term has the name id. An arrow has none.
+let repeated :=
+  | (b : bytes) (item term id : u32) : bool -> match id with
+    | 0 -> false
+    | _ when item = term -> false
+    | _ when same_name b (first b item) id -> true
+    | _                                    -> repeated b (third b item) term id
 
 // The type written for an input. An input without one takes the type and the
 // usage that the function expected of its clause has there, if any (E36).
@@ -499,33 +533,14 @@ let {super} clauses :=
     let left  := first b term;
     let right := second b term;
     match right with
-      | 0 when unbound_implicit b left expected -> implicit_clause b env term expected
-      | 0 -> telescope b env env left true 0 0 expected
+      | 0 -> telescope b left env left true 0 0 expected
       | _ when terms.arity b left 0 = terms.arity b right 0 -> (
-        let x := telescope b env env left  true 0 0 0;
-        let y := telescope b env env right true 0 0 0;
+        let x := telescope b left  env left  true 0 0 0;
+        let y := telescope b right env right true 0 0 0;
         let n := split_input b (second b x) (second b y) 0 right 0;
         terms.alternatives b x y n
       )
       | _                                                   -> reject_at b 44 right
-  )
-
-// A clause checked against an implicit input it does not bind takes that
-// input from the expected type, under the signature's name, as in
-// let id : forall {u : level} -> forall {a : type u} -> a -> a := | (x : a) -> x.
-let implicit_clause :=
-  | (b : bytes) (env term expected : u32) : u32 -> (
-    let old    := first b expected;
-    let domain := second b expected;
-
-    let key   := node b 1 0 0 (second b old) (third b old);
-    let flags := arena.mark_braces b key 1;
-
-    let value  := substitution.parameter b key domain;
-    let inner  := node b 18 0 (third b old) (typed b value domain) env;
-    let body   := clauses b inner term (substitution.instance b expected value);
-    let lambda := node b 12 0 key domain (first b body);
-    typed b lambda (node b (tag_of b expected) 0 key domain (second b body))
   )
 
 // Both arms have fresh binders. Keep the left identities and rename
