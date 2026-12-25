@@ -2,6 +2,102 @@
 // free lane, runs in its own directory and prints its output whole. With
 // --only, the named suites do so and those that they need.
 
+// This suite needs a browser, which not every machine has. So --all leaves it
+// out and --only runs it.
+let browser_suite := 61
+
+let all_suites :=
+  | (count : u32) : u32 -> (
+    let marks := fill_ones (alloc (suite_count 0)) 0;
+    let _     := put (marks, browser_suite, 0);
+    marked_suites marks count
+  )
+
+// The table of suites ends at the first number without parts, so every
+// suite that it lists is run. A gap would hide the suites behind it.
+let suite_count :=
+  | (i : u32) : u32 -> match is_listed i with
+    | true  -> suite_count (i + 1)
+    | false -> match is_listed (i + 1) with
+      | true  -> fail "gap in the table of suites"
+      | false -> i
+
+let is_listed :=
+  | (i : u32) : bool -> (
+    let (_, parts) := members i;
+    0 < size parts
+  )
+
+let marked_suites :=
+  | (marks : bytes) (count : u32) : u32 -> (
+    let ends := endings (alloc (2 * size marks)) 0;
+    let bad  := supervise_from ends marks (lanes count) (lanes 1) 0;
+    match bad with
+      | 0 -> 0
+      | _ -> unexpected "suites that did not pass: " "" bad
+  )
+
+// Start a supervisor for each marked suite from i on, then collect their
+// exits. Return how many did not pass.
+let supervise_from :=
+  | (ends marks : bytes) (free print : (u32, u32)) (i : u32) : u32 ->
+    match size marks - i with
+      | 0 -> 0
+      | _ when get (marks, i) = 0 -> supervise_from ends marks free print (i + 1)
+      | _ -> (
+        let pid := checked (host_fork 0) "suite fork";
+        match pid with
+          | 0 -> supervise ends free print i
+          | _ -> (
+            let later := supervise_from ends marks free print (i + 1);
+            later + failed_suite pid
+          )
+      )
+
+// Run one suite once its needs have passed, tell those that need it how it
+// went and exit with 1 unless it passed.
+let supervise :=
+  | (ends : bytes) (free print : (u32, u32)) (i : u32) : u32 -> (
+    let label := append_bytes "suite " (digits i);
+    match await_needs ends (needs i) 0 with
+      | false -> (
+        let _ := show (append_bytes label " did not run: it needs a failed suite\n");
+        let _ := announce ends i false;
+        process_exit 1
+      )
+      | true  -> (
+        let _      := take free;
+        let passed := run_logged i label print;
+        let _      := give free;
+        let _      := announce ends i passed;
+        match passed with
+          | true  -> process_exit 0
+          | false -> process_exit 1
+      )
+  )
+
+// Wait for every needed suite. Return whether all of them passed.
+let await_needs :=
+  | (ends : bytes) (list : bytes) (i : u32) : bool -> match i = size list with
+    | true  -> true
+    | false -> (
+      let (need, next) := need_at list i 0;
+      match heard ends need with
+        | true  -> await_needs ends list next
+        | false -> false
+    )
+
+// The number at i and the index past the space after it.
+let need_at :=
+  | (list : bytes) (i n : u32) : (u32, u32) -> match true with
+    | _ when i = size list      -> (n, i)
+    | _ when get (list, i) = 32 -> (n, i + 1)
+    | _ -> (
+      let digit := get (list, i) - 48;
+      let _     := require (digit < 10) "suite number";
+      need_at list (i + 1) (n * 10 + digit)
+    )
+
 // The suites whose output a suite reads, in the order their files are
 // copied. Suite 0 leaves the toolchain, 4 the Wasm lowerers, 7 the linter,
 // 8 the constant folder, 10 the doc filters, 11 the Web IDL tools and 12
@@ -37,20 +133,55 @@ let needs :=
     | 61 -> "13 15 19 23 26 31 34"
     | _  -> "0"
 
-// This suite needs a browser, which not every machine has. So --all leaves it
-// out and --only runs it.
-let browser_suite := 61
+let run_logged :=
+  | (i : u32) (label : bytes) (print : (u32, u32)) : bool -> (
+    let leaf   := append_bytes "/" (append_bytes label ".log");
+    let log    := append_bytes (path_arg 2) leaf;
+    let pid    := host_fork 0;
+    let result := match pid with
+      | 0 -> exited (logged_suite log i)
+      | _ -> wait_process pid;
+    let _      := take print;
+    let _      := source_part 1 (alloc 65536) log;
+    let passed := report_result label result;
+    let _      := give print;
+    passed
+  )
 
-// The number at i and the index past the space after it.
-let need_at :=
-  | (list : bytes) (i n : u32) : (u32, u32) -> match true with
-    | _ when i = size list      -> (n, i)
-    | _ when get (list, i) = 32 -> (n, i + 1)
-    | _ -> (
-      let digit := get (list, i) - 48;
-      let _     := require (digit < 10) "suite number";
-      need_at list (i + 1) (n * 10 + digit)
-    )
+// Both streams of a suite go to its log, which its supervisor prints.
+let logged_suite :=
+  | (log : bytes) (i : u32) : u32 -> (
+    let _ := checked (redirect log 1 384) log;
+    let _ := checked (host_dup (1, 2)) log;
+    run_suite i
+  )
+
+let run_suite :=
+  | (i : u32) : u32 -> (
+    let (_, parts) := members i;
+    let dir   := prepare i;
+    let _     := compose (append_bytes dir "/.runner-source") parts;
+    let extra := match i with
+      | 2 -> outside_tool 0
+      | _ when i = browser_suite -> outside_tool 0
+      | _                        -> no_args;
+    launch_suite dir extra
+  )
+
+let prepare :=
+  | (i : u32) : bytes -> (
+    let dir := suite_dir i;
+    let _   := match i with
+      | 0 -> 0
+      | _ -> (
+        let _ := no_args
+          |> with_arg dir
+          |> with_arg "/usr/bin/mkdir"
+          |> finish dir;
+        copy_needs dir (needs i) 0
+      );
+    dir
+  )
 
 let suite_dir :=
   | (i : u32) : bytes -> (
@@ -72,9 +203,20 @@ let finish :=
       | _ -> expect_exit pid 0 step
   )
 
-let tool :=
-  | (name : bytes) (rest : argv) : argv ->
-    with_arg (append_bytes (path_arg 2) (append_bytes "/" name)) rest
+let copy_needs :=
+  | (dir list : bytes) (i : u32) : u32 -> match i = size list with
+    | true  -> 0
+    | false -> (
+      let (need, next) := need_at list i 0;
+      let files := match need with
+        | 0 -> toolchain dir
+        | _ -> output_of dir need;
+      let _ := files
+        |> with_arg "-r"
+        |> with_arg "/usr/bin/cp"
+        |> finish "copy a needed suite";
+      copy_needs dir list next
+    )
 
 // The compilers, lowerers and sources that suites read of suite 0. Its
 // directory also holds every other suite's.
@@ -97,6 +239,10 @@ let toolchain :=
     compilers |> tool "lower" |> tool "lower3"
   )
 
+let tool :=
+  | (name : bytes) (rest : argv) : argv ->
+    with_arg (append_bytes (path_arg 2) (append_bytes "/" name)) rest
+
 // A suite with a named directory keeps that name in the copy.
 let output_of :=
   | (dir : bytes) (need : u32) : argv -> (
@@ -107,48 +253,6 @@ let output_of :=
     no_args |> with_arg dir |> with_arg from
   )
 
-let copy_needs :=
-  | (dir list : bytes) (i : u32) : u32 -> match i = size list with
-    | true  -> 0
-    | false -> (
-      let (need, next) := need_at list i 0;
-      let files := match need with
-        | 0 -> toolchain dir
-        | _ -> output_of dir need;
-      let _ := files
-        |> with_arg "-r"
-        |> with_arg "/usr/bin/cp"
-        |> finish "copy a needed suite";
-      copy_needs dir list next
-    )
-
-let prepare :=
-  | (i : u32) : bytes -> (
-    let dir := suite_dir i;
-    let _   := match i with
-      | 0 -> 0
-      | _ -> (
-        let _ := no_args
-          |> with_arg dir
-          |> with_arg "/usr/bin/mkdir"
-          |> finish dir;
-        copy_needs dir (needs i) 0
-      );
-    dir
-  )
-
-let run_suite :=
-  | (i : u32) : u32 -> (
-    let (_, parts) := members i;
-    let dir   := prepare i;
-    let _     := compose (append_bytes dir "/.runner-source") parts;
-    let extra := match i with
-      | 2 -> outside_tool 0
-      | _ when i = browser_suite -> outside_tool 0
-      | _                        -> no_args;
-    launch_suite dir extra
-  )
-
 // The path of clang or of a browser, if there is one, follows the number of
 // lanes.
 let outside_tool :=
@@ -156,62 +260,6 @@ let outside_tool :=
     | 6 when arg_is (3, "--all") -> with_arg (path_arg 5) no_args
     | 7 -> with_arg (path_arg 6) no_args
     | _ -> no_args
-
-// Both streams of a suite go to its log, which its supervisor prints.
-let logged_suite :=
-  | (log : bytes) (i : u32) : u32 -> (
-    let _ := checked (redirect log 1 384) log;
-    let _ := checked (host_dup (1, 2)) log;
-    run_suite i
-  )
-
-// Wait for every needed suite. Return whether all of them passed.
-let await_needs :=
-  | (ends : bytes) (list : bytes) (i : u32) : bool -> match i = size list with
-    | true  -> true
-    | false -> (
-      let (need, next) := need_at list i 0;
-      match heard ends need with
-        | true  -> await_needs ends list next
-        | false -> false
-    )
-
-let run_logged :=
-  | (i : u32) (label : bytes) (print : (u32, u32)) : bool -> (
-    let leaf   := append_bytes "/" (append_bytes label ".log");
-    let log    := append_bytes (path_arg 2) leaf;
-    let pid    := host_fork 0;
-    let result := match pid with
-      | 0 -> exited (logged_suite log i)
-      | _ -> wait_process pid;
-    let _      := take print;
-    let _      := source_part 1 (alloc 65536) log;
-    let passed := report_result label result;
-    let _      := give print;
-    passed
-  )
-
-// Run one suite once its needs have passed, tell those that need it how it
-// went and exit with 1 unless it passed.
-let supervise :=
-  | (ends : bytes) (free print : (u32, u32)) (i : u32) : u32 -> (
-    let label := append_bytes "suite " (digits i);
-    match await_needs ends (needs i) 0 with
-      | false -> (
-        let _ := show (append_bytes label " did not run: it needs a failed suite\n");
-        let _ := announce ends i false;
-        process_exit 1
-      )
-      | true  -> (
-        let _      := take free;
-        let passed := run_logged i label print;
-        let _      := give free;
-        let _      := announce ends i passed;
-        match passed with
-          | true  -> process_exit 0
-          | false -> process_exit 1
-      )
-  )
 
 let failed_suite :=
   | (pid : u32) : u32 -> match wait_process pid with
@@ -221,20 +269,12 @@ let failed_suite :=
     | signaled _ -> 1
     | failed _   -> 1
 
-let is_listed :=
-  | (i : u32) : bool -> (
-    let (_, parts) := members i;
-    0 < size parts
+let chosen_suites :=
+  | (list : bytes) (count : u32) : u32 -> (
+    let marks := alloc (suite_count 0);
+    let _     := mark marks list 0;
+    marked_suites marks count
   )
-
-// The table of suites ends at the first number without parts, so every
-// suite that it lists is run. A gap would hide the suites behind it.
-let suite_count :=
-  | (i : u32) : u32 -> match is_listed i with
-    | true  -> suite_count (i + 1)
-    | false -> match is_listed (i + 1) with
-      | true  -> fail "gap in the table of suites"
-      | false -> i
 
 // Mark every suite of a list and every one that these need. A mark is the
 // byte 1 at the number of the suite.
@@ -248,43 +288,3 @@ let mark :=
       let _ := mark marks (needs suite) 0;
       mark marks list next
     )
-
-// Start a supervisor for each marked suite from i on, then collect their
-// exits. Return how many did not pass.
-let supervise_from :=
-  | (ends marks : bytes) (free print : (u32, u32)) (i : u32) : u32 ->
-    match size marks - i with
-      | 0 -> 0
-      | _ when get (marks, i) = 0 -> supervise_from ends marks free print (i + 1)
-      | _ -> (
-        let pid := checked (host_fork 0) "suite fork";
-        match pid with
-          | 0 -> supervise ends free print i
-          | _ -> (
-            let later := supervise_from ends marks free print (i + 1);
-            later + failed_suite pid
-          )
-      )
-
-let marked_suites :=
-  | (marks : bytes) (count : u32) : u32 -> (
-    let ends := endings (alloc (2 * size marks)) 0;
-    let bad  := supervise_from ends marks (lanes count) (lanes 1) 0;
-    match bad with
-      | 0 -> 0
-      | _ -> unexpected "suites that did not pass: " "" bad
-  )
-
-let all_suites :=
-  | (count : u32) : u32 -> (
-    let marks := fill_ones (alloc (suite_count 0)) 0;
-    let _     := put (marks, browser_suite, 0);
-    marked_suites marks count
-  )
-
-let chosen_suites :=
-  | (list : bytes) (count : u32) : u32 -> (
-    let marks := alloc (suite_count 0);
-    let _     := mark marks list 0;
-    marked_suites marks count
-  )

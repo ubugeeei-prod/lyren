@@ -1,21 +1,26 @@
 // Linux process replay. All generated sources and programs stay in dir.
-let fixture :=
-  | (name : bytes) -> append_bytes "tests/compiler/web/idl/" name
 
-let implementation :=
-  | (name : bytes) -> append_bytes "lyren/std/web/" name
+let idl_phase := (
+  | declarations
+  | selections
+  | discovery
+)
 
-let build_filter :=
-  | (dir compiler lower source name : bytes) -> (
-    let image   := append_bytes dir "unit.b0";
-    let program := append_bytes dir name;
-    let _       := run dir compiler source image 0;
-    let _       := build dir lower image program;
-    program
+let main :=
+  | (_ : u32) -> (
+    let _        := select_output 2;
+    let root     := append_bytes (path_arg 2) "/";
+    let dir      := append_bytes root "web-idl-";
+    let compiler := append_bytes root "c3";
+    let lower    := append_bytes root "lower3";
+    let _        := build_generator dir compiler lower;
+    let _        := check_phase declarations root dir compiler lower;
+    let _        := check_phase selections   root dir compiler lower;
+    check_phase discovery root dir compiler lower
   )
 
 let build_generator :=
-  | (dir compiler lower : bytes) -> (
+  | (dir compiler lower : bytes) : bytes -> (
     let core    := append_bytes dir "reader.lyr";
     let source  := append_bytes dir "idl.lyr";
     let buf     := alloc 32768;
@@ -27,113 +32,35 @@ let build_generator :=
     build_filter dir compiler lower source "idl"
   )
 
-let generate :=
-  | (dir generator name : bytes) -> (
-    let input  := fixture name;
-    let output := append_bytes dir (append_bytes name ".lyr");
-    let _      := run dir generator input output 0;
-    output
+let implementation :=
+  | (name : bytes) : bytes -> append_bytes "lyren/std/web/" name
+
+let build_filter :=
+  | (dir compiler lower source name : bytes) : bytes -> (
+    let image   := append_bytes dir "unit.b0";
+    let program := append_bytes dir name;
+    let _       := run dir compiler source image 0;
+    let _       := build dir lower image program;
+    program
   )
 
-// Each odd line is an input without LF. Keep the LF on its diagnostic.
-let end_line :=
-  | (buf : bytes) (i end : u32) : u32 -> match true with
-    | _ when i = end           -> fail "truncated Web IDL test pair"
-    | _ when get (buf, i) = 10 -> i
-    | _                        -> end_line buf (i + 1) end
-
-let copy_field :=
-  | (buf dst : bytes) (start i : u32) : bytes -> match i = size dst with
-    | true  -> dst
-    | false -> (
-      let _ := put (dst, i, get (buf, start + i));
-      copy_field buf dst start (i + 1)
-    )
-
-let reject_pairs :=
-  | (dir generator buf : bytes) (at end count : u32) : u32 ->
-    match at = end with
-      | true  -> require (count = 49) "Web IDL rejection count"
-      | false -> (
-        let stop  := end_line buf at end;
-        let start := stop + 1;
-        let next  := end_line buf start end + 1;
-        let input := copy_field buf (alloc (stop - at))    at    0;
-        let want  := copy_field buf (alloc (next - start)) start 0;
-        let _     := observe dir generator input 1 want;
-        reject_pairs dir generator buf next end (count + 1)
+// Each compiler build and file comparison consumes arena space until
+// process exit. Keep the generated files, but release the scratch space
+// before the next phase. Discovery reads the selection fixtures.
+let check_phase :=
+  | (phase : idl_phase) (root dir compiler lower : bytes) : u32 -> (
+    let label := match phase with
+      | declarations -> "Web IDL declarations"
+      | selections   -> "Web IDL explicit selections"
+      | discovery    -> "Web IDL live bindings";
+    let pid := checked (host_fork 0) label;
+    match pid with
+      | 0 -> (
+        let _ := run_idl_phase phase root dir compiler lower;
+        process_exit 0
       )
-
-let pad_spaces :=
-  | (buf : bytes) (at : u32) : bytes -> match at = size buf with
-    | true  -> buf
-    | false -> (
-      let _ := put (buf, at, 32);
-      pad_spaces buf (at + 1)
-    )
-
-let boundaries :=
-  | (dir generator ui : bytes) -> (
-    let input  := alloc 16384;
-    let n      := checked (read_file (fixture "ui.webidl") input) "ui.webidl";
-    let full   := pad_spaces input n;
-    let path   := append_bytes dir "full.webidl";
-    let output := append_bytes dir "full.lyr";
-    let _      := save path full;
-    let _      := run dir generator path output 0;
-    let _      := identical ui output;
-    let large  := append_bytes full " ";
-    let limit  := "IDL@16384: input exceeds 16384 bytes\n";
-    let _      := observe dir generator large 1 limit;
-    let _      := observe dir generator ""    1 "IDL@0: expected interface\n";
-    let nul    := "interface Node {};\x00";
-    observe dir generator nul 1 "IDL@18: invalid source byte\n"
+      | _ -> expect_exit pid 0 label
   )
-
-let reject_consumer :=
-  | (dir compiler ui name diagnostic : bytes) -> (
-    let unit := append_bytes dir name;
-    let host := fixture "host.lyr";
-    let _    := join (alloc 4096) unit ui host (fixture name);
-    observe_file dir compiler unit 1 diagnostic
-  )
-
-let consumers :=
-  | (dir compiler lower ui plain : bytes) -> (
-    let source := append_bytes dir "app.lyr";
-    let host   := fixture "host.lyr";
-    let _      := join (alloc 4096) source ui host (fixture "app.lyr");
-    let app    := build_filter dir compiler lower source "ui";
-    let _      := observe dir app "" 0 "MENTBU\n";
-    let _      := join (alloc 4096) source plain "" (fixture "plain_app.lyr");
-    let simple := build_filter dir compiler lower source "plain";
-    let _      := observe dir simple "" 0 "tC!\n";
-    let _      := reject_consumer dir compiler ui "wrong_receiver.lyr" "E11@3449\n";
-    let _      := reject_consumer dir compiler ui "unhandled_null.lyr" "E11@3516\n";
-    let _      := reject_consumer dir compiler ui "bare_string.lyr"    "E11@3463\n";
-    reject_consumer dir compiler ui "readonly.lyr" "E19@3410\n"
-  )
-
-let check_declarations :=
-  | (dir compiler lower : bytes) -> (
-    let generator := append_bytes dir "idl";
-    let ui        := generate dir generator "ui.webidl";
-    let _         := identical (fixture "ui.expected.lyr") ui;
-    let _         := identical ui (generate dir generator "reordered.webidl");
-    let plain     := generate dir generator "plain.webidl";
-    let _         := consumers dir compiler lower ui plain;
-    let _         := boundaries dir generator ui;
-    let cases     := fixture "rejections.txt";
-    let buf       := alloc 8192;
-    let end       := checked (read_file cases buf) cases;
-    reject_pairs dir generator buf 0 end 0
-  )
-
-let idl_phase := (
-  | declarations
-  | selections
-  | discovery
-)
 
 let run_idl_phase :=
   | (phase : idl_phase) (root dir compiler lower : bytes) : u32 -> match phase with
@@ -150,33 +77,107 @@ let run_idl_phase :=
       project_live dir compiler lower
     )
 
-// Each compiler build and file comparison consumes arena space until
-// process exit. Keep the generated files, but release the scratch space
-// before the next phase. Discovery reads the selection fixtures.
-let check_phase :=
-  | (phase : idl_phase) (root dir compiler lower : bytes) -> (
-    let label := match phase with
-      | declarations -> "Web IDL declarations"
-      | selections   -> "Web IDL explicit selections"
-      | discovery    -> "Web IDL live bindings";
-    let pid := checked (host_fork 0) label;
-    match pid with
-      | 0 -> (
-        let _ := run_idl_phase phase root dir compiler lower;
-        process_exit 0
-      )
-      | _ -> expect_exit pid 0 label
+let check_declarations :=
+  | (dir compiler lower : bytes) : u32 -> (
+    let generator := append_bytes dir "idl";
+    let ui        := generate dir generator "ui.webidl";
+    let _         := identical (fixture "ui.expected.lyr") ui;
+    let _         := identical ui (generate dir generator "reordered.webidl");
+    let plain     := generate dir generator "plain.webidl";
+    let _         := consumers dir compiler lower ui plain;
+    let _         := boundaries dir generator ui;
+    let cases     := fixture "rejections.txt";
+    let buf       := alloc 8192;
+    let end       := checked (read_file cases buf) cases;
+    reject_pairs dir generator buf 0 end 0
   )
 
-let main :=
-  | (_ : u32) -> (
-    let _        := select_output 2;
-    let root     := append_bytes (path_arg 2) "/";
-    let dir      := append_bytes root "web-idl-";
-    let compiler := append_bytes root "c3";
-    let lower    := append_bytes root "lower3";
-    let _        := build_generator dir compiler lower;
-    let _        := check_phase declarations root dir compiler lower;
-    let _        := check_phase selections   root dir compiler lower;
-    check_phase discovery root dir compiler lower
+let generate :=
+  | (dir generator name : bytes) : bytes -> (
+    let input  := fixture name;
+    let output := append_bytes dir (append_bytes name ".lyr");
+    let _      := run dir generator input output 0;
+    output
   )
+
+let fixture :=
+  | (name : bytes) : bytes -> append_bytes "tests/compiler/web/idl/" name
+
+let consumers :=
+  | (dir compiler lower ui plain : bytes) : u32 -> (
+    let source := append_bytes dir "app.lyr";
+    let host   := fixture "host.lyr";
+    let _      := join (alloc 4096) source ui host (fixture "app.lyr");
+    let app    := build_filter dir compiler lower source "ui";
+    let _      := observe dir app "" 0 "MENTBU\n";
+    let _      := join (alloc 4096) source plain "" (fixture "plain_app.lyr");
+    let simple := build_filter dir compiler lower source "plain";
+    let _      := observe dir simple "" 0 "tC!\n";
+    let _      := reject_consumer dir compiler ui "wrong_receiver.lyr" "E11@3449\n";
+    let _      := reject_consumer dir compiler ui "unhandled_null.lyr" "E11@3516\n";
+    let _      := reject_consumer dir compiler ui "bare_string.lyr"    "E11@3463\n";
+    reject_consumer dir compiler ui "readonly.lyr" "E19@3410\n"
+  )
+
+let reject_consumer :=
+  | (dir compiler ui name diagnostic : bytes) : u32 -> (
+    let unit := append_bytes dir name;
+    let host := fixture "host.lyr";
+    let _    := join (alloc 4096) unit ui host (fixture name);
+    observe_file dir compiler unit 1 diagnostic
+  )
+
+let boundaries :=
+  | (dir generator ui : bytes) : u32 -> (
+    let input  := alloc 16384;
+    let n      := checked (read_file (fixture "ui.webidl") input) "ui.webidl";
+    let full   := pad_spaces input n;
+    let path   := append_bytes dir "full.webidl";
+    let output := append_bytes dir "full.lyr";
+    let _      := save path full;
+    let _      := run dir generator path output 0;
+    let _      := identical ui output;
+    let large  := append_bytes full " ";
+    let limit  := "IDL@16384: input exceeds 16384 bytes\n";
+    let _      := observe dir generator large 1 limit;
+    let _      := observe dir generator ""    1 "IDL@0: expected interface\n";
+    let nul    := "interface Node {};\x00";
+    observe dir generator nul 1 "IDL@18: invalid source byte\n"
+  )
+
+let pad_spaces :=
+  | (buf : bytes) (at : u32) : bytes -> match at = size buf with
+    | true  -> buf
+    | false -> (
+      let _ := put (buf, at, 32);
+      pad_spaces buf (at + 1)
+    )
+
+let reject_pairs :=
+  | (dir generator buf : bytes) (at end count : u32) : u32 ->
+    match at = end with
+      | true  -> require (count = 49) "Web IDL rejection count"
+      | false -> (
+        let stop  := end_line buf at end;
+        let start := stop + 1;
+        let next  := end_line buf start end + 1;
+        let input := copy_field buf (alloc (stop - at))    at    0;
+        let want  := copy_field buf (alloc (next - start)) start 0;
+        let _     := observe dir generator input 1 want;
+        reject_pairs dir generator buf next end (count + 1)
+      )
+
+// Each odd line is an input without LF. Keep the LF on its diagnostic.
+let end_line :=
+  | (buf : bytes) (i end : u32) : u32 -> match true with
+    | _ when i = end           -> fail "truncated Web IDL test pair"
+    | _ when get (buf, i) = 10 -> i
+    | _                        -> end_line buf (i + 1) end
+
+let copy_field :=
+  | (buf dst : bytes) (start i : u32) : bytes -> match i = size dst with
+    | true  -> dst
+    | false -> (
+      let _ := put (dst, i, get (buf, start + i));
+      copy_field buf dst start (i + 1)
+    )

@@ -1,56 +1,9 @@
 // Place real C0 rejections with the native locator built from the page's
 // B0 image. Each expected place is counted by hand from its program, and
 // the lyren check renderer must report the same line, column and offset.
-let quad :=
-  | (n : u32) -> (
-    let le := alloc 4;
-    let _  := put (le, 0, n % 256);
-    let _  := put (le, 1, n / 256   % 256);
-    let _  := put (le, 2, n / 65536 % 256);
-    let _  := put (le, 3, n / 16777216);
-    le
-  )
-
-let concat :=
-  | (a b c : bytes) -> append_bytes a (append_bytes b c)
-
-let renderer_packet :=
-  | (data : bytes) -> append_bytes (quad (size data)) data
-
-// JSON mode, then the path, source and diagnostic packets.
-let renderer_request :=
-  | (program reply : bytes) -> (
-    let path   := renderer_packet "case.lyr";
-    let source := renderer_packet program;
-    concat "J" path (append_bytes source (renderer_packet reply))
-  )
 
 // The native tools that read the same programs.
 let case_tools := new (bytes, bytes, bytes)
-
-let expected_reply :=
-  | (dir compiler program : bytes) (status : u32) (reply : bytes) -> (
-    let source := scratch_file dir "playground-case.lyr";
-    let output := scratch_file dir "playground-reply";
-    let _      := save source program;
-    let _      := run dir compiler source output status;
-    expect compiler output reply
-  )
-
-let place_case :=
-  | (dir : bytes) (tools : case_tools) (program reply : bytes)
-    (code place range message : bytes) -> (
-    let case_tools (compiler, locator, renderer) := tools;
-    let _        := expected_reply dir compiler program 1 reply;
-    let opening  := concat "{\"code\":\"E" code "\",";
-    let located  := concat opening place (concat ",\"start\":" range "}\n");
-    let _        := observe dir locator (append_bytes reply program) 0 located;
-    let severity := concat "{\"severity\":\"error\",\"code\":\"E" code "\",";
-    let header   := append_bytes severity "\"path\":\"case.lyr\",";
-    let text     := concat ",\"message\":\"" message "\"}\n";
-    let rendered := concat header place text;
-    observe dir renderer (renderer_request program reply) 0 rendered
-  )
 
 let place_cases :=
   | (dir : bytes) (tools : case_tools) -> (
@@ -76,6 +29,54 @@ let place_cases :=
     place_case dir tools astral "E2@3\n" "2" pair "3,\"end\":5" "Invalid source byte"
   )
 
+let place_case :=
+  | (dir : bytes) (tools : case_tools) (program reply : bytes)
+    (code place range message : bytes) : u32 -> (
+    let case_tools (compiler, locator, renderer) := tools;
+    let _        := expected_reply dir compiler program 1 reply;
+    let opening  := concat "{\"code\":\"E" code "\",";
+    let located  := concat opening place (concat ",\"start\":" range "}\n");
+    let _        := observe dir locator (append_bytes reply program) 0 located;
+    let severity := concat "{\"severity\":\"error\",\"code\":\"E" code "\",";
+    let header   := append_bytes severity "\"path\":\"case.lyr\",";
+    let text     := concat ",\"message\":\"" message "\"}\n";
+    let rendered := concat header place text;
+    observe dir renderer (renderer_request program reply) 0 rendered
+  )
+
+let expected_reply :=
+  | (dir compiler program : bytes) (status : u32) (reply : bytes) : u32 -> (
+    let source := scratch_file dir "playground-case.lyr";
+    let output := scratch_file dir "playground-reply";
+    let _      := save source program;
+    let _      := run dir compiler source output status;
+    expect compiler output reply
+  )
+
+let concat :=
+  | (a b c : bytes) : bytes -> append_bytes a (append_bytes b c)
+
+// JSON mode, then the path, source and diagnostic packets.
+let renderer_request :=
+  | (program reply : bytes) : bytes -> (
+    let path   := renderer_packet "case.lyr";
+    let source := renderer_packet program;
+    concat "J" path (append_bytes source (renderer_packet reply))
+  )
+
+let renderer_packet :=
+  | (data : bytes) : bytes -> append_bytes (quad (size data)) data
+
+let quad :=
+  | (n : u32) : bytes -> (
+    let le := alloc 4;
+    let _  := put (le, 0, n % 256);
+    let _  := put (le, 1, n / 256   % 256);
+    let _  := put (le, 2, n / 65536 % 256);
+    let _  := put (le, 3, n / 16777216);
+    le
+  )
+
 // Run needs main. Check takes E22 alone for a valid fragment, so C0 must
 // report every other error first.
 let entry_cases :=
@@ -91,21 +92,6 @@ let entry_cases :=
     place_case dir tools "" "E10@0\n" "10" start "0,\"end\":0" "Unexpected token"
   )
 
-// The source lint names a line and a byte column. The locator places the
-// warning where the lyren renderer does, after CR LF as well. The page module
-// and the native lint come from the same B0 image.
-let warning_case :=
-  | (dir : bytes) (tools : case_tools) (linter program place range : bytes) -> (
-    let case_tools (_, locator, renderer) := tools;
-    let reply    := "L4@2:1\n";
-    let _        := expected_reply dir linter program 0 reply;
-    let located  := concat "{\"code\":\"L4\"," place (concat ",\"start\":" range "}\n");
-    let _        := observe dir locator (append_bytes reply program) 0 located;
-    let severity := "{\"severity\":\"warning\",\"code\":\"L4\",\"path\":\"case.lyr\",";
-    let rendered := concat severity place ",\"message\":\"Missing blank line\"}\n";
-    observe dir renderer (renderer_request program reply) 0 rendered
-  )
-
 // A line or column of zero and a line past the end are not places.
 let warning_cases :=
   | (dir : bytes) (tools : case_tools) (linter : bytes) -> (
@@ -119,6 +105,21 @@ let warning_cases :=
     let _          := observe dir locator (append_bytes "L4@0:1\n" program) 1 "";
     let _          := observe dir locator (append_bytes "L4@2:0\n" program) 1 "";
     observe dir locator (append_bytes "L4@9:1\n" program) 1 ""
+  )
+
+// The source lint names a line and a byte column. The locator places the
+// warning where the lyren renderer does, after CR LF as well. The page module
+// and the native lint come from the same B0 image.
+let warning_case :=
+  | (dir : bytes) (tools : case_tools) (linter program place range : bytes) : u32 -> (
+    let case_tools (_, locator, renderer) := tools;
+    let reply    := "L4@2:1\n";
+    let _        := expected_reply dir linter program 0 reply;
+    let located  := concat "{\"code\":\"L4\"," place (concat ",\"start\":" range "}\n");
+    let _        := observe dir locator (append_bytes reply program) 0 located;
+    let severity := "{\"severity\":\"warning\",\"code\":\"L4\",\"path\":\"case.lyr\",";
+    let rendered := concat severity place ",\"message\":\"Missing blank line\"}\n";
+    observe dir renderer (renderer_request program reply) 0 rendered
   )
 
 // The rejected example. C0 names total, at offset 215, and the locator selects

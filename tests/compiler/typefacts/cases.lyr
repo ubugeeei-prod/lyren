@@ -1,3 +1,6 @@
+let case_count :=
+  | (_ : u32) : u32 -> 38
+
 // Each success fixes the full sequence of offset, spelling and type rows.
 // Each failure permits only its single diagnostic, even after a valid prefix.
 let expectation := (
@@ -5,8 +8,76 @@ let expectation := (
   | rejection bytes
 )
 
-let join :=
-  | (a b c : bytes) : bytes -> append_bytes (append_bytes a b) c
+let fixture :=
+  | (id : u32) : (bytes, expectation) -> match id with
+    | 1  -> product_locals 0
+    | 2  -> variants 0
+    | 3  -> inferred_clauses 0
+    | 4  -> wrapper_alias 0
+    | 5  -> bad_tail "("       "E10@67\n"
+    | 6  -> bad_tail "unknown" "E19@66\n"
+    | 7  -> bad_tail "true"    "E11@70\n"
+    | 8  -> bad_tail "(let item := 1;" "E10@81\n"
+    | 9  -> distinct_scopes 0
+    | 10 -> escaped_offsets 0
+    | 11 -> forward_call 0
+    | 12 -> flat_product 0
+    | 13 -> partial_call 0
+    | 14 -> (aliases 0, facts (alloc 0))
+    | 15 -> (
+      let rows := "65512\tend\tu32 -> u32\n65522\tx\tu32\n65534\tx\tu32\n";
+      (at_limit 65535 "x", facts rows)
+    )
+    | 16 -> (
+      let extra := append_bytes (at_limit 65535 "x") "\n";
+      let rows  := "65512\tend\tu32 -> u32\n65522\tx\tu32\n65534\tx\tu32\n";
+      (extra, facts rows)
+    )
+    | 17 -> (alloc 0, rejection "E10@0\n")
+    | 18 -> bad_tail (alloc 0) "E21@66\n"
+    | 19 -> bad_tail "4294967296"  "E4@75\n"
+    | 20 -> bad_tail "bytes \"abc" "E7@76\n"
+    | 21 -> bad_tail "0\x00"       "E2@67\n"
+    | 22 -> bad_tail "(let n := 1; n + false)" "E11@88\n"
+    | 23 -> (
+      let source := append_bytes
+        "let before := | (b : bool) -> after b\n"
+        "let after := | (b : bool) -> b";
+      (source, rejection "E28@36\n")
+    )
+    | 24 -> bad_partial "f true)" "E11@83\n"
+    | 25 -> bad_partial "f)"      "E21@79\n"
+    | 26 -> bad_partial "f 2 3)"  "E10@81\n"
+    | 27 -> bad_partial "let f := add 2; f 3)" "E17@83\n"
+    // No rows from either side of a broken declaration.
+    | 28 -> (
+      let broken := "\n\nlet broken := | (arg : u32) -> arg + true\n";
+      let later  := "let later := | (v : u32) -> v";
+      (join (inferred_source 0) broken later, rejection "E11@168\n")
+    )
+    | 29 -> (at_limit 65535 "y", rejection "E19@65534\n")
+    // Positive control for the same prefix as 5-8 and 18-22.
+    | 30 -> (
+      let rows := append_bytes
+        "4\tgood\tu32 -> u32\n27\tx\tu32\n"
+        "32\tx\tu32\n39\tbad\tu32 -> u32\n";
+      (with_tail "0", facts rows)
+    )
+    | 31 -> (
+      let rows := "122856\tend\tu32 -> u32\n122866\tx\tu32\n122878\tx\tu32\n";
+      (at_limit 122879 "x", facts rows)
+    )
+    | 32 -> (at_limit 122879 "y", rejection "E19@122878\n")
+    | 33 -> (
+      let extra := append_bytes (at_limit 122879 "x") "\n";
+      (extra, rejection "E1@122879\n")
+    )
+    | 34 -> labeled_products 0
+    | 35 -> computed_values 0
+    | 36 -> lists 0
+    | 37 -> units 0
+    | 38 -> modules 0
+    | _  -> (alloc (write 256), facts (alloc 0))
 
 let product_locals :=
   | (_ : u32) : (bytes, expectation) -> (
@@ -32,6 +103,9 @@ let product_locals :=
     (append_bytes bindings body, facts (join first nested last))
   )
 
+let join :=
+  | (a b c : bytes) : bytes -> append_bytes (append_bytes a b) c
+
 let variants :=
   | (_ : u32) : (bytes, expectation) -> (
     let choice := "let choice := (\n  | empty\n  | some (u32, bool)\n)\n\n";
@@ -51,12 +125,6 @@ let variants :=
     (join choice make apply, facts (append_bytes constructors arms))
   )
 
-let inferred_source :=
-  | (_ : u32) : bytes -> join
-    "let twice :=\n  | (seed : u32) -> seed + seed\n\n"
-    "let even :=\n  | (arg : u32) -> (\n"
-    "    let count := twice arg;\n    count = 0\n  )"
-
 let inferred_clauses :=
   | (_ : u32) : (bytes, expectation) -> (
     let rows := join
@@ -64,6 +132,123 @@ let inferred_clauses :=
       "50\teven\tu32 -> bool\n63\targ\tu32\n87\tcount\tu32\n"
       "96\ttwice\tu32 -> u32\n102\targ\tu32\n111\tcount\tu32\n";
     (inferred_source 0, facts rows)
+  )
+
+let inferred_source :=
+  | (_ : u32) : bytes -> join
+    "let twice :=\n  | (seed : u32) -> seed + seed\n\n"
+    "let even :=\n  | (arg : u32) -> (\n"
+    "    let count := twice arg;\n    count = 0\n  )"
+
+let wrapper_alias :=
+  | (_ : u32) : (bytes, expectation) -> (
+    let identity := "\nlet identity := | (input : uid) -> input";
+    let rows     := append_bytes
+      "46\tidentity\tuser_id -> user_id\n"
+      "61\tinput\tuser_id\n77\tinput\tuser_id\n";
+    (append_bytes (aliases 0) identity, facts rows)
+  )
+
+let aliases :=
+  | (_ : u32) : bytes -> "let user_id := new u32\nlet uid := user_id"
+
+let bad_tail :=
+  | (tail error : bytes) : (bytes, expectation) ->
+    (with_tail tail, rejection error)
+
+let with_tail :=
+  | (tail : bytes) : bytes -> (
+    let good := "let good : u32 -> u32 := | x -> x\n\n";
+    let bad  := "let bad : u32 -> u32 := | _ -> ";
+    join good bad tail
+  )
+
+// The same interned name has a different type in the next scope.
+let distinct_scopes :=
+  | (_ : u32) : (bytes, expectation) -> (
+    let source := append_bytes
+      "let one := | (same : u32) -> same\n"
+      "let two := | (same : bytes) -> size same";
+    let rows := append_bytes
+      "4\tone\tu32 -> u32\n14\tsame\tu32\n29\tsame\tu32\n"
+      "38\ttwo\tbytes -> u32\n48\tsame\tbytes\n70\tsame\tbytes\n";
+    (source, facts rows)
+  )
+
+// Count CRLF and the encoded escapes. Ignore names in comments and literals.
+let escaped_offsets :=
+  | (_ : u32) : (bytes, expectation) -> (
+    let source := join
+      "// word wordy\r\nlet wordy := | (word : bytes) -> (\r\n"
+      "\tlet n := size (bytes \"word\\x00\\t\");\r\n"
+      "\tn + (size word)\r\n)";
+    let rows := append_bytes
+      "19\twordy\tbytes -> u32\n31\tword\tbytes\n"
+      "56\tn\tu32\n90\tn\tu32\n100\tword\tbytes\n";
+    (source, facts rows)
+  )
+
+let forward_call :=
+  | (_ : u32) : (bytes, expectation) -> (
+    let source := append_bytes
+      "let before : bool -> bool := | b -> after b\n"
+      "let after : bool -> bool := | b -> b";
+    let rows := join
+      "4\tbefore\tbool -> bool\n31\tb\tbool\n"
+      "36\tafter\tbool -> bool\n42\tb\tbool\n"
+      "48\tafter\tbool -> bool\n74\tb\tbool\n79\tb\tbool\n";
+    (source, facts rows)
+  )
+
+let flat_product :=
+  | (_ : u32) : (bytes, expectation) -> (
+    let source := "let triples := | (n : u32) -> (n, true, bytes \"z\")";
+    let rows   := append_bytes
+      "4\ttriples\tu32 -> (u32, (bool, bytes))\n"
+      "18\tn\tu32\n31\tn\tu32\n";
+    (source, facts rows)
+  )
+
+// A local prefix retains only the remaining inputs, including the product.
+let partial_call :=
+  | (_ : u32) : (bytes, expectation) -> (
+    let source := append_bytes
+      "let pick := | (x y : u32) (ok : bool, z : u32) -> x\n"
+      "let use := | (_ : u32) -> (let f := pick 1; f 2 (true, 3))";
+    let pick := join
+      "4\tpick\tu32 -> u32 -> (bool, u32) -> u32\n"
+      "15\tx\tu32\n17\ty\tu32\n27\tok\tbool\n38\tz\tu32\n"
+      "50\tx\tu32\n56\tuse\tu32 -> u32\n";
+    let prefix := join
+      "83\tf\tu32 -> (bool, u32) -> u32\n"
+      "88\tpick\tu32 -> u32 -> (bool, u32) -> u32\n"
+      "96\tf\tu32 -> (bool, u32) -> u32\n";
+    (source, facts (append_bytes pick prefix))
+  )
+
+// Exercise both the original 64 KiB window and the expanded C0 window.
+let at_limit :=
+  | (limit : u32) (name : bytes) : bytes -> (
+    let suffix := append_bytes "let end := | (x : u32) -> " name;
+    let start  := limit - size suffix;
+    let source := spaces (alloc limit) start;
+    let end    := copy_into source start suffix 0;
+    source
+  )
+
+let spaces :=
+  | (b : bytes) (n : u32) : bytes -> match n with
+    | 0 -> b
+    | _ -> (
+      let saved := put (b, n - 1, 32);
+      spaces b (n - 1)
+    )
+
+let bad_partial :=
+  | (body error : bytes) : (bytes, expectation) -> (
+    let add := "let add := | (x y : u32) -> x + y\n";
+    let use := "let use := | (_ : u32) -> (let f := add 1; ";
+    (join add use body, rejection error)
   )
 
 let labeled_products :=
@@ -151,188 +336,3 @@ let modules :=
       "192\tone\tu32 -> u32\n196\tn\tu32\n";
     (append_bytes closed both, facts rows)
   )
-
-let aliases :=
-  | (_ : u32) : bytes -> "let user_id := new u32\nlet uid := user_id"
-
-let wrapper_alias :=
-  | (_ : u32) : (bytes, expectation) -> (
-    let identity := "\nlet identity := | (input : uid) -> input";
-    let rows     := append_bytes
-      "46\tidentity\tuser_id -> user_id\n"
-      "61\tinput\tuser_id\n77\tinput\tuser_id\n";
-    (append_bytes (aliases 0) identity, facts rows)
-  )
-
-let with_tail :=
-  | (tail : bytes) : bytes -> (
-    let good := "let good : u32 -> u32 := | x -> x\n\n";
-    let bad  := "let bad : u32 -> u32 := | _ -> ";
-    join good bad tail
-  )
-
-let bad_tail :=
-  | (tail error : bytes) : (bytes, expectation) ->
-    (with_tail tail, rejection error)
-
-// The same interned name has a different type in the next scope.
-let distinct_scopes :=
-  | (_ : u32) : (bytes, expectation) -> (
-    let source := append_bytes
-      "let one := | (same : u32) -> same\n"
-      "let two := | (same : bytes) -> size same";
-    let rows := append_bytes
-      "4\tone\tu32 -> u32\n14\tsame\tu32\n29\tsame\tu32\n"
-      "38\ttwo\tbytes -> u32\n48\tsame\tbytes\n70\tsame\tbytes\n";
-    (source, facts rows)
-  )
-
-// Count CRLF and the encoded escapes. Ignore names in comments and literals.
-let escaped_offsets :=
-  | (_ : u32) : (bytes, expectation) -> (
-    let source := join
-      "// word wordy\r\nlet wordy := | (word : bytes) -> (\r\n"
-      "\tlet n := size (bytes \"word\\x00\\t\");\r\n"
-      "\tn + (size word)\r\n)";
-    let rows := append_bytes
-      "19\twordy\tbytes -> u32\n31\tword\tbytes\n"
-      "56\tn\tu32\n90\tn\tu32\n100\tword\tbytes\n";
-    (source, facts rows)
-  )
-
-let forward_call :=
-  | (_ : u32) : (bytes, expectation) -> (
-    let source := append_bytes
-      "let before : bool -> bool := | b -> after b\n"
-      "let after : bool -> bool := | b -> b";
-    let rows := join
-      "4\tbefore\tbool -> bool\n31\tb\tbool\n"
-      "36\tafter\tbool -> bool\n42\tb\tbool\n"
-      "48\tafter\tbool -> bool\n74\tb\tbool\n79\tb\tbool\n";
-    (source, facts rows)
-  )
-
-let flat_product :=
-  | (_ : u32) : (bytes, expectation) -> (
-    let source := "let triples := | (n : u32) -> (n, true, bytes \"z\")";
-    let rows   := append_bytes
-      "4\ttriples\tu32 -> (u32, (bool, bytes))\n"
-      "18\tn\tu32\n31\tn\tu32\n";
-    (source, facts rows)
-  )
-
-// A local prefix retains only the remaining inputs, including the product.
-let partial_call :=
-  | (_ : u32) : (bytes, expectation) -> (
-    let source := append_bytes
-      "let pick := | (x y : u32) (ok : bool, z : u32) -> x\n"
-      "let use := | (_ : u32) -> (let f := pick 1; f 2 (true, 3))";
-    let pick := join
-      "4\tpick\tu32 -> u32 -> (bool, u32) -> u32\n"
-      "15\tx\tu32\n17\ty\tu32\n27\tok\tbool\n38\tz\tu32\n"
-      "50\tx\tu32\n56\tuse\tu32 -> u32\n";
-    let prefix := join
-      "83\tf\tu32 -> (bool, u32) -> u32\n"
-      "88\tpick\tu32 -> u32 -> (bool, u32) -> u32\n"
-      "96\tf\tu32 -> (bool, u32) -> u32\n";
-    (source, facts (append_bytes pick prefix))
-  )
-
-let bad_partial :=
-  | (body error : bytes) : (bytes, expectation) -> (
-    let add := "let add := | (x y : u32) -> x + y\n";
-    let use := "let use := | (_ : u32) -> (let f := add 1; ";
-    (join add use body, rejection error)
-  )
-
-let spaces :=
-  | (b : bytes) (n : u32) : bytes -> match n with
-    | 0 -> b
-    | _ -> (
-      let saved := put (b, n - 1, 32);
-      spaces b (n - 1)
-    )
-
-// Exercise both the original 64 KiB window and the expanded C0 window.
-let at_limit :=
-  | (limit : u32) (name : bytes) : bytes -> (
-    let suffix := append_bytes "let end := | (x : u32) -> " name;
-    let start  := limit - size suffix;
-    let source := spaces (alloc limit) start;
-    let end    := copy_into source start suffix 0;
-    source
-  )
-
-let case_count :=
-  | (_ : u32) : u32 -> 38
-
-let fixture :=
-  | (id : u32) : (bytes, expectation) -> match id with
-    | 1  -> product_locals 0
-    | 2  -> variants 0
-    | 3  -> inferred_clauses 0
-    | 4  -> wrapper_alias 0
-    | 5  -> bad_tail "("       "E10@67\n"
-    | 6  -> bad_tail "unknown" "E19@66\n"
-    | 7  -> bad_tail "true"    "E11@70\n"
-    | 8  -> bad_tail "(let item := 1;" "E10@81\n"
-    | 9  -> distinct_scopes 0
-    | 10 -> escaped_offsets 0
-    | 11 -> forward_call 0
-    | 12 -> flat_product 0
-    | 13 -> partial_call 0
-    | 14 -> (aliases 0, facts (alloc 0))
-    | 15 -> (
-      let rows := "65512\tend\tu32 -> u32\n65522\tx\tu32\n65534\tx\tu32\n";
-      (at_limit 65535 "x", facts rows)
-    )
-    | 16 -> (
-      let extra := append_bytes (at_limit 65535 "x") "\n";
-      let rows  := "65512\tend\tu32 -> u32\n65522\tx\tu32\n65534\tx\tu32\n";
-      (extra, facts rows)
-    )
-    | 17 -> (alloc 0, rejection "E10@0\n")
-    | 18 -> bad_tail (alloc 0) "E21@66\n"
-    | 19 -> bad_tail "4294967296"  "E4@75\n"
-    | 20 -> bad_tail "bytes \"abc" "E7@76\n"
-    | 21 -> bad_tail "0\x00"       "E2@67\n"
-    | 22 -> bad_tail "(let n := 1; n + false)" "E11@88\n"
-    | 23 -> (
-      let source := append_bytes
-        "let before := | (b : bool) -> after b\n"
-        "let after := | (b : bool) -> b";
-      (source, rejection "E28@36\n")
-    )
-    | 24 -> bad_partial "f true)" "E11@83\n"
-    | 25 -> bad_partial "f)"      "E21@79\n"
-    | 26 -> bad_partial "f 2 3)"  "E10@81\n"
-    | 27 -> bad_partial "let f := add 2; f 3)" "E17@83\n"
-    // No rows from either side of a broken declaration.
-    | 28 -> (
-      let broken := "\n\nlet broken := | (arg : u32) -> arg + true\n";
-      let later  := "let later := | (v : u32) -> v";
-      (join (inferred_source 0) broken later, rejection "E11@168\n")
-    )
-    | 29 -> (at_limit 65535 "y", rejection "E19@65534\n")
-    // Positive control for the same prefix as 5-8 and 18-22.
-    | 30 -> (
-      let rows := append_bytes
-        "4\tgood\tu32 -> u32\n27\tx\tu32\n"
-        "32\tx\tu32\n39\tbad\tu32 -> u32\n";
-      (with_tail "0", facts rows)
-    )
-    | 31 -> (
-      let rows := "122856\tend\tu32 -> u32\n122866\tx\tu32\n122878\tx\tu32\n";
-      (at_limit 122879 "x", facts rows)
-    )
-    | 32 -> (at_limit 122879 "y", rejection "E19@122878\n")
-    | 33 -> (
-      let extra := append_bytes (at_limit 122879 "x") "\n";
-      (extra, rejection "E1@122879\n")
-    )
-    | 34 -> labeled_products 0
-    | 35 -> computed_values 0
-    | 36 -> lists 0
-    | 37 -> units 0
-    | 38 -> modules 0
-    | _  -> (alloc (write 256), facts (alloc 0))

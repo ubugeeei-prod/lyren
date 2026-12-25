@@ -1,27 +1,19 @@
 // The share codec as the page runs it, built from the same B0 image.
 // Fragments use URL-safe base64 without padding. Every refusal exits 1
 // without output, so the page keeps the editor as it is.
-let encode_request :=
-  | (program input : bytes) ->
-    concat "E" (quad (size program)) (append_bytes program input)
 
-let decoded_reply :=
-  | (program input : bytes) -> concat (quad (size program)) program input
-
-// Write three parts without joining them in memory.
-let save_parts :=
-  | (path first second third : bytes) -> (
-    let fd := checked (open_file path 577 384) path;
-    let _  := write_part fd first  0 (size first);
-    let _  := write_part fd second 0 (size second);
-    let _  := write_part fd third  0 (size third);
-    checked (host_close fd) path
+let check_share :=
+  | (dir codec chunk : bytes) -> (
+    let _ := check_encoding dir codec;
+    let _ := check_decoding dir codec;
+    let _ := round_trips dir codec chunk 0;
+    check_share_limits dir codec chunk
   )
 
 // The digits 62 and 63 are - and _. A program longer than its declared
 // length, a length over the limit and text that is not UTF-8 all fail.
 let check_encoding :=
-  | (dir codec : bytes) -> (
+  | (dir codec : bytes) : u32 -> (
     let _        := observe dir codec (encode_request "abc" "") 0 "program=YWJj&input=";
     let _        := observe dir codec (encode_request "f" "o") 0 "program=Zg&input=bw";
     let url_safe := "program=fn5-Pz8_&input=";
@@ -32,11 +24,15 @@ let check_encoding :=
     observe dir codec (encode_request "a" "\xff") 1 ""
   )
 
+let encode_request :=
+  | (program input : bytes) : bytes ->
+    concat "E" (quad (size program)) (append_bytes program input)
+
 // A key out of place, a digit outside the URL-safe alphabet, a length
 // that leaves one digit, nonzero spare bits, a part that is not UTF-8,
 // a missing input part and a separator inside the input all fail.
 let check_decoding :=
-  | (dir codec : bytes) -> (
+  | (dir codec : bytes) : u32 -> (
     let _    := observe dir codec "Dprogram=YWJj&input=" 0 (decoded_reply "abc" "");
     let both := decoded_reply "~~~???" "f";
     let _    := observe dir codec "Dprogram=fn5-Pz8_&input=Zg" 0 both;
@@ -51,16 +47,8 @@ let check_decoding :=
     observe dir codec "Dprogram=YWJj&input=YQ&x" 1 ""
   )
 
-// The decode request is D and the fragment file, streamed.
-let decode_file :=
-  | (path fragment chunk : bytes) -> (
-    let fd     := checked (open_file path 577 384) path;
-    let _      := write_part fd "D" 0 1;
-    let source := checked (open_file fragment 0 0) fragment;
-    let _      := copy_stream source fd chunk;
-    let _      := checked (host_close source) fragment;
-    checked (host_close fd) path
-  )
+let decoded_reply :=
+  | (program input : bytes) : bytes -> concat (quad (size program)) program input
 
 // Each example and its input come back unchanged. The request and the
 // fragment stay in files, so the arena keeps one program and the reply
@@ -81,12 +69,33 @@ let round_trips :=
       round_trips dir codec chunk (i + 1)
     )
 
+// Write three parts without joining them in memory.
+let save_parts :=
+  | (path first second third : bytes) : u32 -> (
+    let fd := checked (open_file path 577 384) path;
+    let _  := write_part fd first  0 (size first);
+    let _  := write_part fd second 0 (size second);
+    let _  := write_part fd third  0 (size third);
+    checked (host_close fd) path
+  )
+
+// The decode request is D and the fragment file, streamed.
+let decode_file :=
+  | (path fragment chunk : bytes) : u32 -> (
+    let fd     := checked (open_file path 577 384) path;
+    let _      := write_part fd "D" 0 1;
+    let source := checked (open_file fragment 0 0) fragment;
+    let _      := copy_stream source fd chunk;
+    let _      := checked (host_close source) fragment;
+    checked (host_close fd) path
+  )
+
 // The page's 81,919-byte limit holds in both directions. Such a program takes
 // 109,226 digits. One digit more is refused before decoding. Large data
 // goes through files, and the refused digits reuse the program's buffer,
 // so the suite's arena holds one copy of either.
 let check_share_limits :=
-  | (dir codec chunk : bytes) -> (
+  | (dir codec chunk : bytes) : u32 -> (
     let largest  := fill_with (alloc 81919) "a" 0 81919;
     let request  := scratch_file dir "playground-share-request";
     let fragment := scratch_file dir "playground-fragment";
@@ -108,12 +117,4 @@ let check_share_limits :=
     let _        := write_part fd "&input="   0 7;
     let _        := checked (host_close fd) request;
     observe_file dir codec request 1 ""
-  )
-
-let check_share :=
-  | (dir codec chunk : bytes) -> (
-    let _ := check_encoding dir codec;
-    let _ := check_decoding dir codec;
-    let _ := round_trips dir codec chunk 0;
-    check_share_limits dir codec chunk
   )

@@ -1,39 +1,5 @@
 // The page's examples in menu order, kept apart from the catalog so a
 // change there must be confirmed here. Each runs natively on its input.
-let example_file :=
-  | 0 -> "lyren/playground/examples/uppercase.lyr"
-  | 1 -> "lyren/playground/examples/count.lyr"
-  | 2 -> "lyren/playground/examples/frames.lyr"
-  | 3 -> "lyren/playground/examples/clauses.lyr"
-  | 4 -> "lyren/playground/examples/identifiers.lyr"
-  | 5 -> "lyren/playground/examples/postfix.lyr"
-  | 6 -> "lyren/compiler/examples/tree.lyr"
-  | 7 -> "lyren/compiler/examples/example.lyr"
-  | _ -> "lyren/playground/examples/unknown.lyr"
-
-// The frames input ends with a length that runs past the input: the
-// payload would start at byte 20 but only nine bytes follow. The postfix
-// lines end in a division by zero, a missing operand and a missing
-// operator.
-let example_stdin :=
-  | 0 -> "hello, playground\n"
-  | 1 -> "one two\nthree\n"
-  | 2 -> "5:hello,5:lyren,\n12:cut short,"
-  | 5 -> "3 4 + 2 *\n10 2 - 4 /\n7 0 /\n1 +\n2 3\n"
-  | _ -> ""
-
-let example_stdout :=
-  | 0 -> "HELLO, PLAYGROUND\n"
-  | 1 -> "2 3 14\n"
-  | 2 -> "hello\nlyren\nerror at byte 20: frame past the input\n"
-  | 3 -> "zero\nsome bytes\n"
-  | 4 -> "post 42 by user 7\n"
-  | 5 -> (
-    let values := "14\n2\nerror: division by zero\n";
-    append_bytes values "error: missing operand\nerror: missing operator\n"
-  )
-  | 6 -> "A"
-  | _ -> "A\n"
 
 let example_option :=
   | 0 -> "<option value=\"0\">Uppercase standard input</option>\n"
@@ -45,6 +11,16 @@ let example_option :=
   | 6 -> "<option value=\"6\">Shared subtree</option>\n"
   | 7 -> "<option value=\"7\">Choose a letter</option>\n"
   | _ -> "<option value=\"8\">A rejected program</option>\n"
+
+// The examples share the suite's reusable chunk for reading files.
+let check_examples :=
+  | (dir chunk : bytes) -> (
+    let _ := run_examples dir 0;
+    let _ := frame_edges dir;
+    let _ := reject_mixup dir chunk;
+    let _ := postfix_edges dir chunk;
+    reject_missing_arm dir chunk
+  )
 
 let rejected_example       := 8
 
@@ -60,11 +36,46 @@ let run_examples :=
       run_examples dir (i + 1)
     )
 
+let example_file : u32 -> bytes :=
+  | 0 -> "lyren/playground/examples/uppercase.lyr"
+  | 1 -> "lyren/playground/examples/count.lyr"
+  | 2 -> "lyren/playground/examples/frames.lyr"
+  | 3 -> "lyren/playground/examples/clauses.lyr"
+  | 4 -> "lyren/playground/examples/identifiers.lyr"
+  | 5 -> "lyren/playground/examples/postfix.lyr"
+  | 6 -> "lyren/compiler/examples/tree.lyr"
+  | 7 -> "lyren/compiler/examples/example.lyr"
+  | _ -> "lyren/playground/examples/unknown.lyr"
+
+// The frames input ends with a length that runs past the input: the
+// payload would start at byte 20 but only nine bytes follow. The postfix
+// lines end in a division by zero, a missing operand and a missing
+// operator.
+let example_stdin : u32 -> bytes :=
+  | 0 -> "hello, playground\n"
+  | 1 -> "one two\nthree\n"
+  | 2 -> "5:hello,5:lyren,\n12:cut short,"
+  | 5 -> "3 4 + 2 *\n10 2 - 4 /\n7 0 /\n1 +\n2 3\n"
+  | _ -> ""
+
+let example_stdout : u32 -> bytes :=
+  | 0 -> "HELLO, PLAYGROUND\n"
+  | 1 -> "2 3 14\n"
+  | 2 -> "hello\nlyren\nerror at byte 20: frame past the input\n"
+  | 3 -> "zero\nsome bytes\n"
+  | 4 -> "post 42 by user 7\n"
+  | 5 -> (
+    let values := "14\n2\nerror: division by zero\n";
+    append_bytes values "error: missing operand\nerror: missing operator\n"
+  )
+  | 6 -> "A"
+  | _ -> "A\n"
+
 // The frames example at its edges: an empty payload before a missing
 // length, a numeral that would wrap, a missing comma, and zero bytes
 // that fill the buffer or overflow it by one.
 let frame_edges :=
-  | (dir : bytes) -> (
+  | (dir : bytes) : u32 -> (
     let program := scratch_file dir "playground-example-2";
     let wrapped := "error at byte 0: length over the buffer\n";
     let _       := observe dir program "0:,\n:x,"    0 "\nerror at byte 4: no length\n";
@@ -74,25 +85,25 @@ let frame_edges :=
     observe dir program (alloc 1025) 0 "input over 1024 bytes\n"
   )
 
+// Passing reply to show_user, as the identifiers example suggests, stops
+// C0 with E11 at the semicolon after reply. Only the function name
+// changes, so every other offset stays that of the file.
+let reject_mixup :=
+  | (dir chunk : bytes) : u32 -> (
+    let program := example_program (example_file 4) chunk;
+    let call    := find_text program "show_post reply;" 0;
+    let _       := copy_into program (call + 5) "user" 0;
+    rejected_edit dir program "E11@369\n"
+  )
+
 // The edited program must fail in C0 with exactly this reply.
 let rejected_edit :=
-  | (dir program reply : bytes) -> (
+  | (dir program reply : bytes) : u32 -> (
     let source := scratch_file dir "playground-edit.lyr";
     let output := scratch_file dir "playground-reply";
     let _      := save source program;
     let _      := run dir (scratch_file dir "c3") source output 1;
     expect source output reply
-  )
-
-// Passing reply to show_user, as the identifiers example suggests, stops
-// C0 with E11 at the semicolon after reply. Only the function name
-// changes, so every other offset stays that of the file.
-let reject_mixup :=
-  | (dir chunk : bytes) -> (
-    let program := example_program (example_file 4) chunk;
-    let call    := find_text program "show_post reply;" 0;
-    let _       := copy_into program (call + 5) "user" 0;
-    rejected_edit dir program "E11@369\n"
   )
 
 // The postfix example at its edges: a sum with a nine-digit operand, a
@@ -102,7 +113,7 @@ let reject_mixup :=
 // needs constant call depth: when evaluate called another clause per
 // token, 500 already trapped.
 let postfix_edges :=
-  | (dir chunk : bytes) -> (
+  | (dir chunk : bytes) : u32 -> (
     let program := scratch_file dir "playground-example-5";
     let lines   := "999999999 1 +\n1000000000\n999999999 5 *\n0 1 -\n\n";
     let input   := append_bytes lines "3 x 4\n7 2 /\n+\n1 2 +";
@@ -117,21 +128,11 @@ let postfix_edges :=
 // suggests, leaves that match one constructor short. Blanking the arm
 // keeps every offset, and C0 stops at the next declaration with E10.
 let reject_missing_arm :=
-  | (dir chunk : bytes) -> (
+  | (dir chunk : bytes) : u32 -> (
     let program := example_program (example_file 5) chunk;
     let arm     := "| empty             -> failed \"missing operand\"";
     let inner   := append_bytes arm "\n      | push (left, rest)";
     let start   := find_text program inner 0;
     let _       := fill_with program " " start (start + size arm);
     rejected_edit dir program "E10@3831\n"
-  )
-
-// The examples share the suite's reusable chunk for reading files.
-let check_examples :=
-  | (dir chunk : bytes) -> (
-    let _ := run_examples dir 0;
-    let _ := frame_edges dir;
-    let _ := reject_mixup dir chunk;
-    let _ := postfix_edges dir chunk;
-    reject_missing_arm dir chunk
   )
