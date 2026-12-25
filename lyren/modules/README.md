@@ -39,7 +39,7 @@ place of the form, as `unsupported type@40`. The writer never guesses.
 | A sum | A sum with the same constructors. A private one with a payload of several words is a `new` product of the number of the constructor and a place for each payload, up to 16 words, and its constructors are functions. |
 | `ref (array u8 n)`, `slice u8` | `bytes`. An array by itself is refused, since a `bytes` does not copy. |
 | `option t` | The tuple `(bool, t)`. The bool of `some x` is true, and that of `none` is false and stands before some value of `t` that nobody reads. |
-| `result t e` | The tuple `(bool, t, e)` in the same way, with true for `ok` |
+| `result t e` | The tuple `(bool, t, e)` in the same way, with true for `ok`. A sum without a name, `(t \| e)`, is unsupported |
 | A match on numbers, a bool, a sum or an option with patterns of one level | The same match |
 | Any other match: a pattern inside another one, a guard on a constructor, several inputs | `match true with` and a test for each arm, behind which its names are bound |
 | A name of another module, as `shapes.line` or `line` behind an import | `shapes.line`, and an import of the module |

@@ -51,7 +51,7 @@ refusal line (`unsupported <reason>@<offset>`) with no partial JSON on stdout.
 | Flat tuples and labeled products `(a, b)`, `(x := a, y := b)` | Concatenated words (multiple inputs/results) |
 | Records & `new t` (without constructor clauses) | Flattened field words in declaration order; `new t` is zero-cost; supports default initializers, field projection `r.x`, and record/`new` patterns |
 | `option t` | `(i32 tag, <t words>)` (`0` = `none` with zeroed payload, `1` = `some`) |
-| `result t e` | `(i32 tag, <t words>, <e words>)` (`0` = `err`, `1` = `ok`) |
+| `result t e` | `(i32 tag, <t words>, <e words>)` (`0` = `err`, `1` = `ok`). `(t \| e)` is unsupported |
 | Non-recursive copy sums (enums & tagged unions, monomorphic & parameterized) | `(i32 tag, <ctor_0 words>, <ctor_1 words>, ...)` |
 | Directly recursive sums (`sum_handle`, monomorphic & parameterized) | Single `i32` word: odd `tag * 2 + 1` for nullary constructors (zero alloc), 4-byte-aligned flat-memory address `[i32 tag, <payload words...>]` for payload constructors |
 | `cell t`, `ref t`, `mut (cell/box/recursive sum/array/slice/vector)` | `cell t` is a single `i32` flat-memory address holding flattened `t`; `cell.get`/`cell.set`/`cell.replace` lower to `load32`/`store32` (with `i64` split across two 32-bit words); `ref t` shares `t`'s representation |

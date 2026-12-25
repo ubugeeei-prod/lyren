@@ -36,6 +36,10 @@ let main :=
 - A match takes `ok` and `err` with a pattern for what they carry, and guards. The
   arms must cover both, but for the side of a `never`.
 
+- A [sum without a name](../elaborate/results.md#sums-without-a-name), `(a | b)`, has the
+  words of a result, with the tag 0 for `inl` and 1 for `inr`. All of the above holds for
+  it, also with owners inside. It is a type of its own.
+
 ## Raising
 
 - `fail e` keeps the words of `e` and its type in the machine and gives the status 1. All that
@@ -77,7 +81,7 @@ let main :=
   conversion with `out_of_range`.
 - Any other sum in a slot asks for none, see [sums](sums.md).
 - Failures of two types in one `attempt` that is kept are unsupported `handler`, since
-  its result would need a union.
+  its result would need a [sum](../elaborate/results.md#sums-without-a-name) of them.
 - Any other division counts as a failure, even where the program excluded a divisor of
   zero. Beside a failure with a value it is left out, since the checker keeps no
   attempt that can fail in both ways.
