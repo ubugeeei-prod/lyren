@@ -49,7 +49,13 @@ let main :=
   open. [told.lyr](told.lyr) reads it. Where a part is a function, a loan, an array or a
   type of the storage, as a box, the first element that leaves nothing open tells the type
   of all, as it does for elements without parts.
-- **Ownership.** An array is owned as a leaf is. It moves, and its last owner
+- **Copying.** An array copies if its elements do
+  ([chapter 21](../.x/spec/21-resources.md#copying)), and no write to one copy shows in
+  the other. A use by value takes the block itself if it is the result of the function,
+  or if nothing else in the function names the array but elements read or written before.
+  Any other use makes a block with `block_copy`. A clause keeps a loan of an array around
+  it and copies at each such use. [moves.lyr](moves.lyr) decides which it is.
+- **Ownership.** Each block is owned as a leaf is, and its last owner
   drops it with `block_drop`. It is no slot of a provider: making one requests
   nothing, prints nothing and counts under neither `no_heap` nor `no_alloc`. An
   array that main gives prints as its literal, as in `value [7, 5, 12]`.
@@ -171,8 +177,8 @@ let main :=
 
 - **Block.** It is a block as that of a literal, which the end of the scope drops, and
   requests nothing. A slice of it, a loan and a write are those of any array.
-- **It stays.** The array may not leave its scope, so a move of the local is unsupported
-  `expression`, as in the evaluator. A shared slice, an index and a `ref` read it.
+- **Copies.** `let kept := buf`, `f buf` and `buf` as a result copy or move the block as
+  for any other array, so the elements may leave the scope while no loan of `buf` does.
 - **Elements that nothing wrote.** They hold the default of their type, 0 for an integer
   ([chapter 21](../.x/spec/21-resources.md#placement-and-costs)).
 - **Cost.** Making the array writes a zero to each of its words, also where the program

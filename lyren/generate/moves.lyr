@@ -1,0 +1,141 @@
+// Whether an array moves where the program uses it by value. By chapter 21 an array
+// copies if its elements do, and a write to one copy never shows in the other. A copy
+// costs a block and a pass over its words. So the local gives its own block where
+// nothing after the use can tell: where the use is the result of the function, or where
+// nothing else in the function names the array but an element that was read or written
+// before. Any other name, as a slice, may lead to the block later.
+let array_moves :=
+  | (g b : bytes) (name : u32) : bool -> (
+    let whole := declared_value g (load_word g 92 - 1);
+    match true with
+      | _ when opposite (lies_in b whole name) -> false
+      | _ when gives_result b whole name       -> true
+      | _ -> opposite (named_beside b whole name false)
+  )
+
+let copies_array :=
+  | (g b : bytes) (ty name : u32) : bool -> match is_array ty with
+    | false -> false
+    | true  -> opposite (array_moves g b name)
+
+// One clause of a function, see syntax/kinds.lyr.
+let tree_clause := 13
+
+let lies_in :=
+  | (b : bytes) (whole node : u32) : bool ->
+    node_start b node - node_start b whole < node_end b whole - node_start b whole
+
+// Whether the value of whole is that of the name.
+let gives_result :=
+  | (b : bytes) (whole name : u32) : bool -> match true with
+    | _ when whole = name                    -> true
+    | _ when whole = 0                       -> false
+    | _ when opposite (lies_in b whole name) -> false
+    | _ -> (
+      let kind  := node_kind b whole;
+      let first := child_of b whole;
+      let last  := last_sibling b first;
+      match true with
+        | _ when kind = tree_group -> gives_result b first name
+        | _ when node_with b whole tree_sequence 0 -> gives_result b last name
+        | _ when kind = tree_match   -> gives_result b last name
+        | _ when kind = tree_clauses -> gives_result b (clause_around b first name) name
+        | _ when kind = tree_clause  -> gives_result b last name
+        | _                          -> false
+    )
+
+// The clause among those from clause on that the name lies in, or zero.
+let clause_around :=
+  | (b : bytes) (clause name : u32) : u32 -> match clause with
+    | 0 -> 0
+    | _ when lies_in b clause name -> clause
+    | _                            -> clause_around b (next_sibling b clause) name
+
+// Whether node or a sibling after it names the array beside the use at name. kept says
+// that an element may be read later than it stands there.
+let named_beside :=
+  | (b : bytes) (node name : u32) (kept : bool) : bool -> match true with
+    | _ when node = 0                   -> false
+    | _ when named_within b node name kept -> true
+    | _ -> named_beside b (next_sibling b node) name kept
+
+let named_within :=
+  | (b : bytes) (node name : u32) (kept : bool) : bool -> (
+    let kind  := node_kind b node;
+    let first := child_of b node;
+    let holds := lies_in b node name;
+    match true with
+      | _ when kind = tree_name -> match node = name with
+        | true  -> false
+        | false -> same_spelling b node name
+      | _ when kind = tree_patterns -> false
+      | _ when kind = tree_match    -> (
+        let arms := child_of b (sibling_of b first);
+        match named_within b first name kept with
+          | true  -> true
+          | false -> named_in_arms b arms name kept
+      )
+      | _ when kind = tree_clauses -> match holds with
+        | true  -> named_in_arms b first name kept
+        | false -> named_beside  b first name true
+      | _ when holds               -> match kind with
+        | _ when kind = tree_assignment -> named_beside b first name true
+        | _ when kind = tree_index -> named_beside b first name true
+        | _  -> named_beside b first name kept
+      | _ when delays b node       -> named_beside b first name true
+      | _ when opposite kept -> match reads_before b node name with
+        | true  -> named_beside b (next_sibling b first) name false
+        | false -> named_beside b first name false
+      | _                    -> named_beside b first name true
+  )
+
+// Only one arm runs, so the others say nothing about a use in the body of one. After a
+// guard another arm may run.
+let named_in_arms :=
+  | (b : bytes) (first name : u32) (kept : bool) : bool -> (
+    let clause := clause_around b first name;
+    let parts  := child_of b clause;
+    match clause with
+      | 0 -> named_beside b first name kept
+      | _ when lies_in b (last_sibling b parts) name -> named_beside b parts name kept
+      | _ -> named_beside b first name true
+  )
+
+// Whether a node is xs[i] for the array xs, in front of the use. A loan of an element is
+// a copy, see copied_loan, or ends with its call, see lent_elements.lyr. If one ever
+// lives longer in the block itself, this has to tell it from a read.
+let reads_before :=
+  | (b : bytes) (node name : u32) : bool -> (
+    let operand := unwrapped b (child_of b node);
+    let index   := child_of b (sibling_of b (child_of b node));
+    match true with
+      | _ when opposite (node_kind b node = tree_index)   -> false
+      | _ when opposite (node_kind b operand = tree_name) -> false
+      | _ when node_with b index tree_infix operator_range            -> false
+      | _ -> node_start b node < node_start b name
+  )
+
+// future e and a fork run e later.
+let delays :=
+  | (b : bytes) (node : u32) : bool -> match node_kind b node = tree_apply with
+    | false -> false
+    | true  -> (
+      let code := prelude_code b (first_child b node);
+      match true with
+        | _ when code = word_future -> true
+        | _                         -> code = word_fork
+    )
+
+// A block of its own with the elements of an array.
+let copy_array :=
+  | (g : bytes) (ty operand at : u32) : (u32, u32) -> (
+    let block  := fresh_variable g at;
+    let extent := elements_size g (array_element g ty) (array_length g ty);
+    let _      := emit_binding  g block;
+    let _      := emit_text     g "block_copy m ";
+    let _      := emit_variable g operand;
+    let _      := emit_byte     g 32;
+    let _      := emit_decimal  g extent;
+    let _      := emit_byte     g 59;
+    (ty, block)
+  )

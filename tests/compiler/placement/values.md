@@ -422,8 +422,9 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | array_guard_wide | A guard `n ≤ 4` for four elements lets 4 through. | `fail bounds` |
 | array_shadow | A binding of 9 hides the name that the guard bounds. | `fail bounds` |
 | array_signed | `n < 4` lets an `i32` below zero through. | `fail bounds` |
-| array_twice | A second use of an array that a call took. | unsupported expression at `xs` |
-| array_lent | One call takes an array and a loan of it. | unsupported expression at `xs` |
+| array_twice | A second use of an array that a call took. | `value 2` |
+| array_copies | A write to one of two copies does not show in the other: octets, two words, records, a table and a sliced array. | `value ((4, 50, 40, 5), (1, 0, 5000000000), 134, 2299, 11724)` |
+| array_lent | One call takes an array and a loan of it. | `value 2` |
 | array_nested | An array of arrays. | unsupported expression at `array` |
 | array_outside | `xs[2]` of two elements. | rejected type at `2` |
 | array_length | Two elements for `array u32 3`. | rejected type at `[` |
@@ -637,8 +638,8 @@ The checker accepts atomic_cell, atomic_input and atomic_fence, whose runs give
 It accepts array_index, bounds, kinds, passed, order, held and frame, whose runs
 give the same values and logs, array_turns, whose run reaches limit 7, and
 array_pairs, whose run is unsupported, so the values of these two come from the
-rules. It also accepts array_arm, whose run gives the same, and array_attempt,
-guessed and widths, which run there and whose verdicts are the generator's own. It
+rules. It also accepts array_arm, twice, copies and lent, whose runs give the same, and
+array_attempt, guessed and widths, which run there and whose verdicts are the generator's own. It
 rejects array_outside, length, element, mixed and word at the same offsets and
 leaves the others unsupported.
 

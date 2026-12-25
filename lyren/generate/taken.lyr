@@ -9,7 +9,10 @@
 //   0    how many owners clauses take
 //   4    the function, as its index plus one, and the name whose move ended the run,
 //        or zero
-//   12   the clause and the name of each, the first node in the clause that names it
+//   12   the clause and the name of each, the first node in the clause that names it,
+//        with copied_mark for an array
+//
+// An array copies, so the clause keeps its loan and each such use makes a copy.
 let taken_record :=
   | (row : u32) : u32 -> generate_taken_base + 12 + row * 8
 
@@ -27,15 +30,43 @@ let move_borrowed :=
 
 // Whether the clause takes the owner that the node in it names first.
 let takes_name :=
-  | (g : bytes) (clause name : u32) : bool -> taken_among g clause name 0
+  | (g : bytes) (clause name : u32) : bool -> 0 < taken_from g clause name 0
 
-let taken_among :=
-  | (g : bytes) (clause name row : u32) : bool -> match true with
-    | _ when row = load_word g generate_taken_base -> false
+let copied_mark := 2147483648
+
+// The record of what a clause takes, from row on, or zero.
+let taken_from :=
+  | (g : bytes) (clause name row : u32) : u32 -> match true with
+    | _ when row = load_word g generate_taken_base -> 0
     | _ when opposite (load_word g (taken_record row) = clause) ->
-      taken_among g clause name (row + 1)
-    | _ when load_word g (taken_record row + 4) = name -> true
-    | _ -> taken_among g clause name (row + 1)
+      taken_from g clause name (row + 1)
+    | _ when load_word g (taken_record row + 4) % copied_mark = name -> taken_record row
+    | _ -> taken_from g clause name (row + 1)
+
+// Whether the clause copies the array that the node in it names first.
+let copies_name :=
+  | (g : bytes) (clause name : u32) : bool -> (
+    let record := taken_from g clause name 0;
+    match record with
+      | 0 -> false
+      | _ -> copied_mark < load_word g (record + 4)
+  )
+
+let note_copied :=
+  | (g : bytes) (clause name : u32) : u32 ->
+    store_word g (taken_from g clause name 0 + 4) (copied_mark + name)
+
+// Whether the clause being lowered copies the array behind a local that it borrows.
+let copies_borrowed :=
+  | (g b : bytes) (index : u32) : bool -> match local_borrowed g index with
+    | false -> false
+    | true  -> copies_name g (held_code g b (load_word g 92 - 1)) (local_name g index)
+
+// Whether a local around a clause is an array, or the loan of one that copies.
+let array_around :=
+  | (g b : bytes) (index : u32) : bool -> match is_array (used_type g index) with
+    | true  -> true
+    | false -> copies_borrowed g b index
 
 // Lower the loaded unit. Before that, keep what a second run needs: the tables, and
 // the nodes, which lowering marks with the types of numerals.

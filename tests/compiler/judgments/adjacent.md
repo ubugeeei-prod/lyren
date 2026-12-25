@@ -251,7 +251,7 @@ The programs beside the scenarios of the [replay](README.md).
 | [array_fin](cases/array_fin.lyr) | array_word | A `fin 5` may be 4, which is no index of four elements: an effect error too. |
 | [array_write](cases/array_write.lyr) | array_slice_loan | An exclusive loan of an element is accepted, and the write through it is in the array: 3. |
 | [array_owner](cases/array_owner.lyr) | sum_copy | An array of handles is unsupported: how it gives one up and in which order it drops them is open. |
-| [array_twice](cases/array_twice.lyr) | sum_copy | A second use of an array by value is unsupported: neither the evaluator nor native code makes the copy yet. |
+| [array_twice](cases/array_twice.lyr) | sum_copy | An array copies if its elements do, so a write to one copy does not show in the next use: the run gives 10. |
 | [array_packed](cases/array_packed.lyr) | array_word | An element of an array in a packed record is lent only when its alignment is known, and that of an array is not: unsupported, also where the index reads another field of the record. |
 | [array_in_c](cases/array_in_c.lyr) | layout_forms | Whether a record under `layout c` may hold an array is open: unsupported at the type. |
 | [index_lent](cases/index_lent.lyr) | array_word | As in `convert_lent`, a call that takes `n` as `mut` may change it after the guard, so `xs[n]` needs a check. |
