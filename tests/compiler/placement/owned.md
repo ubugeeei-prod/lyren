@@ -176,5 +176,10 @@ gives the same values and the same failure, and 2 for exchanged_field.
 | assigned_input | A callee writes the field of its caller. | `heap-1` in the callee, then `value (4, 9)` |
 | assigned_rounds | A loop writes the field three times. | Each round drops one box, then `value 1` |
 | assigned_sum | A list in a slot is replaced twice. | Three times `heap-N`, then `value 2` |
+| refilled_box | `b := grow b` twice. | Each box once, then `value 3` |
+| refilled_arms | One arm takes the box, one fills the place again, and one leaves it alone. A write follows. | `heap-6` last each time, then `value (16, 26, 96)` |
+| refilled_refused | An arena refuses the box for an empty place. | `r-1` before `r!4`, then `r-3` and `fail oom` |
+| refilled_record | A record moves into a call and comes back, and a whole new one replaces it. | Six boxes, each once, then `value (3, 4)` |
+| refilled_input | A callee writes the box of its caller, before and after a move. | `heap-1` and `heap-2` in the callee, then `value (8, 3)` |
 
 The checker and the evaluator give the same values and the same failure.
