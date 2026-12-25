@@ -27,6 +27,16 @@ and the evaluator say of them.
 | task_owned | A task that gives a list. | unsupported expression at `future` |
 | task_outlives | A task as the value of its scope. | rejected region at `with` |
 | task_alone | A fork without a scope. | unsupported handler at `fork` |
+| turn_arms | Tasks that pause in the arms of a match. | `log a`, `log c`, `log b`, `log a`, `log b`, `log x`, then `value (12, 7, 10)` |
+| turn_words | Frames and results of several words, and pauses between two functions that call each other. | `value ((20000000000, "t", 5000000000), 8, 4, 98)` |
+| turn_scopes | A scope in the body of another one, both of which pause. | `log in`, `log b1`, `log b2`, `log six`, `log end`, then `value 10` |
+| turn_owners | A failure that ends two tasks at a pause within two attempts, and a run whose attempts catch failures after a pause. | `value (9, 11)`, and no live array |
+| turn_provider | Each task keeps the provider that it installed over a pause. | `low+1 heap+5 log a low-1 heap+6 heap-6 heap-5`, then `value 3` |
+| turn_refused | A request that fails after a pause ends the other task at its own. | `low+1 heap+5 log a low!7 low-1 heap-5`, then `fail oom` |
+| turn_operand | A pause while an operand waits. | `log a`, `log b`, `log c`, then `value (5, 2)` |
+| turn_arena | A pause while a local provider is open. | unsupported expression at `give_turn` |
+| turn_race | A child of a race that pauses. | unsupported expression at `race` |
+| turn_nested | A task with a scope whose task pauses. | unsupported expression at `fork` |
 | join_order | Joins of two futures, of a join, of one future and of none. | `log made`, `log a`, `log b`, then `value ((6, ("k", true)), (1, (2, ())), (3,), ())` |
 | join_tasks | A join of two tasks and a future. | `log a` to `log e`, then `value ((2, 1, 4), 3)` |
 | join_failed | A child that fails, so the next one never starts. | `log a`, `log b`, then `value err 7` |
@@ -45,3 +55,7 @@ race_first, whose runs give the same values and logs, and also task_arm, task_ow
 race_numeral, join_arm, join_returned and join_owned, whose verdicts are the
 generator's own. It rejects task_outlives at the same offset and leaves task_alone
 unsupported.
+
+It accepts every turn program. It gives the same values and logs for turn_arms,
+turn_words and turn_scopes. An attempt, a provider and an operand around a pause are
+unsupported there, and so are turn_arena, turn_race and turn_nested.

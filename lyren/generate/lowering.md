@@ -443,8 +443,8 @@ value. Status 1 means it failed and already dropped what it held.
   and requests nothing, and one that nothing awaits leaves no trace. `f.await`
   calls the code of `f` with these words, under the provider that serves at the
   await, as [chapter 28](../.x/spec/28-computation.md#suspension) asks, so the box
-  of `future (box 1)` comes from the provider around the await. Nothing suspends
-  here: the call runs to its end, as in the evaluator, and an await that ends a
+  of `future (box 1)` comes from the provider around the await. The
+  call runs to its end unless it [pauses](turns.md), and an await that ends a
   body is a tail call. What a function value may not do holds for a future too:
   one that names an owner is unsupported `input`, and two of them in the arms of
   a match are unsupported `expression`.

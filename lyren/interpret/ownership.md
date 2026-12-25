@@ -186,7 +186,8 @@ that wait already and goes on where it was, so two tasks can alternate, as
   paused drops its bindings as a failure at its pause would, the innermost first.
 - Without a scope `give_turn` does nothing.
 
-The evaluator walks the tree, so a pause has to leave the native frames of the walk and
+A native program has the same order, see [turns](../generate/turns.md). The
+evaluator walks the tree, so a pause has to leave the native frames of the walk and
 make them again. [pauses.lyr](pauses.lyr) does so for the levels that can keep what they
 hold: a body, a sequence, the initializer of a local, an arm of a match, a call and the
 await of a future. A turn is `unsupported` elsewhere:

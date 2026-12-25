@@ -64,8 +64,7 @@ no recorded run has it, and nothing else than its order shows that a task gave i
 
 ## Where they run
 
-A [native program](../generate/program.md) asks the system, though the
-[generator](../generate/host.lyr) does not support `give_turn` yet. The
+A [native program](../generate/program.md) asks the system. The
 [evaluator](../interpret/) and the generated program of a test read the answers from
 a [recorded run](../interpret/record.md), so they give the same result on every
 machine. Without one they stop at the first operation.

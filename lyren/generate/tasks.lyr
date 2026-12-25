@@ -1,0 +1,288 @@
+// What the program of a unit whose tasks pause has besides its own functions, see
+// pauses.lyr. Frames, tasks and scopes are blocks of the machine, see block_new. A
+// frame has the number of its point, the frame of the callee and the variables. The
+// words of a scope are
+//
+//   0   the first task that waits for a turn and 1 the last one
+//   2   the first task of its forks
+//   3   the provider and 4 the innermost handler around the scope
+//
+// and those of a task
+//
+//   0   its frame while it waits
+//   1   0 before it starts, 1 once it paused and 2 once it is done
+//   2   the next task that waits and 3 the next one in the order of the forks
+//   4   its scope and 5 the provider that it selected
+//   6   the status and 7 the first word of its result
+//   8   how many further words the result has, and then each
+//
+// Once the awaited task is done, the tasks up to the next one that paused still start,
+// as in the reference evaluator. tasks_free ends the tasks that are left in the order
+// of their forks.
+let emit_tasks_runtime :=
+  | (g : bytes) : u32 -> (
+    let _ := emit_frame_runtime g;
+    let _ := emit_queue_runtime g;
+    let _ := emit_turn_runtime g;
+    emit_scope_runtime g
+  )
+
+let emit_frame_runtime :=
+  | (g : bytes) : u32 -> (
+    let _ := emit_text g "\nlet frame_new :=\n";
+    let _ := emit_text g "  | (m : bytes) (count point child : u32) : u32 -> (\n";
+    let _ := emit_text g "    let frame := block_new m (count + 2);\n";
+    let _ := emit_text g "    let _     := block_put m frame 0 point;\n";
+    let _ := emit_text g "    let _     := block_put m frame 1 child;\n    frame\n";
+    let _ := emit_text g "  )\n\nlet frame_child :=\n";
+    let _ := emit_text g "  | (m : bytes) (frame : u32) : u32 -> (\n";
+    let _ := emit_text g "    let child := block_word m frame 1;\n";
+    let _ := emit_text g "    let _     := block_drop m frame;\n    child\n  )\n\n";
+    let _ := emit_text g "let pause_status :=\n";
+    let _ := emit_text g "  | (status w : u32) : u32 -> match w with\n";
+    let _ := emit_text g "    | 0 -> match status with\n      | 1 -> 0\n";
+    let _ := emit_text g "      | _ -> status\n    | _ -> status\n\n";
+    let _ := emit_text g "let tasks_alone :=\n";
+    let _ := emit_text g "  | (m : bytes) (status value : u32) : (u32, u32) -> ";
+    let _ := emit_text g "match status with\n";
+    let _ := emit_text g "    | 3 -> (\n";
+    let _ := emit_text g "      let (after, given) := resume m value 0;\n";
+    let _ := emit_text g "      tasks_alone m after given\n    )\n";
+    emit_text g "    | _ -> (status, value)\n"
+  )
+
+let emit_queue_runtime :=
+  | (g : bytes) : u32 -> (
+    let _ := emit_text g "\nlet tasks_open :=\n  | (m : bytes) : u32 -> (\n";
+    let _ := emit_text g "    let scope := block_zeros m 5;\n";
+    let _ := emit_text g "    let _     := block_put m scope 3 (word_at m 0);\n";
+    let _ := emit_text g "    let _     := block_put m scope 4 (word_at m 36);\n";
+    let _ := emit_text g "    scope\n  )\n\nlet task_queue :=\n";
+    let _ := emit_text g "  | (m : bytes) (scope task : u32) : u32 -> (\n";
+    let _ := emit_text g "    let _ := block_put m task 2 0;\n";
+    let _ := emit_text g "    let _ := match block_word m scope 0 with\n";
+    let _ := emit_text g "      | 0 -> block_put m scope 0 task\n";
+    let _ := emit_text g "      | _ -> block_put m (block_word m scope 1) 2 task;\n";
+    let _ := emit_text g "    block_put m scope 1 task\n  )\n\nlet task_last :=\n";
+    let _ := emit_text g "  | (m : bytes) (task : u32) : u32 -> match block_word ";
+    let _ := emit_text g "m task 3 with\n";
+    let _ := emit_text g "    | 0 -> task\n";
+    let _ := emit_text g "    | _ -> task_last m (block_word m task 3)\n\n";
+    let _ := emit_text g "let task_fork :=\n";
+    let _ := emit_text g "  | (m : bytes) (scope frame further : u32) : u32 -> (\n";
+    let _ := emit_text g "    let task := block_zeros m (further + 9);\n";
+    let _ := emit_text g "    let _    := block_put m task 0 frame;\n";
+    let _ := emit_text g "    let _    := block_put m task 4 scope;\n";
+    let _ := emit_text g "    let _    := block_put m task 5 (block_word m scope 3);\n";
+    let _ := emit_text g "    let _    := block_put m task 8 further;\n";
+    let _ := emit_text g "    let _    := match block_word m scope 2 with\n";
+    let _ := emit_text g "      | 0 -> block_put m scope 2 task\n";
+    let _ := emit_text g "      | _ -> block_put m (task_last m (block_word m ";
+    let _ := emit_text g "scope 2)) 3 task;\n";
+    let _ := emit_text g "    let _ := task_queue m scope task;\n    task\n  )\n\n";
+    let _ := emit_text g "let task_keep :=\n";
+    let _ := emit_text g "  | (m : bytes) (task i : u32) : u32 -> match i < ";
+    let _ := emit_text g "block_word m task 8 with\n";
+    let _ := emit_text g "    | false -> 0\n    | true  -> (\n";
+    let _ := emit_text g "      let _ := block_put m task (i + 9) (kept m i);\n";
+    let _ := emit_text g "      task_keep m task (i + 1)\n    )\n\n";
+    let _ := emit_text g "let task_kept :=\n";
+    let _ := emit_text g "  | (m : bytes) (task i : u32) : u32 -> match i < ";
+    let _ := emit_text g "block_word m task 8 with\n";
+    let _ := emit_text g "    | false -> 0\n    | true  -> (\n";
+    let _ := emit_text g "      let _ := keep m i (block_word m task (i + 9));\n";
+    emit_text g "      task_kept m task (i + 1)\n    )\n"
+  )
+
+let emit_turn_runtime :=
+  | (g : bytes) : u32 -> (
+    let _ := emit_text g "\nlet task_run :=\n";
+    let _ := emit_text g "  | (m : bytes) (scope task w : u32) : (u32, u32) -> (\n";
+    let _ := emit_text g "    let provider := word_at m 0;\n";
+    let _ := emit_text g "    let link     := word_at m 36;\n";
+    let _ := emit_text g "    let _        := set_word m 0  (block_word m task  5);\n";
+    let _ := emit_text g "    let _        := set_word m 36 (block_word m scope 4);\n";
+    let _ := emit_text g "    let (status, value) := resume m (block_word m task ";
+    let _ := emit_text g "0) w;\n";
+    let _ := emit_text g "    let _ := block_put m task 5 (word_at m 0);\n";
+    let _ := emit_text g "    let _ := set_word m 0  provider;\n";
+    let _ := emit_text g "    let _ := set_word m 36 link;\n    (status, value)\n";
+    let _ := emit_text g "  )\n\nlet task_turn :=\n";
+    let _ := emit_text g "  | (m : bytes) (scope : u32) : u32 -> (\n";
+    let _ := emit_text g "    let task := block_word m scope 0;\n";
+    let _ := emit_text g "    let _    := block_put m scope 0 (block_word m task 2);\n";
+    let _ := emit_text g "    let (status, value) := task_run m scope task 0;\n";
+    let _ := emit_text g "    match status with\n      | 3 -> (\n";
+    let _ := emit_text g "        let _ := block_put m task 0 value;\n";
+    let _ := emit_text g "        let _ := block_put m task 1 1;\n";
+    let _ := emit_text g "        let _ := task_queue m scope task;\n        0\n";
+    let _ := emit_text g "      )\n      | _ -> (\n";
+    let _ := emit_text g "        let _ := block_put m task 1 2;\n";
+    let _ := emit_text g "        let _ := block_put m task 6 status;\n";
+    let _ := emit_text g "        let _ := block_put m task 7 value;\n";
+    let _ := emit_text g "        match status with\n          | 1 -> 1\n";
+    let _ := emit_text g "          | _ -> task_keep m task 0\n      )\n  )\n\n";
+    let _ := emit_text g "let tasks_count :=\n";
+    let _ := emit_text g "  | (m : bytes) (task count : u32) : u32 -> match task ";
+    let _ := emit_text g "with\n";
+    let _ := emit_text g "    | 0 -> count\n";
+    let _ := emit_text g "    | _ -> tasks_count m (block_word m task 2) (count + 1)\n";
+    let _ := emit_text g "\nlet tasks_round :=\n";
+    let _ := emit_text g "  | (m : bytes) (scope count : u32) : u32 -> match ";
+    let _ := emit_text g "count with\n";
+    let _ := emit_text g "    | 0 -> 0\n    | _ -> match task_turn m scope with\n";
+    let _ := emit_text g "      | 1 -> 1\n";
+    let _ := emit_text g "      | _ -> tasks_round m scope (count - 1)\n\n";
+    let _ := emit_text g "let tasks_turn :=\n";
+    let _ := emit_text g "  | (m : bytes) (scope status value : u32) : (u32, u32) ";
+    let _ := emit_text g "-> match status with\n";
+    let _ := emit_text g "    | 3 -> (\n";
+    let _ := emit_text g "      let failed := tasks_round m scope (tasks_count m ";
+    let _ := emit_text g "(block_word m scope 0) 0);\n";
+    let _ := emit_text g "      let (after, given) := resume m value failed;\n";
+    let _ := emit_text g "      tasks_turn m scope after given\n    )\n";
+    emit_text g "    | _ -> (status, value)\n"
+  )
+
+let emit_scope_runtime :=
+  | (g : bytes) : u32 -> (
+    let _ := emit_text g "\nlet task_pair :=\n";
+    let _ := emit_text g "  | (m : bytes) (task : u32) : (u32, u32) -> (\n";
+    let _ := emit_text g "    let _ := task_kept m task 0;\n";
+    let _ := emit_text g "    (block_word m task 6, block_word m task 7)\n  )\n\n";
+    let _ := emit_text g "let task_await :=\n";
+    let _ := emit_text g "  | (m : bytes) (task : u32) : (u32, u32) -> (\n";
+    let _ := emit_text g "    let scope := block_word m task 4;\n";
+    let _ := emit_text g "    let head  := block_word m scope 0;\n";
+    let _ := emit_text g "    let ends  := match block_word m task 1 with\n";
+    let _ := emit_text g "      | 2 -> match head with\n        | 0 -> 1\n";
+    let _ := emit_text g "        | _ -> block_word m head 1\n      | _ -> 0;\n";
+    let _ := emit_text g "    match ends with\n";
+    let _ := emit_text g "      | 0 -> match task_turn m scope with\n";
+    let _ := emit_text g "        | 1 -> (1, 0)\n        | _ -> task_await m task\n";
+    let _ := emit_text g "      | _ -> task_pair m task\n  )\n\n";
+    let _ := emit_text g "let tasks_finish :=\n";
+    let _ := emit_text g "  | (m : bytes) (scope : u32) : (u32, u32) -> match ";
+    let _ := emit_text g "block_word m scope 0 with\n";
+    let _ := emit_text g "    | 0 -> (0, 0)\n";
+    let _ := emit_text g "    | _ -> match task_turn m scope with\n";
+    let _ := emit_text g "      | 1 -> (1, 0)\n      | _ -> tasks_finish m scope\n\n";
+    let _ := emit_text g "let tasks_free :=\n";
+    let _ := emit_text g "  | (m : bytes) (scope task : u32) : u32 -> match task ";
+    let _ := emit_text g "with\n";
+    let _ := emit_text g "    | 0 -> block_drop m scope\n    | _ -> (\n";
+    let _ := emit_text g "      let next := block_word m task 3;\n";
+    let _ := emit_text g "      let _    := match block_word m task 1 with\n";
+    let _ := emit_text g "        | 2 -> 0\n        | _ -> (\n";
+    let _ := emit_text g "          let (_, _) := task_run m scope task 1;\n";
+    let _ := emit_text g "          0\n        );\n";
+    let _ := emit_text g "      let _ := block_drop m task;\n";
+    let _ := emit_text g "      tasks_free m scope next\n    )\n\n";
+    let _ := emit_text g "let tasks_drop :=\n";
+    let _ := emit_text g "  | (m : bytes) (scope : u32) : u32 -> tasks_free m ";
+    emit_text g "scope (block_word m scope 2)\n"
+  )
+
+// The scope of a function whose tasks may pause lies in the machine, and its variable
+// is what the functions above take. Return the variable, or zero for any other scope.
+let open_tasks :=
+  | (g : bytes) (at : u32) : u32 -> match keeps_tasks g with
+    | false -> 0
+    | true  -> (
+      let scope := fresh_variable g at;
+      let _     := emit_binding g scope;
+      let _     := emit_text g "tasks_open m;";
+      let _     := push_unwind g unwind_tasks scope at;
+      scope
+    )
+
+// Nothing waits after the last turn, so what is left is to free the scope.
+let close_tasks :=
+  | (g : bytes) (scope at : u32) : u32 -> match scope with
+    | 0 -> 0
+    | _ -> (
+      let _ := emit_statement g unwind_tasks scope at;
+      pop_unwind g 1
+    )
+
+let finish_tasks :=
+  | (g : bytes) (scope at : u32) : u32 -> (
+    let (status, _) := begin_step g at;
+    let _ := emit_text     g "tasks_finish m ";
+    let _ := emit_variable g scope;
+    end_step g status at
+  )
+
+// A frame holds the words of the future, and its task owns them from here on. Return
+// the variable of the task.
+let start_task :=
+  | (g b : bytes) (known operand at : u32) : u32 -> (
+    let index := shape_code g known - 1;
+    let given := function_type g b index at;
+    let _     := note_call   g index at;
+    let _     := mark_callee g index;
+    let _     := refuse_pause g index pause_scopes at;
+    let _     := match copies_result given with
+      | true  -> 0
+      | false -> lacking g lacking_expression at;
+    let _     := add_flag g index pause_started;
+    let _     := set_pause_register g 32 1;
+    let count := push_words g known operand 0 0 at;
+    let frame := fresh_variable g at;
+    let _     := emit_binding g frame;
+    let _     := emit_text    g "frame_new m ";
+    let _     := emit_decimal g count;
+    let _     := emit_byte    g 32;
+    let _     := emit_decimal g (index * 64);
+    let _     := emit_text    g " 0;";
+    let _     := match count with
+      | 0 -> 0
+      | _ -> (
+        let _ := reserve_wildcard g at;
+        let _ := emit_on_line g 0 "let _ := ";
+        let _ := emit_future_words g b frame count 0;
+        emit_byte g 59
+      );
+    let _    := pop_unwind g count;
+    let task := fresh_variable g at;
+    let _    := emit_binding  g task;
+    let _    := emit_text     g "task_fork m ";
+    let _    := emit_variable g (pause_register g 28);
+    let _    := emit_byte     g 32;
+    let _    := emit_variable g frame;
+    let _    := emit_byte     g 32;
+    let _    := emit_decimal  g (further_words given);
+    let _    := emit_byte     g 59;
+    task
+  )
+
+let emit_future_words :=
+  | (g b : bytes) (frame count i : u32) : u32 -> match i = count with
+    | true  -> 0
+    | false -> (
+      let _ := match i with
+        | 0 -> 0
+        | _ -> emit_text g " + ";
+      let _ := emit_text     g "block_put m ";
+      let _ := emit_variable g frame;
+      let _ := emit_byte     g 32;
+      let _ := emit_decimal  g (i + 2);
+      let _ := emit_byte     g 32;
+      let _ := emit_operand g b (unwind_operand g (unwind_count g - count + i + 1));
+      emit_future_words g b frame count (i + 1)
+    )
+
+// The result of a task comes like that of a call. The await that has it run may fail.
+let await_kept :=
+  | (g : bytes) (record at : u32) : (u32, u32) -> (
+    let ran := load_word g (record + 4);
+    let (status, value) := begin_step g at;
+    let _ := match ran with
+      | 0 -> emit_text g "task_await m "
+      | _ -> emit_text g "task_pair m ";
+    let _ := emit_variable g (load_word g (record + 12));
+    let _ := match ran with
+      | 0 -> end_step  g status at
+      | _ -> emit_byte g 59;
+    landed_value g (load_word g (record + 8)) status value false at
+  )
