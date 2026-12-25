@@ -48,6 +48,9 @@ let main :=
   exclusively before the index runs, so `i` and `e` may read `xs` and not change
   it. A push, `xs[i]` and a write take the vector of a name or of a loan, and
   that in a field of a record is unsupported.
+- **Views.** `vector.view xs` borrows `xs` and gives all its elements as a `slice t`,
+  see [slices](slices.md). While something uses the slice, `xs` cannot change, move
+  or end. A view of a vector that no name holds is unsupported.
 - **Effects.** A push, a pop and a write change storage. Where a caller lent the vector
   they have the effect `state`, as `cell.set` has, since the caller observes the
   change by [chapter 21](../.x/spec/21-resources.md#effects-and-handlers). A
@@ -69,7 +72,7 @@ let main :=
 
 ## Not yet
 
-`reserve`, `try_push`, `fixed`, `view`, `spare`, `write`, `put`,
+`reserve`, `try_push`, `fixed`, `spare`, `write`, `put`,
 `finish`, `collect_in`, `empty` with the default provider, a member with fewer
 arguments or as a value and an import from `env.std.vector` are unsupported. No
 chapter lists the alternatives of `alloc_error` or says whether it copies, so
