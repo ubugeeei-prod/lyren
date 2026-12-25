@@ -26,6 +26,17 @@
 // a request, so the program asks for memory.
 let env.memory := 15
 
+// The dialect of a session. The server never guesses it from a source.
+let dialect := (
+  | s0_dialect
+  | next_dialect
+)
+
+// The traces played, their edits and the answers compared, then two sets of
+// questions: those that got more than null or an empty list from a fresh
+// server, and those that showed an ignored edit.
+let tally := new (u32, u32, u32, u32, u32)
+
 let main :=
   | (_ : u32) -> (
     let _      := initialize_driver 0;
@@ -44,11 +55,31 @@ let decimal :=
     | _ when get (b, i) - 48 < 10 -> decimal b (i + 1) (n * 10 + get (b, i) - 48)
     | _                           -> n % 65536
 
-// The dialect of a session. The server never guesses it from a source.
-let dialect := (
-  | s0_dialect
-  | next_dialect
-)
+// The tools, the traces, the dialect and the seed of a run.
+let plan := new (bytes, bytes, dialect, u32)
+
+let dialect_traces :=
+  | (path traces : bytes) (d : dialect) (seed : u32) : tally -> (
+    let warm := session path d;
+    let run  := plan (path, traces, d, seed);
+    let t    := play run warm (mark traces 0) 0 (tally (0, 0, 0, 0, 0));
+    let _    := finish warm 0;
+    let (_, _, marks) := known d;
+    let tally (_, _, _, some, lost) := t;
+    let _ := covered marks some lost 0;
+    t
+  )
+
+// Both servers of a dialect get the same options: related information and
+// inlay hints.
+let session :=
+  | (path : bytes) (d : dialect) : client -> (
+    let c := launch path;
+    let _ := match d with
+      | s0_dialect   -> next_initialize c "{\"inlayHints\":true}"
+      | next_dialect -> next_initialize c "{\"inlayHints\":true,\"dialect\":\"next\"}";
+    c
+  )
 
 // What a trace must show: agreement, or the difference that an ignored edit
 // makes.
@@ -57,92 +88,111 @@ let expectation := (
   | staleness
 )
 
-// The traces played, their edits and the answers compared, then two sets of
-// questions: those that got more than null or an empty list from a fresh
-// server, and those that showed an ignored edit.
-let tally := new (u32, u32, u32, u32, u32)
-
-let report :=
-  | (tally (some, edits, answers, _, _) : tally) (other : tally) : u32 -> (
-    let tally (rest, more, further, _, _) := other;
-    let traces := cat (number (some    + rest))    (literal " traces, ")   0;
-    let steps  := cat (number (edits   + more))    (literal " edits, ")    0;
-    let last   := cat (number (answers + further)) (literal " answers.\n") 0;
-    out (cat (literal "Warm LSP answers equal fresh ones: ") traces (append steps last))
+// Play the traces of a dialect from the header at i on, with k documents
+// opened before.
+let play :=
+  | (p : plan) (warm : client) (i k : u32) (t : tally) : tally -> (
+    let plan (_, b, d, _) := p;
+    match get (b, i) with
+      | 0 -> t
+      | _ when get (b, i + 2) = initial d -> (
+        let after := following_header b i;
+        match expected_of b (i + 2) with
+          | agreement -> play_pair    p warm i k t |> play p warm after (k + 2)
+          | staleness -> play_control p warm i k t |> play p warm after (k + 1)
+      )
+      | _                                 -> play p warm (following_header b i) k t
   )
 
-// The questions about a place, then those about a whole document. The first
-// dialect knows the first five and the last two.
-let question :=
-  | (k : u32) : bytes -> match k with
-    | 0 -> "hover"
-    | 1 -> "completion"
-    | 2 -> "definition"
-    | 3 -> "references"
-    | 4 -> "documentHighlight"
-    | 5 -> "selectionRange"
-    | 6 -> "documentSymbol"
-    | 7 -> "foldingRange"
-    | 8 -> "codeAction"
-    | 9 -> "inlayHint"
-    | _ -> "formatting"
+// The letter after # in the headers of a dialect.
+let initial :=
+  | (d : dialect) : u32 -> match d with
+    | s0_dialect   -> 115
+    | next_dialect -> 110
 
-let question_count := 11
+let following_header :=
+  | (b : bytes) (i : u32) : u32 -> heading b (mark b (line_end b i + 1))
 
-// How many questions a dialect knows about a place, which question about a
-// document is its first, and an x for each question that it answers. The
-// next dialect has no rows of names yet, so 2, 3, 4 and 9 are null there.
-let known :=
-  | (d : dialect) : (u32, u32, bytes) -> match d with
-    | s0_dialect   -> (5, 9, "xxxxx....xx")
-    | next_dialect -> (6, 6, "xx...xxxx.x")
+// The address of the first header from the mark at i on, or the end.
+let heading :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
+    | 35 when get (b, i + 1) = 10 -> heading b (mark b (i + 2))
+    | _                           -> i
 
-let power :=
-  | (k : u32) : u32 -> match k with
-    | 0 -> 1
-    | _ -> 2 * power (k - 1)
-
-let including :=
-  | (set k : u32) : u32 -> match set / power k % 2 with
-    | 0 -> set + power k
-    | _ -> set
-
-let held :=
-  | (set k : u32) (complaint : bytes) : u32 -> match set / power k % 2 with
-    | 1 -> 0
-    | _ -> (
-      let _ := log (literal (question k));
-      io_fail complaint
+// The address of the first line from i on that starts with #, or the end.
+let mark :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
+    | 0  -> i
+    | 35 -> i
+    | _  -> (
+      let end := line_end b i;
+      match get (b, end) with
+        | 0 -> end
+        | _ -> mark b (end + 1)
     )
 
-// Every question that a dialect answers must have got an answer and must
-// have shown an ignored edit.
-let covered :=
-  | (marks : bytes) (some lost k : u32) : u32 -> match k with
-    | _ when k = size marks      -> 0
-    | _ when get (marks, k) = 46 -> covered marks some lost (k + 1)
-    | _ -> (
-      let _ := held some k " got no answer.\n";
-      let _ := held lost k " shows no ignored edit.\n";
-      covered marks some lost (k + 1)
-    )
+// What a header asks for, by the word after its dialect.
+let expected_of :=
+  | (b : bytes) (i : u32) : expectation -> match get (b, i) with
+    | 32 when next_matches b " stale " i 0 -> staleness
+    | 32 -> agreement
+    | _  -> expected_of b (i + 1)
 
 // A document of the warm server: its client, the URI, the text, the
 // version, the last diagnostics published for it and what it was sent.
 let mirror := new (client, bytes, u32, u32, u32, u32)
 
-// A request with every field that one of the questions reads. The range is
-// the whole text.
-let asking :=
-  | (uri b : bytes) (k at : u32) : u32 -> (
-    let head  := document (question k, uri, "\"id\":1,");
-    let where := position_of b at;
-    let first := cat (literal "},\"position\":") where (literal ",\"positions\":[");
-    let range := span (point (0, 0), position_of b (size b - 1));
-    let rest  := cat (literal "],\"range\":") range (literal ",\"context\":{");
-    let flags := literal "\"includeDeclaration\":true,\"diagnostics\":[]}}}";
-    cat head (append first where) (append rest flags)
+// Play a recorded trace, then a drawn one on the text that it ends with.
+let play_pair :=
+  | (p : plan) (warm : client) (i k : u32) (t : tally) : tally -> (
+    let plan (path, b, d, seed)      := p;
+    let first := recorded agreement b warm i k;
+    let mirror (_, _, text, _, _, _) := first;
+    let second := drawn_document warm (k + 1) text (seed + 257 * k);
+    let done   := t
+      |> compare path d agreement second
+      |> compare path d agreement first;
+    let _ := settled second;
+    let _ := settled first;
+    done
   )
+
+// The document that has taken the trace of the header at i.
+let recorded :=
+  | (e : expectation) (b : bytes) (warm : client) (i k : u32) : mirror -> (
+    let start := line_end b i + 1;
+    let next  := mark b start;
+    mirrored warm k (record_of b start (next - 1)) |> replay e b next
+  )
+
+// Open a text as the document of number k. Three documents stay open, so
+// the fourth closes the first and takes its URI.
+let mirrored :=
+  | (warm : client) (k text : u32) : mirror -> (
+    let uri := match k % 3 with
+      | 0 -> "x"
+      | 1 -> "y"
+      | _ -> "z";
+    let _ := match k / 3 with
+      | 0 -> 0
+      | _ -> close_document warm uri;
+    let _ := open_document warm uri "1" (quoted text);
+    mirror (warm, uri, text, 1, receive warm, quoted text)
+  )
+
+// Send the versions of a recorded trace from the mark at i on.
+let replay :=
+  | (e : expectation) (b : bytes) (i : u32) (m : mirror) : mirror ->
+    match get (b, i) with
+      | 35 when get (b, i + 1) = 10 -> (
+        let mirror (_, _, text, _, _, _) := m;
+        let next   := mark b (i + 2);
+        let target := record_of b (i + 2) (next - 1);
+        replay e b next (follow e m (narrowed_change text target) target)
+      )
+      | _                           -> m
+
+let question_count := 11
 
 // Send the edits that lead to a text and ask about its middle at once. The
 // question keeps the server busy between the edits. The diagnostics come
@@ -165,6 +215,35 @@ let follow :=
     mirror (warm, uri, text, version + 1, reply, steps)
   )
 
+// A request with every field that one of the questions reads. The range is
+// the whole text.
+let asking :=
+  | (uri b : bytes) (k at : u32) : u32 -> (
+    let head  := document (question k, uri, "\"id\":1,");
+    let where := position_of b at;
+    let first := cat (literal "},\"position\":") where (literal ",\"positions\":[");
+    let range := span (point (0, 0), position_of b (size b - 1));
+    let rest  := cat (literal "],\"range\":") range (literal ",\"context\":{");
+    let flags := literal "\"includeDeclaration\":true,\"diagnostics\":[]}}}";
+    cat head (append first where) (append rest flags)
+  )
+
+// The questions about a place, then those about a whole document. The first
+// dialect knows the first five and the last two.
+let question :=
+  | (k : u32) : bytes -> match k with
+    | 0 -> "hover"
+    | 1 -> "completion"
+    | 2 -> "definition"
+    | 3 -> "references"
+    | 4 -> "documentHighlight"
+    | 5 -> "selectionRange"
+    | 6 -> "documentSymbol"
+    | 7 -> "foldingRange"
+    | 8 -> "codeAction"
+    | 9 -> "inlayHint"
+    | _ -> "formatting"
+
 let answer_after :=
   | (warm : client) (diagnostics steps : u32) : u32 -> match diagnostics with
     | _ when located (buffer diagnostics) "publishDiagnostics" 0 0 -> receive warm
@@ -177,62 +256,17 @@ let log_trace :=
   | (steps : u32) : u32 ->
     log (cat (literal "Opened with, then changed by\n") steps (lf 0))
 
-// Open a text as the document of number k. Three documents stay open, so
-// the fourth closes the first and takes its URI.
-let mirrored :=
-  | (warm : client) (k text : u32) : mirror -> (
-    let uri := match k % 3 with
-      | 0 -> "x"
-      | 1 -> "y"
-      | _ -> "z";
-    let _ := match k / 3 with
-      | 0 -> 0
-      | _ -> close_document warm uri;
-    let _ := open_document warm uri "1" (quoted text);
-    mirror (warm, uri, text, 1, receive warm, quoted text)
-  )
-
-// The address of the first line from i on that starts with #, or the end.
-let mark :=
-  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
-    | 0  -> i
-    | 35 -> i
-    | _  -> (
-      let end := line_end b i;
-      match get (b, end) with
-        | 0 -> end
-        | _ -> mark b (end + 1)
-    )
-
-// The address of the first header from the mark at i on, or the end.
-let heading :=
-  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
-    | 35 when get (b, i + 1) = 10 -> heading b (mark b (i + 2))
-    | _                           -> i
-
-// Send the versions of a recorded trace from the mark at i on.
-let replay :=
-  | (e : expectation) (b : bytes) (i : u32) (m : mirror) : mirror ->
-    match get (b, i) with
-      | 35 when get (b, i + 1) = 10 -> (
-        let mirror (_, _, text, _, _, _) := m;
-        let next   := mark b (i + 2);
-        let target := record_of b (i + 2) (next - 1);
-        replay e b next (follow e m (narrowed_change text target) target)
-      )
-      | _                           -> m
-
 let narrowed_change :=
   | (text target : u32) : u32 -> (
     let (start, stop, piece) := narrowed text target;
     ranged (buffer text) start stop piece
   )
 
-let drawn_change :=
-  | (text state : u32) : (u32, u32) -> (
-    let (start, stop, piece) := drawn_edit text state;
-    (ranged (buffer text) start stop piece, spliced text start stop piece)
-  )
+let drawn_document :=
+  | (warm : client) (k text state : u32) : mirror ->
+    mirrored warm k text
+      |> scribble (drawn (state % 65536)) 5
+      |> restore text (k / 2)
 
 // Send n drawn notifications. The third from the end holds two edits.
 let scribble :=
@@ -250,6 +284,12 @@ let scribble :=
         )
         | _ -> follow agreement m first once |> scribble next (n - 1)
     )
+
+let drawn_change :=
+  | (text state : u32) : (u32, u32) -> (
+    let (start, stop, piece) := drawn_edit text state;
+    (ranged (buffer text) start stop piece, spliced text start stop piece)
+  )
 
 // Restore a text below a comment, with CRLF in every second round. Each
 // fifth round leaves the document as it is.
@@ -269,39 +309,44 @@ let restore :=
 // fresh server that opened its text, and that text.
 let trial := new (expectation, mirror, client, bytes)
 
+let compare :=
+  | (path : bytes) (d : dialect) (e : expectation) (m : mirror) (t : tally) : tally -> (
+    let mirror (_, uri, text, version, _, _) := m;
+    let fresh := session path d;
+    let _     := open_document fresh uri (next_bytes (number version)) (quoted text);
+    let done  := ask_all d (trial (e, m, fresh, buffer text)) t;
+    let _     := finish fresh 0;
+    match e with
+      | staleness -> done
+      | agreement -> counted done (version - 1)
+  )
+
+// Compare the diagnostics, the questions about places and those about the
+// document.
+let ask_all :=
+  | (d : dialect) (r : trial) (t : tally) : tally -> (
+    let (places, first, _)            := known d;
+    let trial (_, m, fresh, b)        := r;
+    let mirror (_, _, _, _, reply, _) := m;
+    weigh r question_count 0 reply (receive fresh) t
+      |> ask_places r places 0 (size b)
+      |> ask_each r 0 first question_count
+  )
+
+// How many questions a dialect knows about a place, which question about a
+// document is its first, and an x for each question that it answers. The
+// next dialect has no rows of names yet, so 2, 3, 4 and 9 are null there.
+let known :=
+  | (d : dialect) : (u32, u32, bytes) -> match d with
+    | s0_dialect   -> (5, 9, "xxxxx....xx")
+    | next_dialect -> (6, 6, "xx...xxxx.x")
+
 // What the replies of both servers to one question show.
 let finding := (
   | answered
   | unanswered
   | unequal
 )
-
-let finding_of :=
-  | (reply expected : u32) : finding -> match reply with
-    | _ when same reply expected -> worth reply
-    | _                          -> unequal
-
-// A question stays without an answer as null, as [] or as an error.
-let worth :=
-  | (reply : u32) : finding -> match reply with
-    | _ when is reply "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":null}" -> unanswered
-    | _ when is reply "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":[]}"   -> unanswered
-    | _ when is_error reply -> unanswered
-    | _                     -> answered
-
-let is_error :=
-  | (reply : u32) : bool ->
-    next_matches (buffer reply) "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\"" 0 0
-
-let differ :=
-  | (m : mirror) (asked reply expected : u32) : u32 -> (
-    let mirror (_, _, _, _, _, sent) := m;
-    let _ := log_trace sent;
-    let _ := log (cat (literal "Asked\n") asked (lf 0));
-    let _ := log (cat (literal "Warm and fresh\n") reply (lf 0));
-    let _ := log (append expected (lf 0));
-    io_fail "The warm server answers another text.\n"
-  )
 
 // Compare what both servers sent for question k or, with question_count,
 // for the text itself.
@@ -324,21 +369,42 @@ let weigh :=
         | unequal    -> tally (traces, edits, answers, some, including lost k)
   )
 
-let ask :=
-  | (r : trial) (k at : u32) (t : tally) : tally -> (
-    let trial (_, m, fresh, b)         := r;
-    let mirror (warm, uri, _, _, _, _) := m;
-    let asked := asking uri b k at;
-    let _     := submit warm  asked;
-    let _     := submit fresh asked;
-    let reply := receive warm;
-    weigh r k asked reply (receive fresh) t
-  )
+let finding_of :=
+  | (reply expected : u32) : finding -> match reply with
+    | _ when same reply expected -> worth reply
+    | _                          -> unequal
 
-let ask_each :=
-  | (r : trial) (at k end : u32) (t : tally) : tally -> match k with
-    | _ when k = end -> t
-    | _              -> ask_each r at (k + 1) end (ask r k at t)
+// A question stays without an answer as null, as [] or as an error.
+let worth :=
+  | (reply : u32) : finding -> match reply with
+    | _ when is reply "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":null}" -> unanswered
+    | _ when is reply "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":[]}"   -> unanswered
+    | _ when is_error reply -> unanswered
+    | _                     -> answered
+
+let is_error :=
+  | (reply : u32) : bool ->
+    next_matches (buffer reply) "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\"" 0 0
+
+let including :=
+  | (set k : u32) : u32 -> match set / power k % 2 with
+    | 0 -> set + power k
+    | _ -> set
+
+let power :=
+  | (k : u32) : u32 -> match k with
+    | 0 -> 1
+    | _ -> 2 * power (k - 1)
+
+let differ :=
+  | (m : mirror) (asked reply expected : u32) : u32 -> (
+    let mirror (_, _, _, _, _, sent) := m;
+    let _ := log_trace sent;
+    let _ := log (cat (literal "Asked\n") asked (lf 0));
+    let _ := log (cat (literal "Warm and fresh\n") reply (lf 0));
+    let _ := log (append expected (lf 0));
+    io_fail "The warm server answers another text.\n"
+  )
 
 // Ask about the places of a text from an address on: all n questions at
 // each place of a short text, and one of them in rotation at every other
@@ -358,28 +424,20 @@ let ask_places :=
       | _                    -> ask_places r n (at + 1) turn t
   )
 
-// Compare the diagnostics, the questions about places and those about the
-// document.
-let ask_all :=
-  | (d : dialect) (r : trial) (t : tally) : tally -> (
-    let (places, first, _)            := known d;
-    let trial (_, m, fresh, b)        := r;
-    let mirror (_, _, _, _, reply, _) := m;
-    weigh r question_count 0 reply (receive fresh) t
-      |> ask_places r places 0 (size b)
-      |> ask_each r 0 first question_count
-  )
+let ask_each :=
+  | (r : trial) (at k end : u32) (t : tally) : tally -> match k with
+    | _ when k = end -> t
+    | _              -> ask_each r at (k + 1) end (ask r k at t)
 
-let compare :=
-  | (path : bytes) (d : dialect) (e : expectation) (m : mirror) (t : tally) : tally -> (
-    let mirror (_, uri, text, version, _, _) := m;
-    let fresh := session path d;
-    let _     := open_document fresh uri (next_bytes (number version)) (quoted text);
-    let done  := ask_all d (trial (e, m, fresh, buffer text)) t;
-    let _     := finish fresh 0;
-    match e with
-      | staleness -> done
-      | agreement -> counted done (version - 1)
+let ask :=
+  | (r : trial) (k at : u32) (t : tally) : tally -> (
+    let trial (_, m, fresh, b)         := r;
+    let mirror (warm, uri, _, _, _, _) := m;
+    let asked := asking uri b k at;
+    let _     := submit warm  asked;
+    let _     := submit fresh asked;
+    let reply := receive warm;
+    weigh r k asked reply (receive fresh) t
   )
 
 let counted :=
@@ -425,95 +483,37 @@ let layout_change :=
     cat (literal "{\"range\":") range (append (literal ",\"text\":") text)
   )
 
-// Both servers of a dialect get the same options: related information and
-// inlay hints.
-let session :=
-  | (path : bytes) (d : dialect) : client -> (
-    let c := launch path;
-    let _ := match d with
-      | s0_dialect   -> next_initialize c "{\"inlayHints\":true}"
-      | next_dialect -> next_initialize c "{\"inlayHints\":true,\"dialect\":\"next\"}";
-    c
-  )
-
-// The tools, the traces, the dialect and the seed of a run.
-let plan := new (bytes, bytes, dialect, u32)
-
-let dialect_traces :=
-  | (path traces : bytes) (d : dialect) (seed : u32) : tally -> (
-    let warm := session path d;
-    let run  := plan (path, traces, d, seed);
-    let t    := play run warm (mark traces 0) 0 (tally (0, 0, 0, 0, 0));
-    let _    := finish warm 0;
-    let (_, _, marks) := known d;
-    let tally (_, _, _, some, lost) := t;
-    let _ := covered marks some lost 0;
-    t
-  )
-
-// The letter after # in the headers of a dialect.
-let initial :=
-  | (d : dialect) : u32 -> match d with
-    | s0_dialect   -> 115
-    | next_dialect -> 110
-
-// What a header asks for, by the word after its dialect.
-let expected_of :=
-  | (b : bytes) (i : u32) : expectation -> match get (b, i) with
-    | 32 when next_matches b " stale " i 0 -> staleness
-    | 32 -> agreement
-    | _  -> expected_of b (i + 1)
-
-// Play the traces of a dialect from the header at i on, with k documents
-// opened before.
-let play :=
-  | (p : plan) (warm : client) (i k : u32) (t : tally) : tally -> (
-    let plan (_, b, d, _) := p;
-    match get (b, i) with
-      | 0 -> t
-      | _ when get (b, i + 2) = initial d -> (
-        let after := following_header b i;
-        match expected_of b (i + 2) with
-          | agreement -> play_pair    p warm i k t |> play p warm after (k + 2)
-          | staleness -> play_control p warm i k t |> play p warm after (k + 1)
-      )
-      | _                                 -> play p warm (following_header b i) k t
-  )
-
-let following_header :=
-  | (b : bytes) (i : u32) : u32 -> heading b (mark b (line_end b i + 1))
-
-// The document that has taken the trace of the header at i.
-let recorded :=
-  | (e : expectation) (b : bytes) (warm : client) (i k : u32) : mirror -> (
-    let start := line_end b i + 1;
-    let next  := mark b start;
-    mirrored warm k (record_of b start (next - 1)) |> replay e b next
-  )
-
 let play_control :=
   | (p : plan) (warm : client) (i k : u32) (t : tally) : tally -> (
     let plan (path, b, d, _) := p;
     compare path d staleness (recorded staleness b warm i k) t
   )
 
-// Play a recorded trace, then a drawn one on the text that it ends with.
-let play_pair :=
-  | (p : plan) (warm : client) (i k : u32) (t : tally) : tally -> (
-    let plan (path, b, d, seed)      := p;
-    let first := recorded agreement b warm i k;
-    let mirror (_, _, text, _, _, _) := first;
-    let second := drawn_document warm (k + 1) text (seed + 257 * k);
-    let done   := t
-      |> compare path d agreement second
-      |> compare path d agreement first;
-    let _ := settled second;
-    let _ := settled first;
-    done
-  )
+// Every question that a dialect answers must have got an answer and must
+// have shown an ignored edit.
+let covered :=
+  | (marks : bytes) (some lost k : u32) : u32 -> match k with
+    | _ when k = size marks      -> 0
+    | _ when get (marks, k) = 46 -> covered marks some lost (k + 1)
+    | _ -> (
+      let _ := held some k " got no answer.\n";
+      let _ := held lost k " shows no ignored edit.\n";
+      covered marks some lost (k + 1)
+    )
 
-let drawn_document :=
-  | (warm : client) (k text state : u32) : mirror ->
-    mirrored warm k text
-      |> scribble (drawn (state % 65536)) 5
-      |> restore text (k / 2)
+let held :=
+  | (set k : u32) (complaint : bytes) : u32 -> match set / power k % 2 with
+    | 1 -> 0
+    | _ -> (
+      let _ := log (literal (question k));
+      io_fail complaint
+    )
+
+let report :=
+  | (tally (some, edits, answers, _, _) : tally) (other : tally) : u32 -> (
+    let tally (rest, more, further, _, _) := other;
+    let traces := cat (number (some    + rest))    (literal " traces, ")   0;
+    let steps  := cat (number (edits   + more))    (literal " edits, ")    0;
+    let last   := cat (number (answers + further)) (literal " answers.\n") 0;
+    out (cat (literal "Warm LSP answers equal fresh ones: ") traces (append steps last))
+  )

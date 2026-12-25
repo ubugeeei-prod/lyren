@@ -3,11 +3,64 @@
 // file, and pass the absolute tool directory. hovers.lyr runs the hover cases
 // as a program of its own.
 
+let main :=
+  | (_ : u32) -> (
+    let _    := initialize_driver 0;
+    let _    := io_ensure (argc 0 = 2) "Usage: lsp_next_tests /absolute/tool/dir\n";
+    let dir  := arg 1;
+    let path := tool (dir, "lsp");
+    let _    := dialect_choice path;
+    let _    := bars_rows path;
+    let _    := handler_scopes path;
+    let _    := misplaced_lines path;
+    let _    := brace_edits path;
+    let _    := checker_verdicts path;
+    let _    := hole_verdicts path;
+    let _    := operator_holes path;
+    let _    := checker_limits path;
+    let _    := verdict_lines dir;
+    let _    := unclosed_groups path;
+    let _    := related_capability path;
+    let _    := utf16_ranges path;
+    let _    := string_tokens path;
+    let _    := invalid_characters path;
+    let _    := bounded_inputs path;
+    let _    := next_queries    path;
+    let _    := next_formatting path;
+    let _    := quick_fixes path;
+    let _    := bracket_fixes path;
+    let _    := invisible_fixes path;
+    let _    := compatible_fixes path;
+    let _    := outline_queries path;
+    let _    := selection_queries path;
+    let _    := plain_outline path;
+    out (literal "Next-dialect LSP tests passed.\n")
+  )
+
+// Only the client names the dialect. An unknown one leaves the session
+// uninitialized, and without one the scan keeps its S0 selection even
+// for next-dialect text, though the client accepts related information.
+let dialect_choice :=
+  | (path : bytes) : u32 -> (
+    let c        := launch path;
+    let rejected := next_initialize c "{\"dialect\":\"edition\"}";
+    let _        := contains rejected "\"code\":-32602,\"message\":\"Unknown dialect\"";
+    let accepted := next_initialize c "{\"dialect\":\"next\"}";
+    let _        := contains accepted "\"positionEncoding\":\"utf-16\"";
+    let partial  := next_open c "x" "| x -> x | y";
+    let _        := next_errors partial (next_clause_end 0 12) 2;
+    let _        := finish c 0;
+    let plain    := launch path;
+    let _        := next_initialize plain "{\"dialect\":null}";
+    let _ := contains (next_open plain "x" "let f := | x -> x | y") "\"code\":\"E";
+    finish plain 0
+  )
+
 // The recovery rows of lyren/.x/tests/bars.jsonl. Each missing node has
 // zero width at the end of the token before it, and the siblings after a
 // recovered clause keep no error.
 let bars_rows :=
-  | (path : bytes) -> (
+  | (path : bytes) : u32 -> (
     let c        := next_client path;
     let partial  := next_open c "partial" "| x -> x | y";
     let _        := next_errors partial (next_clause_end 0 12) 2;
@@ -35,7 +88,7 @@ let bars_rows :=
 // each named for the scope. A complete scope reaches the checker, which
 // reports the unbound handler h before visiting the body.
 let handler_scopes :=
-  | (path : bytes) -> (
+  | (path : bytes) : u32 -> (
     let c       := next_client path;
     let absent  := next_open c "absent" "let y := with 3 (x)";
     let handler := next_item 0 13 13 "16" "Expected a handler after with";
@@ -55,7 +108,7 @@ let handler_scopes :=
 // token, and so is one behind a tab. A block that parses reaches the checker,
 // whose verdict at the first step covers the sequence, as it does between signs.
 let misplaced_lines :=
-  | (path : bytes) -> (
+  | (path : bytes) : u32 -> (
     let c      := next_client path;
     let left   := next_open c "left" "let f :=\\n  | x ->\\n      a\\n    b";
     let lost   := "This line starts at the column of no step around it";
@@ -95,7 +148,7 @@ let misplaced_lines :=
 // restored version are those of the same text opened afresh, while the
 // recovered version's selection differs.
 let brace_edits :=
-  | (path : bytes) -> (
+  | (path : bytes) : u32 -> (
     let c         := next_client path;
     let text      := literal "let answer := id {a := u32} 42";
     let _         := open_document c "x" "1" text;
@@ -125,6 +178,30 @@ let brace_edits :=
     finish c 0
   )
 
+let selection_request :=
+  | (c : client) (id : bytes) (positions : u32) : u32 -> (
+    let head := cat (literal "{\"jsonrpc\":\"2.0\",\"id\":") (literal id) (literal ",");
+    let method := literal "\"method\":\"textDocument/selectionRange\",";
+    let target := literal "\"params\":{\"textDocument\":{\"uri\":\"x\"},";
+    let list   := cat (literal "\"positions\":[") positions (literal "]}}");
+    let _      := submit c (cat head method (append target list));
+    receive c
+  )
+
+let next_outline :=
+  | (c : client) (method id : bytes) : u32 ->
+    outline_with c method (literal id)
+
+// An outline request for document x. The ID is already JSON.
+let outline_with :=
+  | (c : client) (method : bytes) (id : u32) : u32 -> (
+    let head := cat (literal "{\"jsonrpc\":\"2.0\",\"id\":") id (literal ",\"method\"");
+    let call := cat head (literal ":\"textDocument/") (literal method);
+    let params := literal "\",\"params\":{\"textDocument\":{\"uri\":\"x\"}}}";
+    let _      := submit c (append call params);
+    receive c
+  )
+
 // Each missing close points back to its own group, across a line break
 // and from inside the outer group, and names the document as
 // publishDiagnostics does, escapes included. An edit that closes both
@@ -133,7 +210,7 @@ let brace_edits :=
 // URI, so a URI of 4,096 bytes keeps it and one byte more leaves the item
 // plain.
 let unclosed_groups :=
-  | (path : bytes) -> (
+  | (path : bytes) : u32 -> (
     let c         := next_client path;
     let uri       := "a\\\"b";
     let text      := literal "let f := (1 +\\n  (2\\n\\nlet g := 0";
@@ -162,7 +239,7 @@ let unclosed_groups :=
 // publishDiagnostics capability, or sets it to false, gets each missing
 // close without it.
 let related_capability :=
-  | (path : bytes) -> (
+  | (path : bytes) : u32 -> (
     let plain        := next_item 0 11 11 "5" "Expected ) to close the group";
     let bare         := launch path;
     let _            := next_session_with bare "{}" "{\"dialect\":\"next\"}";
@@ -184,7 +261,7 @@ let related_capability :=
 // one error up to the break, and a run of three quotes at the end of the
 // input is another.
 let utf16_ranges :=
-  | (path : bytes) -> (
+  | (path : bytes) : u32 -> (
     let c       := next_client path;
     let first   := "let \xce\xb1 := (\xf0\x9f\x98\x83 \xe2\x98\x83 x\\r\\n";
     let second  := "\\r\\nlet b := \\\"abc\\r\\n\\r\\nlet c := \\\"\\\"\\\"";
@@ -214,7 +291,7 @@ let utf16_ranges :=
 // without a closing line, which runs to the end of the input. The second
 // is the rejection of syntax_indent.
 let string_tokens :=
-  | (path : bytes) -> (
+  | (path : bytes) : u32 -> (
     let c        := next_client path;
     let prefixed := literal "let a := raw \\\"x\\n";
     let block    := literal "let d := \\\"\\\"\\\"\\nx\\n  \\\"\\\"\\\"\\n";
@@ -240,7 +317,7 @@ let string_tokens :=
 // JSON escape. The router refuses a frame that is not UTF-8, so no
 // malformed byte reaches the parser from an editor.
 let invalid_characters :=
-  | (path : bytes) -> (
+  | (path : bytes) : u32 -> (
     let c       := next_client path;
     let text    := "x $ \\\\ \\u00a0 \\u202e \\u007f \\udbff\\udfff y";
     let _       := open_document c "x" "1" (literal text);
@@ -269,26 +346,10 @@ let invalid_characters :=
     finish c 0
   )
 
-// A limit fails the whole parse at one offset and publishes that error
-// alone beside any lint warnings. The next valid version is clean again.
-let limit_case :=
-  | (c : client) (version text item : u32) -> (
-    let _     := change c "x" version (next_text text);
-    let reply := receive c;
-    let stamp := cat (literal "\"version\":") (number version) (literal ",");
-    let _     := contains reply (next_bytes stamp);
-    let _     := next_errors reply item 1;
-    let _     := change c "x" (version + 1) (replacement "let ok := 0");
-    exact (receive c) (next_published "x" (version + 1) 0)
-  )
-
-let limit_item :=
-  | (at : u32) (code message : bytes) -> next_item 0 at at code message
-
 // Each source lies one step past a limit in lyren/syntax/README.md. Over
 // 200 errors only the first 200 are published.
 let bounded_inputs :=
-  | (path : bytes) -> (
+  | (path : bytes) : u32 -> (
     let c       := next_client path;
     let _       := open_document c "x" "1" (literal "let ok := 0");
     let _       := exact (receive c) (next_published "x" 1 0);
@@ -326,23 +387,20 @@ let bounded_inputs :=
     finish c 0
   )
 
-let next_query :=
-  | (c : client) (method : bytes) (tail : u32) -> (
-    let head  := document (method, "x", "\"id\":\"q\",");
-    let _     := submit c (append head tail);
-    let reply := literal "{\"jsonrpc\":\"2.0\",\"id\":\"q\",\"result\":null}";
-    exact (receive c) reply
-  )
+let limit_item :=
+  | (at : u32) (code message : bytes) : u32 -> next_item 0 at at code message
 
-// Markdown hover and inlay hints combine with the dialect.
-let next_options :=
-  | (_ : u32) -> (
-    let head    := literal "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"";
-    let formats := literal ",\"params\":{\"capabilities\":{\"textDocument\":";
-    let hover   := literal "{\"hover\":{\"contentFormat\":[\"markdown\"]}}}";
-    let options := literal ",\"initializationOptions\":{\"inlayHints\":true,";
-    let dialect := literal "\"dialect\":\"next\"}}}";
-    cat (cat head formats hover) options dialect
+// A limit fails the whole parse at one offset and publishes that error
+// alone beside any lint warnings. The next valid version is clean again.
+let limit_case :=
+  | (c : client) (version text item : u32) : u32 -> (
+    let _     := change c "x" version (next_text text);
+    let reply := receive c;
+    let stamp := cat (literal "\"version\":") (number version) (literal ",");
+    let _     := contains reply (next_bytes stamp);
+    let _     := next_errors reply item 1;
+    let _     := change c "x" (version + 1) (replacement "let ok := 0");
+    exact (receive c) (next_published "x" (version + 1) 0)
   )
 
 // A next-dialect source has no facts in the editor yet, so each query
@@ -350,7 +408,7 @@ let next_options :=
 // keeps the configuration checks, so C0 rejects invalid text there as a
 // module (E10), and a NUL byte from a JSON escape is one invalid token.
 let next_queries :=
-  | (path : bytes) -> (
+  | (path : bytes) : u32 -> (
     let c         := launch path;
     let _         := submit c (next_options 0);
     let _         := contains (receive c) "\"inlayHintProvider\":true";
@@ -373,55 +431,67 @@ let next_queries :=
     finish c 0
   )
 
-// Only the client names the dialect. An unknown one leaves the session
-// uninitialized, and without one the scan keeps its S0 selection even
-// for next-dialect text, though the client accepts related information.
-let dialect_choice :=
-  | (path : bytes) -> (
-    let c        := launch path;
-    let rejected := next_initialize c "{\"dialect\":\"edition\"}";
-    let _        := contains rejected "\"code\":-32602,\"message\":\"Unknown dialect\"";
-    let accepted := next_initialize c "{\"dialect\":\"next\"}";
-    let _        := contains accepted "\"positionEncoding\":\"utf-16\"";
-    let partial  := next_open c "x" "| x -> x | y";
-    let _        := next_errors partial (next_clause_end 0 12) 2;
-    let _        := finish c 0;
-    let plain    := launch path;
-    let _        := next_initialize plain "{\"dialect\":null}";
-    let _ := contains (next_open plain "x" "let f := | x -> x | y") "\"code\":\"E";
-    finish plain 0
+// Markdown hover and inlay hints combine with the dialect.
+let next_options :=
+  | (_ : u32) : u32 -> (
+    let head    := literal "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"";
+    let formats := literal ",\"params\":{\"capabilities\":{\"textDocument\":";
+    let hover   := literal "{\"hover\":{\"contentFormat\":[\"markdown\"]}}}";
+    let options := literal ",\"initializationOptions\":{\"inlayHints\":true,";
+    let dialect := literal "\"dialect\":\"next\"}}}";
+    cat (cat head formats hover) options dialect
   )
 
-// An outline request for document x. The ID is already JSON.
-let outline_with :=
-  | (c : client) (method : bytes) (id : u32) -> (
-    let head := cat (literal "{\"jsonrpc\":\"2.0\",\"id\":") id (literal ",\"method\"");
-    let call := cat head (literal ":\"textDocument/") (literal method);
-    let params := literal "\",\"params\":{\"textDocument\":{\"uri\":\"x\"}}}";
-    let _      := submit c (append call params);
-    receive c
+let next_query :=
+  | (c : client) (method : bytes) (tail : u32) : u32 -> (
+    let head  := document (method, "x", "\"id\":\"q\",");
+    let _     := submit c (append head tail);
+    let reply := literal "{\"jsonrpc\":\"2.0\",\"id\":\"q\",\"result\":null}";
+    exact (receive c) reply
   )
 
-let next_outline :=
-  | (c : client) (method id : bytes) : u32 ->
-    outline_with c method (literal id)
+// Formatting runs fmt_next, the filter of lyren fmt --next. A complete tree
+// gets its layout as one edit of the whole text, and so does a unit around
+// the declarations that did not parse. A source whose only declaration is
+// broken gets no edit, and a parse limit fails with the line that names
+// it. The next valid version formats again, and related lines align.
+let next_formatting :=
+  | (path : bytes) : u32 -> (
+    let c      := next_client path;
+    let _      := open_document c "x" "1" (literal "let a := 1\\nlet b :=\\n| x -> x");
+    let _      := receive c;
+    let head   := literal "{\"jsonrpc\":\"2.0\",\"id\":\"format\",\"result\":";
+    let whole  := span (point (0, 0), point (2, 8));
+    let comma  := literal ",";
+    let edit   := cat (literal "[{\"range\":") whole comma;
+    let layout := literal "\"newText\":\"let a := 1\\n\\nlet b :=\\n  | x -> x\\n\"}]}";
+    let _      := exact (format_document c "x") (cat head edit layout);
 
-let next_symbol :=
-  | (name kind : bytes) (range selection : u32) -> (
-    let head   := cat (literal "{\"name\":\"") (literal name) (literal "\",\"kind\":");
-    let ranges := cat (literal ",\"range\":") range (literal ",\"selectionRange\":");
-    cat (append head (literal kind)) ranges (append selection (literal "}"))
-  )
+    let _      := change c "x" 2 (replacement "let a := (1");
+    let _      := receive c;
+    let _      := exact (format_document c "x") (append head (literal "[]}"));
+    let _      := change c "x" 3 (replacement "let a:=1\\nlet b := (1");
+    let _      := receive c;
+    let around :=
+      cat (literal "[{\"range\":") (span (point (0, 0), point (1, 11))) comma;
+    let kept := literal "\"newText\":\"let a := 1\\nlet b := (1\"}]}";
+    let _    := exact (format_document c "x") (cat head around kept);
 
-let expect_outline :=
-  | (c : client) (method id : bytes) (items : u32) ->
-    exact (next_outline c method id) (outline_result id items)
-
-let outline_source :=
-  | (_ : u32) -> (
-    let answer := literal "let {public} answer := 42\\n\\nlet id :=\\n  | x -> x\\n\\n";
-    let types  := literal "let handle := new u32\\n\\nlet option := (\\n  | none\\n";
-    cat answer types (literal "  | some a\\n)")
+    let deep  := cat (next_repeat "(" 16) (literal "x") (next_repeat ")" 16);
+    let _     := change c "x" 4 (next_text deep);
+    let _     := receive c;
+    let limit := "\"code\":-32603,\"message\":\"Next-dialect depth limit at byte 16\"";
+    let _     := contains (format_document c "x") limit;
+    let _     := change c "x" 5 (replacement "let a := 1\\n");
+    let _     := receive c;
+    let _     := exact (format_document c "x") (append head (literal "[]}"));
+    let _     := change c "x" 6 (replacement "let a := 1\\nlet bcd := 2");
+    let _     := receive c;
+    let lines := span (point (0, 0), point (1, 12));
+    let both  := cat (literal "[{\"range\":") lines comma;
+    let table := literal "\"newText\":\"let a   := 1\\n\\nlet bcd := 2\\n\"}]}";
+    let _     := exact (format_document c "x") (cat head both table);
+    finish c 0
   )
 
 // documentSymbol lists each top-level declaration by its syntax: a scope
@@ -431,7 +501,7 @@ let outline_source :=
 // stream a long ID and answer null after a parse limit or for a manifest.
 // The untyped binder of id leaves the unit unchecked, which is a hint.
 let outline_queries :=
-  | (path : bytes) -> (
+  | (path : bytes) : u32 -> (
     let c        := next_client path;
     let _        := open_document c "x" "1" (outline_source 0);
     let binder   := next_verdict 3 4 5 "4" "31" "Not checked yet: unsupported binder";
@@ -476,39 +546,23 @@ let outline_queries :=
     finish c 0
   )
 
-// Without the next dialect the outline methods do not exist.
-let plain_outline :=
-  | (path : bytes) -> (
-    let c := initialized path;
-    let _ := open_document c "x" "1" (literal "let answer : u32 := 42");
-    let _ := receive c;
-    let _ := contains (next_outline c "documentSymbol" "1") "-32601";
-    let _ := contains (next_outline c "selectionRange" "2") "-32601";
-    let _ := contains (next_outline c "codeAction"     "3") "-32601";
-    finish c 0
+let outline_source :=
+  | (_ : u32) : u32 -> (
+    let answer := literal "let {public} answer := 42\\n\\nlet id :=\\n  | x -> x\\n\\n";
+    let types  := literal "let handle := new u32\\n\\nlet option := (\\n  | none\\n";
+    cat answer types (literal "  | some a\\n)")
   )
 
-let selection_request :=
-  | (c : client) (id : bytes) (positions : u32) : u32 -> (
-    let head := cat (literal "{\"jsonrpc\":\"2.0\",\"id\":") (literal id) (literal ",");
-    let method := literal "\"method\":\"textDocument/selectionRange\",";
-    let target := literal "\"params\":{\"textDocument\":{\"uri\":\"x\"},";
-    let list   := cat (literal "\"positions\":[") positions (literal "]}}");
-    let _      := submit c (cat head method (append target list));
-    receive c
+let next_symbol :=
+  | (name kind : bytes) (range selection : u32) : u32 -> (
+    let head   := cat (literal "{\"name\":\"") (literal name) (literal "\",\"kind\":");
+    let ranges := cat (literal ",\"range\":") range (literal ",\"selectionRange\":");
+    cat (append head (literal kind)) ranges (append selection (literal "}"))
   )
 
-// One selection range, then its parents out to the whole source.
-let selected :=
-  | (range : u32, parents : u32) : u32 -> (
-    let head := append (literal "{\"range\":") range;
-    match parents with
-      | 0 -> append head (literal "}")
-      | _ -> cat head (append (literal ",\"parent\":") parents) (literal "}")
-  )
-
-let parent_of :=
-  | (range outer : u32) : u32 -> selected (range, outer)
+let expect_outline :=
+  | (c : client) (method id : bytes) (items : u32) : u32 ->
+    exact (next_outline c method id) (outline_result id items)
 
 // selectionRange grows a selection from the innermost node around each
 // position through every larger span. A clause list and its only clause
@@ -516,7 +570,7 @@ let parent_of :=
 // one in its line. A position past the text, inside a surrogate pair or
 // beyond 64 positions is invalid, and a parse limit gives null.
 let selection_queries :=
-  | (path : bytes) -> (
+  | (path : bytes) : u32 -> (
     let c           := next_client path;
     let text        := literal "let f := | x -> (x + 1)\\n// \xf0\x9f\x98\x83";
     let _           := open_document c "x" "1" text;
@@ -557,6 +611,18 @@ let selection_queries :=
     finish c 0
   )
 
+// One selection range, then its parents out to the whole source.
+let selected :=
+  | (range : u32, parents : u32) : u32 -> (
+    let head := append (literal "{\"range\":") range;
+    match parents with
+      | 0 -> append head (literal "}")
+      | _ -> cat head (append (literal ",\"parent\":") parents) (literal "}")
+  )
+
+let parent_of :=
+  | (range outer : u32) : u32 -> selected (range, outer)
+
 // The tree holds x |> g 1 as the call g 1 x. A selection still grows in the
 // order of the source, from x, g or 1 through the stage to the pipeline.
 let pipeline_selection :=
@@ -576,80 +642,14 @@ let pipeline_selection :=
     exact (selection_request c "8" three) (outline_result "8" list)
   )
 
-// Formatting runs fmt_next, the filter of lyren fmt --next. A complete tree
-// gets its layout as one edit of the whole text, and so does a unit around
-// the declarations that did not parse. A source whose only declaration is
-// broken gets no edit, and a parse limit fails with the line that names
-// it. The next valid version formats again, and related lines align.
-let next_formatting :=
-  | (path : bytes) -> (
-    let c      := next_client path;
-    let _      := open_document c "x" "1" (literal "let a := 1\\nlet b :=\\n| x -> x");
-    let _      := receive c;
-    let head   := literal "{\"jsonrpc\":\"2.0\",\"id\":\"format\",\"result\":";
-    let whole  := span (point (0, 0), point (2, 8));
-    let comma  := literal ",";
-    let edit   := cat (literal "[{\"range\":") whole comma;
-    let layout := literal "\"newText\":\"let a := 1\\n\\nlet b :=\\n  | x -> x\\n\"}]}";
-    let _      := exact (format_document c "x") (cat head edit layout);
-
-    let _      := change c "x" 2 (replacement "let a := (1");
-    let _      := receive c;
-    let _      := exact (format_document c "x") (append head (literal "[]}"));
-    let _      := change c "x" 3 (replacement "let a:=1\\nlet b := (1");
-    let _      := receive c;
-    let around :=
-      cat (literal "[{\"range\":") (span (point (0, 0), point (1, 11))) comma;
-    let kept := literal "\"newText\":\"let a := 1\\nlet b := (1\"}]}";
-    let _    := exact (format_document c "x") (cat head around kept);
-
-    let deep  := cat (next_repeat "(" 16) (literal "x") (next_repeat ")" 16);
-    let _     := change c "x" 4 (next_text deep);
-    let _     := receive c;
-    let limit := "\"code\":-32603,\"message\":\"Next-dialect depth limit at byte 16\"";
-    let _     := contains (format_document c "x") limit;
-    let _     := change c "x" 5 (replacement "let a := 1\\n");
-    let _     := receive c;
-    let _     := exact (format_document c "x") (append head (literal "[]}"));
-    let _     := change c "x" 6 (replacement "let a := 1\\nlet bcd := 2");
-    let _     := receive c;
-    let lines := span (point (0, 0), point (1, 12));
-    let both  := cat (literal "[{\"range\":") lines comma;
-    let table := literal "\"newText\":\"let a   := 1\\n\\nlet bcd := 2\\n\"}]}";
-    let _     := exact (format_document c "x") (cat head both table);
+// Without the next dialect the outline methods do not exist.
+let plain_outline :=
+  | (path : bytes) : u32 -> (
+    let c := initialized path;
+    let _ := open_document c "x" "1" (literal "let answer : u32 := 42");
+    let _ := receive c;
+    let _ := contains (next_outline c "documentSymbol" "1") "-32601";
+    let _ := contains (next_outline c "selectionRange" "2") "-32601";
+    let _ := contains (next_outline c "codeAction"     "3") "-32601";
     finish c 0
-  )
-
-let main :=
-  | (_ : u32) -> (
-    let _    := initialize_driver 0;
-    let _    := io_ensure (argc 0 = 2) "Usage: lsp_next_tests /absolute/tool/dir\n";
-    let dir  := arg 1;
-    let path := tool (dir, "lsp");
-    let _    := dialect_choice path;
-    let _    := bars_rows path;
-    let _    := handler_scopes path;
-    let _    := misplaced_lines path;
-    let _    := brace_edits path;
-    let _    := checker_verdicts path;
-    let _    := hole_verdicts path;
-    let _    := operator_holes path;
-    let _    := checker_limits path;
-    let _    := verdict_lines dir;
-    let _    := unclosed_groups path;
-    let _    := related_capability path;
-    let _    := utf16_ranges path;
-    let _    := string_tokens path;
-    let _    := invalid_characters path;
-    let _    := bounded_inputs path;
-    let _    := next_queries    path;
-    let _    := next_formatting path;
-    let _    := quick_fixes path;
-    let _    := bracket_fixes path;
-    let _    := invisible_fixes path;
-    let _    := compatible_fixes path;
-    let _    := outline_queries path;
-    let _    := selection_queries path;
-    let _    := plain_outline path;
-    out (literal "Next-dialect LSP tests passed.\n")
   )

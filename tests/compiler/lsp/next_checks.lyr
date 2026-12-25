@@ -1,19 +1,6 @@
 // Verdicts of the next-dialect checker in an editor session. Join this
 // file after next_client.lyr and before next.lyr.
 
-// A chain of typed declarations from a{i} to a{n - 1}, each the value of
-// the one before, so the checker checks them within one another.
-let next_chain :=
-  | (i n : u32) : u32 -> (
-    let head := cat (literal "let a") (number i) (literal " : u32 := ");
-    match n - i with
-      | 1 -> append head (literal "0")
-      | _ -> (
-        let link := cat head (literal "a") (number (i + 1));
-        cat link (literal "\\n\\n") (next_chain (i + 1) n)
-      )
-  )
-
 // The checker checks each complete version. Its first verdict covers the
 // outermost node that starts at its offset: the annotation that the value
 // does not fit, an argument of the wrong type, an unknown name with its
@@ -113,15 +100,6 @@ let operator_holes :=
     finish c 0
   )
 
-// The inputs from a{i} to a{n - 1} of a clause, then its arrow and body.
-let next_inputs :=
-  | (i n : u32) : u32 -> match n - i with
-    | 0 -> literal "-> 0"
-    | _ -> (
-      let input := cat (literal "(a") (number i) (literal " : u32) ");
-      append input (next_inputs (i + 1) n)
-    )
-
 // A form outside the checker's fragment leaves the unit unchecked, which
 // is a hint and no error. Eight declarations checked within one another
 // are accepted, and a ninth stops at the nesting limit, a warning at the
@@ -148,38 +126,27 @@ let checker_limits :=
     finish c 0
   )
 
-// Run a filter on input and return its whole output from a memfd.
-let next_filter :=
-  | (path : bytes) (input : u32) -> (
-    let src := io_result (host_memfd "next\x00");
-    let _   := emit_data src input;
-    let _   := position_fd src 0;
-    let dst := io_result (host_memfd "next\x00");
-    let pid := io_result (host_fork 0);
-    let _   := match pid with
-      | 0 -> (
-        let _ := io_result (host_dup (src, 0));
-        let _ := io_result (host_dup (dst, 1));
-        let _ := host_exec path;
-        process_exit 127
+// A chain of typed declarations from a{i} to a{n - 1}, each the value of
+// the one before, so the checker checks them within one another.
+let next_chain :=
+  | (i n : u32) : u32 -> (
+    let head := cat (literal "let a") (number i) (literal " : u32 := ");
+    match n - i with
+      | 1 -> append head (literal "0")
+      | _ -> (
+        let link := cat head (literal "a") (number (i + 1));
+        cat link (literal "\\n\\n") (next_chain (i + 1) n)
       )
-      | _ -> 0;
-    let _      := io_result (host_close src);
-    let status := io_result (host_wait  pid);
-    let _      := io_ensure (status = 0) "A next-dialect filter failed.\n";
-    read_fd dst
   )
 
-// Request V of lsp_syntax with a verdict line and the image of text.
-let next_judged :=
-  | (dir : u32) (text verdict : bytes) -> (
-    let parse := append (literal "I") (literal text);
-    let image := next_filter (tool (dir, "lsp_parse")) parse;
-    let count := alloc 1;
-    let _     := put (count, 0, size verdict);
-    let head  := cat (literal "V") (literal count) (literal verdict);
-    next_filter (tool (dir, "lsp_syntax")) (append head image)
-  )
+// The inputs from a{i} to a{n - 1} of a clause, then its arrow and body.
+let next_inputs :=
+  | (i n : u32) : u32 -> match n - i with
+    | 0 -> literal "-> 0"
+    | _ -> (
+      let input := cat (literal "(a") (number i) (literal " : u32) ");
+      append input (next_inputs (i + 1) n)
+    )
 
 // lsp_syntax reads the verdict line itself. No verdict, as after a trap,
 // and any line that is not one, with an unknown word, no digits, seven of
@@ -208,4 +175,37 @@ let verdict_lines :=
     let _        := exact (next_judged dir text "rejected ambiguousx@9\n") longer;
     let operand  := next_item 0 20 20 "4" "Expected an operand";
     exact (next_judged dir "let n := missing 1 +" "rejected scope@9\n") operand
+  )
+
+// Request V of lsp_syntax with a verdict line and the image of text.
+let next_judged :=
+  | (dir : u32) (text verdict : bytes) : u32 -> (
+    let parse := append (literal "I") (literal text);
+    let image := next_filter (tool (dir, "lsp_parse")) parse;
+    let count := alloc 1;
+    let _     := put (count, 0, size verdict);
+    let head  := cat (literal "V") (literal count) (literal verdict);
+    next_filter (tool (dir, "lsp_syntax")) (append head image)
+  )
+
+// Run a filter on input and return its whole output from a memfd.
+let next_filter :=
+  | (path : bytes) (input : u32) : u32 -> (
+    let src := io_result (host_memfd "next\x00");
+    let _   := emit_data src input;
+    let _   := position_fd src 0;
+    let dst := io_result (host_memfd "next\x00");
+    let pid := io_result (host_fork  0);
+    let _   := match pid with
+      | 0 -> (
+        let _ := io_result (host_dup (src, 0));
+        let _ := io_result (host_dup (dst, 1));
+        let _ := host_exec path;
+        process_exit 127
+      )
+      | _ -> 0;
+    let _      := io_result (host_close src);
+    let status := io_result (host_wait  pid);
+    let _      := io_ensure (status = 0) "A next-dialect filter failed.\n";
+    read_fd dst
   )
