@@ -265,7 +265,9 @@ let run_native_checks :=
     let _ := native_one dir "multimod"  "1000 main";
     let _ := native_one dir "cells"     "10000 main";
     let _ := native_one dir "boxes"     "5000 main";
-    native_one dir "rec_sums" "50000 main"
+    let _ := native_one dir "rec_sums"  "50000 main";
+    let _ := native_one dir "fill"      "3000000 fill 16383 0";
+    native_one dir "fill" "3000000 fill 16384 0"
   )
 
 let native_one :=
@@ -287,7 +289,7 @@ let native_one :=
       | 0 -> "return"
       | 1 -> "trap"
       | _ -> append_bytes "status " (digits status);
-    let ref := outcome_of dir "run" "600000 main\n" mod "/dev/null";
+    let ref := outcome_of dir "run" "3000000 main\n" mod "/dev/null";
     let outcome (ref_out, ref_how, _) := ref;
     let _ := require (same wrote ref_out)
       (append_bytes "native stdout differs for " prog);
@@ -364,8 +366,8 @@ let run_entry_program :=
       (append_bytes "program mode stdout disagrees on " name)
   )
 
-// Verify Program mode refuses missing main, non-unit input, non-printable output and
-// a failure that would leave main.
+// Verify Program mode refuses missing main, non-unit input, non-printable output, a
+// failure that would leave main and flat memory.
 let run_entry_refusals :=
   | (dir : bytes) : u32 -> (
     let no_main  := "let {public} f : u32 -> u32 :=\n  | x -> x + 1\n";
@@ -376,8 +378,20 @@ let run_entry_refusals :=
     let _       := expect_entry_refusal dir "fn_main" fn_main "unsupported entry@4\n";
     let str_main := "let main : () -> string :=\n  | () -> \"hi\"\n";
     let _ := expect_entry_refusal dir "str_main" str_main "unsupported entry@4\n";
-    let _ := failing_main dir "zero_divisor" "div 7 n";
-    failing_main dir "invalid_shift" "n << (n + 32)"
+    let _ := failing_main dir "zero_divisor"  "div 7 n";
+    let _ := failing_main dir "invalid_shift" "n << (n + 32)";
+    kept_cell dir
+  )
+
+// Library mode takes a cell, see cells in memory_programs.txt. Its memory never frees
+// and ends without a word, so a program must not depend on it.
+let kept_cell :=
+  | (dir : bytes) : u32 -> (
+    let head   := "let main : () -> u32 / state :=\n  | () -> (\n    let c := ";
+    let source := append_bytes head "cell (u32 10);\n    cell.get c\n  )\n";
+    let at     := append_bytes (digits (size head)) "\n";
+    let want   := append_bytes "unsupported memory@" at;
+    expect_entry_refusal dir "kept_cell" source want
   )
 
 // The evaluator says `main failed with zero_divisor`, and a trap would say nothing.

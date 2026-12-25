@@ -17,7 +17,9 @@ Suite 75 tests [`next_coda`](../../../../lyren/coda/README.md) end-to-end.
    `//coda:verify`, and `//coda:x64_linux`, executes natively, and compares
    exact stdout against the Lyren reference evaluator. Missing or non-unit
    `main` entries are verified to refuse with `unsupported entry@<offset>`, and a
-   `main` that may fail with `unsupported effects@<offset>`.
+   `main` that may fail with `unsupported effects@<offset>`. A unit with a cell
+   refuses with `unsupported memory@<offset>`: the native runs of `fill` show the end
+   of that memory.
 5. Every module in [refusals.txt](refusals.txt) is accepted by `lsp_settle` and
    refused cleanly by `next_coda` with exit 1 and the expected verdict and
    source offset.
