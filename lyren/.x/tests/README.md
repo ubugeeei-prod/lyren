@@ -507,7 +507,7 @@ seed=lyren/bootstrap/b0/mlir/linux0.static
 "$seed" < lyren/bootstrap/c0/core/compiler.b0 > "$work/c0"
 chmod 700 "$work/c0"
 "$work/c0" < lyren/build/native/bind_input.lyr | "$seed" > "$work/trim"
-# The generator has more bytes than this C0 reads. The wide one asks for 4 MiB
+# The generator has more bytes than this C0 reads. The wide one asks for 5 MiB
 # of memory, which the seed refuses, so the lowerer of the tree comes first.
 n=lyren/compiler/backends/native c=lyren/bootstrap/c0/core
 cat "$n"/{linux_x64,lower_entry}.lyr | "$work/c0" | "$seed" > "$work/lower"

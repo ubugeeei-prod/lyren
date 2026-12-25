@@ -145,6 +145,7 @@ test runtime.
 | 1,000,000 bytes of sources with their comments | A message without a place, or `T1` for a file suite |
 | 655,359 bytes without comments on lines of their own and spare blanks | `E1` |
 | 163,838 tokens | `E5` |
+| 8,192 different names, with those of its locals and labels | `E3` |
 | 260,000 instructions before C0 removes unreachable code | `E6` |
 | 65,536 instructions of the image, for LLVM, WebAssembly and `lyren profile` | A message with their number |
 
@@ -156,7 +157,7 @@ limits. `lyren check` and `lyren types` read the unit of
 [one file](packages.md#one-file) with those of C0, so up to 655,359 bytes with
 all comments. The [templates](templates/) and the
 [configuration](../compiler/build/) have the limits of the plain C0: 122,879
-bytes, 33,097 tokens and 51,136 instructions. The
+bytes, 33,097 tokens, 4,096 names and 51,136 instructions. The
 [limit checks](tests/limits.lyr) build a target on both sides of each limit.
 
 ## Tasks
