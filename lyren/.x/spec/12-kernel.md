@@ -72,10 +72,13 @@ equations from tactics, compiler optimizations or ownership evidence.
   Require conversion of the base and tube at zero there. The result
   inhabits A at one and restricts to u at one on the extent. A total
   tube reduces to its endpoint. Empty extent gives transport, not an
-  arbitrary cast. Use the CCHM type-directed equations, including
-  contravariant domain filling for functions, dependent second components
-  for pairs, endpoint constraints for paths and Glue for the universe.
-  A neutral head remains stuck unless a face equation applies.
+  arbitrary cast. Two operations compute, as in section 3.4 of
+  [Coquand et al.](https://arxiv.org/abs/1802.01170v2): transport along a line
+  that is constant on a face, and composition in one type. The composition along
+  A is the term made of both, by lemma 5 there. Each computes by the former of
+  the type, including contravariant domain filling for functions, dependent
+  second components for pairs, endpoint constraints for paths and Glue for the
+  universe. A neutral head remains stuck unless a face equation applies.
 - Function extensionality maps a pointwise path h to the path whose
   value at i and x is h x at i. Require matching dependent endpoints.
   For e from A to B, ua e uses B as base, gluing A by e on i=0 and B
@@ -93,7 +96,8 @@ equations from tactics, compiler optimizations or ownership evidence.
   elimination rules. Do not assume uniqueness of identity proofs.
 
 The [dependent checker](../../compiler/dependent/) has dimensions, as
-[paths by points](#paths-by-points). It has no transport, systems or composition yet.
+[paths by points](#paths-by-points), and [transport](#transport) for the induction
+along them. It has no systems or composition yet.
 [Its plan](../../compiler/dependent/cubical.md) says in which order they come and
 what the kernel checks. [A library](../../compiler/dependent/faces.md#systems) already
 computes with the systems of this section.
@@ -150,8 +154,8 @@ p 0 converts to x, p 1 to y and (| i -> t) r to t at r
 
 ## Path induction
 
-The [dependent checker](../../compiler/dependent/paths.md) has no transport yet.
-Its stage contract is one eliminator with the prelude name `elim`:
+The stage contract of the [dependent checker](../../compiler/dependent/paths.md) is
+one eliminator with the prelude name `elim`:
 
 ```text
 elim p : p x refl -> ∀ {z : a} -> ∀ (h : x = z) -> p z h
@@ -160,21 +164,69 @@ p      : ∀ (z : a) -> x = z -> type v
 
 - The motive p fixes the carrier a, the start x and the level v. It maps
   every end and every path from x to a type. Any other motive is rejected.
-- `elim p d refl` is d by conversion. Along any other path the term is
-  neutral. A path adds no conversion between its endpoints.
+- `elim p d refl` is d by conversion. Along a clause `| i -> t` it is a
+  [transport](#transport) of d. Along any other path the term is neutral. A path adds
+  no conversion between its endpoints.
 - The kernel derives the type of `elim p d h` from h, the motive and the
   method, and rechecks each. It never trusts the endpoints that the
   checker read.
 - d moves to the result once, as an [identity transport](27-transport.md#admissible-execution)
   does. h decides whether the term computes, so neither d nor h is erased.
   Code is emitted only for a term without paths. An induction along refl
-  leaves none. One that stays, along a variable or a path by its points, is
-  rejected.
+  leaves none, and neither does a transport that computes. An induction along a
+  variable and a transport that stays are rejected.
 
-The cubical core must keep this contract. In CCHM, an induction built from
-composition reduces on refl only up to a path. The identity types of its
-section 9.1 give the conversion above, so `elim` maps to those. Transport
-along `ua` stays outside this fragment.
+In CCHM, an induction built from composition reduces on refl only up to a path. The
+identity types of its section 9.1 give the conversion above. An element of one is a
+path with a face where it is known to be constant. `x = y` is that type here.
+
+## Transport
+
+A transport moves a value along a line of types. No program writes one, or its face.
+Both come from an induction along a path by its points. This is the stage contract of
+the [dependent checker](../../compiler/dependent/paths.md#transport):
+
+```text
+tr {| i -> a} [f] x : a at 1    for x : a at 0, and a that does not depend on i where f
+
+elim p d (| i -> t) = tr {| i -> p t (h i)} [g] d
+h i                 = | j -> t at (i ∧ j), constant where g or i = 0
+```
+
+Here g is the face where `| i -> t` is known to be constant. It is false for a clause
+that a program writes. With `b r` for the type b at r:
+
+```text
+tr {| i -> a} [f] x                    = x    where f holds
+tr {| i -> type u} [f] x               = x    also for u32, bool, nat and a sum
+                                              without parameters or indices
+tr {| i -> ∀ (y : b i) -> c i y} [f] g
+  = | (y : b 1) -> tr {| i -> c i (y to i)} [f] (g (y to 0))
+tr {| i -> (y : b i, c i y)} [f] (x, z)
+  = (tr {| i -> b i} [f] x, tr {| i -> c i (x to i)} [f] z)
+```
+
+- **Places.** `y to i` is y moved from b 1 back to b i, and `x to i` is x moved from
+  b 0 to b i. Both are transports, over the part of the line up to i. So they are
+  constant where that part has no length, and there they are y and x.
+- **Sums.** A constructor of a sum with parameters moves input by input, like a pair of
+  them. Its result is the same constructor at the parameters at 1.
+- **What stays.** The term is neutral over a variable or another neutral type, over a
+  path type or an order, and for an element of a sum with parameters that is no
+  constructor. It is so for a pair that is not given by its components, since a pair
+  has no eta rule, and for each element of a family with an index, since an input that
+  moves can change the index.
+- **Conversion.** A transport that stays converts to one with the same face, a line
+  that has the same types and an equal x. It does not convert to x, even if the line is
+  one type at every i. Such a line is not known to be constant, as `| i -> x`
+  [is not refl](#paths-by-points). `elim` proves that both paths are equal, and
+  [an example](../../compiler/examples/dependent/constant.lyr) shows how.
+- **Faces.** Where the face of a path holds everywhere, the path is refl. The kernel
+  asks for each cell of a face whether the point at i converts to the point at 0, with
+  the endpoints of the cell in place of its dimensions.
+
+The next steps of the [plan](../../compiler/dependent/cubical.md) give path types
+their rule. A transport along `ua` stays outside this fragment until then.
 
 ## Dependent pairs
 

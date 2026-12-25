@@ -9,7 +9,7 @@ let env.package.dependent.arena.(first, node, second, tag_of, third)
 let env.package.dependent.faces.(true_face)
 let env.package.dependent.kernel
 let env.package.dependent.kernel.(derive, invalid_evidence, sort_rank, verify_value)
-let env.package.dependent.substitution.(apply, convertible, ends_of, instance)
+let env.package.dependent.substitution.(apply, convertible, ends_of, instance, subst)
 let env.package.dependent.terms.(carrier_at, fresh, universe)
 
 // A path type lives in the universe of its carrier, and each endpoint
@@ -33,26 +33,70 @@ let {super} derive_path :=
 
 let carrier_rank :=
   | (b : bytes) (scope carrier : u32) : u32 -> match tag_of b carrier with
-    | 64 -> (
-      let inner := below_dimension b scope carrier;
-      sort_rank b (derive b inner (third b carrier))
-    )
+    | 64 when second b carrier = 0 -> sort_rank b (derive_below b scope carrier)
+    | 64 -> invalid_evidence b
     | _  -> sort_rank b (derive b scope carrier)
 
-// The scope of what | i -> t (64) binds. Its second field is the face where the
-// path is constant. Only transport gives a path one, so it must be false (0).
-let below_dimension :=
-  | (b : bytes) (scope line : u32) : u32 -> match second b line with
-    | 0 -> kernel.extend_scope b scope (first b line) (node b 56 0 0 0 0)
-    | _ -> invalid_evidence b
+// The type of t in | i -> t (64), whose dimension i must be new to the scope.
+let derive_below :=
+  | (b : bytes) (scope line : u32) : u32 -> (
+    let inner := kernel.extend_scope b scope (first b line) (node b 56 0 0 0 0);
+    derive b inner (third b line)
+  )
 
 // A path by its points runs over the line of the types that they have, from the
-// point at 0 to the point at 1.
+// point at 0 to the point at 1. Where its face holds it turns into refl, so there
+// all points must be one. Then they have one type as well.
 let {super} derive_points :=
   | (b : bytes) (scope term : u32) : u32 -> (
-    let ty   := derive b (below_dimension b scope term) (third b term);
+    let ty   := derive_below b scope term;
+    let face := second b term;
+    let _    := verify_cells    b scope face;
+    let _    := verify_constant b term  face;
     let line := node b 64 0 (first b term) 0 ty;
     node b 36 0 line (instance b term 0) (instance b term (true_face b))
+  )
+
+// On each cell of a face, | i -> t must have the point t at 0 everywhere. The scope
+// of the face does not have i, so a cell cannot name it.
+let verify_constant :=
+  | (b : bytes) (line face : u32) : u32 -> match face with
+    | 0 -> 0
+    | _ -> (
+      let on_cell := endpoints b (first b face);
+      let point   := subst b on_cell (third b line);
+      let start   := subst b on_cell (instance b line 0);
+      match convertible b point start with
+        | true  -> verify_constant b line (second b face)
+        | false -> invalid_evidence b
+    )
+
+// An environment with the endpoints of a cell in place of its dimensions.
+let endpoints :=
+  | (b : bytes) (atom : u32) : u32 -> match atom with
+    | 0 -> 0
+    | _ -> (
+      let end := match second b atom with
+        | 0 -> 0
+        | _ -> true_face b;
+      node b 25 0 (first b atom) end (endpoints b (third b atom))
+    )
+
+// A transport (76) takes x from the start of a line of types to its end. Where its
+// face holds the result is x itself, so there the line must be one type.
+let {super} derive_transport :=
+  | (b : bytes) (scope term : u32) : u32 -> (
+    let line := first b term;
+    let face := second b term;
+    match tag_of b line with
+      | 64 -> (
+        let _ := carrier_rank b scope line;
+        let _ := verify_cells    b scope face;
+        let _ := verify_constant b line  face;
+        let _ := verify_value b scope (third b term) (instance b line 0);
+        instance b line (true_face b)
+      )
+      | _  -> invalid_evidence b
   )
 
 // The point of a path at r inhabits the carrier at r. A substitution for r takes an

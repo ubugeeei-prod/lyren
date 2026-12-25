@@ -6,7 +6,7 @@ that is damaged after the checker accepted it. These are the cases of
 
 [The kernel probe](../../../lyren/compiler/dependent/tests/mutations.lyr)
 takes a single raw byte. Compile the core followed by the probe's cases and the
-probe. The module `cases` has six variants:
+probe. The module `cases` has seven variants:
 [cases.kernel.lyr](../../../lyren/compiler/dependent/tests/cases.kernel.lyr)
 imports `pairs.lyr` and has the bytes below 122,
 [cases.sums.lyr](../../../lyren/compiler/dependent/tests/cases.sums.lyr)
@@ -16,9 +16,11 @@ has the evidence that no source leads to,
 [cases.paths.lyr](../../../lyren/compiler/dependent/tests/cases.paths.lyr) that of
 paths,
 [cases.numbers.lyr](../../../lyren/compiler/dependent/tests/cases.numbers.lyr) that of
-numbers and
+numbers,
 [cases.orders.lyr](../../../lyren/compiler/dependent/tests/cases.orders.lyr) that of
-proofs of orders. First the source must elaborate and pass
+proofs of orders and
+[cases.transports.lyr](../../../lyren/compiler/dependent/tests/cases.transports.lyr)
+that of transports. First the source must elaborate and pass
 [the rechecker](../../../lyren/compiler/dependent/kernel.lyr). Then the probe
 can change the resulting graph before checking it again. Each rejection hides all
 occurrences and every run must restore the original arena cursor.
@@ -341,9 +343,8 @@ case 5 is for. In case 6 a clause converts to the ends by eta, although its firs
 fields are z and x. So the walk asks for real ends. Case 26 gives K if conversion
 compares two points by their paths and dimensions alone and not by their ends.
 
-The path of case 7 is x at both ends and p in between. Only transport will use such a
-claim, so the kernel accepts none yet. A kernel that put each line in `type 0` would
-refuse case 19. Every other rejected case gives K without the check that it is for.
+The path of case 7 is x at both ends and p in between, so it is not constant. A kernel
+that put each line in `type 0` would refuse case 19. Every other rejected case gives K without the check that it is for.
 
 A filter of its own holds the
 [evidence of numbers](../../../lyren/compiler/dependent/tests/cases.numbers.lyr), for the
@@ -415,6 +416,42 @@ The orders of cases 4 to 6 are true, and refl proves two of them. But a number i
 proof. Without that check these cases give K, cases 2, 3, 7 and 8 without the comparison
 of the counts, case 10 without the check of the motive and case 11 without the search
 for the contradiction. Case 12 fails if conversion compares proofs and not their orders.
+
+A filter of its own holds the
+[evidence of transports](../../../lyren/compiler/dependent/tests/cases.transports.lyr),
+for the [rules of chapter 12](../../../lyren/.x/spec/12-kernel.md#transport). The first
+program moves x along a line w from a to b.
+
+| Byte | Evidence | Exit and stdout |
+| --- | --- | --- |
+| 0 | The transport as it is | 0, K |
+| 1–2 | Let the line claim to be constant, or to be so where its own dimension is 1 | 1, E38@90 and LF |
+| 3 | Put a link in place of the face | 1, E38@0 and LF |
+| 4 | Let the line, which is no path here, have a face | 1, E38@90 and LF |
+| 5 | Move x along the type `a -> b` | 1, E38@90 and LF |
+| 6 | Let `w i` keep c as its end, and claim c | 1, E38@90 and LF |
+| 7 | Move y, which is in b | 1, E38@90 and LF |
+| 8 | Claim a | 1, E38@90 and LF |
+| 9 | Move d over the line `f (w i) (h i)`, where h i is the path from x to `w i` | 0, K |
+| 10–12 | Let h i be constant where i is 1, or where it is 0 or 1 in either order | 1, E38@90 and LF |
+| 13–14 | Let it be constant nowhere, or everywhere | 1, E38@90 and LF |
+| 15 | Move d along a line that is the type c | 0, K |
+| 16 | Give it a face about a dimension that nothing binds | 1, E38@90 and LF |
+| 17 | The square `\| i j -> w (i ∧ j)` with a loop w at x | 0, K |
+| 18 | Let the paths in it be constant where i is 0, and claim refl there | 0, K |
+| 19 | Let them be constant where i is 1, and claim that w is refl | 1, E38@90 and LF |
+| 20–21 | Let them be constant at both ends, in either order | 1, E38@90 and LF |
+| 22 | Put a link in place of the face | 1, E38@0 and LF |
+| 23 | The path `\| i -> x` | 0, K |
+| 24 | Give it a face about a dimension that nothing binds | 1, E38@90 and LF |
+
+For each premise of the kernel, one of these cases gives K without it: 1 and 19 to 21
+for a line or path that is constant, 4 and 6 for a line of types, 5 for a line, 7 and 13
+for the value that moves, and 16 and 24 for the dimensions of a face. Every loop would be
+refl in cases 19 to 21. The faces of cases 2, 10 to 12 and 14 change a type at an end as
+well, and the first walk finds the links. A path is refl where its face holds and a
+clause elsewhere, so the types at the ends tell two faces apart. That is why no case
+shows that conversion compares faces too.
 
 The kernel checks both arms before comparing their signatures. It opens
 the right prefix under the left binder identities, including named levels.

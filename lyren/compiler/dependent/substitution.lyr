@@ -9,6 +9,7 @@ let env.package.dependent.kernel_sums.(induct)
 let env.package.dependent.syntax.(compare_nat, same_name)
 let env.package.dependent.terms
 let env.package.dependent.terms.(below, fresh, level, maximum, shift, universe)
+let env.package.dependent.transport
 
 let {super} instance :=
   | (b : bytes) (binder arg : u32) : u32 -> (
@@ -73,7 +74,7 @@ let {super} subst :=
       | 65 -> subst_composite b (relevant b env term) term
       | 66 -> subst_composite b (relevant b env term) term
       | 67 -> term
-      | _ when tag_of b term - 68 < 8 -> subst_composite b (relevant b env term) term
+      | _ when tag_of b term - 68 < 9 -> subst_composite b (relevant b env term) term
       | _                             -> term;
     arena.leave b result
   )
@@ -98,6 +99,7 @@ let subst_composite :=
       (subst b env (second b term))
       (subst b env (third b term))
     | 53 -> subst_fields b env term
+    | 64 -> subst_points b env term
     | 65 -> subst_point  b env term
     | 66 -> subst_fields b env term
     | 68 -> (
@@ -113,10 +115,11 @@ let subst_composite :=
       (subst b env (first b term))
       (subst b env (second b term))
       (subst b env (third b term))
-    | 72 -> subst_fields b env term
-    | 73 -> subst_fields b env term
-    | 74 -> subst_fields b env term
-    | 75 -> subst_fields b env term
+    | 72 -> subst_fields    b env term
+    | 73 -> subst_fields    b env term
+    | 74 -> subst_fields    b env term
+    | 75 -> subst_fields    b env term
+    | 76 -> subst_transport b env term
     | _  -> rebind b env term
 
 let subst_application :=
@@ -184,6 +187,30 @@ let subst_elimination :=
       (subst b env (second b term))
       (subst b env (third b term))
 
+// A path is refl where its face holds, and there every point is the same.
+let subst_points :=
+  | (b : bytes) (env term : u32) : u32 -> (
+    let i    := first b term;
+    let face := faces.replaced_face b env (second b term);
+    match faces.everywhere b face with
+      | true  -> (
+        let start := node b 25 0 i 0 env;
+        node b 36 0 0 (subst b start (third b term)) 0
+      )
+      | false -> (
+        let key   := node b 1 0 0 0 (third b i);
+        let inner := node b 25 0 i key env;
+        node b 64 0 key face (subst b inner (third b term))
+      )
+  )
+
+let subst_transport :=
+  | (b : bytes) (env term : u32) : u32 ->
+    transport.moved b
+      (subst b env (first b term))
+      (faces.replaced_face b env (second b term))
+      (subst b env (third b term))
+
 let subst_point :=
   | (b : bytes) (env term : u32) : u32 ->
     point b
@@ -206,11 +233,12 @@ let {super} point :=
 let {super} ends_of :=
   | (b : bytes) (ty : u32) : u32 -> node b 66 0 (second b ty) (third b ty) 0
 
-// Path induction computes on refl alone, where it is its method.
+// Path induction is its method on refl and a transport on a path by its points.
 let {super} eliminate :=
   | (b : bytes) (motive method proof : u32) : u32 -> match tag_of b proof with
     | 36 when third b proof = 0 -> method
-    | _                         -> node b 39 0 motive method proof
+    | 64 -> transport.moved_method b motive method proof
+    | _  -> node b 39 0 motive method proof
 
 // A projection computes on a pair alone, where it is that component.
 let {super} project :=
@@ -331,7 +359,7 @@ let {super} convertible :=
         | 47 -> same_fields b x y
         | 51 -> same_fields b x y
         | 53 -> same_fields b x y
-        | 64 -> same_binder b 0 x 0 y
+        | 64 -> same_points b x y
         | 66 -> equal_children b x y
         | 68 -> arithmetic.same_number  b x y
         | 69 -> arithmetic.same_product b x y
@@ -346,7 +374,8 @@ let {super} convertible :=
         | 65 when faces.same b (third b x) (third b y) -> equal_children b x y
         | 46 when same_label b x y        -> same_binder b 0 x 0 y
         | 48 when second b x = second b y -> convertible b (first b x) (first b y)
-        | _                               -> tag_of b x < 9
+        | 76 -> same_transport b x y
+        | _  -> tag_of b x < 9
       | _ when tag_of b x = 12 -> same_at_input b x y
       | _ when tag_of b y = 12 -> same_at_input b y x
       | _ when tag_of b x = 72 -> same_proof    b x y
@@ -394,7 +423,7 @@ let equal_children :=
 
 // The zero right endpoint of refl converts to no term, so refl never converts
 // to a path type, and no two proofs are identified by their type alone. A path
-// by its points (64) converts to such a path only: its face is false, while that
+// by its points (64) converts to such a path with the same face only. The face
 // of a variable p is unknown, so | i -> p i is not p.
 let same_path :=
   | (b : bytes) (x y : u32) : bool -> match x with
@@ -402,6 +431,24 @@ let same_path :=
       | _ when convertible b (second b x) (second b y) -> same_carrier b x y
       | _                                              -> false
     | _                                            -> false
+
+let same_points :=
+  | (b : bytes) (x y : u32) : bool -> match faces.same b (second b x) (second b y) with
+    | true  -> (
+      let i     := fresh b;
+      let left  := node b 25 0 (first b x) i 0;
+      let right := node b 25 0 (first b y) i 0;
+      compare_open b left (third b x) right (third b y)
+    )
+    | false -> false
+
+let same_transport :=
+  | (b : bytes) (x y : u32) : bool -> match x with
+    | _ when faces.same b (second b x) (second b y) ->
+      match same_points b (first b x) (first b y) with
+        | true  -> convertible b (third b x) (third b y)
+        | false -> false
+    | _                                             -> false
 
 // Two carriers are one if they agree at a fresh dimension. So a line of types
 // that does not vary is the type itself.

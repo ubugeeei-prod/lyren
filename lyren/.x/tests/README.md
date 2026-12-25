@@ -107,6 +107,7 @@ effects still have to do, and counts them.
 | PRF.REL | [Decidable guards and relation laws](../spec/10-elaboration.md#decidable-guards-and-relation-laws) | [Laws](evidence/relations/laws.lyr), [deductions](evidence/relations/deductions.lyr), [guards](evidence/relations/guards.lyr) |
 | PRF.FUN | [Eta for functions](../spec/12-kernel.md#eta-for-functions) | [Eta](evidence/functions/eta.lyr) |
 | PRF.POINT | [Paths by points](../spec/12-kernel.md#paths-by-points) | [Points](evidence/paths/points.lyr), [lines](evidence/paths/lines.lyr) |
+| PRF.MOVE | [Transport](../spec/12-kernel.md#transport) | [Induction along points](evidence/paths/transport.lyr) |
 | PRF.PATH | [Path induction](../spec/12-kernel.md#path-induction) | [Induction](evidence/paths/induction.lyr) |
 | PRF.PAIR | [Dependent pairs](../spec/12-kernel.md#dependent-pairs) | [Pairs](evidence/pairs/dependent.lyr) |
 | PRF.SUM | [Declared sums](../spec/12-kernel.md#declared-sums) | [Sums](evidence/sums/declared.lyr), [induction](evidence/sums/induction.lyr), [families](evidence/sums/families.lyr), [groups](evidence/sums/groups.lyr), [functions](evidence/sums/functions.lyr) |
@@ -575,7 +576,7 @@ bash .x/join.sh lyren/generate/collect.files |
 bash .x/join.sh lyren/generate/generate.files |
   "$work/trim" | "$work/c0_wide" | "$work/lower" > "$work/generate"
 d=lyren/compiler/dependent
-bash .x/join.sh "$d"/{dialect,arena,syntax,terms,faces,substitution,kernel}.lyr \
+bash .x/join.sh "$d"/{dialect,arena,syntax,terms,faces,substitution,transport,kernel}.lyr \
   "$d"/{kernel_paths,kernel_sums,uses,paths,pairs,sums,groups,check}.lyr \
   "$d"/{declarations,facts,display,specialize,executable}.lyr |
   "$work/c0_wide" | "$work/lower" > "$work/dependent"

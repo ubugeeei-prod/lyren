@@ -65,6 +65,7 @@ lyren check --dependent lyren/compiler/examples/dependent/reject/levels.lyr
 | [sums](dependent/sums.lyr) | A law for every number, by induction | [A law that is false for zero](dependent/reject/sums.lyr) |
 | [paths](dependent/paths.lyr) | Symmetry, transitivity, congruence and transport as functions | [A value that does not go along its path](dependent/reject/paths.lyr) |
 | [functions](dependent/functions.lyr) | Two functions with the same results are equal | [`refl` in place of that path](dependent/reject/functions.lyr) |
+| [constant](dependent/constant.lyr) | A path that stays at one point equals `refl`, by an induction that computes | [`refl` in place of that proof](dependent/reject/constant.lyr) |
 | [vectors](dependent/vectors.lyr) | A list whose type says how long it is | [An empty list where a value is needed](dependent/reject/vectors.lyr) |
 | [append](dependent/append.lyr) | A list append and the law of its length | [An append that drops words](dependent/reject/append.lyr) |
 | [insert](dependent/insert.lyr) | An insert into an ordered list, for every order | [The two cases of the comparison swapped](dependent/reject/insert.lyr) |

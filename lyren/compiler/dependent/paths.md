@@ -89,7 +89,7 @@ let along :
 - **Usage.** A dimension has no usage. A clause is one value, so it uses `x @ 1` once
   in `| i -> x`.
 - **Code.** The point of `refl` or of a clause is computed. An induction along a clause
-  stays, since this stage has no transport yet, so it has no code (E47).
+  is a [transport](#transport). It has no code (E47) if that stays.
 
 A clause converts to a function by [its values](../../.x/spec/12-kernel.md#eta-for-functions),
 so the ends of `fun_ext` are f and g. Without that rule they would be `| x -> f x`
@@ -122,15 +122,15 @@ let carry :=
   inhabit `p x refl` and a path from elsewhere are rejected (E37). The end
   is read off the path. A bare `refl` gives no path type, so name a proof
   before passing it here.
-- **Computation.** `elim p d refl` is `d`. Along an assumed path the term
-  stays, so `refl` cannot prove that it equals `d`, even for a constant
-  motive.
+- **Computation.** `elim p d refl` is `d`. Along a clause such as `fun_ext h` it is
+  a [transport](#transport) of `d`. Along an assumed path the term stays, so `refl`
+  cannot prove that it equals `d`, even for a constant motive.
 - **Usage.** Both the method and the path are used once. An `@ 0` input can
   be neither, except in a type. The motive is erased.
 - **Code.** The [specializer](specialize.md) emits only terms without paths.
   The inputs of `main` are words and operations on words, so every proof
   there has reduced to `refl` and every induction to its method. An
-  induction that stays is rejected (E47).
+  induction or a transport that stays is rejected (E47).
 
 [lyren/std/proof/path.lyr](../../std/proof/README.md#proofs-about-paths) builds transport,
 symmetry, transitivity and congruence on `elim`.
@@ -142,6 +142,39 @@ checks an induction that has already reduced, with its path still a
 variable. The [mutations](../../../tests/compiler/evidence/mutations.md)
 93 to 106 break each premise. The [cases](../../.x/tests/evidence/paths/induction.lyr)
 pin what the checker accepts.
+
+## Transport
+
+An induction along a path by its points moves its method along a line of types. At
+each point of the path the motive gives one type of that line.
+[Chapter 12](../../.x/spec/12-kernel.md#transport) has the rules.
+
+```lyren
+let fun_ext :=
+  | (f g : nat -> nat) (h : ∀ (n : nat) -> f n = g n) : f = g -> (| i n -> h n i)
+
+let carry :=
+  | (f g : nat -> nat) (h : ∀ (n : nat) -> f n = g n) (r : f 2 = 5) : g 2 = 5 ->
+    elim (| (k : nat -> nat) (q : f = k) -> k 2 = 5) r (fun_ext f g h)
+```
+
+- **By the type.** A number, a `bool` and a type stay what they are. A function takes
+  its input back to the start of the line, and its result moves to the end. A pair moves
+  component by component, and a constructor of a sum with parameters input by input.
+- **What stays.** `carry` is accepted, but its proof stays, because an equality has no
+  rule yet. So does a value of an assumed type, an element of a family with an index and
+  a pair or an element of a sum with parameters that is not given by its parts. Such a
+  term prints as `(transport {| i -> a} x)`, which no program can write.
+- **Constant lines.** A line that is one assumed type at every point still keeps the
+  transport. Only `refl` is known to be constant. So `| i -> x` and `refl` are two paths
+  for conversion. [A program](../examples/dependent/constant.lyr) proves that they are
+  equal.
+- **Implementation.** [transport.lyr](transport.lyr) computes for the checker and the
+  kernel. A transport keeps the line, the face where it is known to be constant and x.
+  The kernel derives the type at the end of the line. For that the line must be one of
+  types, x must have the type at the start, and on each cell of the face the line must
+  not change. The cases for [transport](../../.x/tests/evidence/paths/transport.lyr) and
+  the [damaged evidence](../../../tests/compiler/evidence/mutations.md) test this.
 
 ## Limits
 
