@@ -160,29 +160,45 @@ let copied_links :=
 let write_place :=
   | (b v : bytes) (place written at : u32) : u32 -> (
     let given := evaluate b v written take_consume;
-    let empty := match run_halted v with
+    let local := match run_halted v with
       | true  -> 0
-      | false -> emptied_place b v place;
-    match empty with
+      | false -> renewed_place b v place;
+    match local with
       | 0 -> write_held b v place given at
-      | _ -> fill_again v (empty - 1) given at
+      | _ -> fill_again v (local - 1) given at
   )
 
-// The local in a place of its own, plus one, whose value has moved away.
-let emptied_place :=
+// The local in a place of its own, plus one, that a write of the whole gives a new
+// record. It has nothing to drop.
+let renewed_place :=
   | (b v : bytes) (place : u32) : u32 -> match node_kind b place = tree_name with
     | false -> 0
     | true  -> (
       let found := lookup_binding b v place (run_binding_count v);
       match found with
         | 0 -> 0
-        | _ when opposite (run_binding_state v (found - 1) = held_moved) -> 0
         | _ when opposite (get (v, run_binding_row (found - 1) + 9) = 1) -> 0
-        | _                                                              -> found
+        | _ when run_binding_state v (found - 1) = held_moved            -> found
+        | _ when may_have_left v (run_binding_value v (found - 1))       -> found
+        | _                                                              -> 0
     )
 
-// Such a place has nothing to drop, chapter 26. The record of the value that moved may
-// be part of another value now, so the place gets a new one.
+// A value of these kinds may have moved into a clause value or a future although it
+// owns nothing, as a record that holds an array does. Nothing here notes such a move,
+// and the capture shares the record of the place. A loan of it or a clause that writes
+// it has ended, as the checker found, so nobody misses the write.
+let may_have_left :=
+  | (v : bytes) (value : u32) : bool -> match run_marked v mark_updates with
+    | false -> false
+    | true  -> match value_kind v value with
+      | 5  -> opposite (bears_resource v value)
+      | 7  -> opposite (bears_resource v value)
+      | 22 -> opposite (bears_resource v value)
+      | 23 -> opposite (bears_resource v value)
+      | _  -> false
+
+// A place whose value moved away has nothing to drop, chapter 26. The record of that
+// value may be part of another one now, so the place gets a new one.
 let fill_again :=
   | (v : bytes) (index given at : u32) : u32 -> match replaceable v given with
     | false -> lacking v lacking_expression at
