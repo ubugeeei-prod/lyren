@@ -239,9 +239,10 @@ gap passes as one of these rejections.
 
 ## Value programs
 
-Each name in [values.txt](values.txt) is a whole unit in
+Each line of [values.txt](values.txt) starts with the name of a whole unit in
 [values](values/), whose `main` takes unit as the checker's and the
-reference evaluator's programs do. The replay generates it for request
+reference evaluator's programs do. The rest of the line is the outcome, which
+the replay has to observe again. The replay generates it for request
 `V`, so its program prints main's value after the outcome, and the
 program's output must be its `.out` file exactly. A line `2048 * heap-N` there
 stands for 2,048 lines `heap-N`. A program that the
