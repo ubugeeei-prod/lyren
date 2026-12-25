@@ -147,7 +147,12 @@ Slots 0–61 are available to bindings. The arena grows from 65536 to the end of
 [memory](../../b0/README.md#memory), which is 1048576 for a unit that does not
 ask for more. Before moving the end, compare
 the requested count with the remaining capacity. Empty regions are legal.
-Every byte access checks the exclusive region bound. Copies share storage
+Every byte access checks the exclusive region bound. `get4` and `put4` check the
+index p + 3 of their last byte, less 3 if it is below 3. That happens when p + 3
+wraps, and gives a number above every length. The address of the last byte less 3 is
+then the place that the runtime's routines load a word from or write it to. So
+`get4` takes 88 records after its inputs and `put4` 247, where four calls of `get`
+or `put` and the arithmetic take about 700 and 1,000. Copies share storage
 and remain usable after return. No region is freed during an invocation.
 The B0 runtime separately bounds the full memory and rejects stores above
 255. The Linux backend retains these checks.

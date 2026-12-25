@@ -89,14 +89,16 @@ Comparisons take unsigned words and return bool. There are no conversions.
 | size | bytes -> u32 | Return the length |
 | get | (bytes, u32) -> u32 | Read one unsigned byte |
 | put | (bytes, (u32, u32)) -> u32 | Write one byte and return it |
+| get4 | (bytes, u32) -> u32 | Read the four bytes from an index on as one number, the lowest first |
+| put4 | (bytes, (u32, u32)) -> u32 | Write a number to four bytes in that order and return it |
 | read | u32 -> u32 | Ignore the argument, return a byte or 4294967295 at EOF |
 | write | u32 -> u32 | Write one byte and return it |
 | slack | () -> u32 | Return how many more calls can [nest](nested-calls.md#what-slack-answers) at least |
 
 All allocations live until the invocation ends. Copies of bytes alias the
-same region. Empty regions are valid. Reject an access at or beyond length,
-values above 255 on output or store, overflowing allocation sizes and arena
-exhaustion before modifying storage. Propagate I/O failures. There is no
+same region. Empty regions are valid. Reject an access with a byte at or beyond
+length, values above 255 on output or in `put`, overflowing allocation sizes and
+arena exhaustion before modifying storage. Propagate I/O failures. There is no
 pointer arithmetic, resizing, explicit free or persistent state.
 
 ### Nested calls
