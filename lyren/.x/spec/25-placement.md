@@ -60,8 +60,9 @@ an explicit traversal or another checked transfer contract.
 
 For the default materialized representation of a directly recursive sum,
 use a unique owning handle to a tagged payload. Recursive child positions
-hold handles. For mutually recursive sums break each in-line layout cycle
-the same way. Existing explicit indirection already breaks a cycle.
+hold handles. In a group of mutually recursive sums each payload position whose
+type leads back into the group holds one too, so no member is special. Existing
+explicit indirection already breaks a cycle.
 No implicit reference counting, tracing, deep copying or user-written box
 is required. This layout does not imply positivity or termination.
 

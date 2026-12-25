@@ -64,6 +64,18 @@ These numbers follow the discussion order in draft 0.15. They are independent of
 | D52 | [122](09-types.md) | Build a path of types from an equivalence and specify its transport behavior. |
 | D53 | [124](09-types.md) | Admit path constructors and check their images during elimination. |
 
+## Decided after the draft
+
+The owner chose these on 2026-12-25 between written alternatives. Each issue holds
+them, with the reason.
+
+| ID | Page | Decision | Issue |
+| --- | --- | --- | --- |
+| D71 | [21](21-resources.md#copying) | A value copies if everything that it holds copies. `new` makes an owner. | [#2631](https://github.com/ubugeeei-prod/lyren/issues/2631) |
+| D72 | [28](28-computation.md#operations-of-a-program) | An operation is a function without a value, and a handler is a function by clauses. No keyword defines either. | [#2630](https://github.com/ubugeeei-prod/lyren/issues/2630) |
+| D73 | [35](35-abi.md#foreign-functions) | A function of another language has the body `foreign`, which names its symbol and vouches for its signature. | [#2629](https://github.com/ubugeeei-prod/lyren/issues/2629) |
+| D74 | [19](19-services.md#streams-of-a-program) | A program asks the host by operations, and the result of `main` is its status. | [#2628](https://github.com/ubugeeei-prod/lyren/issues/2628) |
+
 ## Recommendations in the original ledger
 
 The later draft fixes individual observations, including R037–R048 on staging and R096, R119 and R130–R132 on machine arithmetic. These examples do not ratify every part of a proposal.
