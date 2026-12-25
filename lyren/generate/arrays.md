@@ -115,6 +115,10 @@ let main :=
 - **Lookup.** `slice.get i s` compares `i` with the length and gives an option, whose
   words are those of the element behind a tag. `slice.at i s` compares nothing, since
   the type of `i` is below the length in the type of `s`, and reads the element.
+- **Hidden lengths.** `s[i]` of a `slice t` compares an index that nothing proves with
+  the third word, or with the second one of `bytes`, and fails with `bounds`. A write, an
+  element for a `mut` input and `mem.replace` do the same. `length_from` in
+  [arrays.lyr](arrays.lyr) tells which word it is.
 - **Bounds.** `xs` is selected, then `a` and `b` run. The checker names each range that
   it proved, as it names [an index](#what-proves-an-index). One past the
   length and a range that runs backwards are type errors, and any other range is
@@ -166,9 +170,8 @@ let main :=
   has them, and back into the block after the call, also where the call fails, see
   [lent_elements.lyr](lent_elements.lyr). `xs` may be a field `p.xs` of a local too, and
   a function value may lend either of a local around it. Unsupported are a part that
-  owns or borrows something, a slice that hides its length, a call that may pause, a
-  partial application that keeps the loan, and `mem.swap xs[i].x xs[i].y` without such a
-  call.
+  owns or borrows something, a call that may pause, a partial application that keeps the
+  loan, and `mem.swap xs[i].x xs[i].y` without such a call.
 - **What the checker proves.** Two exclusive loans never share an element, an exclusive
   loan moves where it is bound again, and only a `ref` input reads through one. The
   generator relies on this and does not look for it again.
@@ -372,9 +375,9 @@ limit 14.
 
 - An arm or an attempt that moves an array from outside, as for
   [every owner](README.md#not-yet), and so a match on an array.
-- A tail call in a function that still holds an array waits for its result. So a
-  loop that makes an array in each turn is as deep as it has turns. One whose
-  array moves into a call that ends before the next turn is not.
+- A tail call that may take something that leads into an array of the function waits for
+  its result, see [the last call](#values). So a loop that lends its next turn a new
+  array is as deep as it has turns.
 - An index in hex.
 - Arrays of arrays and of owned elements.
 - `stack.array` of anything but integers, a move of one, and one that no `let` binds.

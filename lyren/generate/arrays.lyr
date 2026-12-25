@@ -270,7 +270,7 @@ let lower_index :=
     let (found, place) := match copied with
       | true  -> not_lowered g (node_start b operand)
       | false -> lend_constant g b operand;
-    let (ty, _, extent, _) := viewed g found place;
+    let (ty, _, _, _) := viewed g found place;
     match true with
       | _ when generation_failed g      -> (0, 0)
       | _ when index = 0                -> not_lowered g at
@@ -281,7 +281,6 @@ let lower_index :=
       | _ when ty = 0 -> unindexed g found (node_start b index)
       | _ when node_with b index tree_infix operator_range ->
         lower_range g b node index found place at
-      | _ when lacks_proof b node extent -> not_lowered g (node_start b index)
       | _ when is_array found -> (
         let _ := push_unwind g unwind_block place at;
         let (element, value) := lower_element g b node index found place at;
@@ -292,19 +291,12 @@ let lower_index :=
       | _                     -> lower_element g b node index found place at
   )
 
-// Whether nothing tells that an index is below a length: neither the type nor the
-// checker.
-let lacks_proof :=
-  | (b : bytes) (node extent : u32) : bool -> match extent with
-    | 0 -> opposite (index_proved b node)
-    | _ -> false
-
 // The element once its array or slice is selected and the index is a single one.
 let lower_element :=
   | (g b : bytes) (node index found place at : u32) : (u32, u32) -> (
     let operand := first_child b node;
     let (_, element, extent, first) := viewed g found place;
-    let picked := lower_proved g b node index (extent - 1);
+    let picked := lower_proved g b node index (length_from extent place);
     let _      := match still_lent g b operand with
       | true  -> 0
       | false -> refuse g violated_ownership (node_start b operand);
@@ -334,25 +326,62 @@ let unindexed :=
     | _ when printable ty     -> failed_pair (refuse g violated_type at)
     | _                       -> not_lowered g at
 
+// What an index has to be below: a number, or the word that this operand names.
+let index_limit := (
+  | fixed_limit u32
+  | named_limit u32
+)
+
+// The length of what an operand names, whose extent viewed gave. A slice that hides it
+// has it as its last word.
+let length_from :=
+  | (extent place : u32) : index_limit -> match extent with
+    | 0 -> named_limit (place + 2)
+    | _ -> fixed_limit (extent - 1)
+
+let emit_limit :=
+  | (g b : bytes) (limit : index_limit) : u32 -> match limit with
+    | fixed_limit count -> emit_decimal g count
+    | named_limit word  -> emit_operand g b word
+
 // The word of the index of an element. The checker names each one that it proved, see
 // conversions.lyr, and any other one is checked before the element is formed, as
 // chapter 30 has it. Any integer that is below a length fits a word, the low one of a
 // number of 64 bits, which comes first.
 let lower_proved :=
-  | (g b : bytes) (node index length : u32) : u32 -> match index_proved b node with
-    | true  -> (
-      let (_, operand) := lower_bound g b index;
-      operand
-    )
-    | false -> match numeral_node b (unwrapped b index) with
-      | true  -> bounded_numeral g b (unwrapped b index) length (node_start b index)
-      | false -> (
-        let (ty, operand) := lower_bound g b index;
-        match true with
-          | _ when generation_failed g             -> 0
-          | _ when known_below g b index ty length -> operand
-          | _ -> check_bound g b ty operand length (node_start b index)
+  | (g b : bytes) (node index : u32) (limit : index_limit) : u32 ->
+    match index_proved b node with
+      | true  -> (
+        let (_, operand) := lower_bound g b index;
+        operand
       )
+      | false -> match numeral_node b (unwrapped b index) with
+        | true  -> check_numeral g b (unwrapped b index) limit (node_start b index)
+        | false -> (
+          let (ty, operand) := lower_bound g b index;
+          match true with
+            | _ when generation_failed g            -> 0
+            | _ when stays_below g b index ty limit -> operand
+            | _ -> check_bound g b ty operand limit (node_start b index)
+        )
+
+// A numeral is a type error past a length that is known, and it is checked against one
+// that only the slice has.
+let check_numeral :=
+  | (g b : bytes) (numeral : u32) (limit : index_limit) (at : u32) : u32 ->
+    match limit with
+      | fixed_limit length -> bounded_numeral g b numeral length at
+      | named_limit _      -> (
+        let word := bounded_numeral g b numeral 4294967295 at;
+        match generation_failed g with
+          | true  -> 0
+          | false -> check_bound g b type_word word limit at
+      )
+
+let stays_below :=
+  | (g b : bytes) (index ty : u32) (limit : index_limit) : bool -> match limit with
+    | fixed_limit length -> known_below g b index ty length
+    | named_limit _      -> false
 
 // The type of a bound and its operand.
 let lower_bound :=
@@ -374,12 +403,12 @@ let known_below :=
 
 // An index that is not below the length fails with bounds.
 let check_bound :=
-  | (g b : bytes) (ty operand length at : u32) : u32 ->
-    check_below g b ty operand length reason_bounds at
+  | (g b : bytes) (ty operand : u32) (limit : index_limit) (at : u32) : u32 ->
+    check_below g b ty operand limit reason_bounds at
 
 // A number that is not below the limit fails for this reason.
 let check_below :=
-  | (g b : bytes) (ty operand limit reason at : u32) : u32 -> (
+  | (g b : bytes) (ty operand : u32) (limit : index_limit) (reason at : u32) : u32 -> (
     let _ := note_effect g;
     let _ := note_reason g reason;
     let (status, value) := begin_step g at;
@@ -387,7 +416,7 @@ let check_below :=
     let _ := emit_text g "match ";
     let _ := emit_operand g b operand;
     let _ := emit_text    g " < ";
-    let _ := emit_decimal g limit;
+    let _ := emit_limit   g b limit;
     let _ := emit_text    g " with | false -> ";
     let _ := emit_failed  g reason;
     let _ := emit_text    g " | true -> (0, ";
