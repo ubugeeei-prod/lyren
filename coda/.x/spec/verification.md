@@ -42,7 +42,7 @@ passed test. A failure of a Lyren program is a returned value, not an end of its
 One module gives the same behavior for the same answers from outside. These are the
 answers:
 
-- the export, its inputs, the bytes of the input and the budget,
+- the export, its inputs, the bytes of the input, the arguments and the budget,
 - for each `alloc`, whether it succeeds and at which address,
 - the results of foreign functions and what they write,
 - the values of volatile loads, and faults of a device,
@@ -64,7 +64,7 @@ has these duties. None of them is implemented.
 | Answers | The request contains them, or a rule fixes them. The same request always gives the same answer |
 | Threads | The order is part of the request. Without one, threads that can run take turns by ascending number. It promises no fairness |
 | Foreign functions | It calls a model that was chosen for the run, never the host. Without a model the run is inconclusive |
-| Fuel | One unit for each transition, also for `copy_at` and `fill_at`. What long copies cost the tool itself is counted in [steps][run] |
+| Fuel | One unit for each transition, also for a form that copies or fills. What long copies cost the tool itself is counted in [steps][run] |
 
 ## 2. What can be observed
 
@@ -272,8 +272,8 @@ These hold for all of them:
 
 - Every use of a replaced value sees the same value, and the types stay.
 - In no run is a trap, action, call or failure edge added, dropped or moved past another
-  one, except where [main][order] and [ADR-071](decisions.md#adr-071) permit it. A failure
-  edge never merges with a trap or with another failure.
+  one, except where [main][order] and [ADR-071](decisions.md#adr-071) permit it. A
+  failure edge never merges with a trap or with another failure.
 - Each `state` and `own` is still used once on every path, and no grant grows.
 - Clean-up of a source program runs exactly once on each path, as before.
 - Charges change only by the [rules of main][charges]. Room for a call is never less
@@ -334,12 +334,12 @@ the lowerer and never one of the module.
 optional, unless a profile makes them required. No profile makes `verify` optional,
 and leaving out a required pass is an error.
 
-A result is published only if the module is valid, all required checks have passed,
-each optional rewrite in it was accepted, the interface is unchanged and the
-[bounds beside it](types.md#7-resource-bounds) hold for the final machine code. Nothing is published in part. A failed build
-leaves the last published result, its counters and its cache as they were. A cached
-result needs a check by the present checker, like a new one. Its key and its storage
-are described in [later](later.md).
+A result is published only if the module is valid, all required checks have passed, each
+optional rewrite in it was accepted, the interface is unchanged and the [bounds beside
+it](types.md#7-resource-bounds) hold for the final machine code. Nothing is published in
+part. A failed build leaves the last published result, its counters and its cache as
+they were. A cached result needs a check by the present checker, like a new one. Its key
+and its storage are described in [later](later.md).
 
 ## 8. Same input, same output
 

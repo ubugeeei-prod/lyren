@@ -236,6 +236,10 @@ numbers into zero.
 | `load8` | `cmp a, size`, `jae trap`, `movzx d, byte [M + a]` |
 | `load32` | `lea r11, [a + 3]` with 64 bits, `cmp r11, size`, `jae trap`, `mov d, [M + a]` |
 | `store8` `store32` | The same checks, then a `mov` of 8 or 32 bits |
+| `load16` `load64` `store16` `store64` | As for 32 bits, with 1 or 7 in place of 3 |
+| `copy` `fill` | The sum of address and length with 64 bits for each range, `cmp` with `size`, `ja trap`. Then as `copy_at` and `fill_at` |
+| Atomic forms | The check of a load, `test a, width − 1`, `jnz trap`, then [section 4.5](#45-atomic-and-volatile-access) |
+| Import | Checks of the `flat` ranges, `M` plus the address for each of them, the output buffer is written, then the call of [section 5.2](#52-conventions-at-a-c-boundary) or `syscall` |
 | `read` `write` | A call of a private routine with a [buffer of 16 KiB][memory] |
 | `check` | `test a, a`, `jz trap`, or the jump of the comparison in front |
 | `spend` | `sub U, n` with 64 bits, `jb exhausted` |
@@ -243,8 +247,9 @@ numbers into zero.
 | `room` | `mov d, R` |
 
 A literal address is compared when the code is written. `size` is a literal, since a
-module never grows its memory. The 64-bit sum keeps a word at the end of the address
-space from starting again at 0.
+module never grows its memory. From 2 GiB on it does not fit into `cmp` and stands in
+`r11`, with `lea` into another register. The 64-bit sum keeps a word at the end of the
+address space from starting again at 0.
 
 ### 4.4 Owned memory
 
@@ -265,12 +270,13 @@ touch nothing.
 
 ### 4.5 Atomic and volatile access
 
-An aligned access of up to 8 bytes is one access. Every load is an acquire and every
+The forms with `_at` have the same code without the checks of flat memory. An aligned
+access of up to 8 bytes is one access. Every load is an acquire and every
 store a release, so only `seq_cst` costs something.
 
 | Form | x86-64 | Registers |
 | --- | --- | --- |
-| `atomic_load`, all orders | `mov` or `movzx` | |
+| `atomic_load`, `atomic_load_at`, all orders | `mov` or `movzx` | |
 | `atomic_store` `relaxed` `release` | `mov` | |
 | `atomic_store` `seq_cst` | `xchg` | a changes |
 | `atomic_rmw` `xchg` | `xchg` | a becomes the old word |
@@ -282,6 +288,16 @@ store a release, so only `seq_cst` costs something.
 | `volatile_load` `volatile_store` | One `mov` of exactly this width, never folded into another instruction | |
 
 A narrow old word gets zeros above it.
+
+| Form | Linux on x86-64 |
+| --- | --- |
+| `thread` | A private routine: `mmap` (9) for the stack with a page without access below it, then `clone` (56) with the flags `0x50f00`. The new thread sets `M` and `R`, calls f, gives its stack back with `munmap` (11) and ends with `exit` (60), without using the stack in between |
+| `wait` | `futex` (202) with operation 128 and the time. −11 gives 1, −110 gives 2, all else 0 |
+| `wake` | `futex` with operation 129 |
+| `read` `write` | A lock around the buffer, only in a module with `thread` |
+
+Only a program has `thread`. In an object for a C linker it is refused, because the C
+library would not know the thread. There C starts it and calls an export.
 
 ### 4.6 Calls and endings
 
@@ -328,8 +344,9 @@ An export has one of two forms.
 - **Entry of main.** `uint32_t name(const uint64_t *inputs, uint64_t *results)` for a
   module without imports. It [answers][calls] 0, 1 after a trap and 2 without room. It
   exists for arm64, and x86-64 takes it over.
-- **Declared signature.** The [export](types.md) names a symbol, a signature and the
-  convention. An import works in the other direction. This form is proposed.
+- **Declared signature.** The [export](host.md#32-exports-with-a-signature) names a
+  symbol and its types. An import works in the other direction. The address of the
+  memory is a constant of the image, so an export needs no argument for it.
 
 `c` means the platform's convention, here `sysv64`. The [processor ABI][psabi] decides.
 Its rules for the types that [Lyren permits][l35]:
@@ -401,8 +418,10 @@ An object always has these sections in this order, also if one is empty.
 | 11 | `.coda.abi` | 1 | 0 | 1 | 0 | |
 | 12 | `.note.GNU-stack` | 1 | 0 | 1 | 0 | Empty, so the stack is not executable |
 
-`.rodata` has tables of a `switch` and constants. Padding is zero. String tables start
-with a zero byte and store each name once.
+`.rodata` has tables of a `switch` and constants. The flat memory of an object stands in
+`.bss`, or whole in `.data` if the module has start data. Nothing has to run before the
+first call of an export, but such a file is as large as the memory. Padding is zero.
+String tables start with a zero byte and store each name once.
 
 A symbol has 24 bytes: name (4), binding · 16 + type (1), visibility (1), section (2),
 value (8), size (8). They stand in this order.
@@ -439,10 +458,12 @@ bits relative). It refuses every other type.
 
 ### 5.4 Start and end of a program
 
-A program is a module with the single export `main` without inputs and results, as in
-[main][programs]. The kernel starts it with `argc` at `[rsp]` and `argv` behind it. The
-start code keeps `argv[0]` for messages, sets the stack, clears the buffers and calls
-`main`. It uses system calls and no library.
+A program is a module with the single export `main` without inputs, as in
+[main][programs]. It can return its [status](host.md#5-programs). The kernel starts it
+with `argc` at `[rsp]` and `argv` behind it. The start code keeps the place of the
+arguments for its services, sets the stack, clears the buffers, copies the
+[start data](host.md#12-data) from `.rodata` to flat memory and calls `main`. It uses
+system calls and no library.
 
 | Call | `rax` | Use |
 | --- | ---: | --- |
@@ -453,9 +474,9 @@ start code keeps `argv[0]` for messages, sets the stack, clears the buffers and 
 Arguments go to `rdi` `rsi` `rdx` `r10` `r8` `r9`. The kernel changes `rax` `rcx` `r11`.
 A result from −4095 to −1 is an error.
 
-The [status and the message][programs] are those of main: 0 after a return, 1 after a
-trap, a failure of a stream or an empty budget, 2 for a full stack. The output so far is
-written first in each case. No trap code reaches the status.
+The [status and the message][programs] are those of main: 0 or the status of `main`
+after a return, 1 after a trap, a failure of a stream or an empty budget, 2 for a full
+stack. The output so far is written first in each case. No trap code reaches the status.
 
 ### 5.5 Layout of a program
 
@@ -558,11 +579,8 @@ A tool may do less. It then names what it cannot do and never cuts anything off.
 | Scratch register for floats | Section 4.2 needs one for bounds and circles. Suggested: `xmm15` |
 | Private routines | On arm64 those for streams keep all registers of values. On x86-64 a system call changes `rcx` and `r11`, so they have to save more |
 | Guard page | [M2](overview.md) expects one. The layout has none. Suggested: a segment of its own for the stack, with free addresses below it |
-| Status of a program | `main` returns nothing, so a program cannot choose its status. The old entry `coda_entry` returned an `i32` |
 | Fault of a device | `volatile_load` and `volatile_store` may trap. On Linux that arrives as a signal, and no handler exists yet |
 | Allocator | Which import `alloc` and `free` call, and its signature, is not written anywhere |
-| Records in a foreign signature | An [import](types.md) lists word types. The classes of a record need its C type |
-| Narrow arguments | Some C compilers expect the caller to extend to 32 bits, though the ABI does not say so. Suggested: Coda extends as a caller and trusts nobody |
 | The entry of main and floats | `uint64_t` words can carry their bits, but nothing says so |
 
 [machine]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/machine/README.md

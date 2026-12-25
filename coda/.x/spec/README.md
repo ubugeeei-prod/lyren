@@ -15,6 +15,7 @@ Start with the [overview](overview.md). Then read what your work needs.
 | [Instructions](instructions.md) | What does each form do, and when is it refused? |
 | [Types](types.md) | What can a module contain? How is data laid out? Which limits hold? |
 | [Memory](memory.md) | Who may access which bytes? What do threads, devices and the stack need? |
+| [Host](host.md) | How does a program get start data, files, C functions and threads? |
 | [Verification](verification.md) | What is a run? What do the verifier and a pass have to show? |
 | [Machine code](machine.md), [ABI and object files](machine-2.md) | How does a module become a native program? |
 | [Wasm](wasm.md) | How does it become a Wasm module? |

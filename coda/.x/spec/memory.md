@@ -1,6 +1,7 @@
 # Memory
 
-[Contents](README.md) · [Instructions](instructions.md) · [Types](types.md) · [Verification](verification.md) · [Targets](machine.md)
+[Contents](README.md) · [Instructions](instructions.md) · [Types](types.md) ·
+[Verification](verification.md) · [Targets](machine.md)
 
 Status: proposed. This page has the rules for memory, its order between threads, the
 stack and budgets. It replaces chapters 09, 11 and 12, and sections 5 to 8 of chapter 43
@@ -26,11 +27,11 @@ are steps of the [order of work](overview.md). What each form does stands in the
 The two are different spaces. An owned pointer is no flat address, and a flat access
 cannot reach an owned object. The number that `address` gives is of no use to `load32`.
 
-A first lowering should use flat memory. It can hold the data of a Lyren program that
-has one thread, passes no address to native C code and fits. The
-[gaps](overview.md#10-what-is-missing-for-all-of-lyren) say what other programs need.
-Flat memory does not say who owns which bytes. So a pass cannot move a load past a store
-to other data, and every access is checked. Owned memory adds that knowledge.
+A first lowering should use flat memory. With the forms of step F0 and F3 it can hold
+all data of a Lyren program, also what [threads and C code](host.md) share. The
+[gaps](overview.md#10-what-is-missing-for-all-of-lyren) name the exceptions. Flat memory
+does not say who owns which bytes. So a pass cannot move a load past a store to other
+data, and every access is checked. Owned memory adds that knowledge.
 
 Data for which a proof is missing stays in flat memory
 ([ADR-074](decisions.md#adr-074)). Nothing is checked at run time in its place: there is
@@ -47,7 +48,7 @@ to the earlier one does not become valid again.
 | Heap | `alloc`. If the provider has no room, the second edge is taken | With `free` |
 | Frame | `slot`. The size is constant and part of the frame | With `free`, before the function leaves its frame |
 | Arena | Library code that divides one large object with `split` | A reset needs all parts merged again. `free` ends the whole |
-| Constants and globals | Flat memory. Owned objects have [no form yet](instructions.md#12-open-points) | |
+| Constants and globals | Flat memory, with [start data](host.md#12-data). Owned objects have [no form yet](instructions.md#12-open-points) | |
 | Storage of one thread | Foreign calls | As the foreign function says |
 | Device registers | A [mapping](#8-volatile-and-device-access) that the module declares | |
 
@@ -229,8 +230,8 @@ before another and what a data race is. Coda uses it without a change. There is 
 model for all modules, and no field selects another. The forms and the permitted orders
 are in the [instruction table](instructions.md#7-atomic-volatile-and-device-access).
 
-Threads are started and joined by foreign calls. The call that starts one takes the
-`state` for the new thread, and the call that joins it gives a `state` back.
+The form [`thread`](host.md#4-threads) starts a thread, and the library joins it. A form
+that also hands a `state` to the new thread and takes it back is missing.
 
 | Rule | |
 | --- | --- |
@@ -240,14 +241,14 @@ Threads are started and joined by foreign calls. The call that starts one takes 
 | Same bytes | Two atomic accesses to one place use the same width at the same address |
 | Waiting, time, volatile access | They order nothing between threads |
 
-So a valid module has no data race inside of owned memory. This says nothing about
-several threads in flat memory, see [open points](#12-open-points).
+So a valid module has no data race inside of owned memory. For flat memory
+[Host](host.md#4-threads) says what a race gives.
 
 | Subject | Rule |
 | --- | --- |
-| `atomic_rmw` | Arithmetic is modulo the width of `W` |
+| `atomic_rmw_at` | Arithmetic is modulo the width of `W` |
 | `ptr` | `xchg`, load and cas give the old pointer with its object, but no grant for it |
-| `compare_exchange_weak` of Lyren | May become `atomic_cas`, which has only runs that Lyren permits. A recorded run with a failure for equal words cannot be repeated with it |
+| `compare_exchange_weak` of Lyren | May become `atomic_cas_at` or `atomic_cas`, which has only runs that Lyren permits. A recorded run with a failure for equal words cannot be repeated with it |
 | Target without a lock-free form | The build says unsupported. It never puts a lock there silently |
 | Critical section as a replacement | It is selected separately, never by default. It has to exclude all cores and interrupts, undo itself on every exit and order the compiler and the devices. It is not lock-free |
 | Loops that try again | They promise no bound on the time |
@@ -386,11 +387,7 @@ lengths, the shared mode, grants in results and live tokens at `["trap"]`.
 | A `slot` in a loop | It must not be made again while the object of the turn before lives |
 | Alignment in a list | A grant does not say it. So a callee can only prove 1 |
 | Comparisons that prove a bound | The exact forms are not listed. Suggested: (1) a < b and b ≤ c give a < c, over all dominating comparisons. (2) a + k ≤ n for a literal k if the sum does not wrap. (3) i < n gives i · s + s ≤ n · s if n · s does not wrap. (4) A block input keeps a bound that holds for its first value and after each turn |
-| Flat memory and threads | No form orders two threads there. Suggested: only one thread may use it until one exists |
-| `room` and threads | `room` is one count for a run, but each thread has a stack |
 | Protocols and mappings | They have no JSON form. It is also open where the direction, the order and the care for the cache of a device are written |
-| `atomic_cas` on `i8` and `i16` | Whether high bits of the expected word count |
-| Large flat memory | 255 pages and addresses of 32 bits are too small for large programs. Suggested: a module field for 64-bit addresses |
 
 [graph]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/graph/README.md
 [actions]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/.x/spec/semantics.md#actions

@@ -7,7 +7,7 @@ Status: proposed. This page has every instruction that Coda needs for Lyren.
 It replaces chapters 05 to 08, 10 and 36.
 
 The column **In** says where a form exists. `main` is [upstream Wire v1][graph],
-whose text decides. F1 to F3 and P2 are steps of the
+whose text decides. F0 to F3 and P2 are steps of the
 [order of work](overview.md#7-order-of-work). No tool reads those forms yet and
 upstream answers P8.
 
@@ -80,13 +80,31 @@ adds no trap of its own. Nothing turns a word into a reference.
 
 ## 5. Flat memory and other actions
 
-Addresses are `i32` without a sign. All bytes have a value from the start. A
-module without the field `memory` or `room` that one of these needs is G7.
+Addresses are `i32` without a sign. All bytes have a value from the start. A module
+without the field `memory` or `room` that one of these needs is G7. A length n is an
+`i32` without a sign. `copy` and `fill` compare the whole range first, so a trap has
+written nothing. A length of 0 is fine up to the end of the memory and traps behind it.
+The word of an atomic form is an `i32` for `i8`, `i16` and `i32`, and an `i64` for
+`i64`. An `f32` or `f64` goes through `bits` and `from_bits`. `wait` can also give 0
+without a wake, so the program compares again. [Host](host.md) has start data, imports
+and the rules for threads.
 
 | Form | Result | Meaning | Trap | In |
 | --- | --- | --- | --- | --- |
 | `["load8",a]` `load32` | `i32` | The byte, or four bytes, lowest first | Outside the memory | main |
 | `["store8",a,b]` `store32` | | Writes them | Outside the memory | main |
+| `["load16",a]`, `["load64",a]` | `i32`, `i64` | Two bytes with zeros above, eight bytes | Outside the memory | F0 |
+| `["store16",a,b]` `store64` | | The low two bytes of an `i32`, an `i64` | Outside the memory | F0 |
+| `["copy",to,from,n]` | | n bytes as through a buffer | A range leaves the memory | F0 |
+| `["fill",a,b,n]` | | n times the low byte of b | The range leaves the memory | F0 |
+| `["atomic_load",W,order,a]` | word | As in [section 7](#7-atomic-volatile-and-device-access), like the next three | Outside, or a is no multiple of the width | F3 |
+| `["atomic_store",W,order,a,b]` | | | The same | F3 |
+| `["atomic_rmw",op,W,order,a,b]` | old word | | The same | F3 |
+| `["atomic_cas",W,yes,no,a,b,c]` | old word, `i32` | Writes c and gives 1 if the old word is b | The same | F3 |
+| `["fence",order]` | | All orders but `relaxed` | | F3 |
+| `["thread","f",a]` | `i32` | 1 if a [thread](host.md#4-threads) runs f with a, 0 if the system refused | | F3 |
+| `["wait",a,b,t]` | `i32` | Sleeps while the `i32` at a is b, up to t nanoseconds, or without end if t is negative. 0 after a wake, 1 if the word was not b, 2 after the time | Outside, or a is no multiple of 4 | F3 |
+| `["wake",a,n]` | `i32` | Wakes up to n threads that wait at a, and gives their number | The same | F3 |
 | `["read"]` | `i32` | Next byte of the input, −1 at its end | | main |
 | `["write",a]` | | Low byte of a to the output | | main |
 | `["check",a]` | | Nothing if a is not 0 | a is 0 | main |
@@ -97,8 +115,8 @@ module without the field `memory` or `room` that one of these needs is G7.
 ## 6. Owned memory
 
 A separate space of objects. [Memory](memory.md) explains it.
-Nothing here traps: whatever is not proved is refused, and data without a proof
-lives in flat memory.
+Nothing here traps except the flat side of `copy_in` and `copy_out`: whatever is not
+proved is refused, and data without a proof lives in flat memory.
 
 | Form | Result | Meaning | Needs from s | In |
 | --- | --- | --- | --- | --- |
@@ -110,6 +128,8 @@ lives in flat memory.
 | `["store_at",W,align,p,a,s]` | `state` | Writes the low bits of a. The bytes have values now | `w` | F2 |
 | `["copy_at",to,from,n,s]` | `state` | n bytes as through a buffer, so an overlap is harmless | `r` and `w` | F2 |
 | `["fill_at",p,a,n,s]` | `state` | n times the low byte of a | `w` | F2 |
+| `["copy_in",a,p,n,s]` | `state` | n bytes from p to the flat address a. Traps like `copy` | `r`, bytes with values | F2 |
+| `["copy_out",p,a,n,s]` | `state` | n bytes from the flat address a to p. Traps like `copy` | `w` | F2 |
 | `["split",s,p,n]` | `state` `state` | The grants for n bytes from p on, and the rest | Those bytes | F2 |
 | `["merge",s,t]` | `state` | The union | No overlap | F2 |
 
@@ -125,11 +145,10 @@ constant or a comparison on a dominating edge.
 
 | Form | Result | Meaning | Orders | In |
 | --- | --- | --- | --- | --- |
-| `["atomic_load",W,order,p,s]` | word, `state` | | `relaxed` `acquire` `seq_cst` | F3 |
-| `["atomic_store",W,order,p,a,s]` | `state` | | `relaxed` `release` `seq_cst` | F3 |
-| `["atomic_rmw",op,W,order,p,a,s]` | old word, `state` | op is `xchg` `add` `sub` `and` `or` `xor` `min_u` `max_u` `min_s` `max_s` | all five | F3 |
-| `["atomic_cas",W,yes,no,p,a,b,s]` | old word, `i32`, `state` | Writes b and gives 1 if the old word is a. Else only reads and gives 0 | Pairs below | F3 |
-| `["fence",order,s]` | `state` | | all but `relaxed` | F3 |
+| `["atomic_load_at",W,order,p,s]` | word, `state` | | `relaxed` `acquire` `seq_cst` | F3 |
+| `["atomic_store_at",W,order,p,a,s]` | `state` | | `relaxed` `release` `seq_cst` | F3 |
+| `["atomic_rmw_at",op,W,order,p,a,s]` | old word, `state` | op is `xchg` `add` `sub` `and` `or` `xor` `min_u` `max_u` `min_s` `max_s` | all five | F3 |
+| `["atomic_cas_at",W,yes,no,p,a,b,s]` | old word, `i32`, `state` | Writes b and gives 1 if the old word is a. Else only reads and gives 0 | Pairs below | F3 |
 | `["share",s]`, `["unshare",s]` | `state` | Makes the grants of s shared, and exclusive again | | F3 |
 | `["volatile_load",W,p,s]` | word, `state` | Observable, in order, never joined or dropped | none | F3 |
 | `["volatile_store",W,p,a,s]` | `state` | The same | none | F3 |
@@ -140,8 +159,9 @@ constant or a comparison on a dominating edge.
   `ptr` only load, store, cas and `xchg` work. A narrow result has zeros above.
 - `no` is the order after a failure: `relaxed` always, `acquire` if `yes` is
   `acquire`, `acq_rel` or `seq_cst`, and `seq_cst` only with `seq_cst`.
-- `atomic_cas` never fails for equal words. It does not notice a word that was
-  changed and changed back.
+- A compare-and-swap never fails for equal words. It does not notice a word that was
+  changed and changed back. For `i8` and `i16` only the low bits of a and b count.
+- `fence` is an action and needs no `state`. No access to either memory moves across it.
 - Atomic access needs a shared grant, and a shared grant allows nothing else. So
   a valid module has no data race in owned memory.
 - Volatile access goes to a mapping that the module declares with its address,
@@ -211,7 +231,7 @@ have been compared with the definition in the upstream interpreter.
 | `ptr_add` `ptr_sub`, `ptr_diff`, `ptrtoint` | `offset`, `address` and `sub` |
 | `inttoptr`, `addrspacecast` | Nothing. There is one kind of pointer and no way from a word to it |
 | `alloc` of kind heap, stack, arena | `alloc`, `slot`, library code over one large object |
-| `load` `store` `copy` `fill` `cmpxchg` | `load_at` `store_at` `copy_at` `fill_at` `atomic_cas` |
+| `load` `store` `copy` `fill` `cmpxchg` | `load_at` `store_at` `copy_at` `fill_at` `atomic_cas_at`, or the forms for flat memory |
 | `cert_disjoint` `state_split` `state_merge` | `split`, `merge` |
 | `state_split_sync` | `share`, with a declared [protocol](memory.md#protocols) |
 | `trace` | `write`, or a foreign call |
@@ -262,7 +282,7 @@ All sources are in the tables above:
 | Source | Old code |
 | --- | --- |
 | Division by zero | T1 |
-| Flat access outside the memory | T4 |
+| Flat access or `copy` outside the memory, atomic access at an address that is not aligned | T4 |
 | `to_u`, `to_s` | T13 |
 | Fault of a device | T16 |
 | `enter` with too little room | T19 |
@@ -285,7 +305,6 @@ The other old codes have no place any more.
 | Question | State |
 | --- | --- |
 | Counting bits | A processor has one instruction, the masks take a dozen. Add `clz`, `ctz` and `popcnt` once a program shows the cost |
-| Loads of 16 and 64 bits in flat memory | Two instructions and an `or` today. The same condition |
 | Several threads with one shared grant | `split` divides by bytes. A form that gives both threads the same bytes is missing |
 | Constants and globals as owned objects | No form yet. They live in flat memory |
 | A pointer that is stored in memory | [Three ways](memory.md#9-pointers-in-memory) |

@@ -186,13 +186,18 @@ exists in main today, and its rows can start now with weaker conditions.
 | M6, L2 | Two `load_at` with the same pointer, offset and type, and no write to these bytes on the token between them. After a `store_at` of the same type the stored word takes the place of the load, for `i8` and `i16` only its low bits | Two equal loads with no store and no call between them. The first one did not trap, so the second cannot. A load leaves a loop only if the loop has no store and no call, and the load runs in the first turn before any other trap or action |
 | M7, M21 | Bytes that are written again or freed before a read. The grants at a join and in the results have to stay the same | Every path reaches a second store to the same bytes. Between the two stands no other action, call or trap and no loop that may run forever |
 | M8, S14 | The wide access covers exactly the bytes of its parts, all with values, and its alignment is proved | Exactly the same bytes. `load32` needs no alignment |
-| M9 | A `copy_at` goes if nobody uses the address of the copy, and neither the source nor the copy is written or freed while the other one is still read | – |
+| M9 | A `copy_at` goes if nobody uses the address of the copy, and neither the source nor the copy is written or freed while the other one is still read | The same for `copy`, if its two ranges are proved to be inside |
 | M10 | The caller passes `ptr` and a grant of mode `w` | – |
 | M11 | Two slots of one frame whose lives do not overlap. Also F1, inside one provider (Q13) | – |
 | M12 | A destructor or a `free` that a program can see keeps its place | – |
 | M16 | As M6, with the word as a block input | As M6 |
 | M19 | Tokens from one `split`, or two objects | Constant addresses, or one base with constant offsets, if the ranges are apart modulo 2^32 |
 | M20 | The `align` of the access may grow to what the verifier can derive | – |
+
+In flat memory a call of an import with `reach` `"all"` counts as a store to every byte,
+and one with `"args"` as a store to its `rw` ranges. A plain load is not repeated and no
+store is added, because [another thread](host.md#4-threads) may see it. An acquire ends
+what is known about flat memory. L13 makes `copy` and `fill` from loops.
 
 A pass may forward a load across a `split` or `merge` that keeps the bytes in the grant
 it follows. The old contract stopped at both, which would make F2 useless.

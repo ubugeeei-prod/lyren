@@ -7,9 +7,8 @@ Status: proposed. This page says what a module can hold besides its instructions
 replaces chapters 02, 03, 04 and 17 and section 12 of the registry.
 
 The column **In** is that of the [instructions](instructions.md): `main` is
-[upstream Wire v1][graph], whose text decides, and F1 to F3 and P2 are steps of the
-[order of work](overview.md). "No step" means that the form is needed, but that no step
-names it yet. No tool reads anything here that is not in `main`.
+[upstream Wire v1][graph], whose text decides, and F0 to F3 and P2 are steps of the
+[order of work](overview.md). No tool reads anything here that is not in `main`.
 
 ## 1. Rules for all of them
 
@@ -36,34 +35,23 @@ names it yet. No tool reads anything here that is not in `main`.
 | `exports` | Names of functions of the module | main |
 | `functions` | Functions with `name`, `results` and `blocks` | main |
 | `args`, `body`, `end` of a block | Types of its inputs, instructions, ending | main |
-| Imports | [Section 2.1](#21-imports-and-exports) | No step |
-| Symbol and convention of an export | [Section 2.1](#21-imports-and-exports) | No step |
+| `data`, `imports`, the C signature of an export | [Host](host.md) | F0 |
 | Device mappings | [Section 2.2](#22-device-mappings) | F3 |
-| 64-bit addresses for flat memory | A field beside `memory` | No step |
 
 The [form in main][form] fixes the order of the fields and the rule for names. The
-names, the place and the JSON of the last four rows are open. A module without a form
-that needs such a field leaves it out, as it does with `memory` and `room`.
+JSON of device mappings is open. A module without a form that needs a field leaves it
+out, as it does with `memory` and `room`.
 
 ### 2.1 Imports and exports
 
-An import is a function without a body. It has these parts.
+[Host](host.md#3-imports-and-exports) has their form and their types. Only functions are
+imported and exported, and data crosses as an address. An import cannot be exported, but
+a function that calls it can. How a target passes the values is written in
+[machine](machine.md#52-conventions-at-a-c-boundary) and [wasm](wasm.md). An import
+whose code comes at run time is [dynamic linking](later.md).
 
-| Part | Rule |
-| --- | --- |
-| Name | A name as in main. It is used by `call` and stands in one space with the functions, so a second use of it is refused |
-| Symbol | What the linker sees. A nonempty ASCII C identifier, exact and case sensitive, as [chapter 35 of Lyren][l35] says. It can have capitals, which a name cannot |
-| Signature | The types of the inputs and results |
-| Convention | One of the target. Never the internal one of Coda, which is private to a build |
-| Access | What the call may touch, written as the grants of its `state` |
-
-- An export needs a symbol, a signature and a convention too. The signature is that of
-  its function. Symbols of exports are distinct.
-- An import cannot be exported. A function that calls it can.
-- Only functions are imported and exported. Data crosses as an address.
-- Which conventions exist, how arguments are classified, which types may cross and how a
-  process starts is written in [machine](machine.md) and [wasm](wasm.md).
-- An import whose code comes at run time is [dynamic linking](later.md).
+With step F2 a boundary can also have `ptr`, `own` and `state`. What the call may touch
+of owned memory is then written as the grants of its `state`.
 
 ### 2.2 Device mappings
 
@@ -80,9 +68,9 @@ These declarations of the old chapters have no field.
 | Module name, feature set | Nothing. A reader knows a form or refuses it |
 | Target descriptor | An input of the lowering, see [machine](machine.md) |
 | Memory profile | Each atomic instruction has its order, each grant says if it is shared, and a mapping admits volatile access |
-| Address spaces | Flat memory and owned memory, two spaces without a way between them |
+| Address spaces | Flat memory and owned memory. Only `copy_in` and `copy_out` move bytes between them |
 | Type alias | The type itself |
-| Global, constant expression | Bytes of flat memory at an address that the producer chose. All bytes start as 0, so code of the module stores every other start value |
+| Global, constant expression | Bytes of flat memory at an address that the producer chose. The field [`data`](host.md#12-data) has the start values |
 | Constant global | The same. No form makes flat memory read-only |
 | Linkage, visibility | A function is private unless it is exported. No form makes a symbol weak or hidden |
 | Sync declaration | A declared protocol, see [memory](memory.md) |
@@ -313,7 +301,7 @@ what upstream may have to raise when a program reaches a limit.
 | Types or operands in one list | 128 | 1,024 |
 | Bytes of a name | 96 | 96 |
 | Cases of a switch | 1,024 | None |
-| Flat memory | 255 pages | There was none |
+| Flat memory | 255 pages, [65,536](host.md#11-memory) proposed | There was none |
 
 The new forms need these besides.
 
@@ -369,17 +357,16 @@ then has to
 
 | Question | State |
 | --- | --- |
-| JSON of imports, exports with symbols, device mappings and 64-bit addresses | Only their contents are settled. Imports and 64-bit addresses are in no step of the order of work |
+| JSON of device mappings | Only their contents are settled |
 | How code gets a `ptr` and a `state` for a device mapping | No form yet |
 | How the verifier learns the width of `ptr` | An access to a `ptr` has 4 or 8 bytes, but a module names no target |
 | Function references in memory | No access has the type `fn`. A closure in a data structure has to keep a number, and a `switch` picks the function |
-| `ref` of an import | The type `fn` has no convention. A function of the module that only calls the import does the same |
+| `ref` of an import | Refused. The type `fn` has no convention. A function of the module that only calls the import does the same |
 | A grant in a result for an object of the caller | Places count within one list, so a result cannot name an input. A function that only borrows has to return the pointer and the length once more, and nothing in its type says that they are the ones that went in |
 | Constant length and shared mode in a grant | A constant length is wanted beside a place, and `share` makes grants that `r`, `rw` and `w` do not describe. Neither has a notation |
 | A path that ends in `trap` | `trap` takes no operands, and an edge for an impossible case leads there with live tokens. Suggestion: such a path owes no use, as in the old rule for paths that do not continue |
 | A sum of which only one alternative owns an object | Every edge to a block has to bring an `own`, and nothing makes one without an object. Keep the paths apart, or use flat memory |
 | A pointer that may be absent, as one word | No null exists. Until then a tag stands beside the pointer |
-| Start values of flat memory | Code has to store them. A field with bytes would save that |
 | Where resource bounds are written | Beside the module. Its form belongs to the artifact |
 
 [graph]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/graph/README.md

@@ -80,7 +80,7 @@ The first design had 30 features. Lyren needs five of them
 | Dictionaries and type parameters | Specialized. What stays open is a record of function references |
 | Handlers | A direct call where the handler is known. Else a function reference, or a state machine if the rest of the computation is captured |
 | `async` and futures | A state machine whose storage the caller owns |
-| Threads, channels, locks, `tls` | Calls at the platform boundary, with atomics and shared storage inside |
+| Threads, channels, locks, `tls` | [`thread`, `wait` and `wake`](host.md#4-threads), and library code with atomics on flat memory |
 | Loans, regions, proofs, usage | Nothing at run time. Loans and owners become [tokens](memory.md) |
 | Destructors | Calls on every path that leaves the scope, in the order of [chapter 26][l26] |
 | Distinct types with one layout | The same words. Coda has no nominal types, so a boundary that must keep them apart needs a wrapper |
@@ -111,6 +111,7 @@ behind it can notice a mistake here, so these are rules.
 | Order | Names, types, evidence, usage, effects and lifetimes are checked first. Then evidence is erased, known dictionaries are specialized, and values, cleanup and closures are lowered |
 | Erasure | Only what cannot influence a retained branch, representation or effect. An argument that is used zero times goes only if its evaluation cannot be observed |
 | Evaluation | The callee and strict arguments once, in the order of the source. The first failure wins |
+| Choice of memory | By the type and the interface, never by whether a proof was found. Otherwise a stronger analysis would change signatures and sizes. The first lowering takes flat memory for all |
 | Safe code | Reaches no trap ([chapter 30][l30]). A comparison with a failure edge stands in front, or there is evidence |
 | Impossible edges | Where Lyren has a proof that the verifier cannot repeat, the comparison stays and its other edge ends in `["trap"]` |
 | Cleanup | On every exit in reverse order of acquisition, each once. A moved field is not cleaned up. A partly built value has no destructor of the whole. A trap runs no cleanup |
@@ -149,19 +150,23 @@ track.
 | --- | --- | --- |
 | **Producer** | P1. Lower checked terms of the next dialect to Wire v1 as it is: words, sums, failures as tags, flat memory, `room` | The programs of the generator suite give the same output through Coda |
 | | P2. Function references | Closures and open dictionaries run without a `switch` over all candidates |
-| | P3. Owners and loans as tokens | The same programs, with owned memory wherever the verifier has a proof |
+| | P3. Owners and loans as tokens | The same programs, with owned memory for the types that were chosen for it |
 | **Machine** | M1. Linux x86-64 on the shared register choice and witness | Whole programs agree with the interpreter and with arm64 |
 | | M2. Stack from [charges](memory.md) | A recursion to the last admitted frame does not touch the guard page |
 | | M3. Floats, then atomics and volatile, on both processors | Results agree bit by bit. Forbidden outcomes are absent in the model |
 | | M4. Wasm with memory and actions | The compiler no longer answers `unsupported instruction` |
-| **Format** | F1. `f32` and `f64` in reader, verifier and interpreter | The numeric cases of Lyren |
+| **Format** | F0. Flat memory with [data, all widths, `copy`, imports](host.md), arguments and status | A program reads a file, sorts its lines and writes them. A C program calls a library twice, and the second call sees what the first one stored |
+| | F1. `f32` and `f64` in reader, verifier and interpreter | The numeric cases of Lyren |
 | | F2. `slot`, `alloc`, accesses, `split`, `merge` | Each claim of the verifier has a module that is refused without it. The interpreter tracks objects and never contradicts the verifier |
-| | F3. Atomics, `share`, volatile | The scenarios of Lyren's [memory model][l22] |
+| | F3. Atomics and threads on flat memory, which need F0 only. Then those on owned memory, `share` and volatile, which need F2 | The scenarios of Lyren's [memory model][l22] |
 | | F4. Shapes for pointers in memory, if the experiment succeeds | A tree and a reversed list verify |
 | **After these** | Passes that use tokens, certificates, vectors, further targets | The [optimization plan](optimization.md) and its measurements |
 
+A step of the machine track also needs the step of the format track with the same forms:
+M1 and M4 need F0, M3 needs F1 and F3, P2 needs references in the reader, P3 needs F2.
+
 P1 comes first where hands are short. Nothing else shows whether the forms are right,
-and it needs no new form at all.
+and it needs no new form at all. F0 is next, since nearly every program opens a file.
 
 ## 8. Coda as the main backend
 
@@ -169,7 +174,7 @@ Today C0 compiles S0 to B0, and a native lowerer turns that into a program. B0 a
 stay two contracts with two verifiers. They are compared by output, exit status and
 failure.
 
-Coda replaces B0 for ordinary programs when P1, P2, M1 and M2 are done, F1 and M3
+Coda replaces B0 for ordinary programs when P1, P2, M1, M2 and F0 are done, F1 and M3
 cover the operations of the released language, and all of this holds:
 
 1. The compiler builds itself through Coda and the second generation equals the first.
@@ -179,8 +184,9 @@ cover the operations of the released language, and all of this holds:
 5. Images have no hidden dependency, such as a C library or a loader.
 6. The bootstrap still works without Coda, from the seed to C0.
 
-Owned memory is no condition for programs without threads and native C code. For others
-the [gaps](#10-what-is-missing-for-all-of-lyren) come first.
+Owned memory is no condition. It makes accesses cheaper and finds errors of the
+lowering. A program that needs one of the [gaps](#10-what-is-missing-for-all-of-lyren)
+is refused.
 
 | Step | Rule |
 | --- | --- |
@@ -207,34 +213,30 @@ the [gaps](#10-what-is-missing-for-all-of-lyren) come first.
 
 ## 10. What is missing for all of Lyren
 
-The forms are not sufficient yet. Words, floats, failures, matches, cleanup, closures
-that are known and tail calls work. The gaps are at the borders between functions,
-memories, threads and foreign code. The first three stop the most programs.
+The forms are not sufficient yet. With [flat memory, imports and threads](host.md) a
+program can hold all of its data, open files, call C and run threads. These things are
+left. The first two concern owned memory only, so flat memory is a way around them.
 
 | # | What cannot be written | Why | Suggestion |
 | --- | --- | --- | --- |
-| 1 | An object that is lent to a call and used or freed afterwards. A `slot` cannot go to any call | A grant in a result cannot name an input, so the caller gets rights for another pointer | A result may name an input. For a call, `r` may come from `rw`, and `r` ranges may overlap |
-| 2 | Literals, trees and tables for native C code. Data that two threads use | Flat memory has no address for C and no atomics. Owned memory has no constants and no owner in a structure. Nothing connects them | All access widths, `copy`, `fill` and atomics on flat addresses. An import can take a flat range, which the lowering tests and turns into an address |
-| 3 | `box x` with `fail oom`, `pop`, "transfer only on success" | A function has one list of results, and an `own` cannot be absent | Several lists of results. A call then ends its block with one edge for each, as `alloc` does |
-| 4 | A library that keeps something between two calls, a callback into the program | Each call of an export is a run, and flat memory starts at 0 | Define an instance that lives as long as the image |
-| 5 | Files, clocks, arguments, exit status, a failure of `read` or `write` that the program handles | Imports have no JSON and no step. Lyren links no libc, and no form reaches a system call | Imports first, with a convention for system calls. `main` with arguments and a status |
-| 6 | A function pointer from or to C | The type `fn` has no convention | A convention in the type |
-| 7 | A function in a data structure without a `switch` over all candidates | No access has the type `fn` | A number of a reference, and a checked way back |
-| 8 | Units that are compiled apart | An import never has the internal convention, and two units choose the same flat addresses | That convention inside of one build, and flat data with a movable base |
-| 9 | Tables and texts of more than about 140 KB. Constants of a library | Code stores each word, within the limits of a module | A field with bytes at flat addresses |
-| 10 | An index that Lyren has proved, without a comparison. Lyren [demands that][l30p] | Only comparisons are evidence | Certificates (decision C). A length that is needed for the proof is kept |
-| 11 | An array that is filled in a loop, without filling it before | At a loop head a grant cannot say "the first i have values, the rest not" | A start in a grant, beside pointer and length |
-| 12 | An empty vector without a request, two providers of storage, a leak that Lyren permits, an alignment above 16 on arm64 | No form | One small form or rule for each |
+| 1 | An owned object that is lent to a call and used or freed afterwards. A `slot` cannot go to any call | A grant in a result cannot name an input, so the caller gets rights for another pointer | A result may name an input. For a call, `r` may come from `rw`, and `r` ranges may overlap |
+| 2 | An owned object as the result of `box x` with `fail oom`, or of `pop` | A function has one list of results, and an `own` cannot be absent | Several lists of results. A call then ends its block with one edge for each, as `alloc` does |
+| 3 | A function pointer from or to C, so also `release` of a foreign buffer | The type `fn` has no convention | A convention in the type |
+| 4 | Bytes of C that Lyren reads in place | An `i64` from C gives no access. `ptr` does, but see 1 | Row 1, and grants in an import |
+| 5 | A function in a data structure without a `switch` over all candidates | No access has the type `fn` | A number of a reference, and a checked way back |
+| 6 | Units that are compiled apart | An import never has the internal convention, and two units choose the same flat addresses | That convention inside of one build, and flat data with a movable base |
+| 7 | An index into owned memory that Lyren has proved, without a comparison. Lyren [demands that][l30p] | Only comparisons are evidence | Certificates (decision C). A length that is needed for the proof is kept |
+| 8 | An owned array that is filled in a loop, without filling it before | At a loop head a grant cannot say "the first i have values, the rest not" | A start in a grant, beside pointer and length |
+| 9 | A thread that gets a `state`, and two threads with a grant for the same bytes | `thread` passes a word, and `split` divides by bytes | A shared grant that can be copied and is counted back |
+| 10 | In owned memory: an empty vector without a request, two providers of storage, a leak that Lyren permits. An alignment above 16 on arm64 | No form | One small form or rule for each |
 
 `["mul_high_u",a,b]` for 64 bits is no gap in what can be written, but wide integers and
 `checked.mul` cost a dozen words without it. The other direction: Lyren never needs
 `spend` and `check`, which are main's, nor `fmuladd`, because the front end knows the
 target and can choose. Atomic access to a `ptr` has no user before protocols exist.
 
-The order of work above lacks imports, exports with C signatures, objects for C on
-Linux, owned memory in the native lowering, and references in the reader and verifier.
-P2 needs the last one, P3 needs F2, and M3 needs F1 to F3. Gaps 2, 5 and 9 are suggested
-before floats, because nearly every program opens a file and few compute with floats.
+The order of work still lacks owned memory in the native lowering, and references in the
+reader and verifier.
 
 ## 11. Open questions
 
@@ -244,8 +246,6 @@ before floats, because nearly every program opens a file and few compute with fl
 | May a trap report its reason? (Q4) | Yes, as a diagnostic that no program can read |
 | Are lengths in a grant values, constants or both? | Both. A slice needs the value |
 | Shapes, certificates or flat memory for trees? | Flat memory now, shapes after an experiment |
-| Where do 64-bit flat addresses go? | A module field beside `memory` |
-| Who names the platform calls for threads? | The import list, reviewed like foreign code |
 
 [graph]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/graph/README.md
 [lift]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/lift/README.md

@@ -47,10 +47,10 @@ Sections stand in the order of WebAssembly. One without entries is left out.
 | Export | The exports of the module in their order, then `memory`, `_start` and `__coda_trap_code` |
 | Element | The functions that a `ref` names, from index 0 on, in the order of the module |
 | Code | The bodies in the same order |
+| Data | One active segment for each element of [`data`](host.md#12-data) |
 
-There is no start section, no data section and no relocation. The memory begins with
-zeros, and constants as owned objects have no form yet. Numbers have their shortest
-encoding, so the same module and options give the same bytes.
+There is no start section and no relocation. Numbers have their shortest encoding, so
+the same module and options give the same bytes.
 
 An export of the module whose symbol is `memory`, `_start` or `__coda_trap_code` is
 refused, if the compiler adds the same name.
@@ -115,6 +115,9 @@ to its local. `W` is the type of the access.
 | Form | Wasm |
 | --- | --- |
 | `load8` `load32` `store8` `store32` | `i32.load8_u`, `i32.load`, `i32.store8`, `i32.store` with alignment 1, behind the test of section 5 |
+| `load16` `load64` `store16` `store64` | `i32.load16_u`, `i64.load`, `i32.store16`, `i64.store`, with the same test |
+| `copy` `fill` | `memory.copy` `memory.fill`, behind a test if parts follow the flat one |
+| Import | `call`, behind a test of each `flat` range. The address is passed as it is |
 | `read` in Core | `call` of `env.read`, type `() -> i32`: a byte, or −1 at the end |
 | `write` in Core | `call` of `env.write`, type `(i32) -> ()`, with the low byte |
 | `read` in WASI | `fd_read` for one buffer. A count of 0 is the end and gives −1, and from then on the input is not asked again |
@@ -193,11 +196,13 @@ Compiled code holds no table of objects and no bitmap of written bytes
 
 | Form | Wasm |
 | --- | --- |
-| `atomic_load` `atomic_store` | `atomic.load` `atomic.store`. The narrow forms end in `_u` |
+| `atomic_load` `atomic_store`, here and below also with `_at` | `atomic.load` `atomic.store`. The narrow forms end in `_u` |
 | `atomic_rmw` with `xchg` `add` `sub` `and` `or` `xor` | The same operation of `atomic.rmw` |
 | `atomic_rmw` with `min_u` `max_u` `min_s` `max_s` | A loop: load, choose, `cmpxchg`, again if another word was there. The signed ones extend the sign of an `i8` or `i16` first |
-| `atomic_cas` | `atomic.rmw.cmpxchg`. Its flag is a comparison of the old word with a |
+| `atomic_cas` | `atomic.rmw.cmpxchg`, for `i8` and `i16` with a masked to its width. Its flag is a comparison of the old word with a |
 | `fence` | `atomic.fence` |
+| `wait` `wake` | `memory.atomic.wait32` `memory.atomic.notify` |
+| `thread` | Refused, see [open points](#12-open-points) |
 | `share` `unshare` | Nothing |
 | `volatile_load` `volatile_store` | Refused |
 
@@ -251,9 +256,11 @@ inputs, then the local, and goes back to the `loop`. Block 0 is the first.
 
 ## 9. Imports and the host
 
-An import has a name and a signature in the [import list](types.md). Its Wasm type
-follows from section 4. The build has to grant each one, and the host gets no other
-request ([Lyren's boundary rules][l35]).
+An import has a name and a signature in the [import
+list](host.md#3-imports-and-exports). Its Wasm type follows from section 4, and
+`["wasm",module,name]` gives its two names. The services of `["start",...]` use
+`args_get` and `environ_get` in WASI and are refused in Core. The build has to grant
+each one, and the host gets no other request ([Lyren's boundary rules][l35]).
 
 | Rule | For |
 | --- | --- |
@@ -299,7 +306,7 @@ show which reasons were one.
 
 | Reason | Old code |
 | --- | --- |
-| An atomic form without permission for threads | V711 |
+| An atomic form without permission for threads, or `thread` | V711 |
 | A volatile form or a device mapping | V706, V707 |
 | `alloc` without an allocator | V706 |
 | WASI: an import that section 9 does not list | V706 |
@@ -327,9 +334,8 @@ show which reasons were one.
 | Status numbers | The old design ended a trap with status 128 plus its code. Wasmtime 46 refuses every status above 125, so this is dropped |
 | Who serves `alloc`? | Old rule, kept here: an import of the module. Preview 1 has no such name, so `alloc` is refused there. An allocator inside the output over `memory.grow` would serve both |
 | Width of `ptr` | 32 bits here. `address` after an `offset` past 2^32 then differs from the sum modulo 2^64 that [instructions](instructions.md#6-owned-memory) demand. Accesses are not touched. The rule should say “modulo the width of an address” |
-| High bits in `atomic_cas` | For `i8` and `i16` an engine compares the low bits of a. The table of instructions does not say if high bits count. Until then a producer passes zeros there |
 | A second memory | WebAssembly 3 permits it. Flat memory alone in one of them needs no comparison. But a foreign function sees only the exported one |
-| Threads | Preview 1 cannot start one. Each instance has its own globals, so each thread needs its own stack, and a rule for room and budget |
+| Threads | Preview 1 cannot start one. A host can start several instances over one shared memory, and then the start data must be written once only. Each instance has its own globals, so each thread needs its own stack |
 | Budget at the start | Main gives a native program 312,500,000 units for each page, at least for 16 pages. The same number here would make both end at the same place |
 | A record of versions | The old design put 42 bytes into a section `coda.abi`. Main writes none, and no reader exists |
 

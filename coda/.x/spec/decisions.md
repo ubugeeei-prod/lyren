@@ -2,7 +2,7 @@
 
 [Contents](README.md) · [Overview](overview.md) · [Instructions](instructions.md)
 
-Status: proposed. This page says what each decision means now, after ADR-069 to ADR-077.
+Status: proposed. This page says what each decision means now, after ADR-069 to ADR-080.
 It replaces chapter 35 and the index in chapter 36.
 
 An accepted decision binds this proposal only. It takes effect in the project after
@@ -17,8 +17,7 @@ The word behind each title compares the decision with [main][graph]:
 | Partly | Main has a part of it. The text says which |
 | Proposed | No tool follows it yet |
 
-Records that no longer stand on their own are in the [table at the
-end](#replaced-or-not-needed-now).
+Records that no longer stand on their own are in a [table](decisions-old.md).
 
 ## Scope and format
 
@@ -602,36 +601,37 @@ shared, so the second processor also tests them. Wasm Core32 follows, and no oth
 target is a condition.
 Rejected: all twelve targets at once, for the reason of ADR-075.
 
-## Replaced or not needed now
+### ADR-078
 
-“Superseded” names the record that decides now. For a feature the last column gives its
-class. The [later features](later.md) have what is left of their designs.
+**Flat memory is a complete memory.** Proposed.
 
-| Record | Decision | Now |
-| --- | --- | --- |
-| <a id="adr-003"></a>ADR-003 | Wire v0 is frozen, and v1 is a new format with its own reader | Superseded by ADR-069. Upstream has removed Wire v0 |
-| <a id="adr-007"></a>ADR-007 | The type set is closed, without vectors, `f128` and other widths | Superseded by ADR-064, then by ADR-075. Needed are words, floats, `ptr`, `own`, `state` and function references |
-| <a id="adr-009"></a>ADR-009 | An enum is a tag with a payload, without niche layouts | Superseded by ADR-064. Lowered: a sum is a tag and words, or a compact code that the producer chooses |
-| <a id="adr-013"></a>ADR-013 | A linear certificate proves that two ranges do not overlap | Feature `cert`, lowered. `split` needs none, see ADR-016 |
-| <a id="adr-019"></a>ADR-019 | A trace event is an instruction with a number | Not used. `write` or a foreign call does it |
-| <a id="adr-024"></a>ADR-024 | A function declares its effects, divided into state effects and control effects | Superseded by ADR-069 and ADR-075. A module has no effect list. See ADR-025 |
-| <a id="adr-029"></a>ADR-029 | There are no exceptions, and a trap is final | Superseded by ADR-064. Both parts hold again: `exceptions` is not used, and ADR-011 has the rule for traps |
-| <a id="adr-030"></a>ADR-030 | There are no `async` instructions, and the front end builds state machines | Superseded by ADR-064. Holds again by ADR-075: `async` is lowered |
-| <a id="adr-031"></a>ADR-031 | Vectors wait for a later version | Superseded by ADR-064. Holds again by ADR-075: `simd` is later, and vector code of the source becomes scalar code |
-| <a id="adr-033"></a>ADR-033 | A global has a constant initializer and its own origin | No form yet. Constants and globals live in flat memory, see [open points](instructions.md#12-open-points) |
-| <a id="adr-036"></a>ADR-036 | The format has a text and a binary form and no JSON | Superseded by ADR-069 |
-| <a id="adr-037"></a>ADR-037 | The binary form is canonical, and its bytes are the identity of a module | On hold by ADR-069 until an artifact needs it |
-| <a id="adr-047"></a>ADR-047 | ELF64 for x86-64 and AArch64 comes first, linked statically | Superseded by ADR-064, then by ADR-077 |
-| <a id="adr-049"></a>ADR-049 | Mach-O and PE/COFF come later | Superseded by ADR-064, then by ADR-077. Main writes programs for macOS on arm64 |
-| <a id="adr-052"></a>ADR-052 | Debug data is stored beside the module | Superseded by ADR-064. Feature `debug`, later |
-| <a id="adr-055"></a>ADR-055 | A module of v0 is converted only on request | Superseded by ADR-069. Nothing is left to convert |
-| <a id="adr-058"></a>ADR-058 | The core stays closed, and a table says how Lyren is lowered to it | Superseded by ADR-064. ADR-075 returns to this idea with other classes |
-| <a id="adr-060"></a>ADR-060 | A function has no suspension points | Superseded by ADR-064. Feature `async`, lowered, so the limit has no field |
-| <a id="adr-061"></a>ADR-061 | A certificate is used by a split in the same block, and that split cannot trap | Feature `cert`, lowered. `split` cannot trap either |
-| <a id="adr-064"></a>ADR-064 | All 30 features and twelve targets belong to v1 | Superseded by ADR-075 and ADR-077 as a condition. The designs remain |
-| <a id="adr-065"></a>ADR-065 | Effects are open rows over 20 tokens, with variables and limits | Feature `effect_rows`, lowered. The front end checks its rows |
-| <a id="adr-066"></a>ADR-066 | Each thread has its own state, and handles of threads, tasks and handlers are linear | Features `threads`, `channels`, `tls`, `async`, `handlers` and `state_regions`, lowered to foreign calls, atomics and state machines |
-| <a id="adr-067"></a>ADR-067 | Collected references, exceptions and `fail` are three separate mechanisms | `gc` and `exceptions` are not used. `fail` is lowered to a tag in the results |
+It gets start data, all widths, `copy`, `fill`, atomic access and ranges for foreign
+code, and it lives as long as its instance. So a Lyren program runs without any proof
+about its data, and owned memory adds speed and checks. A race of plain accesses has a
+result, since the format has no undefined behavior. Rejected: flat memory as a way out
+for hard cases only. Two threads and C could not reach the data that needs them most,
+such as literals and trees. A single memory with proofs was rejected too: most data of a
+first lowering has none.
+
+### ADR-079
+
+**An import says where its code is and which bytes it touches.** Proposed.
+
+It is a symbol of C, a system call, a name of Wasm or a service of the start code. A
+range of flat memory is an argument with a length, and the call traps if the range is
+outside. The rest is a reviewed assumption. A program for Linux needs no C library.
+Rejected: a form that turns a flat address into a machine word. Its value would differ
+between images, and nobody would check what foreign code does with it.
+
+### ADR-080
+
+**A thread runs a function of the module with one word.** Proposed.
+
+`thread`, `wait` and `wake` are actions, and joining, locks and channels are library
+code. Linux and Wasm have the same pair for waiting. A stack of its own and a full
+`room` belong to each thread. Rejected: starting threads by an import. The start needs a
+stack, and an import gets no function of the module. A joined handle as a linear value
+was rejected too, because Lyren has checked its scopes already.
 
 ## Open points
 

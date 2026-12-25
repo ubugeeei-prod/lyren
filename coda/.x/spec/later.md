@@ -58,11 +58,12 @@ its own can only make them faster or easier to check.
 ### 2.3 Threads
 
 Lyren's [memory model][l22] and its [structured concurrency][l29] decide what a program
-means. Coda sees foreign calls, atomics and shared grants.
+means. Coda has [three forms and atomics](host.md#4-threads) for
+them, and the rest is library code.
 
 | Feature | Adds | Decided |
 | --- | --- | --- |
-| `threads` | Forms to start, join, await, race and detach a thread, and to yield | The handle is linear and keeps the last state of the child until the join |
+| `threads` | Forms to join, await, race and detach a thread, and a handle | The handle is linear and keeps the last state of the child until the join |
 | `tls` | One object for each thread | It starts with a constant when the thread starts and ends with the thread. Only that thread uses it, and no `free` ends it. A target without it refuses |
 | `channels` | A queue with a fixed capacity | First in, first out. Capacity 0 means that both sides meet. A handle can be copied, and closing it closes the channel for all |
 
@@ -89,9 +90,9 @@ For channels:
   section 1 excludes.
 - A send that does not wait says whether there was room.
 
-Settle first: who names the platform calls, and a form that gives two threads grants for
-the same bytes. Both are open for the present forms too. For channels it is also open
-what happens to an element that found no room. The old text dropped it.
+Settle first: a form that gives two threads grants for the same bytes. It is open for
+the present forms too. For channels it is also open what happens to an element that
+found no room. The old text dropped it.
 
 ### 2.4 Control
 
@@ -462,8 +463,8 @@ container, codec of a section, target, ABI, library, compiler, edition of the so
 
 ## 8. Refused modules
 
-[refusals.jsonl](../tests/refusals.jsonl) has one module for each reason, one object in a
-line.
+[refusals.jsonl](../tests/refusals.jsonl) has one module for each reason, one object in
+a line.
 
 | Field | Content |
 | --- | --- |
