@@ -1,0 +1,168 @@
+// Programs with more than 15 MiB. Their units ask for it with host_memory, which the
+// binder knows, and only a process linker takes their images.
+
+let check_wide :=
+  | (dir : bytes) (mib : u32) : u32 -> (
+    let _ := check_far_addresses dir mib;
+    let _ := check_far_arrays    dir mib;
+    let _ := check_far_words     dir mib;
+    let _ := check_slices dir mib 3;
+    check_slices dir mib 5
+  )
+
+// The accesses of check_addresses, and each address that has a bit more.
+let check_far_addresses :=
+  | (dir : bytes) (mib : u32) : u32 -> (
+    let stop := byte_count mib;
+    let _    := run_far dir mib (load_image  mib (stop - 1)) (passes "\x00");
+    let _    := run_far dir mib (store_image mib (stop - 1)) (passes "*");
+    let _    := run_far dir mib (store_image mib 4294967295) (stops "");
+    check_bits dir mib stop
+  )
+
+let check_bits :=
+  | (dir : bytes) (mib at : u32) : u32 -> match at with
+    | 0 -> 0
+    | _ -> (
+      let _ := run_far dir mib (load_image  mib at) (stops "");
+      let _ := run_far dir mib (store_image mib at) (stops "");
+      check_bits dir mib (at * 2)
+    )
+
+let run_far :=
+  | (dir : bytes) (mib : u32) (plain : bytes) (want : ending) : u32 -> (
+    let table := append_bytes dir "far.lrp";
+    let _     := save table (behind_imports mib plain);
+    observe_ending dir (linked dir table "far") "" want
+  )
+
+// The records of an image without jumps, with those of the imports in front and a call that
+// selects stdout.
+let behind_imports :=
+  | (mib : u32) (plain : bytes) : bytes -> (
+    let imports := 21;
+    let at      := imports + 1;
+    let b       := sized_image mib (at + 3 + (size plain - 4) / 5);
+    let _       := record (b, 0, 12, at);
+    let _       := import_stubs b imports;
+    let _       := record (b, at, 1, 1);
+    let _       := record (b, at + 1, 14, 4);
+    let _       := record (b, at + 2, 18, 0);
+    let _       := copy_records plain b 4 ((at + 3) * 5);
+    append_bytes (import_table imports) b
+  )
+
+let copy_records :=
+  | (from to : bytes) (i shift : u32) : u32 -> match i = size from with
+    | true  -> 0
+    | false -> (
+      let _ := put (to, i + shift, get (from, i));
+      copy_records from to (i + 1) shift
+    )
+
+// An index past a short array comes first. C0 sends it to an address that no program with
+// 15 MiB has, and the binder moves that out of this memory too.
+let check_far_arrays :=
+  | (dir : bytes) (mib : u32) : u32 -> (
+    let exe  := linked dir (bound_far dir "reach" mib) "far-reach";
+    let room := byte_count mib - 65536;
+    let _    := observe_ending dir exe (numbers 0 16 15)       (passes "*");
+    let _    := observe_ending dir exe (numbers 0 16 16)       (stops  "");
+    let _    := observe_ending dir exe (numbers 0 16 15728640) (stops  "");
+    let _    := observe_ending dir exe (numbers 0 room (room - 1)) (passes "*");
+    let _    := observe_ending dir exe (numbers 0 (room + 1) 0) (stops "");
+    let _    := observe_ending dir exe (numbers (room - 9) 9  8) (passes "*");
+    let _    := observe_ending dir exe (numbers (room - 9) 10 0) (stops  "");
+    let _    := observe_ending dir exe (numbers 0 room room) (stops "");
+    observe_ending dir exe (numbers 9 4294967295 0) (stops "")
+  )
+
+// The same image with half of its memory has a word that only the linker stops.
+let check_far_words :=
+  | (dir : bytes) (mib : u32) : u32 -> (
+    let table := bound_far dir "words" mib;
+    let room  := byte_count mib - 65536;
+    let _     := check_last_word dir table room mib;
+    match mib with
+      | 16 -> 0
+      | _  -> check_last_word dir (resized_far dir table (mib / 2)) room (mib / 2)
+  )
+
+let check_last_word :=
+  | (dir table : bytes) (room mib : u32) : u32 -> (
+    let exe  := linked dir table "far-words";
+    let full := passes "X\x01\x02\x03\x04";
+    let last := byte_count mib - 65540;
+    let _    := observe_ending dir exe (numbers room last last) full;
+    let _    := observe_ending dir exe (numbers room last (last + 1)) (stops "X");
+    observe_ending dir exe (numbers room last (last + 4)) (stops "X")
+  )
+
+let bound_far :=
+  | (dir name : bytes) (mib : u32) : bytes -> (
+    let table := append_bytes dir "far.lrp";
+    let _     := run dir "./bind" (far_unit dir (digits mib) "process" name) table 0;
+    table
+  )
+
+// A process writes nowhere on Linux until it has selected its output.
+let far_unit :=
+  | (dir mib imports name : bytes) : bytes -> (
+    let unit   := append_bytes dir "far.lyr";
+    let asked  := append_bytes "let env.memory := 15\n\nlet host_memory := " mib;
+    let begin  := "\n\nlet begin :=\n  | (n : u32) : u32 -> select_output n\n\n";
+    let header := append_bytes asked begin;
+    let buffer := alloc 4096;
+    let native := "lyren/compiler/backends/native/";
+    let fd     := checked (open_file unit 577 384) unit;
+    let _      := write_part fd header 0 (size header);
+    let _      := source_parts fd buffer native imports 0;
+    let _      := source_part fd buffer (fixture_path name);
+    let _      := checked (host_close fd) unit;
+    unit
+  )
+
+// The table of five imports stands in front of the image.
+let resized_far :=
+  | (dir table : bytes) (mib : u32) : bytes -> (
+    let image := alloc 65536;
+    let count := checked (read_file table image) table;
+    let _     := put (image, 27, memory_byte mib);
+    let short := append_bytes dir "short.lrp";
+    let fd    := checked (open_file short 577 384) short;
+    let _     := write_part fd image 0 count;
+    let _     := checked (host_close fd) short;
+    short
+  )
+
+// The linker refuses a fourth byte that is no size, and workers above 15 MiB. The binder
+// refuses a number that is no power of two from 16 to 1024.
+let check_wrong :=
+  | (dir : bytes) : u32 -> (
+    let _ := refuse_byte dir 6  0;
+    let _ := refuse_byte dir 6  16;
+    let _ := refuse_byte dir 6  23;
+    let _ := refuse_byte dir 6  31;
+    let _ := refuse_byte dir 6  255;
+    let _ := refuse_byte dir 23 24;
+    let _ := refuse_unit dir "8"    "process" "E4@26\n";
+    let _ := refuse_unit dir "100"  "process" "E4@26\n";
+    let _ := refuse_unit dir "2048" "process" "E4@26\n";
+    let _ := refuse_unit dir "true" "process" "E11@26\n";
+    refuse_unit dir "16" worker_files "E26@22\n"
+  )
+
+let worker_files : bytes := "process host_process report_process thread_process"
+
+let refuse_byte :=
+  | (dir : bytes) (import byte : u32) : u32 -> (
+    let table := append_bytes dir "wrong.lrp";
+    let image := slice_image 1 import 1 0 0;
+    let _     := put (image, 7 + 4 * imports_up_to import, byte);
+    let _     := save table image;
+    observe_file dir "./link" table 1 ""
+  )
+
+let refuse_unit :=
+  | (dir mib imports message : bytes) : u32 ->
+    observe_file dir "./bind" (far_unit dir mib imports "reach") 1 message

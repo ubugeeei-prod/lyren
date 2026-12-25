@@ -31,8 +31,9 @@ Comparisons yield 0 or 1. Load reads a byte at the popped address. Store pops a 
 ## Memory
 
 The fourth byte of an image is the number of MiB that its program runs with,
-from 1 to 15. All bytes start as zero, and an address is valid below that
-number times 1,048,576. A tool refuses an image with a number that it does
+from 1 to 15. From 24 to 30 it is a power of two instead: 24 stands for 2^24 bytes,
+which are 16 MiB, and 30 for 1,024 MiB. All bytes start as zero, and an address is valid
+below the number of bytes. A tool refuses an image with a number that it does
 not support, as it refuses any other malformed image.
 
 A program with more memory usually has more to do, so its budget grows too.
@@ -40,12 +41,13 @@ The backends below stop it after five billion instructions for each MiB.
 
 | Tools | Supported |
 | --- | --- |
-| [Native lowerers and process linkers](../../compiler/backends/native/), [LLVM](../../compiler/backends/llvm/), [constant folding](../../compiler/README.md#optional-constant-folding), [inlining](../../compiler/inspect/README.md#inlining) and the [archive packer](../../build/README.md#embedded-tool-archive) | 1 to 15 |
+| The [process linkers](../../compiler/backends/native/), for a program without [workers](../../build/native/README.md#more-than-15-mib) | 1 to 15, 24 to 30 |
+| The same linkers for a program with workers, the [native lowerers](../../compiler/backends/native/), [LLVM](../../compiler/backends/llvm/), [constant folding](../../compiler/README.md#optional-constant-folding), [inlining](../../compiler/inspect/README.md#inlining) and the [archive packer](../../build/README.md#embedded-tool-archive) | 1 to 15 |
 | The seeds of the [first boot](#native-first-boot), the [WebAssembly lowerer](../../compiler/backends/wasm/) and the [playground](../../playground/) | 1 |
 
 C0 writes 1 unless the unit [asks for more](../../.x/spec/s0/README.md#memory).
 The [memory suite](../../../tests/compiler/memory/) runs programs at the bounds
-of 1, 4 and 15 MiB.
+of 1, 4, 15, 16, 256 and 1,024 MiB.
 
 ## Length
 
