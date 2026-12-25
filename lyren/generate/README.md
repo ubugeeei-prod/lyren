@@ -524,7 +524,7 @@ call, so the generator does not reject it.
 | 10 | 4 functions typed within one another, those of a cycle included |
 | 11 | 16 local providers per function |
 | 12 | 64 decoded text literals with 4,096 bytes of text |
-| 13 | 256 arms of a match on a bool, an option or a sum |
+| 13 | 256 arms of a match on a bool, an option or a sum, whose patterns look at 128 places |
 | 14 | 64 instances and calls choosing one, with 8 type parameters and functions each, and 128 kinds of function values |
 
 B0 code has 255 native frames. A level of depth takes at most six and a

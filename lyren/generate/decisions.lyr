@@ -10,17 +10,23 @@
 // The decision is a tree of S0 matches. Each branch tests one place that
 // the first arm still open looks at, and each of its cases adds a fact:
 // the head found there, or none of those that the open arms name. An arm
-// that a fact excludes is closed below it. A place is a path: 1 is the
-// subject, and the first and the second field of the value at p are 2 p
-// and 2 p + 1. The registers lie at generate_decision_base:
+// that a fact excludes is closed below it. The registers lie at
+// generate_decision_base:
 //
 //   0    the number of facts
 //   4    the type and 8 the operand of the subject
 //   12   the source offset of the match
 //   16   the heads that the open branches name, and 20 up to 256 of them
 //   1044 one byte for each arm, 1 once a decision selects it
-//   1300 the facts, 12 bytes each: the path, 1 for a head and 2 for none
+//   1300 the facts, 12 bytes each: the place, 1 for a head and 2 for none
 //        of the heads named there, and the head
+//
+// A place is a word of the subject, by its number in the table at
+// generate_place_base, which gives the place above it, or zero, and the number
+// of the word. A place with none above is one of the subject's own words: a
+// bool or the handle of a sum is word 0, and the payload of an option is word 1
+// behind its tag. Any other place lies in the slot that the handle above
+// it names, a field of the constructor there.
 
 // Write the number of the arm that the facts select, or a match on the next
 // place that tells the open arms apart. The facts exclude every arm before
@@ -29,20 +35,20 @@
 let decide :=
   | (g b : bytes) (clause index : u32) : u32 -> (
     let (open, number) := open_arm g b clause index;
-    let path := open_place g b (child_of b open) 1;
-    let at   := decision_word g 12;
+    let place := open_place g b (child_of b open) 0 0;
+    let at    := decision_word g 12;
     match true with
       | _ when generation_failed g -> 0
       | _ when open = 0            -> refuse g violated_coverage at
-      | _ when path = 0 -> match arm_guard b open with
+      | _ when place = 0 -> match arm_guard b open with
         | 0 -> (
           let _ := put (g, arm_mark number, 1);
           emit_decimal g number
         )
         | _ -> decide_guards g b open number
-      | _ when too_deep g path -> exceeded g exceeded_groups at
+      | _ when too_deep g place -> exceeded g exceeded_groups at
       | _ when generation_descend g at -> (
-        let _ := branch g b open number path;
+        let _ := branch g b open number place;
         generation_ascend g 0
       )
       | _                              -> 0
@@ -65,10 +71,9 @@ let excluded :=
     | false -> false
     | true  -> (
       let record := fact_record fact;
-      let path   := decision_word g record;
-      let _      := spend_steps g (place_depth path * 4);
-      let place  := pattern_at g b clause path;
-      let (ty, head) := pattern_head g b place;
+      let place  := decision_word g record;
+      let _      := spend_steps g (place_depth g place * 4);
+      let (ty, head) := pattern_head g b (pattern_at g b clause place);
       let found := match decision_word g (record + 4) with
         | 1 -> head = decision_word g (record + 8)
         | _ -> false;
@@ -78,74 +83,125 @@ let excluded :=
         | _             -> true
     )
 
-// The pattern that an arm has at a path, or zero where a binder or _ stands
+// The pattern that an arm has at a place, or zero where a binder or _ stands
 // above it.
 let pattern_at :=
-  | (g b : bytes) (clause path : u32) : u32 -> match path with
-    | 1 -> child_of b clause
-    | _ -> (
-      let above := pattern_at g b clause (path / 2);
-      let (_, payload) := pattern_parts b above;
-      let (left, right) := pattern_fields b payload;
-      match above with
-        | 0 -> 0
-        | _ -> match path % 2 with
-          | 0 -> left
-          | _ -> right
-    )
-
-// The number of fields from the subject down to a place, plus one.
-let place_depth :=
-  | (path : u32) : u32 -> match path with
-    | 1 -> 1
-    | _ -> place_depth (path / 2) + 1
-
-// The first place at or below path, left to right, whose head the pattern
-// names and no fact settles, or zero when the arm matches.
-let open_place :=
-  | (g b : bytes) (pattern path : u32) : u32 -> (
-    let (ty, _) := pattern_head g b pattern;
-    let (_, payload) := pattern_parts b pattern;
+  | (g b : bytes) (clause place : u32) : u32 -> (
+    let above := place_above g place;
+    let word  := place_word  g place;
+    let upper := match above with
+      | 0 -> child_of b clause
+      | _ -> pattern_at g b clause above;
+    let (_, payload) := pattern_parts b upper;
     let (left, right) := pattern_fields b payload;
+    match word with
+      | _ when upper = 0 -> 0
+      | 0 when above = 0 -> upper
+      | _ when above = 0 -> payload
+      | 0                -> left
+      | _                -> right
+  )
+
+// The place of a word of the value at the place above, or of the subject itself
+// when that is zero.
+let place_at :=
+  | (g : bytes) (above word : u32) : u32 -> find_place g above word 1
+
+let find_place :=
+  | (g : bytes) (above word place : u32) : u32 -> (
+    let count := load_word g generate_place_base;
+    let same  := match place_above g place = above with
+      | true  -> place_word g place = word
+      | false -> false;
     match true with
-      | _ when pattern = 0 -> 0
-      | _ when ty = 0      -> 0
-      | _ when opposite (settled g path 0) -> path
-      | _ -> (
-        let place := open_place g b left (path * 2);
-        match place with
-          | 0 -> open_place g b right (path * 2 + 1)
-          | _ -> place
+      | _ when count < place -> add_place g above word place
+      | _ when same          -> place
+      | _                    -> find_place g above word (place + 1)
+  )
+
+let add_place :=
+  | (g : bytes) (above word place : u32) : u32 -> (
+    let record := place_record place;
+    match generate_place_limit < place with
+      | true  -> exceeded g exceeded_arms (decision_word g 12)
+      | false -> (
+        let _ := store_word g record above;
+        let _ := store_word g (record + 4) word;
+        let _ := store_word g generate_place_base place;
+        place
       )
   )
 
-let settled :=
-  | (g : bytes) (path fact : u32) : bool -> match fact < decision_word g 0 with
-    | false -> false
-    | true  -> match decision_word g (fact_record fact) = path with
-      | true  -> true
-      | false -> settled g path (fact + 1)
+let place_record :=
+  | (place : u32) : u32 -> generate_place_base + place * 8 - 4
+
+let place_above :=
+  | (g : bytes) (place : u32) : u32 -> load_word g (place_record place)
+
+let place_word :=
+  | (g : bytes) (place : u32) : u32 -> load_word g (place_record place + 4)
+
+// The number of slots from the subject down to a place, plus one.
+let place_depth :=
+  | (g : bytes) (place : u32) : u32 -> match place with
+    | 0 -> 0
+    | _ -> place_depth g (place_above g place) + 1
+
+// The first place at or below a word, left to right, whose head the pattern
+// names and no fact settles, or zero when the arm matches.
+let open_place :=
+  | (g b : bytes) (pattern above word : u32) : u32 -> (
+    let (ty, _) := pattern_head g b pattern;
+    let (_, payload) := pattern_parts b pattern;
+    let (left, right) := pattern_fields b payload;
+    let place := match true with
+      | _ when pattern = 0 -> 0
+      | _ when ty = 0      -> 0
+      | _                  -> place_at g above word;
+    match true with
+      | _ when place = 0           -> 0
+      | _ when unsettled g place 0 -> place
+      | _ when ty = type_option    -> open_place g b payload above (word + 1)
+      | _ -> (
+        let found := open_place g b left place 0;
+        match found with
+          | 0 -> open_place g b right place 1
+          | _ -> found
+      )
+  )
+
+// Whether no fact from fact on tells the head at a place.
+let unsettled :=
+  | (g : bytes) (place fact : u32) : bool -> match true with
+    | _ when fact = decision_word g 0 -> true
+    | _ when decision_word g (fact_record fact) = place -> false
+    | _                                                 -> unsettled g place (fact + 1)
 
 // C0 reads the branches of a decision, and the reads inside one another that
 // reach a place, on the native stack that open groups take. So limit 7 counts
 // them together.
 let too_deep :=
-  | (g : bytes) (path : u32) : bool ->
-    generate_group_limit < load_word g 40 + decision_word g 0 + place_depth path
+  | (g : bytes) (place : u32) : bool -> (
+    let taken := load_word g 40 + decision_word g 0;
+    generate_group_limit < taken + place_depth g place
+  )
 
-// A match on the head at a path, in parentheses inside another one.
+// A match on the head at a place, in parentheses inside another one.
 let branch :=
-  | (g b : bytes) (clause index path : u32) : u32 -> (
+  | (g b : bytes) (clause index place : u32) : u32 -> (
     let floor := decision_word g 16;
-    let (ty, _) := pattern_head g b (pattern_at g b clause path);
+    let base  := decision_word g 8;
+    let (ty, _) := pattern_head g b (pattern_at g b clause place);
     let _ := emit_inner g 40;
     let _ := emit_text  g "match ";
     let _ := match sum_kind ty with
-      | true  -> emit_text g "slot_tag m "
-      | false -> 0;
-    let _ := emit_place g b path (opposite (sum_kind ty));
+      | true  -> (
+        let _ := emit_text g "slot_tag m ";
+        emit_handle g b base place
+      )
+      | false -> emit_word g b base place;
     let _ := emit_text g " with";
-    let _ := branch_cases g b clause index path (heads_of g ty) floor 0 0;
+    let _ := branch_cases g b clause index place (heads_of g ty) floor 0 0;
     let _ := set_decision g 16 floor;
     emit_inner g 41
   )
@@ -164,14 +220,14 @@ let heads_of :=
     | _ when sum_kind ty    -> variants g (ty - type_sum_base) 0 0
     | _                     -> 2
 
-// Every head that an open arm names at the path gets a case of its own, and
+// Every head that an open arm names at the place gets a case of its own, and
 // the values with none of them share the last one. When the cases name
 // every head, S0 needs _ for the last of them. The heads so far lie from
 // floor on, and rest is the first open arm that names none there, with its
 // number, where a case's own search starts.
 let branch_cases :=
-  | (g b : bytes) (clause index path all floor rest number : u32) : u32 -> (
-    let (ty, head) := pattern_head g b (pattern_at g b clause path);
+  | (g b : bytes) (clause index place all floor rest number : u32) : u32 -> (
+    let (ty, head) := pattern_head g b (pattern_at g b clause place);
     let next  := sibling_of b clause;
     let top   := decision_word g 16;
     let whole := match all with
@@ -181,24 +237,24 @@ let branch_cases :=
     match true with
       | _ when generation_failed g -> 0
       | _ when whole               -> 0
-      | _ when clause = 0          -> branch_case g b path 2 0 0 rest number true
+      | _ when clause = 0          -> branch_case g b place 2 0 0 rest number true
       | _ when excluded g b clause 0 ->
-        branch_cases g b next (index + 1) path all floor rest number
+        branch_cases g b next (index + 1) place all floor rest number
       | _ when 0 < ty   -> (
         let _ := match named_head g head floor top with
           | true  -> 0
           | false -> (
             let _ := push_head g head (node_start b clause);
             match rest with
-              | 0 -> branch_case g b path 1 ty head clause index  last
-              | _ -> branch_case g b path 1 ty head rest   number last
+              | 0 -> branch_case g b place 1 ty head clause index  last
+              | _ -> branch_case g b place 1 ty head rest   number last
           );
-        branch_cases g b next (index + 1) path all floor rest number
+        branch_cases g b next (index + 1) place all floor rest number
       )
       | _ when rest = 0 ->
-        branch_cases g b next (index + 1) path all floor clause index
+        branch_cases g b next (index + 1) place all floor clause index
       | _ ->
-        branch_cases g b next (index + 1) path all floor rest number
+        branch_cases g b next (index + 1) place all floor rest number
   )
 
 let named_head :=
@@ -225,7 +281,7 @@ let head_record :=
 // One case, with its fact while the rest of the decision is written, from
 // the arm clause on, whose number is index.
 let branch_case :=
-  | (g b : bytes) (path state ty head clause index : u32) (last : bool) : u32 -> (
+  | (g b : bytes) (place state ty head clause index : u32) (last : bool) : u32 -> (
     let count  := decision_word g 0;
     let record := fact_record count;
     let _      := emit_text g " | ";
@@ -235,25 +291,12 @@ let branch_case :=
         emit_decimal g (constructor_tag (declared_meaning g head))
       | _                  -> emit_decimal g head;
     let _ := emit_text g " -> ";
-    let _ := set_decision g record path;
+    let _ := set_decision g record place;
     let _ := set_decision g (record + 4) state;
     let _ := set_decision g (record + 8) head;
     let _ := set_decision g 0 (count + 1);
     let _ := decide g b clause index;
     set_decision g 0 count
-  )
-
-// The value at a path of the subject. An option's payload is the variable
-// after its tag, and everything else lies in slots.
-let emit_place :=
-  | (g b : bytes) (path : u32) (alone : bool) : u32 -> (
-    let operand := decision_word g 8;
-    let payload := match decision_word g 4 = type_option with
-      | true  -> path = 2
-      | false -> false;
-    match payload with
-      | true  -> emit_variable g (operand + 1)
-      | false -> emit_access g b operand path alone
   )
 
 // An arm that no value selects is unsupported, as in the checker, which
