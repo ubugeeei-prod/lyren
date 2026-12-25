@@ -25,6 +25,7 @@ An output of 4,096 bytes or more shows its length.
 | [first_arms](first_arms.lyr) | Matches in a let whose first arm is a constructor without a payload of a [sum with type parameters](../../../lyren/generate/sums.md). |
 | [let_types](let_types.lyr) | Results, options and tuples in [lets](../../../lyren/generate/results.md#types-that-a-let-leaves-open) whose type a later use settles, or nothing. |
 | [let_parts](let_parts.lyr) | Arms of a match in a let that each tell a part: floats, a wide number, a sum with type parameters, boxes and the letter of a local function. |
+| [mut_results](mut_results.lyr) | Writes through a `mut` loan that a function gives back: of a field, a record in a record, one of two inputs, and through functions as values. |
 | [passed_loans](passed_loans.lyr) | Writes through a second name for a `mut` input: from an arm, in a function value, in a recursion, of an element and of a record. |
 | [lent](lent.lyr) | 100,000 loans of an element of a [vector](../../../lyren/generate/vectors.md), each of which ends with its call. |
 | [output](output.lyr) | An output that is longer than the buffer. |

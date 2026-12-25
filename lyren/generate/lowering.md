@@ -573,9 +573,12 @@ value. Status 1 means it failed and already dropped what it held.
   call. A `mut t` is the [numbers of these records](places.lyr), so those of a field are
   some of them. A name that passes such a loan on, as `k` in `let j := k;`, gives these
   numbers, and any other use reads the value. The checker tells which, see `passes_loan`
-  in [conversions.lyr](conversions.lyr). A `ptr_mut t` is one number, and a guard proves nothing about such a
-  local. An access that the [evaluator](../interpret/pointers.md) ends as invalid is not
-  found here. Unsupported are a pointer to anything but a named number or bool, one in a
+  in [conversions.lyr](conversions.lyr). A function that gives a `mut t` back returns
+  these numbers, and its caller writes there or, as the operand of an operator, reads.
+  Such a call may lend no element: the records that stand for `xs[i]` end with the call.
+  A `ptr_mut t` is one number, and a guard proves nothing about such a local. An access
+  that the [evaluator](../interpret/pointers.md) ends as invalid is not found here.
+  Unsupported are a pointer to anything but a named number or bool, one in a
   tuple, a record or an option, a write to a text or a tuple with labels, and a function
   that lends such a local on, since it holds a copy.
 - **Direct initialization.** `box e` is an ordinary strict call: it
