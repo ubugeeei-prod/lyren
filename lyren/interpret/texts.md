@@ -49,7 +49,7 @@ and `raw "a\nb"` both print `"a\\nb"`. A log entry prints the same
 spelling without quotes.
 
 A `bytes` literal keeps its string the same way and prints as a literal with
-the word: a printable ASCII octet stands for itself and any other, a quote, a
+the word, and so does a part of one, over the same octets: a printable ASCII octet stands for itself and any other, a quote, a
 `$` and a backslash included, takes `\xHH`. So `bytes "a\u{e9}"` prints
 `bytes "a\xc3\xa9"`.
 

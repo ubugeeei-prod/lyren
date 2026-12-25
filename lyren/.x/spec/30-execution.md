@@ -144,6 +144,22 @@ element or storing. Preserve initialization, representable offset and
 [access authority](24-layout.md). A failed write leaves the destination
 untouched by that assignment. Keep the string indexing rules separate.
 
+A slice knows its length at runtime, and `slice.len` gives it. What the program
+compares with that length proves an index, so nothing is checked again:
+
+```lyren
+let count : u8 -> bytes -> u32 -> u32 -> u32 :=
+  | wanted text i n when i < slice.len text ∧ decide_bool (text[i] = wanted) ->
+    count wanted text (i + 1) (n + 1)
+  | wanted text i n when i < slice.len text -> count wanted text (i + 1) n
+  | _ _ _ n -> n
+```
+
+A range `xs[a..b]` needs `a ≤ b` and `b ≤ slice.len xs`. It copies no element, and its
+length is `b - a`. The length of another slice proves nothing, nor does that of an
+exclusive slice which was replaced in between. A machine sum wraps, so
+`i + 1 < slice.len xs` proves `xs[i + 1]` and says nothing about `xs[i]`.
+
 See [acceptance cases](../tests/execution.jsonl) and the
 [decision model](../../../tests/compiler/execution/README.md#operation-preconditions).
 

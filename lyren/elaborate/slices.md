@@ -13,12 +13,34 @@ Otherwise the length is hidden, a `slice t`, for which a `slice t n` also
 passes. `mut xs[a..b]` borrows the elements exclusively and gives a
 `mut (slice t n)`. Of a shared loan or a shared slice that is a type error. An
 input `mut (slice t)` takes `xs[a..b]` exclusively without the word, as any
-`mut` input does, but no slice that a name holds for reading.
+`mut` input does, but no slice that a name holds for reading. `bytes` is another
+name for `slice u8`.
 
-A range past the length or one that runs backwards is a type error. Besides
-numerals, the forms `0..n` and `i..c` with a numeral `c` are checked when a
-mask, a `fin` or a guard proves the bound, as for `xs[i]`. The bounds may have
+A range past the length or one that runs backwards is a type error. Any other one
+needs a proof that `b` is at most the length and `a` at most `b`. The bounds may have
 any integer type, as an index may.
+
+## Reading a slice of any length
+
+`slice.len xs : u32` counts the elements. What a program compares with it proves an
+index or a range:
+
+```lyren
+let after : u8 -> bytes -> u32 -> bytes :=
+  | mark text i when i < slice.len text ∧ decide_bool (text[i] = mark) ->
+    text[i + 1..slice.len text]
+  | mark text i when i < slice.len text -> after mark text (i + 1)
+  | _ text _ -> text
+```
+
+The [prover](../prove/README.md) finds these proofs, and
+[measured.lyr](measured.lyr) tells it what it needs to know: two names of one slice
+have one length, `xs[a..b]` has the length `b - a`, and `str.len s` is a length too. A
+place that it leaves open is unsupported, at the index or at the bound. So is one in
+an exclusive slice, whose owner may replace it, and one in a declared constant, which
+needs a name in the function. [TYP.SLICE](../.x/tests/types/slice/lengths.lyr) runs
+what is proved, and the [judgment
+replay](../../tests/compiler/judgments/adjacent.md) has what is not.
 
 ## Loans of elements
 
@@ -60,12 +82,12 @@ call, since no caller observes that array. The coarse `state` stays
 
 Each of these is unsupported.
 
-- A range that nothing proves. Chapter 30 lets `xs[i]` request `fail bounds` and
-  names no failure for a range, so this waits for a rule.
+- An index or a range that nothing proves. Chapter 30 lets `xs[i]` request
+  `fail bounds` and names no failure for a range, so a range waits for a rule.
 - An array where a slice is expected, since
   [chapter 10](../.x/spec/10-elaboration.md#borrowed-views) withholds that view
   until user views exist, and a slice where a result states a `ref` of one.
-- A range of a field, of a text or of an array without a name, `length`,
+- A range of a field, of a text or of an array without a name,
   `slice.at`, `slice.split_at` and `xs[a..b] := e`.
 - A slice of a local that a call puts into a cell, as `cell.set c ys[0..2]`,
   see [what a call stores](loans.md#what-a-call-stores). The evaluator runs no

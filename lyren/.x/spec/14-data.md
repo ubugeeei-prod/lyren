@@ -57,7 +57,7 @@ Library constructions carry their own laws. Complex numbers use the component ar
 ## Text representations
 
 - `char` holds one Unicode scalar. Reject surrogates and multi-scalar literals. An emoji can be one scalar encoded in four bytes. ASCII-restricted views reject non-ASCII data.
-- `bytes` may contain any octet. `str` borrows valid UTF-8. `string` owns storage. Borrow a literal without per-use allocation. Copying to mutable storage can allocate. A view cannot outlive its owner.
+- `bytes` may contain any octet. It is the type `slice u8`, a shared loan of octets that knows how many they are, so it copies as `str` does and every rule on [slices](30-execution.md#indexing) holds for it. `str` borrows valid UTF-8. `string` owns storage. Borrow a literal without per-use allocation. Copying to mutable storage can allocate. A view cannot outlive its owner.
 - Project UTF-8 to bytes without re-encoding. Validate the complete sequence before constructing a text view. Distinguish malformed source, invalid escapes and failed runtime decoding. Reject interior zeros when constructing a zero-terminated C string. Use separate OS path and native string boundaries.
 - Reject `s[i]`. A byte range `s[i..j]` requires ordered in-bounds endpoints at scalar boundaries. Choose `byte_len`, `chars` or `graphemes` explicitly. Precomposed é has two bytes and one scalar. An e followed by combining acute has three bytes and two scalars. Both have one grapheme. Ordinary text comparison distinguishes them. Explicit `nfc` makes them equal. Identifier resolution applies NFC while retaining original spelling.
 

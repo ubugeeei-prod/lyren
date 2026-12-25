@@ -43,6 +43,7 @@ start with `lyren/syntax/arena.lyr`, [tree.lyr](tree.lyr) and the first six of t
    are spelled once, as the table `install_prelude` of
    [parse.lyr](parse.lyr), so a new prelude word is one more entry, and its
    code is its place in the table.
+   [members.lyr](members.lyr) reads the operations with a dot, as `str.len`.
 3. [print.lyr](print.lyr) writes text, decimals and words. The evaluator
    and the guard replay share it.
 4. [types.lyr](types.lyr) builds and reads type records.
@@ -145,7 +146,8 @@ start with `lyren/syntax/arena.lyr`, [tree.lyr](tree.lyr) and the first six of t
 
 The settling filter begins with [reading.lyr](reading.lyr), which imports the
 [prover](../prove/README.md) and tells it what a unit computes and compares. All other
-files of the filter are in one module with it. After masks.lyr come these.
+files of the filter are in one module with it. [measured.lyr](measured.lyr) follows the
+lengths of slices and texts for it. After masks.lyr come these.
 
 1. [scope.lyr](scope.lyr), the eleventh file above, finds the declaration that a
    name in a layout query refers to.
@@ -438,14 +440,16 @@ octet, `\u{H}` the UTF-8 of a scalar, and `bytes raw "..."` keeps each byte.
 `bytes` and `str` are different types, so neither passes for the other. A
 local or declaration named `bytes` hides the word.
 
-The chapters leave these open, and each is unsupported: whether `bytes` is
-the type `slice u8`, which also decides an index, a range and `slice.get` of
-it; whether it copies, so a second use by value is unsupported, while a
-`ref bytes` input reads it any number of times; a hole in a `bytes` literal; a
-string literal without the word where `bytes` is expected; and the projection
-of a text to its octets. `=`, a pattern on `bytes` and an array of `bytes` are
-missing. As the type of a result `bytes` may hold a loan, like `str`: see
-[kept loans](loans.md). [TYP.BYTES](../.x/tests/types/text/bytes.lyr) shows each decided case.
+`bytes` is the type `slice u8`. So it copies as a loan does, a part
+`xs[1..4]` of an `array u8 5` passes for it, and [slices](slices.md) say how a
+program reads its length, an octet and a part. As the type of a result it may
+hold a loan, like `str`: see [kept loans](loans.md).
+
+No chapter says what these mean, and each is unsupported: a hole in a `bytes`
+literal and a string literal without the word where `bytes` is expected. The
+projection of a text to its octets, `=` and a pattern on `bytes` are missing.
+[TYP.BYTES](../.x/tests/types/text/bytes.lyr) and
+[TYP.SLICE](../.x/tests/types/slice/lengths.lyr) show each decided case.
 
 ## Verdicts
 

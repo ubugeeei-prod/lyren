@@ -75,9 +75,17 @@ let group_form_base := 86108
 let form_exact      := 131072
 
 let form_at :=
-  | (g : bytes) (input : u32) : u32 -> match input < 4 with
-    | true  -> load_word g (group_form_base + input * 4)
-    | false -> 0
+  | (g : bytes) (input : u32) : u32 -> match has_length g input with
+    | true  -> 0
+    | false -> match input < 4 with
+      | true  -> load_word g (group_form_base + input * 4)
+      | false -> 0
+
+// Whether slice.len or str.len of an input stays the same, see counted.lyr.
+let has_length :=
+  | (g : bytes) (input : u32) : bool -> match input < 4 with
+    | true  -> load_word g (group_form_base + input * 4) = form_length
+    | false -> false
 
 let signed_form :=
   | (form : u32) : bool -> form % 2 = 1
@@ -144,8 +152,10 @@ let read_form :=
     | _ when opposite (node_with b arrow tree_infix 10) -> 0
     | _ -> (
       let domain := first_child b arrow;
-      let _      := store_word g (group_form_base + input * 4)
-        (number_form b e domain 0);
+      let form   := match keeps_length b e domain 0 with
+        | true  -> form_length
+        | false -> number_form b e domain 0;
+      let _ := store_word g (group_form_base + input * 4) form;
       read_form b e g (next_sibling b domain) (input + 1)
     )
 
@@ -217,21 +227,30 @@ let limit_of :=
   )
 
 // The other input, plus one, that a fact puts an input below, where over is 0,
-// or above, where it is 1, or zero. Both have to be integers.
+// or above, where it is 1, or zero. The other one has to be an integer, or the fact
+// is about its length.
 let compared_input :=
   | (g : bytes) (input over index : u32) : u32 -> (
     let row   := fact_row index;
     let term  := row + over * 8;
     let other := row + (8 - over * 8);
     let about := match true with
-      | _ when 0 < load_word g (row + 16)                -> false
-      | _ when opposite (load_word g other = term_input) -> false
-      | _ when form_at g (load_word g (other + 4)) = 0   -> false
-      | _                                                -> names_input g term input;
+      | _ when 0 < load_word g (row + 16) -> false
+      | _ when bounds_number g other      -> names_input g term input
+      | _                                 -> false;
     match true with
       | _ when index = fact_count g -> 0
       | _ when about                -> load_word g (other + 4) + 1
       | _                           -> compared_input g input over (index + 1)
+  )
+
+let bounds_number :=
+  | (g : bytes) (term : u32) : bool -> (
+    let input := load_word g (term + 4);
+    match load_word g term with
+      | 2 -> 0 < form_at g input
+      | 4 -> has_length g input
+      | _ -> false
   )
 
 // The size of n - k, n + k and n >> k. A step by 0 leads nowhere, and a numeral that

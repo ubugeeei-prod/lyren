@@ -266,10 +266,15 @@ The programs beside the scenarios of the [replay](README.md).
 | [division_near](cases/division_near.lyr) | division_guard | Below `y < 9` the divisor can be 0, so it stays unsupported. |
 | [convert_past](cases/convert_past.lyr) | convert_dynamic | Below `x < 250` the sum `x + 7` can be 256, which no `u8` holds. |
 | [convert_never](cases/convert_never.lyr) | convert_past | The guard lets only numbers through that no `u8` holds: a type error at the number. |
-| [octet_slice](cases/octet_slice.lyr) | array_slice | Whether `bytes` is the type `slice u8` is open, so `bytes` at a `ref (slice u8)` input is unsupported at the argument. |
-| [octet_set](cases/octet_set.lyr) | octet_slice | So is a set with a clause for `bytes` and one for `slice u8`, which would be one head if they were one type. |
-| [octet_twice](cases/octet_twice.lyr) | array_twice | Whether `bytes` copies is open: a second use by value is unsupported. |
-| [octet_hole](cases/octet_hole.lyr) | octet_twice | No chapter says what a hole in a `bytes` literal holds: unsupported at the hole. |
+| [octet_hole](cases/octet_hole.lyr) | array_twice | No chapter says what a hole in a `bytes` literal holds: unsupported at the hole. |
+| [octet_plain](cases/octet_plain.lyr) | octet_hole | Nothing compares `i` with the length, so the read is unsupported and never runs past the end. |
+| [octet_first](cases/octet_first.lyr) | octet_plain | Even the first octet needs a guard, since `bytes` may be empty. |
+| [octet_end](cases/octet_end.lyr) | octet_plain | `i ≤ slice.len b` lets the length itself through. |
+| [octet_wrapped](cases/octet_wrapped.lyr) | octet_end | `i + 1` wraps to 0 for the largest `i`, so the guard says nothing about `i`. |
+| [octet_other](cases/octet_other.lyr) | octet_end | The length of `c` proves nothing about `b`. |
+| [octet_backwards](cases/octet_backwards.lyr) | octet_end | Both bounds lie in the slice, but `i` may be above `j`: unsupported at `i`. |
+| [octet_later](cases/octet_later.lyr) | octet_other | What a future compares holds inside it alone. |
+| [octet_written](cases/octet_written.lyr) | octet_end | An exclusive slice may be replaced between two reads, so its length proves nothing yet. |
 | [vector_below](cases/vector_below.lyr) | taken | An index of -2 ** 64 ends the read with `bounds`. Before: its lowest 64 bits, which are zero, read the first element. |
 
 The cases of `nat` and `int` have [a page of their own](integers.md), and so do

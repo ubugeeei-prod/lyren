@@ -416,8 +416,8 @@ have the rules for [guards and patterns](guards.md) and for
 - **Slices.** `slice A` borrows a contiguous initialized range of `A`, as
   [chapter 21](../.x/spec/21-resources.md#places-bits-and-raw-memory) says, and
   `slice A n` states its length. A range of an array makes a
-  [slice](slices.md). `slice.get : u32 -> ref (slice A) -> option (ref A)`
-  looks up one element as
+  [slice](slices.md). `slice.len : ref (slice A) -> u32` counts the elements, and
+  `slice.get : u32 -> ref (slice A) -> option (ref A)` looks up one as
   [chapter 43](../.x/spec/43-operations.md#storage-text-and-services) gives it.
   The lookup is total and adds no failure effect, so a pure guard may use it,
   and a shared input reborrows an exclusive slice for reading. The index is

@@ -29,8 +29,9 @@ let settle_array :=
 // Chapter 30 asks for an index below the length. One that is known, a
 // numeral or a fin, is proven or refuted here, and a refuted one is a type
 // error wherever it stands. An index that a guard or a mask proves is a fin
-// too, see known_index. Any other one needs a check that requests fail bounds,
-// so it is unsupported, and so is any index of a slice whose length is hidden.
+// too, see known_index. The prover judges any other one, and each index of a slice
+// whose length is hidden. One that it leaves open needs a check that requests fail
+// bounds, so it is unsupported.
 // So is a sum of open numerals, as 1 + 1, whose type nothing fixed. Chapter 14
 // rejects s[i] on a text, and a number holds no elements. The checker found any
 // other type that is no array or slice unsupported.
@@ -48,7 +49,7 @@ let settle_index :=
       | _ when 0 < integer_form e held -> reject_rule e rule_type at
       | _ when float_type e held       -> reject_rule e rule_type at
       | _ when extent = 0 -> match kind with
-        | 28 -> unsupported e missing_expression at
+        | 28 -> settle_hidden b e node ty at
         | 46 -> match below_length b e numeral held ty with
           | true  -> 0
           | false -> unsupported e missing_expression at
@@ -65,6 +66,33 @@ let settle_index :=
       | _                                    -> reject_rule e rule_type at
   )
 
+// An index of a slice whose length only a run tells.
+let settle_hidden :=
+  | (b e : bytes) (node ty at : u32) : u32 -> (
+    let numeral := unwrapped b (place_index b node);
+    match true with
+      | _ when numeral_node b numeral     -> match fin_fits b e numeral most_word with
+        | true  -> settle_proof b e node at
+        | false -> reject_rule e rule_type at
+      | _ when type_kind e ty = type_fin  -> settle_proof b e node at
+      | _ when type_kind e ty = type_meta -> unsupported e missing_expression at
+      | _ when type_kind e ty = type_numeral -> unsupported e missing_expression at
+      | _ when 0 < integer_form e ty         -> settle_proof b e node at
+      | _                                    -> reject_rule e rule_type at
+  )
+
+// A range xs[a..b] is safe if b is at most the length of xs and a at most b. Chapter
+// 30 names a failure for an index and none for a range, so one that the prover leaves
+// open is unsupported.
+let settle_range :=
+  | (b e : bytes) (node : u32) : u32 -> (
+    let (from, to) := range_bounds b node;
+    let _ := settle_slot b e to (node_start b to);
+    match elaborate_failed e with
+      | true  -> 0
+      | false -> settle_slot b e from (node_start b from)
+  )
+
 // The index of xs[i].
 let place_index :=
   | (b : bytes) (node : u32) : u32 ->
@@ -72,7 +100,8 @@ let place_index :=
 
 // The node at which the prover notes what it says of a place: the brackets of xs[i],
 // the count of a shift and the name at the head of a division or a conversion. No
-// other row and no binder has a note at one of them, see reading.lyr.
+// other row and no binder has a note at one of them, see reading.lyr. A range has one at
+// each of its bounds.
 let proof_slot :=
   | (b : bytes) (place : u32) : u32 -> match node_kind b place with
     | 6  -> next_sibling b (first_child b place)
@@ -82,7 +111,10 @@ let proof_slot :=
 // A place is safe if the prover shows it. It is a type error if the prover shows that
 // the place always fails, and needs a check otherwise.
 let settle_proof :=
-  | (b e : bytes) (place at : u32) : u32 -> match proof_of b e (proof_slot b place) with
+  | (b e : bytes) (place at : u32) : u32 -> settle_slot b e (proof_slot b place) at
+
+let settle_slot :=
+  | (b e : bytes) (slot at : u32) : u32 -> match proof_of b e slot with
     | steps.proved  -> 0
     | steps.refuted -> reject_rule e rule_type at
     | steps.open    -> unsupported e missing_expression at

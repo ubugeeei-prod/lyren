@@ -225,6 +225,10 @@ are out of order or past the length end the run as unsupported, although the
 checker accepts none. As other loans, a slice inside an option, a cell or a
 record, or as the result of `main`, is unsupported.
 
+`bytes` are a slice whose octets the run [decodes](texts.md) when it first needs
+them. `slice.len xs`, `xs[i]`, `xs[a..b]` and `slice.get` read them like the elements
+of an array.
+
 `slice.get i xs` runs `i` and then `xs`, and never fails: an index past the
 slice gives `none`. Its option holds the element itself and no loan of it, which
 shows no difference, since an element owns nothing and the checker lets nobody

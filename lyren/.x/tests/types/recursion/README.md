@@ -25,7 +25,7 @@ cases that share a rule.
 | [products.lyr](products.lyr) | A let binds as an arm does, and a product pattern's parts keep the sizes of the parts in their positions. |
 | [conditions.lyr](conditions.lyr) | A guard after `when` and an operand are code, and their calls count. |
 | [graphs.lyr](graphs.lyr) | Size-change graphs compose, and every idempotent loop shrinks its diagonal. |
-| [numbers.lyr](numbers.lyr) | A number that comes closer to a bound shrinks, where the path to the call proves the condition. |
+| [numbers.lyr](numbers.lyr) | A number that comes closer to a bound, such as the length of a slice, shrinks, where the path to the call proves the condition. |
 | [requests.lyr](requests.lyr) | Only a total request or a value forbids diverge, and an escape is never certified. |
 | [effects.lyr](effects.lyr) | The name of an effect or a region is no use of a declaration, and a type that an effect carries is one. |
 | [guards.lyr](guards.lyr) | A corecursive call waits under a lazy field until the next observation. |
@@ -71,7 +71,7 @@ names what the checker still lacks.
 
 ## Adding a case
 
-Take the next unused serial, TYP.REC.281 at this revision. Put the case
+Take the next unused serial, TYP.REC.286 at this revision. Put the case
 after the scenario that it stands next to, in the shard of its rule, and
 raise `recursion_count` in the
 [replay](../../../../../tests/compiler/recursion/replay.lyr). A new shard

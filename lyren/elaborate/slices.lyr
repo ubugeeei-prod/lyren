@@ -10,6 +10,18 @@ let slice_of :=
   | (e : bytes) (element extent at : u32) : u32 ->
     new_type e type_slice element extent 0 at
 
+// bytes is a short name for slice u8, chapter 14.
+let octets_type :=
+  | (e : bytes) (at : u32) : u32 -> slice_of e (prim type_u8) 0 at
+
+// slice.len : ref (slice A) -> u32 counts the elements, in constant time.
+let slice_length :=
+  | (e : bytes) (at : u32) : u32 -> (
+    let viewed := slice_of e (fresh_meta e at) 0 at;
+    let lent   := new_type e type_ref viewed 0 0 at;
+    new_type e type_arrow lent (prim type_u32) 0 at
+  )
+
 // slice t or slice t n, where n is an index as in array t n.
 let slice_type :=
   | (b e : bytes) (element at : u32) : u32 -> (
@@ -103,24 +115,6 @@ let check_slice :=
       | false -> fits_slice e target found
   )
 
-// The bounds of xs[a..b], or two zeros for any other node.
-let range_bounds :=
-  | (b : bytes) (node : u32) : (u32, u32) -> (
-    let index := unwrapped b node;
-    let range := first_child b (next_sibling b (first_child b index));
-    let from  := first_child b range;
-    match true with
-      | _ when opposite (node_kind b index = tree_index) -> (0, 0)
-      | _ when node_with b range tree_infix 23           -> (from, next_sibling b from)
-      | _                                                -> (0, 0)
-  )
-
-let selects_range :=
-  | (b : bytes) (node : u32) : bool -> (
-    let (from, _) := range_bounds b node;
-    0 < from
-  )
-
 // The value of a bound that is a numeral. One that no length reaches, below
 // zero, with a fraction or past a word, is refuted.
 let numeral_bound :=
@@ -138,29 +132,36 @@ let numeral_bound :=
       | _                                        -> unsupported e missing_expression at
   )
 
-// Whether the types and the guards prove that a bound that is no numeral is
-// at most limit, as they prove an index below a length, see known_index.
-let bound_within :=
-  | (b e : bytes) (bound limit : u32) : bool -> (
+// The type of a bound that is no numeral, which has to be an integer.
+let bound_type :=
+  | (b e : bytes) (bound : u32) : u32 -> (
     let ty := resolve e (synth b e bound use_consume);
+    let at := node_start b bound;
     match true with
-      | _ when elaborate_failed e         -> false
-      | _ when limit = most_word          -> false
-      | _ when type_kind e ty = type_fin  -> index_of e ty < limit + 2
-      | _ when type_kind e ty = type_meta -> false
-      | _ when is_open e ty               -> false
-      | _ when integer_form e ty = 0 ->
-        0 < reject_rule e rule_type (node_start b bound)
-      | _ -> greatest_value b e (unwrapped b bound) ty < limit + 1
+      | _ when elaborate_failed e         -> 0
+      | _ when type_kind e ty = type_fin  -> ty
+      | _ when type_kind e ty = type_meta -> unsupported e missing_expression at
+      | _ when is_open e ty               -> unsupported e missing_expression at
+      | _ when integer_form e ty = 0      -> reject_rule e rule_type at
+      | _                                 -> ty
   )
+
+// Whether the types and the guards prove that a bound of type ty is at most limit, as
+// they prove an index below a length, see known_index.
+let bound_within :=
+  | (b e : bytes) (bound ty limit : u32) : bool -> match true with
+    | _ when elaborate_failed e        -> false
+    | _ when limit = most_word         -> false
+    | _ when type_kind e ty = type_fin -> index_of e ty < limit + 2
+    | _ -> greatest_value b e (unwrapped b bound) ty < limit + 1
 
 // Check a range against the length, counted from one, that its operand
 // states. Return the length of the slice, counted from one, or zero where it
 // is hidden, and the elements that the slice may borrow. A refuted bound is a
-// type error, as a refuted index is. One that nothing proves is unsupported:
-// chapter 30 names a failure for an index and none for a range.
+// type error, as a refuted index is. One that is not proved here waits for the
+// prover, see settle_range.
 let checked_range :=
-  | (b e : bytes) (from to extent : u32) : (u32, elements) -> (
+  | (b e : bytes) (node from to extent : u32) : (u32, elements) -> (
     let length := extent - 1;
     let low    := numeral_node b (unwrapped b from);
     let high   := numeral_node b (unwrapped b to);
@@ -175,19 +176,27 @@ let checked_range :=
       | _ when length < last      -> reject_rule e rule_type (node_start b to)
       | _ when last < first       -> reject_rule e rule_type (node_start b from)
       | _                         -> 0;
+    let lower := match low with
+      | true  -> 0
+      | false -> bound_type b e from;
+    let upper := match high with
+      | true  -> 0
+      | false -> bound_type b e to;
     let proven := match true with
-      | _ when elaborate_failed e -> false
-      | _ when extent = 0         -> false
+      | _ when extent = 0 -> false
       | _ when low  -> match high with
         | true  -> true
         | false -> match first with
-          | 0 -> bound_within b e to length
+          | 0 -> bound_within b e to upper length
           | _ -> false
-      | _ when high -> bound_within b e from last
+      | _ when high -> bound_within b e from lower last
       | _           -> false;
     let _ := match proven with
       | true  -> 0
-      | false -> unsupported e missing_expression (node_start b from);
+      | false -> (
+        let _ := store_word e elaborate_unproved 1;
+        defer b e (bounds_range node) 0
+      );
     let stated := match low with
       | true  -> high
       | false -> false;
@@ -218,7 +227,7 @@ let synth_range :=
     let _     := ranges_over b e operand owner found use at;
     let stop  := loan_count e;
     let _     := lend_operand b e operand owner;
-    let (extent, part) := checked_range b e from to (stated_extent e held);
+    let (extent, part) := checked_range b e node from to (stated_extent e held);
     let _ := end_value e stop held_by_value false;
     let _ := match node_kind b (lent_node b e operand) with
       | 1 when 0 < owner -> lend_range e (owner - 1) part use at
