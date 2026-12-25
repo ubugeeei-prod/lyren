@@ -137,7 +137,11 @@ each target (W5).
 
 ### Calls and frames
 
-Inputs and results stand in x0, x1 and so on, 15 at most. This convention is
+The first 15 inputs and results stand in x0, x1 and so on. The others go
+through words above the [frame of the entry](frame.lyr), which every function
+finds with x29. The caller fills them right before it jumps, and the function
+empties them first. So one place serves all functions, and a tail call needs no
+deeper stack. A module without such values has no such words. This convention is
 private to Coda. A tail call takes down the frame and jumps.
 
 A [frame](frame.lyr) has the return address and the registers that the function
@@ -195,8 +199,7 @@ cc "$P/main.c" "$P/sum.o" -o "$P/sum" && "$P/sum"
 
 This prints `0 5050`. The answers of the tool are those for the
 [spots](#print-the-spots), with an object file in the place of the lines.
-`unsupported number of inputs` means that a function has more than 15 inputs or
-results. `unsupported instruction` means that the module has an
+`unsupported instruction` means that the module has an
 [action](../graph/README.md#actions), since C brings no memory, streams or units
 for it. The file is written last, so a refused module leaves no part of one.
 
