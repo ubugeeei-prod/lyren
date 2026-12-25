@@ -70,6 +70,17 @@ Check every commit on the branch. A compliant PR title alone is insufficient.
    resolve the blocker before landing. Authorized direct updates must
    fast-forward with a linear series of commits. Never force-push to main.
 
+### What CI runs
+
+The [checks](workflows/check.yml) run once for each push to a pull request and
+once for each push to main. In a pull request they test the merge of the branch
+with main, so a change on main that breaks the branch shows up before landing.
+
+GitHub cannot make that merge while the two conflict. A pull request with a
+conflict therefore gets no run at all, and its page may still show the results
+of an older push. Rebase it, push it again and wait for the new run. A branch
+without a pull request gets no run either. Open a draft to try something in CI.
+
 ### Move a branch over the new names
 
 Sources now end in `.lyr` instead of `.lr`, and the command `lr` is now
