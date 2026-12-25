@@ -372,14 +372,10 @@ have the rules for [guards and patterns](guards.md) and for
   region, only a loan of that region fits it. A slice has the region of what it
   borrows, see [its state](slices.md#state).
 - **Fin.** `fin n` holds the naturals below `n`, so `fin 4` takes 3 and
-  no 4, and `fin 0` takes nothing. The bound is a numeral of decimal
-  digits that fits a `u32`, and any other spelling or expression there is
-  unsupported. A numeral checked against `fin n` is a type error unless
-  it is such a natural. The tree image keeps the width of a number rather
-  than its value, so a nonzero hex or exponent spelling that fits a word
-  is unsupported. The bound may stand under `comptime` or be the name of a
-  declaration without a written type that holds a numeral, see
-  [values at build time](stages.md).
+  no 4, and `fin 0` takes nothing. A numeral checked against `fin n` is a
+  type error unless it is such a natural. The tree image keeps the width of a
+  number rather than its value, so a nonzero hex or exponent spelling that fits
+  a word is unsupported. The bound is an [index](indices.md).
   A `fin` agrees only with its own bound, all bounds
   share one head for overloads, and neither an operator nor a text hole
   takes one.

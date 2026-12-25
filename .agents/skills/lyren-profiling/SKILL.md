@@ -126,7 +126,7 @@ cat "$s/arena.lyr" \
   "$e"/{operators,exact,bits,division,lanes,conversions,arrays,slices}.lyr \
   "$e"/{guards,forms,kinds,polymorphic,arguments,binders,declarations,records,sums,variants}.lyr \
   "$e"/{results,products,futures,tasks,atomics,vectors,regions}.lyr \
-  "$e"/{storage,writes,arenas,owners,raises,constants,main}.lyr > "$in/check.lyr"
+  "$e"/{storage,writes,arenas,owners,raises,constants,indices,main}.lyr > "$in/check.lyr"
 "$work/trim" < "$in/check.lyr" > "$in/check-trimmed.lyr"
 "$work/c0_wide" < "$in/check-trimmed.lyr" > "$in/check.b0"
 "$work/lower" < "$in/check.b0" > "$work/check"

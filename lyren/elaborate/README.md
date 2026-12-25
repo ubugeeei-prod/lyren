@@ -118,7 +118,8 @@ files. The second starts with the first six of them.
     [writes.lyr](writes.lyr), [arenas.lyr](arenas.lyr), [owners.lyr](owners.lyr)
     and [raises.lyr](raises.lyr), in this order, reject a box or a vector that
     outlives its [arena](regions.md). The last one also checks `.await`.
-46. [constants.lyr](constants.lyr) checks `comptime e` and the index of a type.
+46. [constants.lyr](constants.lyr) checks `comptime e`, and
+    [indices.lyr](indices.lyr) computes the index of a type.
 47. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
     writes the checked image.
 
@@ -362,6 +363,7 @@ through a loan, as chapter 26 says how a projection reads through one, so
 and [declarations.md](declarations.md) what it asks of signatures, clauses,
 type parameters, sums, records and overload sets. [Results](results.md),
 [products](products.md), [arrays](arrays.md), [slices](slices.md),
+[indexes](indices.md),
 [vectors](vectors.md), [arenas](regions.md), [atomic cells](atomics.md),
 [named operators](operators.md) and
 [values at build time](stages.md) have rules of their own.

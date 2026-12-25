@@ -190,6 +190,15 @@ The application supplies `n := 6`. Its result is `array u8 6`. With input
 length `2 * k + 2` the witness is `k + 1` for every natural k. The call
 performs no search, division or length test at runtime.
 
+### Closed indices
+
+An index may be known when the program is built, as 4, `size` or
+`2 * size + 1`. The name of a declared constant of an integer type stands
+there for its exact value, and the operators compute with naturals, so
+nothing wraps at the width of a constant. Indices of equal value make one
+type. `comptime` in an index changes nothing. An index below zero has no
+value. See [the cases](../tests/types/indices/closed.lyr).
+
 ### Constraint collection
 
 1. Start with independently known signatures and checked structural

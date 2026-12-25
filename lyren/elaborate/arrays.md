@@ -6,8 +6,8 @@ rules](rules.md). [arrays.lyr](arrays.lyr) checks them, and
 
 `array t n` holds `n` values of `t`, and the length is part of the type,
 as the shape of [chapter 21](../.x/spec/21-resources.md#placement-and-costs)
-is. Two lengths make two types. The length is a decimal numeral that fits a
-word. A literal checked against the type must have that many elements, each
+is. Two lengths make two types. The length is an [index](indices.md) that a build
+knows, as `4`, `size` or `2 * size + 1`. A literal checked against the type must have that many elements, each
 checked against `t`. Without one they share the type of the first, which an
 [open numeral](rules.md) takes from another element or from a use: `[3, u8 4]`
 holds octets, and so does `[3, 4]` where `xs[0]` is an octet. Elements must
@@ -73,5 +73,5 @@ type of a fixed width, for which every content is a value. After
 A read of one that nothing wrote is accepted, and the
 [evaluator](../interpret/README.md) ends there as unsupported. Any other place
 for the call is unsupported, as in `f (stack.array u8 4)`, and so is a length
-that is no numeral. A local or a declaration named `stack` hides the word.
+that no build knows. A local or a declaration named `stack` hides the word.
 [TYP.ARRAY](../.x/tests/types/arrays/storage.lyr) shows each case.

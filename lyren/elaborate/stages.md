@@ -38,9 +38,10 @@ for one. Each stage does what it already has the facts for.
 The price is that no type can depend on an evaluated value: a check comes
 before every evaluation. The index of `fin` or `float` can be a numeral
 under `comptime`, as in `fin (comptime 4)`, or the name of a declaration
-that holds one, as in `let size := comptime 4`. `fin (comptime (f 2))` and
-an index whose name has a written type stay unsupported. They need a round
-that evaluates an index before the types that use it.
+that holds one, as in `let size := comptime 4`. The checker computes the
+[operators](indices.md) of an index itself. `fin (comptime (f 2))` stays
+unsupported. It needs a round that evaluates an index before the types that use
+it.
 
 - A value of the running program in `comptime e`, or as the argument of
   a comptime input, is `rejected stage` at that value. Those are the inputs
