@@ -55,6 +55,12 @@ let main :=
   or if nothing else in the function names the array but elements read or written before.
   Any other use makes a block with `block_copy`. A clause keeps a loan of an array around
   it and copies at each such use. [moves.lyr](moves.lyr) decides which it is.
+- **Names of a literal.** The words of the elements take names of the generated function
+  until the block has them. A literal with six of them or more, the block's included,
+  gives them back and keeps one for its handle, so later values can have them. The cost
+  is one more copy of the handle. If an element can fail, as `xs[i]` or a call can, the
+  names stay taken to the end of the sequence, since the rest stands beside the arm of
+  that failure. `end_literal` in [arrays.lyr](arrays.lyr) decides.
 - **Ownership.** Each block is owned as a leaf is, and its last owner
   drops it with `block_drop`. It is no slot of a provider: making one requests
   nothing, prints nothing and counts under neither `no_heap` nor `no_alloc`. An

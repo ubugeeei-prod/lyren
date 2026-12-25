@@ -13,6 +13,9 @@ The [value programs](values.md) of what the generator's guide says about
 | runs_moved | A long block that is the value of a binding takes a leaf from outside. | limit 7 at the `let` that starts the part |
 | runs_products | Two boxes in a pair that no name takes, and a record with three, live over the end of a part. | the names go first, then the pair, then `value 51` |
 | words_past | Five values of 14 words that all live to the end. | limit 6 at `row` |
+| literal_names | Five arrays of two `option u64`, which give the names of their elements back. | `value (5000000001, 0)` |
+| literal_around | An array holds values from before it, and both are read behind it. | `value (7, 9, 9000000000, 9)` |
+| literal_fails | Arrays whose elements can fail. | `value (3, 3)` |
 
 The checker accepts them all but runs_arms, which it leaves unsupported `recursion`,
 long or short. The runs of all but runs_many, runs_moved and
