@@ -1,0 +1,122 @@
+// The input and the output of a program go through buffers of 16 KiB below its
+// memory. The two routines for one byte take or give it in x15, and change no
+// other register than x15 to x17. So no value has to move for them.
+//
+// Each routine has its rare parts in front, so all branches go back. A name
+// of a part here is the place behind the code of the part before it.
+let env.package.graph.cells
+
+let env.package.arch.bank
+
+let env.package.machine.tables
+
+let env.package.arch.encoder
+
+let env.package.arch.branches
+
+let env.package.machine.jumps
+
+let env.package.arch.frame
+
+let env.package.arch.library
+
+let {public} byte := 15
+
+// How far below the memory each buffer starts, in pages of 4096 bytes. The
+// one for the input stands right behind the one for the output.
+let {public} input_pages  := 8
+
+let {public} output_pages := 12
+
+// Two words for each stream, counted from the memory: the place of its next
+// byte and the end. Both are 0 once the input has ended.
+let {public} input_state  := 0 - 4
+
+let {public} output_state := 0 - 2
+
+let {public} routines :=
+  | (b : bytes) (to : u32) : u32 -> flush b to |> input b |> output b
+
+// Write all bytes that wait. It may change x0 to x17. If the system does not
+// take them, the program ends at once.
+let flush :=
+  | (b : bytes) (done : u32) : u32 -> (
+    let start := encoder.sub_pages b 16 bank.memory output_pages done
+      |> encoder.store_two b 16 17 bank.memory output_state
+      |> encoder.pop_two b 1 30 2
+      |> encoder.return b;
+    let _     := cells.store4 b tables.flush start;
+    let again := encoder.sub_pages b 1 bank.memory output_pages start
+      |> encoder.push_two b 1 30 2;
+    encoder.load b 1 encoder.stack 0 again
+      |> encoder.load_two b 16 17 bank.memory output_state
+      |> encoder.take b 1 2 16 1
+      |> branches.back b (branches.jump_if encoder.equal) done
+      |> encoder.literal b 0 1 0
+      |> library.call b library.write_some
+      |> encoder.compare_number b 1 0 0
+      |> jumps.to_known b (branches.jump_if encoder.at_most) tables.broken
+      |> encoder.load b 1 encoder.stack 0
+      |> encoder.add b 1 1 1 0
+      |> encoder.store b 1 encoder.stack 0
+      |> branches.back b branches.jump again
+  )
+
+// Bring the next byte, or -1 once the input has ended. Whoever reads may have
+// asked for it, so the output goes out before the system is asked for more.
+let input :=
+  | (b : bytes) (ended : u32) : u32 -> (
+    let last := encoder.literal b byte 4294967295 0 ended |> encoder.return b;
+    let more := encoder.store_two b 31 31 bank.memory input_state last
+      |> aside b frame.restoring
+      |> branches.back b branches.jump ended;
+    let start := branches.back b (branches.jump_if_zero 1 17) ended more
+      |> aside b frame.saving
+      |> jumps.to_known b branches.call tables.flush
+      |> encoder.literal b 0 0 0
+      |> encoder.sub_pages b 1 bank.memory input_pages
+      |> encoder.literal b 2 room 0
+      |> library.call b library.read_some
+      |> branches.back b (branches.jump_if_zero 1 0) last
+      |> encoder.compare_number b 1 0 0
+      |> jumps.to_known b (branches.jump_if encoder.less) tables.broken
+      |> encoder.sub_pages b 16 bank.memory input_pages
+      |> encoder.add b 1 17 16 0
+      |> encoder.store_two b 16 17 bank.memory input_state
+      |> aside b frame.restoring;
+    let _ := cells.store4 b tables.input start;
+    encoder.load_two b 16 17 bank.memory input_state start
+      |> encoder.compare b 1 16 17
+      |> branches.back b (branches.jump_if encoder.equal) more
+      |> encoder.load_next b byte 16
+      |> encoder.store_two b 16 17 bank.memory input_state
+      |> encoder.return b
+  )
+
+let room := 16384
+
+let output :=
+  | (b : bytes) (full : u32) : u32 -> (
+    let start := aside b frame.saving full
+      |> jumps.to_known b branches.call tables.flush
+      |> aside b frame.restoring
+      |> encoder.return b;
+    let _ := cells.store4 b tables.output start;
+    encoder.load_two b 16 17 bank.memory output_state start
+      |> encoder.store_next b byte 16
+      |> encoder.store_two b 16 17 bank.memory output_state
+      |> encoder.compare b 1 16 17
+      |> branches.back b (branches.jump_if encoder.equal) full
+      |> encoder.return b
+  )
+
+// Put x0 to x14 and x30 on the stack, or take them back.
+let aside :=
+  | (b : bytes) (way : frame.direction) (to : u32) : u32 -> match way with
+    | frame.saving    -> encoder.push_two b 0 1 16 to |> others b way 2
+    | frame.restoring -> others b way 2 to |> encoder.pop_two b 0 1 16
+
+let others :=
+  | (b : bytes) (way : frame.direction) (x to : u32) : u32 -> match x with
+    | 14 -> frame.two b way 14 30 14 to
+    | _  -> frame.two b way x (x + 1) x to |> others b way (x + 2)

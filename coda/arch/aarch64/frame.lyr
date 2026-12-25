@@ -1,0 +1,133 @@
+// The part of the stack that a function uses. The registers that it has to
+// restore are at the bottom, the one with the return address first, and the
+// slots are above them. x29 stays on the frame of the entry, whose word 13
+// has the lowest place that the stack may reach. The entry keeps x29 and x30
+// in the first two words and x19 to x28 of its caller behind them.
+//
+// The words from 14 on pass the values that have no register, from a call to
+// the function, from a return to the caller, and between the entry and both.
+// They are full only for a moment: the code fills them right before a call, a
+// tail call or a return, and the code that goes on empties them first. So one
+// place is enough for all functions, and a tail call needs no deeper stack.
+let env.package.graph.cells
+
+let env.package.machine.registers
+
+let env.package.machine.tables
+
+let env.package.arch.encoder
+
+let env.package.arch.branches
+
+let env.package.machine.jumps
+
+let env.package.machine.sizes
+
+let env.package.arch.steps
+
+let {public} limit := 13
+
+// Open and close the frame of an entry.
+let {public} open :=
+  | (b : bytes) (to : u32) : u32 -> (
+    let next := match cells.load b tables.passed_words with
+      | 0 -> to
+      | _ ->
+        encoder.sub_number b 1 encoder.stack encoder.stack (sizes.passed_bytes b) to;
+    encoder.push_two b 29 30 steps.own_words next
+      |> callers b saving
+      |> encoder.add_number b 1 29 encoder.stack 0
+  )
+
+let {public} close :=
+  | (b : bytes) (to : u32) : u32 -> (
+    let next := encoder.add_number b 1 encoder.stack 29 0 to
+      |> callers b restoring
+      |> encoder.pop_two b 29 30 steps.own_words;
+    match cells.load b tables.passed_words with
+      | 0 -> encoder.return b next
+      | _ ->
+        encoder.add_number b 1 encoder.stack encoder.stack (sizes.passed_bytes b) next
+          |> encoder.return b
+  )
+
+// Count what the function needs, and return the size in bytes. The return
+// address takes a word if there is a call.
+let {public} plan :=
+  | (b : bytes) : u32 -> (
+    let saved := cells.load b tables.calls + sizes.kept b;
+    let _     := cells.store b tables.slot_base saved;
+    let words := saved + sizes.slots b;
+    8 * (words + words % 2)
+  )
+
+// Only a function with a call can take part in endless recursion, so only
+// such a one looks whether there is room.
+let {public} enter :=
+  | (b : bytes) (room to : u32) : u32 -> match room with
+    | 0 -> to
+    | _ -> (
+      let next := encoder.sub_number b 1 encoder.stack encoder.stack room to;
+      let more := match cells.load b tables.calls with
+        | 0 -> next
+        | _ -> encoder.load b 16 29 limit next
+          |> encoder.compare_stack b 16
+          |> jumps.to_known b (branches.jump_if encoder.below) tables.crowded;
+      each b saving registers.first_kept (held b) 0 more
+    )
+
+// Take the frame down, and return.
+let {public} return :=
+  | (b : bytes) (room to : u32) : u32 -> leave b room to |> encoder.return b
+
+let {public} leave :=
+  | (b : bytes) (room to : u32) : u32 -> match room with
+    | 0 -> to
+    | _ -> each b restoring registers.first_kept (held b) 0 to
+      |> encoder.add_number b 1 encoder.stack encoder.stack room
+
+// The spot of x30 if a call changes it, or 0.
+let held :=
+  | (b : bytes) : u32 -> match cells.load b tables.calls with
+    | 0 -> 0
+    | _ -> 31
+
+// Which way the registers go between the processor and the stack.
+let {public} direction := (
+  | saving
+  | restoring
+)
+
+// Go through the registers and handle two at once. One of them can wait
+// for the next.
+let each :=
+  | (b : bytes) (way : direction) (spot waiting k to : u32) : u32 -> match spot with
+    | _ when registers.last_kept < spot -> match waiting with
+      | 0 -> to
+      | _ -> one b way waiting k to
+    | _ -> match sizes.is_used b spot with
+      | 0 -> each b way (spot + 1) waiting k to
+      | _ -> match waiting with
+        | 0 -> each b way (spot + 1) spot k to
+        | _ ->
+          two b way (waiting - 1) (spot - 1) k to |> each b way (spot + 1) 0 (k + 2)
+
+let one :=
+  | (b : bytes) (way : direction) (spot k to : u32) : u32 -> match way with
+    | saving    -> encoder.store b (spot - 1) encoder.stack k to
+    | restoring -> encoder.load  b (spot - 1) encoder.stack k to
+
+// Two registers and the words from k on.
+let {public} two :=
+  | (b : bytes) (way : direction) (x y k to : u32) : u32 -> match way with
+    | saving    -> encoder.store_two b x y encoder.stack k to
+    | restoring -> encoder.load_two  b x y encoder.stack k to
+
+// Save or restore the registers of the caller of an entry.
+let callers :=
+  | (b : bytes) (way : direction) (to : u32) : u32 -> from b way 19 to
+
+let from :=
+  | (b : bytes) (way : direction) (x to : u32) : u32 -> match x with
+    | 29 -> to
+    | _  -> two b way x (x + 1) (x - 17) to |> from b way (x + 2)

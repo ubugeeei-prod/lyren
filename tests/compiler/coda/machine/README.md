@@ -1,7 +1,7 @@
 # Machine code of Coda
 
 [Suite 55](replay.lyr) checks the parts of the
-[path to arm64](../../../../coda/machine/README.md), and
+[path to aarch64](../../../../coda/arch/aarch64/README.md), and
 [suite 64](programs.lyr) starts whole [programs](#programs).
 
 ## Spots
@@ -45,7 +45,7 @@ new rule of the allocator, and see that it is refused.
 ## Instructions
 
 [words.txt](words.txt) states the words of the
-[encoder](../../../../coda/machine/README.md#encoder) for arm64, and
+[encoder](../../../../coda/arch/aarch64/README.md#encoder) for aarch64, and
 [bytes.txt](bytes.txt) the bytes of the one for x86-64.
 
 ```text
@@ -90,7 +90,7 @@ it waits.
 ## A model of the processor
 
 The suite runs on Linux and x86-64, so it cannot start the code.
-[processor.lyr](processor.lyr) is a model of arm64 for the instructions that
+[processor.lyr](processor.lyr) is a model of aarch64 for the instructions that
 the lowerer writes. It takes a word apart as the manual of the processor does
 and shares nothing with the encoder. [state.lyr](state.lyr) has the registers
 and [memory.lyr](memory.lyr) the loads and stores. The arithmetic is that of the
@@ -121,7 +121,7 @@ is that of the interpreter, but without fuel.
 ## Object files
 
 Each line of [objects.txt](objects.txt) lowers a module to an
-[object file](../../../../coda/machine/README.md#object-file) and starts an export
+[object file](../../../../coda/arch/aarch64/README.md#object-file) and starts an export
 on the model.
 
 ```text
@@ -149,7 +149,7 @@ stopped. It shows that a run notices the mistake.
 
 ## Programs
 
-[system.lyr](system.lyr) starts a [program](../../../../coda/machine/README.md#programs)
+[system.lyr](system.lyr) starts a [program](../../../../coda/arch/aarch64/README.md#programs)
 from its object file. It does what macOS does for the six functions that a
 program calls: memory, input, output, the signal and the line for the user. Each
 call changes all registers that the system may change, and has to find room on

@@ -30,7 +30,7 @@ hold.
 | [moves](modules/moves.json) | An edge that swaps two values, recursion, and division |
 | [basics](modules/basics.json) | One operation in each function, and a call |
 | [late](modules/late.json) | A function with 17 inputs behind the one that calls it |
-| [passing](modules/passing.json) | More inputs and results than arm64 has registers for, in calls, tail calls and an export |
+| [passing](modules/passing.json) | More inputs and results than aarch64 has registers for, in calls, tail calls and an export |
 | [spread](modules/spread.json) | One input and 17 results |
 | [costly](modules/costly.json) | Endless loops of transitions that take long |
 | [names](modules/names.json) | Two names with the same place in the table of names |
@@ -38,7 +38,7 @@ hold.
 | [memory](modules/memory.json) | Loads and stores on both sides of the end of the memory |
 | [effects](modules/effects.json) | Input, output, units and nested calls |
 | [room](modules/room.json) | What is left of the room for frames |
-| [charges](modules/charges.json) | Units and room in each size that an instruction of arm64 can hold, and those that it cannot |
+| [charges](modules/charges.json) | Units and room in each size that an instruction of aarch64 can hold, and those that it cannot |
 | [places](modules/places.json) | Addresses that are literals, checks behind a comparison, and a routine for a byte with all registers in use |
 | [spent](modules/spent.json), [pages](modules/pages.json) | All units of a program, with no memory and with 17 pages |
 | [deep](modules/deep.json), [long](modules/long.json) | Many open calls, and more output than a buffer holds |

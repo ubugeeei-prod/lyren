@@ -1,0 +1,172 @@
+// Lower the actions and the charges of a program. Its state is in r14 and r15, and
+// the memory has a fixed address, see layout.lyr.
+let env.package.graph.places
+
+let env.package.graph.cells
+
+let env.package.graph.words
+
+let env.package.graph.code
+
+let env.package.arch.bank
+
+let env.package.machine.tables
+
+let env.package.machine.constants
+
+let env.package.arch.forms
+
+let env.package.machine.witness
+
+let env.package.arch.encoder
+
+let env.package.arch.branches
+
+let env.package.machine.jumps
+
+let env.package.arch.layout
+
+let env.package.arch.debts
+
+let env.package.arch.values
+
+let env.package.arch.compute
+
+let {public} instruction :=
+  | (b : bytes) (at v to : u32) : u32 ->
+    match code.operation b at |> words.action_of with
+      | words.load8     -> load b at v one  to
+      | words.load32    -> load b at v four to
+      | words.input     ->
+        debts.settle b 0 to
+          |> jumps.to_known b branches.call tables.input
+          |> values.hand_over b v bank.spare
+      | words.room_left -> values.hand_over b v bank.room to
+      | words.check     -> check b at to
+      | words.output    ->
+        debts.settle b 0 to
+          |> values.bring b (cells.load b (at + 2)) bank.spare
+          |> jumps.to_known b branches.call tables.output
+      | words.store8    -> store b at one  to
+      | words.store32   -> store b at four to
+
+// How many bytes an access takes.
+let width := (
+  | one
+  | four
+)
+
+// The access has to happen even if nobody reads the result, since it can trap.
+let load :=
+  | (b : bytes) (at v : u32) (many : width) (to : u32) : u32 -> (
+    let d := values.target b v;
+    let (from, next) := reach b (cells.load b (at + 2)) many to;
+    let done := match many with
+      | one  -> encoder.load_byte b d from next
+      | four -> encoder.load b 0 d from next;
+    values.keep b v d done
+  )
+
+let store :=
+  | (b : bytes) (at : u32) (many : width) (to : u32) : u32 -> (
+    let v := cells.load b (at + 4);
+    match constants.is_known b v with
+      | true  -> (
+        let (target, next) := reach b (cells.load b (at + 2)) many to;
+        match many with
+          | one  -> encoder.store_byte_number b (constants.low b v % 256) target next
+          | four -> encoder.store_number b 0 (constants.low b v) target next
+      )
+      | false -> match values.register b v with
+        | 16 -> store_slot b at v many to
+        | _  -> (
+          let (target, next) := reach b (cells.load b (at + 2)) many to;
+          store_register b (values.register b v) many target next
+        )
+  )
+
+let store_register :=
+  | (b : bytes) (x : u32) (many : width) (target : encoder.place) (to : u32) : u32 ->
+    match many with
+      | one  -> encoder.store_byte b x target to
+      | four -> encoder.store b 0 x target to
+
+// The value is in the frame, so it needs the register of the lowerer. If the address
+// is there as well, rax helps out.
+let store_slot :=
+  | (b : bytes) (at v : u32) (many : width) (to : u32) : u32 -> (
+    let place := cells.load b (at + 2);
+    match place with
+      | _ when is_in_slot b place -> (
+        let ready := encoder.store b 1 encoder.rax (encoder.fixed layout.aside) to
+          |> encoder.load b 1 encoder.rax (values.place b v);
+        let (target, next) := reach b place many ready;
+        store_register b encoder.rax many target next
+          |> encoder.load b 1 encoder.rax (encoder.fixed layout.aside)
+      )
+      | _ -> (
+        let (target, next) := reach b place many to;
+        encoder.load b 1 bank.spare (values.place b v) next
+          |> store_register b bank.spare many target
+      )
+  )
+
+let is_in_slot :=
+  | (b : bytes) (v : u32) : bool -> match constants.is_known b v with
+    | true  -> false
+    | false -> values.register b v = 16
+
+// Find the address of an access. The system stops one that is outside of the memory
+// and calls the end of start.lyr. A literal could lead somewhere else, so it traps
+// here.
+let reach :=
+  | (b : bytes) (v : u32) (many : width) (to : u32) : (encoder.place, u32) ->
+    match constants.is_known b v with
+      | true  -> fixed b (constants.low b v) many to
+      | false -> (
+        let (x, next) := debts.mark b to |> values.in_register b v bank.spare;
+        (encoder.at (x, layout.memory), next)
+      )
+
+let fixed :=
+  | (b : bytes) (n : u32) (many : width) (to : u32) : (encoder.place, u32) ->
+    match n with
+      | _ when n < 65536 * cells.load b places.memory - beyond many ->
+        (encoder.fixed (layout.memory + n), to)
+      | _ -> (encoder.fixed layout.memory, debts.trap b branches.jump to)
+
+// How far the last byte is from the first.
+let beyond :=
+  | (many : width) : u32 -> match many with
+    | one  -> 0
+    | four -> 3
+
+// A check right behind its comparison only needs the flags.
+let check :=
+  | (b : bytes) (at to : u32) : u32 -> match witness.subject_of b at with
+    | forms.flags -> (
+      let (condition, next) := compute.compare b (at - 6) to;
+      let no := encoder.opposite condition |> branches.jump_if;
+      debts.trap b no next
+    )
+    | forms.value -> cells.load b (at + 2) |> not_zero b to
+
+let not_zero :=
+  | (b : bytes) (to v : u32) : u32 -> match constants.is_known b v with
+    | true  -> match constants.low b v with
+      | 0 -> debts.trap b branches.jump to
+      | _ -> to
+    | false ->
+      compute.zero b 0 v to |> debts.trap b (branches.jump_if encoder.equal)
+
+let {public} charge :=
+  | (b : bytes) (at to : u32) : u32 -> (
+    let n := cells.load4 b (at + 2);
+    match code.operation b at |> words.charge_of with
+      | words.spend -> debts.spend b n to
+      | words.enter ->
+        encoder.change_number b words.sub 0 (encoder.register bank.room) n to
+          |> debts.trap b (branches.jump_if encoder.below)
+      | words.leave ->
+        encoder.change_number b words.add 0 (encoder.register bank.room) n to
+  )

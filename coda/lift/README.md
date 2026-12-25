@@ -4,7 +4,7 @@ C0 compiles S0 to a [B0 image](../../lyren/bootstrap/b0/README.md). The lifter
 reads such an image and writes the program as a module of
 [Wire v1](../graph/README.md). So every tool of this repository can run in the
 interpreter of Coda, go through its passes and become a
-[program for arm64](../machine/README.md#programs), and C0 stays as it is.
+[program for a processor](../arch/README.md), and C0 stays as it is.
 
 ```sh
 lyren build //coda:lift --profile release
