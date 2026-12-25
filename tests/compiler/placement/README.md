@@ -245,9 +245,9 @@ gap passes as one of these rejections.
 Each line of [values.txt](values.txt), [floats.txt](floats.txt),
 [vectors.txt](vectors.txt), [stored.txt](stored.txt), [applied.txt](applied.txt),
 [polymorphic.txt](polymorphic.txt), [names.txt](names.txt), [runs.txt](runs.txt),
-[tables.txt](tables.txt), [pointers.txt](pointers.txt) and
-[owned.txt](owned.txt) starts with the name of a
-whole unit in [values](values/), whose `main` takes unit as the checker's and the
+[tables.txt](tables.txt), [pointers.txt](pointers.txt), [owned.txt](owned.txt) and
+[turns.txt](turns.txt) starts with the name of a whole unit in [values](values/),
+whose `main` takes unit as the checker's and the
 reference evaluator's programs do. The rest of the line is the outcome, which
 the replay has to observe again. The replay generates it for request
 `V`, so its program prints main's value after the outcome, and the

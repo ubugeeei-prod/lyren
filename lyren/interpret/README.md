@@ -88,7 +88,8 @@ join these files in this order.
     what a match or a call consumes.
 28. [letters.lyr](letters.lyr) finds the loans that a type letter stands for.
 29. [futures.lyr](futures.lyr) makes clause values and futures with their
-    captures, awaits futures and runs the children of `join` and `race`.
+    captures and awaits futures. [joins.lyr](joins.lyr) runs the children
+    of `join` and `race`.
 30. [tasks.lyr](tasks.lyr) runs `with scope (e)` and the tasks that `fork`
     gives it. [pauses.lyr](pauses.lyr) leaves a task that gives its
     [turn](ownership.md#turns-of-tasks) and goes on with it later.

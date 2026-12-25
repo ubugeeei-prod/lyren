@@ -35,6 +35,19 @@ If a task fails, each frame that is left goes on with a failure that no `attempt
 catches, in the order of the forks. So it drops what it holds as after any other
 failure.
 
+## Children that pause
+
+If a child of a `join`, or the first one of a `race`, may pause, all children lie in the
+machine, each like a task with a frame that starts it. [joins.lyr](joins.lyr) writes
+`join_run`, which gives every child without a result a turn. If one of them paused, it
+gives the status 3 with the block of the children as the frame. So the function that
+awaits them has a point there as at any other call, and `resume` runs the next round.
+Once the scope is decided, the results become variables, and the children that are left
+go on with a failure, as above.
+
+If the first child of a `race` never pauses, it wins before the others start. Then the
+race stays a call of that child.
+
 ## What is unsupported
 
 A pause is an unsupported `expression`
@@ -42,8 +55,10 @@ A pause is an unsupported `expression`
 - while the function has a local provider or a handler of its own open, since their
   records nest in the machine,
 - in the code of a handler,
-- in a child of `join` or `race` that is no task,
-- in a task that has a scope of its own with a pause.
+- in a child of `join` or `race` beside a task, or whose sibling is a `join` or a `race`
+  itself,
+- in a race of tasks,
+- in a task or a child that has a scope of its own with a pause.
 
 An await in an arm, an `attempt` or a handler of a task that no earlier await took is
 unsupported too, also where a queue without pauses would have run the task by then.

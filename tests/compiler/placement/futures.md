@@ -36,7 +36,12 @@ and the evaluator say of them.
 | turn_operand | A pause while an operand waits. | `log a`, `log b`, `log c`, then `value (5, 2)` |
 | turn_table | Tasks that read a constant table between pauses. | `value 97152` |
 | turn_arena | A pause while a local provider is open. | unsupported expression at `give_turn` |
-| turn_race | A child of a race that pauses. | unsupported expression at `race` |
+| turn_race | Children of a race that pause. The second one is done first. | `log b`, `log c`, `log a`, `log b`, then `value 2` |
+| turn_join | Children of a join that pause, with results of several words, in a task and in the body. | `log x`, `log w1`, `log body`, `log w2`, then `value (((15000000000, "t", 5000000000), 4), 1, 9)` |
+| turn_joins_failed | A failure of a child, then of a task, that ends the paused children of a join. | `value (9, 8)`, and no live array |
+| turn_child_provider | Each child keeps the provider that it installed over a pause. | `low+1 heap+5 log a low-1 heap+6 heap-6 heap-5`, then `value 3` |
+| turn_race_tasks | A race of tasks that pause. | unsupported expression at `race` |
+| turn_join_nested | A child of a join that is a join itself and pauses. | unsupported expression at `join` |
 | turn_nested | A task with a scope whose task pauses. | unsupported expression at `fork` |
 | join_order | Joins of two futures, of a join, of one future and of none. | `log made`, `log a`, `log b`, then `value ((6, ("k", true)), (1, (2, ())), (3,), ())` |
 | join_tasks | A join of two tasks and a future. | `log a` to `log e`, then `value ((2, 1, 4), 3)` |
@@ -58,5 +63,6 @@ generator's own. It rejects task_outlives at the same offset and leaves task_alo
 unsupported.
 
 It accepts every turn program. It gives the same values and logs for turn_arms,
-turn_words, turn_scopes and turn_table. An attempt, a provider and an operand around a pause are
-unsupported there, and so are turn_arena, turn_race and turn_nested.
+turn_words, turn_scopes, turn_table, turn_race, turn_join and turn_joins_failed, and 6
+for turn_join_nested. An attempt, a provider and an operand around a pause are
+unsupported there, and so are turn_arena, turn_race_tasks and turn_nested.
