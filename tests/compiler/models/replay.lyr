@@ -3,6 +3,11 @@
 // Its suite wants every claim to hold. Then it breaks one rule of the model at
 // a time, and each time a claim has to fail. The whole listing is pinned.
 
+// Some lines of a source.
+let lines :=
+  | ([] : [bytes]) : bytes -> ""
+  | [first, ..rest]        -> append_bytes first (append_bytes "\n" (lines rest))
+
 // A rule, its text in the model, and what stands there without the rule.
 let control := new (rule : bytes, right : bytes, wrong : bytes)
 
@@ -12,28 +17,11 @@ let control := new (rule : bytes, right : bytes, wrong : bytes)
 // are in groups, since one function has room for a few of them only.
 let model := new (name : bytes, modules : bytes, rules : [[control]])
 
-// Some lines of a source.
-let lines :=
-  | ([] : [bytes]) : bytes -> ""
-  | [first, ..rest]        -> append_bytes first (append_bytes "\n" (lines rest))
-
-// A shared file below lyren/ and the module that it becomes.
-let library_file := new (bytes, bytes)
-
-let library := [
-  library_file ("std/cmp/cmp", "package.cmp"),
-  library_file ("std/num/digits", "package.num.digits"),
-  library_file ("std/text/ascii", "package.text.ascii"),
-  library_file ("std/text/scan", "package.text.scan"),
-  library_file ("std/text/find", "package.text.find"),
-  library_file ("std/text/copy", "package.text.copy"),
-  library_file ("std/text/list", "package.text.list"),
-  library_file ("std/text/split", "package.text.split"),
-  library_file ("std/io/print", "package.io.print"),
-  library_file ("std/io/input", "package.io.input"),
-  library_file (".x/runner/scenarios", "runner.scenarios"),
-  library_file (".x/runner/notes", "runner.notes"),
-]
+// What a child of the suite does with the model.
+let task := (
+  | holds_whole
+  | breaks control
+)
 
 let replay :=
   | (from : model) : u32 -> (
@@ -54,6 +42,24 @@ let replay :=
     show " broken rules were noticed\n"
   )
 
+// A shared file below lyren/ and the module that it becomes.
+let library_file := new (bytes, bytes)
+
+let library := [
+  library_file ("std/cmp/cmp", "package.cmp"),
+  library_file ("std/num/digits", "package.num.digits"),
+  library_file ("std/text/ascii", "package.text.ascii"),
+  library_file ("std/text/scan", "package.text.scan"),
+  library_file ("std/text/find", "package.text.find"),
+  library_file ("std/text/copy", "package.text.copy"),
+  library_file ("std/text/list", "package.text.list"),
+  library_file ("std/text/split", "package.text.split"),
+  library_file ("std/io/print", "package.io.print"),
+  library_file ("std/io/input", "package.io.input"),
+  library_file (".x/runner/scenarios", "runner.scenarios"),
+  library_file (".x/runner/notes", "runner.notes"),
+]
+
 let join_model :=
   | (dir name modules : bytes) : u32 -> (
     let unit   := append_bytes dir "model.lyr";
@@ -65,18 +71,6 @@ let join_model :=
     checked (host_close fd) unit
   )
 
-let source_of :=
-  | (name leaf : bytes) : bytes ->
-    source_path (append_bytes "lyren/.x/runner/" (append_bytes name "/")) leaf
-
-// End the module of the source joined so far. .x/join.sh takes the name of a
-// module from its package, and lyren/.x is in none.
-let close_module :=
-  | (fd : u32) (name : bytes) : u32 -> (
-    let header := append_bytes "\nlet env.module := env." (append_bytes name "\n");
-    write_part fd header 0 (size header)
-  )
-
 let join_library :=
   | (fd : u32) (buffer : bytes) (files : [library_file]) : u32 -> match files with
     | [] -> 0
@@ -85,6 +79,14 @@ let join_library :=
       let _ := close_module fd name;
       join_library fd buffer rest
     )
+
+// End the module of the source joined so far. .x/join.sh takes the name of a
+// module from its package, and lyren/.x is in none.
+let close_module :=
+  | (fd : u32) (name : bytes) : u32 -> (
+    let header := append_bytes "\nlet env.module := env." (append_bytes name "\n");
+    write_part fd header 0 (size header)
+  )
 
 let join_modules :=
   | (fd : u32) (buffer name modules : bytes) (at : u32) : u32 ->
@@ -97,11 +99,9 @@ let join_modules :=
         join_modules fd buffer name modules next
       )
 
-// What a child of the suite does with the model.
-let task := (
-  | holds_whole
-  | breaks control
-)
+let source_of :=
+  | (name leaf : bytes) : bytes ->
+    source_path (append_bytes "lyren/.x/runner/" (append_bytes name "/")) leaf
 
 // Memory is never given back, so each run of the model has a process of its
 // own. All of them write to the listing.
@@ -124,22 +124,6 @@ let in_child :=
 let rule_of :=
   | (control (rule := rule, ..) : control) : bytes -> rule
 
-let each_group :=
-  | (dir name : bytes) (fd : u32) (rules : [[control]]) (count : u32) : u32 ->
-    match rules with
-      | [] -> count
-      | [first, ..rest] ->
-        each_control dir name fd first count |> each_group dir name fd rest
-
-let each_control :=
-  | (dir name : bytes) (fd : u32) (controls : [control]) (count : u32) : u32 ->
-    match controls with
-      | [] -> count
-      | [first, ..rest] -> (
-        let _ := breaks first |> in_child dir name fd;
-        each_control dir name fd rest (count + 1)
-      )
-
 let show_model :=
   | (dir name : bytes) (fd : u32) : u32 -> (
     let text := append_bytes dir "model.lyr" |> listing_of dir name;
@@ -147,18 +131,6 @@ let show_model :=
     match failures 2 text "" 0 0 with
       | 0 -> 0
       | _ -> append_bytes "the model does not hold: " name |> fail
-  )
-
-let show_broken :=
-  | (dir name : bytes) (fd : u32) (use : control) : u32 -> (
-    let control (rule := rule, right := right, wrong := wrong) := use;
-    let head := append_bytes "without " (append_bytes rule "\n");
-    let _    := write_part fd head 0 (size head);
-    let unit := replaced dir right wrong;
-    let text := listing_of dir name unit;
-    match failures fd text "" 0 0 with
-      | 0 -> append_bytes "nothing fails without " rule |> fail
-      | _ -> 0
   )
 
 // Compile a model and give it its rows.
@@ -170,27 +142,6 @@ let listing_of :=
     let _       := run dir program rows output 0;
     load output
   )
-
-// The model with one part exchanged. A part that is there twice could be
-// another rule.
-let replaced :=
-  | (dir right wrong : bytes) : bytes -> (
-    let text := append_bytes dir "model.lyr" |> load_within 131072;
-    let _    := match times text right 0 0 with
-      | 0 -> append_bytes "not in the model: " right |> fail
-      | 1 -> 0
-      | _ -> append_bytes "twice in the model: " right |> fail;
-    let unit := append_bytes dir "broken.lyr";
-    let _    := edited text right wrong |> save unit;
-    unit
-  )
-
-// How often a part stands in a text at or after i.
-let times :=
-  | (text wanted : bytes) (i count : u32) : u32 -> match true with
-    | _ when size text < i + size wanted -> count
-    | _ when stands_at text wanted i 0   -> times text wanted (i + 1) (count + 1)
-    | _                                  -> times text wanted (i + 1) count
 
 // Count the claims that fail, and write each one below the first line of its
 // timeline. A line without an indentation starts a timeline.
@@ -218,3 +169,52 @@ let write_line :=
       let line := append_bytes indent (append_bytes text "\n");
       write_part fd line 0 (size line)
     )
+
+let show_broken :=
+  | (dir name : bytes) (fd : u32) (use : control) : u32 -> (
+    let control (rule := rule, right := right, wrong := wrong) := use;
+    let head := append_bytes "without " (append_bytes rule "\n");
+    let _    := write_part fd head 0 (size head);
+    let unit := replaced dir right wrong;
+    let text := listing_of dir name unit;
+    match failures fd text "" 0 0 with
+      | 0 -> append_bytes "nothing fails without " rule |> fail
+      | _ -> 0
+  )
+
+// The model with one part exchanged. A part that is there twice could be
+// another rule.
+let replaced :=
+  | (dir right wrong : bytes) : bytes -> (
+    let text := append_bytes dir "model.lyr" |> load_within 131072;
+    let _    := match times text right 0 0 with
+      | 0 -> append_bytes "not in the model: " right |> fail
+      | 1 -> 0
+      | _ -> append_bytes "twice in the model: " right |> fail;
+    let unit := append_bytes dir "broken.lyr";
+    let _    := edited text right wrong |> save unit;
+    unit
+  )
+
+// How often a part stands in a text at or after i.
+let times :=
+  | (text wanted : bytes) (i count : u32) : u32 -> match true with
+    | _ when size text < i + size wanted -> count
+    | _ when stands_at text wanted i 0   -> times text wanted (i + 1) (count + 1)
+    | _                                  -> times text wanted (i + 1) count
+
+let each_group :=
+  | (dir name : bytes) (fd : u32) (rules : [[control]]) (count : u32) : u32 ->
+    match rules with
+      | [] -> count
+      | [first, ..rest] ->
+        each_control dir name fd first count |> each_group dir name fd rest
+
+let each_control :=
+  | (dir name : bytes) (fd : u32) (controls : [control]) (count : u32) : u32 ->
+    match controls with
+      | [] -> count
+      | [first, ..rest] -> (
+        let _ := breaks first |> in_child dir name fd;
+        each_control dir name fd rest (count + 1)
+      )
