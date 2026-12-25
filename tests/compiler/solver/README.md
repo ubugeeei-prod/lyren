@@ -2,7 +2,7 @@
 
 Suite 33 of the [native replay](../native/) runs [main.lyr](main.lyr) on
 Linux x86-64 as `solver-replay LOWER0 DIR`. DIR needs the files `c0-wide` and
-`lower3` that suite 0 builds there. They compile and lower every program below,
+`compact` that suite 0 builds there. They compile and lower every program below,
 and LOWER0 is not used. Each stage runs in its own process and exits zero with
 empty stderr.
 

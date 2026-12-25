@@ -186,7 +186,7 @@ with the same sources. It needs the files of suite 0 in DIR.
 | Generation | Compiler | Lowerer |
 | --- | --- | --- |
 | First | `c0`, which the seed translated | LOWER0, the seed, or `lower` for the reader of suites |
-| Last | `c3` | [filter_entry.lyr][filter], built by `c3` and `lower3` |
+| Last | `c3` | `compact`, built from [filter_entry.lyr][filter] by suite 0 |
 
 The seed gives each instruction a block of 64 bytes and moves one byte per
 system call. It refuses the reader of suites, which asks for 2 MiB, so `lower`

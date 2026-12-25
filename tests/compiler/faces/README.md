@@ -6,7 +6,7 @@ are modules of the checker's package and import `arena.lyr`, `faces.lyr` and
 `systems.lyr`. Nothing else of the checker takes part.
 
 Run the suite alone as the [native replay](../native/README.md#run-one-suite)
-describes. Its directory needs `c3` and `lower3` of suite 0.
+describes. Its directory needs `c3` and `compact` of suite 0.
 
 ## Rows
 
