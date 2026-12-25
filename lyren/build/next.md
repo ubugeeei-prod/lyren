@@ -131,9 +131,9 @@ part that it lacks, and N39 where it reaches one of its
 
 ```text
 $ lyren build --next hello.lyr
-hello.lyr:1:1  warning[N38] Not compiled yet: unsupported declaration
-  | let env.std.default.(default)
-  | ^
+hello.lyr:14:5  warning[N38] Not compiled yet: unsupported name
+  |     default ()
+  |     ^
   = help: Run it in the evaluator with lyren exec --next.
 ```
 
