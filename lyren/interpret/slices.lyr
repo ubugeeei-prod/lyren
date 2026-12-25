@@ -1,6 +1,6 @@
-// Slices: xs[a..b] and mut xs[a..b]. A slice is a loan of an array value whose
-// records are those of the elements it borrows, so it copies none of them, and
-// what the evaluator says of a loan holds for it, see arena.lyr.
+// Slices: xs[a..b], mut xs[a..b] and slice.get i xs. A slice is a loan of an
+// array value whose records are those of the elements it borrows, so it copies
+// none of them, and what the evaluator says of a loan holds for it, see arena.lyr.
 
 // The two bounds of the range in xs[a..b], or two zeros for any other node.
 let range_bounds :=
@@ -59,4 +59,50 @@ let bound_value :=
       | _ when run_halted v            -> 0
       | _ when 0 < value_third v value -> 4294967295
       | _                              -> value_first v value
+  )
+
+// Whether the head of a call names slice.get. A local or a declaration takes
+// the name slice.
+let gets_element :=
+  | (b v : bytes) (head : u32) : bool -> (
+    let family := first_child b head;
+    let member := next_sibling b family;
+    match true with
+      | _ when opposite (node_kind b head = tree_select)              -> false
+      | _ when opposite (word_code b family = word_slice)             -> false
+      | _ when opposite (node_end b member - node_start b member = 3) -> false
+      | _ when opposite (spelled_word b member 0 % 16777216 = packed 103 101 116 0) ->
+        false
+      | _ when local_place b v family -> false
+      | _                             -> lookup_declaration b v family = 0
+  )
+
+// slice.get i xs runs i and then xs, and never fails: an index past the length
+// gives none. The option holds the element itself, not a loan of it. The two do
+// not differ, since an element owns nothing and nobody writes to it while the
+// loan that the checker sees lives.
+let get_element :=
+  | (b v : bytes) (index at : u32) : u32 -> (
+    let given := next_sibling b index;
+    let two   := match given with
+      | 0 -> false
+      | _ -> next_sibling b given = 0;
+    let place := match two with
+      | true  -> evaluate b v index take_consume
+      | false -> lacking v lacking_call at;
+    let array := match run_halted v with
+      | true  -> 0
+      | false -> lent_value v (evaluate b v given take_loan);
+    let row := match true with
+      | _ when run_halted v -> 0
+      | _ when opposite (value_kind v array = value_array) ->
+        lacking v lacking_expression (node_start b given)
+      | _ when index_within v place (value_second v array) ->
+        element_place v array (number_word v place 0) at
+      | _                                                  -> 0;
+    match true with
+      | _ when run_halted v          -> 0
+      | _ when row = 0               -> shared_value shared_none
+      | _ when value_first v row = 0 -> lacking v lacking_expression at
+      | _                            -> plain_value v value_some (value_first v row) at
   )
