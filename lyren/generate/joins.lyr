@@ -33,9 +33,22 @@ let child_pauses :=
 
 // A task has its turns in its scope, whoever awaits it.
 let future_pauses :=
-  | (g : bytes) (ty : u32) : bool -> match is_task ty with
-    | true  -> joins_pause g (ty - type_task_base)
-    | false -> may_pause g (shape_code g ty - 1)
+  | (g : bytes) (ty : u32) : bool -> match true with
+    | _ when is_stored ty -> (
+      let index := find_dispatcher g ty 0;
+      match index < declared_count g with
+        | true  -> may_pause g index
+        | false -> false
+    )
+    | _ when is_task ty   -> joins_pause g (ty - type_task_base)
+    | _                   -> may_pause g (shape_code g ty - 1)
+
+let find_dispatcher :=
+  | (g : bytes) (ty index : u32) : u32 -> match index < declared_count g with
+    | false -> index
+    | true  -> match declared_value g index = ty with
+      | true  -> index
+      | false -> find_dispatcher g ty (index + 1)
 
 // Whether the first child of a race pauses is not known while the functions get their
 // types, and only that one is lowered then. In a unit with pauses the others count as
@@ -48,9 +61,18 @@ let note_losers :=
     | _ when pause_register g 32 = 0 -> 0
     | _ -> (
       let known := load_word g (task_record child + 8);
-      let _     := match is_task known with
-        | true  -> 0
-        | false -> (
+      let _     := match true with
+        | _ when is_task known   -> 0
+        | _ when is_stored known -> (
+          let index := find_dispatcher g known 0;
+          match index < declared_count g with
+            | false -> 0
+            | true  -> (
+              let _ := note_call g index at;
+              mark_callee g index
+            )
+        )
+        | _ -> (
           let index := shape_code g known - 1;
           let _     := note_call g index at;
           mark_callee g index
@@ -62,13 +84,14 @@ let note_losers :=
 let join_paused :=
   | (g b : bytes) (task at : u32) : (u32, u32) -> (
     let count := load_word g (task_record task + 8);
+    let owner := load_word g (task_record task + 12);
     let block := run_rounds g b task 0 at;
     let words := kept_results g b (task + 1) block count 0 0 at;
     let _     := free_children g block at;
     match generation_failed g with
       | true  -> (0, 0)
       | false -> (
-        let ty := close_product g 0 count lacking_expression at;
+        let ty := close_product g owner count lacking_expression at;
         (ty, gather_words g b words at)
       )
   )
@@ -142,20 +165,22 @@ let start_children :=
     )
 
 let start_child :=
-  | (g b : bytes) (record known at : u32) : u32 -> (
-    let _     := match main_reaches g (shape_code g known - 1) with
-      | true  -> 0
-      | false -> lacking g lacking_expression at;
-    let (frame, given) := start_frame g b known (load_word g (record + 12)) at;
-    let child := fresh_variable g at;
-    let _     := emit_binding g child;
-    let _     := emit_text     g "child_new m ";
-    let _     := emit_variable g frame;
-    let _     := emit_byte     g 32;
-    let _     := emit_decimal g (further_words given);
-    let _     := emit_byte g 59;
-    store_word g (record + 12) child
-  )
+  | (g b : bytes) (record known at : u32) : u32 -> match is_stored known with
+    | true  -> lacking g lacking_expression at
+    | false -> (
+      let _     := match main_reaches g (shape_code g known - 1) with
+        | true  -> 0
+        | false -> lacking g lacking_expression at;
+      let (frame, given) := start_frame g b known (load_word g (record + 12)) at;
+      let child := fresh_variable g at;
+      let _     := emit_binding g child;
+      let _     := emit_text     g "child_new m ";
+      let _     := emit_variable g frame;
+      let _     := emit_byte     g 32;
+      let _     := emit_decimal g (further_words given);
+      let _     := emit_byte g 59;
+      store_word g (record + 12) child
+    )
 
 let emit_children :=
   | (g : bytes) (block child count i : u32) : u32 -> match i = count with

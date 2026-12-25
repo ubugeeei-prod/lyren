@@ -46,15 +46,24 @@ let known_future :=
   | (g b : bytes) (ty at : u32) : u32 -> match true with
     | _ when generation_failed g -> 0
     | _ when is_function ty      -> known_function g b ty at
+    | _ when stored_future g ty  -> ty
     | _                          -> lacking g lacking_expression at
+
+let stored_future :=
+  | (g : bytes) (ty : u32) : bool -> match is_stored ty with
+    | false -> false
+    | true  -> match part_count g ty = 2 with
+      | true  -> part_type g ty 0 = type_unit
+      | false -> false
 
 let run_code :=
   | (g b : bytes) (ty operand argument at : u32) : (u32, u32) ->
     match generation_failed g with
       | true  -> (0, 0)
       | false -> (
-        let index := shape_code g ty - 1;
-        let given := function_type g b index at;
+        let (index, given) := match is_stored ty with
+          | true  -> (dispatcher g b ty 0 at, part_type g ty 1)
+          | false -> (shape_code g ty - 1, function_type g b (shape_code g ty - 1) at);
         let count := push_words g ty operand (held_action ty) 0 at;
         match generation_failed g with
           | true  -> (0, 0)
@@ -95,6 +104,21 @@ let task_ran   := 1
 
 let child_held := 2
 
+// Registers for awaits inside an attempt that reach an outer scope, in the free
+// range from 26,120 on: the wall set by matches, providers and functions, how many
+// outer scopes were awaited inside open attempts, those scope numbers, and the
+// machine variable of each open scope.
+let task_attempt_wall  := 26120
+
+let task_awaited_count := 26124
+
+let task_awaited_base  := 26128
+
+let task_scope_vars    := 26384
+
+let scope_var_slot :=
+  | (scope : u32) : u32 -> task_scope_vars + scope % generate_task_limit * 4
+
 let task_register :=
   | (g : bytes) (register : u32) : u32 -> load_word g (generate_task_base + register)
 
@@ -117,6 +141,9 @@ let tasks_within :=
     let outer  := pause_register g 28;
     let before := pause_register g away_register;
     let kept   := open_tasks g b stated number at;
+    let _      := match 0 < kept with
+      | true  -> store_word g (scope_var_slot scope) kept
+      | false -> 0;
     let _      := set_pause_register g 28 kept;
     let _      := set_pause_register g away_register stated;
     let (ty, operand) := lower_protected g b body false;
@@ -199,13 +226,19 @@ let gather_futures :=
     let written := match first with
       | 0 -> unit_group b argument
       | _ -> true;
-    let count := match written with
-      | true  -> hold_children g b first 0
-      | false -> lacking g lacking_expression at;
+    let (count, owner) := match written with
+      | true -> (
+        let found := hold_children g b first 0;
+        let label := match first with
+          | 0 -> 0
+          | _ -> labels_owner g b first;
+        (found, label)
+      )
+      | false -> hold_expression g b argument at;
     let whole := task_register g 12;
     let _     := match generation_failed g with
       | true  -> 0
-      | false -> keep_record g whole word count 0 argument at;
+      | false -> keep_record g whole word count owner argument at;
     let inner := innermost_scope g (whole + 1) (whole + 1 + count) 0;
     let _     := store_word g (task_record whole) inner;
     let _     := set_task_register g 12 (whole + 1 + count);
@@ -213,6 +246,41 @@ let gather_futures :=
       | true  -> (0, 0)
       | false -> (type_task_base + whole, 0)
   )
+
+let hold_expression :=
+  | (g b : bytes) (argument at : u32) : (u32, u32) -> (
+    let (ty, operand) := lower g b argument;
+    match true with
+      | _ when generation_failed g -> (0, 0)
+      | _ when ty = type_unit      -> (0, 0)
+      | _ when is_product ty -> (
+        let count := part_count g ty;
+        let _     := hold_product g b ty operand argument 0 0 count at;
+        (count, record_owner g ty)
+      )
+      | _ -> (lacking g lacking_expression at, 0)
+  )
+
+let hold_product :=
+  | (g b : bytes) (ty operand argument index offset count at : u32) : u32 ->
+    match true with
+      | _ when index = count       -> count
+      | _ when generation_failed g -> count
+      | _ -> (
+        let part  := part_type g ty index;
+        let known := match is_task part with
+          | true  -> part
+          | false -> known_future g b part at;
+        let _ := match owned known with
+          | true  -> lacking g lacking_expression at
+          | false -> 0;
+        let task := task_register g 12 + 1 + index;
+        let _    := match generation_failed g with
+          | true  -> 0
+          | false -> keep_record g task child_held known (operand + offset) argument at;
+        let next := offset + words_of part;
+        hold_product g b ty operand argument (index + 1) next count at
+      )
 
 // What join and race make of tasks ends with the innermost of their scopes.
 let innermost_scope :=
@@ -237,19 +305,21 @@ let hold_children :=
     | _ when part = 0            -> index
     | _ when generation_failed g -> index
     | _ -> (
-      let (ty, operand) := lower g b part;
+      let value := part_value b part;
+      let at    := node_start b value;
+      let (ty, operand) := lower g b value;
       let known := match is_task ty with
         | true  -> ty
-        | false -> known_future g b ty (node_start b part);
+        | false -> known_future g b ty at;
       let _ := match owned known with
-        | true  -> lacking g lacking_expression (node_start b part)
+        | true  -> lacking g lacking_expression at
         | false -> 0;
       let count := hold_children g b (next_sibling b part) (index + 1);
       let _     := match generation_failed g with
         | true  -> 0
         | false -> (
           let task := task_register g 12 + 1 + index;
-          keep_record g task child_held known operand part (node_start b part)
+          keep_record g task child_held known operand value at
         );
       count
     )
@@ -257,6 +327,21 @@ let hold_children :=
 // Whether a step runs whenever the scope does and fails with it.
 let reaches_scope :=
   | (g : bytes) (scope : u32) : bool -> task_register g 8 < scope
+
+// Whether only attempts stand between the step and the scope.
+let attempt_reaches :=
+  | (g : bytes) (scope : u32) : bool -> load_word g task_attempt_wall < scope
+
+let note_awaited_scope :=
+  | (g : bytes) (scope at : u32) : u32 -> (
+    let count := load_word g task_awaited_count;
+    match count < generate_task_limit with
+      | false -> exceeded g exceeded_locals at
+      | true  -> (
+        let _ := store_word g (task_awaited_base + count * 4) scope;
+        store_word g task_awaited_count (count + 1)
+      )
+  )
 
 let await_task :=
   | (g b : bytes) (task at : u32) : (u32, u32) -> (
@@ -274,20 +359,34 @@ let await_task :=
           let _ := await_all g b record at;
           task_result g record at
         )
-      | _ when keeps_tasks g -> match reaches_scope g scope with
-        | false -> failed_pair (lacking g lacking_expression at)
-        | true  -> (
-          let ty := child_type g b (load_word g (record + 8)) at;
-          let _  := store_word g (record + 8) ty;
-          let (given, value) := await_kept g record at;
-          let _ := store_word g (record + 4) task_ran;
-          (given, value)
-        )
+      | _ when keeps_tasks g -> match true with
+        | _ when reaches_scope g scope -> await_in_machine g b record 0 at
+        | _ when attempt_reaches g scope -> await_in_machine g b record scope at
+        | _ -> failed_pair (lacking g lacking_expression at)
       | _ when reaches_scope g scope -> (
         let _ := run_tasks g b scope 0 at;
         task_result g record at
       )
-      | _                            -> failed_pair (lacking g lacking_expression at)
+      | _ when generation_quiet g -> match attempt_reaches g scope with
+        | false -> failed_pair (lacking g lacking_expression at)
+        | true  -> (
+          let _ := add_flag g (load_word g 92 - 1) pause_keeps;
+          let _ := set_pause_register g 32 1;
+          (child_type g b (load_word g (record + 8)) at, 0)
+        )
+      | _ -> failed_pair (lacking g lacking_expression at)
+  )
+
+let await_in_machine :=
+  | (g b : bytes) (record outer at : u32) : (u32, u32) -> (
+    let ty := child_type g b (load_word g (record + 8)) at;
+    let _  := store_word g (record + 8) ty;
+    let (given, value) := await_kept g record at;
+    let _ := store_word g (record + 4) task_ran;
+    let _ := match outer with
+      | 0 -> 0
+      | _ -> note_awaited_scope g outer at;
+    (given, value)
   )
 
 let task_result :=
@@ -306,12 +405,13 @@ let copies_result :=
 let join_children :=
   | (g b : bytes) (task at : u32) : (u32, u32) -> (
     let count := load_word g (task_record task + 8);
+    let owner := load_word g (task_record task + 12);
     let words := child_results g b (task + 1) (task + 1 + count) 0 at;
     match true with
       | _ when generation_failed g -> (0, 0)
       | _ when count = 0           -> (type_unit, 0)
       | _ -> (
-        let ty := close_product g 0 count lacking_expression at;
+        let ty := close_product g owner count lacking_expression at;
         (ty, gather_words g b words at)
       )
   )
@@ -377,15 +477,16 @@ let others_give :=
 
 // The type of what a future or a task gives, or zero for a join or a race.
 let child_type :=
-  | (g b : bytes) (ty at : u32) : u32 -> match is_task ty with
-    | false -> function_type g b (shape_code g ty - 1) at
-    | true  -> (
+  | (g b : bytes) (ty at : u32) : u32 -> match true with
+    | _ when is_stored ty -> part_type g ty 1
+    | _ when is_task ty -> (
       let record := task_record (ty - type_task_base);
       match load_word g (record + 4) with
         | 0 -> child_type g b (load_word g (record + 8)) at
         | 1 -> load_word g (record + 8)
         | _ -> 0
     )
+    | _ -> function_type g b (shape_code g ty - 1) at
 
 // Run the tasks of a scope that wait, from task on.
 let run_tasks :=
@@ -429,7 +530,9 @@ let run_alone :=
     let known  := load_word g (record + 8);
     let _      := match generation_failed g with
       | true  -> 0
-      | false -> refuse_kept g (shape_code g known - 1) at;
+      | false -> match is_stored known with
+        | true  -> refuse_kept g (dispatcher g b known 0 at) at
+        | false -> refuse_kept g (shape_code g known - 1) at;
     let _      := store_word g 100 0;
     let (ty, operand) :=
       run_code g b known (load_word g (record + 12)) future at;
@@ -441,10 +544,65 @@ let run_alone :=
 // reach_tasks takes back.
 let part_tasks :=
   | (g : bytes) : u32 -> (
-    let before := task_register g 8;
-    let _      := set_task_register g 8 (task_register g 0);
+    let before := task_register g 8 + load_word g task_attempt_wall * 65536;
+    let now    := task_register g 0;
+    let _      := set_task_register g 8 now;
+    let _      := store_word g task_attempt_wall now;
     before
   )
 
 let reach_tasks :=
-  | (g : bytes) (before : u32) : u32 -> set_task_register g 8 before
+  | (g : bytes) (before : u32) : u32 -> (
+    let _ := set_task_register g 8 (before % 65536);
+    store_word g task_attempt_wall (before / 65536)
+  )
+
+// An attempt inside a scope does not catch a failure of that scope's tasks.
+let pass_tasks :=
+  | (g : bytes) (mark limit status at : u32) : u32 -> (
+    let count := load_word g task_awaited_count;
+    let _     := pass_task_list g mark mark count limit status at;
+    let kept  := compact_awaited g mark mark count;
+    store_word g task_awaited_count kept
+  )
+
+let pass_task_list :=
+  | (g : bytes) (mark i count limit status at : u32) : u32 -> match i < count with
+    | false -> 0
+    | true  -> (
+      let scope := load_word g (task_awaited_base + i * 4);
+      let _     := match true with
+        | _ when limit < scope            -> 0
+        | _ when seen_awaited g mark i scope -> 0
+        | _ -> (
+          let _           := note_effect g;
+          let (passed, _) := begin_step g at;
+          let _           := emit_text g "task_past m ";
+          let _           := emit_variable g status;
+          let _           := emit_byte g 32;
+          let _           := emit_variable g (load_word g (scope_var_slot scope));
+          end_step g passed at
+        );
+      pass_task_list g mark (i + 1) count limit status at
+    )
+
+let seen_awaited :=
+  | (g : bytes) (i stop scope : u32) : bool -> match i < stop with
+    | false -> false
+    | true  -> match load_word g (task_awaited_base + i * 4) = scope with
+      | true  -> true
+      | false -> seen_awaited g (i + 1) stop scope
+
+// Keep entries that still belong to an enclosing attempt's outer scope.
+let compact_awaited :=
+  | (g : bytes) (to i count : u32) : u32 -> match i < count with
+    | false -> to
+    | true  -> (
+      let scope := load_word g (task_awaited_base + i * 4);
+      match task_register g 8 < scope with
+        | true  -> compact_awaited g to (i + 1) count
+        | false -> (
+          let _ := store_word g (task_awaited_base + to * 4) scope;
+          compact_awaited g (to + 1) (i + 1) count
+        )
+    )
