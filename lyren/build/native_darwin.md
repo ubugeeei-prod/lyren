@@ -540,6 +540,10 @@ The adjacent `.id` files supply cache keys for trusted executables.
 The host selects arm64 Mach-O for native profiles, and routes `native` and
 `aarch64_macos` profiles with `optimize := true` through Coda (`lift`,
 `optimize`, and `aarch64_macos`), falling back to `darwin_arm64` on refusal.
+`lyren build --next` and `lyren exec --next --native` likewise compile units in
+the [direct Coda fragment](../coda/README.md) through `next_coda`, `optimize`,
+and `aarch64_macos` to a Mach-O object linked by the system linker, falling
+back to `next_generate`, `bind`, and `link` on refusal.
 Explicit Linux profiles still cross-compile to ELF.
 
 ### Programs in memory

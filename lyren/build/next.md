@@ -83,10 +83,12 @@ the generator N38 and N39.
 ## Native programs
 
 `lyren build --next FILE... [--out PROGRAM]` checks the unit and compiles it.
-On Linux, units inside the [direct Coda fragment](../coda/README.md) compile
-straight from checked terms through `next_coda`, `optimize`, and `x64_linux` to
-a compact static ELF without passing through S0 or B0; any other unit falls back
-silently to the [S0 generator](../generate/README.md).
+Units inside the [direct Coda fragment](../coda/README.md) compile straight
+from checked terms through `next_coda`, `optimize`, and the host target
+(`x64_linux` to a compact static ELF on Linux, `aarch64_macos` to an arm64
+Mach-O object linked with the active SDK on Apple silicon) without passing
+through S0 or B0; any other unit falls back silently to the
+[S0 generator](../generate/README.md).
 The program prints what `lyren exec --next` prints and needs nothing of Lyren
 to run:
 
