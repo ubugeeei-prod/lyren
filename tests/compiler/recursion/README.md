@@ -35,7 +35,8 @@ TYP.REC.003 recursion_negative: rejected positivity@142: names another rule
 It also requires each serial from TYP.REC.001 to the count once, each
 legacy id once, and each neighbor to be a scenario. A pending case has
 no source, so nothing runs for it. The checker reads declared sums of at
-most one parameter and payloads without labels. Two rows
+most one parameter. It reads payloads with labels, but no pattern with labels for
+one and no payload of which a part names an earlier label. Two rows
 stay pending until it reads `lazy` fields, and recursion_prefix until it
 has paths and conversion. The adjacent cases record where each accepted
 group stops today, and the comment above each pending row names one of

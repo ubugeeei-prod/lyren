@@ -292,13 +292,12 @@ declared to the first, as
 orders them, so a field that owns fields drops them the same way.
 `main` reports a record by label, as in
 `value size (width 512, height 512)`, a product as it is written, as in
-`value (3, (true, ()))` or `value (3,)`, and an option as its constructor
-applies, as in `value none` or `value some 5000000000`. A numeral that no
-written type reached is exact, and a negative one keeps a mark of its
-sign, so it prints as written, as in `value some -1`. A payload that is
-itself `some`, a nominal value or `bytes` takes parentheses, as in
-`value some (some 255)`. Any other value, such as a function or a cell,
-prints as `value other`.
+`value (3, (true, ()))`, `value (3,)` or `value (a := 1, b := 2)`, and an option as its
+constructor applies, as in `value none` or `value some 5000000000`. A numeral that no
+written type reached is exact, and a negative one keeps a mark of its sign, so it prints
+as written, as in `value some -1`. A payload that is itself `some`, a nominal value or
+`bytes` takes parentheses, as in `value some (some 255)`. Any other value, such as a
+function or a cell, prints as `value other`.
 
 A field holds the number its initializer or argument gave with the width
 its declaration writes, as the checker typed it there, so
@@ -484,21 +483,18 @@ partial applications of a callee that owns its captures, captures of a
 view of a future, suspension itself, loans kept inside other values, a
 type letter whose loan only a signature, a function's result or a part of
 an argument shows, whose place then moves, the exclusivity of a `mut` loan
-taken as a value or by a type letter, products with labels that no record
-declares, moving a field that does not copy out by value, the leading-dot
-projection function `.name`, effects other than `log` and `fail`, handlers
-other than `attempt`, `alloc`, `scope` and `unsafe`, destructors with effects
-and constructor clauses are missing, and so is the checker's choice between
-heads that one value class does not tell apart, as `u8` and `u32` inputs, for a
-numeral that no written type reached. So are a comparison chain, an integer
-written with a point or an exponent, a choice between heads by any other
-integer type, and the loan that a clause value bound in the caller's frame
-keeps while a later call takes the same place exclusively, which needs the
-liveness of that binding, since a clause value that no later use reaches
-keeps no live loan.
-The checker rejects the kept readers that the evaluator ends with invalid 6, a
-call's own input and a pending future of its caller or of a moved place's
-frame. Nor does the evaluator see that a local which views `x` is read after
-`bump x` took `x` exclusively, as in `let v := view x; bump x; size v`, so
-that run completes, although the checker [rejects it](../elaborate/loans.md)
-at `x`.
+taken as a value or by a type letter, projections and patterns of products
+with labels that no record declares, moving a field that does not copy out by value, the
+leading-dot projection function `.name`, effects other than `log` and `fail`, handlers
+other than `attempt`, `alloc`, `scope` and `unsafe`, destructors with effects and
+constructor clauses are missing, and so is the checker's choice between heads that one
+value class does not tell apart, as `u8` and `u32` inputs, for a numeral that no written
+type reached. So are a comparison chain, an integer written with a point or an exponent,
+a choice between heads by any other integer type, and the loan that a clause value bound
+in the caller's frame keeps while a later call takes the same place exclusively, which
+needs the liveness of that binding, since a clause value that no later use reaches keeps
+no live loan. The checker rejects the kept readers that the evaluator ends with invalid
+6, a call's own input and a pending future of its caller or of a moved place's frame.
+Nor does the evaluator see that a local which views `x` is read after `bump x` took `x`
+exclusively, as in `let v := view x; bump x; size v`, so that run completes, although
+the checker [rejects it](../elaborate/loans.md) at `x`.
