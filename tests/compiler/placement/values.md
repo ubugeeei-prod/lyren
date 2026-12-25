@@ -42,6 +42,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | text_bytes | 64 texts of 4,097 bytes. | limit 12 |
 | text_loop | 100,000 rounds that lend a literal. S0 copies one each time it evaluates it, so the program loads the texts once. | `value 3` |
 | unit_calls | 240 calls in 7,445 bytes. The generator once read the whole source for each call. | `value 59` |
+| unit_large | 31 functions, whose program takes 70 KB. | `value 72` |
 | text_unicode | `"hello \u{4c}yren"`, as RUN.UNIT.006. | `value "hello Lyren"` |
 | text_spelled | Escapes of a tab, a line break, `$`, a quote, a backslash, UTF-8 and a control. | the value spelled as the evaluator spells it |
 | text_raw | `raw "a\nb"` keeps its backslash, as RUN.UNIT.023. | `value "a\\nb"` |
@@ -206,7 +207,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | pattern_below | `some (-1)`. | rejected type at the numeral |
 | pattern_deep | Seven list cells with their numerals in one pattern. | 13 requests, as many drops, then `value 10` |
 | pattern_deeper | An eighth cell. | limit 7 at `match` |
-| pattern_steps | Eight arms that each test other places of a tree of three levels. | limit 4 at an arm |
+| pattern_steps | Fourteen arms that each test other places of a tree of three levels. | limit 4 at an arm |
 | pattern_subject | `match (a) with` reads the input `a` where it is, as `match a with` does. | `heap-4 heap-N heap-3 heap-2`, then `value 2` |
 | clause_numeral | `fact` by the clauses `0` and `n`. | `value 120` |
 | clause_list | The clauses `nil` and `cons (x, l)` take a list apart, one cell for each call. | two requests, no drop, then `value 7` |

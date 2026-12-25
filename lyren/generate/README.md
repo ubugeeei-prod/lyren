@@ -471,11 +471,11 @@ where a program names it, since no call of foreign code is lowered yet.
 | 1 | 256 declarations, constructors included, in 256 name buckets |
 | 2 | 128 locals in scope |
 | 3 | 256 unwind entries |
-| 4 | 200,000 steps |
+| 4 | 800,000 steps |
 | 5 | depth 28: nested expressions and bindings |
 | 6 | 56 frame words per generated function, counting every binding |
 | 7 | 24 open groups per generated function, with the places that a decision tests |
-| 8 | 49,152 bytes of output |
+| 8 | 262,144 bytes of output |
 | 9 | 15 providers |
 | 10 | 4 functions typed within one another, those of a cycle included |
 | 11 | 16 local providers per function |
@@ -530,11 +530,16 @@ body of a function, and an eighth cell reaches the limit.
 
 Work without output takes steps too. Each walk from an arm down to a place
 that a decision asks about counts as four steps for every pattern on the way,
-so eight arms that each test other places of three levels reach limit 4. Each
+so fourteen arms that each test other places of three levels reach limit 4. Each
 numeral arm of a match is compared with every earlier one, which counts as
-eight steps, so 158 of them generate and one more reaches limit 4.
+eight steps. A match of 256 arms, the most that limit 13 allows, takes a third
+of the steps.
 
-The arena takes about 105 KiB beside the syntax arena in each filter.
+[memory.lyr](memory.lyr) asks for 4 MiB, which bring 20 billion instructions.
+The generator keeps the program and copies each text that goes into it, so one
+as large as limit 8 allows takes at most 512 KiB of them. A unit of 240 small
+functions gives 98 KB. The arena takes 56 KiB beside the syntax arena in each
+filter, and the program follows it in the generator.
 The generator's trimmed unit has 238,700 of the 655,359 input bytes and
 about 63,100 of the 163,838 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
 reads, and the collect filter's 60,600 bytes and about 16,500 tokens with the
