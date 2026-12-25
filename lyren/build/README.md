@@ -88,7 +88,8 @@ built. After a trap, such as `lyren: Out of fuel`, lyren adds
 
 A mistake in the text of a module is an ordinary compiler diagnostic at its
 place, and so are C12 to C14. The values are checked when the module runs,
-so the other codes point at its first byte.
+so C1 to C8 point at its first byte. C15 to C17 point at the value that the
+module was building [when it stopped](../compiler/build/README.md#when-a-program-stops).
 
 | Diagnostic | Meaning |
 | --- | --- |
@@ -100,6 +101,9 @@ so the other codes point at its first byte.
 | C12 | The module exports no `package` or `workspace` |
 | C13 | The module exports more than one root |
 | C14 | The root of the module reaches stream I/O |
+| C15 | The module needs more than 1 MiB of memory |
+| C16 | The module runs out of fuel, mostly because a function never ends |
+| C17 | The module stops, as at a division by zero |
 
 ## Plan targets
 

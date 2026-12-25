@@ -11,15 +11,89 @@ let module_request :=
 
 // The tool helper checks a module and compiles it. Its root then runs on
 // the request and prints the package rows. A rejection is located in the
-// module, and nothing runs after one. A trap or exhausted fuel prints
-// nothing, which is no rejection, so it carries no code.
+// module, and nothing runs after one. The line behind the request asks the
+// program to mark what it does.
 let evaluated :=
   | (path source request : u32) : u32 -> (
     let program := located (module_program source) path source;
-    let rows    := run_image program request;
-    match length (rows % 2147483648) with
-      | 0 -> io_fail "The configuration stopped without a package.\n"
-      | _ -> located rows path source
+    let errors  := io_result (host_memfd "errors\x00");
+    let result  := run_program program (append request (lf 0)) errors;
+    let said    := read_fd errors;
+    match end_of result with
+      | finished text -> (
+        let (rows, _) := last_mark (buffer text) 0 [];
+        slice text rows (length text)
+      )
+      | stopped text  -> stopped_module path source text said
+  )
+
+// Where the marks of a program end, and the value that it was building then, or
+// zero. The front end describes the marks (root.lyr).
+let last_mark :=
+  | (text : bytes) (i : u32) (open : [u32]) : (u32, u32) ->
+    match mark_at text i with
+      | no_more_marks   -> (i, innermost open)
+      | memory_is_out   -> (i, innermost open)
+      | rows_follow     -> (i + 3, 0)
+      | value_starts at -> last_mark text (i + 3) [at, ..open]
+      | value_ends -> match open with
+        | []           -> last_mark text (i + 3) []
+        | [_, ..outer] -> last_mark text (i + 3) outer
+
+let innermost :=
+  | (open : [u32]) : u32 -> match open with
+    | []        -> 0
+    | [at, .._] -> at
+
+let program_mark := (
+  | no_more_marks
+  | memory_is_out
+  | rows_follow
+  | value_starts u32
+  | value_ends
+)
+
+// A buffer ends with NUL behind its text.
+let mark_at :=
+  | (text : bytes) (i : u32) : program_mark -> match size text < i + 4 with
+    | true  -> no_more_marks
+    | false -> (
+      let number := get (text, i) + get (text, i + 1) * 256;
+      match number + get (text, i + 2) * 65536 with
+        | 0        -> value_ends
+        | 1        -> memory_is_out
+        | 16777215 -> rows_follow
+        | _        -> value_starts (number + get (text, i + 2) * 65536)
+    )
+
+// The host refuses a value with a C line. A program that a trap ends has not
+// written a row, and only exhausted fuel leaves a line on stderr. Point at the
+// value that it was building.
+let stopped_module :=
+  | (path source text said : u32) : u32 -> (
+    let (end, value) := last_mark (buffer text) 0 [];
+    let rest    := slice text end (length text);
+    let prelude := length (file (sibling_path (literal "configure.lyr")));
+    let place   := match value with
+      | 0 -> 0
+      | _ -> value - prelude;
+    let code := match rest with
+      | _ when is rest "\x01\x00\x00" -> "C15@"
+      | _ when lacks_fuel said        -> "C16@"
+      | _                             -> "C17@";
+    match rest with
+      | _ when starts rest "C" -> fatal path source rest
+      | _ -> fatal path source (cat (literal code) (digits place) (lf 0))
+  )
+
+// Whether the last line of a program says that its fuel ran out.
+let lacks_fuel :=
+  | (text : u32) : bool -> (
+    let line := ": Out of fuel\n";
+    let n    := length text;
+    match n < size line with
+      | true  -> false
+      | false -> matches (slice text (n - size line) n) line
   )
 
 // Evaluated rows also depend on the front end, the prelude, the host in the
