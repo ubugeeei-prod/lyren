@@ -1,10 +1,9 @@
 # Floating numbers
 
-How the [reference evaluator](README.md) runs `float 16`, `f32` and `f64`,
-by [chapter 14](../.x/spec/14-data.md#approximation-and-mathematical-evidence)
-and [numeric profile 1](../.x/spec/15-numeric.md#floating-semantics). A
-`float 128` needs more than the 64 bits that a floating number keeps here,
-so a numeral at that type is unsupported 1.
+How the [reference evaluator](README.md) runs `float 16`, `f32`, `f64` and
+`float 128`, by
+[chapter 14](../.x/spec/14-data.md#approximation-and-mathematical-evidence)
+and [numeric profile 1](../.x/spec/15-numeric.md#floating-semantics).
 
 ## Literals
 
@@ -26,30 +25,37 @@ a floating one that nothing rounded. A unit that names none runs as before.
 An integer numeral is exact until then, in as many words as it needs, since
 a `u256` may stand beside an `f32`. [literals.lyr](literals.lyr) reads any
 other numeral, with a point or an exponent, into a long integer and
-multiplies or divides it by a power of ten. Rounding takes the highest 64
-bits of either, with the rest jammed into the lowest one. A format keeps at
-most 53 bits, so the rounding still sees a tie as a tie. Every
-literal of a source has a value: one past 10^400 or below 10^-400 rounds as
-such a power does. The work counts as steps, one for each forty bytes, so
-220 numerals such as `987654321e-323` or one of 7,000 digits fit in a run,
-and more end with `limit 6`.
+multiplies or divides it by a power of ten. A literal keeps the highest 128
+bits, with the rest jammed into the lowest one. Rounding takes those for
+`float 128`, which keeps 113 bits, and the highest 64 for the other formats,
+which keep at most 53, so the rounding still sees a tie as a tie. Every literal of a
+source has a value: one past 10^4933 or below 10^-4966 rounds as such a power
+does, without computing it. The work counts as steps, one for each forty
+bytes, so 519 numerals such as `987654321e-323`, three such as `1e-4965` or
+one of 7,000 digits fit in a run, and more end with `limit 6`. The format
+that takes the literal does not matter: five of `1e-4000` fit at `f32`.
 
 ## Operators
 
-[reals.lyr](reals.lyr) runs `+`, `-`, `*` and `/` on two numbers of one
-format. Each gives the exact result rounded once, so `x * x - y` rounds twice, and
-nothing is contracted or reordered. A sum of zero is `0` unless both terms
-are `-0`. An invalid operation, such as `inf - inf` or `inf * 0`, gives the
-positive quiet NaN whose only fraction bit is the highest, and so does any
-operation on a NaN. Division by zero is no failure:
-`f64 1 / 0` is `inf`, `f64 1 / (-0.0)` is `-inf` and `f64 0 / 0` is `nan`.
+[reals.lyr](reals.lyr) runs `+`, `-`, `*` and `/` on two numbers of one format,
+and [quadruple.lyr](quadruple.lyr) the finite ones of `float 128`, with the
+whole numbers of [wide.lyr](wide.lyr). Each gives the exact result rounded once,
+so `x * x - y` rounds twice, and nothing is contracted or reordered. A sum of
+zero is `0` unless both terms are `-0`. An invalid operation, such as
+`inf - inf` or `inf * 0`, gives the positive quiet NaN whose only fraction bit
+is the highest, and so does any operation on a NaN. Division by zero is no
+failure: `f64 1 / 0` is `inf`, `f64 1 / (-0.0)` is `-inf` and `f64 0 / 0` is
+`nan`.
 
-`<`, `>`, `≤` and `≥` compare the numbers: the two zeros are equal, and a
-NaN stands in no order, not even with itself. So `x < y` and `x ≥ y` may
-both be false. An operation counts as the steps of one on integers. The
-[RUN.NUM operators](../.x/tests/evaluation/numbers/float_operators.lyr)
-and [float_operators](../../tests/compiler/execution/cases/float_operators.lyr)
-pin these runs.
+`<`, `>`, `≤` and `≥` compare the numbers: the two zeros are equal, and a NaN
+stands in no order, not even with itself. So `x < y` and `x ≥ y` may both be
+false. An operation counts as the steps of one on integers, and at `float 128`
+as 16 more, or 32 for a quotient. The
+[RUN.NUM operators](../.x/tests/evaluation/numbers/float_operators.lyr), the
+[cases of 128 bits](../.x/tests/evaluation/numbers/quadruple.lyr) and the rows
+[float_operators](../../tests/compiler/execution/cases/float_operators.lyr) and
+[float_quadruple](../../tests/compiler/execution/cases/float_quadruple.lyr) pin
+these runs.
 
 ## Fast types
 

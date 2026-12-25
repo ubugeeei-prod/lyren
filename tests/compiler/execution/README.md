@@ -284,6 +284,7 @@ Each case changes one thing next to a row or another case.
 | [float_quotients](cases/float_quotients.lyr) | float_operators | 15 drawn quotients at `float 16`, `f32` and `f64`, three of them subnormal, give what Python's rationals do. |
 | [fast_rest](cases/fast_rest.lyr) | float_quotients | `x * x - y` of `fast f32` rounds twice here. Chapter 15 also permits `1`, so the row pins a choice. |
 | [fast_exported](cases/fast_exported.lyr) | foreign_export | A C signature of a `fast f32` is unsupported, since chapter 35 names `f32` alone. |
+| [float_quadruple](cases/float_quadruple.lyr) | float_quotients | 16 drawn sums, differences, products and quotients at `float 128`, the last four subnormal, give what Python's rationals do. |
 | [float_equality](cases/float_equality.lyr) | float_quotients | 16 pairs at `float 16`, `f32` and `f64`, among them signed zeros, NaNs, infinities and subnormal numbers, compare by `ieee.equal` and `bits.equal` as Python's `struct` and `float` do. |
 | [float_equality_word](cases/float_equality_word.lyr) | float_equality | On integers `bits.equal` is unsupported. |
 | [float_equality_partial](cases/float_equality_partial.lyr) | float_equality | So is `ieee.equal` with one operand. |

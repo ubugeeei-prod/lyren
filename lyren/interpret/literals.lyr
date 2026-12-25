@@ -3,13 +3,14 @@
 // both join this file. A positive number on its way to a format is a
 // significand of 64 bits in two words, whose highest bit is set, and the
 // exponent of that bit. A bit lost below the lowest one sets it, so it still
-// tells a tie from what lies above one: a format keeps at most 53 bits of the
-// 64. The exponent counts as the format's own field does, plus float_offset,
-// so one below the normal range stays unsigned.
+// tells a tie from what lies above one: each format but float 128, which
+// quadruple.lyr rounds, keeps at most 53 bits of the 64. The exponent counts
+// as the format's own field does, plus float_offset, so one below the normal
+// range stays unsigned.
 //
 // The filter that joins this file gives float_shape, the bits of a format,
 // long_work, which charges the work on long integers, and new_literal, which
-// takes the significand of a numeral.
+// takes the four words of a numeral's significand, the highest first.
 let float_offset := 65536
 
 // A loop takes no native frame for each doubling.
@@ -26,6 +27,7 @@ let float_infinity :=
   | (word : u32) : (u32, u32) -> (
     let (exponents, _) := float_shape word;
     match exponents with
+      | 15 -> (2147418112, 0)
       | 11 -> (2146435072, 0)
       | 8  -> (0, 2139095040)
       | _  -> (0, 31744)
@@ -110,7 +112,7 @@ let long_scale :=
         long_scale b (i + 1) (stop + 1) factor (carry / 256)
       )
 
-// Divide the bytes from start up to i by at most 10^7. Give the remainder.
+// Divide the bytes from start up to i by at most 5^10. Give the remainder.
 let long_divide :=
   | (b : bytes) (start i divisor rest : u32) : u32 -> match start < i with
     | false -> rest
@@ -120,26 +122,27 @@ let long_divide :=
       long_divide b start (i - 1) divisor (next % divisor)
     )
 
-// Multiply by a power of ten, seven digits at a time.
+// Multiply by a power of five, ten factors at a time.
 let long_raise :=
-  | (b : bytes) (stop tens : u32) : u32 -> match tens < 7 with
-    | true  -> long_scale b digits_base stop (power_of_ten tens) 0
-    | false -> long_raise b (long_scale b digits_base stop 10000000 0) (tens - 7)
+  | (b : bytes) (stop fives : u32) : u32 -> match fives < 10 with
+    | true  -> long_scale b digits_base stop (power_of_five fives) 0
+    | false -> long_raise b (long_scale b digits_base stop 9765625 0) (fives - 10)
 
-// Divide by a power of ten. The bytes left are the quotient's, and what
-// this gives is not zero when a remainder was left.
+// Divide by a power of five. The bytes left are the quotient's, and what
+// this gives is not zero when a remainder was left. 5^10 has more than 23
+// bits, so each division by it clears the highest two bytes.
 let long_lower :=
-  | (b : bytes) (start stop tens lost : u32) : u32 -> match tens < 7 with
-    | true  -> jammed lost (long_divide b start stop (power_of_ten tens) 0)
+  | (b : bytes) (start stop fives lost : u32) : u32 -> match fives < 10 with
+    | true  -> jammed lost (long_divide b start stop (power_of_five fives) 0)
     | false -> (
-      let rest := long_divide b start stop 10000000 0;
-      long_lower b start stop (tens - 7) (jammed lost rest)
+      let rest := long_divide b start stop 9765625 0;
+      long_lower b start (stop - 2) (fives - 10) (jammed lost rest)
     )
 
-let power_of_ten :=
+let power_of_five :=
   | (n : u32) : u32 -> match n with
     | 0 -> 1
-    | _ -> 10 * power_of_ten (n - 1)
+    | _ -> 5 * power_of_five (n - 1)
 
 // Clear the bytes from i up to stop, and give last jammed with them.
 let long_clear :=
@@ -198,8 +201,8 @@ let exponent_from :=
       | 43 -> (exponent_size b (i + 2) end 0, 0)
       | _  -> (exponent_size b (i + 1) end 0, 0)
 
-// A power of ten past 10^400 leaves every format, and one that takes the
-// value below 10^(-400) leaves it far below the least number of each, so
+// A power of ten past 10^4933 leaves every format, and one that takes the
+// value below 10^(-4966) leaves it below half the least number of each, so
 // neither is computed. An integer of n bytes is below 10^(5n / 2).
 let read_literal :=
   | (b v : bytes) (node number : u32) : u32 -> (
@@ -213,12 +216,12 @@ let read_literal :=
     let taken  := down + places;
     let length := stop - digits_base;
     match true with
-      | _ when length = 0 -> new_literal b v node 0 0 one_exponent
+      | _ when length = 0 -> new_literal b v node (0, 0, 0, 0) one_exponent
       | _ when radix = 16 ->
         scaled_literal b v node stop 0 0 (one_exponent + up - down - places * 4)
-      | _ when taken + 400 < up ->
+      | _ when taken + 4933 < up ->
         far_literal b v node stop (one_exponent + 20000)
-      | _ when up + 400 + length * 5 / 2 < taken ->
+      | _ when up + 4966 + length * 5 / 2 < taken ->
         far_literal b v node stop (one_exponent - 20000)
       | _ when up < taken -> scaled_literal b v node stop 0 (taken - up) one_exponent
       | _                 -> scaled_literal b v node stop (up - taken) 0 one_exponent
@@ -230,29 +233,49 @@ let one_exponent := 16777216
 let far_literal :=
   | (b v : bytes) (node stop exponent : u32) : u32 -> (
     let _ := long_clear b digits_base stop 0;
-    new_literal b v node 2147483648 0 exponent
+    new_literal b v node (2147483648, 0, 0, 0) exponent
   )
 
 // The long integer up to stop times 10^tens, over 10^tenths, whose unit has
-// the exponent one. A division first moves it up by enough whole bytes to
-// leave a quotient of more than 64 bits.
+// the exponent one. The twos of a power of ten only move the exponent. A
+// division first moves the integer up by enough whole bytes to leave a
+// quotient of more than 128 bits.
 let scaled_literal :=
   | (b v : bytes) (node stop tens tenths one : u32) : u32 -> (
-    let start   := digits_base - 9 - tenths * 5 / 12;
-    let raising := (tens / 7 + 1) * (stop - digits_base + tens / 2);
-    let work    := raising + (tenths / 7 + 1) * (stop - start);
-    match long_work v work (node_start b node) with
+    let start    := digits_base - 17 - tenths * 7 / 24;
+    let raising  := (tens / 10 + 1) * (stop - digits_base + tens / 6);
+    let lowering := (tenths / 10 + 1) * (stop - start - tenths / 10);
+    match long_work v (raising + lowering) (node_start b node) with
       | false -> 0
       | true  -> (
         let end  := long_raise b stop tens;
         let rest := long_lower b start end tenths 0;
         let top  := long_end b end;
-        let high := load_word b (top - 4);
-        let low  := load_word b (top - 8);
-        let lost := long_clear b start (top - 8) rest;
-        let _    := long_clear b (top - 8) end 0;
-        let unit := one + (top - digits_base) * 8 - 1;
-        let (upper, under, exponent) := raised_bits high (jammed low lost) unit;
-        new_literal b v node upper under exponent
+        let lost := long_clear b start (top - 16) rest;
+        let unit := one + tens - tenths + (top - digits_base) * 8 - 1;
+        let (words, exponent) := long_words b (top - 16) lost unit;
+        let _ := long_clear b (top - 16) end 0;
+        new_literal b v node words exponent
       )
+  )
+
+// The four words of a long integer from place on, shifted left until the
+// highest bit is set, and the exponent of that bit. The highest byte is not
+// zero, so none of them moves by more than seven bits.
+let long_words :=
+  | (b : bytes) (place lost exponent : u32) : ((u32, u32, u32, u32), u32) -> (
+    let high   := load_word b (place + 12);
+    let second := load_word b (place + 8);
+    let third  := load_word b (place + 4);
+    let last   := load_word b place;
+    let (top, _, one) := raised_bits high 0 exponent;
+    let scale := power_of_two (exponent - one);
+    let back  := 2147483648 / scale;
+    let words := (
+      top + second / back / 2,
+      second * scale + third / back / 2,
+      third  * scale + last  / back / 2,
+      jammed (last * scale) lost
+    );
+    (words, one)
   )

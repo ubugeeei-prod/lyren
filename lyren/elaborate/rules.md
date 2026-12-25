@@ -74,7 +74,7 @@ have the rules for [guards and patterns](guards.md) and for
   other width expression is unsupported, as is the constructor
   `float w e`. The checker does not round. The
   [evaluator](../interpret/floats.md) rounds a numeral to the type it has
-  here, for every format but `float 128`.
+  here.
 - **Fast types.** `fast t` is a type of its own for a floating format `t`, or
   for an alias of one. Chapter 14 calls `fast f32` a contract, and the book puts
   what the contract permits into the type, so it is no mode of a scope. It takes
