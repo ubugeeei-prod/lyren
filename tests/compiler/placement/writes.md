@@ -15,6 +15,7 @@ evaluator say of them.
 | write_swapped | Callees that swap and replace what `mut` inputs lend: elements of one and of several words, and fields. | `value ((none, some 1, none, some 3), (9, 4, 5), (9, 6, 7))` |
 | write_fields | Fields of elements that `mut` inputs take: one inside another, two of one element, and one in a call that fails. | `value ((24, 5000000000, 21), (9, some 24, true), (77, 10, 5))` |
 | write_beside | Arguments that read by value what the same call lends to a `mut` input: an element, a field of it and what holds both. | `value ((1, 3, 2, 9, 9), (7, 5, 9, 9))` |
+| write_arrays | Elements of an array in a record: two at once, one in a call that fails, and fields of them. | `value (36, (5, 21, 77, 14), (11, 23, 5000000000, true))` |
 | write_loop | 100,000 turns that write through one loan. | `value (1249950000, 1249975000, 1250000000, 1250025000)` |
 | write_fixed | A write to an array that a plain `let` bound. | rejected ownership at `xs` |
 | write_shared | A write through a shared slice. | rejected type at `s` |
@@ -29,7 +30,7 @@ The checker accepts write_elements, kinds, loans, failure and loop. The first, t
 and the fourth run there and give the same values, the same log and the same failure.
 The evaluator does not store a tuple yet, and write_loop reaches its limit of values, so
 these two values come from the rules. write_records, write_undone, write_swapped,
-write_fields and write_beside pass the checker and the evaluator gives the same values.
-The checker gives the same verdicts as the generator, at the same offsets, for the
-rejected programs. It accepts write_unproved, whose clause without a result gets `fail
-bounds` from its body, and leaves the last two unsupported as well.
+write_fields, write_beside and write_arrays pass the checker and the evaluator gives the
+same values. The checker gives the same verdicts as the generator, at the same offsets,
+for the rejected programs. It accepts write_unproved, whose clause without a result gets
+`fail bounds` from its body, and leaves the last two unsupported as well.
