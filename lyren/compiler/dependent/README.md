@@ -242,7 +242,8 @@ Use `(u + 1)` for a successor and `max u v` for a maximum, as in
   (E36). Without an arrow the names start [a sum](sums.md).
 - A clause passes over each [implicit input](#implicit-inputs) that it does not
   bind. The names of these inputs stay in scope, unless the clause uses them for
-  other inputs.
+  other inputs. The body must meet their [usage](#usage-annotations) too, or E49
+  names the next input that the clause has.
 
 For example, the following declarations exercise grouped parameters,
 type-valued functions, partial application and a value-dependent domain.
