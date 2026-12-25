@@ -246,7 +246,8 @@ package after editing the tools. Keep the executables and their `.id`
 files together in a trusted location. Each profile writes under
 `.work/PROFILE`. The `.key` beside a product has all that the product depends on:
 the plan, the interface linker and its complete input, with metadata and a byte
-count per source, and the SHA-256 of each tool. lyren compares all of it before
+count per source, and the SHA-256 of each tool and of `lyren` itself. So another
+version of either makes the product again. lyren compares all of it before
 reuse. A digest of the input would not be enough, since anybody can write
 [two sources with one digest](../../tests/next/twins/README.md). The key also has the
 digest of the product, which finds a damaged one. While a build replaces a product,

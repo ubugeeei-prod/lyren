@@ -3,10 +3,11 @@ let cache_suite :=
     let raw := optional (under tools "c0.b0");
     let _   := ensure (raw = 0) "Unexpected installed compiler B0.\n";
 
-    // configure compiles the configuration, and the other two make the product.
+    // configure compiles the configuration, and the others make the product.
     let _        := tool_identity driver dir tools "configure.id"  "#plan\n";
     let _        := tool_identity driver dir tools "c0_wide.id"    "Built  ";
     let _        := tool_identity driver dir tools "specialize.id" "Built  ";
+    let _        := tool_identity driver dir tools "lyren.id"      "Built  ";
     let _        := rows_stamp driver dir;
     let artifact := under dir ".work/dev/app/run.b0";
     let original := file artifact;
@@ -20,7 +21,8 @@ let cache_suite :=
     let _        := ensure (same (file artifact) original) "Artifact not restored.\n";
     let _        := changed_sources driver dir;
     let _        := changed_names driver dir artifact original;
-    library_cache driver dir tools
+    let _        := library_cache driver dir tools;
+    two_drivers driver dir tools
   )
 
 // Simulate a package upgrade without changing the workspace or output.
@@ -170,6 +172,49 @@ let other_package :=
     let _    := expect_text hit "Reused";
     let _    := trace_is hit "#plan\n";
     save path src
+  )
+
+// Two versions of lyren work on one .work. The second is a copy that has another
+// identity. It may ask other checkers, so it takes nothing that the first one has
+// accepted, and the first one takes nothing of it.
+let two_drivers :=
+  | (driver work tools : u32) : u32 -> (
+    let dir   := under work ".work/shared";
+    let _     := system_call "/bin/cp\t-R\tlyren/build/tests/packages\t" dir;
+    let copy  := under work ".work/second";
+    let _     := system_call "/bin/cp\t-R\t" (cat tools (literal "\t") copy);
+    let _     := save (under copy "lyren.id") (file (under copy "lint.id"));
+    let other := under copy "lyren";
+    let args  := "build\t//app:run";
+    let _     := assert_cli driver dir args 0 "";
+    let _     := expect_text (assert_cli driver dir args 0 "") "Reused  ";
+    let _     := expect_text (assert_cli other  dir args 0 "") "Built  ";
+    let _     := expect_text (assert_cli other  dir args 0 "") "Reused  ";
+    let _     := expect_text (assert_cli driver dir args 0 "") "Built  ";
+    let _     := save (under dir "seven.lyr") (literal "let main :=\n  | () -> 7\n");
+    let next  := "build\t--next\tseven.lyr\t--out\tseven";
+    let _     := expect_text (assert_cli driver dir next 0 "") "Built  ";
+    let _     := expect_text (assert_cli other  dir next 0 "") "Built  ";
+    let _     := expect_text (assert_cli driver dir next 0 "") "Reused  ";
+    unproved_copy driver other dir copy
+  )
+
+// The checker of the copy breaks and keeps its identity. So the copy fails if it asks,
+// and it has to ask about a module that only the first lyren has seen.
+let unproved_copy :=
+  | (driver other dir copy : u32) : u32 -> (
+    let kept    := "let {public} stays := opaque\n  | (x : nat) : x = x -> refl\n";
+    let _       := save (under dir "app/kept.lyr") (literal kept);
+    let head    := literal "let env.package.kept\n\nlet one :=\n";
+    let proof   := append head (literal "  | (x : nat) : x = x -> kept.stays x\n");
+    let _       := save (under dir "app/proof.lyr") proof;
+    let checker := under copy "specialize";
+    let _       := system_call "/bin/rm\t" checker;
+    let _       := save_mode checker (literal "#!/bin/sh\nexit 1\n") 448;
+    let args    := "check\t--dependent\tapp/proof.lyr";
+    let _       := assert_cli driver dir args 0 "";
+    let failed  := assert_cli other  dir args 1 "";
+    expect_text failed "The tool stopped early on app/kept.lyr."
   )
 
 let lint_cache :=
