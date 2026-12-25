@@ -36,7 +36,7 @@ place of the form, as `unsupported type@40`. The writer never guesses.
 | `≤`, `≥`, `∧`, `∨`, `¬` | Matches on `<`, `>` or the first operand |
 | A tuple without labels | A tuple |
 | A record, `new t` | A product with the same labels, `new t`. A field is read through a pattern. |
-| A sum | A sum with the same constructors |
+| A sum | A sum with the same constructors. A private one with a payload of several words is a `new` product of the number of the constructor and a place for each payload, up to 16 words, and its constructors are functions. |
 | `ref (array u8 n)`, `slice u8` | `bytes`. An array by itself is refused, since a `bytes` does not copy. |
 | `option t` | The tuple `(bool, t)`. The bool of `some x` is true, and that of `none` is false and stands before some value of `t` that nobody reads. |
 | `result t e` | The tuple `(bool, t, e)` in the same way, with true for `ok` |
@@ -54,8 +54,9 @@ A call in last position stays one, so C0 makes a loop of it.
 
 Tuples of S0 lie in the frame, and two modules agree on their types. A sum of S0 whose
 payload has several words takes memory for each value until the program ends. So a loop
-that makes a million `option (u32, u32)` runs in any memory, and one that makes as many
-values of a declared sum with such a payload may stop.
+that makes a million `option (u32, u32)` or as many values of such a private sum runs in
+any memory. One that makes as many of a public sum may stop, since S0 callers match on
+it, and so may one of a sum that holds itself, as a tree does.
 
 A public name keeps its spelling, and the module is refused if S0 cannot read it. Any
 other name changes when S0 would refuse or mistake it: when it hides another one, is a
@@ -100,8 +101,11 @@ Everything but `let {self}` and a plain `let` is public here.
 Every form that the table leaves out: numbers of 64 and 128 bits, floating point, texts,
 functions as values, type parameters, ranges, arrays by themselves, cells and stores,
 effects other than `diverge`, patterns on texts and `new t with`. S0 has the
-[limits](../bootstrap/c0/core/README.md) of C0, and a module that passes them is refused
-by C0 and not here: 62 words in the frame of a function and 48 levels of expressions.
+[limits](../bootstrap/c0/core/README.md) of C0: 62 words in the frame of a function and
+48 levels of expressions. Inputs of more words end the writer with `limit bindings` and
+46 locals in a row are the most before `limit nesting`, each at the name of the
+declaration. The locals of a function and the arguments of its calls count too, and
+where only these pass a limit C0 refuses the written text.
 
 ## Files
 
@@ -114,12 +118,14 @@ there and these.
 3. [imports.lyr](imports.lyr) writes names from other modules and imports.
 4. [types.lyr](types.lyr) writes types.
 5. [options.lyr](options.lyr) writes options, results and values that nobody reads.
-6. [expressions.lyr](expressions.lyr) writes expressions, operators and bindings.
-7. [calls.lyr](calls.lyr) writes calls and the forms of the prelude.
-8. [records.lyr](records.lyr) writes constructions and reads fields.
-9. [matches.lyr](matches.lyr) writes matches.
-10. [patterns.lyr](patterns.lyr) writes patterns, their tests and their names.
-11. [border.lyr](border.lyr) writes the checks of public functions.
-12. [main.lyr](main.lyr) writes the declarations and is the filter.
+6. [sums.lyr](sums.lyr) writes sums whose payloads need no memory.
+7. [expressions.lyr](expressions.lyr) writes expressions, operators and bindings.
+8. [calls.lyr](calls.lyr) writes calls and the forms of the prelude.
+9. [records.lyr](records.lyr) writes constructions and reads fields.
+10. [matches.lyr](matches.lyr) writes matches.
+11. [patterns.lyr](patterns.lyr) writes patterns, their tests and their names.
+12. [border.lyr](border.lyr) writes the checks of public functions.
+13. [limits.lyr](limits.lyr) looks for what C0 cannot read.
+14. [main.lyr](main.lyr) writes the declarations and is the filter.
 
 [Suite 67](../../tests/compiler/modules/README.md) runs written modules in S0.
