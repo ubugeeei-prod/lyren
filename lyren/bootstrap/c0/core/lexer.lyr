@@ -28,121 +28,122 @@ let {public} reject :=
 let ingest :=
   | (b : bytes) (i : u32) : u32 -> (
     let x := read 0;
-    match x = 4294967295 with
-      | true  -> i
-      | false -> match i < source_limit with
-        | false -> reject 1 i
-        | true  -> match x - 1 < 127 with
-          | false -> reject 2 i
-          | true  -> (
-            let stored := put (b, i, x);
-            ingest b (i + 1)
-          )
+    match x with
+      | _ when 126 < x - 1 -> match x with
+        | 4294967295              -> i
+        | _ when i < source_limit -> reject 2 i
+        | _                       -> reject 1 i
+      | _ when i < source_limit -> (
+        let _ := put (b, i, x);
+        ingest b (i + 1)
+      )
+      | _                       -> reject 1 i
   )
 
 let {public} letter : u32 -> u32 :=
-  | x -> match x - 97 < 26 with
-    | true  -> x - 96
-    | false -> match x - 48 < 10 with
-      | true  -> x - 21
-      | false -> match x = 95 with
-        | true  -> 0
-        | false -> 37
+  | x -> match x with
+    | _ when x - 97 < 26 -> x - 96
+    | _ when x - 48 < 10 -> x - 21
+    | 95                 -> 0
+    | _                  -> 37
 
-// Base 37 with a leading 1 is injective for words of at most five bytes.
+// Base 37 with a leading 1 is injective for words of at most five bytes. Those of
+// at most three stand first.
 let keyword : u32 -> u32 :=
   | h -> match h with
-    | 67286     -> 128
-    | 93786202  -> 129
+    | _ when h < 101306 -> match h with
+      | 37    -> 136
+      | 80541 -> 131
+      | 67286 -> 128
+      | 60441 -> 142
+      | 73354 -> 143
+      | _     -> 0
     | 3052249   -> 130
-    | 80541     -> 131
-    | 74386188  -> 132
     | 1996569   -> 133
     | 2912645   -> 134
-    | 80656712  -> 135
-    | 37        -> 136
-    | 71842940  -> 140
     | 2849856   -> 141
-    | 60441     -> 142
-    | 73354     -> 143
     | 2792801   -> 144
-    | 113374480 -> 145
     | 3050331   -> 147
-    | 105562343 -> 150
     | 2236348   -> 151
     | 2714129   -> 152
+    | 93786202  -> 129
+    | 74386188  -> 132
+    | 80656712  -> 135
+    | 71842940  -> 140
+    | 113374480 -> 145
+    | 105562343 -> 150
     | _         -> 0
 
 let same :=
-  | (b : bytes) (x y n : u32) : bool -> match n = 0 with
-    | true  -> true
-    | false -> match get (b, x) = get (b, y) with
+  | (b : bytes) (x y n : u32) : bool -> match n with
+    | 0 -> true
+    | _ when n < 4 -> match get (b, x) = get (b, y) with
       | false -> false
       | true  -> same b (x + 1) (y + 1) (n - 1)
+    | _ -> match word b x = word b y with
+      | false -> false
+      | true  -> same b (x + 4) (y + 4) (n - 4)
 
 let intern :=
   | (b : bytes) (start len hash step : u32) : u32 -> (
     let slot := symbol_rows + (hash + step) % symbol_slots * 24;
-    let n    := word b (slot + 4);
-    match n = 0 with
-      | true  -> (
-        let pos    := save b slot start;
-        let length := save b (slot + 4) len;
+    match word b (slot + 4) with
+      | 0 -> (
+        let _ := save b slot start;
+        let _ := save b (slot + 4) len;
         slot
       )
-      | false -> (
-        let hit := match n = len with
-          | true  -> same b start (word b slot) n
-          | false -> false
-        ;
-        match hit with
-          | true  -> slot
-          | false -> match step < last_probe with
-            | true  -> intern b start len hash (step + 1)
-            | false -> reject 3 start
-      )
+      | _ when is_name b slot start len -> slot
+      | _ when step < last_probe        -> intern b start len hash (step + 1)
+      | _                               -> reject 3 start
   )
+
+let is_name :=
+  | (b : bytes) (slot start len : u32) : bool -> match len with
+    | _ when len = word b (slot + 4) -> same b start (word b slot) len
+    | _                              -> false
 
 let {public} identifier :=
   | (b : bytes) (start i hash : u32) : u32 -> (
-    let v := letter (get (b, i));
-    match v = 37 with
-      | false -> identifier b start (i + 1) (hash * 37 + v)
-      | true  -> (
-        let len := i - start;
-        let key := match len < 6 with
-          | true  -> keyword hash
-          | false -> 0;
-        let id := match key = 0 with
-          | true  -> intern b start len hash 0
-          | false -> key;
-        let entry := match len = 4 with
-          | true  -> match hash = 2534366 with
-            | true  -> save b at_main id
-            | false -> 0
-          | false -> 0
-        ;
-        let stop := save b at_stop i;
+    let c := get (b, i);
+    match c with
+      | _ when c - 97 < 26 -> identifier b start (i + 1) (hash * 37 + c - 96)
+      | _ when c - 48 < 10 -> identifier b start (i + 1) (hash * 37 + c - 21)
+      | 95                 -> identifier b start (i + 1) (hash * 37)
+      | _ -> (
+        let _ := save b at_stop i;
+        name_row b start (i - start) hash
+      )
+  )
+
+let name_row :=
+  | (b : bytes) (start len hash : u32) : u32 -> (
+    let key := match len < 6 with
+      | true  -> keyword hash
+      | false -> 0;
+    match key with
+      | 0 -> (
+        let id    := intern b start len hash 0;
+        let entry := match hash with
+          | 2534366 when len = 4 -> save b at_main id
+          | _                    -> 0;
         id
       )
+      | _ -> key
   )
 
 let decimal :=
   | (b : bytes) (i acc : u32) : u32 -> (
     let digit := get (b, i) - 48;
-    match digit < 10 with
-      | false -> (
-        let end := save b at_stop i;
+    let next  := acc * 10 + digit;
+    match digit with
+      | _ when 9 < digit -> (
+        let _ := save b at_stop i;
         acc
       )
-      | true  -> match acc < 429496730 with
-        | false -> reject 4 i
-        | true  -> (
-          let next := acc * 10 + digit;
-          match next < digit with
-            | true  -> reject 4 i
-            | false -> decimal b (i + 1) next
-        )
+      | _ when 429496729 < acc -> reject 4 i
+      | _ when next < digit    -> reject 4 i
+      | _                      -> decimal b (i + 1) next
   )
 
 let comment :=
@@ -154,13 +155,23 @@ let comment :=
   )
 
 let skip :=
-  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
-    | 32 -> skip b (i + 1)
-    | 13 -> skip b (i + 1)
-    | 9  -> skip b (i + 1)
-    | 10 -> skip b (i + 1)
-    | 47 when get (b, i + 1) = 47 -> skip b (comment b (i + 2))
-    | _                           -> i
+  | (b : bytes) (i : u32) : u32 -> (
+    let x := get (b, i);
+    match x with
+      | 32            -> skip b (i + 1)
+      | _ when 47 < x -> i
+      | 10            -> skip b (margin b (i + 1))
+      | 13            -> skip b (i + 1)
+      | 9             -> skip b (i + 1)
+      | 47 when get (b, i + 1) = 47 -> skip b (comment b (i + 2))
+      | _                           -> i
+  )
+
+// Skip the spaces in front of a line, as long as four of them follow.
+let margin :=
+  | (b : bytes) (i : u32) : u32 -> match word b i with
+    | 538976288 -> margin b (i + 4)
+    | _         -> i
 
 // Use the identifier hash without interning path names or registering main.
 let pub_name :=
@@ -220,13 +231,11 @@ let binding_scope :=
 let hex_digit :=
   | (b : bytes) (i : u32) : u32 -> (
     let x := get (b, i);
-    match x - 48 < 10 with
-      | true -> x - 48
-    | false -> match x - 65 < 6 with
-      | true  -> x - 55
-      | false -> match x - 97 < 6 with
-        | true  -> x - 87
-        | false -> reject 7 i
+    match x with
+      | _ when x - 48 < 10 -> x - 48
+      | _ when x - 65 < 6  -> x - 55
+      | _ when x - 97 < 6  -> x - 87
+      | _                  -> reject 7 i
   )
 
 let escape_byte :=
@@ -240,25 +249,28 @@ let escape_byte :=
 
 let quoted :=
   | (b : bytes) (i dst : u32) : u32 -> (
-    let x     := get (b, i);
-    let valid := match x - 32 < 95 with
-      | true  -> 0
-      | false -> reject 7 i;
-    match x = 34 with
-    | true  -> (let end := save b at_stop (i + 1); dst)
-    | false -> match x = 92 with
-      | false -> (let out := put (b, dst, x); quoted b (i + 1) (dst + 1))
-      | true  -> (
-        let tag   := get (b, i + 1);
-        let hex   := tag = 120;
-        let value := match hex with
-          | true  -> hex_digit b (i + 2) * 16 + hex_digit b (i + 3)
-          | false -> escape_byte tag (i + 1);
-        let stored  := put (b, dst, value);
-        let advance := match hex with
-          | true  -> 4
-          | false -> 2;
-        quoted b (i + advance) (dst + 1)
+    let x := get (b, i);
+    match x with
+      | _ when 94 < x - 32 -> reject 7 i
+      | 34 -> (
+        let _ := save b at_stop (i + 1);
+        dst
+      )
+      | 92 -> (
+        let tag := get (b, i + 1);
+        match tag with
+          | 120 -> (
+            let _ := put (b, dst, hex_digit b (i + 2) * 16 + hex_digit b (i + 3));
+            quoted b (i + 4) (dst + 1)
+          )
+          | _   -> (
+            let _ := put (b, dst, escape_byte tag (i + 1));
+            quoted b (i + 2) (dst + 1)
+          )
+      )
+      | _  -> (
+        let _ := put (b, dst, x);
+        quoted b (i + 1) (dst + 1)
       )
   )
 
@@ -318,46 +330,23 @@ let lex :=
     let room := match p < token_last with
       | true  -> 0
       | false -> reject 5 i;
-    let printable := match get (b, i) = 0 with
-      | true  -> 0
-      | false -> match get (b, i) - 32 < 95 with
-        | true  -> 0
-        | false -> reject 2 i;
-    let x      := get (b, i);
-    let offset := save b (p + 8) i;
-    let kind   := match x with
-      | 34 -> (
-        let count := save b (p + 4) (quoted b (i + 1) i - i);
-        146
-      )
-      | _ when x - 48 < 10   -> (
-        let value := save b (p + 4) (decimal b i 0);
+    let _    := save b (p + 8) i;
+    let x    := get (b, i);
+    let kind := match x with
+      | _ when x - 97 < 26 -> identifier b i i 1
+      | _ when x - 48 < 10 -> (
+        let _ := save b (p + 4) (decimal b i 0);
         1
       )
-      | _ when letter x < 37 -> identifier b i i 1
-      | 35 -> reject 10 i
-      | _  -> (
-        let duo := x * 256 + get (b, i + 1);
-        let op  := match duo with
-          | 11582 -> 137
-          | 15677 -> reject 8 i
-          | 14909 -> 139
-          | 11822 -> 149
-          | 31806 -> 148
-          | _     -> x;
-        let length := match op < 128 with
-          | true  -> 1
-          | false -> 2;
-        let next := save b at_stop (i + length);
-        op
-      );
-    let done := save b p kind;
+      | 95 -> identifier b i i 1
+      | _  -> punctuation b p i x;
+    let _    := save b p kind;
     let next := match kind with
-      | _ when last_mark < kind -> inside
-      | 40  -> inside + 1
-      | 91  -> inside + 1
-      | 41  -> inside - 1
-      | 93  -> inside - 1
+      | _ when 128 < kind -> inside
+      | 40                -> inside + 1
+      | 41                -> inside - 1
+      | 91                -> inside + 1
+      | 93                -> inside - 1
       | 128 -> (
         let _ := binding_scope b (skip b (i + 3)) (inside + get (b, block_open));
         inside
@@ -368,6 +357,32 @@ let lex :=
       | 137 -> lex b (i + 2) (p + 12) next expects_body
       | 139 -> lex b (i + 2) (p + 12) next expects_body
       | _   -> lex b (word b at_stop) (p + 12) next expects_any
+  )
+
+// The token at i, whose byte x starts neither a word nor a number. Leave its
+// text in row p.
+let punctuation :=
+  | (b : bytes) (p i x : u32) : u32 -> match x with
+    | _ when x - 40 < 5 -> put_sign b i x
+    | 0                 -> put_sign b i x
+    | _ when 94 < x - 32 -> reject 2 i
+    | 34 -> (
+      let _ := save b (p + 4) (quoted b (i + 1) i - i);
+      146
+    )
+    | 35 -> reject 10 i
+    | _  -> match x * 256 + get (b, i + 1) with
+      | 11582 -> put_sign b i 137
+      | 15677 -> reject 8 i
+      | 14909 -> put_sign b i 139
+      | 11822 -> put_sign b i 149
+      | 31806 -> put_sign b i 148
+      | _     -> put_sign b i x
+
+let put_sign :=
+  | (b : bytes) (i op : u32) : u32 -> (
+    let _ := save b at_stop (i + 1 + op / 128);
+    op
   )
 
 // A sequence can stand on lines of its own, without parentheses and

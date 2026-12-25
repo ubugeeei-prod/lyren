@@ -37,6 +37,12 @@ binder() {
         "$n/process_entry.lyr" "${@:2}"
 }
 
+# The narrow layout of C0 has just enough room for the source of the binder, so
+# lines that hold nothing go.
+dense() {
+    sed '/^[[:space:]]*$/d'
+}
+
 # The program that shows the tasks of ./x. Its files are in one scope.
 display() {
     join "$n"/{process,{host,report,file,signal}_process}.lyr \
@@ -54,7 +60,7 @@ darwin_units() {
         sed '/^let main :/,$d' "$n/darwin_arm64.lyr"
         cat "$n/darwin_host.lyr"
     } > "$1/arm64.lyr"
-    binder layout > "$1/plain_bind.lyr"
+    binder layout | dense > "$1/plain_bind.lyr"
     join "${linker[@]}" > "$1/plain_link.lyr"
     # The packer binds every unit with the wide limits of C0 and links the
     # longest images.
@@ -239,7 +245,7 @@ darwin_lyre() {
 }
 
 linux_units() {
-    binder layout > "$w/bind.lyr"
+    binder layout | dense > "$w/bind.lyr"
     join "$n"/{linux_x64,lower_entry}.lyr > "$w/lower.lyr"
     join "$n"/{process_table,linux_{x64,code,records,segments,threads,files,process}}.lyr \
         > "$w/link.lyr"

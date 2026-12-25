@@ -175,24 +175,30 @@ let effects :=
     let base   := word b at_runtime_end;
     let starts := alloc 4;
     let _      := save starts 0 (word b (root + 16));
-    let _      := shake_clear b (pc b);
+    let _      := shake_clear b 0 (pc b);
     let queued := shake_roots b starts 1 base 0;
     let _      := shake_visit b base queued;
     live_effects b base computes
   )
 
-// After analysis, instruction i holds an opcode byte at instruction_rows + 5i. Read
-// is 18 and write is 19. Only put stores a byte that it has just loaded. C0's
-// reachability pass marks a live instruction at live_rows + i.
+// C0's reachability pass marks a function that stays at live_rows + i, where i is
+// its first instruction.
 let live_effects :=
   | (b : bytes) (i : u32) (found : effect) : effect -> match true with
     | _ when i = pc b -> found
-    | _ when get (b, live_rows + i) = 0 -> live_effects b (i + 1) found
-    | _ -> match opcode b i with
-      | 18 -> streams (word b (owning_function b symbol_rows i 0))
-      | 19 -> streams (word b (owning_function b symbol_rows i 0))
-      | 17 when opcode b (i - 1) = 16 -> live_effects b (i + 1) fills_buffers
-      | _                             -> live_effects b (i + 1) found
+    | _ when get (b, live_rows + i) = 0 -> live_effects b (function_end b i) found
+    | _                                 -> body_effects b i found
+
+// After analysis, instruction i holds an opcode byte at instruction_rows + 5i. Read
+// is 18 and write is 19, and a function ends in its only return, which is 15. Only
+// put stores a byte that it has just loaded.
+let body_effects :=
+  | (b : bytes) (i : u32) (found : effect) : effect -> match opcode b i with
+    | 15 -> live_effects b (i + 1) found
+    | 18 -> streams (word b (owning_function b symbol_rows i 0))
+    | 19 -> streams (word b (owning_function b symbol_rows i 0))
+    | 17 when opcode b (i - 1) = 16 -> body_effects b (i + 1) fills_buffers
+    | _                             -> body_effects b (i + 1) found
 
 let opcode :=
   | (b : bytes) (i : u32) : u32 -> get (b, instruction_rows + i * 5)
