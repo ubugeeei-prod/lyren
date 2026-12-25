@@ -98,6 +98,10 @@ operation, as the code of `log` is 12. [host.lyr](host.lyr) gives that word its 
 the ordinary rules compare it with the signature. A declaration is an ordinary
 function then: a program names it, passes it and calls it with a part of its inputs.
 
+If a handler has a clause for `take_file`, the call is a request that asks the handlers
+first, see [handlers.md](handlers.md#how-it-works). Without such a clause nothing looks
+for one.
+
 In a native program such a call is one of a function of
 [program_host.lyr](../generate/program_host.lyr) or
 [program_files.lyr](../generate/program_files.lyr), as `host_file`, see
@@ -108,7 +112,8 @@ test joins the functions of the same names in
 
 An effect word has one bit for all requests of a row, `effect_asks`, and names which
 ones they are, as it names the regions that a row writes to. So `io` and `clock` are
-two names of one bit, and `/ clock, e` leaves `io` for the letter. See
+two names of one bit, and `/ clock, e` leaves `io` for the letter. In the row of an
+input the letter then holds no `clock`, since a handler may answer it there. See
 [masks.lyr](masks.lyr) and [rows.lyr](rows.lyr).
 
 The text of `install_operations` gives the length of each name by one character

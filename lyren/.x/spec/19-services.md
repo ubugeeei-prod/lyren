@@ -84,8 +84,9 @@ function for each request:
 - A reader or a writer is a value that holds the function which moves its bytes, so
   its effects are those of that function. One over `read_input` has `io`, and one over
   a region of memory has none.
-- A handler may answer a request before the host does, as for any operation. A test
-  gives a program its input this way.
+- A handler may answer a request before the host does, as for any operation, see
+  [rule 10](28-computation.md#handlers-by-clauses). A test gives a program its input
+  this way.
 - A target that lacks a service refuses the program before code generation, at the
   operation that asks for it.
 

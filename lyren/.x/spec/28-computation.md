@@ -164,7 +164,8 @@ let put : s -> () / put s
 let stop : x -> a / stop x
 ```
 
-What stands in the row is an *entry*. `get u32` and `get string` are two entries, and
+What stands in the row is an *entry*, also `io` or another effect of the host. `get u32`
+and `get string` are two entries, and
 each call chooses the parameters that the entry leaves out. The module of the
 operation belongs to its identity. Every call adds its entry to the row of its caller,
 and a row of a function may name an entry like any other effect.
@@ -306,6 +307,35 @@ let main : () -> u32 :=
    then destroyed, the newest first, so a value that must be consumed cannot wait in
    it. An owner of the clause that the work does not name is destroyed before the rest
    goes on.
+10. A clause names an operation of any effect, also one that the host knows. The host
+    knows it by its name, so the clause answers the request of every module that
+    declares it. A handler takes an entry out of the row if it has a clause for each
+    operation of that entry. An operation of the program has an entry for itself. An
+    effect of the host has several, and the row does not tell which of them the
+    computation calls. So `io` goes only with a clause for each operation of `io`, and
+    else it stays. What no clause names goes on to the next handler and in the end to
+    the host.
+
+A test gives a program its input by rule 10. This handler answers the time, which is
+the only operation of `clock`, so nothing is left for the host:
+
+```lyren
+let take_time : () -> (u32, u32) / clock
+
+let ticking : u32 -> (() -> a / (clock, e)) -> a / e :=
+  | n (take_time () k) -> k (n + 1) (n, 0)
+  | _ x                -> x
+
+let main : () -> (u32, u32) :=
+  | () -> with (ticking 5) (
+    let (first, _)  := take_time ();
+    let (second, _) := take_time ();
+    (first, second)
+  )
+```
+
+`main` is `(5, 6)`. The scheduler answers `give_turn`, so no clause names it. A
+[foreign function](35-abi.md#foreign-functions) asks nobody, so no handler answers it.
 
 A sum that counts the requests shows rule 9. Here `main` is `3 + 1 + 1`, and with
 `k n * 10 + n` in the place of `k n + 1` it is `(3 * 10 + 2) * 10 + 1`:

@@ -2,7 +2,8 @@
 // both into calls of words, see lyren/elaborate/handlers.lyr and operations.lyr:
 //
 //   ANSWERS (c ()) s f g    runs c () and answers its requests with f and g
-//   REQUEST x               asks for the operation whose name hangs below the word
+//   REQUEST x               asks for the operation whose name hangs below the word. If
+//                           it is one of the host and no handler answers, the host does
 //   LOST x                  the same for an operation that never comes back
 //
 // Three records that stand in a row keep what a handler needs while c () runs. The
@@ -205,8 +206,15 @@ let function_of :=
     | 0 -> 0
     | _ when word_code b own = word_lost ->
       function_of b v name (next_sibling b own) made
-    | _ when same_global b name own -> value_first v made
+    | _ when same_operation b name own   -> value_first v made
     | _ -> function_of b v name (next_sibling b own) (value_second v made)
+
+// The code of an operation of the host says which one it is, in whatever module its
+// declaration stands.
+let same_operation :=
+  | (b : bytes) (name own : u32) : bool -> match known_operation b name with
+    | true  -> node_fact b own = node_fact b name
+    | false -> same_global b name own
 
 // The nearest handler from frame on that answers such an operation, and its number.
 let find_lost :=
@@ -272,15 +280,23 @@ let cut_chain :=
 // The function takes the inputs of the handler and then those of the request.
 let request_answer :=
   | (b v : bytes) (word at : u32) : u32 -> (
+    let name  := first_child b word;
+    let input := next_sibling b word;
+    let (frame, answering) := find_function b v name (load_word v run_handlers);
+    match frame with
+      | 0 when known_operation b name -> ask_host b v name input at
+      | 0 -> lacking v lacking_call at
+      | _ -> answer_request b v input frame answering at
+  )
+
+let answer_request :=
+  | (b v : bytes) (input frame answering at : u32) : u32 -> (
     let base  := run_binding_count v;
-    let _     := component_values b v (next_sibling b word);
+    let _     := component_values b v input;
     let given := taken_inputs v base at;
-    let (frame, answering) := find_function b v (first_child b word)
-      (load_word v run_handlers);
-    let held := value_first v (frame + 16);
+    let held  := value_first v (frame + 16);
     match true with
       | _ when run_halted v -> 0
-      | _ when frame = 0    -> lacking v lacking_call at
       | _ -> (
         let all    := inputs_before v held given;
         let _      := store_word v (frame + 20) 0;
