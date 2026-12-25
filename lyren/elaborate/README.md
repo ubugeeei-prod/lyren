@@ -25,6 +25,7 @@ parser sources `arena.lyr`, `tokens.lyr`, `reorder.lyr`, `lexer.lyr`, `names.lyr
 [bodies.lyr](bodies.lyr), [handlers.lyr](handlers.lyr),
 [misplaced.lyr](misplaced.lyr), [rests.lyr](rests.lyr) and [afters.lyr](afters.lyr),
 which make calls of the [handlers of a unit](handlers.md),
+[leaves.lyr](leaves.lyr) for what every reader asks of names and numbers,
 and [parse.lyr](parse.lyr).
 The checker comes in two units, since one does not fit the wide
 compiler's limits with room for more rules. The first checks scopes,
@@ -42,7 +43,7 @@ start with `lyren/syntax/arena.lyr`, [tree.lyr](tree.lyr) and the first six of t
 2. [words.lyr](words.lyr) names the codes of the prelude words and compares
    names. The [reference evaluator](../interpret/) shares it. The words
    are spelled once, as the table `install_prelude` of
-   [parse.lyr](parse.lyr), so a new prelude word is one more entry, and its
+   [leaves.lyr](leaves.lyr), so a new prelude word is one more entry, and its
    code is its place in the table.
    [members.lyr](members.lyr) reads the operations with a dot, as `str.len`.
 3. [print.lyr](print.lyr) writes text, decimals and words. The evaluator

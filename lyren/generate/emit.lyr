@@ -9,8 +9,8 @@ let emit_byte :=
     let used := load_word g 12;
     let laid := load_word g (generate_part_base + 12);
     match true with
-      | _ when generation_quiet g                  -> 0
-      | _ when generation_failed g                 -> 0
+      | _ when generation_quiet g  -> 0
+      | _ when generation_failed g -> 0
       | _ when used + laid = generate_output_limit -> exceeded g exceeded_output 0
       | _ -> (
         let _ := put (g, generate_output_base + used, c);
@@ -19,15 +19,45 @@ let emit_byte :=
   )
 
 let emit_from :=
-  | (g text : bytes) (i : u32) : u32 -> match i < size text with
+  | (g text : bytes) (i stop : u32) : u32 -> match i < stop with
     | false -> 0
     | true  -> (
       let _ := emit_byte g (get (text, i));
-      emit_from g text (i + 1)
+      emit_from g text (i + 1) stop
     )
 
+// All bytes of a text at once if there is room for them. Else each one asks, so the
+// output ends where it is full.
 let emit_text :=
-  | (g text : bytes) : u32 -> emit_from g text 0
+  | (g text : bytes) : u32 -> emit_all g text 0 (size text)
+
+let emit_all :=
+  | (g from : bytes) (start stop : u32) : u32 -> (
+    let used := load_word g 12;
+    let laid := load_word g (generate_part_base + 12);
+    let end  := used + stop - start;
+    match true with
+      | _ when opposite (start < stop)            -> 0
+      | _ when generation_quiet g                 -> 0
+      | _ when generation_failed g                -> 0
+      | _ when generate_output_limit < end + laid -> emit_from g from start stop
+      | _ -> (
+        let _ := store_word g 12 end;
+        copy_text g from start stop (generate_output_base + used)
+      )
+  )
+
+let copy_text :=
+  | (g from : bytes) (i stop to : u32) : u32 -> match true with
+    | _ when i + 3 < stop -> (
+      let _ := store_word g to (load_word from i);
+      copy_text g from (i + 4) stop (to + 4)
+    )
+    | _ when i < stop     -> (
+      let _ := put (g, to, get (from, i));
+      copy_text g from (i + 1) stop (to + 1)
+    )
+    | _                   -> 0
 
 let output_size :=
   | (g : bytes) : u32 -> load_word g 12
@@ -57,12 +87,8 @@ let emit_decimal :=
   )
 
 let emit_source :=
-  | (g b : bytes) (i stop : u32) : u32 -> match i < stop with
-    | false -> 0
-    | true  -> (
-      let _ := emit_byte g (source_byte b i);
-      emit_source g b (i + 1) stop
-    )
+  | (g b : bytes) (i stop : u32) : u32 ->
+    emit_all g b (syntax_source_base + i) (syntax_source_base + stop)
 
 let emit_spelling :=
   | (g b : bytes) (node : u32) : u32 ->
@@ -106,11 +132,11 @@ let s0_letters :=
     )
 
 let emit_spaces :=
-  | (g : bytes) (count : u32) : u32 -> match count with
-    | 0 -> 0
-    | _ -> (
-      let _ := emit_byte g 32;
-      emit_spaces g (count - 1)
+  | (g : bytes) (count : u32) : u32 -> match count < 17 with
+    | true  -> emit_all g "                " 0 count
+    | false -> (
+      let _ := emit_all g "                " 0 16;
+      emit_spaces g (count - 16)
     )
 
 // Statements of a function body start four spaces in, and every group the

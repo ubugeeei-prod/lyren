@@ -130,6 +130,29 @@ Each row is the median of three runs again.
 | One filter changed | 0.6 | 0.8 + 0.3 |
 | Nothing changed | 0.2 | 0.2 + 0.05 |
 
+## Commands for the full dialect · 2026-12-25
+
+The same machine as above. A unit of seven files and 43 KB goes through every filter in
+turn. Each row is the middle one of three medians of 50 runs, and the revisions took
+turns. The first revision is from before this work, and the last row starts at the
+first commit of [leaves.lyr](../../lyren/elaborate/leaves.lyr).
+
+| Revision | `lyren check` (ms) | `lyren exec` (ms) |
+| --- | ---: | ---: |
+| `b5a15f33f` | 44.8 | 67.9 |
+| `326a01cdd` | 18.4 | 30.9 |
+| Names from a table, images by words, literals off the flags | 16.4 | 26.3 |
+
+These are the instructions of the filters on that unit, in millions:
+
+| Filter | `326a01cdd` | With the [lowerer](../../coda/arch/x64/README.md) of the last row | The last row |
+| --- | ---: | ---: | ---: |
+| `lsp_parse` | 29.4 | 28.4 | 19.2 |
+| `next_groups` | 12.9 | 11.7 | 10.0 |
+| `lsp_check` | 31.5 | 30.1 | 28.3 |
+| `lsp_settle` | 7.1 | 5.7 | 4.3 |
+| `next_collect` | 8.8 | 7.6 | 6.3 |
+
 ## Linux measurements · 2026-12-21
 
 Blacksmith Linux x86-64, four vCPUs. Each column links to a separate

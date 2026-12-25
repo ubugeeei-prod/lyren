@@ -12,12 +12,16 @@ let write_image_word :=
   )
 
 let write_arena_bytes :=
-  | (b : bytes) (i stop : u32) : u32 -> match i < stop with
-    | false -> 0
-    | true  -> (
+  | (b : bytes) (i stop : u32) : u32 -> match true with
+    | _ when i + 3 < stop -> (
+      let _ := load_word b i |> write_image_word;
+      write_arena_bytes b (i + 4) stop
+    )
+    | _ when i < stop     -> (
       let _ := write (get (b, i));
       write_arena_bytes b (i + 1) stop
     )
+    | _                   -> 0
 
 // The parser's own codes of its first thirty-five kinds, up to the hole,
 // which tree.lyr checks.
@@ -59,122 +63,6 @@ let write_kinds :=
     let _ := write tree_spread;
     write tree_hole
   )
-
-// Facts about leaves, which every reader of an image needs and no parse
-// does: see node_fact in lyren/syntax/arena.lyr. Once the parse has ended
-// the token rows are free, so the prelude words use them.
-
-// Source offset of the prelude words, where the token rows start.
-let prelude_offset := 65536
-
-// Copy words to the source offset from and return the offset after them.
-let install_words :=
-  | (b words : bytes) (from i : u32) : u32 -> match i < size words with
-    | false -> from + i
-    | true  -> (
-      let _ := put (b, syntax_source_base + from + i, get (words, i));
-      install_words b words from (i + 1)
-    )
-
-// The prelude words in the order of their codes, each after the byte 48
-// plus its length, a digit, : for ten, ; for eleven or < for twelve, up to
-// a zero byte, since token rows follow the table. No name spells the space, code 90.
-let install_prelude :=
-  | (b : bytes) : u32 -> (
-    let values       := "4some4none4true5false4bool3u326string6option3ref3mut3new";
-    let effect_words := "3log5state5async4fail7diverge6random2u86effect6future5await";
-    let rest         := install_words b values prelude_offset 0;
-    let last         := install_words b effect_words rest 0;
-    let library      := "4cell3set3env3std7default3str3u645bytes3nat5array4type";
-    let more         := install_words b library last 0;
-    let forms        := "2i83i163u163i323i644i1284u1287attempt5alloc6layout6packed";
-    let formed       := install_words b forms more 0;
-    let stored       := install_words b "5slice3box6vector8provider5arena" formed 0;
-    let raw_words    := "3ptr6unsafe4read5write8from_ref8from_mut7ptr_mut";
-    let pointed      := install_words b raw_words stored 0;
-    let numeric      := install_words b "3fin5float3f323f64" pointed 0;
-    let sum_words    := "7checked;overflowing:saturating3add5level5usage";
-    let sums         := install_words b sum_words numeric 0;
-    let decided      := install_words b ";decide_bool6decide"  sums    0;
-    let results      := install_words b "6result2ok3err5never" decided 0;
-    let later_words  := "3int4uint8rational4join4race4ieee4bits5scope4fork6atomic";
-    let later        := install_words b later_words results 0;
-    let shaped       := install_words b "4simd<select_lanes4unit" later 0;
-    let failures     := "3oom<zero_divisor6bounds=invalid_shift<out_of_range";
-    install_words b "1 7foreign" (install_words b failures shaped 0) 0
-  )
-
-let spelled_alike :=
-  | (b : bytes) (left right length i : u32) : bool -> match i = length with
-    | true  -> true
-    | false -> match source_byte b (left + i) = source_byte b (right + i) with
-      | true  -> spelled_alike b left right length (i + 1)
-      | false -> false
-
-// The code of the prelude word spelled by the length source bytes from
-// start, comparing from the word whose length digit is at offset at and
-// whose code is code, or zero after the last word.
-let find_word :=
-  | (b : bytes) (start length at code : u32) : u32 -> (
-    let digit := source_byte b at;
-    match digit with
-      | 0 -> 0
-      | _ -> (
-        let spelled := digit - 48;
-        let found   := match spelled = length with
-          | true  -> spelled_alike b start (at + 1) length 0
-          | false -> false;
-        match found with
-          | true  -> code
-          | false -> find_word b start length (at + 1 + spelled) (code + 1)
-      )
-  )
-
-// The code of what numeral_size found of a number, see number_size in
-// nodes.lyr.
-let size_code :=
-  | (found bits : u32) : u32 -> match true with
-    | _ when found = numeral_fractional -> 65535
-    | _ when 0 < found    -> 65534
-    | _ when bits < 65534 -> bits
-    | _                   -> 65534
-
-// Write the fact of a node, working in the integer x. The kinds are the
-// parser's: 1 name, 2 number and 27 prefix. A prefix comes after its
-// operand, so its number is the last one read. single is that number when
-// its highest bit is its only one, or zero, and so is the result.
-let write_fact :=
-  | (b x : bytes) (node single : u32) : u32 -> (
-    let start := node_start b node;
-    let end   := node_end   b node;
-    match node_kind b node with
-      | 1 -> (
-        let code := find_word b start (end - start) prelude_offset 1;
-        let _    := put (b, node + 3, code);
-        single
-      )
-      | 2 -> (
-        let (found, bits, alone) := numeral_size b x start end;
-        let code := size_code found bits;
-        let _    := put (b, node + 1, code / 256);
-        let _    := put (b, node + 3, code % 256);
-        match alone with
-          | true  -> node
-          | false -> 0
-      )
-      | 27 when 0 < single -> (
-        let _ := match first_child b node = single with
-          | true  -> put (b, node + 3, 1)
-          | false -> 0;
-        single
-      )
-      | _                  -> single
-  )
-
-let write_facts :=
-  | (b x : bytes) (node last single : u32) : u32 -> match node < last with
-    | false -> 0
-    | true  -> write_facts b x (node + 20) last (write_fact b x node single)
 
 // An operator in parentheses, as (_ + _), names the operation with both
 // inputs still open, by chapter 02, so its group becomes the clause that a
@@ -599,6 +487,8 @@ let write_image :=
     let parsed := load_word b 20;
     let end    := install_prelude b;
     let _      := put (b, syntax_source_base + end, 0);
+    let _      := clear_places b 0;
+    let _      := place_words b prelude_offset 1;
     let _      := install_operations b (end + 1);
     let _      := write_facts b (numeral_buffer 0) syntax_node_base parsed 0;
     let _      := link_unit b root;
