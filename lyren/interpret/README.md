@@ -76,7 +76,8 @@ join these files in this order.
     operators, with whole numbers of any size. [fused.lyr](fused.lyr) runs
     `fma` for every format in the same way.
 21. [lanes.lyr](lanes.lyr) runs [vectors and masks](operators.md#lanes).
-22. [arrays.lyr](arrays.lyr) makes arrays and reads their elements.
+22. [arrays.lyr](arrays.lyr) makes arrays and reads their elements, and
+    [array_copies.lyr](array_copies.lyr) copies them.
 23. [slices.lyr](slices.lyr) makes the slices `xs[a..b]` and runs `slice.get`.
 24. [locals.lyr](locals.lyr) runs sequences, binds their locals and drops
     them when they end. An application runs there too, since the input
@@ -230,8 +231,15 @@ The array of `stack.array u8 16` starts with a length and no records. The first
 read or write of an element adds a record with its index, which starts as the
 default of the type and which a read of the array or of a slice of it finds, so
 4,096 elements cost only those reached. A read or a write passes the records of the
-elements that were reached later, and each is a step. Moving the array ends the run
-as unsupported.
+elements that were reached later, and each is a step.
+
+An array copies if its elements do ([chapter 21](../.x/spec/21-resources.md#copying)).
+Only a place that `let xs := mut e;` made or that a `mut` input lends is ever written. So
+a use of such a place by value copies, and so do the binding of `mut e` and a new array
+for a `mut` input. Any other use shares the records, which nobody can tell. Each element
+of a copy is a step. [array_copies.lyr](array_copies.lyr) makes the copies.
+Once a `mut` input took a loan, a copy has records of its own in the elements too, see
+`copied_element`.
 
 A slice `xs[a..b]` is a loan of an array value that shares the records of
 `xs` from `a` up to `b`, so making one copies no element, and `mut` changes

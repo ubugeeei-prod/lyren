@@ -29,9 +29,10 @@ computes and compares around it: `xs[n]` after `when n < 4`, `xs[i & 3]`,
 end, as in the arm for `false` of `match n < 4`, the index is a type error. Without a
 proof either way the program checks the index and fails with `bounds`, where the [row of
 effects](effects.md#checks) lets it. Indexing a text is a type error, by
-[chapter 14](../.x/spec/14-data.md#text-representations). No chapter says
-whether an array copies, so a second use by value is unsupported, as it is for
-a sum. [Chapter 10](../.x/spec/10-elaboration.md#application) lends the
+[chapter 14](../.x/spec/14-data.md#text-representations). An array copies if its elements
+do ([chapter 21](../.x/spec/21-resources.md#copying)). A second use of an option, a tuple
+or a record that holds an array is unsupported.
+[Chapter 10](../.x/spec/10-elaboration.md#application) lends the
 elements of an array where a loan of a slice of them belongs. That view is
 missing, so such an argument is unsupported, while shared access to an array
 where a `mut (slice t)` belongs, or a slice of another element type, is a type

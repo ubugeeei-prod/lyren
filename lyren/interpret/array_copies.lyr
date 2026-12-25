@@ -1,0 +1,114 @@
+// Copies of arrays. By chapter 21 an array copies if its elements do. A write replaces
+// what the record of an element holds, so a copy that somebody could tell from the
+// first array has records of its own. Only a place that let xs := mut e; makes, or
+// what a mut input takes, is ever written. So a use of such a place copies, and so do
+// the binding of one and a new value for such an input. Any other use shares.
+
+// The byte after the next one of the kind says that a value is a part of an array.
+let part_mark := 65536
+
+let whole_array :=
+  | (v : bytes) (value : u32) : bool -> match value_kind v value = value_array with
+    | true  -> get (v, value + 2) = 0
+    | false -> false
+
+// Bind what mut e gives. Byte 9 of the row is 2 for an array.
+let name_local_array :=
+  | (v : bytes) (name value at : u32) : u32 -> match whole_array v value with
+    | false -> name_local v name value at
+    | true  -> (
+      let index := bind_value v name (copied_array v value at) held_owner at;
+      let _     := match run_halted v with
+        | true  -> 0
+        | false -> put (v, run_binding_row index + 9, 2);
+      shared_value shared_unit
+    )
+
+let changes_array :=
+  | (v : bytes) (index : u32) : bool -> get (v, run_binding_row index + 9) = 2
+
+// A capture, 16, of such a place has 1 in the same byte.
+let changing_capture := 65552
+
+let capture_kind :=
+  | (v : bytes) (index : u32) : u32 -> match changes_array v index with
+    | true  -> changing_capture
+    | false -> value_capture
+
+let captures_array :=
+  | (v : bytes) (capture : u32) : bool -> get (v, capture + 2) = 1
+
+// Once a mut input took a loan, taken_apart copies the array.
+let use_array :=
+  | (v : bytes) (value how at : u32) : u32 -> match true with
+    | _ when opposite (how = take_consume) -> value
+    | _ when run_marked v mark_lent        -> value
+    | _                                    -> copied_array v value at
+
+// Whether a mut input takes an array that no place holds.
+let lends_new_array :=
+  | (b v : bytes) (pattern value state : u32) : bool -> match true with
+    | _ when opposite (state = held_lent)   -> false
+    | _ when opposite (whole_array v value) -> false
+    | _ -> input_permission b pattern = reads_writes
+
+// A loan of an element names what its record holds, so a copy may not share that.
+let copied_element :=
+  | (v : bytes) (row at : u32) : u32 -> match run_marked v mark_lent with
+    | true  -> copied_whole v (value_first v row) at
+    | false -> value_first v row
+
+let copied_array :=
+  | (v : bytes) (array at : u32) : u32 -> (
+    let count := value_second v array;
+    let _     := take_steps v count;
+    match true with
+      | _ when run_halted v -> 0
+      | _ when stored_array v array -> (
+        let storage := value_third v array;
+        let rows    := copied_rows v (value_first v storage) 0 at;
+        let made    := new_value v value_element rows (value_second v storage) 0 at;
+        new_value v stored_kind (value_first v array) count made at
+      )
+      | _ -> (
+        let rows := load_word v 12;
+        let _    := copied_elements v (value_first v array) count at;
+        let copy := new_value v value_array rows count (value_third v array) at;
+        let _    := match run_halted v with
+          | true  -> 0
+          | false -> claim_elements v copy rows count at;
+        copy
+      )
+  )
+
+// The records of the elements that the storage of an array has reached, in any order.
+let copied_rows :=
+  | (v : bytes) (row made at : u32) : u32 -> match row with
+    | 0 -> made
+    | _ when run_halted v -> 0
+    | _ -> (
+      let held := copied_element v row at;
+      let copy := new_value v value_element held (value_second v row) made at;
+      copied_rows v (value_third v row) copy at
+    )
+
+let copied_elements :=
+  | (v : bytes) (row count at : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ when run_halted v -> 0
+    | _ -> (
+      let _ := new_value v value_element (value_first v row) 0 0 at;
+      copied_elements v (row + 16) (count - 1) at
+    )
+
+// The record of an element names its array, see store_element. The records stand one
+// after another, so what they hold is copied once all of them are made.
+let claim_elements :=
+  | (v : bytes) (array row count at : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ when run_halted v -> 0
+    | _ -> (
+      let held := copied_element v row at;
+      let _    := store_element v array row held;
+      claim_elements v array (row + 16) (count - 1) at
+    )
