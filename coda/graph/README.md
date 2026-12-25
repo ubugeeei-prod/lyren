@@ -555,6 +555,8 @@ run needs more frames. The pass also takes the bodies as they were before it. Al
 calls together may bring three quarters of the [work](#refusals) of the module. If those
 of one function would bring more than is left, all of its calls stay.
 
+A large module gets a [budget](embed.md) for the pass, so that those behind it still fit.
+
 In a program of C0 the pass does more behind `given` and the passes after it, when the
 functions are smaller. Early on it makes the code larger and the program slower.
 
