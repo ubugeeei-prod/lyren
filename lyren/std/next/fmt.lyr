@@ -1,0 +1,103 @@
+// env.std.fmt: numbers and columns as texts.
+//
+// A hole as in "${n}" already writes a number of any type in decimal. The functions
+// here give such a text another form. The text comes last, so they follow one another:
+// "${n}" |> fmt.grouped "," |> fmt.right 12. Only based starts from a number.
+//
+// Each function builds a new text and changes none. A width counts characters.
+// A text that is wider than that stays whole, since half a number would be a wrong one.
+// The number of digits behind the point of a float is not here.
+let env.std.num.(base, radix)
+let env.std.text
+let env.std.text.ascii
+let env.std.text.utf8
+
+// The digits of a number in a base, without a prefix and with small letters. 0 has one
+// digit.
+let {public} based : base -> u64 -> string :=
+  | base n -> digits 64 (radix base) n ""
+
+// The text with a gap before each three digits, counted from the end of its first run
+// of digits. So a sign in front stays there, and so does what stands behind a point. A
+// text without a digit stays as it is.
+let {public} grouped : str -> string -> string :=
+  | gap text -> match ascii.span before_digits (string.view text) with
+    | (front, rest) -> match ascii.span digits_only rest with
+      | (run, back) -> "${front}${groups gap run}${back}"
+
+// The text with + in front, unless it has a sign already.
+let {public} signed : string -> string :=
+  | text -> match sign_size (string.view text) with
+    | 0 -> "+${text}"
+    | _ -> text
+
+// The text with so many zeros behind its sign that it takes width characters.
+let {public} zeros : u32 -> string -> string :=
+  | width text -> match utf8.cut (sign_size (string.view text)) (string.view text) with
+    | (sign, size) -> "${sign}${missing width "0" (string.view text)}${size}"
+
+// The text behind so many blanks that it takes width characters.
+let {public} right : u32 -> string -> string :=
+  | width text -> "${missing width " " (string.view text)}${text}"
+
+// The text with so many blanks behind it that it takes width characters.
+let {public} left : u32 -> string -> string :=
+  | width text -> "${text}${missing width " " (string.view text)}"
+
+// left counts the digits that may still come. No number has more than 64.
+let digits : u32 -> u64 -> u64 -> string -> string :=
+  | 0 _ _ made -> made
+  | left radix n made -> match last radix n with
+    | (more, d) when 0 < more -> digits (left - 1) radix more "${digit d}${made}"
+    | (_, d) -> "${digit d}${made}"
+
+// The number without its last digit, and that digit. No base has the radix 0.
+let last : u64 -> u64 -> (u64, u64) :=
+  | 0 n     -> (0, n)
+  | radix n -> (div n radix, mod n radix)
+
+let digit : u64 -> str :=
+  | d -> (
+    let at := u32 (d & 15);
+    match str.slice at (at + 1) "0123456789abcdef" with
+      | ok one -> one
+      | err _  -> ""
+  )
+
+// How many characters the sign in front of a number takes.
+let sign_size : str -> u32 :=
+  | text -> match str.get 0 text with
+    | some 45 -> 1
+    | some 43 -> 1
+    | _       -> 0
+
+let before_digits : ascii.class -> bool :=
+  | ascii.digit -> false
+  | _           -> true
+
+let digits_only : ascii.class -> bool :=
+  | ascii.digit -> true
+  | _           -> false
+
+// The first group has one to three digits, and each other one has three.
+let groups : str -> str -> string :=
+  | gap run -> match str.len run with
+    | 0 -> ""
+    | n -> (
+      let others := div (n - 1) 3;
+      match utf8.within (n - 3 * others) run with
+        | (first, rest) -> threes others gap rest "${first}"
+    )
+
+let threes : u32 -> str -> str -> string -> string :=
+  | 0 _ _ made -> made
+  | n gap rest made -> match utf8.within 3 rest with
+    | (three, more) -> threes (n - 1) gap more "${made}${gap}${three}"
+
+// What a text lacks to width characters, made of one that takes one of them.
+let missing : u32 -> str -> str -> string :=
+  | width fill text -> match utf8.count text with
+    | n when n < width -> text.repeat (width - n) fill
+    | _                -> ""
+
+let env.module := env.std.fmt
