@@ -337,6 +337,7 @@ let conformance_checks :=
         let answer  := conformance_answer tools known image checked;
         let solved  := append image answer;
         let ran     := conformance_run tools evaluate (recorded solved record) checked;
+        let _       := conformance_written tools check image ran;
         let staged  := conformance_staged evaluate image solved grouped checked;
         let native  := conformance_native tools generate staged answer checked record;
         let lines   := cat (cat seen grouped checked) ran native;
@@ -365,6 +366,114 @@ let recorded :=
   | (solved record : u32) : u32 -> match length record with
     | 0 -> solved
     | _ -> cat solved (literal "H") record
+
+// A program whose value the evaluator printed, as next_module writes it for S0 and
+// C0 compiles it. The program prints a number or a bool like the evaluator, and any
+// other value and what the writer refuses count nothing. case-written holds a byte for
+// each program that agreed.
+let conformance_written :=
+  | (tools check image ran : u32) : u32 -> (
+    let value  := behind_last (buffer ran) " value " 0 0;
+    let marked := match value with
+      | 0 -> literal "LTC1"
+      | _ -> run_filter check (append (literal "M") image);
+    match is (slice marked 0 4) "LTM1" with
+      | false -> 0
+      | true  -> (
+        let writer       := under tools "case-module";
+        let (code, text) := conformance_output writer (append marked image);
+        let _    := ensure (0 < length text) "next_module gave no verdict.\n";
+        let line := slice ran value (length ran);
+        match code with
+          | 0 -> written_checked tools text line
+          | _ -> 0
+      )
+  )
+
+let written_checked :=
+  | (tools text line : u32) : u32 -> (
+    let place := main_place (buffer text) 0;
+    let show  := match type_of_main (buffer text) place with
+      | main_other  -> ""
+      | main_truth  -> "shown_truth"
+      | main_number -> match get (buffer line, 0) with
+        | 45 -> "shown_negative"
+        | _  -> "shown_number";
+    match size show with
+      | 0 -> 0
+      | _ -> written_agrees tools (written_program text place show) line
+  )
+
+// The offset behind the last place where the words stand in a text, or zero.
+let behind_last :=
+  | (text words : bytes) (i found : u32) : u32 -> match get (text, i) with
+    | 0 -> found
+    | _ -> match begins text words i 0 with
+      | 0 -> behind_last text words (i + 1) found
+      | _ -> behind_last text words (i + 1) (i + size words)
+
+// Where the name of the written main stands, or the end of the text.
+let main_place :=
+  | (text : bytes) (i : u32) : u32 -> match get (text, i) with
+    | 0 -> i
+    | _ -> match begins text "\nlet main :=\n  | () : " i 0 with
+      | 0 -> main_place text (i + 1)
+      | _ -> i + 5
+
+// What main gives, if it is one of the values that shown.lyr prints. The names that a
+// text imports are only in the texts of other modules.
+let main_type := (
+  | main_other
+  | main_number
+  | main_truth
+)
+
+let type_of_main :=
+  | (text : bytes) (place : u32) : main_type -> (
+    let behind := place + size "main :=\n  | () : ";
+    match get (text, place) with
+      | 0 -> main_other
+      | _ when begins text "let env." (line_end text 0 + 2) 0 = 1 -> main_other
+      | _ when begins text "u32 -> "  behind 0 = 1 -> main_number
+      | _ when begins text "bool -> " behind 0 = 1 -> main_truth
+      | _ -> main_other
+  )
+
+// The text as a closed module with a public main, and a program that prints its value.
+let written_program :=
+  | (text place : u32) (show : bytes) : u32 -> (
+    let module := cat (slice text 0 place) (literal "{public} ")
+      (slice text place (length text));
+    let header := "\nlet env.module := env.case.written\n\nlet env.case.written\n\n";
+    let shown  := file (literal "tests/compiler/modules/shown.lyr");
+    let entry  := cat (literal "let main :=\n  | (_ : u32) -> ") (literal show)
+      (literal " (written.main ())\n");
+    cat module (literal header) (append shown entry)
+  )
+
+// C0 may refuse a frame of too many words or an expression that is too deep.
+let written_agrees :=
+  | (tools text line : u32) : u32 -> (
+    let (built, image) := conformance_output (under tools "c0") text;
+    let seen := match built with
+      | 0 -> conformance_executed tools image (literal "")
+      | _ -> compile_line built image;
+    let start := slice seen 0 (match length seen < 11 with
+      | true  -> 0
+      | false -> 11
+    );
+    match true with
+      | _ when same seen line           -> (
+        let counts := under tools "case-written";
+        save counts (append (file counts) (literal "1"))
+      )
+      | _ when is start "compile E16" -> 0
+      | _ when is start "compile E20" -> 0
+      | _                               -> (
+        let _ := out (cat text (literal "written: ") (append seen line));
+        ensure false "next_module and the evaluator differ on a program.\n"
+      )
+  )
 
 // Pair every case of a shard from case that the dependent checker observes
 // with its reply to request X, which checks in the dependent grammar, one
@@ -439,6 +548,7 @@ let conformance_filters :=
     let _         := conformance_filter tools "case-observer"  "interpret/observe";
     let _         := conformance_filter tools "case-collect"   "generate/collect";
     let _         := conformance_filter tools "case-generator" "generate/generate";
+    let _         := conformance_filter tools "case-module"    "modules/module";
     let _         := assemble_wide tools "case-dependent" (executable_unit 0);
     let parse     := under tools "case-parse";
     let groups    := under tools "case-groups";
@@ -498,7 +608,12 @@ let conformance_suite :=
     let shards  := (list, buffer list);
     let _       := check_order (buffer list) 0;
     let start   := literal "U";
+    let counts  := under tools "case-written";
+    let _       := save counts (literal "");
     let lists   := conformance_shards tools cases checkers replay shards 0 start;
+    let agreed  := length (file counts);
+    let _       := ensure (200 < agreed) "next_module writes fewer programs.\n";
+    let _       := out (cat (literal "written: ") (digits agreed) (lf 0));
     let unique  := run_filter cases lists;
     let _       := out unique;
     let tally   := conformance_program tools (summary_files 0) "case-tally" "tally.lyr";
@@ -508,36 +623,6 @@ let conformance_suite :=
     let _       := rule_suite tools (slice lists 1 (length lists));
     let _       := finish_suite tools texts;
     cases
-  )
-
-// rules.txt holds an index of its own with evidence of every kind, and
-// rules.out the page for it, written by hand. An empty line ends both. Without
-// it, without the first rule or with a rule beyond the last one the input
-// prints nothing.
-let rule_sample :=
-  | (table : u32) : u32 -> (
-    let short  := file (literal "tests/compiler/document/rules.txt");
-    let sample := append short (lf 0);
-    let page   := append (file (literal "tests/compiler/document/rules.out")) (lf 0);
-    let _      := ensure (same (run_filter table sample) page) "A rule moved.\n";
-    let second := shard_line (buffer sample) 0 3;
-    let beyond := literal "CASE.TREE.004 law R016 syntax pass\n\n";
-    let _      := rules_refused table short;
-    let _      := rules_refused table (slice sample second (length sample));
-    rules_refused table (append short beyond)
-  )
-
-// The offset of the line k lines after the one at i.
-let shard_line :=
-  | (text : bytes) (i k : u32) : u32 -> match k with
-    | 0 -> i
-    | _ -> shard_line text (line_end text i + 1) (k - 1)
-
-let rules_refused :=
-  | (table input : u32) : u32 -> (
-    let (code, page) := conformance_output table input;
-    let _ := ensure (code = 1) "Broken evidence for rules was accepted.\n";
-    ensure (length page = 0) "A part of the page of rules escaped.\n"
   )
 
 // How many rules of the specification a stage ran on both sides, on one or on
@@ -556,23 +641,6 @@ let rule_suite :=
     let nothing := number_behind (buffer line) "only, "  0;
     let _       := ensure (54 < sides) "A rule lost a side. See .x/coverage.md.\n";
     ensure (nothing < 187) "A rule lost its evidence. See .x/coverage.md.\n"
-  )
-
-// How far ownership, dependent types and effects are. finish.md names the cases
-// that show it, and finish.lyr counts them in the shards, which have run by now.
-// A page of its own in finish.txt, with cases behind it, has its answer in
-// finish.out.
-let finish_suite :=
-  | (tools texts : u32) : u32 -> (
-    let count  := program (tools, 0, "lyren/.x/runner/finish.lyr");
-    let sample := file (literal "tests/compiler/document/finish.txt");
-    let answer := file (literal "tests/compiler/document/finish.out");
-    let _      := ensure (same (run_filter count sample) answer) "A tick moved.\n";
-    let absent := literal "| own.1 | nothing | `MEM.OWN.012-013` |\n";
-    let (code, _) := conformance_output count (append absent sample);
-    let _    := ensure (code = 1) "A tick may name a case that is not there.\n";
-    let page := file (literal "lyren/.x/tests/finish.md");
-    out (run_filter count (append page texts))
   )
 
 let number_behind :=

@@ -7,6 +7,13 @@ executable slot. Each run gets a fresh arena. From the same slot it then builds
 the [next-dialect syntax tests](../syntax/) and, with
 [shards.lyr](shards.lyr), the [conformance shards](../../../lyren/.x/tests/).
 
+A case with a `main` that gives a number or a bool runs a third way beside the
+evaluator and the generator: [next_module](../../../lyren/modules/) writes it as a
+module of S0, C0 compiles that, and [shown.lyr](../modules/shown.lyr) prints the value.
+The suite ends with the text and both values if the evaluator says something else, and
+`written:` with the count comes behind the shards. What the writer refuses and what
+passes a limit of C0 counts nothing.
+
 The lists of these shards then give the [evidence for the
 rules](../../../.x/coverage.md#rules-and-their-evidence). [rules.txt](rules.txt)
 is a sample of such evidence, and [rules.out](rules.out) is its page.
