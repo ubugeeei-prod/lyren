@@ -200,15 +200,16 @@ let restore_effects :=
 
 // Handler scopes, chapter 28. A handler is an ordinary value: with h
 // (body) evaluates h once in the enclosing computation and runs the body
-// under it. The prelude's handlers are attempt for failure, unsafe, scope for
-// tasks and alloc p for storage. Any other value of a known type is no handler,
-// so with (u32 3) (x) is a type error at u32, while an unknown, kind 11, may be
-// one. A handler that a declaration or a local of the same name hides is
-// that name's value.
+// under it. The prelude's handlers are attempt for every failure, attempt e for
+// those with a payload of type e, unsafe, scope for tasks and alloc p for storage.
+// Any other value of a known type is no handler, so with (u32 3) (x) is a type
+// error at u32, while an unknown, kind 11, may be one. A handler that a
+// declaration or a local of the same name hides is that name's value.
 let synth_scope :=
   | (b e : bytes) (node how expected : u32) : u32 -> (
     let handler := first_child b node;
-    let body    := next_sibling b handler;
+    let written := next_sibling b handler;
+    let body    := one_body written;
     let at      := node_start b node;
     let named   := prelude_handler b e (unwrapped b handler);
     let around  := open_given e;
@@ -218,25 +219,37 @@ let synth_scope :=
     let _ := close_given e around;
     match type_kind e found with
       | _ when elaborate_failed e   -> 0
-      | _ when named = word_attempt -> attempt_within b e body how expected at
+      | _ when named = word_attempt -> attempt_within b e handler body how expected at
       | _ when named = word_unsafe  -> unsafe_within b e body how expected at
-      | _ when named = word_scope   -> tasks_within b e node body expected
+      | _ when named = word_scope   -> tasks_within b e node written expected
       | 11 -> unsupported e missing_expression at
-      | 32 -> storage_within b e found body how at
+      | 32 -> storage_within b e found written how at
       | _  -> reject_rule e rule_type (node_start b handler)
   )
+
+// What a handler protects: an expression, or the rest of a sequence from the element
+// after let _ := with h; on, with its trailing semicolon or without one.
+let protected := (
+  | one_body  u32
+  | rest_from (u32, u32)
+)
 
 // The prelude word of the handler that a scope names, or zero for any other
 // expression.
 let prelude_handler :=
   | (b e : bytes) (handler : u32) : u32 -> (
-    let code := word_code b handler;
+    let picks := opposite (attempted_type b handler = 0);
+    let named := match picks with
+      | true  -> first_child b handler
+      | false -> handler;
+    let code := word_code b named;
     match code with
-      | _ when opposite (prelude_head b e handler code) -> 0
-      | 40 -> code
-      | 50 -> code
-      | 79 -> code
-      | _  -> 0
+      | _ when opposite (prelude_head b e named code) -> 0
+      | 40           -> code
+      | _ when picks -> 0
+      | 50           -> code
+      | 79           -> code
+      | _            -> 0
   )
 
 // The mark of the computation being checked, or zero, see arena_body.
@@ -245,11 +258,11 @@ let arena_mark :=
 
 // The body of a protected scope starts with the mark of the enclosing
 // computation and no effects, and then adds its remaining effects to that
-// computation. One effect is handled: fail for attempt, unsafe
-// for the unsafe boundary. attempt gives a result type; the unsafe
+// computation. One effect is handled: fail for attempt, fail e for attempt e and
+// unsafe for the unsafe boundary. attempt gives a result type; the unsafe
 // boundary keeps the body's own type.
 let scope_within :=
-  | (b e : bytes) (body how expected at effect : u32) : u32 -> (
+  | (b e : bytes) (body : protected) (how expected at effect : u32) : u32 -> (
     let marker := arena_mark e;
     let saved  := body_effects e;
     let _      := restore_effects e marker;
@@ -263,7 +276,7 @@ let handled_scope :=
   | (e : bytes) (marker saved ty at effect : u32) : u32 -> (
     let latent  := body_effects e - marker;
     let _       := restore_effects e saved;
-    let handled := row_without e latent effect;
+    let handled := handled_effects e latent effect at;
     match true with
       | _ when elaborate_failed e    -> 0
       | _ when holds_letter e latent -> unsupported e missing_effect_set at
@@ -272,7 +285,7 @@ let handled_scope :=
         match handled with
           | _ when effect = effect_unsafe -> ty
           | _ when 0 < task_scope e ty    -> unsupported e missing_region at
-          | _ -> new_type e type_result ty (caught_type e latent at) 0 at
+          | _ -> new_type e type_result ty (caught_type e latent effect at) 0 at
       )
   )
 
@@ -284,63 +297,73 @@ let scope_against :=
       | false -> false
 
 // The body checks against the type expected of its value, or gives its own
-// for zero.
+// for zero. The rest of a sequence is a sequence of its own, whose names end with it.
 let scope_body :=
-  | (b e : bytes) (body how expected : u32) : u32 -> match expected with
-    | 0 -> synth b e body how
-    | _ -> match check_against b e body expected how with
-      | true  -> expected
-      | false -> reject_rule e rule_type (node_start b body)
+  | (b e : bytes) (body : protected) (how expected : u32) : u32 -> match body with
+    | rest_from (first, trailing) -> match first with
+      | 0 -> prim type_unit
+      | _ when descend_by e 6 (node_start b first) ->
+        ascend_by e 6 (rest_scope b e first trailing expected)
+      | _                                          -> 0
+    | one_body node -> match expected with
+      | 0 -> synth b e node how
+      | _ -> match check_against b e node expected how with
+        | true  -> expected
+        | false -> reject_rule e rule_type (node_start b node)
 
 // An unsafe boundary protects a body as chapter 21 asks: the body may
 // perform unchecked pointer operations, which request unsafe, and the
 // boundary discharges that request. Every other effect of the body still
 // reaches the enclosing computation.
 let unsafe_within :=
-  | (b e : bytes) (body how expected at : u32) : u32 ->
+  | (b e : bytes) (body : protected) (how expected at : u32) : u32 ->
     scope_within b e body how expected at effect_unsafe
 
-// let _ := with unsafe; which protects the rest of its sequence as with unsafe
-// (rest) does, chapter 28. What ran before it keeps its effects. Each boundary
-// takes levels of depth, as a nested scope does.
-let opens_unsafe :=
-  | (b e : bytes) (element : u32) : bool -> (
+// The handler of let _ := with h; which protects the rest of its sequence as with h
+// (rest) does, chapter 28, or zero for any other element. What ran before it keeps
+// its effects. Only unsafe, attempt and attempt e may stand there. Each such scope
+// takes levels of depth, as a nested one does.
+let opened_handler :=
+  | (b e : bytes) (element : u32) : u32 -> (
     let patterns := first_child b element;
     let name     := first_child b patterns;
     let value    := next_sibling b patterns;
     match true with
-      | _ when opposite (node_kind b element = tree_binding) -> false
-      | _ when opposite (node_detail b element = 7)          -> false
-      | _ when opposite (wildcard b name) -> false
-      | _ when 0 < next_sibling b name    -> false
-      | _ -> prelude_handler b e (unwrapped b value) = word_unsafe
+      | _ when opposite (node_kind b element = tree_binding) -> 0
+      | _ when opposite (node_detail b element = 7)          -> 0
+      | _ when opposite (wildcard b name) -> 0
+      | _ when 0 < next_sibling b name    -> 0
+      | _ -> match prelude_handler b e (unwrapped b value) with
+        | 40 -> value
+        | 50 -> value
+        | _  -> 0
   )
 
-let unsafe_rest :=
+let protect_rest :=
   | (b e : bytes) (element trailing expected : u32) : u32 -> (
-    let marker := arena_mark e;
-    let saved  := body_effects e;
-    let _      := restore_effects e marker;
-    let at     := node_start b element;
-    let rest   := next_sibling b element;
-    let ty     := match rest with
-      | 0 -> prim type_unit
-      | _ -> match descend_by e 6 at with
-        | true  -> ascend_by e 6 (synth_sequence b e rest trailing expected)
-        | false -> 0;
-    handled_scope e marker saved ty at effect_unsafe
+    let handler := opened_handler b e element;
+    let rest    := rest_from (next_sibling b element, trailing);
+    let at      := node_start b element;
+    match prelude_handler b e (unwrapped b handler) = word_unsafe with
+      | true  -> unsafe_within b e rest use_consume expected at
+      | false -> attempt_within b e handler rest use_consume expected at
   )
 
 // attempt handles every failure of what it protects, so the effects of its
 // body join the enclosing ones without fail, and a pure signature admits a
-// call that may fail inside the scope. A result that is kept outlives the
+// call that may fail inside the scope. attempt e handles those with a payload of
+// type e, and any other one leaves this scope as it leaves a call. A result that is kept outlives the
 // bindings of the body, so it is supported when the one type of the failures
 // is known and neither part may hold a loan of a binding or a function that
 // captures one. A sequence may discard any result. An effect variable in the
 // body may stand for failures that the result would have to tell apart, which
 // is unsupported too.
 let attempt_within :=
-  | (b e : bytes) (body how expected at : u32) : u32 -> (
+  | (b e : bytes) (handler : u32) (body : protected) (how expected at : u32) : u32 -> (
+    let chosen := attempted_type b (unwrapped b handler);
+    let caught := match chosen with
+      | 0 -> effect_fail
+      | _ -> type_of_tree b e chosen |> failure_of;
     let wanted := resolve e expected;
     let result := match wanted with
       | 0 -> false
@@ -350,9 +373,15 @@ let attempt_within :=
       | false -> (0, 0);
     let around := open_given e;
     let tried  := open_attempt e at;
-    let kept   := attempted_body b e body value at;
+    let marker := arena_mark e;
+    let saved  := body_effects e;
+    let _      := restore_effects e marker;
+    let kept   := attempted_body b e caught body value at;
+    let left   := body_effects e - marker;
+    let _      := restore_effects e saved;
     let ty     := close_attempt b e kept at tried;
     let _      := give_type e around ty;
+    let _      := add_effect_word e left;
     match true with
       | _ when elaborate_failed e        -> 0
       | _ when how = use_discard         -> ty
