@@ -90,7 +90,7 @@ let unread_library :=
     refuses driver dir "\tbuild\t//package:facade" reason
   )
 
-// Keys cover the rule program, so an edited rule checks every unchanged
+// A stamp has the rule program, so an edited rule checks every unchanged
 // file again. A failed run keeps the stamp, and restoring the rule
 // restores the same keys. The built-in lint task keeps its own stamp. The
 // lock file has tabs and stays untracked.
@@ -104,7 +104,7 @@ let rule_cache :=
     let _    := git dir "add\t.\t:!lyren.lock";
     let _    := run_tabs driver dir 0;
     let keys := rule_stamp dir;
-    let _    := expect_keys dir keys;
+    let _    := expect_entries dir "." keys;
     let _    := install_rule dir (replace rule "| 9 " "| 32");
     let _    := expect_text (run_tabs driver dir 1) "warning[L20]";
     let _    := ensure (same (rule_stamp dir) keys) "A failed rule changed its keys.\n";
@@ -134,15 +134,19 @@ let stamp_path :=
     join dir (slice rows 0 (found - 1))
   )
 
-// A stamp has 16 bytes for its rule and for each tracked file, and so has this
-// list.
-let expect_keys :=
-  | (dir keys : u32) : u32 -> (
-    let files := git dir "ls-files\t--format=fifteen letters";
-    ensure (length keys = length files + 16) "Expected one key per file.\n"
+// A stamp has its rule and the row of each tracked file that has not changed. Each
+// stands behind its length in four bytes. The rows of this list have three letters and
+// a line feed instead.
+let expect_entries :=
+  | (dir : u32) (paths : bytes) (stamp : u32) : u32 -> (
+    let row   := "--format=row%(objectmode) %(objectname) %(stage)%x09%(path)\t";
+    let list  := cat (literal "ls-files\t") (literal row) (literal paths);
+    let files := git dir (record_text list);
+    let rule  := load_word (buffer stamp) 0 + 4;
+    ensure (length stamp = length files + rule) "Expected one entry per file.\n"
   )
 
-// The keys also hold what starts the rule. Only a Darwin package has the
+// The stamp also has what starts the rule. Only a Darwin package has the
 // loader. A Linux host starts the program itself. Another suite may use the
 // package at the same time, so change a copy.
 let changed_loader :=
@@ -305,7 +309,7 @@ let changed_files :=
 
 // The key of an unchanged file holds its object, so nobody opens the file.
 // Here Git takes an edited one for unchanged, and only a task without the
-// stamp of its rule finds what is in it. The start of a stamp names the rule.
+// stamp of its rule finds what is in it. A stamp starts with the rule.
 let object_key :=
   | (driver dir : u32) ((long, fits) : (u32, u32)) : u32 -> (
     let short := under dir "short.md";
@@ -313,8 +317,8 @@ let object_key :=
     let _     := save short long;
     let _     := run_tabs driver dir 0;
     let keys  := rule_stamp dir;
-    let other := cat (slice keys 16 32) (slice keys 16 (length keys)) 0;
-    let _     := save (stamp_path dir) other;
+    let rest  := slice keys 9 (length keys);
+    let _     := save (stamp_path dir) (cat (slice keys 0 8) (literal "x") rest);
     let _     := one_finding (run_tabs driver dir 1) "short.md:667:1";
     let _     := system_call "/bin/rm\t-r\t" (under dir ".work");
     let _     := one_finding (run_tabs driver dir 1) "short.md:667:1";
@@ -322,9 +326,9 @@ let object_key :=
     git dir "update-index\t--no-assume-unchanged\tshort.md"
   )
 
-// The keys of a stamp follow the list of the files. All notes have a finding,
-// but Git takes them for unchanged, so a task reports only those whose key it
-// does not find. Other keys stand for files that are gone or have changed.
+// The entries of a stamp follow the list of the files. All notes have a finding,
+// but Git takes them for unchanged, so a task reports only those that it does not
+// find in the stamp. Other entries stand for files that are gone or have changed.
 let moved_keys :=
   | (driver work : u32) : u32 -> (
     let dir   := fixture_copy work "moved keys";
@@ -341,26 +345,56 @@ let moved_keys :=
     let _     := must_run (note_names mark 10) 0 dir;
     let _     := save_notes dir (literal "\ttab\n") 10;
     let end   := length keys;
-    let head  := slice keys 0 (end - 480);
-    let notes := slice keys (end - 480) end;
-    let other := blank_lines 320;
+    let row   := 59;
+    let head  := slice keys 0 (end - 30 * row);
+    let notes := slice keys (end - 30 * row) end;
+    let gone  := other_rows 20;
 
-    // The first search looks at eight keys, the second one at 32.
-    let _ := save stamp (cat head (slice other 0 112) notes);
+    // The first search looks at eight entries, the second one at 32.
+    let _ := save stamp (cat head (slice gone 0 (7 * row)) notes);
     let _ := run_tabs driver dir 0;
-    let _ := ensure (same (file stamp) keys) "Seven files that are gone hide keys.\n";
-    let _ := save stamp (cat head other notes);
+    let _ := ensure (same (file stamp) keys) "Seven files that are gone hide rows.\n";
+    let _ := save stamp (cat head gone notes);
     let _ := one_finding (run_tabs driver dir 1) "zz/20:1:1";
 
     // Four files have changed, or they are new. No search comes after them.
-    let later := slice notes 64 480;
-    let _     := save stamp (cat head (slice other 0 64) later);
+    let later := slice notes (4 * row) (30 * row);
+    let _     := save stamp (cat head (slice gone 0 (4 * row)) later);
     let _     := four_notes (run_tabs driver dir 1);
     let _     := save stamp (append head later);
     four_notes (run_tabs driver dir 1)
   )
 
-// Forty files whose keys end the stamp, since their names end the list.
+// Entries of files that nobody has. They are as long as that of zz/20.
+let other_rows :=
+  | (n : u32) : u32 -> match n with
+    | 0 -> literal ""
+    | _ -> cat (literal "\x37\x00\x00\x00") (blank_lines 55) (other_rows (n - 1))
+
+// Two names of one length can have one digest, see tests/next/twins. The rule of this
+// case refuses a path whose third letter is a b, and the text of the file stays.
+let twin_names :=
+  | (driver work : u32) : u32 -> (
+    let dir   := fixture_copy work "twin names";
+    let third := "let _ := next 0;\n      let _ := match next 0 with\n        | 98 -> ";
+    let named := append (literal third) (literal "finding 1 1\n        | _  -> 0;\n");
+    let skip  := "let _ := skip_path (next 0);";
+    let whole := append named (append (literal "      ") (literal skip));
+    let rule  := replace (tab_rule 0) skip (record_text whole);
+    let _     := install_rule dir rule;
+    let _     := declare_rule dir ".x/lint/tabs.lyr";
+    let one   := "zzabbabaabbaababbabaababbaabbabaab";
+    let two   := "zzbaababbaabbabaababbabaabbaababba";
+    let _     := save (under dir one) (literal "clean\n");
+    let _     := git dir "init\t-q";
+    let _     := git dir "add\t.\t:!lyren.lock";
+    let _     := run_tabs driver dir 0;
+    let paths := cat (literal one) (literal "\t") (literal two);
+    let _     := git dir (record_text (append (literal "mv\t") paths));
+    one_finding (run_tabs driver dir 1) "zzbaababbaabbabaababbabaabbaababba:1:1"
+  )
+
+// Forty files whose rows end the stamp, since their names end the list.
 let save_notes :=
   | (dir text i : u32) : u32 -> match i with
     | 50 -> 0
@@ -474,18 +508,16 @@ let many_files :=
     let _     := save late  lines;
     let _     := git dir "add\tzz";
     let _     := run_tabs driver dir 0;
-    let _     := expect_keys dir (rule_stamp dir);
+    let _     := expect_entries dir "." (rule_stamp dir);
     let _     := small_files dir 2;
     let _     := run_tabs driver dir 0;
-    let other := git dir "ls-files\t--format=fifteen letters\t:!zz";
-    let _     := ensure (length (rule_stamp dir) = length other + 16)
-      "A changed file has a key.\n";
-    let trap := replace rule "    | 9  -> (" "    | 1  -> write 256\n    | 9  -> (";
-    let _    := install_rule dir trap;
-    let _    := save (under dir "zz/aqq") (literal "\t\n");
-    let _    := save (under dir "zz/aqr") (literal "\x01");
-    let lost := run_tabs driver dir 1;
-    let _    := expect_order lost "zz/aqq:1:1" "Lint failed on ";
+    let _     := expect_entries dir ":!zz" (rule_stamp dir);
+    let trap  := replace rule "    | 9  -> (" "    | 1  -> write 256\n    | 9  -> (";
+    let _     := install_rule dir trap;
+    let _     := save (under dir "zz/aqq") (literal "\t\n");
+    let _     := save (under dir "zz/aqr") (literal "\x01");
+    let lost  := run_tabs driver dir 1;
+    let _     := expect_order lost "zz/aqq:1:1" "Lint failed on ";
     expect_order lost "Lint failed on " "zz/aqr"
   )
 

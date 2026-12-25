@@ -57,14 +57,27 @@ let own_linter :=
 // place of its first byte.
 let old_stamp := new (u32, u32, bytes)
 
+// The text of an input: the first bytes of a window, or a record if it is long.
+let input_text := (
+  | short_text (bytes, u32)
+  | long_text  u32
+)
+
 // Small pieces for a file, which it gets together when the window is full. The word
 // behind the window counts its bytes.
 let pieces := new (u32, bytes)
 
-// The hash of a linter, the last stamp of its task, the pending one, and a buffer
-// for a key and the number of inputs in a row that had none. A direct command
-// passes no last stamp, so every input runs.
-let lint_keys := new ((u32, u32), old_stamp, pieces, bytes)
+// The last stamp of a task, the next one, and words that change:
+//
+//   0   the number of inputs in a row that the last stamp lacks
+//   4   the place behind as many of its entries
+//   8   room for the length of an entry
+//   12  0 while the inputs are the first entries of the last stamp, one after the
+//       other, 1 once the next stamp has to be written, 2 if nobody keeps one
+//   16  where the last entry that was found ends
+//
+// A direct command keeps no stamp, so every input runs.
+let lint_keys := new (old_stamp, pieces, bytes)
 
 // lyren lint checks the whole workspace with the linter of the package. A task
 // can name a rule, or 0 for that linter.
@@ -84,41 +97,56 @@ let lint_workspace :=
     let files := match rule with
       | 0 -> 0
       | _ -> tracked_files dir graph;
-    let (program, hash, base) := match rule with
-      | 0 -> (own_linter 0, hash_start (tool "lint"), literal ".work/lint")
+    let (program, origin, base) := match rule with
+      | 0 -> (own_linter 0, [tool "lint"], literal ".work/lint")
       | _ -> rule_linter dir rule;
     let stamp := append base (literal ".key");
-    let head  := alloc 16;
-    let _     := write_key (head, hash);
-    let old   := match run with
-      | lint_task _   -> own_stamp (cache_file dir stamp 0) head
+    let head  := one_field (with_fields 0 (own_tools origin));
+    let kept  := match run with
+      | lint_task _   -> cache_file dir stamp 0
       | whole_command -> 0;
-    let keys := open_keys hash old;
-    let lint_keys (_, _, pending, _) := keys;
-    let _      := add_piece pending head 0 16;
+    let keys := match run with
+      | lint_task _   -> open_keys (own_stamp kept head) (length head) 0
+      | whole_command -> open_keys head (length head) 2;
     let inputs := match rule with
-      | 0 -> read_inputs (lint_walk dir graph keys)
-      | _ -> file_names (append dir (literal "/"), new_names keys files);
+      | 0 -> read_inputs (lint_walk dir graph keys (length head))
+      | _ -> file_names (append dir (literal "/"), new_names keys files (length head));
     let _     := lint_status (check_inputs program inputs shared);
-    let clean := close_pieces pending;
-    match run with
-      | whole_command -> 0
-      | lint_task _   -> match clean with
-        | _ when same old clean -> 0
-        | _                     -> cache_file dir stamp clean
+    let clean := next_stamp keys;
+    match clean with
+      | 0 -> 0
+      | _ when clean = kept -> 0
+      | _                   -> cache_file dir stamp clean
   )
 
-// A stamp starts with the key of its linter. After a change of the linter no key
-// in it is of use, and a search for each input would take most of the fuel.
+let one_field :=
+  | (h : u32) : u32 -> with_fields 0 [h]
+
+// A stamp starts with all that names its linter. After a change of the linter no
+// entry in it is of use, and a search for each input would take most of the fuel.
+// Then the last stamp counts as one without entries.
 let own_stamp :=
-  | (old : u32) (head : bytes) : u32 -> match old with
-    | _ when length old < 16      -> 0
-    | _ when equal_literal head 0 -> old
-    | _                           -> 0
+  | (old head : u32) : u32 -> match old with
+    | _ when length old < length head -> head
+    | _ when equal_data (old + 4) (head + 4) (length head) -> old
+    | _                                                    -> head
 
 let open_keys :=
-  | (hash : (u32, u32)) (old : u32) : lint_keys ->
-    lint_keys (hash, open_stamp old, open_pieces "lint\x00", alloc 20)
+  | (old first state : u32) : lint_keys -> (
+    let words := alloc 20;
+    let _     := store_word words 12 state;
+    let _     := store_word words 16 first;
+    lint_keys (open_stamp old, open_pieces "lint\x00", words)
+  )
+
+// The stamp to keep, or 0. It is the last one itself if nothing has changed.
+let next_stamp :=
+  | (lint_keys (old_stamp (old, limit, _), pending, state) : lint_keys) : u32 ->
+    match load_word state 12 with
+      | 0 when load_word state 16 = limit -> old
+      | 0 -> slice old 0 (load_word state 16)
+      | 1 -> close_pieces pending
+      | _ -> 0
 
 let open_stamp :=
   | (old : u32) : old_stamp -> (
@@ -131,37 +159,21 @@ let open_stamp :=
 let open_pieces :=
   | (path : bytes) : pieces -> pieces (io_result (host_memfd path), alloc 32772)
 
-let add_piece :=
-  | (pieces (fd, window) : pieces) (b : bytes) (i end : u32) : u32 -> (
-    let used := load_word window 32768;
-    let next := used + end - i;
-    match next with
-      | _ when 32768 < next -> (
-        let _ := write_all fd window 0 used;
-        let _ := store_word window 32768 0;
-        add_piece (pieces (fd, window)) b i end
-      )
-      | _ -> (
-        let _ := put_bytes window used b i end;
-        store_word window 32768 next
-      )
-  )
-
 // The graph, the path of an input behind the directory of the workspace, which has
 // so many bytes, the text of the input, the keys of the task and the rows that the
 // walk has found. What stays in these windows costs no calls to the store.
 let input_walk := new (bytes, (bytes, u32), bytes, lint_keys, pieces)
 
-// Read and hash every input once. Return those without a key in the last stamp, in
-// rows of a path and a text.
+// Read every input once and compare it with the last stamp, whose entries start at
+// byte first. Return those that it lacks, in rows of a path and a text.
 let lint_walk :=
-  | (dir graph : u32) (keys : lint_keys) : bytes -> (
+  | (dir graph : u32) (keys : lint_keys) (first : u32) : bytes -> (
     let path  := alloc 32768;
     let root  := length dir;
     let _     := read_all (data_fd 0) path 0 root;
     let found := open_pieces "rows\x00";
     let walk  := input_walk (buffer graph, (path, root), alloc 65536, keys, found);
-    let _     := walk_graph walk 0 0 root 16;
+    let _     := walk_graph walk 0 0 root first;
     buffer (close_pieces found)
   )
 
@@ -194,9 +206,9 @@ let visit_config :=
     visit_input walk (input_path path n ".config.lyr\x00" 0) at
   )
 
-// Return the place behind the key of the input whose path has n bytes. An input that
+// Return the place behind the entry of the input whose path has n bytes. An input that
 // has none becomes a row, and the search goes on at the same place. Only a text
-// without room in the window goes to the store before its key is known.
+// without room in the window goes to the store before that is known.
 let visit_input :=
   | (walk : input_walk) (n at : u32) : u32 -> (
     let input_walk (b, (path, root), text, keys, found) := walk;
@@ -216,11 +228,10 @@ let visit_input :=
           let rel := slice (first_bytes path n) (root + 1) n;
           unread_source why (owned_source b 0 0 0 rel)
         );
-    let start := hash_bytes path 0 n (1, 1);
-    let hash  := match long with
-      | 0 -> hash_bytes text 0 count start
-      | _ -> hash_field long start;
-    let next := keep_key keys at hash;
+    let whole := match long with
+      | 0 -> short_text (text, count)
+      | _ -> long_text long;
+    let next := keep_input keys at path 0 (n + 1) whole;
     match next with
       | 0 -> (
         let data := match long with
@@ -232,6 +243,24 @@ let visit_input :=
         at
       )
       | _ -> next
+  )
+
+let add_piece :=
+  | (pieces (fd, window) : pieces) (b : bytes) (i end : u32) : u32 -> (
+    let used := load_word window 32768;
+    let next := used + end - i;
+    match next with
+      | _ when 32768 < next -> (
+        let _ := write_all fd window 0 used;
+        let _ := store_word window 32768 0;
+        match end - i with
+          | _ when 32768 < end - i -> write_all fd b i (end - i)
+          | _                      -> add_piece (pieces (fd, window)) b i end
+      )
+      | _ -> (
+        let _ := put_bytes window used b i end;
+        store_word window 32768 next
+      )
   )
 
 // Fill b from the file and return how many bytes it has. A full one may be only the
@@ -296,41 +325,134 @@ let row_label :=
     append start (column b (stop b i + 1))
   )
 
-// The key of an input is the hash of its path and data with that of the
-// linter behind it. Append it to the pending stamp. Both stamps follow the
-// order of the walk, so the same key in the last one is at byte at, where the
-// one before ended, or behind the keys of the inputs that have changed since.
-// Return the end of the key there, or 0.
-let keep_key :=
-  | (lint_keys ((x, y), old, pending, key) : lint_keys) (at : u32)
-    ((a, b) : (u32, u32)) : u32 -> (
-    let _      := write_key (key, (a * 257 + x, b * 65599 + y));
-    let _      := add_piece pending key 0 16;
-    let missed := load_word key 16;
-    let next   := at + missed * 16;
-    let end    := match at with
-      | _ when key_at old at key   -> at + 16
-      | _ when key_at old next key -> next + 16
-      | _ when power_of_two (missed + 1) ->
-        moved_key old at key (chunk (missed + 1, 16))
-      | _                                -> 0;
-    let _ := match end with
-      | 0 -> store_word key 16 (missed + 1)
-      | _ -> store_word key 16 0;
-    end
+// An entry of a stamp is a length and then the input itself: its name, which is in b
+// from byte i to end, and its text. A digest of them would not do, since anybody can
+// write two inputs with one. Both stamps follow the order of the walk, so the same
+// entry in the last one is at byte at, where the one before ended, or behind the
+// entries of the inputs that have changed since. Return where it ends there, or 0.
+let keep_input :=
+  | (lint_keys (old, pending, state) : lint_keys) (at : u32) (b : bytes) (i end : u32)
+    (text : input_text) : u32 -> (
+    let missed := load_word state 0;
+    let near   := match missed with
+      | 0 -> at
+      | _ -> load_word state 4;
+    let here := entry_end old at b i end text;
+    let next := match here with
+      | 0 -> entry_end old near b i end text
+      | _ -> here;
+    let found := match next with
+      | 0 when power_of_two (missed + 1) -> (
+        let far := chunk (missed + 1, 16);
+        moved_entry old at b i end text (far * far * 8)
+      )
+      | _                                -> next;
+    let _ := match load_word state 12 with
+      | 0 when here = 0 -> copy_entries old at pending state
+      | _               -> 0;
+    let _ := match load_word state 12 with
+      | 1 -> (
+        let _ := store_word state 8 (end - i + input_size text);
+        let _ := add_piece pending state 8 12;
+        let _ := add_piece pending b     i end;
+        add_whole pending text
+      )
+      | _ -> 0;
+    let _ := match found with
+      | 0 -> (
+        let _ := store_word state 4 (skip_entry old near);
+        store_word state 0 (missed + 1)
+      )
+      | _ -> (
+        let _ := store_word state 16 found;
+        store_word state 0 0
+      );
+    found
   )
 
-let key_at :=
-  | (old_stamp (old, limit, window) : old_stamp) (at : u32) (key : bytes) : bool ->
-    match at with
-      | _ when limit < at + 16 -> false
-      | _ when at - load_word window 32768 < 32768 ->
-        equal_chunk window (at - load_word window 32768) key 0 16
+// The next stamp starts as the last one does up to byte at.
+let copy_entries :=
+  | (old_stamp (old, _, _) : old_stamp) (at : u32) (pieces (fd, _) : pieces)
+    (state : bytes) : u32 -> (
+    let _ := transfer (data_fd 0) (old + 4) fd 0 at;
+    store_word state 12 1
+  )
+
+let add_whole :=
+  | (pieces (fd, window) : pieces) (text : input_text) : u32 -> match text with
+    | short_text (b, n) -> add_piece (pieces (fd, window)) b 0 n
+    | long_text h -> (
+      let _ := write_all fd window 0 (load_word window 32768);
+      let _ := store_word window 32768 0;
+      emit_data fd h
+    )
+
+let input_size :=
+  | (text : input_text) : u32 -> match text with
+    | short_text (_, n) -> n
+    | long_text h       -> length h
+
+// Where the entry at this place ends if it is this input, or 0.
+let entry_end :=
+  | (stamp : old_stamp) (at : u32) (b : bytes) (i end : u32) (text : input_text)
+    : u32 -> (
+    let next := skip_entry stamp at;
+    let rest := input_size text;
+    match next - at with
+      | _ when next - at = end - i + rest + 4 -> (
+        let whole := match same_bytes stamp (at + 4) b i (end - i) with
+          | true  -> same_text stamp (next - rest) text
+          | false -> false;
+        match whole with
+          | true  -> next
+          | false -> 0
+      )
+      | _                                     -> 0
+  )
+
+// Where the entry at this place ends, or the place itself without a whole one.
+let skip_entry :=
+  | (old_stamp (old, limit, window) : old_stamp) (at : u32) : u32 -> match at with
+    | _ when limit < at + 4 -> at
+    | _ -> (
+      let i := in_window (old_stamp (old, limit, window)) at 4;
+      let n := load_word window i;
+      match n with
+        | _ when limit - at - 4 < n -> at
+        | _                         -> at + 4 + n
+    )
+
+// The place in the window of n bytes of the stamp, at most 32,768.
+let in_window :=
+  | (old_stamp (old, limit, window) : old_stamp) (at n : u32) : u32 -> (
+    let i := at - load_word window 32768;
+    match i with
+      | _ when i < 32769 - n -> i
       | _ -> (
         let _ := position_fd (data_fd 0) (old + 4 + at);
         let _ := read_all (data_fd 0) window 0 (chunk (limit - at, 32768));
         let _ := store_word window 32768 at;
-        equal_chunk window 0 key 0 16
+        0
+      )
+  )
+
+let same_text :=
+  | (old_stamp (old, limit, window) : old_stamp) (at : u32) (text : input_text)
+    : bool -> match text with
+      | short_text (b, n) -> same_bytes (old_stamp (old, limit, window)) at b 0 n
+      | long_text h       -> equal_data (old + 4 + at) (h + 4) (length h)
+
+let same_bytes :=
+  | (old_stamp (old, limit, window) : old_stamp) (at : u32) (b : bytes) (i n : u32)
+    : bool -> match n with
+      | 0 -> true
+      | _ -> (
+        let stamp := old_stamp (old, limit, window);
+        let k     := chunk (n, 16384);
+        let from  := in_window stamp at k;
+        match equal_words window from b i k with
+          | true  -> same_bytes stamp (at + k) b (i + k) (n - k)
+          | false -> false
       )
 
 let power_of_two :=
@@ -338,30 +460,24 @@ let power_of_two :=
     | 0 -> power_of_two (n / 2)
     | _ -> n = 1
 
-// Removed inputs leave their keys before this one. A search through all of them
+// Removed inputs leave their entries before this one. A search through all of them
 // costs as much as a thousand inputs. So the first miss looks at the next eight
-// keys only, and the next search waits until twice as many inputs in a row have
-// missed. It looks at four times as many keys, up to 2,048.
-let moved_key :=
-  | (old_stamp (old, limit, _) : old_stamp) (at : u32) (key : bytes) (missed : u32)
-    : u32 -> match at with
-    | _ when limit < at + 16 -> 0
-    | _ -> (
-      let b := scratch 0;
-      let n := chunk (limit - at, missed * missed * 128);
-      let _ := position_fd (data_fd 0) (old + 4 + at);
-      let _ := read_all (data_fd 0) b 16 n;
-      let i := key_place b 16 (16 + n) key;
-      match i with
-        | 0 -> 0
-        | _ -> at + i
-    )
-
-let key_place :=
-  | (b : bytes) (i end : u32) (key : bytes) : u32 -> match i with
-    | _ when end < i + 16             -> 0
-    | _ when equal_chunk b i key 0 16 -> i
-    | _                               -> key_place b (i + 16) end key
+// entries only, and the next search waits until twice as many inputs in a row have
+// missed. It looks at four times as many entries, up to 2,048.
+let moved_entry :=
+  | (stamp : old_stamp) (at : u32) (b : bytes) (i end : u32) (text : input_text)
+    (tries : u32) : u32 -> (
+    let next := skip_entry stamp at;
+    match tries with
+      | 0                -> 0
+      | _ when next = at -> 0
+      | _ -> (
+        let found := entry_end stamp next b i end text;
+        match found with
+          | 0 -> moved_entry stamp next b i end text (tries - 1)
+          | _ -> found
+      )
+  )
 
 // Put the path in a column behind the first n bytes and return the length of both.
 // The longer path of an input before this one may still stand there, so end it.

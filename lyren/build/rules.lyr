@@ -3,10 +3,10 @@
 // bytes and NUL. The program answers each with its findings and NUL.
 
 // A rule lies in the root's development scope. Compile the rule on every run
-// rather than trust an earlier program. The keys cover its code and what
+// rather than trust an earlier program. Its stamp starts with its code and what
 // starts it, so an edited rule misses every file.
 let rule_linter :=
-  | (dir rule : u32) : (linter, (u32, u32), u32) -> (
+  | (dir rule : u32) : (linter, [u32], u32) -> (
     let base := append (literal ".work/lint.") (cache_key rule 0 0);
     let rest := slice rule 3 (length rule);
     let path := path_in_scope (append dir (literal "/.x")) rest;
@@ -23,7 +23,7 @@ let rule_linter :=
         let linked := linked_file code;
         packaged (linked, buffer linked)
       );
-    (program, code_key code, base)
+    (program, code_input code, base)
   )
 
 // List the files of the workspace. An entry is a tag, a mode, an object, a
@@ -35,7 +35,7 @@ let tracked_files :=
     | present_path -> git_files dir
     | absent_path  -> (
       let fd   := io_result (host_memfd "files\x00");
-      let rows := lint_walk dir graph (open_keys (0, 0) 0);
+      let rows := lint_walk dir graph (open_keys 0 0 2) 0;
       input_files rows "M 100644 0 0\t" 0 (length dir + 1) fd
     )
 
@@ -65,12 +65,13 @@ let input_files :=
 // found.
 let list_scan := new (lint_keys, (u32, u32), bytes, pieces)
 
-// The names of the files without a key, each with a zero byte behind it.
+// The names of the files that the last stamp lacks, each with a zero byte behind it.
+// Its entries start at byte first.
 let new_names :=
-  | (keys : lint_keys) (list : u32) : u32 -> (
+  | (keys : lint_keys) (list first : u32) : u32 -> (
     let found := open_pieces "names\x00";
     let scan  := list_scan (keys, (list, length list), alloc 32769, found);
-    let _     := scan_list scan 0 16;
+    let _     := scan_list scan 0 first;
     close_pieces found
   )
 
@@ -120,9 +121,10 @@ let tracked_state := (
 let visit_file :=
   | (list_scan (keys, _, window, found) : list_scan) (p end at : u32) : u32 -> (
     let next := match entry_state window p end with
-      | no_file        -> at
-      | changed_file   -> 0
-      | unchanged_file -> keep_key keys at (hash_bytes window (p + 2) end (1, 1));
+      | no_file      -> at
+      | changed_file -> 0
+      | unchanged_file ->
+        keep_input keys at window (p + 2) end (short_text (window, 0));
     match next with
       | 0 -> (
         let _ := add_piece found window (stop window p + 1) (end + 1);
