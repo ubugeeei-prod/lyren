@@ -555,8 +555,8 @@ have the rules for [guards and patterns](guards.md) and for
   does, since the entry then lacks the function's `diverge`.
 - **Ownership.** [copies.lyr](copies.lyr) tells what copies. A record, a sum, a
   result, an option and a product copy when all their parts do, and a value of a `new`
-  type, an exclusive loan and an unsolved type never do. An array of values that copy
-  is unsupported at a second use, and a `string` still copies unless a record, a sum
+  type, an exclusive loan and an unsolved type never do. An array copies
+  if its elements do, wherever it stands. A `string` still copies unless a record, a sum
   or a result holds it. A consuming use moves the place, and
   any later use of it is rejected, unless its type was unsolved and turned
   out to copy. While the type is unsolved, a use that needs a copy is
