@@ -24,8 +24,8 @@ unit gets wrong.
 | Form | Checker and evaluator | Generator |
 | --- | --- | --- |
 | `with h (body)` for a function `h` | Yes | Yes |
-| An operation that comes back, `ask : () -> u32 / ask` | Yes | No |
-| A clause that ends with `k`, with inputs of the handler as its state | Yes | No |
+| An operation that comes back, `ask : () -> u32 / ask` | Yes | Yes |
+| A clause that ends with `k`, with inputs of the handler as its state | Yes | Yes |
 | An operation that never comes back, `stop : u32 -> a / stop` | Yes | No |
 | A clause that works on after `k` or stores it | No | No |
 | An entry with parameters, `get s` | No | No |
@@ -42,6 +42,10 @@ unit gets wrong.
 - What a clause requests is known. A callback that may do anything, as one with the row
   `e2`, could fail there.
 - A handler by clauses has a signature, which says what the last column is.
+- In native code the inputs that a handler keeps are plain data, too, and so is the
+  value of the computation if the handler has such inputs. A generic handler has all of
+  its arguments where it is written, as in `with (give 21) (e)`, but not in
+  `let h := give 21;`.
 - The evaluator nests 31 evaluations, see its [limits](../interpret/README.md#limits-and-cost), and a
   handler by clauses takes six of them. So four of them stand around a request, and
   below one a function that adds up what it requests calls itself 7 times instead of
@@ -82,7 +86,8 @@ such operations the error is a result again, whose `ok` stands for the first of 
 | A request in an arm of `match` or in an earlier column | [misplaced.lyr](misplaced.lyr) |
 | The entry of an operation in a row, and the letters beside it | [requests.lyr](requests.lyr) |
 | The types and the row of `ANSWERS` and of `with h (body)` | [scoped.lyr](scoped.lyr) |
-| Both words at run time | [requests.lyr](../interpret/requests.lyr) of the evaluator |
+| `\| n -> (\| c -> e)` as `\| n c -> e` for a handler that a clause gives | `join_answers` in [handlers.lyr](handlers.lyr) |
+| Both words at run time | [requests.lyr](../interpret/requests.lyr) of the evaluator and [requests.lyr](../generate/requests.lyr) of the generator |
 
 An entry of a row is the number of the declaration, see `first_operation` in
 [masks.lyr](masks.lyr). `ANSWERS` checks `c ()` as a computation of its own, takes the
@@ -99,3 +104,31 @@ value of its own kind, `value_left`, which names the handler that takes it.
 effects that a letter stands for, none of them may be such an entry, and neither may a
 letter that could hide one, as in
 [EFF.HANDLE.030](../.x/tests/effects/handlers/promises.lyr).
+
+## In native code
+
+The functions behind `ANSWERS` are known where the handler is written, but which handler
+answers a request is not known before the program runs. S0 calls a function by its name.
+So the handler opens a link, a block of the machine that names the one around it, and
+each operation gets a function that looks for the innermost link which answers it:
+
+```text
+let lr_ask := | (m : bytes) : (u32, u32) -> (request_0 m (word_at m 36) (word_at m 36))
+
+let request_0 :=
+  | (m : bytes) (top link : u32) : (u32, u32) -> match link_call m link with
+    | 1 -> (
+      let _ := set_word m 36 (block_word m link 0);
+      let (status, value) := lr3_give m (block_word m link 3);
+      let _ := set_word m 36 top;
+      (status, value)
+    )
+    | _ -> request_0 m top (block_word m link 0)
+```
+
+Word 36 names the innermost link. Here 1 is the number of the only handler, and the
+link holds the `n` of `give` as its first own word. The inputs of a handler stand in the
+link, too, and what a clause gives for the rest replaces them. A clause takes memory from
+the provider around its handler, which the link names. So a request costs a walk over
+the links between it and its handler and two calls, and it allocates nothing.
+The handler gives its block back at the end, also after a failure.

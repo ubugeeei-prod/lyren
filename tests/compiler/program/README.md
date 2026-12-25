@@ -33,6 +33,7 @@ An output of 4,096 bytes or more shows its length.
 | [started](started.lyr) | Other programs with their status, a clock and random bytes. |
 | [texts](texts.lyr) | A limit of the program, with status 3. |
 | [unwritten](unwritten.lyr) | An element of `stack.array` that nothing wrote is 0, also where the block was that of an array before it. |
+| [asked](asked.lyr) | 20,000 requests that a handler with a state answers, one of them from inside another handler. |
 
 The checker accepts all of them. The
 [placement replay](../placement/README.md#value-programs) and the

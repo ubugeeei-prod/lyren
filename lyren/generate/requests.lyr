@@ -1,0 +1,485 @@
+// Operations of the program and their handlers, chapter 28. The parse filter has made
+// calls of words of both, see lyren/elaborate/handlers.lyr and operations.lyr:
+//
+//   ANSWERS (c ()) s f g    runs c () and answers its requests with f and g
+//   REQUEST x               asks for the operation that this function declares
+//
+// The code of f and g is known, but which handler answers a request is not before the
+// program runs. So ANSWERS opens a link, a block of the machine that lives while c ()
+// runs. Word 36 of the machine names the innermost one:
+//
+//   0    the link around it, or zero
+//   1    the number of the call of ANSWERS in the program
+//   2    the provider that serves the function with the handler
+//   3    the words of the inputs s, which each answer replaces, then those that f and g
+//        hold
+//
+// S0 calls a function by its name. So each operation has a function in the program that
+// looks for the innermost link whose handler answers it, and calls f or g there:
+//
+//   let request_7 :=
+//     | (m : bytes) (top link v1 : u32) : (u32, u32) -> match link_call m link with
+//       | 1 -> ...
+//       | _ -> request_7 m top (block_word m link 0) v1
+//
+// The answer runs outside of its handler, so word 36 names the link around it until the
+// answer is there. The inputs of a handler and of an operation, and its answer, are
+// values that copy here.
+//
+// The table at generate_answer_base starts with the number of calls of ANSWERS, that of
+// the rows and 1 once the program needs links. Each row has six words: the operation,
+// the call, the function that answers, where the words that it holds start in the link
+// and how many there are, and how many the inputs of the handler have, plus one, or
+// zero for a handler without inputs.
+let link_inputs := 3
+
+let answer_register :=
+  | (g : bytes) (i : u32) : u32 -> load_word g (generate_answer_base + i * 4)
+
+let set_answer_register :=
+  | (g : bytes) (i value : u32) : u32 ->
+    store_word g (generate_answer_base + i * 4) value
+
+let answer_row :=
+  | (i : u32) : u32 -> generate_answer_base + 12 + i * 24
+
+let calls_asking :=
+  | (b : bytes) (head : u32) : bool -> prelude_code b head - word_request < 3
+
+let lower_asking :=
+  | (g b : bytes) (node : u32) : (u32, u32) -> (
+    let _ := note_effect g;
+    let _ := match generation_quiet g with
+      | true  -> 0
+      | false -> set_answer_register g 2 1;
+    match prelude_code b (first_child b node) with
+      | 240 -> lower_request g b node
+      | 242 -> lower_answers g b node
+      | _   -> not_lowered g (node_start b node)
+  )
+
+// Lower a value that copies. Its words wait on the unwind stack. Return its type and
+// how many words there are.
+let wait_copy :=
+  | (g b : bytes) (node : u32) : (u32, u32) -> (
+    let at := node_start b node;
+    let (ty, operand) := lower g b node;
+    match true with
+      | _ when generation_failed g     -> (0, 0)
+      | _ when opposite (printable ty) -> failed_pair (lacking g lacking_input at)
+      | _                              -> (ty, push_words g ty operand 0 0 at)
+  )
+
+// The body of the function that an operation declares. Register 112 has the type that
+// the declaration writes for the answer.
+let lower_request :=
+  | (g b : bytes) (node : u32) : (u32, u32) -> (
+    let first := next_sibling b (first_child b node);
+    let at    := node_start b node;
+    let ty    := load_word g 112;
+    let count := wait_copies g b first 0;
+    match true with
+      | _ when generation_failed g     -> (0, 0)
+      | _ when opposite (printable ty) -> failed_pair (lacking g lacking_result at)
+      | _ -> (
+        let last   := unwind_count g;
+        let direct := load_word g 100 = first;
+        let (status, value) := open_step g direct at;
+        let _ := emit_request_name g (load_word g 92 - 1);
+        let _ := emit_text g " m (word_at m 36) (word_at m 36)";
+        let _ := emit_arguments g b (last - count) last;
+        let _ := pop_unwind g count;
+        let _ := close_step g direct status at;
+        landed_value g ty status value direct at
+      )
+  )
+
+let wait_copies :=
+  | (g b : bytes) (node count : u32) : u32 -> match true with
+    | _ when node = 0            -> count
+    | _ when generation_failed g -> count
+    | _ -> (
+      let (_, words) := wait_copy g b node;
+      wait_copies g b (next_sibling b node) (count + words)
+    )
+
+// The same for the first inputs of a handler, whose types wait as those of a product's
+// parts do.
+let wait_inputs :=
+  | (g b : bytes) (node inputs count : u32) : u32 -> match true with
+    | _ when inputs = 0          -> count
+    | _ when generation_failed g -> count
+    | _ -> (
+      let (ty, words) := wait_copy g b node;
+      let _ := keep_part g ty lacking_input (node_start b node);
+      wait_inputs g b (next_sibling b node) (inputs - 1) (count + words)
+    )
+
+// The value is what c () gives, or for a handler with inputs the product of what they
+// are in the end and of that.
+let lower_answers :=
+  | (g b : bytes) (node : u32) : (u32, u32) -> (
+    let name   := first_child b node;
+    let asked  := first_child b name;
+    let run    := next_sibling b name;
+    let at     := node_start b node;
+    let inputs := count_nodes b (next_sibling b run) 0 - count_nodes b asked 0;
+    let before := unwind_count g;
+    let words  := wait_inputs g b (next_sibling b run) inputs 0;
+    let states := match inputs with
+      | 0 -> 0
+      | _ -> words + 1;
+    let call := answer_register g 0 + 1;
+    let _    := match generation_quiet g with
+      | true  -> 0
+      | false -> set_answer_register g 0 call;
+    let first := input_after b (next_sibling b run) inputs;
+    let _     := wait_functions g b asked first call states before;
+    let link  := open_link g b call before at;
+    let (ty, operand) := lower g b run;
+    match true with
+      | _ when generation_failed g -> (0, 0)
+      | _ when inputs = 0 -> (
+        let _ := close_link g link at;
+        (ty, operand)
+      )
+      | _ when ty = type_never -> not_lowered g at
+      | _ -> (
+        let ended := read_link g link link_inputs words at;
+        let _     := close_link g link at;
+        let _     := wait_words g ended words 0 at;
+        let all   := words + push_words g ty operand 0 0 at;
+        let _     := keep_part g ty lacking_input at;
+        let whole := close_product g 0 (inputs + 1) lacking_input at;
+        (whole, gather_words g b all at)
+      )
+  )
+
+let wait_words :=
+  | (g : bytes) (first count i at : u32) : u32 -> match i = count with
+    | true  -> count
+    | false -> (
+      let _ := push_unwind g 0 (first + i) at;
+      wait_words g first count (i + 1) at
+    )
+
+// The words that each function holds wait behind the inputs. An operation that main
+// never asks for is no declaration here, and nothing calls its function.
+let wait_functions :=
+  | (g b : bytes) (asked clause call states before : u32) : u32 -> match true with
+    | _ when asked = 0           -> 0
+    | _ when generation_failed g -> 0
+    | _ -> (
+      let found := find_declared g b asked;
+      let _     := match found with
+        | 0 -> 0
+        | _ -> wait_function g b (found - 1) clause call states before;
+      let next := next_sibling b asked;
+      wait_functions g b next (next_sibling b clause) call states before
+    )
+
+let wait_function :=
+  | (g b : bytes) (operation clause call states before : u32) : u32 -> (
+    let at    := node_start b clause;
+    let place := unwind_count g - before + link_inputs;
+    let (ty, operand) := clause_value g b clause;
+    let known := match generation_failed g with
+      | true  -> 0
+      | false -> known_function g b ty at;
+    match true with
+      | _ when generation_failed g -> 0
+      | _ when owned known         -> lacking g lacking_input at
+      | _ -> (
+        let index := shape_code g known - 1;
+        let given := function_type g b index at;
+        let _     := note_call g index at;
+        let _     := mark_callee g index;
+        let held  := push_words g known operand 0 0 at;
+        match true with
+          | _ when generation_failed g -> 0
+          | _ when gives_answer g b operation given states at ->
+            note_answer g operation call index place held states at
+          | _ -> lacking g lacking_result at
+      )
+  )
+
+// Whether the function gives the answer of the operation, behind what the inputs of
+// the handler are for the rest if it has some.
+let gives_answer :=
+  | (g b : bytes) (operation given states at : u32) : bool -> (
+    let known  := declared_kind g operation = kind_function;
+    let wanted := match known with
+      | true  -> typed_result g b operation at
+      | false -> 0;
+    match true with
+      | _ when wanted = 0 -> false
+      | _ when states = 0 -> given = wanted
+      | _ when opposite (is_product given) -> false
+      | _ -> part_type g given (part_count g given - 1) = wanted
+  )
+
+let note_answer :=
+  | (g : bytes) (operation call index place held states at : u32) : u32 -> (
+    let count := answer_register g 1;
+    let row   := answer_row count;
+    match true with
+      | _ when generation_quiet g            -> 0
+      | _ when count = generate_answer_limit -> exceeded g exceeded_instances at
+      | _ -> (
+        let _ := store_word g row operation;
+        let _ := store_word g (row + 4)  call;
+        let _ := store_word g (row + 8)  index;
+        let _ := store_word g (row + 12) place;
+        let _ := store_word g (row + 16) held;
+        let _ := store_word g (row + 20) states;
+        set_answer_register g 1 (count + 1)
+      )
+  )
+
+// Open a link with the words that wait above the entry before. Return its variable. An
+// entry of the unwind stack closes it if c () fails.
+let open_link :=
+  | (g b : bytes) (call before at : u32) : u32 -> (
+    let count := unwind_count g - before;
+    match generation_failed g with
+      | true  -> 0
+      | false -> (
+        let link := fresh_variable g at;
+        let _    := emit_binding g link;
+        let _    := emit_text    g "link_open m ";
+        let _    := emit_decimal g call;
+        let _    := emit_byte    g 32;
+        let _    := emit_decimal g (count + link_inputs);
+        let _    := emit_link_words g b before count 0;
+        let _    := emit_byte g 59;
+        let _    := pop_unwind g count;
+        let _    := push_unwind g unwind_link link at;
+        link
+      )
+  )
+
+let emit_link_words :=
+  | (g b : bytes) (before count i : u32) : u32 -> match i = count with
+    | true  -> 0
+    | false -> (
+      let _ := emit_text g " + link_put m ";
+      let _ := emit_decimal g (link_inputs + i);
+      let _ := emit_byte g 32;
+      let _ := emit_operand g b (unwind_operand g (before + i + 1));
+      emit_link_words g b before count (i + 1)
+    )
+
+let close_link :=
+  | (g : bytes) (link at : u32) : u32 -> (
+    let _ := emit_statement g unwind_link link at;
+    pop_unwind g 1
+  )
+
+// The words of a link from first on, in new variables.
+let read_link :=
+  | (g : bytes) (link first count at : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let taken := begin_words g count at;
+      let _     := emit_read g link first count 0;
+      let _     := emit_byte g 59;
+      taken
+    )
+
+let emit_read :=
+  | (g : bytes) (link first count i : u32) : u32 -> match i = count with
+    | true  -> end_list g count
+    | false -> (
+      let _ := emit_comma g count i;
+      let _ := emit_text     g "block_word m ";
+      let _ := emit_variable g link;
+      let _ := emit_byte     g 32;
+      let _ := emit_decimal g (first + i);
+      emit_read g link first count (i + 1)
+    )
+
+let emit_request_name :=
+  | (g : bytes) (operation : u32) : u32 -> (
+    let _ := emit_text g "request_";
+    emit_decimal g operation
+  )
+
+// The functions that look for a handler, behind all others, and what opens and closes
+// a link.
+let emit_links :=
+  | (g b : bytes) : u32 -> match true with
+    | _ when generation_failed g     -> 0
+    | _ when answer_register g 2 = 0 -> 0
+    | _ -> (
+      let _ := emit_requests g b 0;
+      let _ := emit_text g "\nlet link_open :=\n  | (m : bytes) (call words : u32)";
+      let _ := emit_text g " : u32 -> (\n    let link := block_new m words;";
+      let _ := emit_text g "\n    let _ := block_put m link 0 (word_at m 36);";
+      let _ := emit_text g "\n    let _ := block_put m link 1 call;";
+      let _ := emit_text g "\n    let _ := block_put m link 2 (word_at m 0);";
+      let _ := emit_text g "\n    let _ := set_word m 36 link;\n    link\n  )\n";
+      let _ := emit_text g "\nlet link_put :=\n  | (m : bytes) (index word : u32)";
+      let _ := emit_text g " : u32 -> (\n    let _ := block_put m (word_at m 36)";
+      let _ := emit_text g " index word;\n    0\n  )\n";
+      let _ := emit_text g "\nlet link_call :=\n  | (m : bytes) (link : u32) : u32";
+      let _ := emit_text g " -> match link with\n    | 0 -> machine_fault m ";
+      let _ := emit_text g "\"request without a handler\"";
+      let _ := emit_text g "\n    | _ -> block_word m link 1\n";
+      let _ := emit_text g "\nlet link_close :=\n  | (m : bytes) (link : u32) : u32";
+      let _ := emit_text g " -> (\n    let _ := set_word m 36 (block_word m link 0);";
+      emit_text g "\n    block_drop m link\n  )\n"
+    )
+
+let emit_requests :=
+  | (g b : bytes) (index : u32) : u32 -> match index < unit_count g with
+    | false -> 0
+    | true  -> (
+      let asks := match main_reaches g index with
+        | true  -> declares_operation g b index
+        | false -> false;
+      let _ := match asks with
+        | true  -> emit_request g b index
+        | false -> 0;
+      emit_requests g b (index + 1)
+    )
+
+let emit_request :=
+  | (g b : bytes) (operation : u32) : u32 -> (
+    let words := function_words g b operation;
+    let _     := emit_text         g "\nlet ";
+    let _     := emit_request_name g operation;
+    let _     := emit_text         g " :=\n  | (m : bytes) (top link";
+    let _     := emit_members g 1 (words + 1);
+    let _     := emit_text g " : u32) : (u32, u32) -> match link_call m link with";
+    let _     := emit_answers g b operation words 0;
+    let _     := emit_text         g "\n    | _ -> ";
+    let _     := emit_request_name g operation;
+    let _     := emit_text         g " m top (block_word m link 0)";
+    let _     := emit_members g 1 (words + 1);
+    emit_byte g 10
+  )
+
+let emit_answers :=
+  | (g b : bytes) (operation words i : u32) : u32 -> match i = answer_register g 1 with
+    | true  -> 0
+    | false -> (
+      let row := answer_row i;
+      let _   := match load_word g row = operation with
+        | true  -> emit_answer g b row words
+        | false -> 0;
+      emit_answers g b operation words (i + 1)
+    )
+
+// The words that the function holds come first, then the inputs of the handler and those
+// of the operation. It has the provider of its handler.
+let emit_answer :=
+  | (g b : bytes) (row words : u32) : u32 -> (
+    let index  := load_word g (row + 8);
+    let held   := load_word g (row + 16);
+    let states := load_word g (row + 20);
+    let inputs := match states with
+      | 0 -> 0
+      | _ -> states - 1;
+    let serves := 0 < declared_field g index 2;
+    let _      := emit_text g "\n    | ";
+    let _      := emit_decimal g (load_word g (row + 4));
+    let _      := emit_text g " -> (\n      let _ := set_word m 36 ";
+    let _      := emit_text g "(block_word m link 0);";
+    let _      := match serves with
+      | true -> emit_text g "\n      let own := provider_select m (block_word m link 2);"
+      | false -> 0;
+    let _ := emit_text g "\n      let (status, value) := ";
+    let _ := emit_callee g b index;
+    let _ := emit_linked g (load_word g (row + 12)) held 0;
+    let _ := emit_linked g link_inputs inputs 0;
+    let _ := emit_members g 1 (words + 1);
+    let _ := emit_padding g b index (held + inputs + words);
+    let _ := emit_byte g 59;
+    let _ := match serves with
+      | true  -> emit_text g "\n      let _ := provider_select m own;"
+      | false -> 0;
+    let _ := emit_text g "\n      let _ := set_word m 36 top;";
+    let _ := match states with
+      | 0 -> emit_text g "\n      (status, value)"
+      | _ -> emit_replaced g index inputs;
+    emit_text g "\n    )"
+  )
+
+let emit_linked :=
+  | (g : bytes) (first count i : u32) : u32 -> match i = count with
+    | true  -> 0
+    | false -> (
+      let _ := emit_text g " (block_word m link ";
+      let _ := emit_decimal g (first + i);
+      let _ := emit_byte g 41;
+      emit_linked g first count (i + 1)
+    )
+
+// The first words of the value are the inputs of the handler for the next request, and
+// the others are the answer.
+let emit_replaced :=
+  | (g : bytes) (index inputs : u32) : u32 -> (
+    let whole  := declared_meaning g index;
+    let answer := part_type g whole (part_count g whole - 1);
+    let _      := emit_text g "\n      match status with\n        | 1 -> (1, 0)";
+    let _      := emit_text g "\n        | _ -> (";
+    let _      := match inputs with
+      | 0 -> 0
+      | _ -> (
+        let _ := emit_text g "\n          let _ := 0";
+        let _ := emit_replacing g inputs 0;
+        emit_byte g 59
+      );
+    let _ := emit_text g "\n          let first := ";
+    let _ := match words_of answer with
+      | 0 -> emit_byte g 48
+      | _ -> emit_value_word g inputs;
+    let _ := emit_byte g 59;
+    let _ := match further_words answer with
+      | 0 -> 0
+      | _ -> (
+        let _ := emit_text g "\n          let _ := 0";
+        let _ := emit_moving g (inputs + 1) (further_words answer) 0;
+        emit_byte g 59
+      );
+    let _ := match answer = type_option with
+      | false -> emit_text g "\n          (0, first)"
+      | true  -> (
+        let _ := emit_text g "\n          (first, ";
+        let _ := emit_value_word g (inputs + 1);
+        emit_byte g 41
+      );
+    emit_text g "\n        )"
+  )
+
+let emit_replacing :=
+  | (g : bytes) (inputs i : u32) : u32 -> match i = inputs with
+    | true  -> 0
+    | false -> (
+      let _ := emit_text g " + block_put m link ";
+      let _ := emit_decimal g (link_inputs + i);
+      let _ := emit_byte g 32;
+      let _ := emit_value_word g i;
+      emit_replacing g inputs (i + 1)
+    )
+
+let emit_moving :=
+  | (g : bytes) (from count i : u32) : u32 -> match i = count with
+    | true  -> 0
+    | false -> (
+      let _ := emit_text    g " + keep m ";
+      let _ := emit_decimal g i;
+      let _ := emit_byte    g 32;
+      let _ := emit_value_word g (from + i);
+      emit_moving g from count (i + 1)
+    )
+
+// Word i of what the function gave.
+let emit_value_word :=
+  | (g : bytes) (i : u32) : u32 -> match i with
+    | 0 -> emit_text g "value"
+    | _ -> (
+      let _ := emit_text g "(kept m ";
+      let _ := emit_decimal g (i - 1);
+      emit_byte g 41
+    )

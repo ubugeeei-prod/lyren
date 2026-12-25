@@ -1,0 +1,241 @@
+// EFF.HANDLE - 28, Handlers by clauses: the function that answers runs around its
+// handler. It asks the handlers there and takes memory from the provider there.
+
+// A clause may ask for its own operation and for others. The handlers around its own
+// answer, also when a nearer one stands inside the computation.
+let asks_around := (
+  id := "EFF.HANDLE.060",
+  source := raw """
+    let ask : () -> u32 / ask
+
+    let get : () -> u32 / get
+
+    let give : u32 -> (() -> a / (ask, e)) -> a / e :=
+      | n -> (
+        | (ask () k) -> k n
+        | x          -> x
+      )
+
+    let through : (() -> a / (get, e)) -> a / ask, e :=
+      | (get () k) -> k (ask () + 1)
+      | x          -> x
+
+    let main : () -> u32 :=
+      | () -> with (give 5) (with through (get () + with (give 7) (get () + ask ())))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "19",
+    native := pass,
+  ),
+)
+
+// What a clause stores comes from the provider around the handler. The one inside has
+// no room.
+let provider_around := (
+  id := "EFF.HANDLE.061",
+  source := raw """
+    let ask : u32 -> u32 / ask
+
+    let settle : result u32 oom -> u32 :=
+      | ok n  -> n
+      | err _ -> 100
+
+    let measure : u32 -> u32 / alloc :=
+      | n -> with attempt (
+        let kept := box n;
+        n + 1
+      ) |> settle
+
+    let give : (() -> a / (ask, e)) -> a / alloc, e :=
+      | (ask n k) -> k (measure n)
+      | x         -> x
+
+    let main : () -> u32 / alloc, fail oom :=
+      | () -> (
+        let a := arena 4;
+        with (alloc a) (
+          with give (
+            let b := arena 0;
+            with (alloc b) (ask 4 + ask 5)
+          )
+        )
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "11",
+    drops := ("measure", "measure"),
+    destroys := ("box", "box"),
+    native := pass,
+  ),
+)
+
+// A failure that passes a handler ends it, so the one around answers again.
+let handler_after_failure := (
+  id := "EFF.HANDLE.062",
+  source := raw """
+    let ask : () -> u32 / ask
+
+    let give : u32 -> (() -> a / (ask, e)) -> a / e :=
+      | n -> (
+        | (ask () k) -> k n
+        | x          -> x
+      )
+
+    let check : u32 -> u32 / ask, fail u32 :=
+      | 0 -> ask ()
+      | n -> fail (n + ask ())
+
+    let main : () -> (result u32 u32, u32) :=
+      | () -> with (give 1) (
+        let a := with attempt (with (give 5) (check 3));
+        let b := ask ();
+        (a, b)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(err 8, 1)",
+    native := pass,
+  ),
+)
+
+// An answer may be none. The input of the handler counts how many are left.
+let counted_down := (
+  id := "EFF.HANDLE.063",
+  source := raw """
+    let next : () -> option u32 / next
+
+    let count : u32 -> (() -> a / (next, e)) -> a / e :=
+      | 0 (next () k) -> k 0 none
+      | n (next () k) -> k (n - 1) (some n)
+      | _ x           -> x
+
+    let sum : u32 -> u32 / next, diverge :=
+      | acc -> match next () with
+        | none   -> acc
+        | some n -> sum (acc + n)
+
+    let main : () -> u32 / diverge :=
+      | () -> with (count 4) (sum 0)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "10",
+    native := pass,
+  ),
+)
+
+// A handler keeps a pair of numbers of two sizes, and get gives all of it.
+let pair_as_state := (
+  id := "EFF.HANDLE.064",
+  source := raw """
+    let get : () -> (u32, u64) / get
+
+    let put : (u32, u64) -> () / put
+
+    let keep : (u32, u64) -> (() -> a / (get, put, e)) -> (a, (u32, u64)) / e :=
+      | s (get () k) -> k s s
+      | _ (put t k)  -> k t ()
+      | s x          -> (x, s)
+
+    let step : () -> u32 / get, put :=
+      | () -> (
+        let (a, b) := get ();
+        put (a + 1, b + b);
+        a
+      )
+
+    let main : () -> (u32, (u32, u64)) :=
+      | () -> with (keep (1, 5000000000)) (step () + step () + step ())
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(6, (4, 40000000000))",
+    native := pass,
+  ),
+)
+
+// An operation is a function like any other, so a call may take it.
+let operation_as_value := (
+  id := "EFF.HANDLE.065",
+  source := raw """
+    let ask : u32 -> u32 / ask
+
+    let give : u32 -> (() -> a / (ask, e)) -> a / e :=
+      | n (ask m k) -> k n (n + m)
+      | _ x         -> x
+
+    let twice : (u32 -> u32 / e) -> u32 / e :=
+      | f -> f 1 + f 2
+
+    let main : () -> u32 :=
+      | () -> with (give 10) (twice ask + twice (| x -> ask (ask x)))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "66",
+    native := pass,
+  ),
+)
+
+// A clause may hold a box of its handler that no call uses up. It goes when the
+// handler ends.
+let kept_value := (
+  id := "EFF.HANDLE.066",
+  source := raw """
+    let ask : () -> u32 / ask
+
+    let guard : box u32 -> (() -> a / (ask, e)) -> a / e :=
+      | b -> (
+        | (ask () k) -> k 1
+        | x          -> x
+      )
+
+    let main : () -> u32 / alloc, fail oom :=
+      | () -> with (guard (box 3)) (ask () + ask ())
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "2",
+    drops := ("guard",),
+    destroys := ("box",),
+    native := pass,
+  ),
+)

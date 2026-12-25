@@ -151,9 +151,11 @@ let takes_all :=
 
 // A match whose one arm takes every value selects nothing, as one with (x, y) of a
 // pair, so the arm's body stands in the place of the match. It ends what the match
-// ends and is checked against the same type.
+// ends and is checked against the same type. So does that of a match on a value that no
+// pattern looks inside, whose arm reads as let x := e; does.
 let lower_only_arm :=
   | (g b : bytes) (ty operand clause : u32) : (u32, u32) -> (
+    let product := is_product ty;
     let body    := arm_body b clause;
     let marked  := load_word g 100;
     let written := load_word g 112;
@@ -165,11 +167,18 @@ let lower_only_arm :=
       | true  -> written
       | false -> 0;
     let mark := local_count g;
-    let _    := bind_copies g b (child_of b clause) ty operand;
-    let _    := store_word g 100 step;
-    let _    := store_word g 112 checked;
-    let _    := expect g b body checked;
-    let (found, value) := lower g b body;
+    let _    := match product with
+      | true  -> bind_copies g b (child_of b clause) ty operand
+      | false -> 0;
+    let _ := store_word g 100 step;
+    let _ := store_word g 112 checked;
+    let _ := expect g b body checked;
+    let (found, value) := match product with
+      | true  -> lower g b body
+      | false -> (
+        let (name, _) := pattern_parts b (child_of b clause);
+        bind_lowered g b name ty operand 0 body
+      );
     let _ := store_word g 100 marked;
     let _ := store_word g 112 written;
     let _ := store_word g 20  mark;
@@ -178,6 +187,21 @@ let lower_only_arm :=
       | _ when checked = 0         -> (found, value)
       | _ when found = type_never  -> (found, value)
       | _                          -> (checked_type g b body found checked, value)
+  )
+
+// Whether the only arm of a match is a name for the value, as in | x -> e.
+let binds_whole :=
+  | (g b : bytes) (ty clause : u32) : bool -> (
+    let pattern := child_of b clause;
+    let (name, payload) := pattern_parts b pattern;
+    match true with
+      | _ when clause = 0                -> false
+      | _ when 0 < next_sibling b clause -> false
+      | _ when 0 < arm_guard b clause    -> false
+      | _ when is_result ty              -> false
+      | _ when 0 < payload               -> false
+      | _ when opposite (node_kind b name = tree_name) -> false
+      | _ -> opposite (names_value g b pattern)
   )
 
 // The helper that a program needs to print main's value of the type.
