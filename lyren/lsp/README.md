@@ -322,10 +322,10 @@ framing of `common.lyr` and `response.lyr`.
   [dialect.lyr](../compiler/dependent/dialect.lyr) of the checker.
   It handles JSON-RPC, lifecycle, document versions and incremental edits.
   It also renders formatter replies and every hover from tool rows.
-  `message.lyr` looks into a message and writes the replies that need no
-  tool, `position.lyr` finds a line and a column in a text, `snapshots.lyr`
-  applies the edits of a document and `next.lyr` routes the requests of a
-  next-dialect session. `docs.lyr` reads the `///` block above a declaration
+  `packet.lyr` reads what the host sends, `message.lyr` looks into a message
+  and writes the replies that need no tool, `position.lyr` finds a line and a
+  column in a text, `snapshots.lyr` applies the edits of a document and
+  `next.lyr` routes the requests of a next-dialect session. `docs.lyr` reads the `///` block above a declaration
   as text and `hints.lyr` keeps the rows of lets without a type. The older
   reader in [json.lyr](json.lyr) is for the conformance corpus and the book.
 * The renderer is [render.lyr](render.lyr) over the [checker sources][checker],

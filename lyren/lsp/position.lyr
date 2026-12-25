@@ -1,7 +1,8 @@
 // Where a position of a request points in the text of its document.
-let env.package.common
 let env.package.message.(count_of, doc_of, message, no_number, value_at, whole)
 let env.std.encoding.json
+let env.std.text.lines
+let env.std.text.utf16
 
 // Nowhere, since its fields are no line and column, outside the document or
 // inside a surrogate pair, where a query finds nothing, or at an index of the
@@ -40,28 +41,44 @@ let {package} point_of :=
         | whole column -> point_at (line, column)
 
 let {package} place_of :=
-  | (text : bytes) (line column : u32) : place -> place_from text line column 0
+  | (text : bytes) (line column : u32) : place ->
+    match lines.down text lines.top line with
+      | lines.missing    -> outside
+      | lines.found spot -> (
+        let lines.place (at := start, ..) := spot;
+        match on_line text start column with
+          | column_at at -> inside at
+          | past_line _  -> outside
+          | in_pair      -> outside
+      )
 
-// The same for the text from an index on. No line is that long that the sum
-// with a column wraps to zero.
-let place_from :=
-  | (text : bytes) (line column at : u32) : place -> match line with
-    | _ when size text < at    -> outside
-    | _ when line + column = 0 -> inside at
-    | _ when size text = at    -> outside
-    | 0 -> (
-      let x := get (text, at);
-      match x with
-        | 10 -> outside
-        | 13 -> outside
-        | _ when column < common.units x -> outside
-        | _ -> place_from text 0 (column - common.units x) (at + common.stride x)
+// What a count of UTF-16 units from an index on its line leads to: an index, the
+// end of a line that has fewer units, or the inside of a surrogate pair.
+let {package} reached := (
+  | column_at u32
+  | past_line u32
+  | in_pair
+)
+
+let {package} on_line :=
+  | (text : bytes) (at count : u32) : reached -> match true with
+    | _ when at = size text -> line_end at count
+    | _ -> (
+      let byte  := get (text, at);
+      let units := utf16.units_of byte;
+      match byte with
+        | 10               -> line_end at count
+        | 13               -> line_end at count
+        | _ when units = 0 -> on_line text (at + 1) count
+        | _ when count = 0 -> column_at at
+        | _ when count < units -> in_pair
+        | _                    -> on_line text (at + 1) (count - units)
     )
-    | _ -> match get (text, at) with
-      | 10 -> place_from text (line - 1) column (at + 1)
-      | 13 -> common.line_break text at (size text) + at
-        |> place_from text (line - 1) column
-      | _  -> place_from text line column (at + 1)
+
+let line_end :=
+  | (at count : u32) : reached -> match count with
+    | 0 -> column_at at
+    | _ -> past_line at
 
 // The index of a position that must point into the text.
 let {package} index_of :=
