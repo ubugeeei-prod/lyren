@@ -43,6 +43,7 @@ A plain `:=` is transparent and `:= new` introduces nominal identity, as
 | `let x : t := e` | Check e against t before binding. An annotation alone does not seal a representation. |
 | `let t := new representation` | Generate a distinct type identity, possibly indexed by parameters. |
 | `let x := e; body` | Evaluate e once, then evaluate body with x in scope. |
+| `let (a, b) := e; body` | Take the value apart, as `match e with \| (a, b) -> body`. The pattern must cover its type. |
 | `let _ := e; body` | Evaluate e and discard only if allowed by its usage contract. |
 | `let x := mut e; body` | Introduce a mutable place. Updating it requires exclusive access. |
 | `place := e` | Write an existing assignable place. Never declare a new name by assignment. |
@@ -361,7 +362,7 @@ let coord := new (
 let origin := coord ()
 ```
 
-`uid` and `user_id` share identity. A second declaration `let post_id := new u64` creates another identity even with equal representation. Transparent aliases unfold subject to visibility. There is no structural width subtyping. Convert a larger product by explicitly projecting and constructing the required product. Structural equality of anonymous product shapes does not introduce a subtype relation.
+`uid` and `user_id` share identity. A second declaration `let post_id := new u64` creates another identity even with equal representation. The constructor of the declaration opens a value again, as in `| (user_id n) -> n`, wherever it is visible. Transparent aliases unfold subject to visibility. There is no structural width subtyping. Convert a larger product by explicitly projecting and constructing the required product. Structural equality of anonymous product shapes does not introduce a subtype relation.
 
 A comma separates product components, with or without labels. A bar separates sum alternatives. `(nat | string)` admits injections `inl` and `inr`. Named alternatives carry zero or one payload, which may itself be a product. Recursive definitions can name themselves without an explicit box at every occurrence. A constructor result may refine indices, as in `nil : ilist a 0` and `cons (a, ilist a n) : ilist a (succ n)`. The shortened indexed form requires a uniquely recoverable result. A constructor's availability and the right to decompose a value follow its public interface.
 

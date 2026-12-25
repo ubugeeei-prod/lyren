@@ -128,6 +128,41 @@ See [equivalent clauses](../tests/ownership/projections/receivers.lyr),
 [place and call boundaries](../tests/ownership/projections/places.lyr),
 and [inferred results](../tests/ownership/projections/defaults.lyr).
 
+### Patterns through a loan
+
+A match or a clause may look at a value through a loan. Its subject has the
+type `ref {r} t` or `mut {r} t`, and its patterns are those of `t`:
+
+```lyren
+let list := (
+  | nil
+  | cons (u32, list)
+)
+
+let sum : ref list -> u32 :=
+  | nil          -> 0
+  | cons (x, xs) -> x + sum xs
+```
+
+1. A name, alone or with a type, binds the loan itself, and `_` binds
+   nothing. Every other pattern looks through the loan and moves nothing out
+   of the value. It looks through a loan that is stored there in the same way.
+2. A name below such a pattern binds its component as a projection without a
+   result demand reads a field. A copyable component is read by value, and any
+   other becomes a shared reborrow. So `x` is a `u32` and `xs` a
+   `ref {r} list` here. Under an exclusive loan a written type, as in
+   `cons (x, (xs : mut list))`, asks for an exclusive reborrow.
+3. The names of one pattern stand for disjoint places, so several exclusive
+   reborrows may live at once. While one lives, the loan that it came from
+   and the owner are out of use, and so nobody replaces the alternative.
+4. A [guard](06-guards.md) reads all of them through shared loans. The
+   patterns have to cover `t`.
+5. What a shared loan shows does not change while it lives. So a component
+   below it is a [strict subterm](08-recursion.md#inductive-computation),
+   and sum ends.
+
+The cases stand with [everyday programs](../tests/evaluation/programs/loans.lyr).
+
 ## Initialization and loans
 
 For each owned projection distinguish definitely live, definitely absent
