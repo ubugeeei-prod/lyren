@@ -211,6 +211,25 @@ without its filters:
 | The root alone | 10.1 → 2.4 | 4,413 → 2,058 | 5.1 → 3.3 |
 | `color.lyr` in this repository | 21.0 → 5.9 | 10,765 → 3,746 | 6.3 → 3.6 |
 
+### Divisions
+
+A profile by instructions shows a division as one of them, though it takes as long as
+ten or more. A count of the divisions that run found 72,000 in `lsp_check` for the unit
+of 43 KB above, half of them for the question how many frames still have room. Coda
+[multiplies](../../coda/arch/x64/README.md#registers) by now where the divisor is a
+literal. A union of two masks walked all their bits and divided twice for each, and
+ends with the last one that matters. In [Tono](../../tono/README.md) the search for a
+countermodel divided for each digit of each assignment, and counts up instead.
+
+| Program | Divisions | Instructions | Shortest time |
+| --- | ---: | ---: | ---: |
+| `lsp_check`, 43 KB | 72,000 → 3,000 | 26.1 M → 23.1 M | 3.29 → 3.14 ms |
+| Tono, 292 sessions of a client | 105,000 → 30,000 | 66.2 M → 65.7 M | 6.26 → 6.08 ms |
+
+The two versions of each program took turns, 300 and 150 times, on a shared virtual
+machine whose medians vary more than this. A part of the first row comes from tests that
+the checker no longer makes twice.
+
 ## Linux measurements · 2026-12-21
 
 Blacksmith Linux x86-64, four vCPUs. Each column links to a separate
