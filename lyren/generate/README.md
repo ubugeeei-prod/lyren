@@ -92,7 +92,7 @@ output and a verdict. These files follow.
 | | [elements.lyr](elements.lyr) says how many bytes an element takes in a block. |
 | | [places.lyr](places.lyr) has the types of places, and [pointers.lyr](pointers.lyr) lowers the members of `ptr` and keeps the locals that they or `x := e;` write. |
 | | [exchanges.lyr](exchanges.lyr) lowers `mem.replace x e` and `mem.swap x y` of locals, fields and elements that hold words, and of locals and inputs that hold an [option or a result with owners](holders.md#places). Other places with an owner are unsupported. |
-| | [lent_elements.lyr](lent_elements.lyr) lends `xs[i]` to a `mut` input. |
+| | [lent_elements.lyr](lent_elements.lyr) lends `xs[i]` and `xs[i].y` to a `mut` input. |
 | | [arrays.lyr](arrays.lyr) lowers `[x, y]` and `xs[i]` and writes the helper that prints an [array](arrays.md). |
 | | [slices.lyr](slices.lyr) lowers `xs[a..b]`, [octets.lyr](octets.lyr) `bytes`, `slice.len` and `slice.get`, [general.lyr](general.lyr) the general `len` and [vectors.lyr](vectors.lyr) what a program does with a [vector](vectors.md). |
 | | [writes.lyr](writes.lyr) lowers `x := e;`, `xs[i] := e;` and `mut xs[a..b]`, [storage.lyr](storage.lyr) lowers `stack.array t n` and [tables.lyr](tables.lyr) makes constant tables, whose options, results and sums [choices.lyr](choices.lyr) writes. |

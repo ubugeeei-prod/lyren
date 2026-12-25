@@ -1,68 +1,154 @@
 // The span of a part: which elements of a local a path such as p.x or xs[0].y takes,
-// for the table of loans, see loans.lyr. An array has its elements there, and the
-// fields of a record share the numbers of what holds the record evenly. So two paths
-// have a number in common exactly where one part may lie in the other. Where too few
-// numbers are left for the fields, each of them has all of these. So has a field behind
-// an index: the numbers of xs[i] are those of every element, and a part of these would
-// miss xs[1], which may hold the field.
+// and which fields of each of them, for the table of loans, see loans.lyr. Two paths
+// share an element and a field of it exactly where one part may lie in the other.
+//
+// An array has its elements there. Before the first index of a path, the fields of a
+// record share the numbers of what holds the record evenly, and so do the elements of
+// an array in a field. xs[i] may be each element, so it has all of their numbers. What
+// is behind this index shares the numbers of the fields in the same way. So xs[i].x
+// meets xs[1].x and does not meet xs[1].y. Behind a second index nothing is told apart.
+// Where too few numbers are left for the parts, each of them has all of these.
 
 let span_of :=
   | (b e : bytes) (node : u32) : elements -> (
     let whole    := lent_node b e node;
     let receiver := lent_node b e (first_child b whole);
+    let indexed  := node_kind b whole = tree_index;
     match true with
-      | _ when opposite (projects b whole)    -> whole_place
-      | _ when opposite (elaborate_step e 0)  -> whole_place
-      | _ when node_kind b whole = tree_index -> match projects b receiver with
-        | true  -> span_of b e receiver
-        | false -> indexed_span b whole
-      | _ when behind_index b e receiver -> span_of b e receiver
+      | _ when opposite (projects b whole)   -> whole_place
+      | _ when opposite (elaborate_step e 0) -> whole_place
+      | _ when projects b receiver -> (
+        let around := span_of b e receiver;
+        let (number, count) := part_place b e whole;
+        match indices_before b e whole with
+          | 0 -> part_numbers around number count
+          | 1 -> part_fields  around number count
+          | _ -> around
+      )
+      | _ when indexed -> indexed_span b whole
       | _ -> (
-        let held   := lent_type e (selected_type b e receiver);
-        let fields := labeled_parts e held;
-        let field  := part_named b e fields (next_sibling b (first_child b whole));
-        field_span (span_of b e receiver) (parts_before e fields field 0)
-          (parts_before e fields 0 0)
+        let (number, count) := part_place b e whole;
+        part_numbers whole_place number count
       )
   )
 
-let behind_index :=
-  | (b e : bytes) (node : u32) : bool -> match true with
-    | _ when opposite (projects b node)    -> false
-    | _ when node_kind b node = tree_index -> true
-    | _ when opposite (elaborate_step e 0) -> true
-    | _ -> behind_index b e (lent_node b e (first_child b node))
+// How many indices the path has before its last step, two for any more.
+let indices_before :=
+  | (b e : bytes) (whole : u32) : u32 -> (
+    let receiver := lent_node b e (first_child b whole);
+    match true with
+      | _ when opposite (projects b receiver) -> 0
+      | _ when opposite (elaborate_step e 0)  -> 2
+      | _ -> (
+        let before := indices_before b e receiver;
+        match node_kind b receiver = tree_index with
+          | false -> before
+          | true  -> match before with
+            | 0 -> 1
+            | _ -> 2
+      )
+  )
+
+// Which part of its receiver the last step of a path takes, and how many there are. The
+// count is zero where an index is no numeral or the length is not known.
+let part_place :=
+  | (b e : bytes) (whole : u32) : (u32, u32) -> (
+    let held := lent_type e (selected_type b e (lent_node b e (first_child b whole)));
+    let last := next_sibling b (first_child b whole);
+    match node_kind b whole = tree_index with
+      | false -> (
+        let fields := labeled_parts e held;
+        let field  := part_named b e fields last;
+        (parts_before e fields field 0, parts_before e fields 0 0)
+      )
+      | true  -> match true with
+        | _ when selects_range b whole -> (0, 0)
+        | _ when opposite (type_kind e held = type_array)      -> (0, 0)
+        | _ when opposite (plain_bound b (first_child b last)) -> (0, 0)
+        | _ when stated_extent e held = 0 -> (0, 0)
+        | _ -> (
+          let named := digits_of b (first_child b last |> unwrapped b);
+          (named, stated_extent e held - 1)
+        )
+  )
 
 let indexed_span :=
   | (b : bytes) (node : u32) : elements -> match selects_range b node with
     | true  -> whole_place
     | false -> named_element b (first_child b (next_sibling b (first_child b node)))
 
-let field_span :=
+let part_numbers :=
   | (around : elements) (number count : u32) : elements -> (
-    let elements (first, last) := around;
+    let elements (first, last, fields) := around;
+    let (low, high) := share first last number count;
+    elements (low, high, fields)
+  )
+
+let part_fields :=
+  | (around : elements) (number count : u32) : elements -> (
+    let elements (first, last, fields) := around;
+    let (low, high) := share (fields % 65536) (fields / 65536) number count;
+    elements (first, last, low + high * 65536)
+  )
+
+// The numbers of one of so many parts of what has those from first up to last.
+let share :=
+  | (first last number count : u32) : (u32, u32) -> (
     let width := match count with
       | 0 -> 0
       | _ -> (last - first) / count;
     match true with
-      | _ when width = 0 -> around
+      | _ when width = 0 -> (first, last)
       | _ when number < count ->
-        elements (first + number * width, first + number * width + width)
-      | _                     -> around
+        (first + number * width, first + number * width + width)
+      | _                     -> (first, last)
   )
 
 // Whether no other field on the path to a span has the same one. That happens where a
 // record has more fields than its span has numbers, and none has so many as these.
 let tells_fields :=
   | (part : elements) : bool -> (
-    let elements (first, last) := part;
+    let elements (first, last, _) := part;
     16383 < last - first
   )
 
+// Whether the span of a path is also that of another part next to one on the path.
 let crowded :=
-  | (b e : bytes) (node : u32) : bool -> match node_kind b node = tree_select with
-    | true  -> opposite (tells_fields (span_of b e node))
-    | false -> false
+  | (b e : bytes) (node : u32) : bool -> (
+    let whole    := lent_node b e node;
+    let receiver := lent_node b e (first_child b whole);
+    let indexed  := node_kind b whole = tree_index;
+    match true with
+      | _ when opposite (projects b whole)   -> false
+      | _ when opposite (elaborate_step e 0) -> true
+      | _ when indices_before b e whole = 0  -> match indexed with
+        | false -> opposite (tells_fields (span_of b e whole))
+        | true  -> match crowded b e receiver with
+          | true  -> true
+          | false -> blurred b e whole 0
+      | _ when crowded b e receiver -> true
+      | _                           -> indices_before b e whole |> blurred b e whole
+  )
+
+// Whether what holds a part has too few numbers to tell this one from the others. An
+// index that is no numeral names none.
+let blurred :=
+  | (b e : bytes) (whole before : u32) : bool -> (
+    let (_, count) := part_place b e whole;
+    let receiver := lent_node b e (first_child b whole);
+    let elements (first, last, fields) := span_of b e receiver;
+    let last_step := next_sibling b (first_child b whole);
+    let open      := match node_kind b whole = tree_index with
+      | false -> false
+      | true  -> opposite (plain_bound b (first_child b last_step));
+    match true with
+      | _ when open -> false
+      | _ when opposite (projects b receiver) -> false
+      | _ when count = 0  -> true
+      | _ when before = 0 -> last - first < count
+      | _ when before = 1 -> fields / 65536 - fields % 65536 < count
+      | _                 -> true
+  )
 
 // How many parts stand before the given one, or all of them for zero.
 let parts_before :=
@@ -73,7 +159,8 @@ let parts_before :=
     | _ -> parts_before e (next_part e from) part (count + 1)
 
 // Whether a path starts at a local and no loan lies on it or at its end, so that the
-// part is a place of that local.
+// part is a place of that local. What holds the elements on the path is an array, or it
+// is the local and lends an array or a slice exclusively.
 let names_own_part :=
   | (b e : bytes) (node : u32) : bool -> (
     let whole := lent_node b e node;
@@ -82,42 +169,59 @@ let names_own_part :=
       | _ when opposite (projects b whole)             -> false
       | _ when opposite (node_kind b root = tree_name) -> false
       | _ when find_local b e root = 0                 -> false
-      | _ when node_kind b whole = tree_index          -> own_element b e whole root
-      | _ when passes_loan b e whole root              -> false
-      | _ -> match type_kind e (selected_type b e whole) with
-        | 0  -> false
-        | 8  -> false
-        | 9  -> false
-        | 11 -> false
-        | 28 -> false
-        | _  -> true
+      | _ when opposite (stays_in b e whole root)      -> false
+      | _ when node_kind b whole = tree_index          -> true
+      | _ -> opposite (lends_anything e (selected_type b e whole))
   )
 
-// Whether xs[i] is an element of an array that the local xs is or lends exclusively.
-// An element of an array in a record or behind another index is no such part yet, and
-// neither is a field of an element, whose span tells the fields not apart.
-let own_element :=
+// Whether each step of a path from the root on stays in what the local owns or lends.
+let stays_in :=
   | (b e : bytes) (whole root : u32) : bool -> (
-    let given := resolve e (binding_type e (find_local b e root - 1));
+    let receiver := lent_node b e (first_child b whole);
+    let held     := selected_type b e receiver;
+    let indexed  := node_kind b whole = tree_index;
     match true with
       | _ when selects_range b whole -> false
-      | _ when opposite (lent_node b e (first_child b whole) = root) -> false
-      | _ when type_kind e given = type_array -> true
-      | _ when type_kind e given = type_mut   ->
-        match type_kind e (lent_type e given) with
-          | 28 -> true
-          | 46 -> true
-          | _  -> false
-      | _                                     -> false
+      | _ when receiver = root -> match indexed with
+        | true  -> lends_elements e held
+        | false -> true
+      | _ when opposite (projects b receiver) -> false
+      | _ when opposite (elaborate_step e 0)  -> false
+      | _ when lends_anything e held          -> false
+      | _ when indexed -> match type_kind e held = type_array with
+        | true  -> stays_in b e receiver root
+        | false -> false
+      | _              -> stays_in b e receiver root
   )
+
+let lends_elements :=
+  | (e : bytes) (given : u32) : bool -> match type_kind e given with
+    | 46 -> true
+    | 9  -> match type_kind e (lent_type e given) with
+      | 28 -> true
+      | 46 -> true
+      | _  -> false
+    | _  -> false
+
+// Whether a part is a loan or of a type that is not known yet.
+let lends_anything :=
+  | (e : bytes) (ty : u32) : bool -> match type_kind e ty with
+    | 0  -> true
+    | 8  -> true
+    | 9  -> true
+    | 11 -> true
+    | 28 -> true
+    | _  -> false
 
 // The name that a path of fields starts with, while the path is checked, and the span
 // of the part that the path names.
-let focus_node  := focus_row
+let focus_node   := focus_row
 
-let focus_first := focus_row + 4
+let focus_first  := focus_row + 4
 
-let focus_last  := focus_row + 8
+let focus_last   := focus_row + 8
+
+let focus_fields := 38100
 
 // The use of the name that a path starts with is one of the part that the path names.
 // The name is a node of its own for each path, and the longest path is met first. Tell
@@ -130,10 +234,11 @@ let focus_on :=
       | _ when load_word e focus_node = root           -> false
       | _ when find_local b e root = 0                 -> false
       | _ -> (
-        let elements (first, last) := span_of b e node;
-        let _ := store_word e focus_node  root;
-        let _ := store_word e focus_first first;
-        let _ := store_word e focus_last  last;
+        let elements (first, last, fields) := span_of b e node;
+        let _ := store_word e focus_node   root;
+        let _ := store_word e focus_first  first;
+        let _ := store_word e focus_last   last;
+        let _ := store_word e focus_fields fields;
         true
       )
   )
@@ -144,7 +249,9 @@ let focus_off :=
 let focused :=
   | (e : bytes) (name : u32) : elements -> match load_word e focus_node = name with
     | false -> whole_place
-    | true  -> elements (load_word e focus_first, load_word e focus_last)
+    | true  ->
+      elements (load_word e focus_first, load_word e focus_last,
+        load_word e focus_fields)
 
 // How the receiver of a projection is used. An exclusive loan of a part of a local is
 // an exclusive use of the local, which meets the loans of that part only. Any other

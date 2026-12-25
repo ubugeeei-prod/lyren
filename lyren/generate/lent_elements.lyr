@@ -1,13 +1,15 @@
-// xs[i] as the argument of a mut input. The place that such an input takes has a record
-// for each word in the table of the cells, see places.lyr, and an element lies in a
-// block. So its words go to records for the call. After the call, and also where it
-// fails, the element gets what the records hold, and these go back. Nothing else uses
-// the element meanwhile, which the checker proves, so nobody sees the difference.
+// xs[i] and a field xs[i].y of it as the argument of a mut input. The place that such
+// an input takes has a record for each word in the table of the cells, see places.lyr,
+// and an element lies in a block. So the words of the part go to records for the call.
+// After the call, and also where it fails, the block gets what the records hold, and
+// these go back. Nothing else uses the part meanwhile, which the checker proves, so
+// nobody sees the difference. Other fields of the element may be lent at the same time.
 //
 // The entry on the unwind stack has the number of the first record as its operand. The
-// two variables after the records are the block and the place in it. An action has six
-// codes for each count of words. The first three tell how many bytes a word takes, and
-// the others stand for the entry while the call waits for its other arguments.
+// two variables after the records are the block and the place of the first word in it.
+// An action has six codes for each count of words. The first three tell how many bytes
+// a word takes, and the others stand for the entry while the call waits for its other
+// arguments.
 let unwind_element := 16
 
 let element_codes  := 6
@@ -24,22 +26,53 @@ let given_words :=
   | (action : u32) : u32 -> (action - unwind_element) / element_codes + 1
 
 let waiting_element :=
-  | (g : bytes) (element : u32) : u32 -> (
-    let codes := (words_of element - 1) * element_codes;
+  | (g : bytes) (element words : u32) : u32 -> (
+    let codes := (words - 1) * element_codes;
     unwind_element + codes + 3 + packed_bytes g element
   )
 
 let borrows_element :=
-  | (b : bytes) (argument expected early : u32) : bool -> match true with
-    | _ when opposite (is_storage expected) -> false
-    | _ when opposite (node_kind b (unwrapped b argument) = tree_index) -> false
-    | _ when selects_range b (unwrapped b argument) -> false
-    | _ when 0 < next_sibling b argument            -> true
-    | _                                             -> early = 0
+  | (b : bytes) (argument expected early : u32) : bool -> (
+    let element := element_of b argument;
+    match true with
+      | _ when opposite (is_storage expected)              -> false
+      | _ when opposite (node_kind b element = tree_index) -> false
+      | _ when selects_range b element     -> false
+      | _ when 0 < next_sibling b argument -> true
+      | _                                  -> early = 0
+  )
+
+// What the path of fields starts with.
+let element_of :=
+  | (b : bytes) (node : u32) : u32 -> (
+    let inner := unwrapped b node;
+    match node_kind b inner = tree_select with
+      | true  -> element_of b (first_child b inner)
+      | false -> inner
+  )
+
+// The type of the part that a path names in an element, and its first word there.
+let part_of_element :=
+  | (g b : bytes) (node element : u32) : (u32, u32) -> (
+    let inner := unwrapped b node;
+    match node_kind b inner = tree_select with
+      | false -> (element, 0)
+      | true  -> (
+        let atom := first_child b inner;
+        let (held, first) := part_of_element g b atom element;
+        match true with
+          | _ when generation_failed g        -> (0, 0)
+          | _ when opposite (is_product held) -> not_lowered g (node_start b inner)
+          | _ -> (
+            let label := next_sibling b atom;
+            field_words g b held 0 (first_field g b held) label first
+          )
+      )
+  )
 
 let pass_element :=
   | (g b : bytes) (row pattern argument expected at : u32) : u32 -> (
-    let node    := unwrapped b argument;
+    let node    := element_of b argument;
     let operand := first_child b node;
     let index   := child_of b (sibling_of b operand);
     let start   := node_start b operand;
@@ -60,7 +93,7 @@ let pass_element :=
       | shared_loan    -> failed_pair (refuse g violated_type start)
       | writable_place -> match held with
         | false -> failed_pair (refuse g violated_ownership start)
-        | true  -> copy_element g b node operand index expected;
+        | true  -> copy_element g b argument index expected;
     let taken := match generation_failed g with
       | true  -> 0
       | false -> fit_argument g b row pattern argument expected expected;
@@ -70,39 +103,44 @@ let pass_element :=
   )
 
 let copy_element :=
-  | (g b : bytes) (node operand index expected : u32) : (u32, u32) -> (
-    let at := node_start b node;
+  | (g b : bytes) (argument index expected : u32) : (u32, u32) -> (
+    let node    := element_of b argument;
+    let operand := first_child b node;
+    let at      := node_start b node;
     let (found, block) := lend_local g b operand;
     let (_, element, extent, start) := viewed g found block;
     let place := match true with
       | _ when generation_failed g -> 0
       | _ when extent = 0          -> lacking g lacking_expression at
       | _                          -> lower_proved g b node index (extent - 1);
+    let (ty, skipped) := match generation_failed g with
+      | true  -> (0, 0)
+      | false -> part_of_element g b argument element;
     match true with
-      | _ when generation_failed g              -> (0, 0)
-      | _ when opposite (holds_words g element) -> not_lowered g at
-      | _ when words_of element = 0             -> not_lowered g at
-      | _ when opposite (place_of_type element = expected) ->
+      | _ when generation_failed g         -> (0, 0)
+      | _ when opposite (holds_words g ty) -> not_lowered g at
+      | _ when words_of ty = 0             -> not_lowered g at
+      | _ when opposite (place_of_type ty = expected) ->
         failed_pair (refuse g violated_type at)
       | _ -> (
-        let value  := read_element g b block start place element at;
+        let count  := words_of ty;
+        let value  := read_part g b (block, start, place) element skipped count at;
         let record := load_word g 36 + 1;
         let _      := note_effect g;
         let _      := note_cell_use g uses_read;
-        let _      := new_records g b value (words_of element) at;
+        let _      := new_records g b value (words_of ty) at;
         let _      := emit_binding g (fresh_variable g at);
         let _      := emit_operand g b block;
         let _      := emit_byte g 59;
         let _      := emit_binding g (fresh_variable g at);
-        let _      := match start with
-          | 0 -> emit_operand g b place
-          | _ -> emit_sum g b start place;
-        let _ := emit_byte g 59;
-        (waiting_element g element, record)
+        let _      := emit_first_word g b start place (words_of element);
+        let _      := emit_offset g " + " skipped;
+        let _      := emit_byte g 59;
+        (waiting_element g element (words_of ty), record)
       )
   )
 
-// The element gets the words of the records, which then go back.
+// The block gets the words of the records, which then go back.
 let emit_element_return :=
   | (g : bytes) (action record : u32) : u32 -> (
     let words := given_words action;
@@ -121,9 +159,6 @@ let give_words :=
       let _ := emit_variable g (record + words);
       let _ := emit_text g " (";
       let _ := emit_variable g (record + words + 1);
-      let _ := match words with
-        | 1 -> 0
-        | _ -> emit_offset g " * " words;
       let _ := emit_offset g " + " i;
       let _ := emit_text g ") (cell_read m ";
       let _ := emit_variable g (record + i);
