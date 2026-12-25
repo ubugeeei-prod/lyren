@@ -1,0 +1,83 @@
+// A function gives back a mut loan of what owns a box. The box stays with its place: a
+// write drops the old one, an exchange moves it out, and an unused loan does nothing.
+let pair := (left : box u32, right : box u32)
+
+let outer := (inner : pair, last : option (box u32))
+
+let get : ref (box u32) -> u32 :=
+  | (box n) -> n
+
+let see : ref (option (box u32)) -> u32 :=
+  | (some (box n)) -> n
+  | none           -> 0
+
+let side : mut pair -> bool -> mut (box u32) :=
+  | p true  -> p.left
+  | p false -> p.right
+
+let inside : mut outer -> mut pair :=
+  | o -> o.inner
+
+let last : mut outer -> mut (option (box u32)) :=
+  | o -> o.last
+
+let same : mut (box u32) -> mut (box u32) :=
+  | b -> b
+
+let put : mut (box u32) -> u32 -> () / state, alloc, fail oom :=
+  | b n -> (
+    b := box n;
+  )
+
+let fill : mut (option (box u32)) -> u32 -> () / state, alloc, fail oom :=
+  | o 0 -> (
+    o := none;
+  )
+  | o n -> (
+    o := some (box n);
+  )
+
+let written : () -> (u32, u32, u32) / state, alloc, fail oom :=
+  | () -> (
+    let p := mut (pair (left := box 1, right := box 2));
+    let _ := side p true;
+    put (side p false) 7;
+    put (side p false) 8;
+    let read := get (side p true);
+    (read, get p.left, get p.right)
+  )
+
+let exchanged : () -> (u32, u32, u32, u32) / state, alloc, fail oom :=
+  | () -> (
+    let p := mut (pair (left := box 1, right := box 2));
+    let b := mut (box 3);
+    mem.swap (side p true) (same b);
+    let old := mem.replace (side p false) (box 4);
+    (get old, get b, get p.left, get p.right)
+  )
+
+let nested : () -> (u32, u32, u32) / state, alloc, fail oom :=
+  | () -> (
+    let first := pair (left := box 1, right := box 2);
+    let o := mut (outer (inner := first, last := none));
+    put (side (inside o) true) 5;
+    fill (last o) 6;
+    let old := mem.replace (last o) none;
+    (get o.inner.left, see old, see o.last)
+  )
+
+// 16 MiB hold all rounds, as each box that goes gives its slot back.
+let rounds : mut pair -> u32 -> () / state, alloc, fail oom, diverge :=
+  | p 0 -> ()
+  | p n -> (
+    put (side p (n & 1 < 1)) n;
+    let _ := mem.replace (side p true) (box n);
+    rounds p (n - 1)
+  )
+
+let main :=
+  | () -> (
+    let p := mut (pair (left := box 1, right := box 2));
+    rounds p 100000;
+    (written (), exchanged (), nested (), get p.left + get p.right)
+  )
