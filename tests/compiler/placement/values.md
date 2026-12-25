@@ -557,7 +557,7 @@ unsupported there too, and so is divide_ordered, whose divisor is a call:
 nothing says whether it may give zero.
 
 It accepts drop_list, drop_chain and drop_tree, whose runs reach limit 7 at
-the 16th cell or node, so their events come from the rules, worked out by hand.
+the 64th cell or node, so their events come from the rules, worked out by hand.
 
 It accepts pattern_numeral, pattern_last, pattern_fall, pattern_option,
 pattern_whole, pattern_hidden, pattern_order, pattern_grouped and pattern_named,

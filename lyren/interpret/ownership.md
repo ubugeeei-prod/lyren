@@ -122,12 +122,14 @@ frame ends, in reverse order of acquisition, and a view never does.
   the rest, in an arm and as an input. So `| (x, _) z -> 3` drops `z`,
   then `x` and then the part that has no name, as
   [RUN.UNIT.053](../.x/tests/evaluation/units/products.lyr) runs.
-- A value of more than 16 levels is `limit 7`. A constructor with a
+- A value of more than 64 levels is `limit 7`. A constructor with a
   payload, a product, a record, an array and a box are a level each, and so
   is a clause value, a future or a partial application that owns something.
   What a cell, an option or a nominal value holds adds its own levels only.
   Dropping or matching a value takes native frames for each level, so once
   one of n levels exists, the run nests n / 2 levels less, rounded up.
+  `cons (n, box rest)` takes two levels, so 31 such boxes fit. See
+  [limits](README.md#limits-and-cost) for how a recursive function builds that many.
 - A match evaluates its subject once and a hidden binding owns it, or
   views it when the subject is a loan. An arm's binder is a view of what
   its pattern matches, the payload under `some`, also nested, or the

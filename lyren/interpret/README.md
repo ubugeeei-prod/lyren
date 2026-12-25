@@ -506,6 +506,7 @@ first one decides the exit status.
 | values | 655,360 records of 16 bytes |
 | steps | 2,000,000, see [Steps](#steps) |
 | depth | 120, less what the value of the most levels reserves, nested evaluations, constructions, guards of a group's clauses and applications of leftover arguments |
+| levels of a value | 64, see [Ownership](ownership.md) |
 | resolutions | 256 resolved `default` calls, read before the run |
 
 Both filters have 15 MiB of memory, and the arena takes 14,481,536 bytes beside the
@@ -529,6 +530,23 @@ same bucket, as the checker's lookups do, and only when the run meets the name
 the first time. A local is found by the node that binds it. A loop that calls a
 function in each turn takes about 570,000 B0 records a turn that way. On darwin-01 a main that calls
 each of 1,000 functions once runs to its value in 0.18 s of user time.
+
+A function that builds a list by recursion meets the limit on depth before that on levels.
+With 120 evaluations and 64 levels,
+
+```lyren
+| n -> cons (n, box (build (n - 1)))
+```
+
+ends after 19 boxes, since each takes six evaluations. With the call in a local each takes
+three, and 31 boxes fit, as many as a value holds:
+
+```lyren
+| n -> (
+  let rest := build (n - 1);
+  cons (n, box rest)
+)
+```
 
 ### Steps
 
