@@ -53,8 +53,9 @@ let scalar_named :=
       | 18 -> prim type_u8
       | 27 -> later_scalar type_str
       | 28 -> later_scalar type_u64
-      | 58 -> new_scalar e type_f32 0 at
-      | 59 -> new_scalar e type_f64 0 at
+      | 29 -> new_scalar e type_bytes 0 at
+      | 58 -> new_scalar e type_f32   0 at
+      | 59 -> new_scalar e type_f64   0 at
       | _ when code - word_i8 < 7 -> later_scalar (type_i8 + (code - word_i8))
       | _ when opposite (node_kind b node = tree_name) -> 0
       | _ when integer_scalar b node -> other_integer b e node
@@ -130,50 +131,89 @@ let renders :=
   )
 
 let defer_text :=
-  | (b e : bytes) (i end : u32) : u32 -> match end - i with
-    | 0 -> 0
-    | _ -> defer b e (escapes_text i) end
+  | (b e : bytes) (i end : u32) (named : escapes) : u32 -> (
+    let check := match named with
+      | scalars -> escapes_text   i
+      | octets  -> escapes_octets i;
+    match end - i with
+      | 0 -> 0
+      | _ -> defer b e check end
+  )
 
 // Check the parts of a literal in source order, its text from i and its
 // holes from hole on, and return the offset of the first hole that does
 // not render, plus one, or zero. Such a hole is unsupported, so an error
 // in any later part wins over it. Each hole must end past the parts
 // before it, so holes linked into a ring, which only a crafted image
-// holds, stop at the first one met again.
+// holds, stop at the first one met again. No chapter says what a hole of a
+// byte literal holds, so nothing is asked of one.
 let text_parts :=
-  | (b e : bytes) (hole i end unrendered : u32) : u32 -> match hole with
-    | _ when elaborate_failed e -> 0
-    | 0 -> (
-      let _ := defer_text b e i end;
-      unrendered
-    )
-    | _ when opposite (i < node_end b hole) -> unsupported e missing_complete_tree i
-    | _ -> (
-      let _        := defer_text b e i (node_start b hole);
-      let rendered := renders b e hole;
-      let first    := match unrendered with
-        | 0 when opposite rendered -> node_start b hole + 1
-        | _                        -> unrendered;
-      text_parts b e (next_sibling b hole) (node_end b hole) end first
-    )
+  | (b e : bytes) (hole i end unrendered : u32) (named : escapes) : u32 ->
+    match hole with
+      | _ when elaborate_failed e -> 0
+      | 0 -> (
+        let _ := defer_text b e i end named;
+        unrendered
+      )
+      | _ when opposite (i < node_end b hole) -> unsupported e missing_complete_tree i
+      | _ -> (
+        let _        := defer_text b e i (node_start b hole) named;
+        let rendered := match named with
+          | scalars -> renders b e hole
+          | octets  -> true;
+        let first := match unrendered with
+          | 0 when opposite rendered -> node_start b hole + 1
+          | _                        -> unrendered;
+        text_parts b e (next_sibling b hole) (node_end b hole) end first named
+      )
 
-// A literal of the text type ty. Both text types share the escapes, so
-// str and string reject the same literals. A raw literal starts with its
-// prefix raw and keeps every byte as written: it has no escapes and no
-// holes. A literal with holes makes new text each time it runs, which a
-// str, borrowing text that exists, cannot hold here.
+// A literal of the type ty, a text or bytes. Both text types share the
+// escapes, so str and string reject the same literals. A raw literal starts
+// with its prefix raw and keeps every byte as written: it has no escapes and
+// no holes. A literal with holes makes new storage each time it runs, which a
+// str or bytes, borrowing what exists, cannot hold here.
 let text_literal :=
   | (b e : bytes) (node ty : u32) : u32 -> (
-    let start      := node_start b node;
-    let holes      := first_child b node;
+    let start := node_start b node;
+    let holes := first_child b node;
+    let named := match type_kind e ty with
+      | 55 -> octets
+      | _  -> scalars;
     let unrendered := match source_byte b start with
       | 114 -> 0
-      | _   -> text_parts b e holes (start + 1) (node_end b node - 1) 0;
-    match true with
+      | _   -> text_parts b e holes (start + 1) (node_end b node - 1) 0 named;
+    match holes with
       | _ when elaborate_failed e -> 0
-      | _ when holes = 0          -> ty
-      | _ when type_kind e ty = type_str ->
+      | 0 -> ty
+      | _ when borrows_literal e ty ->
         unsupported e missing_expression (node_start b holes)
       | _ when unrendered = 0 -> ty
       | _                     -> unsupported e missing_expression (unrendered - 1)
   )
+
+// Whether a call is a literal of the type bytes, chapter 14: the word and then
+// its string, whose octets it borrows from the program. bytes of any other value
+// would be a projection, and a string piped into the word is a text by itself,
+// so both are unsupported.
+let byte_literal :=
+  | (b e : bytes) (head argument : u32) : bool -> match node_kind b argument with
+    | _ when argument = 0                -> false
+    | _ when 0 < next_sibling b argument -> false
+    | _ when node_start b argument < node_start b head -> false
+    | 3 -> prelude_head b e head word_bytes
+    | _ -> false
+
+// Whether a string literal without the word stands where bytes or a loan of it
+// is expected, which no chapter allows or forbids.
+let text_as_bytes :=
+  | (b e : bytes) (node expected : u32) : bool ->
+    match node_kind b (unwrapped b node) with
+      | 3 -> (
+        let ty   := resolve e expected;
+        let held := match type_kind e ty with
+          | 8 -> resolve e (type_first e ty)
+          | 9 -> resolve e (type_first e ty)
+          | _ -> ty;
+        type_kind e held = type_bytes
+      )
+      | _ -> false

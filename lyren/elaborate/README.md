@@ -135,7 +135,7 @@ Trim each unit with
 [bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 655,359 bytes and 163,838 tokens. Trimmed, the checker takes
-271,700 bytes and 68,600 tokens, the settling filter 95,200 bytes
+274,500 bytes and 69,200 tokens, the settling filter 95,200 bytes
 and 25,600 tokens, and the parse filter 118,100 bytes and 32,300 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
@@ -255,8 +255,8 @@ used that way.
 | `let wire_header := layout packed header` | The explicit packed layout of the record `header`: a different type with no implicit conversion. |
 | `let c_header := layout c header`, `let line := layout (align 64) header` | The record laid out as in C, and aligned to a power of two: see [explicit layouts](#explicit-layouts). |
 
-A type is `bool`, an integer type, a floating type, `str`, `string`, `()`, a
-[product](products.md) `(t, u)` or `(t,)`, a nominal type, `option t`,
+A type is `bool`, an integer type, a floating type, `str`, `string`, `bytes`,
+`()`, a [product](products.md) `(t, u)` or `(t,)`, a nominal type, `option t`,
 `result t e`, `never`, which has no value, `ref t`, `mut t`, `cell t`,
 `array t n`, `slice t`, `box t`, `vector t`, `ptr t`, `ptr_mut t`, a declared
 sum with its argument, `provider`, `fin n`, `layout packed t`, `layout c t` or
@@ -410,6 +410,24 @@ type parameters, sums, records and overload sets. [Results](results.md),
 [products](products.md), [arrays](arrays.md), [arenas](regions.md),
 [named operators](operators.md) and [values at build time](stages.md) have
 rules of their own.
+
+### Bytes
+
+`bytes "..."` is a value of the type `bytes`, which by
+[chapter 14](../.x/spec/14-data.md#text-representations) may hold any octet.
+It borrows the octets of the literal without an allocation. `\xHH` names one
+octet, `\u{H}` the UTF-8 of a scalar, and `bytes raw "..."` keeps each byte.
+`bytes` and `str` are different types, so neither passes for the other. A
+local or declaration named `bytes` hides the word.
+
+The chapters leave these open, and each is unsupported: whether `bytes` is
+the type `slice u8`, which also decides an index, a range and `slice.get` of
+it; whether it copies, so a second use by value is unsupported, while a
+`ref bytes` input reads it any number of times; a hole in a `bytes` literal; a
+string literal without the word where `bytes` is expected; and the projection
+of a text to its octets. `=`, a pattern on `bytes` and an array of `bytes` are
+missing. As the type of a result `bytes` may hold a loan, like `str`: see
+[kept loans](loans.md). [TYP.BYTES](../.x/tests/types/text/bytes.lyr) shows each decided case.
 
 ## Verdicts
 

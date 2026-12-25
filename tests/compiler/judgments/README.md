@@ -299,6 +299,10 @@ changes once the evaluator can run it.
 | [index_past](cases/index_past.lyr) | array_word | `n < 4` lets 3 through, which is no index of three elements. A type needs two bits for 2 and for 3, so the proof compares values. |
 | [index_mask_past](cases/index_mask_past.lyr) | index_past | So does the mask of `n & 3`. |
 | [index_negative](cases/index_negative.lyr) | index_past | An `i32` below 4 may be below zero. |
+| [octet_slice](cases/octet_slice.lyr) | array_slice | Whether `bytes` is the type `slice u8` is open, so `bytes` at a `ref (slice u8)` input is unsupported at the argument. |
+| [octet_set](cases/octet_set.lyr) | octet_slice | So is a set with a clause for `bytes` and one for `slice u8`, which would be one head if they were one type. |
+| [octet_twice](cases/octet_twice.lyr) | array_twice | Whether `bytes` copies is open: a second use by value is unsupported. |
+| [octet_hole](cases/octet_hole.lyr) | octet_twice | No chapter says what a hole in a `bytes` literal holds: unsupported at the hole. |
 
 ## Types of `target`
 
