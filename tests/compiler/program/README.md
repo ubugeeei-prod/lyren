@@ -13,6 +13,12 @@ The program has 16 MiB, so that it soon reaches a limit. `NAME.256.out` is for a
 shows. To add one, write both files. A program without its `.out` and an `.out` without
 its program stop the replay, and it prints how many runs passed.
 
+On Linux on x86-64 each program is built a second time [through
+Coda](../../../lyren/generate/program.md#through-coda) and has to do the same. 37 of the 45
+runs only write and end. The others also read files or arguments, start programs or use
+workers, so the lifter has to refuse them. If a new program changes these numbers, change
+the one in replay.lyr.
+
 The checker accepts all of them. The
 [placement replay](../placement/README.md#value-programs) and the
 [conformance shards](../../../lyren/.x/tests/) run programs of a test, whose

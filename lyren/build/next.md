@@ -208,7 +208,9 @@ Mach-O object linked with the active SDK on Apple silicon) without passing
 through S0 or B0. The report of such a build ends with `through Coda`. If one of
 these filters refuses the unit with a line such as `unsupported type@12` or
 `limit steps@0`, the [S0 generator](../generate/README.md) compiles it, and so it does
-each unit with `comptime`. What each of the two ways reads is ready by then, since
+each unit with `comptime`. On Linux [the passes of Coda](../generate/program.md#through-coda)
+make most of these programs faster as well. What each of the two ways reads is ready by
+then, since
 [its tools](../cli/next.lyr) run beside the checks. A filter that ends in any other way
 has an error, and the build stops with `The direct compiler failed in next_coda`.
 The program prints what `lyr exec` prints and needs nothing of Lyren
@@ -249,9 +251,9 @@ A program of the generator has 256 MiB for its [machine](../generate/program.md)
 of that what it touches. `--memory` in front of the files gives it 16, 32, 64, 128, 256, 512
 or 1,024 MiB, as `lyr exec --native --memory 64 FILE...` does. The fuel grows with the
 memory. Linux starts no program that asks for more than the computer has. A unit with this
-option does not go through Coda, whose programs have a size of their own. A program with
-[other workers](../generate/turns.md#tasks-on-other-workers) has 15 MiB and takes no
-`--memory`.
+option always takes the generator, since a program of `next_coda` has a size of its own. A
+program with [other workers](../generate/turns.md#tasks-on-other-workers) has 15 MiB and
+takes no `--memory`.
 
 A `main` that gives an [exit](../.x/spec/30-execution.md#program-entry) says the
 status of the program itself, also in the evaluator. Any other program ends with the

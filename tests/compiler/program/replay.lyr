@@ -1,7 +1,10 @@
 // Programs of a user, from request P of the generator, as native programs. NAME.out has
 // what NAME.lyr of this directory gives with 16 MiB, and NAME.256.out what it gives with
 // 256 MiB: its stdout, its stderr and its exit status in brackets. The replay finds the
-// files itself. The packaged tools build the programs.
+// files itself. The packaged tools build the programs with the process linker.
+//
+// On Linux the passes of Coda make a second program of each one that asks no more of the
+// system than to write and to end. That has to do the same.
 
 let main :=
   | (_ : u32) -> (
@@ -24,10 +27,17 @@ let main :=
     let _       := expect_joined tools runtime;
     let _       := expect_leaving tools "spread.lyr"  10;
     let _       := expect_leaving tools "at_home.lyr" 3;
-    let failed  := replay_from tools (arg 2) runtime sources wants (buffer wants) 0 0;
-    let count   := digits (count_lines (buffer wants) 0 0);
+    let start   := (0, 0, 0);
+    let (failed, twice) :=
+      replay_from tools (arg 2) runtime sources wants (buffer wants) start;
+    let count := digits (count_lines (buffer wants) 0 0);
     match failed with
-      | 0 -> out (cat (literal "programs of a user: ") count (literal " passed\n"))
+      | 0 -> (
+        let _ := match has_lowerer tools with
+          | true  -> ensure (twice = 37) "Another number of programs goes through Coda.\n"
+          | false -> 0;
+        out (cat (literal "programs of a user: ") count (literal " passed\n"))
+      )
       | _ -> (
         let _ := log (cat (digits failed) (literal " of ") count);
         fail " runs of the programs of a user failed.\n"
@@ -170,20 +180,22 @@ let stands_at :=
 let program_path :=
   | (leaf : u32) : u32 -> append (literal "tests/compiler/program/") leaf
 
-// How many runs give something else than their files say, from the one at i on.
+// How many runs give something else than their files say, from the one at i on, and how
+// many programs ran twice. Both are added to those before.
 let replay_from :=
-  | (tools work runtime sources wants : u32) (b : bytes) (i failed : u32) : u32 ->
-    match get (b, i) with
-      | 0 -> failed
-      | _ -> (
-        let end   := line_end b i;
-        let name  := slice wants i end;
-        let wrong := replay_one tools work runtime sources name;
-        replay_from tools work runtime sources wants b (end + 1) (failed + wrong)
-      )
+  | (tools work runtime sources wants : u32) (b : bytes)
+    ((i, failed, twice) : (u32, u32, u32)) : (u32, u32) -> match get (b, i) with
+    | 0 -> (failed, twice)
+    | _ -> (
+      let end  := line_end b i;
+      let name := slice wants i end;
+      let (wrong, both) := replay_one tools work runtime sources name;
+      let next := (end + 1, failed + wrong, twice + both);
+      replay_from tools work runtime sources wants b next
+    )
 
 let replay_one :=
-  | (tools work runtime sources name : u32) : u32 -> (
+  | (tools work runtime sources name : u32) : (u32, u32) -> (
     let stop  := length name - 4;
     let large := match 4 < stop with
       | true  -> is (slice name (stop - 4) stop) ".256"
@@ -198,22 +210,91 @@ let replay_one :=
         let _ := log name;
         fail " has no program.\n"
       );
-    let path   := built tools work runtime (file (program_path leaf)) memory;
-    let code   := capture_in path 0 0;
-    let output := append (shown (stream 1)) (stream 2);
-    let actual := append output (cat (literal "[") (digits code) (literal "]\n"));
+    let bound := bound_unit tools runtime (file (program_path leaf)) memory;
+    let plain := run_filter (under tools "link") bound;
+    let actual := ended_program work plain;
+    let both   := match has_lowerer tools with
+      | true  -> through_coda tools work bound |> must_do_same work name actual
+      | false -> 0;
     match same actual (file (program_path name)) with
-      | true  -> 0
+      | true  -> (0, both)
       | false -> (
         let _ := log (cat (literal "Not what ") name (literal " says:\n"));
         let _ := log actual;
-        1
+        (1, both)
       )
   )
 
-// The native program of a source.
-let built :=
-  | (tools work runtime source : u32) (memory : bytes) : u32 -> (
+// What a program writes, and its status.
+let ended_program :=
+  | (work program : u32) : u32 -> (
+    let path := under work "program";
+    let _    := save_mode path program 448;
+    let code := capture_in path 0 0;
+    let head := append (shown (stream 1)) (stream 2);
+    let line := cat (literal "[") (digits code) (literal "]\n");
+    append head line
+  )
+
+let must_do_same :=
+  | (work name ended program : u32) : u32 -> match program with
+    | 0 -> 0
+    | _ -> (
+      let other := ended_program work program;
+      match same other ended with
+        | true  -> 1
+        | false -> (
+          let _ := log (cat name (lf 0) other);
+          fail "A program does something else through Coda.\n"
+        )
+    )
+
+let has_lowerer :=
+  | (tools : u32) : bool -> under tools "x64_linux" |> file_exists
+
+// The program of a bound unit as lyr build makes it, or 0 if it uses another import.
+let through_coda :=
+  | (tools work bound : u32) : u32 -> (
+    let status := filter_status (under tools "lift") bound;
+    let module := stream 1;
+    match status with
+      | 0 -> append (literal "all\n") module
+        |> optimized tools
+        |> lowered tools
+      | _ -> match is (slice module 0 19) "unsupported import " with
+        | true  -> 0
+        | false -> (
+          let _ := log module;
+          fail "The lifter refuses a program.\n"
+        )
+  )
+
+// One run of the passes may not be enough. A module starts with a brace, and a request
+// for the rest does not.
+let optimized :=
+  | (tools request : u32) : u32 -> (
+    let answer := run_filter (under tools "optimize") request;
+    match is (slice answer 0 1) "{" with
+      | true  -> answer
+      | false -> optimized tools answer
+  )
+
+// The same holds for the lowerer, whose rest stands behind the module.
+let lowered :=
+  | (tools module : u32) : u32 ->
+    run_filter (under tools "x64_linux") module |> all_code tools module
+
+let all_code :=
+  | (tools module answer : u32) : u32 -> match is (slice answer 0 1) "[" with
+    | true  ->
+      append module answer
+        |> run_filter (under tools "x64_linux")
+        |> all_code tools module
+    | false -> answer
+
+// The generated program of a source with its runtime, bound.
+let bound_unit :=
+  | (tools runtime source : u32) (memory : bytes) : u32 -> (
     let text   := generated tools source memory;
     let titled := "// Generated from a full-dialect unit with floats";
     let floats := match is (slice text 0 49) titled with
@@ -222,10 +303,7 @@ let built :=
     let workers := match asks_workers text with
       | true  -> append (file (under tools "next_workers")) (lf 0)
       | false -> literal "";
-    let unit := cat runtime (append floats workers) text;
-    let path := under work "program";
-    let _    := save_mode path (linked tools unit) 448;
-    path
+    cat runtime (append floats workers) text |> run_filter (under tools "bind")
   )
 
 let asks_workers :=
