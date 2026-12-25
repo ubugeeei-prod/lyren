@@ -1,0 +1,103 @@
+// Print a program for a board as an ELF file with one part, which goes to the flash. The
+// table that starts the processor is in front, and the code follows it. The file asks for
+// no memory, since the program clears what it uses.
+let env.package.graph.places
+
+let env.package.graph.cells
+
+let env.package.graph.text
+
+let env.package.machine.tables
+
+let env.package.arch.board
+
+let env.package.system.descriptor
+
+let env.package.system.regions
+
+// The header of the file and its only row.
+let header_size := 84
+
+let {public} program :=
+  | (b : bytes) (entry stop : u32) : u32 -> (
+    let count := 4 * board.table_words + stop - places.other_code;
+    let _     := must_fit count;
+    let start := regions.address_of entry;
+    let fault := cells.load4 b tables.fault |> regions.address_of;
+    let _     := header start;
+    let _     := row count;
+    let _     := table start fault 0;
+    code b places.other_code stop
+  )
+
+let must_fit :=
+  | (count : u32) : u32 -> match count with
+    | _ when descriptor.rom_size < count -> text.stop "unsupported size for this board"
+    | _                                  -> 0
+
+// The lowest byte comes first.
+let half :=
+  | (n : u32) : u32 -> (
+    let _ := write (n % 256);
+    write (n / 256 % 256)
+  )
+
+let word :=
+  | (n : u32) : u32 -> (
+    let _ := half (n % 65536);
+    half (n / 65536)
+  )
+
+let words :=
+  | (n count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let _ := word n;
+      words n (count - 1)
+    )
+
+// The file has 32 bits. It has no sections.
+let header :=
+  | (start : u32) : u32 -> (
+    let _ := word 1179403647;
+    let _ := word 65793;
+    let _ := words 0 2;
+    let _ := half 2;
+    let _ := half board.machine;
+    let _ := word 1;
+    let _ := board.entry_of start |> word;
+    let _ := word 52;
+    let _ := word 0;
+    let _ := word board.flags;
+    let _ := half 52;
+    let _ := half 32;
+    let _ := word 1;
+    word 0
+  )
+
+// The part can be read and run.
+let row :=
+  | (count : u32) : u32 -> (
+    let _ := word 1;
+    let _ := word header_size;
+    let _ := words descriptor.rom 2;
+    let _ := words count 2;
+    let _ := word 5;
+    word 4
+  )
+
+let table :=
+  | (start fault k : u32) : u32 -> match board.table_words - k with
+    | 0 -> 0
+    | _ -> (
+      let _ := board.table_word regions.state start fault k |> word;
+      table start fault (k + 1)
+    )
+
+let code :=
+  | (b : bytes) (at stop : u32) : u32 -> match stop - at with
+    | 0 -> 0
+    | _ -> (
+      let _ := write (get (b, at));
+      code b (at + 1) stop
+    )

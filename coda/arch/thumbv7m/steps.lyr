@@ -1,0 +1,72 @@
+// The single steps of a Cortex-M3 that bring a value from one place to another: a register,
+// a slot of the frame, a literal, or a word for a value that a call or a return passes
+// without a register.
+let env.package.graph.cells
+
+let env.package.arch.bank
+
+let env.package.machine.constants
+
+let env.package.machine.sizes
+
+let env.package.arch.encoder
+
+// The words of the state of a program, from r7 on: how the run stands, the lowest place
+// that the stack may reach, the units that are left in two halves with the lower one
+// first, the room for frames that is left, and one for a division. Those for values
+// without a register follow.
+let {public} standing   := 0
+
+let {public} limit      := 4
+
+let {public} units      := 8
+
+let {public} more_units := 12
+
+let {public} room       := 16
+
+let {public} aside      := 20
+
+let passed              := 24
+
+let {public} state_bytes :=
+  | (b : bytes) : u32 -> passed + sizes.passed_bytes b
+
+let {public} move :=
+  | (b : bytes) (d x to : u32) : u32 -> encoder.move b d x to
+
+let {public} literal :=
+  | (b : bytes) (v d to : u32) : u32 -> encoder.literal b d (constants.low b v) to
+
+// A register that has the literal v from here on, which can be the given one.
+let {public} number :=
+  | (b : bytes) (v given to : u32) : (u32, u32) -> (given, literal b v given to)
+
+// The slots stand at the lower end of a frame. There are at most 222, so an instruction
+// reaches each of them.
+let {public} fetch :=
+  | (b : bytes) (d slot to : u32) : u32 -> encoder.load b d bank.stack (4 * slot) to
+
+let {public} keep :=
+  | (b : bytes) (x slot to : u32) : u32 -> encoder.store b x bank.stack (4 * slot) to
+
+// Value k of those that a call or a return passes, if it has no register.
+let {public} hand_over :=
+  | (b : bytes) (k x to : u32) : u32 -> (
+    let n := word_of k;
+    match n with
+      | _ when n < 4096 -> encoder.store b x bank.entry n to
+      | _ ->
+        encoder.literal b bank.other n to |> encoder.store_at b x bank.entry bank.other
+  )
+
+let {public} take_over :=
+  | (b : bytes) (k d to : u32) : u32 -> (
+    let n := word_of k;
+    match n with
+      | _ when n < 4096 -> encoder.load b d bank.entry n to
+      | _               -> encoder.literal b d n to |> encoder.load_at b d bank.entry d
+  )
+
+let word_of :=
+  | (k : u32) : u32 -> passed + 4 * (k - bank.passing)

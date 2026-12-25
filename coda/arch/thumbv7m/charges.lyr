@@ -1,0 +1,55 @@
+// The charges of a program on a Cortex-M3. A program can have more units than a register
+// holds, so what is left stands in its state, and so does the room.
+let env.package.graph.words
+
+let env.package.arch.bank
+
+let env.package.machine.tables
+
+let env.package.arch.encoder
+
+let env.package.arch.branches
+
+let env.package.machine.jumps
+
+let env.package.arch.steps
+
+// Neither a load nor a store changes the flags, so the upper half sees whether the lower
+// one was too small.
+let {public} spend :=
+  | (b : bytes) (n to : u32) : u32 ->
+    take b steps.units n to
+      |> encoder.store b bank.spare bank.entry steps.units
+      |> encoder.load b bank.spare bank.entry steps.more_units
+      |> encoder.take_on_bits b bank.spare bank.spare 0
+      |> encoder.store b bank.spare bank.entry steps.more_units
+      |> jumps.to_known b (branches.jump_if encoder.below) tables.exhausted
+
+let {public} enter :=
+  | (b : bytes) (n to : u32) : u32 ->
+    take b steps.room n to
+      |> jumps.to_known b (branches.jump_if encoder.below) tables.trap
+      |> encoder.store b bank.spare bank.entry steps.room
+
+let {public} leave :=
+  | (b : bytes) (n to : u32) : u32 ->
+    encoder.load b bank.spare bank.entry steps.room to
+      |> encoder.literal b bank.other n
+      |> encoder.operation b words.add bank.spare bank.spare bank.other
+      |> encoder.store b bank.spare bank.entry steps.room
+
+// The register that has the room that is left.
+let {public} room_left :=
+  | (b : bytes) (to : u32) : (u32, u32) ->
+    (bank.spare, encoder.load b bank.spare bank.entry steps.room to)
+
+// Load a word of the state and take a number from it. The flags tell whether it had less.
+let take :=
+  | (b : bytes) (word n to : u32) : u32 -> (
+    let next := encoder.load b bank.spare bank.entry word to;
+    match encoder.number_of n with
+      | encoder.held bits -> encoder.take_bits b bank.spare bank.spare bits next
+      | encoder.wide ->
+        encoder.literal b bank.other n next
+          |> encoder.take b bank.spare bank.spare bank.other
+  )

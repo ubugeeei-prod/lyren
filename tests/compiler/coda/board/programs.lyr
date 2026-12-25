@@ -1,0 +1,438 @@
+// Lower modules to programs for a board and start them on the board that an emulator
+// has. The programs of wrapped.lyr and modules of grow.lyr have to do what they do in the
+// interpreter.
+//
+// A board has no input and no output, so the lowerer refuses a module that asks for one.
+// The lines of refused.txt have the parts `NAME | MODULE | REQUEST | WAY | LINE` for
+// that. The other programs come from a lowerer with the routines of mailbox.lyr. They
+// take the input from the memory of the board and leave the output there. Each program
+// also fills the registers with garbage first, since a real processor may start so.
+//
+// The memory of the board is a file. It has garbage before a program starts, and this
+// suite reads there how the run has ended.
+//
+// The lines of programs.txt have the parts `NAME | MODULE | REQUEST | END`. Those of
+// wrong.txt put a mistake into the lowerer, `NAME | OLD => NEW | MODULE | REQUEST`, and
+// the program has to write something else then or end in another way.
+let main :=
+  | (_ : u32) -> (
+    let _     := select_output 2;
+    let _     := require (argc 0 = 3) "usage: coda-board LOWER0 DIR";
+    let dir   := append_bytes (path_arg 2) "/";
+    let _     := in_child dir "tools" built;
+    let rows  := every_line dir (fixture "refused.txt") refused;
+    let _     := report rows " modules were refused by name\n";
+    let _     := every_line dir (graph_file "runs.txt")    wrapped;
+    let _     := every_line dir (graph_file "actions.txt") wrapped;
+    let _     := show "the runs did the same on a board\n";
+    let _     := in_child dir "numbers" computed;
+    let _     := show "all numbers were right\n";
+    let _     := every_line dir (lift_file "runs.txt") lifted;
+    let _     := show "the programs of C0 did the same\n";
+    let _     := every_seed dir "values "  grown 1 20;
+    let _     := every_seed dir "crowded " grown 1 20;
+    let _     := show "40 generated modules did the same\n";
+    let ends  := every_line dir (fixture "programs.txt") stated;
+    let _     := report ends " programs ended as stated\n";
+    let fails := every_line dir (fixture "wrong.txt") mistaken;
+    let _     := report fails " mistakes in the lowerer were noticed\n";
+    let _     := in_child dir "small board" overflowed;
+    show "a full stack was noticed, and faults without the test for it\n"
+  )
+
+// What a line is for.
+let task := (
+  | built
+  | shrunk
+  | refused
+  | wrapped
+  | computed
+  | lifted
+  | grown
+  | stated
+  | mistaken
+  | overflowed
+)
+
+let answer_line :=
+  | (dir line : bytes) (use : task) : u32 -> match use with
+    | built      -> build_tools     dir
+    | shrunk     -> build_for_small dir
+    | refused    -> refuse_line dir line
+    | wrapped    -> wrap_line dir line
+    | computed   -> compute_all dir
+    | lifted     -> lift_line dir line
+    | grown      -> seed_line dir line
+    | stated     -> state_line dir line
+    | mistaken   -> mistake_line dir line
+    | overflowed -> overflow dir
+
+let build_tools :=
+  | (dir : bytes) : u32 -> (
+    let _ := build_graph dir "run";
+    let _ := build_rows dir;
+    let _ := modules_of_numbers dir;
+    let _ := build_wide dir "coda/graph/optimize_main.lyr" "optimize";
+    let _ := build_wide dir "coda/graph/halves_main.lyr"   "narrow";
+    let _ := build_wide dir "coda/lift/lift_main.lyr"      "lift";
+    let _ := build_wide dir "coda/targets/thumbv7m_board.files" "plain";
+    let _ := build_writer dir "grow";
+    let _ := build_writer dir "limits";
+    let _ := build_tool dir "tests/compiler/coda/machine/wrap.lyr" "wrap";
+    let _ := in_child dir "small" shrunk;
+    build_with_mailbox dir
+  )
+
+// Put the module of mailbox.lyr behind the one that places the memory, and call it where
+// the ways out are written. The mailbox takes the first half MiB of the board.
+let build_with_mailbox :=
+  | (dir : bytes) : u32 -> (
+    let regions := "let env.module := env.deps.coda.system.regions\n";
+    let box     := fixture "mailbox.lyr" |> load |> append_bytes "\n";
+    let _ := rewrite dir "plain.lyr" "program" (regions, append_bytes regions box);
+    let _ := every_edit dir "program" (with_mailbox 0);
+    compile_edited dir "program"
+  )
+
+// Fill r0 to r12. The number has no meaning as an address, a size or a count.
+let with_mailbox :=
+  | (_ : u32) : [(bytes, bytes)] -> [
+    ("let running ", "let env.deps.coda.system.mailbox\n\nlet running "),
+    ("out_of_stack crowded", "out_of_stack crowded |> mailbox.routines b"),
+    ("ram        := 553648128", "ram        := 554172416"),
+    ("ram_size   := 16777216", "ram_size   := 16252928"),
+    ("b bank.entry state to", garbage 0 |> append_bytes "b bank.entry state "),
+  ]
+
+// Code in front of the first instruction, which fills r0 to r12. The number has no meaning
+// as an address, a size or a count.
+let garbage :=
+  | (x : u32) : bytes -> match x with
+    | 13 -> "to"
+    | _  -> (
+      let first := append_bytes "(encoder.literal b " (digits x);
+      let next  := append_bytes (x + 1 |> garbage) ")";
+      append_bytes " 1515870810 " next |> append_bytes first
+    )
+
+let flash_of_small := ("rom        := 0", "rom        := 134217728")
+
+// The board stm32vldiscovery has 128 KiB of flash and 8 KiB of memory, which start at
+// other places. Nothing is below its memory, so an access there faults. The lowerer
+// `careless` writes programs for it that do not look whether a frame has room.
+let build_for_small :=
+  | (dir : bytes) : u32 -> (
+    let test := "jumps.to_known b (branches.jump_if encoder.below) tables.crowded";
+    let _    := rewrite dir "plain.lyr" "small" flash_of_small;
+    let _    := every_edit dir "small" (for_small 0);
+    let _    := compile_edited dir "small";
+    let _    := rewrite dir "small.lyr" "careless" (test, "encoder.move b 5 5");
+    compile_edited dir "careless"
+  )
+
+let for_small :=
+  | (_ : u32) : [(bytes, bytes)] -> [
+    ("rom_size   := 4194304", "rom_size   := 131072"),
+    ("ram        := 553648128", "ram        := 536870912"),
+    ("ram_size   := 16777216", "ram_size   := 8192"),
+    ("stack_size := 65536", "stack_size := 4096"),
+  ]
+
+let compile_edited :=
+  | (dir name : bytes) : u32 -> (
+    let unit := append_bytes name ".lyr" |> append_bytes dir;
+    let _    := compile_wide dir unit name;
+    0
+  )
+
+let every_edit :=
+  | (dir name : bytes) (edits : [(bytes, bytes)]) : u32 -> match edits with
+    | [] -> 0
+    | [change, ..rest] -> (
+      let _ := rewrite dir (append_bytes name ".lyr") name change;
+      every_edit dir name rest
+    )
+
+// Write DIR/LEAF again as DIR/NAME.lyr. Memory is never free again before a process ends,
+// so each change has a process of its own.
+let rewrite :=
+  | (dir leaf name : bytes) ((old, new) : (bytes, bytes)) : u32 -> (
+    let pid := checked (host_fork 0) "rewrite fork";
+    match pid with
+      | 0 -> (
+        let _ := write_edited dir leaf old new name;
+        process_exit 0
+      )
+      | _ -> expect_exit pid 0 old
+  )
+
+let fixture :=
+  | (leaf : bytes) : bytes -> append_bytes "tests/compiler/coda/board/" leaf
+
+// The tool is `plain`, the lowerer as it is, or `small`, the one for a small board. A
+// module that goes to it as it is has the word `direct`.
+let refuse_line :=
+  | (dir line : bytes) : u32 -> (
+    let from   := part line 1 |> stated_module dir;
+    let module := module_as_program dir from (part line 2);
+    let (tool, input) := match same (part line 3) "direct" with
+      | true  -> ("plain", module)
+      | false -> (part line 3, narrowed dir module);
+    append_bytes (part line 4) "\n"
+      |> observe_file dir (append_bytes dir tool) input 1
+  )
+
+// Write the module without words of 64 bits.
+let narrowed :=
+  | (dir module : bytes) : bytes -> (
+    let path := append_bytes dir "half.json";
+    let _    := run dir (append_bytes dir "narrow") module path 0;
+    path
+  )
+
+// Each row of numbers.json has an operation, its inputs and the result that it must have.
+let compute_all :=
+  | (dir : bytes) : u32 -> (
+    let module := run_as_program dir "numbers" "1 main 0";
+    let _      := must_agree dir module "/dev/null";
+    must_agree dir (through_passes dir module) "/dev/null"
+  )
+
+// What this suite sees of the memory: the mailbox, the stack, and the first word of the
+// state.
+let written_at := 131072
+
+let state_at   := 524288 + 65536
+
+let seen_size  := state_at + 4
+
+let end_of :=
+  | (dir module input : bytes) : outcome -> launched dir "program" module input
+
+// Lower a module with a tool and run it on the board.
+let launched :=
+  | (dir tool module input : bytes) : outcome -> (
+    let exe  := append_bytes dir "started";
+    let _    := make_whole dir (append_bytes dir tool) (narrowed dir module) exe;
+    let b    := alloc seen_size;
+    let _    := prepare_memory dir input;
+    let _    := run_on_board dir exe b;
+    let text := slice b written_at (written_at + get4 (b, 8));
+    outcome (text, get4 (b, state_at) |> ending, 0)
+  )
+
+// The words of coda/system/board/start.lyr as the interpreter says it.
+let ending :=
+  | (n : u32) : bytes -> match n with
+    | 2 -> "return"
+    | 3 -> "trap"
+    | 4 -> "exhausted"
+    | 5 -> "inconclusive room"
+    | 6 -> "fault"
+    | _ -> append_bytes "another word: " (digits n)
+
+// Write the file for the memory: how much input there is, that input, and garbage. The
+// emulator wants all of its 16 MiB, so the first 64 KiB stand there 256 times.
+let prepare_memory :=
+  | (dir input : bytes) : u32 -> (
+    let whole := alloc 65536;
+    let text  := load_within 65536 input;
+    let _     := fill whole 0;
+    let _     := put4 (whole, 0, 0);
+    let _     := put4 (whole, 4, size text);
+    let _     := put4 (whole, 8, 0);
+    let _     := copy_into whole 64 text 0;
+    let path  := memory_of dir;
+    let fd    := checked (open_file path 577 384) path;
+    let _     := again_and_again fd whole 256;
+    checked (host_close fd) path
+  )
+
+let memory_of :=
+  | (dir : bytes) : bytes -> append_bytes dir "memory"
+
+let again_and_again :=
+  | (fd : u32) (b : bytes) (left : u32) : u32 -> match left with
+    | 0 -> 0
+    | _ -> (
+      let _ := write_part fd b 0 (size b);
+      again_and_again fd b (left - 1)
+    )
+
+let fill :=
+  | (b : bytes) (i : u32) : u32 -> match i with
+    | _ when i = size b -> 0
+    | _ -> (
+      let _ := put4 (b, i, 2779096485);
+      fill b (i + 4)
+    )
+
+// Start the program and wait until it has ended. Then b has what this suite sees of the
+// memory.
+let run_on_board :=
+  | (dir exe b : bytes) : u32 -> (
+    let kind   := "memory-backend-file,id=ram,size=16M,share=on,mem-path=";
+    let from   := memory_of dir |> append_bytes kind;
+    let memory := ["-object", from, "-machine", "memory-backend=ram"];
+    let (pid, writer) := start_board dir "mps2-an385" exe memory;
+    let _ := wait_for_end dir b 0;
+    let _ := read_memory dir b;
+    stop_board pid writer
+  )
+
+// The emulator reads commands from a pipe, and `quit` ends it. What it says is in a file.
+let start_board :=
+  | (dir board exe : bytes) (more : [bytes]) : (u32, u32) -> (
+    let (reader, writer) := host_pipe 0;
+    let tool  := "/usr/bin/qemu-system-arm";
+    let words := words_of [tool, "-M", board, "-kernel", exe, ..quiet more];
+    let ready := pack_argv words (argv_size words 0 |> alloc) 0;
+    let pid   := checked (host_fork 0) "emulator fork";
+    match pid with
+      | 0 -> (
+        let said := append_bytes dir "said";
+        let _    := checked (host_dup (reader, 0)) "pipe";
+        let _    := checked (host_close writer) "pipe";
+        let _    := checked (redirect said 1 384) said;
+        let _    := checked (redirect (append_bytes dir "lines") 2 384) "lines";
+        let _    := checked (host_exec ready) "the emulator";
+        (0, 0)
+      )
+      | _ -> (
+        let _ := checked (host_close reader) "pipe";
+        (pid, writer)
+      )
+  )
+
+let quiet :=
+  | (more : [bytes]) : [bytes] ->
+    ["-display", "none", "-serial", "none", "-monitor", "stdio", ..more]
+
+let words_of :=
+  | (words : [bytes]) : argv -> match words with
+    | []              -> no_args
+    | [first, ..rest] -> arg (first, words_of rest)
+
+let stop_board :=
+  | (pid writer : u32) : u32 -> (
+    let _ := write_part writer "quit\n" 0 5;
+    let _ := checked (host_close writer) "pipe";
+    expect_exit pid 0 "the emulator"
+  )
+
+// The word is 1 while the program runs, and garbage before it.
+let wait_for_end :=
+  | (dir b : bytes) (tries : u32) : u32 -> (
+    let _ := read_memory dir b;
+    match get4 (b, state_at) - 2 < 5 with
+      | true  -> 0
+      | false -> (
+        let _ := pause dir tries;
+        wait_for_end dir b (tries + 1)
+      )
+  )
+
+// A run takes much less than the minute after which this gives up.
+let pause :=
+  | (dir : bytes) (tries : u32) : u32 -> (
+    let _ := match tries < 6000 with
+      | true  -> 0
+      | false -> (
+        let said := append_bytes dir "lines" |> load;
+        append_bytes "no end: " said |> require false
+      );
+    let nap := words_of ["/bin/sleep", "0.01"];
+    let pid := checked (spawn nap "/dev/null" "/dev/null" "/dev/null" false) "sleep";
+    expect_exit pid 0 "sleep"
+  )
+
+// Read the front of the memory into b.
+let read_memory :=
+  | (dir b : bytes) : u32 -> (
+    let path := memory_of dir;
+    let fd   := checked (open_file path 0 0) path;
+    let n    := checked (transfer true fd b 0) path;
+    let _    := checked (host_close fd) path;
+    require (n = size b) path
+  )
+
+let state_line :=
+  | (dir line : bytes) : u32 -> (
+    let request := part line 2;
+    let (module, input) := stated_run dir (part line 1) request;
+    let outcome (text, how, _) := launched dir "program" module input;
+    let _ := same (behind request 62) (brief text) |> demand "the program wrote " text;
+    same (part line 3) how |> demand "the program ended with " how
+  )
+
+let mistake_line :=
+  | (dir line : bytes) : u32 -> (
+    let change := part line 1;
+    let arrow  := place_of change " => " 0;
+    let new    := slice change (arrow + 4) (size change);
+    let unit   := write_edited dir "program.lyr" (slice change 0 arrow) new "wrong";
+    let _      := compile_wide dir unit "wrong";
+    let (module, input) := stated_run dir (part line 2) (part line 3);
+    let outcome (text, how, _)  := launched dir "program" module input;
+    let outcome (wrote, end, _) := launched dir "wrong" module input;
+    match same how end with
+      | false -> 0
+      | true  -> match same text wrote with
+        | false -> 0
+        | true  -> require false "nobody noticed the mistake"
+  )
+
+// The module of a line as a program, and a file with its input.
+let stated_run :=
+  | (dir name request : bytes) : (bytes, bytes) -> (
+    let from   := stated_module dir name;
+    let module := module_as_program dir from request;
+    let input  := append_bytes dir "input";
+    let _      := behind request 60 |> spread |> save input;
+    (module, input)
+  )
+
+// A program that calls itself too often ends with the word for a full stack. With a lowerer
+// that does not look for room the stack leaves the memory, and the processor faults.
+let overflow :=
+  | (dir : bytes) : u32 -> (
+    let module := run_as_program dir "silent" "1 down 2000000" |> narrowed dir;
+    let _      := must_say dir module "small" 5;
+    must_say dir module "careless" 6
+  )
+
+let must_say :=
+  | (dir module tool : bytes) (wanted : u32) : u32 -> (
+    let exe := append_bytes dir "started";
+    let _   := make_program dir (append_bytes dir tool) module exe;
+    let n   := word_on_small dir exe;
+    require (n = wanted) (append_bytes "the small board says " (digits n))
+  )
+
+// The memory of this board is not a file, so ask the emulator for the word. It answers
+// with the address and `: 0x0000000N`.
+let word_on_small :=
+  | (dir exe : bytes) : u32 -> (
+    let (pid, writer) := start_board dir "stm32vldiscovery" exe [];
+    let n := word_said dir writer 0;
+    let _ := stop_board pid writer;
+    n
+  )
+
+let word_said :=
+  | (dir : bytes) (writer tries : u32) : u32 -> (
+    let ask  := "xp /1xw 0x20001000\n";
+    let _    := write_part writer ask 0 (size ask);
+    let _    := pause dir tries;
+    let text := append_bytes dir "said" |> load;
+    let n    := last_word text (size text);
+    match n - 2 < 5 with
+      | true  -> n
+      | false -> word_said dir writer (tries + 1)
+  )
+
+let last_word :=
+  | (text : bytes) (i : u32) : u32 -> match i with
+    | _ when i < 9 -> 0
+    | _ when slice text (i - 9) (i - 1) |> same "0x000000" -> get (text, i) - 48
+    | _                                                    -> last_word text (i - 1)

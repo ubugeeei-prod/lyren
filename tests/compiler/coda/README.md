@@ -14,14 +14,16 @@ with one case in a line, so most new cases need no code.
 | 69, 74, 76 to 79 | [linux/programs.lyr](linux/programs.lyr) | Whole programs for Linux on each processor, and the same modules in the interpreter |
 | 75 | [next/replay.lyr](next/replay.lyr) | Next-dialect modules lowered directly to Wire v1 by `next_coda`, compared with the evaluator, optimizer, Wasm and Linux x86-64 |
 | 80 | [graph/halves.lyr](graph/halves.lyr) | Modules before and after they lose their words of 64 bits |
+| 81 | [board/programs.lyr](board/programs.lyr) | Whole programs for a board without a system, and the same modules in the interpreter |
 
 The pages of the [graph](graph/README.md), the [machine](machine/README.md), the
-[lifter](lift/README.md) and [programs for Linux](linux/README.md) describe their tables. A name in a table is unique,
+[lifter](lift/README.md), [programs for Linux](linux/README.md) and
+[programs for a board](board/README.md) describe their tables. A name in a table is unique,
 and a failure prints it. [suite.lyr](suite.lyr) has what the suites share. It
 builds a tool from its last file, because [join.sh](../../../.x/join.sh) adds the
 modules that it imports. [outcomes.lyr](outcomes.lyr) compares how two forms of
 one program end, and [wrapped.lyr](wrapped.lyr) makes programs of runs and compares
-them with the interpreter.
+them with the interpreter. [stated.lyr](stated.lyr) reads the lines that state an end.
 
 The [scenarios](../../../coda/.x/tests/semantics.jsonl) of the
 [execution rules](../../../coda/.x/spec/semantics.md) each have a line with
