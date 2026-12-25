@@ -35,8 +35,9 @@ This run gives `value 7`. With `let y := x;` before the write it stops as
   use of the owner is a read. No event marks the end of a pointer, so a conflict
   shows at the next use of the pointer that it ended, and a pointer that no
   later use reaches breaks nothing.
-- **The boundary.** `with unsafe (e)` runs `e` as it is. Every access is
-  checked, inside the boundary too.
+- **The boundary.** `with unsafe (e)` runs `e` as it is, and
+  `let _ := with unsafe;` changes nothing for the rest of its sequence. Every
+  access is checked, inside the boundary too.
 
 | Outcome | Access |
 | --- | --- |
