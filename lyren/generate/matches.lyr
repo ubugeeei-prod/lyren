@@ -27,7 +27,7 @@ let lower_match :=
       | false -> match_value g b node
   )
 
-// The subject is evaluated once: a number, a bool, an option or a sum that
+// The subject is evaluated once: a number, a text, a bool, an option or a sum that
 // no local holds.
 let match_value :=
   | (g b : bytes) (node : u32) : (u32, u32) -> (
@@ -45,6 +45,7 @@ let match_value :=
       | _ when first = 0           -> unread_match g at
       | _ when shaped              -> check_shapes g b ty operand first at
       | _ when number_type ty      -> check_numerals g b ty first
+      | _ when is_text ty          -> check_numerals g b ty first
       | _                          -> unread_match g (node_start b subject);
     let _ := lower_guards g b ty operand first;
     match true with
@@ -164,8 +165,9 @@ let match_sum :=
 // misses a value and is rejected for coverage: the 256 numerals that would
 // cover a u8 are more than the generator's fuel lets it compare. A
 // constructor matches no number, a type error. A floating number takes no
-// numeral as a pattern here, as in the checker. Whether the arms need the
-// numbers that number_arms gives them.
+// numeral as a pattern here, as in the checker, and a text takes none either, so its
+// arms are names with guards. Whether the arms need the numbers that number_arms
+// gives them.
 let check_numerals :=
   | (g b : bytes) (ty first : u32) : bool -> (
     let _ := check_arms g b ty first first;
@@ -210,9 +212,10 @@ let check_arm :=
       | _ when node_kind b pattern = tree_name -> match arm_guard b clause with
         | 0 -> last_arm g b next
         | _ -> later_arm g next at
-      | _ when opposite numeral              -> lacking g lacking_expression at
-      | _ when float_type ty                 -> lacking g lacking_expression at
-      | _ when fit = literal_wide            -> outside_type g b pattern ty
+      | _ when opposite numeral   -> lacking g lacking_expression at
+      | _ when float_type ty      -> lacking g lacking_expression at
+      | _ when is_text ty         -> refuse g violated_type at
+      | _ when fit = literal_wide -> outside_type g b pattern ty
       | _ when opposite (fit = literal_fits) -> lacking g lacking_expression at
       | _ when again -> lacking g lacking_expression at
       | _            -> later_arm g next at
@@ -460,14 +463,20 @@ let emit_pattern :=
   )
 
 // The names of an arm bind the subject of type ty, or what the pattern finds
-// in it: a name in a match on a number the number itself.
+// in it: a name in a match on a number or a text the subject itself.
 let bind_names :=
   | (g b : bytes) (clause ty operand : u32) (consuming : bool) : u32 -> (
     let patterns := child_of b clause;
     let (head, _) := pattern_parts b patterns;
     match true with
-      | _ when opposite (number_type ty)    ->
-        bind_arm g b patterns ty operand consuming
-      | _ when node_kind b head = tree_name -> bind_copy g b head ty operand
-      | _                                   -> 0
+      | _ when is_text ty     -> bind_word g b head ty operand
+      | _ when number_type ty -> bind_word g b head ty operand
+      | _                     -> bind_arm g b patterns ty operand consuming
   )
+
+// A numeral names nothing.
+let bind_word :=
+  | (g b : bytes) (head ty operand : u32) : u32 ->
+    match node_kind b head = tree_name with
+      | true  -> bind_copy g b head ty operand
+      | false -> 0
