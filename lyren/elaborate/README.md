@@ -255,7 +255,9 @@ numeral, the names of the divisions whose divisor needed a proof and the shifts 
 count is no numeral, and a zero. Each index is below the length, each divisor is no zero
 and each count is below the width. A place that the program has to check is not among
 them. For a conversion it is the other way round: the name at its head is among them if
-the program has to check that the number fits, and any other number fits. Then come the
+the program has to check that the number fits, and any other number fits. The name `fork`
+is among them if its task may run on a copy of the memory, see `note_leaving` in
+[tasks.lyr](tasks.lyr). Then come the
 fields and elements that a value lends exclusively because a type demands it, as the
 result `mut {r} u32` of `| p -> p.y` does, and a zero. Then comes
 what each use of a

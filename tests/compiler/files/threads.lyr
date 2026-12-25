@@ -1,5 +1,5 @@
-// Run workers beside an event loop: each one tells through a pipe that it is about to
-// end, and the program waits for the pipes. LRPD needs all calls before the ones for
+// Run workers beside an event loop: each one closes a pipe at its end, also at a trap,
+// and the program waits for the pipes. LRPD needs all calls before the ones for
 // threads, so this unit declares one of each.
 let env.memory := 1
 
@@ -29,28 +29,39 @@ let main :=
     let pipes := alloc 16;
     let _     := watch pipes 0 first;
     let _     := watch pipes 8 second;
-    let _     := line "one is over"  (host_poll (4294967295, pipes));
-    let _     := line "the slow one" (get       (pipes,      6));
-    let _     := line "the fast one" (get       (pipes,      14));
+    let _     := line "one is over" (host_poll (4294967295, pipes));
+    let _     := line "the slow one" (word_of (0 < get (pipes, 6)));
+    let _     := line "the fast one" (word_of (0 < get (pipes, 14)));
     let _     := ended "fast" fast;
     let _     := line "the slow one" (host_poll (4294967295, watch (alloc 8) 0 first));
     let _     := ended "slow" slow;
-    let _     := line "own place" (get (place, 0));
-    let _     := line "own thread" (word_of (host_thread 0 = host_thread 0));
+    let _     := line "nothing to read" (host_read (first, 0, 1, place));
+    let (third, last) := host_pipe 0;
+    let _ := line "the trap" (joined (trap (last + 1) place) place);
+    let _ := line "its pipe" (host_poll (4294967295, watch (alloc 8) 0 third));
+    let _ := line "own place" (get (place, 0));
+    let _ := line "own thread" (word_of (host_thread 0 = host_thread 0));
     line "no worker" (joined 1 (alloc 1))
   )
 
-// A thread with a copy of the memory, which waits this long and then tells its end.
+// A thread with a copy of the memory, which waits this long and then ends.
 let worker :=
   | (time pipe : u32) (place : bytes) : u32 -> (
-    let handle := host_spawn 0;
+    let handle := host_spawn (pipe + 1);
     match handle with
       | 0 -> (
         let answer := work place;
         let _      := host_poll (time, "");
-        let _      := host_write (pipe, 0, 1, "x");
         host_finish answer
       )
+      | _ -> handle
+  )
+
+let trap :=
+  | (pipe : u32) (place : bytes) : u32 -> (
+    let handle := host_spawn pipe;
+    match handle with
+      | 0 -> get (place, 256)
       | _ -> handle
   )
 

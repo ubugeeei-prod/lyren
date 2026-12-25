@@ -68,7 +68,7 @@ output and a verdict. These files follow.
 | | [closures.lyr](closures.lyr) makes function values, holds what they need and applies them. [lending.lyr](lending.lyr) finds the places that they hand to a `mut` input. |
 | | [arrows.lyr](arrows.lyr) matches a function value with the arrow that is written for its place, or leaves it open for a [polymorphic input](polymorphic.md). |
 | | [stored.lyr](stored.lyr) reads the arrow of a [place that keeps functions](stored.md), and [dispatch.lyr](dispatch.lyr) puts them there and calls them. [rooms.lyr](rooms.lyr) counts the words that a place needs, with what [measures.lyr](measures.lyr) says of a local. |
-| | [futures.lyr](futures.lyr) lowers `.await`, which runs what a future retains. [pauses.lyr](pauses.lyr) lets a function [pause](turns.md), [resumes.lyr](resumes.lyr) writes the one that goes on, [tasks.lyr](tasks.lyr) keeps the tasks of its scopes, and [joins.lyr](joins.lyr) the children of a `join` or a `race` that pause. [loops.lyr](loops.lyr) writes the event loop. |
+| | [futures.lyr](futures.lyr) lowers `.await`, which runs what a future retains. [pauses.lyr](pauses.lyr) lets a function [pause](turns.md), [resumes.lyr](resumes.lyr) writes the one that goes on, [tasks.lyr](tasks.lyr) keeps the tasks of its scopes, and [joins.lyr](joins.lyr) the children of a `join` or a `race` that pause. [loops.lyr](loops.lyr) writes the event loop, and [away.lyr](away.lyr) sends tasks to other workers. |
 | | [regions.lyr](regions.lyr) tracks which providers a value reaches and opens and closes local providers. |
 | | [boxes.lyr](boxes.lyr) lowers `box e` and the direct initializer `box.init e`. |
 | | [matches.lyr](matches.lyr) lowers matches on an integer, a text, a bool, an option, a result, a product or a sum, read in place or consumed, one group per arm. |
@@ -384,8 +384,9 @@ run, as in `with scope (let a := fork (future (f 1)); a.await)`. The awaits of t
 and the end of their scope run them, one after the other. `join (f, g)` and
 `race (f, g)` make one future of several futures and tasks. See
 [tasks and joins](lowering.md) for which ones are unsupported. In
-`with (scope n) (e)` the number `n` of workers runs first. A program still has one
-worker, so the rest is the same.
+`with (scope n) (e)` the number `n` of workers runs first. In the program of a user up to
+`n - 1` tasks run on [other workers](turns.md#tasks-on-other-workers) at the same time,
+and that of a test has one worker.
 
 `with unsafe (e)` runs `e`, which may read and write through pointers, as `ptr.read p`
 and `ptr.write p 7`. See [pointers](lowering.md).

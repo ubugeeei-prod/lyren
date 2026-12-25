@@ -23,6 +23,9 @@ let start_job :=
   that [asks for more memory](../../../.x/spec/s0/README.md#memory). The thread
   has its own fuel and native stack. The caller receives the lowest free handle
   from 1 to 16. Neither side sees a later write by the other.
+- `host_spawn (file + 1)` also gives the descriptor `file` to the worker, which closes
+  it at its end, whatever ends it: `host_finish`, a trap, `process_exit` or spent fuel.
+  The caller must not close it unless the spawn failed.
 - `host_finish result` keeps the bytes for the join and ends the worker with
   status 0. A trap gives status 1, and a worker without fuel writes the
   same line as a process. `process_exit n` ends only the worker.
@@ -43,8 +46,9 @@ let start_job :=
   that use one descriptor share its lock.
 - An LRPD program has the calls of LRPC too, and a worker may use them for descriptors of
   its own, but not `host_ring`, which gives EPERM: a place of the rings has one word, too
-  short for the copy. To wait for a worker beside other work, let it write to a pipe as
-  its last step and wait for the other end. The join takes no time then.
+  short for the copy. To wait for a worker beside other work, give it the writing end of
+  a pipe and wait for the other end with `host_poll` or `host_queue`. The join takes no
+  time then.
 - A file takes the lowest free number, and a worker cannot use 0 to 2. So before
   the program starts, `/dev/null` takes each of the three that is closed. Read
   and Write still fail there, and a program that this one starts finds the
