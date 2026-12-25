@@ -192,7 +192,9 @@ let covered :=
 // from the end of the type table, which a split gives back. An integer splits at
 // the numeral of an arm into that value and the rest: its record is
 // known_numeral with the node, or unknown with a list of the numerals that it is
-// not.
+// not. A record splits at an arm that looks at its fields into the one case
+// known_product with a chain of them, as of components, so that records which hold
+// others cost nothing where no arm opens them.
 let known_product      := 5
 
 let known_numeral      := 6
@@ -217,13 +219,13 @@ let unknown_opened :=
       new_type e known_product t held 0 at
     )
 
-// The records of the components from product on, after the record last of
-// those that start at first.
+// The records of the components or the fields from product on, after the record
+// last of those that start at first.
 let unknown_product :=
   | (e : bytes) (product first last at : u32) : u32 -> match product with
     | 0 -> first
     | _ -> (
-      let part := unknown_value e (type_first e product) at;
+      let part := unknown_value e (part_type e product) at;
       let made := new_type e known_product product part 0 at;
       let _    := match last with
         | 0 -> 0
@@ -231,7 +233,7 @@ let unknown_product :=
       let start := match first with
         | 0 -> made
         | _ -> first;
-      unknown_product e (type_second e product) start made at
+      unknown_product e (labeled_next e product) start made at
     )
 
 // How a pattern meets a value: it matches, it fails, it may match, as a
@@ -254,10 +256,12 @@ let meets :=
       | _ when opposite (elaborate_steps e 3 (node_start b head)) -> meets_never
       | _ when numeral_node b head   -> meets_numeral b e head value
       | _ when unit_group b head     -> meets_always
-      | 9 when known = known_product -> meets_product b e head value
-      | 9 -> meets_always
+      | 9 when known = known_product -> meets_product b e head (first_part e value)
+      | 9 when open_pattern b e head -> meets_always
+      | 9 when known = 0             -> value
+      | 9                            -> meets_maybe
       | _ when opposite (node_kind b head = tree_name) -> meets_maybe
-      | _ when opens e declared -> match known = known_product with
+      | _ when opens e declared -> match opens_part e value with
         | true  -> meets b e argument (type_second e value)
         | false -> meets b e argument value
       | _ when code = 0                -> meets_always
@@ -276,6 +280,27 @@ let opens :=
       | 1 -> true
       | 6 -> family_record e (declared - 1)
       | _ -> false
+
+// Whether what is known of a value is that of a type of its own, whose pattern goes on
+// with what the constructor holds. The one of a record names its fields itself.
+let opens_part :=
+  | (e : bytes) (value : u32) : bool -> match load_word e value = known_product with
+    | true  -> opposite (shows_fields e (type_first e value))
+    | false -> false
+
+// Whether a type is that of a record with fields.
+let shows_fields :=
+  | (e : bytes) (t : u32) : bool -> match type_kind e t with
+    | 6  -> 0 < fields_of e t
+    | 43 -> family_record e (type_second e t)
+    | _  -> false
+
+// The first part of a product, which is known whole, or of a record.
+let first_part :=
+  | (e : bytes) (value : u32) : u32 ->
+    match shows_fields e (type_first e value) with
+      | true  -> type_second e value
+      | false -> value
 
 // An unknown integer keeps the numeral that it splits at in its last word.
 // Numerals past 256 bits are not told apart exactly, see same_integer.
@@ -318,7 +343,7 @@ let meets_parts :=
   | (b e : bytes) (element value seen : u32) : u32 -> match element with
     | 0 -> seen
     | _ -> (
-      let found := meets b e element (type_second e value);
+      let found := meets b e (component_value b element) (type_second e value);
       let next  := next_sibling b element;
       let rest  := type_effects e value;
       match found with
@@ -359,6 +384,7 @@ let split :=
   | (b e : bytes) (clause value unknown row at : u32) : u32 -> (
     let t := carrier_of e (type_first e unknown);
     match type_kind e t with
+      | _ when shows_fields e t -> split_fields b e clause value unknown row at
       | 1  -> (
         let _ := assume b e clause value unknown 3 0 row at;
         assume b e clause value unknown 4 0 row at
@@ -381,6 +407,16 @@ let split :=
       | 29 -> assume b e clause value unknown word_box (type_first e t) row at
       | _ when integer_type e t -> split_numeral b e clause value unknown row at
       | _                       -> unsupported e missing_pattern (node_start b clause)
+  )
+
+// A record has one case, in which each field is unknown.
+let split_fields :=
+  | (b e : bytes) (clause value unknown row at : u32) : u32 -> (
+    let mark   := load_word e 12;
+    let fields := fields_of e (carrier_of e (type_first e unknown));
+    let part   := unknown_product e fields 0 0 at;
+    let _      := follow b e clause value unknown known_product part row at;
+    store_word e 12 mark
   )
 
 // The integer is the numeral that the arm asks for, or any other unless the

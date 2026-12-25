@@ -94,11 +94,12 @@ unsupported, since no chapter says whether it is an error. Numerals in a
 payload split its integer by value, so `leaf 0` and `leaf 1` cover a `u1`
 and leave most of a `u8`. Each distinct one takes a level of depth, so more
 than 45 or so of them end with `limit depth`, and one past 256 bits is
-unsupported. A record pattern binds a name or `_` to each field, so it
-covers every record, also under `some`. The check walks the payloads in a
-loop, one step a level, and scans the arms at each level. An unguarded
-clause covers its whole input, which every input type of this fragment
-inhabits, and a guarded clause covers nothing.
+unsupported. The fields of a record split in the same way, so
+`(a := true, b := _)` and `(a := _, b := true)` leave `(a := false, b := false)`,
+also under `some`. Each record that an arm looks into takes a level of depth too.
+The check walks the payloads in a loop, one step a level, and scans the arms at
+each level. An unguarded clause covers its whole input, which every input type of
+this fragment inhabits, and a guarded clause covers nothing.
 
 An arm that meets a case takes four steps, each part of its pattern three and
 a new case eight, about what they cost in native fuel. Eight arms over a tree

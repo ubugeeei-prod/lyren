@@ -399,13 +399,11 @@ let through_range :=
 // legal. A repeated or reordered field can never match again. Return the
 // fields after the last one given. A record pattern, as in
 // (width := w, height := h), walks its fields the same way, as chapter 02
-// asks, from its start at, which is never zero. Each value is a name that
-// binds its field, or _, see bind_payload. A pattern that leaves a field
-// out is unsupported at its start: chapter 02 lets a construction leave
-// out a field with an initializer, but it does not say what a pattern
-// without the field means. A field with a pattern of its own, as some n,
-// is unsupported at that pattern, since coverage reads a record pattern
-// as a name. Each field has its own loans in the record, whose type is ty.
+// asks, from its start at, which is never zero. Each value is a pattern for
+// its field, see bind_field. A pattern that leaves a field out is unsupported
+// at its start: chapter 02 lets a construction leave out a field with an
+// initializer, but it does not say what a pattern without the field means.
+// Each field has its own loans in the record, whose type is ty.
 let check_explicit :=
   | (b e : bytes) (ty first remaining element at : u32) : u32 -> match element with
     | 0 -> remaining
@@ -438,22 +436,28 @@ let check_explicit :=
           check_explicit b e ty first (next_field e field) (next_sibling b element) at
     )
 
+// Match a field against its pattern, a name, _ or one that takes the field apart.
 // Behind a loan a field may hold each loan of the whole, as a component does.
 let bind_field :=
-  | (b e : bytes) (ty binder field digit : u32) : u32 ->
-    match type_kind e ty = type_ref with
-      | true  -> (
-        let at   := node_start b binder;
-        let held := opened b e (shown_type e ty) (field_type e field) at;
-        let part := shown_part e ty held at;
-        mark_type e binder part |> bind_payload b e binder
-      )
-      | false -> (
-        let part := field_type e field;
-        let (first, stop) := enter_part e ty digit part;
-        let _ := mark_type e binder part |> bind_payload b e binder;
+  | (b e : bytes) (ty pattern field digit : u32) : u32 -> (
+    let at     := node_start b pattern;
+    let lent   := type_kind e ty = type_ref;
+    let record := match lent with
+      | true  -> shown_type e ty
+      | false -> ty;
+    let held := opened b e record (field_type e field) at;
+    let part := match lent with
+      | true  -> shown_part e ty held at
+      | false -> held;
+    match true with
+      | _ when part = 0 -> 0
+      | _ when lent     -> check_pattern b e pattern part
+      | _ -> (
+        let (first, stop) := enter_part e ty digit held;
+        let _ := check_pattern b e pattern held;
         watch_rows e first stop
       )
+  )
 
 // A record pattern matches the record that the subject holds or lends, as in
 // (width := w, height := h), see check_explicit, and is unsupported while
@@ -462,18 +466,17 @@ let bind_field :=
 let check_fields :=
   | (b e : bytes) (pattern subject at : u32) : u32 -> (
     let ty   := resolve e subject;
-    let lent := type_kind e ty = type_ref;
-    let held := match lent with
+    let held := match type_kind e ty = type_ref with
       | true  -> shown_type e ty
       | false -> ty;
     let mark   := binding_count e;
     let fields := fields_of e held;
     let left   := match fields with
       | 0 -> at
-      | _ -> check_explicit b e ty fields fields (first_child b pattern) at;
-    let _ := match lent with
-      | true  -> 0
-      | false -> open_fields b e ty mark at;
+      | _ when descend e at ->
+        ascend e (check_explicit b e ty fields fields (first_child b pattern) at)
+      | _ -> 0;
+    let _ := bound_once b e mark (binding_count e);
     match left with
       | 0 -> 0
       | _ -> unsupported e missing_pattern at
