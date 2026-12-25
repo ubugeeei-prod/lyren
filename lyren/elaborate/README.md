@@ -121,7 +121,9 @@ start with `lyren/syntax/arena.lyr`, [tree.lyr](tree.lyr) and the first six of t
 36. [records.lyr](records.lyr) checks record declarations with field
     initializers, the construction of records by label, the projection
     of their fields and the unit operation that a `default` call runs.
-    [demands.lyr](demands.lyr) lends a field where a loan is needed.
+    [record_literals.lyr](record_literals.lyr) constructs one from
+    `(x := 1, y := 2)` where its type is [expected](products.md#expected-records),
+    and [demands.lyr](demands.lyr) lends a field where a loan is needed.
 37. [sums.lyr](sums.lyr) checks declared sums and their constructors.
 38. [variants.lyr](variants.lyr) checks the patterns on a sum.
 39. [results.lyr](results.lyr) checks the type `result t e`, its constructors
@@ -208,10 +210,12 @@ parameter that no binder in it makes, two effects without an order or
 anything else without a faithful spelling, see [spelling.lyr](spelling.lyr),
 leaves `accepted` alone, so a line never shows part of a type. Its request `E`
 writes, for a unit that `C` accepts, what the reference evaluator reads after the
-tree image and the generator after its table: `LTR5`, the number of `default`
+tree image and the generator after its table: `LTR6`, the number of `default`
 calls, then each call's node and the name node of the nominal declaration whose
 unit entry it runs, then the node and the type of each numeral that was checked
-against a type or got one from its uses or by default, and a zero, then the
+against a type or got one from its uses or by default, and a zero, then each product
+that makes a value of the type [expected](products.md#expected-records) and the name
+node of the declaration of that type, and a zero, then the
 argument of each conversion of an integer and the type that it has there, and a
 zero, all as little-endian words. Every value of that type that reaches the
 argument fits the type that the conversion names. The type is its width, with

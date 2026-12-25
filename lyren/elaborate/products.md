@@ -34,9 +34,24 @@ values, as [named.lyr](../.x/tests/types/products/named.lyr) shows. The rule rea
 no type, since `groups.lyr`, the [evaluator](../interpret/products.lyr) and the
 [generator](../generate/collect.lyr) decide it before they know one: each component
 is a name, `:=` and an expression. A change of it has to change all of them. So a
-signature that names a record makes a constant too, but the checker does not
-construct a [record from its expected
-type](../.x/spec/07-defaults.md#expected-record-type) yet and says `type`.
+signature that names a record makes a constant too.
+
+## Expected records
+
+Where the type expected is a record, `(port := 80,)` is `settings (port := 80,)`, as
+[chapter 7](../.x/spec/07-defaults.md#expected-record-type) says, in a constant, a
+local, an argument, a result, a field, a payload or an element alike. The same holds
+of `new (w : u8, h : u8)` without constructor clauses.
+[record_literals.lyr](record_literals.lyr) checks the fields by the rules of that
+application, and the effects of the defaults left out join the computation. The first label makes it such a literal and says
+nothing else: no declaration is looked up by its labels, so without that type the
+literal is a product, and a name bound to a product stays one. `()` is no record,
+and a type with constructor clauses takes no literal, both a type error, as
+[expected.lyr](../.x/tests/types/products/expected.lyr) shows. The tree does not tell
+what such a literal makes, so request `E` names the declaration for the evaluator and
+the generator, see [the table](README.md).
+
+## Labels and selections
 
 A record of a component in [types.lyr](types.lyr) holds the node that spelled
 its label first in the unit. So two labels are one when their words are, and a
@@ -93,6 +108,11 @@ product, `=` on products, a component by its position, as `p.0`, where a pattern
 takes the product apart, and labels in an input without a signature, as in
 `| ((x := n, y := m) : point) -> n`: a match takes a record apart, which such a
 clause is not.
+
+A literal at an input `ref size` or `mut size` is unsupported, since chapter 7 asks for
+a record type and does not say whether that is what a loan input lends, while
+`f (size (w := 1, h := 2))` lends the new record. So is one at
+`layout packed size`, which the evaluator does not construct either.
 
 A pattern with labels and an update of a component are unsupported. So are moving
 a component that does not copy out of `p`, a `mut` input of one, one lent from a
