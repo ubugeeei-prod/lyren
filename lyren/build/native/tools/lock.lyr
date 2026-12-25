@@ -5,95 +5,6 @@
 // workspace, its byte length and a stamp of two polynomials over the
 // bytes, read in 32 KiB windows.
 
-let stamp_chunk :=
-  | (buf : bytes) (i end a b : u32) : (u32, u32) ->
-    match i = end with
-      | true  -> (a, b)
-      | false -> (
-        let x := get (buf, i);
-        stamp_chunk buf (i + 1) end (a * 257 + x) (b * 65599 + x)
-      )
-
-// Reading a record's length leaves the cursor at its payload, which each
-// window then reads in turn.
-let stamp_window :=
-  | (n a b : u32) : (u32, u32) -> match n with
-    | 0 -> (a, b)
-    | _ -> (
-      let buf := scratch 0;
-      let k   := chunk (n, 32768);
-      let _   := read_all (data_fd 0) buf 16 k;
-      let (x, y) := stamp_chunk buf 16 (16 + k) a b;
-      stamp_window (n - k) x y
-    )
-
-// A listed source that does not exist stops the command before any lock
-// is written or compared.
-let package_input :=
-  | (dir rel lock : u32) : u32 -> (
-    let src := optional (join dir rel);
-    let _   := match src with
-      | 0 -> invalid rel "Missing package input."
-      | _ -> 0;
-    let (a, b) := stamp_window (length src) 1 1;
-    let stamp  := cat (digits a) (literal ".") (digits b);
-    let row    := cat (literal "input\t") rel (literal "\t");
-    let values := cat (digits (length src)) (literal "\t") stamp;
-    append lock (cat row values (lf 0))
-  )
-
-let package_inputs :=
-  | (b : bytes) (paths i dir lock : u32) : u32 ->
-    match get (b, i) with
-      | 0 -> lock
-      | _ -> (
-        let end  := line_end b i;
-        let next := package_input dir (slice paths i end) lock;
-        package_inputs b paths (end + 1) dir next
-      )
-
-// The planner checks the graph as for a build and lists every source,
-// without generators. Its rejection reaches the driver unchanged.
-let package_paths :=
-  | (graph : u32) : u32 -> (
-    let (status, listed) := filtered ("plan", append (literal "@packages\n") graph);
-    match status with
-      | 0 -> listed
-      | _ -> failure listed
-  )
-
-let package_lock :=
-  | (dir graph : u32) : u32 -> (
-    let paths   := package_paths graph;
-    let records := append (literal "lyren-lock\t1\n") graph;
-    let base    := package_input dir (literal ".config.lyr") records;
-    package_inputs (buffer paths) paths 0 dir base
-  )
-
-// Compare the exact bytes without rewriting the saved lock.
-let verified_lock :=
-  | (dir graph : u32) : u32 -> (
-    let saved := optional (join dir (literal "lyren.lock"));
-    let _     := ensure (0 < saved) "Missing lyren.lock. Run lyren pkg lock.\n";
-    let stale := "Stale lyren.lock. Review changes and run lyren pkg lock.\n";
-    ensure (same saved (package_lock dir graph)) stale
-  )
-
-// The whole lock is computed before the file is replaced.
-let written_lock :=
-  | (dir graph : u32) : u32 -> (
-    let path := join dir (literal "lyren.lock");
-    let _    := write_file path (package_lock dir graph);
-    out (append path (lf 0))
-  )
-
-// The index of the first NUL at or after i, or n without one.
-let field_end :=
-  | (b : bytes) (i n : u32) : u32 -> match true with
-    | _ when n < i + 1      -> n
-    | _ when get (b, i) = 0 -> i
-    | _                     -> field_end b (i + 1) n
-
 // Stdin holds 1 or 0 for --frozen, then the action, the absolute workspace
 // directory and the graph, separated by NUL, which neither an argument nor
 // a path can hold. Under --frozen the driver has already verified the
@@ -122,4 +33,93 @@ let package_command :=
         | true  -> 0
         | false -> written_lock dir graph
       | _                         -> fail "Expected lyren pkg list, lock or verify.\n"
+  )
+
+// The index of the first NUL at or after i, or n without one.
+let field_end :=
+  | (b : bytes) (i n : u32) : u32 -> match true with
+    | _ when n < i + 1      -> n
+    | _ when get (b, i) = 0 -> i
+    | _                     -> field_end b (i + 1) n
+
+// The planner checks the graph as for a build and lists every source,
+// without generators. Its rejection reaches the driver unchanged.
+let package_paths :=
+  | (graph : u32) : u32 -> (
+    let (status, listed) := filtered ("plan", append (literal "@packages\n") graph);
+    match status with
+      | 0 -> listed
+      | _ -> failure listed
+  )
+
+// Compare the exact bytes without rewriting the saved lock.
+let verified_lock :=
+  | (dir graph : u32) : u32 -> (
+    let saved := optional (join dir (literal "lyren.lock"));
+    let _     := ensure (0 < saved) "Missing lyren.lock. Run lyren pkg lock.\n";
+    let stale := "Stale lyren.lock. Review changes and run lyren pkg lock.\n";
+    ensure (same saved (package_lock dir graph)) stale
+  )
+
+let package_lock :=
+  | (dir graph : u32) : u32 -> (
+    let paths   := package_paths graph;
+    let records := append (literal "lyren-lock\t1\n") graph;
+    let base    := package_input dir (literal ".config.lyr") records;
+    package_inputs (buffer paths) paths 0 dir base
+  )
+
+// A listed source that does not exist stops the command before any lock
+// is written or compared.
+let package_input :=
+  | (dir rel lock : u32) : u32 -> (
+    let src := optional (join dir rel);
+    let _   := match src with
+      | 0 -> invalid rel "Missing package input."
+      | _ -> 0;
+    let (a, b) := stamp_window (length src) 1 1;
+    let stamp  := cat (digits a) (literal ".") (digits b);
+    let row    := cat (literal "input\t") rel (literal "\t");
+    let values := cat (digits (length src)) (literal "\t") stamp;
+    append lock (cat row values (lf 0))
+  )
+
+// Reading a record's length leaves the cursor at its payload, which each
+// window then reads in turn.
+let stamp_window :=
+  | (n a b : u32) : (u32, u32) -> match n with
+    | 0 -> (a, b)
+    | _ -> (
+      let buf := scratch 0;
+      let k   := chunk (n, 32768);
+      let _   := read_all (data_fd 0) buf 16 k;
+      let (x, y) := stamp_chunk buf 16 (16 + k) a b;
+      stamp_window (n - k) x y
+    )
+
+let stamp_chunk :=
+  | (buf : bytes) (i end a b : u32) : (u32, u32) ->
+    match i = end with
+      | true  -> (a, b)
+      | false -> (
+        let x := get (buf, i);
+        stamp_chunk buf (i + 1) end (a * 257 + x) (b * 65599 + x)
+      )
+
+let package_inputs :=
+  | (b : bytes) (paths i dir lock : u32) : u32 ->
+    match get (b, i) with
+      | 0 -> lock
+      | _ -> (
+        let end  := line_end b i;
+        let next := package_input dir (slice paths i end) lock;
+        package_inputs b paths (end + 1) dir next
+      )
+
+// The whole lock is computed before the file is replaced.
+let written_lock :=
+  | (dir graph : u32) : u32 -> (
+    let path := join dir (literal "lyren.lock");
+    let _    := write_file path (package_lock dir graph);
+    out (append path (lf 0))
   )

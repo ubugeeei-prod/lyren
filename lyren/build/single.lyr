@@ -7,23 +7,88 @@
 // A single is the unit of the file, its rows for the linker and a table with
 // the path and the source of each row. Row 0 is the file. One that imports
 // nothing is its own unit and has no rows.
+
 let single := new (u32, u32, bytes)
 
 let unit_of :=
   | (single (unit, _, _) : single) : u32 -> unit
 
-let alone :=
-  | (path source : u32) : single -> (
-    let files := alloc 8;
-    let _     := list_file files 0 path source;
-    single (source, 0, files)
+// The rows of lyren types about the unit, but only those of the file itself.
+let single_types :=
+  | (one : single) : u32 -> (
+    let single (unit, rows, files) := one;
+    let facts := settled one (run_image (tool "types") unit);
+    match rows with
+      | 0 -> facts
+      | _ -> ask_linker "#" (cat rows (lf 0) facts) files
   )
 
-let list_file :=
-  | (files : bytes) (row path source : u32) : u32 -> (
-    let _ := ensure (row < 8192) "One file can import at most 8191 others.";
-    let _ := store_word files (row * 8) path;
-    store_word files (row * 8 + 4) source
+// What a tool answered about the unit, or its report shown in the file.
+let settled :=
+  | (one : single) (answer : u32) : u32 -> match end_of answer with
+    | finished text -> text
+    | stopped text  -> show_single one text
+
+// Another tool reports a place in the unit. The linker knows whose it is.
+let show_single :=
+  | (single (_, rows, files) : single) (detail : u32) : u32 -> (
+    let mapped := match rows with
+      | 0 -> false
+      | _ -> has_place (buffer detail) 0;
+    match mapped with
+      | false -> rejected (load_word files 0) (load_word files 4) detail
+      | true  -> (
+        let query := cat rows (lf 0) detail;
+        show_place files (ask_linker "@" query files)
+      )
+  )
+
+let has_place :=
+  | (b : bytes) (i : u32) : bool -> match get (b, i) with
+    | 0  -> false
+    | 64 -> true
+    | _  -> has_place b (i + 1)
+
+// A report of the linker starts with the row of a file and a tab, and its
+// place is one in that file.
+let show_place :=
+  | (files : bytes) (text : u32) : u32 -> (
+    let b   := buffer text;
+    let tab := stop b 0;
+    match get (b, tab) with
+      | 9 -> (
+        let row    := 8 * read_count (slice text 0 tab) 0 0;
+        let detail := slice text (tab + 1) (length text);
+        fatal (load_word files row) (load_word files (row + 4)) detail
+      )
+      | _ -> rejected (load_word files 0) (load_word files 4) text
+  )
+
+// Send a request of interfaces/single.lyr or interfaces/places.lyr.
+let ask_linker :=
+  | (request : bytes) (rows : u32) (files : bytes) : u32 -> (
+    let data := append (literal request) rows;
+    match end_of (run_image (tool "interfaces") data) with
+      | finished text -> text
+      | stopped text  -> show_place files text
+  )
+
+// A file suite ends with the mark that names it in the report. Behind files
+// that it imports, the mark also has the line of the unit on which the suite
+// starts, twice, as the linker writes it for the label of a suite.
+let file_suite_input :=
+  | (path : u32) : u32 -> (
+    let source := source_file path;
+    let single (unit, rows, _) := single_unit path source;
+    let place := match rows with
+      | 0 -> 0
+      | _ -> (
+        let above := count_lines unit - count_lines source;
+        let field := append (literal "\t") (digits (above + 1));
+        cat field field (lf 0)
+      );
+    let mark := append (literal "\n\x01") path;
+    cat unit mark place
   )
 
 let single_unit :=
@@ -62,6 +127,20 @@ let quote_end :=
     | 92 when 0 < get (b, i + 1) -> quote_end b (i + 2)
     | _                          -> quote_end b (i + 1)
 
+let alone :=
+  | (path source : u32) : single -> (
+    let files := alloc 8;
+    let _     := list_file files 0 path source;
+    single (source, 0, files)
+  )
+
+let list_file :=
+  | (files : bytes) (row path source : u32) : u32 -> (
+    let _ := ensure (row < 8192) "One file can import at most 8191 others.";
+    let _ := store_word files (row * 8) path;
+    store_word files (row * 8 + 4) source
+  )
+
 // Where imports lead: the directory of a workspace, or 0, its rows, and the path
 // of the development directory around the file up to its dot, or nothing.
 let surroundings := new (u32, bytes, u32)
@@ -91,14 +170,6 @@ let home_of :=
         (surroundings (dir, owners, front), row)
       )
   )
-
-// The place behind the dot of the last development directory in the path, or 0.
-let scope_place :=
-  | (b : bytes) (i last : u32) : u32 -> match get (b, i) with
-    | 0  -> last
-    | 47 -> scope_place b (i + 1) last
-    | _ when equal_chunk b i ".x/" 0 3 -> scope_place b (i + 3) (i + 1)
-    | _                                -> scope_place b (component_end b i) last
 
 // The path from the root on without a . or .. in it.
 let short_path :=
@@ -139,6 +210,14 @@ let unit_row :=
     let count := cat (lf 0) (digits (length source)) (lf 0);
     cat head count source
   )
+
+// The place behind the dot of the last development directory in the path, or 0.
+let scope_place :=
+  | (b : bytes) (i last : u32) : u32 -> match get (b, i) with
+    | 0  -> last
+    | 47 -> scope_place b (i + 1) last
+    | _ when equal_chunk b i ".x/" 0 3 -> scope_place b (i + 3) (i + 1)
+    | _                                -> scope_place b (component_end b i) last
 
 // The row of the file at the path below the workspace. A development directory
 // is a package of its own, which is called x.
@@ -239,6 +318,13 @@ let gather :=
       | _                               -> gather around own files more next
   )
 
+// The path of a file from the workspace on, the one below its package and
+// its source.
+let found_module := (
+  | module_file (u32, u32, u32)
+  | no_module
+)
+
 // Each line names a package and the path of a module below it. A file outside
 // of every package can also import from there, and then the name is empty.
 let add_files :=
@@ -258,11 +344,12 @@ let add_files :=
         )
     )
 
-// The path of a file from the workspace on, the one below its package and
-// its source.
-let found_module := (
-  | module_file (u32, u32, u32)
-  | no_module
+// What the path of a file has in front of that of its module. In a development
+// directory it ends with the dot, since the path of the module starts with x.
+let package_folder := (
+  | in_folder u32
+  | in_scope  u32
+  | no_folder
 )
 
 // The module text is in the file text.lyr or in text/text.lyr. A module with
@@ -286,13 +373,18 @@ let find_module :=
       )
   )
 
-// What the path of a file has in front of that of its module. In a development
-// directory it ends with the dot, since the path of the module starts with x.
-let package_folder := (
-  | in_folder u32
-  | in_scope  u32
-  | no_folder
-)
+// The key is what a row starts with that names the owner.
+let folder_of :=
+  | (owners key : bytes) (i : u32) : package_folder -> match get (owners, i) with
+    | 0  -> no_folder
+    | 10 -> no_folder
+    | _ when equal_chunk owners i key 0 (size key - 1) -> (
+      let place := i + size key - 1;
+      match column_is owners place "." with
+        | true  -> in_folder 0
+        | false -> in_folder (append (column owners place) (literal "/"))
+    )
+    | _ -> folder_of owners key (line_end owners i + 1)
 
 let read_module :=
   | (dir : u32) (folder : package_folder) (leaf : u32) : found_module -> (
@@ -312,97 +404,6 @@ let read_module :=
     match source with
       | 0 -> no_module
       | _ -> module_file (shown, leaf, source)
-  )
-
-// The key is what a row starts with that names the owner.
-let folder_of :=
-  | (owners key : bytes) (i : u32) : package_folder -> match get (owners, i) with
-    | 0  -> no_folder
-    | 10 -> no_folder
-    | _ when equal_chunk owners i key 0 (size key - 1) -> (
-      let place := i + size key - 1;
-      match column_is owners place "." with
-        | true  -> in_folder 0
-        | false -> in_folder (append (column owners place) (literal "/"))
-    )
-    | _ -> folder_of owners key (line_end owners i + 1)
-
-// Send a request of interfaces/single.lyr or interfaces/places.lyr.
-let ask_linker :=
-  | (request : bytes) (rows : u32) (files : bytes) : u32 -> (
-    let data := append (literal request) rows;
-    match end_of (run_image (tool "interfaces") data) with
-      | finished text -> text
-      | stopped text  -> show_place files text
-  )
-
-// A report of the linker starts with the row of a file and a tab, and its
-// place is one in that file.
-let show_place :=
-  | (files : bytes) (text : u32) : u32 -> (
-    let b   := buffer text;
-    let tab := stop b 0;
-    match get (b, tab) with
-      | 9 -> (
-        let row    := 8 * read_count (slice text 0 tab) 0 0;
-        let detail := slice text (tab + 1) (length text);
-        fatal (load_word files row) (load_word files (row + 4)) detail
-      )
-      | _ -> rejected (load_word files 0) (load_word files 4) text
-  )
-
-// Another tool reports a place in the unit. The linker knows whose it is.
-let show_single :=
-  | (single (_, rows, files) : single) (detail : u32) : u32 -> (
-    let mapped := match rows with
-      | 0 -> false
-      | _ -> has_place (buffer detail) 0;
-    match mapped with
-      | false -> rejected (load_word files 0) (load_word files 4) detail
-      | true  -> (
-        let query := cat rows (lf 0) detail;
-        show_place files (ask_linker "@" query files)
-      )
-  )
-
-let has_place :=
-  | (b : bytes) (i : u32) : bool -> match get (b, i) with
-    | 0  -> false
-    | 64 -> true
-    | _  -> has_place b (i + 1)
-
-// What a tool answered about the unit, or its report shown in the file.
-let settled :=
-  | (one : single) (answer : u32) : u32 -> match end_of answer with
-    | finished text -> text
-    | stopped text  -> show_single one text
-
-// The rows of lyren types about the unit, but only those of the file itself.
-let single_types :=
-  | (one : single) : u32 -> (
-    let single (unit, rows, files) := one;
-    let facts := settled one (run_image (tool "types") unit);
-    match rows with
-      | 0 -> facts
-      | _ -> ask_linker "#" (cat rows (lf 0) facts) files
-  )
-
-// A file suite ends with the mark that names it in the report. Behind files
-// that it imports, the mark also has the line of the unit on which the suite
-// starts, twice, as the linker writes it for the label of a suite.
-let file_suite_input :=
-  | (path : u32) : u32 -> (
-    let source := source_file path;
-    let single (unit, rows, _) := single_unit path source;
-    let place := match rows with
-      | 0 -> 0
-      | _ -> (
-        let above := count_lines unit - count_lines source;
-        let field := append (literal "\t") (digits (above + 1));
-        cat field field (lf 0)
-      );
-    let mark := append (literal "\n\x01") path;
-    cat unit mark place
   )
 
 let count_lines :=

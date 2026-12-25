@@ -2,13 +2,17 @@
 // directory, the place of the command word (lyren/cli/runtime.lyr) and what
 // chosen_cases has read follow the child binding list head. Behind them are
 // cached (name, identity, executable path) triples.
-let directory_cell := 32788
 
-let command_cell   := 32792
-
-let cases_cell     := 32796
-
-let image_table    := 32800
+let main :=
+  | (_ : u32) -> (
+    let _    := initialize_driver 400;
+    let path := executable_path 0;
+    let _    := io_ensure (record_byte path 0 = 47) "Missing driver path.\n";
+    let _    := store_word (scratch 0) 4 (parent_dir path);
+    let _    := store_word (scratch 0) 8 path;
+    let _    := hold_install 0;
+    cli_main 0
+  )
 
 // Byte i of a stored record, or 256 past its end.
 let record_byte :=
@@ -36,8 +40,48 @@ let parent_dir :=
         | _ -> slice path 0 (i - 1)
     )
 
+// A boot removes older installs, but none in which a driver still runs. It
+// takes the exclusive lock on the file lock beside the driver first, see
+// .x/old_installs.lyr. So hold a shared one until this process ends. A
+// package that no boot installed has no such file and stays anyway. The two
+// refusals are EAGAIN on Linux and EWOULDBLOCK on macOS.
+let hold_install :=
+  | (_ : u32) : u32 -> (
+    let fd := host_open (0, 0, buffer (sibling_path (literal "lock")));
+    match fd with
+      | _ when 2147483647 < fd -> fd
+      | _ -> match host_lock (fd, 5) with
+        | 4294967285 -> removed_install 0
+        | 4294967261 -> removed_install 0
+        | _          -> fd
+  )
+
 let sibling_path :=
   | (id : u32) : u32 -> cat (driver_directory 0) (literal "/") id
+
+let driver_directory :=
+  | (_ : u32) : u32 -> load_word (scratch 0) 4
+
+let removed_install :=
+  | (_ : u32) : u32 -> io_fail "A newer boot is removing this lyren.\n"
+
+let read_stdin :=
+  | (_ : u32) -> ingest_pipe (io_result (host_memfd "stdin\x00")) 0
+
+let driver_path :=
+  | (_ : u32) : u32 -> load_word (scratch 0) 8
+
+let ingest_pipe :=
+  | (fd n : u32) : u32 -> (
+    let b := scratch 0;
+    let k := io_result (host_read (0, 16, 32768, b));
+    match k with
+      | 0 -> read_fd fd
+      | _ -> (
+        let _ := write_all fd b 16 k;
+        ingest_pipe fd (io_result (n + k))
+      )
+  )
 
 // Each tool's identity is read from the .id file beside lyren once, then
 // served from the triple cached at image_table.
@@ -61,6 +105,25 @@ let named_image :=
       | _                   -> named_image id (i + 12)
   )
 
+let directory_cell := 32788
+
+let command_cell   := 32792
+
+let cases_cell     := 32796
+
+let image_table    := 32800
+
+let run_image :=
+  | (image input : u32) : u32 -> (
+    let path := image_path image image_table;
+    match path with
+      | 0 -> run_program image input 2
+      | _ -> (
+        let _ := trace_tool path;
+        filter_result (buffer path) input
+      )
+  )
+
 // The executable of a cached identity, or nothing for a generated image.
 let image_path :=
   | (h i : u32) : u32 -> (
@@ -72,18 +135,20 @@ let image_path :=
       | _                              -> image_path h (i + 12)
   )
 
-// A filter receives exactly the supplied input. The child inherits no
-// environment and has no live store fd after exec. Stderr goes to err, which
-// is 2 for the stream of the driver.
-let exec_filter :=
-  | (args : bytes) (src dst err : u32) : u32 -> (
-    let _ := io_result (host_dup (src, 0));
-    let _ := io_result (host_dup (dst, 1));
-    let _ := match err with
-      | 2 -> 0
-      | _ -> io_result (host_dup (err, 2));
-    let _ := host_exec args;
-    process_exit 127
+// Run an image that is no packaged tool. It writes its last words to err.
+let run_program :=
+  | (image input err : u32) : u32 -> match program_place 0 with
+    | in_memory -> run_generated image input err
+    | in_file   -> run_linked (lower_image image) input err
+
+let run_generated :=
+  | (image input err : u32) : u32 -> (
+    let program := prepared (lower_image image);
+    let src     := input_fd input;
+    let result  := run_streams program src err;
+    let _       := io_result (host_close src);
+    let _       := close_prepared program;
+    result
   )
 
 let input_fd :=
@@ -93,6 +158,43 @@ let input_fd :=
     let _  := position_fd fd 0;
     fd
   )
+
+// Nothing deletes the file before its program has ended (budget.lyr).
+let run_linked :=
+  | (code input err : u32) : u32 -> (
+    let lock   := hold_directory (current_path 0);
+    let src    := input_fd input;
+    let result := filter_streams (buffer (linked_file code)) src err;
+    let _      := io_result (host_close src);
+    let _      := host_close lock;
+    result
+  )
+
+// A driver never changes its directory, so it asks once. pwd ends its line with
+// LF, which the path drops.
+let current_path :=
+  | (_ : u32) : u32 -> (
+    let kept := load_word (scratch 0) directory_cell;
+    match kept with
+      | 0 -> (
+        let line := require_filter "/bin/pwd\x00-P\x00" 0;
+        let path := slice line 0 (length line - 1);
+        let _    := store_word (scratch 0) directory_cell path;
+        path
+      )
+      | _ -> kept
+  )
+
+let require_filter :=
+  | (args : bytes) (h : u32) : u32 -> filter_output (filter_result args h)
+
+let filter_output :=
+  | (result : u32) : u32 -> match result < 2147483648 with
+    | true  -> result
+    | false -> (
+      let _ := log (result - 2147483648);
+      io_fail "Workspace filter failed.\n"
+    )
 
 let filter_result :=
   | (args : bytes) (h : u32) : u32 -> filter_fd args (input_fd h)
@@ -119,6 +221,20 @@ let filter_streams :=
       | _ -> filter_reply pid dst
   )
 
+// A filter receives exactly the supplied input. The child inherits no
+// environment and has no live store fd after exec. Stderr goes to err, which
+// is 2 for the stream of the driver.
+let exec_filter :=
+  | (args : bytes) (src dst err : u32) : u32 -> (
+    let _ := io_result (host_dup (src, 0));
+    let _ := io_result (host_dup (dst, 1));
+    let _ := match err with
+      | 2 -> 0
+      | _ -> io_result (host_dup (err, 2));
+    let _ := host_exec args;
+    process_exit 127
+  )
+
 let filter_reply :=
   | (pid dst : u32) : u32 -> (
     let status := io_result (host_wait pid);
@@ -128,76 +244,9 @@ let filter_reply :=
       | _ -> 2147483648 + data
   )
 
-let require_filter :=
-  | (args : bytes) (h : u32) : u32 -> filter_output (filter_result args h)
-
-let filter_output :=
-  | (result : u32) : u32 -> match result < 2147483648 with
-    | true  -> result
-    | false -> (
-      let _ := log (result - 2147483648);
-      io_fail "Workspace filter failed.\n"
-    )
-
-let run_generated :=
-  | (image input err : u32) : u32 -> (
-    let program := prepared (lower_image image);
-    let src     := input_fd input;
-    let result  := run_streams program src err;
-    let _       := io_result (host_close src);
-    let _       := close_prepared program;
-    result
-  )
-
-let run_image :=
-  | (image input : u32) : u32 -> (
-    let path := image_path image image_table;
-    match path with
-      | 0 -> run_program image input 2
-      | _ -> (
-        let _ := trace_tool path;
-        filter_result (buffer path) input
-      )
-  )
-
-// Run an image that is no packaged tool. It writes its last words to err.
-let run_program :=
-  | (image input err : u32) : u32 -> match program_place 0 with
-    | in_memory -> run_generated image input err
-    | in_file   -> run_linked (lower_image image) input err
-
-// Nothing deletes the file before its program has ended (budget.lyr).
-let run_linked :=
-  | (code input err : u32) : u32 -> (
-    let lock   := hold_directory (current_path 0);
-    let src    := input_fd input;
-    let result := filter_streams (buffer (linked_file code)) src err;
-    let _      := io_result (host_close src);
-    let _      := host_close lock;
-    result
-  )
-
-let ingest_pipe :=
-  | (fd n : u32) : u32 -> (
-    let b := scratch 0;
-    let k := io_result (host_read (0, 16, 32768, b));
-    match k with
-      | 0 -> read_fd fd
-      | _ -> (
-        let _ := write_all fd b 16 k;
-        ingest_pipe fd (io_result (n + k))
-      )
-  )
-
-let ensure_directory :=
-  | (0   : u32) -> 0
-  | (dir : u32) -> (
-    let cmd := literal "/bin/mkdir\x00-p\x00--\x00";
-    require_filter (buffer (append cmd dir)) 0
-  )
-
-let ensure_parent :=
-  | (path : u32) : u32 -> ensure_directory (parent_dir path)
+// An ordinary file is published with mode 0600.
+let save :=
+  | (path h : u32) : u32 -> publish_file path h 384
 
 let publish_file :=
   | (path h mode : u32) : u32 -> (
@@ -205,24 +254,25 @@ let publish_file :=
     save_mode path h mode
   )
 
-// An ordinary file is published with mode 0600.
-let save :=
-  | (path h : u32) : u32 -> publish_file path h 384
+let ensure_parent :=
+  | (path : u32) : u32 -> ensure_directory (parent_dir path)
 
-// A driver never changes its directory, so it asks once. pwd ends its line with
-// LF, which the path drops.
-let current_path :=
-  | (_ : u32) : u32 -> (
-    let kept := load_word (scratch 0) directory_cell;
-    match kept with
-      | 0 -> (
-        let line := require_filter "/bin/pwd\x00-P\x00" 0;
-        let path := slice line 0 (length line - 1);
-        let _    := store_word (scratch 0) directory_cell path;
-        path
-      )
-      | _ -> kept
+let ensure_directory :=
+  | (0   : u32) : u32 -> 0
+  | (dir : u32) : u32 -> (
+    let cmd := literal "/bin/mkdir\x00-p\x00--\x00";
+    require_filter (buffer (append cmd dir)) 0
   )
+
+// Hash a field already in memory exactly as hash_field hashes a record.
+let hash_bytes :=
+  | (b : bytes) (i end : u32) (state : (u32, u32)) -> (
+    let (x, y) := hash_length (end - i, state);
+    stamp_chunk b i end x y
+  )
+
+let hash_length :=
+  | (n : u32, (a, b) : (u32, u32)) : (u32, u32) -> (a * 257 + n, b * 65599 + n)
 
 // Use the package-lock polynomials of the tool helper over successive
 // 32 KiB windows. Cache records additionally include all three field
@@ -250,33 +300,20 @@ let stamp_rest :=
         stamp_rest buf (i + 1) end (a * 257 + x) (b * 65599 + x)
       )
 
-let stamp_window :=
-  | (n a b : u32) : (u32, u32) -> match n with
-    | 0 -> (a, b)
-    | _ -> (
-      let buf := scratch 0;
-      let k   := chunk (n, 32768);
-      let _   := read_all (data_fd 0) buf 16 k;
-      let (x, y) := stamp_chunk buf 16 (16 + k) a b;
-      stamp_window (n - k) x y
-    )
+let cache_key :=
+  | (x y z : u32) : u32 -> literal (key_bytes (hash_start x) y z)
 
-let hash_length :=
-  | (n : u32, (a, b) : (u32, u32)) -> (a * 257 + n, b * 65599 + n)
-
-let hash_field :=
-  | (h : u32) (state : (u32, u32)) : (u32, u32) -> (
-    let n := length h;
-    let (a, b) := hash_length (n, state);
-    stamp_window n a b
+let key_bytes :=
+  | (first : (u32, u32)) (y z : u32) : bytes -> (
+    let buf := alloc 16;
+    let _   := write_key (buf, hash_field z (hash_field y first));
+    buf
   )
 
-let hash_start :=
-  | (h   : u32)   : (u32, u32) -> hash_field h (1, 1)
-  | (key : bytes) : (u32, u32) -> (
-    let n := size key;
-    let (a, b) := hash_length (n, (1, 1));
-    stamp_chunk key 0 n a b
+let write_key :=
+  | (buf : bytes, (a, b) : (u32, u32)) : u32 -> (
+    let _ := hex_word buf 8 0 a;
+    hex_word buf 16 8 b
   )
 
 // Write n as lowercase hex into b[end, i), last digit first.
@@ -292,55 +329,53 @@ let hex_word :=
       hex_word b (i - 1) end (n / 16)
     )
 
-// Hash a field already in memory exactly as hash_field hashes a record.
-let hash_bytes :=
-  | (b : bytes) (i end : u32) (state : (u32, u32)) -> (
-    let (x, y) := hash_length (end - i, state);
-    stamp_chunk b i end x y
+let hash_field :=
+  | (h : u32) (state : (u32, u32)) : (u32, u32) -> (
+    let n := length h;
+    let (a, b) := hash_length (n, state);
+    stamp_window n a b
   )
 
-let write_key :=
-  | (buf : bytes, (a, b) : (u32, u32)) -> (
-    let _ := hex_word buf 8 0 a;
-    hex_word buf 16 8 b
+let stamp_window :=
+  | (n a b : u32) : (u32, u32) -> match n with
+    | 0 -> (a, b)
+    | _ -> (
+      let buf := scratch 0;
+      let k   := chunk (n, 32768);
+      let _   := read_all (data_fd 0) buf 16 k;
+      let (x, y) := stamp_chunk buf 16 (16 + k) a b;
+      stamp_window (n - k) x y
+    )
+
+let hash_start :=
+  | (h   : u32)   : (u32, u32) -> hash_field h (1, 1)
+  | (key : bytes) : (u32, u32) -> (
+    let n := size key;
+    let (a, b) := hash_length (n, (1, 1));
+    stamp_chunk key 0 n a b
   )
 
-let key_bytes :=
-  | (first : (u32, u32)) (y z : u32) -> (
-    let buf := alloc 16;
-    let _   := write_key (buf, hash_field z (hash_field y first));
-    buf
+let cache_file :=
+  | (dir rel h : u32) -> (
+    let path := relative_path dir rel;
+    match true with
+      | _ when path = 0 -> 0
+      // Every input has a nonempty graph row and a 16-byte key.
+      | _ when h = 0    -> read_slot (buffer path) (16 * 1048576)
+      | _ when cache_directory (parent_dir path) -> save_slot (buffer path) h
+      | _                                        -> 0
   )
 
-let cache_key :=
-  | (x y z : u32) : u32 -> literal (key_bytes (hash_start x) y z)
-
-// A missing or inaccessible cache cannot invalidate a successful task.
-// Run mkdir only for an absent directory. Keep diagnostics for required
-// outputs on the separate ensure_directory path.
-let create_cache :=
-  | (dir : u32) -> (
-    let cmd  := literal "/bin/mkdir\x00-p\x00--\x00";
-    let argv := buffer (append cmd dir);
-    let pid  := host_fork 0;
-    match pid with
-      | 0 -> (
-        let _ := host_close 2;
-        let _ := host_exec argv;
-        let _ := process_exit 1;
-        false
+let read_slot :=
+  | (path : bytes) (limit : u32) : u32 -> (
+    let fd := host_open (133120, 0, path);
+    match fd < 2147483648 with
+      | false -> 0
+      | true  -> (
+        let result := read_entry fd limit (reserve 0) 0;
+        let _      := host_close fd;
+        result
       )
-      | _ when pid < 2147483648 -> host_wait pid = 0
-      | _                       -> false
-  )
-
-let cache_directory :=
-  | (0   : u32) -> false
-  | (dir : u32) -> (
-    match path_status dir with
-      | blocked_path -> false
-      | present_path -> true
-      | absent_path  -> create_cache dir
   )
 
 // The cache may be a directory or a file larger than the host seek
@@ -365,6 +400,45 @@ let read_entry :=
       )
   )
 
+let cache_directory :=
+  | (0   : u32) : bool -> false
+  | (dir : u32) : bool -> (
+    match path_status dir with
+      | blocked_path -> false
+      | present_path -> true
+      | absent_path  -> create_cache dir
+  )
+
+// A missing or inaccessible cache cannot invalidate a successful task.
+// Run mkdir only for an absent directory. Keep diagnostics for required
+// outputs on the separate ensure_directory path.
+let create_cache :=
+  | (dir : u32) : bool -> (
+    let cmd  := literal "/bin/mkdir\x00-p\x00--\x00";
+    let argv := buffer (append cmd dir);
+    let pid  := host_fork 0;
+    match pid with
+      | 0 -> (
+        let _ := host_close 2;
+        let _ := host_exec argv;
+        let _ := process_exit 1;
+        false
+      )
+      | _ when pid < 2147483648 -> host_wait pid = 0
+      | _                       -> false
+  )
+
+let save_slot :=
+  | (path : bytes) (data : u32) : u32 -> (
+    let fd := host_open (133697, 384, path);
+    match fd < 2147483648 with
+      | false -> 0
+      | true  -> (
+        let _ := write_chunks fd (length data);
+        host_close fd
+      )
+  )
+
 let write_chunks :=
   | (fd n : u32) : u32 -> match n with
     | 0 -> 0
@@ -377,43 +451,6 @@ let write_chunks :=
         | true  -> write_chunks fd (n - k)
     )
 
-let read_slot :=
-  | (path : bytes) (limit : u32) -> (
-    let fd := host_open (133120, 0, path);
-    match fd < 2147483648 with
-      | false -> 0
-      | true  -> (
-        let result := read_entry fd limit (reserve 0) 0;
-        let _      := host_close fd;
-        result
-      )
-  )
-
-let save_slot :=
-  | (path : bytes) (data : u32) -> (
-    let fd := host_open (133697, 384, path);
-    match fd < 2147483648 with
-      | false -> 0
-      | true  -> (
-        let _ := write_chunks fd (length data);
-        host_close fd
-      )
-  )
-
-let cache_file :=
-  | (dir rel h : u32) -> (
-    let path := relative_path dir rel;
-    match true with
-      | _ when path = 0 -> 0
-      // Every input has a nonempty graph row and a 16-byte key.
-      | _ when h = 0    -> read_slot (buffer path) (16 * 1048576)
-      | _ when cache_directory (parent_dir path) -> save_slot (buffer path) h
-      | _                                        -> 0
-  )
-
-let driver_directory :=
-  | (_ : u32) : u32 -> load_word (scratch 0) 4
-
 // The server takes the place of the driver and may run for days. Every
 // descriptor closes across exec but a duplicate, so this one keeps the lock.
 let serve_editor :=
@@ -423,40 +460,4 @@ let serve_editor :=
     let _    := host_dup (lock, lock + 1);
     let _    := host_exec path;
     io_fail "Could not start the native LSP host.\n"
-  )
-
-// A boot removes older installs, but none in which a driver still runs. It
-// takes the exclusive lock on the file lock beside the driver first, see
-// .x/old_installs.lyr. So hold a shared one until this process ends. A
-// package that no boot installed has no such file and stays anyway. The two
-// refusals are EAGAIN on Linux and EWOULDBLOCK on macOS.
-let hold_install :=
-  | (_ : u32) : u32 -> (
-    let fd := host_open (0, 0, buffer (sibling_path (literal "lock")));
-    match fd with
-      | _ when 2147483647 < fd -> fd
-      | _ -> match host_lock (fd, 5) with
-        | 4294967285 -> removed_install 0
-        | 4294967261 -> removed_install 0
-        | _          -> fd
-  )
-
-let removed_install :=
-  | (_ : u32) : u32 -> io_fail "A newer boot is removing this lyren.\n"
-
-let read_stdin :=
-  | (_ : u32) -> ingest_pipe (io_result (host_memfd "stdin\x00")) 0
-
-let driver_path :=
-  | (_ : u32) : u32 -> load_word (scratch 0) 8
-
-let main :=
-  | (_ : u32) -> (
-    let _    := initialize_driver 400;
-    let path := executable_path 0;
-    let _    := io_ensure (record_byte path 0 = 47) "Missing driver path.\n";
-    let _    := store_word (scratch 0) 4 (parent_dir path);
-    let _    := store_word (scratch 0) 8 path;
-    let _    := hold_install 0;
-    cli_main 0
   )

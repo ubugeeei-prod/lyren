@@ -14,161 +14,53 @@ let env.package.interfaces.scan.(nested, skip, starts, is_let)
 let env.package.interfaces.scan.(accept, hidden, refuse)
 let env.package.interfaces.single
 
-let package_flags := 1314688
-
-let package_flag :=
-  | (b : bytes) (p : u32) -> package_flags + load b (p + 3)
-
-// Visibility is zero for unmarked declarations, one for {public},
-// or two plus the directory prefix length for a restricted declaration.
-// The caller has already established that both records share a package.
-let visible :=
-  | (b : bytes) (owner client scope : u32) -> match scope with
-    | _ when owner = client -> true
-    | 1 -> true
-    | 0 when get (b, package_flag b owner) = 0 -> true
-    | _ -> (
-      let length := load b (client + 15);
-      let from   := load b (owner  + 12);
-      let to     := load b (client + 12);
-      match scope with
-        | 0 when length = load b (owner + 15) ->
-          common_prefix b from to length
-        | 0 -> false
-        | _ when length < scope - 2 -> false
-        | _                         -> common_prefix b from to (scope - 2)
-    )
-
-let parent_length :=
-  | (b : bytes) (path n : u32) : u32 -> match n with
-    | 0 -> 0
-    | _ when get (b, path + n - 1) = 47 -> n
-    | _                                 -> parent_length b path (n - 1)
-
-// Consume one directory per super, stopping at the package boundary.
-let relative_scope :=
-  | (b : bytes) (p i n : u32) : (u32, u32) -> (
-    let _      := accept b p i (starts b i "super" 0);
-    let _      := accept b p i (0 < n);
-    let length := parent_length b (load b (p + 12)) (n - 1);
-    match get (b, i + 5) with
-      | 46 -> relative_scope b p (i + 6) length
-      | _  -> (length + 2, i + 5)
+// The places of the arena stand in interfaces/input.lyr. This form keeps 8192
+// thirteen-byte symbols in the table of names and a byte for each package from
+// package_flags. The first byte is the mode of the plan, and 76 links a library.
+// Four requests concern one file, see interfaces/single.lyr and places.lyr.
+let main :=
+  | (_ : u32) -> (
+    let b     := alloc 1500000;
+    let first := read 0;
+    let root  := input.ingest b 12 0;
+    let _     := require (0 < root);
+    let _     := match first with
+      | 76 -> scan.take_memory b 12 0
+      | _  -> scan.take_memory b 12 root;
+    match first with
+      | 35 -> places.place_facts b root
+      | 63 -> single.print_wanted b root
+      | 64 -> places.place_report b root
+      | 83 -> single.join_file b root
+      | _ when modules.modular b 12 -> modules.join_modules b first root
+      | _                           -> link_names b first root
   )
 
-// Match env.package components directly against directory segments.
-// A partial segment or a sibling directory cannot be an ancestor.
-let ancestor_scope :=
-  | (b : bytes) (p i n : u32) : (u32, u32) -> match get (b, i) with
-    | 46 -> (
-      let start    := i + 1;
-      let end      := finish b start;
-      let length   := end - start;
-      let path     := load b (p + 12);
-      let boundary := n + length;
-      let _        := accept b p start (initial (get (b, start)));
-      let _        := accept b p start (common_prefix b start (path + n) length);
-      let _        := accept b p start (get (b, path + boundary) = 47);
-      ancestor_scope b p end (boundary + 1)
-    )
-    | _  -> (n + 2, i)
-
-let visibility_scope :=
-  | (b : bytes) (p i : u32) -> match true with
-    | _ when starts b i "public" 0      -> (1, i + 6)
-    | _ when starts b i "self" 0        -> (0, i + 4)
-    | _ when starts b i "package" 0     -> (2, i + 7)
-    | _ when starts b i "env.package" 0 -> ancestor_scope b p (i + 11) 0
-    | _                                 -> relative_scope b p i (load b (p + 15))
-
-// Return the scope and the place of the name behind it.
-let scoped_name :=
-  | (b : bytes) (p brace : u32) -> (
-    let start := skip b (brace + 1);
-    let (scope, end) := visibility_scope b p start;
-    let close := skip b end;
-    let _     := accept b p start (get (b, close) = 125);
-    (scope, skip b (close + 1))
-  )
-
-// Each symbol stores its spelling, the defining record, a function flag, the
-// visibility and the next public function of the same file.
-let probe :=
-  | (b : bytes, i : u32, h : u32, n : u32) : u32 -> (
-    let room     := require (n < 8192);
-    let p        := at_names + h % 8192 * 13;
-    let spelling := load b p;
-    match spelling with
-      | 0 -> p
-      | _ when equal b i spelling -> p
-      | _                         -> probe (b, i, h + 1, n + 1)
-  )
-
-let symbol :=
-  | (b : bytes) (i : u32) : u32 -> probe (b, i, hash b i 0, 0)
-
-// A four-byte name may be main, the entry of a binary.
-let define :=
-  | (b : bytes) (p i kind : u32) : u32 -> (
-    let slot   := symbol b i;
-    let unique := match load b slot with
-      | 0 -> 0
-      | _ -> refuse b p "E15" i;
-    let count    := store b at_count (load b at_count + 1);
-    let spelling := store b slot i;
-    let owner    := store b (slot + 3) p;
-    let entry    := match finish b i - i with
-      | 4 -> mark_entry b i p
-      | _ -> 0;
-    put (b, slot + 6, kind)
-  )
-
-// let name := starts a clause, sum or value. let name : starts a signature.
-let binding :=
-  | (b : bytes) (p i : u32) : u32 -> (
-    let name  := skip b i;
-    let colon := skip b (finish b name);
-    match get (b, colon) with
-      | 58 -> match get (b, colon + 1) with
-        | 61 -> inferred_binding b p name (skip b (colon + 2))
-        | _  -> function_binding b p name (colon + 1)
+let link_names :=
+  | (b : bytes) (mode root : u32) : u32 -> (
+    let _ := declarations b 12;
+    let _ := match shared b 12 with
+      | true  -> 0
+      | false -> verify_units b 12;
+    let _ := match mode with
+      | 84 -> 0
+      | 76 -> public_functions b (load b (root + 18))
+      | _ when load b at_entry = root -> 0
+      | _                             -> refuse b root "E22" (load b (root + 9));
+    let _ := scan.print_memory b;
+    let _ := units b 12;
+    match mode with
+      | 84 -> scan.mark_suite b root (2 + lines_before b 12 root 0) 1
       | _  -> 0
   )
 
-// Link public functions in declaration order so library headers and entry
-// roots never depend on hash order. A header names functions only: a
-// public value or type reaches the source of a direct dependent. Return
-// what index keeps while it reads the sum that the binding may start.
-let marked_binding :=
-  | (b : bytes) (p i scope : u32) : u32 -> (
-    let name    := skip b i;
-    let _       := accept b p name (initial (get (b, name)));
-    let nominal := binding b p name;
-    let slot    := symbol b name;
-    let _       := accept b p name (load b slot = name);
-    let _       := store b (slot + 7) scope;
-    let _       := match scope with
-      | 1 when get (b, slot + 6) = 1 -> (
-        let last := load b (p + 21);
-        let link := match last with
-          | 0 -> p + 18
-          | _ -> last + 10;
-        let _ := store b link slot;
-        store b (p + 21) slot
-      )
-      | _                            -> 0;
-    match nominal with
-      | 0 -> 0
-      | _ -> 1 + scope
-  )
-
-// Whoever can name a sum can also match it, so its constructors have its
-// scope.
-let constructor :=
-  | (b : bytes) (p name scope : u32) : u32 -> (
-    let _ := define b p name 0;
-    store b (symbol b name + 7) scope
-  )
+let declarations :=
+  | (b : bytes) (p : u32) : u32 -> match p with
+    | 0 -> 0
+    | _ -> (
+      let symbols := index b p (load b (p + 9)) 0 0 0 steps.expects_any;
+      declarations b (load b p)
+    )
 
 // Scan a unit for top-level lets. depth counts open brackets, and edge is the
 // column of a block outside of them. nominal is one more than the scope of the
@@ -211,117 +103,44 @@ let index :=
       | _ -> index b p (steps.past_sign b i) nominal (nested x depth) edge state
   )
 
-let declarations :=
-  | (b : bytes) (p : u32) : u32 -> match p with
-    | 0 -> 0
-    | _ -> (
-      let symbols := index b p (load b (p + 9)) 0 0 0 steps.expects_any;
-      declarations b (load b p)
-    )
-
-// The scope of a name decides within its package. Another package needs a
-// {public} name and a direct dependency on its file. A name that no file
-// declares is a local or a built-in one.
-let verify_name :=
-  | (b : bytes) (p name : u32) : u32 -> (
-    let slot  := symbol b name;
-    let owner := load b (slot + 3);
-    let scope := load b (slot + 7);
-    let seen  := match true with
-      | _ when owner = 0 -> true
-      | _ when load b (owner + 3) = load b (p + 3) -> visible b owner p scope
-      | _ when scope = 1 -> modules.depends b p owner
-      | _                -> false;
-    match seen with
-      | true  -> 0
-      | false -> hidden b p name
+// Whoever can name a sum can also match it, so its constructors have its
+// scope.
+let constructor :=
+  | (b : bytes) (p name scope : u32) : u32 -> (
+    let _ := define b p name 0;
+    store b (symbol b name + 7) scope
   )
 
-let verify_names :=
-  | (b : bytes) (p start : u32) : u32 -> (
-    let i := skip b start;
-    let x := get (b, i);
-    match x with
-      | 0   -> 0
-      | 34  -> verify_names b p (quoted b (i + 1))
-      | 123 -> (
-        let (_, name) := scoped_name b p i;
-        verify_names b p name
-      )
-      | _ when initial x -> (
-        let _ := verify_name b p i;
-        verify_names b p (finish b i)
-      )
-      | _                -> verify_names b p (i + 1)
+// A four-byte name may be main, the entry of a binary.
+let define :=
+  | (b : bytes) (p i kind : u32) : u32 -> (
+    let slot   := symbol b i;
+    let unique := match load b slot with
+      | 0 -> 0
+      | _ -> refuse b p "E15" i;
+    let count    := store b at_count (load b at_count + 1);
+    let spelling := store b slot i;
+    let owner    := store b (slot + 3) p;
+    let entry    := match finish b i - i with
+      | 4 -> mark_entry b i p
+      | _ -> 0;
+    put (b, slot + 6, kind)
   )
 
-let public_functions :=
-  | (b : bytes) (slot : u32) : u32 -> match slot with
-    | 0 -> write 10
-    | _ -> (
-      let _ := scan.emit_name b (load b slot);
-      let _ := write 10;
-      public_functions b (load b (slot + 10))
-    )
+let symbol :=
+  | (b : bytes) (i : u32) : u32 -> probe (b, i, hash b i 0, 0)
 
-// The LFs printed before root's source: one before each unit and those
-// inside every earlier unit.
-let lines_before :=
-  | (b : bytes) (p root n : u32) : u32 -> match p = root with
-    | true  -> n
-    | false -> (
-      let unit_lines := 1 + scan.feeds b (load b (p + 9)) 0;
-      lines_before b (load b p) root (n + unit_lines)
-    )
-
-// Print each unit after an LF.
-let units :=
-  | (b : bytes) (p : u32) : u32 -> match p with
-    | 0 -> 0
-    | _ -> (
-      let _ := write 10;
-      let _ := scan.verbatim b (load b (p + 9));
-      units b (load b p)
-    )
-
-// The places of the arena stand in interfaces/input.lyr. This form keeps 8192
-// thirteen-byte symbols in the table of names and a byte for each package from
-// package_flags. The first byte is the mode of the plan, and 76 links a library.
-// Four requests concern one file, see interfaces/single.lyr and places.lyr.
-let main :=
-  | (_ : u32) -> (
-    let b     := alloc 1500000;
-    let first := read 0;
-    let root  := input.ingest b 12 0;
-    let _     := require (0 < root);
-    let _     := match first with
-      | 76 -> scan.take_memory b 12 0
-      | _  -> scan.take_memory b 12 root;
-    match first with
-      | 35 -> places.place_facts b root
-      | 63 -> single.print_wanted b root
-      | 64 -> places.place_report b root
-      | 83 -> single.join_file b root
-      | _ when modules.modular b 12 -> modules.join_modules b first root
-      | _                           -> link_names b first root
-  )
-
-let link_names :=
-  | (b : bytes) (mode root : u32) : u32 -> (
-    let _ := declarations b 12;
-    let _ := match shared b 12 with
-      | true  -> 0
-      | false -> verify_units b 12;
-    let _ := match mode with
-      | 84 -> 0
-      | 76 -> public_functions b (load b (root + 18))
-      | _ when load b at_entry = root -> 0
-      | _                             -> refuse b root "E22" (load b (root + 9));
-    let _ := scan.print_memory b;
-    let _ := units b 12;
-    match mode with
-      | 84 -> scan.mark_suite b root (2 + lines_before b 12 root 0) 1
-      | _  -> 0
+// Each symbol stores its spelling, the defining record, a function flag, the
+// visibility and the next public function of the same file.
+let probe :=
+  | (b : bytes, i : u32, h : u32, n : u32) : u32 -> (
+    let room     := require (n < 8192);
+    let p        := at_names + h % 8192 * 13;
+    let spelling := load b p;
+    match spelling with
+      | 0 -> p
+      | _ when equal b i spelling -> p
+      | _                         -> probe (b, i, h + 1, n + 1)
   )
 
 // Byte 109 and the three bytes after it spell main, whose record
@@ -332,6 +151,123 @@ let mark_entry :=
       | true  -> store b at_entry p
       | false -> 0
     | _                       -> 0
+
+// Return the scope and the place of the name behind it.
+let scoped_name :=
+  | (b : bytes) (p brace : u32) : (u32, u32) -> (
+    let start := skip b (brace + 1);
+    let (scope, end) := visibility_scope b p start;
+    let close := skip b end;
+    let _     := accept b p start (get (b, close) = 125);
+    (scope, skip b (close + 1))
+  )
+
+let visibility_scope :=
+  | (b : bytes) (p i : u32) : (u32, u32) -> match true with
+    | _ when starts b i "public" 0      -> (1, i + 6)
+    | _ when starts b i "self" 0        -> (0, i + 4)
+    | _ when starts b i "package" 0     -> (2, i + 7)
+    | _ when starts b i "env.package" 0 -> ancestor_scope b p (i + 11) 0
+    | _                                 -> relative_scope b p i (load b (p + 15))
+
+// Match env.package components directly against directory segments.
+// A partial segment or a sibling directory cannot be an ancestor.
+let ancestor_scope :=
+  | (b : bytes) (p i n : u32) : (u32, u32) -> match get (b, i) with
+    | 46 -> (
+      let start    := i + 1;
+      let end      := finish b start;
+      let length   := end - start;
+      let path     := load b (p + 12);
+      let boundary := n + length;
+      let _        := accept b p start (initial (get (b, start)));
+      let _        := accept b p start (common_prefix b start (path + n) length);
+      let _        := accept b p start (get (b, path + boundary) = 47);
+      ancestor_scope b p end (boundary + 1)
+    )
+    | _  -> (n + 2, i)
+
+// Consume one directory per super, stopping at the package boundary.
+let relative_scope :=
+  | (b : bytes) (p i n : u32) : (u32, u32) -> (
+    let _      := accept b p i (starts b i "super" 0);
+    let _      := accept b p i (0 < n);
+    let length := parent_length b (load b (p + 12)) (n - 1);
+    match get (b, i + 5) with
+      | 46 -> relative_scope b p (i + 6) length
+      | _  -> (length + 2, i + 5)
+  )
+
+let parent_length :=
+  | (b : bytes) (path n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ when get (b, path + n - 1) = 47 -> n
+    | _                                 -> parent_length b path (n - 1)
+
+let package_flags := 1314688
+
+let package_flag :=
+  | (b : bytes) (p : u32) : u32 -> package_flags + load b (p + 3)
+
+// Link public functions in declaration order so library headers and entry
+// roots never depend on hash order. A header names functions only: a
+// public value or type reaches the source of a direct dependent. Return
+// what index keeps while it reads the sum that the binding may start.
+let marked_binding :=
+  | (b : bytes) (p i scope : u32) : u32 -> (
+    let name    := skip b i;
+    let _       := accept b p name (initial (get (b, name)));
+    let nominal := binding b p name;
+    let slot    := symbol b name;
+    let _       := accept b p name (load b slot = name);
+    let _       := store b (slot + 7) scope;
+    let _       := match scope with
+      | 1 when get (b, slot + 6) = 1 -> (
+        let last := load b (p + 21);
+        let link := match last with
+          | 0 -> p + 18
+          | _ -> last + 10;
+        let _ := store b link slot;
+        store b (p + 21) slot
+      )
+      | _                            -> 0;
+    match nominal with
+      | 0 -> 0
+      | _ -> 1 + scope
+  )
+
+// let name := starts a clause, sum or value. let name : starts a signature.
+let binding :=
+  | (b : bytes) (p i : u32) : u32 -> (
+    let name  := skip b i;
+    let colon := skip b (finish b name);
+    match get (b, colon) with
+      | 58 -> match get (b, colon + 1) with
+        | 61 -> inferred_binding b p name (skip b (colon + 2))
+        | _  -> function_binding b p name (colon + 1)
+      | _  -> 0
+  )
+
+// A clause makes a function. A sum introduces constructors. Any other value is
+// neither, with parentheses or without them.
+let inferred_binding :=
+  | (b : bytes) (p name i : u32) : u32 -> match get (b, i) with
+    | 124 -> (let fn := define b p name 1; 0)
+    | 40 when get (b, skip b (i + 1)) = 124 ->
+      (let nominal := define b p name 0; 1)
+    | _                                     -> (let private := define b p name 0; 0)
+
+// A typed S0_6 local also starts with "let name :". Its annotation
+// terminates at "=". Only a top-level function has an arrow there.
+let function_binding :=
+  | (b : bytes) (p name from : u32) : u32 -> (
+    let i := skip b from;
+    match get (b, i) with
+      | 0  -> 0
+      | 61 -> 0
+      | 45 -> (let fn := define b p name 1; 0)
+      | _  -> function_binding b p name (i + 1)
+  )
 
 // A single package without a scope shares all names, so nothing needs a check.
 // The word at_count counts the definitions.
@@ -353,23 +289,87 @@ let verify_units :=
       verify_units b (load b p)
     )
 
-// A typed S0_6 local also starts with "let name :". Its annotation
-// terminates at "=". Only a top-level function has an arrow there.
-let function_binding :=
-  | (b : bytes) (p name from : u32) : u32 -> (
-    let i := skip b from;
-    match get (b, i) with
-      | 0  -> 0
-      | 61 -> 0
-      | 45 -> (let fn := define b p name 1; 0)
-      | _  -> function_binding b p name (i + 1)
+let verify_names :=
+  | (b : bytes) (p start : u32) : u32 -> (
+    let i := skip b start;
+    let x := get (b, i);
+    match x with
+      | 0   -> 0
+      | 34  -> verify_names b p (quoted b (i + 1))
+      | 123 -> (
+        let (_, name) := scoped_name b p i;
+        verify_names b p name
+      )
+      | _ when initial x -> (
+        let _ := verify_name b p i;
+        verify_names b p (finish b i)
+      )
+      | _                -> verify_names b p (i + 1)
   )
 
-// A clause makes a function. A sum introduces constructors. Any other value is
-// neither, with parentheses or without them.
-let inferred_binding :=
-  | (b : bytes) (p name i : u32) : u32 -> match get (b, i) with
-    | 124 -> (let fn := define b p name 1; 0)
-    | 40 when get (b, skip b (i + 1)) = 124 ->
-      (let nominal := define b p name 0; 1)
-    | _                                     -> (let private := define b p name 0; 0)
+// The scope of a name decides within its package. Another package needs a
+// {public} name and a direct dependency on its file. A name that no file
+// declares is a local or a built-in one.
+let verify_name :=
+  | (b : bytes) (p name : u32) : u32 -> (
+    let slot  := symbol b name;
+    let owner := load b (slot + 3);
+    let scope := load b (slot + 7);
+    let seen  := match true with
+      | _ when owner = 0 -> true
+      | _ when load b (owner + 3) = load b (p + 3) -> visible b owner p scope
+      | _ when scope = 1 -> modules.depends b p owner
+      | _                -> false;
+    match seen with
+      | true  -> 0
+      | false -> hidden b p name
+  )
+
+// Visibility is zero for unmarked declarations, one for {public},
+// or two plus the directory prefix length for a restricted declaration.
+// The caller has already established that both records share a package.
+let visible :=
+  | (b : bytes) (owner client scope : u32) : bool -> match scope with
+    | _ when owner = client -> true
+    | 1 -> true
+    | 0 when get (b, package_flag b owner) = 0 -> true
+    | _ -> (
+      let length := load b (client + 15);
+      let from   := load b (owner  + 12);
+      let to     := load b (client + 12);
+      match scope with
+        | 0 when length = load b (owner + 15) ->
+          common_prefix b from to length
+        | 0 -> false
+        | _ when length < scope - 2 -> false
+        | _                         -> common_prefix b from to (scope - 2)
+    )
+
+let public_functions :=
+  | (b : bytes) (slot : u32) : u32 -> match slot with
+    | 0 -> write 10
+    | _ -> (
+      let _ := scan.emit_name b (load b slot);
+      let _ := write 10;
+      public_functions b (load b (slot + 10))
+    )
+
+// Print each unit after an LF.
+let units :=
+  | (b : bytes) (p : u32) : u32 -> match p with
+    | 0 -> 0
+    | _ -> (
+      let _ := write 10;
+      let _ := scan.verbatim b (load b (p + 9));
+      units b (load b p)
+    )
+
+// The LFs printed before root's source: one before each unit and those
+// inside every earlier unit.
+let lines_before :=
+  | (b : bytes) (p root n : u32) : u32 -> match p = root with
+    | true  -> n
+    | false -> (
+      let unit_lines := 1 + scan.feeds b (load b (p + 9)) 0;
+      lines_before b (load b p) root (n + unit_lines)
+    )
