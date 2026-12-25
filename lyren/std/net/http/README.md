@@ -94,3 +94,68 @@ response with trailers goes out in chunks. A response to HEAD and one with the s
 
 Compressed bodies, `Expect` and the question whether a connection stays open are left to
 the program.
+
+## Cookies
+
+[cookie.lyr](cookie.lyr) has the values of the fields `Set-Cookie` and `Cookie`. This
+server starts a session and reads what the browser sends later:
+
+```lyren
+let env.std.io.print
+
+let env.std.net.http.cookie
+
+// A session that lasts for a day, which no script of the page can read.
+let session :=
+  | (number : bytes) : cookie.writing -> cookie.text_of (cookie.cookie (
+    name    := "session",
+    value   := number,
+    life    := cookie.seconds 86400,
+    paths   := cookie.path    "/",
+    channel := cookie.secure,
+    readers := cookie.http_only,
+    site    := cookie.lax,
+  ))
+
+let show_pairs :=
+  | (pairs : [(bytes, bytes)]) : u32 -> match pairs with
+    | [] -> 0
+    | [(name, text), ..rest] ->
+      let _ := print.text name
+      let _ := print.text " is "
+      let _ := print.line text
+      show_pairs rest
+
+let main :=
+  | (_ : u32) ->
+    let _ := match session "8f2a" with
+      | cookie.written text -> print.line text
+      | cookie.unfit   why  -> cookie.explain why |> print.line
+    cookie.parse_sent "session=8f2a; theme=dark" |> show_pairs
+```
+
+```text
+session=8f2a; Max-Age=86400; Path=/; Secure; HttpOnly; SameSite=Lax
+session is 8f2a
+theme is dark
+```
+
+| Function | Answer |
+| --- | --- |
+| `text_of it` | `written text` for `Set-Cookie`, or `unfit flaw`. No value can add an attribute, since a semicolon in one does not fit. |
+| `parse text` | `keeps it`, or `ignores` for a text that browsers ignore |
+| `parse_sent text` | The pairs of `Cookie` in their order |
+| `text_of_sent pairs` | `sent text`, or `unsent n` for the pair that does not fit |
+| `covers_host domain host`, `covers_path path asked` | Whether a cookie goes to a host and to a path |
+| `directory_of path` | The path of a cookie that says none |
+| `explain flaw` | A sentence for a flaw |
+
+All fields of a `cookie` but `name` and `value` have a default, so
+`cookie (name := "a", value := "b")` is one that goes to this host only and ends with the
+browser.
+
+Reading follows section 5 of RFC 6265. An attribute that makes no sense does not count,
+the last one of two counts, and an age counts more than a time. The time of `until`
+stays a text. A program that keeps cookies also has to refuse a domain that belongs to
+everybody, such as `co.uk`. This needs a list that the library does not have, and it does
+not look at names that start with `__Host-` or `__Secure-`.

@@ -1,0 +1,257 @@
+// The cookies SID and lang are the examples of RFC 6265, section 3.1. The rules of the
+// attributes are those of its section 5.2, the ones about hosts and paths those of
+// sections 5.1.3 and 5.1.4, with SameSite from the draft that follows it.
+let env.package.cmp.(same)
+
+let env.package.net.http.cookie
+
+let env.package.num.digits
+
+let env.package.text.copy
+
+let is :=
+  | (wanted seen : bytes) : u32 -> match same wanted seen with
+    | true  -> 1
+    | false -> 0
+
+// The pairs of a field Cookie, each as [name|value].
+let sent :=
+  | (text : bytes) : bytes -> cookie.parse_sent text |> pairs_shown ""
+
+let pairs_shown :=
+  | (done : bytes) (pairs : [(bytes, bytes)]) : bytes -> match pairs with
+    | [] -> done
+    | [(name, text), ..rest] ->
+      pairs_shown (copy.concat [done, "[", name, "|", text, "]"]) rest
+
+let sending :=
+  | (pairs : [(bytes, bytes)]) : bytes -> match cookie.text_of_sent pairs with
+    | cookie.sent   text   -> text
+    | cookie.unsent number -> digits.decimal number
+
+// The parts of a cookie that say something.
+let kept :=
+  | (text : bytes) : bytes -> match cookie.parse text with
+    | cookie.ignores  -> "ignored"
+    | cookie.keeps it ->
+      let cookie.cookie (name := name, value := data, life := time, ..) := it
+      let words := [name, "=", data, life_shown time, host_shown it, path_shown it]
+      copy.append (copy.concat words) (rest_shown it)
+
+let life_shown :=
+  | (time : cookie.life) : bytes -> match time with
+    | cookie.session       -> ""
+    | cookie.seconds count -> copy.append " for " (digits.decimal count)
+    | cookie.until   text  -> copy.append " until " text
+
+let host_shown :=
+  | (it : cookie.cookie) : bytes ->
+    let cookie.cookie (hosts := where, ..) := it
+    match where with
+      | cookie.this_host   -> ""
+      | cookie.domain name -> copy.append " below " name
+
+let path_shown :=
+  | (it : cookie.cookie) : bytes ->
+    let cookie.cookie (paths := place, ..) := it
+    match place with
+      | cookie.this_directory -> ""
+      | cookie.path text      -> copy.append " at " text
+
+let rest_shown :=
+  | (it : cookie.cookie) : bytes ->
+    let cookie.cookie (channel := line, readers := eyes, site := sites, ..) := it
+    let safe := match line with
+      | cookie.secure      -> " secure"
+      | cookie.any_channel -> ""
+    let hidden := match eyes with
+      | cookie.http_only   -> " hidden"
+      | cookie.scripts_too -> ""
+    let word := match sites with
+      | cookie.unsaid -> ""
+      | cookie.strict -> " strict"
+      | cookie.lax    -> " lax"
+      | cookie.none   -> " none"
+    copy.concat [safe, hidden, word]
+
+let again :=
+  | (text : bytes) : bytes -> match cookie.parse text with
+    | cookie.ignores  -> "ignored"
+    | cookie.keeps it -> cookie.text_of it |> shown
+
+let shown :=
+  | (it : cookie.writing) : bytes -> match it with
+    | cookie.written text -> text
+    | cookie.unfit   why  -> cookie.explain why
+
+let plain :=
+  | (name data : bytes) : bytes ->
+    cookie.cookie (name := name, value := data) |> cookie.text_of |> shown
+
+let lasting :=
+  | (time : cookie.life) : bytes ->
+    cookie.cookie (name := "a", value := "b", life := time) |> cookie.text_of |> shown
+
+let below :=
+  | (name : bytes) : bytes ->
+    let where := cookie.domain name
+    cookie.cookie (name := "a", value := "b", hosts := where) |> cookie.text_of |> shown
+
+let at_path :=
+  | (text : bytes) : bytes ->
+    let place := cookie.path text
+    cookie.cookie (name := "a", value := "b", paths := place) |> cookie.text_of |> shown
+
+let host :=
+  | (wide name : bytes) : u32 -> cookie.covers_host wide name |> bit
+
+let under :=
+  | (above asked : bytes) : u32 -> cookie.covers_path above asked |> bit
+
+let bit :=
+  | (yes : bool) : u32 -> match yes with
+    | true  -> 1
+    | false -> 0
+
+let sid          := "SID=31d4d96e407aad42; Domain=example.com; Path=/; Secure; HttpOnly"
+
+let sid_kept     := "SID=31d4d96e407aad42 below example.com at / secure hidden"
+
+let two_sent     := "SID=31d4d96e407aad42; lang=en-US"
+
+let two_kept     := "[SID|31d4d96e407aad42][lang|en-US]"
+
+let two_pairs    := [("SID", "31d4d96e407aad42"), ("lang", "en-US")]
+
+let until_1994   := "lang=; Expires=Sun, 06 Nov 1994 08:49:37 GMT"
+
+let kept_1994    := "lang= until Sun, 06 Nov 1994 08:49:37 GMT"
+
+let for_all      := "a=b; Max-Age=60; Secure; SameSite=None"
+
+let last_counts  := "a=b; path=/x; Path=/y; Domain=.A.B; domain=; samesite=LAX"
+
+let safe_kept    := "a=b secure hidden"
+
+let bad_name     := "the name is no word"
+
+let bad_value    := "the value has a character that it cannot have"
+
+let bad_life     := "the time is no text for a line"
+
+let bad_domain   := "the domain is no text for a line"
+
+let bad_path     := "the path does not start with / or is no text for a line"
+
+let needs_secure := "a cookie for all sites has to be secure"
+
+env.test (
+  let env.test.(expect, to_be);
+
+  | it "reads and writes the examples of RFC 6265"
+    | expect (kept    sid        |> is sid_kept)   to_be 1
+    | expect (again   sid        |> is sid)        to_be 1
+    | expect (kept    until_1994 |> is kept_1994)  to_be 1
+    | expect (again   until_1994 |> is until_1994) to_be 1
+    | expect (sent    two_sent   |> is two_kept)   to_be 1
+    | expect (sending two_pairs  |> is two_sent)   to_be 1
+
+  | it "takes the pairs that a browser sends as they come"
+    | expect (sent "a=b=c;d = e ;; f" |> is "[a|b=c][d|e][|f]") to_be 1
+    | expect (sent "a=\"x\"; a=2; ="  |> is "[a|\"x\"][a|2]")   to_be 1
+    | expect (sent "" |> is "") to_be 1
+
+  | it "sends no pair that would become another one"
+    | expect (sending [("a", "b"), ("c", "d; e=f")] |> is "1") to_be 1
+    | expect (sending [("a",  "b\r\nX: y")] |> is "0")       to_be 1
+    | expect (sending [("a=", "b")]         |> is "0")       to_be 1
+    | expect (sending [("",   "b")]         |> is "0")       to_be 1
+    | expect (sending [("a",  "\"b\"")]     |> is "a=\"b\"") to_be 1
+    | expect (sending [("a",  "\"")]        |> is "0")       to_be 1
+    | expect (sending [("a",  "b\\c")]      |> is "0")       to_be 1
+    | expect (sending [("a",  "\"b,\"")]    |> is "0")       to_be 1
+    | expect (sending [] |> is "") to_be 1
+
+  | it "ignores what is no cookie"
+    | expect (kept "a"        |> is "ignored") to_be 1
+    | expect (kept "=b"       |> is "ignored") to_be 1
+    | expect (kept "; Secure" |> is "ignored") to_be 1
+    | expect (kept "a=b\x01"  |> is "ignored") to_be 1
+    | expect (kept "a=b\x7f; Secure" |> is "ignored") to_be 1
+    | expect (kept "a=b\tc" |> is "a=b\tc") to_be 1
+
+  | it "reads ages as browsers do"
+    | expect (kept "a=b; max-age=60" |> is "a=b for 60") to_be 1
+    | expect (kept "a=b; Max-Age=0"  |> is "a=b for 0")  to_be 1
+    | expect (kept "a=b; Max-Age=-5" |> is "a=b for 0")  to_be 1
+    | expect (kept "a=b; Max-Age=99999999999" |> is "a=b for 4294967295") to_be 1
+    | expect (kept "a=b; Max-Age=-99999999999" |> is "a=b for 0") to_be 1
+    | expect (kept "a=b; Max-Age=6x" |> is "a=b") to_be 1
+    | expect (kept "a=b; Max-Age=6; Max-Age=6x" |> is "a=b for 6") to_be 1
+    | expect (kept "a=b; Max-Age=-" |> is "a=b") to_be 1
+    | expect (kept "a=b; Max-Age="  |> is "a=b") to_be 1
+
+  | it "lets an age count more than a time"
+    | expect (kept "a=b; Max-Age=6; Expires=x" |> is "a=b for 6")   to_be 1
+    | expect (kept "a=b; Expires=x; Max-Age=6" |> is "a=b for 6")   to_be 1
+    | expect (kept "a=b; Expires=x; Expires=y" |> is "a=b until y") to_be 1
+    | expect (kept "a=b; Expires=" |> is "a=b") to_be 1
+
+  | it "takes the last one of two attributes"
+    | expect (kept last_counts |> is "a=b below a.b at /y lax") to_be 1
+    | expect (kept "a=b; Path=/x; Path=y" |> is "a=b") to_be 1
+    | expect (kept "a=b; SameSite=Strict; SameSite=odd" |> is "a=b") to_be 1
+    | expect (kept "a=b; SameSite=strict" |> is "a=b strict") to_be 1
+
+  | it "knows attributes with blanks around them and skips others"
+    | expect (kept "a=b ;  secure ; HTTPONLY=x;Odd;x=y;" |> is safe_kept) to_be 1
+    | expect (kept "a=b; Domain=." |> is "a=b") to_be 1
+
+  | it "writes no attribute that a value brings in"
+    | expect (plain "a" "b" |> is "a=b") to_be 1
+    | expect (plain "a" ""  |> is "a=")  to_be 1
+    | expect (plain "a"   "b; Secure" |> is bad_value) to_be 1
+    | expect (plain "a b" "c"         |> is bad_name)  to_be 1
+    | expect (plain ""    "c"         |> is bad_name)  to_be 1
+    | expect (lasting (cookie.until "x; Secure") |> is bad_life) to_be 1
+    | expect (lasting (cookie.until   "")   |> is bad_life)         to_be 1
+    | expect (lasting (cookie.until   "x ") |> is bad_life)         to_be 1
+    | expect (lasting (cookie.seconds 0)    |> is "a=b; Max-Age=0") to_be 1
+    | expect (below   "a.b; Secure" |> is bad_domain)       to_be 1
+    | expect (below   ".a.b"        |> is bad_domain)       to_be 1
+    | expect (at_path "/x y"        |> is "a=b; Path=/x y") to_be 1
+    | expect (at_path "/x\r\n"      |> is bad_path)         to_be 1
+    | expect (at_path "x" |> is bad_path) to_be 1
+
+  | it "keeps a cookie for all sites on safe channels"
+    | expect (again for_all |> is for_all) to_be 1
+    | expect (again "a=b; SameSite=None" |> is needs_secure) to_be 1
+    | expect (again "a=b; SameSite=Lax" |> is "a=b; SameSite=Lax") to_be 1
+    | expect (again "a=b; SameSite=Strict" |> is "a=b; SameSite=Strict") to_be 1
+
+  | it "gives a cookie to a domain and the hosts below it"
+    | expect (host "example.com"     "Example.com")     to_be 1
+    | expect (host "Example.com"     "www.example.com") to_be 1
+    | expect (host "example.com"     "www.example.com") to_be 1
+    | expect (host "example.com"     "badexample.com")  to_be 0
+    | expect (host "www.example.com" "example.com")     to_be 0
+    | expect (host "3.4"     "1.2.3.4")   to_be 0
+    | expect (host "1.2.3.4" "5.1.2.3.4") to_be 0
+    | expect (host "1.2.3.4" "1.2.3.4")   to_be 1
+
+  | it "gives a cookie to a path and those under it"
+    | expect (under "/a"  "/a")   to_be 1
+    | expect (under "/a"  "/a/b") to_be 1
+    | expect (under "/a/" "/a/b") to_be 1
+    | expect (under "/a"  "/ab")  to_be 0
+    | expect (under "/a/" "/a")   to_be 0
+    | expect (under "/"   "/x")   to_be 1
+
+  | it "finds the path of a cookie that says none"
+    | expect (cookie.directory_of "/a/b"  |> is "/a")   to_be 1
+    | expect (cookie.directory_of "/a/b/" |> is "/a/b") to_be 1
+    | expect (cookie.directory_of "/a"    |> is "/")    to_be 1
+    | expect (cookie.directory_of "/"     |> is "/")    to_be 1
+    | expect (cookie.directory_of "*"     |> is "/")    to_be 1
+    | expect (cookie.directory_of ""      |> is "/")    to_be 1
+)

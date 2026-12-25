@@ -209,7 +209,7 @@ evaluator where it says *eval* and the code generator where it says *gen*.
 | `net.resolve` | `netdb.h`, Go `net` | None | `services` | net | medium |
 | `net.url` | Go `net/url` | Library: [parts, links and queries](net/README.md#urls) | `views`, `text.builder` module | none | small |
 | `net.http` | Go `net/http`, `net/http/httptrace`, `net/http/httputil` | Library: [messages as values](net/http/README.md), without connections | `net`, `task` modules, `net.tls` for HTTPS | net | large |
-| `net.http.cookie` | Go `net/http/cookiejar` | None | `map`, `time` modules | none | small |
+| `net.http.cookie` | Go `net/http/cookiejar` | Library: [the fields and the rules for hosts and paths](net/http/README.md#cookies), without a store | `map`, `time` modules | none | small |
 | `net.http.gateway` | Go `net/http/cgi`, `net/http/fcgi` | None | `net.http`, `process` modules | net, process | small |
 | `net.line` | Go `net/textproto` | None | `io` module | caller's | small |
 | `net.smtp` | Go `net/smtp` | None | `net.line`, `net.tls` | net | small |

@@ -1,0 +1,479 @@
+// The cookies of HTTP: what a browser sends in Cookie, and what a server asks it to
+// keep in Set-Cookie. Reading follows section 5 of RFC 6265, as browsers do, so an
+// attribute that makes no sense does not count. Writing follows its section 4, so no
+// value can bring in an attribute of its own. The functions at the end say to which
+// hosts and paths a cookie goes. The time of Expires stays a text, and a store that
+// forgets old cookies is not in here.
+let env.package.cmp.(same)
+
+let env.package.encoding.mime.fields
+
+let env.package.net.address
+
+let env.package.num.digits
+
+let env.package.text.ascii
+let env.package.text.copy
+let env.package.text.find
+let env.package.text.list
+let env.package.text.scan
+let env.package.text.split
+
+// The pairs of a field Cookie, such as a=1; b=2, in their order. Every text has some,
+// so nothing can be wrong. A part without = is a value without a name, as browsers
+// take it, and an empty part is none. Quotes belong to a value.
+let {public} parse_sent :=
+  | (text : bytes) : [(bytes, bytes)] -> sent_from (split.by ";" text) []
+
+let sent_from :=
+  | (parts : [bytes]) (done : [(bytes, bytes)]) : [(bytes, bytes)] -> match parts with
+    | [] -> turned [] done
+    | [first, ..rest] ->
+      let (name, text) := pair_of first
+      match size name + size text with
+        | 0 -> sent_from rest done
+        | _ -> sent_from rest [(name, text), ..done]
+
+let turned :=
+  | (later done : [(bytes, bytes)]) : [(bytes, bytes)] -> match done with
+    | []              -> later
+    | [first, ..rest] -> turned [first, ..later] rest
+
+// The two sides of the first =, without blanks around them.
+let pair_of :=
+  | (part : bytes) : (bytes, bytes) ->
+    let stop := scan.until 61 part 0
+    match stop with
+      | _ when stop = size part -> ("", without_blanks part)
+      | _ ->
+        let name := copy.take stop part |> without_blanks
+        (name, copy.drop (stop + 1) part |> without_blanks)
+
+let without_blanks :=
+  | (text : bytes) : bytes -> copy.drop (scan.past_blanks text 0) text |> split.trim_end
+
+// The value of a field Cookie. A name with a sign in it, or a value with a space,
+// a comma, a semicolon, a quote inside or a backslash, is refused with the number of
+// its pair. Other data goes through encoding.percent or encoding.base64 first.
+let {public} sending := (
+  | sent   bytes
+  | unsent u32
+)
+
+let {public} text_of_sent :=
+  | (pairs : [(bytes, bytes)]) : sending -> sending_from pairs 0 []
+
+let sending_from :=
+  | (pairs : [(bytes, bytes)]) (number : u32) (done : [bytes]) : sending ->
+    match pairs with
+      | [] -> sent (list.reversed done |> copy.join "; ")
+      | [(name, text), ..rest] -> match true with
+        | _ when is_no_name name  -> unsent number
+        | _ when is_no_value text -> unsent number
+        | _ ->
+          let part := copy.concat [name, "=", text]
+          sending_from rest (number + 1) [part, ..done]
+
+let is_no_name :=
+  | (name : bytes) : bool -> match size name with
+    | 0 -> true
+    | _ -> fields.past_token name 0 < size name
+
+let is_no_value :=
+  | (text : bytes) : bool -> match in_quotes text with
+    | true  -> past_octets text 1 < size text - 1
+    | false -> past_octets text 0 < size text
+
+let in_quotes :=
+  | (text : bytes) : bool -> match size text < 2 with
+    | true  -> false
+    | false -> match get (text, 0) with
+      | 34 -> get (text, size text - 1) = 34
+      | _  -> false
+
+let past_octets :=
+  | (text : bytes) (at : u32) : u32 -> match at < size text with
+    | false -> at
+    | true  -> match get (text, at) with
+      | 34 -> at
+      | 44 -> at
+      | 59 -> at
+      | 92 -> at
+      | _  -> match ascii.visible (get (text, at)) with
+        | true  -> past_octets text (at + 1)
+        | false -> at
+
+// How long a browser keeps a cookie: until it closes, for some seconds from now, where
+// 0 takes the cookie away, or until a time such as Sun, 06 Nov 1994 08:49:37 GMT.
+let {public} life := (
+  | session
+  | seconds u32
+  | until   bytes
+)
+
+// A domain stands for itself and for all hosts below it.
+let {public} hosts := (
+  | this_host
+  | domain bytes
+)
+
+// Without a path the cookie belongs to the directory of the page that sets it.
+let {public} paths := (
+  | this_directory
+  | path bytes
+)
+
+let {public} channel := (
+  | any_channel
+  | secure
+)
+
+// Whether the scripts of a page can read the cookie.
+let {public} readers := (
+  | scripts_too
+  | http_only
+)
+
+// When a page of another site sends the cookie along: never, only when somebody
+// follows a link, or always. A cookie without a word about it is unsaid.
+let {public} same_site := (
+  | unsaid
+  | strict
+  | lax
+  | none
+)
+
+// All but the name and the value can stay away.
+let {public} cookie := new (
+  name    : bytes,
+  value   : bytes,
+  life    : life      := session,
+  hosts   : hosts     := this_host,
+  paths   : paths     := this_directory,
+  channel : channel   := any_channel,
+  readers : readers   := scripts_too,
+  site    : same_site := unsaid,
+)
+
+// What a browser does with the value of a field Set-Cookie: it keeps a cookie, or it
+// ignores a text without a name and = and one with control characters.
+let {public} keeping := (
+  | keeps cookie
+  | ignores
+)
+
+let {public} parse :=
+  | (text : bytes) : keeping -> match true with
+    | _ when past_printable text 0 < size text -> ignores
+    | _ -> match split.by ";" text with
+      | [] -> ignores
+      | [pair, ..rest] ->
+        let (name, data) := pair_of pair
+        match size name with
+          | 0 -> ignores
+          | _ -> keeps (cookie (name := name, value := data) |> with_attributes rest)
+
+let past_printable :=
+  | (text : bytes) (at : u32) : u32 -> match at < size text with
+    | false -> at
+    | true  -> match ascii.control (get (text, at)) with
+      | false -> past_printable text (at + 1)
+      | true  -> match get (text, at) with
+        | 9 -> past_printable text (at + 1)
+        | _ -> at
+
+let attribute := (
+  | lasts      life
+  | belongs    hosts
+  | under      paths
+  | is_secure
+  | is_hidden
+  | from_sites same_site
+  | nothing
+)
+
+// The last one of two attributes with the same name counts. Max-Age counts more than
+// Expires, whichever comes first.
+let with_attributes :=
+  | (parts : [bytes]) (it : cookie) : cookie -> match parts with
+    | []              -> it
+    | [first, ..rest] -> attribute_of first |> changed it |> with_attributes rest
+
+let changed :=
+  | (it : cookie) (new_one : attribute) : cookie ->
+    let cookie (
+      name    := name,
+      value   := data,
+      life    := time,
+      hosts   := where,
+      paths   := place,
+      channel := line,
+      readers := eyes,
+      site    := sites,
+    ) := it
+    match new_one with
+      | nothing      -> it
+      | lasts some   -> made name data (stronger time some) where place line eyes sites
+      | belongs some -> made name data time some  place line   eyes      sites
+      | under some   -> made name data time where some  line   eyes      sites
+      | is_secure    -> made name data time where place secure eyes      sites
+      | is_hidden    -> made name data time where place line   http_only sites
+      | from_sites some -> made name data time where place line   eyes      some
+
+let made :=
+  | (name data : bytes) (time : life) (where : hosts) (place : paths) (line : channel)
+      (eyes : readers) (sites : same_site) : cookie ->
+    cookie (
+      name    := name,
+      value   := data,
+      life    := time,
+      hosts   := where,
+      paths   := place,
+      channel := line,
+      readers := eyes,
+      site    := sites,
+    )
+
+let stronger :=
+  | (old later : life) : life -> match later with
+    | session   -> later
+    | seconds _ -> later
+    | until _   -> match old with
+      | seconds _ -> old
+      | session   -> later
+      | until _   -> later
+
+let attribute_of :=
+  | (part : bytes) : attribute ->
+    let (left, right) := pair_of part
+    let (name, data)  := match size left with
+      | 0 -> (right, "")
+      | _ -> (left, right)
+    match true with
+      | _ when fields.is_name "Secure" name   -> is_secure
+      | _ when fields.is_name "HttpOnly" name -> is_hidden
+      | _ when fields.is_name "Max-Age" name  -> age_of data
+      | _ when fields.is_name "Expires" name  -> time_of data
+      | _ when fields.is_name "Domain" name   -> domain_of data
+      | _ when fields.is_name "Path" name     -> path_of data
+      | _ when fields.is_name "SameSite" name -> from_sites (site_of data)
+      | _                                     -> nothing
+
+// A negative age takes the cookie away as 0 does. One that no word holds becomes the
+// longest that a word can say, which is 136 years.
+let age_of :=
+  | (text : bytes) : attribute ->
+    let start := match find.is_at "-" text 0 with
+      | true  -> 1
+      | false -> 0
+    let stop := scan.past_digits text start
+    match stop < size text with
+      | true  -> nothing
+      | false -> match digits.read_decimal text start with
+        | digits.no_digit  _ -> nothing
+        | digits.too_large _ -> seconds (4294967295 * (1 - start)) |> lasts
+        | digits.spells (word := count, ..) -> seconds (count * (1 - start)) |> lasts
+
+let time_of :=
+  | (text : bytes) : attribute -> match size text with
+    | 0 -> nothing
+    | _ -> lasts (until text)
+
+// A dot in front of a domain has no meaning any more.
+let domain_of :=
+  | (text : bytes) : attribute ->
+    let bare := match find.is_at "." text 0 with
+      | true  -> copy.drop 1 text
+      | false -> text
+    match size bare with
+      | 0 -> nothing
+      | _ -> belongs (domain (fields.lower_case bare))
+
+let path_of :=
+  | (text : bytes) : attribute -> match find.is_at "/" text 0 with
+    | true  -> under (path text)
+    | false -> under this_directory
+
+let site_of :=
+  | (text : bytes) : same_site -> match true with
+    | _ when fields.is_name "Strict" text -> strict
+    | _ when fields.is_name "Lax" text    -> lax
+    | _ when fields.is_name "None" text   -> none
+    | _                                   -> unsaid
+
+let {public} flaw := (
+  | bad_name
+  | bad_value
+  | bad_life
+  | bad_domain
+  | bad_path
+  | needs_secure
+)
+
+let {public} explain :=
+  | (what : flaw) : bytes -> match what with
+    | bad_name     -> "the name is no word"
+    | bad_value    -> "the value has a character that it cannot have"
+    | bad_life     -> "the time is no text for a line"
+    | bad_domain   -> "the domain is no text for a line"
+    | bad_path     -> "the path does not start with / or is no text for a line"
+    | needs_secure -> "a cookie for all sites has to be secure"
+
+// The value of a field Set-Cookie, or why the cookie does not fit into one.
+let {public} writing := (
+  | written bytes
+  | unfit   flaw
+)
+
+// Browsers ignore a cookie for all sites that is not secure, so it is refused.
+let {public} text_of :=
+  | (cookie (
+      name    := name,
+      value   := data,
+      life    := time,
+      hosts   := where,
+      paths   := place,
+      channel := line,
+      readers := eyes,
+      site    := sites,
+    ) : cookie) : writing -> match true with
+    | _ when is_no_name name         -> unfit bad_name
+    | _ when is_no_value data        -> unfit bad_value
+    | _ when is_no_life time         -> unfit bad_life
+    | _ when is_no_domain where      -> unfit bad_domain
+    | _ when is_no_path place        -> unfit bad_path
+    | _ when lacks_secure line sites -> unfit needs_secure
+    | _ -> written (copy.concat [
+      name,
+      "=",
+      data,
+      life_text time,
+      domain_text where,
+      path_text place,
+      channel_text line,
+      readers_text eyes,
+      site_text sites,
+    ])
+
+let is_no_life :=
+  | (time : life) : bool -> match time with
+    | session    -> false
+    | seconds _  -> false
+    | until text -> is_no_attribute text
+
+let is_no_domain :=
+  | (where : hosts) : bool -> match where with
+    | this_host   -> false
+    | domain name -> match find.is_at "." name 0 with
+      | true  -> true
+      | false -> is_no_attribute name
+
+// An attribute holds no semicolon and no control character, and blanks at its ends
+// would be lost.
+let is_no_attribute :=
+  | (text : bytes) : bool -> match size (without_blanks text) with
+    | 0 -> true
+    | _ when past_attribute text 0 < size text -> true
+    | _                                        -> size (without_blanks text) < size text
+
+let past_attribute :=
+  | (text : bytes) (at : u32) : u32 -> match at < size text with
+    | false -> at
+    | true  -> match get (text, at) with
+      | 59 -> at
+      | _  -> match ascii.control (get (text, at)) with
+        | true  -> at
+        | false -> past_attribute text (at + 1)
+
+let is_no_path :=
+  | (place : paths) : bool -> match place with
+    | this_directory -> false
+    | path text -> match find.is_at "/" text 0 with
+      | true  -> is_no_attribute text
+      | false -> true
+
+let lacks_secure :=
+  | (line : channel) (sites : same_site) : bool -> match sites with
+    | unsaid -> false
+    | strict -> false
+    | lax    -> false
+    | none   -> match line with
+      | secure      -> false
+      | any_channel -> true
+
+let life_text :=
+  | (time : life) : bytes -> match time with
+    | session       -> ""
+    | seconds count -> copy.append "; Max-Age=" (digits.decimal count)
+    | until text    -> copy.append "; Expires=" text
+
+let domain_text :=
+  | (where : hosts) : bytes -> match where with
+    | this_host   -> ""
+    | domain name -> copy.append "; Domain=" name
+
+let path_text :=
+  | (place : paths) : bytes -> match place with
+    | this_directory -> ""
+    | path text      -> copy.append "; Path=" text
+
+let channel_text :=
+  | (line : channel) : bytes -> match line with
+    | any_channel -> ""
+    | secure      -> "; Secure"
+
+let readers_text :=
+  | (eyes : readers) : bytes -> match eyes with
+    | scripts_too -> ""
+    | http_only   -> "; HttpOnly"
+
+let site_text :=
+  | (sites : same_site) : bytes -> match sites with
+    | unsaid -> ""
+    | strict -> "; SameSite=Strict"
+    | lax    -> "; SameSite=Lax"
+    | none   -> "; SameSite=None"
+
+// Whether a host is the domain or one below it, whatever the case. Nothing lies below
+// an address of IPv4 or IPv6, and no domain covers one.
+let {public} covers_host :=
+  | (wide host : bytes) : bool ->
+    let above := fields.lower_case wide
+    let below := fields.lower_case host
+    match size above < size below with
+      | false -> same above below
+      | true  -> match true with
+        | _ when is_address above -> false
+        | _ when is_address below -> false
+        | _                       -> ends_with (copy.append "." above) below
+
+let is_address :=
+  | (host : bytes) : bool -> match address.parse host with
+    | address.parsed _ -> true
+    | address.wrong  _ -> false
+
+let ends_with :=
+  | (tail text : bytes) : bool -> match size text < size tail with
+    | true  -> false
+    | false -> find.is_at tail text (size text - size tail)
+
+// Whether the path of a request is the one of a cookie or lies under it, so /a covers
+// /a and /a/b but not /ab.
+let {public} covers_path :=
+  | (above asked : bytes) : bool -> match find.is_at above asked 0 with
+    | false -> false
+    | true  -> match size asked - size above with
+      | 0 -> true
+      | _ when ends_with "/" above -> true
+      | _                          -> find.is_at "/" asked (size above)
+
+// The path of a cookie that says none: the directory of the page, such as /a for
+// /a/b, and / for a page at the top.
+let {public} directory_of :=
+  | (asked : bytes) : bytes -> match find.is_at "/" asked 0 with
+    | false -> "/"
+    | true  ->
+      let stop := scan.back_until 47 asked (size asked)
+      match stop with
+        | 1 -> "/"
+        | _ -> copy.take (stop - 1) asked
