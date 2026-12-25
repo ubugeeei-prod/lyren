@@ -194,6 +194,6 @@ Use a clean Linux x86-64 checkout for the full Actions workflow. Its first
 compiler build expects a cache miss. The following build must reuse the
 same output. The timing step moves only that generated key between cold
 builds. Raw RSS measurements, native CSV, Hyperfine JSON and step outcomes
-are archived alongside index.md. Initial thresholds have headroom above
-the first observations on Darwin and should be reviewed against Linux
-measurements before tightening them.
+are archived alongside index.md. The limits of the timing step stand in
+[resources.lyr](resources.lyr) with the medians that they come from. They leave
+five to eleven times as much, since the runners are not equally fast.
