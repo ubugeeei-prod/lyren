@@ -58,6 +58,9 @@ value (2, 2, 7, 11)
   the last one first, then its buffer. A type with one value at most, as `()`, `fin 1`
   or a record of these, takes no storage, so its first push gives the capacity
   4294967295 and asks for nothing.
+- **Views.** `vector.view xs`, also in pops.lyr, is a [slice](slices.md): the block of
+  the buffer, the place 0 and the length. The checker keeps the buffer where it is
+  while something uses the slice.
 - **Owners.** A local, an input or a result owns a vector as it owns an array, so
   exactly one of them drops it. A vector that nothing names, as in `vector.len (make 3)`,
   is dropped after the expression that lends it. `ref (vector t)` and `mut (vector t)`
@@ -86,13 +89,14 @@ local provider is a fault while a vector that it serves lives, see
   the element.
 - A pop of an owned element whose result anything reads, since no option holds an owner
   either. Discarded, the element goes at once.
+- A view of elements that own something, since no slice reads them.
 - An element that is a vector, an array, a loan or a function, and a vector in a
   record, a sum, a box, a cell or an option.
 - An element of a record that owns a box or a cell, as such a record is unsupported
   anywhere, see RUN.STORE.034 to 036.
 - `main` cannot give a vector.
 - A generic function takes no `vector a`.
-- What the checker does not read: `reserve`, `try_push`, `fixed`, `view`,
+- What the checker does not read: `reserve`, `try_push`, `fixed`,
   `spare`, `write`, `put`, `finish` and `collect_in`.
 
 [Programs of vectors](../../tests/compiler/placement/vectors.md) show each point.

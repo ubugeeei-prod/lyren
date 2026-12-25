@@ -75,7 +75,8 @@ A box is a level of a value, and a value has at most 16, as
 [checker](../elaborate/vectors.md) reads. The RUN.STORE cases of
 [vectors](../.x/tests/evaluation/units/vectors.lyr) and of
 [their parts](../.x/tests/evaluation/units/vector_parts.lyr) and of a
-[pop](../.x/tests/evaluation/units/vector_pops.lyr) observe it.
+[pop](../.x/tests/evaluation/units/vector_pops.lyr) and a
+[view](../.x/tests/evaluation/units/vector_views.lyr) observe it.
 
 - **Construction.** `vector.empty_in r ()` requests no slot. The vector keeps
   `r`, and each later request goes there, also inside `with (alloc q) (e)` and
@@ -93,6 +94,8 @@ A box is a level of a value, and a value has at most 16, as
   nothing raises `fail`, and the heap never serves the request.
 - **Removal.** `vector.pop xs` moves the last element out as `some x`, or gives `none`.
   The capacity stays, so the next push asks `r` for nothing.
+- **Views.** `vector.view xs` is a slice of the elements where they lie. It copies and
+  drops nothing.
 - **Access.** `xs[i]` compares the index with the length and raises the failure
   `bounds` when it is past the end. `xs[i] := e;` runs the index and this check
   first, then `e`, then stores, and drops the old element last.
