@@ -135,7 +135,7 @@ gap passes as one of these rejections.
 | local_use | escape | A local arena's leaf is dropped inside its scope: `a+1 a-1 r+2`. |
 | local_tree | rehome | A tree built in a local arena is dropped before the arena closes. |
 | local_failure | escape | A full local arena fails, and its held leaf is dropped before it closes. |
-| arena_argument | local_use | An arena that no binding holds, as in `alloc (arena 1)`, is valid and has no scope to close it here yet, so it is unsupported and not out of scope. |
+| arena_argument | local_use | An arena without a name ends with the scope of its handler, and the leaf would outlive it, so it is rejected for region. |
 | arena_misspelled | arena_argument | A name that nothing declares stays out of scope. |
 | provider_escape | escape | A local provider itself cannot leave its scope. |
 | ambient_escape | lifetime | `sample ()` under `with (alloc a);` reaches the local arena through its caller's provider. |

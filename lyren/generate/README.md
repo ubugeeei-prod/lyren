@@ -427,7 +427,7 @@ written result, so `let b : bool := 3;` is rejected for type at `3` and
 `let s : str := "a";` lends the literal's text. In a sequence,
 `let _ := with h;` protects the rest of the sequence with the handler
 `h`, as `let _ := with (alloc r);` and `let _ := with attempt;` do, and
-`let a := arena 3;` opens a local provider for the rest. A match takes an
+`let a := arena 3;` opens a [local provider](lowering.md) for the rest. A match takes an
 integer subject and arms, guarded or not: numerals of its type that no
 earlier arm without a guard names, then a final `_` or name, which binds
 the value for its arm, as

@@ -350,6 +350,10 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | generic_plain | An instance at a bool calls a plain function of a `tree a`. | `value 4` |
 | arena_hex | `arena 0x2` as a declaration. | `value 3` |
 | arena_hex_local | `arena 0x2` as a local. | `value 3` |
+| arena_scope | `with (alloc (arena n))`, one inside another and twice in a row. | `arena+N` before each `arena-N`, then `value 12` |
+| arena_handler | `let h := alloc (arena 2);` serves two scopes. | `h+1 h-1 h+2 h-2`, then `value 8` |
+| arena_computed | A local as the capacity. | unsupported expression at `arena n` |
+| arena_passed | `count (arena 1)`. | unsupported name at `arena 1` |
 | closure_name | `compose inc (compose inc (compose inc inc))`, which nests `compose` in itself. | `value 7` |
 | closure_held | Clauses that hold a word, a text and another clause, before `k` is bound again. | `log n2n2.`, then `value 126` |
 | closure_hidden | A clause whose input has the name of a local. | `value 38` |
