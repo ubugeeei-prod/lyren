@@ -141,7 +141,8 @@ An attack is worth most if a mistake in a checker lets it through. So small mist
 went into the [prover](../../lyren/prove/README.md) and into what reads programs for
 it, one at a time: two operands swapped, an arm with the answer of another one, a line
 left out, a number off by one. There were 163 drawn ones and some more by hand. Ten
-of them made it accept what is false, and no program of the repository noticed:
+of them made it accept what is false, and changed the verdict of no program without
+imports in `tests` and `lyren/.x/tests`:
 
 | Mistake | Noticed by, in `numbers` |
 | --- | --- |
@@ -156,3 +157,25 @@ of them made it accept what is false, and no program of the repository noticed:
 
 If you change a rule of the prover, make it wrong on purpose once and run suite 70. If
 that stays green, the attack that is missing belongs to your change.
+
+## Refusals that no program meets
+
+A line that refuses something is worth as much as the program that meets it. There are
+886 calls of `reject_rule` and `unsupported` in `lyren/elaborate` and `lyren/prove`. If
+each one gives its own number instead of the place, one run over all programs without
+imports tells which of them speak. On 25 December 2026 those were 420. Most of the
+others turn away a form that this stage does not know. These guard a promise, have an
+attack now, and without them the checker accepts it:
+
+| Refusal | Attack |
+| --- | --- |
+| `store_between` in [stores.lyr](../../lyren/elaborate/stores.lyr), where the loan is not known for certain | `result_kept_in_cell`, `result_kept_in_given_cell`, `result_kept_in_captured_cell` |
+| `store_between`, with a loan and the storage of another function | `loan_kept_in_captured_cell` |
+| `meet_stores`, with the call before the store | `function_stored_by_given_writer` |
+| `check_written` in [updates.lyr](../../lyren/elaborate/updates.lyr) | `loan_written_behind_mut`, `option_keeps_box_of_arena` |
+| `synth_linear` in [duties.lyr](../../lyren/elaborate/duties.lyr), for a box | `ticket_of_box` |
+| `check_raised` in [raises.lyr](../../lyren/elaborate/raises.lyr) | `unnamed_failure_leaves_arena` |
+| `handled_scope` in [effects.lyr](../../lyren/elaborate/effects.lyr), for a task | `task_left_by_attempt` |
+
+A new refusal needs a program that meets it. Take the refusal out once. If no test
+fails, the attack is missing.
