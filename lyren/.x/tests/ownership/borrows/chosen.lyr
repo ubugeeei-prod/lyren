@@ -1,0 +1,190 @@
+// MEM.BORROW - chapter 26, Borrow checking. Each call chooses the regions of a signature,
+// also a call in the body of that same function and one that comes in steps. Each source
+// is a whole unit.
+
+// The function that calls itself chooses the region anew, so near may be lent.
+let recursion_region_local := (
+  id := "MEM.BORROW.363",
+  source := raw """
+    let handle := new u32
+
+    let look : ref handle -> u32 :=
+      | (handle n) -> n + 0
+
+    let run : ref {r} handle -> u32 -> u32 :=
+      | h n -> match n with
+        | 0 -> look h
+        | _ -> (
+          let near := handle 9;
+          run near (n - 1)
+        )
+
+    let main :=
+      | () -> (
+        let a := handle 1;
+        run a 3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "9",
+    native := pass,
+  ),
+)
+
+// Both inputs take a loan of the region r here, and the result still has it.
+let recursion_region_kept := (
+  id := "MEM.BORROW.364",
+  source := raw """
+    let handle := new u32
+
+    let look : ref handle -> u32 :=
+      | (handle n) -> n + 0
+
+    let run : ref {r} handle -> ref {q} handle -> u32 -> ref {r} handle :=
+      | h k n -> match n with
+        | 0 -> h
+        | _ -> run h h (n - 1)
+
+    let main :=
+      | () -> (
+        let a := handle 1;
+        let b := handle 2;
+        look (run a b 3)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "1",
+    native := pass,
+  ),
+)
+
+// The result of this call is a loan of the region q.
+let recursion_region_swapped := (
+  id := "MEM.BORROW.365",
+  source := raw """
+    let handle := new u32
+
+    let look : ref handle -> u32 :=
+      | (handle n) -> n + 0
+
+    let run : ref {r} handle -> ref {q} handle -> u32 -> ref {r} handle :=
+      | h k n -> match n with
+        | 0 -> h
+        | _ -> run k h (n - 1)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 9, text := "run k h (n - 1)"),
+    message := "The result has the region of k.",
+  ),
+)
+
+// The region of a result is also that of a loan inside it.
+let region_in_option := (
+  id := "MEM.BORROW.366",
+  source := raw """
+    let handle := new u32
+
+    let look : ref handle -> u32 :=
+      | (handle n) -> n + 0
+
+    let same : ref {s} handle -> option (ref {s} handle) :=
+      | h -> some h
+
+    let run : ref {r} handle -> option (ref {r} handle) :=
+      | h -> same h
+
+    let main :=
+      | () -> (
+        let a := handle 1;
+        match run a with
+          | some h -> look h
+          | none   -> 0
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// pick a holds a loan of the region r already, and the last argument is one, too.
+let region_of_partial := (
+  id := "MEM.BORROW.367",
+  source := raw """
+    let handle := new u32
+
+    let look : ref handle -> u32 :=
+      | (handle n) -> n + 0
+
+    let pick : ref {s} handle -> ref {s} handle -> ref {s} handle :=
+      | a _ -> a
+
+    let run : ref {r} handle -> ref {r} handle -> ref {r} handle :=
+      | x y -> (
+        let f := pick x;
+        f y
+      )
+
+    let main :=
+      | () -> (
+        let a := handle 1;
+        let b := handle 2;
+        look (run a b)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "1",
+    native := pass,
+  ),
+)
+
+// pick y holds a loan of the region q, so the result may be one.
+let region_of_partial_mixed := (
+  id := "MEM.BORROW.368",
+  source := raw """
+    let handle := new u32
+
+    let look : ref handle -> u32 :=
+      | (handle n) -> n + 0
+
+    let pick : ref {s} handle -> ref {s} handle -> ref {s} handle :=
+      | a _ -> a
+
+    let run : ref {r} handle -> ref {q} handle -> ref {r} handle :=
+      | x y -> (
+        let f := pick y;
+        f x
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 12, text := "f x"),
+    message := "The result may be a loan of the region of y.",
+  ),
+)

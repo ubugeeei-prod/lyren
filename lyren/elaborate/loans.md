@@ -81,7 +81,11 @@ lent, and anything else is a type error:
   and so does a place that holds a loan where the input asks for that loan's place. A
   place of this computation has no such loan and ends with it.
 
-The same holds for a function that calls itself with something else than `r` lends.
+A function that calls itself chooses the regions of its signature anew, as any caller
+does. So `run : ref {r} t -> u32 -> u32` may lend a place of its body to `run near 3`,
+and the result of `run k h` has the region of `k`. A region that a callback of the
+signature names stays the same in such a call, since the callback at hand takes loans of
+that region alone.
 
 ## Functions and futures
 
