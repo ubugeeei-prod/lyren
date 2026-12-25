@@ -1,9 +1,10 @@
 # Runtime of a generated program
 
 Every program joins [runtime.lyr](runtime.lyr), which keeps the words, the texts
-and the providers of a machine and prints a value, and
-[runtime_integers.lyr](runtime_integers.lyr), and
-[runtime_quotients.lyr](runtime_quotients.lyr), which divides numbers of 128 bits.
+and the providers of a machine and prints a value,
+[runtime_integers.lyr](runtime_integers.lyr),
+[runtime_quotients.lyr](runtime_quotients.lyr), which divides numbers of 128 bits,
+and [runtime_vectors.lyr](runtime_vectors.lyr) for [vectors](vectors.md).
 A program that names `f32` or `f64`
 says so in its first line and joins [runtime_floats.lyr](runtime_floats.lyr), too.
 C0 leaves out the functions that a program does not reach, so the condition saves
@@ -48,7 +49,8 @@ bytes. The program of a user, which `exec --native` runs, has
 [more room](program.lyr): 262,144 built texts with 6,291,456 bytes. A cell keeps its contents in a third table, of
 1,024 records, and its drop gives the record back. One cell more at the same
 time is a fault: `fault: cell space full`.
-[Arrays](arrays.md#runtime) have a space of their own, too.
+[Arrays](arrays.md#runtime) have a space of their own, too, in which the buffers of
+[vectors](vectors.md#runtime) lie.
 Dropping a node reports it, gives back the blocks of its fields and drops
 the fields right to left. A
 constructor without a payload stores

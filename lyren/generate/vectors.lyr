@@ -1,0 +1,645 @@
+// Growable vectors of chapter 43, whose runtime is runtime_vectors.lyr. The value of
+// a vector is the block that holds its elements' buffer, its length, its capacity and
+// its provider. It is owned as an array is, and the last owner drops it. The members of
+// the prelude's vector that the checker reads are empty_in, len, capacity and push.
+//
+// The checker proves who may change a vector, that no loan of an element lives while
+// it changes and that no element outlives its provider. The generator relies on it.
+let vector_member := (
+  | makes_vector
+  | gives_length
+  | gives_capacity
+  | adds_element
+  | no_vector
+)
+
+let called_member :=
+  | (g b : bytes) (head : u32) : vector_member -> (
+    let family := child_of b head;
+    let member := sibling_of b family;
+    match true with
+      | _ when opposite (node_kind b head = tree_select)       -> no_vector
+      | _ when opposite (stands_for g b family word_vector)    -> no_vector
+      | _ when spelled b member 3 (packed 108 101 110 0) 0     -> gives_length
+      | _ when spelled b member 4 (packed 112 117 115 104) 0   -> adds_element
+      | _ when spelled b member 8 (packed 101 109 112 116) (packed 121 95 105 110) ->
+        makes_vector
+      | _ when spelled b member 8 (packed 99 97 112 97) (packed 99 105 116 121) ->
+        gives_capacity
+      | _                                                      -> no_vector
+  )
+
+let calls_vector :=
+  | (g b : bytes) (head : u32) : bool -> match called_member g b head with
+    | makes_vector   -> true
+    | gives_length   -> true
+    | gives_capacity -> true
+    | adds_element   -> true
+    | no_vector      -> false
+
+let pushes_vector :=
+  | (g b : bytes) (node : u32) : bool -> match node_kind b node = tree_apply with
+    | false -> false
+    | true  -> match called_member g b (first_child b node) with
+      | adds_element   -> true
+      | makes_vector   -> false
+      | gives_length   -> false
+      | gives_capacity -> false
+      | no_vector      -> false
+
+// A member takes all of its arguments, see lyren/elaborate/vectors.lyr.
+let lower_vector :=
+  | (g b : bytes) (node : u32) : (u32, u32) -> (
+    let head   := first_child b node;
+    let first  := next_sibling b head;
+    let second := sibling_of b first;
+    let count  := count_nodes b first 0;
+    let at     := node_start b node;
+    match called_member g b head with
+      | makes_vector   -> match count with
+        | 2 -> make_vector g b first second at
+        | _ -> failed_pair (lacking g lacking_input at)
+      | adds_element   -> match count with
+        | 2 -> push_element g b node first second at
+        | _ -> failed_pair (lacking g lacking_input at)
+      | gives_length   -> match count with
+        | 1 -> measure_vector g b "vector_length m " first at
+        | _ -> failed_pair (lacking g lacking_input at)
+      | gives_capacity -> match count with
+        | 1 -> measure_vector g b "vector_capacity m " first at
+        | _ -> failed_pair (lacking g lacking_input at)
+      | no_vector      -> not_lowered g at
+  )
+
+// vector.empty_in r () keeps the provider and requests nothing. What it holds is open
+// until a written type, a call or the first element tells it.
+let make_vector :=
+  | (g b : bytes) (provider unit at : u32) : (u32, u32) -> (
+    let (ty, operand) := lower g b provider;
+    let _ := match true with
+      | _ when generation_failed g -> 0
+      | _ when ty = type_provider  -> 0
+      | _ -> refuse g violated_type (node_start b provider);
+    let (given, _) := match generation_failed g with
+      | true  -> (0, 0)
+      | false -> lower g b unit;
+    match true with
+      | _ when generation_failed g          -> (0, 0)
+      | _ when opposite (given = type_unit) -> mistyped g b unit
+      | _ -> (
+        let vector := fresh_variable g at;
+        let _      := note_effect  g;
+        let _      := emit_binding g vector;
+        let _      := emit_text    g "vector_new m ";
+        let _      := emit_operand g b operand;
+        let _      := emit_byte    g 59;
+        let _      := set_region g vector (region_of g operand);
+        (vector_type g 0 at, vector)
+      )
+  )
+
+let unlent :=
+  | (ty : u32) : u32 -> match is_loan ty with
+    | true  -> lent_inside ty
+    | false -> ty
+
+// The local that owns the vector that a node names, as its index plus one, or zero.
+let owned_vector :=
+  | (g b : bytes) (node : u32) : u32 -> (
+    let local := named_owner g b node;
+    match local with
+      | 0 -> 0
+      | _ -> match is_vector (local_type g (local - 1)) with
+        | true  -> local
+        | false -> 0
+  )
+
+// What the elements of the vector are that a node names, or zero.
+let named_element :=
+  | (g b : bytes) (node : u32) : u32 -> (
+    let place := unwrapped b node;
+    let local := match node_kind b place = tree_name with
+      | true  -> find_local g b place
+      | false -> 0;
+    let ty := match local with
+      | 0 -> 0
+      | _ -> unlent (local_type g (local - 1));
+    match is_vector ty with
+      | true  -> vector_element g ty
+      | false -> 0
+  )
+
+let names_vector :=
+  | (g b : bytes) (node : u32) : bool -> (
+    let place := unwrapped b node;
+    let local := match node_kind b place = tree_name with
+      | true  -> find_local g b place
+      | false -> 0;
+    match local with
+      | 0 -> false
+      | _ -> is_vector (unlent (local_type g (local - 1)))
+  )
+
+// A local whose elements nothing told yet has the type of the vector that a call
+// takes, or of the one that its first element makes it.
+let meet_vector :=
+  | (g b : bytes) (node ty : u32) : u32 -> (
+    let local := owned_vector g b node;
+    match true with
+      | _ when local = 0               -> 0
+      | _ when opposite (is_vector ty) -> 0
+      | _ when vector_element g (local_type g (local - 1)) = 0 ->
+        store_word g (local_record (local - 1) + 4) ty
+      | _                              -> 0
+  )
+
+// The vector that a member or an index reads: its type and its value. One that the
+// argument made waits on the unwind stack until end_vector.
+let lend_vector :=
+  | (g b : bytes) (node : u32) : (u32, u32) -> (
+    let (found, vector) := lend_local g b node;
+    match true with
+      | _ when generation_failed g -> (0, 0)
+      | _ when opposite (is_vector (unlent found)) -> not_lowered g (node_start b node)
+      | _ -> (
+        let _ := hold_vector g found vector (node_start b node);
+        (found, vector)
+      )
+  )
+
+let hold_vector :=
+  | (g : bytes) (found vector at : u32) : u32 -> match is_vector found with
+    | true  -> push_unwind g unwind_vector vector at
+    | false -> 0
+
+let end_vector :=
+  | (g : bytes) (found vector at : u32) : u32 -> match is_vector found with
+    | false -> 0
+    | true  -> (
+      let _ := emit_statement g unwind_vector vector at;
+      pop_unwind g 1
+    )
+
+let measure_vector :=
+  | (g b measure : bytes) (argument at : u32) : (u32, u32) -> (
+    let (found, vector) := lend_vector g b argument;
+    match generation_failed g with
+      | true  -> (0, 0)
+      | false -> (
+        let count := fresh_variable g at;
+        let _     := emit_binding  g count;
+        let _     := emit_text     g measure;
+        let _     := emit_variable g vector;
+        let _     := emit_byte     g 59;
+        let _     := end_vector g found vector at;
+        (type_word, count)
+      )
+  )
+
+// vector.push x xs runs x, which waits on the unwind stack, and then lends xs. It
+// gives ok () or, where the provider refuses the slots, err (x, oom).
+let push_element :=
+  | (g b : bytes) (node written target at : u32) : (u32, u32) -> (
+    let unused := discarded_node g = node;
+    let known  := named_element g b target;
+    let _      := match known with
+      | 0 -> note_guess g b written
+      | _ -> expect g b written known;
+    let (ty, value) := match runs_in_order g b node written target with
+      | true  -> lower g b written
+      | false -> not_lowered g at;
+    let element := match true with
+      | _ when generation_failed g -> 0
+      | _ when known = 0           -> ty
+      | _ when ty = type_never     -> ty
+      | _                          -> checked_type g b written ty known;
+    let fits := match element with
+      | 0 -> false
+      | _ -> vector_contents element;
+    let owns := owned_count element;
+    match true with
+      | _ when generation_failed g -> (0, 0)
+      | _ when ty = type_never     -> (type_never, 0)
+      | _ when opposite fits       -> not_lowered g (node_start b written)
+      | _ -> (
+        let _ := match owns with
+          | 0 -> 0
+          | _ -> push_unwind g (drop_action element) value at;
+        let _ := meet_vector g b target (vector_type g element at);
+        let (found, vector) := lend_changing g b target element;
+        match generation_failed g with
+          | true  -> (0, 0)
+          | false -> (
+            let _ := note_effect g;
+            let _ := note_first g 72 at;
+            let _ := reach_vector g vector element value;
+            let (result, tag) := match owns with
+              | 0 -> push_copy  g b element vector value unused at
+              | _ -> push_owned g b element vector value unused at;
+            let _ := end_vector g found vector at;
+            let _ := pop_unwind g owns;
+            (result, tag)
+          )
+      )
+  )
+
+// The input of a pipeline runs before the element. That shows only where the vector is
+// an expression that runs something and the element another one.
+let runs_in_order :=
+  | (g b : bytes) (node written target : u32) : bool -> match piped_input b node with
+    | 0 -> true
+    | _ when computes_nothing b target -> true
+    | _                                -> computes_nothing b written
+
+// A vector that a push or a write changes: one that let x := mut e; bound, one that
+// the call made or an exclusive loan, with elements of the type given.
+let lend_changing :=
+  | (g b : bytes) (target element : u32) : (u32, u32) -> (
+    let local := owned_vector g b target;
+    let (found, vector) := lend_vector g b target;
+    let held := match generation_failed g with
+      | true  -> 0
+      | false -> vector_element g (unlent found);
+    let changes := match true with
+      | _ when 0 < local       -> local_mutable g (local - 1)
+      | _ when is_vector found -> true
+      | _                      -> is_exclusive found;
+    match true with
+      | _ when generation_failed g      -> (0, 0)
+      | _ when opposite changes         -> not_lowered g (node_start b target)
+      | _ when held = 0                 -> (found, vector)
+      | _ when opposite (held = element) -> not_lowered g (node_start b target)
+      | _                               -> (found, vector)
+  )
+
+// A local vector reaches the providers that its elements reach.
+let reach_vector :=
+  | (g : bytes) (vector element value : u32) : u32 -> match owned element with
+    | false -> 0
+    | true  -> set_region g vector (union_of (region_of g vector) (region_of g value))
+
+// The first variable is the tag of the result, and those after it hold the element
+// again where the push was refused.
+let push_copy :=
+  | (g b : bytes) (element vector value : u32) (unused : bool) (at : u32)
+    : (u32, u32) -> (
+    let width := stored_words g element;
+    let tag   := fresh_variable g at;
+    let _     := emit_binding g tag;
+    let _     := match width with
+      | 0 -> emit_text g "vector_count m "
+      | 1 -> emit_text g "vector_push m "
+      | _ -> emit_text g "vector_room m ";
+    let _ := emit_variable g vector;
+    let _ := match width with
+      | 0 -> 0
+      | 1 -> (
+        let _ := emit_text g " 0 ";
+        emit_operand g b value
+      )
+      | _ -> (
+        let _ := emit_byte g 32;
+        emit_decimal g width
+      );
+    let _      := emit_byte g 59;
+    let result := match unused with
+      | true  -> type_unit
+      | false -> (
+        let _ := emit_refused g b tag value 0 (words_of element) at;
+        push_result g element at
+      );
+    let _ := match width < 2 with
+      | true  -> 0
+      | false -> (
+        let _ := reserve_wildcard g at;
+        let _ := emit_on_line  g 0 "let _ := match ";
+        let _ := emit_variable g tag;
+        let _ := emit_text     g " with";
+        let _ := emit_on_line  g 2 "| 0 -> ";
+        let _ := emit_new_words g b vector value width 0;
+        let _ := emit_text     g " 0";
+        emit_on_line g 2 "| _ -> 0;"
+      );
+    match unused with
+      | true  -> (type_unit, 0)
+      | false -> (result, tag)
+  )
+
+let emit_new_words :=
+  | (g b : bytes) (vector value width i : u32) : u32 -> match i = width with
+    | true  -> (
+      let _ := emit_text g "vector_added m ";
+      emit_variable g vector
+    )
+    | false -> (
+      let _ := emit_text     g "vector_put m ";
+      let _ := emit_variable g vector;
+      let _ := emit_byte     g 32;
+      let _ := emit_decimal  g width;
+      let _ := emit_byte     g 32;
+      let _ := emit_decimal  g i;
+      let _ := emit_byte     g 32;
+      let _ := emit_operand  g b (value + i);
+      let _ := emit_on_line  g 4 "+ ";
+      emit_new_words g b vector value width (i + 1)
+    )
+
+let emit_refused :=
+  | (g b : bytes) (tag value i count at : u32) : u32 -> match i = count with
+    | true  -> 0
+    | false -> (
+      let _ := emit_binding g (fresh_variable g at);
+      let _ := emit_text     g "match ";
+      let _ := emit_variable g tag;
+      let _ := emit_text     g " with | 0 -> 0 | _ -> ";
+      let _ := emit_operand  g b (value + i);
+      let _ := emit_byte     g 59;
+      emit_refused g b tag value (i + 1) count at
+    )
+
+// The checker names the cause alloc_error, whose alternatives no chapter lists. Only a
+// provider without room refuses here.
+let push_result :=
+  | (g : bytes) (element at : u32) : u32 -> (
+    let _       := keep_part g element  lacking_expression at;
+    let _       := keep_part g type_oom lacking_expression at;
+    let refused := close_product g 0 2  lacking_expression at;
+    outcome_type g type_unit refused lacking_expression at
+  )
+
+// An element that owns storage moves into the vector, or is dropped where a sequence
+// discards the refused push. No result holds an owner yet, so any other use of the
+// push is unsupported.
+let push_owned :=
+  | (g b : bytes) (element vector value : u32) (unused : bool) (at : u32)
+    : (u32, u32) -> match unused with
+    | false -> not_lowered g at
+    | true  -> (
+      let _ := reserve_wildcard g at;
+      let _ := emit_on_line  g 0 "let _ := match vector_push m ";
+      let _ := emit_variable g vector;
+      let _ := match is_cell element with
+        | true  -> emit_text g " 2 "
+        | false -> emit_text g " 1 ";
+      let _ := emit_operand g b value;
+      let _ := emit_text    g " with";
+      let _ := emit_on_line g 2 "| 0 -> 0";
+      let _ := emit_on_line g 2 "| _ -> ";
+      let _ := emit_ending  g b element value;
+      let _ := emit_byte    g 59;
+      (type_unit, 0)
+    )
+
+// The call that drops an owned element.
+let emit_ending :=
+  | (g b : bytes) (element value : u32) : u32 -> (
+    let _ := match is_cell element with
+      | true  -> emit_text g "end_cell m "
+      | false -> emit_text g "slot_drop m ";
+    emit_operand g b value
+  )
+
+// xs[i] once xs is lent and before i ran. The program compares i with the length. An
+// element that copies is read, and any other one is lent where it is, so the vector
+// must have an owner beyond the expression.
+let index_vector :=
+  | (g b : bytes) (node operand index found vector at : u32) : (u32, u32) -> (
+    let _       := hold_vector g found vector at;
+    let element := vector_element g (unlent found);
+    let copies  := match element with
+      | 0 -> false
+      | _ -> printable element;
+    let width := match copies with
+      | true  -> stored_words g element
+      | false -> 1;
+    let word := lower_place_word g b operand index;
+    match true with
+      | _ when generation_failed g                -> (0, 0)
+      | _ when element = 0                        -> not_lowered g at
+      | _ when lent_away copies (is_vector found) -> not_lowered g at
+      | _ -> (
+        let value := match width with
+          | 1 -> check_place g b "vector_get m " vector word at
+          | _ -> check_place g b "vector_index m " vector word at;
+        let words := match width with
+          | 0 -> 0
+          | 1 -> value
+          | _ -> (
+            let first := begin_words g width at;
+            let _     := read_vector g b vector value width 0;
+            first
+          );
+        let _ := end_vector g found vector at;
+        match copies with
+          | true  -> (element, zero_element g element words at)
+          | false -> (loan_type element, words)
+      )
+  )
+
+let lent_away :=
+  | (copies made : bool) : bool -> match copies with
+    | true  -> false
+    | false -> made
+
+// The words of an element that takes no storage are zeros, as the 0 of a fin 1.
+let zero_element :=
+  | (g : bytes) (element found at : u32) : u32 -> match true with
+    | _ when words_of element = 0 -> 0
+    | _ when 0 < found            -> found
+    | _ -> (
+      let words := words_of element;
+      let first := begin_words g words at;
+      let _     := emit_nothing g words 0;
+      first
+    )
+
+let emit_nothing :=
+  | (g : bytes) (count i : u32) : u32 -> match i = count with
+    | true  -> (
+      let _ := end_list g count;
+      emit_byte g 59
+    )
+    | false -> (
+      let _ := emit_comma g count i;
+      let _ := emit_byte  g 48;
+      emit_nothing g count (i + 1)
+    )
+
+let read_vector :=
+  | (g b : bytes) (vector place width i : u32) : u32 -> match i = width with
+    | true  -> (
+      let _ := end_list g width;
+      emit_byte g 59
+    )
+    | false -> (
+      let _ := emit_comma g width i;
+      let _ := emit_text  g "vector_word m ";
+      let _ := emit_place g b vector 0 place width i;
+      read_vector g b vector place width (i + 1)
+    )
+
+// The step that checks an index and fails with bounds.
+let check_place :=
+  | (g b check : bytes) (vector word at : u32) : u32 -> (
+    let _ := note_effect g;
+    let _ := note_reason g reason_bounds;
+    let (status, value) := begin_step g at;
+    let _ := emit_text     g check;
+    let _ := emit_variable g vector;
+    let _ := emit_byte     g 32;
+    let _ := emit_operand  g b word;
+    let _ := end_step g status at;
+    value
+  )
+
+// The index as one word. A number of more words that does not fit in one is past every
+// length, and so is the word of a negative one.
+let lower_place_word :=
+  | (g b : bytes) (operand index : u32) : u32 -> (
+    let numeral := numeral_node b (unwrapped b index);
+    let _       := match numeral with
+      | true  -> expect g b index type_word
+      | false -> 0;
+    let (ty, first) := lower g b index;
+    let at    := node_start b index;
+    let whole := match is_fin ty with
+      | true  -> true
+      | false -> integer_type ty;
+    match true with
+      | _ when generation_failed g               -> 0
+      | _ when opposite whole                    -> refuse g violated_type at
+      | _ when opposite (still_lent g b operand) ->
+        refuse g violated_ownership (node_start b operand)
+      | _ -> low_word g b first first (words_of ty - 1) at
+  )
+
+let low_word :=
+  | (g b : bytes) (first found left at : u32) : u32 -> match left with
+    | 0 -> found
+    | _ -> (
+      let next := fresh_variable g at;
+      let _    := emit_binding g next;
+      let _    := emit_text    g "match ";
+      let _    := emit_operand g b (first + left);
+      let _    := emit_text    g " with | 0 -> ";
+      let _    := emit_operand g b found;
+      let _    := emit_text    g " | _ -> 4294967295;";
+      low_word g b first next (left - 1) at
+    )
+
+// xs[i] := e; lends xs, runs i and its check, then e, and stores last. The old element
+// is dropped once the new one stands in its place, so a failure of e changes nothing.
+let write_vector :=
+  | (g b : bytes) (node operand index at : u32) : (u32, u32) -> (
+    let element := named_element g b operand;
+    let (_, vector) := match element with
+      | 0 -> not_lowered g at
+      | _ -> lend_changing g b operand element;
+    let word := match generation_failed g with
+      | true  -> 0
+      | false -> lower_place_word g b operand index;
+    let place := match generation_failed g with
+      | true  -> 0
+      | false -> check_place g b "vector_index m " vector word at;
+    let written := sibling_of b (first_child b node);
+    let _       := expect g b written element;
+    let (ty, value) := match generation_failed g with
+      | true  -> (0, 0)
+      | false -> lower g b written;
+    match true with
+      | _ when generation_failed g -> (0, 0)
+      | _ when ty = type_never     -> (type_never, 0)
+      | _ when checked_type g b written ty element = 0 -> (0, 0)
+      | _ when opposite (still_lent g b operand) ->
+        failed_pair (refuse g violated_ownership (node_start b operand))
+      | _ -> (
+        let _ := reach_vector g vector element value;
+        let width := stored_words g element;
+        let _     := match width with
+          | 0 -> 0
+          | _ -> (
+            let _ := reserve_wildcard g at;
+            let _ := emit_on_line g 0 "let _ := ";
+            store_element g b element vector place width value
+          );
+        (type_unit, 0)
+      )
+  )
+
+let store_element :=
+  | (g b : bytes) (element vector place width value : u32) : u32 ->
+    match owned element with
+      | false -> store_words g b vector place width value 0
+      | true  -> (
+        let _ := match is_cell element with
+          | true  -> emit_text g "end_cell m ("
+          | false -> emit_text g "slot_drop m (";
+        let _ := emit_text  g "vector_swap m ";
+        let _ := emit_place g b vector 0 place 1 0;
+        let _ := emit_byte  g 32;
+        let _ := emit_operand g b value;
+        emit_text g ");"
+      )
+
+let store_words :=
+  | (g b : bytes) (vector place width value i : u32) : u32 -> match i = width with
+    | true  -> emit_byte g 59
+    | false -> (
+      let _ := match i with
+        | 0 -> 0
+        | _ -> emit_on_line g 2 "+ ";
+      let _ := emit_text  g "vector_set m ";
+      let _ := emit_place g b vector 0 place width i;
+      let _ := emit_byte  g 32;
+      let _ := emit_operand g b (value + i);
+      store_words g b vector place width value (i + 1)
+    )
+
+// How many words of an element the buffer holds: none for a type that has no size by
+// chapter 24, which asks its provider for nothing.
+let stored_words :=
+  | (g : bytes) (ty : u32) : u32 -> match takes_nothing g ty with
+    | true  -> 0
+    | false -> words_of ty
+
+// Whether a type has one value at most. A sum drops the alternatives without a value,
+// and one alone needs no tag.
+let takes_nothing :=
+  | (g : bytes) (ty : u32) : bool -> match true with
+    | _ when words_of ty = 0  -> true
+    | _ when is_fin ty        -> fin_bound g ty < 2
+    | _ when enum_kind ty     -> variants g (ty - type_enum_base) 0 0 = 1
+    | _ when is_product ty    -> many_parts g ty 0 (part_count g ty) 0 = 0
+    | _ when ty = type_option -> false
+    | _ when is_option ty     -> has_no_value g (part_type g ty 0)
+    | _ when in_line ty       -> (
+      let place := lone_part g ty 0 (part_count g ty);
+      match place with
+        | 0 -> false
+        | _ -> takes_nothing g (part_type g ty (place - 1))
+    )
+    | _                       -> false
+
+let has_no_value :=
+  | (g : bytes) (ty : u32) : bool -> match true with
+    | _ when ty = type_never -> true
+    | _ when is_fin ty       -> fin_bound g ty = 0
+    | _                      -> false
+
+// How many parts of a product take storage.
+let many_parts :=
+  | (g : bytes) (ty index stop count : u32) : u32 -> match index = stop with
+    | true  -> count
+    | false -> match takes_nothing g (part_type g ty index) with
+      | true  -> many_parts g ty (index + 1) stop count
+      | false -> many_parts g ty (index + 1) stop (count + 1)
+
+// The one part of a sum that has a value, counted from one, or zero for more of them.
+let lone_part :=
+  | (g : bytes) (ty index stop : u32) : u32 -> match index = stop with
+    | true  -> 0
+    | false -> match has_no_value g (part_type g ty index) with
+      | true  -> lone_part g ty (index + 1) stop
+      | false -> match lone_part g ty (index + 1) stop with
+        | 0 -> index + 1
+        | _ -> 0

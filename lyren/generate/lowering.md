@@ -113,7 +113,7 @@ value. Status 1 means it failed and already dropped what it held.
   becomes the number of its arm, as a subject beside guards does:
   `let v3 := match true with | _ when wide_same v1 v2 7 0 -> 0 | _ -> 1;`.
   A field of a constructor may hold one, and a name copies its two words, but no
-  numeral tests it there. A box holds one word, so one of a wide integer stays
+  numeral tests it there. A box holds at most two words, so one of a `u128` stays
   unsupported.
 - **Longer integers.** A `u128` or an `i128` is four words of its bits, the lowest
   first, and passes as a `u64` does. A program writes the functions that it needs

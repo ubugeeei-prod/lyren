@@ -622,7 +622,7 @@ while read -r leaf <&3; do
         head -n 1 "$work/table" >> "$work/observed"
       elif printf V | cat - "$work/staged" "$work/table" |
         "$work/generate" > "$work/program"; then
-        runtime=("$g"/runtime{,_integers,_events}.lyr)
+        runtime=("$g"/runtime{,_integers,_quotients,_vectors,_events}.lyr)
         if head -n 1 "$work/program" | grep -q 'with floats'; then
           runtime+=("$g/runtime_floats.lyr")
         fi

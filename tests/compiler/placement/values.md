@@ -175,7 +175,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | wide_joined | `i64 1 + u64 2`. | rejected type at `u64` |
 | wide_twice | The pattern `4294967299` twice. | unsupported expression at the second |
 | wide_option | `some (u64 3)`, whose payload takes two words. | `value some 3` |
-| wide_box | `box (i64 3)`. | unsupported expression at `box` |
+| wide_box | `box (i64 3)`. | unsupported result at `main` |
 | wide_more | `u128 3`. | `value 3` |
 | wide_field | A constructor's field of type `u64`. | `value 3` |
 | wide_bits | `u64 5 & 1`. | `value 1` |
@@ -640,6 +640,6 @@ enum_main, and so is the run.
 The programs of [functions that call each other](cycles.md), of
 [results and failures](results.md), of [slices](slices.md), of
 [wide integers](integers.md), of [writes](writes.md), of [storage](storage.md), of
-[futures and tasks](futures.md), of [pointers](pointers.md), of
+[vectors](vectors.md), of [futures and tasks](futures.md), of [pointers](pointers.md), of
 [sums that copy](variants.md) and of [lent owners](loans.md) stand on pages of
 their own.
