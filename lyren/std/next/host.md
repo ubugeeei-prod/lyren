@@ -18,8 +18,9 @@ caller.
 | `random_bytes n` | `result bytes io_error / random` | `n` bytes that nobody can guess |
 | `reason cause` | `string` | What to say about an `io_error` |
 
-An `io_error` is `missing`, `denied`, `directory`, `full`, `closed` or `failed`. An
-`exit` is `success` or `failure n`, and a `main` that gives one leaves with that
+An `io_error` is `missing`, `denied`, `taken`, `directory`, `no_directory`, `occupied`,
+`no_text`, `full`, `closed` or `failed`. [`env.std.fs`](fs.md) has the rest of what a
+program does with files, directories and links, and gives the same errors. An `exit` is `success` or `failure n`, and a `main` that gives one leaves with that
 status, see [chapter 30](../../.x/spec/30-execution.md#program-entry).
 
 [cat.lyr](../../../tests/next/host/cat.lyr) copies the files that its arguments name to

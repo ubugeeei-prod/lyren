@@ -1,0 +1,133 @@
+// tree DIRECTORY builds a small tree in a directory that must not exist, looks at it and
+// takes it away again. The answers are the same on Linux and on macOS.
+let env.std.fs
+let env.std.fs.path
+let env.std.host.(argument, exit, failure, io_error, print, reason, success)
+
+let main : () -> exit / fs.read, fs.write, io, diverge :=
+  | () -> match argument 0 with
+    | none     -> failure 2
+    | some top -> match fs.exists top with
+      | true  -> failure 1
+      | false -> (
+        built top;
+        listed top;
+        moved top;
+        looked top;
+        judged top;
+        resolved top;
+        refused top;
+        missed top;
+        removed top;
+        success
+      )
+
+let below : string -> str -> string :=
+  | top name -> path.join name (string.view top)
+
+let built : string -> () / fs.read, fs.write, io :=
+  | top -> (
+    told "create_dir_all" (fs.create_dir_all (below top "src/net"));
+    told "again" (fs.create_dir_all (below top "src/net"));
+    told "write_text" (fs.write_text (below top "src/a.txt") "one\n");
+    told "append_text" (fs.append_text (below top "src/a.txt") "two\n");
+    told "write" (fs.write (below top "src/b") (bytes "\xff\0"));
+    told "symlink_to" (fs.symlink_to "../src/a.txt" (below top "src/way"))
+  )
+
+let moved : string -> () / fs.read, fs.write, io :=
+  | top -> (
+    told "copy" (fs.copy (below top "src/a.txt") (below top "c"));
+    told "rename" (fs.rename (below top "c") (below top "d"));
+    told "hard_link" (fs.hard_link (below top "d") (below top "e"));
+    told "append_text" (fs.append_text (below top "e") "three\n");
+    told "set_permissions" (fs.set_permissions 256 (below top "d"))
+  )
+
+// The names come in the order of the system, so only how many there are is said.
+let listed : string -> () / fs.read, io :=
+  | top -> match fs.read_dir (below top "src") with
+    | err cause -> said (reason cause)
+    | ok found  -> match fs.entries counted (0, 0, 0) found with
+      | (files, folders, links) ->
+        said "${files} files, ${folders} directory, ${links} link"
+
+let counted : (u32, u32, u32) -> fs.file_type -> str -> (u32, u32, u32) :=
+  | (files, folders, links) fs.file _      -> (files + 1, folders, links)
+  | (files, folders, links) fs.directory _ -> (files, folders + 1, links)
+  | (files, folders, links) _ _            -> (files, folders, links + 1)
+
+let looked : string -> () / fs.read, io :=
+  | top -> (
+    said (text_of (fs.read_to_string (below top "d")));
+    said (text_of (fs.read_to_string (below top "src/b")));
+    known (fs.metadata (below top "d"));
+    known (fs.symlink_metadata (below top "src/way"));
+    said (text_of (fs.read_link (below top "src/way")))
+  )
+
+let judged : string -> () / fs.read, io :=
+  | top -> (
+    asked "is_dir" (fs.is_dir top);
+    asked "is_file" (fs.is_file top);
+    asked "is_symlink" (fs.is_symlink (below top "src/way"))
+  )
+
+let known : result fs.facts io_error -> () / io :=
+  | err cause -> said (reason cause)
+  | ok found -> match found.kind with
+    | fs.file    -> said "a file of ${found.size} bytes, ${found.permissions}"
+    | fs.symlink -> said "a link"
+    | _          -> said "something else"
+
+// What canonicalize gives below the canonical path of the directory itself.
+let resolved : string -> () / fs.read, io :=
+  | top -> (
+    let way := below top "./src/net/../way";
+    match (fs.canonicalize top, fs.canonicalize way) with
+      | (ok whole, ok short) -> said (rest_of (string.view whole) (string.view short))
+      | _                    -> said "lost"
+  )
+
+let rest_of : str -> str -> string :=
+  | whole way -> match path.below whole way with
+    | some rest -> "${rest}"
+    | none      -> "elsewhere"
+
+let refused : string -> () / fs.read, fs.write, io, diverge :=
+  | top -> (
+    told "create_new_text" (fs.create_new_text (below top "d") "");
+    told "create_dir" (fs.create_dir (below top "d/f"));
+    told "create_dir_all" (fs.create_dir_all (below top "d"));
+    told "remove_dir" (fs.remove_dir top)
+  )
+
+let missed : string -> () / fs.read, fs.write, io, diverge :=
+  | top -> (
+    told "remove_dir_all" (fs.remove_dir_all (below top "d"));
+    told "remove_file" (fs.remove_file (below top "none"));
+    told "copy" (fs.copy (below top "none") (below top "x"))
+  )
+
+let removed : string -> () / fs.read, fs.write, io, diverge :=
+  | top -> (
+    told "remove_file" (fs.remove_file (below top "e"));
+    told "remove_dir_all" (fs.remove_dir_all top);
+    asked "exists" (fs.exists top)
+  )
+
+let told : string -> result () io_error -> () / io :=
+  | name (ok _)      -> said "${name}: ok"
+  | name (err cause) -> said "${name}: ${reason cause}"
+
+let asked : string -> bool -> () / io :=
+  | name true  -> said "${name}: yes"
+  | name false -> said "${name}: no"
+
+let text_of : result string io_error -> string :=
+  | ok text   -> text
+  | err cause -> reason cause
+
+let said : string -> () / io :=
+  | text -> match print "${text}\n" with
+    | _ -> ()
