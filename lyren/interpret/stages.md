@@ -37,7 +37,7 @@ type where the program uses it.
 a unit without `main`. A limit comes without the advice to compile the
 program, since `lyren build --next` takes these values from the evaluator.
 
-All of a unit's values together may take 20,000 of the 40,000 steps. No
+All of a unit's values together may take 1,000,000 of the 2,000,000 steps. No
 chapter gives a number. This one leaves `main` as many again and keeps the
 whole run within the native fuel. The other limits are shared with `main`,
 so a build that fills the value records leaves `main` fewer.

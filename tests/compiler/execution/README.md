@@ -147,10 +147,10 @@ Each case changes one thing next to a row or another case.
 | [depth_records](cases/depth_records.lyr) | record_failure | Records whose initializers construct the next one, 28 deep, end with `limit 7` too. |
 | [depth_locals](cases/depth_locals.lyr) | depth_within | So do calls that each wait for the value of a local. |
 | [record_wide](cases/record_wide.lyr) | depth_records | A record of 130 fields made below 22 calls is accepted and read, where the checker and the evaluator each nested frames for every field and ended without a line. |
-| [call_values](cases/call_values.lyr) | lookup_cost | 5,555 calls fit in the 4,096 value records, since a callee and a discarded unit are shared. |
-| [call_budget](cases/call_budget.lyr) | call_values | 22,220 calls end with `limit 6` while native fuel is left, instead of stopping without a line. |
-| [capture_budget](cases/capture_budget.lyr) | call_budget | Placing ten owned captures by their first uses in a long body spends the steps: `limit 6` where the clause value starts, with no owner left half moved. |
-| [query_budget](cases/query_budget.lyr) | call_budget | 256 queries of a nested record end with `limit 6`, since a query takes a step for each step of its walk. |
+| [call_values](cases/call_values.lyr) | lookup_cost | 5,555 calls make 600 value records, since a callee and a discarded unit are shared. |
+| [call_budget](cases/call_budget.lyr) | call_values | 533,332 calls end with `limit 6` while native fuel is left, instead of stopping without a line. |
+| [capture_budget](cases/capture_budget.lyr) | call_budget | Placing ten owned captures by their first uses in a long body, a hundred times, spends the steps: `limit 6` where the clause value starts, with no owner left half moved. |
+| [query_budget](cases/query_budget.lyr) | call_budget | 4,096 queries of a nested record end with `limit 6`, since a query takes a step for each step of its walk. |
 | [capture_view](cases/capture_view.lyr) | capture_resource | A clause that names a view of a handle keeps it, since nothing can consume a loan, and the owner's frame drops the handle once. |
 | [capture_dangling](cases/capture_dangling.lyr) | capture_view | A returned clause keeps its view after the owner dropped the handle, and calling it reads the dropped handle: `invalid 5`. The checker reports it unsupported, since its type shows no loan. |
 | [view_subject](cases/view_subject.lyr) | capture_view | A captured view as a match subject gives a loan, and the match drops nothing. |
@@ -190,7 +190,7 @@ Each case changes one thing next to a row or another case.
 | [capture_comment](cases/capture_comment.lyr) | capture_text | Nor is a comment that spells `h`: `value 3`. Before: `invalid 6`. |
 | [capture_hole](cases/capture_hole.lyr) | capture_text | The hole of `"h ${peek h}"` uses `h`: the checker rejects it for ownership, and its run ends `invalid 6`. |
 | [future_text](cases/future_text.lyr) | future_moved_reader | A pending future whose text is `"h"` lets `close h` take `h`: `value 4`. Before: `invalid 6`. |
-| [capture_text_budget](cases/capture_text_budget.lyr) | capture_text | 72 such calls walk the names of the unit each time, and the steps end inside a walk: `limit 6` at that clause value, never a call that a missed reader lets start. |
+| [capture_text_budget](cases/capture_text_budget.lyr) | capture_text | 72 such calls in each of 100 turns walk the names of the unit, and the steps end inside a walk: `limit 6` at that clause value, never a call that a missed reader lets start. |
 | [lend_frames](cases/lend_frames.lyr) | depth_within | The walk at the depth limit fits in the evaluator's frames, and the call then ends with `limit 7`. |
 | [capture_consume](cases/capture_consume.lyr) | capture_resource | A called clause moves its owned handle into `use`. |
 | [capture_twice](cases/capture_twice.lyr) | capture_consume | A second call finds the owned handle moved out: `invalid 1`. The checker rejects it. |
@@ -314,8 +314,8 @@ Each case changes one thing next to a row or another case.
 | [wide_division](cases/wide_division.lyr) | division_widths | `div`, `mod`, `quot` and `rem` at seven widths from 65 to 300 bits, also by -1 and by -2^64, whose words are zero, against Python's integers. |
 | [wide_mixed](cases/wide_mixed.lyr) | wide_sums | Numerals of one, two, three and seven words at one `u256`, and an arm for 2^64: 7. |
 | [wide_float](cases/wide_float.lyr) | float_literals | Integer numerals of more than 64 bits round once at `f32` and `f64`, at a tie and beside it, in a unit that also runs a `u128`. |
-| [wide_steps](cases/wide_steps.lyr) | call_budget | A product of two `u65535` near 2^65535 ends with `limit 6` before it starts. |
-| [wide_values](cases/wide_values.lyr) | wide_steps | Eight numbers of 512 value records each end with `limit 5`. |
+| [wide_steps](cases/wide_steps.lyr) | call_budget | The third product of two `u65535` near 2^65535 ends with `limit 6` before it starts. |
+| [wide_values](cases/wide_values.lyr) | wide_steps | A loop that counts at `u65535` keeps 512 value records a turn and ends with `limit 5`. |
 | [wide_unprinted](cases/wide_unprinted.lyr) | wide_steps | 2^65535 - 1 has more digits than the observer has work left for: `other`, in a log and as the value, while 7 between them prints. |
 | [wide_arms](cases/wide_arms.lyr) | wide_steps | Arms of 24 hex digits at `u256`, tried until the steps end: `limit 6`. Before: no step for the digits, and no line. |
 | [exact_numbers](cases/exact_numbers.lyr) | wide_sums | Sums, differences, products, orders and equality of `int` and `nat` at the borders of one to three words, against Python's integers. |
@@ -381,7 +381,7 @@ Each case changes one thing next to a row or another case.
 | [stage_failure](cases/stage_failure.lyr) | execution_shift | `comptime (at_least 0)` fails and has no value, so `main` never runs: `comptime failed "zero"` at the `fail`. |
 | [stage_unreached](cases/stage_unreached.lyr) | stage_failure | The same expression in a function that `main` never calls stops the build too. |
 | [stage_kept](cases/stage_kept.lyr) | stage_failure | The same function gives 7 for 7, so `main` holds it and has no effect. |
-| [stage_budget](cases/stage_budget.lyr) | call_budget | 1,728 calls of `once` at build time end with `comptime limit 6`. |
+| [stage_budget](cases/stage_budget.lyr) | call_budget | 248,832 calls of `once` at build time end with `comptime limit 6`. |
 | [stage_share](cases/stage_share.lyr) | stage_budget | 1,000 calls fit, and `main` still has the steps for 1,000 more. |
 | [stage_owner](cases/stage_owner.lyr) | stage_kept | A handle made at build time would have many owners: `comptime unsupported 1`. |
 | [stage_handle](cases/stage_handle.lyr) | stage_failure | The failure owns a handle, which the build drops: `comptime failed handle 1`, no leak. |

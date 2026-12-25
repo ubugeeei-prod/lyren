@@ -231,8 +231,8 @@ are zero. There is no infinite pair.
 The functions allocate nothing. A native program does its arithmetic of `f64` in
 software so far. So a call of `sqrt` takes about 25 microseconds, one of `exp` or
 `log` 70 and one of `power` 220, and the fuel of a program ends after some 40,000,
-15,000 or 5,000 of them. The reference evaluator has room for two or three calls in
-a run.
+15,000 or 5,000 of them. The reference evaluator has room for
+two hundred calls of `power` in a run and for more of the others.
 
 ## Tests
 

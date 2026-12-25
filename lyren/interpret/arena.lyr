@@ -1,8 +1,9 @@
 // The reference evaluator runs a unit the checker accepted. One run owns
 // one arena beside the syntax arena: registers, then the declaration
-// table and its name buckets, the binding, resource, value and resolution
-// tables, and those of trace.lyr. Every table has a limit that ends the run with an
-// outcome, so a failed run publishes nothing.
+// table and its name buckets, the binding, event, resource and resolution
+// tables, the bytes of texts, the scalars of numerals and the values. Every
+// table has a limit that ends the run with an outcome, so a failed run
+// publishes nothing.
 //
 //   0   outcome, a byte: 0 while running, then invalid, unsupported or limit
 //   1   a byte that turns 1 once evaluation halts, at a raise or an outcome
@@ -38,17 +39,17 @@ let run_declaration_limit := 1024
 
 let run_binding_limit     := 512
 
-let run_event_limit       := 4096
+let run_event_limit       := 262144
 
-let run_resource_limit    := 2048
+let run_resource_limit    := 262144
 
-let run_value_limit       := 4096
+let run_value_limit       := 655360
 
-// Native B0 code runs on a fixed fuel of B0 records and stops without a
-// line once it is spent. It lasts between 70,000 and 80,000 steps of calls
-// or matches, so 40,000 steps end a run with a limit and leave about half
-// of it, which covers loading the image.
-let run_step_limit       := 40000
+// The run filter has the fuel of 15 MiB, 75 billion records of B0, and would stop
+// without a line once it is spent. To read the largest unit and to write the largest
+// trace take 5 billion of them. A step takes 20,000 to 35,000, and what takes longer
+// counts as more steps, so a limit comes first.
+let run_step_limit       := 2000000
 
 let run_depth_limit      := 31
 
@@ -60,13 +61,15 @@ let run_bucket_base      := 16488
 
 let run_binding_base     := 20584
 
-let run_resource_base    := 28776
+let run_event_base       := 28776
 
-let run_value_base       := 30824
+let run_resource_base    := 3174504
+
+let run_value_base       := 3995776
 
 let run_resolution_limit := 256
 
-let run_resolution_base  := 96360
+let run_resolution_base  := 3436648
 
 // Outcomes. A completed run has none. An invalid run broke an ownership
 // obligation that the checker should have ruled out. A missing feature
@@ -317,7 +320,7 @@ let run_leave :=
 // ends a chain, and the value that every use of the declaration shares
 // once it is made, or zero.
 let run_declaration_row :=
-  | (index : u32) : u32 -> run_declaration_base + index * 16
+  | (index : u32) : u32 -> index * 16 + run_declaration_base
 
 let run_declaration_count :=
   | (v : bytes) : u32 -> load_word v 44
@@ -394,7 +397,7 @@ let held_moving := 5
 let held_pending := 6
 
 let run_binding_row :=
-  | (index : u32) : u32 -> run_binding_base + index * 16
+  | (index : u32) : u32 -> index * 16 + run_binding_base
 
 let run_binding_count :=
   | (v : bytes) : u32 -> load_word v 16
@@ -441,7 +444,7 @@ let event_drop  := 3
 let event_log   := 4
 
 let event_row :=
-  | (index : u32) : u32 -> run_event_base + index * 12
+  | (index : u32) : u32 -> index * 12 + run_event_base
 
 let event_count :=
   | (v : bytes) : u32 -> load_word v 32
@@ -468,21 +471,6 @@ let observe :=
         store_word v 32 (index + 1)
       )
   )
-
-let run_reset :=
-  | (v : bytes) : u32 -> (
-    let _ := clear_run v 0 run_binding_base;
-    let _ := clear_run v run_resource_base run_value_base;
-    store_word v 12 run_value_base
-  )
-
-let clear_run :=
-  | (v : bytes) (i stop : u32) : u32 -> match i < stop with
-    | false -> 0
-    | true  -> (
-      let _ := store_word v i 0;
-      clear_run v (i + 4) stop
-    )
 
 // Values are 16-byte records: the kind, then three words. A nominal value
 // holds its declaration, its representation and its resource. A function
