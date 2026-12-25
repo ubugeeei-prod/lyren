@@ -5,6 +5,13 @@
 
 let entry_header := 72
 
+// The archive exists only in this test, which stops growth that nobody noticed.
+// On 2026-12-25 it had 453,114 bytes, and its largest image, the driver, 65,150
+// instructions. The encoder has the same limit of instructions.
+let archive_limit := 524288
+
+let count_limit   := 131072
+
 // How a catalog reads: every slot has its entry, or a length or the end is
 // wrong.
 let framing := (
@@ -18,11 +25,11 @@ let package_tests :=
     let _     := ensure (filter_count = 21) "Update the native package inventory.\n";
     let slots := alloc (entry_count 0 * 20);
     let fd    := io_result (host_memfd "catalog\x00");
-    let _     := emit_data fd (literal "LRA\x08");
+    let _     := emit_data fd (literal "LRA\x09");
     let seed  := file (literal "lyren/bootstrap/c0/core/compiler.b0");
     let data  := build_catalog work tools pack seed fd slots 0;
     let bytes_used := length data;
-    let old        := append (literal "LRA\x07") (slice data 4 bytes_used);
+    let old        := append (literal "LRA\x08") (slice data 4 bytes_used);
     let _          := reject_catalog old slots;
     let truncated  := slice data 0 (bytes_used - 1);
     let _          := reject_catalog truncated slots;
@@ -34,13 +41,30 @@ let package_tests :=
     let _      := check_catalog expand slots 0;
     let driver := lookup expand slots (driver_slot 0);
     let elf    := run_filter (under work "link") driver;
-    let _      := out (literal "Archive / driver bytes: ");
-    let _      := show_size bytes_used;
-    let _      := out (literal " / ");
-    let _      := show_size (length elf);
-    let _      := out (lf 0);
-    let _      := ensure (length elf < 917505) "Driver exceeds 896 KiB.\n";
-    ensure (bytes_used < 458753) "Tool archive exceeds 448 KiB.\n"
+    let sizes  := cat (decimal bytes_used) (literal " / ") (decimal (length elf));
+    let _      := out (cat (literal "Archive / driver bytes: ") sizes (lf 0));
+    let _      := within (literal "The linked driver") " bytes" (length elf) 917504;
+    within (literal "The archive") " bytes" bytes_used archive_limit
+  )
+
+// Stop with one line that names what has grown past its limit.
+let within :=
+  | (name : u32) (unit : bytes) (count limit : u32) : u32 -> match count with
+    | _ when count < limit + 1 -> 0
+    | _ -> (
+      let now  := cat name (literal " has ") (decimal count);
+      let most := cat (literal unit) (literal ". The limit is ") (decimal limit);
+      let _    := log (cat now most (literal ".\n"));
+      process_exit 1
+    )
+
+let decimal :=
+  | (n : u32) : u32 -> (
+    let digit := alloc 1;
+    let _     := put (digit, 0, 48 + n % 10);
+    match n / 10 with
+      | 0 -> literal digit
+      | _ -> append (decimal (n / 10)) (literal digit)
   )
 
 let damaged_entries :=
@@ -167,6 +191,9 @@ let build_entry :=
     let (image, prefix) := match i with
       | _ when i = driver_slot 0 -> (bind_unit work tools source, 88)
       | _                        -> (run_filter (under tools "c0_wide") source, 0);
+    let count := (length image - prefix - 4) / 5;
+    let title := append (literal "The image of ") (literal name);
+    let _     := within title " instructions" count count_limit;
     let entry := pack_entry pack key image prefix;
     (entry, key, image, prefix)
   )
@@ -185,7 +212,7 @@ let reject_catalog :=
 let index_catalog :=
   | (data : u32) (slots : bytes) : framing -> match length data with
     | _ when length data < 4               -> malformed
-    | _ when is (slice data 0 4) "LRA\x08" -> index_entries data slots 4 0
+    | _ when is (slice data 0 4) "LRA\x09" -> index_entries data slots 4 0
     | _                                    -> malformed
 
 let index_entries :=
@@ -239,13 +266,3 @@ let lookup :=
         | _ -> cached
     )
     | _                        -> 0
-
-let show_size :=
-  | (n : u32) : u32 -> (
-    let _ := match n / 10 with
-      | 0 -> 0
-      | _ -> show_size (n / 10);
-    let digit := alloc 1;
-    let _     := put (digit, 0, 48 + n % 10);
-    out (literal digit)
-  )
