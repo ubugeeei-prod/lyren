@@ -1,16 +1,13 @@
-# Plan for transport, composition and higher sums
+# Plan for composition, higher sums and univalence
 
-The [checker](README.md) has dimensions and
-[paths by points](paths.md#points-of-a-path), which were step 1 of this plan. This
-page says which rules come next, in which order and what the kernel has to check.
+The [checker](README.md) has dimensions,
+[paths by points](paths.md#points-of-a-path) and [transport](paths.md#transport), which
+were steps 1 and 2 of this plan. This page says which rules come next, in which order
+and what the kernel has to check.
 Each step moves its part into [chapter 12](../../.x/spec/12-kernel.md#cubical-core)
 and [paths.md](paths.md). The rules are those of
 [CCHM](https://arxiv.org/abs/1611.02108v1) and of
 [Coquand et al.](https://arxiv.org/abs/1802.01170v2)
-
-Today `elim` cannot use such a path. `fun_ext h` proves that two functions are equal,
-but an induction along it stays, because nothing moves a value along a line of types
-yet.
 
 ## De Morgan, not cartesian
 
@@ -31,8 +28,8 @@ yet.
 
 `x = y` stays the only path type. Its elements are those of the identity types in
 section 9.1 of CCHM: a path together with a face where it is known to be constant.
-`refl` is the constant path, so its face is true. The face of `| i -> t` is false. Its
-record has a field for another face, which the kernel wants to be false until step 2.
+`refl` is the constant path, so its face is true. The face of a clause `| i -> t` that
+a program writes is false.
 
 - No program writes a face. It grows only when `elim` moves a path, and where it
   becomes true the path is `refl`. That can happen in a substitution, which knows no
@@ -40,7 +37,7 @@ record has a field for another face, which the kernel wants to be false until st
 - [Chapter 27](../../.x/spec/27-transport.md) wants the identity at a constant path.
   That is `refl` here, and `| i -> x`
   [does not convert to it](../../.x/spec/12-kernel.md#paths-by-points). `elim` alone
-  proves that both are equal, once step 2 is in.
+  [proves that both are equal](../examples/dependent/constant.lyr).
 
 ## Transport and composition
 
@@ -52,18 +49,10 @@ line of types is a term made of both, as in their lemma 5.
 - `comp a [f -> u] x` closes a box in one type a. The base x agrees with the
   side u at 0 on the face f, and there the result is u at 1.
 
-This choice keeps step 2 small. The induction of CCHM is one transport with the
-face of the proof, and systems wait for step 3. For a proof h with the points
-`w i` and the face f:
-
-```text
-elim p d h = tr (| i -> p (w i) (h' i)) f d
-h' i       = | j -> w (i ∧ j), constant on f ∨ (i = 0)
-```
-
-Chapter 12 names the equations of CCHM, which has one operation. Step 2 changes
-that sentence. The table shows what each former of today gets. `back i` is y moved
-from `b 1` to `b i`, and `on i` is `x.0` moved from `b 0` to `b i`.
+The induction of CCHM is one transport with the face of the proof. The checker has
+that, and it needed no system. The table shows what each former of today gets. `back i`
+is y moved from `b 1` to `b i`, and `on i` is `x.0` moved from `b 0` to `b i`. The rules
+for `tr` are in, but for the row of paths.
 
 | Type | `tr` of x with the face f | `comp` of x with sides u |
 | --- | --- | --- |
@@ -85,8 +74,7 @@ programs keep their results.
 
 | Library | Use |
 | --- | --- |
-| `true_face`, `atom`, `meet`, `either`, `reversed`, `replaced` and `same` of `faces` | Dimension terms, which the checker has |
-| `dimension_face`, `both`, `replaced_face` and `uncovered` of `faces` | The faces of paths and transports |
+| `both` and `uncovered` of `faces` | The faces of a system. The checker has the rest of that file |
 | `independent` of `systems` | A face must not mention the dimension that its record binds |
 | `side`, `extent_of`, `side_on`, `next_overlap`, `open_box` and `composed` of `systems` | Step 3, as they are. A value is the record of a term |
 
@@ -100,7 +88,7 @@ each row.
 
 | Record | Premises | Type |
 | --- | --- | --- |
-| `\| i -> t` with the face f | `t : a i`. f does not mention i. On each cell of f, t and a do not depend on i | `path {a} (t 0) (t 1)` |
+| `\| i -> t` with the face f | `t : a i`. f does not mention i. On each cell of f, t converts to t at 0, so its type does not change either | `path {a} (t 0) (t 1)` |
 | `tr a f x` | `a i` is a type and `x : a 0`. f does not mention i. On each cell of f, `a i` converts to `a 0` | `a 1` |
 | `comp a [f -> u] x` | `x : a`. No face mentions i. On each cell of f, `u : a` and u at 0 converts to x. Two sides agree where they meet | a |
 
@@ -113,21 +101,20 @@ each row.
 - **Shared code.** Reductions and conversion stay in `substitution.lyr`, which
   the kernel shares with the checker.
 
-The three files of the kernel have 1,217 lines now. They use about 540 lines of the
-checker's others for substitution, conversion, records, levels and long numerals, and
-the 194 of `faces.lyr`. [The trusted base](trusted.md) says what a fault there proves. Step 1 added 123 lines to the kernel and 53 to the shared
-ones, where this plan said 110 and 90. For the others it is an estimate:
+The kernel has 820 lines of its own and shares 1,330 with the checker.
+[The trusted base](trusted.md) says what a fault there proves. Step 2 added 60 lines to
+the kernel and 145 to the shared ones, where this plan said 40 and 130. For the others
+it is an estimate:
 
 | Step | Library that becomes trusted | Kernel | Shared lines |
 | --- | --- | --- | --- |
-| 2 | | 40 | 130 |
 | 3 | `systems.lyr`, 80 lines | 140 | 120 |
 | 4 | | 40 | 30 |
+| 5 | | 100 | 200 |
 
-Step 5 starts only if the kernel then has at most 1,400 lines. This estimate gives
-1,437, so something has to become simpler first. Glue adds equivalences, a face for
-all i and the six-part composition of section 6.2, about 300 lines. Univalence is
-then a program and not a rule.
+Glue adds equivalences, a face for all i and the six-part composition of section 6.2.
+It gets files of its own, so that a reader can see which laws depend on it. Univalence
+is then a program and not a rule.
 
 No proof of normalization covers this exact calculus. The limits on depth and
 records (E39) stop a conversion that does not end.
@@ -202,7 +189,6 @@ h            : ... -> path {| j -> path {| i -> p (flat j i)} k l} m n
 
 | Step | Accepted | Rejected |
 | --- | --- | --- |
-| 2. Transport | `elim` along `fun_ext` computes a number. The example is the proof of `(\| i -> x) = refl` | `refl` for a transport along a variable |
 | 3. Composition, circle | `loop` after `loop`, a map that turns the circle | A missing `loop`, a loop with another base, two sides that disagree |
 | 4. Truncation, quotient | Maps into a type whose elements are all equal | A map that tells two related elements apart |
 | 5. Glue | `not` as a path from `bool` to `bool` that takes `true` to `false` | A path from a map that is no equivalence |

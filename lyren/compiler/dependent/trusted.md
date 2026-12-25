@@ -25,8 +25,9 @@ That the records say what the source says is the word of the elaborator alone.
 ## Code that both halves use
 
 One fault here deceives both halves at once, so this is where a mistake costs most. It
-is about 1,180 of the 1,940 lines that the kernel runs, without comments and blank lines.
-Normal forms of numbers and the orders of proofs have 230 of them.
+is about 1,330 of the 2,150 lines that the kernel runs, without comments and blank lines.
+Normal forms of numbers and the orders of proofs have 230 of them, and
+[transport.lyr](transport.lyr) has 95.
 For each row a copy of the checker got the fault, and accepted the statement.
 
 | Part | A fault | Both halves accept |
@@ -46,6 +47,7 @@ For each row a copy of the checker got the fault, and accepted the statement.
 | | `area` forgets one half of its right side | `2 * a * b ≤ b * b` from `a ≤ b` |
 | | `refuted` lets every order pass | A value of any type from `n ≤ 0` |
 | | Two proofs always agree | `p 2 refl` from `p 1 refl` |
+| [Transport](paths.md#transport), transport.lyr | `moved` takes every line for a constant one | A path from a type to itself changes no value |
 | Projections, substitution.lyr | `project` takes the other component | `(1, 2).0 = 2` |
 | Induction, [kernel_sums.lyr](kernel_sums.lyr) | A method gets its own claim | Any claim about the elements of a sum |
 | Positivity, kernel_sums.lyr | `misplaced` skips the inputs of functions | A sum of functions on itself, so a term without a value |
@@ -63,7 +65,7 @@ conformance case already notice the fault.
 
 ## Code of the kernel alone
 
-The other 760 lines, in kernel.lyr, [kernel_paths.lyr](kernel_paths.lyr),
+The other 820 lines, in kernel.lyr, [kernel_paths.lyr](kernel_paths.lyr),
 kernel_sums.lyr and arithmetic.lyr. The elaborator has the same rules in code of its own. So a fault here
 lets damaged records pass, but no source.
 

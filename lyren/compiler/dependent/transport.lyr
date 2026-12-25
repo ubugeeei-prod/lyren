@@ -1,0 +1,140 @@
+// Transport (spec 12), which the checker and its kernel share like substitution.lyr.
+// The line | i -> a (64, without a face) gives a type at each dimension. A transport
+// moves x from a at 0 to a at 1. Where its face f holds, the line must not change, and
+// there the result is x. It computes by the type a. On an unknown type it stays (76).
+//
+// This is the operation of section 3.4 of Coquand et al., Higher Inductive Types.
+let env.package.dependent.arena
+let env.package.dependent.arena.(first, node, second, tag_of, third)
+let env.package.dependent.faces
+let env.package.dependent.faces.(atom, either, true_face)
+let env.package.dependent.kernel_paths.(motive_at)
+let env.package.dependent.kernel_sums.(arguments, head_of, indices, renewed)
+let env.package.dependent.kernel_sums.(type_at, with_last)
+let env.package.dependent.substitution.(apply, instance, subst)
+let env.package.dependent.terms.(fresh, primitive_type)
+
+// Path induction along | i -> t. The method moves over the motive at each point t with
+// the path from the start to it, which is | j -> t at i && j. That path is refl
+// where i is 0, so the method has the type at the start, and all of the path where i
+// is 1.
+let {super} moved_method :=
+  | (b : bytes) (motive method path : u32) : u32 -> (
+    let i     := renewed b (first b path);
+    let j     := fresh b;
+    let place := atom b i 1;
+    let until := instance b path (faces.meet b place (atom b j 1));
+    let still := either b (second b path) (atom b i 0);
+    let start := node b 64 0 j still until;
+    let goal  := motive_at b motive (instance b path place) start;
+    moved b (line_of b i goal) (second b path) method
+  )
+
+let {super} moved :=
+  | (b : bytes) (line f x : u32) : u32 -> (
+    let depth := arena.enter b;
+    let value := match true with
+      | _ when arena.failed b       -> 0
+      | _ when faces.everywhere b f -> x
+      | _                           -> moved_at b line f x (third b line);
+    let result := match value with
+      | 0 -> node b 76 0 line f x
+      | _ -> value;
+    arena.leave b result
+  )
+
+// The result by the type of the line, or zero if the transport stays. A pair stays
+// unless its components are known, since a pair type has no eta. So does an element of
+// a sum with parameters unless its constructor is known, and one of a family with
+// indices, where an input that moves can change the index.
+let moved_at :=
+  | (b : bytes) (line f x ty : u32) : u32 -> match tag_of b ty with
+    | 3  -> x
+    | 11 -> moved_function b line f x
+    | 46 -> match tag_of b x with
+      | 47 -> moved_pair b line f x
+      | _  -> 0
+    | _ when primitive_type (tag_of b ty) -> x
+    | _ when tag_of b (head_of b ty) = 49 -> match arguments b ty with
+      | 0 -> x
+      | _ when 0 < indices b ty            -> 0
+      | _ when tag_of b (head_of b x) = 50 -> moved_element b line f x
+      | _                                  -> 0
+    | _                                   -> 0
+
+// A function takes its input y from the end of the line back to the start. Its result
+// moves over the places of y on the way.
+let moved_function :=
+  | (b : bytes) (line f x : u32) : u32 -> (
+    let y      := renewed b (first b (third b line));
+    let domain := inputs b line;
+    let start  := on_the_way b domain f y 0 1;
+    let value  := moved b (behind b line f y 1) f (apply b x start);
+    node b 12 0 y (instance b domain (true_face b)) value
+  )
+
+// The second component of a pair moves over the places of the first one on the way.
+let moved_pair :=
+  | (b : bytes) (line f x : u32) : u32 -> (
+    let start := first b x;
+    let head  := moved b (inputs b line) f start;
+    let rest  := moved b (behind b line f start 0) f (second b x);
+    node b 47 0 head rest (instance b line (true_face b))
+  )
+
+// A constructor moves input by input like a pair, at its type for the parameters of
+// the line.
+let moved_element :=
+  | (b : bytes) (line f x : u32) : u32 -> (
+    let count := arguments b x - arguments b (third b line);
+    let (value, _) := moved_inputs b line f x count;
+    value
+  )
+
+// The constructor at its first n inputs, moved, and the line of the types of the rest.
+let moved_inputs :=
+  | (b : bytes) (line f term n : u32) : (u32, u32) -> match n with
+    | 0 -> (
+      let sum   := third b line;
+      let item  := head_of b term;
+      let end   := instance b line (true_face b);
+      let types := line_of b (first b line) (type_at b (second b item) sum);
+      (with_last b item end (arguments b sum), types)
+    )
+    | _ -> (
+      let (value, types) := moved_inputs b line f (first b term) (n - 1);
+      let x := second b term;
+      let y := moved b (inputs b types) f x;
+      (apply b value y, behind b types f x 0)
+    )
+
+let line_of :=
+  | (b : bytes) (i ty : u32) : u32 -> node b 64 0 i 0 ty
+
+// The line of the domains, for a line of function or pair types.
+let inputs :=
+  | (b : bytes) (line : u32) : u32 -> line_of b (first b line) (second b (third b line))
+
+// The line of what stands behind the input x, which moves from the given end.
+let behind :=
+  | (b : bytes) (line f x end : u32) : u32 -> (
+    let i     := first b line;
+    let ty    := third b line;
+    let place := renewed b i;
+    let value := on_the_way b (inputs b line) f x (atom b place 1) end;
+    let env   := node b 25 0 i place (node b 25 0 (first b ty) value 0);
+    line_of b place (subst b env (third b ty))
+  )
+
+// The place at r of x, which moves along a line from the given end. That is a
+// transport too, over the part of the line from there to r. Where r is that end, the
+// part is constant.
+let on_the_way :=
+  | (b : bytes) (line f x r end : u32) : u32 -> (
+    let j    := fresh b;
+    let part := match end with
+      | 0 -> faces.meet b r (atom b j 1)
+      | _ -> either b r (atom b j 0);
+    let still := either b f (faces.dimension_face b r end);
+    moved b (line_of b j (instance b line part)) still x
+  )
