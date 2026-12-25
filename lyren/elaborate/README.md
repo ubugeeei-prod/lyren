@@ -81,8 +81,8 @@ files. The second starts with the first six of them.
 24. [division.lyr](division.lyr) checks `div`, `mod`, `quot` and `rem`.
 25. [conversions.lyr](conversions.lyr) converts between integer types and
     finds in the guards around a conversion that the value fits.
-26. [arrays.lyr](arrays.lyr) checks the type of an array, its literal and the
-    element `xs[i]`.
+26. [arrays.lyr](arrays.lyr) checks the type of an array, its literal, the
+    element `xs[i]` and `stack.array t n`.
 27. [slices.lyr](slices.lyr) checks the type of a slice and the range `xs[a..b]`.
 28. [guards.lyr](guards.lyr) checks match arms, their patterns and guards.
 29. [forms.lyr](forms.lyr) reads the type that a tree denotes.
@@ -141,8 +141,8 @@ Trim each unit with
 [bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 655,359 bytes and 163,838 tokens. Trimmed, the checker takes
-331,600 bytes and 84,300 tokens, the settling filter 104,800 bytes
-and 28,100 tokens, and the parse filter 118,700 bytes and 32,400 tokens.
+333,200 bytes and 84,600 tokens, the settling filter 105,200 bytes
+and 28,200 tokens, and the parse filter 118,700 bytes and 32,400 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
