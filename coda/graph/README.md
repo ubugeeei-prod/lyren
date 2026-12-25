@@ -364,8 +364,9 @@ then the passes in their order. With `report` it prints what they did. With
 | Pass | What it does | Rows of the [plan](../optimizations/values.md) |
 | --- | --- | --- |
 | `fold` | Computes operations on literals. Replaces one that always gives an input or the same number, such as `x * 1` or `x - x`. A switch on a literal becomes a jump. Finds tests with a [shorter form](#shorter-tests) | S1, S2 |
-| `dead` | Leaves out instructions and inputs of blocks that nothing needs | S5 |
+| `dead` | Leaves out instructions, dead calls to proven pure and total functions, and inputs of blocks that nothing needs | S5, I6 |
 | `share` | Uses an earlier value again if it has the same operation and operands and its block dominates this one. The order of the operands of `add` and the like does not matter. It compares at most three unequal pairs for each value of the function, so an equal value may stay in a function where many have one hash | S4 |
+| `pure` | Uses the results of an earlier call to the same proven pure and total function with equal operands when its block dominates this one | S4, I6 |
 | `ranges` | Finds the least and the greatest number that a value can have, and decides operations, checks and switches by them | S7, S12, C4, K1 |
 | `inputs` | Drops an input of a block if every edge gives it the same value or literal. An edge around a loop can also give it back to itself | C3 |
 | `line` | Makes a switch with equal edges a jump. Joins a block to the only jump that leads to it. Leaves out an empty block that only jumps on | C1 |
@@ -387,9 +388,13 @@ that.
   may trap. `x / x` is not 1.
 - A repeated division can share the earlier result. It only comes after the
   earlier one if that did not trap.
-- A call stays also when nobody reads its results. It may trap or never come
-  back, and no pass knows yet which functions do neither. `halt` only knows some that
-  never come back.
+- A call stays when nobody reads its results unless [summary.lyr](summary.lyr)
+  proves that its callee has no action, cannot trap and always terminates
+  (no reachable CFG cycle and no call-graph cycle via `call` or `tail`). `halt`
+  also knows some that never come back.
+- Two dominated calls to the same proven pure and total function with equal
+  operands can be shared by `pure`, including across actions and for calls
+  with several results.
 - An [action](#actions) stays, and so does the order of the actions. Only a check that
   never fails goes. A load that nobody reads may trap. Two equal loads can have a store
   between them.
@@ -610,7 +615,8 @@ and imports others by name. The four that end in `_main` are the programs. The
 | [shorter.lyr](shorter.lyr) | Tests that need fewer instructions |
 | [pen.lyr](pen.lyr) | The space for new code |
 | [rewrite.lyr](rewrite.lyr) | The function written again with that |
-| [fold.lyr](fold.lyr), [ranges.lyr](ranges.lyr), [dead.lyr](dead.lyr), [share.lyr](share.lyr), [inputs.lyr](inputs.lyr), [line.lyr](line.lyr), [charges.lyr](charges.lyr) | The passes on one function |
+| [fold.lyr](fold.lyr), [ranges.lyr](ranges.lyr), [dead.lyr](dead.lyr), [share.lyr](share.lyr), [pure.lyr](pure.lyr), [inputs.lyr](inputs.lyr), [line.lyr](line.lyr), [charges.lyr](charges.lyr) | The passes on one function |
+| [summary.lyr](summary.lyr) | Whole-module function summaries: actions, traps and divergence |
 | [inline.lyr](inline.lyr), [embed.lyr](embed.lyr), [given.lyr](given.lyr), [loop.lyr](loop.lyr), [halt.lyr](halt.lyr), [uncalled.lyr](uncalled.lyr) | The passes on calls |
 | [print.lyr](print.lyr) | Cells as the text of a module |
 | [passes.lyr](passes.lyr) | The words of the passes |

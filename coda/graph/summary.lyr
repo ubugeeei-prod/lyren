@@ -1,0 +1,438 @@
+// Sound, conservative per-function summaries across a Wire v1 module.
+// Each function gets three independent properties, propagated to a fixed point
+// over the call graph:
+// - has_action: runs any acting or charging instruction, or calls a function
+//   that does.
+// - may_trap: executes trap, a division or remainder whose divisor is not a
+//   known nonzero literal, a trapping action (load8, load32, store8, store32,
+//   check, enter), or calls a function that may trap.
+// - may_diverge: has any reachable cycle in its block CFG (reducible or
+//   irreducible), participates in any call-graph cycle via call or tail, or
+//   calls a function that may diverge.
+// A function is pure and total iff none of the three properties holds.
+let env.package.graph.places
+
+let env.package.graph.cells
+
+let env.package.graph.words
+
+let env.package.graph.names
+
+let env.package.graph.code
+
+let env.package.graph.flow
+
+// Four bytes per function: has_action, may_trap, may_diverge, and a zero pad.
+// This table stays intact at places.extent while a pass rewrites functions.
+let rows := places.extent
+
+let row :=
+  | (f : u32) : u32 -> rows + 4 * f
+
+// Scratch tables used only during compute, fitting well inside ranges.extent.
+// Two bytes per function: stamp (f + 1) to deduplicate callees per caller.
+let seen := rows + 4 * places.name_room
+
+// Two bytes per function: 1-based head edge index in forward and reverse graphs.
+let fwd_head := seen + 2 * places.name_room
+
+let rev_head := fwd_head + 2 * places.name_room
+
+// Next 1-based edge index. Up to edge_room unique call edges across the module.
+let edge_count := rev_head + 2 * places.name_room
+
+let edge_room  := 32768
+
+// Four bytes per edge (1-based): neighbor (2 bytes) and next edge (2 bytes).
+let fwd_edges := edge_count + 4
+
+let rev_edges := fwd_edges + 4 * (edge_room + 1)
+
+// One byte per block (during CFG DFS) or per function (during call-graph DFS):
+// 0 = unvisited, 1 = on stack (gray), 2 = finished (black).
+let color := rev_edges + 4 * (edge_room + 1)
+
+// Eight bytes per DFS stack frame:
+// - Block CFG DFS: block (2), edges left (2), edge byte offset (4).
+// - Call-graph DFS: function (2), next forward edge index (2), pad (4).
+let stack := color + places.name_room
+
+// One byte per value in the current function: 1 iff defined as a nonzero literal.
+let nonzero := stack + 8 * places.name_room
+
+// Worklist for linear-time fixed-point propagation over reverse call edges.
+let in_queue := nonzero + places.value_room
+
+let queue    := in_queue + places.name_room
+
+let {public} has_action :=
+  | (b : bytes) (f : u32) : bool -> get (b, row f) = 1
+
+let {public} may_trap :=
+  | (b : bytes) (f : u32) : bool -> get (b, row f + 1) = 1
+
+let {public} may_diverge :=
+  | (b : bytes) (f : u32) : bool -> get (b, row f + 2) = 1
+
+let {public} is_pure_total :=
+  | (b : bytes) (f : u32) : bool -> cells.load4 b (row f) = 0
+
+let mark_action :=
+  | (b : bytes) (f : u32) : u32 -> put (b, row f, 1)
+
+let mark_trap :=
+  | (b : bytes) (f : u32) : u32 -> put (b, row f + 1, 1)
+
+let mark_diverge :=
+  | (b : bytes) (f : u32) : u32 -> put (b, row f + 2, 1)
+
+let mark_all :=
+  | (b : bytes) (f : u32) : u32 -> (
+    let _ := mark_action b f;
+    let _ := mark_trap   b f;
+    mark_diverge b f
+  )
+
+let even :=
+  | (n : u32) : u32 -> n + n % 2
+
+// Compute summaries for all functions standing between at and stop.
+let {public} compute :=
+  | (b : bytes) (at stop : u32) : u32 -> (
+    let count := names.count b;
+    let _     := cells.clear b rows (row count);
+    let _     := cells.clear b seen     (seen     + 2 * count);
+    let _     := cells.clear b fwd_head (fwd_head + 2 * count);
+    let _     := cells.clear b rev_head (rev_head + 2 * count);
+    let _     := cells.store4 b edge_count 1;
+    let _     := scan_functions b at stop;
+    let _     := find_call_cycles b count;
+    propagate b count
+  )
+
+let scan_functions :=
+  | (b : bytes) (at stop : u32) : u32 -> match at with
+    | _ when at = stop -> 0
+    | _ -> (
+      let f     := cells.load b at;
+      let count := code.blocks b at |> cells.load b;
+      let next  := flow.survey b at;
+      let _     := scan_function b f count;
+      scan_functions b next stop
+    )
+
+// Run 3-color DFS from block 0 to mark reachable blocks and detect any CFG cycle,
+// then scan reachable blocks in text order for actions, traps and calls.
+let scan_function :=
+  | (b : bytes) (f count : u32) : u32 -> (
+    let _ := cells.clear b color (color + even count);
+    let _ := push_block b 0 0 |> walk_blocks b f;
+    scan_blocks b f 0 count 0
+  )
+
+let push_block :=
+  | (b : bytes) (depth n : u32) : u32 -> (
+    let frame := stack + 8 * depth;
+    let (edge, left) := flow.ending b n |> code.first_edge b;
+    let _ := put (b, color + n, 1);
+    let _ := cells.store b frame n;
+    let _ := cells.store  b (frame + 2) left;
+    let _ := cells.store4 b (frame + 4) edge;
+    depth + 1
+  )
+
+let walk_blocks :=
+  | (b : bytes) (f depth : u32) : u32 -> match depth with
+    | 0 -> 0
+    | _ -> (
+      let frame := stack + 8 * (depth - 1);
+      let n     := cells.load b frame;
+      let left  := cells.load b (frame + 2);
+      match left with
+        | 0 -> (
+          let _ := put (b, color + n, 2);
+          walk_blocks b f (depth - 1)
+        )
+        | _ -> (
+          let edge := cells.load4 b (frame + 4);
+          let to   := cells.load b edge;
+          let (following, rest) := code.next_edge b edge left;
+          let _ := cells.store  b (frame + 2) rest;
+          let _ := cells.store4 b (frame + 4) following;
+          match get (b, color + to) with
+            | 0 -> push_block b depth to |> walk_blocks b f
+            | 1 -> (
+              let _ := mark_diverge b f;
+              walk_blocks b f depth
+            )
+            | _ -> walk_blocks b f depth
+        )
+    )
+
+let scan_blocks :=
+  | (b : bytes) (f n count v : u32) : u32 -> match n with
+    | _ when n = count -> 0
+    | _ -> (
+      let list  := flow.start b n;
+      let first := v + cells.load b list;
+      let body  := code.after_list b list;
+      let last  := flow.ending b n;
+      let next  := match get (b, color + n) with
+        | 0 -> skip_body b body last first
+        | _ -> (
+          let _    := clear_nonzero b v first;
+          let done := scan_body b f body last first;
+          let _    := scan_ending b f last;
+          done
+        );
+      scan_blocks b f (n + 1) count next
+    )
+
+let skip_body :=
+  | (b : bytes) (at last v : u32) : u32 -> match at with
+    | _ when at = last -> v
+    | _                -> skip_body b (code.after b at) last (v + code.defined b at)
+
+let clear_nonzero :=
+  | (b : bytes) (v stop : u32) : u32 -> match v with
+    | _ when v = stop -> 0
+    | _ -> (
+      let _ := put (b, nonzero + v, 0);
+      clear_nonzero b (v + 1) stop
+    )
+
+let scan_body :=
+  | (b : bytes) (f at last v : u32) : u32 -> match at with
+    | _ when at = last -> v
+    | _ -> (
+      let op  := code.operation b at;
+      let def := code.defined   b at;
+      let _   := match code.form b at with
+        | words.literal  -> put (b, nonzero + v, is_nonzero_literal b at)
+        | words.pair     -> (
+          let _ := put (b, nonzero + v, 0);
+          check_pair b f op at
+        )
+        | words.single   -> put (b, nonzero + v, 0)
+        | words.calling  -> (
+          let _ := clear_nonzero b v (v + def);
+          cells.load b (at + 2) |> record_call b f
+        )
+        | words.acting   -> (
+          let _ := clear_nonzero b v (v + def);
+          let _ := mark_action b f;
+          check_action b f op
+        )
+        | words.charging -> (
+          let _ := mark_action b f;
+          check_charge b f op
+        )
+        | words.formless -> mark_all b f;
+      scan_body b f (code.after b at) last (v + def)
+    )
+
+let is_nonzero_literal :=
+  | (b : bytes) (at : u32) : u32 -> match cells.load4 b (at + 2) with
+    | 0 -> match code.type b at with
+      | 0 -> 0
+      | _ -> match cells.load4 b (at + 6) with
+        | 0 -> 0
+        | _ -> 1
+    | _ -> 1
+
+// Division and remainder (opcodes 4..7) trap unless the divisor is a known nonzero
+// literal constant.
+let check_pair :=
+  | (b : bytes) (f op at : u32) : u32 -> match op - 4 < 4 with
+    | false -> 0
+    | true  -> match get (b, nonzero + cells.load b (at + 4)) with
+      | 0 -> mark_trap b f
+      | _ -> 0
+
+let check_action :=
+  | (b : bytes) (f op : u32) : u32 -> match words.action_of op with
+    | words.load8     -> mark_trap b f
+    | words.load32    -> mark_trap b f
+    | words.check     -> mark_trap b f
+    | words.store8    -> mark_trap b f
+    | words.store32   -> mark_trap b f
+    | words.input     -> 0
+    | words.room_left -> 0
+    | words.output    -> 0
+
+let check_charge :=
+  | (b : bytes) (f op : u32) : u32 -> match words.charge_of op with
+    | words.enter -> mark_trap b f
+    | words.spend -> 0
+    | words.leave -> 0
+
+let scan_ending :=
+  | (b : bytes) (f at : u32) : u32 -> match code.finish b at with
+    | words.trap    -> mark_trap b f
+    | words.tail    -> cells.load b (at + 2) |> record_call b f
+    | words.endless -> mark_diverge b f
+    | words.return  -> 0
+    | words.jump    -> 0
+    | words.switch  -> 0
+
+// Record a deduplicated call edge f -> g. Direct self-recursion marks may_diverge
+// immediately. If the edge pool fills, f is conservatively marked with all flags.
+let record_call :=
+  | (b : bytes) (f g : u32) : u32 -> match g with
+    | _ when g = f -> mark_diverge b f
+    | _ when cells.load b (seen + 2 * g) = f + 1 -> 0
+    | _ -> (
+      let _ := cells.store b (seen + 2 * g) (f + 1);
+      let e := cells.load4 b edge_count;
+      match e with
+        | _ when edge_room < e -> mark_all b f
+        | _ -> (
+          let _ := cells.store b (fwd_edges + 4 * e) g;
+          let _ := cells.load b (fwd_head + 2 * f)
+            |> cells.store b (fwd_edges + 4 * e + 2);
+          let _ := cells.store b (fwd_head  + 2 * f) e;
+          let _ := cells.store b (rev_edges + 4 * e) f;
+          let _ := cells.load b (rev_head + 2 * g)
+            |> cells.store b (rev_edges + 4 * e + 2);
+          let _ := cells.store b (rev_head + 2 * g) e;
+          cells.store4 b edge_count (e + 1)
+        )
+    )
+
+// 3-color DFS over the module call graph. Any edge to a gray function closes a
+// mutual-recursion cycle; propagating may_diverge back up the DFS tree marks every
+// function that participates in or reaches a call-graph cycle.
+let find_call_cycles :=
+  | (b : bytes) (count : u32) : u32 -> (
+    let _ := cells.clear b color (color + even count);
+    call_roots b 0 count
+  )
+
+let call_roots :=
+  | (b : bytes) (f count : u32) : u32 -> match f with
+    | _ when f = count -> 0
+    | _ -> (
+      let _ := match get (b, color + f) with
+        | 0 -> push_func b 0 f |> walk_calls b
+        | _ -> 0;
+      call_roots b (f + 1) count
+    )
+
+let push_func :=
+  | (b : bytes) (depth f : u32) : u32 -> (
+    let frame := stack + 8 * depth;
+    let _     := put (b, color + f, 1);
+    let _     := cells.store b frame f;
+    let _     := cells.load b (fwd_head + 2 * f) |> cells.store b (frame + 2);
+    depth + 1
+  )
+
+let inherit_diverge :=
+  | (b : bytes) (caller callee : u32) : u32 -> match may_diverge b callee with
+    | true  -> mark_diverge b caller
+    | false -> 0
+
+let finish_func :=
+  | (b : bytes) (depth f : u32) : u32 -> (
+    let _ := put (b, color + f, 2);
+    let _ := match depth with
+      | 1 -> 0
+      | _ -> inherit_diverge b (cells.load b (stack + 8 * (depth - 2))) f;
+    walk_calls b (depth - 1)
+  )
+
+let walk_calls :=
+  | (b : bytes) (depth : u32) : u32 -> match depth with
+    | 0 -> 0
+    | _ -> (
+      let frame := stack + 8 * (depth - 1);
+      let f     := cells.load b frame;
+      let e     := cells.load b (frame + 2);
+      match e with
+        | 0 -> finish_func b depth f
+        | _ -> (
+          let g    := cells.load b (fwd_edges + 4 * e);
+          let next := cells.load b (fwd_edges + 4 * e + 2);
+          let _    := cells.store b (frame + 2) next;
+          match get (b, color + g) with
+            | 0 -> push_func b depth g |> walk_calls b
+            | 1 -> (
+              let _ := mark_diverge b f;
+              walk_calls b depth
+            )
+            | _ -> (
+              let _ := inherit_diverge b f g;
+              walk_calls b depth
+            )
+        )
+    )
+
+// Fixed-point propagation of has_action, may_trap and may_diverge from callees
+// to callers over reverse call edges. Each function's 3-bit flag set can grow
+// at most three times, so total work is linear in the call graph.
+let propagate :=
+  | (b : bytes) (count : u32) : u32 -> (
+    let _   := cells.clear b in_queue (in_queue + even count);
+    let top := seed_queue b 0 count 0;
+    drain b top
+  )
+
+let seed_queue :=
+  | (b : bytes) (f count top : u32) : u32 -> match f with
+    | _ when f = count         -> top
+    | _ when is_pure_total b f -> seed_queue b (f + 1) count top
+    | _ -> (
+      let _ := put (b, in_queue + f, 1);
+      let _ := cells.store b (queue + 2 * top) f;
+      seed_queue b (f + 1) count (top + 1)
+    )
+
+let drain :=
+  | (b : bytes) (top : u32) : u32 -> match top with
+    | 0 -> 0
+    | _ -> (
+      let g := cells.load b (queue + 2 * (top - 1));
+      let _ := put (b, in_queue + g, 0);
+      cells.load b (rev_head + 2 * g) |> spread_flags b g (top - 1) |> drain b
+    )
+
+let spread_flags :=
+  | (b : bytes) (g top e : u32) : u32 -> match e with
+    | 0 -> top
+    | _ -> (
+      let f    := cells.load b (rev_edges + 4 * e);
+      let next := cells.load b (rev_edges + 4 * e + 2);
+      let more := match merge_flags b f g with
+        | true  -> enqueue b f top
+        | false -> top;
+      spread_flags b g more next
+    )
+
+let merge_flags :=
+  | (b : bytes) (f g : u32) : bool -> (
+    let c0 := copy_flag b (row f) (row g);
+    let c1 := copy_flag b (row f + 1) (row g + 1);
+    let c2 := copy_flag b (row f + 2) (row g + 2);
+    match c0 + c1 + c2 with
+      | 0 -> false
+      | _ -> true
+  )
+
+let copy_flag :=
+  | (b : bytes) (dst src : u32) : u32 -> match get (b, src) with
+    | 0 -> 0
+    | _ -> match get (b, dst) with
+      | 0 -> (
+        let _ := put (b, dst, 1);
+        1
+      )
+      | _ -> 0
+
+let enqueue :=
+  | (b : bytes) (f top : u32) : u32 -> match get (b, in_queue + f) with
+    | 0 -> (
+      let _ := put (b, in_queue + f, 1);
+      let _ := cells.store b (queue + 2 * top) f;
+      top + 1
+    )
+    | _ -> top

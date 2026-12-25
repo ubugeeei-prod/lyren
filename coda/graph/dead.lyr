@@ -1,6 +1,7 @@
-// Leave out what nobody needs: instructions that only compute a value, and
-// inputs of blocks. An instruction that may trap stays, and so does a call,
-// since it may trap or never come back.
+// Leave out what nobody needs: instructions that only compute a value, calls
+// to proven pure and total functions whose results are unused, and inputs of
+// blocks. An instruction that may trap stays, and so does any call that may
+// act, trap or diverge.
 let env.package.graph.places
 
 let env.package.graph.cells
@@ -13,14 +14,17 @@ let env.package.graph.flow
 
 let env.package.graph.stand
 
-// Return how many values go.
+let env.package.graph.summary
+
+// Return how many values and dead pure calls go.
 let {public} function :=
   | (b : bytes) (reached count : u32) : u32 -> (
     let _       := forget b 0 count;
     let waiting := roots b reached 0 0;
     let _       := spread b waiting;
     let _       := settle b reached;
-    unused b 0 count 0
+    let dropped := drop_calls b reached 0 0;
+    unused b 0 count dropped
   )
 
 let forget :=
@@ -79,7 +83,9 @@ let effects :=
             need_all b (at + 2) (at + 6) waiting
           )
           | _                    -> waiting
-        | words.calling  -> need_list b (at + 4) waiting
+        | words.calling  -> match cells.load b (at + 2) |> summary.is_pure_total b with
+          | true  -> waiting
+          | false -> need_list b (at + 4) waiting
         | words.acting   -> (
           let _ := keep b v (code.defined b at);
           need_all b (at + 2) (code.after b at) waiting
@@ -132,7 +138,8 @@ let spread :=
             need_all b (at + 2) (at + 6) (waiting - 1) |> spread b
           | words.single   ->
             need_all b (at + 2) (at + 4) (waiting - 1) |> spread b
-          | words.calling  -> spread b (waiting - 1)
+          | words.calling  ->
+            need_list b (at + 4) (waiting - 1) |> spread b
           | words.acting   -> spread b (waiting - 1)
           | words.charging -> spread b (waiting - 1)
           | words.formless -> spread b (waiting - 1)
@@ -176,8 +183,54 @@ let inputs :=
       inputs b (at + 2) last (v + 1) more
     )
 
-// Count the values that go: neither the results of calls nor the inputs of
-// the function.
+// Drop pure, total calls whose results are all dead. Return how many calls go.
+let drop_calls :=
+  | (b : bytes) (reached k found : u32) : u32 -> match k with
+    | _ when k = reached -> found
+    | _ -> (
+      let n    := flow.nth b reached k;
+      let list := flow.start b n;
+      let v    := flow.first_value b n + cells.load b list;
+      let last := flow.ending b n;
+      let more := drop_in b (code.after_list b list) last v found;
+      drop_calls b reached (k + 1) more
+    )
+
+let drop_in :=
+  | (b : bytes) (at last v found : u32) : u32 -> match at with
+    | _ when at = last -> found
+    | _ -> (
+      let count := code.defined b at;
+      let more  := match code.form b at with
+        | words.calling  -> drop_call b at v count
+        | words.literal  -> 0
+        | words.pair     -> 0
+        | words.single   -> 0
+        | words.acting   -> 0
+        | words.charging -> 0
+        | words.formless -> 0;
+      drop_in b (code.after b at) last (v + count) (found + more)
+    )
+
+let drop_call :=
+  | (b : bytes) (at v count : u32) : u32 ->
+    match cells.load b (at + 2) |> summary.is_pure_total b with
+      | false -> 0
+      | true  -> match any_live b v count with
+        | true  -> 0
+        | false -> (
+          let _ := stand.settle b at;
+          1
+        )
+
+let any_live :=
+  | (b : bytes) (v left : u32) : bool -> match left with
+    | 0 -> false
+    | _ when stand.is_live b v -> true
+    | _                        -> any_live b (v + 1) (left - 1)
+
+// Count the values that go: neither the results of calls (counted once per
+// dropped call above) nor the inputs of the function.
 let unused :=
   | (b : bytes) (v count found : u32) : u32 -> match v with
     | _ when v = count -> found
