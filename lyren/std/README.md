@@ -28,6 +28,7 @@ joins before its own code.
 | [random](random/README.md) | Seeded generators and the entropy protocol |
 | [sync](sync/README.md) | Word channels and atomic orders |
 | [text](text/README.md) | UTF-8 validation, borrowed text, copying, finding and splitting, and [Unicode](text/unicode/README.md) |
+| [thread](thread/README.md) | Jobs on worker threads |
 | [time](time/README.md) | Dates of the calendar |
 | [web](web/idl.md) | Bindings of the browser |
 

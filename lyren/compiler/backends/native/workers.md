@@ -3,7 +3,9 @@
 An LRP5 program runs scoped workers, each on a thread of the operating system.
 These rules hold on macOS and on Linux x86-64.
 [One fixture](../../../../tests/compiler/workers/) checks them on both systems.
-The four imports are in [thread_process.lyr](thread_process.lyr).
+The four imports are in [thread_process.lyr](thread_process.lyr). The module
+[env.std.thread](../../../std/thread/README.md) uses them to run many jobs on a
+few workers and hands the results back in order.
 
 ```lyren
 let start_job :=
