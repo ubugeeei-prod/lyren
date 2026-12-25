@@ -23,13 +23,13 @@ let suite_unit :=
     let lowered := analyze "suite" path source;
     let runtime := append (suite_runtime 0) (lf 0);
     let b       := buffer lowered;
-    match equal_chunk b 0 "let env.memory" 0 14 with
-      | false -> append runtime lowered
-      | true  -> (
+    match lowered with
+      | _ when equal_chunk b 0 "let env.memory" 0 14 -> (
         let end    := line_end b 0;
         let header := append (slice lowered 0 end) (literal " ");
         cat header runtime (slice lowered (end + 1) (length lowered))
       )
+      | _                                            -> append runtime lowered
   )
 
 // Test sources are linked with the runtime text. Use those same bytes
@@ -45,9 +45,9 @@ let tested :=
   | (image : u32) : u32 -> (
     let result := run_image image (chosen_cases 0);
     let _      := out (result % 2147483648);
-    match result < 2147483648 with
-      | true  -> 0
-      | false -> fail "Test failed."
+    match end_of result with
+      | finished _ -> 0
+      | stopped _  -> fail "Test failed."
   )
 
 // LYREN_TEST_CASE or 0. macOS needs two processes to read it, so it is kept, plus
@@ -72,9 +72,9 @@ let c0_unit :=
 // a larger unit through the trim filter, which drops only comments and needless
 // blanks. The image is unchanged, so no key names trim.
 let c0_text :=
-  | (input : u32) : u32 -> match 655359 < length input with
-    | false -> input
-    | true  -> execute ("trim", input)
+  | (input : u32) : u32 -> match input with
+    | _ when 655359 < length input -> execute ("trim", input)
+    | _                            -> input
 
 // The path of the program of a file suite below .work, or 0 if it runs in B0.
 let suite_plan :=
@@ -128,19 +128,15 @@ let test :=
 let build :=
   | (planned : planning) (source plan target profile : u32) : u32 -> (
     let planning (dir := dir, ..) := planned;
-    let b     := buffer plan;
-    let mode  := get (b, 0);
-    let path  := artifact (dir, target, profile, output_mode mode);
-    let end   := line_end b 0;
-    let first := end + 1;
-    // MT and ET still need suite linking (no user main) and expansion.
-    let native_suite := match mode with
-      | 77 -> get (b, 1) = 84
-      | 69 -> get (b, 1) = 84
-      | _  -> false;
-    let selector := match native_suite with
-      | true  -> literal "T"
-      | false -> slice plan 0 1;
+    let b        := buffer plan;
+    let mode     := get (b, 0);
+    let path     := artifact (dir, target, profile, output_mode mode);
+    let end      := line_end b 0;
+    let first    := end + 1;
+    let kind     := unit_kind_of b;
+    let selector := match kind with
+      | native_suite -> literal "T"
+      | plain_unit   -> slice plan 0 1;
     // Key the exact length-framed linker input.
     // A hit therefore covers file boundaries, direct edges and visibility.
     let linker := match get (b, first) with
@@ -160,32 +156,31 @@ let build :=
       | 69 -> tool "lower"
       | 77 -> cache_key (tool "darwin_arm64") (call_tools 47 0 0 0) 0
       | _  -> 0;
-    let frontend := executable_filter mode native_suite;
+    let frontend := executable_filter mode kind;
     let compiler := cache_key (tool "c0_wide") frontend 0;
-    let backend  := match native_suite with
-      | true  -> cache_key (tool "suite") (suite_runtime 0) emitter
-      | false -> emitter;
+    let backend  := match kind with
+      | native_suite -> cache_key (tool "suite") (suite_runtime 0) emitter
+      | plain_unit   -> emitter;
     let driver := cache_key compiler backend linker;
     let key    := cache_key driver   plan    data;
     let before := cache_key key      old     0;
-    // WASI preview 2 and 3 become components.
-    let external := mode - 50 < 2;
-    let state    := match mode with
-      | 68              -> made
-      | _ when external -> made
-      | _ when old = 0  -> made
+    let state  := match mode with
+      | 68 -> made
+      | _ when is_component mode -> made
+      | _ when old = 0           -> made
       | _ when same (optional stamp) before -> reused
       | _                                   -> made;
-    let flags := match mode with
-      | 68 -> 0
-      | _ when native_suite -> 0
-      | _ when end = 1      -> 0
-      | _                   -> slice plan 1 end;
+    let flags := match kind with
+      | native_suite -> 0
+      | plain_unit   -> match mode with
+        | 68             -> 0
+        | _ when end = 1 -> 0
+        | _              -> slice plan 1 end;
     let image := match state with
       | reused -> (
         let _ := match flags with
           | 0 -> 0
-          | _ -> validate_wasm dir source external old flags;
+          | _ -> validate_wasm dir source mode old flags;
         old
       )
       | made   -> (
@@ -193,21 +188,21 @@ let build :=
           | 0 -> data
           | _ -> link_units linker data dir b (first + 1);
         let input := workspace_source frontend target linked;
-        let core  := match native_suite with
-          | true  -> (
+        let core  := match kind with
+          | native_suite -> (
             let expanded := suite_unit target input;
             compile mode expanded (literal "<expanded suite>")
           )
-          | false -> compile mode input target;
+          | plain_unit   -> compile mode input target;
         let result := match mode with
           // Only an x86-64 ELF executable with file-backed code comes back.
-          | 68              -> link_task dir (slice plan 1 end) core
-          | 77              -> link_darwin path core
-          | _ when external -> component dir source mode core
-          | _               -> core;
+          | 68 -> link_task dir (slice plan 1 end) core
+          | 77 -> link_darwin path core
+          | _ when is_component mode -> component dir source mode core
+          | _                        -> core;
         let _ := match flags with
           | 0 -> 0
-          | _ -> validate_wasm dir source external result flags;
+          | _ -> validate_wasm dir source mode result flags;
         // An executable is published with mode 0700. link_darwin has
         // already written the Mach-O file.
         let _ := match mode with
@@ -255,28 +250,50 @@ let output_mode :=
     | 73 -> literal ".ll"
     | _  -> fail "Unknown output format.\n"
 
+// The unit of a target: the suite of a native test, which has no main of its
+// own and still needs its linking and expansion, or any other one.
+let unit_kind := (
+  | native_suite
+  | plain_unit
+)
+
+// MT and ET open the plan of a native suite.
+let unit_kind_of :=
+  | (plan : bytes) : unit_kind -> match get (plan, 0) with
+    | 77 -> second_letter plan
+    | 69 -> second_letter plan
+    | _  -> plain_unit
+
+let second_letter :=
+  | (plan : bytes) : unit_kind -> match get (plan, 1) with
+    | 84 -> native_suite
+    | _  -> plain_unit
+
 // Materialize the cache input only once, after the last file succeeds.
 let sources :=
   | (b : bytes) (first : u32) (planned : planning) (selector : u32) : u32 -> (
     let planning (dir := dir, ..) := planned;
-    let fd    := io_result (host_memfd "sources\x00");
-    let api   := get (b, first) = 0;
-    let start := match api with
-      | false -> first
-      | true  -> (
-        let _ := emit_data fd selector;
-        first + 1
-      );
+    let fd       := io_result (host_memfd "sources\x00");
     let capacity := length dir + size b;
     let window   := alloc (chunk (capacity, 4096));
-    source_rows b start planned fd api window
+    match get (b, first) with
+      | 0 -> (
+        let _ := emit_data fd selector;
+        source_rows b (first + 1) planned fd interface_rows window
+      )
+      | _ -> source_rows b first planned fd plain_rows window
   )
+
+let row_kind := (
+  | interface_rows
+  | plain_rows
+)
 
 // A plain unit has one LF before every source. Interface units put the
 // planner's metadata row and the decimal byte length before that same LF.
 let source_rows :=
-  | (b : bytes) (i : u32) (planned : planning) (fd : u32) (api : bool) (window : bytes)
-    : u32 -> match get (b, i) with
+  | (b : bytes) (i : u32) (planned : planning) (fd : u32) (kind : row_kind)
+    (window : bytes) : u32 -> match get (b, i) with
       | 0 -> read_fd fd
       | _ -> (
         let planning (dir := dir, ..) := planned;
@@ -284,9 +301,9 @@ let source_rows :=
         let path := workspace_path dir (column b i) window;
         let src  := planned_source planned path (found_at (path_bytes path window));
         let n    := extent src;
-        let _    := match api with
-          | false -> 0
-          | true  -> (
+        let _    := match kind with
+          | plain_rows     -> 0
+          | interface_rows -> (
             let start := stop b i + 1;
             let _     := write_all fd b start (end - start);
             emit_data fd (digits n)
@@ -294,7 +311,7 @@ let source_rows :=
         let _ := write_all fd "\n" 0 1;
         let _ := transfer src 0 fd 0 n;
         let _ := io_result (host_close src);
-        source_rows b end planned fd api window
+        source_rows b end planned fd kind window
       )
 
 // Return the open source. A plan holds no labels, so ask the graph whose source it is
@@ -330,9 +347,9 @@ let link_units :=
 // The row of the node that the first n bytes of t name, a tab included.
 let node_row :=
   | (b : bytes) (i : u32) (t : bytes) (n : u32) : u32 ->
-    match equal_chunk b (stop b i + 1) t 0 n with
-      | true  -> i
-      | false -> node_row b (line_end b i + 1) t n
+    match i with
+      | _ when equal_chunk b (stop b i + 1) t 0 n -> i
+      | _                                         -> node_row b (line_end b i + 1) t n
 
 let compile :=
   | (mode input target : u32) : u32 -> match mode with
@@ -372,12 +389,12 @@ let translated :=
 let short_image :=
   | (target image : u32) : u32 -> (
     let count := (length image - 4) / 5;
-    match 65536 < count with
-      | false -> image
-      | true  -> (
+    match count with
+      | _ when 65536 < count -> (
         let limit :=
           " instructions. LLVM, WebAssembly and lyren profile read at most 65536.";
         let owned := cat target (literal " has ") (digits count);
         fatal 0 0 (append owned (literal limit))
       )
+      | _                    -> image
   )

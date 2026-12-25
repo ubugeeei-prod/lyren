@@ -18,9 +18,9 @@ let lint_source :=
     let src    := input_fd data;
     let report := lint_report program src;
     let _      := io_result (host_close src);
-    let _      := match report < 2147483648 with
-      | true  -> 0
-      | false -> unread "Lint failed on " path;
+    let _      := match end_of report with
+      | finished _ -> 0
+      | stopped _  -> unread "Lint failed on " path;
     match length report with
       | 0 -> 0
       | _ -> show_report path data report
@@ -66,11 +66,21 @@ let pieces := new (u32, bytes)
 // passes no last stamp, so every input runs.
 let lint_keys := new ((u32, u32), old_stamp, pieces, bytes)
 
+// lyren lint checks the whole workspace with the linter of the package. A task
+// can name a rule, or 0 for that linter.
+let lint_run := (
+  | whole_command
+  | lint_task u32
+)
+
 // Only a fully clean task publishes keys. A direct lint command neither
 // reads nor stages cache entries. A task with a rule checks the tracked files
 // in place of the inputs of lint_walk, with its own program and stamp.
 let lint_workspace :=
-  | (dir graph : u32) (task : bool) (rule : u32) (shared : turns) : u32 -> (
+  | (dir graph : u32) (run : lint_run) (shared : turns) : u32 -> (
+    let rule := match run with
+      | whole_command   -> 0
+      | lint_task given -> given;
     let files := match rule with
       | 0 -> 0
       | _ -> tracked_files dir graph;
@@ -80,9 +90,9 @@ let lint_workspace :=
     let stamp := append base (literal ".key");
     let head  := alloc 16;
     let _     := write_key (head, hash);
-    let old   := match task with
-      | true  -> own_stamp (cache_file dir stamp 0) head
-      | false -> 0;
+    let old   := match run with
+      | lint_task _   -> own_stamp (cache_file dir stamp 0) head
+      | whole_command -> 0;
     let keys := open_keys hash old;
     let lint_keys (_, _, pending, _) := keys;
     let _      := add_piece pending head 0 16;
@@ -91,20 +101,20 @@ let lint_workspace :=
       | _ -> file_names (append dir (literal "/"), new_names keys files);
     let _     := lint_status (check_inputs program inputs shared);
     let clean := close_pieces pending;
-    match true with
-      | _ when same old clean -> 0
-      | _ when task           -> cache_file dir stamp clean
-      | _                     -> 0
+    match run with
+      | whole_command -> 0
+      | lint_task _   -> match clean with
+        | _ when same old clean -> 0
+        | _                     -> cache_file dir stamp clean
   )
 
 // A stamp starts with the key of its linter. After a change of the linter no key
 // in it is of use, and a search for each input would take most of the fuel.
 let own_stamp :=
-  | (old : u32) (head : bytes) : u32 -> match length old < 16 with
-    | true  -> 0
-    | false -> match equal_literal head 0 with
-      | true  -> old
-      | false -> 0
+  | (old : u32) (head : bytes) : u32 -> match old with
+    | _ when length old < 16      -> 0
+    | _ when equal_literal head 0 -> old
+    | _                           -> 0
 
 let open_keys :=
   | (hash : (u32, u32)) (old : u32) : lint_keys ->
@@ -125,15 +135,15 @@ let add_piece :=
   | (pieces (fd, window) : pieces) (b : bytes) (i end : u32) : u32 -> (
     let used := load_word window 32768;
     let next := used + end - i;
-    match 32768 < next with
-      | false -> (
-        let _ := put_bytes window used b i end;
-        store_word window 32768 next
-      )
-      | true  -> (
+    match next with
+      | _ when 32768 < next -> (
         let _ := write_all fd window 0 used;
         let _ := store_word window 32768 0;
         add_piece (pieces (fd, window)) b i end
+      )
+      | _ -> (
+        let _ := put_bytes window used b i end;
+        store_word window 32768 next
       )
   )
 
@@ -162,7 +172,7 @@ let walk_graph :=
   | (walk : input_walk) (i member base at : u32) : u32 -> (
     let input_walk (b, (path, root), _, _, _) := walk;
     let next := line_end b i + 1;
-    match true with
+    match i with
       | _ when get (b, i) = 0 -> 0
       | _ when column_is b i "workspace" ->
         walk_graph walk next member base (visit_config walk root at)
@@ -243,25 +253,26 @@ let read_window :=
 let owned_source :=
   | (b : bytes) (i member owner path : u32) : u32 -> (
     let next := line_end b i + 1;
-    match true with
+    match i with
       | _ when get (b, i) = 0 -> path
       | _ when column_is b i "package" -> (
         let row := member_row b member;
         owned_source b next (line_end b row + 1) row path
       )
-      | _ when has_source b i -> match same path (declared_source b owner i) with
-        | true  -> cat path (literal " of ") (row_label b owner i)
-        | false -> owned_source b next member owner path
+      | _ when has_source b i -> match path with
+        | _ when same path (declared_source b owner i) ->
+          cat path (literal " of ") (row_label b owner i)
+        | _ -> owned_source b next member owner path
       | _                     -> owned_source b next member owner path
   )
 
 let member_row :=
-  | (b : bytes) (i : u32) : u32 -> match column_is b i "member" with
-    | false -> member_row b (line_end b i + 1)
-    | true  -> i
+  | (b : bytes) (i : u32) : u32 -> match i with
+    | _ when column_is b i "member" -> i
+    | _                             -> member_row b (line_end b i + 1)
 
 let has_source :=
-  | (b : bytes) (i : u32) : bool -> match true with
+  | (b : bytes) (i : u32) : bool -> match i with
     | _ when column_is b i "binary" -> true
     | _ when column_is b i "suite"  -> true
     | _                             -> column_is b i "library"
@@ -271,9 +282,9 @@ let declared_source :=
   | (b : bytes) (owner i : u32) : u32 -> (
     let dir    := column b (third_column b owner);
     let source := column b (third_column b i);
-    match is dir "." with
-      | true  -> source
-      | false -> cat dir (literal "/") source
+    match dir with
+      | _ when is dir "." -> source
+      | _                 -> cat dir (literal "/") source
   )
 
 let third_column :=
@@ -297,7 +308,7 @@ let keep_key :=
     let _      := add_piece pending key 0 16;
     let missed := load_word key 16;
     let next   := at + missed * 16;
-    let end    := match true with
+    let end    := match at with
       | _ when key_at old at key   -> at + 16
       | _ when key_at old next key -> next + 16
       | _ when power_of_two (missed + 1) ->
@@ -311,7 +322,7 @@ let keep_key :=
 
 let key_at :=
   | (old_stamp (old, limit, window) : old_stamp) (at : u32) (key : bytes) : bool ->
-    match true with
+    match at with
       | _ when limit < at + 16 -> false
       | _ when at - load_word window 32768 < 32768 ->
         equal_chunk window (at - load_word window 32768) key 0 16
@@ -333,9 +344,9 @@ let power_of_two :=
 // missed. It looks at four times as many keys, up to 2,048.
 let moved_key :=
   | (old_stamp (old, limit, _) : old_stamp) (at : u32) (key : bytes) (missed : u32)
-    : u32 -> match limit < at + 16 with
-    | true  -> 0
-    | false -> (
+    : u32 -> match at with
+    | _ when limit < at + 16 -> 0
+    | _ -> (
       let b := scratch 0;
       let n := chunk (limit - at, missed * missed * 128);
       let _ := position_fd (data_fd 0) (old + 4 + at);
@@ -347,7 +358,7 @@ let moved_key :=
     )
 
 let key_place :=
-  | (b : bytes) (i end : u32) (key : bytes) : u32 -> match true with
+  | (b : bytes) (i end : u32) (key : bytes) : u32 -> match i with
     | _ when end < i + 16             -> 0
     | _ when equal_chunk b i key 0 16 -> i
     | _                               -> key_place b (i + 16) end key
