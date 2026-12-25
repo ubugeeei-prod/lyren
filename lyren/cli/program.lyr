@@ -3,8 +3,9 @@
 // next.lyr joins and checks the files. Accepted units in the direct Coda fragment
 // compile through next_coda, optimize and the host target (x64_linux on Linux,
 // aarch64_macos on Apple silicon) straight to native machine code without S0 or B0. Any
-// unit outside that fragment falls back to next_collect, next_generate, bind and link,
-// see ../generate/program.md.
+// unit outside that fragment falls back to next_collect, next_generate and bind, see
+// ../generate/program.md. On Linux lift, optimize and x64_linux make its program then,
+// and link does if one of them refuses it.
 //
 // Below .work/next/.cache each program has the digest of its source and of the
 // tools as its name, and a key beside it has all of them. So an unchanged unit starts
@@ -252,7 +253,7 @@ let program_input :=
     let checks := ["lsp_parse", "next_groups", "lsp_check", "lsp_settle", "next_run"];
     let makers := ["next_collect", "next_generate", "bind", "link"];
     let direct := match host with
-      | 69 -> ["next_coda", "optimize", "x64_linux"]
+      | 69 -> ["next_coda", "lift", "optimize", "x64_linux"]
       | 77 -> ["next_coda", "optimize", "aarch64_macos"]
       | _  -> [];
     let asked := match memory with
@@ -301,7 +302,7 @@ let asks_workers :=
     | _ when starts text "// Generated from a full-dialect unit with workers" -> true
     | _ -> starts text "// Generated from a full-dialect unit with floats and workers"
 
-// Coda gives each program the same memory, so one that asks for a size goes past it.
+// next_coda gives each program the same memory, so one that asks for a size goes past it.
 let native_unit :=
   | (files : bytes) (source : u32) (memory : memory_choice) : (u32, product_state) -> (
     let unit   := accepted_unit files source (native_aim 0);
@@ -312,13 +313,16 @@ let native_unit :=
         | false -> coda_program unit;
     match object with
       | 0 -> (
-        let plain := valued_image files unit;
-        let table := generated files "next_collect" "" [plain];
-        let input := [memory_text memory, plain, table, solution unit];
-        let text  := generated files "next_generate" "P" input;
-        let _     := ensure_room memory text;
-        let bound := assembled "bind" (append (joined_runtime text) text);
-        (assembled "link" bound, made)
+        let plain   := valued_image files unit;
+        let table   := generated files "next_collect" "" [plain];
+        let input   := [memory_text memory, plain, table, solution unit];
+        let text    := generated files "next_generate" "P" input;
+        let _       := ensure_room memory text;
+        let bound   := assembled "bind" (append (joined_runtime text) text);
+        let program := lifted_program bound;
+        match program with
+          | 0 -> (assembled "link" bound, made)
+          | _ -> (program, made)
       )
       | _ -> (object, made_through_coda)
   )
@@ -343,6 +347,35 @@ let coda_program :=
     | 77 -> coda_target "aarch64_macos" unit
     | _  -> 0
 
+// The program of a bound image through the passes of Coda, which make it several times
+// as fast as link does. It is 0 for one that asks more of the system than to write and
+// to end, and on a Mac, whose lowerer does not know these two yet.
+let lifted_program :=
+  | (bound : u32) : u32 -> match record_byte (native_selector 0) 0 with
+    | 69 -> (
+      let module := match ask "lift" "" [bound] with
+        | finished module -> module
+        | stopped verdict -> last_words verdict |> coda_refusal "lift";
+      match module with
+        | 0 -> 0
+        | _ -> lowered_coda "x64_linux" module
+    )
+    | _  -> 0
+
+// lift may have begun a module before it refuses an image. Its verdict is the last
+// line.
+let last_words :=
+  | (verdict : u32) : u32 -> (
+    let n := length verdict;
+    slice verdict (words_start (buffer verdict) (n - 1)) n
+  )
+
+let words_start :=
+  | (b : bytes) (i : u32) : u32 -> match i with
+    | 0 -> 0
+    | _ when get (b, i - 1) = 10 -> i
+    | _                          -> words_start b (i - 1)
+
 // Only the direct pipeline reads the marks.
 let native_aim :=
   | (_ : u32) : unit_aim -> match record_byte (native_selector 0) 0 with
@@ -357,9 +390,14 @@ let coda_target :=
     let module := match marked with
       | 0 -> 0
       | _ -> coda_ask "next_coda" "P" [marked, image];
-    let ready := match module with
+    match module with
       | 0 -> 0
-      | _ -> improved_coda module;
+      | _ -> lowered_coda target module
+  )
+
+let lowered_coda :=
+  | (target : bytes) (module : u32) : u32 -> (
+    let ready := improved_coda module;
     match ready with
       | 0 -> 0
       | _ -> coda_ask target "" [ready] |> all_code target ready

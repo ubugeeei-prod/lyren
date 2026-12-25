@@ -157,6 +157,26 @@ On Linux `link` writes the executable. On a Mac it writes an object, which the
 system linker takes with the options that
 [native_darwin.md](../build/native_darwin.md#build-lyr) shows.
 
+### Through Coda
+
+On Linux `lyr build` gives what `bind` made to the passes of [Coda](../../coda/README.md)
+instead of `link`. In place of the last line but one that is:
+
+```bash
+awk 1 "${runtime[@]}" "$work/text" | "$t/bind" | "$t/lift" > "$work/module"
+{ echo all; cat "$work/module"; } | "$t/optimize" | "$t/x64_linux" > "$work/program"
+```
+
+The program does the same, has about a third of the bytes and is
+[2.2 to 5.8 times as fast](../../.x/bench/performance.md#generated-programs-through-coda--2026-12-25).
+A program that calls more of the system than to write and to end, such as one that reads a
+file or its arguments, has no module. The [lifter](../../coda/lift/README.md#processes)
+says so with `unsupported import N`, and `link` makes that program. A large unit can also
+be too much for a pass, with `unsupported size`, and takes the same way. The report of the
+build does not tell the two apart, since `through Coda` stands for a unit that needs
+neither S0 nor B0. The size does. On a Mac all of them go to `link`, whose lowerer has
+none of these two actions yet.
+
 ## Speed
 
 CPU time on an Apple M5 Pro, the least of 20 to 60 runs, without the 2 ms of a
@@ -204,4 +224,5 @@ let grow_2 :=
 
 `lyr build` takes 0.16 to 0.19 s of CPU for such a program and 0.03 s
 for one that has not changed, against 0.04 to 0.06 s of `lyr exec`. The
-programs have 67 to 117 KB on a Mac and 15 to 42 KB on Linux.
+programs have 67 to 117 KB on a Mac and 9 to 21 KB on Linux [through
+Coda](#through-coda). To go that way takes 7 to 15 ms more.

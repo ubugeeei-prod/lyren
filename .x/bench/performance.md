@@ -339,3 +339,29 @@ Times are the shortest of 31 runs, and the two versions took turns.
 A count of instructions shows a division as one, so `fib 32` gains without any fewer. A
 small program grew by up to 4 percent, since each `match` on a tree has its loads in place.
 970 of the 1,156 units of the tests changed, and each of them behaves as before.
+
+## Generated programs through Coda · 2026-12-25
+
+The machine of the boots on Linux above. `lyr build` gives a program from the generator to
+the [passes of Coda](../../lyren/generate/program.md#through-coda), where it called the
+process linker. Times are the shortest of 31 runs or more, and both revisions took
+turns. They include the start of the process.
+
+| Program | Before (ms) | After (ms) | Instructions before | After | Bytes before | After |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `fib 32` | 50.0 | 23.2 | 763.3 M | 265.2 M | 28,675 | 9,366 |
+| `mix 10000000`, a loop on `u64` | 148.0 | 45.4 | 2,291.0 M | 529.7 M | 30,275 | 9,687 |
+| `turn 50000000`, a loop on `u32` | 145.1 | 62.7 | 2,250.0 M | 400.0 M | 28,035 | 9,017 |
+| 2,000 lists of 100 cells, built and summed | 10.9 | 2.7 | 183.4 M | 45.4 M | 39,491 | 13,017 |
+| A tree of 16,383 nodes, folded 40 times | 28.6 | 7.6 | 471.0 M | 90.4 M | 43,971 | 14,820 |
+| [kept](../../tests/compiler/program/kept.lyr), blocks behind lists, boxes and vectors | 116.9 | 26.4 | 1,790.3 M | 465.0 M | 53,379 | 20,414 |
+| [lent](../../tests/compiler/program/lent.lyr), 100,000 loans of an element | 9.7 | 1.7 | 152.0 M | 27.4 M | 40,323 | 13,934 |
+| [packed](../../tests/compiler/program/packed.lyr), 2,097,152 octets read ten times | 200.7 | 47.2 | | | 37,699 | 12,608 |
+
+Of the units that the tests build, 958 go this way. The 184 that need no generator grew by
+83 bytes, for the two routines that send bytes and stop. All 1,142 programs do the same as
+before, and take 14.0 MB together instead of 37.4 MB.
+
+A build takes longer, since three filters do what `link` did in about 1 ms: 7 to 8 ms more
+for a small program and 15 ms for `kept`, the shortest of 15 builds. A program that asks
+for a file goes to `link` as before, and the lifter finds that out in 1 to 4 ms.
