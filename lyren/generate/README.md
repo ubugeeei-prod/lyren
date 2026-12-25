@@ -631,7 +631,8 @@ final check.
 
 Other handlers, naming a handler's input as in `let x := with h;`, a written type of a
 local provider, as in `let p : provider := arena 3;`, inputs of handler type, a value
-of `layout t`, several clauses without a pattern, what [function values](lowering.md) and
+of `layout t`, a type with constructor clauses, as in `new u8 with | (n : u8) -> n`,
+several clauses without a pattern, what [function values](lowering.md) and
 [their places](stored.md#not-yet) lack, what [products with owners](owners.md#not-yet)
 lack, a product in a box, a field whose type only its initializer tells,
 what [tasks and joins](lowering.md) lack, a constructor or a prelude word as a
