@@ -1,0 +1,327 @@
+// MEM.OWN - 26, Initialization and loans, and 28, Functions: a function value or a future
+// that took a handle along keeps it when x := e; fills the place again. One that writes
+// the place shares it.
+
+// A function value that took the handle keeps it, whatever the place holds later.
+let function_keeps_first := (
+  id := "MEM.OWN.175",
+  source := raw """
+    let handle := new u32
+
+    let eat : handle -> u32 :=
+      | (handle n) -> n
+
+    let main :=
+      | () ->
+        let h := mut (handle 1)
+        let f := | () -> eat h
+        h := handle 2
+        f () * 10 + eat h
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "12",
+    drops := ("eat", "eat"),
+    destroys := ("handle", "handle"),
+    native := pass,
+  ),
+)
+
+// So does a future.
+let future_keeps_first := (
+  id := "MEM.OWN.176",
+  source := raw """
+    let handle := new u32
+
+    let eat : handle -> u32 :=
+      | (handle n) -> n
+
+    let main :=
+      | () ->
+        let h := mut (handle 1)
+        let t := future (eat h)
+        h := handle 2
+        t.await * 10 + eat h
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "12",
+    drops := ("eat", "eat"),
+    destroys := ("handle", "handle"),
+    native := pass,
+  ),
+)
+
+// One that hands the place to a mut input changes the place itself.
+let writer_then_fill := (
+  id := "MEM.OWN.177",
+  source := raw """
+    let handle := new u32
+
+    let eat : handle -> u32 :=
+      | (handle n) -> n
+
+    let turn : mut handle -> u32 / state :=
+      | h -> (let _ := mem.replace h (handle 6); 1)
+
+    let main :=
+      | () ->
+        let h := mut (handle 1)
+        let f := | () -> turn h
+        let k := f () + f ()
+        let j := eat h
+        h := handle 2
+        k * 100 + j * 10 + eat h
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "262",
+    drops := ("turn", "turn", "eat", "eat"),
+    destroys := ("handle", "handle", "handle", "handle"),
+    native := pass,
+  ),
+)
+
+// A function in a local may be the one that takes the handle.
+let held_callee_takes := (
+  id := "MEM.OWN.178",
+  source := raw """
+    let handle := new u32
+
+    let eat : handle -> u32 :=
+      | (handle n) -> n
+
+    let main :=
+      | () ->
+        let h := mut (handle 1)
+        let e := | (x : handle) -> eat x
+        let f := | () -> e h
+        h := handle 2
+        f () * 10 + eat h
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pending,
+    value := "12",
+    drops := ("eat", "eat"),
+    destroys := ("handle", "handle"),
+    native := pass,
+  ),
+)
+
+// Or one that has an argument already.
+let partial_callee_takes := (
+  id := "MEM.OWN.179",
+  source := raw """
+    let handle := new u32
+
+    let sum : u32 -> handle -> u32 :=
+      | k (handle n) -> n + k
+
+    let main :=
+      | () ->
+        let h := mut (handle 1)
+        let e := sum 3
+        let f := | () -> e h
+        h := handle 2
+        f () * 10 + sum 0 h
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pending,
+    value := "42",
+    drops := ("sum", "sum"),
+    destroys := ("handle", "handle"),
+    native := pass,
+  ),
+)
+
+// Or a constructor.
+let constructor_takes := (
+  id := "MEM.OWN.180",
+  source := raw """
+    let handle := new u32
+
+    let eat : option handle -> u32 :=
+      | some (handle n) -> n
+      | none            -> 0
+
+    let main :=
+      | () ->
+        let h := mut (handle 1)
+        let f := | () -> some h
+        h := handle 2
+        eat (f ()) * 10 + eat (some h)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pending,
+    value := "12",
+    drops := ("eat", "eat"),
+    destroys := ("handle", "handle"),
+    native := pass,
+  ),
+)
+
+// The name of the callee may be that of a function of the unit and mean another one.
+let hidden_callee_writes := (
+  id := "MEM.OWN.181",
+  source := raw """
+    let handle := new u32
+
+    let act : handle -> u32 :=
+      | (handle n) -> n
+
+    let turn : mut handle -> u32 / state :=
+      | h -> (let _ := mem.replace h (handle 6); 1)
+
+    let main :=
+      | () -> (
+        let h := mut (handle 1);
+        let f := | () -> (
+          let act := | (x : mut handle) -> turn x;
+          act h
+        );
+        let k := f ();
+        match h with
+          | (handle n) -> k * 10 + n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pending,
+    value := "16",
+    drops := ("turn", "main"),
+    destroys := ("handle", "handle"),
+    native := pass,
+  ),
+)
+
+// A function that has an argument already may also write the place.
+let partial_callee_writes := (
+  id := "MEM.OWN.182",
+  source := raw """
+    let handle := new u32
+
+    let turn : u32 -> mut handle -> u32 / state :=
+      | n h -> (let _ := mem.replace h (handle n); 1)
+
+    let main :=
+      | () -> (
+        let h := mut (handle 1);
+        let e := turn 6;
+        let f := | () -> e h;
+        let k := f ();
+        match h with
+          | (handle n) -> k * 10 + n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pending,
+    value := "16",
+    drops := ("turn", "main"),
+    destroys := ("handle", "handle"),
+    native := pass,
+  ),
+)
+
+// The callee is one that the body makes itself.
+let inner_callee_takes := (
+  id := "MEM.OWN.183",
+  source := raw """
+    let handle := new u32
+
+    let eat : handle -> u32 :=
+      | (handle n) -> n
+
+    let main :=
+      | () -> (
+        let h := mut (handle 1);
+        let f := | () -> (
+          let e := | (x : handle) -> eat x;
+          e h
+        );
+        h := handle 2;
+        f () * 10 + eat h
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pending,
+    value := "12",
+    drops := ("eat", "eat"),
+    destroys := ("handle", "handle"),
+    native := pending,
+  ),
+)
+
+// A function value takes the handle along also for an arm that fails.
+let taken_where_it_fails := (
+  id := "MEM.OWN.184",
+  source := raw """
+    let handle := new u32
+
+    let eat : handle -> u32 :=
+      | (handle n) -> n
+
+    let main :=
+      | () -> (
+        let h := mut (handle 1);
+        let f := | (n : u32) -> (
+          let _ := match n with
+            | 0 -> (let k := eat h; fail k)
+            | _ -> fail 2;
+          u32 3
+        );
+        eat h
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 15, text := "h"),
+    message := "f has the handle.",
+  ),
+)

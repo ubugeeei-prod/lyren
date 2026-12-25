@@ -45,7 +45,11 @@ let write_place :=
       | true  -> 0
       | false -> checked_as b e (next_sibling b (first_child b node)) ty;
     let _ := end_value e base held_by_value false;
-    let _ := check_replaced b e root (owner - 1) ty at;
+    let _ := check_replaced b e root ty at;
+    let _ := match place = root with
+      | true  -> fill_again e (owner - 1)
+      | false -> 0;
+    let _ := check_filled e (owner - 1) at;
     match elaborate_failed e with
       | true  -> 0
       | false -> (
@@ -137,10 +141,9 @@ let check_written :=
     | _                                -> unsupported e missing_expression at
 
 // The old value of an owner drops, and the new one may not lie in an arena that ends
-// before the place, as for mem.replace. A place that moved away holds nothing to drop,
-// and chapter 26 lets a write fill it again, which waits.
+// before the place, as for mem.replace.
 let check_replaced :=
-  | (b e : bytes) (root index ty at : u32) : u32 -> (
+  | (b e : bytes) (root ty at : u32) : u32 -> (
     let keeps := match elaborate_failed e with
       | true  -> false
       | false -> can_keep e ty;
@@ -151,8 +154,7 @@ let check_replaced :=
       | _ when elaborate_failed e        -> 0
       | _ when opposite (loan_free e ty) -> unsupported e missing_region at
       | _ when is_open e ty              -> 0
-      | _ when plain              -> 0
-      | _ when left_empty e index -> unsupported e missing_expression at
+      | _ when plain -> 0
       | _ -> (
         let _ := check_exchanged e ty at;
         match true with
@@ -161,6 +163,27 @@ let check_replaced :=
           | _                         -> 0
       )
   )
+
+// A place that moved away on some path holds a value on all of them after the write,
+// chapter 26. e ran before, so a failure of it finds the place as it was. What a clause
+// value or a future captured stays as it is, since it moved into that.
+let fill_again :=
+  | (e : bytes) (index : u32) : u32 -> match true with
+    | _ when elaborate_failed e            -> 0
+    | _ when index < capture_floor e       -> 0
+    | _ when opposite (left_empty e index) -> 0
+    | _ -> (
+      let there := without_flag (name_state e index) state_moved;
+      put (e, binding_row index + 8, without_flag there state_kept)
+    )
+
+// A place that is still empty is one that a function value or a future took along. Its
+// body cannot fill that yet.
+let check_filled :=
+  | (e : bytes) (index at : u32) : u32 -> match true with
+    | _ when elaborate_failed e -> 0
+    | _ when left_empty e index -> unsupported e missing_expression at
+    | _                         -> 0
 
 // A mut input that moved away is a loan, and nothing fills that again.
 let left_empty :=

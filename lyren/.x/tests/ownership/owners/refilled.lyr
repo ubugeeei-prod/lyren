@@ -1,0 +1,417 @@
+// MEM.OWN - 26, Initialization and loans, and 21, Usage and lifetime: a place whose value
+// moved away is empty. x := e; fills it again, once e has run, and then drops nothing.
+// assigned.lyr has the writes of a place that still holds its value.
+
+// grow takes the box away and gives back another one for the place.
+let refilled := (
+  id := "MEM.OWN.162",
+  source := raw """
+    let grow : box u32 -> box u32 / alloc, fail oom :=
+      | (box n) -> box (n + 1)
+
+    let main :=
+      | () ->
+        let b := mut (box (u32 1))
+        b := grow b
+        match b with
+          | (box n) -> n
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "2",
+    drops := ("grow", "main"),
+    destroys := ("box", "box"),
+    native := pending,
+  ),
+)
+
+// Each call takes the box and gives another one.
+let grown_twice := (
+  id := "MEM.OWN.163",
+  source := raw """
+    let grow : box u32 -> box u32 / alloc, fail oom :=
+      | (box n) -> box (n + 1)
+
+    let main :=
+      | () ->
+        let b := mut (box (u32 1))
+        b := grow b
+        b := grow b
+        match b with
+          | (box n) -> n
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "3",
+    drops := ("grow", "grow", "main"),
+    destroys := ("box", "box", "box"),
+    native := pending,
+  ),
+)
+
+// The write drops the handle only where the match left it.
+let moved_on_a_path := (
+  id := "MEM.OWN.164",
+  source := raw """
+    let handle := new u32
+
+    let eat : option handle -> u32 :=
+      | some (handle n) -> n
+      | none            -> 0
+
+    let after : u32 -> u32 :=
+      | n -> (
+        let o := mut (some (handle 1));
+        let k := match n with
+          | 0 -> eat o
+          | _ -> 7;
+        o := some (handle 5);
+        k * 10 + eat o
+      )
+
+    let main :=
+      | () -> after 0 * 100 + after 1
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "1575",
+    drops := ("eat", "eat", "after", "eat"),
+    destroys := ("handle", "handle", "handle", "handle"),
+    native := pass,
+  ),
+)
+
+// After the match the place is full, whichever arm ran.
+let each_path_fills := (
+  id := "MEM.OWN.165",
+  source := raw """
+    let handle := new u32
+
+    let eat : option handle -> u32 :=
+      | some (handle n) -> n
+      | none            -> 0
+
+    let after : u32 -> u32 :=
+      | n -> (
+        let o := mut (some (handle 1));
+        let k := eat o;
+        let _ := match n with
+          | 0 -> (o := none; k)
+          | _ -> (o := some (handle 3); k);
+        eat o
+      )
+
+    let main :=
+      | () -> after 0 * 10 + after 1
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "3",
+    drops := ("eat", "eat", "eat"),
+    destroys := ("handle", "handle", "handle"),
+    native := pass,
+  ),
+)
+
+// One arm leaves it empty.
+let one_path_fills := (
+  id := "MEM.OWN.166",
+  source := raw """
+    let handle := new u32
+
+    let eat : option handle -> u32 :=
+      | some (handle n) -> n
+      | none            -> 0
+
+    let after : u32 -> u32 :=
+      | n -> (
+        let o := mut (some (handle 1));
+        let k := eat o;
+        let _ := match n with
+          | 0 -> (o := none; k)
+          | _ -> k;
+        eat o
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 14, text := "o"),
+    message := "The second arm did not fill o.",
+  ),
+)
+
+// A failure in e comes before the write, so the place may be empty after it.
+let failure_leaves_empty := (
+  id := "MEM.OWN.167",
+  source := raw """
+    let handle := new u32
+
+    let next : handle -> handle / fail u32 :=
+      | (handle n) -> match n with
+        | 1 -> fail 7
+        | _ -> handle (n + 1)
+
+    let eat : handle -> u32 :=
+      | (handle n) -> n
+
+    let main :=
+      | () ->
+        let h := mut (handle 1)
+        let r := with attempt (h := next h; u32 1)
+        eat h
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 15, text := "h"),
+    message := "next may have failed with the handle.",
+  ),
+)
+
+// Another write fills it.
+let filled_after_failure := (
+  id := "MEM.OWN.168",
+  source := raw """
+    let handle := new u32
+
+    let next : handle -> handle / fail u32 :=
+      | (handle n) -> match n with
+        | 1 -> fail 7
+        | _ -> handle (n + 1)
+
+    let eat : handle -> u32 :=
+      | (handle n) -> n
+
+    let main :=
+      | () ->
+        let h := mut (handle 1)
+        let r := with attempt (h := next h; u32 1)
+        h := handle 8
+        eat h
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "8",
+    drops := ("next", "eat"),
+    destroys := ("handle", "handle"),
+    native := pass,
+  ),
+)
+
+// And a failure after the write finds the place full.
+let failure_after_write := (
+  id := "MEM.OWN.169",
+  source := raw """
+    let handle := new u32
+
+    let eat : handle -> u32 :=
+      | (handle n) -> n
+
+    let refuse : u32 -> u32 / fail u32 :=
+      | n -> fail n
+
+    let main :=
+      | () ->
+        let h := mut (handle 1)
+        let k := eat h
+        let r := with attempt (h := handle 2; refuse 3)
+        k * 10 + eat h
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "12",
+    drops := ("eat", "eat"),
+    destroys := ("handle", "handle"),
+    native := pass,
+  ),
+)
+
+// A later argument may fill the place that an earlier one emptied.
+let next_argument_fills := (
+  id := "MEM.OWN.170",
+  source := raw """
+    let handle := new u32
+
+    let both : handle -> handle -> u32 :=
+      | (handle a) (handle b) -> a * 10 + b
+
+    let main :=
+      | () -> (
+        let h := mut (handle 1);
+        both h (h := handle 2; h)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "12",
+    drops := ("both", "both"),
+    destroys := ("handle", "handle"),
+    native := pass,
+  ),
+)
+
+// A place filled again is like any other: a loan of it ends before the next write.
+let filled_then_lent := (
+  id := "MEM.OWN.171",
+  source := raw """
+    let handle := new u32
+
+    let eat : handle -> u32 :=
+      | (handle n) -> n
+
+    let look : ref handle -> ref handle :=
+      | h -> h
+
+    let read : ref handle -> u32 :=
+      | (handle n) -> n
+
+    let main :=
+      | () ->
+        let h := mut (handle 1)
+        let k := eat h
+        h := handle 2
+        let r := look h
+        h := handle 3
+        read r + k
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 18, text := "h"),
+    message := "r still looks at h.",
+  ),
+)
+
+// e runs while the place is empty.
+let argument_reads_empty := (
+  id := "MEM.OWN.172",
+  source := raw """
+    let handle := new u32
+
+    let eat : handle -> u32 :=
+      | (handle n) -> n
+
+    let read : ref handle -> u32 :=
+      | (handle n) -> n
+
+    let main :=
+      | () ->
+        let h := mut (handle 1)
+        let k := eat h
+        h := handle (read h)
+        k
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 13, text := "h)"),
+    message := "h has nothing to read before the write.",
+  ),
+)
+
+// Where no arm goes on, nothing fills the place.
+let each_path_fails := (
+  id := "MEM.OWN.173",
+  source := raw """
+    let handle := new u32
+
+    let eat : handle -> u32 :=
+      | (handle n) -> n
+
+    let after : u32 -> u32 / fail u32 :=
+      | n -> (
+        let h := mut (handle 1);
+        let k := eat h;
+        let _ := match n with
+          | 0 -> fail k
+          | _ -> fail 2;
+        eat h
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 13, text := "h"),
+    message := "The first call took h.",
+  ),
+)
+
+// Each place has a none of its own, so a write of one leaves the other.
+let emptied_twice := (
+  id := "MEM.OWN.174",
+  source := raw """
+    let handle := new u32
+
+    let eat : option handle -> u32 :=
+      | some (handle n) -> n
+      | none            -> 0
+
+    let main :=
+      | () ->
+        let a := mut (some (handle 1))
+        let b := mut (some (handle 2))
+        let k := eat a + eat b
+        a := none
+        b := none
+        let _ := mem.replace a (some (handle 3))
+        k * 100 + eat a * 10 + eat b
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "330",
+    drops := ("eat", "eat", "eat"),
+    destroys := ("handle", "handle", "handle"),
+    native := pass,
+  ),
+)
