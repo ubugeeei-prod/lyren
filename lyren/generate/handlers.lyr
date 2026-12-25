@@ -56,18 +56,42 @@ let lower_scope :=
   | (g b : bytes) (node : u32) : (u32, u32) -> (
     let handler := first_child b node;
     let body    := next_sibling b handler;
-    let tasks   := names_scope g b handler;
-    let (ty, value) := match tasks with
-      | true  -> (0, 0)
-      | false -> lower_handler g b handler;
+    let at      := node_start b node;
+    let named   := named_handler g b handler;
+    let (ty, value) := match named with
+      | runs_tasks   -> (0, 0)
+      | trusts       -> (0, 0)
+      | made_handler -> lower_handler g b handler;
     let _ := match true with
       | _ when ty = type_attempt -> 0
       | _ when opposite (discarded_node g = node) -> 0
       | _                                         -> discard_next g body;
-    match tasks with
-      | true  -> tasks_within g b body false (node_start b node)
-      | false -> protect g b ty value node body false (node_start b node)
+    match named with
+      | runs_tasks   -> tasks_within g b body false at
+      | trusts       -> lower g b body
+      | made_handler -> protect g b ty value node body false at
   )
+
+// scope waits for tasks, and unsafe takes the obligations of its body, which runs as
+// it would without it. Any other handler is a value.
+let handler_name := (
+  | runs_tasks
+  | trusts
+  | made_handler
+)
+
+let named_handler :=
+  | (g b : bytes) (node : u32) : handler_name -> match true with
+    | _ when stands_for g b node word_scope  -> runs_tasks
+    | _ when stands_for g b node word_unsafe -> trusts
+    | _                                      -> made_handler
+
+// Whether a name is that word of the prelude, which a local and a declaration hide.
+let stands_for :=
+  | (g b : bytes) (node word : u32) : bool -> match true with
+    | _ when opposite (prelude_code b node = word) -> false
+    | _ when 0 < find_local g b node               -> false
+    | _                                            -> find_declared g b node = 0
 
 // A recovered tree. Chapter 28 gives every scope a parenthesized body, and
 // the parser leaves a scope without one with a missing body, so that tree
@@ -117,18 +141,19 @@ let bodiless_scope :=
 // let _ := with h; rest protects the rest of the sequence with h. Naming
 // the handler's input, as in let x := with h;, is not read yet.
 let handled_rest :=
-  | (g b : bytes) (binding pattern value rest at : u32) : (u32, u32) ->
-    match wildcard_name b pattern with
-      | false -> failed_pair (lacking g lacking_handler at)
-      | true  -> (
-        let (ty, handler) := lower_handler g b value;
-        let last := last_sibling b rest;
-        let _    := match true with
-          | _ when opposite (ty = type_attempt)       -> 0
-          | _ when opposite (discarded_node g = last) -> 0
-          | _                                         -> discard_next g binding;
-        protect g b ty handler binding rest true at
-      )
+  | (g b : bytes) (binding pattern value rest at : u32) : (u32, u32) -> match true with
+    | _ when opposite (wildcard_name b pattern) ->
+      failed_pair (lacking g lacking_handler at)
+    | _ when stands_for g b value word_unsafe   -> lower_sequence g b rest
+    | _ -> (
+      let (ty, handler) := lower_handler g b value;
+      let last := last_sibling b rest;
+      let _    := match true with
+        | _ when opposite (ty = type_attempt)       -> 0
+        | _ when opposite (discarded_node g = last) -> 0
+        | _                                         -> discard_next g binding;
+      protect g b ty handler binding rest true at
+    )
 
 // What a handler protects: the body of a scope, or with rest the rest of
 // a sequence.

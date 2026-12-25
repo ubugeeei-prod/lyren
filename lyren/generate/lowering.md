@@ -522,6 +522,17 @@ value. Status 1 means it failed and already dropped what it held.
     | c -> (let _ := with (alloc r); cell.set c (leaf 2); 5)
   ```
 
+- **Pointers.** `with unsafe (e)` is `e`. A write to a place ends every `ptr t` to it,
+  so a pointer that may still be read has the value that the place had when
+  `ptr.from_ref` made it, and it holds that value. A local that a pointer may write has
+  a record in the table of the cells, which each use reads and the end of its scope
+  gives back. Such a local is one that the rest of its scope hands to some call, in a
+  unit that names `from_mut`, so other units pay nothing. A `ptr_mut t` and a `mut t`
+  are the number of the record, and a guard proves nothing about a local with one. An
+  access that the [evaluator](../interpret/pointers.md) ends as invalid is not found
+  here: `with unsafe` takes that obligation. Unsupported are a pointer to anything but
+  a named number or bool, one in a tuple, a record or an option, and a write to a
+  value of two words, as a `u64`.
 - **Direct initialization.** `box e` is an ordinary strict call: it
   evaluates `e`, then requests the box's slot, like a constructor with
   one field. `box.init e` reserves the box's slot first and runs `e`

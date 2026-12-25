@@ -643,4 +643,5 @@ are the generator's own. It rejects enum_cover and enum_other at the same offset
 leaves enum_array and the other four open programs unsupported.
 
 The programs of [results and failures](results.md), of [slices](slices.md), of
-[writes](writes.md) and of [futures and tasks](futures.md) stand on pages of their own.
+[writes](writes.md), of [futures and tasks](futures.md) and of [pointers](pointers.md)
+stand on pages of their own.
