@@ -40,13 +40,15 @@ board, which
 subject that may fail or suspend is an effect error, since neither crosses
 an infallible boundary.
 
-An import and an export of one symbol for one target must have the same
+An import and an export of one symbol for one target must lower to the same
 signature, a type error at the later symbol otherwise. Names do not count,
 so two records agree when their fields do in order. The number of inputs
-counts, and so do the width and the sign of an integer. No chapter says
-whether two pointers agree when what they point to differs, or when one of
-them is `ptr_mut`, so that is unsupported.
-[ABI.LINK](../.x/tests/abi/link/pairs.lyr) shows these too.
+counts, and so do the width and the sign of an integer. A slice agrees with a
+`ptr` and a `u64` in its place, a `u32` on the board, and a writable one with a
+`ptr_mut` and that length. No chapter says whether two pointers agree when what
+they point to differs, or when one of them is `ptr_mut`, so that is unsupported,
+also for the pointers of slices. [ABI.LINK](../.x/tests/abi/link/pairs.lyr) shows
+these too, and [lengths](../.x/tests/abi/link/lengths.lyr) those of slices.
 
 The checker checks no layout or requested offset.
 [ABI.LINK](../.x/tests/abi/link/fields.lyr) shows each rule, also for

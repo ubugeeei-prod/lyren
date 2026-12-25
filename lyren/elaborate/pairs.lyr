@@ -1,0 +1,248 @@
+// The import and the export of one symbol, which chapter 35 matches by the C
+// function that each signature lowers to. external.lyr finds the two bindings.
+
+// What the signatures of an import and an export of one symbol say of each
+// other. Chapter 35 matches them without the names in them, and chapter 36
+// counts the sign of an integer and the layout. Pointers are one address, but
+// no chapter says whether two agree when what they point to differs.
+let pair_agrees  := 0
+
+let pair_differs := 1
+
+let pair_open    := 2
+
+// The classes of C values, or zero for a type of none of them.
+let c_class :=
+  | (e : bytes) (t : u32) : u32 -> match true with
+    | _ when 0 < c_record e t -> 1
+    | _ when integer_type e t -> 2
+    | _ -> match type_kind e t with
+      | 38 -> 3
+      | 39 -> 4
+      | 34 -> 5
+      | 35 -> 5
+      | 4  -> 6
+      | _  -> 0
+
+let agreed_types :=
+  | (e : bytes) (first second : u32) : u32 -> (
+    let left  := resolve e first;
+    let right := resolve e second;
+    let class := c_class e left;
+    let other := c_class e right;
+    match true with
+      | _ when left = right             -> pair_agrees
+      | _ when class = 0                -> pair_open
+      | _ when other = 0                -> pair_open
+      | _ when opposite (class = other) -> pair_differs
+      | _ -> match class with
+        | 1 -> agreed_fields e (c_record e left) (c_record e right)
+        | 2 -> match integer_form e left = integer_form e right with
+          | true  -> pair_agrees
+          | false -> pair_differs
+        | 5 -> agreed_pointers e left right
+        | _ -> pair_agrees
+  )
+
+let agreed_pointers :=
+  | (e : bytes) (left right : u32) : u32 -> match true with
+    | _ when opposite (type_kind e left = type_kind e right)         -> pair_open
+    | _ when same_pointee e (type_first e left) (type_first e right) -> pair_agrees
+    | _                                                              -> pair_open
+
+// Whether two pointers point to one type, which each signature may write for
+// itself below more pointers and options.
+let same_pointee :=
+  | (e : bytes) (first second : u32) : bool -> (
+    let left  := resolve e first;
+    let right := resolve e second;
+    let kind  := type_kind e left;
+    match kind with
+      | _ when left = right -> true
+      | _ when opposite (kind = type_kind e right) -> false
+      | _ when opposite (elaborate_step e 0)       -> false
+      | 7  -> same_pointee e (type_first e left) (type_first e right)
+      | 34 -> same_pointee e (type_first e left) (type_first e right)
+      | 35 -> same_pointee e (type_first e left) (type_first e right)
+      | _  -> false
+  )
+
+// Two records agree when their fields do in order, whatever their names.
+// Records that share fields are walked once for each use. A pair of fields
+// costs the fuel of many steps, so the limit has to stop such a walk first.
+let agreed_fields :=
+  | (e : bytes) (first second : u32) : u32 -> match true with
+    | _ when first + second = 0 -> pair_agrees
+    | _ when first = 0          -> pair_differs
+    | _ when second = 0         -> pair_differs
+    | _ when opposite (elaborate_steps e 16 0) -> pair_open
+    | _ -> (
+      let found := match descend e 0 with
+        | true  -> ascend e (agreed_types e (field_type e first) (field_type e second))
+        | false -> pair_open;
+      match found with
+        | 1 -> pair_differs
+        | _ when elaborate_failed e -> pair_open
+        | _ -> worse found (agreed_fields e (next_field e first) (next_field e second))
+    )
+
+// A difference decides, also beside a part that is open.
+let worse :=
+  | (found later : u32) : u32 -> match later with
+    | 0 -> found
+    | _ -> later
+
+// What one parameter of the C function carries: an input as it is, or the
+// pointer or the length of a slice, which is two parameters. So a slice agrees
+// with a pointer and a length that the other signature writes out.
+let carried := (
+  | carries_input
+  | carries_address
+  | carries_length
+)
+
+let first_carried :=
+  | (e : bytes) (arrow : u32) : carried -> match arrow with
+    | 0 -> carries_input
+    | _ -> match span_element e (type_first e arrow) with
+      | 0 -> carries_input
+      | _ -> carries_address
+
+// The arrow of the parameter after this one, or zero.
+let next_carried :=
+  | (e : bytes) (arrow : u32) (part : carried) : u32 -> match part with
+    | carries_input   -> next_arrow e arrow
+    | carries_address -> arrow
+    | carries_length  -> next_arrow e arrow
+
+let next_arrow :=
+  | (e : bytes) (arrow : u32) : u32 -> (
+    let result := resolve e (type_second e arrow);
+    match type_kind e result = type_arrow with
+      | true  -> result
+      | false -> 0
+  )
+
+let part_after :=
+  | (e : bytes) (arrow : u32) (part : carried) : carried -> match part with
+    | carries_input   -> first_carried e (next_arrow e arrow)
+    | carries_address -> carries_length
+    | carries_length  -> first_carried e (next_arrow e arrow)
+
+// The parameters from here on, where bits is the width of a length.
+let agreed_inputs :=
+  | (e : bytes) (left : u32) (part : carried) (right : u32) (other : carried)
+      (bits : u32) : u32 -> match true with
+    | _ when left + right = 0 -> pair_agrees
+    | _ when left = 0         -> pair_differs
+    | _ when right = 0        -> pair_differs
+    | _ -> (
+      let first  := type_first e left;
+      let second := type_first e right;
+      let found  := agreed_carried e first part second other bits;
+      let along  := next_carried e left  part;
+      let beside := next_carried e right other;
+      match found with
+        | 1 -> pair_differs
+        | _ -> worse found
+          (agreed_inputs e along (part_after e left part) beside
+            (part_after e right other) bits)
+    )
+
+let agreed_carried :=
+  | (e : bytes) (left : u32) (part : carried) (right : u32) (other : carried)
+      (bits : u32) : u32 -> match part with
+    | carries_input   -> match other with
+      | carries_input   -> agreed_types   e left  right
+      | carries_address -> agreed_address e right left
+      | carries_length  -> agreed_length  e left  bits
+    | carries_address -> match other with
+      | carries_input   -> agreed_address e left right
+      | carries_address -> agreed_spans   e left right
+      | carries_length  -> pair_differs
+    | carries_length  -> match other with
+      | carries_input   -> agreed_length e right bits
+      | carries_address -> pair_differs
+      | carries_length  -> pair_agrees
+
+let agreed_length :=
+  | (e : bytes) (input bits : u32) : u32 -> (
+    let t := resolve e input;
+    match true with
+      | _ when integer_form e t = bits -> pair_agrees
+      | _ when c_class e t = 0         -> pair_open
+      | _                              -> pair_differs
+  )
+
+// The pointer of a slice against one that an input writes out. A slice reads
+// through ptr and a writable one writes through ptr_mut.
+let agreed_address :=
+  | (e : bytes) (span input : u32) : u32 -> (
+    let t := resolve e input;
+    match c_class e t with
+      | 0 -> pair_open
+      | 5 -> match span_pointer e span = type_kind e t with
+        | true  -> agreed_elements e (span_element e span) (type_first e t)
+        | false -> pair_open
+      | _ -> pair_differs
+  )
+
+let agreed_spans :=
+  | (e : bytes) (left right : u32) : u32 -> match true with
+    | _ when span_pointer e left = span_pointer e right ->
+      agreed_elements e (span_element e left) (span_element e right)
+    | _                                                 -> pair_open
+
+let agreed_elements :=
+  | (e : bytes) (left right : u32) : u32 -> match same_pointee e left right with
+    | true  -> pair_agrees
+    | false -> pair_open
+
+let span_pointer :=
+  | (e : bytes) (span : u32) : u32 -> match type_kind e (resolve e span) with
+    | 9 -> type_ptr_mut
+    | _ -> type_ptr
+
+// Whether two signatures lower to one C function.
+let agreed_signatures :=
+  | (e : bytes) (left right bits : u32) : u32 -> (
+    let part   := first_carried e left;
+    let other  := first_carried e right;
+    let inputs := agreed_inputs e left part right other bits;
+    match inputs with
+      | 1 -> pair_differs
+      | _ -> worse inputs (agreed_types e (last_result e left) (last_result e right))
+  )
+
+let last_result :=
+  | (e : bytes) (arrow : u32) : u32 -> (
+    let result := resolve e (type_second e arrow);
+    match type_kind e result = type_arrow with
+      | true  -> last_result e result
+      | false -> result
+  )
+
+// The type of the subject of a binding, its first field.
+let bound_subject_type :=
+  | (e : bytes) (index : u32) : u32 -> (
+    let field := fields_of e (resolve e (declaration_type e index));
+    match field with
+      | 0 -> 0
+      | _ -> resolve e (field_type e field)
+  )
+
+let check_agreement :=
+  | (e : bytes) (earlier index at bits : u32) : u32 -> (
+    let left  := bound_subject_type e earlier;
+    let right := bound_subject_type e index;
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when opposite (type_kind e left = type_arrow)  ->
+        unsupported e missing_type_form at
+      | _ when opposite (type_kind e right = type_arrow) ->
+        unsupported e missing_type_form at
+      | _ -> match agreed_signatures e left right bits with
+        | 0 -> 0
+        | 1 -> reject_rule e rule_type at
+        | _ -> unsupported e missing_type_form at
+  )
