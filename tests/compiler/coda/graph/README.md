@@ -39,6 +39,7 @@ hold.
 | [effects](modules/effects.json) | Input, output, units and nested calls |
 | [room](modules/room.json) | What is left of the room for frames |
 | [frames](modules/frames.json) | Functions that give back all room that they take, over branches, loops and calls |
+| [unlike](modules/unlike.json) | A function that takes 65,535 bytes of room on one way and fewer on the other |
 | [charges](modules/charges.json) | Units and room in each size that an instruction of aarch64 can hold, and those that it cannot |
 | [places](modules/places.json) | Addresses that are literals, checks behind a comparison, and a routine for a byte with all registers in use |
 | [spent](modules/spent.json), [pages](modules/pages.json) | All units of a program, with no memory and with 17 pages |
