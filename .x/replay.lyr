@@ -8,7 +8,7 @@ let from_tree :=
   )
 
 // A check makes the trial once. A replay makes it a second time in another
-// directory and time zone, and compares the outputs.
+// directory and time zone, at the same time, and compares the outputs.
 let trials := (
   | once
   | twice
@@ -16,16 +16,13 @@ let trials := (
 
 let replay :=
   | (runs : trials) : u32 -> (
-    let _        := seed_objects 0;
-    let row      := command "/usr/bin/mktemp\t-d\t/tmp/lyren-replay.XXXXXXXX";
-    let tmp      := slice row 0 (length row - 1);
-    let _        := language_table tmp;
-    let env      := literal "env\tTZ=UTC\t";
-    let original := trial tmp 0 env;
-    let _        := out original;
-    let _        := match runs with
-      | once  -> 0
-      | twice -> replay_again tmp original;
+    let _   := seed_objects 0;
+    let row := command "/usr/bin/mktemp\t-d\t/tmp/lyren-replay.XXXXXXXX";
+    let tmp := slice row 0 (length row - 1);
+    let _   := language_table tmp;
+    let _   := match runs with
+      | once  -> out (trial tmp 0 (zone_env (literal "UTC")))
+      | twice -> replay_both tmp;
     cleanup tmp
   )
 
@@ -117,19 +114,60 @@ let replay_command :=
 let cleanup :=
   | (tmp : u32) : u32 -> command (append (literal "/bin/rm\t-rf\t") tmp)
 
-let replay_again :=
-  | (tmp original : u32) : u32 -> (
-    let dir   := join tmp (literal "work tree");
-    let _     := replay_command tmp 0 0 (append (literal "mkdir\t") dir);
-    let files := literal "cp\t-R\t.config.lyr\t.x\ttests\tlyren\tcoda\t";
-    let _     := replay_command tmp 0 0 (append files dir);
-    let env   := literal "env\tTZ=Asia/Tokyo\t";
-    let other := trial tmp dir env;
+// Each trial is a process of this driver with a private directory for its tools.
+// Both end before anything is reported, so that the directories can go.
+let replay_both :=
+  | (tmp : u32) : u32 -> (
+    let dir    := join tmp (literal "work tree");
+    let _      := replay_command tmp 0 0 (append (literal "mkdir\t") dir);
+    let files  := literal "cp\t-R\t.config.lyr\t.x\ttests\tlyren\tcoda\t";
+    let _      := replay_command tmp 0 0 (append files dir);
+    let here   := begin_trial tmp "UTC" (literal ".");
+    let there  := begin_trial tmp "Asia/Tokyo" dir;
+    let first  := ended_trial here;
+    let second := ended_trial there;
+    let data   := trial_output tmp "UTC" first;
+    let _      := out data;
+    let other  := trial_output tmp "Asia/Tokyo" second;
     match other with
-      | _ when same original other -> 0
+      | _ when same data other -> 0
       | _ -> (
         let _ := log other;
         let _ := cleanup tmp;
         fail "Replay output changed in the second directory.\n"
       )
   )
+
+let begin_trial :=
+  | (tmp : u32) (zone : bytes) (dir : u32) : (u32, u32, u32) -> (
+    let make  := append (literal "/usr/bin/mktemp\t-d\t-p\t") tmp;
+    let row   := replay_command tmp 0 0 make;
+    let tools := slice row 0 (length row - 1);
+    let self  := cat (arg 0) (literal "\ttrial\t") tools;
+    let argv  := cat self (literal "\t") (cat dir (literal "\t") (literal zone));
+    begin_child argv (io_result (host_open (0, 0, "/dev/null\x00"))) 0
+  )
+
+// The status and the two streams of a trial.
+let ended_trial :=
+  | (pid : u32, dst : u32, err : u32) : (u32, u32, u32) -> (
+    let status := end_child (pid, dst, err);
+    let data   := stream 1;
+    (status, data, stream 2)
+  )
+
+let trial_output :=
+  | (tmp : u32) (zone : bytes) (status : u32, data : u32, said : u32) : u32 -> (
+    let _ := log said;
+    match status with
+      | 0 -> data
+      | _ -> (
+        let _ := log data;
+        let _ := cleanup tmp;
+        let _ := log (cat (literal "The trial in ") (literal zone) (literal " "));
+        fail "failed.\n"
+      )
+  )
+
+let zone_env :=
+  | (zone : u32) : u32 -> cat (literal "env\tTZ=") zone (literal "\t")
