@@ -94,6 +94,26 @@ may be called again, and accepts it where none is written and one call follows, 
 `match some (| (n : u32) -> n + eat b) with | some f -> f 1 | none -> 0`. An option, a
 tuple and a record hold no other owner here either.
 
+### From the build
+
+```lyren
+let add := | (a : u32) : (u32 -> u32) -> (| (b : u32) : u32 -> a + b)
+
+let three := comptime (add 3)
+
+let main : () -> u32 := | () -> three 4
+```
+
+is 7 in the evaluator and an unsupported value at build time here, as are clauses that a
+function of the unit gives, `comptime (compose f g)` and a table of these. Without
+`comptime` the program above works. A copy of the clauses in the place of `comptime e` would
+not do: the rows of request `E`, such as the checks and the moves, name the nodes of the
+original. So the literal should bind the locals that the value holds, as `a := 3`, and
+refer to the node of the original clauses, and the generator should lower them without
+the locals around the `comptime`, as `unit_value` does for a declaration. Clauses with
+type parameters stay out, since the value does not tell what they stand for. Nothing in
+the sources of Lyren needs this yet.
+
 A unit has at most 512 functions in places, or limit 14 ends it. A place takes four
 or more of the 57 words of names that limit 6 gives a function, and putting a function
 there as many again, so a local literal of a table is short. A [constant

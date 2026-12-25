@@ -32,15 +32,17 @@ declaration tells its type.
 
 A `none`, an `err "no"` or a constructor does not tell the whole type of the value. The
 checker does, in the [answers](../elaborate/README.md) that the generator reads after the
-table, and `tell_stages` in [told.lyr](../generate/told.lyr) marks the literal with it. A
-type that holds a function, a loan or a type parameter has no mark, so a `none` there is
-an `option u32`.
+table, and `tell_stages` in [told.lyr](../generate/told.lyr) marks the literal with it. So
+it does with a `fin n`, whose literal is the digits alone, and with a text that is a
+`str`. A type that holds a loan or a type parameter has no mark, so a `none` there is an
+`option u32`.
 
-Any other value is unsupported there. One is a number that no type shows, as in
-`comptime [1, 2]`: [chapter 14](../.x/spec/14-data.md) makes it an integer of any
-size, which the generator does not have. A `float 16`, a `float 128` and a fast type,
-clauses that hold a local or that a function of the unit gives are others. A unit that
-binds `bits`, `f32` or `f64` itself, also as a local, has no literal for a floating number. A value that owns a resource, a loan or a future is unsupported for
+Any other value is unsupported there: a `float 16`, a `float 128` and a fast type, and
+clauses that hold a local or that a function of the unit gives, see
+[functions as values at build time](../generate/stored.md#from-the-build). The checker
+refuses a declared `comptime [1, 2]` whose use would tell the type, as it does without
+`comptime`. A unit that binds `bits`, `f32` or `f64` itself, also as a local, has no
+literal for a floating number. A value that owns a resource, a loan or a future is unsupported for
 every request, since the program may use it many times. A function value can
 still keep a view of a resource that the build dropped. Resources get their
 numbers once for the build and `main`, so a call of it is `invalid 5`, as it
