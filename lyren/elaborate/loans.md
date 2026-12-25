@@ -173,6 +173,10 @@ that comes in with it.
   writes.
 - A function that waits for the rest of its inputs has no type that tells of
   such a store. So `cell.set c` is unsupported for a cell with room for a loan.
+- `cell.get c` and `cell.replace c x` are unsupported for a cell with room for a loan.
+  `c` does not name the loans that went into it after it was bound, so what comes back
+  would have none of them. That is also why a loan or a function in a cell needs no
+  further check: nothing in this fragment takes one out.
 
 ## When a loan ends
 

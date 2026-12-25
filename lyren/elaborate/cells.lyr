@@ -1,0 +1,90 @@
+// Reading a cell, chapter 21. cell.get copies the contents, which must be copyable,
+// and cell.replace stores a value and gives the old one back:
+//
+//   get     : ref {r} (cell a) -> a / state r
+//   replace : ref {r} (cell a) -> a -> a / state r
+//
+// cell.set, which drops the old contents, is in expressions.lyr.
+
+// Whether the head of a call is one of the two. A local or a declaration takes the
+// name cell.
+let reads_cell :=
+  | (b e : bytes) (head : u32) : bool -> match node_kind b head = tree_select with
+    | false -> false
+    | true  -> match cell_member_of b (first_child b head) with
+      | copies_contents   -> prelude_head b e (first_child b head) word_cell
+      | swaps_contents    -> prelude_head b e (first_child b head) word_cell
+      | stores_contents   -> false
+      | no_cell_operation -> false
+
+let swaps_cell :=
+  | (b : bytes) (head : u32) : bool -> match cell_member_of b (first_child b head) with
+    | copies_contents   -> false
+    | swaps_contents    -> true
+    | stores_contents   -> false
+    | no_cell_operation -> false
+
+// A call of either with all of its arguments. A call with fewer, or the operation as a
+// value, is unsupported. The type of the result.
+let cell_call :=
+  | (b e : bytes) (node argument expected : u32) : u32 -> (
+    let head     := first_child b node;
+    let at       := node_start b head;
+    let swaps    := swaps_cell b head;
+    let contents := fresh_meta e at;
+    let callee   := reading_type e contents swaps at;
+    let inputs   := match swaps with
+      | true  -> 2
+      | false -> 1;
+    let _ := match count_arguments b argument 0 = inputs with
+      | true  -> 0
+      | false -> unsupported e missing_expression at;
+    let _ := match expected with
+      | 0 -> false
+      | _ -> meet_result b e callee argument expected 64;
+    let result := match elaborate_failed e with
+      | true  -> 0
+      | false -> apply_call b e head callee argument (earlier_input b e node);
+    let _ := check_contents e contents swaps at;
+    result
+  )
+
+let reading_type :=
+  | (e : bytes) (contents : u32) (swaps : bool) (at : u32) : u32 -> (
+    let region := fresh_region e;
+    let held   := new_type e type_cell contents 0 0 at;
+    let lent   := new_type e type_ref held region 0 at;
+    let state  := state_of region;
+    match swaps with
+      | false -> new_type e type_arrow lent contents state at
+      | true  -> (
+        let gives := new_type e type_arrow contents contents state at;
+        new_type e type_arrow lent gives 0 at
+      )
+  )
+
+// A copy of an owner would leave two. No name takes on the loan of a value that went
+// into the cell after the name was bound, and a function may hold one, so contents that
+// may hold a loan are unsupported.
+let check_contents :=
+  | (e : bytes) (contents : u32) (swaps : bool) (at : u32) : u32 -> (
+    let copied := match swaps with
+      | true  -> true
+      | false -> part_copies e contents;
+    match true with
+      | _ when elaborate_failed e              -> 0
+      | _ when opposite copied                 -> uncopied e contents at
+      | _ when opposite (loan_free e contents) -> unsupported e missing_region at
+      | _                                      -> 0
+  )
+
+// cell.replace moves its value into the cell, as cell.set does, see writes.lyr. The old
+// contents may lie in any arena that serves the cell. A copy lies in none.
+let place_contents :=
+  | (b e : bytes) (head ty at : u32) : u32 -> match swaps_cell b head with
+    | false -> ty
+    | true  -> (
+      let given := load_word e region_given;
+      let _     := check_move b e (next_sibling b head);
+      marked b e ty (loosened given) at
+    )

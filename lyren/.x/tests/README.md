@@ -82,7 +82,7 @@ effects still have to do, and counts them.
 | EFF.HOST | [Operations](../spec/28-computation.md#operations), [required operation contracts](../spec/19-services.md#required-operation-contracts) | [Operations](effects/host/operations.lyr), [answers](effects/host/answers.lyr), [files](effects/host/files.lyr) |
 | EFF.ROW | [Effects and handlers](../spec/21-resources.md#effects-and-handlers), [effects](../spec/28-computation.md#effects), [Which names can be omitted?](../spec/10-elaboration.md#which-names-can-be-omitted) | [Written rows](effects/rows/written.lyr), [several entries](effects/rows/several.lyr), [names of rows](effects/rows/named.lyr), [host effects](effects/rows/host.lyr), [solved variables](effects/rows/solved.lyr), [parameters](effects/rows/parameters.lyr), [signatures](effects/rows/signatures.lyr), [places](effects/rows/places.lyr) |
 | RUN.PTR | [Addresses and access authority](../spec/23-provenance.md), [raw access model](../spec/18-interfaces.md#raw-access-model) | [Pointers](evaluation/units/pointers.lyr) |
-| EFF.STATE | [Effects and handlers](../spec/21-resources.md#effects-and-handlers) | [Regions](effects/state/regions.lyr) |
+| EFF.STATE | [Effects and handlers](../spec/21-resources.md#effects-and-handlers) | [Regions](effects/state/regions.lyr), [reads](effects/state/reads.lyr) |
 | EFF.STAGE | [Stages](../spec/09-types.md#stages) | [Values](effects/staging/values.lyr), [phases](effects/staging/phases.lyr), legacy [comptime](effects/staging/comptime.lyr), [quotation](effects/staging/quotation.lyr), [conversion](effects/staging/conversion.lyr), [initialization](effects/staging/initialization.lyr) |
 | EFF.TASK | [Sharing and asynchronous work](../spec/21-resources.md#sharing-and-asynchronous-work), [commitment](../spec/29-concurrency.md#commitment), [scope arbitration](../spec/29-concurrency.md#scope-arbitration) | [Forks](effects/tasks/forks.lyr), [what they share](effects/tasks/sharing.lyr), legacy [tasks](effects/tasks/tasks.lyr) |
 | EFF.HANDLE | [Effects and handlers](../spec/21-resources.md#effects-and-handlers), [operations of a program](../spec/28-computation.md#operations-of-a-program), [handler values](../spec/28-computation.md#handler-values), [handlers by clauses](../spec/28-computation.md#handlers-by-clauses) | [Values](effects/handlers/values.lyr), [requests](effects/handlers/requests.lyr), [promises](effects/handlers/promises.lyr), [meetings](effects/handlers/meetings.lyr), [leaving](effects/handlers/leaving.lyr), [exits](effects/handlers/exits.lyr), [after](effects/handlers/after.lyr), [answers](effects/handlers/answers.lyr), legacy [operations](effects/handlers/operations.lyr), [resumption](effects/handlers/resumption.lyr) |
@@ -383,25 +383,25 @@ fails shows its exit status, never a verdict.
   it leaves is `ownership` at the payload, so `escaping_loan` is
   ownership, as EFF.FAIL.073 observes. A write to a place that `mut` did not
   bind is `ownership` at the write, so `immutable_place` is ownership, as
-  TYP.ARRAY.092 observes. A cell that a task would share is `ownership` at its
-  name in the future, so `missing_sync` is ownership, as EFF.TASK.025 observes. A box that leaves the scope of its
-  arena and a task that leaves its scope are `region` at that scope, as
-  MEM.ALLOC.025 and EFF.TASK.011 observe. A field of an external binding that
-  chapter 35 does not admit is `type` at its value, so `abi_symbol`,
-  `abi_direction`, `abi_target`, `abi_convention`, `abi_failure`,
-  `abi_subject` and `abi_signature` are type, and `abi_duplicate` is type
-  at the second symbol, as ABI.LINK.006 and 015 to 021 observe. A use that
-  leaves more than one candidate of an overload set is `ambiguous`, so
-  `ambiguous_input` is ambiguous, as TYP.TERM.007 observes. A match whose
-  arms leave a value of its subject uncovered is `coverage` at the match,
-  so `missing_case` is coverage, as RUN.UNIT.009 observes. A clause that
-  only names what an earlier one took is `coverage` at its bar, so
-  `unreached_clause` is coverage, as TYP.CLAUSE.022 observes. A use at run time
-  of `x @ 0`, a second use of `x @ 1` and a path without one are `usage`, so
-  `erased_use`, `repeated_linear` and `missing_use` are usage, as
-  TYP.ERASE.026 and TYP.USAGE.021 and 023 observe. An effect that
-  a signature does not admit is `effect`, as EFF.FAIL.146 observes, and so
-  is `unhandled_failure`, as EFF.FAIL.132 observes. A guard that states an
+  TYP.ARRAY.092 observes. A read of a cell whose contents do not copy is `ownership` at
+  the call, so `missing_copy` is ownership, as RUN.PROG.113 observes. A cell that a task
+  would share is `ownership` at its name in the future, so `missing_sync` is ownership,
+  as EFF.TASK.025 observes. A box that leaves the scope of its arena and a task that
+  leaves its scope are `region` at that scope, as MEM.ALLOC.025 and EFF.TASK.011
+  observe. A field of an external binding that chapter 35 does not admit is `type` at
+  its value, so `abi_symbol`, `abi_direction`, `abi_target`, `abi_convention`,
+  `abi_failure`, `abi_subject` and `abi_signature` are type, and `abi_duplicate` is type
+  at the second symbol, as ABI.LINK.006 and 015 to 021 observe. A use that leaves more
+  than one candidate of an overload set is `ambiguous`, so `ambiguous_input` is
+  ambiguous, as TYP.TERM.007 observes. A match whose arms leave a value of its subject
+  uncovered is `coverage` at the match, so `missing_case` is coverage, as RUN.UNIT.009
+  observes. A clause that only names what an earlier one took is `coverage` at its bar,
+  so `unreached_clause` is coverage, as TYP.CLAUSE.022 observes. A use at run time of `x
+  @ 0`, a second use of `x @ 1` and a path without one are `usage`, so `erased_use`,
+  `repeated_linear` and `missing_use` are usage, as TYP.ERASE.026 and TYP.USAGE.021 and
+  023 observe. An effect that a signature does not admit is `effect` at the signature,
+  as EFF.STATE.002 observes, and so is `unhandled_failure`, as EFF.FAIL.132 observes. A
+  guard that states an
   equality with no decision procedure is `decision` at the equality, so
   `undecidable_guard` is decision, as PRF.REL.028 observes. An operator that
   the dialect does not have is `operator` at the operator, so

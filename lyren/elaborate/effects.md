@@ -119,7 +119,8 @@ What the [checker](README.md) asks of effect rows, handlers and failures.
   itself binds is dropped wherever it runs, so a loan of its own input is
   rejected at the payload. One made inside an attempt scope runs there or
   never: a scope that keeps its result refuses a value that holds a
-  function, and this fragment cannot read one back from a cell.
+  function, and one that went [into a cell](loans.md#what-a-call-stores) does not
+  come back out of it.
 
   A number read from a field carries no loan of the record, but a loan of
   the field does. A payload that borrows a temporary owner, as in
