@@ -269,7 +269,10 @@ any other scalar outside these sets is one error token.
     and `new u8 with | () -> 3` gives
     [new its constructors](../.x/spec/07-defaults.md#direct-construction).
     The list owns every later bar, as the arms of a match do. In a slot,
-    such as a match subject, `with` still ends the slot.
+    such as a match subject, `with` still ends the slot. The word
+    [opaque](../.x/spec/12-kernel.md#opaque-definitions) takes the clauses after
+    it in the same way, without `with`, but only right after the `:=` of a
+    declaration.
 13. A `with` that starts an operand opens a
     [handler scope](../.x/spec/28-computation.md#handler-values): a
     handler, which is a name or a group, then a parenthesized body, as in
@@ -416,6 +419,7 @@ before it.
 | `\| x -> x \| y` | the sibling keeps `(missing arrow)` and `(missing body)` |
 | `match x with \| a -> n \|` | the sibling keeps `(missing header)`, arrow and body |
 | `new u8 with` | the application keeps `(missing arms)` |
+| `let y := opaque \| 4` | the clause keeps `(missing arrow)` and `(missing body)` |
 | `\| x -> (x \| ) \| y -> 0` | `(missing operand)` stays inside the group |
 | `\| x -> \| y -> 1` | the first clause keeps `(missing body)` |
 | `(a` | the group keeps `(missing close)` |
