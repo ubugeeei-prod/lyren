@@ -596,7 +596,7 @@ room: a pass can make it three times as large at most.
 ## Files
 
 Each file is a [module](../../lyren/build/packages.md#modules) of the package
-and imports others by name. The four that end in `_main` are the programs. The
+and imports others by name. The six that end in `_main` are the programs. The
 [configuration](../.config.lyr) of the package lists them all.
 
 | Program | Target |
@@ -606,6 +606,7 @@ and imports others by name. The four that end in `_main` are the programs. The
 | [compile_main.lyr](compile_main.lyr) | `//coda:compile` |
 | [wasi_main.lyr](wasi_main.lyr) | `//coda:compile_wasi` |
 | [optimize_main.lyr](optimize_main.lyr) | `//coda:optimize` runs passes and checks each new function |
+| [halves_main.lyr](halves_main.lyr) | `//coda:narrow` writes a module [without words of 64 bits](halves.md) |
 
 | File | Contents |
 | --- | --- |
@@ -641,6 +642,7 @@ and imports others by name. The four that end in `_main` are the programs. The
 | [inline.lyr](inline.lyr), [embed.lyr](embed.lyr), [given.lyr](given.lyr), [loop.lyr](loop.lyr), [halt.lyr](halt.lyr), [uncalled.lyr](uncalled.lyr) | The passes on calls |
 | [print.lyr](print.lyr) | Cells as the text of a module |
 | [passes.lyr](passes.lyr) | The words of the passes |
+| [halves.lyr](halves.lyr), [wide.lyr](wide.lyr), [helpers.lyr](helpers.lyr), [ink.lyr](ink.lyr) | A module [without words of 64 bits](halves.md): the walk, the operations, the functions for products and divisions, and the space for new code |
 
 The [suites](../../tests/compiler/coda/graph/README.md) have a case for each
 code, for both sides of each limit and for each answer of the interpreter,

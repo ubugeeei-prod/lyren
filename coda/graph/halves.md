@@ -1,0 +1,63 @@
+# Words of 32 bits
+
+[Wire v1](README.md) · [Processors](../arch/README.md)
+
+A processor with registers of 32 bits has no place for an `i64`. `//coda:narrow` writes a
+module again without any: each `i64` becomes two `i32`, the low half and then the high
+half, wherever it stands. That is the only rule for wide words, so what comes behind needs
+no case for them.
+
+```sh
+lyren build //coda:narrow --profile release
+"$P/narrow" < module.json > narrow.json
+```
+
+The other targets do not use this tool and carry nothing of it.
+
+## What stays
+
+- **Answers.** The [interpreter](README.md#run-a-module) reads and prints an `i64` as its
+  two halves. So the same line runs both modules and gives the same answer.
+- **Order.** Every block, call and action stays, and so does the order in which a run meets
+  them. A division by zero traps where it did.
+- **Units.** Each `spend` is copied and none is added. A program ends at the same place on
+  every target, however many instructions its processor needs. The same holds for `enter`
+  and `leave`.
+- **Names.** The exports keep theirs. If the module has a name that a new function wants,
+  the new one gets a line behind it.
+
+A run takes more [fuel](README.md#run-a-module), since that counts instructions.
+
+## The operations
+
+[wide.lyr](wide.lyr) writes most of them where they stand and without a branch.
+
+| Operation | Written as |
+| --- | --- |
+| `add`, `sub` | The low halves first. A comparison finds the carry, and the high halves take it |
+| `and`, `or`, `xor` | One operation for each half |
+| `eq`, `ne` | The differences of both halves are joined and compared with 0 |
+| `lt_u`, `lt_s` | The high halves decide. If they are equal, the low ones do, which never have a sign |
+| `shl`, `shr_u`, `shr_s` | A shift by the count modulo 32, then bit 5 of the count chooses whether a half moves to the other one |
+| `wrap` | Nothing. The low half is there already |
+| `extend_u`, `extend_s` | A high half of 0, or of copies of the sign |
+
+Products and divisions are functions behind the others, which a module gets if it needs
+them. [helpers.lyr](helpers.lyr) writes them.
+
+| Function | Contents |
+| --- | --- |
+| `product_i64` | Four products of 16 by 16 bits for the low halves, and two for the others. Wire v1 has no operation for the upper half of a product |
+| `quotient_u64` | One division if both numbers have 32 bits, and else 64 turns that give one bit each. The result is the quotient and the remainder |
+| `quotient_i64` | The same for numbers with a sign |
+
+The usual passes can run behind it, and then `inline` may put a product in the place of its
+calls.
+
+## Refusals
+
+The tool verifies the module first, and prints the same lines as the
+[verifier](README.md#refusals) for one that is not valid. It verifies the new module too,
+before it prints anything of it. A module with more than 700,000 units of work is an
+`unsupported size`, and so is one that would pass a limit of the format, such as a function
+with more than 64 inputs of 64 bits.

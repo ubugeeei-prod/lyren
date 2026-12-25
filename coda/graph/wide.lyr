@@ -1,0 +1,116 @@
+// The operations on words of 64 bits, each written with words of 32 bits. A wide word is
+// two values, the low half and the high half. None of this has a branch, and a result
+// needs no fact about its operands.
+let env.package.graph.words
+
+let env.package.graph.ink
+
+let {public} sum :=
+  | (b : bytes) (xl xh yl yh : u32) : (u32, u32) -> (
+    let low   := ink.two b words.add  xl  yl;
+    let carry := ink.two b words.lt_u low xl;
+    let part  := ink.two b words.add  xh  yh;
+    (low, ink.two b words.add part carry)
+  )
+
+let {public} difference :=
+  | (b : bytes) (xl xh yl yh : u32) : (u32, u32) -> (
+    let low    := ink.two b words.sub  xl yl;
+    let borrow := ink.two b words.lt_u xl yl;
+    let part   := ink.two b words.sub  xh yh;
+    (low, ink.two b words.sub part borrow)
+  )
+
+// `and`, `or` and `xor` have nothing to carry.
+let {public} on_each :=
+  | (b : bytes) (op : words.arithmetic) (xl xh yl yh : u32) : (u32, u32) -> (
+    let low := ink.two b op xl yl;
+    (low, ink.two b op xh yh)
+  )
+
+// A comparison gives one value. OP is `eq` or `ne`.
+let {public} same :=
+  | (b : bytes) (op : words.arithmetic) (xl xh yl yh : u32) : u32 -> (
+    let low  := ink.two b words.xor xl  yl;
+    let high := ink.two b words.xor xh  yh;
+    let both := ink.two b words.or  low high;
+    ink.literal b 0 |> ink.two b op both
+  )
+
+// OP is `lt_u` or `lt_s` and compares the high halves. The low ones never have a sign.
+let {public} less :=
+  | (b : bytes) (op : words.arithmetic) (xl xh yl yh : u32) : u32 -> (
+    let above := ink.two b op xh yh;
+    let even  := ink.two b words.eq   xh   yh;
+    let below := ink.two b words.lt_u xl   yl;
+    let both  := ink.two b words.and  even below;
+    ink.two b words.or above both
+  )
+
+// The count of a shift goes modulo 64, so only the low half of it matters. An operation
+// on 32 bits takes it modulo 32. Bit 5 says whether a half moves to the place of the
+// other one.
+let {public} left :=
+  | (b : bytes) (xl xh n : u32) : (u32, u32) -> (
+    let far  := is_far b n;
+    let rest := ink.literal b 31 |> rest_of b n;
+    let half := ink.literal b 1 |> ink.two b words.shr_u xl;
+    let over := ink.two b words.shr_u half rest;
+    let low  := ink.two b words.shl   xl   n;
+    let part := ink.two b words.shl   xh   n;
+    let high := ink.two b words.or    part over;
+    let none := ink.literal b 0;
+    let new  := pick b far none low;
+    (new, pick b far low high)
+  )
+
+let {public} right :=
+  | (b : bytes) (xl xh n : u32) : (u32, u32) -> (
+    let far := is_far b n;
+    let (low, high) := near b words.shr_u xl xh n;
+    let none := ink.literal b 0;
+    let new  := pick b far high low;
+    (new, pick b far none high)
+  )
+
+// The same with copies of the sign.
+let {public} right_signed :=
+  | (b : bytes) (xl xh n : u32) : (u32, u32) -> (
+    let far := is_far b n;
+    let (low, high) := near b words.shr_s xl xh n;
+    let sign := sign_of b xh;
+    let new  := pick b far high low;
+    (new, pick b far sign high)
+  )
+
+// A shift to the right by the count modulo 32. OP is the one for the high half.
+let near :=
+  | (b : bytes) (op : words.arithmetic) (xl xh n : u32) : (u32, u32) -> (
+    let rest  := ink.literal b 31 |> rest_of b n;
+    let twice := ink.literal b 1 |> ink.two b words.shl xh;
+    let over  := ink.two b words.shl   twice rest;
+    let part  := ink.two b words.shr_u xl    n;
+    let low   := ink.two b words.or    part  over;
+    (low, ink.two b op xh n)
+  )
+
+// 31 less the count modulo 32. The bits that cross over move by one and then by this
+// many, since a shift by 32 would be one by 0.
+let rest_of :=
+  | (b : bytes) (n last : u32) : u32 -> ink.two b words.sub last n
+
+// All bits of this word are bit 5 of the count.
+let is_far :=
+  | (b : bytes) (n : u32) : u32 ->
+    ink.literal b 26 |> ink.two b words.shl n |> sign_of b
+
+let {public} sign_of :=
+  | (b : bytes) (x : u32) : u32 -> ink.literal b 31 |> ink.two b words.shr_s x
+
+// The first word if all bits of the mask are set, and the second one if none is.
+let pick :=
+  | (b : bytes) (mask yes no : u32) : u32 -> (
+    let change := ink.two b words.xor yes    no;
+    let part   := ink.two b words.and change mask;
+    ink.two b words.xor part no
+  )

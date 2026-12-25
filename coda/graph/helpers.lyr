@@ -1,0 +1,307 @@
+// Products and divisions of 64 bits are functions that the module gets if it needs them.
+// The usual passes can put a product in the place of its calls.
+let env.package.graph.places
+
+let env.package.graph.cells
+
+let env.package.graph.words
+
+let env.package.graph.names
+
+let env.package.graph.ink
+
+let env.package.graph.wide
+
+let {public} helper := (
+  | product
+  | quotient
+  | signed_quotient
+)
+
+// Two bytes for each: the number of its name plus one, or 0 as long as nobody calls it.
+let known         := ink.stop
+
+let {public} stop := known + 8
+
+let {public} begin :=
+  | (b : bytes) : u32 -> cells.clear b known stop
+
+let place :=
+  | (it : helper) : u32 -> match it with
+    | product         -> known
+    | quotient        -> known + 2
+    | signed_quotient -> known + 4
+
+// Call a helper with two wide words. Return the number of its first result. A division
+// gives the quotient and then the remainder.
+let {public} call :=
+  | (b : bytes) (it : helper) (xl xh yl yh : u32) : u32 -> (
+    let _     := ink.cell b 21;
+    let _     := name_of b it |> ink.cell b;
+    let _     := four b xl xh yl yh;
+    let first := ink.define b;
+    let _     := results_of it - 1 |> ink.define_each b;
+    first
+  )
+
+let results_of :=
+  | (it : helper) : u32 -> match it with
+    | product         -> 2
+    | quotient        -> 4
+    | signed_quotient -> 4
+
+let four :=
+  | (b : bytes) (w x y z : u32) : u32 -> (
+    let start := ink.open b;
+    let _     := ink.cell b w;
+    let _     := ink.cell b x;
+    let _     := ink.cell b y;
+    let _     := ink.cell b z;
+    ink.close b start
+  )
+
+let name_of :=
+  | (b : bytes) (it : helper) : u32 -> match cells.load b (place it) with
+    | 0 -> (
+      let n := spelling_of it |> spell b |> fresh b (names.count b);
+      let _ := cells.store b (place it) (n + 1);
+      n
+    )
+    | _ -> cells.load b (place it) - 1
+
+let spelling_of :=
+  | (it : helper) : bytes -> match it with
+    | product         -> "product_i64"
+    | quotient        -> "quotient_u64"
+    | signed_quotient -> "quotient_i64"
+
+// The number of the name that was spelled last. If the module has that name, a line
+// behind it makes another one.
+let fresh :=
+  | (b : bytes) (count length : u32) : u32 -> (
+    let n := names.intern b;
+    match n with
+      | _ when n = count -> n
+      | _                -> add_letter b 95 length |> fresh b count
+  )
+
+// Write a name as if it had been read. Return its length.
+let spell :=
+  | (b name : bytes) : u32 -> (
+    let _ := cells.store b places.string_hash 0;
+    letters b name 0
+  )
+
+let letters :=
+  | (b name : bytes) (i : u32) : u32 -> match size name - i with
+    | 0 -> i
+    | _ -> add_letter b (get (name, i)) i |> letters b name
+
+// The hash is the one of `string` in text.lyr, or two equal names would differ.
+let add_letter :=
+  | (b : bytes) (x i : u32) : u32 -> (
+    let hash := cells.load b places.string_hash * 37 + x;
+    let _    := cells.store b (places.string + i) x;
+    let _    := cells.store b places.string_hash (hash % 65536);
+    let _    := cells.store b places.string_size (i + 1);
+    i + 1
+  )
+
+// Write those that have a call.
+let {public} write_all :=
+  | (b : bytes) : u32 -> (
+    let _ := write_known b signed_quotient;
+    let _ := write_known b quotient;
+    write_known b product
+  )
+
+let write_known :=
+  | (b : bytes) (it : helper) : u32 -> match cells.load b (place it) with
+    | 0 -> 0
+    | _ -> (
+      let n := cells.load b (place it) - 1;
+      let _ := ink.end b |> names.declare b n;
+      match it with
+        | product         -> write_product         b n
+        | quotient        -> write_quotient        b n
+        | signed_quotient -> write_signed_quotient b n
+    )
+
+// Four products of 16 by 16 bits make the whole product of the low halves. No sum of
+// these passes 32 bits: 65535 * 65535 + 65535 < 2^32.
+let write_product :=
+  | (b : bytes) (name : u32) : u32 -> (
+    let _ := ink.function b name 2 1;
+    let x := ink.inputs b 4;
+    let y := x + 2;
+    let (p, q)  := parts b x;
+    let (r, s)  := parts b y;
+    let lowest := ink.two b words.mul p r;
+    let first  := upper b lowest |> added_product b q r;
+    let (l, h)  := parts b first;
+    let second  := added_product b p s l;
+    let highest := ink.two b words.mul q s;
+    let whole   := ink.two b words.add highest h;
+    let high    := upper b second |> ink.two b words.add whole;
+    let up      := ink.two b words.mul x (y + 1);
+    let down    := ink.two b words.mul (x + 1) y;
+    let cross   := ink.two b words.add up   down;
+    let low     := ink.two b words.mul x    y;
+    let sum     := ink.two b words.add high cross;
+    let _       := ink.cell b 22;
+    let start   := ink.open b;
+    let _       := ink.cell b low;
+    let _       := ink.cell b sum;
+    ink.close b start
+  )
+
+// The lower and the upper 16 bits.
+let parts :=
+  | (b : bytes) (x : u32) : (u32, u32) -> (
+    let low := ink.literal b 65535 |> ink.two b words.and x;
+    (low, upper b x)
+  )
+
+let upper :=
+  | (b : bytes) (x : u32) : u32 -> ink.literal b 16 |> ink.two b words.shr_u x
+
+let added_product :=
+  | (b : bytes) (x y more : u32) : u32 -> (
+    let n := ink.two b words.mul x y;
+    ink.two b words.add n more
+  )
+
+// The quotient and the remainder without a sign. Two small numbers need one division.
+// All others take a bit of the dividend in each of 64 turns.
+//
+//   0  both high halves are 0 -> 1, else 2
+//   1  one division each, which traps for 0
+//   2  trap if the divisor is 0
+//   3  a turn: quotient and rest of the dividend, remainder, turns that are left
+//   4  the results
+let write_quotient :=
+  | (b : bytes) (name : u32) : u32 -> (
+    let _     := ink.function b name 4 5;
+    let x     := ink.inputs b 4;
+    let y     := x + 2;
+    let high  := ink.two b words.or (x + 1) (y + 1);
+    let _     := choose b high 0 1;
+    let start := ink.open b;
+    let _     := ink.cell  b x;
+    let _     := ink.cell  b y;
+    let _     := ink.close b start;
+    let _     := ink.cell  b 2;
+    let _     := empty b;
+    let _     := write_short b;
+    let _     := ink.inputs b 0;
+    let any   := ink.two b words.or y (y + 1);
+    let _     := ink.cell    b 31;
+    let _     := ink.cell    b any;
+    let none  := ink.literal b 0;
+    let turns := ink.literal b 64;
+    let _     := ink.cell    b 23;
+    let _     := ink.cell    b 3;
+    let _     := five b x (x + 1) none none turns;
+    write_turn b y
+  )
+
+// A switch with one case. The edge of the case has a list, and then comes the last edge.
+let choose :=
+  | (b : bytes) (value number block : u32) : u32 -> (
+    let _ := ink.cell b 24;
+    let _ := ink.cell b value;
+    let _ := ink.cell b 1;
+    let _ := ink.word b number;
+    ink.cell b block
+  )
+
+let empty :=
+  | (b : bytes) : u32 -> ink.open b |> ink.close b
+
+let five :=
+  | (b : bytes) (v w x y z : u32) : u32 -> (
+    let start := ink.open b;
+    let _     := ink.cell b v;
+    let _     := ink.cell b w;
+    let _     := ink.cell b x;
+    let _     := ink.cell b y;
+    let _     := ink.cell b z;
+    ink.close b start
+  )
+
+let write_short :=
+  | (b : bytes) : u32 -> (
+    let x    := ink.inputs b 2;
+    let low  := ink.two b words.div_u x (x + 1);
+    let rest := ink.two b words.rem_u x (x + 1);
+    let none := ink.literal b 0;
+    let _    := ink.cell    b 22;
+    four b low none rest none
+  )
+
+// Before turn k, counted from 0, the remainder has at most k bits of the dividend. So
+// twice of it with one more bit fits in 64 bits, also in the last turn.
+let write_turn :=
+  | (b : bytes) (y : u32) : u32 -> (
+    let q    := ink.inputs b 5;
+    let r    := q + 2;
+    let next := top b (q + 1);
+    let (dl, dh) := doubled b r;
+    let new   := ink.two b words.or dl next;
+    let below := wide.less b words.lt_u new dh y (y + 1);
+    let one   := ink.literal b 1;
+    let takes := ink.two b words.xor below one;
+    let none  := ink.literal b 0;
+    let mask  := ink.two b words.sub none takes;
+    let (sl, sh) := wide.on_each b words.and y (y + 1) mask mask;
+    let (rl, rh) := wide.difference b new dh sl sh;
+    let (el, eh) := doubled b q;
+    let ql   := ink.two b words.or el takes;
+    let left := ink.two b words.sub (q + 4) one;
+    let _    := choose b left 0 4;
+    let _    := empty b;
+    let _    := ink.cell b 3;
+    let _    := five b ql eh rl rh left;
+    let _    := ink.inputs b 0;
+    let _    := ink.cell   b 22;
+    four b ql eh rl rh
+  )
+
+let top :=
+  | (b : bytes) (x : u32) : u32 -> ink.literal b 31 |> ink.two b words.shr_u x
+
+// Twice a wide word. The lowest bit is free.
+let doubled :=
+  | (b : bytes) (x : u32) : (u32, u32) -> (
+    let one  := ink.literal b 1;
+    let low  := ink.two b words.shl x one;
+    let part := ink.two b words.shl (x + 1) one;
+    let bit  := top b x;
+    (low, ink.two b words.or part bit)
+  )
+
+// The remainder has the sign of the dividend. The smallest number stays as it is without
+// its sign, so its quotient by -1 is itself, with no remainder.
+let write_signed_quotient :=
+  | (b : bytes) (name : u32) : u32 -> (
+    let _  := ink.function b name 4 1;
+    let x  := ink.inputs b 4;
+    let y  := x + 2;
+    let sx := wide.sign_of b (x + 1);
+    let sy := wide.sign_of b (y + 1);
+    let (nl, nh) := with_sign b sx x (x + 1);
+    let (dl, dh) := with_sign b sy y (y + 1);
+    let q    := call b quotient nl nh dl dh;
+    let sign := ink.two b words.xor sx sy;
+    let (ql, qh) := with_sign b sign q       (q + 1);
+    let (rl, rh) := with_sign b sx   (q + 2) (q + 3);
+    let _ := ink.cell b 22;
+    four b ql qh rl rh
+  )
+
+// Negate a wide word if all bits of the sign are set.
+let with_sign :=
+  | (b : bytes) (sign low high : u32) : (u32, u32) -> (
+    let (l, h) := wide.on_each b words.xor low high sign sign;
+    wide.difference b l h sign sign
+  )

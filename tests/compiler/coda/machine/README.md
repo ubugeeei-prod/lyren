@@ -154,7 +154,7 @@ above it.
 is that of the interpreter, but without fuel.
 
 - All [runs of suite 51](../graph/runs.txt) that end with a result or a
-  trap have to end the same way. One of them computes 469 rows of numbers.
+  trap have to end the same way. One of them computes 532 rows of numbers.
 - [runs.txt](runs.txt) has runs that show other limits, such as the 256 KiB of
   stack that the machine code may use. It also has calls with more than 16
   inputs, which the engine of suite 51 does not take. [far.lyr](far.lyr) writes a
