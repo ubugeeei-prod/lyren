@@ -212,3 +212,54 @@ next t = none if t is empty, else some (c, b) where cut 1 t = (a, b) and a is c
 The [programs](../../../tests/next/text/utf8/) read both ends of each length in UTF-8 and
 try the laws on twelve texts and all pairs of them. Python's `ord` and `encode` give the
 lines of their [transcript](../../../tests/next/text/utf8/transcript.txt).
+
+## Places
+
+`env.std.text.place` turns an offset into what a reader looks for: a line, a column and
+a mark below the line. The offset comes from `text.find` or from the problem `stray` of
+[env.std.parse](parse.md).
+
+```text
+$ cat todo.lyr
+let env.std.text
+let env.std.text.place
+
+let source := """
+  Read the names.
+  Sort them by é, TODO: ask how
+  """
+
+let main :=
+  | () -> match text.find "TODO" (string.view source) with
+    | none -> log "nothing left"
+    | some offset -> (
+      let spot := place.at offset (string.view source);
+      log "notes.txt:${spot.line}:${spot.column}";
+      log "${place.line offset (string.view source)}";
+      log (place.mark offset (string.view source))
+    )
+$ lyren exec --next lyren/std/next/text.lyr lyren/std/next/text/utf8.lyr \
+    lyren/std/next/text/place.lyr todo.lyr
+notes.txt:2:17
+Sort them by é, TODO: ask how
+                ^
+value ()
+```
+
+| Function | Answer |
+| --- | --- |
+| `at offset` | The `line` and the `column` of an offset, both counted from 1 |
+| `line offset` | The line around it, without its end |
+| `mark offset` | Blanks and a `^` that stand below the offset |
+
+- A column counts characters, so the é above counts once. A letter that a terminal draws
+  two columns wide counts once too, and the mark is then too far left.
+- `mark` keeps the tabs before the offset, so it is right at every width of a tab.
+- Each number is an offset. One inside of a character stands for its start, and one
+  behind the end for the end. The place of a line feed is the end of its line.
+- Each call reads the text from its start. A program that asks for many places of a long
+  text is better off with a table of its lines, which is not here.
+
+The [programs](../../../tests/next/text/place/) ask for each offset of five texts.
+Python's `count` and `rfind` give the lines of their
+[transcript](../../../tests/next/text/place/transcript.txt).
