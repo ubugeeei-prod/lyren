@@ -59,6 +59,8 @@ named region. The row names the state of every region that an argument was a loa
 Where such a function meets a type that would forget this, the check stops as
 `unsupported region`: a field or a callback of type `ref {z} t -> ref {z} t`, and two
 functions in one `match` or for one type letter that hold loans of different regions.
+The same holds for a function that took its loan inside another value, as
+`inside (some y)` with `inside : option (ref {s} t) -> ref {s} t -> ref {s} t` did.
 
 Generic calls share the parts of a type, so `grow (grow (pick y))` may name `s` more often
 than any program writes it. Each region is decided once for a call, and a shared part is
