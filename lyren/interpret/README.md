@@ -62,7 +62,7 @@ these files in this order.
     operators, with whole numbers of any size.
 19. [lanes.lyr](lanes.lyr) runs [vectors and masks](operators.md#lanes).
 20. [arrays.lyr](arrays.lyr) makes arrays and reads their elements.
-21. [slices.lyr](slices.lyr) makes the slices `xs[a..b]`.
+21. [slices.lyr](slices.lyr) makes the slices `xs[a..b]` and runs `slice.get`.
 22. [locals.lyr](locals.lyr) runs sequences, binds their locals and drops
     them when they end. An application runs there too, `drop x` among them,
     since the input of a pipeline waits for it as a hidden local.
@@ -370,6 +370,12 @@ nothing about it. `xs` is selected first, then `a` and `b` run. Bounds that
 are out of order or past the length end the run as unsupported, although the
 checker accepts none. As other loans, a slice inside an option, a cell or a
 record, or as the result of `main`, is unsupported.
+
+`slice.get i xs` runs `i` and then `xs`, and never fails: an index past the
+slice gives `none`. Its option holds the element itself and no loan of it, which
+shows no difference, since an element owns nothing and the checker lets nobody
+write to it while the option lives. Without its slice, as in `slice.get 1`, it is
+unsupported.
 
 ## Text
 
