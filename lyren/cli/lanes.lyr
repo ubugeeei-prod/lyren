@@ -241,13 +241,15 @@ let step_list := new (u32, u32, planning, u32, bytes)
 // What the lanes do with each target. A build needs the directory, the root
 // source and the profile of its command. The steps of lyren run (steps.lyr) wait
 // for each other. A manifest only gives its rows (module_lanes.lyr). A lint task
-// checks groups of files (lint_groups.lyr).
+// checks groups of files (lint_groups.lyr), and lyren fmt lays out groups of
+// files with one filter (command.lyr beside the formatters).
 let lane_work := (
   | tests     test_mode
   | builds    (planning, u32, u32)
   | steps     (step_list, worker_pool)
   | manifests module_queue
   | groups    file_groups
+  | layouts   u32
 )
 
 // The words of target i in results are how it ended, its output, its messages
@@ -313,6 +315,7 @@ let goes_on :=
     | steps _     -> code = 1
     | manifests _ -> true
     | groups _    -> group_ended code
+    | layouts _   -> code = 1
 
 // Give each free lane the first target from next on that can start. All targets
 // before `from` have ended. Return how many lanes run then.
@@ -343,6 +346,7 @@ let is_held :=
       | builds _        -> false
       | manifests _     -> false
       | groups _        -> false
+      | layouts _       -> false
       | steps (list, _) -> held list targets results from i
   )
 
@@ -437,6 +441,7 @@ let in_one_file :=
     | tests _     -> true
     | builds _    -> true
     | groups _    -> true
+    | layouts _   -> false
     | steps _     -> false
     | manifests _ -> false
 
@@ -448,6 +453,7 @@ let start_turn :=
     | manifests _     -> 0
     | steps (_, pool) -> take_turn pool
     | groups files    -> take_turn (pool_of files)
+    | layouts _       -> 0
 
 let end_turn :=
   | (work : lane_work) : u32 -> match work with
@@ -456,6 +462,7 @@ let end_turn :=
     | manifests _     -> 0
     | steps (_, pool) -> give_turn pool
     | groups files    -> give_turn (pool_of files)
+    | layouts _       -> 0
 
 let run_alone :=
   | (work : lane_work) (target plan : u32) : u32 -> (
@@ -464,7 +471,8 @@ let run_alone :=
       | builds (planned, source, profile) -> build planned source plan target profile
       | steps (list, pool) -> run_step list target plan (shared_turns pool)
       | manifests queue    -> out (queued_module queue target)
-      | groups files       -> check_group files target plan;
+      | groups files       -> check_group files target plan
+      | layouts image      -> lay_out_group image 1 target plan;
     process_exit 0
   )
 
@@ -505,12 +513,15 @@ let show_ready :=
       | tests _         -> show_tested run i (ending_of code)
       | manifests _     -> i
       | steps (list, _) -> show_steps list targets results count i
-      | builds _ -> match code with
+      | builds _  -> match code with
         | 1 -> show_logged run i
         | _ -> i
-      | groups _ -> match code with
+      | groups _  -> match code with
         | _ when group_ended code -> show_logged run i
         | _                       -> i
+      | layouts _ -> match code with
+        | 1 -> i + 1 |> show_ready run
+        | _ -> i
   )
 
 let show_logged :=

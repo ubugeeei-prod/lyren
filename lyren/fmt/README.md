@@ -32,8 +32,11 @@ $ lyren fmt --next --write sample.lyr other.lyr
 sample.lyr
 ```
 
-The files come one after another. The first one that cannot be read or that a
-filter gives up on ends the command with status 1. The files before it are done.
+Several files are laid out at the same time, one group of eight for each
+processor, but the paths come in the order of the arguments. `--write` changes
+the files after the last of them is laid out. The first file that cannot be read
+or that a filter gives up on ends the command with status 1. The files before it
+are done, and none behind it changes.
 
 Each command runs a filter installed beside `lyren`. The
 [workspace builder](../../.x/workspace.lyr) lists `fmt` with the shared
