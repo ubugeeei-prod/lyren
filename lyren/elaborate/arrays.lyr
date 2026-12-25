@@ -163,20 +163,11 @@ let synth_index :=
     let part    := named_element b index;
     let found   := resolve e (synth_operand b e operand owner part use_shared);
     let held    := lent_type e found;
-    let noted   := load_word e elaborate_packed_place;
     let field   := load_word e elaborate_packed_field;
     let element := type_first e held;
-    let stop    := loan_count e;
-    let _       := lend_operand b e operand owner;
-    let ty      := match true with
-      | _ when index = 0 -> unsupported e missing_expression at
-      | _ when numeral_node b (unwrapped b index) -> held
-      | _                                         -> known_index b e index held;
-    let _ := store_word e elaborate_packed_place noted;
-    let _ := note_packed b e node found held field;
-    let _ := defer b e (reads_array node) (new_type e type_arrow held ty 0 at);
-    let _ := end_value e stop held_by_value false;
-    let _ := match type_kind e held with
+    let _       := check_index b e node owner held;
+    let _       := note_packed b e node found held field;
+    let _       := match type_kind e held with
       | 28 -> read_element b e base operand found element how
       | 46 -> read_element b e base operand found element how
       | _  -> unsupported e missing_expression at;
@@ -192,6 +183,25 @@ let synth_index :=
         element
       )
       | _                         -> unsupported e missing_expression at
+  )
+
+// Check the index of xs[i] against the array or slice held, which belongs to
+// the local owner, counted from one. xs is lent while the index runs.
+let check_index :=
+  | (b e : bytes) (node owner held : u32) : u32 -> (
+    let operand := first_child b node;
+    let index   := first_child b (next_sibling b operand);
+    let at      := node_start b node;
+    let base    := loan_count e;
+    let noted   := load_word e elaborate_packed_place;
+    let _       := lend_operand b e operand owner;
+    let ty      := match true with
+      | _ when index = 0 -> unsupported e missing_expression at
+      | _ when numeral_node b (unwrapped b index) -> held
+      | _                                         -> known_index b e index held;
+    let _ := store_word e elaborate_packed_place noted;
+    let _ := defer b e (reads_array node) (new_type e type_arrow held ty 0 at);
+    end_value e base held_by_value false
   )
 
 // The place that elements are read from is lent to the value being computed
@@ -225,3 +235,137 @@ let lend_element :=
       let index := first_child b (next_sibling b (first_child b node));
       borrow_elements e (owner - 1) (named_element b index) loan_taken
     )
+
+// The byte of a local in the open table, see division.lyr, says of an array
+// whether a write may name it. let x := mut e; makes a mutable place, by
+// chapter 2, and a plain let does not. No chapter says whether an input that
+// owns its array, or a name of a pattern, is one.
+let place_mutable := 4
+
+let place_fixed   := 8
+
+// What let x := written; evaluates, with the byte of x. mut e gives the value of
+// e when e makes a new one, a call or an array literal. mut before a place would
+// lend that place.
+let initial_value :=
+  | (b e : bytes) (written : u32) : (u32, u32) -> (
+    let head  := first_child b written;
+    let given := next_sibling b head;
+    let made  := unwrapped b given;
+    match true with
+      | _ when opposite (node_kind b written = tree_apply) -> (written, place_fixed)
+      | _ when given = 0                -> (written, place_fixed)
+      | _ when 0 < next_sibling b given -> (written, place_fixed)
+      | _ when opposite (prelude_head b e head word_mut) -> (written, place_fixed)
+      | _ when node_kind b made = tree_apply             -> (made, place_mutable)
+      | _ when node_kind b made = tree_array             -> (made, place_mutable)
+      | _                                                -> (written, place_fixed)
+  )
+
+// Give a new local its byte. Only an array is a mutable place yet.
+let set_access :=
+  | (e : bytes) (index state at : u32) : u32 -> (
+    let kind := type_kind e (resolve e (binding_type e index));
+    match kind = type_array with
+      | true  -> put (e, elaborate_open + index + 1, state)
+      | false -> match state = place_mutable with
+        | true  -> unsupported e missing_expression at
+        | false -> 0
+  )
+
+// What a write may do with the place that it names.
+let place_access := (
+  | mutable_place
+  | fixed_place
+  | read_only_loan
+  | unstated
+)
+
+// owner is the local that xs in xs[i] := e; names, counted from one, and found
+// its type. Without one xs may name a declared array, which every use shares.
+let access_of :=
+  | (b e : bytes) (operand owner found : u32) : place_access -> match owner with
+    | 0 -> match declared_operand b e operand with
+      | 0 -> unstated
+      | _ -> fixed_place
+    | _ when owner < capture_floor e + 1 -> unstated
+    | _ -> match type_kind e found with
+      | 8  -> read_only_loan
+      | 9  -> mutable_place
+      | 28 -> read_only_loan
+      | 46 -> match get (e, elaborate_open + owner) with
+        | 4 -> mutable_place
+        | 8 -> fixed_place
+        | _ -> unstated
+      | _  -> unstated
+
+// A shared loan never becomes exclusive, a type error as for a mut input. A
+// place that is written only once is an ownership error.
+let check_access :=
+  | (e : bytes) (access : place_access) (start at : u32) : u32 -> match access with
+    | mutable_place  -> 0
+    | fixed_place    -> reject_rule e rule_ownership start
+    | read_only_loan -> reject_rule e rule_type start
+    | unstated       -> unsupported e missing_expression at
+
+// xs[i] := e; updates an element of a local or through an exclusive loan that a
+// local holds. Any other target is unsupported.
+let assign_element :=
+  | (b e : bytes) (node : u32) : u32 -> (
+    let place   := unwrapped b (first_child b node);
+    let operand := first_child b place;
+    let at      := node_start b node;
+    let indexes := match node_kind b place = tree_index with
+      | true  -> opposite (selects_range b place)
+      | false -> false;
+    let owner := match indexes with
+      | true  -> named_local b e operand
+      | false -> 0;
+    let found := match owner with
+      | 0 -> 0
+      | _ -> resolve e (binding_type e (owner - 1));
+    let access := match true with
+      | _ when opposite (node_detail b node = role_update) -> unstated
+      | _ when indexes -> access_of b e operand owner found
+      | _              -> unstated;
+    let _ := check_access e access (node_start b operand) at;
+    match elaborate_failed e with
+      | true  -> 0
+      | false -> write_element b e node place owner found
+  )
+
+// The index is checked, then e, and the write follows, as chapter 10 reads the
+// right side first. So e may read xs or write another element of it. The write
+// is an exclusive use of its element, which ends the loans that share it. One
+// through a loan updates the region of that loan, which is the effect state by
+// chapter 21. An element that holds a loan would keep it past the write, and one
+// that does not copy would have to drop what it held.
+let write_element :=
+  | (b e : bytes) (node place owner found : u32) : u32 -> (
+    let operand := first_child b place;
+    let index   := first_child b (next_sibling b operand);
+    let at      := node_start b node;
+    let held    := lent_type e found;
+    let element := type_first e held;
+    let part    := named_element b index;
+    let base    := loan_count e;
+    let _       := match type_kind e held with
+      | 28 -> check_index b e place owner held
+      | 46 -> check_index b e place owner held
+      | _  -> unsupported e missing_expression at;
+    let _ := match elaborate_failed e with
+      | true  -> 0
+      | false -> checked_as b e (next_sibling b (first_child b node)) element;
+    let _ := end_value e base held_by_value false;
+    let _ := match true with
+      | _ when elaborate_failed e             -> 0
+      | _ when opposite (loan_free e element) -> unsupported e missing_region at
+      | _ when can_keep e element             -> unsupported e missing_region at
+      | _ when copyable e element             -> 0
+      | _                                     -> unsupported e missing_expression at;
+    let _ := use_local b e (owner - 1) part use_exclusive at;
+    let _ := use_elements e (owner - 1) part claiming at;
+    let _ := end_value e base held_by_value false;
+    let _ := add_effect_word e (lent_state b e operand found);
+    prim type_unit
+  )

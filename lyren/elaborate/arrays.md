@@ -37,14 +37,40 @@ packed record is unsupported. TYP.ARRAY shows each case, for
 [elements](../.x/tests/types/arrays/elements.lyr) and for
 [guards and masks](../.x/tests/types/arrays/guards.lyr).
 
+## Writes
+
+`xs[i] := e;` writes an element. `xs` is a local that `let xs := mut e;` bound
+to an array, for a call or a literal `e`, or an exclusive loan of an array or a
+slice, such as an input `s : mut (slice u8 2)`. The index has the bound rule of
+a read, and `e` runs after it and has the type of the elements. The write comes
+last, as [chapter 10](../.x/spec/10-elaboration.md#binding-update-and-equality)
+reads the right side first, so `e` may read `xs`, write another element or use a
+slice that the write then ends. It is an exclusive use of that element, and a
+slice of others stays usable. A write through a loan of the caller has the
+effect `state`, by [chapter 21](../.x/spec/21-resources.md#effects-and-handlers).
+
+A write through a shared loan is a type error. An array that a plain `let` or a
+declaration bound is not written by name, an ownership error, since
+[chapter 02](../.x/spec/02-language.md) gives `mut` for a mutable place, and so
+is a write in a guard. Whether `mut xs[a..b]` may lend an array of a plain `let`
+is open, and the checker accepts it, as it accepts `mut h` of a plain `h`.
+
+Writing to an owned input, a name of a pattern or what a clause value or a future
+captured is unsupported, and so are an element that is a loan or keeps storage of
+an arena, `xs[a..b] := e`, `xs[0][1] := e`, `r.xs[0] := e`, `x := e`, and
+`mut e` of a value that is no array.
+[TYP.ARRAY](../.x/tests/types/arrays/writes.lyr) shows each case.
+
+## Storage in a frame
+
 `let buf := stack.array t n;` binds an array of `n` values of `t` in the frame
 of its function, which [chapter
 21](../.x/spec/21-resources.md#placement-and-costs) bounds and which no loan of
 it leaves. It is an `array t n`, so slices, loans and moves follow the rules
 above. No chapter says what the elements hold at first, so `t` is an integer
 type of a fixed width, for which every content is a value. A read of one is
-accepted, and the [evaluator](../interpret/README.md) ends there as unsupported.
-Any other place for the call is unsupported, as in `f (stack.array u8 4)` and
-`let buf := mut (stack.array u8 4)`, and so is a length that is no numeral. A
-local or a declaration named `stack` hides the word.
+accepted, and the [evaluator](../interpret/README.md) ends there as unsupported,
+and at a write to an element of `let buf := mut (stack.array u8 4);`. Any other
+place for the call is unsupported, as in `f (stack.array u8 4)`, and so is a
+length that is no numeral. A local or a declaration named `stack` hides the word.
 [TYP.ARRAY](../.x/tests/types/arrays/storage.lyr) shows each case.
