@@ -25,6 +25,19 @@ for types alone. A record is a type of its own, so neither `point (x := 1)` nor
 its type is a product with the same labels. `join` keeps the labels of its
 children, see [rules.md](rules.md).
 
+A declaration without a signature whose value is `(x := 1, y := 2)` declares a
+record. A signature makes that value a constant, so
+`let p : (x : u8, y : u8) := (x := 1, y := 2)` is a product as a local `p` is:
+`p.x` reads a component, `p` is neither a type nor a constructor, no component may
+name the label of an earlier one, and one that needs `p` itself is a cycle of
+values, as [named.lyr](../.x/tests/types/products/named.lyr) shows. The rule reads
+no type, since `groups.lyr`, the [evaluator](../interpret/products.lyr) and the
+[generator](../generate/collect.lyr) decide it before they know one: each component
+is a name, `:=` and an expression. A change of it has to change all of them. So a
+signature that names a record makes a constant too, but the checker does not
+construct a [record from its expected
+type](../.x/spec/07-defaults.md#expected-record-type) yet and says `type`.
+
 A record of a component in [types.lyr](types.lyr) holds the node that spelled
 its label first in the unit. So two labels are one when their words are, and a
 type compares and prints without a walk over the source.
@@ -84,9 +97,9 @@ clause is not.
 A pattern with labels and an update of a component are unsupported. So are moving
 a component that does not copy out of `p`, a `mut` input of one, one lent from a
 product in a packed record, and components of which only some have a label, a type whose
-component names an earlier label, as `(n : nat, i : fin n)`, and a top-level
-`let p : (x : u8, y : u8) := (x := 1, y := 2)`, whose value the other filters
-read as the declaration of a record.
+component names an earlier label, as `(n : nat, i : fin n)`, and a component that
+states its type in a constant with a signature, as `x : u8 := 1` in
+`let p : (x : u8,) := (x : u8 := 1,)`, since no chapter says what it means there.
 
 `let pair := (u8, u8)` is a product of two constructors, which
 full Lyren also reads as a type, so `pair` as a type is unsupported.
