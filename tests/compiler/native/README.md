@@ -145,8 +145,8 @@ reported phase there and the retained files in `DIR/suite-65`.
 | 29–30 | Verify lint opt-in, recovery, stable layout, L6 text and JSON and the E55 overload hint. |
 | 31–33 | Compare the compatibility and build models, and trap on a modified finite reference. |
 | 34 | Check declaration visibility. |
-| 35 | Compile one unit to the same image with C0 and the wide compiler, and test the latter at 655,359 and 655,360 source bytes. |
-| 36 | Test the wide compiler at 163,838 and 163,839 tokens. |
+| 35 | Compile one unit to the same image with C0 and the wide compiler, and test the latter at 1,310,719 and 1,310,720 source bytes. |
+| 36 | Test the wide compiler at 327,678 and 327,679 tokens. |
 | 37 | Run a program of about 100,300 instructions from the wide compiler. |
 | 38 | Compile a unit to 259,300 instructions with the wide compiler, and reject one that passes its limit of 260,000. |
 | 39 | Test the wide compiler at 8,192 and 8,193 names. |

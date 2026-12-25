@@ -168,7 +168,7 @@ generated main starts the run. suite_step is a
 table with one arm per step, which opens a case, checks one expectation
 or closes the case. A loop calls it with indexes from 0 and calls
 itself in tail position, so a long suite does not deepen the native
-call stack. suite.lyr takes 1,000,000 bytes, which hold the sources of the
+call stack. suite.lyr takes 2,000,000 bytes, which hold the sources of the
 libraries with their comments. The
 [limits of a target](../build/README.md#limits-of-a-target) apply to the
 expanded program. Type errors refer to the expanded source.

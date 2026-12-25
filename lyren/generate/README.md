@@ -592,9 +592,9 @@ The generator keeps the program and copies each text that goes into it, so one
 as large as limit 8 allows takes at most 512 KiB of them. A unit of 240 small
 functions gives 98 KB. The arena takes 57 KiB beside the syntax arena in each
 filter, and the program follows it in the generator. The
-generator's trimmed unit has about two fifths of the 655,359 input bytes and of
-the 163,838 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
-reads, and the collect filter's about a tenth, with the text and fragment
+generator's trimmed unit has about a quarter of the 1,310,719 input bytes and of
+the 327,678 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
+reads, and the collect filter's about a twentieth, with the text and fragment
 decoders. In one unit, before the collect filter took the declarations,
 generation had 81,152 bytes and 21,964
 tokens, so the next feature had no room. The parser's node builders,
