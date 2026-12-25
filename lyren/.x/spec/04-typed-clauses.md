@@ -258,7 +258,7 @@ let first :=
   | {n : nat} (cons (x, _) : ilist u8 (succ n)) -> x
 
 let rebuild :=
-  | (n : nat) (xs : ilist u8 n) : ilist u8 n ->
+  | (n : nat) (xs : ilist u8 n) : ilist u8 n / alloc, fail oom ->
     match xs with
       | nil          -> nil
       | cons (x, ys) -> cons (x, ys)
@@ -270,7 +270,8 @@ can exclude `nil` in `first` by the disjointness of zero and successor.
 Changing the input to `ilist u8 n` makes the missing case an error.
 
 The clause of `rebuild` gives the expected result `ilist u8 n`
-before either branch is checked. The nil branch refines
+before either branch is checked, and its row names the [storage](25-placement.md#storage-in-contracts)
+of the new cell. The nil branch refines
 `n` to zero, the cons branch to the successor of its tail length. Neither
 refinement escapes the branch. A cons branch returning just `ys` fails.
 

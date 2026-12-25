@@ -238,7 +238,7 @@ let payload_of_tree :=
       | _ when elaborate_failed e            -> 0
       | _ when holds_loan e ty               -> unsupported e missing_type_form at
       | _ when holds_kind e ty type_cell     -> unsupported e missing_type_form at
-      | _ when is_linear e ty                -> unsupported e missing_generic at
+      | _ when is_linear e ty                -> unsupported e missing_generic   at
       | _ when names_behind e ty index false -> raise_shape e index sum_open at
       | _                                    -> 0;
     ty
@@ -373,7 +373,7 @@ let check_constructor :=
   )
 
 // Each use of a constructor makes a new value or function, so it moves
-// nothing. Register 104 records that one which requests storage was used.
+// nothing. Register 104 records where the first one was used that requests storage.
 let constructor_value :=
   | (b e : bytes) (constructor at : u32) : u32 -> (
     let ty      := check_declaration b e constructor;
@@ -384,7 +384,8 @@ let constructor_value :=
     let _ := match true with
       | _ when opposite carries      -> 0
       | _ when type_effects e ty = 0 -> 0
-      | _                            -> store_word e 104 1;
+      | _ when 0 < load_word e 104   -> 0
+      | _                            -> store_word e 104 (at + 1);
     match true with
       | _ when elaborate_failed e -> 0
       | _ when opposite carries   -> used_type e ty at
@@ -392,36 +393,40 @@ let constructor_value :=
       | _                         -> used_type e ty at
   )
 
-// Chapter 25 keeps the storage that a constructor requests visible in
-// inferred contracts, while the groups of chapter 08 build recursive sums
-// under pure signatures. Until that is settled, an effect error is
-// unsupported when only such storage causes it.
-let without_storage :=
-  | (e : bytes) (word : u32) : u32 ->
-    row_without e (row_without e word effect_alloc) effect_fail
-
-// The effects found are not within the bound, which is zero where a guard
-// or a top-level value admits none.
+// The constructor of a recursive sum requests storage, though nothing at its use
+// looks like that. So where the effects found fit apart from alloc, fail oom, the
+// error stands at the first such constructor of the declaration and its rule says
+// what the type leaves out.
 let effect_error :=
-  | (e : bytes) (found bound at : u32) : u32 -> match load_word e 104 with
-    | 1 when word_fits e (without_storage e found) bound ->
-      unsupported e missing_effect_set at
-    | _                                                  -> reject_rule e rule_effect at
+  | (e : bytes) (found bound at : u32) : u32 -> (
+    let fits := word_fits e (without_storage e found) bound;
+    hidden_storage e fits at
+  )
 
 // A signature whose effects do not admit the declaration's. The comparison
 // with word 72 at 2 leaves out what storage requests.
 let signature_error :=
   | (e : bytes) (written found at : u32) : u32 -> (
-    let _     := store_word e 72 2;
-    let fits  := unify e written found;
-    let _     := store_word e 72 0;
-    let asked := match fits with
-      | true  -> load_word e 104
-      | false -> 0;
-    match asked with
-      | 1 -> unsupported e missing_effect_set at
-      | _ -> reject_rule e rule_effect at
+    let _    := store_word e 72 2;
+    let _    := store_word e elaborate_signed 1;
+    let fits := unify e written found;
+    let _    := store_word e elaborate_signed 0;
+    let _    := store_word e 72 0;
+    hidden_storage e fits at
   )
+
+let hidden_storage :=
+  | (e : bytes) (fits : bool) (at : u32) : u32 -> (
+    let made := load_word e 104;
+    match true with
+      | _ when opposite fits -> reject_rule e rule_effect at
+      | _ when made = 0      -> reject_rule e rule_effect at
+      | _                    -> reject_rule e rule_storage (made - 1)
+  )
+
+let without_storage :=
+  | (e : bytes) (word : u32) : u32 ->
+    row_less e (row_without e word effect_alloc) (raised_failure failure_oom)
 
 // Two uses of one sum agree when their arguments do both ways. No chapter
 // says yet how a sum varies with its parameter, so arguments that agree in
