@@ -315,12 +315,15 @@ value. Status 1 means it failed and already dropped what it held.
   literal beside a `str` lends its text on either side.
 - **Holes.** A literal with holes makes a new `string` each time it runs,
   each hole's value rendered between its fragments, as chapter 14 asks.
-  The values come first, left to right: an integer in decimal,
-  which `text_word`, `text_signed`, `text_wide` or `text_wide_signed`
-  renders into a text of its own, and a text as it is. Then
-  `text_open` starts the string, `text_put` copies each fragment and each
-  value in source order and `text_close` ends it, so nothing else builds
-  in between and the string lies in one piece. A fragment is a text under
+  The values come first, left to right. Then
+  `text_open` starts the string, a step for each fragment and each
+  value adds to it in source order and `text_close` ends it, so nothing else builds
+  in between and the string lies in one piece. `text_put` copies a text, and
+  `put_decimal`, `put_signed`, `put_wide` or `put_wide_signed` writes an integer in
+  decimal. A literal that starts with a text in a hole starts with `text_extend`
+  instead: if that text is the newest one, its bytes are the last ones already and the
+  new text goes on behind them. So a loop that gives `"${made}${part}"` to its next
+  turn copies each byte once. A fragment is a text under
   the node of the hole after it, or of the literal for the last one, and
   an empty one puts nothing. A hole of another type is unsupported, and
   so is a literal with holes where a `str` is checked, which cannot hold

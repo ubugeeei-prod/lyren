@@ -37,8 +37,9 @@ so a full table, which would be a fault, stays out of reach. A text that
 the program builds lives in a second table, of 256 texts and 16,384
 bytes, and a part that `str.slice` gives takes one of the 256 and none of the bytes. Built texts copy, as every text does, so nothing frees them yet,
 and the 257th built text or the 16,385th byte is a fault: `log "${n}"`
-builds two texts a turn, so 128 turns fit and a 129th stops with
-`fault: text space full`. A cell keeps its contents in a third table, of
+builds one text a turn, so 256 turns fit and a 257th stops with
+`fault: text space full`. A text that goes on where the newest one ends shares its
+bytes. A cell keeps its contents in a third table, of
 1,024 records, and its drop gives the record back. One cell more at the same
 time is a fault: `fault: cell space full`.
 [Arrays](arrays.md#runtime) have a space of their own, too.
