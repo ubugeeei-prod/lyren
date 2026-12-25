@@ -227,7 +227,7 @@ A function on a type of numbers belongs into the module of that type, as
 | --- | --- | --- | --- | --- | --- |
 | `encoding` | Go `encoding` | None | `dictionaries`, `parameters` | caller's | small |
 | `encoding.binary` | `endian.h`, `htonl` of `arpa/inet.h`, `swab` of `unistd.h`, Go `encoding/binary` | Library: [words in bytes](encoding/README.md#words) | `integers`, `storage` | none | small |
-| `encoding.hex` | Go `encoding/hex` | Library: [bytes as digits](encoding/README.md#texts) | `integers`, `storage` | none | small |
+| `encoding.hex` | Go `encoding/hex` | Next dialect: [bytes as digits and back](next/encoding.md#hexadecimal-digits). Library: [the same](encoding/README.md#texts) | `integers`, `storage` | none | small |
 | `encoding.base64` | `a64l` of `stdlib.h`, Go `encoding/base64`, `encoding/base32`, `encoding/ascii85` | Library: [RFC 4648](encoding/README.md#texts), without Base32 and Ascii85 | `integers`, `storage` | none | small |
 | `encoding.json` | Go `encoding/json`, `encoding/json/jsontext`, `encoding/json/v2` | Library: [values and strings of a text](encoding/README.md#json) | `views`, `storage`. Typed values also need `comptime`. | alloc | large |
 | `encoding.csv` | Go `encoding/csv` | Library: [tables of RFC 4180](encoding/README.md#tables) | `views`, `text.scan` module | none | small |
