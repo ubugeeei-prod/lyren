@@ -73,7 +73,7 @@ The programs beside the scenarios of the [replay](README.md).
 | [division_signature](cases/division_signature.lyr) | division_dynamic | An input that takes its type from the signature may be any value too. |
 | [division_piped](cases/division_piped.lyr) | division_dynamic | `y \|> div x` divides x by y, and the checker reads the input first, as it runs first. |
 | [division_branch](cases/division_branch.lyr) | division_pure | An unguarded arm for 0 proves the divisor of the later arms nonzero, so the division needs no check. |
-| [division_zero](cases/division_zero.lyr) | division_branch | The arm for 0 refutes that divisor. [Chapter 30](../../../lyren/.x/spec/30-execution.md#operation-preconditions) rejects such a division even under a handler, which the checker does not do yet. |
+| [division_zero](cases/division_zero.lyr) | division_branch | The arm for 0 refutes that divisor. [Chapter 30](../../../lyren/.x/spec/30-execution.md#operation-preconditions) rejects such a division even under a handler: a type error at the divisor. |
 | [division_one](cases/division_one.lyr) | division_branch | An arm for another number leaves zero possible. |
 | [division_later](cases/division_later.lyr) | division_branch | So does a guarded arm for 0. |
 | [division_enclosed](cases/division_enclosed.lyr) | division_branch | The comparison around the match may speak of `y`, but the arm for 0 still proves it nonzero: 3. |
@@ -85,10 +85,10 @@ The programs beside the scenarios of the [replay](README.md).
 | [division_rerun](cases/division_rerun.lyr) | division_lent | A clause value may run again, and its first run lends `n` after `div 7 n`. The arm for 0 around it has to hold for every run, so that loan is unsupported. |
 | [division_captured](cases/division_captured.lyr) | division_rerun | Without the loan the arm holds for both runs: 3. |
 | [division_renamed](cases/division_renamed.lyr) | division_rerun | An arm in the clause value names what `n` holds at that run, of which nothing is known. |
-| [division_guard](cases/division_guard.lyr) | division_dynamic | A guard may prove the divisor nonzero, and guards are not read as evidence yet. |
-| [division_otherwise](cases/division_otherwise.lyr) | division_guard | A clause runs only after the guard before it failed, so that guard speaks of its input. |
+| [division_guard](cases/division_guard.lyr) | division_dynamic | The guard proves the divisor nonzero, so the division needs no check: 3. |
+| [division_otherwise](cases/division_otherwise.lyr) | division_guard | A clause runs only after the guard before it failed, so that guard speaks of its input. The checker reads each of two such clauses alone, so the divisor stays open. |
 | [division_overload](cases/division_overload.lyr) | division_otherwise | An unguarded clause ends that, and the guard on a `u8` never spoke of the `u32`: 3. |
-| [division_both](cases/division_both.lyr) | division_guard | So may the left operand of `∧`. |
+| [division_both](cases/division_both.lyr) | division_guard | So does the left operand of `∧`. |
 | [division_known](cases/division_known.lyr) | division_dynamic | A name whose declaration is a zero numeral is a known zero, unlike an input. |
 | [division_constant](cases/division_constant.lyr) | division_known | `other` is 3 through `three`, although an input has that name, and `word 3` is `u32 3`: the run gives 3. |
 | [division_value](cases/division_value.lyr) | difference | `div` as a function value is unsupported. |
@@ -259,6 +259,9 @@ The programs beside the scenarios of the [replay](README.md).
 | [index_renamed](cases/index_renamed.lyr) | index_next | A guard on one `n` says nothing about another local of that name. |
 | [index_beyond](cases/index_beyond.lyr) | index_next | The arm runs only for an index from 4 on, which the prover refutes: a type error at the index. |
 | [index_in_doubt](cases/index_in_doubt.lyr) | index_beyond | The product in the guard can wrap, so no values show that the arm ever runs. It stays unsupported and is no type error. |
+| [division_near](cases/division_near.lyr) | division_guard | Below `y < 9` the divisor can be 0, so it stays unsupported. |
+| [convert_past](cases/convert_past.lyr) | convert_dynamic | Below `x < 250` the sum `x + 7` can be 256, which no `u8` holds. |
+| [convert_never](cases/convert_never.lyr) | convert_past | The guard lets only numbers through that no `u8` holds: a type error at the number. |
 | [octet_slice](cases/octet_slice.lyr) | array_slice | Whether `bytes` is the type `slice u8` is open, so `bytes` at a `ref (slice u8)` input is unsupported at the argument. |
 | [octet_set](cases/octet_set.lyr) | octet_slice | So is a set with a clause for `bytes` and one for `slice u8`, which would be one head if they were one type. |
 | [octet_twice](cases/octet_twice.lyr) | array_twice | Whether `bytes` copies is open: a second use by value is unsupported. |

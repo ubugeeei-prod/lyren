@@ -1,8 +1,10 @@
 # The prover
 
-An index such as `xs[i + 1]` is safe where the program around it says so. This
-library finds that out: it follows what a program computes, compares and knows, and
-asks [Tono](../../tono/README.md) for a proof of each place.
+An index such as `xs[i + 1]` is safe where the program around it says so. The same
+holds for a divisor, which must not be zero, and for a conversion to a type that does
+not hold every number of the source, as `u8 (b - a)`. This library finds that out: it
+follows what a program computes, compares and knows, and asks
+[Tono](../../tono/README.md) for a proof of each place.
 
 ```lyren
 let xs : array u8 4 := [10, 20, 30, 40]
@@ -91,10 +93,14 @@ facts, and then with all of them.
 
 A question past a limit is open. The count of all searches keeps the filter from running
 out of the instructions that its [memory](../bootstrap/b0/README.md#memory) pays for.
+A question that comes again before any fact changed takes the earlier answer and no
+steps.
 
 ## Checks
 
-[TYP.ARRAY](../.x/tests/types/arrays/proofs.lyr) holds programs with a proof, which run in
-the evaluator and as native code, and one that a proof refutes. The [judgment
-replay](../../tests/compiler/judgments/README.md) has the near ones without a proof, each
+The cases for [indices](../.x/tests/types/arrays/proofs.lyr),
+[divisors](../.x/tests/evaluation/numbers/divisors.lyr) and [narrowing
+conversions](../.x/tests/evaluation/numbers/narrowing.lyr) hold programs with a proof,
+which run in the evaluator and as native code, and some that a proof refutes. The
+[judgment replay](../../tests/compiler/judgments/README.md) has the near ones without a proof, each
 with its place.
