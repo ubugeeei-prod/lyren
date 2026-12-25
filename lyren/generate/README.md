@@ -79,7 +79,7 @@ output and a verdict. These files follow.
 | | [bits.lyr](bits.lyr) lowers `&`, `\|`, `^`, `~`, `<<` and `>>` of integers and writes the helpers they call. |
 | | [integers.lyr](integers.lyr) gives a numeral the type it is checked against and lowers what integers beside `u32` need. |
 | | [conversions.lyr](conversions.lyr) lowers an integer type applied to a number, as the checker proved it. |
-| | [told.lyr](told.lyr) keeps the types that the checker found for the parameters of operations and makes their instances. |
+| | [told.lyr](told.lyr) keeps the types that the checker found for the parameters of operations and for the elements of array literals, and makes the instances of the operations. |
 | | [captures.lyr](captures.lyr) makes the error of an attempt around failures of several types, in the order that the checker found. |
 | | [wide.lyr](wide.lyr) reads the numerals of numbers of more than one word and lowers what these numbers need. |
 | | [helpers.lyr](helpers.lyr) lists the functions that the operations of long integers call, and writes each once. |
