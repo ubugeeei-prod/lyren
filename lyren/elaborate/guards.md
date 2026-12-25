@@ -66,3 +66,12 @@ covers every record, also under `some`. The check walks the payloads in a
 loop, one step a level, and scans the arms at each level. An unguarded
 clause covers its whole input, which every input type of this fragment
 inhabits, and a guarded clause covers nothing.
+
+An arm that meets a case takes four steps, each part of its pattern three and
+a new case eight, about what they cost in native fuel. Eight arms over a tree
+of three levels
+([arms_deep](../../tests/compiler/judgments/cases/arms_deep.lyr)) take about
+330,000 of the 400,000 steps. Six arms over one of four levels meet a case
+15,000 times and end with `limit steps`
+([arms_budget](../../tests/compiler/judgments/cases/arms_budget.lyr)). With a
+step for each, the settling filter ran out of fuel there without a verdict.
