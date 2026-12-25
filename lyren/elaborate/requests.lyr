@@ -67,7 +67,7 @@ let check_request :=
     let t     := resolve e ty;
     let next  := resolve e (type_second e t);
     let word  := type_effects e t;
-    let plain := plain_parts e (type_first e t);
+    let plain := crosses e (type_first e t);
     match type_kind e t with
       | _ when elaborate_failed e -> 0
       | 10 when opposite plain    -> unsupported e missing_effect_set at
@@ -77,8 +77,54 @@ let check_request :=
       | 10 when row_has word effect_async     -> unsupported e missing_effect_set at
       | 10 when opposite (word = entry)       -> reject_rule e rule_effect at
       | 10 when holds_lost e (names_of entry) -> 0
-      | 10 when plain_parts e next            -> 0
+      | 10 when crosses e next                -> 0
       | _                                     -> unsupported e missing_effect_set at
+  )
+
+// Whether a value of this type goes to a handler or back as an answer: plain data, see
+// plain_parts, or a result or a sum of it, by itself or in a product, an option or a
+// record. The nodes of a recursive sum have an owner, so none of them goes yet.
+let crosses :=
+  | (e : bytes) (ty : u32) : bool -> (
+    let t := resolve e ty;
+    match type_kind e t with
+      | _ when plain_parts e t       -> true
+      | _ when elaborate_failed e    -> false
+      | _ when opposite (branch e 0) -> false
+      | 7  -> ascended e (crosses e (type_first e t))
+      | 33 -> ascended e (both_cross e t)
+      | 44 -> ascended e (both_cross e t)
+      | 6  -> ascended e (fields_cross e (fields_of e t))
+      | 43 when sum_shape e (type_second e t) = 0 ->
+        ascended e (payloads_cross e t (first_constructor e (type_second e t)))
+      | _                                         -> ascended e false
+  )
+
+let both_cross :=
+  | (e : bytes) (t : u32) : bool -> match crosses e (type_first e t) with
+    | true  -> crosses e (type_second e t)
+    | false -> false
+
+// A type of its own over another one has no fields.
+let fields_cross :=
+  | (e : bytes) (field : u32) : bool -> match field with
+    | 0 -> false
+    | _ when opposite (crosses e (field_type e field)) -> false
+    | _ when next_field e field = 0 -> true
+    | _                             -> fields_cross e (next_field e field)
+
+let payloads_cross :=
+  | (e : bytes) (t constructor : u32) : bool -> (
+    let payload := payload_type e constructor t nowhere;
+    let next    := later_constructor e (type_second e t) constructor;
+    let own     := match payload with
+      | 0 -> true
+      | _ -> crosses e payload;
+    match own with
+      | false -> false
+      | true  -> match next with
+        | 0 -> true
+        | _ -> payloads_cross e t next
   )
 
 // What the parse filter found wrong with a declaration or a clause, see word_unkept.

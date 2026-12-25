@@ -37,9 +37,9 @@ unit gets wrong.
 *No* means a verdict `unsupported` at the place. Some more limits hold:
 
 - The inputs and the answer of an operation are plain data: numbers, truth values,
-  texts, bytes, and products, options and records of them. No loan, no function and no
-  type parameter crosses to a handler yet. Only an operation of the host answers with a
-  `result`.
+  texts, bytes, and products, options, results, records and sums of them. No loan, no
+  function, no box, no sum that holds itself and no type parameter crosses to a handler
+  yet.
 - The inputs that a handler keeps hold no loan.
 - A value that must be consumed is no input of a handler by clauses.
 - What a clause requests is known. A callback that may do anything, as one with the row
