@@ -109,7 +109,7 @@ local provider is a fault while a vector that it serves lives, see
 
 - A view of elements that own something, since no slice reads them.
 - An element that is a vector, an array, a loan or a function, and a vector in a
-  record, a sum, a box, a cell or an option.
+  cell.
 - What a pattern names behind `xs[i]` cannot move, since the vector keeps the element.
 - `mem.swap` and `mem.replace` of `xs[i]` where the element owns something or takes
   no storage though its value has words, as `fin 1`, and a function that gives a loan of `xs[i]`

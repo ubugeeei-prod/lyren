@@ -10,6 +10,7 @@ evaluator say of them.
 | lent_whole | A `mut` input of a word and of a list, read through a `ref` input. | `value 66` |
 | lent_back | Functions that give a loan back, bound and lent again. | `value 18` |
 | lent_blocks | A pattern names an array and a vector of boxes in a slot. Both change, and a write drops the old box. | `heap+8 heap-5`, at the end `heap-N heap-6 heap-8 r-[2] heap-1`, then `value 472` |
+| lent_replaced | An arm writes a whole vector that it names, then an element of it, exchanges it with another one and replaces that. | `heap-1 r-[1]` for the first vector, `heap-8` for the element and `heap-7 r-[1]` for the last one, then `value (1, 2, 6, 4, 9)` |
 | lent_made | A list made for a recursive call. The caller drops it after the call. | `heap+N heap-N`, then `value 8` |
 | lent_box | `box list` as an input, a result, a written type and a loan. | `value 12` |
 | lent_after | A list made for a loan beside an owned argument. | unsupported expression at `(cons (2, nil))` |
