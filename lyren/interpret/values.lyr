@@ -222,6 +222,8 @@ let capture_frame :=
         let newer := match true with
           | _ when name = 0            -> captures
           | _ when state = held_moving -> captures
+          | _ when marked_copied v index ->
+            new_value v value_capture name (unowned_copy v shared at) captures at
           | _ -> new_value v (capture_kind v index) name shared captures at;
         capture_frame v (index + 1) newer at
       )
@@ -312,8 +314,9 @@ let spelled_in :=
 // value and no pattern of the body before the use spells it. The walk stops, as at a
 // use it cannot place, at a pattern that spells the owner, and beyond twelve nested
 // expressions, parentheses aside, so that a clause value made at the depth limit
-// stays within B0's native frames. It takes a step per node. A use is 1 when it
-// lends, 2 when it consumes and 0 when the walk cannot tell.
+// stays within B0's native frames. It takes a step per node. A use is 3 when it lends,
+// 2 when it consumes, 4 when it only copies a part, 1 where nothing uses the name and
+// 0 when the walk cannot tell.
 let lend_depth := 12
 
 // The use of a whole, from the uses of two parts: any use the walk cannot
@@ -323,6 +326,9 @@ let joined_use :=
     | _ when first = 0  -> 0
     | _ when second = 0 -> 0
     | _ when first = 2  -> 2
+    | _ when second = 2 -> 2
+    | _ when second = 1 -> first
+    | _ when first = 3  -> 3
     | _                 -> second
 
 // The word that heads an input's type, as ref in (x : ref t), or zero.
@@ -462,11 +468,13 @@ let use_walk :=
           | false -> 1
       | _ when node_kind b place = tree_name -> match same_name b name place with
         | false -> 1
-        | true  -> use_here b v head k node
+        | true  -> lent_use (use_here b v head k node)
       | _ when inner = 0                -> 1
       | _ when awaits_name b name place -> 2
       | _ when starts_part b name place -> part_use b v place head k node
       | _ when depth = lend_depth       -> 0
+      | _ when writes_name b name place -> joined_use use_lent (use_walk b v
+        (next_sibling b inner) name node 0 0 (depth + 1) 1)
       | _ when node_kind b place = tree_apply ->
         use_walk b v inner name node inner 0 (depth + 1) 1
       | _ -> use_walk b v inner name node 0 0 (depth + 1) 1;
@@ -477,26 +485,6 @@ let use_walk :=
       | _ when typed -> use_walk b v (next_sibling b at) name node head k depth seen
       | _ -> use_walk b v (next_sibling b at) name node head (k + 1) depth joined
   )
-
-// The use of the name inside the clause value or future at node. A
-// clause's inputs bind nothing of its surroundings, so the walk starts
-// after them.
-let use_inside :=
-  | (b v : bytes) (node name : u32) : u32 ->
-    match node_kind b node = tree_clauses with
-      | true  -> use_clauses b v (first_child b node) name node 1
-      | false -> use_walk b v node name node 0 0 0 1
-
-let use_clauses :=
-  | (b v : bytes) (clause name node seen : u32) : u32 -> match clause with
-    | 0 -> seen
-    | _ -> (
-      let after  := next_sibling b (first_child b clause);
-      let joined := joined_use seen (use_walk b v after name node 0 0 1 1);
-      match joined with
-        | 0 -> 0
-        | _ -> use_clauses b v (next_sibling b clause) name node joined
-    )
 
 // Where the body at node first spells a name, which takes a step per byte
 // of the body, as a capture check does.
@@ -516,6 +504,8 @@ let owner_named :=
   | (b v : bytes) (node name index : u32) : bool -> match use_inside b v node name with
     | 0 -> first_use b v node name < node_end b node
     | 1 -> false
+    | 3 -> false
+    | 4 -> 0 < mark_copied v index
     | _ -> match true with
       | _ when lent_pending b v index -> (
         let _ := broken v broken_conflict (node_start b node);

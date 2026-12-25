@@ -141,20 +141,120 @@ let writes_name :=
     | _ when opposite (node_detail b node = role_update)   -> false
     | _ -> starts_place b name (inside_parentheses b (first_child b node))
 
+// What a use that lends and one that only copies a part out give in the walk of a body,
+// see joined_use.
+let use_lent := 3
+
+let use_copied := 4
+
+let lent_use :=
+  | (use : u32) : u32 -> match use with
+    | 1 -> use_lent
+    | _ -> use
+
 // How a use of a part takes it. A number, a truth value or a text owns nothing,
-// whatever the place holds later, so its use only reads. Any other part must be lent
-// to an input.
+// whatever the place holds later, so its use copies it, unless it goes to an input that
+// may write it. Any other part must be lent to an input.
 let part_use :=
   | (b v : bytes) (place head k node : u32) : u32 -> (
     let whole := held_value b v (written_root b place);
     let part  := match whole with
       | 0 -> 0
       | _ -> place_part b v place whole;
-    let use := use_here b v head k node;
+    let lent  := use_here b v head k node = 1;
+    let plain := match true with
+      | _ when part = 0              -> false
+      | _ when value_kind v part = 3 -> true
+      | _                            -> reached_kind v part;
     match true with
-      | _ when part = 0              -> 0
-      | _ when value_kind v part = 3 -> 1
-      | _ when reached_kind v part   -> 1
-      | _ when use = 1               -> 1
-      | _                            -> 0
+      | _ when part = 0                          -> 0
+      | _ when opposite lent                     -> match plain with
+        | true  -> use_copied
+        | false -> 0
+      | _ when opposite plain                    -> use_lent
+      | _ when reads_input b v head (k - 1) node -> use_copied
+      | _                                        -> use_lent
   )
+
+// Whether the input at position k of the function that head names is a ref.
+let reads_input :=
+  | (b v : bytes) (head k node : u32) : bool -> match node_kind b head = tree_name with
+    | false -> false
+    | true  -> match named_input b v head k node with
+      | 0 -> false
+      | _ -> input_word b (named_input b v head k node) = 9
+
+// A clause that only copies parts of an owner out holds these parts and no loan, as the
+// checker has it, so it may run after the owner has gone. Byte 11 of the owner's row
+// says so until the capture is made.
+let mark_copied :=
+  | (v : bytes) (index : u32) : u32 -> (
+    let _ := put (v, run_binding_row index + 11, 1);
+    0
+  )
+
+let marked_copied :=
+  | (v : bytes) (index : u32) : bool -> (
+    let marked := 0 < get (v, run_binding_row index + 11);
+    let _      := match marked with
+      | true  -> put (v, run_binding_row index + 11, 0)
+      | false -> 0;
+    marked
+  )
+
+// A copy of a record or a product. Unit stands for each part that owns something and is
+// no such value itself, as no use reads it.
+let unowned_copy :=
+  | (v : bytes) (value at : u32) : u32 -> match value_kind v value with
+    | _ when run_halted v                      -> 0
+    | 14 -> with_word v value 4 (unowned_links v (value_first v value) at) at
+    | _ when opposite (bears_resource v value) -> value
+    | 5 -> (
+      let inner := unowned_copy v (value_second v value) at;
+      let made  := with_word v value 8 inner at;
+      match run_halted v with
+        | true  -> 0
+        | false -> (
+          let _ := store_word v (made + 12) no_resource;
+          made
+        )
+    )
+    | 23 -> unowned_links v value at
+    | _  -> shared_value shared_unit
+
+let unowned_links :=
+  | (v : bytes) (link at : u32) : u32 -> match true with
+    | _ when run_halted v -> 0
+    | _ when link = 0     -> 0
+    | _ -> (
+      let _    := take_steps v 1;
+      let part := unowned_copy v (value_first v link) at;
+      let made := with_word v link 4 part at;
+      let rest := unowned_links v (value_second v link) at;
+      match run_halted v with
+        | true  -> 0
+        | false -> (
+          let _ := store_word v (made + 8) rest;
+          made
+        )
+    )
+
+// The use of the name inside the clause value or future at node. A
+// clause's inputs bind nothing of its surroundings, so the walk starts
+// after them.
+let use_inside :=
+  | (b v : bytes) (node name : u32) : u32 ->
+    match node_kind b node = tree_clauses with
+      | true  -> use_clauses b v (first_child b node) name node 1
+      | false -> use_walk b v node name node 0 0 0 1
+
+let use_clauses :=
+  | (b v : bytes) (clause name node seen : u32) : u32 -> match clause with
+    | 0 -> seen
+    | _ -> (
+      let after  := next_sibling b (first_child b clause);
+      let joined := joined_use seen (use_walk b v after name node 0 0 1 1);
+      match joined with
+        | 0 -> 0
+        | _ -> use_clauses b v (next_sibling b clause) name node joined
+    )
