@@ -75,6 +75,12 @@ unsupported `region`, also in some correct programs:
 - A call gives a box that may lie in the arena or not: it takes several
   providers, gives back a box that it was given, requests from the scope
   around it, or gives a result, an option or a sum of a box.
+- Two values with boxes from different providers share a type, as where the arms of a
+  match give `(box in r, box in s)` and `(box in s, box in r)`. The same holds for two
+  arguments of a generic function, and for a write or an exchange of a place. The type
+  names no provider for such a box then, so a caller takes it to lie in any arena that
+  the call was given. It may not leave the first of them to end, also where this very
+  run would be right.
 - A match gives one of two functions that keep different arenas.
 - `cell.replace` gives a box or a vector back. It may lie in any arena that serves the
   cell or the new contents.
