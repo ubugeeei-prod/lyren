@@ -1,8 +1,12 @@
-// Input bytes occupy 1..65535. Every row is referenced by its byte offset.
-// Parallel tables hold the owning member, DFS state and ordered results.
-// A failed check prints E<code> and stops.
-let env.package.plan.units
+// The input starts at byte 1. Every row is referenced by its byte offset. Parallel
+// tables hold the owning member, DFS state and ordered results. A failed check prints
+// E<code> and stops.
+//
+// The tables for a graph of graph_room bytes take 9.5 MiB. Each word that a row is
+// compared with takes its length again, which is less than 5 MiB for the shortest rows.
+let env.memory := 15
 
+let env.package.plan.units
 let env.package.targets.(aarch64_macos, target_name, x64_linux)
 
 // The first line is a request. So are those after it that start with !, as no
@@ -10,7 +14,7 @@ let env.package.targets.(aarch64_macos, target_name, x64_linux)
 // own and a zero byte.
 let main :=
   | (_ : u32) : u32 -> (
-    let b     := alloc 721000;
+    let b     := alloc 9961477;
     let _     := ingest b 1;
     let start := graph_start b (line (b, 1));
     let _     := index_rows b start 0;
@@ -26,10 +30,32 @@ let main :=
       )
   )
 
+// The input ends before this byte, and so many bytes can start a row or a node. The
+// tables follow in this order, and a word takes 4 bytes.
+let graph_room := 524288
+
+// The member of a row.
+let owner_table := 524288
+
+// The first child of a node, and once all names are found the plan.
+let result_table := 2621440
+
+// Two words of a row or a node, see link_slot and place_slot.
+let link_table := 4718592
+
+// The tag of a row and the state of a target, a byte each.
+let tag_table    := 8912896
+
+let state_table  := 9437184
+
+let last_profile := 9961472
+
+let rich_mark    := 9961476
+
 let ingest :=
   | (b : bytes) (i : u32) : u32 -> (
     let x := read 0;
-    let _ := check (i < 65536) 1;
+    let _ := check (i < graph_room) 9;
     match x with
       | 4294967295 -> check (get (b, i - 1) = 10) 1
       | _ -> (
@@ -62,7 +88,7 @@ let line :=
     | 10 -> i + 1
     | _  -> line (b, i + 1)
 
-// Byte 196608 + row holds the row's tag and 65536 + 2 * row its member. A
+// The tables keep the tag and the member of each row at the offset of the row. A
 // member row has its outermost package there. The members nested in a
 // package follow the packages of the round before, so a member row ends the
 // package that it comes after.
@@ -105,11 +131,11 @@ let index_rows :=
           let _ := member_path b t last;
           bind_name b active name i
         );
-      let _     := put (b, 196608 + i, t);
+      let _     := put (b, tag_table + i, t);
       let whole := match t with
         | 2 -> outermost b i name name
         | _ -> active;
-      let _ := store b (65536 + i * 2) whole;
+      let _ := store b (owner_table + i * 4) whole;
       index_rows b (delimiter + 1) active
     )
 
@@ -160,7 +186,7 @@ let {super} value :=
 let locate :=
   | (b : bytes) (scope name : u32) : u32 -> (
     let node  := name_node b scope name false;
-    let found := load b (458756 + node * 4);
+    let found := load b (place_slot node);
     let known := check (0 < found) 2;
     found
   )
@@ -171,12 +197,12 @@ let name_node :=
     match p with
       | _ when get (b, p) < 32 -> node
       | _ -> (
-        let slot  := 327680 + node * 2;
+        let slot  := result_table + node * 4;
         let first := load b slot;
         let child := sibling b first (get (b, p));
         match child with
           | 0 when insert -> (
-            let next  := store b (458754 + p * 4) first;
+            let next  := store b (link_slot p) first;
             let added := store b slot p;
             name_node b p (p + 1) insert
           )
@@ -184,8 +210,17 @@ let name_node :=
           | _ -> name_node b child (p + 1) insert
       )
 
+// The next sibling of a node, or the next row in the chain of a row.
+let link_slot :=
+  | (row : u32) : u32 -> link_table + row * 8
+
+// The row that a node names, the library of a dependency, the last dependency of a
+// target and at the end its place in the plan.
+let {super} place_slot :=
+  | (row : u32) : u32 -> link_table + 4 + row * 8
+
 let {super} load :=
-  | (b : bytes) (p : u32) : u32 -> get (b, p) + get (b, p + 1) * 256
+  | (b : bytes) (p : u32) : u32 -> get4 (b, p)
 
 // A trie rooted at 0 holds members. Each member row roots its own targets.
 // Nodes are byte offsets inside names, so their sibling and terminal row
@@ -195,21 +230,20 @@ let sibling :=
   | (b : bytes) (node x : u32) : u32 -> match node with
     | 0 -> 0
     | _ when get (b, node) = x -> node
-    | _                        -> sibling b (load b (458754 + node * 4)) x
+    | _                        -> sibling b (load b (link_slot node)) x
 
 let {super} store :=
   | (b : bytes) (p n : u32) : u32 -> (
-    let lo := put (b, p, n % 256);
-    let hi := put (b, p + 1, n / 256);
+    let _ := put4 (b, p, n);
     n
   )
 
 // The rows of the profiles hang in a chain below node 0, which needs no links.
 let add_profile :=
   | (b : bytes) (i : u32) : u32 -> (
-    let last := load b 720990;
-    let _    := store b (458754 + last * 4) i;
-    store b 720990 i
+    let last := load b last_profile;
+    let _    := store b (link_slot last) i;
+    store b last_profile i
   )
 
 // The directories in which a package has variants hang in a chain below its member
@@ -218,8 +252,8 @@ let add_variants :=
   | (b : bytes) (member i : u32) : u32 -> (
     let place := field b i;
     let _     := path b place place;
-    let _     := store b (458754 + i * 4) (fields (b, member));
-    store b (458754 + member * 4) i
+    let _     := store b (link_slot i) (fields (b, member));
+    store b (link_slot member) i
   )
 
 // A standalone package is the one member of a root in its own directory.
@@ -277,7 +311,7 @@ let dots :=
 let bind_name :=
   | (b : bytes) (scope name row : u32) : u32 -> (
     let node   := name_node b scope name true;
-    let slot   := 458756 + node * 4;
+    let slot   := place_slot node;
     let unique := check (load b slot = 0) 3;
     store b slot row
   )
@@ -308,7 +342,7 @@ let read_profiles :=
           select_profile b (fields (b, 0)) name 0
         )
         | _ -> 0;
-      let _ := store b (458756 + i * 4) mode;
+      let _ := store b (place_slot i) mode;
       read_profiles b start (line (b, i))
     )
 
@@ -352,11 +386,11 @@ let mode_at :=
       | _ -> 69
     | _                                               -> check false 6
 
-// Four bytes per row. Targets store their first and last depends row. Each of
+// Eight bytes per row. Targets store their first and last depends row. Each of
 // those stores its successor and the row of its library. Append in input order,
 // including forward references.
 let {super} fields :=
-  | (b : bytes, i : u32) : u32 -> load b (458754 + i * 4)
+  | (b : bytes, i : u32) : u32 -> load b (link_slot i)
 
 let link :=
   | (b : bytes, i : u32) : u32 -> match get (b, i) with
@@ -372,21 +406,21 @@ let link :=
     )
 
 let kind :=
-  | (b : bytes, p : u32) : u32 -> get (b, 196608 + p)
+  | (b : bytes, p : u32) : u32 -> get (b, tag_table + p)
 
 let {super} owner :=
-  | (b : bytes, p : u32) : u32 -> load b (65536 + p * 2)
+  | (b : bytes, p : u32) : u32 -> load b (owner_table + p * 4)
 
 let link_field :=
   | (b : bytes) (node i dest : u32) : u32 -> (
-    let tail     := 458756 + node * 4;
+    let tail     := place_slot node;
     let last     := load b tail;
     let previous := match last with
       | 0 -> node
       | _ -> last;
-    let next := store b (458754 + previous * 4) i;
+    let next := store b (link_slot previous) i;
     let end  := store b tail i;
-    store b (458756 + i * 4) dest
+    store b (place_slot i) dest
   )
 
 let resolve :=
@@ -415,7 +449,7 @@ let plan_rows :=
   | (b : bytes) (i n : u32) : u32 -> match i with
     | _ when i = n -> 0
     | _ -> (
-      let node := load b (327680 + i * 2);
+      let node := planned b i;
       let _    := output b node;
       let _    := write 9;
       let _    := write 47;
@@ -430,6 +464,10 @@ let plan_rows :=
       plan_rows b (i + 1) n
     )
 
+// Unit i of the plan.
+let {super} planned :=
+  | (b : bytes) (i : u32) : u32 -> load b (result_table + i * 4)
+
 let {super} output :=
   | (b : bytes) (i : u32) : u32 -> match i with
     | _ when get (b, i) < 32 -> 0
@@ -443,7 +481,7 @@ let rest :=
 
 let every_target :=
   | (b : bytes) (start : u32) (generators : bool) : u32 -> (
-    let _     := check (load b 458760 = 0) 1;
+    let _     := check (load b (place_slot 1) = 0) 1;
     let _     := check (line (b, 1) = start) 1;
     let count := visit_all b start 0 generators;
     let _     := library_edges b start;
@@ -464,12 +502,12 @@ let visit_all :=
       visit_all b (line (b, i)) count generators
     )
 
-// Byte 262144 + node is 1 while its dependencies are visited and 2 once
-// it holds its place in the result table at 327680. The last metadata row
-// is not needed any more, so its slot keeps that place, counted from 1.
+// The state of a node is 1 while its dependencies are visited and 2 once it holds its
+// place in the result table. The last metadata row is not needed any more, so its slot
+// keeps that place, counted from 1.
 let visit :=
   | (b : bytes) (node n : u32) : u32 -> (
-    let slot  := 262144 + node;
+    let slot  := state_table + node;
     let state := get (b, slot);
     match state with
       | 2 -> n
@@ -478,8 +516,8 @@ let visit :=
         let visiting := put (b, slot, 1);
         let count    := dependencies b (fields (b, node)) node n;
         let done     := put (b, slot, 2);
-        let _        := store b (327680 + count * 2) node;
-        store b (458756 + node * 4) (count + 1)
+        let _        := store b (result_table + count * 4) node;
+        store b (place_slot node) (count + 1)
       )
   )
 
@@ -491,7 +529,7 @@ let library_edges :=
     | 0 -> 0
     | _ -> (
       let valid := match kind (b, i) with
-        | 7 -> check (kind (b, load b (458756 + i * 4)) = 5) 5
+        | 7 -> check (kind (b, load b (place_slot i)) = 5) 5
         | _ -> 0;
       library_edges b (line (b, i))
     )
@@ -507,7 +545,7 @@ let find_targets :=
         | 33 -> resolve b (i + 1)
         | _  -> resolve b i;
       let _ := check (kind (b, row) < 9) 8;
-      let _ := store b (65536 + i * 2) row;
+      let _ := store b (owner_table + i * 4) row;
       find_targets b start (line (b, i))
     )
 
@@ -516,7 +554,7 @@ let answers :=
     | 0 -> 0
     | _ -> (
       let rich  := get (b, i) = 33;
-      let mode  := load b (458756 + i * 4);
+      let mode  := load b (place_slot i);
       let root  := owner (b, i);
       let count := visit b root 0;
       let _     := match i with
@@ -577,18 +615,23 @@ let suite_selector :=
 
 let api_marker :=
   | (b : bytes) : u32 -> (
-    let _ := put (b, 720981, 1);
+    let _ := put (b, rich_mark, 1);
     write 0
   )
+
+// Whether the plans of this run have the places of their units.
+let {super} shows_places :=
+  | (b : bytes) : u32 -> get (b, rich_mark)
 
 // The next plan starts without the states and places of this one.
 let forget :=
   | (b : bytes) (i n : u32) : u32 -> match n - i with
     | 0 -> 0
     | _ -> (
-      let node := load b (327680 + i * 2);
-      let _    := put (b, 262144 + node, 0);
-      let _    := store b (458756 + owner (b, owner (b, node)) * 4) 0;
+      let node := planned b i;
+      let _    := put (b, state_table + node, 0);
+      let home := owner (b, owner (b, node));
+      let _    := store b (place_slot home) 0;
       forget b (i + 1) n
     )
 
@@ -596,6 +639,6 @@ let dependencies :=
   | (b : bytes) (i node n : u32) : u32 -> match i with
     | 0 -> n
     | _ -> (
-      let count := visit b (load b (458756 + i * 4)) n;
+      let count := visit b (load b (place_slot i)) n;
       dependencies b (fields (b, i)) node count
     )

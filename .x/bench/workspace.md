@@ -215,5 +215,5 @@ The 1000-member cold build exited 1 with `lyren: Fuel` before producing an
 artifact. Replaying the 51,269-byte input through
 [plan.lyr](../../lyren/build/plan.lyr) alone reproduced Fuel. That historical driver
 allowed 5 billion instructions per invocation. The request fits the
-planner's 65,534-byte input limit.
+limit that the planner had then, 65,534 bytes.
 At 10 members the records also matched `lyren pkg list` byte for byte.
