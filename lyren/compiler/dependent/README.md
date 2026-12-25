@@ -381,6 +381,16 @@ such terms again and again:
 | `trans` and `cong` open, the laws opaque | 2.1 billion |
 | All proofs opaque | 1.1 billion |
 
+The type of an opaque definition is what its statement says. An input that only the body
+leaves unused counts as used, so the body can change without its users.
+
+If the statement stands in the text, as the result of the clause or behind a colon,
+`lyren check` reads it alone first. Then the kernel sees the proof at that type, and the
+records of the proof make room for the next one. A module of 60 proofs like
+[this one](../../std/proof/README.md#equations) with 7 steps each takes 0.7 s and
+no more room than its text and its statements. With open steps two of them spend
+20 billion instructions.
+
 A sum, a level or two clauses behind `opaque` give E31 at the body.
 [Generated code](specialize.md) runs the body of an opaque function.
 
@@ -452,7 +462,7 @@ A binder of the signature reserves its name, so a level inserted for that
 name, even in the binder's own domain, was a forward reference (E32
 there). A longer name stays unbound, a known binding of another kind is
 not reinterpreted (E34) and an inserted level cannot also be a type
-(E34). The word at 65600 holds the chain of inserted levels, which ends
+(E34). The word `levels` of the arena holds the chain of inserted levels, which ends
 at 1, and zero there means no signature.
 
 The typed inputs of a clause are a handwritten signature too, so a
@@ -623,11 +633,12 @@ The [level replay](../../../tests/compiler/levels/README.md) checks each
 [level case](../../.x/tests/types/levels/README.md) that this fragment
 can state: the scenarios of chapter 11 and the cases next to them.
 
-The maximum source size is 65,535 bytes. The arena of 3,904,100 bytes holds up to
-191,557 records after the header, the source buffer, the word of a signature's
-inserted levels and the 16-byte [goal probe](goals.md), followed by the open
-blocks, the closed [modules](modules.md) and 1,024 buckets for global names. The [goal reporter](goals.md) has one of
-964,100 bytes with 44,557 records. Hash collisions compare the full spelling.
+A unit has at most 65,535 bytes, or 1,048,575 with
+[accepted modules](modules.md#checked-once) in front. The arena of 3,904,136 bytes holds
+up to 191,557 records between the source and the words at its end: the open blocks, the
+[goal probe](goals.md), the modules and 1,024 buckets for global names. The
+[goal reporter](goals.md) has one of 964,136 bytes with 44,557 records. A checker that
+runs as a program asks for 13 MiB, since the budget of a program grows with its memory. Hash collisions compare the full spelling.
 Display uses ellipses for large terms, long names and long numerals.
 Conversion retains the full values. An expression nests 200 times at most, so 99 parentheses
 can stand in each other. Every walk over a term asks how many more

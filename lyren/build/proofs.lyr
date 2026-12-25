@@ -1,0 +1,105 @@
+// lyren check and lyren types about a dependent file that imports others. Each module
+// goes to the kernel in a process of its own, and the checker takes the modules in front
+// of it as accepted. So a large theory has the room of the checker for each of its
+// files. See compiler/dependent/modules.md.
+//
+// A module that the kernel has accepted leaves its unit, the text of the module and of
+// all that it imports, below .work/proofs. Only a unit with the same bytes counts as
+// checked, and only for the checker that has seen it.
+
+// The answer of the checker about the file behind the modules in front of it.
+let proved_file :=
+  | (one : single) (path source : u32) (mode : bytes) : u32 -> (
+    let folder := proof_folder path source;
+    match folder with
+      | _ when accepted_before folder one -> file_answer folder one mode
+      | _ -> (
+        let single (_, rows, files) := one;
+        let _ := match rows with
+          | 0 -> 0
+          | _ -> prove_modules folder files (buffer (ask_linker "O" rows files)) 0;
+        file_answer folder one mode
+      )
+  )
+
+let file_answer :=
+  | (folder : u32) (one : single) (mode : bytes) : u32 -> match get (mode, 0) with
+    | 84 -> judged one "t"
+    | _  -> prove folder one
+
+// The workspace around the file keeps the units. Without one nothing is kept.
+let proof_folder :=
+  | (path source : u32) : u32 -> (
+    let (surroundings (dir, _, _), _) := home_of path source;
+    dir
+  )
+
+// The order of the unit has a line for each file, which starts with its row and a tab. The
+// last one is the file itself.
+let prove_modules :=
+  | (folder : u32) (files order : bytes) (i : u32) : u32 -> (
+    let end := line_end order i;
+    let row := 8 * read_count (slice (literal order) i (stop order i)) 0 0;
+    match get (order, i) with
+      | 0              -> 0
+      | _ when row = 0 -> 0
+      | _ -> (
+        let path := load_word files row;
+        let unit := single_unit path (load_word files (row + 4));
+        let _    := prove folder unit;
+        prove_modules folder files order (end + 1)
+      )
+  )
+
+let prove :=
+  | (folder : u32) (one : single) : u32 -> match folder with
+    | _ when accepted_before folder one -> literal "D"
+    | _ -> (
+      let answer := judged one "D";
+      let _      := ensure (matches answer "D") "Invalid checker response.";
+      let _      := match folder with
+        | 0 -> 0
+        | _ -> cache_file folder (proof_leaf one) (unit_of one);
+      answer
+    )
+
+// Whether the kernel has accepted this very unit before.
+let accepted_before :=
+  | (folder : u32) (one : single) : bool -> match folder with
+    | 0 -> false
+    | _ -> same (cache_file folder (proof_leaf one) 0) (unit_of one)
+
+let proof_leaf :=
+  | (one : single) : u32 ->
+    append (literal ".work/proofs/") (cache_key (tool "specialize") (unit_of one) 0)
+
+// Ask about the last module of a unit, whose other ones the kernel has accepted.
+let judged :=
+  | (one : single) (mode : bytes) : u32 -> (
+    let single (unit, rows, files) := one;
+    let known := match rows with
+      | 0 -> 0
+      | _ -> (
+        let order := ask_linker "O" rows files;
+        behind_headers (buffer unit) 0 0 (count_lines order - 1)
+      );
+    let count   := append (digits known) (lf 0);
+    let request := cat (literal "K") count (append (literal mode) unit);
+    settled one (run_image (tool "specialize") request)
+  )
+
+// The place after the last header. Each module but the last has one from the linker. A
+// source with a header of its own could pass for an accepted module, so count them.
+let behind_headers :=
+  | (unit : bytes) (i last left : u32) : u32 -> match get (unit, i) with
+    | 0 -> match left with
+      | 0 -> last
+      | _ -> fail "A module of this unit has no header."
+    | _ -> (
+      let next := line_end unit i + 1;
+      match equal_chunk unit i "let env.module :=" 0 17 with
+        | false -> behind_headers unit next last left
+        | true  -> match left with
+          | 0 -> fail "A dependent file cannot name its own module."
+          | _ -> behind_headers unit next next (left - 1)
+    )

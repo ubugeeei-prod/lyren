@@ -1,27 +1,30 @@
 // Only this entry prints a rejection as a line of its own and an expanded
 // preview, so the editor and goal units that link display.lyr leave them out.
 
-// Most of the memory is the arena of the checker.
-let env.memory := 4
+// The arena of the checker needs four MiB. The budget of a program grows with its memory,
+// and the interpreter of Coda runs this tool with 13 at most.
+let env.memory := 13
 
 let env.package.dependent.arena
 let env.package.dependent.arena.(error_position, failed, load32, store32)
 let env.package.dependent.declarations
 let env.package.dependent.dialect.(dependent_source)
 let env.package.dependent.display.(mismatch, write_facts)
-let env.package.dependent.facts.(ingest)
+let env.package.dependent.facts.(ingest, ingest_up_to)
 let env.package.dependent.specialize.(specialize)
 
 // A selects automatically, D forces checking and T asks for facts. X
 // forces checking and asks for the expanded facts with inferred zeros.
 // The first LF in a workspace unit doubles as its build request byte.
-// G asks for the grammar alone. The small letters t and l stand for T and an LF
-// about a unit that is known to be dependent, as one that imports modules is.
+// G asks for the grammar alone, and t for the facts of a unit that is known to be
+// dependent, as one that imports modules is.
 let main :=
   | (_ : u32) -> (
-    let mode := read 0;
     let b    := alloc arena.wide;
-    let n    := ingest b 0;
+    let mode := request b (read 0);
+    let n    := match load32 b (arena.accepted b) with
+      | 0 -> ingest b 0
+      | _ -> ingest_up_to b 1048576 0;
     match mode with
       | 68  -> dependent_request b n mode
       | 88  -> dependent_request b n mode
@@ -29,15 +32,33 @@ let main :=
       | 84  -> automatic_request b n mode
       | 10  -> automatic_request b n mode
       | 116 -> dependent_request b n 84
-      | 108 -> dependent_request b n 10
       | 71  -> write (match dependent_source b 64 (64 + n) with
         | true  -> 68
         | false -> 83)
       | _   -> write 256
   )
 
+// K and a line with a number stand in front of the letter if the first bytes of the unit,
+// as many as that, are modules that the kernel has accepted.
+let request :=
+  | (b : bytes) (letter : u32) : u32 -> match letter with
+    | 75 -> (
+      let _ := store32 b (arena.accepted b) (number 0 (read 0));
+      read 0
+    )
+    | _  -> letter
+
+let number :=
+  | (n digit : u32) : u32 -> match digit with
+    | _ when digit - 48 < 10 -> number (n * 10 + (digit - 48)) (read 0)
+    | _                      -> n
+
 let dependent_request :=
   | (b : bytes) (n mode : u32) : u32 -> (
+    let _ := match mode with
+      | 65 -> store32 b (arena.brief b) 1
+      | 68 -> store32 b (arena.brief b) 1
+      | _  -> 0;
     let _ := match mode with
       | 10 -> specialize b n false
       | _  -> declarations.check_all b n;
