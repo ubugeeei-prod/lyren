@@ -442,6 +442,7 @@ before it.
 | `(x := 1)` | the field keeps `(missing comma)` |
 | `(..a; b)`, `[..xs]` | the dots stay an error with their operand, `(error .. a)` |
 | `(a; x := 2)` | the update keeps `(missing semicolon)` |
+| `(`, two spaces and `let x := 1`, two spaces and `let y := 2; y)` on three lines | the sequence keeps `(missing semicolon)` between the two bindings |
 | `(\| x \| y -> 1)` | a sum of `x` and `y` keeps `-> 1` as an error |
 | `(let x := 1)` | the binding keeps `(missing body)` |
 | `(let x := with; x)` | the binding keeps `(missing value)` after `with` |
@@ -457,11 +458,15 @@ before it.
 | `\| x ->`, six spaces and `a`, four spaces and `b` on three lines | the line at the column of no step keeps `(error b)` behind `a` |
 | `let f :=` and `let g := 1` on two lines | the first declaration keeps `(missing value)` |
 | `let f : u32 -> u32` | the declaration keeps `(missing define)` and `(missing value)` |
+| `let x = 1` | `(error =)` stands for the `:=`, and the value stays |
 
 A local binding that reaches the end of input or another `let` without
 its semicolon was never local. The parser returns to that `let`, ends the
 group there with a missing close and reads the `let` as the next
 declaration. Each `let` is reread at most once, so the work stays linear.
+A `let` that starts its line at the column of the step above it, but not at the first
+column, is the next step instead: only the semicolon between them is missing. So one
+forgotten `;` is one error, and the rest of the function keeps its tree.
 
 Other missing nodes name `with`, `arms`, `name`, `define` for `:=`,
 `value` and `handler`. A token that cannot continue the current list becomes an
