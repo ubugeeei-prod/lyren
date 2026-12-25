@@ -152,8 +152,8 @@ Trim each unit with
 [bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 655,359 bytes and 163,838 tokens. Trimmed, the checker takes
-408,300 bytes and 103,500 tokens, the settling filter 116,700 bytes
-and 31,100 tokens, and the parse filter 118,700 bytes and 32,400 tokens.
+410,900 bytes and 104,200 tokens, the settling filter 118,900 bytes
+and 31,700 tokens, and the parse filter 120,100 bytes and 32,800 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -163,10 +163,9 @@ reads the checked image, then the tree image. Its request `C` prints
 `accepted` or the verdict and its source offset. Its request `T` prints the
 same line and, after `accepted`, the type of the declaration `target`, as
 in `accepted : u8 -> u8 / fail u16`. A type that holds a region, a type
-parameter, two effects without an order or anything else without a faithful
-spelling, see
-[spelling.lyr](spelling.lyr), leaves `accepted` alone, so a line never
-shows part of a type. Its request `E` writes,
+parameter, two effects without an order or anything else without a
+faithful spelling, see [spelling.lyr](spelling.lyr), leaves `accepted`
+alone, so a line never shows part of a type. Its request `E` writes,
 for a unit that `C` accepts, what the reference evaluator reads after the
 tree image and the generator after its table: `LTR3`, the number of `default`
 calls, then each call's node and the name node of the nominal declaration whose

@@ -96,7 +96,7 @@ as covered. Cases from tests/cases keep their IDs and observations as
 | TYP.ERASE | [Inferred erasure](../spec/10-elaboration.md#inferred-erasure-and-explicit-zero) | [Inputs](types/erasure/inputs.lyr), [evidence](types/erasure/evidence.lyr), [interfaces](types/erasure/interfaces.lyr) |
 | TYP.INDEX | [Runtime indices](../spec/10-elaboration.md#runtime-indices) | [Reads](types/indices/reads.lyr) |
 | TYP.TERM | [From source to an explicit term](../spec/10-elaboration.md#from-source-to-an-explicit-term) | [Steps](types/terms/steps.lyr) |
-| TYP.IDENT | [Binding and identity](../spec/10-elaboration.md#binding-and-identity) | [Openings](types/identity/openings.lyr), [origins](types/identity/origins.lyr) |
+| TYP.IDENT | [Binding and identity](../spec/10-elaboration.md#binding-and-identity) | [Openings](types/identity/openings.lyr), [origins](types/identity/origins.lyr), [unit](types/identity/unit.lyr) |
 | INF.USE | [Usage inference](../spec/10-elaboration.md#usage-inference-and-polymorphism), [higher-order use](../spec/10-elaboration.md#higher-order-use) | [Contracts](inference/usage/contracts.lyr), [calls](inference/usage/calls.lyr) |
 | INF.VIEW | [Borrowed views](../spec/10-elaboration.md#borrowed-views) | [Built-ins](inference/views/builtins.lyr), [projections](inference/views/projections.lyr), [certificates](inference/views/certificates.lyr) |
 | PRF.REL | [Decidable guards and relation laws](../spec/10-elaboration.md#decidable-guards-and-relation-laws) | [Laws](evidence/relations/laws.lyr), [deductions](evidence/relations/deductions.lyr), [guards](evidence/relations/guards.lyr) |
@@ -303,12 +303,12 @@ fails shows its exit status, never a verdict.
   the checker [can spell it](../../elaborate/spelling.lyr), as in
   `accepted : u8 -> u8` for INF.OP.014. An `inferred` type must then be
   that text, so a type that converts to it and is written otherwise fails.
-  Where no type follows, as for the two failures of
-  EFF.FAIL.020, only the
-  `context` may stand as `inferred`: the checker gives a declaration with a
-  signature exactly that type, and the replay requires the signature of
-  `target` to parse as the `context`. The checker shows no erased input, so
-  such a check claims no `zero` list.
+  Only `unit` may stand for the `()` that the checker writes, as in
+  TYP.IDENT.029. Where no type follows, as for the two failures of
+  EFF.FAIL.020, only the `context` may stand as `inferred`: the checker
+  gives a declaration with a signature exactly that type, and the replay
+  requires the signature of `target` to parse as the `context`. The checker
+  shows no erased input, so such a check claims no `zero` list.
 - A rejection must print the word of its rule at an offset within the text
   of its `at`, as in `rejected scope@13`. The checker's
   [report.lyr](../../elaborate/report.lyr) names the words. A name that

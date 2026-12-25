@@ -333,7 +333,7 @@ See [stage trees](../tests/inference/pipelines/stages.lyr),
 
 ## Grouping and evaluation
 
-- `()` is unit. `(x)` groups. `(x, y)` is a positional product. In labeled products the field assignment binds a component. A trailing comma can mark a singleton field.
+- `()` is unit. A type may also name it by the prelude word `unit`, as in `unit -> nat`, which is the type `()`. The word names no value. `(x)` groups. `(x, y)` is a positional product. In labeled products the field assignment binds a component. A trailing comma can mark a singleton field.
 - `(e; f)` is `(let () := e; f)`. It evaluates e, which has type `()`, and evaluates f only on normal completion. The result is f's result. `(e; f;)` appends unit. Any other type before the semicolon is an error. `(let _ := e; f)` discards such a value on purpose, which still incurs its effects and destruction obligations. The checker of the next dialect takes any type there for now. On lines of their own the steps [need no signs](03-syntax.md#layout-of-sequences).
 - Ordinary application, operands and explicitly supplied fields evaluate once, left to right. Rearranging physical fields never changes the order of effects. A semicolon after a match sequences outside it. Group a multi-step arm as `(log x; use x)`. Group an inner match when another arm could belong to either match.
 - Evaluate a match subject once. Try arms in source order. Test a pattern before its guard. Only a successful guard commits moves and selects its body. A failed extractor proceeds to the next arm. Require an exhaustive set of alternatives after refinement. Guarded clauses alone do not cover an input without a coverage argument. An impossible indexed constructor needs an impossibility justification.
