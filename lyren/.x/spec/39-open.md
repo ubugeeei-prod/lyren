@@ -70,7 +70,7 @@ Scope — Book pp. 102–116, 168–172, R026–R030, R059–R060, R236, R253
 
 ## [#73](https://github.com/ubugeeei-prod/lyren/issues/73) Define cancellation, lock recovery and bounded failure reporting
 
-[concurrency](29-concurrency.md) · [scheduler model](../tests/models.md#scheduler-model). Replay the traces of compiled tasks. State when a continuation may be cloned, if ever.
+[concurrency](29-concurrency.md) · [scheduler model](../tests/models.md#scheduler-model). Replay the traces of compiled tasks. State when a continuation may be cloned, if ever. Choose how a program asks for more than one [worker](29-concurrency.md#workers).
 
 Scope — Book pp. 43–44, 68–69, 85–94, R020–R025, R049–R058
 

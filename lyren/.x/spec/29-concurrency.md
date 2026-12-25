@@ -25,6 +25,80 @@ order. On an escaping failure cancel unfinished siblings and retain all
 committed failures. A child wrapped in attempt returns its failure as data.
 No cancellation can silently consume a pending linear success value.
 
+## Workers
+
+A worker is one thread of execution with a loop, a heap, ready tasks and host
+requests of its own. Workers share nothing by default, and the rules for what
+crosses between them are those of Rust: a move hands over the owner, and send
+and sync of [chapter 21](21-resources.md#sharing-and-asynchronous-work) decide
+what may cross.
+
+| Work | Where it runs | What has to cross |
+| --- | --- | --- |
+| A future under `join` or `race` | On the worker that awaits it | Nothing |
+| A task of `fork` | On a worker that its scope chooses once, before the first poll | Its captures and its result |
+
+* A task stays on its worker from the first poll until it is quiescent. No
+  executor takes over a task that has begun. So the check at `fork` is enough,
+  and what a task makes for itself need not be send, even across an await:
+
+```lyren
+let main :=
+  | () -> with scope (
+    let job := fork (
+      future (
+        let total := cell (u32 1);
+        let later := future (u32 3);
+        let step  := later.await;
+        cell.set total step;
+        step
+      )
+    );
+    job.await
+  )
+```
+
+* A scope uses the worker of its parent unless the program asks for more. How it
+  asks is [open](39-open.md). `fork` allows parallel work and never promises it,
+  so a program has the same permitted outcomes with one worker. A target without
+  threads has only one.
+* A task that does not suspend holds up every other task of its worker. No rule
+  interrupts it.
+* The worker of the parent decides for a scope. Another worker sends it the
+  terminal report of a child, and it sends back a request to stop. A start
+  publishes to the entry of the task, and a report to the parent that observes
+  it, under the [memory model](22-memory.md). A wake alone orders no accesses.
+* A worker that goes to sleep announces it, then looks for messages once more
+  and only then waits. A message that comes in between ends the wait.
+* A move between heaps may copy the bytes of the value. It runs no destructor and
+  leaves one owner. Keep the place of a value whose address someone may observe.
+
+## Host requests
+
+An operation of the host that may wait is a request, which the loop of a worker
+submits. The rules speak of completions. A host that only reports readiness
+performs the operation once it is ready and completes the request then.
+
+1. An accepted request completes exactly once, also after its cancellation.
+   Until then it keeps its buffers and the loans of its handles, and nothing
+   else gets its identity.
+2. Cancellation asks and does not wait. The completion says who won. If it says
+   cancelled, the request has acquired nothing. If it says success, the
+   acquisition had committed, and the scope [discharges](#closing-and-publication)
+   it. So a file that opens too late is closed once.
+3. Bytes that a cancelled read took from a stream stay with its reader, and the
+   next read returns them first. Reject a read that can be cancelled if its
+   reader has no place to keep them.
+4. The loop blocks in one place, where it waits for completions, messages and the
+   earliest deadline. One wait and one reading of the clock give one batch. A
+   host that owns the loop, such as WASI 0.3, calls it with each batch instead.
+5. If a target can perform an operation only by blocking, the worker may block in
+   it. The outcome is the same and other tasks wait. Never do so for an operation
+   that waits for a peer, since the peer can be a task of the same worker.
+
+An operation without `async` in its row [comes back at once](28-computation.md#operations-of-a-program),
+so no handler may turn it into a request.
+
 ## Scope arbitration
 
 A scope owns its children until each child is quiescent and every result
@@ -87,7 +161,9 @@ Parent cancellation never becomes an error payload through attempt.
    for a subsequent turn. A perpetually self-waking child cannot prevent
    another ready sibling from receiving its turn while the scope is open.
    Distinguish an already deposited outcome from a request to run code.
-   Never start losing work merely to fill a batch.
+   Never start losing work merely to fill a batch. The outcome of a nested
+   scope enters the first batch of its parent after its publication. A parent
+   that stops signals a nested scope, which sees that in its own next batch.
 3. An accepted terminal report transfers its value or cause to the
    corresponding slot once. Freeze it there until disposition. A slot
    cannot report twice. Earlier held join successes still occupy their
