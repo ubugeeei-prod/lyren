@@ -1,0 +1,256 @@
+// How often a clause uses an input that says so, chapter 04 and chapter 10. The body
+// has no value for x @ 0, so any use at run time is an error, and only a type and an
+// input that is erased itself may name it. x @ 1 is used once on every path to an exit
+// of the clause. The arrow of such a function has the same number, so only a function
+// that says the same stands for it.
+//
+// The state of the name does the counting. A counted input moves with each use, also
+// where its value copies, and x @ 0 has moved before the clause starts.
+let rule_usage := 15
+
+// What elaborate_lent says of x @ 0, beside the marks of ownership.lyr.
+let lent_erased := 3
+
+// What became of the counted inputs that the value in use took, the greatest number of
+// them. A name for a value that holds one is counted as the input was, so let y := x;
+// (y, y) uses x @ 1 as often as (x, x) does. A function has to say what it does with
+// one, and an operator makes a new value. The second byte is for what a match takes
+// apart, whose parts its arms name.
+let carried_duty := 139532
+
+let matched_duty := 139533
+
+let duty_held    := 1
+
+let duty_done    := 2
+
+let duty_open    := 3
+
+let lay_aside :=
+  | (e : bytes) : u32 -> (
+    let held := get (e, carried_duty);
+    let _    := put (e, carried_duty, 0);
+    held
+  )
+
+let take_up :=
+  | (e : bytes) (held : u32) : u32 -> (
+    let owing := get (e, carried_duty);
+    let _     := put (e, carried_duty, held);
+    owing
+  )
+
+// The names from index on stand for a value that carries a duty or for its parts.
+let inherit_duty :=
+  | (e : bytes) (index owing : u32) : u32 -> match true with
+    | _ when owing = 0               -> 0
+    | _ when index = binding_count e -> 0
+    | _ -> (
+      let _ := put (e, binding_row index + 8, state_counted);
+      inherit_duty e (index + 1) owing
+    )
+
+// The argument went into an input of the callee.
+let give_duty :=
+  | (e : bytes) (callee held : u32) : u32 -> (
+    let given := match take_up e held with
+      | 0 -> 0
+      | _ when usage_of e callee = used_once -> duty_done
+      | _                                    -> duty_open;
+    put (e, carried_duty, newer held given)
+  )
+
+// What a place keeps past the expression, as xs[i] := x does, is not counted here.
+let refuse_duty :=
+  | (e : bytes) (held at : u32) : u32 -> match take_up e held with
+    | 0 -> 0
+    | _ -> unsupported e missing_expression at
+
+// The end of a call, which started without a duty. A constructor holds its arguments in
+// the value that it makes. A partial call holds them too, but it runs its function as
+// often as anyone calls it. Neither an input without a usage nor storage, as that of a
+// vector, says what becomes of its value.
+let hand_over :=
+  | (b e : bytes) (node named callee result held : u32) (stores : bool) : u32 -> (
+    let head  := first_child b node;
+    let given := take_up e held;
+    let after := match given with
+      | 0 -> 0
+      | _ when type_kind e named = type_nominal            -> duty_held
+      | _ when type_kind e (resolve e result) = type_arrow -> duty_open
+      | _ when callee = 0 -> match stores with
+        | true  -> duty_open
+        | false -> 0
+      | _ when constructs b e head (find_local b e head) callee -> duty_held
+      | 2 -> 0
+      | _ -> duty_open;
+    match after with
+      | 3 -> unsupported e missing_expression (node_start b node)
+      | _ -> put (e, carried_duty, newer held after)
+  )
+
+let erased_input :=
+  | (e : bytes) (index : u32) : bool -> get (e, elaborate_lent + index) = lent_erased
+
+// Say in an arrow how often it uses its input. By chapter 10 an erased argument may
+// skip no destruction and end no loan, so its type copies and holds none. A loan has no
+// owner to count. A type parameter is counted whatever it stands for.
+let note_usage :=
+  | (e : bytes) (arrow usage at : u32) : u32 -> match usage with
+    | 0 -> 0
+    | _ when elaborate_failed e -> 0
+    | _ -> match counts_type e usage (resolve e (type_first e arrow)) with
+      | true  -> put (e, arrow + 3, get (e, arrow + 3) + usage)
+      | false -> unsupported e missing_binder_type at
+
+let counts_type :=
+  | (e : bytes) (usage domain : u32) : bool -> match usage with
+    | 16 -> match loan_free e domain with
+      | true  -> copyable e domain
+      | false -> false
+    | 32 when type_kind e domain = type_parameter -> true
+    | 32 -> loan_free e domain
+    | _  -> false
+
+// The same for a clause, whose input bound the names from index to stop. No name is a
+// use of x @ 0 and none of x @ 1. A product that takes one apart is unsupported.
+let count_uses :=
+  | (e : bytes) (arrow usage index stop at : u32) : u32 -> (
+    let _ := note_usage e arrow usage at;
+    match true with
+      | _ when usage = used_freely -> 0
+      | _ when elaborate_failed e  -> 0
+      | _ when index + 1 < stop    -> unsupported e missing_binder_type at
+      | _ when usage = used_never  -> erase_names e index stop
+      | _ when stop = index        -> reject_rule e rule_usage at
+      | _                          -> put (e, binding_row index + 8, state_counted)
+  )
+
+let erase_names :=
+  | (e : bytes) (index stop : u32) : u32 -> match index < stop with
+    | false -> 0
+    | true  -> (
+      let _ := put (e, binding_row index + 8, state_counted + state_moved);
+      let _ := put (e, elaborate_lent + index, lent_erased);
+      erase_names e (index + 1) stop
+    )
+
+// What a clause says of an input and what the function type of its goal says. Both may
+// say it, and an input without a word takes that of the type.
+let agreed_usage :=
+  | (b e : bytes) (pattern : u32) (goal : clause_goal) : u32 -> (
+    let written := input_usage b pattern;
+    let ty      := goal_body goal;
+    let stated  := match ty with
+      | 0 -> 0
+      | _ -> resolve e ty;
+    let given := match stated with
+      | 0 -> used_freely
+      | _ -> usage_of e stated;
+    match true with
+      | _ when stated = 0 -> written
+      | _ when opposite (is_arrow e stated) -> written
+      | _ when written = used_freely        -> given
+      | _ when written = given              -> written
+      | _                                   -> used_by
+  )
+
+// A use of a counted input that this fragment does not count: of a part of it, in a
+// guard, which may run and still not choose its clause, or in a function that runs
+// later.
+let uncounted :=
+  | (e : bytes) (index : u32) (part : elements) (how : u32) : bool -> match true with
+    | _ when opposite (mask_has (name_state e index) state_counted) -> false
+    | _ when index < guard_floor e   -> true
+    | _ when index < capture_floor e -> true
+    | _ when how = use_exclusive     -> false
+    | _ when how = use_shared        -> false
+    | _                              -> opposite (overlap part whole_place)
+
+// Where the clause ends, each counted input has moved on every path that comes here.
+let leave_inputs :=
+  | (b e : bytes) (index word : u32) : u32 -> match index < binding_count e with
+    | false -> 0
+    | true  -> (
+      let state := name_state e index;
+      let at    := node_start b (binding_name e index);
+      let _     := match true with
+        | _ when opposite (mask_has state state_counted) -> 0
+        | _ when erased_input e index      -> 0
+        | _ when row_has word effect_async -> unsupported e missing_binder_type at
+        | _ when flow_ended e              -> 0
+        | _ when state % 4 = state_moved   -> 0
+        | _                                -> reject_rule e rule_usage at;
+      leave_inputs b e (index + 1) word
+    )
+
+// A failure leaves the clause here, and chapter 10 counts the uses of that path too.
+// It is unsupported while a counted input may still be there.
+let leave_counted :=
+  | (e : bytes) (index : u32) : u32 -> match index < binding_count e with
+    | false -> 0
+    | true  -> (
+      let state := name_state e index;
+      let _     := match true with
+        | _ when opposite (mask_has state state_counted) -> 0
+        | _ when flow_ended e            -> 0
+        | _ when state % 4 = state_moved -> 0
+        | _                              -> unsupported e missing_binder_type nowhere;
+      leave_counted e (index + 1)
+    )
+
+// An argument for an erased input is evaluated, as chapter 10 asks, and its value goes
+// nowhere. A name that is erased itself has no value to compute. Another function may
+// use its input, although it does not say so.
+let take_used :=
+  | (b e : bytes) (callee argument : u32) : bool -> (
+    let domain := type_first e callee;
+    let inner  := unwrapped b argument;
+    let at     := node_start b argument;
+    let never  := usage_of e callee = used_never;
+    let found  := match node_kind b inner with
+      | 1 -> find_local b e inner
+      | _ -> 0;
+    let absent := match found with
+      | 0 -> false
+      | _ -> erased_input e (found - 1);
+    let hides := match true with
+      | _ when absent -> opposite never
+      | _ when never  -> names_erased b e argument at
+      | _             -> false;
+    match true with
+      | _ when hides  -> 0 < unsupported e missing_expression at
+      | _ when absent -> unify e domain (binding_type e (found - 1))
+      | _ -> (
+        let duty := lay_aside e;
+        let fits := take_argument b e domain argument;
+        let _    := give_duty e callee duty;
+        fits
+      )
+  )
+
+// Whether a node from this one back to the offset first names an erased input.
+let names_erased :=
+  | (b e : bytes) (node first : u32) : bool -> match true with
+    | _ when node < syntax_node_base           -> false
+    | _ when node_start b node < first         -> false
+    | _ when opposite (elaborate_step e first) -> false
+    | _ when opposite (node_kind b node = tree_name) ->
+      names_erased b e (node - 20) first
+    | _ -> match find_local b e node with
+      | 0 -> names_erased b e (node - 20) first
+      | _ when erased_input e (find_local b e node - 1) -> true
+      | _ -> names_erased b e (node - 20) first
+
+// A second use of a moved value is an ownership error, unless the value
+// has a type parameter's type. Chapter 10 then copies it under a copy
+// obligation, which this fragment does not infer: unsupported generic.
+let moved_again :=
+  | (e : bytes) (index at : u32) : u32 -> (
+    let ty := binding_type e index;
+    match true with
+      | _ when mask_has (name_state e index) state_counted ->
+        reject_rule e rule_usage at
+      | _ when holds_kind e ty type_parameter -> unsupported e missing_generic at
+      | _                                     -> uncopied e ty at
+  )

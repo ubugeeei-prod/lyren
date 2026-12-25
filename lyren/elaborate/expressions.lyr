@@ -33,17 +33,22 @@ let synth_node :=
   | (b e : bytes) (node how : u32) : u32 -> match node_kind b node with
     | 1  -> synth_name b e node how
     | 2  -> open_numeral b e node
-    | 3  -> text_literal b e node (prim type_string)
-    | 6  -> synth_infix b e node
+    | 3  -> computed_anew b e node
+    | 6  -> computed_anew b e node
     | 7  -> synth_apply b e node 0
     | 8  -> synth_group b e node how
     | 9  -> synth_product b e (first_child b node) 0 0 1
     | 12 -> synth_closure b e node goal_open
     | 17 -> close_top e (check_match b e node (open_result e (node_start b node)))
-    | 25 -> assign_element b e node
+    | 25 -> (
+      let duty := lay_aside e;
+      let ty   := assign_element b e node;
+      let _    := refuse_duty e duty (node_start b node);
+      ty
+    )
     | 26 -> synth_select b e node how
-    | 27 when node_detail b node = 33  -> truth_operand b e (first_child b node)
-    | 27 when node_detail b node = 126 -> synth_complement b e node
+    | 27 when node_detail b node = 33  -> computed_anew b e node
+    | 27 when node_detail b node = 126 -> computed_anew b e node
     | 27 when numeral_node b node      -> open_numeral b e node
     | 28 -> synth_scope b e node how 0
     | 29 -> array_value b e node
@@ -52,34 +57,18 @@ let synth_node :=
     | 31 -> propagate b e node
     | _  -> unsupported e missing_expression (node_start b node)
 
-// The word before .add, .sub or .mul in the head of a call, checked,
-// overflowing or saturating, or zero for any other head.
-let sum_form :=
-  | (b e : bytes) (head : u32) : u32 -> (
-    let family := first_child b head;
-    match true with
-      | _ when opposite (node_kind b head = tree_select)      -> 0
-      | _ when bounded_operator b (next_sibling b family) = 0 -> 0
-      | _ when prelude_head b e family word_checked           -> word_checked
-      | _ when prelude_head b e family word_overflowing       -> word_overflowing
-      | _ when prelude_head b e family word_saturating        -> word_saturating
-      | _                                                     -> 0
-  )
-
-// checked.add : t -> t -> option t gives none past the range of t,
-// overflowing.add : t -> t -> bool tells whether the sum wraps, and
-// saturating.add : t -> t -> t clamps it. Those of sub and mul do so for a
-// difference and a product. Both operands are integers by the rule of
-// synth_operands, and a call with one operand or three is unsupported.
-let synth_sum :=
-  | (b e : bytes) (left form : u32) : u32 -> (
-    let ty := two_operands b e left counted;
-    match true with
-      | _ when elaborate_failed e  -> 0
-      | _ when form = word_checked ->
-        new_type e type_option ty 0 0 (node_start b left)
-      | _ when form = word_overflowing -> prim type_bool
-      | _                              -> ty
+// An operator and a text make a new value of what they read, which holds none of it.
+let computed_anew :=
+  | (b e : bytes) (node : u32) : u32 -> (
+    let duty := get (e, carried_duty);
+    let ty   := match node_kind b node with
+      | 3 -> text_literal b e node (prim type_string)
+      | 6 -> synth_infix b e node
+      | _ -> match node_detail b node with
+        | 33 -> truth_operand b e (first_child b node)
+        | _  -> synth_complement b e node;
+    let _ := put (e, carried_duty, duty);
+    ty
   )
 
 // A clause value checked against a function type takes a level of depth,
@@ -107,7 +96,9 @@ let synth_closure :=
     let around        := open_body e;
     let counts        := enter_counts e node;
     let calls         := enter_calls e;
+    let duty          := lay_aside e;
     let ty            := check_function b e node goal;
+    let _             := take_up e duty;
     let _             := leave_calls  e ty calls;
     let _             := leave_counts e ty counts;
     let word          := close_body e around;
@@ -145,6 +136,7 @@ let local_scope :=
     let at    := match elaborate_failed e with
       | true  -> 0
       | false -> node_start b (last_sibling b first);
+    let _ := leave_inputs b e mark 0;
     let _ := leave_scope e base mark ty at;
     let _ := match mark < binding_count e with
       | true  -> leave_bindings e ty mark at
@@ -209,6 +201,7 @@ let bind_local :=
         store_word e 112 0
       )
       | false -> 0;
+    let duty    := lay_aside e;
     let renamed := rename_input b e value signature;
     let _       := match signature with
       | 0 -> claim_calls b e value 0
@@ -223,6 +216,7 @@ let bind_local :=
         merged b e checked at
       );
     let _      := mark_type e whole ty;
+    let owing  := take_up e duty;
     let counts := renamed + take_count e at;
     let _      := close_given e around;
     let _      := settle_rows e ty rows at;
@@ -245,8 +239,11 @@ let bind_local :=
         let _     := set_input_word e index counts;
         let _     := hold_value b e index value base;
         let _     := set_access e index state (node_start b binding);
-        let _     := store_half e (binding_row index + 14) later;
-        let _     := name_arenas b e index at;
+        let _     := match state with
+          | 4 when 0 < owing -> unsupported e missing_expression at
+          | _                -> inherit_duty e index owing;
+        let _ := store_half e (binding_row index + 14) later;
+        let _ := name_arenas b e index at;
         index
       )
   )
@@ -269,7 +266,9 @@ let synth_sequence :=
       | _ when node_kind b element = tree_binding -> bind_local b e element
       | _ when 0 < next + trailing -> (
         let around  := open_given e;
+        let duty    := lay_aside e;
         let dropped := synth b e element use_discard;
+        let _       := take_up e duty;
         let _       := close_given e around;
         let _       := drop_value e dropped base (node_start b element);
         dropped
@@ -573,6 +572,7 @@ let hands_constructor :=
 let synth_apply :=
   | (b e : bytes) (node expected : u32) : u32 -> (
     let around   := open_call e;
+    let duty     := lay_aside e;
     let head     := first_child b node;
     let argument := next_sibling b head;
     let _        := mark_head b e head;
@@ -643,6 +643,11 @@ let synth_apply :=
     let _ := match retained with
       | 0 -> end_call b e head (explicit_from b argument) rows callee result
       | _ -> 0;
+    let stores := match true with
+      | _ when grows   -> true
+      | _ when atomics -> true
+      | _              -> generic;
+    let _ := hand_over b e node named callee result duty stores;
     let _ := settle_rows e result top (node_start b node);
     let _ := store_word e 64 base;
     leave_call b e head result around

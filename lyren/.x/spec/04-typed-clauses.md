@@ -243,7 +243,8 @@ prefix spelling `(0 x : a)` is superseded. Do not accept it as a second
 quantity spelling. Preserve literal patterns and grouped names, including
 inside function types.
 The [dependent checker](../../compiler/dependent/README.md#usage-annotations)
-checks these annotations. S0 has none.
+checks these annotations, and the [next checker](../../elaborate/usages.md) reads
+0 and 1. S0 has none.
 
 See [usage contracts](10-elaboration.md#usage-inference-and-polymorphism)
 and the [usage cases](../tests/types/usage/).

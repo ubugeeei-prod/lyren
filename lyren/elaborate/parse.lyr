@@ -327,8 +327,9 @@ let split_typed :=
 let names_alone :=
   | (b : bytes) (node : u32) : bool -> match node with
     | 0 -> true
-    | _ when node_kind b node = tree_name -> names_alone b (next_sibling b node)
-    | _                                   -> false
+    | _ when node_kind b node = tree_name  -> names_alone b (next_sibling b node)
+    | _ when node_kind b node = tree_usage -> names_alone b (next_sibling b node)
+    | _                                    -> false
 
 let split_names :=
   | (b : bytes) (slot group name ty : u32) : u32 -> (
@@ -345,7 +346,9 @@ let split_names :=
       )
       | _ -> (
         let _ := store_word b slot name;
-        let _ := type_name b name ty;
+        let _ := match node_kind b name = tree_usage with
+          | true  -> type_name b (first_child b name) ty
+          | false -> type_name b name ty;
         split_names b (name + 16) group later ty
       )
   )
@@ -477,9 +480,43 @@ let type_inputs :=
       | _ when arrow = 0           -> 0
       | _ when in_braces b domain  -> type_inputs b pattern (next_sibling b domain)
       | _ -> (
-        let _ := type_input b pattern domain;
+        let _ := match node_kind b (input_place b domain) with
+          | 11 -> type_input b pattern (input_type b domain)
+          | _  -> type_input b pattern domain;
+        let _ := share_usage b pattern (usage_node b domain);
         type_inputs b (next_sibling b pattern) (next_sibling b domain)
       )
+  )
+
+// The name x takes the usage of x @ q in the signature, so that it reads as if the
+// clause had written that. Its node becomes x @ q and holds a copy of the name. In a
+// full table it does not, and the checker compares both.
+let share_usage :=
+  | (b : bytes) (pattern noted : u32) : u32 -> (
+    let place := input_name b pattern;
+    let last  := syntax_node_base + syntax_node_limit * 20;
+    match true with
+      | _ when noted = 0 -> 0
+      | _ when place = 0 -> 0
+      | _ when opposite (node_kind b place = tree_name) -> 0
+      | _ when last < load_word b 20 + 40               -> 0
+      | _ -> (
+        let held     := copy_node b place;
+        let quantity := copy_node b (next_sibling b (first_child b noted));
+        let _        := store_word b (held     + 16) quantity;
+        let _        := store_word b (quantity + 16) 0;
+        let _        := put (b, place, tree_usage);
+        let _        := put (b, place + 3, 0);
+        store_word b (place + 12) held
+      )
+  )
+
+let copy_node :=
+  | (b : bytes) (node : u32) : u32 -> (
+    let made := new_node b tree_name 0 (node_start b node) (node_end b node);
+    let _    := store_word b made (load_word b node);
+    let _    := store_word b (made + 12) (first_child b node);
+    made
   )
 
 // A name takes the type, and in (x, y) each name that of its component. The
@@ -491,6 +528,7 @@ let type_input :=
     let after := next_sibling b first;
     match node_kind b place with
       | 1 when first = 0 -> store_word b (place + 12) ty
+      | 21               -> type_input b first ty
       | 9                -> type_parts b first (written_components b ty)
       | 11 when node_kind b first = tree_group -> type_input b first after
       | _                                      -> 0

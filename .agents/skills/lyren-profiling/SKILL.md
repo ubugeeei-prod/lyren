@@ -119,14 +119,15 @@ sed '/^[[:space:]]*\/\//d' "$c"/{layout_wide,lexer,modules,image,signatures,expr
   "$c/b0_entry.lyr" | "$work/c0" > "$in/c0_wide.b0"
 "$work/lower" < "$in/c0_wide.b0" > "$work/c0_wide"
 chmod 700 "$work/trim" "$work/c0_wide"
-cat "$s/arena.lyr" \
-  "$e"/{tree,arena,words,print,types,nodes,masks,unify,numerals}.lyr \
-  "$e"/{candidates,literals,scope,flow,loan_types,loans,uses,parts}.lyr \
-  "$e"/{passing,stores,payloads,ownership,effects,expressions}.lyr \
-  "$e"/{operators,exact,bits,division,lanes,conversions,arrays,slices}.lyr \
-  "$e"/{guards,forms,kinds,polymorphic,patterns,arguments,binders,declarations,records,sums,variants}.lyr \
-  "$e"/{results,products,futures,tasks,atomics,vectors,regions}.lyr \
-  "$e"/{storage,writes,arenas,owners,raises,constants,indices,main}.lyr > "$in/check.lyr"
+cat "$e/memory.lyr" "$s/arena.lyr" \
+  "$e"/{tree,arena,words,print,types,families,nodes,masks,marks,unify}.lyr \
+  "$e"/{numerals,candidates,literals,scope,flow,loan_types,loans,uses}.lyr \
+  "$e"/{usages,parts,passing,stores,payloads,ownership,effects}.lyr \
+  "$e"/{expressions,operators,exact,bits,division,lanes,conversions}.lyr \
+  "$e"/{arrays,slices,guards,forms,calls,limits,kinds,polymorphic}.lyr \
+  "$e"/{patterns,arguments,binders,declarations,records,sums,variants}.lyr \
+  "$e"/{results,products,futures,tasks,atomics,vectors,regions,storage}.lyr \
+  "$e"/{writes,arenas,owners,raises,constants,indices,host,main}.lyr > "$in/check.lyr"
 "$work/trim" < "$in/check.lyr" > "$in/check-trimmed.lyr"
 "$work/c0_wide" < "$in/check-trimmed.lyr" > "$in/check.b0"
 "$work/lower" < "$in/check.b0" > "$work/check"

@@ -34,6 +34,7 @@ prelude's words, [declarations.lyr](declarations.lyr), which reads written types
 [products.lyr](products.lyr), which keeps the types of tuples and records,
 [composed.lyr](composed.lyr), which reads the types of cells, arrays and `fin`s,
 [indices.lyr](indices.lyr), which computes the lengths in them,
+[usages.lyr](usages.lyr), which takes the erased inputs out,
 [letters.lyr](letters.lyr), which reads what a type parameter stands for and
 the names of number types, and [report.lyr](report.lyr), which writes the
 output and a verdict. These files follow in this order, one LF between files.
@@ -82,7 +83,7 @@ output and a verdict. These files follow in this order, one LF between files.
 | | [arrays.lyr](arrays.lyr) lowers `[x, y]` and `xs[i]` and writes the helper that prints an [array](arrays.md). |
 | | [slices.lyr](slices.lyr) lowers `xs[a..b]`. |
 | | [writes.lyr](writes.lyr) lowers `xs[i] := e;` and `mut xs[a..b]`. |
-| | [texts.lyr](texts.lyr) lowers `str.len`, `str.get`, `str.slice` and `string.view`. |
+| | [texts.lyr](texts.lyr) lowers `str.len`, `str.get`, `str.slice`, `string.view` and literals with holes. |
 | | [evidence.lyr](evidence.lyr) proves an index by the guards around it. |
 | | [queries.lyr](queries.lyr) lowers `mem.size_of`, `mem.align_of` and `mem.offset_of` to their numbers, after [extents.lyr](../compiler/layout/extents.lyr) and [layouts.lyr](../elaborate/layouts.lyr), which compute them. |
 | | [main.lyr](main.lyr) is the filter. |

@@ -66,7 +66,8 @@ files. The second starts with the first six of them.
 14. [loans.lyr](loans.lyr) keeps the [loans](loans.md) that values hold past
     a call and marks the names whose loans the owner ended.
 15. [uses.lyr](uses.lyr) tells which loans a use of a place ends, and which a
-    body that runs later captures.
+    body that runs later captures. [usages.lyr](usages.lyr) counts the uses of
+    `x @ 0` and `x @ 1`.
 16. [parts.lyr](parts.lyr) tells which part of a value holds a loan.
 17. [passing.lyr](passing.lyr) moves the loans of the arguments into the parts
     of a call's result. [stores.lyr](stores.lyr) tells which of them the call
@@ -377,7 +378,7 @@ through a loan, as chapter 26 says how a projection reads through one, so
 and [declarations.md](declarations.md) what it asks of signatures, clauses,
 type parameters, sums, records and overload sets. [Results](results.md),
 [products](products.md), [arrays](arrays.md), [slices](slices.md),
-[indexes](indices.md),
+[indexes](indices.md), [written usages](usages.md),
 [vectors](vectors.md), [arenas](regions.md), [atomic cells](atomics.md),
 [named operators](operators.md) and
 [values at build time](stages.md) have rules of their own.
@@ -408,7 +409,7 @@ or an exhausted limit is never a rejection.
 
 | Verdict | Detail |
 | --- | --- |
-| `rejected` | `effect`, `ownership`, `type`, `scope`, `coverage`, `positivity`, `literal`, `termination`, `ambiguous`, `productivity`, `region`, `decision`, `operator` or `stage` |
+| `rejected` | `effect`, `ownership`, `type`, `scope`, `coverage`, `positivity`, `literal`, `termination`, `ambiguous`, `productivity`, `region`, `decision`, `operator`, `stage` or `usage` |
 | `unsupported` | `tree`, `binder`, `recursion`, `clauses`, `pattern`, `expression`, `type`, `effects`, `sync`, `import`, `generic`, `visibility` or `region` |
 | `limit` | `declarations`, `bindings`, `types`, `steps`, `depth`, `snapshots`, `nesting`, `solutions`, `resolutions`, `references`, `calls`, `candidates`, `checks` or `loans` |
 
