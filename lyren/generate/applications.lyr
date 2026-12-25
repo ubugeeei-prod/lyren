@@ -282,55 +282,6 @@ let provider_value :=
     (type_provider, value)
   )
 
-// alloc.in p e is the stage spelling of with (alloc p) (e), which
-// lyren/.x/tests/placement.jsonl still uses. It lowers the same way: it
-// makes the handler, installs it, evaluates e right there and restores
-// the previous provider on every exit. No thunk holds e, nothing wraps
-// its value, and a value e merely names keeps its origin.
-let lower_placement :=
-  | (g b : bytes) (head provider body at : u32) : (u32, u32) -> (
-    let qualifier := first_child b head;
-    let member    := next_sibling b qualifier;
-    let named     := match alloc_word b qualifier with
-      | true  -> spelled b member 2 (packed 105 110 0 0) 0
-      | false -> false;
-    match true with
-      | _ when opposite named            -> not_lowered g at
-      | _ when 0 < next_sibling b member -> not_lowered g at
-      | _ when body = 0                -> failed_pair (lacking g lacking_input at)
-      | _ when 0 < next_sibling b body -> failed_pair (lacking g lacking_input at)
-      | _ -> (
-        let (ty, handler) := alloc_handler g b provider;
-        protect g b ty handler body false at
-      )
-  )
-
-// Select the provider of an alloc handler and push the entry that
-// restores the previous one. Return the variable that holds the previous
-// provider, whose region entry keeps the previous provider's regions.
-let install_provider :=
-  | (g : bytes) (handler at : u32) : u32 -> (
-    let saved   := fresh_variable g at;
-    let regions := region_of g handler;
-    let _       := emit_binding  g saved;
-    let _       := emit_text     g "provider_select m ";
-    let _       := emit_variable g handler;
-    let _       := emit_byte     g 59;
-    let _       := push_unwind g unwind_restore saved at;
-    let _       := store_word g 68 (load_word g 68 + 1);
-    let _       := set_region g saved (load_word g 84);
-    let _       := store_word g 84 regions;
-    saved
-  )
-
-let restore_provider :=
-  | (g : bytes) (saved at : u32) : u32 -> (
-    let _ := emit_statement g unwind_restore saved at;
-    let _ := store_word g 68 (load_word g 68 - 1);
-    let _ := store_word g 84 (region_of g saved);
-    pop_unwind g 1
-  )
-
 // One field takes the payload as it is, two take a parenthesized pair.
 let field_nodes :=
   | (g b : bytes) (payload second_type : u32) : (u32, u32) -> (
@@ -431,22 +382,22 @@ let construct :=
   )
 
 // The name of an input and its type, which (x : t) and (_ : t) write and
-// for x and _ alone the signature does. () matches unit and binds nothing,
-// so its name is zero. An input that takes a function has the type of the one
-// that the call gave it.
+// for x and _ alone the signature does. A product may have a pattern in the place
+// of its name. () matches unit and binds nothing, so its name is zero. An input
+// that takes a function has the type of the one that the call gave it.
 let typed_input :=
   | (g b : bytes) (pattern : u32) : (u32, u32) -> (
-    let name  := input_name b pattern;
-    let ty    := input_type b pattern;
+    let name  := input_bound   b pattern;
+    let ty    := input_written b pattern;
     let at    := node_start b pattern;
     let given := kept_type g b (environment g) (pattern + 1);
     match true with
       | _ when unit_group b pattern -> (0, type_unit)
-      | _ when opposite (node_kind b name = tree_name) ->
+      | _ when opposite (binds_all g b name) ->
         failed_pair (lacking g lacking_input at)
       | _ when ty = 0    -> failed_pair (lacking g lacking_input at)
       | _ when 0 < given -> (name, given)
-      | _                -> (name, value_type g b ty lacking_input)
+      | _                -> (name, written_type g b ty lacking_input)
   )
 
 // Evaluate the arguments left to right against the inputs. Each one then
@@ -467,17 +418,39 @@ let lower_arguments :=
       | _ -> (
         let expected := expected_input g b types pattern;
         let _        := expect g b argument expected;
-        let (found, operand) := argument_value g b argument expected early;
-        let ty     := passed_type found expected;
-        let action := waiting_action g found expected count (node_start b argument);
-        let taken  := fit_argument g b row pattern argument ty expected;
-        let words  := match taken with
-          | 0 -> 0
-          | _ -> push_words g taken operand action 0 at;
+        let words    := match spreads b argument early with
+          | true  -> pass_parts g b row pattern argument expected
+          | false -> pass_value g b row pattern argument expected count at early;
         let next  := next_sibling b pattern;
         let after := next_sibling b argument;
         lower_arguments g b row types next after (count + words) at early
       )
+
+// Whether an argument stands as a product, whose words then wait without a variable
+// of their own.
+let spreads :=
+  | (b : bytes) (argument early : u32) : bool -> match true with
+    | _ when first_part b argument = 0   -> false
+    | _ when 0 < next_sibling b argument -> true
+    | _                                  -> early = 0
+
+let pass_parts :=
+  | (g b : bytes) (row pattern argument expected : u32) : u32 -> (
+    let (ty, words) := lower_onto g b argument;
+    let _ := fit_argument g b row pattern argument ty expected;
+    words
+  )
+
+let pass_value :=
+  | (g b : bytes) (row pattern argument expected count at early : u32) : u32 -> (
+    let (found, operand) := argument_value g b argument expected early;
+    let ty     := passed_type found expected;
+    let action := waiting_action g found expected count (node_start b argument);
+    let taken  := fit_argument g b row pattern argument ty expected;
+    match taken with
+      | 0 -> 0
+      | _ -> push_words g taken operand action 0 at
+  )
 
 let held_action :=
   | (ty : u32) : u32 -> match owned ty with

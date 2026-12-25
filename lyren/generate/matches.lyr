@@ -43,6 +43,7 @@ let match_value :=
     let shaped := match true with
       | _ when ty = type_bool   -> true
       | _ when ty = type_option -> true
+      | _ when is_product ty    -> true
       | _                       -> sum_kind ty;
     let decided := match true with
       | _ when generation_failed g -> false
@@ -52,11 +53,20 @@ let match_value :=
       | _                          -> unread_match g (node_start b subject);
     let _ := lower_guards g b ty operand first;
     match true with
-      | _ when generation_failed g -> (0, 0)
-      | _ when sum_kind ty         -> match_held g b ty operand first at decided
-      | _ when decided             -> select_decided g b ty operand first at
-      | _                          -> select_arm g b ty operand operand first at 0
+      | _ when generation_failed g        -> (0, 0)
+      | _ when takes_product g b ty first -> lower_only_arm g b ty operand first
+      | _ when sum_kind ty                -> match_held g b ty operand first at decided
+      | _ when decided -> select_decided g b ty operand first at
+      | _              -> select_arm g b ty operand operand first at 0
   )
+
+// Whether the only arm of a match on a product takes every value.
+let takes_product :=
+  | (g b : bytes) (ty clause : u32) : bool -> match true with
+    | _ when opposite (is_product ty)  -> false
+    | _ when 0 < next_sibling b clause -> false
+    | _ when 0 < arm_guard b clause    -> false
+    | _                                -> open_place g b (child_of b clause) ty 0 0 = 0
 
 let unread_match :=
   | (g : bytes) (at : u32) : bool -> 0 < lacking g lacking_expression at
@@ -182,7 +192,7 @@ let check_arms :=
 let check_arm :=
   | (g b : bytes) (ty first clause : u32) : u32 -> (
     let written := child_of b (child_of b clause);
-    let pattern := unwrapped b written;
+    let pattern := bare_pattern b written;
     let next    := sibling_of b clause;
     let at      := node_start b pattern;
     let numeral := numeral_node b pattern;
@@ -223,11 +233,6 @@ let last_arm :=
     | 0 -> 0
     | _ -> lacking g lacking_expression (node_start b next)
 
-// Work that costs as much as steps more than it takes counts as those, so it
-// ends in the step limit before it uses up the native fuel.
-let spend_steps :=
-  | (g : bytes) (steps : u32) : u32 -> store_word g 48 (load_word g 48 + steps)
-
 // Whether an arm before stop without a guard already names the numeral. Each
 // comparison counts as eight steps, so a long list of arms ends in the step
 // limit.
@@ -238,7 +243,7 @@ let repeated :=
       | false -> false
       | true  -> (
         let _       := spend_steps g 7;
-        let earlier := unwrapped b (child_of b (child_of b clause));
+        let earlier := bare_pattern b (child_of b (child_of b clause));
         let same    := match true with
           | _ when 0 < arm_guard b clause            -> false
           | _ when opposite (numeral_node b earlier) -> false

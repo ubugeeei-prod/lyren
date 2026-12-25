@@ -1,0 +1,213 @@
+// Values of products, see products.lyr. (e, f) evaluates its parts left to right and
+// puts their words in a row. An input or an arm that writes a pattern for each part
+// names those words where they are.
+let lower_tuple :=
+  | (g b : bytes) (tuple : u32) : (u32, u32) -> (
+    let (ty, words) := lower_onto g b tuple;
+    match generation_failed g with
+      | true  -> (0, 0)
+      | false -> (ty, gather_words g b words (node_start b tuple))
+  )
+
+// Lower a value whose words wait on the unwind stack, as those of a call's arguments
+// do. Return its type and how many words there are. A product inside a product needs
+// no variables of its own then.
+let lower_onto :=
+  | (g b : bytes) (node : u32) : (u32, u32) -> (
+    let at   := node_start b node;
+    let part := first_part b node;
+    match true with
+      | _ when opposite (generation_descend g at) -> (0, 0)
+      | _ when part = 0 -> (
+        let _ := note_guess g b node;
+        let (ty, operand) := lower g b node;
+        let _     := generation_ascend g 0;
+        let words := match generation_failed g with
+          | true  -> 0
+          | false -> push_words g ty operand 0 0 at;
+        (ty, words)
+      )
+      | _ -> (
+        let (parts, words) := lower_parts g b part 0 0;
+        let _ := generation_ascend g 0;
+        (close_product g parts lacking_expression at, words)
+      )
+  )
+
+// Each type waits with the parts, see keep_part. Return how many parts and words
+// there are.
+let lower_parts :=
+  | (g b : bytes) (part parts words : u32) : (u32, u32) -> match true with
+    | _ when part = 0            -> (parts, words)
+    | _ when generation_failed g -> (parts, words)
+    | _ -> (
+      let (ty, more) := lower_onto g b part;
+      let _ := keep_part g ty lacking_expression (node_start b part);
+      lower_parts g b (next_sibling b part) (parts + 1) (words + more)
+    )
+
+// The numerals of each part of a product take the types of its parts.
+let expect_parts :=
+  | (g b : bytes) (part ty index : u32) : u32 -> match true with
+    | _ when part = 0                -> 0
+    | _ when index = part_count g ty -> 0
+    | _ -> (
+      let _ := expect g b part (part_type g ty index);
+      expect_parts g b (next_sibling b part) ty (index + 1)
+    )
+
+// A product of type ty where another one is expected. One that stands there with
+// its parts has each of them checked, so that a text literal lends its text. The
+// checker compared the types before, so others differ only where this generator
+// read another type than the checker.
+let checked_product :=
+  | (g b : bytes) (node ty expected : u32) : u32 -> (
+    let part  := first_part b node;
+    let alike := match true with
+      | _ when part = 0 -> false
+      | _               -> part_count g ty = part_count g expected;
+    let fits := match alike with
+      | true  -> checked_parts g b part ty expected 0
+      | false -> false;
+    match fits with
+      | true  -> expected
+      | false -> lacking g lacking_expression (node_start b node)
+  )
+
+let checked_parts :=
+  | (g b : bytes) (part ty expected index : u32) : bool -> match part with
+    | 0 -> true
+    | _ -> (
+      let found  := part_type g ty index;
+      let wanted := part_type g expected index;
+      match checked_type g b part found wanted with
+        | 0 -> false
+        | _ -> checked_parts g b (next_sibling b part) ty expected (index + 1)
+    )
+
+// Whether every value has the pattern of an input: a name, or a product of names, _
+// and ().
+let binds_all :=
+  | (g b : bytes) (pattern : u32) : bool -> (
+    let inner := bare_pattern b pattern;
+    let part  := first_part b inner;
+    match true with
+      | _ when pattern = 0 -> false
+      | _ when node_kind b inner = tree_name -> true
+      | _ when part = 0 -> false
+      | _               -> parts_bind g b part
+  )
+
+let parts_bind :=
+  | (g b : bytes) (part : u32) : bool -> match true with
+    | _ when part = 0           -> true
+    | _ when takes_all g b part -> parts_bind g b (next_sibling b part)
+    | _                         -> false
+
+let takes_all :=
+  | (g b : bytes) (part : u32) : bool -> match true with
+    | _ when unit_group b part    -> true
+    | _ when names_value g b part -> false
+    | _                           -> binds_all g b part
+
+// A match whose one arm takes every value selects nothing, as one with (x, y) of a
+// pair, so the arm's body stands in the place of the match. It ends what the match
+// ends and is checked against the same type.
+let lower_only_arm :=
+  | (g b : bytes) (ty operand clause : u32) : (u32, u32) -> (
+    let body    := arm_body b clause;
+    let marked  := load_word g 100;
+    let written := load_word g 112;
+    let whole   := marked = clause;
+    let step    := match whole with
+      | true  -> last_step b body
+      | false -> 0;
+    let checked := match whole with
+      | true  -> written
+      | false -> 0;
+    let mark := local_count g;
+    let _    := bind_copies g b (child_of b clause) ty operand;
+    let _    := store_word g 100 step;
+    let _    := store_word g 112 checked;
+    let _    := expect g b body checked;
+    let (found, value) := lower g b body;
+    let _ := store_word g 100 marked;
+    let _ := store_word g 112 written;
+    let _ := store_word g 20  mark;
+    match true with
+      | _ when generation_failed g -> (0, 0)
+      | _ when checked = 0         -> (found, value)
+      | _                          -> (checked_type g b body found checked, value)
+  )
+
+// The helper that a program needs to print main's value of the type.
+let emit_shown :=
+  | (g : bytes) (ty : u32) : u32 -> match is_product ty with
+    | true  -> emit_product_report g ty
+    | false -> 0
+
+// What main gives as a product prints as the evaluator prints it, the parts between
+// their parentheses. The text between two words follows the first of them, so the
+// program has a line for each word.
+let emit_product_report :=
+  | (g : bytes) (ty : u32) : u32 -> (
+    let _ := emit_text g "\nlet report_product :=\n  | (m : bytes) (outcome result";
+    let _ := emit_text g " : u32) : u32 -> match outcome with\n    | 0 -> (";
+    let _ := emit_text g "\n      let _ := say m \"value ";
+    let _ := say_value g ty 0;
+    emit_text g "\\n\";\n      0\n    )\n    | _ -> 0\n"
+  )
+
+let say_value :=
+  | (g : bytes) (ty word : u32) : u32 -> match true with
+    | _ when ty = type_unit -> emit_text g "()"
+    | _ when is_product ty  -> (
+      let _ := emit_byte g 40;
+      let _ := say_parts g ty 0 word;
+      emit_byte g 41
+    )
+    | _ -> (
+      let _ := emit_text g "\";\n      let _ := ";
+      let _ := emit_text g (saying ty);
+      let _ := emit_said g word (word + words_of ty);
+      emit_text g " \""
+    )
+
+let say_parts :=
+  | (g : bytes) (ty index word : u32) : u32 -> (
+    let part := part_type g ty index;
+    let next := index + 1;
+    let _    := say_value g part word;
+    match part_count g ty with
+      | 1 -> emit_byte g 44
+      | _ when next = part_count g ty -> 0
+      | _ -> (
+        let _ := emit_text g ", ";
+        say_parts g ty next (word + words_of part)
+      )
+  )
+
+let saying :=
+  | (ty : u32) : bytes -> match true with
+    | _ when ty = type_bool    -> "say_bool m"
+    | _ when ty = type_option  -> "say_option m"
+    | _ when is_text ty        -> "say_text m"
+    | _ when ty = type_u64     -> "say_wide m"
+    | _ when ty = type_i64     -> "say_wide_signed m"
+    | _ when signed_integer ty -> "say_signed m"
+    | _                        -> "say_word m"
+
+// The words of main's value are its result and those that the machine kept.
+let emit_said :=
+  | (g : bytes) (word stop : u32) : u32 -> match word with
+    | _ when word = stop -> 0
+    | 0 -> (
+      let _ := emit_text g " result";
+      emit_said g 1 stop
+    )
+    | _ -> (
+      let _ := emit_text g " (kept m ";
+      let _ := emit_decimal g (word - 1);
+      let _ := emit_byte g 41;
+      emit_said g (word + 1) stop
+    )

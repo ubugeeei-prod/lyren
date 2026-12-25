@@ -206,20 +206,26 @@ let bind_input :=
   | (g b : bytes) (pattern name ty count : u32) : u32 -> (
     let words := words_of ty;
     let at    := node_start b pattern;
-    let _     := match words with
-      | 0 -> match name with
-        | 0 -> 0
-        | _ -> push_local g name ty 0 0 at
-      | _ -> bind_words_of g name ty (count + 1) words at;
+    let first := match words with
+      | 0 -> 0
+      | _ -> count + 1;
+    let entry := match words with
+      | 0 -> 0
+      | _ -> admit_words g ty first words at;
+    let _ := match true with
+      | _ when name = 0 -> 0
+      | _ when node_kind b name = tree_name -> push_local g name ty first entry at
+      | _                                   -> bind_copies g b name ty first;
     words
   )
 
 // An owned input belongs to the callee, which drops it on every exit
 // where it still holds it. Only a provider and an owned input reach
-// providers: a word, a bool, a text, an option of a word and a function, whose
-// words lie in the next parameters, reach none.
-let bind_words_of :=
-  | (g : bytes) (name ty number words at : u32) : u32 -> (
+// providers: a word, a bool, a text, an option of a word, a product and a
+// function, whose words lie in the next parameters, reach none. Return the entry of
+// an owned one, or zero.
+let admit_words :=
+  | (g : bytes) (ty number words at : u32) : u32 -> (
     let entry := match owned ty with
       | true  -> push_unwind g (drop_action ty) number at
       | false -> 0;
@@ -239,7 +245,7 @@ let bind_words_of :=
         let _ := clear_registers g (region_record g number) last;
         set_region g number regions
       );
-    push_local g name ty number entry at
+    entry
   )
 
 let emit_parameters :=
@@ -415,6 +421,10 @@ let ending := (
 // declared providers, runs main and ends as asked.
 let emit_main :=
   | (g b : bytes) (index result_type : u32) (last : ending) : u32 -> (
+    let _ := match last with
+      | outcome_checked -> 0
+      | value_reported  -> emit_shown g result_type
+      | program_ended   -> emit_shown g result_type;
     let _ := emit_text g "\nlet main :=\n  | (_ : u32) -> (";
     let _ := emit_text g "\n    let m := machine_new 0;";
     let _ := emit_providers g b 0;
@@ -452,18 +462,8 @@ let emit_report :=
     | _ when result_type = type_i64     ->
       emit_text g "report_wide_signed m outcome result"
     | _ when signed_integer result_type -> emit_text g "report_signed m outcome result"
+    | _ when is_product result_type     -> emit_text g "report_product m outcome result"
     | _                                 -> emit_text g "report_word m outcome result"
-
-// A value that a program prints must be an integer, a bool, unit, text or an
-// option of a word. These copy and reach no provider, so a function value may
-// hold them too.
-let printable :=
-  | (ty : u32) : bool -> match true with
-    | _ when integer_type ty  -> true
-    | _ when ty = type_bool   -> true
-    | _ when ty = type_option -> true
-    | _ when is_text ty       -> true
-    | _                       -> ty = type_unit
 
 // One that a test only checks may be any but a cell, which the runtime's last
 // check does not look into, or a function.
@@ -574,6 +574,7 @@ let generate_unit :=
     let _     := clear_registers g generate_bucket_base generate_local_base;
     let _     := clear_registers g generate_group_base (row_record 1);
     let _     := store_word g generate_shape_base 0;
+    let _     := clear_registers g generate_product_base (product_word 0);
     let _     := store_word g 64 restriction;
     let rooms := match last with
       | outcome_checked -> 0
