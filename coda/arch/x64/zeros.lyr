@@ -1,0 +1,64 @@
+// An i32 has zeros above it in every spot, so extend_u gives what its operand already
+// is. The operations of a function take that operand instead. Then nobody reads the
+// result of most of these instructions, and they need no code.
+//
+// The types of the code no longer fit after that. Nothing behind this looks at them
+// but the type of an operation, which stays.
+let env.package.graph.places
+
+let env.package.graph.cells
+
+let env.package.graph.words
+
+let env.package.graph.code
+
+let env.package.graph.flow
+
+let env.package.machine.tables
+
+let env.package.machine.constants
+
+let {public} function :=
+  | (b : bytes) (reached : u32) : u32 -> (
+    let end := tables.definitions + 4 * cells.load b places.value_count;
+    let _   := cells.clear b tables.definitions end;
+    blocks b reached 0
+  )
+
+// A definition stands in an earlier one of these blocks than its uses, or above them.
+let blocks :=
+  | (b : bytes) (reached k : u32) : u32 -> match k with
+    | _ when k = reached -> 0
+    | _ -> (
+      let n    := flow.nth b reached k;
+      let list := flow.start b n;
+      let v    := flow.first_value b n + cells.load b list;
+      let _    := body b (code.after_list b list) (flow.ending b n) v;
+      blocks b reached (k + 1)
+    )
+
+let body :=
+  | (b : bytes) (at stop v : u32) : u32 -> match at with
+    | _ when at = stop -> 0
+    | _ -> (
+      let _ := match code.form b at with
+        | words.pair     -> operand b (at + 2) + operand b (at + 4)
+        | words.single   -> constants.define b v at
+        | words.literal  -> 0
+        | words.calling  -> 0
+        | words.acting   -> 0
+        | words.charging -> 0
+        | words.formless -> 0;
+      body b (code.after b at) stop (v + code.defined b at)
+    )
+
+let operand :=
+  | (b : bytes) (at : u32) : u32 -> (
+    let from := cells.load b at |> constants.definition b;
+    match from with
+      | 0 -> 0
+      | _ -> match code.operation b from |> words.conversion_of with
+        | words.wrap     -> 0
+        | words.extend_u -> cells.load b (from + 2) |> cells.store b at
+        | words.extend_s -> 0
+    )

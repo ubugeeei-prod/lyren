@@ -36,6 +36,7 @@ function `main` for the entry, `alloc` for the routine that takes memory, and
 | A jump to another function, behind the end of the frame | `tail` |
 | A branch to the trap | `check` |
 | The index of `get` or `put` | `lt_u` with the size, `check`, `add`, and then `load8` or `store8` |
+| The index p of `get4` or `put4` | p + 3 as an `i64`, `lt_u` with the size, `check`, `add`, and then `load32` or `store32` |
 | A byte that is stored or written | A `check` that it is less than 256 before it |
 | A word of a sum or a list in the arena | `load32` or `store32` |
 | The two bytes at address 0 that count the free bytes for frames | A room of 64,512 bytes, with `enter N` and `leave N` for a frame of N bytes, and `room` where `slack ()` reads them |
@@ -54,12 +55,15 @@ run out, and the module does not start a segment that it cannot pay. The
 [segment generator](../../lyren/compiler/backends/native/linux_segments.lyr) for
 Linux charges in the same way.
 
-The image has three properties that the lifter takes for granted, since C0 sees
+The image has four properties that the lifter takes for granted, since C0 sees
 to them:
 
 - No `bytes` value has an address below 65,536. The frames are there, and the
   module does not write them. An image that computes such an address itself
   reads something else there as a module.
+- No `bytes` value has more bytes than the memory. For the index of a word the
+  image looks at p + 3, or at p if that wraps. A size close to 2^32 could be above
+  such a p, where the sum of 64 bits says no.
 - A function reads a slot only after it has written it. The lifter refuses a
   slot that has no value on some way.
 - The words on the stack fit. B0 traps above 4,096 of them, over all open

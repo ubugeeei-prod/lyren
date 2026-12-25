@@ -92,6 +92,9 @@ literal needs a register. The first operand becomes the result, so it moves ther
 first unless it is already in that place. A shift by a value needs cl and a division
 rax and rdx. The lowerer puts them aside if the function has values in them.
 
+An i32 has zeros above it in every register and slot. So an operation that takes the
+result of `extend_u` takes the word itself, see [zeros.lyr](zeros.lyr).
+
 ## Memory
 
 The parts of a program have [fixed addresses](layout.lyr). Nothing is below the
@@ -124,13 +127,13 @@ shared virtual machine, and the answers are the same byte for byte.
 
 | Program and input | Instructions | With Coda | Time | With Coda |
 | --- | ---: | ---: | ---: | ---: |
-| C0 compiles itself | 136.5 M | 43.3 M | 10.7 ms | 4.7 ms |
-| [Tono](../../../tono/README.md), 292 sessions of a client | 643.0 M | 241.7 M | 50.4 ms | 18.3 ms |
-| Tono, goals with bounds | 83.7 M | 32.6 M | 5.6 ms | 3.2 ms |
-| Tono, integers that wrap | 258.1 M | 94.6 M | 17.2 ms | 8.0 ms |
+| C0 compiles itself | 136.6 M | 39.4 M | 9.9 ms | 4.5 ms |
+| [Tono](../../../tono/README.md), 292 sessions of a client | 570.4 M | 178.5 M | 43.7 ms | 13.9 ms |
+| Tono, goals with bounds | 47.5 M | 11.2 M | 3.6 ms | 1.2 ms |
+| Tono, integers that wrap | 161.8 M | 41.2 M | 11.6 ms | 3.8 ms |
 
-The code of C0 has 118 KB instead of 256 KB. About 5 % of its instructions still
-charge units, and as many ask for room.
+The code of C0 has 111 KB instead of 256 KB. About 11 % of its instructions still
+charge units, and 8 % ask for room.
 
 ## Files
 
@@ -147,6 +150,7 @@ the unit.
 | [debts.lyr](debts.lyr) | Units that the code has not paid yet |
 | [frame.lyr](frame.lyr) | The part of the stack that a function uses |
 | [values.lyr](values.lyr) | Where an instruction finds its operands |
+| [zeros.lyr](zeros.lyr) | Operations that read a word where a longer one is asked for |
 | [moves.lyr](moves.lyr) | Moves that happen at once |
 | [compute.lyr](compute.lyr) | Operations and comparisons |
 | [actions.lyr](actions.lyr) | Memory, streams, checks and charges |
