@@ -9,6 +9,7 @@ is one suite for each target.
 | --- | --- | --- | --- |
 | 69 | [x64_linux](x64_linux.lyr) | [Table](x64_linux.wrong.txt) | In the job `native` |
 | 74 | [aarch64_linux](aarch64_linux.lyr) | [Table](aarch64_linux.wrong.txt) | In the job `processors`, with QEMU |
+| 76 | [riscv64_linux](riscv64_linux.lyr) | [Table](riscv64_linux.wrong.txt) | In the job `processors`, with QEMU |
 
 The file of a target also says what starts a program. For another processor that is
 QEMU from the package `qemu-user-static` of Debian or Ubuntu, with the program as its
@@ -29,8 +30,9 @@ early, fill the stack, and use all pages. Those with the module
 [owing](../graph/modules/owing.json) run out of units while the code still
 [owes](../../../../coda/arch/x64/README.md#units) some, right before a check, an access or
 a tail call that would trap or go on. The module [filled](../graph/modules/filled.json)
-fills the buffer of the output more than once. The line has `A times 300000` for a
-long output of one byte. Another program writes to a pipe that nobody reads.
+fills the buffer of the output more than once, and
+[copied](../graph/modules/copied.json) that of the input. The line has `A times 300000`
+for a long input or output of one byte. Another program writes to a pipe that nobody reads.
 
 ```text
 NAME | MODULE | REQUEST | END

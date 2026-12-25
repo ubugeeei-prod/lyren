@@ -1,0 +1,111 @@
+// What Linux has to know about riscv64: facts for its file, the numbers of its calls,
+// and the steps with which a program starts and ends. The files of
+// coda/system/linux put them together.
+let env.package.arch.bank
+
+let env.package.arch.encoder
+
+let env.package.arch.branches
+
+let env.package.arch.frame
+
+let env.package.arch.layout
+
+let env.package.arch.streams
+
+// The processor and its flags in the header of the file. No flag says that the code uses
+// no short instructions and passes no numbers with a point in registers.
+let {public} machine      := 243
+
+let {public} flags        := 0
+
+let {public} page_size    := 4096
+
+let {public} read_some    := 63
+
+let {public} write_some   := 64
+
+let {public} write_parts  := 66
+
+let {public} exit         := 94
+
+let {public} second_stack := 132
+
+let {public} on_signal    := 134
+
+// The register for the number of a call. The answer comes back in x10.
+let {public} chosen := 17
+
+let {public} input_of :=
+  | (k : u32) : u32 -> 10 + k
+
+let {public} input :=
+  | (b : bytes) (k n to : u32) : u32 -> encoder.literal b (input_of k) n 0 to
+
+// Three registers that no call of the system changes.
+let {public} kept_of :=
+  | (k : u32) : u32 -> 23 + k
+
+let {public} move :=
+  | (b : bytes) (d x to : u32) : u32 -> encoder.move b d x to
+
+let {public} load :=
+  | (b : bytes) (d address to : u32) : u32 ->
+    encoder.upper b d (encoder.upper_of address) to |> encoder.load b d d address
+
+let {public} store_number :=
+  | (b : bytes) (n address to : u32) : u32 ->
+    encoder.literal b bank.other n 0 to |> store b bank.other address
+
+let store :=
+  | (b : bytes) (x address to : u32) : u32 ->
+    encoder.upper b bank.spare (encoder.upper_of address) to
+      |> encoder.store b x bank.spare address
+
+// Branch if a register is zero. The target comes later, for the four bytes in front
+// of the place that this returns.
+let {public} wait_if_zero :=
+  | (b : bytes) (x to : u32) : u32 -> branches.wait b (branches.jump_if_zero 1 x) 0 to
+
+// The system starts a program with the count of its arguments on the stack and the
+// place of the first one behind it. Keep that, and take the own stack. x3 and x4 stay as
+// they are from here on.
+let {public} begin :=
+  | (b : bytes) (to : u32) : u32 ->
+    encoder.load b bank.other bank.stack 8 to
+      |> store b bank.other layout.own_name
+      |> encoder.literal b bank.entry layout.entry 0
+      |> encoder.move b bank.stack bank.entry
+      |> encoder.literal b bank.spare layout.low_stack 0
+      |> encoder.store b bank.spare bank.entry frame.limit
+      |> encoder.literal b bank.memory layout.memory 0
+      |> streams.begin b
+
+// The second input is the place of a text that ends with a zero. Make it the place
+// behind the last slash, and leave the length of the rest in the third one.
+let {public} last_part :=
+  | (b : bytes) (to : u32) : u32 -> (
+    let start := input_of 1;
+    let at    := input_of 2;
+    let x     := input_of 3;
+    let again := encoder.move b at start to |> encoder.literal b bank.spare 47 0;
+    let over  := encoder.load_byte b x at 0 again
+      |> encoder.add_number b 1 at at 1
+      |> branches.wait b (branches.jump_if branches.different x bank.spare) 0;
+    let next := encoder.move b start at over;
+    let _    := branches.aim b (over - 4) next;
+    branches.back b (branches.jump_if branches.different x bank.zero) again next
+      |> encoder.add_number b 1 at at (0 - 1)
+      |> encoder.take b 1 at at start
+  )
+
+// Put two parts of a line on the stack for the system: what last_part found, and a
+// text with its length. The second input gets their place.
+let {public} two_parts :=
+  | (b : bytes) (line length to : u32) : u32 ->
+    encoder.add_number b 1 bank.stack bank.stack (0 - 32) to
+      |> encoder.store b (input_of 1) bank.stack 0
+      |> encoder.store b (input_of 2) bank.stack 8
+      |> encoder.store b line bank.stack 16
+      |> encoder.store b length bank.stack 24
+      |> encoder.move b (input_of 1) bank.stack

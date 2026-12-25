@@ -1,0 +1,148 @@
+// Branches of riscv64 as words without a distance, and how such a word gets one. The
+// last four bytes of a branch hold the distance, or until then a number.
+//
+// A branch with a condition compares two registers itself. It gets 4 KiB far, and a jump
+// or a call 1 MiB. So its long form is the opposite branch around a jump.
+let env.package.graph.places
+
+let env.package.graph.cells
+
+let env.package.graph.text
+
+let env.package.arch.encoder
+
+// The code of a module is counted in steps of so many bytes.
+let {public} step      := 4
+
+let {public} jump      := 111
+
+let {public} call      := 239
+
+let {public} equal     := 0
+
+let {public} different := 1
+
+let {public} less      := 4
+
+let {public} below     := 6
+
+// `beq x, y` and so on.
+let {public} jump_if :=
+  | (condition x y : u32) : u32 -> 99 + 4096 * condition + 32768 * x + 1048576 * y
+
+// An i32 has copies of its sign above it, so the type does not matter.
+let {public} jump_if_zero :=
+  | (_ x : u32) : u32 -> jump_if equal x 0
+
+// The same branch for the opposite case, which is in one bit.
+let {public} unless :=
+  | (w : u32) : u32 -> match w / 4096 % 2 with
+    | 0 -> w + 4096
+    | _ -> w - 4096
+
+// How far a short branch gets forward, see nearby.lyr. Its word has the upper bit, which
+// is one of the distance.
+let {public} short_reach := 4096
+
+let {public} short_form :=
+  | (w : u32) : u32 -> w % 2147483648 + 2147483648
+
+let kind := (
+  | jumps
+  | conditional
+)
+
+let kind_of :=
+  | (w : u32) : kind -> match w % 128 with
+    | 99 -> conditional
+    | _  -> jumps
+
+// Whether a distance fits, with so many bytes in each direction.
+let way := (
+  | direct
+  | too_long
+)
+
+let way_of :=
+  | (distance reach : u32) : way -> match distance with
+    | _ when distance + reach < 2 * reach -> direct
+    | _                                   -> too_long
+
+let reach_of :=
+  | (w : u32) : u32 -> match kind_of w with
+    | conditional -> 4096
+    | jumps       -> 1048576
+
+// So many bits of a number, from one on.
+let field :=
+  | (from many n : u32) : u32 -> n / from % many
+
+let aimed :=
+  | (w from to : u32) : u32 -> (
+    let n := to - from;
+    match reach_of w |> way_of n with
+      | too_long -> text.stop "unsupported size"
+      | direct   -> match kind_of w with
+        | conditional -> (
+          let left  := 2 * field 4096 2 n * 32 + field 32 64 n;
+          let right := field 2 16 n * 2 + field 2048 2 n;
+          w + 33554432 * left + 128 * right
+        )
+        | jumps -> (
+          let left  := 2 * field 1048576 2 n * 512 + field 2 1024 n;
+          let right := field 2048 2 n * 256 + field 4096 256 n;
+          w + 2097152 * left + 4096 * right
+        )
+  )
+
+// A branch that waits has the count of steps back to the one that waits for the same
+// target in front of it, or 0. The numbers of both count from 1.
+let number :=
+  | (at : u32) : u32 -> (at - places.other_code) / step + 1
+
+let count_to :=
+  | (at link : u32) : u32 -> match link with
+    | 0 -> 0
+    | _ -> number at - link
+
+// Write a branch that waits for its target with a number. It is long, unless the short
+// form is asked for and can hold the count.
+let {public} wait :=
+  | (b : bytes) (w link to : u32) : u32 -> match kind_of w with
+    | jumps -> encoder.word b (w + 4096 * count_to to link) to
+    | conditional -> match w / 2147483648 with
+      | 1 when count_to to link < 4096 -> (
+        let n := count_to to link;
+        encoder.word b (w - 2147483648 + 128 * (n % 32) + 33554432 * (n / 32)) to
+      )
+      | _                              -> around b w to |> wait b jump link
+
+// The opposite branch around the next instruction.
+let around :=
+  | (b : bytes) (w to : u32) : u32 ->
+    encoder.word b (aimed (w % 2147483648 |> unless) to (to + 8)) to
+
+// Give the branch whose distance stands here its target, and return the number
+// that it had.
+let {public} aim :=
+  | (b : bytes) (at target : u32) : u32 -> (
+    let w := cells.load4 b at;
+    let (bare, count) := match kind_of w with
+      | jumps -> (w % 4096, w / 4096)
+      | conditional -> (
+        let low := field 128 32 w;
+        (w % 33554432 - 128 * low, w / 33554432 * 32 + low)
+      );
+    let _ := aimed bare at target |> cells.store4 b at;
+    match count with
+      | 0 -> 0
+      | _ -> number at - count
+  )
+
+// The target is code that is already there.
+let {public} back :=
+  | (b : bytes) (w target to : u32) : u32 -> match kind_of w with
+    | jumps -> encoder.word b (aimed w to target) to
+    | conditional -> match way_of (target - to) 4096 with
+      | direct   -> encoder.word b (aimed (w % 2147483648) to target) to
+      | too_long -> around b w to |> back b jump target

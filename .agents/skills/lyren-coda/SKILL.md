@@ -43,6 +43,7 @@ behavior a line there:
 | A pass | [passes.txt](../../../tests/compiler/coda/graph/README.md#passes), and its word in the passes that suite 52 compares |
 | The choice of registers | [refused.txt](../../../tests/compiler/coda/machine/README.md#wrong-allocators), with a mistake that the witness has to refuse |
 | An instruction of aarch64 | [words.txt](../../../tests/compiler/coda/machine/README.md#instructions), and a case of the [model](../../../tests/compiler/coda/machine/processor.lyr) from the manual of the processor |
+| An instruction of another processor | [Its table](../../../tests/compiler/coda/machine/README.md#instructions) of code from an assembler, and the [suite](../../../tests/compiler/coda/linux/README.md) that runs its programs |
 | The lowering | [wrong.txt](../../../tests/compiler/coda/machine/README.md#wrong-lowerers), with a mistake that a run notices |
 | How a program starts, ends, or uses memory and streams | [programs.txt](../../../tests/compiler/coda/machine/README.md#programs), and a mistake in wrong_programs.txt |
 | The [lifter](../../../coda/lift/README.md) | [runs.txt](../../../tests/compiler/coda/lift/README.md#tables), with a program of C0 whose image and module have to agree |

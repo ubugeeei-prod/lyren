@@ -1,0 +1,87 @@
+// How riscv64 gets to the memory of a program. An instruction adds 12 bits with a sign to
+// a register, and no other register. So the place of an access is a register and a
+// number.
+//
+// An access may have any address. The calling convention of Linux promises that one
+// without alignment works, though maybe slowly.
+let env.package.graph.places
+
+let env.package.graph.cells
+
+let env.package.arch.bank
+
+let env.package.machine.tables
+
+let env.package.machine.constants
+
+let env.package.arch.encoder
+
+let env.package.arch.branches
+
+let env.package.machine.jumps
+
+let env.package.machine.bring
+
+let env.package.machine.widths.(beyond, four, one, width)
+
+let {public} load :=
+  | (b : bytes) (d : u32) (many : width) (from : (u32, u32)) (to : u32) : u32 -> (
+    let (x, n) := from;
+    match many with
+      | one  -> encoder.load_byte b d x n to
+      | four -> encoder.load_half b d x n to
+  )
+
+let {public} store :=
+  | (b : bytes) (y : u32) (many : width) (target : (u32, u32)) (to : u32) : u32 -> (
+    let (x, n) := target;
+    match many with
+      | one  -> encoder.store_byte b y x n to
+      | four -> encoder.store_half b y x n to
+  )
+
+// The value that a store takes. The first of the two free registers has the place.
+let {public} stored :=
+  | (b : bytes) (v to : u32) : (u32, u32) -> bring.value b v bank.other to
+
+// Find the place of an access, and trap if one of its bytes is outside of the memory.
+let {public} reach :=
+  | (b : bytes) (v : u32) (many : width) (to : u32) : ((u32, u32), u32) -> match v with
+    | _ when constants.is_known b v -> fixed b (constants.low b v) many to
+    | _ -> (
+      let (x, next) := bring.value b v bank.spare to;
+      let after := inside b x many next |> encoder.add b 1 bank.spare bank.memory x;
+      ((bank.spare, 0), after)
+    )
+
+let fixed :=
+  | (b : bytes) (n : u32) (many : width) (to : u32) : ((u32, u32), u32) -> (
+    let next := match n with
+      | _ when n < end_for b many -> to
+      | _                         -> jumps.to_known b branches.jump tables.trap to;
+    match n with
+      | _ when n < 2048 -> ((bank.memory, n), next)
+      | _ -> (
+        let after := encoder.upper b bank.spare (encoder.upper_of n) next
+          |> encoder.add b 1 bank.spare bank.spare bank.memory;
+        ((bank.spare, n), after)
+      )
+  )
+
+// The first address at which such an access is not inside any more.
+let end_for :=
+  | (b : bytes) (many : width) : u32 -> (
+    let pages := cells.load b places.memory;
+    match pages with
+      | 0 -> 0
+      | _ -> 65536 * pages - beyond many
+  )
+
+// An address of 2^31 or more has ones above it. So without a sign it is above every end,
+// and the others are what they were. Nothing is added before the comparison, since the
+// sum could start again at zero.
+let inside :=
+  | (b : bytes) (x : u32) (many : width) (to : u32) : u32 -> (
+    let w := branches.jump_if branches.below x bank.other |> branches.unless;
+    encoder.literal b bank.other (end_for b many) 0 to |> jumps.to_known b w tables.trap
+  )
