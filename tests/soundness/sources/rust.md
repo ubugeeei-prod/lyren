@@ -1,14 +1,20 @@
 # Rust
 
-What made the Rust compiler accept a program that breaks memory, by mechanism, and what
-each means here. Read on 25 December 2026, all in `rust-lang/rust`: the titles of the 776
-issues with the label `I-unsound`, 181 of them open, and of 172 the text: all 110 about
-borrows, moves and drops, and most of the others here about lifetimes, functions and
-traits. The rest of the list, the code of the borrow checker and the advisories for
-crates are still to come. A bare number belongs to that repository.
+What made the Rust compiler or a crate break memory in a safe program, by mechanism, and
+what each means here. Read on 25 December 2026:
+
+- `rust-lang/rust`, the 776 issues with the label `I-unsound`, 181 of them open: all
+  titles, and the beginning of the text of 629. The other 147 are faults of LLVM and of
+  single targets. A bare number belongs to that repository.
+- The [advisories for crates](https://rustsec.org), the 518 that are marked unsound or
+  stand under memory corruption, memory exposure or thread safety: their titles and first
+  sentences.
+
+The comments on the issues and the code of the borrow checker are still to come.
 
 The names are files of [ownership](../ownership), [types](../types),
-[numbers](../numbers) and [code](../code). A name with `_twin` or another ending stands
+[numbers](../numbers), [effects](../effects), [code](../code) and
+[library](../library). A name with `_twin` or another ending stands
 for its neighbors, too. "Absent" says that Lyren lacks the feature, and what has to hold
 once it comes.
 
@@ -64,12 +70,62 @@ once it comes.
 | Matching without a name for the value skips the check | #45045, #51415, #58299 | A pattern without a name reads its subject: `guard_reads_subject` |
 | A place that was never written is mentioned | #164705, #164738 | A local has a value from its `let` on. There is no way to declare one without |
 
+| A match misses a value, or takes the wrong arm once it is compiled | #36728, #49973, #78496, #89485, #124150 | 6400 random matches over sums, options, products and numbers, with guards, against a model that counts out all values: each match with a gap was refused, all others took the right arm in the evaluator, and in native code where it runs them |
+| An empty type makes code unreachable that runs | #47563, #59972, #117288, #165323 | A constructor that holds `never` may be left out. One that holds an empty array of it may not: `empty_array_of_never` |
+
+## Tasks
+
+| Mechanism | There | Here |
+| --- | --- | --- |
+| A wrapper is sent to a thread though its content may not go there. The largest group of advisories, 83 | #41622, RUSTSEC-2020-0044, RUSTSEC-2020-0072, RUSTSEC-2020-0099, RUSTSEC-2020-0125, RUSTSEC-2020-0130 | No type declares that it may cross. The checker looks into each one: `task_cell`, `_in_option`, `_in_pair`, `_in_array`, `_in_sum`, `_in_record`, `_in_list`. Was a hole for an unknown constructor: `task_cell_by_constructor` |
+| A closure or a future hides what it retains | #84366, #132104, #144442, RUSTSEC-2020-0151 | The row of effects tells: `task_cell_by_callback`, `task_cell_in_future`. This holds as long as every access to a cell has the effect `state` |
+| A future moves after it lent a part of itself | #63818, #153688, #159443 | No program polls a future by hand, and a task that has begun [stays on its worker](../../../lyren/.x/spec/29-concurrency.md) |
+| The count of owners wraps | #25841, #30031, #108706 | `rc` of the library has a limit and refuses at it. A record that served all its generations is never used again |
+
+## Types
+
+| Mechanism | There | Here |
+| --- | --- | --- |
+| Evidence that needs itself | #29859, #33344, #43784, #109387, #135011, #135246 | The only evidence that is searched for is a default, and one that needs itself is unsupported: `default_of_itself`, `default_through_function` |
+| A default is not checked against its type | #62211, #74816 | Refused: `default_breaks_refinement`. What it may fail with shows in the type of its user: `default_fails_quietly`, `_nested`, `_partial`, `_in_callback` |
+| A function for all types is taken from one for some, or the unknown type gets out | #54302, #161404, #164547 | Refused: `polymorphic_input_of_numbers`, `polymorphic_input_escapes` |
+| An unknown constructor or projection hides a region | #99840, #100041 | Refused: `constructor_changes_region`, `constructor_keeps_loan` |
+| Two types have one identity at run time | #10389, #33703, #97156, #129014 | Absent. Nothing asks for a type at run time |
+
+## Values at build time
+
+| Mechanism | There | Here |
+| --- | --- | --- |
+| A static or a constant that needs itself | #71078, #143047 | Refused by the filter for groups: a value is no function, so it may not take part in a circle: `value_in_circle` |
+| Arithmetic at build time differs from that at run time | #50811, #50814 | One evaluator computes both. Sixteen sums at the limits of the types agree with native code: `built_below_zero` |
+| An expression in a type has two values | #147317, #164574, #164601 | A length may only name what does not depend on its place. No expression asks where it stands |
+
+## Compiled code
+
+| Mechanism | There | Here |
+| --- | --- | --- |
+| A value is built in the place that it is computed from | #111005, #120613, #141313, #162997 | The value is complete before it is written, also if it fails halfway: `element_from_itself`, `element_written_in_value`, `element_half_written` |
+| Two floats are taken for one because they are equal | #128243 | `zero_keeps_its_sign` |
+| Equal loads are joined across a write, or a dead local is used | #78192, #119366, #130853, #143491, #155884 | A matter of the passes of Coda, which have their own checks |
+
 ## Order of evaluation
 
 | Mechanism | There | Here |
 | --- | --- | --- |
 | An assignment or an operator runs its sides in another order than the check assumes | #27868, #52126, #71117, #141038 | From left to right, and the right side before a write. The evaluator and native code agree: `left_operand_first`, `arguments_in_order`, `components_in_order` |
 | A copy shares its place with the original | #56797, #73609 | `subject_copied`, `copy_sees_write`, `place_takes_copy`, `place_takes_array` |
+
+## Libraries
+
+| Mechanism | There | Here |
+| --- | --- | --- |
+| A callback fails while owners are out of place, and one is dropped twice. 43 advisories | #60977, #81740, #85613, #158165, RUSTSEC-2021-0005, RUSTSEC-2021-0011, RUSTSEC-2021-0047 | The library of the next dialect has no `unsafe`, so the checker counts the owners. The functions of lists dropped each owner once with the storage ending at every point: `list_map_out_of_storage`, `list_filter_out_of_storage` |
+| An order or another callback contradicts itself | #80335, #156491, #158265, RUSTSEC-2021-0053 | `sort` gives back all five owners under two orders that lie. Only native code ran that, since the evaluator reached its limit |
+| A reader reports more bytes than it was offered, or gets a buffer without values. 90 advisories about such buffers | #80894, #120603, #164946, RUSTSEC-2021-0094 | `io` refuses a count above its offer. No region or array exists without values |
+| A text stops being UTF-8 | #78498, #81138, #156491, RUSTSEC-2021-0019 | 1942 sequences at the limits of the format and 288 pairs of offsets agree with another decoder, in both engines |
+| A sum of lengths wraps before it is tested. 47 advisories | #48006, #72624, #122760, RUSTSEC-2021-0003, RUSTSEC-2026-0007 | An access of a wrong index stops the program. So a wrap gives a wrong answer and no access outside |
+| The length that an iterator promises is wrong | #48006, #82282, #135103, #167048, RUSTSEC-2021-0048 | No function trusts a promised length |
+| A safe function trusts an address that it was given. 14 advisories | RUSTSEC-2021-0152 | `ptr.read` has the effect `unsafe`, and only `with unsafe` ends it |
 
 ## What Lyren has no form of
 
@@ -87,5 +143,6 @@ once it comes.
 | Hole | Issue |
 | --- | --- |
 | Tasks share a cell through an option, a pair, an array, a future or a callback | [2923](https://github.com/ubugeeei-prod/lyren/issues/2923) |
+| Tasks share a cell for which an unknown constructor stands | [2964](https://github.com/ubugeeei-prod/lyren/issues/2964) |
 | A declared divisor changes after its test | [2932](https://github.com/ubugeeei-prod/lyren/issues/2932) |
 | A function lends another argument than its type says | [2934](https://github.com/ubugeeei-prod/lyren/issues/2934) |
