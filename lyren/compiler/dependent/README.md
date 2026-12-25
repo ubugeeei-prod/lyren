@@ -35,10 +35,12 @@ from a later one, and all share the same arena. Other packages can import the
    binder creates a fresh identity even for repeated partial applications.
 5. [kernel.lyr](kernel.lyr) derives types from closed normal values and
    rechecks arguments and results of transparent calls in their lexical scopes.
-   It shares substitution and conversion with the checker. Its rules for paths
-   and for declared sums are in the next two files,
+   It shares substitution and conversion with the checker. Its rules for numbers are
+   in the file before it, [arithmetic.lyr](arithmetic.lyr), with their normal forms.
+   Those for paths and for declared sums are in the next two files,
    [kernel_paths.lyr](kernel_paths.lyr) and [kernel_sums.lyr](kernel_sums.lyr).
-6. [uses.lyr](uses.lyr) counts the uses of each input. [paths.lyr](paths.lyr)
+6. [uses.lyr](uses.lyr) counts the uses of each input. [numbers.lyr](numbers.lyr)
+   reads and types [sums, products and orders](numbers.md). [paths.lyr](paths.lyr)
    reads `x = y` and types [path, refl, points and elim](paths.md).
 7. [pairs.lyr](pairs.lyr) types [dependent pairs](pairs.md) and projections,
    then [sums.lyr](sums.lyr) declares [sums](sums.md) and types induction.
@@ -62,7 +64,7 @@ joins `dialect.lyr`, the checker and `overload_tests.lyr`. It locates the select
 function through the same checked occurrences used by hover. The [goal
 reporter](goals.md) joins `dialect.lyr`, the checker, `display.lyr`,
 `goals.lyr` and `goals_main.lyr`. No tool links the [systems](faces.md#systems)
-of the cubical core or the [numbers](numbers.md) of the kernel yet.
+of the cubical core yet.
 
 The packaged [CLI entry](executable.lyr) links `dialect.lyr`, the checker sources
 above, `display.lyr` and `specialize.lyr`. It reads a single request byte followed
@@ -160,8 +162,8 @@ a polymorphic identity at `p n`. Changing the index of the witness
 [breaks the result](../../../tests/dependent/reject/proof.lyr). A separate
 [negative example](../../../tests/dependent/reject/result.lyr) checks the
 outer signature even when the body satisfies its local annotation.
-Path types, `refl`, [paths by points](paths.md#points-of-a-path) and `elim` are the
-only proof [primitives](paths.md).
+Path types, `refl`, [paths by points](paths.md#points-of-a-path), `elim` and the
+[order of numbers](numbers.md) are the only proof [primitives](paths.md).
 
 ## Grammar
 
@@ -181,14 +183,17 @@ result      = "∀" group+ "->" result | equality
 equality    = pipeline ["=" pipeline]
 pipeline    = join ("|>" application)*
 join        = meet ("∨" meet)*
-meet        = negation ("∧" negation)*
+meet        = order ("∧" order)*
+order       = total [("≤" | "<" | "≥" | ">") total]
+total       = product ("+" product)*
+product     = negation ("*" negation)*
 negation    = "¬" negation | application
 application = atom argument*
 argument    = atom | "{" name ":=" expr "}" | "{" clause "}"
 atom        = name | decimal | "true" | "false" | "u32" | "bool"
             | "type" rank | "(" expr ")" | rank | pair | atom "." ("0" | "1")
 pair        = "(" [name ":"] expr "," expr ")"
-rank        = decimal | name | "max" rank rank | "(" rank ["+" decimal] ")"
+rank        = decimal | name | "max" rank rank | "(" rank ("+" decimal)* ")"
 name        = [a-z_][a-z0-9_]*
 decimal     = [0-9]+
 ```
@@ -197,7 +202,8 @@ Use non-NUL ASCII and `//` comments. A comment ends at LF, CRLF or a lone CR, wh
 editors start a new line too. The word `forall` reads as `∀` and `→` as
 `->`. `!`, `&&` and `||` read as `¬`, `∧` and `∨`, which are operations on
 [dimensions](paths.md#points-of-a-path) here, and a clause in braces is the line of
-types behind `path`. No rule of this stage needs `∃`, `≤` or `≥` yet (E30).
+types behind `path`. `<=` and `>=` read as `≤` and `≥`. The operations and the order
+belong to [natural numbers](numbers.md). No rule of this stage needs `∃` yet (E30).
 Keywords and a lone `_` are reserved.
 `x |> f a` is `f a x`. Application and pipes associate left, arrows right.
 Parenthesize an arrow in a clause result, as in `: (a -> a) -> f`.

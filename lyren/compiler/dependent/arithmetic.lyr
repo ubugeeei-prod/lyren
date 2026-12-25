@@ -12,17 +12,73 @@
 // has no room for one, that is an error (E39).
 let env.package.dependent.arena
 let env.package.dependent.arena.(first, node, second, tag_of, third)
-let env.package.dependent.substitution.(convertible)
+let env.package.dependent.kernel
+let env.package.dependent.kernel.(invalid_evidence, verify_value)
+let env.package.dependent.substitution.(apply, convertible)
 let env.package.dependent.syntax.(add_nat, compare_nat, limb, split_nat)
+let env.package.dependent.terms.(fresh, level, universe)
 
-// x + y takes the products of y one by one.
-let {super} plus :=
-  | (b : bytes) (x y : u32) : u32 -> match y with
-    | 0 -> x
+// The rules. A sum counts its product with a numeral. All parts of a sum and of a
+// product are numbers, and so is the whole.
+let {super} derive_number :=
+  | (b : bytes) (scope term : u32) : u32 -> (
+    let _ := verify_number b scope (first  b term);
+    let _ := verify_number b scope (second b term);
+    match tag_of b term with
+      | 69 -> nat b
+      | _ when tag_of b (second b term) = 2 -> (
+        let _ := verify_number b scope (third b term);
+        nat b
+      )
+      | _                                   -> invalid_evidence b
+  )
+
+let verify_number :=
+  | (b : bytes) (scope term : u32) : u32 -> verify_value b scope term (nat b)
+
+let {super} nat :=
+  | (b : bytes) : u32 -> node b 34 0 0 0 0
+
+// The order x <= y (70) of two numbers is a type of the least universe.
+let {super} derive_order :=
+  | (b : bytes) (scope term : u32) : u32 -> (
+    let _ := verify_number b scope (first  b term);
+    let _ := verify_number b scope (second b term);
+    universe b (level b 0 0)
+  )
+
+// A proof of an order (72) holds that order. refl proves x <= y if y has all that x
+// has.
+let {super} derive_bound :=
+  | (b : bytes) (scope term : u32) : u32 -> (
+    let order := first b term;
+    let _     := kernel.derive b scope order;
+    match tag_of b order with
+      | 70 when at_most b (first b order) (second b order) -> order
+      | _                                                  -> invalid_evidence b
+  )
+
+// Whether each product of x counts at least as often in y, in a place there that no
+// other product of x takes. Then x <= y, whatever the factors are.
+let {super} at_most :=
+  | (b : bytes) (x y : u32) : bool -> match tag_of b x with
+    | _ when arena.failed b -> false
+    | 0 -> true
+    | 2 -> compare_nat b (first b x) (constant b y) 0 < 2
     | _ -> (
-      let (product, count, rest) := parts b y;
-      plus b (joined b product count x) rest
+      let (product, count, rest) := parts b x;
+      let left := without b product count y;
+      match left with
+        | 0 -> false
+        | _ -> at_most b rest left
     )
+
+// The numeral at the end of a sum.
+let constant :=
+  | (b : bytes) (x : u32) : u32 -> match tag_of b x with
+    | 2  -> first b x
+    | 68 -> constant b (third b x)
+    | _  -> 0
 
 // The first product of a number, how often it counts and the rest. The numeral at
 // the end counts the empty product (0). Nothing is left (0) after it, nor after a
@@ -34,24 +90,30 @@ let parts :=
     | 68 -> (first b x, second b x |> first b, third b x)
     | _  -> (x, 1, 0)
 
-// A sum and count more times a product. An equal product in it counts more.
-let joined :=
+// A sum without the place of a product that counts there at least as often as count
+// says. Zero if it has none.
+let without :=
   | (b : bytes) (product count sum : u32) : u32 -> (
     let _ := arena.enter b;
     let (other, n, rest) := parts b sum;
-    let result := match product with
+    let result := match other with
       | _ when arena.failed b -> 0
-      | _ when count = 0      -> sum
-      | 0 when other = 0      -> numeral b (add_nat b count n 0 0)
-      | _ when other = 0      -> counted b product count sum
-      | _ when same_product b product other ->
-        counted b other (add_nat b count n 0 0) rest
-      | _ -> counted b other n (joined b product count rest);
+      | 0 -> 0
+      | _ when compare_nat b count n 0 = 2  -> passed b other n product count rest
+      | _ when same_product b product other -> match rest with
+        | 0 -> numeral b 0
+        | _ -> rest
+      | _                                   -> passed b other n product count rest;
     arena.leave b result
   )
 
-let {super} numeral :=
-  | (b : bytes) (n : u32) : u32 -> node b 2 0 n (node b 34 0 0 0 0) 0
+let passed :=
+  | (b : bytes) (other n product count rest : u32) : u32 -> (
+    let left := without b product count rest;
+    match left with
+      | 0 -> 0
+      | _ -> counted b other n left
+  )
 
 // A product that counts once and has nothing after it stands alone.
 let counted :=
@@ -64,6 +126,9 @@ let alone :=
   | (b : bytes) (product count : u32) : u32 -> match count with
     | 1 -> product
     | _ -> node b 68 0 product (numeral b count) (numeral b 0)
+
+let {super} numeral :=
+  | (b : bytes) (n : u32) : u32 -> node b 2 0 n (nat b) 0
 
 // Two products are one if each factor of x has one of its own in y.
 let {super} same_product :=
@@ -96,6 +161,106 @@ let without_factor :=
       )
       | _ when convertible b x rest -> factor
       | _                           -> 0;
+    arena.leave b result
+  )
+
+// Induction (71). The motive must map every number to one universe, whose level is
+// all that its own type supplies here. The methods are a link (53) to p 0 and to a
+// function that takes n and p n to p (n + 1). Then the term inhabits p at its number.
+let {super} derive_recursion :=
+  | (b : bytes) (scope term : u32) : u32 -> (
+    let motive  := first b term;
+    let methods := second b term;
+    let family  := kernel.derive b scope motive;
+    let rank    := kernel.sort_rank b (third b family);
+    match tag_of b methods with
+      | 53 when convertible b family (motive_type b rank) -> (
+        let start := apply b motive (numeral b 0);
+        let _     := verify_value b scope (first b methods) start;
+        let _     := verify_value b scope (second b methods) (step_type b motive);
+        let _     := verify_number b scope (third b term);
+        apply b motive (third b term)
+      )
+      | _                                                 -> invalid_evidence b
+  )
+
+let {super} motive_type :=
+  | (b : bytes) (rank : u32) : u32 -> node b 11 0 (fresh b) (nat b) (universe b rank)
+
+let {super} step_type :=
+  | (b : bytes) (motive : u32) : u32 -> (
+    let n     := fresh b;
+    let after := apply b motive (plus b n (numeral b 1));
+    let given := node b 11 0 (fresh b) (apply b motive n) after;
+    node b 11 0 n (nat b) given
+  )
+
+// x + y takes the products of y one by one.
+let {super} plus :=
+  | (b : bytes) (x y : u32) : u32 -> match y with
+    | 0 -> x
+    | _ -> (
+      let (product, count, rest) := parts b y;
+      plus b (joined b product count x) rest
+    )
+
+// A sum and count more times a product. An equal product in it counts more.
+let joined :=
+  | (b : bytes) (product count sum : u32) : u32 -> (
+    let _ := arena.enter b;
+    let (other, n, rest) := parts b sum;
+    let result := match product with
+      | _ when arena.failed b -> 0
+      | _ when count = 0      -> sum
+      | 0 when other = 0      -> numeral b (add_nat b count n 0 0)
+      | _ when other = 0      -> counted b product count sum
+      | _ when same_product b product other ->
+        counted b other (add_nat b count n 0 0) rest
+      | _ -> counted b other n (joined b product count rest);
+    arena.leave b result
+  )
+
+// Induction over nat computes from the numeral at the end of its number: elim p z s 0
+// is z, and elim p z s (n + 1) is s n (elim p z s n). An unknown rest stays (71). The
+// arena limits the steps, not the nesting.
+let {super} recur :=
+  | (b : bytes) (motive methods number : u32) : u32 -> (
+    let (rest, count) := split b number;
+    let start := match tag_of b rest with
+      | 2 when first b rest = 0 -> first b methods
+      | _                       -> node b 71 0 motive methods rest;
+    climb b (second b methods) rest count start
+  )
+
+// What a number is without the numeral at its end, and that numeral.
+let {super} split :=
+  | (b : bytes) (x : u32) : (u32, u32) -> match tag_of b x with
+    | 2  -> (numeral b 0, first b x)
+    | 68 -> (
+      let _ := arena.enter b;
+      let (rest, count) := split b (third b x);
+      let open := counted b (first b x) (second b x |> first b) rest;
+      (arena.leave b open, count)
+    )
+    | _  -> (x, 0)
+
+let climb :=
+  | (b : bytes) (step at count value : u32) : u32 -> match count with
+    | _ when arena.failed b -> 0
+    | 0 -> value
+    | _ -> (
+      let next := apply b (apply b step at) value;
+      climb b step (plus b at (numeral b 1)) (one_less b count) next
+    )
+
+let one_less :=
+  | (b : bytes) (n : u32) : u32 -> (
+    let _ := arena.enter b;
+    let (low, high) := split_nat b n;
+    let result := match low with
+      | _ when arena.failed b -> 0
+      | 0 -> limb b 999999999 (one_less b high)
+      | _ -> limb b (low - 1) high;
     arena.leave b result
   )
 
@@ -165,50 +330,3 @@ let {super} same_number :=
   | (b : bytes) (x y : u32) : bool -> match at_most b x y with
     | true  -> at_most b y x
     | false -> false
-
-// Whether each product of x counts at least as often in y, in a place there that no
-// other product of x takes. Then x <= y, whatever the factors are.
-let {super} at_most :=
-  | (b : bytes) (x y : u32) : bool -> match tag_of b x with
-    | _ when arena.failed b -> false
-    | 0 -> true
-    | 2 -> compare_nat b (first b x) (constant b y) 0 < 2
-    | _ -> (
-      let (product, count, rest) := parts b x;
-      let left := without b product count y;
-      match left with
-        | 0 -> false
-        | _ -> at_most b rest left
-    )
-
-// The numeral at the end of a sum.
-let constant :=
-  | (b : bytes) (x : u32) : u32 -> match tag_of b x with
-    | 2  -> first b x
-    | 68 -> constant b (third b x)
-    | _  -> 0
-
-// A sum without the place of a product that counts there at least as often as count
-// says. Zero if it has none.
-let without :=
-  | (b : bytes) (product count sum : u32) : u32 -> (
-    let _ := arena.enter b;
-    let (other, n, rest) := parts b sum;
-    let result := match other with
-      | _ when arena.failed b -> 0
-      | 0 -> 0
-      | _ when compare_nat b count n 0 = 2  -> passed b other n product count rest
-      | _ when same_product b product other -> match rest with
-        | 0 -> numeral b 0
-        | _ -> rest
-      | _                                   -> passed b other n product count rest;
-    arena.leave b result
-  )
-
-let passed :=
-  | (b : bytes) (other n product count rest : u32) : u32 -> (
-    let left := without b product count rest;
-    match left with
-      | 0 -> 0
-      | _ -> counted b other n left
-  )

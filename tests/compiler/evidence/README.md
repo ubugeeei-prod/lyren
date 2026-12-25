@@ -33,10 +33,10 @@ Each unit goes through [join.sh](../../../.x/join.sh), which closes every file a
 module, and then through the
 [wide compiler](../../../lyren/bootstrap/c0/core/README.md#units-with-more-tokens).
 Under `lyren/compiler/dependent/`, core consists of `arena.lyr`, `syntax.lyr`,
-`terms.lyr`, `faces.lyr`, `substitution.lyr`, `kernel.lyr`, `kernel_paths.lyr`,
-`kernel_sums.lyr`, `uses.lyr`, `paths.lyr`, `pairs.lyr`, `sums.lyr`, `groups.lyr`,
-`check.lyr`, `declarations.lyr`, `facts.lyr` and `display.lyr` in that order. The pass
-adds `specialize.lyr`.
+`terms.lyr`, `faces.lyr`, `substitution.lyr`, `arithmetic.lyr`, `kernel.lyr`,
+`kernel_paths.lyr`, `kernel_sums.lyr`, `uses.lyr`, `numbers.lyr`, `paths.lyr`,
+`pairs.lyr`, `sums.lyr`, `groups.lyr`, `check.lyr`, `declarations.lyr`, `facts.lyr` and
+`display.lyr` in that order. The pass adds `specialize.lyr`.
 
 | Filter | Files in order |
 | --- | --- |
@@ -46,7 +46,7 @@ adds `specialize.lyr`.
 | rejection | pass, `tests/rejection.lyr` |
 | cli | `dialect.lyr`, pass, `executable.lyr` |
 | render | editor prefix, core, `lyren/lsp/render.lyr` |
-| numbers | core, `arithmetic.lyr`, `tests/arithmetic.lyr` |
+| numbers | core, `tests/arithmetic.lyr` |
 
 The editor prefix joins `lyren/lsp/common.lyr` and `lyren/lsp/response.lyr`.
 
