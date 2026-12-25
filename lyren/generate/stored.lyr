@@ -1,0 +1,84 @@
+// Function values in a sum, a record, a tuple, an option, a result or an array. Such a
+// place may hold any function of its arrow, so the type there names no code: it has the
+// types of the arrow's inputs and of its result, as an entry of products.lyr with the
+// owner stored_owner. The value is a tagged sum of the functions that the unit puts
+// there: the number of one, then the words that it holds, and zeros. It copies, since
+// the checker lets no function go there that may run only once. See dispatch.lyr for
+// how one gets there and how it is called.
+let type_stored_base := 738197504
+
+let stored_owner     := 65532
+
+// How many words a function may hold there. The type cannot tell what a later function
+// of the unit holds, so each place has room for as many.
+let stored_room := 3
+
+let place_size  := 4
+
+let is_stored :=
+  | (ty : u32) : bool -> ty - type_stored_base < type_option_base - type_stored_base
+
+// The type that is written for something that a value holds. Records nest through here,
+// so another type than an arrow is read in tail position and keeps no frame.
+let kept_written :=
+  | (g b : bytes) (node feature : u32) : u32 -> match arrow_of b node with
+    | 0 -> written_type g b node feature
+    | _ -> stored_arrow g b (arrow_of b node) feature
+
+let stored_arrow :=
+  | (g b : bytes) (arrow feature : u32) : u32 -> (
+    let at := node_start b arrow;
+    match generation_descend g at with
+      | false -> 0
+      | true  -> (
+        let count := keep_sides g b arrow feature 0;
+        let ty    := stored_type g count at;
+        generation_ascend g ty
+      )
+  )
+
+// The type of a function whose inputs and result are the last count types that wait.
+let stored_type :=
+  | (g : bytes) (count at : u32) : u32 -> (
+    let place := entry_kept g stored_owner count at;
+    match generation_failed g with
+      | true  -> 0
+      | false -> type_stored_base + place * 32 + place_size
+  )
+
+let keep_sides :=
+  | (g b : bytes) (arrow feature count : u32) : u32 -> (
+    let left   := first_child b arrow;
+    let target := arrow_target b arrow;
+    let _ := keep_side g (kept_written g b left feature) feature (node_start b left);
+    match arrow_of b target with
+      | _ when generation_failed g -> count
+      | 0 -> (
+        let result := kept_written g b target feature;
+        let _      := keep_side g result feature (node_start b target);
+        count + 2
+      )
+      | _ -> keep_sides g b (arrow_of b target) feature (count + 1)
+  )
+
+// An input or a result may also own a slot or a block, or lend one.
+let keep_side :=
+  | (g : bytes) (ty feature at : u32) : u32 -> match true with
+    | _ when generation_failed g -> 0
+    | _ when printable ty        -> wait_part g ty at
+    | _ when in_slot ty          -> wait_part g ty at
+    | _ when is_array ty         -> wait_part g ty at
+    | _ when is_slice ty         -> wait_part g ty at
+    | _ when is_loan ty          -> wait_part g ty at
+    | _ when ty = type_provider  -> wait_part g ty at
+    | _                          -> lacking g feature at
+
+// What an arrow gives, without the effect that may follow it, which the
+// checker has read.
+let arrow_target :=
+  | (b : bytes) (arrow : u32) : u32 -> (
+    let target := next_sibling b (first_child b arrow);
+    match node_with b target tree_infix 47 with
+      | true  -> first_child b target
+      | false -> target
+  )

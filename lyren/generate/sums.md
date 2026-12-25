@@ -22,8 +22,9 @@ under `no_alloc`.
 
 ## Fields
 
-A field is a type parameter, a declared sum, applied or not, or what a part of a
-tuple may be, as in `( | dot point | named string | bits (bool, u8) )`.
+A field is a type parameter, a declared sum, applied or not, an arrow, whose
+[functions](stored.md) copy, or what a part of a tuple may be, as in
+`( | dot point | named string | bits (bool, u8) )`.
 
 ## Type parameters
 
@@ -34,7 +35,7 @@ let assoc  := | k v -> (| empty | entry ((k, v), assoc k v))
 
 - A sum may have several type parameters. Each may stand for a number, a bool, a
   text, a value in line of any width, a box or another sum: `either (box u32) bool`,
-  `assoc u8 u64`, `list (list string)`.
+  `assoc u8 u64`, `list (list string)`, `list (u32 -> u32)`.
 - `either u32 bool` and `either bool u32` are two sums, an instance each, with
   constructors and a layout of their own. So one lies in line where another owns a
   slot. An instance is made where the unit first names it, by

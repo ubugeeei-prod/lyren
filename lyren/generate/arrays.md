@@ -23,8 +23,9 @@ let main :=
 
 - `n` is an index that [indices.lyr](indices.lyr) computes, as `4` or
   `2 * size`. The elements are of a type that copies and reaches
-  no provider: a number, a `fin`, `bool`, `()`, `str`, `string` or an option,
-  a tuple or a record of these. An array of another type is unsupported.
+  no provider: a number, a `fin`, `bool`, `()`, `str`, `string`, a
+  [function](stored.md) or an option, a tuple or a record of these. An array of another
+  type is unsupported.
 - An array and a `fin` may be the type of an input, of a result and of a
   binding, and `ref (array t n)` that of an input. A constructor, a box, a cell, a
   tuple, an option and a function value hold no array yet.

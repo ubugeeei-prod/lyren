@@ -432,9 +432,9 @@ value. Status 1 means it failed and already dropped what it held.
   without an arrow, as in
   `let f := same;`: the checker finds the one type of all its uses, which may
   make a `u8` of a numeral, and the generator does not look ahead.
-- **One function for a place.** Code that a place reaches is known, so a match
-  whose arms give two functions is unsupported `expression`. A recursive
-  function that gives a function is typed until its passes agree: a call of
+- **One function for a result.** Code that a call reaches is known, so a match
+  whose arms give two is unsupported `expression` but for a [place](stored.md). A
+  recursive function that gives a function is typed until its passes agree: a call of
   itself has the function that an earlier pass found, and the last pass compares
   every arm with it. So `pick m` beside `add 1` gives `add 1`, whichever arm
   comes first, and where an inner match puts `pick k` beside another function
