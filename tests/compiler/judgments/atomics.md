@@ -17,6 +17,6 @@ unsupported, with the columns of the
 | [atomic_member](cases/atomic_member.lyr) | atomic_partial | `atomic.clear` is no operation of chapter 22, which does not say that there are no others. |
 | [atomic_plain](cases/atomic_plain.lyr) | atomic_member | `a + 1` reads the cell as an ordinary place. |
 | [atomic_top](cases/atomic_top.lyr) | atomic_plain | Every thread shares a top-level value. No chapter says that an atomic cell may be one. |
-| [atomic_unsized](cases/atomic_unsized.lyr) | atomic_top | The later load at `u8` types the cell, but the run finds no width at the update, where the sum has to wrap: accepted, and the evaluator stops with `unsupported` rather than guess one. |
-| [atomic_compared](cases/atomic_compared.lyr) | atomic_unsized | These orders are legal. Chapter 22 gives the old number tagged success or failure and names no type for that. |
+| [atomic_shared](cases/atomic_shared.lyr) | atomic_top | A cell of a `u8` and one of a `u16` take the number that one function gives. Without a signature the function has one type here, so this is unsupported and no type error. |
+| [atomic_compared](cases/atomic_compared.lyr) | atomic_shared | These orders are legal. Chapter 22 gives the old number tagged success or failure and names no type for that. |
 | [atomic_compared_weak](cases/atomic_compared_weak.lyr) | atomic_compared | So does the weak form. |

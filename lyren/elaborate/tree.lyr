@@ -162,16 +162,6 @@ let spells_query :=
       | _                                        -> false
   )
 
-// Whether a node is a name that spells the word.
-let spells_word :=
-  | (b : bytes) (node : u32) (word : bytes) : bool -> (
-    let start := node_start b node;
-    match node_kind b node = tree_name with
-      | true  ->
-        spells_query b (syntax_source_base + start) (node_end b node - start) word 0
-      | false -> false
-  )
-
 // The memory orders of chapter 22, counted from one in the order that S0's
 // atomic.lyr of lyren/std/sync lists them.
 let order_relaxed := 1
@@ -187,12 +177,18 @@ let order_seq_cst := 5
 // The order that a name spells, or zero.
 let memory_order :=
   | (b : bytes) (node : u32) : u32 -> match true with
-    | _ when spells_word b node "relaxed" -> order_relaxed
-    | _ when spells_word b node "acquire" -> order_acquire
-    | _ when spells_word b node "release" -> order_release
-    | _ when spells_word b node "acq_rel" -> order_acq_rel
-    | _ when spells_word b node "seq_cst" -> order_seq_cst
-    | _                                   -> 0
+    | _ when opposite (node_kind b node = tree_name) -> 0
+    | _ when text_is b node 7 (packed 114 101 108 97) (packed 120 101 100 0) ->
+      order_relaxed
+    | _ when text_is b node 7 (packed 97 99 113 117) (packed 105 114 101 0)  ->
+      order_acquire
+    | _ when text_is b node 7 (packed 114 101 108 101) (packed 97 115 101 0) ->
+      order_release
+    | _ when text_is b node 7 (packed 97 99 113 95) (packed 114 101 108 0)   ->
+      order_acq_rel
+    | _ when text_is b node 7 (packed 115 101 113 95) (packed 99 115 116 0)  ->
+      order_seq_cst
+    | _                                                                      -> 0
 
 // What the member of atomic that a node after the dot spells does, chapter 22.
 // The members are no prelude words, and neither are the orders, so all of them
@@ -213,27 +209,54 @@ let atomic_member :=
   | (b : bytes) (member : u32) : atomic_call -> (
     let operator := atomic_update b member;
     match true with
-      | _ when spells_word b member "new"   -> makes_atomic
-      | _ when spells_word b member "load"  -> loads_atomic
-      | _ when spells_word b member "store" -> stores_atomic
-      | _ when 0 < operator                 -> updates_atomic operator
-      | _ when spells_word b member "fence" -> fences_memory
-      | _ when spells_word b member "compare_exchange"      -> compares_atomic
-      | _ when spells_word b member "compare_exchange_weak" -> compares_atomic
-      | _                                                   -> no_atomic
+      | _ when opposite (node_kind b member = tree_name) -> no_atomic
+      | _ when 0 < operator -> updates_atomic operator
+      | _ when text_is b member 3 (packed 110 101 119 0) 0     -> makes_atomic
+      | _ when text_is b member 4 (packed 108 111 97 100) 0    -> loads_atomic
+      | _ when text_is b member 5 (packed 115 116 111 114) 101 -> stores_atomic
+      | _ when text_is b member 5 (packed 102 101 110 99) 101  -> fences_memory
+      | _ when names_comparison b member -> compares_atomic
+      | _                                -> no_atomic
   )
 
+// The operator of swap or of a member that begins with fetch_, or zero.
 let atomic_update :=
-  | (b : bytes) (member : u32) : u32 -> match true with
-    | _ when spells_word b member "swap"      -> 61
-    | _ when spells_word b member "fetch_add" -> 43
-    | _ when spells_word b member "fetch_sub" -> 45
-    | _ when spells_word b member "fetch_and" -> 38
-    | _ when spells_word b member "fetch_or"  -> 124
-    | _ when spells_word b member "fetch_xor" -> 94
-    | _ when spells_word b member "fetch_min" -> 60
-    | _ when spells_word b member "fetch_max" -> 62
-    | _                                       -> 0
+  | (b : bytes) (member : u32) : u32 -> (
+    let start := syntax_source_base + node_start b member;
+    match node_end b member - node_start b member with
+      | 4 when text_is b member 4 (packed 115 119 97 112) 0 -> 61
+      | 8 when text_at b start 8 (packed 102 101 116 99) (packed 104 95 111 114) ->
+        124
+      | 9 when text_at b start 6 (packed 102 101 116 99) (packed 104 95 0 0)     ->
+        fetch_operator (low_bytes (load_word b (start + 6)) 3)
+      | _                                                                        -> 0
+  )
+
+let fetch_operator :=
+  | (name : u32) : u32 -> match true with
+    | _ when name = packed 97 100 100 0  -> 43
+    | _ when name = packed 115 117 98 0  -> 45
+    | _ when name = packed 97 110 100 0  -> 38
+    | _ when name = packed 120 111 114 0 -> 94
+    | _ when name = packed 109 105 110 0 -> 60
+    | _ when name = packed 109 97 120 0  -> 62
+    | _                                  -> 0
+
+// Whether a member is compare_exchange or compare_exchange_weak.
+let names_comparison :=
+  | (b : bytes) (member : u32) : bool -> (
+    let start  := syntax_source_base + node_start b member;
+    let length := node_end b member - node_start b member;
+    let begins := text_at b start 8 (packed 99 111 109 112) (packed 97 114 101 95);
+    let after  := start + 8;
+    match length with
+      | _ when length < 16     -> false
+      | _ when opposite begins -> false
+      | 16 -> text_at b after 8 (packed 101 120 99 104) (packed 97 110 103 101)
+      | 21 when text_at b after 8 (packed 101 120 99 104) (packed 97 110 103 101) ->
+        text_at b (start + 16) 5 (packed 95 119 101 97) 107
+      | _ -> false
+  )
 
 // How many arguments an operation takes before its order, the first of the two that
 // a comparison takes.
@@ -347,13 +370,19 @@ let low_bytes :=
 // packed words, never with a string literal, which would allocate on every call.
 let text_is :=
   | (b : bytes) (node length first second : u32) : bool -> (
-    let start  := syntax_source_base + node_start b node;
-    let actual := node_end b node - node_start b node;
-    let head   := low_bytes (load_word b start) length;
+    let start := syntax_source_base + node_start b node;
+    match node_end b node - node_start b node = length with
+      | true  -> text_at b start length first second
+      | false -> false
+  )
+
+// The same for the bytes from start on.
+let text_at :=
+  | (b : bytes) (start length first second : u32) : bool -> (
+    let head := low_bytes (load_word b start) length;
     match true with
-      | _ when opposite (actual = length) -> false
-      | _ when opposite (head = first)    -> false
-      | _ when length < 5                 -> true
+      | _ when opposite (head = first) -> false
+      | _ when length < 5              -> true
       | _ -> low_bytes (load_word b (start + 4)) (length - 4) = second
   )
 

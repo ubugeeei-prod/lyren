@@ -29,11 +29,16 @@ order means between threads.
   new one. Only section 9.8 of the design book gives this name.
 - The numeral of `atomic.new 0` takes its type from another use, as in
   `let c : atomic u32 := atomic.new 0` or from a later store. Without one full
-  Lyren keeps an exact integer, which no cell holds, so it is `unsupported type`.
+  Lyren keeps an exact integer, which no cell holds, so it is
+  `unsupported expression`, as any numeral without a width that needs one.
 - A cell has one owner and never copies. An ordinary use of its number, as
   `a + 1`, is unsupported.
 - Every thread shares a top-level value. No chapter says yet that an atomic cell
-  may be one, so that is unsupported `sync`.
+  may be one, so that is unsupported `sync`. The checker does not look into the
+  fields of a record or into a future there, for a `cell` as well.
+- Chapter 22 rejects foreign sharing that nothing has verified. A
+  [C signature](declarations.md) with `ptr (atomic u32)` still checks, and
+  only the generator stops at it.
 
 ## Operations
 
@@ -50,9 +55,7 @@ order means between threads.
   until the operands have run, as in any call.
 - A swap and a fetch give the number that the cell held before. A sum and a
   difference wrap at the width of the cell, and `fetch_min` and `fetch_max`
-  order its numbers by their sign. The evaluator needs the scalar for all but a
-  swap and stops with `unsupported` where neither the cell nor the operand shows
-  it, as after `let c := atomic.new 255` alone.
+  order its numbers by their sign.
 - Every operation has the effect `sync`, whatever its order and also on a local
   cell, so neither a guard nor a pure signature admits one. `state` does not
   stand for it.
