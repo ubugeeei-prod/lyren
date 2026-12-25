@@ -87,8 +87,11 @@ Units inside the [direct Coda fragment](../coda/README.md) compile straight
 from checked terms through `next_coda`, `optimize`, and the host target
 (`x64_linux` to a compact static ELF on Linux, `aarch64_macos` to an arm64
 Mach-O object linked with the active SDK on Apple silicon) without passing
-through S0 or B0; any other unit falls back silently to the
-[S0 generator](../generate/README.md).
+through S0 or B0. The report of such a build ends with `through Coda`. If one of
+these filters refuses the unit with a line such as `unsupported type@12` or
+`limit steps@0`, the [S0 generator](../generate/README.md) compiles it. A filter that
+ends in any other way has an error, and the build stops with
+`The direct compiler failed in next_coda`.
 The program prints what `lyren exec --next` prints and needs nothing of Lyren
 to run:
 
