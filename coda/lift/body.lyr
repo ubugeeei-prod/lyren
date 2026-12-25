@@ -38,7 +38,7 @@ let walk :=
     let _     := out.name b first;
     let _     := functions.results b n |> out.types b;
     let _     := out.say b ",\"blocks\":[";
-    let _     := functions.inputs b n |> enter b;
+    let _     := enter b n;
     let _     := match calls_itself b first stop with
       | false -> 0
       | true  -> functions.inputs b n |> turn b;
@@ -49,14 +49,18 @@ let walk :=
     out.say b "]}"
   )
 
-// The records that count the frame begin the first segment.
+// The records that take the frame begin the first segment.
 let enter :=
-  | (b : bytes) (inputs : u32) : u32 -> (
-    let _ := open b inputs;
-    let _ := fill b inputs;
-    let _ := run b 6;
-    out.amount b "enter" 1
+  | (b : bytes) (n : u32) : u32 -> (
+    let _ := functions.inputs b n |> open b;
+    let _ := functions.inputs b n |> fill b;
+    let _ := pay_move b;
+    functions.frame b n |> out.amount b "enter"
   )
+
+// The number of bytes and the call of the routine.
+let pay_move :=
+  | (b : bytes) : u32 -> runtime.records_of runtime.move + 1 |> run b
 
 // Begin a block and its first segment.
 let open :=
@@ -101,7 +105,7 @@ let run :=
     )
 
 let calls_itself :=
-  | (b : bytes) (first stop : u32) : bool -> finds_jump b (first + 6) stop first
+  | (b : bytes) (first stop : u32) : bool -> finds_jump b (first + 2) stop first
 
 let finds_jump :=
   | (b : bytes) (to stop i : u32) : bool -> match image.code_at b i with
@@ -194,9 +198,10 @@ let go_to :=
 // Do what record i says. Return the record behind it.
 let step :=
   | (b : bytes) (i : u32) (r : image.record) : u32 -> match r with
-    | image.number n -> match image.code_at b (i + 1) with
-      | 3 when n = 0 -> frame_ends b i
-      | _            -> values.literal b n |> values.push b |> one b i
+    | image.number n -> match n with
+      | _ when runtime.moves_frame b (i + 1) -> frame_ends b i n
+      | 1 when image.code_at b (i + 1) = 16  -> bytes_left b i
+      | _ -> values.literal b n |> values.push b |> one b i
     | image.drop     -> values.pop b |> one b i
     | image.copy     -> (
       let v := values.pop b;
@@ -269,20 +274,34 @@ let word_of :=
     | image.equal -> "eq"
     | image.less  -> "lt_u"
 
-// The records in front of a return count the frame down.
+// A function gives back what it took, right in front of its return.
 let frame_ends :=
+  | (b : bytes) (i n : u32) : u32 -> (
+    let taken := cells.load b room.function |> functions.frame b;
+    match image.code_at b (i + 2) with
+      | 15 when n = taken -> (
+        let _ := pay_move b;
+        let _ := out.amount b "leave" n;
+        i + 2
+      )
+      | _                 -> refuse b
+  )
+
+// The two bytes at address 0 say how many bytes are left for frames.
+let bytes_left :=
   | (b : bytes) (i : u32) : u32 ->
-    match runtime.behind i |> runtime.follow b "0DL1NW" with
+    match runtime.behind i |> runtime.follow b "1LbM0LA" with
       | runtime.nowhere  -> refuse b
       | runtime.behind k -> (
-        let _ := run b 6;
-        let _ := out.amount b "leave" 1;
+        let _ := run b (k - i);
+        let _ := out.plain b "room";
+        let _ := values.define b |> values.push b;
         k
       )
 
-// C0 counts the frames at address 0. At address 2 it keeps a byte that it is
-// about to store until it knows the place. No bytes value of a program has
-// these addresses.
+// At address 2 the image keeps a byte that it is about to store until it knows
+// the place. The frames end at 65,536, and no bytes value of a program has an
+// address below that.
 let region := (
   | the_frames
   | the_pending
@@ -292,21 +311,16 @@ let region := (
 let region_of :=
   | (b : bytes) (address : u32) : region -> match values.meaning_of b address with
     | values.constant n -> match n with
-      | 0 -> the_frames
-      | 2 -> the_pending
-      | _ -> the_arena
+      | 2                -> the_pending
+      | _ when n < 65536 -> the_frames
+      | _                -> the_arena
     | values.result     -> the_arena
 
 let load :=
   | (b : bytes) : u32 -> (
     let address := values.pop b;
     match region_of b address with
-      | the_frames  -> (
-        let most := values.literal b runtime.most_frames;
-        let _    := out.plain b "room";
-        let _    := values.define b |> out.pair b "sub" most;
-        values.define b |> values.push b
-      )
+      | the_frames  -> refuse b
       | the_pending -> match cells.load b room.pending with
         | 65535 -> refuse b
         | _     -> cells.load b room.pending |> values.push b
@@ -408,10 +422,7 @@ let call :=
         let _     := out.pair b "add" base index;
         values.define b |> values.push b
       )
-      | runtime.store_word -> (
-        let address := values.pop b;
-        values.pop b |> out.pair b "store32" address
-      )
+      | runtime.move -> refuse b
       | runtime.load_word  -> (
         let _ := values.pop b |> out.single b "load32";
         values.define b |> values.push b
@@ -428,7 +439,7 @@ let call :=
 
 let offset :=
   | (b : bytes) (v : u32) : u32 -> match values.meaning_of b v with
-    | values.constant n -> n
+    | values.constant n -> n - runtime.first_slot
     | values.result     -> refuse b
 
 let enter_call :=

@@ -28,7 +28,7 @@ A line of [refused.txt](refused.txt) changes the image of a program. The last
 part is what the lifter has to say about it:
 
 ```text
-jump_behind | turns | record 326 12 305 | unsupported record 326
+jump_behind | turns | record 289 12 268 | unsupported record 289
 ```
 
 `record` has the place, the operation and the operand of a record, `byte` the
