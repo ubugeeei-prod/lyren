@@ -2,12 +2,13 @@
 // this program with the tools that it has just built. lyre.sh starts it and
 // sends one command per line on descriptor 3:
 //
-//   c FLAT CELLS LEFT COUNT COLORS   the layout
+//   c FLAT CELLS LEFT COUNT COLORS ROWS COLUMNS   the layout
 //   s STRING STATE                   w waits, r runs, d is done, b is broken
 //   p STRING PLACE FORCE             pluck at 1 to 47, in eighths of a dot
 //   t ROW COLUMN INK TEXT            text beside the picture
 //   m COLUMN ROW                     the mouse moved, and strums
 //   h WEIGHT                         a hand lies on the strings from now on
+//   e FRAMES                         turn around once, in so many frames
 //   f                                paint the next frame
 //   q                                paint every string at rest
 //   r                                forget what the terminal shows
@@ -36,12 +37,16 @@ let obey :=
         let _ := still m;
         frame m
       )
-      | 114 -> fill m shown area 0
+      | 114 -> fill m shown (area * 6) 0
       | 120 -> put (m, over, 2)
       | _   -> (
         let _ := next_byte m;
         match command with
           | 99  -> arrange m 0
+          | 101 -> (
+            let _ := put (m, spin_end, field m);
+            put (m, spin, 1)
+          )
           | 104 -> put (m, weight, field m)
           | 109 -> mouse m
           | 112 -> (
@@ -108,15 +113,50 @@ let send :=
 // Work out the next frame and append it to the output.
 let compose :=
   | (m : bytes) : u32 -> (
-    let _ := grow m;
-    let _ := clear m 0;
-    let _ := match get (m, clock) with
-      | 24 -> resound m 13 47 (heat m (count m) 0)
-      | _  -> 0;
+    let _ := match count_broken m (count m) 0 with
+      | 0 -> put (m, faded, 0)
+      | _ -> put (m, faded, least 14 (get (m, faded) + 1));
+    let _ := pass m;
+    let _ := fill m dots (area * 2) 0;
+    let _ := match is_resting m with
+      | true  -> 0
+      | false -> raise m (warmth m (count m) 0);
+    let _ := tie m 0;
+    let _ := dust m 0;
     let _ := rings m 0;
     let _ := draw m 0;
-    // Terminals that know mode 2026 show the frame at once.
-    mode m 2026 104 sink |> paint m 0 0 |> mode m 2026 108
+    let _ := weave m 0 0;
+    // Terminals that know mode 2026 show the frame at once. Without a color at its end,
+    // no line below can take the ground of the lyre.
+    mode m 2026 104 sink |> paint m 0 0 |> ink m 0 0 |> mode m 2026 108
+  )
+
+// The lyre sways slowly, so every second frame keeps its samples then.
+let is_resting :=
+  | (m : bytes) : bool -> match get (m, clock) with
+    | 48 -> get (m, spin) + load m beats % 2 = 1
+    | _  -> false
+
+let count_broken :=
+  | (m : bytes) (string total : u32) : u32 -> match string with
+    | 0 -> total
+    | _ -> match get (m, states + string - 1) with
+      | 98 -> count_broken m (string - 1) (total + 1)
+      | _  -> count_broken m (string - 1) total
+
+// One frame of time for the way in, the sway and the last turn. With a broken string
+// the lyre stops where it is.
+let pass :=
+  | (m : bytes) : u32 -> (
+    let _ := match get (m, spin) with
+      | 0 -> 0
+      | _ -> put (m, spin, least (get (m, spin) + 1) (get (m, spin_end) + 1));
+    let beat := match get (m, faded) with
+      | 0 -> 1
+      | _ -> 0;
+    match get (m, clock) with
+      | 48 -> store m beats ((load m beats + beat) % 1024)
+      | _  -> put (m, clock, get (m, clock) + 1)
   )
 
 let mode :=
@@ -138,31 +178,39 @@ let digits :=
 // before cell from. The result is the end of the output.
 let paint :=
   | (m : bytes) (i from at : u32) : u32 -> match i with
-    | 1120 -> (
+    | _ when i = rows m * wide -> (
       let next := emit m 13 at;
       match from / wide with
         | 0 -> next
         | _ -> escape m (from / wide) 65 next
     )
-    | _    -> (
-      let braille := get (m, dots   + i);
-      let letter  := get (m, glyphs + i);
-      let code    := match braille with
-        | 0 -> letter + get (m, inks + i) * 256
-        | _ -> braille + get (m, tints + i) * 256;
-      match code - get (m, shown + i) - get (m, hues + i) * 256 with
-        | 0 -> paint m (i + 1) from at
-        | _ -> (
-          let _    := put (m, shown + i, code % 256);
-          let _    := put (m, hues + i, code / 256);
-          let next := reach m from i at |> ink m (code / 256);
-          let last := cast m braille letter next;
-          // A cell in the last column leaves the cursor in that column.
-          match i % wide with
-            | 79 -> paint m (i + 1) (i - 79) (emit m 13 last)
-            | _  -> paint m (i + 1) (i + 1) last
-        )
-    )
+    | _ when i % wide = margin m + columns m -> paint m ((i / wide + 1) * wide) from at
+    | _ -> match same_cell m (i * 6) with
+      | true  -> paint m (i + 1) from at
+      | false -> (
+        let place  := woven + i * 6;
+        let _      := keep_cell m (i * 6);
+        let fore   := load m (place + 2);
+        let ground := load m (place + 4);
+        let next   := reach m from i at |> ink m fore ground;
+        let last   := cast m (get (m, place)) (get (m, place + 1)) next;
+        paint m (i + 1) (i + 1) last
+      )
+
+let same_cell :=
+  | (m : bytes) (at : u32) : bool -> (
+    let what   := far (load m (woven + at)) (load m (shown + at));
+    let fore   := far (load m (woven + at + 2)) (load m (shown + at + 2));
+    let ground := far (load m (woven + at + 4)) (load m (shown + at + 4));
+    what + fore + ground = 0
+  )
+
+let keep_cell :=
+  | (m : bytes) (at : u32) : u32 -> (
+    let _ := store m (shown + at) (load m (woven + at));
+    let _ := store m (shown + at + 2) (load m (woven + at + 2));
+    store m (shown + at + 4) (load m (woven + at + 4))
+  )
 
 // A control sequence is ESC [ and numbers before a final letter.
 let escape :=
@@ -181,71 +229,119 @@ let reach :=
       escape m (to % wide + 1) 71 next
     )
 
+// Change the colors of what follows. Those of the text are not colors but styles, so
+// they need a new start.
 let ink :=
-  | (m : bytes) (hue at : u32) : u32 -> match hue - get (m, pen) with
-    | 0 -> at
-    | _ -> (
-      let next := match least hue (get (m, pen)) / 16 * get (m, layout + 4) with
-        | 0 -> escape m 0 109 at
-        | _ -> at;
-      let _ := put (m, pen, hue);
-      match hue with
-        | 0 -> next
-        | 1 -> escape m 2  109 next
-        | 2 -> escape m 1  109 next
-        | 3 -> escape m 31 109 next
-        | _ -> match get (m, layout + 4) with
-          | 0 -> next
-          | 1 -> plain m hue next
-          | _ -> rich m hue next
-    )
-
-let plain :=
-  | (m : bytes) (hue at : u32) : u32 -> match true with
-    | _ when hue < 32 -> index m 94  at
-    | _ when hue < 37 -> index m 136 at
-    | _ when hue < 42 -> index m 172 at
-    | _ when hue < 48 -> index m 208 at
-    | _               -> index m 160 at
-
-let index :=
-  | (m : bytes) (n at : u32) : u32 ->
-    escape m 38 59 at |> digits m 5 |> emit m 59 |> digits m n |> emit m 109
-
-// The palette for 2^24 colors and the one for 256.
-let rich :=
-  | (m : bytes) (hue at : u32) : u32 -> (
-    let n := hue % 16;
-    match hue / 16 with
-      | 1 -> mix m (100 + n * 10) (72 + n * 7) (46 + n * 3) at
-      | 2 -> mix m (140 + n * 7) (100 + n * 4) (45 - n * 2) at
-      | _ -> mix m 205 60 45 at
+  | (m : bytes) (fore ground at : u32) : u32 -> (
+    let old   := load m pen;
+    let under := load m (pen + 2);
+    let _     := store m pen fore;
+    let _     := store m (pen + 2) ground;
+    match true with
+      | _ when far old fore + far under ground = 0 -> at
+      | _ when get (m, layout + 4) = 0 -> dress m (least fore 3 * plain fore) at
+      | _ -> (
+        let styled := least old fore;
+        match styled with
+          | _ when styled < 4 -> (
+            let next := escape m 0 109 at |> paint_with m 38 fore;
+            match ground with
+              | 0 -> next
+              | _ -> paint_with m 48 ground next
+          )
+          | _ -> (
+            let next := match old - fore with
+              | 0 -> at
+              | _ -> paint_with m 38 fore at;
+            match under - ground with
+              | 0 -> next
+              | _ -> paint_with m 48 ground next
+          )
+      )
   )
 
-let mix :=
-  | (m : bytes) (red green blue at : u32) : u32 ->
-    escape m 38 59 at
-      |> digits m 2
-      |> emit m 59
-      |> digits m red
-      |> emit m 59
-      |> digits m green
-      |> emit m 59
-      |> digits m blue
-      |> emit m 109
+let plain :=
+  | (color_ : u32) : u32 -> match color_ with
+    | _ when color_ < 4 -> 1
+    | _                 -> 0
 
-let cast :=
-  | (m : bytes) (braille letter at : u32) : u32 -> match braille with
-    | 0 -> emit m letter at
+let dress :=
+  | (m : bytes) (style at : u32) : u32 -> match style with
+    | 0 -> escape m 0 109 at
+    | 1 -> escape m 0 109 at |> escape m 2  109
+    | 2 -> escape m 0 109 at |> escape m 1  109
+    | _ -> escape m 0 109 at |> escape m 31 109
+
+// Take a color for the letters, 38, or the ground, 48.
+let paint_with :=
+  | (m : bytes) (layer n at : u32) : u32 -> match n with
+    | 0 -> match layer with
+      | 38 -> at
+      | _  -> escape m 49 109 at
+    | 1 -> escape m 2  109 at
+    | 2 -> escape m 1  109 at
+    | 3 -> escape m 31 109 at
     | _ -> (
-      let next := emit m 226 at |> emit m (160 + braille / 64);
-      emit m (128 + braille % 64) next
+      let place := colors + n * 3;
+      let red   := get (m, place);
+      let green := get (m, place + 1);
+      let blue  := get (m, place + 2);
+      let next  := escape m layer 59 at;
+      match get (m, layout + 4) with
+        | 1 -> (
+          let light := (n - first_tone) % 32;
+          let near  := match true with
+            | _ when n < first_tint -> (
+              let hue := ((n - first_tone) / 32 + 4) / 8;
+              get (m, signs + 32 + hue * 4 + light / 8)
+            )
+            | _ when n < first_ash -> 16 + sixth red * 36 + sixth green * 6 + sixth blue
+            | _                    -> 234 + (n - first_ash) * 2 / 3;
+          digits m 5 next |> emit m 59 |> digits m near |> emit m 109
+        )
+        | _ ->
+          digits m 2 next
+            |> emit m 59
+            |> digits m red
+            |> emit m 59
+            |> digits m green
+            |> emit m 59
+            |> digits m blue
+            |> emit m 109
     )
 
+// The nearest of the six steps that 256 colors have for a part.
+let sixth :=
+  | (part : u32) : u32 -> match part with
+    | _ when part < 48  -> 0
+    | _ when part < 115 -> 1
+    | _                 -> (part - 35) / 40
+
+let cast :=
+  | (m : bytes) (sort what at : u32) : u32 -> match sort with
+    | 0 -> emit m what at
+    | 1 -> (
+      let next := emit m 226 at |> emit m (160 + what / 64);
+      emit m (128 + what % 64) next
+    )
+    | _ -> match what with
+      | 0 -> emit m 32 at
+      | _ -> emit m 226 at |> emit m 150 |> emit m (get (m, signs + 16 + what))
+
+// The picture at rest: every string is still, and the lyre has come in and has done its
+// turn.
 let still :=
   | (m : bytes) : u32 -> (
     let _ := fill m louds   24 0;
     let _ := fill m ripples 24 0;
+    let _ := put (m, clock, 48);
+    let _ := put (m, faded, 14);
+    let _ := match get (m, spin) with
+      | 0 -> 0
+      | _ -> (
+        let _ := put (m, spin, 0);
+        store m beats 1022
+      );
     rest m 0
   )
 
@@ -267,7 +363,8 @@ let rest :=
 
 let arrange :=
   | (m : bytes) (i : u32) : u32 -> match i with
-    | 5 -> 0
+    // The next frame reads the samples of the new layout.
+    | 7 -> store m beats (load m beats / 2 * 2 + 1)
     | _ -> (
       let _ := put (m, layout + i, field m);
       arrange m (i + 1)
@@ -289,22 +386,27 @@ let mouse :=
   | (m : bytes) : u32 -> (
     let column := field m |> least 255;
     let row    := field m;
-    match row with
-      | _ when row - 2 < 9 -> strum m (get (m, hand)) column row 0
-      | _                  -> put (m, hand, column)
+    let (_, top, _, foot) := rope m 0;
+    match true with
+      | _ when row * 128 + 64 < top  -> put (m, hand, column)
+      | _ when foot < row * 128 + 64 -> put (m, hand, column)
+      | _                            -> strum m (get (m, hand)) column (row * 4 + 2) 0
   )
 
 // Pluck the strings between two places of the mouse. A fast one is louder.
 let strum :=
-  | (m : bytes) (from to row string : u32) : u32 -> match count m - string with
+  | (m : bytes) (from to y string : u32) : u32 -> match count m - string with
     | 0 -> put (m, hand, to)
     | _ -> (
-      let past := post m string / 2 - least from to;
+      let past := post m string y / 2 - least from to;
       let _    := match past with
-        | _ when past < far from to ->
-          pluck m string (row * 5 - 8) (16 + far from to * 6 |> least 40)
+        | _ when past < far from to -> (
+          let (_, top, _, foot) := rope m string;
+          let peg := above (y * 32) top * 48 / (foot - top) |> most 1 |> least 47;
+          pluck m string peg (16 + far from to * 6 |> least 40)
+        )
         | _                         -> 0;
-      strum m from to row (string + 1)
+      strum m from to y (string + 1)
     )
 
 // The rest of a line, one letter for each cell.
@@ -328,15 +430,26 @@ let farewell :=
       |> mode m 1006 108
       |> mode m 2026 108
       |> mode m 25 104
-      |> escape m 13 66
+      |> escape m (rows m - 1) 66
       |> emit m 13
       |> emit m 10
 
 let fresh :=
   | (_ : u32) : bytes -> (
     let m := alloc extent;
+    let _ := write_signs m ".-,:~;+=x*o%&#@8" 0 signs;
+    let _ := write_signs m
+      "\x00\x98\x9d\x80\x96\x8c\x9e\x9b\x97\x9a\x90\x9c\x84\x99\x9f\x88" 0 (signs + 16);
+    let _ := write_signs m
+      "\x5e\x88\xb3\xde\x82\xad\xd1\xdf\x59\x84" 0 (signs + 32);
+    let _ := write_signs m
+      "\xcc\xda\x36\x61\x8d\xb7\x3c\x3d\x69\xbd" 0 (signs + 42);
+    let _ := tune_sines m 0;
+    let _ := polish m 0;
+    let _ := blend m first_tone;
+    let _ := build m;
     let _ := still m;
+    let _ := put (m, clock, 0);
     let _ := fill m glyphs area 32;
-    let _ := fill m shown  area 32;
     m
   )

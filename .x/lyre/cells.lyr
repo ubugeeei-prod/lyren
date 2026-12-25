@@ -1,0 +1,184 @@
+// Turn the samples, the strings, the rings and the text into cells. A cell has a sort,
+// a byte that says what it shows and two colors. A full cell of the lyre shows a letter
+// that is as dense as its light, on a ground of its color. At the edge it shows the
+// quarters that the lyre covers.
+
+let letter_sort  := 0
+
+let braille_sort := 1
+
+let quarter_sort := 2
+
+let weave :=
+  | (m : bytes) (row column : u32) : u32 -> match column with
+    | _ when row = rows m -> 0
+    | _ when column = margin m + columns m -> weave m (row + 1) 0
+    | _ -> (
+      let at    := row * wide + column;
+      let place := woven + at * 6;
+      let solid := match column < margin m with
+        | true  -> false
+        | false -> weave_solid m place row (column - margin m);
+      let dot  := get (m, dots  + at);
+      let tint := get (m, tints + at);
+      let _    := match true with
+        | _ when dot = 0   -> match solid with
+          | true  -> 0
+          | false ->
+            show_cell m place letter_sort (get (m, glyphs + at)) (get (m, inks + at)) 0
+        | _ when 23 < tint -> over_ground m place solid dot (first_tint + tint)
+        | _ when solid     -> 0
+        | _                -> show_cell m place braille_sort dot (first_tint + tint) 0;
+      weave m row (column + 1)
+    )
+
+// Read the samples of a cell. Tell whether the lyre is there.
+let weave_solid :=
+  | (m : bytes) (place row column : u32) : bool -> (
+    let from := lights + row * 448 + column * 2;
+    let (a, i) := gather m from 0 0 0;
+    let (b, j) := gather m (from + 1) 0 0 0;
+    let (c, k) := gather m (from + 224) 0 0 0;
+    let (d, l) := gather m (from + 225) 0 0 0;
+    let many := a + b + c + d;
+    let hue  := (column * 2240 / columns m + row * 1120 / rows m) / 100;
+    let base := match row < get (m, faded) * 2 with
+      | false -> first_tone + least 31 hue * 32
+      | true  -> first_ash;
+    match many with
+      | _ when many < 1 -> false
+      | _ -> (
+        let light := (i + j + k + l) / many;
+        let _     := match many with
+          | _ when 6 < many -> (
+            let fore   := base + tone_of (light * 5 / 4 + 17);
+            let ground := base + tone_of (light * 2 / 3);
+            show_cell m place letter_sort (density m light) fore ground
+          )
+          | _ -> (
+            let shape := quarter a 1 + quarter b 2 + quarter c 4 + quarter d 8;
+            show_cell m place quarter_sort shape (base + tone_of light) 0
+          );
+        true
+      )
+  )
+
+// How many samples of a quarter are lit, and their light together.
+let gather :=
+  | (m : bytes) (from i many light : u32) : (u32, u32) -> match i with
+    | 2 -> (many, light)
+    | _ -> (
+      let at   := from + i * 112;
+      let here := get (m, at);
+      match here with
+        | 0 -> gather m from (i + 1) many light
+        | _ -> gather m from (i + 1) (many + 1) (light + here)
+    )
+
+let tone_of :=
+  | (light : u32) : u32 -> least 31 (light / 8)
+
+let show_cell :=
+  | (m : bytes) (place sort what fore ground : u32) : u32 -> (
+    let _ := put (m, place, sort);
+    let _ := put (m, place + 1, what);
+    let _ := store m (place + 2) fore;
+    store m (place + 4) ground
+  )
+
+let density :=
+  | (m : bytes) (light : u32) : u32 -> get (m, signs + least 15 (light * 16 / 173))
+
+let quarter :=
+  | (many bit : u32) : u32 -> match many with
+    | 0 -> 0
+    | _ -> bit
+
+// A string keeps the ground of the lyre behind it.
+let over_ground :=
+  | (m : bytes) (place : u32) (solid : bool) (dot fore : u32) : u32 -> (
+    let ground := match solid with
+      | true  -> load m (place + 4)
+      | false -> 0;
+    show_cell m place braille_sort dot fore ground
+  )
+
+// Every use of a text takes new memory, so the letters move into the region once.
+let write_signs :=
+  | (m table : bytes) (i to : u32) : u32 -> match i with
+    | _ when i = size table -> 0
+    | _ -> (
+      let _ := put (m, to + i, get (table, i));
+      write_signs m table (i + 1) to
+    )
+
+// The colors by number. 0 is that of the terminal, 1 to 3 are for text. A tone has one
+// of 32 hues across the picture and one of 32 lights. A tint is for rings and strings.
+let first_tone := 16
+
+let first_tint := 1040
+
+// The tones of a lyre with a broken string.
+let first_ash := 1089
+
+let blend :=
+  | (m : bytes) (color : u32) : u32 -> match color with
+    | 1121 -> 0
+    | _    -> (
+      let (red, green, blue) := match true with
+        | _ when color < first_tint -> (
+          let n := color - first_tone;
+          tone_color (hue_between (n / 32)) (n % 32)
+        )
+        | _ when color < first_ash  -> tint_color (color - first_tint)
+        | _                         -> tone_color (112, 112, 128) (color - first_ash);
+      let at := colors + color * 3;
+      let _  := put (m, at, red);
+      let _  := put (m, at + 1, green);
+      let _  := put (m, at + 2, blue);
+      blend m (color + 1)
+    )
+
+let tone_color :=
+  | ((red, green, blue) : (u32, u32, u32)) (light : u32) : (u32, u32, u32) -> (
+    let k     := (light * 8 + 4) * 256 / 170;
+    let dim   := 74 + 214 * least 256 k / 256;
+    let white := least 256 (above k 205 * 256 / 115);
+    (lighten red dim white 255, lighten green dim white 251, lighten blue dim white 238)
+  )
+
+let lighten :=
+  | (part dim white top : u32) : u32 ->
+    least 255 (part * dim / 256 * (256 - white) / 256 + top * white / 256)
+
+let hue_between :=
+  | (hue : u32) : (u32, u32, u32) -> (
+    let (red, green, blue)    := hue_stop (hue / 8);
+    let (red_, green_, blue_) := hue_stop (hue / 8 + 1);
+    let part := hue % 8;
+    (mix red red_ part, mix green green_ part, mix blue blue_ part)
+  )
+
+let hue_stop :=
+  | (i : u32) : (u32, u32, u32) -> match i with
+    | 0 -> (255, 205, 110)
+    | 1 -> (255, 158, 92)
+    | 2 -> (246, 104, 142)
+    | 3 -> (190, 110, 250)
+    | _ -> (122, 140, 255)
+
+let mix :=
+  | (a b part : u32) : u32 -> (a * (8 - part) + b * part) / 8
+
+let tint_color :=
+  | (tint : u32) : (u32, u32, u32) -> match true with
+    | _ when tint < 24 -> (
+      let n := above tint 16;
+      (92 + n * 14, 84 + n * 14, 150 + n * 15)
+    )
+    | _ when tint < 32 -> (138, 128, 150)
+    | _ when tint < 48 -> (
+      let n := tint - 32;
+      (220 + n * 35 / 15, 168 + n * 79 / 15, 92 + n * 130 / 15)
+    )
+    | _                -> (255, 72, 64)

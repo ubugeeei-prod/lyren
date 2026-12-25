@@ -74,10 +74,13 @@ runs, a solid one is done and a broken one has failed. Each finished tool or tes
 plucks the strings, so a string that hangs falls quiet.
 
 On Apple silicon the first boot compiles a small painter as soon as the new tools can,
-and the strings turn into a lyre. With Bash 5 you can play it during the boot: the
-mouse strums the strings, and the number keys pluck them. A click or the wheel leaves
-the mouse to the terminal until the next number. Text that you type goes to the next
-prompt.
+and the strings fly into a lyre that stands in space. It sways while the work runs,
+turns around once after a success, and loses its color after a failure. A larger window
+gets a larger lyre, and a terminal that sets `COLORTERM=truecolor` the full colors.
+
+With Bash 5 you can play it during the boot: the mouse strums the strings, and the
+number keys pluck them. A click or the wheel leaves the mouse to the terminal until the
+next number. Text that you type goes to the next prompt.
 
 `LYREN_MOTION=reduced` keeps the strings plain and still. The launcher prints plain
 lines in CI, with `NO_COLOR=1` or `TERM=dumb`, and if its output goes to a file.

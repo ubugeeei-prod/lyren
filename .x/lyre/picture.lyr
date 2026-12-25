@@ -1,5 +1,25 @@
-// The picture: dots in braille cells, the lyre, its strings and the rings.
-// Braille has two columns and four rows of dots in a cell.
+// The strings and the rings, as dots in braille cells. Braille has two columns and four
+// rows of dots in a cell. Places on the screen count 32nds of a dot.
+
+// The ends of the strings on the yoke and on the bridge, for the camera of this frame.
+let tie :=
+  | (m : bytes) (string : u32) : u32 -> match count m - string with
+    | 0 -> 0
+    | _ -> (
+      let x  := string * 2000 / most 1 (count m - 1) - 1000;
+      let at := ropes + string * 12;
+      let _  := tie_end m at (2000 + floor (x * 9) 25) 2790 2205;
+      let _  := tie_end m (at + 6) (2000 + floor x 4) 1200 2245;
+      tie m (string + 1)
+    )
+
+let tie_end :=
+  | (m : bytes) (at x y z : u32) : u32 -> (
+    let (cx, cy, near, _) := project m x y z;
+    let _ := store m at ((cx - 4096) * 2 + margin m * 64);
+    let _ := store m (at + 2) ((cy - 4096) * 2);
+    store m (at + 4) near
+  )
 
 let draw :=
   | (m : bytes) (string : u32) : u32 -> match count m - string with
@@ -7,77 +27,95 @@ let draw :=
     | _ -> (
       let state := get (m, states + string);
       let _     := move m string;
-      let x     := post m string;
-      let _     := match get (m, clock) with
-        | 24 -> plot m 36 x 6 + plot m 36 (x + 1) 7 + upright m string state 10
-        | _  -> trace m string state 0;
+      let _     := match get (m, clock) < 24 with
+        | true  -> trace m string state 0
+        | false -> (
+          let (_, top, _, foot) := rope m string;
+          upright m string state (top / 32) (foot / 32)
+        );
       draw m (string + 1)
     )
 
-// The place of a string in the lyre, in dots.
-let post :=
-  | (m : bytes) (string : u32) : u32 -> (
-    let gap := least 9 (42 / count m);
-    get (m, layout + 2) * 2 + 34 - gap * (count m - 1) / 2 + gap * string
+// Draw a string of the lyre, from the yoke down to the bridge.
+let upright :=
+  | (m : bytes) (string state y end : u32) : u32 -> match y < end with
+    | false -> 0
+    | true  -> (
+      let (x, top, x_end, foot) := rope m string;
+      let long := foot - top;
+      let part := least long (above (y * 32 + 16) top);
+      let i    := part * 48 / long;
+      let time := phase m string;
+      let now  := sway m string time i;
+      let was  := sway m string (time + 96 - pace string) i;
+      let base := (x * (long - part) + x_end * part) / long * 32 + 65536 - middle;
+      let here := (base + now) / 1024 - 64;
+      let from := (base + was) / 1024 - 64;
+      let hue  := glow m string now;
+      let _    := match behind m string part long here y with
+        | true  -> 0
+        | false -> (
+          let _ := sweep m (most 32 (hue - 5)) y (least here from) (most here from);
+          mark m state hue here y (part * 28 / long)
+        );
+      upright m string state (y + 1) end
+    )
+
+// One dot of a string. A waiting one shows every third.
+let mark :=
+  | (m : bytes) (state hue x y part : u32) : u32 -> match state with
+    | 119 when 0 < y % 3 -> 0
+    | 119                -> plot m 28 x y
+    | 98                 -> snap m x y part
+    | _                  -> plot m hue x y
+
+// Whether the lyre hides this dot of a string.
+let behind :=
+  | (m : bytes) (string part long x y : u32) : bool -> (
+    let at   := ropes + string * 12;
+    let near := (load m (at + 4) * (long - part) + load m (at + 10) * part) / long;
+    let i    := y * 112 + x - margin m * 2;
+    match true with
+      | _ when columns m * 2 - 1 < x - margin m * 2 -> true
+      | _ when get (m, lights + i) = 0              -> false
+      | _ -> near + 60 < load m (depths + i * 2)
   )
+
+// Colors. 16 is for a ring, 28 for a string that waits, and 32 to 47 are brass, which
+// glows with the energy of a string. A broken string is 48.
+let glow :=
+  | (m : bytes) (string y : u32) : u32 ->
+    36 + least 11 (loud m string / 260 + far y middle / 420)
 
 // A cell has the color of its brightest dot.
 let plot :=
   | (m : bytes) (hue x y : u32) : u32 -> match true with
-    | _ when 55 < y  -> 0
-    | _ when 159 < x -> 0
+    | _ when rows m * 4 - 1 < y                 -> 0
+    | _ when (margin m + columns m) * 2 - 1 < x -> 0
     | _ -> (
       let at := tints + cell x y;
       let _  := put (m, at, most hue (get (m, at)));
-      light m dots x y
+      dab m dots x y
     )
 
 let cell :=
   | (x y : u32) : u32 -> y / 4 * wide + x / 2
 
-let light :=
+let dab :=
   | (m : bytes) (layer x y : u32) : u32 -> (
     let at  := layer + cell x y;
-    let dot := bit x y;
+    let dot := dot_at x y;
     match get (m, at) / dot % 2 with
       | 0 -> put (m, at, get (m, at) + dot)
       | _ -> 0
   )
 
-let bit :=
+let dot_at :=
   | (x y : u32) : u32 -> match y % 4 with
     | 0 -> 1 + x % 2 * 7
     | 1 -> 2 + x % 2 * 14
     | 2 -> 4 + x % 2 * 28
     | _ -> 64 + x % 2 * 64
-
-// Draw a string of the lyre, from the yoke down to the bridge.
-let upright :=
-  | (m : bytes) (string state y : u32) : u32 -> match y with
-    | 46 -> 0
-    | _  -> (
-      let x    := (y - 10) * 4 / 3;
-      let time := phase m string;
-      let now  := sway m string time x;
-      let was  := sway m string (time + 96 - pace string) x;
-      let base := post m string;
-      let here := (base * 1024 + now + 512 - middle) / 1024;
-      let from := (base * 1024 + was + 512 - middle) / 1024;
-      let hue  := glow m string now;
-      let _    := sweep m (most 32 (hue - 5)) y (least here from) (most here from);
-      let _    := match state with
-        | 119 when y % 3 < 2 -> 0
-        | 100                -> plot m hue (here + 1) y + plot m hue here y
-        | 98                 -> snap m here y
-        | _                  -> plot m hue here y;
-      upright m string state (y + 1)
-    )
-
-// Colors. The first five are for text and 16 to 23 are wood. Brass is 32 to
-// 47 and glows with the energy of a string. A broken string is 48.
-let glow :=
-  | (m : bytes) (string y : u32) : u32 ->
-    32 + least 15 (loud m string / 260 + far y middle / 420)
 
 // Light the dots that a string has passed since the last frame.
 let sweep :=
@@ -88,128 +126,75 @@ let sweep :=
       sweep m hue y (x + 1) end
     )
 
-// The ends of a broken string curl away from each other.
+// The ends of a broken string curl away from each other. i goes from 0 to 28.
 let snap :=
-  | (m : bytes) (x y : u32) : u32 -> match true with
-    | _ when y < 20 -> plot m 48 x y
-    | _ when y < 27 -> plot m 48 (x + (y - 20) * (y - 20) / 8) y
-    | _ when y < 31 -> 0
-    | _ when y < 38 -> plot m 48 (x - (37 - y) * (37 - y) / 8) y
+  | (m : bytes) (x y i : u32) : u32 -> match true with
+    | _ when i < 9  -> plot m 48 x y
+    | _ when i < 13 -> plot m 48 (x + (i - 8) * (i - 8) / 5) y
+    | _ when i < 16 -> 0
+    | _ when i < 20 -> plot m 48 (x - (20 - i) * (20 - i) / 5) y
     | _             -> plot m 48 x y
 
 // Draw a string on its way from the flat line to the lyre. A waiting one is
-// a row of dots and a finished one is twice as wide.
+// a row of dots.
 let trace :=
   | (m : bytes) (string state x : u32) : u32 -> match x with
     | 97 -> 0
     | _  -> (
-      let t     := turned m;
+      let t := turned m;
+      let (from, top, to, foot) := rope m string;
       let head  := get (m, layout) * 2;
-      let foot  := head + get (m, layout + 1) * 2;
       let row   := string * 4 + 2;
-      let start := between m head (post m string);
-      let end   := between m foot (post m string);
-      let high  := between m row 10;
-      let low   := between m row 46;
+      let start := between m head (from / 32);
+      let end   := between m (head + get (m, layout + 1) * 2) (to / 32);
+      let high  := between m row (top  / 32);
+      let low   := between m row (foot / 32);
       let y     := sway m string (phase m string) (x / 2);
       let h     := (start * (96 - x) + end * x) / 96 + y / 4 * t / 256 - t * 32;
       let bow   := y / 4 * (256 - t) / 256 - (256 - t) * 32;
       let v     := (high * (96 - x) + low * x) / 96 + bow;
-      let col   := (h + 128) / 256;
-      let line  := (v + 128) / 256;
       let hue   := glow m string y;
       let _     := match state with
-        | 119 when x % 6 < 4 -> 0
-        | 100 -> (
-          let _ := plot m hue col line;
-          match t with
-            | _ when t < 128 -> plot m hue col (line + 1)
-            | _              -> plot m hue (col + 1) line
-        )
-        | _   -> plot m hue col line;
+        | 119 -> match x % 6 < 4 with
+          | true  -> 0
+          | false -> plot m 28 ((h + 128) / 256) ((v + 128) / 256)
+        | _   -> plot m hue ((h + 128) / 256) ((v + 128) / 256);
       trace m string state (x + 1)
     )
 
 let between :=
   | (m : bytes) (a b : u32) : u32 -> a * (256 - turned m) + b * turned m
 
-let grow :=
-  | (m : bytes) : u32 -> (
-    let t := get (m, clock);
-    match t with
-      | 24 -> 0
-      | _  -> (
-        let _ := carve m (t * 2);
-        let _ := carve m (t * 2 + 1);
-        let _ := carve m (t * 2 + 2);
-        put (m, clock, t + 1)
-      )
-  )
-
-let carve :=
-  | (m : bytes) (t : u32) : u32 -> (
-    let _ := stamp m (curve 12 2  2  t) (curve 45 40 29 t) 4 1;
-    let _ := stamp m (curve 2  2  7  t) (curve 29 21 15 t) 4 1;
-    let _ := stamp m (curve 7  12 7  t) (curve 15 9  3  t) 3 1;
-    let _ := stamp m (curve 7  3  0  t) (curve 3  0  3  t) 2 1;
-    let _ := stamp m (curve 10 11 33 t) (curve 43 55 53 t) 1 1;
-    let _ := stamp m (curve 13 22 33 t) (curve 44 43 43 t) 1 0;
-    let _ := stamp m (curve 20 26 33 t) (curve 46 46 46 t) 1 0;
-    stamp m (curve 3 18 33 t) (curve 8 8 8 t) 1 1
-  )
-
-let stamp :=
-  | (m : bytes) (x y breadth depth : u32) : u32 -> match breadth with
-    | 0 -> 0
-    | _ -> (
-      let edge := get (m, layout + 2) * 2;
-      let near := edge + x + breadth - 1;
-      let away := edge + 68 - x - breadth;
-      let _    := light m wood near y;
-      let _    := light m wood away y;
-      let _    := light m wood near (y + depth);
-      let _    := light m wood away (y + depth);
-      stamp m x y (breadth - 1) depth
-    )
-
-// The wood is seven curves with their mirror images. They grow while the
-// strings turn, two points in each frame.
-let curve :=
-  | (a b c t : u32) : u32 -> (
-    let s := 48 - t;
-    (a * s * s + 2 * b * s * t + c * t * t + 1152) / 2304
-  )
-
-// Begin a frame with the wood alone.
-let clear :=
-  | (m : bytes) (at : u32) : u32 -> match at with
-    | 1120 -> 0
-    | _    -> (
-      let grain := put (m, dots + at, get (m, wood + at));
-      let _     := put (m, tints + at, least grain 1 * 17);
-      clear m (at + 1)
-    )
-
-// The box resounds. The louder the strings, the more of its shell shines.
-let resound :=
-  | (m : bytes) (x y shine : u32) : u32 -> match y with
-    | 53 -> 0
-    | _  -> (
-      let near := get (m, layout + 2) * 2 + x;
-      let away := get (m, layout + 2) * 2 + 67 - x;
-      let _    := match shine with
-        | _ when (x * 5 + y * 3) % 16 < shine ->
-          plot m (16 + shine / 2) near y + plot m (16 + shine / 2) away y
-        | _                                   -> 0;
-      match x with
-        | 33 -> resound m (y * 2 - 80) (y + 1) shine
-        | _  -> resound m (x + 1) y shine
-    )
-
-let heat :=
+// The louder the strings, the brighter the board under them.
+let warmth :=
   | (m : bytes) (string total : u32) : u32 -> match string with
-    | 0 -> total / 700 |> least 14
-    | _ -> heat m (string - 1) (total + loud m (string - 1))
+    | 0 -> total / 260 |> least 40
+    | _ -> warmth m (string - 1) (total + loud m (string - 1))
+
+// Dust floats around the lyre and turns with it, so it passes in front and behind. The
+// nearer, the brighter.
+let dust :=
+  | (m : bytes) (i : u32) : u32 -> match i with
+    | 48 -> 0
+    | _  -> (
+      let angle  := i * 633 + 90;
+      let radius := 1050 + i * 389 % 1100;
+      let x      := 2000 + floor (sine m angle * radius) 4096;
+      let z      := 2000 + floor (sine m (angle + 256) * radius) 4096;
+      let (cx, cy, near, _) := project m x (900 + i * 1171 % 2500) z;
+      let column := cx / 16 - 256;
+      let row    := cy / 16 - 256;
+      let _      := match true with
+        | _ when columns m * 2 - 1 < column -> 0
+        | _ when rows m * 4 - 1 < row       -> 0
+        | _ when near < load m (depths + (row * 112 + column) * 2)
+          * least 1 (get (m, lights + row * 112 + column)) -> 0
+        | _ -> (
+          let hue := 16 + least 7 (above near 3000 / 1600);
+          spark m hue (margin m * 2 + column) row
+        );
+      dust m (i + 1)
+    )
 
 // A ring grows by three dots in each frame and gets thinner.
 let rings :=
@@ -220,49 +205,53 @@ let rings :=
       let age := get (m, at + 2);
       let _   := match age with
         | 0  -> 0
-        | 16 -> put (m, at + 2, 0)
+        | 24 -> put (m, at + 2, 0)
         | _  -> (
           let r := age * 3;
           let _ := put (m, at + 2, age + 1);
-          ring m (get (m, at)) (get (m, at + 1)) 0 r r (1 + age / 4)
+          circle m (get (m, at)) (get (m, at + 1)) 0 r r (1 + age / 4)
         );
       rings m (i + 1)
     )
 
 // Walk an eighth of the circle and mirror it.
-let ring :=
+let circle :=
   | (m : bytes) (x y i j r step : u32) : u32 -> match true with
     | _ when j < i -> 0
-    | _ when r * r + r < i * i + j * j -> ring m x y i (j - 1) r step
+    | _ when r * r + r < i * i + j * j -> circle m x y i (j - 1) r step
     | _ -> (
-      let _ := spark m (x + i) (y + j);
-      let _ := spark m (x + i) (y - j);
-      let _ := spark m (x - i) (y + j);
-      let _ := spark m (x - i) (y - j);
-      let _ := spark m (x + j) (y + i);
-      let _ := spark m (x + j) (y - i);
-      let _ := spark m (x - j) (y + i);
-      let _ := spark m (x - j) (y - i);
-      ring m x y (i + step) j r step
+      let _ := spark m 16 (x + i) (y + j);
+      let _ := spark m 16 (x + i) (y - j);
+      let _ := spark m 16 (x - i) (y + j);
+      let _ := spark m 16 (x - i) (y - j);
+      let _ := spark m 16 (x + j) (y + i);
+      let _ := spark m 16 (x + j) (y - i);
+      let _ := spark m 16 (x - j) (y + i);
+      let _ := spark m 16 (x - j) (y - i);
+      circle m x y (i + step) j r step
     )
 
 let spark :=
-  | (m : bytes) (x y : u32) : u32 -> match true with
-    | _ when 55 < y  -> 0
-    | _ when 159 < x -> 0
-    | _ when get (m, dots + cell x y) = 0   -> (
-      match get (m, glyphs + cell x y) with
-        | 32 -> plot m 16 x y
-        | _  -> 0
-    )
-    | _ when get (m, tints + cell x y) = 16 -> plot m 16 x y
-    | _                                     -> 0
+  | (m : bytes) (hue x y : u32) : u32 -> match true with
+    | _ when rows m * 4 - 1 < y                 -> 0
+    | _ when (margin m + columns m) * 2 - 1 < x -> 0
+    | _ when opposite (get (m, glyphs + cell x y) = 32) -> 0
+    | _                                                 -> plot m hue x y
+
+let opposite :=
+  | (b : bool) : bool -> match b with
+    | true  -> false
+    | false -> true
 
 let pluck :=
   | (m : bytes) (string peg force : u32) : u32 -> (
-    let _ := match get (m, clock) with
-      | 24 -> echo m (post m string) (10 + peg * 3 / 4)
-      | _  -> 0;
+    let _ := match get (m, clock) < 24 with
+      | true  -> 0
+      | false -> (
+        let (_, top, _, foot) := rope m string;
+        let y := (top + (foot - top) * peg / 48) / 32;
+        echo m (post m string y) y
+      );
     bend m string peg force 1
   )
 
@@ -274,4 +263,19 @@ let echo :=
     let _  := put (m, at, x);
     let _  := put (m, at + 1, y);
     put (m, at + 2, 1)
+  )
+
+// Where a string is in a row of dots.
+let post :=
+  | (m : bytes) (string y : u32) : u32 -> (
+    let (x, top, x_end, foot) := rope m string;
+    let part := least (foot - top) (above (y * 32) top);
+    (x * (foot - top - part) + x_end * part) / (foot - top) / 32
+  )
+
+// The ends of a string on the screen.
+let rope :=
+  | (m : bytes) (string : u32) : (u32, u32, u32, u32) -> (
+    let at := ropes + string * 12;
+    (load m at, load m (at + 2), load m (at + 6), load m (at + 8))
   )
