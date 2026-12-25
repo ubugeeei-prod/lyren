@@ -1,33 +1,81 @@
 // Native Linux CI driver. Invoke by absolute path beside workspace-tools/.
 // Supply an absolute lyren path and a fresh temporary directory on PATH.
-let move_path :=
-  | (src dest : u32) : u32 ->
-    command 0 (cat (literal "mv\t--\t") src (append (literal "\t") dest))
 
-let require_executable :=
-  | (path : u32) (message : bytes) : u32 -> (
-    let test := append (literal "test\t-f\t") path;
-    let mode := append (literal "test\t-x\t") path;
-    let _    := ensure (capture_in test 0 0 = 0) message;
-    ensure (capture_in mode 0 0 = 0) message
+let main : u32 -> u32 :=
+  | _ -> (
+    let _ := initialize_driver 0;
+    driver_mode 0
   )
 
-let darwin : u32 -> bool :=
-  | _ -> is (command 0 (literal "uname\t-s")) "Darwin\n"
+let driver_mode : u32 -> u32 :=
+  | _ -> match true with
+    | _ when is (arg 1) (bytes "--link-probe") -> link_probe 0
+    | _ when 0 < arg 4 -> fail (bytes "Unexpected extra driver argument.")
+    | _ when is (arg 3) (bytes "--linker-only")   -> linker_tests (arg 2)
+    | _ when is (arg 3) (bytes "--native-only")   -> native_tests (arg 2)
+    | _ when is (arg 3) (bytes "--manifest-only") -> manifest_tests (arg 2)
+    | _ when 0 < arg 3 -> fail (bytes "Unknown driver mode.")
+    | _                -> replay 0
+
+// A core module has to do without SIMD and threads. A component may use what
+// the validator knows.
+let wasm_unit := (
+  | core_module
+  | component
+)
+
+let replay : u32 -> u32 :=
+  | _ -> (
+    let dir       := arg 2;
+    let ready     := ensure (0 < dir) (bytes "Expected lyren and a scratch directory.");
+    let manifests := manifest_tests dir;
+    let native    := native_tests dir;
+    let linked    := linker_tests dir;
+    let sample    := scaffold dir;
+    let tools     := install_tools dir;
+    let setup     := workspace dir;
+    let _         := polynomial_suite dir;
+    let core      := build dir (bytes "wasm1") core_module;
+    let first     := example (dir, bytes "wasip1", core_module);
+    let second    := example (dir, bytes "wasip2", component);
+    let equal     := ensure (same first second) (bytes "WASI previews disagree.");
+    let mismatch  := reject dir (bytes
+      "build\t//compiler:example\t--profile\twasip3") (bytes
+        "Wrong or missing wasi:cli/run export") (bytes
+          ".work/wasip3/compiler/example.wasm");
+    let checked  := command dir (lyren (bytes "run\tcheck"));
+    let compiler := file (join dir (literal ".work/dev/bootstrap/compiler.b0"));
+    let expected := file (literal "lyren/bootstrap/c0/core/compiler.b0");
+    let _        := ensure (same compiler expected) "Packed compiler differs.\n";
+    let _        := command dir (lyren "build\t//compiler:example\t--profile\tllvm_ir");
+    let status   := capture_in (lyren (bytes "init\tsample")) 0 dir;
+    ensure (0 < status) (bytes "Initialization replaced an existing workspace.")
+  )
+
+let scaffold : u32 -> u32 :=
+  | dir -> (
+    let created := command dir (lyren (bytes "new\tsample"));
+    let sample  := join dir (literal (bytes "sample"));
+    let built := command sample (lyren (bytes "build\t//app:main\t--profile\twasip1"));
+    let missing := reject sample (bytes "build\t//app:main\t--profile\twasip2")
+      (bytes "adapt_wasip2") (bytes ".work/wasip2/app/main.wasm");
+    reject sample (bytes "build\t//app:main\t--profile\twasip3") (bytes
+      "adapt_wasip3") (bytes ".work/wasip3/app/main.wasm")
+  )
 
 let lyren : bytes -> u32 :=
   | args -> cat (arg 1) (literal (bytes "\t")) (literal args)
 
-let fetch :=
-  | (dir : u32) (url dest pinned : bytes) : u32 -> (
-    let filename := literal dest;
-    let base     := literal (bytes "curl\t--retry\t3\t-fsSL\t-o\t");
-    let args     := cat base filename (literal (bytes "\t"));
-    let download := command dir (append args (literal url));
-    let hash     := command dir (append (literal (bytes "sha256sum\t")) filename);
-    let row      := cat (literal pinned) (literal (bytes "  ")) filename;
-    let expected := append row (lf 0);
-    ensure (same hash expected) (bytes "WASI dependency checksum mismatch.")
+let reject :=
+  | (dir : u32) (args error output : bytes) : u32 -> (
+    let status   := capture_in (lyren args) 0 dir;
+    let failed   := ensure (0 < status) (bytes "Unexpected build success.");
+    let detail   := stream 2;
+    let verified := match detail with
+      | _ when contains (buffer detail) 0 error -> 0
+      | _ -> (let shown := log detail; fail (bytes "Unexpected build diagnostic."));
+    let artifact := join dir (literal output);
+    ensure (optional artifact = 0) (bytes "Rejected build wrote an artifact.")
   )
 
 let install_tools : u32 -> u32 :=
@@ -58,27 +106,16 @@ let install_tools : u32 -> u32 :=
     ))
   )
 
-let reject :=
-  | (dir : u32) (args error output : bytes) : u32 -> (
-    let status   := capture_in (lyren args) 0 dir;
-    let failed   := ensure (0 < status) (bytes "Unexpected build success.");
-    let detail   := stream 2;
-    let verified := match detail with
-      | _ when contains (buffer detail) 0 error -> 0
-      | _ -> (let shown := log detail; fail (bytes "Unexpected build diagnostic."));
-    let artifact := join dir (literal output);
-    ensure (optional artifact = 0) (bytes "Rejected build wrote an artifact.")
-  )
-
-let scaffold : u32 -> u32 :=
-  | dir -> (
-    let created := command dir (lyren (bytes "new\tsample"));
-    let sample  := join dir (literal (bytes "sample"));
-    let built := command sample (lyren (bytes "build\t//app:main\t--profile\twasip1"));
-    let missing := reject sample (bytes "build\t//app:main\t--profile\twasip2")
-      (bytes "adapt_wasip2") (bytes ".work/wasip2/app/main.wasm");
-    reject sample (bytes "build\t//app:main\t--profile\twasip3") (bytes
-      "adapt_wasip3") (bytes ".work/wasip3/app/main.wasm")
+let fetch :=
+  | (dir : u32) (url dest pinned : bytes) : u32 -> (
+    let filename := literal dest;
+    let base     := literal (bytes "curl\t--retry\t3\t-fsSL\t-o\t");
+    let args     := cat base filename (literal (bytes "\t"));
+    let download := command dir (append args (literal url));
+    let hash     := command dir (append (literal (bytes "sha256sum\t")) filename);
+    let row      := cat (literal pinned) (literal (bytes "  ")) filename;
+    let expected := append row (lf 0);
+    ensure (same hash expected) (bytes "WASI dependency checksum mismatch.")
   )
 
 // The copy's root module keeps the repository's root as a private value,
@@ -99,38 +136,6 @@ let workspace :=
     save (join dir config) (cat imports helper tasks)
   )
 
-// A core module has to do without SIMD and threads. A component may use what
-// the validator knows.
-let wasm_unit := (
-  | core_module
-  | component
-)
-
-let build :=
-  | (dir : u32) (profile : bytes) (unit : wasm_unit) : u32 -> (
-    let id    := literal profile;
-    let cmd   := lyren (bytes "build\t//compiler:example\t--profile\t");
-    let built := command dir (append cmd id);
-    let path  := cat (literal (bytes ".work/")) id (literal (bytes
-      "/compiler/example.wasm"));
-    let check := match unit with
-      | core_module ->
-        bytes "wasm-tools\tvalidate\t--features=-simd,-relaxed-simd,-threads\t"
-      | component   -> bytes "wasm-tools\tvalidate\t";
-    let valid := command dir (append (literal check) path);
-    path
-  )
-
-let example : (u32, bytes, wasm_unit) -> u32 :=
-  | (dir, profile, unit) -> (
-    let path     := build dir profile unit;
-    let run      := append (literal (bytes "wasmtime\trun\t")) path;
-    let output   := command dir run;
-    let expected := ensure (is output (bytes "A\n")) (bytes
-      "Expected the example to print A and LF.");
-    output
-  )
-
 // The caller checks a right formula to the end. It traps on a wrong one.
 let caller_run := (
   | finishes
@@ -140,7 +145,7 @@ let caller_run := (
 // Compile x * x + 2 and hold it to an independently encoded Wasm caller,
 // which checks every signed 16-bit input. With x + x the caller must trap.
 let polynomial_suite :=
-  | (dir : u32) -> (
+  | (dir : u32) : u32 -> (
     let _      := command dir (lyren "build\t//coda:compile\t--profile\trelease");
     let caller := command dir (lyren "exec\ttests/compiler/coda/polynomial.lyr");
     let _      := save (join dir (literal "polynomial.wasm")) caller;
@@ -174,46 +179,42 @@ let polynomial_run :=
       )
   )
 
-let main : u32 -> u32 :=
-  | _ -> (
-    let _ := initialize_driver 0;
-    driver_mode 0
+let build :=
+  | (dir : u32) (profile : bytes) (unit : wasm_unit) : u32 -> (
+    let id    := literal profile;
+    let cmd   := lyren (bytes "build\t//compiler:example\t--profile\t");
+    let built := command dir (append cmd id);
+    let path  := cat (literal (bytes ".work/")) id (literal (bytes
+      "/compiler/example.wasm"));
+    let check := match unit with
+      | core_module ->
+        bytes "wasm-tools\tvalidate\t--features=-simd,-relaxed-simd,-threads\t"
+      | component   -> bytes "wasm-tools\tvalidate\t";
+    let valid := command dir (append (literal check) path);
+    path
   )
 
-let driver_mode : u32 -> u32 :=
-  | _ -> match true with
-    | _ when is (arg 1) (bytes "--link-probe") -> link_probe 0
-    | _ when 0 < arg 4 -> fail (bytes "Unexpected extra driver argument.")
-    | _ when is (arg 3) (bytes "--linker-only")   -> linker_tests (arg 2)
-    | _ when is (arg 3) (bytes "--native-only")   -> native_tests (arg 2)
-    | _ when is (arg 3) (bytes "--manifest-only") -> manifest_tests (arg 2)
-    | _ when 0 < arg 3 -> fail (bytes "Unknown driver mode.")
-    | _                -> replay 0
-
-let replay : u32 -> u32 :=
-  | _ -> (
-    let dir       := arg 2;
-    let ready     := ensure (0 < dir) (bytes "Expected lyren and a scratch directory.");
-    let manifests := manifest_tests dir;
-    let native    := native_tests dir;
-    let linked    := linker_tests dir;
-    let sample    := scaffold dir;
-    let tools     := install_tools dir;
-    let setup     := workspace dir;
-    let _         := polynomial_suite dir;
-    let core      := build dir (bytes "wasm1") core_module;
-    let first     := example (dir, bytes "wasip1", core_module);
-    let second    := example (dir, bytes "wasip2", component);
-    let equal     := ensure (same first second) (bytes "WASI previews disagree.");
-    let mismatch  := reject dir (bytes
-      "build\t//compiler:example\t--profile\twasip3") (bytes
-        "Wrong or missing wasi:cli/run export") (bytes
-          ".work/wasip3/compiler/example.wasm");
-    let checked  := command dir (lyren (bytes "run\tcheck"));
-    let compiler := file (join dir (literal ".work/dev/bootstrap/compiler.b0"));
-    let expected := file (literal "lyren/bootstrap/c0/core/compiler.b0");
-    let _        := ensure (same compiler expected) "Packed compiler differs.\n";
-    let _        := command dir (lyren "build\t//compiler:example\t--profile\tllvm_ir");
-    let status   := capture_in (lyren (bytes "init\tsample")) 0 dir;
-    ensure (0 < status) (bytes "Initialization replaced an existing workspace.")
+let example : (u32, bytes, wasm_unit) -> u32 :=
+  | (dir, profile, unit) -> (
+    let path     := build dir profile unit;
+    let run      := append (literal (bytes "wasmtime\trun\t")) path;
+    let output   := command dir run;
+    let expected := ensure (is output (bytes "A\n")) (bytes
+      "Expected the example to print A and LF.");
+    output
   )
+
+let move_path :=
+  | (src dest : u32) : u32 ->
+    command 0 (cat (literal "mv\t--\t") src (append (literal "\t") dest))
+
+let require_executable :=
+  | (path : u32) (message : bytes) : u32 -> (
+    let test := append (literal "test\t-f\t") path;
+    let mode := append (literal "test\t-x\t") path;
+    let _    := ensure (capture_in test 0 0 = 0) message;
+    ensure (capture_in mode 0 0 = 0) message
+  )
+
+let darwin : u32 -> bool :=
+  | _ -> is (command 0 (literal "uname\t-s")) "Darwin\n"

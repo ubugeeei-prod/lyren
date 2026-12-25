@@ -1,74 +1,8 @@
-let join :=
-  | (dir path : u32) -> cat dir (literal "/") path
-
-let fail : bytes -> u32 :=
-  | message -> io_fail message
-
 let ensure :=
   | (ok : bool) (message : bytes) : u32 -> io_ensure ok message
 
 let save :=
   | (path h : u32) : u32 -> write_file path h
-
-// Use argv directly, including empty fields. No command text goes through a
-// shell. A program with an absolute path starts at once. env looks up any
-// other program on PATH, changes the directory and says what is missing.
-let delimit :=
-  | (b : bytes) (i : u32) : bytes -> match size b - 1 - i with
-    | 0 -> b
-    | _ -> (
-      let _ := match get (b, i) with
-        | 9 -> put (b, i, 0)
-        | 0 -> fail "NUL in command argument.\n"
-        | _ -> 0;
-      delimit b (i + 1)
-    )
-
-let starts_directly :=
-  | (args : bytes) : bool -> match get (args, 0) with
-    | 47 -> (
-      let fd := host_open (0, 0, args);
-      match fd with
-        | _ when fd < 2147483648 -> host_close fd = 0
-        | _                      -> false
-    )
-    | _  -> false
-
-let arguments :=
-  | (argv dir : u32) : bytes -> (
-    let args := delimit (buffer argv) 0;
-    match dir with
-      | 0 when starts_directly args -> args
-      | _ -> (
-        let cd := match dir with
-          | 0 -> 0
-          | _ -> cat (literal "-C\t") dir (literal "\t");
-        let cmd := cat (literal "/usr/bin/env\t") cd argv;
-        delimit (buffer cmd) 0
-      )
-  )
-
-let redirect :=
-  | (fd target : u32) : u32 -> io_result (host_dup (fd, target))
-
-let spawn :=
-  | (src dst err : u32) (args : bytes) : u32 -> (
-    let _ := redirect src 0;
-    let _ := redirect dst 1;
-    let _ := redirect err 2;
-    let _ := host_command args;
-    process_exit 127
-  )
-
-let replace_fd :=
-  | (i fd : u32) : u32 -> (
-    let b   := scratch 0;
-    let old := load_word b i;
-    let _   := match old with
-      | 0 -> 0
-      | _ -> io_result (host_close old);
-    store_word b i fd
-  )
 
 let capture_in :=
   | (argv input dir : u32) : u32 -> (
@@ -99,6 +33,69 @@ let capture_fd :=
       )
   )
 
+let replace_fd :=
+  | (i fd : u32) : u32 -> (
+    let b   := scratch 0;
+    let old := load_word b i;
+    let _   := match old with
+      | 0 -> 0
+      | _ -> io_result (host_close old);
+    store_word b i fd
+  )
+
+let spawn :=
+  | (src dst err : u32) (args : bytes) : u32 -> (
+    let _ := redirect src 0;
+    let _ := redirect dst 1;
+    let _ := redirect err 2;
+    let _ := host_command args;
+    process_exit 127
+  )
+
+let redirect :=
+  | (fd target : u32) : u32 -> io_result (host_dup (fd, target))
+
+let arguments :=
+  | (argv dir : u32) : bytes -> (
+    let args := delimit (buffer argv) 0;
+    match dir with
+      | 0 when starts_directly args -> args
+      | _ -> (
+        let cd := match dir with
+          | 0 -> 0
+          | _ -> cat (literal "-C\t") dir (literal "\t");
+        let cmd := cat (literal "/usr/bin/env\t") cd argv;
+        delimit (buffer cmd) 0
+      )
+  )
+
+// Use argv directly, including empty fields. No command text goes through a
+// shell. A program with an absolute path starts at once. env looks up any
+// other program on PATH, changes the directory and says what is missing.
+let delimit :=
+  | (b : bytes) (i : u32) : bytes -> match size b - 1 - i with
+    | 0 -> b
+    | _ -> (
+      let _ := match get (b, i) with
+        | 9 -> put (b, i, 0)
+        | 0 -> fail "NUL in command argument.\n"
+        | _ -> 0;
+      delimit b (i + 1)
+    )
+
+let fail : bytes -> u32 :=
+  | message -> io_fail message
+
+let starts_directly :=
+  | (args : bytes) : bool -> match get (args, 0) with
+    | 47 -> (
+      let fd := host_open (0, 0, args);
+      match fd with
+        | _ when fd < 2147483648 -> host_close fd = 0
+        | _                      -> false
+    )
+    | _  -> false
+
 let stream : u32 -> u32 :=
   | index -> (
     let i  := index * 4;
@@ -110,18 +107,13 @@ let stream : u32 -> u32 :=
       | _ -> read_fd fd
   )
 
-// Spell the core directory once. Each byte of a literal costs instructions
-// in every program that links this host.
-let core_file :=
-  | (leaf : bytes) -> append (literal "lyren/bootstrap/c0/core/") (literal leaf)
-
-let core_pair :=
-  | (first second : bytes) -> append (core_file first) (core_file second)
+let core_inputs :=
+  | (_ : u32) -> core_laid "layout.lyr\t"
 
 // Keep the order of //bootstrap:core. The seed compiles one closed unit.
 // The layout named first sets the unit limits of the compiler it builds.
 let core_laid :=
-  | (layout : bytes) -> (
+  | (layout : bytes) : u32 -> (
     let state := core_pair layout "lexer.lyr\t";
     let units := core_pair "modules.lyr\t"    "image.lyr\t";
     let types := core_pair "signatures.lyr\t" "expressions.lyr\t";
@@ -129,12 +121,13 @@ let core_laid :=
     append (cat state units types) (append body (core_file "clauses.lyr"))
   )
 
-let core_inputs :=
-  | (_ : u32) -> core_laid "layout.lyr\t"
+let core_pair :=
+  | (first second : bytes) : u32 -> append (core_file first) (core_file second)
 
-// The editor and the standalone specializer both build //compiler:dependent_core.
-let dependent_path :=
-  | (leaf : bytes) -> join (literal "lyren/compiler/dependent") (literal leaf)
+// Spell the core directory once. Each byte of a literal costs instructions
+// in every program that links this host.
+let core_file :=
+  | (leaf : bytes) : u32 -> append (literal "lyren/bootstrap/c0/core/") (literal leaf)
 
 let dependent_inputs :=
   | (_ : u32) -> (
@@ -157,3 +150,10 @@ let dependent_inputs :=
     let rules         := append (cat paths pairs sums) groups;
     cat (append parser_inputs trusted) rules checker
   )
+
+// The editor and the standalone specializer both build //compiler:dependent_core.
+let dependent_path :=
+  | (leaf : bytes) : u32 -> join (literal "lyren/compiler/dependent") (literal leaf)
+
+let join :=
+  | (dir path : u32) : u32 -> cat dir (literal "/") path

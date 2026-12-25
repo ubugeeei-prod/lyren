@@ -1,23 +1,3 @@
-
-let cleanup :=
-  | (tmp : u32) -> command (append (literal "/bin/rm\t-rf\t") tmp)
-
-let replay_command :=
-  | (tmp dir env args : u32) : u32 -> (
-    let argv   := append env args;
-    let status := capture_in argv 0 dir;
-    let _      := log (stream 2);
-    let data   := stream 1;
-    match status with
-      | 0 -> data
-      | _ -> (
-        let _ := log (append argv (lf 0));
-        let _ := log data;
-        let _ := cleanup tmp;
-        fail "Replay command failed.\n"
-      )
-  )
-
 let from_tree :=
   | (dir env : u32) (args : bytes) : u32 -> (
     let argv   := append env (literal args);
@@ -25,92 +5,6 @@ let from_tree :=
     let _      := log (stream 2);
     let _      := ensure (status = 0) args;
     stream 1
-  )
-
-// Exercise the same edit matrix in both working directories. It imports the
-// files of the document library that it needs.
-let replay_edits :=
-  | (tmp dir env : u32) -> (
-    let join_matrix := "bash\t.x/join.sh\tlyren/document/tests/matrix.lyr";
-    let body        := replay_command tmp dir env (literal join_matrix);
-    let _           := seed_program tmp (corpus_c0 tmp) "edits" body;
-    replay_command tmp dir env (join tmp (literal "edits"))
-  )
-
-// The bootstrap job runs the tools of Coda. They need the workspace tools and
-// stay out of this driver's budget.
-let trial :=
-  | (tmp dir env : u32) : u32 -> (
-    let audit    := audit_corpus tmp dir env;
-    let models   := verify_models tmp dir;
-    let literals := verify_adapter tmp dir env;
-    append (cat audit models literals) (replay_edits tmp dir env)
-  )
-
-let replay_again :=
-  | (tmp original : u32) : u32 -> (
-    let dir   := join tmp (literal "work tree");
-    let _     := replay_command tmp 0 0 (append (literal "mkdir\t") dir);
-    let files := literal "cp\t-R\t.config.lyr\t.x\ttests\tlyren\tcoda\t";
-    let _     := replay_command tmp 0 0 (append files dir);
-    let env   := literal "env\tTZ=Asia/Tokyo\t";
-    let other := trial tmp dir env;
-    match other with
-      | _ when same original other -> 0
-      | _ -> (
-        let _ := log other;
-        let _ := cleanup tmp;
-        fail "Replay output changed in the second directory.\n"
-      )
-  )
-
-let seed_path :=
-  | (leaf : bytes) -> join (literal "lyren/bootstrap/b0/native") (literal leaf)
-
-// The digest that a manifest gives for the Mac object.
-let object_digest :=
-  | (manifest : bytes) : u32 -> (
-    let find := literal "grep\t darwin-arm64[.]o$\t";
-    let row  := command (append find (seed_path manifest));
-    slice row 0 64
-  )
-
-let object_row :=
-  | (name manifest : bytes) : u32 -> (
-    let row    := cat (literal "^| ") (literal name) (literal " | `[0-9a-f]*` | `");
-    let find   := cat (literal "grep\t-q\t") row (object_digest manifest);
-    let end    := append (literal "` |$\t") (seed_path "README.md");
-    let status := capture (append find end) 0;
-    match status with
-      | 0 -> 0
-      | _ -> (
-        let _ := log (append (literal manifest) (literal ": "));
-        fail "The seed README names another Mac object.\n"
-      )
-  )
-
-// The manifest of the release is its file SHA256SUMS, and a release never
-// changes. A new seed, also one for Linux, must not write its digest there.
-let release_sums :=
-  | (_ : u32) : u32 -> (
-    let path := seed_path "bootstrap-v1.sha256";
-    let sums := command (append (literal "sha256sum\t") path);
-    let want := "af076d1ff9ed96102457d7f0cfb52ce8a2c7540a54da4dbea37da178cf98b70e";
-    let kept := is (slice sums 0 64) want;
-    ensure kept "bootstrap-v1.sha256 is not the manifest of the release.\n"
-  )
-
-// The object of this checkout and the older one of the release share a name.
-// The README tells them apart, so each row has to give the digest of the
-// manifest that checks the object.
-let seed_objects :=
-  | (_ : u32) : u32 -> (
-    let check  := literal "sha256sum\t--check\t--strict\t--quiet\tdarwin.sha256";
-    let status := capture_in check 0 (seed_path "");
-    let _      := ensure (status = 0) "The Mac seed is not the pinned one.\n";
-    let _      := release_sums 0;
-    let _      := object_row "This directory" "darwin.sha256";
-    object_row "Release" "bootstrap-v1.sha256"
   )
 
 // A check makes the trial once. A replay makes it a second time in another
@@ -133,4 +27,109 @@ let replay :=
       | once  -> 0
       | twice -> replay_again tmp original;
     cleanup tmp
+  )
+
+// The object of this checkout and the older one of the release share a name.
+// The README tells them apart, so each row has to give the digest of the
+// manifest that checks the object.
+let seed_objects :=
+  | (_ : u32) : u32 -> (
+    let check  := literal "sha256sum\t--check\t--strict\t--quiet\tdarwin.sha256";
+    let status := capture_in check 0 (seed_path "");
+    let _      := ensure (status = 0) "The Mac seed is not the pinned one.\n";
+    let _      := release_sums 0;
+    let _      := object_row "This directory" "darwin.sha256";
+    object_row "Release" "bootstrap-v1.sha256"
+  )
+
+let seed_path :=
+  | (leaf : bytes) : u32 -> join (literal "lyren/bootstrap/b0/native") (literal leaf)
+
+// The manifest of the release is its file SHA256SUMS, and a release never
+// changes. A new seed, also one for Linux, must not write its digest there.
+let release_sums :=
+  | (_ : u32) : u32 -> (
+    let path := seed_path "bootstrap-v1.sha256";
+    let sums := command (append (literal "sha256sum\t") path);
+    let want := "af076d1ff9ed96102457d7f0cfb52ce8a2c7540a54da4dbea37da178cf98b70e";
+    let kept := is (slice sums 0 64) want;
+    ensure kept "bootstrap-v1.sha256 is not the manifest of the release.\n"
+  )
+
+let object_row :=
+  | (name manifest : bytes) : u32 -> (
+    let row    := cat (literal "^| ") (literal name) (literal " | `[0-9a-f]*` | `");
+    let find   := cat (literal "grep\t-q\t") row (object_digest manifest);
+    let end    := append (literal "` |$\t") (seed_path "README.md");
+    let status := capture (append find end) 0;
+    match status with
+      | 0 -> 0
+      | _ -> (
+        let _ := log (append (literal manifest) (literal ": "));
+        fail "The seed README names another Mac object.\n"
+      )
+  )
+
+// The digest that a manifest gives for the Mac object.
+let object_digest :=
+  | (manifest : bytes) : u32 -> (
+    let find := literal "grep\t darwin-arm64[.]o$\t";
+    let row  := command (append find (seed_path manifest));
+    slice row 0 64
+  )
+
+// The bootstrap job runs the tools of Coda. They need the workspace tools and
+// stay out of this driver's budget.
+let trial :=
+  | (tmp dir env : u32) : u32 -> (
+    let audit    := audit_corpus tmp dir env;
+    let models   := verify_models tmp dir;
+    let literals := verify_adapter tmp dir env;
+    append (cat audit models literals) (replay_edits tmp dir env)
+  )
+
+// Exercise the same edit matrix in both working directories. It imports the
+// files of the document library that it needs.
+let replay_edits :=
+  | (tmp dir env : u32) : u32 -> (
+    let join_matrix := "bash\t.x/join.sh\tlyren/document/tests/matrix.lyr";
+    let body        := replay_command tmp dir env (literal join_matrix);
+    let _           := seed_program tmp (corpus_c0 tmp) "edits" body;
+    replay_command tmp dir env (join tmp (literal "edits"))
+  )
+
+let replay_command :=
+  | (tmp dir env args : u32) : u32 -> (
+    let argv   := append env args;
+    let status := capture_in argv 0 dir;
+    let _      := log (stream 2);
+    let data   := stream 1;
+    match status with
+      | 0 -> data
+      | _ -> (
+        let _ := log (append argv (lf 0));
+        let _ := log data;
+        let _ := cleanup tmp;
+        fail "Replay command failed.\n"
+      )
+  )
+
+let cleanup :=
+  | (tmp : u32) : u32 -> command (append (literal "/bin/rm\t-rf\t") tmp)
+
+let replay_again :=
+  | (tmp original : u32) : u32 -> (
+    let dir   := join tmp (literal "work tree");
+    let _     := replay_command tmp 0 0 (append (literal "mkdir\t") dir);
+    let files := literal "cp\t-R\t.config.lyr\t.x\ttests\tlyren\tcoda\t";
+    let _     := replay_command tmp 0 0 (append files dir);
+    let env   := literal "env\tTZ=Asia/Tokyo\t";
+    let other := trial tmp dir env;
+    match other with
+      | _ when same original other -> 0
+      | _ -> (
+        let _ := log other;
+        let _ := cleanup tmp;
+        fail "Replay output changed in the second directory.\n"
+      )
   )
