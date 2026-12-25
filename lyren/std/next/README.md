@@ -20,6 +20,7 @@ header of its module, and a program imports it by that path.
 | [num/bits.lyr](num/bits.lyr) and three neighbors | `env.std.num.bits`, `bits8`, `bits16` and `bits64` |
 | [num/float.lyr](num/float.lyr) | `env.std.num.float` |
 | [math.lyr](math.lyr) and [math/angle.lyr](math/angle.lyr) | `env.std.math` and `env.std.math.angle`, see [mathematics](math.md) |
+| [num/rational.lyr](num/rational.lyr) | `env.std.num.rational`, see [exact numbers](exact.md) |
 | [num/wide.lyr](num/wide.lyr) | `env.std.num.wide`, see [pairs](math.md#pairs) |
 | [hash.lyr](hash.lyr) | `env.std.hash`, see [hashes](hash.md) |
 | [time/calendar.lyr](time/calendar.lyr) | `env.std.time.calendar`, see [dates and times](time.md) |
