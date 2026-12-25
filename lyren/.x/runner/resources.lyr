@@ -1,287 +1,31 @@
-// Finite reference observations for chapters 29, 31 and 43. No target program runs.
-// A and B each hold a strong or weak handle to the other. Remove owners
-// with no incoming strong support, then inspect A and its control block.
-let handle_strength := (
-  | strong
-  | weak
-)
+// Finite reference observations for chapters 29, 31 and 43. No target
+// program runs.
 
-let strength_of :=
-  | (id word : bytes) : handle_strength -> match size word with
-    | _ when check_same word "strong" 0 -> strong
-    | _ when check_same word "weak" 0   -> weak
-    | _ -> (let _ := check_fail id "invalid choice"; weak)
-
-let release_time := (
-  | overdue
-  | in_time
-)
-
-let release_of :=
-  | (id due : bytes) : release_time -> match size due with
-    | _ when check_same due "yes" 0 -> overdue
-    | _ when check_same due "no" 0  -> in_time
-    | _ -> (let _ := check_fail id "invalid choice"; in_time)
-
-// What keeps A: an owner outside, the two strong handles alone, a handle
-// that needs no more than its control block, or nothing.
-let owner_support := (
-  | kept_by_root
-  | kept_by_cycle
-  | control_block_only
-  | kept_by_nothing
-)
-
-let support_of_a :=
-  | (id root : bytes) (ab ba : handle_strength) : owner_support -> match size root with
-    | _ when check_same root "own_a" 0  -> kept_by_root
-    | _ when check_same root "own_b" 0  -> match ba with
-      | strong -> kept_by_root
-      | weak   -> control_block_only
-    | _ when check_same root "weak_a" 0 -> cycle_or control_block_only ab ba
-    | _ when check_same root "none" 0   -> cycle_or kept_by_nothing    ab ba
-    | _ -> (let _ := check_fail id "invalid root"; kept_by_nothing)
-
-let cycle_or :=
-  | (support : owner_support) (ab ba : handle_strength) : owner_support ->
-    match ab with
-    | weak   -> support
-    | strong -> match ba with
-      | weak   -> support
-      | strong -> kept_by_cycle
-
-let owner_model :=
-  | (id : bytes) (r : case_reader) : bytes -> (
-    let ab   := strength_of id (name_field r "ab");
-    let ba   := strength_of id (name_field r "ba");
-    let root := name_field r "root";
-    let due  := release_of id (name_field r "due");
-    match support_of_a id root ab ba with
-      | kept_by_root       -> kept_until due "retained"
-      | kept_by_cycle      -> kept_until due "stranded"
-      | control_block_only -> "control"
-      | kept_by_nothing    -> "released"
+let resource_model :=
+  | (id b out expected : bytes) : u32 -> (
+    let pos    := alloc 4;
+    let _      := store_word pos 0 0;
+    let r      := case_reader (b, pos, out);
+    let _      := expect_text r "let";
+    let _      := product_open r "target";
+    let actual := model_result id (name_field r "model") out r;
+    let _      := expect_text r ")";
+    let _      := check_require id (at_end r) "trailing input";
+    check_require id (check_same actual expected 0) "wrong model result"
   )
 
-let kept_until :=
-  | (due : release_time) (kept : bytes) : bytes -> match due with
-    | overdue -> "overdue"
-    | in_time -> kept
-
-let larger :=
-  | (a b : u32) : u32 -> match a with
-    | _ when a < b -> b
-    | _            -> a
-
-// Four decimal digits per field and depth at most 32 keep the sum in u32.
-let resource_peak :=
-  | (n keep local cleanup leaf : u32) : u32 -> match n with
-    | 0 -> leaf
-    | _ -> (
-      let child := resource_peak (n - 1) keep local cleanup leaf;
-      larger local (keep + larger child cleanup)
-    )
-
-let stack_model :=
-  | (id out : bytes) (r : case_reader) : bytes -> (
-    let n       := number_field r "depth";
-    let _       := check_require id (n < 33) "model depth";
-    let keep    := number_field r "keep";
-    let local   := number_field r "local";
-    let cleanup := number_field r "cleanup";
-    let leaf    := number_field r "leaf";
-    let irq     := number_field r "interrupt";
-    let limit   := number_field r "limit";
-    let peak    := irq + resource_peak n keep local cleanup leaf;
-    let _       := reset_output out;
-    let _       := emit_decimal out peak;
-    let sign    := match limit with
-      | _ when limit < peak -> 45
-      | _                   -> 43;
-    let _ := emit out sign;
-    format_copy out
-  )
-
-// A finite arbitration model for chapter 29. The inputs are child reports
-// already owned by the scope, including values returned as error data.
-let value_form := (
-  | plain_value
-  | error_value
-)
-
-let child_report := (
-  | still_running
-  | has_value value_form
-  | has_failed
-)
-
-let report_of :=
-  | (id word : bytes) : child_report -> match size word with
-    | _ when check_same word "pending" 0 -> still_running
-    | _ when check_same word "ready" 0   -> has_value plain_value
-    | _ when check_same word "caught" 0  -> has_value error_value
-    | _ when check_same word "failed" 0  -> has_failed
-    | _ -> (let _ := check_fail id "invalid choice"; has_failed)
-
-// The scope waits on, returns values or stops for a cause.
-let returned_values := (
-  | left_value
-  | right_value
-  | both_values
-)
-
-let stop_cause := (
-  | left_failure
-  | right_failure
-  | canceled
-  | past_deadline
-  | failed_cleanup
-)
-
-let batch_end := (
-  | waits_on
-  | returns   returned_values
-  | stops_for stop_cause
-)
-
-// A join fails with the first failure and returns both values only once
-// each child has one.
-let join_children :=
-  | (a b : child_report) : batch_end -> match a with
-    | has_failed    -> stops_for left_failure
-    | still_running -> match b with
-      | has_failed    -> stops_for right_failure
-      | still_running -> waits_on
-      | has_value _   -> waits_on
-    | has_value _   -> match b with
-      | has_failed    -> stops_for right_failure
-      | still_running -> waits_on
-      | has_value _   -> returns both_values
-
-// A race ends with the first child that reports, the left one first.
-let race_children :=
-  | (a b : child_report) : batch_end -> match a with
-    | has_failed    -> stops_for left_failure
-    | has_value _   -> returns left_value
-    | still_running -> match b with
-      | has_failed    -> stops_for right_failure
-      | has_value _   -> returns right_value
-      | still_running -> waits_on
-
-let batch_mode := (
-  | race_mode
-  | join_mode
-)
-
-let mode_of :=
-  | (id word : bytes) : batch_mode -> match size word with
-    | _ when check_same word "race" 0 -> race_mode
-    | _ when check_same word "join" 0 -> join_mode
-    | _ -> (let _ := check_fail id "invalid choice"; join_mode)
-
-// A cancel comes before a deadline, and both before any report.
-let batch_choice :=
-  | (id signal : bytes) (mode : batch_mode) (a b : child_report) : batch_end ->
-    match size signal with
-    | _ when check_same signal "cancel" 0   -> stops_for canceled
-    | _ when check_same signal "both" 0     -> stops_for canceled
-    | _ when check_same signal "deadline" 0 -> stops_for past_deadline
-    | _ when check_same signal "quiet" 0    -> match mode with
-      | race_mode -> race_children a b
-      | join_mode -> join_children a b
-    | _ -> (let _ := check_fail id "invalid choice"; waits_on)
-
-let value_outcome : returned_values -> bytes :=
-  | left_value  -> "left"
-  | right_value -> "right"
-  | both_values -> "pair"
-
-let stop_outcome : stop_cause -> bytes :=
-  | left_failure   -> "left_error"
-  | right_failure  -> "right_error"
-  | canceled       -> "cancel"
-  | past_deadline  -> "deadline"
-  | failed_cleanup -> "cleanup_error"
-
-let batch_outcome : batch_end -> bytes :=
-  | waits_on        -> "wait"
-  | returns values  -> value_outcome values
-  | stops_for cause -> stop_outcome cause
-
-// What the end makes of one child: its report decides the end, or the end
-// sets it aside.
-let child_role := (
-  | undecided
-  | decides
-  | set_aside
-)
-
-let batch_roles : batch_end -> (child_role, child_role) :=
-  | waits_on -> (undecided, undecided)
-  | returns values  -> match values with
-    | left_value  -> (decides, set_aside)
-    | right_value -> (set_aside, decides)
-    | both_values -> (decides,   decides)
-  | stops_for cause -> match cause with
-    | left_failure   -> (decides, set_aside)
-    | right_failure  -> (set_aside, decides)
-    | canceled       -> (set_aside, set_aside)
-    | past_deadline  -> (set_aside, set_aside)
-    | failed_cleanup -> (set_aside, set_aside)
-
-let disposition :=
-  | (report : child_report) (role : child_role) : bytes -> match report with
-    | still_running  -> match role with
-      | undecided -> " poll"
-      | decides   -> " cancel_join"
-      | set_aside -> " cancel_join"
-    | has_failed     -> match role with
-      | undecided -> " hold"
-      | decides   -> " primary"
-      | set_aside -> " secondary"
-    | has_value form -> match role with
-      | undecided -> " hold"
-      | set_aside -> " release"
-      | decides   -> match form with
-        | plain_value -> " deliver"
-        | error_value -> " deliver_err"
-
-let cleanup_result := (
-  | cleaned
-  | failed
-)
-
-let cleanup_of :=
-  | (id word : bytes) : cleanup_result -> match size word with
-    | _ when check_same word "failed" 0 -> failed
-    | _ when check_same word "clean" 0  -> cleaned
-    | _ -> (let _ := check_fail id "invalid choice"; failed)
-
-// A cleanup that fails takes the place of the values, but not of an
-// earlier cause. A batch that waits has no cleanup.
-let after_cleanup :=
-  | (id cleanup : bytes) (chosen : batch_end) : batch_end -> match chosen with
-    | waits_on    -> (
-      let _ := check_require id (check_same cleanup "idle" 0) "idle";
-      chosen
-    )
-    | returns _   -> match cleanup_of id cleanup with
-      | cleaned -> chosen
-      | failed  -> stops_for failed_cleanup
-    | stops_for _ -> (let _ := cleanup_of id cleanup; chosen)
-
-let batch_model :=
-  | (id : bytes) (r : case_reader) : bytes -> (
-    let mode   := mode_of id (name_field r "mode");
-    let signal := name_field r "signal";
-    let a      := report_of id (name_field r "left");
-    let b      := report_of id (name_field r "right");
-    let chosen := batch_choice id signal mode a b;
-    let final  := after_cleanup id (name_field r "cleanup") chosen;
-    let (left_role, right_role) := batch_roles final;
-    let children := check_join (disposition a left_role) (disposition b right_role);
-    check_join (batch_outcome final) children
-  )
+let model_result :=
+  | (id kind out : bytes) (r : case_reader) : bytes -> match size kind with
+    | _ when check_same kind "grapheme" 0 -> grapheme_model id out r
+    | _ when check_same kind "operator" 0 -> operator_model id r
+    | _ when check_same kind "growth" 0   -> growth_model id out r
+    | _ when check_same kind "tail" 0     -> tail_model id out r
+    | _ when check_same kind "pull" 0     -> pull_model id r
+    | _ when check_same kind "tiles" 0    -> tile_model out r
+    | _ when check_same kind "batch" 0    -> batch_model id r
+    | _ when check_same kind "owners" 0   -> owner_model id r
+    | _ when check_same kind "stack" 0    -> stack_model id out r
+    | _ -> (let _ := check_fail id "invalid choice"; "")
 
 // A finite pull trace. A pending poll retains the cursor. An emitted
 // step-local view additionally excludes new pulls until release.
@@ -296,6 +40,15 @@ let pull_step := (
   | emits_item
   | ends_as  bytes
 )
+
+let pull_model :=
+  | (id : bytes) (r : case_reader) : bytes -> (
+    let n      := number_field r "remaining";
+    let _      := product_open r "events";
+    let result := pull_trace id r n 0 free_cursor;
+    let _      := product_close r;
+    result
+  )
 
 let pull_trace :=
   | (id : bytes) (r : case_reader) (n depth : u32) (state : cursor_state) : bytes ->
@@ -340,15 +93,6 @@ let polled :=
     | _ when check_same op "done" 0    -> ends_as "short"
     | _ -> (let _ := check_fail id "unknown pull"; ends_as "")
 
-let pull_model :=
-  | (id : bytes) (r : case_reader) : bytes -> (
-    let n      := number_field r "remaining";
-    let _      := product_open r "events";
-    let result := pull_trace id r n 0 free_cursor;
-    let _      := product_close r;
-    result
-  )
-
 // Two contiguous workers, each with complete vectors and a scalar tail.
 // Report block and tail counts separately so no lane straddles the cut.
 let tile_model :=
@@ -373,28 +117,286 @@ let tile_model :=
       )
   )
 
-let model_result :=
-  | (id kind out : bytes) (r : case_reader) : bytes -> match size kind with
-    | _ when check_same kind "grapheme" 0 -> grapheme_model id out r
-    | _ when check_same kind "operator" 0 -> operator_model id r
-    | _ when check_same kind "growth" 0   -> growth_model id out r
-    | _ when check_same kind "tail" 0     -> tail_model id out r
-    | _ when check_same kind "pull" 0     -> pull_model id r
-    | _ when check_same kind "tiles" 0    -> tile_model out r
-    | _ when check_same kind "batch" 0    -> batch_model id r
-    | _ when check_same kind "owners" 0   -> owner_model id r
-    | _ when check_same kind "stack" 0    -> stack_model id out r
-    | _ -> (let _ := check_fail id "invalid choice"; "")
-
-let resource_model :=
-  | (id b out expected : bytes) : u32 -> (
-    let pos    := alloc 4;
-    let _      := store_word pos 0 0;
-    let r      := case_reader (b, pos, out);
-    let _      := expect_text r "let";
-    let _      := product_open r "target";
-    let actual := model_result id (name_field r "model") out r;
-    let _      := expect_text r ")";
-    let _      := check_require id (at_end r) "trailing input";
-    check_require id (check_same actual expected 0) "wrong model result"
+let batch_model :=
+  | (id : bytes) (r : case_reader) : bytes -> (
+    let mode   := mode_of id (name_field r "mode");
+    let signal := name_field r "signal";
+    let a      := report_of id (name_field r "left");
+    let b      := report_of id (name_field r "right");
+    let chosen := batch_choice id signal mode a b;
+    let final  := after_cleanup id (name_field r "cleanup") chosen;
+    let (left_role, right_role) := batch_roles final;
+    let children := check_join (disposition a left_role) (disposition b right_role);
+    check_join (batch_outcome final) children
   )
+
+let batch_mode := (
+  | race_mode
+  | join_mode
+)
+
+let mode_of :=
+  | (id word : bytes) : batch_mode -> match size word with
+    | _ when check_same word "race" 0 -> race_mode
+    | _ when check_same word "join" 0 -> join_mode
+    | _ -> (let _ := check_fail id "invalid choice"; join_mode)
+
+// A finite arbitration model for chapter 29. The inputs are child reports
+// already owned by the scope, including values returned as error data.
+let value_form := (
+  | plain_value
+  | error_value
+)
+
+let child_report := (
+  | still_running
+  | has_value value_form
+  | has_failed
+)
+
+let report_of :=
+  | (id word : bytes) : child_report -> match size word with
+    | _ when check_same word "pending" 0 -> still_running
+    | _ when check_same word "ready" 0   -> has_value plain_value
+    | _ when check_same word "caught" 0  -> has_value error_value
+    | _ when check_same word "failed" 0  -> has_failed
+    | _ -> (let _ := check_fail id "invalid choice"; has_failed)
+
+// The scope waits on, returns values or stops for a cause.
+let returned_values := (
+  | left_value
+  | right_value
+  | both_values
+)
+
+let stop_cause := (
+  | left_failure
+  | right_failure
+  | canceled
+  | past_deadline
+  | failed_cleanup
+)
+
+let batch_end := (
+  | waits_on
+  | returns   returned_values
+  | stops_for stop_cause
+)
+
+// A cancel comes before a deadline, and both before any report.
+let batch_choice :=
+  | (id signal : bytes) (mode : batch_mode) (a b : child_report) : batch_end ->
+    match size signal with
+    | _ when check_same signal "cancel" 0   -> stops_for canceled
+    | _ when check_same signal "both" 0     -> stops_for canceled
+    | _ when check_same signal "deadline" 0 -> stops_for past_deadline
+    | _ when check_same signal "quiet" 0    -> match mode with
+      | race_mode -> race_children a b
+      | join_mode -> join_children a b
+    | _ -> (let _ := check_fail id "invalid choice"; waits_on)
+
+// A race ends with the first child that reports, the left one first.
+let race_children :=
+  | (a b : child_report) : batch_end -> match a with
+    | has_failed    -> stops_for left_failure
+    | has_value _   -> returns left_value
+    | still_running -> match b with
+      | has_failed    -> stops_for right_failure
+      | has_value _   -> returns right_value
+      | still_running -> waits_on
+
+// A join fails with the first failure and returns both values only once
+// each child has one.
+let join_children :=
+  | (a b : child_report) : batch_end -> match a with
+    | has_failed    -> stops_for left_failure
+    | still_running -> match b with
+      | has_failed    -> stops_for right_failure
+      | still_running -> waits_on
+      | has_value _   -> waits_on
+    | has_value _   -> match b with
+      | has_failed    -> stops_for right_failure
+      | still_running -> waits_on
+      | has_value _   -> returns both_values
+
+let cleanup_result := (
+  | cleaned
+  | failed
+)
+
+// A cleanup that fails takes the place of the values, but not of an
+// earlier cause. A batch that waits has no cleanup.
+let after_cleanup :=
+  | (id cleanup : bytes) (chosen : batch_end) : batch_end -> match chosen with
+    | waits_on    -> (
+      let _ := check_require id (check_same cleanup "idle" 0) "idle";
+      chosen
+    )
+    | returns _   -> match cleanup_of id cleanup with
+      | cleaned -> chosen
+      | failed  -> stops_for failed_cleanup
+    | stops_for _ -> (let _ := cleanup_of id cleanup; chosen)
+
+let cleanup_of :=
+  | (id word : bytes) : cleanup_result -> match size word with
+    | _ when check_same word "failed" 0 -> failed
+    | _ when check_same word "clean" 0  -> cleaned
+    | _ -> (let _ := check_fail id "invalid choice"; failed)
+
+// What the end makes of one child: its report decides the end, or the end
+// sets it aside.
+let child_role := (
+  | undecided
+  | decides
+  | set_aside
+)
+
+let batch_roles : batch_end -> (child_role, child_role) :=
+  | waits_on -> (undecided, undecided)
+  | returns values  -> match values with
+    | left_value  -> (decides, set_aside)
+    | right_value -> (set_aside, decides)
+    | both_values -> (decides,   decides)
+  | stops_for cause -> match cause with
+    | left_failure   -> (decides, set_aside)
+    | right_failure  -> (set_aside, decides)
+    | canceled       -> (set_aside, set_aside)
+    | past_deadline  -> (set_aside, set_aside)
+    | failed_cleanup -> (set_aside, set_aside)
+
+let disposition :=
+  | (report : child_report) (role : child_role) : bytes -> match report with
+    | still_running  -> match role with
+      | undecided -> " poll"
+      | decides   -> " cancel_join"
+      | set_aside -> " cancel_join"
+    | has_failed     -> match role with
+      | undecided -> " hold"
+      | decides   -> " primary"
+      | set_aside -> " secondary"
+    | has_value form -> match role with
+      | undecided -> " hold"
+      | set_aside -> " release"
+      | decides   -> match form with
+        | plain_value -> " deliver"
+        | error_value -> " deliver_err"
+
+let batch_outcome : batch_end -> bytes :=
+  | waits_on        -> "wait"
+  | returns values  -> value_outcome values
+  | stops_for cause -> stop_outcome cause
+
+let value_outcome : returned_values -> bytes :=
+  | left_value  -> "left"
+  | right_value -> "right"
+  | both_values -> "pair"
+
+let stop_outcome : stop_cause -> bytes :=
+  | left_failure   -> "left_error"
+  | right_failure  -> "right_error"
+  | canceled       -> "cancel"
+  | past_deadline  -> "deadline"
+  | failed_cleanup -> "cleanup_error"
+
+// What keeps A: an owner outside, the two strong handles alone, a handle
+// that needs no more than its control block, or nothing.
+let owner_support := (
+  | kept_by_root
+  | kept_by_cycle
+  | control_block_only
+  | kept_by_nothing
+)
+
+// A and B each hold a strong or weak handle to the other. Remove owners with
+// no incoming strong support, then inspect A and its control block.
+let owner_model :=
+  | (id : bytes) (r : case_reader) : bytes -> (
+    let ab   := strength_of id (name_field r "ab");
+    let ba   := strength_of id (name_field r "ba");
+    let root := name_field r "root";
+    let due  := release_of id (name_field r "due");
+    match support_of_a id root ab ba with
+      | kept_by_root       -> kept_until due "retained"
+      | kept_by_cycle      -> kept_until due "stranded"
+      | control_block_only -> "control"
+      | kept_by_nothing    -> "released"
+  )
+
+let handle_strength := (
+  | strong
+  | weak
+)
+
+let strength_of :=
+  | (id word : bytes) : handle_strength -> match size word with
+    | _ when check_same word "strong" 0 -> strong
+    | _ when check_same word "weak" 0   -> weak
+    | _ -> (let _ := check_fail id "invalid choice"; weak)
+
+let release_time := (
+  | overdue
+  | in_time
+)
+
+let release_of :=
+  | (id due : bytes) : release_time -> match size due with
+    | _ when check_same due "yes" 0 -> overdue
+    | _ when check_same due "no" 0  -> in_time
+    | _ -> (let _ := check_fail id "invalid choice"; in_time)
+
+let support_of_a :=
+  | (id root : bytes) (ab ba : handle_strength) : owner_support -> match size root with
+    | _ when check_same root "own_a" 0  -> kept_by_root
+    | _ when check_same root "own_b" 0  -> match ba with
+      | strong -> kept_by_root
+      | weak   -> control_block_only
+    | _ when check_same root "weak_a" 0 -> cycle_or control_block_only ab ba
+    | _ when check_same root "none" 0   -> cycle_or kept_by_nothing    ab ba
+    | _ -> (let _ := check_fail id "invalid root"; kept_by_nothing)
+
+let cycle_or :=
+  | (support : owner_support) (ab ba : handle_strength) : owner_support ->
+    match ab with
+    | weak   -> support
+    | strong -> match ba with
+      | weak   -> support
+      | strong -> kept_by_cycle
+
+let kept_until :=
+  | (due : release_time) (kept : bytes) : bytes -> match due with
+    | overdue -> "overdue"
+    | in_time -> kept
+
+let stack_model :=
+  | (id out : bytes) (r : case_reader) : bytes -> (
+    let n       := number_field r "depth";
+    let _       := check_require id (n < 33) "model depth";
+    let keep    := number_field r "keep";
+    let local   := number_field r "local";
+    let cleanup := number_field r "cleanup";
+    let leaf    := number_field r "leaf";
+    let irq     := number_field r "interrupt";
+    let limit   := number_field r "limit";
+    let peak    := irq + resource_peak n keep local cleanup leaf;
+    let _       := reset_output out;
+    let _       := emit_decimal out peak;
+    let sign    := match limit with
+      | _ when limit < peak -> 45
+      | _                   -> 43;
+    let _ := emit out sign;
+    format_copy out
+  )
+
+// Four decimal digits per field and depth at most 32 keep the sum in u32.
+let resource_peak :=
+  | (n keep local cleanup leaf : u32) : u32 -> match n with
+    | 0 -> leaf
+    | _ -> (
+      let child := resource_peak (n - 1) keep local cleanup leaf;
+      larger local (keep + larger child cleanup)
+    )
+
+let larger :=
+  | (a b : u32) : u32 -> match a with
+    | _ when a < b -> b
+    | _            -> a

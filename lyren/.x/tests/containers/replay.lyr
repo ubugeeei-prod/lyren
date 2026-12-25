@@ -25,37 +25,19 @@ let digest_lookup := (
   | unhashed
 )
 
-// The value of a JSON string field as the span [start, stop) of the input.
-let field_value := (
-  | field_at (u32, u32)
-  | field_missing
-)
+let main :=
+  | (_ : u32) -> (
+    let input := alloc input_limit;
 
-let observed := (
-  | observed_accept
-  | observed_miss
-  | observed_reject bytes
-  | observed_unhashed
-  | observed_malformed
-)
-
-let print_from :=
-  | (text : bytes) (i stop : u32) : u32 -> match i < stop with
-    | false -> 0
-    | true  -> (
-      let _ := write (get (text, i));
-      print_from text (i + 1) stop
-    )
-
-let print :=
-  | (text : bytes) : u32 -> print_from text 0 (size text)
-
-let print_decimal :=
-  | (n : u32) : u32 -> (
-    let _ := match n < 10 with
-      | true  -> 0
-      | false -> print_decimal (n / 10);
-    write (48 + (n % 10))
+    let total := slurp input 0;
+    match input_limit < total with
+      | true  -> print (bytes "input exceeds 65536 bytes\n")
+      | false -> (
+        let rows := rows_start input 0 total;
+        match rows with
+          | 0 -> print (bytes "malformed digest table\n")
+          | _ -> replay input total rows
+      )
   )
 
 // Read standard input into region and return its length, or one more
@@ -72,11 +54,34 @@ let slurp :=
       )
   )
 
-let hex_value :=
-  | (code : u32) : u32 -> match true with
-    | _ when (code - 48) < 10 -> code - 48
-    | _ when (code - 97) < 6  -> code - 87
-    | _                       -> 16
+let print :=
+  | (text : bytes) : u32 -> print_from text 0 (size text)
+
+let print_from :=
+  | (text : bytes) (i stop : u32) : u32 -> match i < stop with
+    | false -> 0
+    | true  -> (
+      let _ := write (get (text, i));
+      print_from text (i + 1) stop
+    )
+
+// The offset of the first row, after checking every table entry, or zero
+// for a malformed table.
+let rows_start :=
+  | (input : bytes) (p total : u32) : u32 -> match table_at input p total with
+    | table_entry (_, _, _, next) -> rows_start input next total
+    | table_done rows             -> rows
+    | table_bad -> 0
+
+// The table entry at p, checking every offset against total.
+let table_at :=
+  | (input : bytes) (p total : u32) : table_step -> match true with
+    | _ when total < (p + 1)       -> table_bad
+    | _ when (get (input, p)) = 10 -> table_done (p + 1)
+    | _ when total < (p + 67)      -> table_bad
+    | _ when words_differ (get (input, p + 64)) 9 -> table_bad
+    | _ when decode_from input p (alloc 32) 0     -> table_key input p (p + 65) total
+    | _                                           -> table_bad
 
 // Decode the lowercase hex digits of input from at into every byte of
 // out. A byte outside 0-9 and a-f fails.
@@ -99,25 +104,11 @@ let decode_from :=
           )
       )
 
-// Whether input at [at, at + count) equals region from offset from.
-let same_run :=
-  | (input : bytes) (at : u32) (region : bytes) (from count : u32) : bool ->
-    match count with
-      | 0 -> true
-      | _ -> match (get (input, at)) = (get (region, from)) with
-        | true  -> same_run input (at + 1) region (from + 1) (count - 1)
-        | false -> false
-
-// The decimal number at i and the offset after its digits.
-let decimal_at :=
-  | (input : bytes) (i stop value : u32) : (u32, u32) -> match i < stop with
-    | false -> (value, i)
-    | true  -> (
-      let digit := (get (input, i)) - 48;
-      match digit < 10 with
-        | true  -> decimal_at input (i + 1) stop ((value * 10) + digit)
-        | false -> (value, i)
-    )
+let hex_value :=
+  | (code : u32) : u32 -> match true with
+    | _ when (code - 48) < 10 -> code - 48
+    | _ when (code - 97) < 6  -> code - 87
+    | _                       -> 16
 
 // The key length after the tab, then LF, the key and LF. An input of at
 // most 65536 bytes needs at most five digits, so no sum below wraps.
@@ -136,23 +127,48 @@ let table_key :=
       | _ -> table_entry (p, key, key_length, (key + key_length) + 1)
   )
 
-// The table entry at p, checking every offset against total.
-let table_at :=
-  | (input : bytes) (p total : u32) : table_step -> match true with
-    | _ when total < (p + 1)       -> table_bad
-    | _ when (get (input, p)) = 10 -> table_done (p + 1)
-    | _ when total < (p + 67)      -> table_bad
-    | _ when words_differ (get (input, p + 64)) 9 -> table_bad
-    | _ when decode_from input p (alloc 32) 0     -> table_key input p (p + 65) total
-    | _                                           -> table_bad
+// The decimal number at i and the offset after its digits.
+let decimal_at :=
+  | (input : bytes) (i stop value : u32) : (u32, u32) -> match i < stop with
+    | false -> (value, i)
+    | true  -> (
+      let digit := (get (input, i)) - 48;
+      match digit < 10 with
+        | true  -> decimal_at input (i + 1) stop ((value * 10) + digit)
+        | false -> (value, i)
+    )
 
-// The offset of the first row, after checking every table entry, or zero
-// for a malformed table.
-let rows_start :=
-  | (input : bytes) (p total : u32) : u32 -> match table_at input p total with
-    | table_entry (_, _, _, next) -> rows_start input next total
-    | table_done rows             -> rows
-    | table_bad -> 0
+let replay :=
+  | (input : bytes) (total rows : u32) : u32 -> match profile_descriptor 0 with
+    | not_canonical        -> print (bytes "the profile has no descriptor\n")
+    | canonical descriptor -> replay_target input total rows descriptor
+
+// The profile of 01-profile.md: x86_64-linux-none, sysv64, little endian,
+// 64-bit pointers and no features.
+let profile_descriptor :=
+  | (_ : u32) : target_descriptor_result -> (
+    let triple := bytes "x86_64-linux-none";
+    target_descriptor triple (bytes "sysv64") (bytes "little") 64 (bytes "")
+  )
+
+// Look up the digest of the descriptor as the target identity, then
+// replay every row for that target.
+let replay_target :=
+  | (input : bytes) (total rows : u32) (descriptor : bytes) : u32 -> (
+    let whole := size descriptor;
+    match lookup input 0 total descriptor 0 whole with
+      | unhashed -> print (bytes "no digest for the target descriptor\n")
+      | digest_of target -> (
+        let (count, agreed) := replay_rows input rows total 0 0 target;
+
+        let _ := print_decimal agreed;
+
+        let _ := print (bytes " of ");
+
+        let _ := print_decimal count;
+        print (bytes " rows agree\n")
+      )
+  )
 
 // The digest of region at [from, from + count) from the checked table.
 let lookup :=
@@ -173,6 +189,30 @@ let lookup :=
       | table_done _ -> unhashed
       | table_bad    -> unhashed
 
+// Whether input at [at, at + count) equals region from offset from.
+let same_run :=
+  | (input : bytes) (at : u32) (region : bytes) (from count : u32) : bool ->
+    match count with
+      | 0 -> true
+      | _ -> match (get (input, at)) = (get (region, from)) with
+        | true  -> same_run input (at + 1) region (from + 1) (count - 1)
+        | false -> false
+
+// Replay every nonempty line from p and count rows and agreements.
+let replay_rows :=
+  | (input : bytes) (p total rows agreed : u32) (target : bytes) : (u32, u32) ->
+    match p < total with
+      | false -> (rows, agreed)
+      | true  -> (
+        let stop := line_stop input p total;
+        match stop = p with
+          | true  -> replay_rows input (p + 1) total rows agreed target
+          | false -> (
+            let agreement := replay_row input p stop total target;
+            replay_rows input (stop + 1) total (rows + 1) (agreed + agreement) target
+          )
+      )
+
 let line_stop :=
   | (input : bytes) (i total : u32) : u32 -> match i < total with
     | false -> total
@@ -180,15 +220,37 @@ let line_stop :=
       | 10 -> i
       | _  -> line_stop input (i + 1) total
 
-// The offset of the closing quote, or stop for an unterminated string or
-// an escape, which these rows never need.
-let string_stop :=
-  | (input : bytes) (i stop : u32) : u32 -> match i < stop with
-    | false -> stop
-    | true  -> match get (input, i) with
-      | 34 -> i
-      | 92 -> stop
-      | _  -> string_stop input (i + 1) stop
+// Replay the row [p, stop) and return 1 when it agrees.
+let replay_row :=
+  | (input : bytes) (p stop total : u32) (target : bytes) : u32 -> (
+    let id      := field input p stop (bytes "\"id\": \"");
+    let hex     := field input p stop (bytes "\"hex\": \"");
+    let expect  := field input p stop (bytes "\"expect\": \"");
+    let outcome := observe input total hex target;
+    let _       := print_span input id;
+    let _       := write 9;
+    let _       := print_span input expect;
+    let _       := write 9;
+    let _       := print_observed outcome;
+    let _       := write 10;
+    match agrees input expect outcome with
+      | true  -> 1
+      | false -> 0
+  )
+
+// The value of a JSON string field as the span [start, stop) of the input.
+let field_value := (
+  | field_at (u32, u32)
+  | field_missing
+)
+
+let observed := (
+  | observed_accept
+  | observed_miss
+  | observed_reject bytes
+  | observed_unhashed
+  | observed_malformed
+)
 
 // The string value after the first occurrence of `"name": "` in the row
 // [i, stop).
@@ -205,17 +267,15 @@ let field :=
     )
     | _ -> field input (i + 1) stop pattern
 
-let span_is :=
-  | (input : bytes) (value : field_value) (text : bytes) : bool -> match value with
-    | field_at (start, close) -> match (close - start) = (size text) with
-      | true  -> same_run input start text 0 (size text)
-      | false -> false
-    | field_missing -> false
-
-let print_span :=
-  | (input : bytes) (value : field_value) : u32 -> match value with
-    | field_at (start, close) -> print_from input start close
-    | field_missing           -> print (bytes "?")
+// The offset of the closing quote, or stop for an unterminated string or
+// an escape, which these rows never need.
+let string_stop :=
+  | (input : bytes) (i stop : u32) : u32 -> match i < stop with
+    | false -> stop
+    | true  -> match get (input, i) with
+      | 34 -> i
+      | 92 -> stop
+      | _  -> string_stop input (i + 1) stop
 
 // Decode the hex field into a new artifact and read it for the target.
 let observe :=
@@ -249,6 +309,11 @@ let read_observed :=
             | digest_mismatch -> observed_reject (bytes "digest_mismatch")
       )
 
+let print_span :=
+  | (input : bytes) (value : field_value) : u32 -> match value with
+    | field_at (start, close) -> print_from input start close
+    | field_missing           -> print (bytes "?")
+
 let print_observed :=
   | (outcome : observed) : u32 -> match outcome with
     | observed_accept -> print (bytes "accept")
@@ -271,82 +336,17 @@ let agrees :=
       | observed_unhashed  -> false
       | observed_malformed -> false
 
-// Replay the row [p, stop) and return 1 when it agrees.
-let replay_row :=
-  | (input : bytes) (p stop total : u32) (target : bytes) : u32 -> (
-    let id      := field input p stop (bytes "\"id\": \"");
-    let hex     := field input p stop (bytes "\"hex\": \"");
-    let expect  := field input p stop (bytes "\"expect\": \"");
-    let outcome := observe input total hex target;
-    let _       := print_span input id;
-    let _       := write 9;
-    let _       := print_span input expect;
-    let _       := write 9;
-    let _       := print_observed outcome;
-    let _       := write 10;
-    match agrees input expect outcome with
-      | true  -> 1
-      | false -> 0
-  )
+let span_is :=
+  | (input : bytes) (value : field_value) (text : bytes) : bool -> match value with
+    | field_at (start, close) -> match (close - start) = (size text) with
+      | true  -> same_run input start text 0 (size text)
+      | false -> false
+    | field_missing -> false
 
-// Replay every nonempty line from p and count rows and agreements.
-let replay_rows :=
-  | (input : bytes) (p total rows agreed : u32) (target : bytes) : (u32, u32) ->
-    match p < total with
-      | false -> (rows, agreed)
-      | true  -> (
-        let stop := line_stop input p total;
-        match stop = p with
-          | true  -> replay_rows input (p + 1) total rows agreed target
-          | false -> (
-            let agreement := replay_row input p stop total target;
-            replay_rows input (stop + 1) total (rows + 1) (agreed + agreement) target
-          )
-      )
-
-// The profile of 01-profile.md: x86_64-linux-none, sysv64, little endian,
-// 64-bit pointers and no features.
-let profile_descriptor :=
-  | (_ : u32) : target_descriptor_result -> (
-    let triple := bytes "x86_64-linux-none";
-    target_descriptor triple (bytes "sysv64") (bytes "little") 64 (bytes "")
-  )
-
-// Look up the digest of the descriptor as the target identity, then
-// replay every row for that target.
-let replay_target :=
-  | (input : bytes) (total rows : u32) (descriptor : bytes) : u32 -> (
-    let whole := size descriptor;
-    match lookup input 0 total descriptor 0 whole with
-      | unhashed -> print (bytes "no digest for the target descriptor\n")
-      | digest_of target -> (
-        let (count, agreed) := replay_rows input rows total 0 0 target;
-
-        let _ := print_decimal agreed;
-
-        let _ := print (bytes " of ");
-
-        let _ := print_decimal count;
-        print (bytes " rows agree\n")
-      )
-  )
-
-let replay :=
-  | (input : bytes) (total rows : u32) : u32 -> match profile_descriptor 0 with
-    | not_canonical        -> print (bytes "the profile has no descriptor\n")
-    | canonical descriptor -> replay_target input total rows descriptor
-
-let main :=
-  | (_ : u32) -> (
-    let input := alloc input_limit;
-
-    let total := slurp input 0;
-    match input_limit < total with
-      | true  -> print (bytes "input exceeds 65536 bytes\n")
-      | false -> (
-        let rows := rows_start input 0 total;
-        match rows with
-          | 0 -> print (bytes "malformed digest table\n")
-          | _ -> replay input total rows
-      )
+let print_decimal :=
+  | (n : u32) : u32 -> (
+    let _ := match n < 10 with
+      | true  -> 0
+      | false -> print_decimal (n / 10);
+    write (48 + (n % 10))
   )

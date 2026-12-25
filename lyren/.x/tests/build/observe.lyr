@@ -5,6 +5,10 @@
 // A driver run: exit status, stdout and stderr.
 let run := new (u32, u32, u32)
 
+let request :=
+  | (tools dir : u32) (args : bytes) : run ->
+    observed_run dir (cat (under tools "lyren") (literal "\t") (literal args))
+
 // Read both streams before the next command replaces them.
 let observed_run :=
   | (dir argv : u32) : run -> (
@@ -12,10 +16,6 @@ let observed_run :=
     let data   := stream 1;
     run (status, data, stream 2)
   )
-
-let request :=
-  | (tools dir : u32) (args : bytes) : run ->
-    observed_run dir (cat (under tools "lyren") (literal "\t") (literal args))
 
 // The same request with LYREN_HOME naming a private tool store.
 let request_with_store :=
@@ -37,23 +37,24 @@ let run_output :=
     data
   )
 
-let next_line :=
-  | (b : bytes) (end : u32) : u32 -> match get (b, end) with
-    | 10 -> end + 1
-    | _  -> end
+// Summarize a run as its exit status and first error code, if any.
+let outcome_text :=
+  | (result : run) : u32 -> (
+    let run (status, _, _) := result;
+    let code := rejection_code result;
+    let exit := append (literal "exit ") (digits status);
+    match code with
+      | 0 -> exit
+      | _ -> cat exit (literal " ") code
+  )
 
-// Return the offset of text in b[i, end), or end when it is absent.
-let find_text :=
-  | (b : bytes) (i end : u32) (text : bytes) : u32 -> match true with
-    | _ when end < (i + (size text))            -> end
-    | _ when equal_chunk b i text 0 (size text) -> i
-    | _                                         -> find_text b (i + 1) end text
-
-let quote_end :=
-  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
-    | 0  -> i
-    | 34 -> i
-    | _  -> quote_end b (i + 1)
+let rejection_code :=
+  | (result : run) : u32 -> (
+    let run (status, _, err) := result;
+    match status with
+      | 1 -> error_code err (buffer err) 0
+      | _ -> 0
+  )
 
 // --ai writes one JSON object per diagnostic. A rejection exits 1 with an
 // error object carrying a code. A trap or crash has no such object, so it
@@ -71,29 +72,27 @@ let error_code :=
         | _                  -> slice h (code + 8) (quote_end b (code + 8))
     )
 
-let rejection_code :=
-  | (result : run) : u32 -> (
-    let run (status, _, err) := result;
-    match status with
-      | 1 -> error_code err (buffer err) 0
-      | _ -> 0
-  )
+// Return the offset of text in b[i, end), or end when it is absent.
+let find_text :=
+  | (b : bytes) (i end : u32) (text : bytes) : u32 -> match true with
+    | _ when end < (i + (size text))            -> end
+    | _ when equal_chunk b i text 0 (size text) -> i
+    | _                                         -> find_text b (i + 1) end text
 
-// Summarize a run as its exit status and first error code, if any.
-let outcome_text :=
-  | (result : run) : u32 -> (
-    let run (status, _, _) := result;
-    let code := rejection_code result;
-    let exit := append (literal "exit ") (digits status);
-    match code with
-      | 0 -> exit
-      | _ -> cat exit (literal " ") code
-  )
+let next_line :=
+  | (b : bytes) (end : u32) : u32 -> match get (b, end) with
+    | 10 -> end + 1
+    | _  -> end
 
-let line_count :=
-  | (b : bytes) (i n : u32) : u32 -> match get (b, i) with
-    | 0 -> n
-    | _ -> line_count b (next_line b (line_end b i)) (n + 1)
+let quote_end :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
+    | 0  -> i
+    | 34 -> i
+    | _  -> quote_end b (i + 1)
+
+// Count the lines of a plan or listing that mention text.
+let mentions :=
+  | (h : u32) (text : bytes) : u32 -> lines_with (buffer h) 0 text 0
 
 let lines_with :=
   | (b : bytes) (i : u32) (text : bytes) (n : u32) : u32 -> match get (b, i) with
@@ -106,9 +105,13 @@ let lines_with :=
       lines_with b (next_line b end) text total
     )
 
-// Count the lines of a plan or listing that mention text.
-let mentions :=
-  | (h : u32) (text : bytes) : u32 -> lines_with (buffer h) 0 text 0
+// The trace driver writes a #plan row to stderr each time it runs the
+// planner. --ai runs and the quiet driver write no trace rows.
+let plan_rows :=
+  | (result : run) : u32 -> (
+    let run (_, _, err) := result;
+    rows_equal (buffer err) 0 "#plan" 0
+  )
 
 let rows_equal :=
   | (b : bytes) (i : u32) (text : bytes) (n : u32) : u32 -> match get (b, i) with
@@ -124,14 +127,6 @@ let rows_equal :=
       rows_equal b (next_line b end) text total
     )
 
-// The trace driver writes a #plan row to stderr each time it runs the
-// planner. --ai runs and the quiet driver write no trace rows.
-let plan_rows :=
-  | (result : run) : u32 -> (
-    let run (_, _, err) := result;
-    rows_equal (buffer err) 0 "#plan" 0
-  )
-
 // Compare two files with cmp. A byte loop in this program would spend its
 // instruction budget on executables of a megabyte or more and then trap.
 let files_equal :=
@@ -140,19 +135,15 @@ let files_equal :=
     (capture_in compare 0 0) = 0
   )
 
-let directory :=
-  | (dir : u32) (path : bytes) : bool ->
-    (capture_in (append (literal "test\t-d\t") (literal path)) 0 dir) = 0
-
 let exists :=
   | (path : u32) : bool -> (capture_in (append (literal "test\t-e\t") path) 0 0) = 0
 
-// Select what product actions wrote below the output root: artifacts and
-// their cache stamps. The planner's .work/.config cache is not a product.
-let product_find :=
-  | (action : u32) : u32 -> (
-    let tree := literal "find\t.work\t-type\tf\t!\t-path\t.work/.config/*\t";
-    append tree action
+let product_count :=
+  | (dir : u32) : u32 -> (
+    let listing := products dir;
+    match listing with
+      | 0 -> 0
+      | _ -> line_count (buffer listing) 0 0
   )
 
 // One sorted relative path per product file, or zero without .work.
@@ -165,13 +156,22 @@ let products :=
       must_run (literal "LC_ALL=C\tsort") listing 0
     )
 
-let product_count :=
-  | (dir : u32) : u32 -> (
-    let listing := products dir;
-    match listing with
-      | 0 -> 0
-      | _ -> line_count (buffer listing) 0 0
+let directory :=
+  | (dir : u32) (path : bytes) : bool ->
+    (capture_in (append (literal "test\t-d\t") (literal path)) 0 dir) = 0
+
+// Select what product actions wrote below the output root: artifacts and
+// their cache stamps. The planner's .work/.config cache is not a product.
+let product_find :=
+  | (action : u32) : u32 -> (
+    let tree := literal "find\t.work\t-type\tf\t!\t-path\t.work/.config/*\t";
+    append tree action
   )
+
+let line_count :=
+  | (b : bytes) (i n : u32) : u32 -> match get (b, i) with
+    | 0 -> n
+    | _ -> line_count b (next_line b (line_end b i)) (n + 1)
 
 // Backdate every product, then stamp a sentinel one minute later. A
 // product newer than the sentinel after the next run was written again.
@@ -189,12 +189,12 @@ let rewritten :=
     | false -> 0
     | true  -> must_run (product_find (append (literal "-newer\t") mark)) 0 dir
 
-let fixture :=
-  | (leaf : bytes) : u32 -> append (literal "lyren/.x/tests/build/") (literal leaf)
-
-let copy_into :=
-  | (source dir : u32) : u32 ->
-    must_run (cat (literal "cp\t-R\t") source (append (literal "/.\t") dir)) 0 0
+let prepared :=
+  | (root : u32) (case : bytes) : u32 -> (
+    let dir := fresh root case;
+    let _   := overlay dir case;
+    dir
+  )
 
 // Each scenario starts from its own copy of the package example: valid
 // sources, the tools of this run and no cache.
@@ -206,13 +206,13 @@ let fresh :=
     dir
   )
 
+let copy_into :=
+  | (source dir : u32) : u32 ->
+    must_run (cat (literal "cp\t-R\t") source (append (literal "/.\t") dir)) 0 0
+
+let fixture :=
+  | (leaf : bytes) : u32 -> append (literal "lyren/.x/tests/build/") (literal leaf)
+
 let overlay :=
   | (dir : u32) (case : bytes) : u32 ->
     copy_into (append (fixture "cases/") (literal case)) dir
-
-let prepared :=
-  | (root : u32) (case : bytes) : u32 -> (
-    let dir := fresh root case;
-    let _   := overlay dir case;
-    dir
-  )

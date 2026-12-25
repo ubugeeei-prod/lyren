@@ -4,6 +4,76 @@
 // filter, as on Linux, the lowered executable must match the installed
 // one too. The first driver still plans both, so this is not self-hosting.
 
+// The compiler regenerates from its self-built image the same way. No packaged
+// tool has the image of a plain target, so that has nothing to regenerate.
+// Return the number of executables regenerated.
+let generations :=
+  | (tools dir : u32) : u32 -> (
+    let compiler := under dir ".work/dev/bootstrap/compiler.b0";
+    let _        := plain_images tools dir 0;
+    regenerated tools dir 0 (lowered_again tools dir "c0" compiler)
+  )
+
+let plain_target_count := 3
+
+let plain_images :=
+  | (tools dir : u32) (i : u32) : u32 -> match i = plain_target_count with
+    | true  -> 0
+    | false -> (
+      let (leaf, label) := plain_target i;
+      let _ := same_image tools dir label (compiler_unit leaf);
+      plain_images tools dir (i + 1)
+    )
+
+// The targets of library, check and types have the limits of the plain C0.
+let plain_target :=
+  | (i : u32) : (bytes, bytes) -> match i with
+    | 0 -> ("library_entry.lyr", "//compiler:lib")
+    | 1 -> ("check_entry.lyr", "//compiler:check")
+    | _ -> ("types.lyr", "//compiler:types")
+
+// Compare the image of a target with that of its pinned sources. Return its
+// path.
+let same_image :=
+  | (tools dir : u32) (label : bytes) (paths : u32) : u32 -> (
+    let artifact := join dir (label_artifact label);
+    let pinned   := append dir (literal ".pinned");
+    let _        := save pinned (compile_filter tools paths);
+    match files_equal artifact pinned with
+      | true  -> artifact
+      | false -> (
+        let _ := log (append (literal label) (lf 0));
+        fail "Self-built tool image differs.\n"
+      )
+  )
+
+// The dev profile writes //PACKAGE:TARGET to .work/dev/PACKAGE/TARGET.b0.
+let label_artifact :=
+  | (label : bytes) : u32 -> (
+    let colon        := colon_at label 2;
+    let package_name := slice (literal label) 2 colon;
+    let target_name  := slice (literal label) (colon + 1) (size label);
+    let folder       := cat (literal ".work/dev/") package_name (literal "/");
+    cat folder target_name (literal ".b0")
+  )
+
+let colon_at :=
+  | (label : bytes) (i : u32) : u32 -> match get (label, i) with
+    | 58 -> i
+    | _  -> colon_at label (i + 1)
+
+let generation_tool_count := 15
+
+let regenerated :=
+  | (tools dir : u32) (i lowered : u32) : u32 -> match i = generation_tool_count with
+    | true  -> lowered
+    | false -> (
+      let (name, label) := generation_tool i;
+      let artifact := same_image tools dir label (pinned_sources name 0);
+      let next     := lowered + (lowered_again tools dir name artifact);
+      regenerated tools dir (i + 1) next
+    )
+
 // Each packaged filter and the workspace target that lists the same
 // sources in the same order. The diagnostics, specialize and configure filters
 // have no such target. Neither have library, check and types:
@@ -25,32 +95,6 @@ let generation_tool :=
     | 12 -> ("docs", "//documentation:docs")
     | 13 -> ("evict", "//driver:evict")
     | _  -> ("lsp_render", "//editor:render")
-
-let generation_tool_count := 15
-
-// The targets of library, check and types have the limits of the plain C0.
-let plain_target :=
-  | (i : u32) : (bytes, bytes) -> match i with
-    | 0 -> ("library_entry.lyr", "//compiler:lib")
-    | 1 -> ("check_entry.lyr", "//compiler:check")
-    | _ -> ("types.lyr", "//compiler:types")
-
-let plain_target_count := 3
-
-let colon_at :=
-  | (label : bytes) (i : u32) : u32 -> match get (label, i) with
-    | 58 -> i
-    | _  -> colon_at label (i + 1)
-
-// The dev profile writes //PACKAGE:TARGET to .work/dev/PACKAGE/TARGET.b0.
-let label_artifact :=
-  | (label : bytes) : u32 -> (
-    let colon        := colon_at label 2;
-    let package_name := slice (literal label) 2 colon;
-    let target_name  := slice (literal label) (colon + 1) (size label);
-    let folder       := cat (literal ".work/dev/") package_name (literal "/");
-    cat folder target_name (literal ".b0")
-  )
 
 // The pinned sources of a packaged filter, as .x/workspace.lyr lists them.
 let pinned_sources :=
@@ -78,48 +122,4 @@ let lowered_again :=
         let _         := ensure same_tool "Regenerated tool differs.\n";
         1
       )
-  )
-
-// Compare the image of a target with that of its pinned sources. Return its
-// path.
-let same_image :=
-  | (tools dir : u32) (label : bytes) (paths : u32) : u32 -> (
-    let artifact := join dir (label_artifact label);
-    let pinned   := append dir (literal ".pinned");
-    let _        := save pinned (compile_filter tools paths);
-    match files_equal artifact pinned with
-      | true  -> artifact
-      | false -> (
-        let _ := log (append (literal label) (lf 0));
-        fail "Self-built tool image differs.\n"
-      )
-  )
-
-let regenerated :=
-  | (tools dir : u32) (i lowered : u32) : u32 -> match i = generation_tool_count with
-    | true  -> lowered
-    | false -> (
-      let (name, label) := generation_tool i;
-      let artifact := same_image tools dir label (pinned_sources name 0);
-      let next     := lowered + (lowered_again tools dir name artifact);
-      regenerated tools dir (i + 1) next
-    )
-
-let plain_images :=
-  | (tools dir : u32) (i : u32) : u32 -> match i = plain_target_count with
-    | true  -> 0
-    | false -> (
-      let (leaf, label) := plain_target i;
-      let _ := same_image tools dir label (compiler_unit leaf);
-      plain_images tools dir (i + 1)
-    )
-
-// The compiler regenerates from its self-built image the same way. No packaged
-// tool has the image of a plain target, so that has nothing to regenerate.
-// Return the number of executables regenerated.
-let generations :=
-  | (tools dir : u32) : u32 -> (
-    let compiler := under dir ".work/dev/bootstrap/compiler.b0";
-    let _        := plain_images tools dir 0;
-    regenerated tools dir 0 (lowered_again tools dir "c0" compiler)
   )
