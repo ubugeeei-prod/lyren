@@ -142,14 +142,10 @@ draw() {
     printf '\r%s\033[%dA\r' "$block" "$lines" >&2
 }
 
-# Let all strings ring together for a quarter of a second.
+# Let all strings ring together for a quarter of a second. A lyre takes a second
+# to fade.
 chord() {
-    local i
-    if [[ -n $lyre ]]; then
-        told=()
-        for i in 1 2 3 4 5 6 7 8; do draw; idle; done
-        return
-    fi
+    if [[ -n $lyre ]]; then lyre_fade "$1"; return; fi
     ringing=1
     for swing in 2200 1700 1300 700; do
         beat=$((swing == 1700 || swing == 700 ? 5 : 0))

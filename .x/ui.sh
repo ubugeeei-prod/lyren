@@ -161,7 +161,7 @@ follow() {
 # End the picture with a chord if the run was long enough for one, and print
 # the summary.
 finale() {
-    if [[ -n $2 && ${LYREN_MOTION-} != reduced ]]; then chord; fi
+    if [[ -n $2 && ${LYREN_MOTION-} != reduced ]]; then chord "$1"; fi
     settle "$2"
     unhush back
     trap - EXIT

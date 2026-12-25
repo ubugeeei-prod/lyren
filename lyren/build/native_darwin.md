@@ -386,6 +386,12 @@ it at different places, and the bridge passes a part of the wave on to the
 neighbors. A run of the painter needs [worker threads](#worker-threads), because
 a process has fuel for a few hundred frames only.
 
+A run that succeeds plays to its end: the lines finish their turn into the lyre,
+a hand runs over all strings, they ring, and the hand comes to rest on them. This
+takes about a second and a half. A line of input or Ctrl-C skips the rest, and the
+status stays 0. After a failure, or with `LYREN_MOTION=reduced`, there is no such
+ending.
+
 [test.lyr](../../.x/lyre/test.lyr) checks the wave, the output against a small
 terminal and the picture at rest. Use `$native`, `$sdk` and `$work` with the
 binder and the linker from [Build lyren](#build-lyren).
