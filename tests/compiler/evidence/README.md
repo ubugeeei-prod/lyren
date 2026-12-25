@@ -148,7 +148,7 @@ Then [goals.lyr](goals.lyr) sends every row of
 [cases.jsonl](../../dependent/goals/cases.jsonl). A row
 names a fixture or carries its source, gives the cursor byte offset and
 ends with the exact JSON object that the reporter must write. Each run
-must exit 0 with empty stderr. All 40 rows must pass. With the acceptance
+must exit 0 with empty stderr. All 41 rows must pass. With the acceptance
 rows these checks would pass the 81,919 bytes that C0 once bound, so
 [reports.lyr](reports.lyr) runs them in a unit of their own, with the row
 helpers of [binders.lyr](binders.lyr).
