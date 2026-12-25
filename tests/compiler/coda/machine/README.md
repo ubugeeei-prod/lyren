@@ -97,7 +97,8 @@ is that of the interpreter, but without fuel.
 - [runs.txt](runs.txt) has runs that show other limits: the machine code may
   use 256 KiB of stack, and a call can pass 15 values.
 - Modules of [grow.lyr](../graph/README.md#generated-modules) run in the
-  interpreter and on the model, 40 tame ones and 40 wild ones.
+  interpreter and on the model, 40 of each kind. The crowded ones have up to 75
+  values in slots at once.
 
 ## Object files
 
