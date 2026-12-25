@@ -188,10 +188,10 @@ that wait already and goes on where it was, so two tasks can alternate, as
 A native program has the same order, see [turns](../generate/turns.md). The
 evaluator walks the tree, so a pause has to leave the native frames of the walk and
 make them again. [pauses.lyr](pauses.lyr) does so for the levels that can keep what they
-hold: a body, a sequence, the initializer of a local, an arm of a match, a call and the
-await of a future. A turn is `unsupported` elsewhere:
+hold: a body, a sequence, the initializer of a local, the subject and an arm of a match,
+a call and the await of a future. A turn is `unsupported` elsewhere:
 
-- in an operand, an argument, a guard, the subject of a match and under a handler,
+- in an operand, an argument, a guard and under a handler,
 - in a scope inside a task or a child, where others that no queue has would have to run
   too,
 - beside a task in a `race`, or in a `join` that has other children too,
@@ -205,6 +205,9 @@ can go on, and once every task waits it moves to the next deadline, as
 [RUN.UNIT.236](../.x/tests/evaluation/units/times.lyr) shows. So a run waits for no time,
 and its order is the same each time. [loops.lyr](loops.lyr) keeps the requests. Tasks
 that give their turns without an end keep the clock where it is.
+
+A `run_command` with `async` in its row takes the answer of the recorded run and then
+pauses as `pass_time 0 0` does, see [EFF.HOST.051](../.x/tests/effects/host/waits.lyr).
 
 ### Turns of children
 

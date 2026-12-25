@@ -1,25 +1,33 @@
-// Tasks that wait for a time, the event loop of chapter 29. pass_time submits a request
-// and pauses. The request is a block of the machine and the frame of that pause, so its
-// words are
+// Tasks that wait for a request, the event loop of chapter 29. pass_time and run_command
+// submit one and pause. The request is a block of the machine and the frame of that
+// pause, so its words are
 //
 //   0   loop_point
 //   1   the seconds of its deadline and 2 the nanoseconds
 //   3   the round in which it was asked last and 4 the next request
+//   5   what it asks for: 0 a time and 1 a program
+//   6   zero, or one more than the descriptor for which it waits. The driver sets it
+//       to zero once the system has an answer. The deadline is over by then
+//   7   three words of the driver
 //
 // Whoever gives the task its turn asks the request whether it is due. A request that
 // was asked in this round already begins a new one. If nothing moved on in the last
 // round, all tasks wait, so the loop blocks there and nowhere else, until the next
-// deadline. Otherwise it only reads the clock, once for all requests of the round.
+// deadline or an answer. Otherwise it only looks once for all requests of the round.
 //
-// The driver does what depends on the system. program_host.lyr has one that asks the
-// clock of the system and runtime_events.lyr one for tests, whose clock is a number:
+// The driver does what depends on the system. program_loop.lyr has the one of a program
+// and runtime_events.lyr one for tests, whose clock is a number:
 //
 //   driver_submit m request          takes a request and gives the time
+//   driver_command m request how count text   starts the program of a request
+//   driver_finish m request          the three words of the answer once it is due
 //   driver_cancel m request          gives it up, see chapter 29
-//   driver_wait m seconds nanos idle  sets words 1 and 2 of the loop to the time, and if
-//                                    idle is 1, blocks until that deadline first
+//   driver_wait m seconds nanos idle  sets words 1 and 2 of the loop to the time and
+//                                    word 6 of each request with an answer. It blocks
+//                                    for one first if idle is 2, and until that
+//                                    deadline at the longest if idle is 1
 //
-// Where no function waits for a time, none of this is written.
+// Where no function waits, none of this is written.
 let loop_point := 16385
 
 let loops_register := 1208
@@ -39,6 +47,9 @@ let emit_loops_runtime :=
       let _ := emit_clock_runtime    g;
       let _ := emit_request_runtime  g;
       let _ := emit_deadline_runtime g;
+      let _ := match pause_register g loops_register with
+        | 2 -> emit_command_runtime g
+        | _ -> 0;
       emit_wait_runtime g
     )
 
@@ -58,17 +69,20 @@ let emit_clock_runtime :=
     let _ := emit_text g "    | _ when second < seconds -> false\n";
     let _ := emit_text g "    | _                       -> nanos < part\n\n";
     let _ := emit_text g "let loop_due :=\n";
-    let _ := emit_text g "  | (m : bytes) (request : u32) : bool -> match loop_before ";
-    let _ := emit_text g "(loop_word m 1)\n";
-    let _ := emit_text g "    (loop_word m 2) (block_word m request 1) (block_word m ";
-    emit_text g "request 2) with\n    | true  -> false\n    | false -> true\n"
+    let _ := emit_text g "  | (m : bytes) (request : u32) : bool -> match ";
+    let _ := emit_text g "block_word m request 6 with\n";
+    let _ := emit_text g "    | 0 -> match loop_before (loop_word m 1) ";
+    let _ := emit_text g "(loop_word m 2)\n      (block_word m request 1) ";
+    let _ := emit_text g "(block_word m request 2) with\n";
+    let _ := emit_text g "      | true  -> false\n      | false -> true\n";
+    emit_text g "    | _ -> false\n"
   )
 
 let emit_request_runtime :=
   | (g : bytes) : u32 -> (
     let _ := emit_text g "\nlet loop_submit :=\n";
     let _ := emit_text g "  | (m : bytes) (seconds nanos : u32) : u32 -> (\n";
-    let _ := emit_text g "    let request := block_new m 5;\n";
+    let _ := emit_text g "    let request := block_new m 10;\n";
     let _ := emit_text g "    let (now, part) := driver_submit m request;\n";
     let _ := emit_text g "    let sum    := part + nanos % 1000000000;\n";
     let _ := emit_text g "    let carry  := nanos / 1000000000 + sum / 1000000000;\n";
@@ -82,6 +96,8 @@ let emit_request_runtime :=
     let _ := emit_text g "    let _ := block_put m request 2 (sum % 1000000000);\n";
     let _ := emit_text g "    let _ := block_put m request 3 (loop_word m 3);\n";
     let _ := emit_text g "    let _ := block_put m request 4 (loop_word m 0);\n";
+    let _ := emit_text g "    let _ := block_put m request 5 0;\n";
+    let _ := emit_text g "    let _ := block_put m request 6 0;\n";
     let _ := emit_text g "    let _ := loop_put m 0 request;\n";
     let _ := emit_text g "    let _ := loop_put m 4 1;\n    request\n  )\n\n";
     let _ := emit_text g "let loop_unlink :=\n";
@@ -97,6 +113,16 @@ let emit_request_runtime :=
     emit_text g "    block_drop m request\n  )\n"
   )
 
+let emit_command_runtime :=
+  | (g : bytes) : u32 -> (
+    let _ := emit_text g "\nlet loop_command :=\n";
+    let _ := emit_text g "  | (m : bytes) (how count text : u32) : u32 -> (\n";
+    let _ := emit_text g "    let request := loop_submit m 0 0;\n";
+    let _ := emit_text g "    let _ := block_put m request 5 1;\n";
+    let _ := emit_text g "    let _ := driver_command m request how count text;\n";
+    emit_text g "    request\n  )\n"
+  )
+
 let emit_deadline_runtime :=
   | (g : bytes) : u32 -> (
     let _ := emit_text g "\nlet loop_next :=\n";
@@ -107,7 +133,9 @@ let emit_deadline_runtime :=
     let _ := emit_text g "m at 2)\n";
     let _ := emit_text g "          (block_word m found 1) (block_word m found 2);\n";
     let _ := emit_text g "      let better := match loop_due m at with\n";
-    let _ := emit_text g "        | true  -> false\n        | false -> sooner;\n";
+    let _ := emit_text g "        | true  -> false\n";
+    let _ := emit_text g "        | false -> match block_word m at 6 with\n";
+    let _ := emit_text g "          | 0 -> sooner\n          | _ -> false;\n";
     let _ := emit_text g "      match better with\n";
     let _ := emit_text g "        | true  -> loop_next m (block_word m at 4) at\n";
     let _ := emit_text g "        | false -> loop_next m (block_word m at 4) found\n";
@@ -118,9 +146,10 @@ let emit_wait_runtime :=
   | (g : bytes) : u32 -> (
     let _ := emit_text g "\nlet loop_wait :=\n  | (m : bytes) : u32 -> (\n";
     let _ := emit_text g "    let next := loop_next m (loop_word m 0) 0;\n";
-    let _ := emit_text g "    let idle := match next with\n      | 0 -> 0\n";
+    let _ := emit_text g "    let idle := match next with\n";
+    let _ := emit_text g "      | 0 -> 2 - 2 * loop_word m 4\n";
     let _ := emit_text g "      | _ -> 1 - loop_word m 4;\n";
-    let _ := emit_text g "    let (second, part) := match idle with\n";
+    let _ := emit_text g "    let (second, part) := match next with\n";
     let _ := emit_text g "      | 0 -> (0, 0)\n";
     let _ := emit_text g "      | _ -> (block_word m next 1, block_word m next 2);\n";
     let _ := emit_text g "    let _ := driver_wait m second part idle;\n";
@@ -132,8 +161,11 @@ let emit_wait_runtime :=
     let _ := emit_text g "with\n";
     let _ := emit_text g "        | true  -> loop_wait m\n        | false -> 0;\n";
     let _ := emit_text g "      match loop_due m request with\n        | true  -> (\n";
+    let _ := emit_text g "          let (first, second, third) := ";
+    let _ := emit_text g "driver_finish m request;\n";
+    let _ := emit_text g "          let _ := keep m 0 second + keep m 1 third;\n";
     let _ := emit_text g "          let _ := loop_drop m request;\n";
-    let _ := emit_text g "          (loop_moved m 0, 0)\n        )\n";
+    let _ := emit_text g "          (loop_moved m 0, first)\n        )\n";
     let _ := emit_text g "        | false -> (\n";
     let _ := emit_text g "          let _ := block_put m request 3 (loop_word m 3);\n";
     let _ := emit_text g "          (3, request)\n        )\n    )\n    | _ -> (\n";

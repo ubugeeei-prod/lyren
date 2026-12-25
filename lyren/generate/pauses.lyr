@@ -170,15 +170,45 @@ let spread_pause :=
       | false -> outside + within
   )
 
-// give_turn, for which nobody holds a frame, or pass_time, whose request is one.
+// give_turn, for which nobody holds a frame, or a call that submits a request, which is
+// one: pass_time or run_command.
+let turn_kind := (
+  | waits_turn
+  | waits_time
+  | waits_command
+)
+
+let submitted_by : turn_kind -> bytes :=
+  | waits_turn    -> ""
+  | waits_time    -> "(3, loop_submit m"
+  | waits_command -> "(3, loop_command m"
+
+let register_wait :=
+  | (g : bytes) (kind : turn_kind) : u32 -> match kind with
+    | waits_turn    -> 0
+    | waits_time    -> match waits_for_times g with
+      | true  -> 0
+      | false -> set_pause_register g loops_register 1
+    | waits_command -> (
+      let _ := store_word g generate_asks 1;
+      set_pause_register g loops_register 2
+    )
+
+let answer_after :=
+  | (g : bytes) (kind : turn_kind) (at : u32) : u32 -> match kind with
+    | waits_turn    -> type_unit
+    | waits_time    -> type_unit
+    | waits_command -> answer_type g op_run_command at
+
 let lower_turn :=
-  | (g b : bytes) (argument : u32) (timed : bool) (at : u32) : (u32, u32) -> (
-    let count := match timed with
-      | false -> 0
-      | true  -> (
-        let _ := set_pause_register g loops_register 1;
-        lower_inputs g b argument 0
-      );
+  | (g b : bytes) (argument : u32) (kind : turn_kind) (at : u32) : (u32, u32) -> (
+    let ty    := answer_after g kind at;
+    let asks  := 0 < size (submitted_by kind);
+    let _     := register_wait g kind;
+    let count := match kind with
+      | waits_turn    -> 0
+      | waits_time    -> lower_inputs g b argument 0
+      | waits_command -> lower_inputs g b argument 0;
     let last  := unwind_count g;
     let index := load_word g 92 - 1;
     let _     := note_effect g;
@@ -192,17 +222,20 @@ let lower_turn :=
     let paused := opposite (generation_quiet g);
     let (status, value) := open_step g direct at;
     let _ := open_turns g paused;
-    let _ := match timed with
+    let _ := match asks with
       | false -> emit_text g "(3, 0)"
       | true  -> (
-        let _ := emit_text g "(3, loop_submit m";
+        let _ := emit_text g (submitted_by kind);
         let _ := emit_arguments g b (last - count) last;
         emit_byte g 41
       );
     let _ := pop_unwind g count;
     let _ := meet_pause g b paused direct status value at;
     let _ := close_step g direct status at;
-    (type_unit, 0)
+    match kind with
+      | waits_turn    -> (type_unit, 0)
+      | waits_time    -> (type_unit, 0)
+      | waits_command -> landed_value g ty status value direct at
   )
 
 // A call that may pause gives its pair on as it is only where that pair is the

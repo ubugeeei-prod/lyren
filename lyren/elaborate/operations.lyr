@@ -71,11 +71,32 @@ let supply_operations :=
             store_word b (signature + 16) (new_word b word_unkept start)
           | named_apart   -> 0
         | _ -> (
-          let _ := enter_known b name signature code;
-          supply_operation b name signature code
+          let word := waiting_word b signature code;
+          let _    := enter_known b name signature word;
+          supply_operation b name signature word
         );
       supply_operations b (next_sibling b declaration) table
     )
+
+// run_command pauses if its row names async, too. Then it has a code of its own, which
+// no name has.
+let waiting_word :=
+  | (b : bytes) (signature code : u32) : u32 -> match code with
+    | 225 -> match names_word b (row_behind b (first_child b signature)) 14 with
+      | true  -> 228
+      | false -> 225
+    | _   -> code
+
+// Whether an entry from this one on is the word of the prelude with that code.
+let names_word :=
+  | (b : bytes) (entry code : u32) : bool -> match entry with
+    | 0 -> false
+    | _ -> match node_kind b entry with
+      | 1 when node_fact b entry = code -> true
+      | 1 -> names_word b (next_sibling b entry) code
+      | _ -> match names_word b (first_child b entry) code with
+        | true  -> true
+        | false -> names_word b (next_sibling b entry) code
 
 // The signature of a declaration without a value, or zero.
 let declaration_type :=
@@ -180,11 +201,13 @@ let enter_row :=
   )
 
 // An operation of the host, which a clause may name, too. The scheduler answers
-// give_turn and pass_time, so no clause does.
+// give_turn and pass_time, so no clause does. A clause for run_command also answers the
+// one that pauses.
 let enter_known :=
   | (b : bytes) (name signature code : u32) : u32 -> match code with
     | 226 -> 0
     | 227 -> 0
+    | 228 -> enter_known b name signature 225
     | _ when load_word b own_operations = own_limit -> 0
     | _                                             -> enter_row b name signature code
 
@@ -207,7 +230,7 @@ let ask_first :=
     let clauses := next_sibling b (load_word b (row + 4));
     let call    := last_sibling b (first_child b (first_child b clauses));
     let head    := first_child b call;
-    match node_fact b head = code with
+    match answers_code (node_fact b head) code with
       | false -> 0
       | true  -> (
         let name := copy_node b (load_word b row);
@@ -216,6 +239,11 @@ let ask_first :=
         store_word b (head + 12) name
       )
   )
+
+let answers_code :=
+  | (word code : u32) : bool -> match word with
+    | 228 -> code = 225
+    | _   -> word = code
 
 // Whether nobody can make an answer of this type: it is never or a letter that is no
 // parameter of the entry. A letter of the inputs has to be one, see check_request.

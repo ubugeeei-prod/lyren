@@ -7,7 +7,7 @@
 // loops.lyr of the generator.
 //
 // A request holds a deadline, the round in which it was asked last and the next
-// request. A deadline holds seconds, nanoseconds and nothing.
+// request. A deadline holds seconds, nanoseconds and the answer, or zero for ().
 let value_request := 56
 
 // The third word of shared_turns names two records once the run has a request: the
@@ -61,7 +61,19 @@ let pass_time :=
       | false -> evaluate b v (next_sibling b argument) take_consume;
     let request := match run_halted v with
       | true  -> 0
-      | false -> submit_time v (value_first v first) (value_first v second) at;
+      | false -> submit_time v (value_first v first) (value_first v second) 0 at;
+    pass_request b v request open at
+  )
+
+// A program that runs beside the tasks ends at once here, but the task that waits for
+// it goes on only at a later turn, as after a time of zero.
+let pass_answer :=
+  | (b v : bytes) (given open at : u32) : u32 -> match run_halted v with
+    | true  -> 0
+    | false -> pass_request b v (submit_time v 0 0 given at) open at
+
+let pass_request :=
+  | (b v : bytes) (request open at : u32) : u32 -> (
     let turns   := load_word v run_turns;
     let waits   := match turns with
       | 0 -> true
@@ -83,14 +95,15 @@ let wait_in_body :=
       | _ -> wait_for_tasks b v scope until_round at;
     match true with
       | _ when run_halted v -> forget_request v request
-      | _ when asks_due v request at -> shared_value shared_unit
+      | _ when asks_due v request at -> given_answer v request
       | _ when run_halted v -> 0
       | _ -> wait_in_body b v request at
   )
 
-// The deadline stops at the last second that a number holds.
+// The deadline stops at the last second that a number holds. given is the answer once it
+// is over.
 let submit_time :=
-  | (v : bytes) (seconds nanos at : u32) : u32 -> (
+  | (v : bytes) (seconds nanos given at : u32) : u32 -> (
     let state    := loop_state v at;
     let now      := value_second v state;
     let sum      := value_third v state + nanos % 1000000000;
@@ -100,7 +113,7 @@ let submit_time :=
       | _ when left < seconds         -> 4294967295
       | _ when left - seconds < carry -> 4294967295
       | _                             -> now + seconds + carry;
-    let deadline := new_value v value_rest second (sum % 1000000000) 0 at;
+    let deadline := new_value v value_rest second (sum % 1000000000) given at;
     let round    := value_first v (state + 16);
     let request  := new_value v value_request deadline round (value_first v state) at;
     let _        := match run_halted v with
@@ -118,8 +131,16 @@ let go_on_turn :=
       shared_value shared_unit
     )
     | _ -> match asks_due v request at with
-      | true  -> shared_value shared_unit
+      | true  -> given_answer v request
       | false -> pause_step v step_turn request 0 at
+
+let given_answer :=
+  | (v : bytes) (request : u32) : u32 -> (
+    let given := value_third v (value_first v request);
+    match given with
+      | 0 -> shared_value shared_unit
+      | _ -> given
+  )
 
 let asks_due :=
   | (v : bytes) (request at : u32) : bool -> (

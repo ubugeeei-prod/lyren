@@ -1,0 +1,48 @@
+// Programs that run at the same time as each other. The first one waits, for five
+// seconds at most, for a file that the second one makes. A task goes on while they
+// run, a program that loses a race holds up nothing, and one that is not there says so.
+let run_command : u32 -> u32 -> string -> result (u32, string) u32 / async, process
+
+let pass_time : u32 -> u32 -> () / async
+
+let run :=
+  | (text : string) -> match run_command 3 3 "/bin/sh\u{0}-c\u{0}${text}\u{0}" with
+    | ok (code, output) -> (
+      log output;
+      code
+    )
+    | err word -> (
+      log "err ${word}";
+      100
+    )
+
+let await_file :=
+  | () -> (
+    let test := "[ -e /tmp/lyren-$PPID ] && break";
+    let next := "i=$((i+1)); [ $i -gt 500 ] && exit 9; sleep 0.01";
+    run "i=0; while :; do ${test}; ${next}; done; rm /tmp/lyren-$PPID; echo first; exit 1"
+  )
+
+let race_sleep :=
+  | () -> (
+    race (
+      future (run "exec sleep 5 > /dev/null"),
+      future (
+        pass_time 0 1000000;
+        u32 4
+      )
+    )
+  ).await
+
+let absent :=
+  | () -> match run_command 1 1 "/bin/absent\u{0}" with
+    | ok _     -> 100
+    | err word -> word
+
+let main :=
+  | () -> with scope (
+    let first := fork (future (await_file ()));
+    let rest  := race_sleep () + absent ();
+    let made  := run ": > /tmp/lyren-$PPID; echo second";
+    (first.await, made, rest)
+  )
