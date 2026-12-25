@@ -79,6 +79,7 @@ them, with the reason.
 | D76 | [35](35-abi.md#features-of-the-processor) | A test for a feature of the processor gives evidence, and a function that needs the feature asks for it. | [#2927](https://github.com/ubugeeei-prod/lyren/issues/2927) |
 | D77 | [15](15-numeric.md#one-module-for-each-type) | All functions on a type of numbers stand in the module with the name of the type. | [#2950](https://github.com/ubugeeei-prod/lyren/issues/2950) |
 | D78 | [00](00-design.md#three-measures) | Judge every design by three measures: general, controllable and free of cost. | [#2926](https://github.com/ubugeeei-prod/lyren/issues/2926) |
+| D79 | [03](03-syntax.md#tokens-and-source-spans) | No source holds a character that reorders its text, since a reviewer would read other code than the compiler ([CVE-2021-42574](https://nvd.nist.gov/vuln/detail/CVE-2021-42574)). A literal writes it with an escape. | [#2991](https://github.com/ubugeeei-prod/lyren/issues/2991) |
 
 The book keeps the words of its draft. Read its `length xs` as `len xs`,
 `cpu.features.avx2` as `cpu.find avx2`, `target.features.avx2` as `env.target.find avx2`,

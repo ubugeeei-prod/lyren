@@ -192,6 +192,13 @@ stayed a string. The loop writes its messages only when a check fails, because
 every string literal allocates when it is evaluated and 775 rounds of three
 messages used up the native arena.
 
+Nine more hold characters that reorder text, which the source profile keeps out of
+every source. One stands in a comment, a string, a raw string, a multiline string, the
+string in a hole and behind a backslash, and ends an error token there as a malformed
+byte does. `reordering_each` has all twelve in one string, `reordering_beside` the
+characters next to them, which stay text, and `reordering_escaped` the escape. The
+lexer without the rule read each string as one token.
+
 ## Replay
 
 The program needs no layout or tree printer, so it is built from the
@@ -204,6 +211,6 @@ other byte fails. The runner compares the summary lines of the halves
 with [tokens.out](tokens.out):
 
 ```text
-tokens: 126 cases, 1 edit, 2000 random
+tokens: 135 cases, 1 edit, 2000 random
 tokens: 8000 holes and 15000 lines in one literal, 10000 unclosed
 ```

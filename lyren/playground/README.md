@@ -12,7 +12,7 @@ WebAssembly and runs them in a worker.
 | inspect | [inspect.lyr](inspect.lyr) | Summarize the image and module that Run built |
 | share | [share.lyr](share.lyr) | Encode and decode a shared address |
 | lint | [steps.lyr](../compiler/steps.lyr) and [lint.lyr](../lint/lint.lyr) with the [modules](../std/README.md#modules) that they import | Lint: the source lint's L1 to L6 |
-| format | [table.lyr](../fmt/table.lyr), [labels.lyr](../fmt/labels.lyr), [lines.lyr](../fmt/lines.lyr), [align.lyr](../fmt/align.lyr), [gaps.lyr](../fmt/gaps.lyr), [imports.lyr](../fmt/imports.lyr), [steps.lyr](../compiler/steps.lyr), [tokens.lyr](../fmt/tokens.lyr), [groups.lyr](../fmt/groups.lyr), [blocks.lyr](../fmt/blocks.lyr) and [fmt.lyr](../fmt/fmt.lyr) with the [modules](../std/README.md#modules) that they import | Format: the S0 formatter |
+| format | [table.lyr](../fmt/table.lyr), [labels.lyr](../fmt/labels.lyr), [lines.lyr](../fmt/lines.lyr), [align.lyr](../fmt/align.lyr), [reordering.lyr](../fmt/reordering.lyr), [gaps.lyr](../fmt/gaps.lyr), [imports.lyr](../fmt/imports.lyr), [steps.lyr](../compiler/steps.lyr), [tokens.lyr](../fmt/tokens.lyr), [groups.lyr](../fmt/groups.lyr), [blocks.lyr](../fmt/blocks.lyr) and [fmt.lyr](../fmt/fmt.lyr) with the [modules](../std/README.md#modules) that they import | Format: the S0 formatter |
 
 Each module is a B0 image lowered by the wasm1 backend. Run passes the
 program to the compiler, the image to the backend and standard input to

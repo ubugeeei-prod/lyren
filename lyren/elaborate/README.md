@@ -11,8 +11,8 @@ rules.
 the filters below on a file or on several that it joins.
 
 The checker does not parse. The parse filter writes a tree image that the
-checker loads, so its unit carries only the parser's arena. Build the parse filter from the nine
-parser sources `arena.lyr`, `tokens.lyr`, `lexer.lyr`, `names.lyr`,
+checker loads, so its unit carries only the parser's arena. Build the parse filter from the ten
+parser sources `arena.lyr`, `tokens.lyr`, `reorder.lyr`, `lexer.lyr`, `names.lyr`,
 `blocks.lyr`, `kinds.lyr`, `expressions.lyr`, `groups.lyr` and
 `clauses.lyr`, then
 [integers.lyr](../syntax/integers.lyr), [modules.lyr](modules.lyr) and

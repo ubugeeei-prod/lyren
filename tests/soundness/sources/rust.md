@@ -169,7 +169,7 @@ move a pointer. So for most of them the right column names the rule that has to 
 | A name or an argument is taken for a part of a command | CVE-2024-24576, CVE-2024-43402 | A program starts with `execve`, so no shell reads the words, and a NUL inside one is an error. `host.tool` gave a name to `env` that could be an option, which is mended |
 | A tree is removed along a link that another program puts there | CVE-2022-21658 | Open: [3007](https://github.com/ubugeeei-prod/lyren/issues/3007) |
 | The size of a repeated text wraps | CVE-2018-1000810 | `text.repeat` adds one text after the other and computes no size |
-| Text that reorders itself hides what the source does | CVE-2021-42574 | Accepted in comments and texts, refused in names: [2991](https://github.com/ubugeeei-prod/lyren/issues/2991) |
+| Text that reorders itself hides what the source does | CVE-2021-42574 | The lexer refuses the characters everywhere, and a text writes them with an escape: `code/reorders_comment`, `reorders_doc_comment`, `reorders_text`, `reorders_raw_text`, `reorders_lines`, `reorders_hole`, `reorders_name`, `reorders_label`, `reorders_code`, `kernel/reorders_comment` |
 | A safe function trusts an address that it was given. 14 advisories | RUSTSEC-2021-0152 | `ptr.read` has the effect `unsafe`, and only `with unsafe` ends it |
 
 ## What Lyren has no form of
