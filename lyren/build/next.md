@@ -134,9 +134,9 @@ part that it lacks, and N39 where it reaches one of its
 
 ```text
 $ lyren build --next hello.lyr
-hello.lyr:14:5  warning[N38] Not compiled yet: unsupported name
-  |     default ()
-  |     ^
+hello.lyr:11:10  warning[N38] Not compiled yet: unsupported input
+  |   | () : retries -> (
+  |          ^
   = help: Run it in the evaluator with lyren exec --next.
 ```
 
