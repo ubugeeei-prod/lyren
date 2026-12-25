@@ -301,9 +301,9 @@ let pair_parameters :=
         | _                               -> 0 < unsupported e missing_generic nowhere
     )
 
-// Whether an argument leaves a part of its input open that its result may tell, as the a
-// of first : result a u8 -> option a where {a : type} -> f a -> option a is wanted.
-// Then f is no guess, see recover_scoped.
+// Whether the result of an argument has to tell a part of its input first, as the a of
+// first : result a u8 -> option a where {a : type} -> f a -> option a is wanted. The
+// input alone would make f a guess that does not fit, see recover_scoped.
 let result_first :=
   | (e : bytes) (wanted found : u32) : bool -> (
     let input := resolve e (type_first e wanted);
@@ -313,18 +313,142 @@ let result_first :=
       | _ when other = 0                -> false
       | _ when opposite (waits e input) -> false
       | _ when waits e other            -> false
-      | _ when scoped_pattern e (type_second e input) other ->
-        holds e other any_unknown
-      | _                                                   -> false
+      | _ when opposite (scoped_pattern e (type_second e input) other) -> false
+      | _ when ends_open e other (type_second e input)                 -> false
+      | _ -> holds e other any_unknown
   )
+
+// Whether a call gives a declared function a clause value for a polymorphic input that
+// names a constructor and then further arguments, as both (| x -> x) (y, z) does for
+// both : ({a : type} -> f a -> g a) -> (f a, f b) -> (g a, g b). Such a clause does not
+// tell what f is, so the type of the last argument comes first.
+let asks_constructor :=
+  | (b e : bytes) (call : u32) : bool -> (
+    let head     := first_child    b call;
+    let argument := first_argument b head;
+    let declared := match true with
+      | _ when argument = 0                -> 0
+      | _ when next_sibling b argument = 0 -> 0
+      | _ when opposite (node_kind b head = tree_name) -> 0
+      | _ when 0 < find_local b e head                 -> 0
+      | _                                              -> find_declaration b e head;
+    let clauses := match declared with
+      | 0 -> false
+      | _ -> (
+        let value := declaration_value e (declared - 1);
+        node_kind b (unwrapped b value) = tree_clauses
+      );
+    match clauses with
+      | false -> false
+      | true  -> (
+        let ty := check_declaration b e (declared - 1);
+        match parameters_of e (declared - 1) with
+          | 0 -> false
+          | _ -> asks_from b e ty argument
+      )
+  )
+
+let asks_from :=
+  | (b e : bytes) (ty argument : u32) : bool -> (
+    let t    := resolve e ty;
+    let next := next_sibling b argument;
+    match true with
+      | _ when next = 0           -> false
+      | _ when elaborate_failed e -> false
+      | _ when opposite (elaborate_step e 0)         -> false
+      | _ when opposite (type_kind e t = type_arrow) -> false
+      | _ when opposite (node_kind b (unwrapped b argument) = tree_clauses) ->
+        asks_from b e (type_second e t) next
+      | _ when takes_applied e (type_first e t) ->
+        takes_all b e (type_second e t) next
+      | _                                       -> asks_from b e (type_second e t) next
+  )
+
+// Whether an input is polymorphic and a constructor stands in one of its own inputs.
+// Where only its result has one, the clause value tells that by itself.
+let takes_applied :=
+  | (e : bytes) (domain : u32) : bool -> match polymorphic e domain with
+    | true  -> applies_input e (type_first e (resolve e domain))
+    | false -> false
+
+let applies_input :=
+  | (e : bytes) (ty : u32) : bool -> (
+    let t := resolve e ty;
+    match true with
+      | _ when opposite (elaborate_step e 0)         -> false
+      | _ when opposite (type_kind e t = type_arrow) -> false
+      | _ when holds e (type_first e t) any_applied  -> true
+      | _ -> applies_input e (type_second e t)
+  )
+
+let takes_all :=
+  | (b e : bytes) (ty argument : u32) : bool -> (
+    let t := resolve e ty;
+    match true with
+      | _ when argument = 0 -> true
+      | _ when opposite (elaborate_step e 0)         -> false
+      | _ when opposite (type_kind e t = type_arrow) -> false
+      | _ -> takes_all b e (type_second e t) (next_sibling b argument)
+  )
+
+// A call whose last argument is checked first. The type of that argument proposes the
+// constructor before the clause value had a say, which may tell another one: with
+// result u32 string only the clause knows whether u32 is a or a part of f. So where
+// the rest of the call does not fit the proposal, the call is unsupported.
+let synth_ahead :=
+  | (b e : bytes) (node input expected : u32) : (u32, u32) ->
+    match asks_constructor b e node with
+      | false -> synth_piped b e node input expected
+      | true  -> (
+        let (callee, result) := synth_piped b e node input expected;
+        let _ := match true with
+          | _ when opposite (verdict e = verdict_rejected) -> 0
+          | _ when opposite (verdict_detail e = rule_type) -> 0
+          | _ when stands_in b input (load_word e 8)       -> 0
+          | _ -> (
+            let _ := store_word e 4 missing_generic;
+            store_word e 0 verdict_unsupported
+          );
+        (callee, result)
+      )
+
+let stands_in :=
+  | (b : bytes) (node at : u32) : bool -> match at < node_start b node with
+    | true  -> false
+    | false -> at < node_end b node
+
+// The last argument of a call that is no pipeline, if its type comes first, or zero.
+// Only locals on both sides would tell in which order the two are checked, as for a
+// pipeline, see earlier_input. An image may link the arguments into a ring, which
+// asks_constructor leaves where the type of the function ends, so it comes first.
+let data_first :=
+  | (b e : bytes) (call : u32) : u32 -> match true with
+    | _ when opposite (node_kind b call = tree_apply) -> 0
+    | _ when opposite (asks_constructor b e call)     -> 0
+    | _ -> (
+      let head := first_child b call;
+      let last := last_sibling b head;
+      match true with
+        | _ when nameless b e last (node_start b last) -> last
+        | _ when nameless b e (sibling_before b head last) (node_start b head) -> last
+        | _                                                                    -> 0
+    )
+
+let sibling_before :=
+  | (b : bytes) (node last : u32) : u32 -> match next_sibling b node = last with
+    | true  -> node
+    | false -> sibling_before b (next_sibling b node) last
 
 // What a walk over a type seeks besides an unknown, whose address holds asks for:
 // one more than an address stands for the parameters that openings made from
 // there on, two more for the unknown at the address or any polymorphic type,
-// any_waiting for an unknown that waits for its constructor and any_unknown for each.
+// any_waiting for an unknown that waits for its constructor, any_unknown for each and
+// any_applied for a parameter that takes a type.
 let any_waiting := 3
 
 let any_unknown := 7
+
+let any_applied := 11
 
 let finds :=
   | (e : bytes) (t aim : u32) : bool -> match aim % 4 with
@@ -336,7 +460,8 @@ let finds :=
         | false -> false
     | 3 -> match aim with
       | 3 -> waits e t
-      | _ -> type_kind e t = type_meta
+      | 7 -> type_kind e t = type_meta
+      | _ -> type_kind e t = type_applied
     | _ -> match t = aim - 2 with
       | true  -> true
       | false -> type_kind e t = type_polymorphic
