@@ -10,218 +10,11 @@
 // check of the entire unit. Kind m checks a finite model on parsed data.
 // No case runs.
 
-// A byte of the requests. They never end inside a request. Each string
-// literal that runs allocates, so the message is spelled only on failure.
-let request_byte :=
-  | (_ : u32) : u32 -> (
-    let c := read 0;
-    match c with
-      | 4294967295 -> check_fail "requests" "cut short"
-      | _          -> c
+let main :=
+  | (_ : u32) -> (
+    let count := replay_requests (alloc syntax_arena_size) (alloc 8192) 0;
+    check_require "requests" (0 < count) "no cases"
   )
-
-let request_number :=
-  | (_ : u32) : u32 -> (
-    let low  := request_byte 0;
-    let high := request_byte 0;
-    low + 256 * high
-  )
-
-let request_fill :=
-  | (text : bytes) (i : u32) : u32 -> match i with
-    | _ when i = size text -> i
-    | _ -> (
-      let _ := put (text, i, request_byte 0);
-      request_fill text (i + 1)
-    )
-
-let request_text :=
-  | (_ : u32) : bytes -> (
-    let text := alloc (request_number 0);
-    let _    := request_fill text 0;
-    text
-  )
-
-let spelled_at :=
-  | (b text : bytes) (start i : u32) : bool -> match i with
-    | _ when i = size text -> true
-    | _ when source_byte b (start + i) = get (text, i) ->
-      spelled_at b text start (i + 1)
-    | _                                                -> false
-
-let names_target :=
-  | (b : bytes) (name : u32) : bool -> (
-    let start := node_start b name;
-    match node_end b name - start with
-      | 6 -> spelled_at b "target" start 0
-      | _ -> false
-  )
-
-let declares_target :=
-  | (b : bytes) (node : u32) : bool -> match node with
-    | _ when node_kind b node = tree_declaration -> names_target b (first_child b node)
-    | _                                          -> false
-
-// The declaration of target among the top-level nodes from node, or zero.
-let target_from :=
-  | (b : bytes) (node : u32) : u32 -> match node with
-    | 0 -> 0
-    | _ when declares_target b node -> node
-    | _                             -> target_from b (next_sibling b node)
-
-// The type that target is declared with, as a spelled tree, or empty when
-// the declaration states none. A declaration holds its name, an optional
-// signature and its value.
-let declared_type :=
-  | (id b out : bytes) (root : u32) : bytes -> (
-    let declaration := target_from b (first_child b root);
-    let _           := check_require id (0 < declaration) "no target";
-    let later       := target_from b (next_sibling b declaration);
-    let _           := check_require id (later = 0) "two targets";
-    let signature   := next_sibling b (first_child b declaration);
-    match signature with
-      | _ when node_kind b signature = tree_signature -> (
-        let _ := syntax_observe b out observe_spelled (first_child b signature);
-        format_copy out
-      )
-      | _                                             -> ""
-  )
-
-// A source that a check observes must parse completely.
-let parsed_root :=
-  | (id b source : bytes) : u32 -> (
-    let root := syntax_parse_text b source;
-    let _    := check_require id (0 < root) "parse failed";
-    let _    := check_require id (syntax_complete b) "recovered source";
-    root
-  )
-
-// Compare the declared type of target with the context, parsed on its own.
-let replay_context :=
-  | (id b out source context : bytes) : bytes -> (
-    let declared := declared_type id b out (parsed_root id b source);
-    let wanted   := match size context with
-      | 0 -> ""
-      | _ -> parsed_tree id b out context parses observe_spelled;
-    let _ := check_require id (check_same declared wanted 0) "context differs";
-    match size declared with
-      | 0 -> " parsed, untyped target"
-      | _ -> check_join " parsed, target : " declared
-  )
-
-let replay_tree :=
-  | (id b out source tree : bytes) (status : parse_status) : bytes -> (
-    let seen := parsed_tree id b out source status observe_spelled;
-    let _    := check_require id (opposite (output_overflowed out)) "tree overflow";
-    let _    := check_text id seen tree;
-    match status with
-      | parses   -> " tree pass"
-      | recovers -> " tree pass, recovered"
-  )
-
-let found_at :=
-  | (text part : bytes) (i j : u32) : bool -> match j with
-    | _ when j = size part         -> true
-    | _ when size text < i + j + 1 -> false
-    | _ when get (text, i + j) = get (part, j) -> found_at text part i (j + 1)
-    | _                                        -> false
-
-// The first offset from i at which part occurs in text, or its size.
-let text_from :=
-  | (text part : bytes) (i : u32) : u32 -> match i with
-    | _ when size text < i + 1      -> i
-    | _ when found_at text part i 0 -> i
-    | _                             -> text_from text part (i + 1)
-
-let digits_until :=
-  | (text : bytes) (i n : u32) : u32 -> match i with
-    | _ when i = size text -> n
-    | _ when get (text, i) - 48 < 10 ->
-      digits_until text (i + 1) (10 * n + (get (text, i) - 48))
-    | _                              -> n
-
-// The first missing node of a recovered source, if its located tree prints
-// one, as in (missing body@13).
-let missing_node := (
-  | nothing_missing
-  | missing_at u32
-)
-
-// The first missing node at the offset that the located tree prints for it.
-let first_missing :=
-  | (id b out source : bytes) : missing_node -> (
-    let root  := syntax_parse_text b source;
-    let _     := syntax_observe b out observe_located root;
-    let seen  := format_copy out;
-    let start := text_from seen "(missing " 0;
-    match size seen - start with
-      | 0 -> nothing_missing
-      | _ -> (
-        let sign := text_from seen "@" start;
-        let _    := check_require id (sign < size seen) "no missing offset";
-        missing_at (digits_until seen (sign + 1) 0)
-      )
-  )
-
-// Whether the source holds offset and only spaces and tabs from i up to it.
-let blank_until :=
-  | (source : bytes) (i offset : u32) : bool -> match i with
-    | _ when size source < offset -> false
-    | _ when i = offset           -> true
-    | _ when offset < i           -> false
-    | _ -> match get (source, i) with
-      | 32 -> blank_until source (i + 1) offset
-      | 9  -> blank_until source (i + 1) offset
-      | _  -> false
-
-// A recovered tree whose first missing node lies where its finding does:
-// just after the finding's text, or after spaces and tabs that follow it.
-// An error token prints no offset, so a recovery without a missing node
-// keeps its location unchecked and says so.
-let replay_recovery :=
-  | (id b out source tree : bytes) (finding_end : u32) : bytes -> (
-    let observed := replay_tree id b out source tree recovers;
-    match first_missing id b out source with
-      | nothing_missing   -> check_join observed ", location unchecked"
-      | missing_at offset -> (
-        let near := blank_until source finding_end offset;
-        let _    := check_require id near "missing node away from its finding";
-        check_join observed " at its finding"
-      )
-  )
-
-let request_kind := (
-  | same_tree
-  | same_recovery
-  | same_context
-  | parsed_unit
-  | finite_model
-)
-
-let kind_named :=
-  | (kind : u32) : request_kind -> match kind with
-    | 116 -> same_tree
-    | 114 -> same_recovery
-    | 99  -> same_context
-    | 117 -> parsed_unit
-    | 109 -> finite_model
-    | _   -> (let _ := check_fail "requests" "unknown kind"; parsed_unit)
-
-// What the replay observed once every check of the case holds.
-let replay_case :=
-  | (kind : request_kind) (id b out source wanted : bytes) : bytes -> match kind with
-    | same_tree     -> replay_tree id b out source wanted parses
-    | same_recovery -> replay_recovery id b out source wanted (request_number 0)
-    | same_context  -> replay_context id b out source wanted
-    | parsed_unit   -> (
-      let _ := parsed_root id b source;
-      " parsed unit"
-    )
-    | finite_model  -> (
-      let _ := parsed_root id b source;
-      let _ := resource_model id b out wanted;
-      " reference model pass"
-    )
 
 // Print the ID of each request with what its replay observed.
 let replay_requests :=
@@ -242,8 +35,215 @@ let replay_requests :=
       )
   )
 
-let main :=
-  | (_ : u32) -> (
-    let count := replay_requests (alloc syntax_arena_size) (alloc 8192) 0;
-    check_require "requests" (0 < count) "no cases"
+let request_kind := (
+  | same_tree
+  | same_recovery
+  | same_context
+  | parsed_unit
+  | finite_model
+)
+
+let kind_named :=
+  | (kind : u32) : request_kind -> match kind with
+    | 116 -> same_tree
+    | 114 -> same_recovery
+    | 99  -> same_context
+    | 117 -> parsed_unit
+    | 109 -> finite_model
+    | _   -> (let _ := check_fail "requests" "unknown kind"; parsed_unit)
+
+let request_text :=
+  | (_ : u32) : bytes -> (
+    let text := alloc (request_number 0);
+    let _    := request_fill text 0;
+    text
+  )
+
+let request_number :=
+  | (_ : u32) : u32 -> (
+    let low  := request_byte 0;
+    let high := request_byte 0;
+    low + 256 * high
+  )
+
+// A byte of the requests. They never end inside a request. Each string
+// literal that runs allocates, so the message is spelled only on failure.
+let request_byte :=
+  | (_ : u32) : u32 -> (
+    let c := read 0;
+    match c with
+      | 4294967295 -> check_fail "requests" "cut short"
+      | _          -> c
+  )
+
+let request_fill :=
+  | (text : bytes) (i : u32) : u32 -> match i with
+    | _ when i = size text -> i
+    | _ -> (
+      let _ := put (text, i, request_byte 0);
+      request_fill text (i + 1)
+    )
+
+// What the replay observed once every check of the case holds.
+let replay_case :=
+  | (kind : request_kind) (id b out source wanted : bytes) : bytes -> match kind with
+    | same_tree     -> replay_tree id b out source wanted parses
+    | same_recovery -> replay_recovery id b out source wanted (request_number 0)
+    | same_context  -> replay_context id b out source wanted
+    | parsed_unit   -> (
+      let _ := parsed_root id b source;
+      " parsed unit"
+    )
+    | finite_model  -> (
+      let _ := parsed_root id b source;
+      let _ := resource_model id b out wanted;
+      " reference model pass"
+    )
+
+let replay_tree :=
+  | (id b out source tree : bytes) (status : parse_status) : bytes -> (
+    let seen := parsed_tree id b out source status observe_spelled;
+    let _    := check_require id (opposite (output_overflowed out)) "tree overflow";
+    let _    := check_text id seen tree;
+    match status with
+      | parses   -> " tree pass"
+      | recovers -> " tree pass, recovered"
+  )
+
+// The first missing node of a recovered source, if its located tree prints
+// one, as in (missing body@13).
+let missing_node := (
+  | nothing_missing
+  | missing_at u32
+)
+
+// A recovered tree whose first missing node lies where its finding does:
+// just after the finding's text, or after spaces and tabs that follow it.
+// An error token prints no offset, so a recovery without a missing node
+// keeps its location unchecked and says so.
+let replay_recovery :=
+  | (id b out source tree : bytes) (finding_end : u32) : bytes -> (
+    let observed := replay_tree id b out source tree recovers;
+    match first_missing id b out source with
+      | nothing_missing   -> check_join observed ", location unchecked"
+      | missing_at offset -> (
+        let near := blank_until source finding_end offset;
+        let _    := check_require id near "missing node away from its finding";
+        check_join observed " at its finding"
+      )
+  )
+
+// The first missing node at the offset that the located tree prints for it.
+let first_missing :=
+  | (id b out source : bytes) : missing_node -> (
+    let root  := syntax_parse_text b source;
+    let _     := syntax_observe b out observe_located root;
+    let seen  := format_copy out;
+    let start := text_from seen "(missing " 0;
+    match size seen - start with
+      | 0 -> nothing_missing
+      | _ -> (
+        let sign := text_from seen "@" start;
+        let _    := check_require id (sign < size seen) "no missing offset";
+        missing_at (digits_until seen (sign + 1) 0)
+      )
+  )
+
+// The first offset from i at which part occurs in text, or its size.
+let text_from :=
+  | (text part : bytes) (i : u32) : u32 -> match i with
+    | _ when size text < i + 1      -> i
+    | _ when found_at text part i 0 -> i
+    | _                             -> text_from text part (i + 1)
+
+let found_at :=
+  | (text part : bytes) (i j : u32) : bool -> match j with
+    | _ when j = size part         -> true
+    | _ when size text < i + j + 1 -> false
+    | _ when get (text, i + j) = get (part, j) -> found_at text part i (j + 1)
+    | _                                        -> false
+
+let digits_until :=
+  | (text : bytes) (i n : u32) : u32 -> match i with
+    | _ when i = size text -> n
+    | _ when get (text, i) - 48 < 10 ->
+      digits_until text (i + 1) (10 * n + (get (text, i) - 48))
+    | _                              -> n
+
+// Whether the source holds offset and only spaces and tabs from i up to it.
+let blank_until :=
+  | (source : bytes) (i offset : u32) : bool -> match i with
+    | _ when size source < offset -> false
+    | _ when i = offset           -> true
+    | _ when offset < i           -> false
+    | _ -> match get (source, i) with
+      | 32 -> blank_until source (i + 1) offset
+      | 9  -> blank_until source (i + 1) offset
+      | _  -> false
+
+// Compare the declared type of target with the context, parsed on its own.
+let replay_context :=
+  | (id b out source context : bytes) : bytes -> (
+    let declared := declared_type id b out (parsed_root id b source);
+    let wanted   := match size context with
+      | 0 -> ""
+      | _ -> parsed_tree id b out context parses observe_spelled;
+    let _ := check_require id (check_same declared wanted 0) "context differs";
+    match size declared with
+      | 0 -> " parsed, untyped target"
+      | _ -> check_join " parsed, target : " declared
+  )
+
+// The type that target is declared with, as a spelled tree, or empty when
+// the declaration states none. A declaration holds its name, an optional
+// signature and its value.
+let declared_type :=
+  | (id b out : bytes) (root : u32) : bytes -> (
+    let declaration := target_from b (first_child b root);
+    let _           := check_require id (0 < declaration) "no target";
+    let later       := target_from b (next_sibling b declaration);
+    let _           := check_require id (later = 0) "two targets";
+    let signature   := next_sibling b (first_child b declaration);
+    match signature with
+      | _ when node_kind b signature = tree_signature -> (
+        let _ := syntax_observe b out observe_spelled (first_child b signature);
+        format_copy out
+      )
+      | _                                             -> ""
+  )
+
+// The declaration of target among the top-level nodes from node, or zero.
+let target_from :=
+  | (b : bytes) (node : u32) : u32 -> match node with
+    | 0 -> 0
+    | _ when declares_target b node -> node
+    | _                             -> target_from b (next_sibling b node)
+
+let declares_target :=
+  | (b : bytes) (node : u32) : bool -> match node with
+    | _ when node_kind b node = tree_declaration -> names_target b (first_child b node)
+    | _                                          -> false
+
+let names_target :=
+  | (b : bytes) (name : u32) : bool -> (
+    let start := node_start b name;
+    match node_end b name - start with
+      | 6 -> spelled_at b "target" start 0
+      | _ -> false
+  )
+
+let spelled_at :=
+  | (b text : bytes) (start i : u32) : bool -> match i with
+    | _ when i = size text -> true
+    | _ when source_byte b (start + i) = get (text, i) ->
+      spelled_at b text start (i + 1)
+    | _                                                -> false
+
+// A source that a check observes must parse completely.
+let parsed_root :=
+  | (id b source : bytes) : u32 -> (
+    let root := syntax_parse_text b source;
+    let _    := check_require id (0 < root) "parse failed";
+    let _    := check_require id (syntax_complete b) "recovered source";
+    root
   )

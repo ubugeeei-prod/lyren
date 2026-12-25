@@ -1,25 +1,62 @@
 // Exercise the real benchmark with no cpio dependency. Only accept the
 // generated order and names. Never take an output path from the archive.
-let group_name :=
-  | (i : u32) : u32 -> (
-    let letter := alloc 1;
-    let _      := put (letter, 0, 97 + i);
-    literal letter
+
+let main :=
+  | (_ : u32) -> (
+    let _      := initialize_driver 0;
+    let driver := under (arg 1) "lyren";
+    let work   := arg 2;
+    let _      := isolated driver work;
+    let dir    := under work "large workspace";
+    let _      := cached_style dir driver work;
+    out (literal "1000-member workspace passed.\n")
   )
 
-// The directory of a member. A leaf lies in the directory of its group.
-let member_path :=
-  | 0 -> literal "app"
-  | 1 -> literal "left"
-  | 2 -> literal "right"
-  | 3 -> literal "shared"
-  | i -> (
-    let n      := i - 4;
-    let group  := group_name (n / 100);
-    let number := alloc 2;
-    let _      := put (number, 0, 48 + n / 10 % 10);
-    let _      := put (number, 1, 48 + n % 10);
-    cat group (literal "/") (append group (literal number))
+// A forked child has its own arena for the first tree.
+let isolated :=
+  | (driver work : u32) : u32 -> (
+    let pid := io_result (host_fork 0);
+    match pid with
+      | 0 -> (
+        let _ := full_graph driver work;
+        process_exit 0
+      )
+      | _ -> ensure (io_result (host_wait pid) = 0) "Workspace check failed.\n"
+  )
+
+// Keep the archive and the generated targets in separate invocation arenas.
+let full_graph :=
+  | (driver work : u32) : u32 -> (
+    let dir      := large_workspace driver work "large workspace";
+    let build    := append driver (literal "\tbuild\t//app:main");
+    let test     := append driver (literal "\ttest\t//app:main");
+    let artifact := under dir ".work/dev/app/main.b0";
+    let _        := unrelated_edit dir build test artifact;
+    let _        := shared_edit dir build test artifact;
+    last_member dir driver
+  )
+
+let large_workspace :=
+  | (driver work : u32) (name : bytes) : u32 -> (
+    let archive := workspace_archive driver work "1000\n";
+    let dir     := under work name;
+    let _       := system_call "/bin/mkdir\t" dir;
+    let groups  := literal "/bin/mkdir\ta\tb\tc\td\te\tf\tg\th\ti\tj";
+    let _       := must_run groups 0 dir;
+    let _       := directories dir 0 (literal "/bin/mkdir");
+    let b       := buffer archive;
+    let root    := unpack_file b archive 0 dir (literal ".config.lyr");
+    let listed  := unpack_groups b archive root dir 0 10;
+    let _       := unpack_members b archive listed dir 0;
+    dir
+  )
+
+let workspace_archive :=
+  | (driver work : u32) (quantity : bytes) : u32 -> (
+    let count := under work "member-count";
+    let _     := save count (literal quantity);
+    let args  := append driver (literal "\texec\t.x/bench/workspace.lyr");
+    must_run args count 0
   )
 
 let directories :=
@@ -35,6 +72,41 @@ let directories :=
       | _ -> directories dir (i + 1) next
   )
 
+// The directory of a member. A leaf lies in the directory of its group.
+let member_path :=
+  | 0 : u32 -> literal "app"
+  | 1 : u32 -> literal "left"
+  | 2 : u32 -> literal "right"
+  | 3 : u32 -> literal "shared"
+  | i : u32 -> (
+    let n      := i - 4;
+    let group  := group_name (n / 100);
+    let number := alloc 2;
+    let _      := put (number, 0, 48 + n / 10 % 10);
+    let _      := put (number, 1, 48 + n % 10);
+    cat group (literal "/") (append group (literal number))
+  )
+
+let group_name :=
+  | (i : u32) : u32 -> (
+    let letter := alloc 1;
+    let _      := put (letter, 0, 97 + i);
+    literal letter
+  )
+
+let unpack_file :=
+  | (b : bytes) (archive pos dir name : u32) : u32 -> (
+    let start := pos + 76;
+    let count := field b (pos + 59) (pos + 65) 0;
+    let n     := field b (pos + 65) start 0;
+    let data  := start + count;
+    let found := slice archive start (data - 1);
+    let _     := ensure (same found name) "Unexpected workspace member.\n";
+    let _     := ensure (get (b, data - 1) = 0) "Unterminated path.\n";
+    let _     := save (join dir name) (slice archive data (data + n));
+    data + n
+  )
+
 // Portable ASCII headers have a six-digit name length including NUL
 // and an eleven-digit content length. Both are octal. No padding follows
 // the name or contents. No fixture field exceeds 32767 bytes.
@@ -48,19 +120,6 @@ let field :=
         | _ when digit < 8 -> field b (i + 1) end (n * 8 + digit)
         | _                -> fail "Bad workspace header.\n"
     )
-
-let unpack_file :=
-  | (b : bytes) (archive pos dir name : u32) -> (
-    let start := pos + 76;
-    let count := field b (pos + 59) (pos + 65) 0;
-    let n     := field b (pos + 65) start 0;
-    let data  := start + count;
-    let found := slice archive start (data - 1);
-    let _     := ensure (same found name) "Unexpected workspace member.\n";
-    let _     := ensure (get (b, data - 1) = 0) "Unterminated path.\n";
-    let _     := save (join dir name) (slice archive data (data + n));
-    data + n
-  )
 
 let unpack_groups :=
   | (b : bytes) (archive pos dir i count : u32) : u32 -> match count - i with
@@ -88,38 +147,19 @@ let unpack_members :=
       unpack_members b archive end dir (i + 1)
     )
 
-let workspace_archive :=
-  | (driver work : u32) (quantity : bytes) -> (
-    let count := under work "member-count";
-    let _     := save count (literal quantity);
-    let args  := append driver (literal "\texec\t.x/bench/workspace.lyr");
-    must_run args count 0
+let unrelated_edit :=
+  | (dir build test artifact : u32) : u32 -> (
+    let _     := run_case dir build 0 ""  "Built";
+    let _     := run_case dir test  0 "A" "Reused";
+    let first := file artifact;
+    let leaf  := literal "let leaf :=\n  | (n : u32) : u32 -> n + 1\n";
+    let _     := save (under dir "a/a00/lib.lyr") leaf;
+    let _     := run_case dir build 0 "" "Reused";
+    ensure (same (file artifact) first) "Unrelated edit changed output.\n"
   )
-
-let large_workspace :=
-  | (driver work : u32) (name : bytes) -> (
-    let archive := workspace_archive driver work "1000\n";
-    let dir     := under work name;
-    let _       := system_call "/bin/mkdir\t" dir;
-    let groups  := literal "/bin/mkdir\ta\tb\tc\td\te\tf\tg\th\ti\tj";
-    let _       := must_run groups 0 dir;
-    let _       := directories dir 0 (literal "/bin/mkdir");
-    let b       := buffer archive;
-    let root    := unpack_file b archive 0 dir (literal ".config.lyr");
-    let listed  := unpack_groups b archive root dir 0 10;
-    let _       := unpack_members b archive listed dir 0;
-    dir
-  )
-
-let contains_message :=
-  | (b : bytes) (i : u32) (text : bytes) (j : u32) : bool -> match true with
-    | _ when j = size text      -> true
-    | _ when size b < i + j + 1 -> false
-    | _ when get (b, i + j) = get (text, j) -> contains_message b i text (j + 1)
-    | _                                     -> contains_message b (i + 1) text 0
 
 let run_case :=
-  | (dir argv code : u32) (expected detail : bytes) -> (
+  | (dir argv code : u32) (expected detail : bytes) : u32 -> (
     let status := capture_in argv 0 dir;
     let err    := stream 2;
     let _      := match status = code with
@@ -133,26 +173,15 @@ let run_case :=
     ensure found "Unexpected large workspace diagnostic.\n"
   )
 
-let unrelated_edit :=
-  | (dir build test artifact : u32) -> (
-    let _     := run_case dir build 0 ""  "Built";
-    let _     := run_case dir test  0 "A" "Reused";
-    let first := file artifact;
-    let leaf  := literal "let leaf :=\n  | (n : u32) : u32 -> n + 1\n";
-    let _     := save (under dir "a/a00/lib.lyr") leaf;
-    let _     := run_case dir build 0 "" "Reused";
-    ensure (same (file artifact) first) "Unrelated edit changed output.\n"
-  )
-
-// Double a short comment until the definition starts in the second
-// transfer window. Keep every line short enough for the lint traversal.
-let source_prefix :=
-  | (text : u32) : u32 -> match length text < 32768 with
-    | true  -> source_prefix (append text text)
-    | false -> text
+let contains_message :=
+  | (b : bytes) (i : u32) (text : bytes) (j : u32) : bool -> match true with
+    | _ when j = size text      -> true
+    | _ when size b < i + j + 1 -> false
+    | _ when get (b, i + j) = get (text, j) -> contains_message b i text (j + 1)
+    | _                                     -> contains_message b (i + 1) text 0
 
 let shared_edit :=
-  | (dir build test artifact : u32) -> (
+  | (dir build test artifact : u32) : u32 -> (
     let key    := append artifact (literal ".key");
     let shared := under dir "shared/lib.lyr";
     let row    := "// Shared dependency before the definition in the second window.\n";
@@ -173,10 +202,17 @@ let shared_edit :=
     run_case dir test 0 "C" "Reused"
   )
 
+// Double a short comment until the definition starts in the second
+// transfer window. Keep every line short enough for the lint traversal.
+let source_prefix :=
+  | (text : u32) : u32 -> match length text < 32768 with
+    | true  -> source_prefix (append text text)
+    | false -> text
+
 // The task of the root lints every member, so it reports the error in the
 // last one and publishes no keys.
 let last_member :=
-  | (dir driver : u32) -> (
+  | (dir driver : u32) : u32 -> (
     let last := under dir "j/j95/lib.lyr";
     let _    := save last (append (file last) (literal "let second := 0\n"));
     let argv := append driver (literal "\trun\tstyle");
@@ -185,40 +221,8 @@ let last_member :=
     ensure (keys = 0) "Failed lint published keys.\n"
   )
 
-// Lint 1,980 inputs with a cold and a warm cache: the root, three groups,
-// four related packages with a source each, and 246 leaves whose modules
-// list six more libraries beside their first one. The stem of their names is
-// long, so the rows of a cold run take more than one MiB. Without its larger
-// memory the driver would end with status 1 and no word. The stamp starts with
-// the key of the linter itself.
-let library_rows :=
-  | (dir stem rows i : u32) : u32 -> match i with
-    | 6 -> rows
-    | _ -> (
-      let name := append stem (digits  i);
-      let path := append name (literal ".lyr");
-      let _    := save (join dir path) (literal "let value := 1\n");
-      let head := cat (literal "    lib (\n      name   := \"") name (literal "\",\n");
-      let tail := cat (literal "      source := \"") path (literal "\",\n    ),\n");
-      library_rows dir stem (cat rows head tail) (i + 1)
-    )
-
-let expand_members :=
-  | (dir stem i : u32) : u32 -> match i with
-    | 250 -> 0
-    | _   -> (
-      let package := join dir (member_path i);
-      let head    := "let env.std.build.(lib, package)\n\nlet {public} project := ";
-      let targets := "package (\n  targets := [\n";
-      let first   := "    lib (name := \"lib\", source := \"lib.lyr\"),\n";
-      let rows    := cat (literal head) (literal targets) (literal first);
-      let listed  := library_rows package stem rows 0;
-      let _ := save (under package ".config.lyr") (append listed (literal "  ],\n)\n"));
-      expand_members dir stem (i + 1)
-    )
-
 let cached_style :=
-  | (dir driver work : u32) -> (
+  | (dir driver work : u32) : u32 -> (
     let archive := workspace_archive driver work "250\n";
     let b       := buffer archive;
     let next    := unpack_file b archive 0 dir (literal ".config.lyr");
@@ -238,37 +242,34 @@ let cached_style :=
     ensure (same (file stamp) keys) "Failed lint changed the keys.\n"
   )
 
-// Keep the archive and the generated targets in separate invocation arenas.
-let full_graph :=
-  | (driver work : u32) -> (
-    let dir      := large_workspace driver work "large workspace";
-    let build    := append driver (literal "\tbuild\t//app:main");
-    let test     := append driver (literal "\ttest\t//app:main");
-    let artifact := under dir ".work/dev/app/main.b0";
-    let _        := unrelated_edit dir build test artifact;
-    let _        := shared_edit dir build test artifact;
-    last_member dir driver
-  )
+let expand_members :=
+  | (dir stem i : u32) : u32 -> match i with
+    | 250 -> 0
+    | _   -> (
+      let package := join dir (member_path i);
+      let head    := "let env.std.build.(lib, package)\n\nlet {public} project := ";
+      let targets := "package (\n  targets := [\n";
+      let first   := "    lib (name := \"lib\", source := \"lib.lyr\"),\n";
+      let rows    := cat (literal head) (literal targets) (literal first);
+      let listed  := library_rows package stem rows 0;
+      let _ := save (under package ".config.lyr") (append listed (literal "  ],\n)\n"));
+      expand_members dir stem (i + 1)
+    )
 
-// A forked child has its own arena for the first tree.
-let isolated :=
-  | (driver work : u32) -> (
-    let pid := io_result (host_fork 0);
-    match pid with
-      | 0 -> (
-        let _ := full_graph driver work;
-        process_exit 0
-      )
-      | _ -> ensure (io_result (host_wait pid) = 0) "Workspace check failed.\n"
-  )
-
-let main :=
-  | (_ : u32) -> (
-    let _      := initialize_driver 0;
-    let driver := under (arg 1) "lyren";
-    let work   := arg 2;
-    let _      := isolated driver work;
-    let dir    := under work "large workspace";
-    let _      := cached_style dir driver work;
-    out (literal "1000-member workspace passed.\n")
-  )
+// Lint 1,980 inputs with a cold and a warm cache: the root, three groups,
+// four related packages with a source each, and 246 leaves whose modules
+// list six more libraries beside their first one. The stem of their names is
+// long, so the rows of a cold run take more than one MiB. Without its larger
+// memory the driver would end with status 1 and no word. The stamp starts with
+// the key of the linter itself.
+let library_rows :=
+  | (dir stem rows i : u32) : u32 -> match i with
+    | 6 -> rows
+    | _ -> (
+      let name := append stem (digits  i);
+      let path := append name (literal ".lyr");
+      let _    := save (join dir path) (literal "let value := 1\n");
+      let head := cat (literal "    lib (\n      name   := \"") name (literal "\",\n");
+      let tail := cat (literal "      source := \"") path (literal "\",\n    ),\n");
+      library_rows dir stem (cat rows head tail) (i + 1)
+    )
