@@ -49,9 +49,9 @@ let main :=
   it.
 - **In a field.** `p.xs[i]` and `p.xs[i] := e;` do the same for a vector that a field
   holds, also in `q.p.xs[i]` and through a `mut` input. The write lends `p.xs` alone, so
-  `e` may write `p.n`, but not `p` or `p.xs`. No proof reads the length of such a vector
-  yet. So its index requests `fail bounds`, and behind a guard such as
-  `i < vector.len p.xs` a row without that failure is still an effect error.
+  `e` may write `p.n`, but not `p` or `p.xs`. A guard on `vector.len p.xs` proves an
+  index, see [below](#proofs-about-a-length). Without one the index requests
+  `fail bounds`.
   `f p.xs[0]` for a `mut` input, `mem.swap p.xs[0] p.xs[1]` and `p.ys[0].x := e;` work
   as without the field, but `p.rows[0][1] := e;` for a vector of arrays is unsupported.
 - **Lending an element.** `f xs[i]` for a `mut` input lends the element where it lies,
@@ -118,6 +118,15 @@ as long as its name stands only in `vector.len xs`, `xs[i]` and `xs[i] := e;`.
 ends, since its body may run again after the vector changed. The
 [guards](../.x/tests/evaluation/units/vector_guards.lyr) show what is proved, and the
 attacks `index_*` of the [soundness tests](../../tests/soundness/README.md) what is not.
+
+In a field, `i < vector.len p.xs` proves `p.xs[i]` in the same way, also in `q.p.xs`.
+Behind a `ref`, or in a local that nobody lends exclusively, the length stays, whatever
+`p` goes into. Any other `p` keeps it while it stands only in such lengths and elements,
+in their writes and in other fields that hold a number. A write to `p` or `p.xs`, a push
+and a call that takes `p` end it, and a new guard tells it again.
+[field_lengths.lyr](field_lengths.lyr) has room for eight lengths of one declaration at a
+time. It forgets the rest, whose accesses then need `fail bounds`.
+
 A place of `let xs := mut (e);` that a push changed requests `fail` also behind a guard.
 
 ## Not yet
@@ -145,3 +154,5 @@ Those of [fields](../.x/tests/ownership/allocation/vector_fields.lyr) show a wri
 element and a loan of one that owns something, and those of
 [places](../.x/tests/ownership/allocation/vector_places.lyr) and
 [their parts](../.x/tests/ownership/allocation/vector_field_parts.lyr) a vector in a field.
+Those of its [guards](../.x/tests/ownership/allocation/vector_field_guards.lyr) and the
+attacks `field_*` show which index of one is proved.
