@@ -430,6 +430,7 @@ beside them.
 
 | Path | Inputs | Result or requirement |
 | --- | --- | --- |
+| slice.len | ref slice[A] | index, in constant time |
 | slice.get | index, ref slice[A] | option (ref A) |
 | slice.at | fin N, ref slice[A,N] | ref A |
 | slice.split_at | fin (N+1), mut slice[A,N] | disjoint mutable prefix and suffix |

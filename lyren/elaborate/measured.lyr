@@ -1,0 +1,123 @@
+// What a proof knows of the length of a slice, an array or a text. Of a slice or a text
+// nothing else counts here, so the step of one is the number of its elements. Two names
+// of one slice share that step, and slice.len xs and str.len s give it.
+//
+// A place xs[i] is safe if i is below the length of xs, and xs[a..b] if b is at most that
+// length and a at most b.
+let read_element_of :=
+  | (b e p : bytes) (node : u32) : u32 -> (
+    let (from, to) := range_bounds b node;
+    let operand := first_child b node;
+    let whole   := read_value b e p operand;
+    let length  := length_step b e p operand whole;
+    match from with
+      | 0 -> (
+        let written := place_index b node;
+        let step    := read_count b e p written;
+        let place   := proof_slot b node;
+        let _       := match note_of e place with
+          | _ when length = 0             -> 0
+          | 65535 when counts b e written -> steps.ask p steps.index step length place
+          | _                             -> 0;
+        some_value b e p node
+      )
+      | _ -> (
+        let first := read_count b e p from;
+        let last  := read_count b e p to;
+        let _     := ask_within p e last  length to;
+        let _     := ask_within p e first last   from;
+        steps.compute p steps.difference last first length_form
+      )
+  )
+
+// The type of the lengths, u32 as slice.len gives it.
+let length_form := 32
+
+// Whether the step of a value of this type is a length.
+let is_measured :=
+  | (e : bytes) (ty : u32) : bool -> match type_kind e (lent_type e ty) with
+    | 3  -> true
+    | 18 -> true
+    | 28 -> true
+    | _  -> false
+
+let some_length :=
+  | (e p : bytes) (ty : u32) : u32 -> stated_length p (stated_extent e (lent_type e ty))
+
+// The step of a length that a type states, counted from one, or of some length.
+let stated_length :=
+  | (p : bytes) (extent : u32) : u32 -> match extent with
+    | 0 -> steps.add_free p length_form
+    | _ -> steps.add_number p (extent - 1) length_form
+
+// The step of the length of xs, whose own step is given, or zero if nothing is known.
+let length_step :=
+  | (b e p : bytes) (operand whole : u32) : u32 -> (
+    let ty     := marked_type b e operand;
+    let extent := match ty with
+      | 0 -> 0
+      | _ -> stated_extent e (lent_type e ty);
+    match true with
+      | _ when ty = 0           -> 0
+      | _ when is_measured e ty -> whole
+      | _ when extent = 0       -> 0
+      | _                       -> stated_length p extent
+  )
+
+// An index or a bound. The checker gives a numeral there no type.
+let read_count :=
+  | (b e p : bytes) (written : u32) : u32 -> (
+    let node := unwrapped b written;
+    match plain_count b node with
+      | true  -> steps.add_number p (digits_of b node) length_form
+      | false -> read_value b e p written
+  )
+
+let plain_count :=
+  | (b : bytes) (node : u32) : bool -> match node_kind b node = tree_number with
+    | true  -> plain_word b node
+    | false -> false
+
+let counts :=
+  | (b e : bytes) (node : u32) : bool -> match plain_count b (unwrapped b node) with
+    | true  -> true
+    | false -> gives_integer b e node
+
+// Ask whether a number is at most a limit, so below one more than it, if the place
+// waits for that.
+let ask_within :=
+  | (p e : bytes) (step limit place : u32) : u32 -> match note_of e place with
+    | _ when limit = 0 -> 0
+    | 65535 -> (
+      let one := steps.add_number p 1 0;
+      let end := steps.compute p steps.sum limit one steps.exact_form;
+      steps.ask p steps.index step end place
+    )
+    | _     -> 0
+
+// Whether a head is slice.len or str.len of the prelude.
+let measures_length :=
+  | (b e : bytes) (head : u32) : bool -> (
+    let atom := first_child b head;
+    match node_kind b head = tree_select with
+      | false -> false
+      | true  -> match marked_meaning e atom = prelude_meaning with
+        | false -> false
+        | true  -> match counts_text b atom with
+          | true  -> true
+          | false -> counts_slice b atom
+  )
+
+let counts_text :=
+  | (b : bytes) (atom : u32) : bool -> match text_member_of b atom with
+    | counts_bytes -> true
+    | reads_byte   -> false
+    | cuts_part    -> false
+    | lends_text   -> false
+    | no_operation -> false
+
+let counts_slice :=
+  | (b : bytes) (atom : u32) : bool -> match slice_member_of b atom with
+    | counts_elements    -> true
+    | finds_element      -> false
+    | no_slice_operation -> false

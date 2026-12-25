@@ -46,8 +46,9 @@ and a finite stack estimate are independent of termination.
 
 A call may also bring a number closer to a bound. Take an input `n` of an
 integer type and a bound that every call of the loop leaves as it is, which
-is a numeral or an input that the calls pass on unchanged. The distance
-between the two is a well-founded argument. These arguments in the place of
+is a numeral, an input that the calls pass on unchanged or the length of such an
+input, as `slice.len xs` or `str.len s`. The distance between the two is a
+well-founded argument. These arguments in the place of
 `n` make it smaller, where the path to the call proves the condition:
 
 | Argument | Condition | Bound |
@@ -71,7 +72,8 @@ let sum : u32 -> u32 -> u32 :=
 The first clause of factorial takes 0, so the second proves `1 ≤ n`. In sum
 the guard proves `i < 101`, and no `u32` below another one wraps when it
 grows by 1. The same facts count as for [a division](16-division.md): clauses
-that took a numeral, a guard that holds and what a failed guard leaves. Without
+that took a numeral, a guard that holds and what a failed guard leaves. A `mut` slice may
+be replaced by a longer one between two calls, so its length is no bound. Without
 the fact the call has no relation, since `n - 1` at 0 is the largest number of
 an unsigned type.
 

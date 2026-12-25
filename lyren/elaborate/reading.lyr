@@ -78,6 +78,7 @@ let some_value :=
       | 0 -> steps.add_unread p
       | _ when type_kind e ty = type_fin -> read_fin p (index_of e ty)
       | _ when 0 < integer_form e ty     -> steps.add_free p (integer_form e ty)
+      | _ when is_measured e ty          -> some_length e p ty
       | _                                -> steps.add_unread p
   )
 
@@ -138,7 +139,7 @@ let read_numeral :=
 
 // A local holds one value as long as nobody can write to it. So a loan, and a local
 // that was lent exclusively once, gives another value each time that the program reads
-// it. Any other local gives the step that its binder names, which the first use of an
+// it. A shared loan of a slice or a text has one length. Any other local gives the step that its binder names, which the first use of an
 // input makes.
 let read_name :=
   | (b e p : bytes) (node : u32) : u32 -> (
@@ -173,8 +174,11 @@ let steady :=
     let ty := marked_type b e binder;
     match marked_meaning e binder with
       | _ when ty = 0 -> false
-      | 0             -> 1 < type_kind e ty - type_ref
-      | _             -> false
+      | 0 -> match type_kind e ty with
+        | 8 -> is_measured e ty
+        | 9 -> false
+        | _ -> true
+      | _ -> false
   )
 
 // How many names lead from a constant to its numeral at most.
@@ -319,8 +323,12 @@ let read_call :=
     let division := match marked_meaning e head = prelude_meaning with
       | true  -> division_word b head
       | false -> 0;
+    let measures := match another with
+      | 0 -> measures_length b e head
+      | _ -> false;
     match division with
       | _ when form = 0     -> read_generic b e p node
+      | _ when measures     -> read_value   b e p argument
       | _ when argument = 0 -> read_generic b e p node
       | 0 when another = 0  -> match note_of e argument with
         | 65535 -> read_conversion b e p head argument form
@@ -360,28 +368,6 @@ let read_conversion :=
       | 65535 -> steps.ask p steps.fit step form head
       | _     -> 0;
     step
-  )
-
-// xs[i] is safe if i is below the length of xs. A range xs[a..b] has no such place.
-let read_element_of :=
-  | (b e p : bytes) (node : u32) : u32 -> (
-    let operand := first_child b node;
-    let written := place_index b node;
-    let _       := read_value b e p operand;
-    let step    := read_value b e p written;
-    let held    := marked_type b e operand;
-    let extent  := match held with
-      | 0 -> 0
-      | _ -> stated_extent e (lent_type e held);
-    let place := proof_slot b node;
-    let _     := match note_of e place with
-      | _ when extent = 0 -> 0
-      | 65535 when gives_integer b e written -> (
-        let end := steps.add_number p (extent - 1) 0;
-        steps.ask p steps.index step end place
-      )
-      | _                                    -> 0;
-    some_value b e p node
   )
 
 // The components of a product, from the given one on. One with labels is some value.
@@ -554,6 +540,7 @@ let want_proofs :=
         | 9  -> want_element b e (load_word b (row + 4))
         | 12 -> note e (load_word b (row + 4)) note_wanted
         | 15 -> note e (proof_slot b (load_word b (row + 4))) note_wanted
+        | 16 -> want_range b e (load_word b (row + 4))
         | _  -> 0;
       want_proofs b e (i + 1) count
     )
@@ -563,6 +550,13 @@ let want_element :=
   | (b e : bytes) (node : u32) : u32 -> match node_kind b node = tree_index with
     | true  -> note e (proof_slot b node) note_wanted
     | false -> 0
+
+let want_range :=
+  | (b e : bytes) (node : u32) : u32 -> (
+    let (from, to) := range_bounds b node;
+    let _ := note e from note_wanted;
+    note e to note_wanted
+  )
 
 // Read each declaration from i on and note what the prover says of its places.
 let prove_unit :=

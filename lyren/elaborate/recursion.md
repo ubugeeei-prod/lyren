@@ -51,7 +51,8 @@ so this unit does not carry them. Trimmed, it takes 130,000 bytes and
    functions as size-change graphs, has them closed and decides from
    their loops.
 6. [facts.lyr](facts.lyr) walks the arms of a match and keeps what the path to a
-   call proves of the numbers that a function takes, and
+   call proves of the numbers that a function takes, [counted.lyr](counted.lyr)
+   reads `slice.len xs` and `str.len s` there, and
    [steps.lyr](steps.lyr) decides which arguments bring one closer to a bound.
 
 The walk over the names also checks the phases of
@@ -195,7 +196,9 @@ that starts a failing loop or at the escaping use.
   down are two relations, and a call of each in a row relates nothing, so a loop
   that goes up and down is not certified.
 - **Bounds that are inputs.** `i + 1` with `i < n` counts if the group has one
-  function and each of its calls passes `n` on in its place. Where another call changes
+  function and each of its calls passes `n` on in its place. So does `i + 1` with
+  `i < slice.len xs` or `i < str.len xs` for an input `xs` of the type `str`, `bytes`,
+  `slice t` or a `ref` to one. Where another call changes
   `n`, or two functions share the loop, the group is unsupported `recursion` and not
   rejected, and so is one with a numeral that is below 0, needs more than 32 bits
   or has another spelling than decimal digits, as `0xff`.

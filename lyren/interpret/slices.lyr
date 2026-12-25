@@ -1,6 +1,7 @@
-// Slices: xs[a..b], mut xs[a..b] and slice.get i xs. A slice is a loan of an
+// Slices: xs[a..b], mut xs[a..b], slice.len xs and slice.get i xs. A slice is a loan of an
 // array value whose records are those of the elements it borrows, so it copies
 // none of them, and what the evaluator says of a loan holds for it, see arena.lyr.
+// bytes are a slice too, whose octets lie where read_octets of host.lyr put them.
 
 // The two bounds of the range in xs[a..b], or two zeros for any other node.
 let range_bounds :=
@@ -33,21 +34,53 @@ let evaluate_range :=
     let array := lent_value v (evaluate b v (first_child b node) take_loan);
     let first := bound_value b v from;
     let last  := bound_value b v to;
-    let count := value_second v array;
+    let count := element_count b v array at;
     match true with
       | _ when run_halted v -> 0
-      | _ when opposite (value_kind v array = value_array) ->
-        lacking v lacking_expression at
       | _ when count < last -> lacking v lacking_expression (node_start b to)
       | _ when last < first -> lacking v lacking_expression (node_start b from)
-      | _ -> (
-        let (kind, row) := match stored_array v array with
-          | true  -> (stored_kind, value_first v array + first)
-          | false -> (value_array, element_row v array first);
-        let part := new_value v kind row (last - first) (value_third v array) at;
-        plain_value v value_loan part at
-      )
+      | _ when value_kind v array = value_bytes ->
+        octets_part b v array first last at
+      | _                                       -> array_part v array first last at
   )
+
+let array_part :=
+  | (v : bytes) (array first last at : u32) : u32 -> (
+    let (kind, row) := match stored_array v array with
+      | true  -> (stored_kind, value_first v array + first)
+      | false -> (value_array, element_row v array first);
+    let part := new_value v kind row (last - first) (value_third v array) at;
+    plain_value v value_loan part at
+  )
+
+// A part of bytes is a value of its own over the same octets.
+let octets_part :=
+  | (b v : bytes) (whole first last at : u32) : u32 -> (
+    let (start, _) := read_octets b v whole at;
+    let kind := value_bytes + (start + first) * 256;
+    new_value v kind (value_first v whole) 0 (last - first + 1) at
+  )
+
+// How many elements an array, a slice or bytes have.
+let element_count :=
+  | (b v : bytes) (held at : u32) : u32 -> match true with
+    | _ when run_halted v -> 0
+    | _ when value_kind v held = value_array -> value_second v held
+    | _ when value_kind v held = value_bytes -> (
+      let (_, length) := read_octets b v held at;
+      length
+    )
+    | _                                      -> lacking v lacking_expression at
+
+// The record of an element that is there. An octet of bytes gets one of its own.
+let element_at :=
+  | (b v : bytes) (held i at : u32) : u32 -> match value_kind v held = value_bytes with
+    | false -> element_place v held i at
+    | true  -> (
+      let (start, _) := read_octets b v held at;
+      let octet := number_of v (get (v, byte_place (start + i))) word_u8 at;
+      new_value v value_element octet i 0 at
+    )
 
 // A bound that no word holds is past every length.
 let bound_value :=
@@ -61,21 +94,31 @@ let bound_value :=
       | _                              -> value_first v value
   )
 
-// Whether the head of a call names slice.get. A local or a declaration takes
-// the name slice.
-let gets_element :=
-  | (b v : bytes) (head : u32) : bool -> (
-    let family := first_child b head;
-    let member := next_sibling b family;
-    match true with
-      | _ when opposite (node_kind b head = tree_select)              -> false
-      | _ when opposite (word_code b family = word_slice)             -> false
-      | _ when opposite (node_end b member - node_start b member = 3) -> false
-      | _ when opposite (spelled_word b member 0 % 16777216 = packed 103 101 116 0) ->
-        false
-      | _ when local_place b v family -> false
-      | _                             -> lookup_declaration b v family = 0
-  )
+// Whether the head of a call names an operation of the prelude's slice. A local or a
+// declaration takes the name slice.
+let names_slice :=
+  | (b v : bytes) (head : u32) : bool -> match node_kind b head = tree_select with
+    | false -> false
+    | true  -> match slice_member_of b (first_child b head) with
+      | counts_elements    -> hides_nothing b v (first_child b head)
+      | finds_element      -> hides_nothing b v (first_child b head)
+      | no_slice_operation -> false
+
+let apply_slice :=
+  | (b v : bytes) (call : slice_member) (argument at : u32) : u32 -> match call with
+    | counts_elements    -> count_elements b v argument at
+    | finds_element      -> get_element b v argument at
+    | no_slice_operation -> lacking v lacking_expression at
+
+let count_elements :=
+  | (b v : bytes) (argument at : u32) : u32 ->
+    match argument_last b v argument at with
+      | false -> 0
+      | true  -> (
+        let held  := lent_value v (evaluate b v argument take_loan);
+        let count := element_count b v held (node_start b argument);
+        number_of v count word_u32 at
+      )
 
 // slice.get i xs runs i and then xs, and never fails: an index past the length
 // gives none. The option holds the element itself, not a loan of it. The two do
@@ -93,13 +136,12 @@ let get_element :=
     let array := match run_halted v with
       | true  -> 0
       | false -> lent_value v (evaluate b v given take_loan);
-    let row := match true with
+    let count := element_count b v array (node_start b given);
+    let row   := match true with
       | _ when run_halted v -> 0
-      | _ when opposite (value_kind v array = value_array) ->
-        lacking v lacking_expression (node_start b given)
-      | _ when index_within v place (value_second v array) ->
-        element_place v array (number_word v place 0) at
-      | _                                                  -> 0;
+      | _ when index_within v place count ->
+        element_at b v array (number_word v place 0) at
+      | _                                 -> 0;
     match true with
       | _ when run_halted v          -> 0
       | _ when row = 0               -> shared_value shared_none
