@@ -14,6 +14,7 @@ caller.
 | `write_output data`, `write_error data` | `result () io_error / io` | Writes bytes to the output or to the error stream |
 | `print text`, `print_error text` | `result () io_error / io` | The same for a text, without a line break of its own |
 | `run command` | `result u8 io_error / process` | Runs a program to its end and gives its status |
+| `output command` | `result finished io_error / process` | The same, but takes what the program writes to its output, as `text` beside its `status` |
 | `now ()` | `u64 / clock` | Nanoseconds of a clock that never goes back, for the difference of two times |
 | `random_bytes n` | `result bytes io_error / random` | `n` bytes that nobody can guess |
 | `reason cause` | `string` | What to say about an `io_error` |
@@ -36,12 +37,28 @@ $ echo $?
 ```
 
 A `command` starts with the path of a program and takes its arguments one by one.
-The program has the streams of this one and an empty environment:
+The program has the streams of this one. Its environment is empty unless
+`with_environment` passes that of this program on:
 
 ```lyren
 let listed : string -> result u8 io_error / process :=
   | dir -> program "/bin/ls" |> with_argument "-l" |> with_argument dir |> run
 ```
+
+`tool` is for a name as a shell takes it, which `/usr/bin/env` finds in `PATH`. It
+passes the environment on, and a name that is nowhere ends with the status 127. So this
+gives the names that git knows, one on each line:
+
+```lyren
+let tracked : () -> result string io_error / process :=
+  | () -> match tool "git" |> with_argument "ls-files" |> output with
+    | ok ended  -> ok ended.text
+    | err cause -> err cause
+```
+
+`output` waits until every process that holds the output has closed it. A text that is
+no UTF-8 is `no_text`, and what is taken counts for the memory of the program.
+[captured.lyr](../../../tests/next/host/captured.lyr) shows the answers.
 
 [timed.lyr](../../../tests/next/host/timed.lyr) runs a program and writes to a file how
 long it took, so its `main` says `clock, diverge, fs.write, io, process`.

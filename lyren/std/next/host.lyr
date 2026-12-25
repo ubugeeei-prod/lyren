@@ -70,29 +70,57 @@ let {public} print_error : string -> result () io_error / io :=
 
 // A program to start. Each of its words ends with a NUL, as the system wants them,
 // and parts counts the words, so a NUL inside one is an error and no further word.
+// With inherits it gets the environment of this program, and else an empty one.
 let {public} command := (
-  parts : u32,
-  words : string,
+  parts    : u32,
+  words    : string,
+  inherits : bool,
 )
 
 // The program in the file at a path. No list of directories is searched for it.
 let {public} program : string -> command :=
-  | path -> command (parts := 1, words := "${path}\u{0}")
+  | path -> command (parts := 1, words := "${path}\u{0}", inherits := false)
 
 let {public} with_argument : string -> command -> command :=
   | word start -> (
     let words := "${start.words}${word}\u{0}";
-    command (parts := start.parts + 1, words := words)
+    command (parts := start.parts + 1, words := words, inherits := start.inherits)
   )
 
-// Run a program to its end and give its status. It has the streams of this program
-// and an empty environment. A signal that ends it gives 128 and its number.
-let {public} run : command -> result u8 io_error / process :=
-  | start -> match run_program start.parts start.words with
-    | ok status -> ok (u8 (status & 255))
-    | err cause -> err (named cause)
+let {public} with_environment : command -> command :=
+  | start -> command (parts := start.parts, words := start.words, inherits := true)
 
-let run_program : u32 -> string -> result u32 u32 / process
+// The program that a shell would start for a name, as git. It gets the environment of
+// this program. env searches the directories of PATH and ends with 127 if none has it.
+let {public} tool : string -> command :=
+  | name -> program "/usr/bin/env" |> with_argument name |> with_environment
+
+// Run a program to its end and give its status. It has the streams of this program. A
+// signal that ends it gives 128 and its number.
+let {public} run : command -> result u8 io_error / process :=
+  | start -> match run_command (passes start.inherits) start.parts start.words with
+    | ok (status, _) -> ok (u8 (status & 255))
+    | err cause      -> err (named cause)
+
+// How a program ended and what it wrote to its output.
+let {public} finished := (
+  status : u8,
+  text   : string,
+)
+
+// Run a program to its end and take its output, which has to be UTF-8. The error stream
+// is still that of this program.
+let {public} output : command -> result finished io_error / process :=
+  | start -> match run_command (2 + passes start.inherits) start.parts start.words with
+    | ok (status, text) -> ok (finished (status := u8 (status & 255), text := text))
+    | err cause         -> err (named cause)
+
+// 1 passes the environment on and 2 more takes the output.
+let run_command : u32 -> u32 -> string -> result (u32, string) u32 / process
+
+let passes : bool -> u32 :=
+  | true  -> 1
+  | false -> 0
 
 // Nanoseconds of a clock that never goes back. Its start says nothing, so only the
 // difference of two times does.

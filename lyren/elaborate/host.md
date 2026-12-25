@@ -24,6 +24,7 @@ at its colon, as [EFF.HOST.002](../.x/tests/effects/host/operations.lyr) shows.
 | `put_file` | `string -> bytes -> result () u32 / fs.write` | The bytes become the whole file, which is new or loses what it held |
 | `put_text` | `string -> string -> result () u32 / fs.write` | The same for a text |
 | `run_program` | `u32 -> string -> result u32 u32 / process` | Runs a program to its end and gives its status |
+| `run_command` | `u32 -> u32 -> string -> result (u32, string) u32 / process` | Runs a program as `run_program` does. In the first input 1 passes the environment on, and 2 more takes what the program writes to its output, which is empty otherwise |
 | `take_time` | `() -> (u32, u32) / clock` | Seconds and nanoseconds of a clock that never goes back |
 | `take_random` | `u32 -> result bytes u32 / random` | As many bytes that nobody can guess |
 | `take_text` | `string -> result string u32 / fs.read` | The text of a file, or `err 84` if it is no UTF-8 |
@@ -71,7 +72,7 @@ machine. Without one they stop at the first operation.
 | A path with a NUL | `err 22`, without asking the system, which would open the file of the part before it |
 | A name in a directory or a link that is no UTF-8 | `err 84` |
 | A stream other than 1 and 2 | `err 9` |
-| A started program | Has the three streams of this one and an empty environment. Its path is used as it is, without a search. One that a signal ends has the status 128 and the number of the signal |
+| A started program | Has the three streams of this one and an empty environment, unless `run_command` says otherwise. Its path is used as it is, without a search. One that a signal ends has the status 128 and the number of the signal |
 | A program that does not start | An `err`, never a status that the program could have given |
 | Order | An entry of `log` is written out before an operation writes |
 | Room | All texts and bytes that a program builds or reads share 6 MiB, and it says that the text space is full after that |

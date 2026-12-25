@@ -2,11 +2,6 @@
 // octets that the system gives become a built text of the machine, and an error is
 // the number that the system has for it.
 
-// The clock is an import that the binder looks for behind those of host_process.lyr,
-// as the one of report_process.lyr, whose other imports no program needs.
-let host_monotonic : u32 -> (u32, u32) :=
-  | _ -> (write 256, 0)
-
 // Whether an answer of the system is an error.
 let host_failed :=
   | (answer : u32) : bool -> 4294963200 < answer
@@ -199,43 +194,107 @@ let give_rest :=
 // program that a signal ended has the status of a shell, 128 more than the signal.
 let host_run :=
   | (m : bytes) (count text : u32) : (u32, u32) -> (
+    let (tag, status, _) := host_command_run m 0 count text;
+    (tag, status)
+  )
+
+// The bit 1 of how passes the environment on, and the bit 2 takes what the program
+// writes to its output instead of showing it.
+let host_command_run :=
+  | (m : bytes) (how count text : u32) : (u32, u32, u32) -> (
     let record := text_record m text;
     let start  := word_at m record;
     let stop   := start + word_at m (record + 4);
     match true with
-      | _ when count = 0 -> (1, 22)
+      | _ when count = 0 -> (1, 22, 0)
       | _ when count_zeros m start stop 0 = count -> match get (m, stop - 1) with
-        | 0 -> run_child m (copy_behind m start (stop - start) (stop - start))
-        | _ -> (1, 22)
-      | _                                         -> (1, 22)
+        | 0 -> run_words m how (copy_behind m start (stop - start) (stop - start))
+        | _ -> (1, 22, 0)
+      | _ -> (1, 22, 0)
   )
 
+let run_words :=
+  | (m : bytes) (how : u32) (words : bytes) : (u32, u32, u32) -> match how / 2 % 2 with
+    | 0 -> run_child m how words (0, 0)
+    | _ -> (
+      let (reader, writer) := host_pipe 0;
+      match host_failed reader with
+        | true  -> (1, 0 - reader, 0)
+        | false -> run_child m how words (reader, writer)
+    )
+
 // The pipe closes when the program starts, and has the error if it does not, so no
-// status of the program can be taken for an error.
+// status of the program can be taken for an error. output is another pipe, or zeros
+// if the program writes where this one does.
 let run_child :=
-  | (m arguments : bytes) : (u32, u32) -> (
+  | (m : bytes) (how : u32) (arguments : bytes) (output : (u32, u32))
+    : (u32, u32, u32) -> (
+    let (source, target) := output;
     let (reader, writer) := host_pipe 0;
     match host_failed reader with
-      | true  -> (1, 0 - reader)
+      | true  -> (
+        let _ := close_pipe source target;
+        (1, 0 - reader, 0)
+      )
       | false -> (
         let child := host_fork 0;
         match child with
-          | 0 -> (tell_failure writer (0 - host_exec arguments), 0)
+          | 0 -> (start_child writer how arguments target, 0, 0)
           | _ -> (
             let _      := host_close writer;
+            let _      := close_pipe target 0;
             let told   := name_bytes m 4;
             let count  := host_read (reader, 0, 4, told);
             let _      := host_close reader;
+            let length := match source with
+              | 0 -> 0
+              | _ -> read_whole m source 0;
+            let _      := close_pipe source 0;
             let status := match host_failed child with
               | true  -> child
               | false -> host_wait child;
             match true with
-              | _ when host_failed status -> (1, 0 - status)
-              | _ when count = 4          -> (1, word_at told 0)
-              | _ when status % 128 = 0   -> (0, status / 256 % 256)
-              | _                         -> (0, 128 + status % 128)
+              | _ when host_failed status -> (1, 0 - status, 0)
+              | _ when count = 4          -> (1, word_at told 0, 0)
+              | _ when host_failed length -> (1, 0 - length, 0)
+              | _ when status % 128 = 0   ->
+                ended_child m (status / 256 % 256) length
+              | _                         -> ended_child m (128 + status % 128) length
           )
       )
+  )
+
+let close_pipe :=
+  | (first second : u32) : u32 -> (
+    let _ := match first with
+      | 0 -> 0
+      | _ -> host_close first;
+    match second with
+      | 0 -> 0
+      | _ -> host_close second
+  )
+
+// The status of a program and the text of what it wrote, which lies behind the built
+// ones.
+let ended_child :=
+  | (m : bytes) (status length : u32) : (u32, u32, u32) -> (
+    let (tag, text) := text_answer m (built_room m length) length;
+    match tag with
+      | 0 -> (0, status, text)
+      | _ -> (1, text, 0)
+  )
+
+// The rest of a child, which comes back only from a program that does not start.
+let start_child :=
+  | (writer how : u32) (arguments : bytes) (target : u32) : u32 -> (
+    let moved := match target with
+      | 0 -> 0
+      | _ -> host_dup (target, 1);
+    let cause := match true with
+      | _ when host_failed moved -> moved
+      | _ when how % 2 = 1       -> host_command arguments
+      | _                        -> host_exec arguments;
+    tell_failure writer (0 - cause)
   )
 
 let tell_failure :=
