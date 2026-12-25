@@ -18,9 +18,11 @@ paths,
 [cases.numbers.lyr](../../../lyren/compiler/dependent/tests/cases.numbers.lyr) that of
 numbers,
 [cases.orders.lyr](../../../lyren/compiler/dependent/tests/cases.orders.lyr) that of
-proofs of orders and
+proofs of orders,
 [cases.transports.lyr](../../../lyren/compiler/dependent/tests/cases.transports.lyr)
-that of transports. First the source must elaborate and pass
+that of transports and
+[cases.compositions.lyr](../../../lyren/compiler/dependent/tests/cases.compositions.lyr)
+that of compositions. First the source must elaborate and pass
 [the rechecker](../../../lyren/compiler/dependent/kernel.lyr). Then the probe
 can change the resulting graph before checking it again. Each rejection hides all
 occurrences and every run must restore the original arena cursor.
@@ -452,6 +454,41 @@ refl in cases 19 to 21. The faces of cases 2, 10 to 12 and 14 change a type at a
 well, and the first walk finds the links. A path is refl where its face holds and a
 clause elsewhere, so the types at the ends tell two faces apart. That is why no case
 shows that conversion compares faces too.
+
+Another filter has the
+[evidence of compositions](../../../lyren/compiler/dependent/tests/cases.compositions.lyr),
+for the [rule of chapter 12](../../../lyren/.x/spec/12-kernel.md#composition). No
+dimension is in scope of the first program. It has a path p from x to y in a, and a path
+h over a line of types from x to z in b. Its value x becomes a composition.
+
+| Byte | Evidence | Exit and stdout |
+| --- | --- | --- |
+| 0–2 | A box without a side, with `p i` as one side, and with it as two | 0, K |
+| 3 | Take the type b | 1, E38@4 and LF |
+| 4 | Take the base z, which is in b | 1, E38@4 and LF |
+| 5 | Let a side be `h i`, which leaves a | 1, E38@4 and LF |
+| 6 | Let it be `p (¬i)`, which starts at y | 1, E38@4 and LF |
+| 7 | Two sides `p i` and x, which part | 1, E38@4 and LF |
+| 8–9 | A face about the dimension of the box, or about one that nothing binds | 1, E38@4 and LF |
+| 10 | Take x as the type | 1, E38@4 and LF |
+| 11–14 | Put x in place of the tube, of its sides, of a face or of the next side | 1, E38@0 and LF |
+| 15 | Take the type `f (\| k -> g k)` with k in b, where g wants one in a | 1, E38@4 and LF |
+| 16 | Claim b | 1, E38@4 and LF |
+| 17 | The path `\| j -> p j` with `p j` as the side at both ends | 0, K |
+| 18 | The side x at the start alone | 1, E38@4 and LF |
+| 19–20 | Claim a loop at x with the side x at both ends, as one side or as two | 1, E38@4 and LF |
+| 21 | A side everywhere that parts from the first one at the end of p | 1, E38@4 and LF |
+
+For each premise one of them gives K without it: 3 to 7 and 15 for the parts of a box, 8
+and 9 for a face, 19 for the second cell of a face, 20 for the second side and 21 for the
+second cell that two sides share. Case 15 shows why the type is derived too. A function
+converts to one of its values, and nothing else looks at the domain of k. That the scope
+of a side is the one of its cell is noticed by PRF.COMP.010, which would be refused.
+
+Three guards of the shared code have no case, since no evidence that checks leads to
+them. A base in a family with an index has moved and is a transport, so it is no
+constructor. The constructors of a base and its side cannot differ, and neither can the
+types of two boxes with equal bases and sides.
 
 The kernel checks both arms before comparing their signatures. It opens
 the right prefix under the left binder identities, including named levels.
