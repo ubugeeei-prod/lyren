@@ -67,7 +67,7 @@ output and a verdict. These files follow in this order, one LF between files.
 | | [integers.lyr](integers.lyr) gives a numeral the type it is checked against and lowers what integers beside `u32` need. |
 | | [conversions.lyr](conversions.lyr) lowers an integer type applied to a number, as the checker proved it. |
 | | [wide.lyr](wide.lyr) lowers what a `u64` and an `i64` need, whose values are two words. |
-| | [floats.lyr](floats.lyr) rounds the numerals of an `f32` and an `f64` with [literals.lyr](../interpret/literals.lyr) of the evaluator, which joins after it, and lowers `+`, `-`, `*`, `/`, the orders, `ieee.equal` and `bits.equal`. |
+| | [floats.lyr](floats.lyr) rounds the numerals of an `f32` and an `f64` with [literals.lyr](../interpret/literals.lyr) of the evaluator, which joins after it, and lowers `+`, `-`, `*`, `/`, the orders, `ieee.equal` and `bits.equal`. `bits.u64 x` and its siblings give the variables of the number another type. |
 | | [division.lyr](division.lyr) lowers `div`, `mod`, `quot` and `rem` of `u32`s. |
 | | [overflow.lyr](overflow.lyr) lowers `checked.add`, `overflowing.add` and `saturating.add` of words and the same forms of `sub` and `mul`. |
 | | [cells.lyr](cells.lyr) lowers `cell e`, `cell.set` and the loans of a cell, and writes the helpers they call. |
@@ -395,7 +395,8 @@ and `rem a b` of two `u32`s, whose `b` is no numeral 0, a
 which is a `u64` numeral in the program, `a & b`, `(a | b)`, `a ^ b` and
 `~a` of `u32`s, `a << 3` and `a >> 3` by a numeral below 32,
 `a < b`, `a > b`, `a <= b` and `a >= b` of two numbers of one type,
-`ieee.equal a b` and `bits.equal a b` of two `f32`s or two `f64`s, `true`,
+`ieee.equal a b` and `bits.equal a b` of two `f32`s or two `f64`s,
+`bits.u32 x`, `bits.u64 x`, `bits.f32 n` and `bits.f64 n`, `true`,
 `false`, `a && b`, `a || b` and `!a` of bools, `decide_bool (a = b)` of two
 integers of one type or two bools, `cell e`, `cell.set c e`,
 `box e`, `box.init e`, the handler `alloc p` for

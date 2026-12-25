@@ -41,7 +41,7 @@ these files in this order.
    number to a floating format, see [floats](floats.md). The
    [generator](../generate/lowering.md) joins this file, too.
 8. [reals.lyr](reals.lyr) runs the operators on floating numbers, and
-   `ieee.equal` and `bits.equal`.
+   `ieee.equal` and `bits.equal`, and gives the bits of a number.
 9. [records.lyr](records.lyr) constructs nominal values, through their
    constructor clauses or, for a record, field by field, reads fields,
    writes cells and drops values.

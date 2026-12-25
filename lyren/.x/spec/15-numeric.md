@@ -32,6 +32,11 @@ and check bounds after explicit rounding. Fallible dynamic conversions
 return an error. Exact finite float-to-rational conversion loses the zero
 sign by design. Preserve the original bits for representation queries.
 
+A number and its bits are two values that `bits` joins. `bits.u64 x` is the
+word that holds the `f64` `x`, and `bits.f64 n` the number that the word `n`
+holds. `bits.u32` and `bits.f32` do the same with 32 bits. Both directions are
+total and pure, and they invert each other, for a NaN too.
+
 Retain subnormals. Round overflow to infinity or maximal finite according
 to direction and sign. Strict arithmetic producing NaN returns positive
 quiet NaN with only the high fraction bit set. Raw loads, stores, bit

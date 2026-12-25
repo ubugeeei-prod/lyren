@@ -171,7 +171,9 @@ value. Status 1 means it failed and already dropped what it held.
   are, 2 for the first above and 3 with a NaN. An order selects from them:
   `let v5 := match f64_order v1 v2 v3 v4 with | 0 -> 1 | 1 -> 1 | _ -> 0;` is
   `x ≤ y`, which is not the negation of `y < x`, since a NaN stands in no
-  order. `ieee.equal` is the 1 alone, and `bits.equal` compares the words.
+  order. `ieee.equal` is the 1 alone, and `bits.equal` compares the words. A
+  number is its bits, so `bits.u64 x` and its siblings take no step but for a
+  numeral, whose operand spells the type that it has there.
   `let v3 := f32_sum v1 v2;` and `let (v5, v6) := f64_product v1 v2 v3 v4;` call
   the operators. Each opens the exponents and the significands, computes with
   more bits below than a format keeps and rounds once. A bit lost under those
