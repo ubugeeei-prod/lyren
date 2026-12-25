@@ -580,7 +580,7 @@ value. Status 1 means it failed and already dropped what it held.
   A `ptr_mut t` is one number, and a guard proves nothing about such a local. An access
   that the [evaluator](../interpret/pointers.md) ends as invalid is not found here.
   Unsupported are a pointer to anything but a named number or bool, one in a
-  tuple, a record or an option, a write to a text or a tuple with labels, and a function
+  tuple, a record or an option, a write to a tuple with labels, and a function
   that lends such a local on, since it holds a copy.
 - **Direct initialization.** `box e` is an ordinary strict call: it
   evaluates `e`, then requests the box's slot, like a constructor with
