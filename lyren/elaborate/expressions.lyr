@@ -46,6 +46,7 @@ let synth_node :=
     | 27 when numeral_node b node      -> open_numeral b e node
     | 28 -> synth_scope b e node how 0
     | 29 -> array_value b e node
+    | 30 when selects_range b node -> synth_range b e node how
     | 30 -> synth_index b e node how
     | 31 -> propagate b e node
     | _  -> unsupported e missing_expression (node_start b node)
@@ -181,8 +182,12 @@ let bind_local :=
       | _ when node_detail b binding = 7               -> false
       | _ when 0 < next_sibling b name                 -> false
       | _ when opposite (node_kind b name = tree_name) -> false
-      | _ when node_kind b value = tree_apply ->
-        opposite (word_code b (first_child b value) = 10)
+      | _ when node_kind b value = tree_apply -> (
+        let head := first_child b value;
+        match word_code b head = word_mut with
+          | true  -> explicit_slice b e head (next_sibling b head)
+          | false -> true
+      )
       | _                                     -> true;
     let made     := load_word e 12;
     let around   := open_given e;
@@ -349,9 +354,11 @@ let check_against :=
       | 6 when path_for_bool b e inner kind -> false
       | 29 when kind = type_array           -> check_array  b e inner target
       | _ when kind = type_record           -> check_record b e node  target
+      | _ when kind = type_slice            -> check_slice b e node target how
       | 7 when descend_by e 6 (node_start b inner) ->
         unify e expected (ascend_by e 6 (synth_apply b e inner expected))
-      | _ -> unify e expected (synth b e node how)
+      | _ when kind = type_ref -> check_slice b e node target how
+      | _                      -> unify e expected (synth b e node how)
   )
 
 // A declaration gives the type of its value, which the use treats in the
@@ -380,12 +387,7 @@ let synth_name :=
     let at    := node_start b node;
     match found with
       | 0 -> synth_global b e node how
-      | _ -> (
-        let _  := use_binding e (found - 1) how at;
-        let _  := use_loans   e (found - 1) how at;
-        let ty := moved_type b e found how at;
-        bring_type e (type_of_use e ty (renewed e ty at) how at)
-      )
+      | _ -> use_local b e (found - 1) whole_place how at
   )
 
 // An argument selects a constructor as it selects a candidate of an
@@ -575,6 +577,7 @@ let synth_apply :=
         let ty := new_scalar e type_bytes 0 (node_start b node);
         (0, text_literal b e argument ty)
       )
+      | _ when explicit_slice b e head argument -> (0, synth_exclusive b e argument)
       | _ when nominal = 0 -> (
         let callee := hold_head b e head;
         let _      := use_value e rows callee (node_start b head);

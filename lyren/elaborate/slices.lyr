@@ -1,0 +1,313 @@
+// Slices: xs[a..b], which borrows the elements from a up to but without b,
+// and mut xs[a..b], which borrows them exclusively. A slice copies no
+// element. Its type is slice t n where both bounds are numerals, or slice t,
+// which hides the length. See chapter 21, places, bits and raw memory.
+
+// The length in a slice type, counted from one, since a slice may be empty.
+// Zero stands for a hidden length. The third word is the region of the loan
+// that a slice is, or zero for one that a source writes, see is_place.
+let slice_of :=
+  | (e : bytes) (element extent at : u32) : u32 ->
+    new_type e type_slice element extent 0 at
+
+// slice t or slice t n, where n is a decimal numeral as in array t n.
+let slice_type :=
+  | (b e : bytes) (element at : u32) : u32 -> (
+    let number := match element with
+      | 0 -> 0
+      | _ -> next_sibling b element;
+    match true with
+      | _ when element = 0               -> unsupported e missing_type_form at
+      | _ when number = 0                -> slice_of e (type_of_tree b e element) 0 at
+      | _ when 0 < next_sibling b number -> unsupported e missing_type_form at
+      | _ when opposite (node_kind b number = tree_number) ->
+        unsupported e missing_type_form (node_start b number)
+      | _ when opposite (plain_word b number) ->
+        unsupported e missing_type_form (node_start b number)
+      | _ when digits_of b number = most_word ->
+        unsupported e missing_type_form (node_start b number)
+      | _ -> slice_of e (type_of_tree b e element) (digits_of b number + 1) at
+  )
+
+// Two slices of one length agree when their elements do, and two lengths
+// make two types. Where one length is hidden, whether they agree is a
+// question about a run, which nothing answers here.
+let unify_slices :=
+  | (e : bytes) (left right : u32) : bool -> (
+    let expected := type_second e left;
+    let found    := type_second e right;
+    let _        := meet_origin e left right;
+    match unify e (type_first e left) (type_first e right) with
+      | false -> false
+      | true  -> match true with
+        | _ when expected = found -> true
+        | _ when expected = 0     -> 0 < unsupported e missing_expression nowhere
+        | _ when found = 0        -> 0 < unsupported e missing_expression nowhere
+        | _                       -> false
+  )
+
+// No source writes the region of a slice, so it never tells two types apart.
+let meet_origin :=
+  | (e : bytes) (left right : u32) : bool -> (
+    let region := type_effects e left;
+    let other  := type_effects e right;
+    let _      := note_direction e region other;
+    meet_place e (left + 12) other
+  )
+
+// Where a slice t is expected, a slice t n may hide its length. Chapter 43
+// gives the operations on slices of any length the input ref slice[A].
+let fits_slice :=
+  | (e : bytes) (expected found : u32) : bool ->
+    match hides_length e expected found with
+      | true  -> unify e (hidden_element e expected) (hidden_element e found)
+      | false -> unify e expected found
+
+// The same for what a loan names, see lends_as.
+let lends_slice :=
+  | (e : bytes) (loan inner lent : u32) : bool -> match hides_length e inner lent with
+    | true  -> lends_as e loan (hidden_element e inner) (hidden_element e lent)
+    | false -> lends_as e loan inner lent
+
+let hidden_element :=
+  | (e : bytes) (slice : u32) : u32 -> type_first e (resolve e slice)
+
+let hides_length :=
+  | (e : bytes) (expected found : u32) : bool -> (
+    let target := resolve e expected;
+    let given  := resolve e found;
+    match type_kind e target with
+      | 28 when type_kind e given = type_slice -> match type_second e target with
+        | 0 -> meet_origin e target given
+        | _ -> false
+      | _                                      -> false
+  )
+
+// A slice t or a ref of one is expected. An array needs the view that chapter
+// 10 withholds until user views exist, and no chapter says whether a slice may
+// stand for a ref of one outside a call, so both are unsupported and no type
+// error.
+let check_slice :=
+  | (b e : bytes) (node expected how : u32) : bool -> (
+    let found  := resolve e (synth b e node how);
+    let target := resolve e expected;
+    let wanted := match type_kind e target with
+      | 8 -> resolve e (type_first e target)
+      | _ -> target;
+    let lacks := match type_kind e wanted with
+      | 28 when type_kind e found  = type_array -> true
+      | 28 when type_kind e target = type_ref   -> type_kind e found = type_slice
+      | _                                       -> false;
+    match lacks with
+      | true  -> 0 < unsupported e missing_expression (node_start b node)
+      | false -> fits_slice e target found
+  )
+
+// The bounds of xs[a..b], or two zeros for any other node.
+let range_bounds :=
+  | (b : bytes) (node : u32) : (u32, u32) -> (
+    let index := unwrapped b node;
+    let range := first_child b (next_sibling b (first_child b index));
+    let from  := first_child b range;
+    match true with
+      | _ when opposite (node_kind b index = tree_index) -> (0, 0)
+      | _ when node_with b range tree_infix 23           -> (from, next_sibling b from)
+      | _                                                -> (0, 0)
+  )
+
+let selects_range :=
+  | (b : bytes) (node : u32) : bool -> (
+    let (from, _) := range_bounds b node;
+    0 < from
+  )
+
+// The value of a bound that is a numeral. One that no length reaches, below
+// zero, with a fraction or past a word, is refuted.
+let numeral_bound :=
+  | (b e : bytes) (bound : u32) : u32 -> (
+    let numeral := unwrapped b bound;
+    let number  := unsigned_number b numeral;
+    let bits    := number_size b number;
+    let at      := node_start b bound;
+    match true with
+      | _ when bits = 0     -> 0
+      | _ when bits = 65534 -> unsupported e missing_expression at
+      | _ when 32 < bits    -> reject_rule e rule_type at
+      | _ when node_kind b numeral = tree_prefix -> reject_rule e rule_type at
+      | _ when plain_word b number               -> digits_of b number
+      | _                                        -> unsupported e missing_expression at
+  )
+
+// Whether the types and the guards prove that a bound that is no numeral is
+// at most limit, as they prove an index below a length, see known_index.
+let bound_within :=
+  | (b e : bytes) (bound limit : u32) : bool -> (
+    let ty := resolve e (synth b e bound use_consume);
+    match true with
+      | _ when elaborate_failed e         -> false
+      | _ when limit = most_word          -> false
+      | _ when type_kind e ty = type_fin  -> type_first e ty < limit + 2
+      | _ when type_kind e ty = type_meta -> false
+      | _ when is_open e ty               -> false
+      | _ when integer_form e ty = 0 ->
+        0 < reject_rule e rule_type (node_start b bound)
+      | _ -> greatest_value b e (unwrapped b bound) ty < limit + 1
+  )
+
+// Check a range against the length, counted from one, that its operand
+// states. Return the length of the slice, counted from one, or zero where it
+// is hidden, and the elements that the slice may borrow. A refuted bound is a
+// type error, as a refuted index is. One that nothing proves is unsupported:
+// chapter 30 names a failure for an index and none for a range.
+let checked_range :=
+  | (b e : bytes) (from to extent : u32) : (u32, elements) -> (
+    let length := extent - 1;
+    let low    := numeral_node b (unwrapped b from);
+    let high   := numeral_node b (unwrapped b to);
+    let first  := match low with
+      | true  -> numeral_bound b e from
+      | false -> 0;
+    let last := match high with
+      | true  -> numeral_bound b e to
+      | false -> length;
+    let past := match true with
+      | _ when elaborate_failed e -> 0
+      | _ when length < last      -> reject_rule e rule_type (node_start b to)
+      | _ when last < first       -> reject_rule e rule_type (node_start b from)
+      | _                         -> 0;
+    let proven := match true with
+      | _ when elaborate_failed e -> false
+      | _ when extent = 0         -> false
+      | _ when low  -> match high with
+        | true  -> true
+        | false -> match first with
+          | 0 -> bound_within b e to length
+          | _ -> false
+      | _ when high -> bound_within b e from last
+      | _           -> false;
+    let _ := match proven with
+      | true  -> 0
+      | false -> unsupported e missing_expression (node_start b from);
+    let stated := match low with
+      | true  -> high
+      | false -> false;
+    let part := elements (first, last);
+    match stated with
+      | true  -> (last - first + 1, part)
+      | false -> (0, part)
+  )
+
+// xs[a..b] selects a range in place, also through a loan of an array and
+// from another slice. Read shared it is a slice of its own, without a ref
+// before it. An exclusive one needs a place that may be written: an array
+// that a local owns or an exclusive loan. A shared loan never becomes
+// exclusive, a type error as for a mut input. An array that is no local has
+// no owner here that the loan could be kept for, so it is unsupported.
+let synth_range :=
+  | (b e : bytes) (node how : u32) : u32 -> (
+    let at := node_start b node;
+    let (from, to) := range_bounds b node;
+    let operand := first_child b node;
+    let use     := match how with
+      | 2 -> use_exclusive
+      | _ -> use_shared;
+    let owner := place_owner b e operand;
+    let named := named_range b from to;
+    let found := resolve e (synth_operand b e operand owner named use);
+    let held  := lent_type e found;
+    let _     := ranges_over b e operand owner found use at;
+    let stop  := loan_count e;
+    let _     := lend_operand b e operand owner;
+    let (extent, part) := checked_range b e from to (stated_extent e held);
+    let _ := end_value e stop held_by_value false;
+    let _ := match node_kind b (lent_node b e operand) with
+      | 1 when 0 < owner -> lend_range e (owner - 1) part use at
+      | _                -> 0;
+    let region := match type_kind e found with
+      | 8  -> type_second  e found
+      | 9  -> type_second  e found
+      | 28 -> type_effects e found
+      | _  -> owner;
+    match elaborate_failed e with
+      | true  -> 0
+      | false -> new_type e type_slice (type_first e held) extent region at
+  )
+
+// Whether a range may select from an operand of type found. An array that no
+// loan and no local gives must be a declared one.
+let ranges_over :=
+  | (b e : bytes) (operand owner found use at : u32) : u32 -> (
+    let lends := type_kind e found - type_ref < 2;
+    let local := match node_kind b (lent_node b e operand) with
+      | 1 -> owner
+      | _ -> 0;
+    let _ := match type_kind e (lent_type e found) with
+      | _ when elaborate_failed e -> 0
+      | 28                -> 0
+      | 46 when lends     -> 0
+      | 46 when 0 < local -> 0
+      | 46 when use = use_shared -> match declared_operand b e operand with
+        | 0 -> unsupported e missing_expression at
+        | _ -> 0
+      | _                        -> unsupported e missing_expression at;
+    match type_kind e found with
+      | _ when use = use_shared -> 0
+      | 8  -> reject_rule e rule_type at
+      | 28 -> match selects_range b operand with
+        | true  -> 0
+        | false -> reject_rule e rule_type at
+      | _  -> 0
+  )
+
+// The slice borrows these elements of a local. An exclusive loan starts with
+// the call or the mut that asks for it, see start_loans.
+let lend_range :=
+  | (e : bytes) (index : u32) (part : elements) (use at : u32) : u32 -> (
+    let made := loan_count e;
+    match use = use_exclusive with
+      | false -> borrow_elements e index part 0
+      | true  -> (
+        let _ := borrow_elements e index part loan_exclusive;
+        mark_loan_at e made (at + 1)
+      )
+  )
+
+// The elements that two numeral bounds name, or every one.
+let named_range :=
+  | (b : bytes) (from to : u32) : elements -> match true with
+    | _ when opposite (plain_bound b from) -> whole_place
+    | _ when opposite (plain_bound b to)   -> whole_place
+    | _ -> elements (digits_of b (unwrapped b from), digits_of b (unwrapped b to))
+
+let plain_bound :=
+  | (b : bytes) (bound : u32) : bool -> (
+    let number := unwrapped b bound;
+    match node_kind b number = tree_number with
+      | true  -> plain_word b number
+      | false -> false
+  )
+
+let declared_operand :=
+  | (b e : bytes) (operand : u32) : u32 -> (
+    let place := lent_node b e operand;
+    match node_kind b place = tree_name with
+      | true  -> find_declaration b e place
+      | false -> 0
+  )
+
+// mut xs[a..b] gives a loan of the slice as a value, which takes effect at
+// once, as chapter 26 says of an explicit loan. No other mut e is supported.
+let explicit_slice :=
+  | (b e : bytes) (head argument : u32) : bool -> match true with
+    | _ when argument = 0                -> false
+    | _ when 0 < next_sibling b argument -> false
+    | _ when opposite (selects_range b argument) -> false
+    | _                                          -> prelude_head b e head word_mut
+
+let synth_exclusive :=
+  | (b e : bytes) (argument : u32) : u32 -> (
+    let base  := loan_count e;
+    let slice := synth b e argument use_exclusive;
+    let _     := start_loans e base;
+    new_type e type_mut slice (type_effects e slice) 0 (node_start b argument)
+  )

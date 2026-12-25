@@ -1,0 +1,544 @@
+// MEM.BORROW - 26, Borrow checking: what calls, guards and arms do to the
+// loans of elements. A loan lasts until the last use of what holds it, also
+// where a function gives it, and a read or a value that is gone holds none.
+
+// An arm that binds nothing may have a scope of its own beside one that uses
+// the loan.
+let scope_arm := (
+  id := "MEM.BORROW.220",
+  source := raw """
+    let first :=
+      | (a : ref (array u8 4)) : option (ref (array u8 4)) -> some a
+
+    let main :=
+      | () -> (
+        let xs : array u8 4 := [1, 2, 3, 4];
+        match first xs with
+          | none   -> (
+            let k := u8 3;
+            k
+          )
+          | some s -> s[0]
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "1"),
+)
+
+// So may one whose match is over another part.
+let nested_arm := (
+  id := "MEM.BORROW.221",
+  source := raw """
+    let main :=
+      | () -> (
+        let xs : array u8 4 := [1, 2, 3, 4];
+        let ys : array u8 4 := [1, 2, 3, 4];
+        match mut xs[0..2] with
+          | _ -> match ys[0..2] with
+            | s -> (let n := xs[0]; s[0] + n)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "2"),
+)
+
+// The read of an element in a guard is over when the arm runs, so the arm may
+// move the array.
+let guard_moves := (
+  id := "MEM.BORROW.222",
+  source := raw """
+    let eat :=
+      | (a : array u8 4) : u8 -> a[0]
+
+    let main :=
+      | () -> (
+        let xs : array u8 4 := [1, 2, 3, 4];
+        match u8 3 with
+          | _ when xs[0] = 1 -> eat xs
+          | _                -> 0
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "1"),
+)
+
+// An arm that does not use the loan which its guard has read may use the array.
+let guard_reads := (
+  id := "MEM.BORROW.223",
+  source := raw """
+    let main :=
+      | () -> (
+        let xs : array u8 4 := [1, 2, 3, 4];
+        match mut xs[0..2] with
+          | s when s[0] = 1 -> xs[0]
+          | s               -> s[1]
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "1"),
+)
+
+// A guard that reads the owner ends an exclusive part, which no later arm may
+// bind then.
+let guard_ends := (
+  id := "MEM.BORROW.224",
+  source := raw """
+    let main :=
+      | () -> (
+        let xs : array u8 4 := [1, 2, 3, 4];
+        match mut xs[0..2] with
+          | _ when xs[0] < 2 -> u8 1
+          | s                -> s[0]
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 5, text := "xs[0] < 2"),
+    message := "s holds the element 0 exclusively.",
+  ),
+)
+
+// Nor use by a name that held it before the match.
+let guard_ends_name := (
+  id := "MEM.BORROW.225",
+  source := raw """
+    let text := (n : u32,)
+
+    let edit :=
+      | (x : mut text) : mut text -> x
+
+    let size :=
+      | (x : ref text) : u32 -> x.n
+
+    let main :=
+      | () -> (
+        let x := text (n := 3,);
+        let v := edit x;
+        match u8 1 with
+          | _ when size x < 2 -> u32 0
+          | _                 -> size v
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 14, text := "x < 2"),
+    message := "v holds x exclusively.",
+  ),
+)
+
+// Only one arm runs, so what its body reads ends nothing for the others.
+let body_apart := (
+  id := "MEM.BORROW.226",
+  source := raw """
+    let main :=
+      | () -> (
+        let xs : array u8 4 := [1, 2, 3, 4];
+        match mut xs[0..2] with
+          | s when s[0] < 2 -> xs[0]
+          | s               -> s[0]
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "1"),
+)
+
+// A call that gives an exclusive part back borrows the name that held it, so
+// two calls do not give it twice.
+let given_twice := (
+  id := "MEM.BORROW.227",
+  source := raw """
+    let same :=
+      | (s : mut (slice u8 2)) : mut (slice u8 2) -> s
+
+    let main :=
+      | () -> (
+        let xs : array u8 4 := [1, 2, 3, 4];
+        let a := mut xs[0..2];
+        let b := same a;
+        let c := same a;
+        b[0] + c[0]
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 9, text := "a;"),
+    message := "b holds what a lent exclusively.",
+  ),
+)
+
+// Once the first of them is not used any more, the name lends it again.
+let given_in_turn := (
+  id := "MEM.BORROW.228",
+  source := raw """
+    let same :=
+      | (s : mut (slice u8 2)) : mut (slice u8 2) -> s
+
+    let main :=
+      | () -> (
+        let xs : array u8 4 := [1, 2, 3, 4];
+        let a := mut xs[0..2];
+        let b := same a;
+        let n := b[0];
+        a[0] + n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "2"),
+)
+
+// The same holds for a result that only reads the elements.
+let given_reader := (
+  id := "MEM.BORROW.229",
+  source := raw """
+    let head :=
+      | (s : mut (slice u8 2)) : slice u8 1 -> s[0..1]
+
+    let last :=
+      | (s : mut (slice u8 2)) : u8 -> s[1]
+
+    let main :=
+      | () -> (
+        let xs : array u8 4 := [1, 2, 3, 4];
+        let a := mut xs[0..2];
+        let b := head a;
+        let n := last a;
+        b[0] + n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 12, text := "a;"),
+    message := "b still reads what a lent.",
+  ),
+)
+
+// And for a ref of the part.
+let given_ref := (
+  id := "MEM.BORROW.230",
+  source := raw """
+    let view :=
+      | (s : ref (slice u8 2)) : ref (slice u8 2) -> s
+
+    let last :=
+      | (s : mut (slice u8 2)) : u8 -> s[1]
+
+    let main :=
+      | () -> (
+        let xs : array u8 4 := [1, 2, 3, 4];
+        let a := mut xs[0..2];
+        let b := view a;
+        let n := last a;
+        b[0] + n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 12, text := "a;"),
+    message := "b still reads what a lent.",
+  ),
+)
+
+// A partial application keeps its argument, which cannot come again.
+let given_partial := (
+  id := "MEM.BORROW.231",
+  source := raw """
+    let both :=
+      | (s : mut (slice u8 2)) (t : mut (slice u8 2)) : u8 -> s[0] + t[0]
+
+    let main :=
+      | () -> (
+        let xs : array u8 4 := [1, 2, 3, 4];
+        let a := mut xs[0..2];
+        let f := both a;
+        f a
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 9, text := "a"),
+    message := "f holds what a lent exclusively.",
+  ),
+)
+
+// A function that gives an exclusive part of what it captured gives it once
+// at a time: chapter 28 lets a call of it have its environment alone.
+let function_twice := (
+  id := "MEM.BORROW.232",
+  source := raw """
+    let main :=
+      | () -> (
+        let xs : array u8 4 := [1, 2, 3, 4];
+        let f := | (i : u8) -> mut xs[0..2];
+        let a := f 1;
+        let b := f 1;
+        a[0] + b[0]
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 6, text := "f 1"),
+    message := "a holds what f captured exclusively.",
+  ),
+)
+
+// It may give the part again after the last use of the first.
+let function_in_turn := (
+  id := "MEM.BORROW.233",
+  source := raw """
+    let main :=
+      | () -> (
+        let xs : array u8 4 := [1, 2, 3, 4];
+        let f := | (i : u8) -> mut xs[0..2];
+        let a := f 1;
+        let n := a[0];
+        let b := f 1;
+        b[0] + n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "2"),
+)
+
+// A partial application of a declared function is such a function too.
+let partial_twice := (
+  id := "MEM.BORROW.234",
+  source := raw """
+    let text := (n : u32,)
+
+    let edit :=
+      | (x : mut text) (i : u8) : mut text -> x
+
+    let size :=
+      | (x : ref text) : u32 -> x.n
+
+    let main :=
+      | () -> (
+        let x := text (n := 3,);
+        let f := edit x;
+        let a := f 1;
+        let b := f 1;
+        size a + size b
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 14, text := "f 1"),
+    message := "a holds x exclusively through f.",
+  ),
+)
+
+// One call cannot have the whole array exclusively and a part of it.
+let whole_and_part := (
+  id := "MEM.BORROW.235",
+  source := raw """
+    let two :=
+      | (s : mut (array u8 4)) (t : slice u8 2) : u8 -> s[0] + t[0]
+
+    let main :=
+      | () -> (let xs : array u8 4 := [1, 2, 3, 4]; two xs xs[0..2])
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 5, text := "xs xs[0..2]"),
+    message := "The call still reads the elements 0 and 1.",
+  ),
+)
+
+// Nor a part that another call gave.
+let whole_and_result := (
+  id := "MEM.BORROW.236",
+  source := raw """
+    let head :=
+      | (a : ref (array u8 4)) : slice u8 2 -> a[0..2]
+
+    let two :=
+      | (s : mut (array u8 4)) (t : slice u8 2) : u8 -> s[0] + t[0]
+
+    let main :=
+      | () -> (
+        let xs : array u8 4 := [1, 2, 3, 4];
+        two xs (head xs)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 10, text := "xs (head xs)"),
+    message := "The call still reads xs through head.",
+  ),
+)
+
+// An element that copies is read before the call starts.
+let whole_and_number := (
+  id := "MEM.BORROW.237",
+  source := raw """
+    let two :=
+      | (s : mut (array u8 4)) (t : u8) : u8 -> s[0] + t
+
+    let main :=
+      | () -> (
+        let xs : array u8 4 := [1, 2, 3, 4];
+        two xs xs[0]
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "2"),
+)
+
+// A clause value that is gone holds nothing.
+let spent_function := (
+  id := "MEM.BORROW.238",
+  source := raw """
+    let third :=
+      | (a : mut (array u8 4)) : u8 -> a[2]
+
+    let five :=
+      | (r : ref u8) : u8 -> 5
+
+    let main :=
+      | () -> (
+        let xs : array u8 4 := [1, 2, 3, 4];
+        let n := (
+          let f :=
+            | (i : u8) -> third xs;
+          f 7
+        );
+        five xs[3]
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "5"),
+)
+
+// One that is called later still holds the part that its body lends.
+let live_function := (
+  id := "MEM.BORROW.239",
+  source := raw """
+    let second :=
+      | (s : mut (slice u8 2)) : u8 -> s[1]
+
+    let main :=
+      | () -> (
+        let xs : array u8 4 := [1, 2, 3, 4];
+        let f := | (i : u8) -> second (mut xs[0..2]);
+        let n := xs[0];
+        f 1 + n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 8, text := "xs[0]"),
+    message := "f holds the element 0 exclusively.",
+  ),
+)
+
+// A failure drops the array, also under a part that a record holds.
+let raised_part := (
+  id := "MEM.BORROW.240",
+  source := raw """
+    let one := (part : slice u8 2,)
+
+    let f : () -> u8 / fail one :=
+      | () -> (
+        let ys : array u8 2 := [5, 6];
+        fail (one (part := ys[0..2],))
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 6, text := "(one (part"),
+    message := "ys ends with the failure.",
+  ),
+)
+
+// A range without elements meets no loan, not even one of the whole array.
+let empty_beside_whole := (
+  id := "MEM.BORROW.244",
+  source := raw """
+    let both :=
+      | (a : mut (array u8 4)) (s : slice u8 0) : u8 -> a[0]
+
+    let main :=
+      | () -> (
+        let xs : array u8 4 := [1, 2, 3, 4];
+        both xs xs[2..2]
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "1"),
+)

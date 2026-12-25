@@ -1,14 +1,14 @@
 # Kept loans
 
-Five files implement the part of
+Six files implement the part of
 [borrow checking](../.x/spec/26-destruction.md#borrow-checking) that
 follows a loan past the call that took it. [loans.lyr](loans.lyr) keeps the
-table of loans, [loan_types.lyr](loan_types.lyr) reads from the type of a
-callee which of them its result holds, [parts.lyr](parts.lyr) tells which
-part of a value a loan belongs to, [passing.lyr](passing.lyr) moves the
-loans of the arguments into the parts of a result, and
-[flow.lyr](flow.lyr) joins the states of names where paths meet.
-[rules.md](rules.md) states the loans of one call.
+table of loans, [uses.lyr](uses.lyr) tells which of them a use of a place
+ends, [loan_types.lyr](loan_types.lyr) reads from the type of a callee which
+its result holds, [parts.lyr](parts.lyr) tells which part of a value a loan
+belongs to, [passing.lyr](passing.lyr) moves the loans of the arguments into
+the parts of a result, and [flow.lyr](flow.lyr) joins the states of names
+where paths meet. [rules.md](rules.md) states the loans of one call.
 
 ## What keeps a loan
 
@@ -58,6 +58,22 @@ its own loans in its own component. `race (f, g)` retains the loans of both
 and gives a result with those of either. A task keeps the loans of the future
 that it runs, and its await, `join` and `race` treat them in the same way.
 
+A function that gives an exclusive loan of what it captured needs its
+environment alone for each call, by
+[chapter 28](../.x/spec/28-computation.md#functions). So what a call of it gives
+borrows the function too. After `let f := edit x;` the results of `f 1` and `f 2`
+are never in use at once, but `f 2` may follow the last use of `f 1`. A function
+owns nothing, so what its last call gave may outlive it.
+
+## Elements
+
+A loan is of a whole place or of a range of its elements. `view xs[1]` lends one
+element of `xs` and `xs[0..2]` two, and a use of other elements meets neither. An
+index or a bound that is no numeral stands for every element, and an empty range
+for none. A copy keeps the range that was taken, and a slice of a slice borrows
+from the first one and keeps its loan too. See [slices](slices.md). The loans
+that the elements themselves hold are one [part](#parts).
+
 ## Parts
 
 The components of a product, the fields of a record and what `ok` and `err`
@@ -90,6 +106,11 @@ accepted, as chapter 26 keeps a loan live only while a later use may reach
 it. A value that no name holds yet is always used later, so
 `after (view x) (shut x)` is rejected, and dropping a pending future uses
 its loans.
+
+A guard runs before the later arms are tried, so a loan that it ends is ended for
+all of them. After `match mut xs[0..2] with` no arm may bind the slice below a
+guard that reads `xs[0]`. Only one arm runs its body, which ends nothing for
+another arm.
 
 A value may not leave a clause, an arm, a clause value or a sequence with a
 loan of what is bound there: `keep : t -> ref t` with the body `view h` is
@@ -153,8 +174,10 @@ the [values](../.x/tests/ownership/borrows/values.lyr) that keep a loan, the
 [paths](../.x/tests/ownership/borrows/paths.lyr), the
 [results](../.x/tests/ownership/borrows/results.lyr) of calls, the
 [parts](../.x/tests/ownership/borrows/parts.lyr) of values, what the
-[elements](../.x/tests/ownership/borrows/elements.lyr) of arrays, what
+[elements](../.x/tests/ownership/borrows/elements.lyr) of arrays hold, what
 functions and futures [give](../.x/tests/ownership/borrows/given.lyr), the
 loans of [tasks](../.x/tests/ownership/borrows/tasks.lyr), the parts that a call
-[passes on](../.x/tests/ownership/borrows/passed.lyr), and what may leave their
-[bodies](../.x/tests/ownership/borrows/bodies.lyr).
+[passes on](../.x/tests/ownership/borrows/passed.lyr), what may leave their
+[bodies](../.x/tests/ownership/borrows/bodies.lyr), and the loans of
+[slices](../.x/tests/ownership/borrows/slices.lyr) and of the elements that a
+[call](../.x/tests/ownership/borrows/slice_calls.lyr) takes.
