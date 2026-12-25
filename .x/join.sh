@@ -25,6 +25,9 @@
 # a file imports from its package, another member or std, and those that these
 # import, come right before it without being listed. That is the order of
 # lyren build, so both make the same image.
+#
+# A line that holds only a comment comes out empty. C0 reads a limited number of
+# bytes, and every line keeps its number. The lines of a multiline string stay.
 set -euo pipefail
 [ -f .config.lyr ] || { echo ".x/join.sh: no .config.lyr here" >&2; exit 1; }
 
@@ -132,6 +135,31 @@ function expand(path, list, row, state) {
     }
 }
 
+# Follow the multiline strings of a file through a row. Behind it, depth of them
+# are open, and width has the number of quotes that ends each. A string opens in
+# another one only in a hole, and a raw string has no holes.
+function follow_strings(row, count, hole) {
+    gsub(/^[ \t]+|\r$/, "", row)
+    if (depth && match(row, /^"""+/) && RLENGTH == width[depth] &&
+        substr(row, RLENGTH + 1) ~ /^([]),;} \t]|$)/) {
+        row = substr(row, RLENGTH + 1)
+        depth--
+        hole = row !~ /[}]/
+    }
+    if (!match(row, /"""+$/)) return
+    count = RLENGTH
+    row = substr(row, 1, RSTART - 1)
+    if (depth) {
+        if (row ~ /(^|[^\\])[$][{][^}]*$/) hole = !raw[depth]
+        if (!hole) return
+    } else {
+        gsub(/"([^"\\]|\\.)*("|$)/, "", row)
+        if (row ~ /\/\//) return
+    }
+    width[++depth] = count
+    raw[depth] = row ~ /(^|[^A-Za-z0-9_])raw[ \t]*$/
+}
+
 # The configuration of the workspace names the members. The first file that
 # stays open is the one behind --. No module can come between the open files.
 BEGIN {
@@ -164,7 +192,11 @@ FNR == 1 {
     name[files] = FILENAME
     module[files] = locate(FILENAME)
     top = 1
+    depth = 0
 }
+
+# The number of this line stays free, so END prints an empty one.
+!depth && /^[ \t]*\/\// { next }
 
 # The header that asks for memory opens the unit.
 /^let env[.]memory :=/ {
@@ -190,6 +222,8 @@ listed {
     if ($0 ~ /[)]/) listed = 0
     $0 = ""
 }
+
+depth || /"""/ { follow_strings($0) }
 
 { line[NR] = $0 }
 

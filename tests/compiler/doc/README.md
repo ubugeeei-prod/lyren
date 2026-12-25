@@ -48,15 +48,15 @@ the page would end early if a line kept its frame.
 
 ## Type boundaries
 
-Concatenate only `lyren/std/doc/document.lyr` and the named fixture,
-without a separator or process imports. Run C0 directly. Require status 1
-and exactly the indicated diagnostic with LF. Never lower these outputs.
+Join only `lyren/std/doc/document.lyr` and the named fixture with
+[join.sh](../../../.x/join.sh), without process imports. Run C0 directly. Require
+status 1 and exactly the indicated diagnostic with LF. Never lower these outputs.
 
 | Fixture | Diagnostic |
 | --- | --- |
-| [misplaced_heading.lyr](types/misplaced_heading.lyr) | E11@1061 |
-| [raw_language.lyr](types/raw_language.lyr) | E11@1001 |
-| [raw_link.lyr](types/raw_link.lyr) | E11@995 |
+| [misplaced_heading.lyr](types/misplaced_heading.lyr) | E11@815 |
+| [raw_language.lyr](types/raw_language.lyr) | E11@763 |
+| [raw_link.lyr](types/raw_link.lyr) | E11@762 |
 
 ## Source filter boundaries
 

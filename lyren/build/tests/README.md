@@ -99,6 +99,11 @@ about. One of the imported files is larger than the plain C0 reads. The files of
 a [`.x` directory](modules/tools/.x/) import from each other, and no other file
 can import from them.
 
+[join.lyr](join.lyr) joins [one file](join/comments.in) with
+[join.sh](../../../.x/join.sh). Each line that holds only a comment must come out
+empty, so that the others keep their numbers. A multiline string must keep its
+lines, also one that starts with `//`.
+
 [darwin_units.lyr](darwin_units.lyr) compiles on Linux what a boot on Apple
 silicon binds, because few pull requests run on a
 [Mac](../../../.github/CONTRIBUTING.md#a-mac-in-ci). It has no list of its own. The
