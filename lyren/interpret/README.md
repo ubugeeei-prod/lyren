@@ -26,67 +26,69 @@ these files in this order.
    with the values of their holes, and wraps integers.
 2. [evaluate.lyr](evaluate.lyr) evaluates names, calls and groups in frames
    of bindings.
-3. [guards.lyr](guards.lyr) runs matches and their guards, selects the
+3. [frames.lyr](frames.lyr) runs a body in the frame of its call, and a
+   [call in last position](calls.md#calls-in-last-position) in the same frame.
+4. [guards.lyr](guards.lyr) runs matches and their guards, selects the
    clause that an argument takes, through the guards of its group, and
    reads the width that a written type names. An input that is a name alone
    and a clause without a result have the types that the parse filter took
    from the signature.
-4. [numerals.lyr](numerals.lyr) tests a numeral pattern against a number and
+5. [numerals.lyr](numerals.lyr) tests a numeral pattern against a number and
    reads the integer scalar that a name spells.
-5. [floats.lyr](floats.lyr) gives a numeral the scalar that a written type
+6. [floats.lyr](floats.lyr) gives a numeral the scalar that a written type
    names and keeps the literals.
-6. [literals.lyr](literals.lyr) reads the exact value of a numeral and rounds a
+7. [literals.lyr](literals.lyr) reads the exact value of a numeral and rounds a
    number to a floating format, see [floats](floats.md). The
    [generator](../generate/lowering.md) joins this file, too.
-7. [reals.lyr](reals.lyr) runs the operators on floating numbers, and
+8. [reals.lyr](reals.lyr) runs the operators on floating numbers, and
    `ieee.equal` and `bits.equal`.
-8. [records.lyr](records.lyr) constructs nominal values, through their
+9. [records.lyr](records.lyr) constructs nominal values, through their
    constructor clauses or, for a record, field by field, reads fields,
    writes cells and drops values.
-9. [handlers.lyr](handlers.lyr) finds the handler of a scope `with h (e)` and
-   runs `with attempt (e)`.
-10. [storage.lyr](storage.lyr) makes boxes and arenas and runs the scope
+10. [handlers.lyr](handlers.lyr) finds the handler of a scope `with h (e)` and
+    runs `with attempt (e)`.
+11. [storage.lyr](storage.lyr) makes boxes and arenas and runs the scope
     `with (alloc p) (e)`.
-11. [pointers.lyr](pointers.lyr) runs the members of `ptr` and asks each access
+12. [pointers.lyr](pointers.lyr) runs the members of `ptr` and asks each access
     of a place that has a pointer or a loan whether it is valid.
-12. [operators.lyr](operators.lyr) runs the operators on integers and truth
+13. [operators.lyr](operators.lyr) runs the operators on integers and truth
     values.
-13. [overflow.lyr](overflow.lyr) runs `checked.add`, `overflowing.add` and
+14. [overflow.lyr](overflow.lyr) runs `checked.add`, `overflowing.add` and
     `saturating.add`, and the same forms of `sub` and `mul`.
-14. [bits.lyr](bits.lyr) runs the bit operations and the shifts.
-15. [division.lyr](division.lyr) runs `div`, `mod`, `quot` and `rem`.
-16. [wide.lyr](wide.lyr) runs numbers of more than 64 bits.
-17. [quadruple.lyr](quadruple.lyr) rounds to `float 128` and runs its
+15. [bits.lyr](bits.lyr) runs the bit operations and the shifts.
+16. [division.lyr](division.lyr) runs `div`, `mod`, `quot` and `rem`.
+17. [wide.lyr](wide.lyr) runs numbers of more than 64 bits.
+18. [quadruple.lyr](quadruple.lyr) rounds to `float 128` and runs its
     operators, with whole numbers of any size.
-18. [lanes.lyr](lanes.lyr) runs [vectors and masks](operators.md#lanes).
-19. [arrays.lyr](arrays.lyr) makes arrays and reads their elements.
-20. [slices.lyr](slices.lyr) makes the slices `xs[a..b]`.
-21. [locals.lyr](locals.lyr) runs sequences, binds their locals and drops
+19. [lanes.lyr](lanes.lyr) runs [vectors and masks](operators.md#lanes).
+20. [arrays.lyr](arrays.lyr) makes arrays and reads their elements.
+21. [slices.lyr](slices.lyr) makes the slices `xs[a..b]`.
+22. [locals.lyr](locals.lyr) runs sequences, binds their locals and drops
     them when they end. An application runs there too, since the input of a
     pipeline waits for it as a hidden local.
-22. [sums.lyr](sums.lyr) constructs values of declared sums and gives a
+23. [sums.lyr](sums.lyr) constructs values of declared sums and gives a
     payload the widths that its declaration writes.
-23. [results.lyr](results.lyr) makes the values `ok v` and `err x` and reads
+24. [results.lyr](results.lyr) makes the values `ok v` and `err x` and reads
     the types that `result t e` writes.
-24. [products.lyr](products.lyr) makes products, names the inputs of a clause,
+25. [products.lyr](products.lyr) makes products, names the inputs of a clause,
     binds the parts of products and records in patterns and takes them out of
     what a match or a call consumes.
-25. [letters.lyr](letters.lyr) finds the loans that a type letter stands for.
-26. [futures.lyr](futures.lyr) awaits futures and runs the children of `join`
+26. [letters.lyr](letters.lyr) finds the loans that a type letter stands for.
+27. [futures.lyr](futures.lyr) awaits futures and runs the children of `join`
     and `race`.
-27. [tasks.lyr](tasks.lyr) runs `with scope (e)` and the tasks that `fork`
+28. [tasks.lyr](tasks.lyr) runs `with scope (e)` and the tasks that `fork`
     gives it.
-28. [atomics.lyr](atomics.lyr) runs the operations on atomic cells.
-29. [vectors.lyr](vectors.lyr) runs [growable vectors](storage.md#vectors).
-30. [stages.lyr](stages.lyr) evaluates the `comptime` expressions before
+29. [atomics.lyr](atomics.lyr) runs the operations on atomic cells.
+30. [vectors.lyr](vectors.lyr) runs [growable vectors](storage.md#vectors).
+31. [stages.lyr](stages.lyr) evaluates the `comptime` expressions before
     `main` and writes their values into a tree, see
     [values at build time](stages.md).
-31. [extents.lyr](../compiler/layout/extents.lyr) and
+32. [extents.lyr](../compiler/layout/extents.lyr) and
     [layouts.lyr](../elaborate/layouts.lyr) compute the layout of a written
     type, and [queries.lyr](queries.lyr) answers `mem.size_of`,
     `mem.align_of` and `mem.offset_of` with them.
-32. [run.lyr](run.lyr) calls `main` and checks that nothing leaked.
-33. [main.lyr](main.lyr) is the run filter.
+33. [run.lyr](run.lyr) calls `main` and checks that nothing leaked.
+34. [main.lyr](main.lyr) is the run filter.
 
 For the observer, join [text.lyr](../syntax/text.lyr) and
 [fragments.lyr](../syntax/fragments.lyr) of lyren/syntax, which decode a

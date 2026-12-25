@@ -59,4 +59,19 @@ the caller's scope, then runs the clause in a frame of its own. As
   has none, runs, and a guarded group reports it as a guarded match
   reports its arm, so `pick (handle 1)` with a failing guard runs the
   fallback: `entries 1 body spend drops spend value 7`. A guard takes a
-  level of its own, since it nests more native frames than a call.
+  level of its own.
+
+## Calls in last position
+
+A call in last position ends the body that it stands in: as the body itself, as
+the last expression of its parentheses or its sequence, as the body of the arm that
+a match selects or as the right side of `∧` or `∨`. Its clause takes over the frame
+of that body, see [frames.lyr](frames.lyr). So a loop such as
+`| n -> down (n - 1)`, also one through several functions or clause values,
+takes no level of evaluation for its turns, and only the limits on steps and values
+end it. The value of the loop has the type that each of its clauses writes.
+
+The frame stays until the call ends when something in it lasts as long: a resource
+or a future that it owns, an arena, or a place that a pointer reads. The call then
+runs in a frame of its own, one level deeper, and so does every call that is not in
+last position, as `count` in `1 + count (n - 1)`.

@@ -35,12 +35,14 @@ Each of these changes made the replay fail when its cases were added.
   stopped as `unsupported 2`.
 - Charging each lookup a step per declaration of the unit, as before
   name buckets. Case lookup_cost then ends `limit 6`.
-- Keeping the depth limit at 40 evaluations. Case depth_calls then traps
-  natively, and the evaluator's filter exits 1 with no line.
+- Running a call in last position in a frame of its own, as before. Cases
+  tail_loop, tail_mutual and tail_values then end `limit 7`.
+- Taking over a frame that still owns a resource. Case tail_owner then
+  ends `invalid 3`, since nobody drops the handle of hold.
+- Keeping only the written type of the last call in last position. Cases
+  letter_held and letter_named then stop as `unsupported 1`.
 - Not counting a construction as a level. Case depth_records then traps
   the same way.
-- Applying a callee in a function of its own on the call's path, which
-  makes eight native frames of a level. Case depth_locals then traps too.
 - Building the chain of a record's fields from the last one back, in the
   checker or in the evaluator. Case record_wide then traps in either.
 - Letting a capture share a future. Case capture_future then completes
@@ -182,9 +184,6 @@ Each of these changes made the replay fail when its cases were added.
 - Telling a u8 input from a u32 one by the value's kind. Case set_widths
   then guesses the u32 candidate and gives 2, where the checker chose
   the u8 one.
-- Selecting the candidate in a function of its own on the call's path,
-  as a first draft did. Cases depth_within, depth_calls and lend_frames
-  then trap natively, and the evaluator's filter exits 1 with no line.
 - Before groups ran, every group case stopped as `unsupported 2`, since
   two clauses of one head both take the argument.
 - Running a group's first clause without its guard. Case group_hit then

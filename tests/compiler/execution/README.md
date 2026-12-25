@@ -137,11 +137,15 @@ Each case changes one thing next to a row or another case.
 | [partial_resource](cases/partial_resource.lyr) | capture_resource | A partial application owns the handle it supplied, and the call's frame drops it. |
 | [over_order](cases/over_order.lyr) | argument_order | Arguments left over apply to the call's value, after its body ran. |
 | [lookup_cost](cases/lookup_cost.lyr) | argument_order | 1,110 calls beside 200 unused declarations stay inside the step budget, since a lookup compares one name bucket. |
-| [depth_within](cases/depth_within.lyr) | argument_order | A chain of 28 nested calls runs inside the depth limit. |
-| [depth_calls](cases/depth_calls.lyr) | depth_within | A chain of 34 ends with `limit 7`, where it used to run out of B0's native frames and print nothing. |
-| [depth_operand](cases/depth_operand.lyr) | depth_calls | A chain of 29 calls whose last one adds ends with `limit 7`: its operand is the level past the limit, and the outcome there still has native frames. |
+| [depth_within](cases/depth_within.lyr) | argument_order | A chain of 28 calls gives the value of its last one. |
+| [tail_loop](cases/tail_loop.lyr) | depth_calls | 500 turns of a loop, each a call in last position, take one level of evaluation. |
+| [tail_mutual](cases/tail_mutual.lyr) | tail_loop | So do two functions that call each other after a local and on the right side of `\|\|`. |
+| [tail_values](cases/tail_values.lyr) | tail_loop | So do 100 clause values and partial applications that call each other in last position. |
+| [tail_owner](cases/tail_owner.lyr) | tail_loop | A frame that owns a handle stays until the call in last position ends, and drops it then: `drops use,hold`. |
+| [depth_calls](cases/depth_calls.lyr) | depth_within | Calls that each add to the value of the next one end with `limit 7`, where they used to run out of the evaluator's frames and print nothing. |
+| [depth_operand](cases/depth_operand.lyr) | depth_calls | So do calls that each are the left operand of an addition. |
 | [depth_records](cases/depth_records.lyr) | record_failure | Records whose initializers construct the next one, 28 deep, end with `limit 7` too. |
-| [depth_locals](cases/depth_locals.lyr) | depth_within | A local that the last of 30 calls binds ends with `limit 7`, where the frames of the calls left none for it. |
+| [depth_locals](cases/depth_locals.lyr) | depth_within | So do calls that each wait for the value of a local. |
 | [record_wide](cases/record_wide.lyr) | depth_records | A record of 130 fields made below 22 calls is accepted and read, where the checker and the evaluator each nested frames for every field and ended without a line. |
 | [call_values](cases/call_values.lyr) | lookup_cost | 5,555 calls fit in the 4,096 value records, since a callee and a discarded unit are shared. |
 | [call_budget](cases/call_budget.lyr) | call_values | 22,220 calls end with `limit 6` while native fuel is left, instead of stopping without a line. |
@@ -187,7 +191,7 @@ Each case changes one thing next to a row or another case.
 | [capture_hole](cases/capture_hole.lyr) | capture_text | The hole of `"h ${peek h}"` uses `h`: the checker rejects it for ownership, and its run ends `invalid 6`. |
 | [future_text](cases/future_text.lyr) | future_moved_reader | A pending future whose text is `"h"` lets `close h` take `h`: `value 4`. Before: `invalid 6`. |
 | [capture_text_budget](cases/capture_text_budget.lyr) | capture_text | 72 such calls walk the names of the unit each time, and the steps end inside a walk: `limit 6` at that clause value, never a call that a missed reader lets start. |
-| [lend_frames](cases/lend_frames.lyr) | depth_within | The walk at the depth limit fits in B0's native frames, and the call then ends with `limit 7`. |
+| [lend_frames](cases/lend_frames.lyr) | depth_within | The walk at the depth limit fits in the evaluator's frames, and the call then ends with `limit 7`. |
 | [capture_consume](cases/capture_consume.lyr) | capture_resource | A called clause moves its owned handle into `use`. |
 | [capture_twice](cases/capture_twice.lyr) | capture_consume | A second call finds the owned handle moved out: `invalid 1`. The checker rejects it. |
 | [capture_owner_escape](cases/capture_owner_escape.lyr) | capture_consume | A returned clause takes its maker's handle along, so the maker drops nothing. |
@@ -248,7 +252,7 @@ Each case changes one thing next to a row or another case.
 | [set_slice](cases/set_slice.lyr) | set_modes | A slice is a loan of an array value, so nothing tells the candidate for the array from the one for the slice: `unsupported 2`. |
 | [set_constructor](cases/set_constructor.lyr) | set_option | A constructor clause is selected as a candidate is, so `none` selects the clause that takes an option. |
 | [set_depth](cases/set_depth.lyr) | depth_within | A chain of 28 sets selects the u32 candidate at every level and gives the leaf's value. |
-| [set_frames](cases/set_frames.lyr) | depth_calls | A chain of 34 sets ends with `limit 7`: selecting at the deepest level stays within B0's native frames. |
+| [set_frames](cases/set_frames.lyr) | depth_calls | A chain of 34 sets, each of which adds to the value of the next one, ends with `limit 7`: selecting at the deepest level stays within the evaluator's frames. |
 | [group_hit](cases/group_hit.lyr) | set_order | Two clauses of one head are one function: the first one's guard runs once and holds, and its body takes the handle. |
 | [group_fallback](cases/group_fallback.lyr) | group_hit | The guard fails and destroys nothing, so the next clause finds the handle intact under its own binder. |
 | [group_order](cases/group_order.lyr) | group_fallback | Two guards run in source order until one holds: two entries and the second clause's 2. |
@@ -261,7 +265,7 @@ Each case changes one thing next to a row or another case.
 | [group_implicit](cases/group_implicit.lyr) | group_hit | A lone clause whose first input is `{e : effect}` is a group of its own and runs. |
 | [capture_set](cases/capture_set.lyr) | capture_consume | A clause value hands its maker's handle to a set whose clauses all take their input, so it owns the handle, and the set's frame drops it. |
 | [capture_set_modes](cases/capture_set_modes.lyr) | capture_set | A set whose clauses take and lend their input unlike leaves the use untold: `unsupported 5`. |
-| [sum_frames](cases/sum_frames.lyr) | depth_within | A sum of 7 levels passed down a chain of 28 functions ends with `limit 7`: its levels reserve native frames for the walks of it. Before, the filter ran out of them and printed nothing. |
+| [sum_frames](cases/sum_frames.lyr) | depth_within | A sum of 7 levels passed down 14 functions that each add to the value of the next one ends with `limit 7`: its levels reserve frames for the walks of it. Before, the filter ran out of them and printed nothing. |
 | [sum_deepest](cases/sum_deepest.lyr) | sum_frames | A list of 15 cells and its `nil` are 16 levels, the most that a value nests. `main` drops it, one handle for each cell. |
 | [sum_deeper](cases/sum_deeper.lyr) | sum_deepest | The 16th cell ends the run with `limit 7`. A generated program holds [deeper values](../placement/README.md#depth-of-a-drop). |
 | [add_set_result](cases/add_set_result.lyr) | add_result | Both candidates of a set write `u8`, past `/ log`, so the call adds as an octet: the seconds candidate's 255 plus 1 is 0. |
