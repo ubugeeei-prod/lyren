@@ -1,0 +1,110 @@
+// Suite 45 also reads the marks that request M of the checker writes behind the
+// checked image, see lyren/elaborate/marks.lyr. replay.lyr beside this file builds
+// the filters and reads the tree images. marks/names.txt has a line for each name of
+// marks/names.lyr that denotes something: its text and offset, what it denotes and
+// its type, if it has one.
+let marked_names :=
+  | (dir buffer : bytes) : bytes -> (
+    let path  := source_image dir buffer "tests/compiler/judgments/marks/names.lyr";
+    let tree  := whole_file buffer path;
+    let known := whole_file buffer (checked_file dir buffer "M" path);
+    let _     := require (equal_prefix known "LTM1" 4)
+      "an accepted unit must have marks";
+    let lines := name_lines tree known (first_mark known) 262208 "";
+    let list  := append_bytes dir "names.txt";
+    let _     := save list lines;
+    let _     := identical "tests/compiler/judgments/marks/names.txt" list;
+    let said  := append_bytes dir "case-said";
+    let _     := settle_image dir buffer "judgments" "C" path said;
+    let _     := require (equal_prefix (whole_file buffer said) "accepted\n" 9)
+      "the settling filter must read an image with marks";
+    let wrong := case_image dir buffer "octet_twice.lyr";
+    let bare  := append_bytes dir "bare-checked";
+    let _     := save bare (whole_file buffer (checked_file dir buffer "C" wrong));
+    let _     := identical bare (checked_file dir buffer "M" wrong);
+    "a unit with a verdict has no marks, and each name of any other tells its own\n"
+  )
+
+let whole_file :=
+  | (buffer path : bytes) : bytes -> (
+    let n    := checked (read_file path buffer) path;
+    let file := alloc n;
+    let _    := checked (read_file path file) path;
+    file
+  )
+
+// What the checker writes about a tree image.
+let checked_file :=
+  | (dir buffer request path : bytes) : bytes -> (
+    let known := append_bytes dir "next-checked";
+    let input := staged_request dir buffer request path "";
+    let _     := run dir (append_bytes dir "judgments-check") input known 0;
+    known
+  )
+
+// The marks stand behind the tables whose sizes the header gives, and their own.
+let first_mark :=
+  | (known : bytes) : u32 -> (
+    let types    := 32 + image_word known 16 - 33920;
+    let declared := types + image_word known 20 * 16;
+    let checks   := declared + image_word known 24 * 12;
+    checks + image_word known 28 * 8 + 4
+  )
+
+let half_at :=
+  | (known : bytes) (at : u32) : u32 -> get (known, at) + get (known, at + 1) * 256
+
+// Append a line for each marked name of the tree from node on.
+let name_lines :=
+  | (tree known : bytes) (first node : u32) (lines : bytes) : bytes -> (
+    let found := first_kind tree node 1;
+    let row   := first + (found - 262208) / 20 * 4;
+    match found with
+      | 0 -> lines
+      | _ -> (
+        let line := match half_at known (row + 2) with
+          | 0 -> ""
+          | _ -> marked_line tree known found row;
+        name_lines tree known first (found + 20) (append_bytes lines line)
+      )
+  )
+
+let marked_line :=
+  | (tree known : bytes) (found row : u32) : bytes -> (
+    let meaning := half_at known (row + 2);
+    let sense   := match true with
+      | _ when meaning = 49152 -> " prelude"
+      | _ when 32768 < meaning -> append_bytes " declared " (digits (meaning - 32769))
+      | _ -> append_bytes " local " (node_text tree (262188 + meaning * 20));
+    let number := half_at known row;
+    let ty     := match number with
+      | 0 -> "\n"
+      | _ -> marked_kind (kind_of known (33920 + (number - 1) * 16));
+    append_bytes (node_text tree found) (append_bytes sense ty)
+  )
+
+// The kind of a type. An unknown one, kind 11, names the type that it stands for.
+let kind_of :=
+  | (known : bytes) (ty : u32) : u32 -> (
+    let row := 32 + ty - 33920;
+    match get (known, row) with
+      | 11 -> kind_of known (image_word known (row + 4))
+      | _  -> get (known, row)
+  )
+
+let node_text :=
+  | (tree : bytes) (node : u32) : bytes -> (
+    let start := node_link tree node 4;
+    let text  := alloc (node_link tree node 8 - start);
+    let _     := copy_name tree text (55 + start) 0;
+    append_bytes text (append_bytes "@" (digits start))
+  )
+
+let marked_kind :=
+  | (kind : u32) : bytes -> match kind with
+    | 1  -> " : bool\n"
+    | 5  -> " : u8\n"
+    | 7  -> " : option\n"
+    | 10 -> " : function\n"
+    | 43 -> " : sum\n"
+    | _  -> append_bytes (append_bytes " : kind " (digits kind)) "\n"

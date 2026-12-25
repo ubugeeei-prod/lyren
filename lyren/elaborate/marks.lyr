@@ -1,0 +1,68 @@
+// What the checker found out about each node of the tree, for the filters behind
+// it, so none of them computes a type again. Request M writes the marks behind the
+// checked image, see main.lyr, and marked.lyr reads them. They stand behind the
+// arena, four bytes for each node in the order of the tree:
+//
+//   0   the number of its type in the table of types, counted from one
+//   2   what a name denotes: the node of its binder, counted from one,
+//       declared_mark more than a declaration, or prelude_mark
+//
+// An expression has the type of its value, so x has the type t of its binder also
+// where a call lends it. The head of a call has the type of this use, and that of an
+// overload set the type of the candidate that runs. A pattern has the type of what
+// it matches, and a binder that of what it names. No type has a head that the checker
+// reads as a word of the language, as checked.add, a proposition, or a numeral that
+// is read as an index, a bound or the count of a shift. Parentheses may have none and
+// mean what they hold. The type may be an unknown that stands for another one, see
+// resolve.
+let mark_base         := elaborate_arena_size
+
+let marked_arena_size := elaborate_arena_size + syntax_node_limit * 4
+
+let declared_mark     := 32768
+
+let prelude_mark      := 49152
+
+let mark_row :=
+  | (node : u32) : u32 -> mark_base + (node - syntax_node_base) / 20 * 4
+
+// A computation that failed has no type.
+let mark_type :=
+  | (e : bytes) (node ty : u32) : u32 -> (
+    let _ := match ty with
+      | 0 -> 0
+      | _ -> store_half e (mark_row node) ((ty - elaborate_type_base) / 16 + 1);
+    ty
+  )
+
+let mark_meaning :=
+  | (e : bytes) (name meaning : u32) : u32 -> store_half e (mark_row name + 2) meaning
+
+let mark_local :=
+  | (e : bytes) (name index : u32) : u32 ->
+    mark_meaning e name ((binding_name e index - syntax_node_base) / 20 + 1)
+
+// Mark a name with the local or the declaration that it names, each counted from
+// one, or with the prelude. A constructor is a declaration.
+let mark_name :=
+  | (e : bytes) (name local declared : u32) : u32 -> match declared with
+    | _ when 0 < local -> mark_local e name (local - 1)
+    | 0                -> mark_meaning e name prelude_mark
+    | _                -> mark_meaning e name (declared_mark + declared)
+
+// The rules for a word of the language or a type at the head of a call never look the
+// head up as an expression. So each head tells what it names first, and a selection,
+// as checked.add, what its family names.
+let mark_head :=
+  | (b e : bytes) (head : u32) : u32 -> match node_kind b head with
+    | 1  -> mark_name e head (find_local b e head) (find_declaration b e head)
+    | 26 -> mark_head b e (first_child b head)
+    | _  -> 0
+
+// The size of the marks of a tree and the marks, behind a checked image.
+let write_marks :=
+  | (b e : bytes) : u32 -> (
+    let stop := mark_row (load_word b 20);
+    let _    := write_word (stop - mark_base);
+    write_table e mark_base stop
+  )
