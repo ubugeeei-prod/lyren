@@ -73,7 +73,7 @@ Each of these changes made the replay fail as shown.
 | TYP.LEVEL.063 in place of TYP.LEVEL.062 | `no case has serial 62` |
 | The last case of boundary.lyr left out | `the level family has another count` |
 | A shard name without its file | `lyren/.x/tests/types/levels/universe.lyr errno 2` |
-| `status := pass` for a pending case | `formation.lyr:58: expected inferred` |
+| `status := pass` for a pending case | `constraints.lyr:19: expected inferred` |
 | An empty context for levels_successor | `universes.lyr:21: context is the type of the last declaration` |
 | `\n` in a message | `universes.lyr:38: a plain string has no escape, hole or line break` |
 | A raw line indented by 2 under a closing indentation of 4 | `universes.lyr:14: a raw line starts with the closing indentation` |
@@ -88,6 +88,8 @@ Each of these changes made the replay fail as shown.
 | Giving `refl` the expected path type in the checker | TYP.LEVEL.100 rejected by the kernel, E38 at distinct instead of refl |
 | Comparing the endpoints of paths without their carriers | TYP.LEVEL.103 accepted |
 | Counting the left endpoint of a path as a runtime use | TYP.LEVEL.098 rejected E49 at x |
+| Giving a pair type the universe of its domain in the checker | TYP.LEVEL.007 rejected E38 at the pair type |
+| The same in the kernel | TYP.LEVEL.007 rejected E38 at pairs |
 
 The paths of the reader's refusals start with lyren/.x/tests/types/levels/.
 
