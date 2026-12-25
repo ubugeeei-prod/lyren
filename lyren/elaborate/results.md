@@ -46,15 +46,15 @@ says which operand a mark in a pipeline takes.
 
 ## Kept scopes
 
-`with attempt (e)` keeps its result anywhere but where a sequence discards
-it. The effects of a computation name the type of its failure when they
-have one: `fail (u8 3)` requests `fail u8`, a function passes on what its
-body requests, a call solves an effect variable to it, and a signature may
-write it, as `: u32 / fail string`. So `with attempt (risky true)` is a
-`result u32 u32` for a `risky` that gives a `u32` or fails with 7, and a
-body that cannot fail gives `result t never`. Failures of equal types are
-one, as those with `small` and `big 2` of one sum. Each call of a generic
-function has a failure type of its own, a recursive call included.
+`with attempt (e)` keeps its result anywhere but where a sequence discards it,
+as `let _ := with attempt (e);` does. The effects of a computation name the type
+of its failure when they have one: `fail (u8 3)` requests `fail u8`, a function
+passes on what its body requests, a call solves an effect variable to it, and a
+signature may write it, as `: u32 / fail string`. So `with attempt (risky true)`
+is a `result u32 u32` for a `risky` that gives a `u32` or fails with 7, and a
+body that cannot fail gives `result t never`. Failures of equal types are one,
+as those with `small` and `big 2` of one sum. Each call of a generic function
+has a failure type of its own, a recursive call included.
 
 Where a `result t e` is expected, the body checks against `t`, so a body of
 `3` gives an octet for `result u8 never`. `e` comes from the body alone,
@@ -62,16 +62,16 @@ since [chapter 21](../.x/spec/21-resources.md#typed-failure-composition)
 finds the failures before it looks at what surrounds them. The same body is
 no `result u32 string`, a type error.
 
-A body may fail with several types. Its result would hold a union of them,
-which has no value here yet. [`attempt e`](#one-failure-of-several) takes them one
-at a time. A bare `/ fail` and the failure of a record's
-initializer leave the type unknown, and so does a type that is open where a
-function without a written row ends, as that of `fail none`. A scope that is
-kept is then unsupported `effects`. So is one whose value or payload may hold a
-loan or a function, since the result outlives what the body dropped. A record or
-a declared sum of plain parts, such as numbers, holds neither. Storage fails with
-[`oom`](effects.md) and a division with `zero_divisor`, so `with attempt (box 3)` is
-a `result (box u32) oom`.
+A body may fail with several types. Its result would hold a union of them, which
+has no value here yet. [`attempt e`](#one-failure-of-several) takes them one at
+a time, and `let _ :=` drops the result whatever the failures are. A bare
+`/ fail` and the failure of a record's initializer leave the type unknown, and so
+does a type that is open where a function without a written row ends, as that of
+`fail none`. A scope that is kept is then unsupported `effects`. So is one whose
+value or payload may hold a loan or a function, since the result outlives what
+the body dropped. A record or a declared sum of plain parts, such as numbers,
+holds neither. Storage fails with [`oom`](effects.md) and a division with
+`zero_divisor`, so `with attempt (box 3)` is a `result (box u32) oom`.
 
 Arms do [not join their types](README.md#not-yet). So where a function or a
 future of a known type must stand, as in the second arm of a match, one that
