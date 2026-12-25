@@ -573,3 +573,75 @@ let code_control :=
     | 17 -> code_store b at
     | 18 -> code_read  b at
     | _  -> code_write b at
+
+// Divide a word by a number of the program. A division takes many cycles and both of its
+// registers. A product of 64 bits does not, and the bits above 32 or more are the
+// quotient. The factors are those of coda/arch/x64/quotients.lyr.
+//
+// For a divisor c between 2^s and 2^(s + 1), let n be the first number above
+// 2^(32 + s) / c. It has 32 bits, and it is above by at most 1. So x * n / 2^(32 + s)
+// is the quotient of each x below 2^32 if c * n is above 2^(32 + s) by at most 2^s. If
+// not, n takes one more bit, which stands for x itself. Return n without that bit, how
+// far the product goes to the right and whether there is one.
+let code_factor :=
+  | (c : u32) : (u32, u32, bool) -> (
+    let (s, power)  := code_power_below c 0 1;
+    let (n, left)   := code_long_divide c 32 0 power;
+    let (longer, _) := code_long_divide c 1  n left;
+    match c - left < power + 1 with
+      | true  -> (n + 1, 32 + s, false)
+      | false -> (longer + 1, s + 1, true)
+  )
+
+// The largest power of two below c, which is none itself.
+let code_power_below :=
+  | (c s power : u32) : (u32, u32) -> match c / 2 < power with
+    | true  -> (s, power)
+    | false -> code_power_below c (s + 1) (power * 2)
+
+// Divide by c, so many bits further. What is left is below c.
+let code_long_divide :=
+  | (c bits n left : u32) : (u32, u32) -> match bits with
+    | 0 -> (n, left)
+    | _ -> match left < c - left with
+      | true  -> code_long_divide c (bits - 1) (n * 2) (left * 2)
+      | false -> code_long_divide c (bits - 1) (n * 2 + 1) (left - (c - left))
+
+// The quotient or the rest of the top operand and c, which is above 2 and no power of
+// two. Each instruction on a word leaves zeros above it, so the register of the operand
+// has it as 64 bits. The quotient is made in r11.
+let code_by_number :=
+  | (b : bytes) (op c : u32) : u32 -> (
+    let x := code_register b (code_pop b);
+    let r := code_number x;
+    let (n, shift, long) := code_factor c;
+    // mov r11d,n / imul r11,x
+    let _ := code_two  b 65 187;
+    let _ := code_word b n;
+    let _ := code_four b 76 15 175 (216 + r);
+    let _ := match long with
+      | false -> 0
+      | true  -> (
+        // shr r11,32 / add r11,x
+        let _ := code_four b 73 193 235 32;
+        code_three b 73 1 (195 + 8 * r)
+      );
+    let _ := code_four b 73 193 235 shift;
+    match op with
+      | 8 -> (
+        // mov d,r11d
+        let _ := code_free b (code_unit + x);
+        let d := code_take b;
+        let _ := code_three b 68 137 (216 + code_number d);
+        code_push_register b d
+      )
+      | _ -> (
+        // imul r11d,r11d,c / sub d,r11d
+        let _ := code_three b 69 105 219;
+        let _ := code_word  b c;
+        let d := code_own b (code_unit + x);
+        let _ := code_three b 68 41 (216 + code_number d);
+        let _ := put (b, code_small + d, 0);
+        code_push_register b d
+      )
+  )

@@ -56,8 +56,12 @@ Output waits in 64 KiB. Each log entry sends it out, so a program that stops
 later has shown its entries, and so does its end.
 
 A slot serves again once it is dropped. `slot_drop` only puts it on a list,
-and the request that takes it from there drops what it owned and gives back the
-blocks of its fields. So a drop takes the same short time for a leaf and for a long list and needs no nested calls.
+and the request that takes it from there puts what it owned on the list and gives back
+the blocks of its fields. So a drop takes the same short time for a leaf and for a long
+list and needs no nested calls.
+Slot h is the 16 bytes at `16 * h`. A constructor without a payload is the number 2^31 + t
+for its tag t, and that place wraps to the one of slot t. So the first 256 are no slots but
+hold their own numbers as tags, and `slot_tag` is one load for either kind of value.
 An arena counts every request and gets no slot back, as
 [chapter 25](../.x/spec/25-placement.md) lets a bump arena do and as in a
 test. The heap serves as long as a slot is left and fails with `oom` then.

@@ -316,3 +316,26 @@ without the element. Times are the shortest of 40 runs, and both revisions took 
 984 programs of the tests that go through the generator take 38.7 MB together where they
 took 39.0 MB. Each of them behaves as before. A program that reads vectors of six types
 grew by 6 percent. Nothing changed for `lyr exec`, and Coda has loads of its own.
+
+## Slots and blocks · 2026-12-25
+
+The machine of the boots on Linux above. A program from the generator called its runtime
+five times for a node of a tree that it built, matched and dropped. Now a request takes
+[a slot](../../lyren/generate/program.md) back in one call, and tags, fields and words of
+a block are read in place. The linker [multiplies](../../lyren/compiler/backends/native/README.md#compact-linux-programs)
+where it divided by a number of the program, as each function that counts its calls does.
+Times are the shortest of 31 runs, and the two versions took turns.
+
+| Program | Before (ms) | After (ms) | Instructions before | After |
+| --- | ---: | ---: | ---: | ---: |
+| 40 sums of a tree of 16,383 nodes | 28.8 | 14.5 | 471.0 M | 234.1 M |
+| 2,000 lists of 100 numbers, built and taken apart | 10.7 | 6.5 | 183.4 M | 107.6 M |
+| 70,000 rounds of [kept](../../tests/compiler/program/kept.lyr) | 122.1 | 108.5 | 1,790.3 M | 1,502.1 M |
+| 200,000 rounds of [alternatives](../../tests/compiler/program/alternatives.lyr) | 60.6 | 52.5 | 1,059.0 M | 924.8 M |
+| `fib 32`, which only calls | 51.1 | 44.3 | 763.3 M | 763.3 M |
+| 200,000 rounds with 53 quotients and as many rests | 44.0 | 28.0 | 567.8 M | 486.4 M |
+| A loop on `u64` without any of these | 148.1 | 147.3 | 2,291.0 M | 2,291.0 M |
+
+A count of instructions shows a division as one, so `fib 32` gains without any fewer. A
+small program grew by up to 4 percent, since each `match` on a tree has its loads in place.
+970 of the 1,156 units of the tests changed, and each of them behaves as before.

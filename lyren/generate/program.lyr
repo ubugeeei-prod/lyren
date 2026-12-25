@@ -6,7 +6,7 @@
 // The machine is one block, as large as the program asks for. The system gives a page when
 // the program first touches it, so a small program stays small.
 //
-//   4   slots ever used
+//   4   the last slot ever used
 //   8   the first slot of the free list
 //   48  bytes of output that wait
 //
@@ -47,6 +47,21 @@ let machine_kept_base := 176624
 let machine_away      := 176780
 
 let machine_slot_base := 176784
+
+// The tag of slot 0, its payload words and the slot behind it in the free list. The first
+// machine_tag_count records are no slots, see slots_ready.
+let machine_slot_tag    := 176786
+
+let machine_slot_first  := 176788
+
+let machine_slot_second := 176792
+
+let machine_slot_next   := 176796
+
+let machine_tag_count   := 256
+
+// An immediate tag is above it, see runtime.lyr.
+let last_handle := 2147483647
 
 // The heap does not count what it grants. It fails when no slot is left.
 let heap_capacity := 1
@@ -201,13 +216,20 @@ let calls_full :=
 
 // A block holds the words of an array behind one of its own: its size or, in a free
 // block, the next free one of that size. The generator proves each index, so a place
-// needs no check here. Word 56 of the machine is how many words the blocks take.
+// needs no check here. Word 56 of the machine is how many words the blocks take. The
+// number of a block says how many words of the machine lie in front of its first one.
 let bytes_new :=
   | (m : bytes) (extent : u32) : u32 -> (
     let power  := block_size (extent / 4 + (extent % 4 + 3) / 4) 0 1;
-    let head   := machine_block_base + power * 4;
+    bytes_sized m extent power
+  )
+
+// The same where the program knows the power, as for a record or a list of elements.
+let bytes_sized :=
+  | (m : bytes) (_ power : u32) : u32 -> (
+    let head   := power * 4 + machine_block_base;
     let block  := free_block m head power;
-    let record := machine_block_base + block * 4;
+    let record := block * 4 - 4;
     let _      := put4 (m, head, get4 (m, record));
     let _      := put4 (m, record, power);
     block
@@ -227,50 +249,51 @@ let fresh_block :=
       | true  -> (
         let used := word_at m 56 + room + 1;
         let _    := set_word m 56 used;
-        machine_block_words - used
+        machine_block_top - used
       )
   )
 
 // Where word index, octet index and half word index of a block lie. The program loads
 // and stores its elements there in place, see emit_loaded. C0 copies a small function
 // to the calls behind it if that needs its inputs in their order and no slot. So the
-// index comes first and block_first last.
+// index comes first.
 let word_spot :=
-  | (index block : u32) : u32 -> (index + block) * 4 + block_first
+  | (index block : u32) : u32 -> (index + block) * 4
 
 let octet_spot :=
-  | (index block : u32) : u32 -> index + block * 4 + block_first
+  | (index block : u32) : u32 -> index + block * 4
 
 let half_spot :=
-  | (index block : u32) : u32 -> (index + block * 2) * 2 + block_first
+  | (index block : u32) : u32 -> (index + block * 2) * 2
 
+// C0 copies these as well, which it does with 16 instructions at most. get4 and put4
+// take 12 of them.
 let block_word :=
-  | (m : bytes) (block index : u32) : u32 -> get4 (m, word_spot index block)
+  | (m : bytes) (block index : u32) : u32 -> get4 (m, (block + index) * 4)
 
 let block_put :=
-  | (m : bytes) (block index word : u32) : u32 -> put4 (m, word_spot index block, word)
+  | (m : bytes) (block index word : u32) : u32 -> put4 (m, (block + index) * 4, word)
 
-// The first words of a vector, see runtime_vectors.lyr. C0 copies these as well, which
-// it does with 16 instructions at most. get4 takes 12 of them.
+// The first words of a vector, see runtime_vectors.lyr.
 let vector_buffer :=
-  | (m : bytes) (vector : u32) : u32 -> get4 (m, vector * 4 + block_first)
+  | (m : bytes) (vector : u32) : u32 -> get4 (m, vector * 4)
 
 let vector_length :=
-  | (m : bytes) (vector : u32) : u32 -> get4 (m, vector * 4 + block_second)
+  | (m : bytes) (vector : u32) : u32 -> get4 (m, vector * 4 + 4)
 
 let vector_capacity :=
-  | (m : bytes) (vector : u32) : u32 -> get4 (m, vector * 4 + block_third)
+  | (m : bytes) (vector : u32) : u32 -> get4 (m, vector * 4 + 8)
 
 // Where the words of a block start, and where the byte at an offset lies.
 let block_start :=
-  | (_ : bytes) (block : u32) : u32 -> machine_block_base + 4 + block * 4
+  | (_ : bytes) (block : u32) : u32 -> block * 4
 
 let block_spot :=
-  | (_ : bytes) (block offset : u32) : u32 ->
-    machine_block_base + 4 + block * 4 + offset
+  | (_ : bytes) (block offset : u32) : u32 -> block * 4 + offset
 
+// The generator counts the words of a table from block_zero on, see tables.lyr.
 let table_place :=
-  | (handle : u32) : u32 -> machine_block_base + 4 + handle * 4
+  | (handle : u32) : u32 -> (handle + block_zero) * 4
 
 // Take the room of a constant table of so many bytes and of the seven words that its
 // last line may write behind it. It lies in front of the built texts, so the first text
@@ -285,32 +308,80 @@ let table_open :=
 
 let block_drop :=
   | (m : bytes) (block : u32) : u32 -> (
-    let record := machine_block_base + block * 4;
-    let head   := machine_block_base + get4 (m, record) * 4;
+    let record := block * 4 - 4;
+    let head   := get4 (m, record) * 4 + machine_block_base;
     let _      := put4 (m, record, get4 (m, head));
     put4 (m, head, block)
   )
 
-// Every box, sum and function value goes through the functions below, and C0 keeps each
-// call. So the ones that run most use get4 and put4 and the place of a slot themselves,
-// not word_at, set_word and slot_record. That saves about 40% of the instructions of a
-// program that works with trees or boxes.
+// Every box, sum and function value goes through the functions below, and C0 keeps the
+// calls of all but the smallest. So the ones that run most take and give back a slot in
+// one call. They use get4 and put4 and the place of a slot themselves, not word_at,
+// set_word and slot_record.
+
+// Slot h lies at 16 * h. An immediate tag t is 2^31 + t, and its place wraps to that of
+// slot t. So the first 256 records are no slots but have their own numbers as tags, and
+// slot_tag reads either kind of value without a test.
+let slots_ready :=
+  | (m : bytes) : u32 -> (
+    let _ := put4 (m, 4, machine_tag_count - 1);
+    tags_ready m 0
+  )
+
+let tags_ready :=
+  | (m : bytes) (tag : u32) : u32 -> match tag with
+    | 256 -> 0
+    | _   -> (
+      let _ := put (m, tag * 16 + machine_slot_tag, tag);
+      tags_ready m (tag + 1)
+    )
+
+// The tag that a match reads, of a constructor without a payload or of the one that a
+// slot holds, and the payload words. C0 copies these three to the calls behind them.
+let slot_tag :=
+  | (m : bytes) (handle : u32) : u32 -> get (m, handle * 16 + machine_slot_tag)
+
+let slot_first :=
+  | (m : bytes) (handle : u32) : u32 -> get4 (m, handle * 16 + machine_slot_first)
+
+let slot_second :=
+  | (m : bytes) (handle : u32) : u32 -> get4 (m, handle * 16 + machine_slot_second)
+
+let slot_record :=
+  | (handle : u32) : u32 -> handle * 16 + machine_slot_base
 
 // Request one slot from the selected provider and initialize it with the
-// payload. Status 1 is a provider without capacity.
+// payload. Status 1 is a provider without capacity. Most requests go to the heap, which
+// is handle zero for good and never counts, and find a free slot.
 let slot_place :=
   | (m : bytes) (layout tag first second : u32) : (u32, u32) -> (
-    let handle := grant_slot m;
-    match handle with
-      | 0 -> refused_failed m
-      | _ -> (0, fill_slot m handle layout tag first second)
+    let free := match get4 (m, 0) with
+      | 0 -> get4 (m, 8)
+      | _ -> 0;
+    match free with
+      | 0 -> (
+        let handle := grant_slot m;
+        match handle with
+          | 0 -> refused_failed m
+          | _ -> (0, fill_slot m handle layout tag first second)
+      )
+      | _ -> (
+        let slot := free * 16 + machine_slot_base;
+        let owns := get (m, slot + 1);
+        let _    := match owns with
+          | 0 -> put4 (m, 8, get4 (m, slot + 12))
+          | _ -> empty_slot m slot owns;
+        let _ := put4 (m, slot, layout * 256 + tag * 65536);
+        let _ := put4 (m, slot + 4, first);
+        let _ := put4 (m, slot + 8, second);
+        (0, free)
+      )
   )
 
 let fill_slot :=
   | (m : bytes) (handle layout tag first second : u32) : u32 -> (
-    let slot := machine_slot_base + (handle - 1) * 16;
-    let _    := put (m, slot + 1, layout);
-    let _    := put (m, slot + 2, tag);
+    let slot := handle * 16 + machine_slot_base;
+    let _    := put4 (m, slot, layout * 256 + tag * 65536);
     let _    := put4 (m, slot + 4, first);
     let _    := put4 (m, slot + 8, second);
     handle
@@ -331,7 +402,7 @@ let slot_reserve :=
 
 let slot_fill :=
   | (m : bytes) (handle first : u32) : u32 ->
-    set_word m (slot_record handle + 4) first
+    put4 (m, handle * 16 + machine_slot_first, first)
 
 let slot_release :=
   | (m : bytes) (handle : u32) : u32 -> slot_free m handle
@@ -339,36 +410,63 @@ let slot_release :=
 // Free a slot whose fields a match took. It owns nothing any more.
 let slot_free :=
   | (m : bytes) (handle : u32) : u32 -> (
-    let slot   := machine_slot_base + (handle - 1) * 16;
+    let slot   := handle * 16 + machine_slot_base;
     let layout := get (m, slot + 1);
     let _      := match layout < 16 with
       | true  -> 0
       | false -> free_blocks m slot layout;
-    let _ := put (m, slot + 1, 0);
-    slot_drop m handle
+    let _ := put4 (m, slot, 0);
+    let _ := put4 (m, slot + 12, get4 (m, 8));
+    put4 (m, 8, handle)
   )
 
-// Drop a value. Its slot goes to the free list as it is, and take_slot drops
-// what it owns when it hands the slot out again. So a drop takes the same
-// short time for a leaf and for a long list, and needs no nested calls.
-// take_slot takes the slot off the list first, since what it owns goes there.
+// Drop a value. Its slot goes to the free list as it is, and the next one that takes
+// it drops what it owns, see empty_slot. So a drop takes the same short time for a leaf
+// and for a long list, and needs no nested calls.
 let slot_drop :=
-  | (m : bytes) (handle : u32) : u32 -> match immediate_base - 1 < handle with
+  | (m : bytes) (handle : u32) : u32 -> match last_handle < handle with
     | true  -> 0
     | false -> (
-      let _ := put4 (m, machine_slot_base + (handle - 1) * 16 + 12, get4 (m, 8));
+      let _ := put4 (m, handle * 16 + machine_slot_next, get4 (m, 8));
       put4 (m, 8, handle)
     )
 
+// Take the first slot off the free list and drop what it owns. It leaves the list first,
+// since what it owns goes there.
+let empty_slot :=
+  | (m : bytes) (slot layout : u32) : u32 -> (
+    let next  := get4 (m, slot + 12);
+    let first := match layout / 2 % 2 with
+      | 1 -> get4 (m, slot + 4)
+      | _ -> immediate_base;
+    let behind := match last_handle < first with
+      | true  -> next
+      | false -> (
+        let _ := put4 (m, first * 16 + machine_slot_next, next);
+        first
+      );
+    let second := match layout / 8 % 2 with
+      | 1 -> get4 (m, slot + 8)
+      | _ -> immediate_base;
+    let _ := match last_handle < second with
+      | true  -> put4 (m, 8, behind)
+      | false -> (
+        let _ := put4 (m, second * 16 + machine_slot_next, behind);
+        put4 (m, 8, second)
+      );
+    match layout < 16 with
+      | true  -> 0
+      | false -> drop_blocks m slot layout
+  )
+
 // A handle, or zero from a provider without capacity. An arena counts every
 // request, since a drop gives it nothing back. An arena that still has some
-// must not fail, so a full table then ends the program. The heap is handle zero for
-// good and never counts, so nothing else needs a look.
+// must not fail, so a full table then ends the program.
 let grant_slot :=
   | (m : bytes) : u32 -> match get4 (m, 0) with
     | 0 -> take_slot m
     | _ -> (
-      let record   := provider_record (provider_number m (word_at m 0));
+      let record   := provider_record (provider_number m (get4 (m, 0)));
       let capacity := get4 (m, record);
       match capacity with
         | 0 -> 0
@@ -382,39 +480,24 @@ let grant_slot :=
     )
 
 let take_slot :=
-  | (m : bytes) : u32 -> match get4 (m, 8) with
-    | 0 -> fresh_slot m
-    | _ -> (
-      let free   := get4 (m, 8);
-      let slot   := machine_slot_base + (free - 1) * 16;
-      let layout := get (m, slot + 1);
-      let _      := put4 (m, 8, get4 (m, slot + 12));
-      let _      := match layout < 16 with
-        | true  -> 0
-        | false -> drop_blocks m slot layout;
-      let _ := match layout / 2 % 2 with
-        | 1 -> slot_drop m (get4 (m, slot + 4))
-        | _ -> 0;
-      let _ := match layout / 8 % 2 with
-        | 1 -> slot_drop m (get4 (m, slot + 8))
-        | _ -> 0;
-      free
-    )
-
-let fresh_slot :=
   | (m : bytes) : u32 -> (
-    let used := word_at m 4;
-    match used = machine_slot_limit with
-      | true  -> 0
-      | false -> (
-        let _ := set_word m 4 (used + 1);
-        used + 1
+    let free := get4 (m, 8);
+    match free with
+      | 0 -> fresh_slot m
+      | _ -> (
+        let slot := free * 16 + machine_slot_base;
+        let _    := empty_slot m slot (get (m, slot + 1));
+        free
       )
   )
 
-// The tag that a match reads, of a constructor without a payload or of the
-// one that a slot holds.
-let slot_tag :=
-  | (m : bytes) (handle : u32) : u32 -> match immediate_base - 1 < handle with
-    | true  -> handle - immediate_base
-    | false -> get (m, machine_slot_base + (handle - 1) * 16 + 2)
+let fresh_slot :=
+  | (m : bytes) : u32 -> (
+    let used := get4 (m, 4);
+    match used = machine_slot_limit with
+      | true  -> 0
+      | false -> (
+        let _ := put4 (m, 4, used + 1);
+        used + 1
+      )
+  )

@@ -226,6 +226,8 @@ the load:
 | 1 | `get (m, octet_spot (v3) v1)` | `put (m, octet_spot (v3) v1, v5 % 256)` |
 | 2 | `get4 (m, half_spot (v3) v1) % 65536` | A `put` for each byte |
 
+- **Blocks.** The number of a block is the count of machine words in front of its first
+  one. So a place is a sum and a product, and no operation adds where the blocks begin.
 - **Spots.** `word_spot`, `octet_spot` and `half_spot` of [program.lyr](program.lyr)
   only add and multiply. They take the place first, since C0
   [copies a function to its calls][copies] if that reads its inputs in their order and
@@ -283,7 +285,7 @@ So is the literal that the evaluator writes for a [value at build
 time](../interpret/stages.md). [tables.lyr](tables.lyr) finds these.
 
 - **Once.** The program fills its tables before `main` runs, a line for eight words, and
-  `primes[3]` is `get4 (m, word_spot (3) 32)`, one load. An array of the unit with any other
+  `primes[3]` is `get4 (m, word_spot (3) (32 + block_zero))`, one load. An array of the unit with any other
   element is still made where its name stands.
 - **Functions.** An element is the [number of the function](stored.md#value). A clause of
   a unit's value has no local around it, so it holds nothing. A record gives each field

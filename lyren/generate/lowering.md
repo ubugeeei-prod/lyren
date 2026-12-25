@@ -611,8 +611,8 @@ value. Status 1 means it failed and already dropped what it held.
 - **Matches on a sum in a slot.** A local subject must still hold its value,
   which moves into the match, as
   [chapter 26](../.x/spec/26-destruction.md) says. `slot_tag` selects the arm by the
-  constructor's tag, and an arm copies its word fields with `slot_word`
-  before its body. The match drops the value once the
+  constructor's tag, and an arm copies its word fields with `slot_first` and
+  `slot_second` before its body. The match drops the value once the
   selected arm has its own, or with the rest when the match fails:
   `match sample () with | leaf x -> leaf x | _ -> leaf 9` prints
   `heap+9` before `heap-N heap-2 heap-1`.
@@ -625,7 +625,7 @@ value. Status 1 means it failed and already dropped what it held.
 
   ```lyren
   let v2 := match slot_tag m v1 with
-    | 1 -> (match slot_tag m (slot_word m v1 1) with | 0 -> 0 | _ -> 1)
+    | 1 -> (match slot_tag m (slot_second m v1) with | 0 -> 0 | _ -> 1)
     | _ -> 2;
   ```
 

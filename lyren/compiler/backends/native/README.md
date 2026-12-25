@@ -164,6 +164,10 @@ The image, the state and the code of a program have these properties.
   leads into them, they are a group of one `and`. A function of 360 records that does
   nothing else is a group for its caller. Both charge the 1,439 or 1,605 instructions
   of the records. The generator for macOS and the ordinary lowerer run the records.
+- **Numbers as divisors.** `div` takes many cycles and two registers. A power of two is a
+  shift or a mask, and any other number of the program the upper half of a product, as in
+  [Coda](../../../../coda/arch/x64/quotients.lyr). The charge stays that of the record. A
+  divisor that only the run knows takes `div` and a check for zero.
 - **Last byte of a word.** For `get4` and `put4` C0 makes eight records that find the
   last byte of a word and look for a wrapped index. They are a group of `lea`, `cmp`
   and `cmovb`, unless something leads into them, and charge eight instructions.

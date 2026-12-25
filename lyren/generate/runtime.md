@@ -63,7 +63,7 @@ constructor without a payload stores
 nothing: its value is an immediate tag from `tag_immediate`, above every
 slot's handle, which no provider grants and whose drop prints nothing.
 A match reads a value's tag with `slot_tag` and its fields with
-`slot_word`, and reading a slot that is not live is a fault. A match
+`slot_first` and `slot_second`, and reading a slot that is not live is a fault. A match
 that took a node's fields frees the node with `slot_free`, which gives back
 its blocks and prints nothing.
 

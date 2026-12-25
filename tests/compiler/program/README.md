@@ -55,6 +55,8 @@ An output of 4,096 bytes or more shows its length.
 | [placed_vectors](placed_vectors.lyr) | The same in a vector, whose index at the length or past it fails with `bounds`. |
 | [levels](levels.lyr) | Loads and stores so deep in a function that only a call has room. |
 | [spread](spread.lyr) | Tasks that [go to other workers](../../../lyren/generate/turns.md#tasks-on-other-workers): they read a vector, fill an arena of their own, and one gives its worker back. |
+| [divisors](divisors.lyr) | 20,098 words divided by 24 numbers of the program, which needs [both forms of factor](../../../lyren/compiler/backends/native/linux_records.lyr) and no division. Python's integers gave the sums. |
+| [tags](tags.lyr) | 20,000 trees whose match reads a [tag](../../../lyren/generate/program.md) from a constructor without a payload or from a slot. |
 
 The checker accepts all of them. The
 [placement replay](../placement/README.md#value-programs) and the
@@ -71,6 +73,8 @@ Each of these changes makes the suite fail:
   length for an index: placed or placed_vectors print another number.
 - Loads in place at every level, or up to two levels later: C0 refuses levels, whose
   program nests too deep.
+- A factor of a divisor that is one off or lacks its last bit: divisors prints other sums.
+- A machine that starts without the tags in front of its slots: tags prints another number.
 - Calls for all elements: placed calls `octet_signed`.
 - A drop that forgets the slot: reuse prints `main failed with oom`.
 - A slot from the list that drops nothing: reuse prints the same.
