@@ -48,6 +48,14 @@ let main :=
   exclusively before the index runs, so `i` and `e` may read `xs` and not change
   it. A push, `xs[i]` and a write take the vector of a name or of a loan, and
   that in a field of a record is unsupported.
+- **Lending an element.** `f xs[i]` for a `mut` input lends the element where it lies,
+  and `f xs[i].x` a field of it, as in an [array](updates.md). While the loan lives, a
+  push, a pop, a move of `xs`, a call that takes `xs` and any index that may be `i` are
+  errors of `ownership`, since [growth may move the
+  slots](../.x/spec/26-destruction.md#storage-obligations). A loan that a function gives
+  back lives until its last use. `f xs[0] xs[1]` takes two elements, `f xs[i] xs[j]`
+  does not. The effects are those of `xs[i] := e;`. An element that owns something is
+  unsupported, and behind a `ref (vector t)` it is a type error.
 - **Views.** `vector.view xs` borrows `xs` and gives all its elements as a `slice t`,
   see [slices](slices.md). While something uses the slice, `xs` cannot change, move
   or end. A view of a vector that no name holds is unsupported.
@@ -123,4 +131,5 @@ accesses raise `bounds` when they run.
 [regions](../.x/tests/ownership/allocation/vector_regions.lyr) show what outlives
 an arena. Those of [functions](../.x/tests/ownership/allocation/vector_functions.lyr)
 show which one may be an element. Those of [bounds](../.x/tests/ownership/allocation/vector_bounds.lyr)
-show which index is refuted.
+show which index is refuted, and those of
+[loans](../.x/tests/ownership/allocation/vector_lent.lyr) which element may be lent.

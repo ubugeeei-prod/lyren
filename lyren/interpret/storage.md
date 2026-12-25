@@ -103,7 +103,8 @@ A box is a level of a value, and a value has at most 16, as
   `bounds` when it is past the end. `xs[i] := e;` runs the index and this check
   first, then `e`, then stores, and drops the old element last.
 - **Loans.** An element, or a field of one, stays in the vector while a call
-  borrows it, also as the input of a pipeline whose stage fails first.
+  borrows it, also as the input of a pipeline whose stage fails first. A `mut` input
+  writes it there, and `mem.swap` and `mem.replace` do. The index is checked before.
 - **Release.** Dropping a vector destroys its elements from the last to the
   first, as an array's, and then the vector.
 - **Regions.** The arena counts a vector from its construction until its drop, so
