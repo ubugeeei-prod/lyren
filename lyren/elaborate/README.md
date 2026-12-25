@@ -151,7 +151,8 @@ start with `lyren/syntax/arena.lyr`, [tree.lyr](tree.lyr) and the first six of t
     futures.
 42. [tasks.lyr](tasks.lyr) checks `with scope (e)`, `fork f` in it and `drop x`.
     [crossing.lyr](crossing.lyr) tells what may cross to such a task.
-    [duties.lyr](duties.lyr) behind them follows the values of `linear x`.
+    [duties.lyr](duties.lyr) behind them follows the values of `linear x`, and
+    [destructors.lyr](destructors.lyr) finds the [destructors](declarations.md#destructors).
 43. [atomics.lyr](atomics.lyr) checks atomic cells and the orders of operations.
 44. [vectors.lyr](vectors.lyr) checks the operations on a
     [vector](vectors.md) and what an element may hold. [general.lyr](general.lyr) checks
@@ -621,7 +622,7 @@ functions, copy and drop obligations on a parameter, the group filter's
 certificates in the checker, `cell.get` and `cell.replace` of contents that may
 hold a loan or a function, the obligation `sync`, written future types, a kept `attempt` of several failure types, handler values outside
 a scope, a task in any value but a product, the regions of providers,
-`let _ := with defer e;`, randomness, usage annotations, linear values in parts, captures and awaits, destructors,
+`let _ := with defer e;`, randomness, usage annotations, linear values in parts, captures and awaits, [destructors](declarations.md#destructors),
 patterns and updates of [products with labels](products.md) that no
 record declares, positional and spread record arguments, projections that move a
 field or lend it exclusively, the leading-dot projection function `.name`, labeled or

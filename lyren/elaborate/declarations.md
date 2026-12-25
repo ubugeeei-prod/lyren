@@ -440,6 +440,35 @@ let lift : {f : type -> type} -> ((a -> b) -> f a -> f b) -> (a -> b) -> f a -> 
   product or in a record, see
   [INF.KIND.034 and 035](../.x/tests/inference/constructors/functions.lyr).
 
+## Destructors
+
+The [plan](../.x/roadmap.md#decisions) says that `let drop := | (s : t) -> …` is the
+destructor of the type `t`. No stage runs one at the end of an owner yet. So a
+declaration that may be one is unsupported `destructor` at its name, and no program
+gives an answer in which its message, its failure or its write is missing:
+
+```lyren
+let file := new u32
+
+let drop : file -> () / log :=
+  | _ -> log "closed"
+```
+
+- **What may be one.** The declaration has the name `drop`, one input and no other. The
+  input is a value of a type that the unit declares with `new`, as a record or as a sum,
+  also through an alias. One clause of an overload set is enough.
+- **What makes no difference.** The row, the result, the module of the type and whether
+  the type copies. [Chapter 26](../.x/spec/26-destruction.md) does not yet say which of
+  these has to be an error ([#3114](https://github.com/ubugeeei-prod/lyren/issues/3114)).
+- **What stays an ordinary function.** A `drop` with two inputs, or one that takes a
+  loan, a `box u32`, a number, a product or any type `a`. So does a local function, and
+  an import such as `env.files.(drop := close)`, which declares nothing.
+- **Which verdict wins.** This check comes last, so a program with an error is rejected
+  for that error.
+
+[destructors.lyr](destructors.lyr) decides this. The attacks named `destructor_` in
+[tests/soundness/ownership](../../tests/soundness/ownership) try to pass it.
+
 ## Local functions
 
 The type of a local function introduces parameters as that of a declaration does, and
