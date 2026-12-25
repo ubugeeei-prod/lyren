@@ -308,7 +308,8 @@ the effects. One without `state` in its row crosses, since nobody looks into a
 cell without that effect. One with it crosses only where the places behind the
 effect are known to cross. A function with `async` in its row may hand to a task
 what its letters and type parameters stand for, so that has to cross too. So may one
-that gives such a function, alone or in an option, or hands it to a callback. The
+that gives such a function, alone or in an option, or hands it to a callback. An
+unknown constructor counts with its argument, as `f u32` may stand for `cell u32`. The
 [cases](../tests/effects/tasks/sharing.lyr) show both sides.
 
 `join` combines pending work. Capturing each child's failure with `attempt` before joining preserves ordered outcomes. Letting failure escape can cancel siblings. `race` cancels the losers and completes required cleanup before exposing the winner. Preserve sequential versus parallel failure structure, including failed rollback. Do not retry parent cancellation.
