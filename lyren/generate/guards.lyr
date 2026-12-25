@@ -1,7 +1,7 @@
-// The guards of arms, see guards.md. A guard is total and pure, so running one whose
-// arm is not reached shows no difference. It sees what its pattern binds of the subject,
-// and it runs in a group of its own that gives one word, so a long row of guarded arms
-// nests nothing and shares its variables.
+// The guards of arms, see guards.md. A guard runs only if no arm before it matched, as
+// in the evaluator. It is pure, so nothing moves before an arm is found. It sees what
+// its pattern binds of the subject, and it runs in a group of its own that gives one
+// word, so a long row of guarded arms nests nothing and shares its variables.
 //
 // The guard slot of an arm, or zero, and the arm's body after it.
 let arm_guard :=
@@ -24,10 +24,9 @@ let some_guard :=
     | _ when 0 < arm_guard b clause -> true
     | _                             -> some_guard b (sibling_of b clause)
 
-// S0 selects an arm by one word. The words of a wide integer and the guards beside a
-// number, a text or another value that only names match are tried here in the order of
-// the arms, and the number of the first arm that matches is that word. A guard runs
-// only if no arm before it matched. The last arm matches what is left.
+// S0 selects an arm by one word. The arms of a match with a guard and those on a wide
+// integer are tried here in their order, and the number of the first one that matches is
+// that word. The last arm matches what is left.
 let number_arms :=
   | (g b : bytes) (ty operand first : u32) : u32 -> (
     let _ := emit_text g "match true with";
@@ -53,38 +52,22 @@ let number_arm :=
 
 let try_arm :=
   | (g b : bytes) (ty operand clause : u32) : u32 -> match arm_guard b clause with
-    | 0 -> (
+    | 0 when number_type ty -> (
       let (head, _) := pattern_parts b (child_of b clause);
       emit_same g b ty operand head
+    )
+    | 0 -> (
+      let _ := decide_on g ty operand (node_start b clause);
+      let _ := set_decision g 0 0;
+      let _ := emit_byte g 40;
+      let _ := emit_shape g b clause;
+      let _ := set_decision g 0 0;
+      emit_text g ") = 1"
     )
     | _ -> (
       let _ := lower_guard g b ty operand clause;
       emit_text g " = 1"
     )
-
-// A decision between patterns may ask for a guard in several of its cases, so these
-// guards run before it, in the order of their arms. The result of the guard at offset N
-// is the word gN.
-let lower_guards :=
-  | (g b : bytes) (ty operand clause : u32) : u32 -> match true with
-    | _ when clause = 0          -> 0
-    | _ when generation_failed g -> 0
-    | _ -> (
-      let _ := match arm_guard b clause with
-        | 0 -> 0
-        | _ -> name_guard g b ty operand clause;
-      lower_guards g b ty operand (sibling_of b clause)
-    )
-
-let name_guard :=
-  | (g b : bytes) (ty operand clause : u32) : u32 -> (
-    let _ := emit_on_line g 0 "let ";
-    let _ := emit_guard   g b clause;
-    let _ := emit_text g " := ";
-    let _ := lower_guard g b ty operand clause;
-    let _ := emit_byte g 59;
-    reserve_wildcard g (node_start b (arm_guard b clause))
-  )
 
 // The word of a guard: one if the value has the shape of the pattern and the guard
 // holds. It ends as any other group, with a status, which says nothing about a guard.
@@ -155,55 +138,16 @@ let lower_named :=
     (kind, holds)
   )
 
-let emit_guard :=
-  | (g b : bytes) (clause : u32) : u32 -> (
-    let _ := emit_byte g 103;
-    emit_decimal g (node_start b (arm_guard b clause))
-  )
+// A guard and a decision are pure. A request, a log entry, a built text, a local
+// provider, a cell that is made or written and a call of a function that does one of
+// them are not, so each leaves its mark. The code decides, never its row, from which
+// with unsafe takes an entry. So foreign code has to leave one.
+let note_effect :=
+  | (g : bytes) : u32 -> put (g, 126, 2)
 
-let emit_held :=
-  | (g b : bytes) (clause : u32) : u32 -> (
-    let _ := emit_guard g b clause;
-    emit_text g " = 1"
-  )
-
-// A decision found an arm whose pattern matches and whose guard is open, see
-// decide. The guards of the arms from there on that match alike are tried
-// in one match of S0, and what they leave over is decided in its last case,
-// which is one group deeper.
-let decide_guards :=
-  | (g b : bytes) (clause number : u32) : u32 -> (
-    let groups := load_word g 40;
-    let at     := decision_word g 12;
-    match true with
-      | _ when too_deep g (place_at g 0 0) -> exceeded g exceeded_groups at
-      | _ when generation_descend g at     -> (
-        let _ := store_word g 40 (groups + 1);
-        let _ := emit_inner g 40;
-        let _ := emit_text  g "match true with";
-        let _ := try_guards g b clause number;
-        let _ := emit_inner g 41;
-        let _ := store_word g 40 groups;
-        generation_ascend g 0
-      )
-      | _                                  -> 0
-  )
-
-let try_guards :=
-  | (g b : bytes) (clause number : u32) : u32 -> (
-    let _ := put (g, arm_mark number, 1);
-    let _ := emit_text g " | _ when ";
-    let _ := emit_held g b clause;
-    let _ := emit_text    g " -> ";
-    let _ := emit_decimal g number;
-    let (open, after) := open_arm g b (sibling_of b clause) (number + 1);
-    let alike := match open_place g b (child_of b open) (decision_word g 4) 0 0 with
-      | 0 -> 0 < arm_guard b open
-      | _ -> false;
-    match alike with
-      | true  -> try_guards g b open after
-      | false -> (
-        let _ := emit_text g " | _ -> ";
-        decide g b open after
-      )
-  )
+// A function that calls itself may run on without an end, which nothing here checks. A
+// guard and a decision run where the evaluator runs them, so there it may.
+let note_cycle :=
+  | (g : bytes) : u32 -> match get (g, 126) with
+    | 0 -> put (g, 126, 1)
+    | _ -> 0

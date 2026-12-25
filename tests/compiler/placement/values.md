@@ -229,7 +229,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | equal_ready | `∧` of an equality and a bool in a guard. | rejected type at `ready` |
 | equal_truth | `decide_bool` of a bool. | unsupported expression at `true` |
 | equal_effect | A guard that logs through a call, which the checker rejects for effect. | unsupported expression at `noisy` |
-| equal_repeats | An operand calls a function that calls itself, whose termination the generator does not check. | unsupported expression at `spin` |
+| equal_repeats | An operand calls a function that calls itself. | `value true` |
 | equal_moves | An operand that moves an owned local. | unsupported expression at `empty` |
 | equal_sum | A guarded arm of a sum that copies. | `value 1` |
 | equal_owned | The same of one that names itself, whose slot the guard reads. | `heap-1`, then `value 1` |
