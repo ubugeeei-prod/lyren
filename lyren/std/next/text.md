@@ -51,6 +51,10 @@ value "[width: 88][title: 1 + 1 = 2]"
   whole text as one part, and `replace ""` changes nothing.
 - A blank is a space or one of the ASCII bytes 9 to 13. Other blanks of Unicode, such
   as U+2003, stay.
+- A native program has [room](../../generate/runtime.md) for 262,144 texts in one run and
+  stops with `fault: text space full` beyond them. Each part or line that `split` and
+  `lines` give takes one, `repeat` one for each time and `replace` two for each gap. A
+  search takes none.
 - There is no list of parts yet, so `split` and `lines` are folds. `step` takes what
   the parts before made, and then a part.
 
