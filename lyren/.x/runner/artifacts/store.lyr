@@ -73,21 +73,24 @@ let open :=
 
 // A build gets the entry and its lease in one step.
 let ask :=
-  | (number : u32) (what : product) (s : store) : store ->
-    match products (entries_of s) |> is_in what with
-      | true  -> note (act.lease what) s |> add number leased what
-      | false -> note (act.miss  what) s |> add number made   what
+  | (number : u32) (what : product) (s : store) : store -> (
+    let there := products (entries_of s);
+    match number with
+      | _ when is_in what there -> note (act.lease what) s |> add number leased what
+      | _                       -> note (act.miss  what) s |> add number made   what
+  )
 
 // Room is reserved before a byte is written. When nothing more can go, the
 // build does without the insertion.
 let insert :=
   | (budget number : u32) (what : product) (s : store) : store -> (
     let missing := objects_of what |> object.without (disk_of s);
-    match stored s + object.total missing + 1 < budget + 1 with
-      | true  -> note (act.reserve what missing) s
+    let filled  := stored s + object.total missing + 1;
+    match filled with
+      | _ when filled < budget + 1 -> note (act.reserve what missing) s
         |> add number written what
         |> hold missing
-      | false -> match evictable s |> first_to_go s with
+      | _ -> match evictable s |> first_to_go s with
         | []          -> note (act.skip what missing) s
         | [gone, .._] -> evict gone s |> insert budget number what
   )
@@ -113,11 +116,14 @@ let evictable :=
 let free :=
   | (leases : [product]) (entries : [entry]) : [entry] -> match entries with
     | [] -> []
-    | [first, ..rest] -> match is_in (product_of first) leases with
-      | true  -> free leases rest
-      | false -> match product_of first |> origin_of with
-        | computed -> [first, ..free leases rest]
+    | [first, ..rest] -> (
+      let what := product_of first;
+      match origin_of what with
         | given    -> free leases rest
+        | computed -> match true with
+          | _ when is_in what leases -> free leases rest
+          | _                        -> [first, ..free leases rest]
+    )
 
 let first_to_go :=
   | (s : store) (entries : [entry]) : [entry] -> match entries with
@@ -136,9 +142,10 @@ let sooner :=
       | cmp.equal   -> match cmp.words (freed s one) (freed s other) with
         | cmp.greater -> one
         | cmp.less    -> other
-        | cmp.equal   -> match digest_of one < digest_of other with
-          | true  -> one
-          | false -> other
+        | cmp.equal   -> match cmp.words (digest_of one) (digest_of other) with
+          | cmp.less    -> one
+          | cmp.greater -> other
+          | cmp.equal   -> other
 
 let digest_of :=
   | (from : entry) : u32 -> match product_of from |> objects_of with
@@ -167,9 +174,12 @@ let forget :=
 let all_but :=
   | (gone : entry) (entries : [entry]) : [entry] -> match entries with
     | [] -> []
-    | [first, ..rest] -> match is_in (product_of first) [product_of gone] with
-      | true  -> rest
-      | false -> [first, ..all_but gone rest]
+    | [first, ..rest] -> (
+      let what := product_of first;
+      match true with
+        | _ when is_in what [product_of gone] -> rest
+        | _                                   -> [first, ..all_but gone rest]
+    )
 
 // An object goes when no entry and no insertion needs it. Entries with a lease
 // stay, so their objects do.
@@ -200,19 +210,39 @@ let reclaimed :=
 
 // A build cannot install a product that it did not write.
 let install :=
-  | (number : u32) (what : product) (s : store) : store ->
-    match marks_of s |> own number |> all written |> is_in what with
-      | true  -> note (act.install what) s |> add number flushed what
-      | false -> s
+  | (number : u32) (what : product) (s : store) : store -> (
+    let mine := marks_of s |> own number |> all written;
+    match number with
+      | _ when is_in what mine -> note (act.install what) s |> add number flushed what
+      | _                      -> s
+  )
 
-// Without a budget nothing is written, and no manifest either. A build that
-// started from an older generation cannot replace the manifest.
+// A stale writer started from an older generation than that of the manifest.
+let writer := (
+  | current
+  | stale
+)
+
+// Without a budget nothing is written, and no manifest either. A stale writer
+// cannot replace the manifest.
 let commit :=
   | (budget number : u32) (s : store) : store -> match budget with
     | 0 -> s
-    | _ -> match base_of number (builds_of s) = generation_of s with
-      | true  -> publish number s
-      | false -> note (act.stale number) s
+    | _ -> match builds_of s |> writer_of number (generation_of s) with
+      | current -> publish number s
+      | stale   -> note (act.stale number) s
+
+let writer_of :=
+  | (number now : u32) (builds : [build]) : writer -> match builds with
+    | [] -> stale
+    | [build (owner, base), ..rest] -> match owner with
+      | _ when owner = number -> started_from base now
+      | _                     -> writer_of number now rest
+
+let started_from :=
+  | (base now : u32) : writer -> match base with
+    | _ when base = now -> current
+    | _                 -> stale
 
 // A manifest replaces the whole one before it. Its generation is the last use
 // of every product that the build got from the cache or gives to it.
@@ -230,9 +260,12 @@ let renewed :=
   | (next : u32) (used : [product]) (entries : [entry]) : [entry] ->
     match entries with
       | [] -> []
-      | [first, ..rest] -> match is_in (product_of first) used with
-        | true  -> [entry (product_of first, next), ..renewed next used rest]
-        | false -> [first, ..renewed next used rest]
+      | [first, ..rest] -> (
+        let what := product_of first;
+        match next with
+          | _ when is_in what used -> [entry (what, next), ..renewed next used rest]
+          | _                      -> [first, ..renewed next used rest]
+      )
 
 let entered :=
   | (next : u32) (added : [product]) : [entry] -> match added with
@@ -281,17 +314,20 @@ let result :=
 let contents :=
   | (from objects : [object.object]) : [bytes] -> match objects with
     | [] -> []
-    | [first, ..rest] -> match object.has (object.digest_of first) from with
-      | true  -> [object.digest_of first |> decimal, ..contents from rest]
-      | false -> ["lost", ..contents from rest]
+    | [first, ..rest] -> (
+      let digest := object.digest_of first;
+      match digest with
+        | _ when object.has digest from -> [decimal digest, ..contents from rest]
+        | _                             -> ["lost", ..contents from rest]
+    )
 
 // The products that some marks are about, by the deed.
 let all :=
   | (wanted : deed) (marks : [mark]) : [product] -> match marks with
     | [] -> []
-    | [mark (_, how, what), ..rest] -> match same wanted how with
-      | true  -> [what, ..all wanted rest]
-      | false -> all wanted rest
+    | [mark (_, how, what), ..rest] -> match true with
+      | _ when same wanted how -> [what, ..all wanted rest]
+      | _                      -> all wanted rest
 
 let same :=
   | (one other : deed) : bool -> number_of one = number_of other
@@ -305,30 +341,23 @@ let number_of :=
 let own :=
   | (number : u32) (marks : [mark]) : [mark] -> match marks with
     | [] -> []
-    | [mark (owner, how, what), ..rest] -> match owner = number with
-      | true  -> [mark (owner, how, what), ..own number rest]
-      | false -> own number rest
+    | [mark (owner, how, what), ..rest] -> match owner with
+      | _ when owner = number -> [mark (owner, how, what), ..own number rest]
+      | _                     -> own number rest
 
 let others :=
   | (number : u32) (marks : [mark]) : [mark] -> match marks with
     | [] -> []
-    | [mark (owner, how, what), ..rest] -> match owner = number with
-      | true  -> others number rest
-      | false -> [mark (owner, how, what), ..others number rest]
+    | [mark (owner, how, what), ..rest] -> match owner with
+      | _ when owner = number -> others number rest
+      | _                     -> [mark (owner, how, what), ..others number rest]
 
 let without_build :=
   | (number : u32) (builds : [build]) : [build] -> match builds with
     | [] -> []
-    | [build (owner, base), ..rest] -> match owner = number with
-      | true  -> without_build number rest
-      | false -> [build (owner, base), ..without_build number rest]
-
-let base_of :=
-  | (number : u32) (builds : [build]) : u32 -> match builds with
-    | [] -> 4294967295
-    | [build (owner, base), ..rest] -> match owner = number with
-      | true  -> base
-      | false -> base_of number rest
+    | [build (owner, base), ..rest] -> match owner with
+      | _ when owner = number -> without_build number rest
+      | _                     -> [build (owner, base), ..without_build number rest]
 
 // The marks stay in the order of the queries.
 let add :=
