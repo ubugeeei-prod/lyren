@@ -83,12 +83,25 @@ proved. That is why the opposite alone refutes nothing, see [chapter
 A goal is tried first with the facts that speak of its numbers, directly or through other
 facts, and then with all of them.
 
+## Cases
+
+A fact `a ∨ b` proves a goal that follows from `a` and also from `b`. When nothing else
+shows the goal, the prover tries the latest two facts of this kind, and `¬ (a ∧ b)` is
+one too. Inside a case it splits what the case says and one fact before it, so two
+numbers with two values each have four cases.
+
+An operation on the same two numbers is one step, however often a declaration writes it.
+Only a type without a sign has this, since `mod` and `rem` may differ below zero. Two
+numerals that divide give a numeral.
+
 ## Limits
 
 | Limit | Value |
 | --- | --- |
 | Steps of one declaration | 4,095 |
 | Facts at one place | 256 |
+| Facts tried for a proof by cases | 2 |
+| Steps back to an equal operation | 512 |
 | Blocks inside each other | 128 |
 | Steps of one search | 512 |
 | Steps of all searches of a unit, 16 more for each session | 12,288 |

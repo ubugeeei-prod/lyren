@@ -39,7 +39,8 @@ A value enters the type where an expression is checked against it: an argument, 
 result, a field, a payload, an element, a write or a `let` with a type. The settling
 filter then asks the prover for the predicate at that value. It uses what it knows of an
 index: guards around the place, numerals, sums that cannot wrap, and what other
-refinements say.
+refinements say. A guard on `mod n 2 = 0` proves the same words of a predicate, and one
+on `(n = 2) ∨ (n = 4)` is [split into its cases](../prove/README.md#cases).
 
 | Answer | Verdict |
 | --- | --- |
@@ -92,8 +93,8 @@ relation, itself a refinement, as its carrier.
   `x` goes to an `option positive`. Write the type at the `let`.
 - A generic function that gets such a function after a plain number, for the same reason.
 - `atomic positive`, whose sums would write unproved numbers.
-- Proofs that the prover does not find: an `∨` of equations from a guard with the same
-  equations, and `mod x 2 = 0` of anything.
+- Proofs that the prover does not find, such as `mod (x + 2) 2 = 0` from
+  `mod x 2 = 0`.
 
 [Cases](../.x/tests/types/proofs/refinements.lyr) show the rules, and the [judgment
 replay](../../tests/compiler/judgments/refined.md) has the near programs that stay

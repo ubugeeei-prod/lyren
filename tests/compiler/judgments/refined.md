@@ -13,7 +13,9 @@ holds the programs that the chapters decide, and
 | [refined_rebound](cases/refined_rebound.lyr) | refined_guard | The guard spoke of another n. Unsupported. |
 | [refined_wrapped](cases/refined_wrapped.lyr) | refined_guard | The sum of the greatest number and one wraps to zero. Unsupported. |
 | [refined_result](cases/refined_result.lyr) | refined_open | A call says no more of its result than its type does. Unsupported. |
-| [refined_edges](cases/refined_edges.lyr) | refined_guard | No proof of an or from one that holds equations is found yet. Unsupported. |
+| [refined_edges](cases/refined_edges.lyr) | refined_guard | The guard also lets five through. Unsupported. |
+| [refined_even](cases/refined_even.lyr) | refined_guard | A multiple of three may be odd. Unsupported. |
+| [refined_signed](cases/refined_signed.lyr) | refined_even | `rem n 2` is zero where `mod n 2` is, but the prover takes them for two numbers of which it knows nothing. Unsupported. |
 | [refined_option](cases/refined_option.lyr) | refined_guard | Whether option u32 becomes option small is open. Unsupported. |
 | [refined_taken](cases/refined_taken.lyr) | refined_option | The numeral got its type before anything asked for a proof. Unsupported. |
 | [refined_function](cases/refined_function.lyr) | refined_option | A function that may give any number does not give small ones. Unsupported. |
