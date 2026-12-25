@@ -1,0 +1,219 @@
+// What an instruction of a Cortex-M3 can do with a literal in itself. It has 12 bits for
+// a number, see encoder.lyr, and an addition has another form for one below 4096. A switch
+// right behind a comparison can use the flags. Then the literal or the result of the
+// comparison needs no spot.
+let env.package.graph.cells
+
+let env.package.graph.words
+
+let env.package.graph.code
+
+let env.package.machine.constants
+
+let env.package.arch.encoder
+
+// What an instruction does to a value with the number or the bits that it holds: add or
+// take a small number, add or take one that is held as bits, take the value from a number,
+// shift, keep so many of the lowest bits, change single bits, or compare with a number or
+// with its opposite.
+let {public} form := (
+  | absent
+  | plus         u32
+  | minus        u32
+  | more         u32
+  | fewer        u32
+  | backward     u32
+  | left         u32
+  | right        u32
+  | signed_right u32
+  | lowest       u32
+  | both         u32
+  | clears       u32
+  | either       u32
+  | flips        u32
+  | against      u32
+  | opposite     u32
+)
+
+// The form of an operation whose operand at a place is a literal.
+let {public} of :=
+  | (b : bytes) (at place : u32) : form -> (
+    let v := cells.load b place;
+    match place - at with
+      | 4 when constants.is_known b v -> of_second b at v
+      | 2 when constants.is_known b v -> of_first  b at v
+      | _                             -> absent
+  )
+
+let of_second :=
+  | (b : bytes) (at v : u32) : form -> (
+    let op := code.operation b at |> words.arithmetic_of;
+    let n  := constants.low b v;
+    match op with
+      | words.add   -> on_either b op v
+      | words.sub   -> sum (0 - n)
+      | words.mul   -> on_either b op v
+      | words.div_u -> constants.exponent b v |> divided
+      | words.rem_u -> constants.exponent b v |> kept
+      | words.div_s -> absent
+      | words.rem_s -> absent
+      | words.and   -> on_either b op v
+      | words.or    -> on_either b op v
+      | words.xor   -> on_either b op v
+      | words.shl   -> left (n % 32)
+      | words.shr_u -> right (n % 32)
+      | words.shr_s -> signed_right (n % 32)
+      | words.eq    -> on_either b op v
+      | words.ne    -> on_either b op v
+      | words.lt_u  -> on_either b op v
+      | words.lt_s  -> on_either b op v
+  )
+
+// The operands change sides, so a comparison also has to turn around.
+let of_first :=
+  | (b : bytes) (at v : u32) : form -> (
+    let op := code.operation b at |> words.arithmetic_of;
+    match op with
+      | words.add   -> on_either b op v
+      | words.sub   -> match constants.low b v |> encoder.number_of with
+        | encoder.held bits -> backward bits
+        | encoder.wide      -> absent
+      | words.mul   -> on_either b op v
+      | words.div_u -> absent
+      | words.rem_u -> absent
+      | words.div_s -> absent
+      | words.rem_s -> absent
+      | words.and   -> on_either b op v
+      | words.or    -> on_either b op v
+      | words.xor   -> on_either b op v
+      | words.shl   -> absent
+      | words.shr_u -> absent
+      | words.shr_s -> absent
+      | words.eq    -> on_either b op v
+      | words.ne    -> on_either b op v
+      | words.lt_u  -> on_either b op v
+      | words.lt_s  -> on_either b op v
+  )
+
+// These take a literal on either side.
+let on_either :=
+  | (b : bytes) (op : words.arithmetic) (v : u32) : form -> (
+    let n := constants.low b v;
+    match op with
+      | words.add   -> sum n
+      | words.mul   -> constants.exponent b v |> times
+      | words.and   -> constants.ones b v |> masked n
+      | words.or    -> match encoder.number_of n with
+        | encoder.held bits -> either bits
+        | encoder.wide      -> absent
+      | words.xor   -> match encoder.number_of n with
+        | encoder.held bits -> flips bits
+        | encoder.wide      -> absent
+      | words.eq    -> compared n
+      | words.ne    -> compared n
+      | words.lt_u  -> compared n
+      | words.lt_s  -> compared n
+      | words.sub   -> absent
+      | words.div_u -> absent
+      | words.rem_u -> absent
+      | words.div_s -> absent
+      | words.rem_s -> absent
+      | words.shl   -> absent
+      | words.shr_u -> absent
+      | words.shr_s -> absent
+  )
+
+// The operand of an operation that its instruction can hold.
+let {public} operand := (
+  | neither
+  | first
+  | second
+)
+
+let {public} held :=
+  | (b : bytes) (at : u32) : operand -> match at with
+    | _ when of b at (at + 4) |> exists -> second
+    | _ when of b at (at + 2) |> exists -> first
+    | _                                 -> neither
+
+// Any other operand needs a register, also if it is a literal.
+let {public} writes_literals := false
+
+let exists :=
+  | (it : form) : bool -> match it with
+    | absent         -> false
+    | plus _         -> true
+    | minus _        -> true
+    | more _         -> true
+    | fewer _        -> true
+    | backward _     -> true
+    | left _         -> true
+    | right _        -> true
+    | signed_right _ -> true
+    | lowest _       -> true
+    | both _         -> true
+    | clears _       -> true
+    | either _       -> true
+    | flips _        -> true
+    | against _      -> true
+    | opposite _     -> true
+
+let sum :=
+  | (n : u32) : form -> match n with
+    | _ when n < 4096     -> plus n
+    | _ when 0 - n < 4096 -> minus (0 - n)
+    | _ -> match encoder.number_of n with
+      | encoder.held bits -> more bits
+      | encoder.wide -> match encoder.number_of (0 - n) with
+        | encoder.held bits -> fewer bits
+        | encoder.wide      -> absent
+
+let times :=
+  | (n : constants.bits) : form -> match n with
+    | constants.exactly k -> left k
+    | constants.other     -> absent
+
+let divided :=
+  | (n : constants.bits) : form -> match n with
+    | constants.exactly k -> right k
+    | constants.other     -> absent
+
+// No instruction keeps zero bits, so a remainder of 1 stays a division.
+let kept :=
+  | (n : constants.bits) : form -> match n with
+    | constants.other     -> absent
+    | constants.exactly k -> match k with
+      | 0 -> absent
+      | _ -> lowest k
+
+let masked :=
+  | (n : u32) (ones : constants.bits) : form -> match ones with
+    | constants.exactly _ -> kept ones
+    | constants.other     -> match encoder.number_of n with
+      | encoder.held bits -> both bits
+      | encoder.wide -> match encoder.number_of (4294967295 - n) with
+        | encoder.held bits -> clears bits
+        | encoder.wide      -> absent
+
+// The bits hold 0 and 2^31 themselves, so an opposite is neither of them.
+let compared :=
+  | (n : u32) : form -> match encoder.number_of n with
+    | encoder.held bits -> against bits
+    | encoder.wide -> match encoder.number_of (0 - n) with
+      | encoder.held bits -> opposite bits
+      | encoder.wide      -> absent
+
+// What a switch looks at: the flags of a comparison right in front of it, or the value of
+// its operand.
+let {public} subject := (
+  | flags
+  | value
+)
+
+let {public} subject_of :=
+  | (b : bytes) (at : u32) : subject -> (
+    let from := cells.load b (at + 2) |> constants.definition b;
+    match at - from with
+      | 6 when code.operation b from - words.first_comparison < 4 -> flags
+      | _                                                         -> value
+  )

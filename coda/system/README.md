@@ -6,6 +6,7 @@ ends, how it asks the system for something, and the file that it comes in. The
 
 | Directory | System | Processors | File |
 | --- | --- | --- | --- |
+| [board](board/) | None, the program has the [board](#a-board) for itself | [Cortex-M3](../arch/thumbv7m/README.md) | An image for the flash, in the format ELF |
 | [linux](linux/) | Linux | [aarch64](../arch/aarch64/README.md), [loongarch64](../arch/loongarch64/README.md), [ppc64le](../arch/ppc64le/README.md), [riscv64](../arch/riscv64/README.md), [s390x](../arch/s390x/README.md), [x86-64](../arch/x64/README.md) | A static program in the format ELF |
 | [macos](macos/) | macOS 13 and later | [aarch64](../arch/aarch64/README.md) | An object file in the format Mach-O, for a linker |
 
@@ -18,7 +19,7 @@ built.
 
 | Module | Names | Work |
 | --- | --- | --- |
-| `calls` | `call` | What a program can ask for. `read_some` and `write_some` are there on each system, and take what the C functions of the system take |
+| `calls` | `call` | What a program can ask for. `read_some` and `write_some` are there on each system but a board, and take what the C functions of the system take |
 | | `choose` | Write which call comes next, in front of its inputs |
 | | `enter` | Write the call. Its answer is zero or less if it failed |
 | `start` | `exits` | Write the [ways out](#how-a-program-ends) that all functions share |
@@ -36,6 +37,8 @@ x86-64, and `arch/aarch64/macos.lyr` is the same for macOS and aarch64.
 | 1 | | A trap, or the system refused memory, input or output |
 | 1 | `NAME: Out of fuel after 5 billion steps` | The [budget](../graph/README.md#actions) has too few units left. A step is a unit, and the number is the budget |
 | 2 | `NAME: Out of stack` | The stack is full. The interpreter calls this `inconclusive room` |
+
+A program on a board leaves [a word](#a-board) instead of a status and a line.
 
 The output so far is written in each case, before the line. A closed pipe is a failure
 of the output and no signal. A program has 312,500,000 units for each page of its
@@ -73,3 +76,53 @@ with `calloc`, so no address is known before the start.
 
 aarch64 is the only processor of this system here, so [start.lyr](macos/start.lyr) uses
 its instructions as they are.
+
+## A board
+
+A program for a board starts from the flash when the board gets power. No system is there
+that could give it something, so it may ask for nothing: a module with `read` or `write` is
+refused, with the line `unsupported read without a system` or the same for `write`. What a
+program leaves is its memory.
+
+[descriptor.lyr](board/descriptor.lyr) says which board that is: where its flash and its
+memory are, how large they are, and how many bytes the stack gets. The one here is the
+MPS2 board of Arm that QEMU calls `mps2-an385`. For another board change these five
+numbers. A module that needs more than the board has is refused.
+
+The [memory](board/regions.lyr) has three parts, the lowest one first:
+
+| Part | Contents |
+| --- | --- |
+| Stack | It starts at the upper end and grows down |
+| State | The word that says how the run stands, and what the processor keeps for a program |
+| Memory | The pages of the module |
+
+The word stands right behind the stack, so its address depends only on the board. It is the
+first thing that a program writes, and the last one:
+
+| Word | Meaning |
+| --- | --- |
+| 1 | The program runs |
+| 2 | `main` returned |
+| 3 | A trap |
+| 4 | Out of units |
+| 5 | The stack is full |
+| 6 | The processor found a fault. No module leads to this, so it is a mistake of Coda or of the board |
+
+All other writes are done before the last word comes. Then the processor waits and never
+goes on. A reset starts the program again. It clears its state and its memory itself, so
+nothing that was there before has a meaning.
+
+The [file](board/object.lyr) has one part for the flash, with the table of the processor in
+front of the code. [start.lyr](board/start.lyr) puts steps of the module `board` of the
+processor together, as Linux does. All faults have one handler, which writes 6. A program
+never lets an interrupt in.
+
+The code compares each frame with the limit of the stack before it writes, so an overflow
+ends with 5. The stack is at the lower end of the memory. If that test were wrong, most
+boards would find an access below their memory and end with 6.
+
+[Chapter 36](../../lyren/.x/spec/36-freestanding.md) asks for more than this. There is no
+image without the header of ELF, no map of the addresses, no handler of a program's own for
+an interrupt, and no access to the devices of a board. A descriptor is a file of Coda, and
+a profile cannot choose another one yet.

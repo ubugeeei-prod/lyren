@@ -1,0 +1,65 @@
+// How a program for a board starts and how it ends. There is no system to go back to, so
+// each way out writes one word, the first one of the state, and waits there. What differs
+// between processors is in the module board of each.
+let env.package.graph.places
+
+let env.package.graph.cells
+
+let env.package.machine.tables
+
+let env.package.machine.budget
+
+let env.package.machine.jumps
+
+let env.package.arch.board
+
+let env.package.arch.branches
+
+let env.package.system.regions
+
+// What the word can say. It is `running` until the program ends.
+let running      := 1
+
+let returned     := 2
+
+let trapped      := 3
+
+let out_of_units := 4
+
+let out_of_stack := 5
+
+let faulted      := 6
+
+// The ways out that all functions share. No program of ours faults, but a board can.
+let {public} exits :=
+  | (b : bytes) (to : u32) : u32 -> (
+    let _         := regions.must_fit b;
+    let _         := cells.store4 b tables.leave to;
+    let fault     := board.finish b regions.state to;
+    let _         := cells.store4 b tables.fault fault;
+    let trap      := ends b faulted fault;
+    let _         := cells.store4 b tables.trap trap;
+    let exhausted := ends b trapped trap;
+    let _         := cells.store4 b tables.exhausted exhausted;
+    let crowded   := ends b out_of_units exhausted;
+    let _         := cells.store4 b tables.crowded crowded;
+    ends b out_of_stack crowded
+  )
+
+let ends :=
+  | (b : bytes) (word to : u32) : u32 ->
+    board.say b word to |> jumps.to_known b branches.jump tables.leave
+
+// Where the processor starts, behind all functions. The word comes first, so nobody takes
+// what the memory had before for an answer. Then function f runs.
+let {public} main :=
+  | (b : bytes) (f to : u32) : (u32, u32) -> (
+    let (low, high) := budget.pages_of b |> budget.units_of;
+    let stop := board.begin b regions.state running to
+      |> board.clear b regions.state (regions.end b)
+      |> board.set b regions.low_stack low high (cells.load4 b places.room)
+      |> board.open b (regions.memory b)
+      |> jumps.to_function b branches.call f
+      |> ends b returned;
+    (to, stop)
+  )

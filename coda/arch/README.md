@@ -11,7 +11,7 @@ together are a [target](../targets/README.md).
 | [ppc64le](ppc64le/README.md) | ppc64le, POWER8 or later | [Linux](../system/README.md#linux) | Programs |
 | [riscv64](riscv64/README.md) | riscv64, the base rv64im | [Linux](../system/README.md#linux) | Programs |
 | [s390x](s390x/README.md) | s390x, z13 or later | [Linux](../system/README.md#linux) | Programs |
-| [thumbv7m](thumbv7m/README.md) | Cortex-M3, the Thumb instructions of ARMv7-M | None yet | Nothing yet, there are only its instructions |
+| [thumbv7m](thumbv7m/README.md) | Cortex-M3, the Thumb instructions of ARMv7-M | [A board](../system/README.md#a-board) | Programs |
 | [x64](x64/README.md) | x86-64 | [Linux](../system/README.md#linux) | Programs |
 
 Files of the same name are [variants](../../lyren/build/packages.md#modules) of one
@@ -59,7 +59,7 @@ use the same names for the same work.
 | `frame` | The part of the stack that a function uses, and values that are passed without a register |
 | `lower` | The functions. This can be the [shared lowerer](#with-the-shared-lowerer) |
 | `streams` | The buffers for input and output |
-| `linux`, `macos` | What this system has to know about the processor. A processor without such a file has no programs for the system |
+| `linux`, `macos`, `board` | What this system has to know about the processor. A processor without such a file has no programs for the system |
 | `layout`, `faults` | For Linux: how a program divides its region, and what happens when an access faults |
 
 [whole.lyr](../machine/whole.lyr) puts a program together. It takes four names from
@@ -82,7 +82,6 @@ and these modules write the instructions. For a processor
 | Module | Names | Work |
 | --- | --- | --- |
 | `bank` | `spare`, `other` | Two registers for operands that have none |
-| | `room` | The register with the room for frames |
 | `steps` | `move`, `fetch`, `keep` | Bring a value from register to register, and between registers and slots |
 | | `literal`, `number` | Write a literal into a register, or name one that has it |
 | | `hand_over`, `take_over` | Pass a value that has no register |
@@ -92,6 +91,7 @@ and these modules write the instructions. For a processor
 | `access` | `reach` | Test an address, and say how an instruction gets to it |
 | | `load`, `store`, `stored` | The access itself, and the register whose value a store takes |
 | `charges` | `spend`, `enter`, `leave` | Units and room |
+| | `room_left` | The register that has the room that is left |
 | `branches` | `jump`, `call`, `unless` | Branches as numbers, and the one for the opposite case |
 | `decide` | `zero` | The branch that goes if a register is zero, behind what has to stand in front of it |
 | | `equal`, `below`, `not_positive` | The same for other questions, which only the shared [frame](../machine/frame.lyr) and [streams](../machine/streams.lyr) ask |
@@ -102,13 +102,13 @@ and these modules write the instructions. For a processor
 Every processor keeps [what a module means](../.x/spec/semantics.md). Where the processors
 differ from it, the lowerer writes a test or another instruction.
 
-| Case | Meaning | aarch64 | riscv64, loongarch64 | ppc64le | s390x | x86-64 |
-| --- | --- | --- | --- | --- | --- | --- |
-| Division by zero | A trap | A test in front, since the result would be zero | A test in front, since the result would be some number | A test in front, since the result could be any number | A test in front, since the processor would fault | A test in front |
-| The smallest number divided by -1 | The smallest number again, and the remainder 0 | The instruction does that | The instruction does that | Not divided, since the result could be any number. An i32 has 64 bits for the division, so that fits | Not divided, since the processor would fault. An i32 has 64 bits for the division, so that fits | Not divided, since the processor would fault |
-| A shift by the width or more | The count modulo the width | The instruction does that | The instruction does that | The count first loses the bits above it | The instruction does that for 64 bits. For 32 the count loses a bit first | The instruction does that |
-| An access outside of the memory | A trap | A comparison in front | A comparison in front | A comparison in front | A comparison in front | No page is there, and a handler makes the fault a trap |
-| A word in the memory | Its lowest byte first | As the processor has it | As the processor has it | As the processor has it | The access turns the bytes around | As the processor has it |
+| Case | Meaning | aarch64 | riscv64, loongarch64 | ppc64le | s390x | x86-64 | Cortex-M3 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Division by zero | A trap | A test in front, since the result would be zero | A test in front, since the result would be some number | A test in front, since the result could be any number | A test in front, since the processor would fault | A test in front | A test in front, since the result would be zero |
+| The smallest number divided by -1 | The smallest number again, and the remainder 0 | The instruction does that | The instruction does that | Not divided, since the result could be any number. An i32 has 64 bits for the division, so that fits | Not divided, since the processor would fault. An i32 has 64 bits for the division, so that fits | Not divided, since the processor would fault | The instruction does that |
+| A shift by the width or more | The count modulo the width | The instruction does that | The instruction does that | The count first loses the bits above it | The instruction does that for 64 bits. For 32 the count loses a bit first | The instruction does that | The count first loses the bits above it |
+| An access outside of the memory | A trap | A comparison in front | A comparison in front | A comparison in front | A comparison in front | No page is there, and a handler makes the fault a trap | A comparison in front |
+| A word in the memory | Its lowest byte first | As the processor has it | As the processor has it | As the processor has it | The access turns the bytes around | As the processor has it | As the processor has it |
 
 ## What the system may change
 

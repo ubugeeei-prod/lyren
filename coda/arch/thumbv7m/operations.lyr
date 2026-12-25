@@ -1,0 +1,144 @@
+// The operations of a Cortex-M3 on operands that are in registers. All of them have 32
+// bits, since lower.lyr refuses a module with an i64.
+let env.package.graph.words
+
+let env.package.graph.text
+
+let env.package.graph.code
+
+let env.package.arch.bank
+
+let env.package.arch.forms
+
+let env.package.arch.encoder
+
+let env.package.arch.branches
+
+let env.package.arch.decide
+
+let env.package.arch.steps
+
+let {public} convert :=
+  | (_ : bytes) (_ _ _ _ : u32) : u32 -> text.stop "unsupported i64"
+
+let {public} on_registers :=
+  | (b : bytes) (at d x y to : u32) : u32 -> (
+    let op := code.operation b at |> words.arithmetic_of;
+    match op with
+      | words.add   -> encoder.operation b op d x y to
+      | words.sub   -> encoder.operation b op d x y to
+      | words.mul   -> encoder.operation b op d x y to
+      | words.and   -> encoder.operation b op d x y to
+      | words.or    -> encoder.operation b op d x y to
+      | words.xor   -> encoder.operation b op d x y to
+      | words.shl   -> shift b op d x y to
+      | words.shr_u -> shift b op d x y to
+      | words.shr_s -> shift b op d x y to
+      | words.div_u -> encoder.operation b op d x y to
+      | words.rem_u -> remainder b words.div_u d x y to
+      | words.div_s -> encoder.operation b op d x y to
+      | words.rem_s -> remainder b words.div_s d x y to
+      | words.eq    -> encoder.compare b x y to |> encoder.set_if b d (condition b at)
+      | words.ne    -> encoder.compare b x y to |> encoder.set_if b d (condition b at)
+      | words.lt_u  -> encoder.compare b x y to |> encoder.set_if b d (condition b at)
+      | words.lt_s  -> encoder.compare b x y to |> encoder.set_if b d (condition b at)
+  )
+
+// The processor takes eight bits of a count, and a module means five. The count goes to a
+// register that x does not have.
+let shift :=
+  | (b : bytes) (op : words.arithmetic) (d x y to : u32) : u32 -> (
+    let count := match x with
+      | _ when x = bank.spare -> bank.other
+      | _                     -> bank.spare;
+    encoder.keep_bits b count y 5 to |> encoder.operation b op d x count
+  )
+
+// The quotient needs a register that is neither x nor y. If both of the lowerer are taken
+// and d is one of them, x waits in the state of the program.
+let remainder :=
+  | (b : bytes) (divide : words.arithmetic) (d x y to : u32) : u32 -> match x with
+    | _ when x = bank.spare -> match y with
+      | _ when y = bank.other -> match d with
+        | _ when d = bank.spare -> aside b divide to
+        | _                     -> with_quotient b divide d d x y to
+      | _                     -> with_quotient b divide bank.other d x y to
+    | _ -> match y with
+      | _ when y = bank.spare -> with_quotient b divide bank.other d x y to
+      | _                     -> with_quotient b divide bank.spare d x y to
+
+let with_quotient :=
+  | (b : bytes) (divide : words.arithmetic) (quotient d x y to : u32) : u32 ->
+    encoder.operation b divide quotient x y to
+      |> encoder.multiply_subtract b d quotient y x
+
+let aside :=
+  | (b : bytes) (divide : words.arithmetic) (to : u32) : u32 ->
+    encoder.store b bank.spare bank.entry steps.aside to
+      |> encoder.operation b divide bank.spare bank.spare bank.other
+      |> encoder.operation b words.mul bank.spare bank.spare bank.other
+      |> encoder.load b bank.other bank.entry steps.aside
+      |> encoder.operation b words.sub bank.spare bank.other bank.spare
+
+// The literal at the place `held` is in the instruction, and x is the other operand.
+let {public} on_number :=
+  | (b : bytes) (at held d x to : u32) : u32 -> (
+    let next := with_number b at held d x to;
+    match code.operation b at - words.first_comparison < 4 with
+      | true  -> encoder.set_if b d (turned b at held) next
+      | false -> next
+  )
+
+let with_number :=
+  | (b : bytes) (at held d x to : u32) : u32 -> match forms.of b at held with
+    | forms.absent        -> to
+    | forms.plus     n    -> encoder.add_number     b d x n    to
+    | forms.minus    n    -> encoder.sub_number     b d x n    to
+    | forms.more     bits -> encoder.add_bits       b d x bits to
+    | forms.fewer    bits -> encoder.take_bits      b d x bits to
+    | forms.backward bits -> encoder.take_from_bits b d x bits to
+    | forms.lowest   n    -> encoder.keep_bits      b d x n    to
+    | forms.both     bits -> encoder.and_bits       b d x bits to
+    | forms.clears   bits -> encoder.clear_bits     b d x bits to
+    | forms.either   bits -> encoder.or_bits        b d x bits to
+    | forms.flips    bits -> encoder.xor_bits       b d x bits to
+    | forms.against  bits -> encoder.compare_bits     b x bits to
+    | forms.opposite bits -> encoder.compare_opposite b x bits to
+    | forms.left     n -> match n with
+      | 0 -> encoder.move b d x to
+      | _ -> encoder.shl_number b d x n to
+    | forms.right n    -> match n with
+      | 0 -> encoder.move b d x to
+      | _ -> encoder.shr_u_number b d x n to
+    | forms.signed_right n -> match n with
+      | 0 -> encoder.move b d x to
+      | _ -> encoder.shr_s_number b d x n to
+
+// The condition that says yes after a comparison.
+let condition :=
+  | (b : bytes) (at : u32) : u32 ->
+    match code.operation b at - words.first_comparison with
+      | 0 -> encoder.equal
+      | 1 -> encoder.different
+      | 2 -> encoder.below
+      | _ -> encoder.less
+
+// If the instruction holds the first operand, the other one is on the left.
+let turned :=
+  | (b : bytes) (at held : u32) : u32 -> match held - at with
+    | 2 -> condition b at |> encoder.mirrored
+    | _ -> condition b at
+
+// The branch that goes if a comparison says yes, behind the comparison.
+let {public} branch :=
+  | (b : bytes) (at x y to : u32) : (u32, u32) ->
+    (condition b at |> branches.jump_if, encoder.compare b x y to)
+
+let {public} branch_number :=
+  | (b : bytes) (at held x to : u32) : (u32, u32) ->
+    (turned b at held |> branches.jump_if, with_number b at held bank.spare x to)
+
+// The branch that goes if a register has a number.
+let {public} is_number :=
+  | (b : bytes) (x n to : u32) : (u32, u32) ->
+    (branches.jump_if encoder.equal, decide.against b x n to)

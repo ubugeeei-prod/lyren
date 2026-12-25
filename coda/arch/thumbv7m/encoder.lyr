@@ -159,6 +159,16 @@ let {public} or_bits :=
 let {public} xor_bits :=
   | (b : bytes) (d x bits to : u32) : u32 -> on_bits b 61568 d x bits to
 
+let {public} clear_bits :=
+  | (b : bytes) (d x bits to : u32) : u32 -> on_bits b 61472 d x bits to
+
+let {public} add_bits :=
+  | (b : bytes) (d x bits to : u32) : u32 -> on_bits b 61696 d x bits to
+
+// `rsb d, x, #n`, which is n - x.
+let {public} take_from_bits :=
+  | (b : bytes) (d x bits to : u32) : u32 -> on_bits b 61888 d x bits to
+
 let {public} take_bits :=
   | (b : bytes) (d x bits to : u32) : u32 -> on_bits b 61872 d x bits to
 
@@ -171,6 +181,10 @@ let {public} compare_bits :=
       | low  -> half b (10240 + 256 * x + bits) to
       | high -> take_bits b 15 x bits to
     | _                 -> take_bits b 15 x bits to
+
+// `cmn x, #n` compares x with -n. For 0 and for 2^31 it would set other flags.
+let {public} compare_opposite :=
+  | (b : bytes) (x bits to : u32) : u32 -> on_bits b 61712 15 x bits to
 
 // `add d, x, #n` and `sub d, x, #n` for a number below 4096. Neither changes the flags.
 let {public} add_number :=
@@ -213,8 +227,15 @@ let shifted :=
 let {public} keep_bits :=
   | (b : bytes) (d x n to : u32) : u32 -> pair b (62400 + x) (256 * d + n - 1) to
 
-// The conditions after a comparison of x and y that have another one for y and x. Below
-// and above are for numbers without a sign, less and greater for those with one.
+// The conditions after a comparison of x and y.
+let {public} equal     := 0
+
+let {public} different := 1
+
+let {public} not_below := 2
+
+// These have another one for y and x. Below and above are for numbers without a sign, less
+// and greater for those with one.
 let {public} below   := 3
 
 let {public} above   := 8
@@ -302,18 +323,48 @@ let on_sum :=
     | low  -> half b (short + 64 * y + 8 * x + d) to
     | high -> pair b (op + x) (4096 * d + y) to
 
-// `push {...}` and `pop {...}` for at least two registers, given as the sum of a bit for
-// each. The lowest register gets the lowest address. A pop into the program counter
-// returns.
+// `push {...}` and `pop {...}`, for registers given as the sum of a bit for each. The lowest
+// register gets the lowest address. A pop into the program counter returns.
 let {public} push :=
-  | (b : bytes) (set to : u32) : u32 -> pair b 59693 set to
+  | (b : bytes) (set to : u32) : u32 -> match kind_of set 64 with
+    | few     -> half b (46080 + set % 256 + 256 * (set / 16384)) to
+    | alone x -> pair b 63565 (4096 * x + 3332) to
+    | many    -> pair b 59693 set to
 
 let {public} pop :=
-  | (b : bytes) (set to : u32) : u32 -> pair b 59581 set to
+  | (b : bytes) (set to : u32) : u32 -> match kind_of set 128 with
+    | few     -> half b (48128 + set % 256 + 256 * (set / 32768)) to
+    | alone x -> pair b 63581 (4096 * x + 2820) to
+    | many    -> pair b 59581 set to
+
+let set_kind := (
+  | few
+  | alone u32
+  | many
+)
+
+// The short form has registers 0 to 7 and one more: 14 for a push, and 15 for a pop. The
+// long one is not for a single register.
+let kind_of :=
+  | (set more : u32) : set_kind -> match set / 256 with
+    | 0 -> few
+    | _ when set / 256 = more -> few
+    | _                       -> only_in set 0
+
+let only_in :=
+  | (set x : u32) : set_kind -> match set with
+    | 1 -> alone x
+    | _ -> match set % 2 with
+      | 0 -> only_in (set / 2) (x + 1)
+      | _ -> many
 
 // `bx lr`.
 let {public} return :=
   | (b : bytes) (to : u32) : u32 -> half b 18288 to
+
+// `cpsid i` keeps all interrupts out, but not the faults.
+let {public} shut :=
+  | (b : bytes) (to : u32) : u32 -> half b 46706 to
 
 // `dsb` waits until all writes are done, and `wfi` until something happens.
 let {public} settle :=

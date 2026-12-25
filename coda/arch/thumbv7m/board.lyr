@@ -1,0 +1,89 @@
+// What a board without a system has to know about the Cortex-M3: facts for its file, the
+// table that starts the processor, and the steps with which a program starts and ends. The
+// files of coda/system/board put them together.
+let env.package.arch.bank
+
+let env.package.arch.encoder
+
+let env.package.arch.branches
+
+let env.package.arch.steps
+
+let {public} env.package.arch.steps.(state_bytes)
+
+// The processor in the header of the file, and its flags: version 5 of the rules for Arm,
+// and no numbers with a point in registers of their own.
+let {public} machine := 40
+
+let {public} flags   := 83886592
+
+// The lowest bit of an address says that the code there has Thumb instructions.
+let {public} entry_of :=
+  | (address : u32) : u32 -> address + 1
+
+// The table has the first stack pointer, the place where the processor starts, and one
+// word for each of its exceptions. All faults go to one place, and so does everything that
+// the program never asks for. The words 7 to 10 and 13 stand for nothing. Interrupts of
+// the board have no words, since a program never lets one in.
+let {public} table_words := 16
+
+let {public} table_word :=
+  | (stack start fault k : u32) : u32 -> match k with
+    | 0  -> stack
+    | 1  -> entry_of start
+    | 7  -> 0
+    | 8  -> 0
+    | 9  -> 0
+    | 10 -> 0
+    | 13 -> 0
+    | _  -> entry_of fault
+
+// Say how the run stands, before anything else, and let no interrupt in.
+let {public} begin :=
+  | (b : bytes) (state word to : u32) : u32 ->
+    encoder.literal b bank.entry state to
+      |> encoder.literal b 0 word
+      |> encoder.store b 0 bank.entry steps.standing
+      |> encoder.shut b
+
+// Clear everything from the second word of the state up to a place.
+let {public} clear :=
+  | (b : bytes) (state stop to : u32) : u32 -> (
+    let again := encoder.literal b 0 (state + 4) to
+      |> encoder.literal b 1 stop
+      |> encoder.literal b 2 0;
+    encoder.store b 2 0 0 again
+      |> encoder.add_number b 0 0 4
+      |> encoder.compare b 0 1
+      |> branches.back b (branches.jump_if encoder.different) again
+  )
+
+// The numbers of the state that do not start with zero.
+let {public} set :=
+  | (b : bytes) (limit low high room to : u32) : u32 ->
+    store_number b steps.limit limit to
+      |> store_number b steps.units low
+      |> store_number b steps.more_units high
+      |> store_number b steps.room room
+
+let store_number :=
+  | (b : bytes) (place n to : u32) : u32 ->
+    encoder.literal b 0 n to |> encoder.store b 0 bank.entry place
+
+let {public} open :=
+  | (b : bytes) (memory to : u32) : u32 -> encoder.literal b bank.memory memory to
+
+// Put the word for an end where `finish` takes it.
+let {public} say :=
+  | (b : bytes) (word to : u32) : u32 -> encoder.literal b 0 word to
+
+// Write that word when all other writes are done, and wait forever. A fault can come here
+// before r7 has its number, so the address is a literal.
+let {public} finish :=
+  | (b : bytes) (state to : u32) : u32 -> (
+    let again := encoder.literal b 1 state to
+      |> encoder.settle b
+      |> encoder.store b 0 1 0
+      |> encoder.settle b;
+    encoder.pause b again |> branches.back b branches.jump again
+  )

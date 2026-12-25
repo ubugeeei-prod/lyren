@@ -1,0 +1,95 @@
+// The part of the stack that a function uses. The registers that it has to restore are at
+// the top, the place to return to above them if the function calls another one, and the
+// slots are below. The stack pointer stays a multiple of eight.
+//
+// Nothing faults if the stack leaves its place, so this test has to be enough: a function
+// looks whether there is room before it writes anything.
+let env.package.graph.cells
+
+let env.package.arch.bank
+
+let env.package.machine.registers
+
+let env.package.machine.tables
+
+let env.package.machine.jumps
+
+let env.package.machine.sizes
+
+let env.package.arch.encoder
+
+let env.package.arch.branches
+
+let env.package.arch.steps
+
+// Only a function with a call can take part in endless recursion, so only such a one looks
+// whether there is room. The limit leaves enough for one frame more, see
+// system/board/regions.lyr.
+let {public} enter :=
+  | (b : bytes) (room to : u32) : u32 -> match room with
+    | 0 -> to
+    | _ -> (
+      let next := match cells.load b tables.calls with
+        | 0 -> to
+        | _ ->
+          encoder.sub_number b bank.spare bank.stack room to
+            |> encoder.load b bank.other bank.entry steps.limit
+            |> encoder.compare b bank.spare bank.other
+            |> jumps.to_known b (branches.jump_if encoder.below) tables.crowded
+      ;
+      saved b return_place |> push b next |> lower b (slots_of b room)
+    )
+
+let push :=
+  | (b : bytes) (to set : u32) : u32 -> match set with
+    | 0 -> to
+    | _ -> encoder.push b set to
+
+let lower :=
+  | (b : bytes) (count to : u32) : u32 -> match count with
+    | 0 -> to
+    | _ -> encoder.sub_number b bank.stack bank.stack count to
+
+let raise :=
+  | (b : bytes) (count to : u32) : u32 -> match count with
+    | 0 -> to
+    | _ -> encoder.add_number b bank.stack bank.stack count to
+
+// How many bytes stand below the registers.
+let slots_of :=
+  | (b : bytes) (room : u32) : u32 ->
+    room - 4 * (cells.load b tables.calls + sizes.kept b)
+
+// Take the frame down, and return. The place to return to can go right into the program
+// counter.
+let {public} return :=
+  | (b : bytes) (room to : u32) : u32 -> match cells.load b tables.calls with
+    | 0 -> leave b room to |> encoder.return b
+    | _ -> raise b (slots_of b room) to |> encoder.pop b (saved b counter)
+
+let {public} leave :=
+  | (b : bytes) (room to : u32) : u32 -> match room with
+    | 0 -> to
+    | _ -> (
+      let set  := saved b return_place;
+      let next := raise b (slots_of b room) to;
+      match set with
+        | 0 -> next
+        | _ -> encoder.pop b set next
+    )
+
+// The sum of a bit for each register on the stack. The given one is for the place to
+// return to, if that is there too.
+let return_place := 16384
+
+let counter      := 32768
+
+let saved :=
+  | (b : bytes) (last : u32) : u32 ->
+    kept_from b registers.first_kept 256 + last * cells.load b tables.calls
+
+// r8 has bit 8, and the others follow.
+let kept_from :=
+  | (b : bytes) (spot bit : u32) : u32 -> match spot with
+    | _ when registers.last_kept < spot -> 0
+    | _ -> bit * sizes.is_used b spot + kept_from b (spot + 1) (2 * bit)
