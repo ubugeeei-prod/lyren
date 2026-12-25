@@ -91,8 +91,7 @@ let marks_within :=
       )
       | _ when kind = type_sum     -> (
         let inside := marks_within e part loan depth;
-        let first  := first_constructor e second;
-        match free_payloads e second first any_loan free_levels free_types with
+        match free_declared e second any_loan free_levels free_types with
           | 0 -> unite inside hidden 1
           | _ -> inside
       )
@@ -411,7 +410,7 @@ let free_sum :=
       | _ -> free_within e argument what inside (depth - 1) left;
     match index + 1 = inside with
       | true  -> rest
-      | false -> free_payloads e index (first_constructor e index) what depth rest
+      | false -> free_declared e index what depth rest
   )
 
 // A cell takes a loan if its contents have room for one, and so does what an
@@ -452,7 +451,9 @@ let free_fields :=
       | 0 -> budget
       | _ -> (
         let ty   := field_type e field;
-        let rest := free_within e ty what inside (depth - 1) budget;
+        let rest := match ty with
+          | 0 -> unsure_free e budget
+          | _ -> free_within e ty what inside (depth - 1) budget;
         match rest with
           | 0 -> 0
           | _ -> free_fields e (next_field e field) what inside depth rest
@@ -488,6 +489,58 @@ let free_loan :=
     | 9  -> free_within e (type_first e t) any_loan 0 depth left
     | _  -> left
 
+// What the payloads of a declared sum hold is asked for each value that is bound,
+// lent or given, so the answer is kept, in two bits for each thing sought: one for a
+// sum that may hold it and two for one that is free of it. The first is kept only
+// from a walk with the whole budget. A walk that met a type which is not checked yet
+// keeps nothing, and free_unsure tells of one.
+let free_answers := 137476
+
+let free_unsure  := 139524
+
+let free_digit :=
+  | (what : sought) : u32 -> match what with
+    | any_loan   -> 1
+    | a_function -> 4
+    | a_future   -> 16
+    | a_store    -> 64
+    | a_link     -> 256
+
+let unsure_free :=
+  | (e : bytes) (left : u32) : u32 -> (
+    let _ := store_word e free_unsure 1;
+    left
+  )
+
+let free_declared :=
+  | (e : bytes) (index : u32) (what : sought) (depth budget : u32) : u32 -> (
+    let digit := free_digit what;
+    match load_half e (free_answers + index * 2) / digit % 4 with
+      | 1 -> 0
+      | 2 -> budget
+      | _ -> (
+        let unsure := load_word e free_unsure;
+        let _      := store_word e free_unsure 0;
+        let left := free_payloads e index (first_constructor e index) what depth budget;
+        let whole := match depth = free_levels with
+          | true  -> free_types - 2 < budget
+          | false -> false;
+        let answer := match true with
+          | _ when 0 < load_word e free_unsure -> 0
+          | _ when 0 < left -> 2
+          | _ when whole    -> 1
+          | _               -> 0;
+        let kept := load_half e (free_answers + index * 2);
+        let _    := match kept / digit % 4 with
+          | 0 -> store_half e (free_answers + index * 2) (kept + answer * digit)
+          | _ -> 0;
+        let _ := match unsure with
+          | 0 -> 0
+          | _ -> store_word e free_unsure 1;
+        left
+      )
+  )
+
 // The payloads as declared: a parameter stands for the argument, which is
 // read apart.
 let free_payloads :=
@@ -495,6 +548,7 @@ let free_payloads :=
     : u32 -> (
     let ty   := declaration_type e constructor;
     let rest := match type_kind e ty with
+      | _ when opposite (declaration_state e constructor = 2) -> unsure_free e budget
       | 10 -> free_within e (type_first e ty) what (index + 1) (depth - 1) budget
       | _  -> budget;
     let next := later_constructor e index constructor;
