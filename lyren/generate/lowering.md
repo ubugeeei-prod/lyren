@@ -34,6 +34,9 @@ value. Status 1 means it failed and already dropped what it held.
   provider and locals survive. The status and the value form a result,
   which can only be discarded so far: a discarded result drops its owned
   value only when the handled computation succeeded.
+  An owned local from outside may move into the protected part before its
+  steps that can fail. One that would move after such a step is unsupported
+  `expression`, since nothing would own it once the step failed.
 - **Ownership.** A use of an owned local moves it and clears its entry,
   and a second use is rejected. An owned local still held when its scope
   ends is dropped there. A discarded owned value is dropped at once.

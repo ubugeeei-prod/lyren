@@ -190,26 +190,41 @@ let restore_provider :=
 
 // What attempt protects runs in a group of its own, which a failure arm
 // inside it ends instead of the function. Its arms undo only what the
-// protected part acquired. The status and the value land in two
-// consecutive variables, and the result names the first.
+// protected part acquired. So a value from outside that it moves after a step
+// that can fail would have no owner after a failure of that step, and this is
+// unsupported. The status and the value land in two consecutive variables, and
+// the result names the first.
 let attempt_within :=
   | (g b : bytes) (protected : u32) (rest : bool) (at : u32) : (u32, u32) -> (
     let (status, _) := begin_step g at;
     let floor  := unwind_floor g;
     let groups := load_word g 40;
+    let around := enter_attempt g (unwind_count g);
     let _      := emit_byte g 40;
     let _      := store_word g 32 (unwind_count g);
     let _      := store_word g 40 (groups + 1);
     let (ty, operand) := lower_protected g b protected rest;
-    let _ := finish_group g b ty operand (groups + 1);
-    let _ := store_word g 40 groups;
-    let _ := store_word g 32 floor;
-    let _ := emit_on_line g 0 ");";
+    let _    := finish_group g b ty operand (groups + 1);
+    let left := count_entries g 0 (unwind_floor g) 0;
+    let lost := left < enter_attempt g around / 65536;
+    let _    := store_word g 40 groups;
+    let _    := store_word g 32 floor;
+    let _    := emit_on_line g 0 ");";
     match true with
       | _ when is_result ty        -> failed_pair (lacking g lacking_handler at)
       | _ when is_cell ty          -> failed_pair (lacking g lacking_handler at)
       | _ when type_loan_base < ty -> failed_pair (lacking g lacking_handler at)
+      | _ when lost                -> not_lowered g (node_start b protected)
       | _                          -> (type_result_base + ty, status)
+  )
+
+// Note the owners of another attempt from now on, zero for none. Return the note
+// until now.
+let enter_attempt :=
+  | (g : bytes) (noted : u32) : u32 -> (
+    let outer := load_word g generate_attempt;
+    let _     := store_word g generate_attempt noted;
+    outer
   )
 
 // A discarded result drops its owned value only when the handled

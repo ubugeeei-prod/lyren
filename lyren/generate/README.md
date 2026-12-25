@@ -597,7 +597,7 @@ so eight arms that each test other places of three levels reach limit 4. Each
 numeral arm of a match is compared with every earlier one, which counts as
 eight steps, so 158 of them generate and one more reaches limit 4.
 
-The arena takes 106,700 bytes beside the syntax arena in each filter.
+The arena takes about 105 KiB beside the syntax arena in each filter.
 The generator's trimmed unit has 238,700 of the 655,359 input bytes and
 about 63,100 of the 163,838 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
 reads, and the collect filter's 60,600 bytes and about 16,500 tokens with the
