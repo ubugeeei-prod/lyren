@@ -11,8 +11,26 @@
 // calls run is a unit entry or a record's initializers, so its rules are at
 // the end of this file.
 
+// The effects of a field's initializer. They fill a word, and a field has two bytes
+// left, which count the types up to an arrow that has them, or are zero for none.
 let initializer_effects :=
-  | (e : bytes) (field : u32) : u32 -> load_half e (field + 1)
+  | (e : bytes) (field : u32) : u32 -> (
+    let count := load_half e (field + 1);
+    match count with
+      | 0 -> 0
+      | _ -> type_effects e (elaborate_type_base + (count - 1) * 16)
+  )
+
+let keep_effects :=
+  | (e : bytes) (field word at : u32) : u32 -> match word with
+    | 0 -> 0
+    | _ -> (
+      let unit  := prim type_unit;
+      let arrow := new_type e type_arrow unit unit word at;
+      match arrow with
+        | 0 -> 0
+        | _ -> store_half e (field + 1) ((arrow - elaborate_type_base) / 16 + 1)
+    )
 
 // The type a field states, or an unknown that its initializer fixes.
 let stated_type :=
@@ -25,8 +43,7 @@ let stated_type :=
       | false -> fresh_meta e (node_start b element)
   )
 
-// Check an initializer on its own, so its effects are its own. A field keeps
-// them in two bytes, which hold a mask but no type of a failure. The earlier
+// Check an initializer on its own, so its effects are its own. The earlier
 // fields are bound, so it can read them, and a later one is unknown.
 let check_initializer :=
   | (b e : bytes) (value ty : u32) : u32 -> match value with
@@ -41,7 +58,7 @@ let check_initializer :=
       let word := body_effects e;
       let _    := restore_effects e saved_effects;
       match names_open e word with
-        | false -> effect_bits word
+        | false -> word
         | true  -> unsupported e missing_effect_set (node_start b value)
     )
 
@@ -78,7 +95,7 @@ let record_field :=
     let field := new_type e type_field element ty 0 (node_start b element);
     let _     := match field with
       | 0 -> 0
-      | _ -> store_half e (field + 1) word;
+      | _ -> keep_effects e field word (node_start b element);
     field
   )
 
@@ -460,12 +477,12 @@ let check_record :=
 // A record built from () runs every initializer, so each field needs one.
 // Return whether it has them, and their effects together.
 let record_unit :=
-  | (b e : bytes) (field mask : u32) : (bool, u32) -> match field with
-    | 0 -> (true, mask)
+  | (b e : bytes) (field word : u32) : (bool, u32) -> match field with
+    | 0 -> (true, word)
     | _ -> match field_initializer b (field_element e field) with
       | 0 -> (false, 0)
       | _ -> (
-        let joined := mask_union mask (initializer_effects e field) 1;
+        let joined := merge_words e word (initializer_effects e field);
         record_unit b e (next_field e field) joined
       )
 

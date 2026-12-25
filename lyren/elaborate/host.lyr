@@ -8,28 +8,57 @@ let operation_type :=
   | (e : bytes) (code at : u32) : u32 -> (
     let word := prim type_u32;
     let text := prim type_string;
+    let unit := prim type_unit;
     match asked_operation code with
       | op_none     -> 0
-      | op_argument -> request_type e word (option_type e text at) effect_io at
-      | op_take_input -> (
+      | op_argument -> request_type e word (option_type e text at) host_io at
+      | op_take_input  -> (
         let next := option_type e (byte_type e at) at;
-        request_type e (prim type_unit) (number_result e next at) effect_io at
+        request_type e unit (number_result e next at) host_io at
       )
-      | op_take_file  -> (
-        let data := number_result e (byte_type e at) at;
-        request_type e text data effect_fs_read at
+      | op_take_file   -> (
+        let whole := number_result e (byte_type e at) at;
+        request_type e text whole host_fs_read at
       )
-      | op_give_bytes -> request_type e word (stream_type e (byte_type e at) at) 0 at
-      | op_give_text  -> request_type e word (stream_type e text at) 0 at
+      | op_give_bytes  -> passed_type e word (stream_type e (byte_type e at) at) at
+      | op_give_text   -> passed_type e word (stream_type e text at) at
+      | op_put_file    -> saved_type e (byte_type e at) at
+      | op_put_text    -> saved_type e text at
+      | op_run_program -> (
+        let status := number_result e word at;
+        passed_type e word (request_type e text status host_process at) at
+      )
+      | op_take_time   -> request_type e unit (pair_type e word at) host_clock at
+      | op_take_random -> (
+        let drawn := number_result e (byte_type e at) at;
+        new_type e type_arrow word drawn effect_random at
+      )
   )
 
 let request_type :=
-  | (e : bytes) (input output effects at : u32) : u32 ->
-    new_type e type_arrow input output effects at
+  | (e : bytes) (input output : u32) (asked : host_effect) (at : u32) : u32 ->
+    new_type e type_arrow input output (request_of asked) at
+
+// A function that asks for nothing until it has its last input.
+let passed_type :=
+  | (e : bytes) (input output at : u32) : u32 ->
+    new_type e type_arrow input output 0 at
 
 let stream_type :=
   | (e : bytes) (input at : u32) : u32 ->
-    request_type e input (number_result e (prim type_unit) at) effect_io at
+    request_type e input (number_result e (prim type_unit) at) host_io at
+
+// The type of an operation that takes a path and what the file shall hold.
+let saved_type :=
+  | (e : bytes) (data at : u32) : u32 -> (
+    let done := number_result e (prim type_unit) at;
+    let last := request_type e data done host_fs_write at;
+    passed_type e (prim type_string) last at
+  )
+
+let pair_type :=
+  | (e : bytes) (part at : u32) : u32 ->
+    new_type e type_product part (new_type e type_product part 0 0 at) 0 at
 
 let option_type :=
   | (e : bytes) (value at : u32) : u32 -> new_type e type_option value 0 0 at

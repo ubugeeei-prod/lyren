@@ -12,7 +12,7 @@ What the [checker](README.md) asks of effect rows, handlers and failures.
   nothing, and `state, state r` is `state`. `diverge` counts anywhere in
   it. Effects named beside a variable are not part of what the variable
   stands for, so a function with `/ log, e` never fits where pure is
-  expected. `io` and `fs.read` are two effects, and neither covers the other.
+  expected. `io`, `fs.read` and `fs.write` are three effects, and none covers another.
   A row holds any number of variables, regions and failure types, each an entry
   of its own: `/ e, f` needs both, `/ state r, state s` allows writes to the two
   regions, and `/ fail u8, fail u16` fails with either type. An alias names the

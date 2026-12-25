@@ -246,3 +246,273 @@ let entry_trusted := (
   ),
   execute := (status := pass, value := "7", native := pass),
 )
+
+// A library that lays out text cannot write a file behind the back of its caller.
+let library_writes := (
+  id := "EFF.HOST.013",
+  source := raw """
+    let put_text : string -> string -> result () u32 / fs.write
+
+    let {public} tidy : string -> string :=
+      | text -> match put_text "a.txt" text with
+        | _ -> text
+
+    let env.module := env.demo.tidy
+
+    let env.demo.tidy
+
+    let main : () -> string :=
+      | () -> tidy.tidy "a"
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 3, text := ":"),
+    message := "The call of put_text writes a file, and tidy is pure.",
+  ),
+)
+
+let library_says_so := (
+  id := "EFF.HOST.014",
+  source := raw """
+    let put_text : string -> string -> result () u32 / fs.write
+
+    let {public} save : string -> string / fs.write :=
+      | text -> match put_text "a.txt" text with
+        | _ -> text
+
+    let env.module := env.demo.tidy
+
+    let env.demo.tidy
+
+    let main : () -> string / fs.write :=
+      | () -> tidy.save "a"
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// Each effect of the host admits itself alone.
+let write_is_no_read := (
+  id := "EFF.HOST.015",
+  source := raw """
+    let put_text : string -> string -> result () u32 / fs.write
+
+    let save : string -> result () u32 / fs.read, io :=
+      | text -> put_text "a.txt" text
+
+    let main : () -> result () u32 / fs.read, io :=
+      | () -> save "a"
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 3, text := ":"),
+    message := "The call writes a file, and the row says that save reads one.",
+  ),
+)
+
+let machine_asked := (
+  id := "EFF.HOST.016",
+  source := raw """
+    let put_text : string -> string -> result () u32 / fs.write
+
+    let run_program : u32 -> string -> result u32 u32 / process
+
+    let take_time : () -> (u32, u32) / clock
+
+    let take_random : u32 -> result bytes u32 / random
+
+    let main : () -> (u32, u32) / fs.write, process, clock, random :=
+      | () -> (
+        let _ := put_text "a.txt" "a";
+        let _ := run_program 1 "/bin/sync\u{0}";
+        let _ := take_random 4;
+        take_time ()
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+let time_unsaid := (
+  id := "EFF.HOST.017",
+  source := raw """
+    let take_time : () -> (u32, u32) / clock
+
+    let seconds : () -> u32 :=
+      | () -> match take_time () with
+        | (whole, _) -> whole
+
+    let main : () -> u32 :=
+      | () -> seconds ()
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 3, text := ":"),
+    message := "The call of take_time asks the clock, and seconds is pure.",
+  ),
+)
+
+let time_as_process := (
+  id := "EFF.HOST.018",
+  source := raw """
+    let take_time : () -> (u32, u32) / process
+
+    let main : () -> (u32, u32) / process :=
+      | () -> take_time ()
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 1, text := ":"),
+    message := "The operation asks the clock and starts no program.",
+  ),
+)
+
+// A function that takes an operation has the effect of that one.
+let passed_time := (
+  id := "EFF.HOST.019",
+  source := raw """
+    let take_time : () -> (u32, u32) / clock
+
+    let twice : (() -> a / e) -> a / e :=
+      | f -> (
+        let _ := f ();
+        f ()
+      )
+
+    let main : () -> (u32, u32) / clock :=
+      | () -> twice take_time
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+let passed_time_unsaid := (
+  id := "EFF.HOST.020",
+  source := raw """
+    let take_time : () -> (u32, u32) / clock
+
+    let twice : (() -> a / e) -> a / e :=
+      | f -> (
+        let _ := f ();
+        f ()
+      )
+
+    let main : () -> (u32, u32) / process :=
+      | () -> twice take_time
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 9, text := ":"),
+    message := "The call of twice asks the clock and starts no program.",
+  ),
+)
+
+// A letter beside a named effect stands for the others alone.
+let other_effects := (
+  id := "EFF.HOST.021",
+  source := raw """
+    let work : u32 -> u32 / clock, fs.write :=
+      | n -> n + 1
+
+    let timed : (a -> b / (clock, e)) -> a -> b / (clock, e) :=
+      | f x -> f x
+
+    let main : () -> u32 / clock, fs.write :=
+      | () -> timed work 3
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "4", native := pass),
+)
+
+let other_effects_unsaid := (
+  id := "EFF.HOST.022",
+  source := raw """
+    let work : u32 -> u32 / clock, fs.write :=
+      | n -> n + 1
+
+    let timed : (a -> b / (clock, e)) -> a -> b / (clock, e) :=
+      | f x -> f x
+
+    let main : () -> u32 / clock :=
+      | () -> timed work 3
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 7, text := ":"),
+    message := "The function that timed calls also writes a file.",
+  ),
+)
+
+// The initializer of a field asks for what its call asks for.
+let field_asks := (
+  id := "EFF.HOST.023",
+  source := raw """
+    let load : u32 -> u32 / clock, process :=
+      | n -> n + 1
+
+    let size := (width : u32 := load 3,)
+
+    let main : () -> u32 / process, clock :=
+      | () -> match size () with
+        | made -> made.width
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "4", native := pass),
+)
+
+let field_asks_unsaid := (
+  id := "EFF.HOST.024",
+  source := raw """
+    let load : u32 -> u32 / clock, process :=
+      | n -> n + 1
+
+    let size := (width : u32 := load 3,)
+
+    let main : () -> u32 / clock :=
+      | () -> match size () with
+        | made -> made.width
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 6, text := ":"),
+    message := "The initializer of width starts a program too.",
+  ),
+)

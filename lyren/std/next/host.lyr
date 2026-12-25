@@ -1,7 +1,7 @@
 // env.std.host: what a program asks of the machine that runs it. The type of each
-// function names the effect: io for the arguments and the three streams, and
-// fs.read for a file. A caller has to name it too, so a function whose type has no
-// row cannot reach either.
+// function names the effect: io for the arguments and the three streams, fs.read and
+// fs.write for files, process for another program, clock and random. A caller has to
+// name it too, so a function whose type has no row can reach none of them.
 //
 // The functions with a type and no value are operations of chapter 28. They speak of
 // an error as the number that the system gives it, and the public functions turn it
@@ -37,6 +37,17 @@ let {public} read_file : string -> result bytes io_error / fs.read :=
 
 let take_file : string -> result bytes u32 / fs.read
 
+// The bytes become the file. A file of that name loses what it held.
+let {public} write_file : string -> bytes -> result () io_error / fs.write :=
+  | path data -> explained (put_file path data)
+
+let put_file : string -> bytes -> result () u32 / fs.write
+
+let {public} write_text : string -> string -> result () io_error / fs.write :=
+  | path text -> explained (put_text path text)
+
+let put_text : string -> string -> result () u32 / fs.write
+
 let {public} write_output : bytes -> result () io_error / io :=
   | data -> explained (give_bytes 1 data)
 
@@ -52,6 +63,46 @@ let give_text : u32 -> string -> result () u32 / io
 
 let {public} print_error : string -> result () io_error / io :=
   | text -> explained (give_text 2 text)
+
+// A program to start. Each of its words ends with a NUL, as the system wants them,
+// and parts counts the words, so a NUL inside one is an error and no further word.
+let {public} command := (
+  parts : u32,
+  words : string,
+)
+
+// The program in the file at a path. No list of directories is searched for it.
+let {public} program : string -> command :=
+  | path -> command (parts := 1, words := "${path}\u{0}")
+
+let {public} with_argument : string -> command -> command :=
+  | word start -> (
+    let words := "${start.words}${word}\u{0}";
+    command (parts := start.parts + 1, words := words)
+  )
+
+// Run a program to its end and give its status. It has the streams of this program
+// and an empty environment. A signal that ends it gives 128 and its number.
+let {public} run : command -> result u8 io_error / process :=
+  | start -> match run_program start.parts start.words with
+    | ok status -> ok (u8 (status & 255))
+    | err cause -> err (named cause)
+
+let run_program : u32 -> string -> result u32 u32 / process
+
+// Nanoseconds of a clock that never goes back. Its start says nothing, so only the
+// difference of two times does.
+let {public} now : () -> u64 / clock :=
+  | () -> match take_time () with
+    | (seconds, rest) -> u64 seconds * 1000000000 + u64 rest
+
+let take_time : () -> (u32, u32) / clock
+
+// Bytes that nobody can guess, for a key or the seed of a generator.
+let {public} random_bytes : u32 -> result bytes io_error / random :=
+  | count -> explained (take_random count)
+
+let take_random : u32 -> result bytes u32 / random
 
 let explained : result a u32 -> result a io_error :=
   | answer -> match answer with

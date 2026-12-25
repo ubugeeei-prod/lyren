@@ -75,8 +75,12 @@ billion instructions, after which the program says `Out of fuel` and has status
 the built texts, and the text or the bytes that the program gets are a record of it.
 What it writes is written from there without a copy, so `cat` moves each byte once.
 Nothing gives this room back: a program that reads more than 6 MiB in all ends with
-`Not completed: the text space is full`. The system reads a path from bytes of their
-own, for which 400,000 bytes are left.
+`Not completed: the text space is full`. The system reads a path and the words of a
+command from bytes of their own, for which 400,000 bytes are left.
+
+A program is started as `host_run` does it: a child process gets the streams and
+calls `host_exec`. A pipe between the two closes when that succeeds and carries the
+error if not, so an error is no status. Random bytes come from `/dev/urandom`.
 
 ## Packaged tools
 

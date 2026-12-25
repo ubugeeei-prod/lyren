@@ -134,7 +134,8 @@ start with `lyren/syntax/arena.lyr`, [tree.lyr](tree.lyr) and the first six of t
 46. [constants.lyr](constants.lyr) checks `comptime e`, and
     [indices.lyr](indices.lyr) computes the index of a type, binds
     `{n : nat}` and finds it from the arguments.
-47. [host.lyr](host.lyr) holds the types of the [operations of the host](host.md).
+47. [host_words.lyr](host_words.lyr) lists the [operations of the host](host.md), and
+    [host.lyr](host.lyr) holds their types.
 48. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
     writes the checked image.
 
@@ -342,9 +343,10 @@ function `a -> b`. `ref {r} t` and `mut {r} t` name the region of a loan, which
 the effect `state r` may name after it.
 A function may name the effects of the call that saturates it after its
 result: `a -> b / log`. The effect names are `log`, `state`, `state r`,
-`async`, `fail`, `fail e`, `diverge`, `random`, `alloc`, `unsafe`, `sync`, `io`
-and `fs.read`, and a row names several, as in `a -> b / log, fail`. The
-[operations of the host](host.md) request `io` and `fs.read`. The prelude
+`async`, `fail`, `fail e`, `diverge`, `random`, `alloc`, `unsafe`, `sync`, `io`,
+`fs.read`, `fs.write`, `process` and `clock`, and a row names several, as in
+`a -> b / log, fail`. The [operations of the host](host.md) request `random` and the
+last five. The prelude
 supplies `true`, `false`, `some`, `none`, `ok : t -> result t e`,
 `err : e -> result t e`, `cell : a -> cell a`,
 `cell.set : ref (cell a) -> a -> () / state`, `str.len`, `str.get`, `str.slice`

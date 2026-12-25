@@ -63,7 +63,7 @@ it.
   input, so `scale {a := u8} 4 x` gives `n` the 4. A type parameter is no value
   of the program, and `comptime e` may name it. A `comptime` inside braces is
   `unsupported type`.
-- An effect of `e` other than `fail`, `log`, `random`, `io` and `fs.read`, as
+- An effect of `e` other than `fail`, `log` and those of the [host](host.md), as
   the `alloc` of a recursive constructor, is `unsupported effects`: no chapter
   says which ones a build admits.
 - A `comptime` that applies to nothing, as in `g comptime x`, is
