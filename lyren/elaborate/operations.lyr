@@ -1,0 +1,113 @@
+// The operations of the host, as chapter 28 declares them: a function type with
+// its effects and no value, as in
+//
+//   let take_file : string -> result bytes u32 / fs.read
+//
+// The parse filter gives such a declaration the value that a program could write
+// if the operation were a word of the prelude, a clause that passes its inputs on:
+//
+//   | path -> take_file path
+//
+// Here take_file is a name whose fact is the code of the operation, as that of
+// log is 12, and whose span is the whole signature, which no source can spell. So
+// the checker compares the declared type with the one that the operation has, and
+// the evaluator and the generator run a call of a word. A name that the table does
+// not have keeps no value, and the checker reports it.
+
+// The code of the first operation, see asked_operation in tree.lyr.
+let operation_first := 200
+
+// The names in the order of their codes, each after the byte 48 plus its length,
+// as install_prelude writes the words. host.lyr has their types.
+let install_operations :=
+  | (b : bytes) (from : u32) : u32 -> (
+    let names := "8argument:take_input9take_file:give_bytes9give_text";
+    let end   := install_words b names from 0;
+    let _     := put (b, syntax_source_base + end, 0);
+    end + 1
+  )
+
+// Give a value to each declaration that has none and names an operation. table is
+// the offset of the names.
+let supply_operations :=
+  | (b : bytes) (declaration table : u32) : u32 -> match declaration with
+    | 0 -> 0
+    | _ -> (
+      let name      := bound_pattern b declaration;
+      let signature := declaration_type b name;
+      let start     := node_start b name;
+      let code      := match signature with
+        | 0 -> 0
+        | _ -> find_word b start (node_end b name - start) table operation_first;
+      let _ := match code with
+        | 0 -> 0
+        | _ -> supply_operation b name signature code;
+      supply_operations b (next_sibling b declaration) table
+    )
+
+// The signature of a declaration without a value, or zero.
+let declaration_type :=
+  | (b : bytes) (name : u32) : u32 -> (
+    let after := next_sibling b name;
+    match node_kind b after = tree_signature with
+      | false -> 0
+      | true  -> match next_sibling b after with
+        | 0 -> after
+        | _ -> 0
+  )
+
+let supply_operation :=
+  | (b : bytes) (name signature code : u32) : u32 -> (
+    let start    := node_start b name;
+    let end      := node_end   b signature;
+    let head     := new_node b tree_name     0 start end;
+    let call     := new_node b tree_apply    0 start end;
+    let patterns := new_node b tree_patterns 0 start end;
+    let clause   := new_node b tree_clause   0 start end;
+    let clauses  := new_node b tree_clauses  0 start end;
+    match clauses with
+      | 0 -> 0
+      | _ -> (
+        let _ := put (b, head + 3, code);
+        let _ := store_word b (call      + 12) head;
+        let _ := store_word b (clause    + 12) patterns;
+        let _ := store_word b (patterns  + 16) call;
+        let _ := store_word b (clauses   + 12) clause;
+        let _ := store_word b (signature + 16) clauses;
+        pass_inputs b (first_child b signature) (patterns + 12) (head + 16) end
+      )
+  )
+
+// An input for each arrow of the type ty, and the argument that passes it on. The
+// links that lead to them are pattern and argument. Each input is a name whose span
+// ends with the signature, so no two spell the same, but () for the unit type.
+let pass_inputs :=
+  | (b : bytes) (ty pattern argument end : u32) : u32 -> (
+    let arrow  := written_arrow b ty;
+    let domain := first_child b arrow;
+    match arrow with
+      | 0 -> 0
+      | _ -> (
+        let input  := new_input b domain end;
+        let passed := new_input b domain end;
+        match passed with
+          | 0 -> 0
+          | _ -> (
+            let _    := store_word b pattern  input;
+            let _    := store_word b argument passed;
+            let next := next_sibling b domain;
+            pass_inputs b next (input + 16) (passed + 16) end
+          )
+      )
+  )
+
+let new_input :=
+  | (b : bytes) (domain end : u32) : u32 -> (
+    let start := node_start b domain;
+    let empty := match node_kind b domain with
+      | 8 -> first_child b domain = 0
+      | _ -> false;
+    match empty with
+      | true  -> new_node b tree_group (node_detail b domain) start (node_end b domain)
+      | false -> new_node b tree_name 0 start end
+  )

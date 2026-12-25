@@ -112,6 +112,11 @@ what a call requests, and the nearest handler or the host answers the call.
 Any other type needs a value behind it: `let f : u32 -> u32` is an incomplete
 declaration, and so is `let x : u32 / io`, since a value requests nothing.
 
+The host knows its operations by their names. A unit that declares one of them
+must give it the type and the row that it has. So no declaration hides what a
+call does: reading a file has `fs.read`, and a type that says `log` instead is
+an effect error at the declaration.
+
 ## Handler values
 
 A handler is an ordinary value. Constructing, binding or passing one does

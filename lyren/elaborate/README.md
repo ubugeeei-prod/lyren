@@ -19,8 +19,9 @@ parser sources `arena.lyr`, `tokens.lyr`, `lexer.lyr`, `names.lyr`,
 [link.lyr](link.lyr), which link the [modules](modules.md) of a unit,
 [columns.lyr](columns.lyr) and [arms.lyr](arms.lyr), which make
 [clauses by pattern](declarations.md) one clause,
-[stages.lyr](stages.lyr), which marks `comptime`, and
-[parse.lyr](parse.lyr).
+[stages.lyr](stages.lyr), which marks `comptime`,
+[operations.lyr](operations.lyr), which lets an [operation](host.md) call the host,
+and [parse.lyr](parse.lyr).
 The checker comes in two units, since one does not fit the wide
 compiler's limits with room for more rules. The first checks scopes,
 types, effects and ownership and writes a *checked image*. The second,
@@ -120,7 +121,8 @@ files. The second starts with the first six of them.
     outlives its [arena](regions.md). The last one also checks `.await`.
 46. [constants.lyr](constants.lyr) checks `comptime e`, and
     [indices.lyr](indices.lyr) computes the index of a type.
-47. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
+47. [host.lyr](host.lyr) holds the types of the [operations of the host](host.md).
+48. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
     writes the checked image.
 
 The settling filter goes on after masks.lyr with these files.
@@ -298,8 +300,8 @@ the effect `state r` may name after it.
 A function may name the effects of the call that saturates it after its
 result: `a -> b / log`. The effect names are `log`, `state`, `state r`,
 `async`, `fail`, `fail e`, `diverge`, `random`, `alloc`, `unsafe`, `sync`, `io`
-and `fs.read`, and a row names several, as in `a -> b / log, fail`. No operation
-requests `io` or `fs.read` [yet](../std/surface.md#open-questions). The prelude
+and `fs.read`, and a row names several, as in `a -> b / log, fail`. The
+[operations of the host](host.md) request `io` and `fs.read`. The prelude
 supplies `true`, `false`, `some`, `none`, `ok : t -> result t e`,
 `err : e -> result t e`, `cell : a -> cell a`,
 `cell.set : ref (cell a) -> a -> () / state`, `str.len`, `str.get`, `str.slice`
