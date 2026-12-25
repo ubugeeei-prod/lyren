@@ -1,7 +1,6 @@
 // Futures of chapters 28 and 29. future e retains e, and .await runs it in a
-// frame of its own. join and race make one future of a product of futures. No
-// child waits for an event here, so each child that runs completes in its turn,
-// as in a scope that polls its children in input order.
+// frame of its own. join and race make one future of a product of futures. Their
+// children run one after another, so none of them may give its turn, see run_turns.
 
 // A scope holds its product of futures, or unit, the prelude word that made it
 // and the height of the product.
@@ -16,13 +15,13 @@ let scope_value :=
     | false -> new_value v value_scope children word (value_height v children) at
 
 let await_value :=
-  | (b v : bytes) (atom at : u32) : u32 ->
-    run_future b v (evaluate b v atom take_consume) at
+  | (b v : bytes) (atom open at : u32) : u32 ->
+    run_future b v (evaluate b v atom take_consume) open at
 
 // A scope may hold another one, so it takes a level of its own.
 let run_future :=
-  | (b v : bytes) (future at : u32) : u32 -> match value_kind v future with
-    | 12 -> run_retained b v future at
+  | (b v : bytes) (future open at : u32) : u32 -> match value_kind v future with
+    | 12 -> run_retained b v future open at
     | 33 when run_enter v at -> run_leave v (run_scope b v future at)
     | 33 -> 0
     | 37 -> await_task b v future at
@@ -32,21 +31,51 @@ let run_future :=
 // took. An owner that the future kept and its run did not use, as after a
 // skipped &&, drops as the run ends.
 let run_retained :=
-  | (b v : bytes) (future at : u32) : u32 -> (
+  | (b v : bytes) (future open at : u32) : u32 -> (
     let running  := load_word v 40 - 1;
     let base     := run_binding_count v;
     let captures := value_second v future;
     let _        := put (v, future + 1, 1);
-    let result   := enter_frame b v running base captures (value_first v future) 0;
-    let _        := drop_value v future at;
-    result
+    let result   := enter_frame b v running base captures (value_first v future) 0 open;
+    end_future v future result at
   )
+
+let end_future :=
+  | (v : bytes) (future result at : u32) : u32 -> match paused v result with
+    | true  -> pause_step v step_future future result at
+    | false -> (
+      let _ := drop_value v future at;
+      result
+    )
 
 // The first child of a race that reports wins with its value or its failure,
 // and here that is the first one. The others never start.
 let run_scope :=
   | (b v : bytes) (scope at : u32) : u32 -> (
     let children := value_first v scope;
+    let turns    := load_word v run_turns;
+    let joins    := match value_second v scope with
+      | 75 -> only_tasks v children
+      | _  -> false;
+    let _ := match joins with
+      | true  -> 0
+      | false -> store_word v run_turns turns_kept;
+    let result := run_children b v scope children at;
+    let _      := store_word v run_turns turns;
+    result
+  )
+
+// The tasks of a join have their turns with the others of their scope.
+let only_tasks :=
+  | (v : bytes) (component : u32) : bool -> match true with
+    | _ when component = 0 -> true
+    | _ when opposite (value_kind v component = value_product) -> false
+    | _ when value_kind v (value_first v component) = value_task ->
+      only_tasks v (value_second v component)
+    | _                    -> false
+
+let run_children :=
+  | (b v : bytes) (scope children at : u32) : u32 ->
     match value_second v scope with
       | _ when value_kind v children = value_unit -> children
       | 75 -> (
@@ -57,11 +86,10 @@ let run_scope :=
         results
       )
       | _  -> (
-        let result := run_future b v (value_first v children) at;
+        let result := run_future b v (value_first v children) 0 at;
         let _      := release_children v (value_second v children) at;
         result
       )
-  )
 
 // The results wait from base on as hidden owners. The first failure ends the
 // scope before a later child starts, and drops the results that it has.
@@ -73,7 +101,7 @@ let join_children :=
       made
     )
     | _ -> (
-      let result := run_future b v (value_first v component) at;
+      let result := run_future b v (value_first v component) 0 at;
       let later  := value_second v component;
       let _      := bind_field v 0 result at;
       match run_halted v with
@@ -178,4 +206,5 @@ let awaits_loan :=
       | true  -> true
       | false -> awaits_loan b v (value_second v held) value
     | 33 -> awaits_loan b v (value_first v held) value
+    | 52 -> pause_keeps b v held value
     | _  -> false

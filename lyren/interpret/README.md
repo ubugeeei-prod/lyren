@@ -89,7 +89,8 @@ join these files in this order.
 29. [futures.lyr](futures.lyr) makes clause values and futures with their
     captures, awaits futures and runs the children of `join` and `race`.
 30. [tasks.lyr](tasks.lyr) runs `with scope (e)` and the tasks that `fork`
-    gives it.
+    gives it. [pauses.lyr](pauses.lyr) leaves a task that gives its
+    [turn](ownership.md#turns-of-tasks) and goes on with it later.
 31. [atomics.lyr](atomics.lyr) runs the operations on atomic cells.
 32. [vectors.lyr](vectors.lyr) runs [growable vectors](storage.md#vectors).
 33. [stages.lyr](stages.lyr) evaluates the `comptime` expressions before

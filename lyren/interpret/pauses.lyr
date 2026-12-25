@@ -1,0 +1,258 @@
+// The pause of a task. A task that gives its turn leaves its evaluation: each level
+// from there up to its future returns a value that says how the level goes on. That value, a pause, is a chain of steps from the
+// outermost level to the innermost. When the task has its turn again, resume_pause
+// makes the levels once more from the outermost on and gives the innermost its value.
+//
+// A level can do so only where all levels around it can. The node of the next one is
+// then open: run_open_node holds it just before it is evaluated, as run_last does with
+// the node in last position. The body of a future is open, and of an open node the
+// expression in its parentheses, the elements of its sequence, the initializers of its
+// locals, the body of the arm that its match selects, the body of the clause that its
+// call runs and the future that it awaits. Nothing else is.
+//
+// A step holds what its level is about, its bindings, see keep_rows, and the next step
+// or zero. The byte after its kind tells the level.
+let value_pause := 52
+
+// A binding that a pause keeps, with its name, its value and the next one. The bytes
+// after its kind are those of its state.
+let value_row := 53
+
+// Three words that a step has no room for.
+let value_rest := 54
+
+// give_turn itself, which has no step inside.
+let step_turn     := 0
+
+// A sequence holds a rest: the element, whether it is in last position, and the sequence.
+let step_sequence := 1
+
+let step_local    := 2
+
+let step_arm      := 3
+
+// A frame holds two rests: its declaration, its captures and the second one, with the
+// body, the type written for its result and those that it met.
+let step_frame  := 4
+
+let step_future := 5
+
+// What run_open_node holds between the start of an open call and its clause.
+let in_open := 1
+
+// What a level gets for the value of its part before the part is evaluated. No record
+// has this address, and zero is what a halted part gives or a call that waits for its
+// frame, see leave_to_frame.
+let not_given := 1
+
+let paused :=
+  | (v : bytes) (value : u32) : bool -> value_kind v value = value_pause
+
+// The node again when it is open, or zero.
+let open_node :=
+  | (v : bytes) (node : u32) : u32 -> match load_word v run_open_node = node with
+    | true  -> node
+    | false -> 0
+
+let hand_open :=
+  | (v : bytes) (open part : u32) : u32 -> match open with
+    | 0 -> 0
+    | _ -> store_word v run_open_node part
+
+// Whether the call that starts is open. Its arguments are not.
+let starts_open :=
+  | (v : bytes) : u32 -> (
+    let open := open_node v in_open;
+    let _    := hand_open v open 0;
+    open
+  )
+
+let pause_step :=
+  | (v : bytes) (step about inner at : u32) : u32 ->
+    new_value v (value_pause + step * 256) about 0 inner at
+
+let pause_element :=
+  | (v : bytes) (element last inner at : u32) : u32 -> (
+    let rest := new_value v value_rest element last 0 at;
+    pause_step v step_sequence rest inner at
+  )
+
+let keep_sequence :=
+  | (v : bytes) (sequence result : u32) : u32 -> (
+    let _ := match paused v result with
+      | true  -> store_word v (value_first v result + 12) sequence
+      | false -> 0;
+    result
+  )
+
+let pause_frame :=
+  | (v : bytes) (base body written types inner at : u32) : u32 -> (
+    let second := new_value v value_rest body written types at;
+    let first  := new_value v value_rest (load_word v 40) (load_word v 64) second at;
+    let step   := pause_step v step_frame first inner at;
+    end_scope v base step at
+  )
+
+// The bindings from base on end with their scope, unless the scope pauses. Its step
+// then keeps them.
+let end_scope :=
+  | (v : bytes) (base result at : u32) : u32 -> match true with
+    | _ when opposite (paused v result) -> (
+      let _ := release v base at;
+      result
+    )
+    | _ when holds_arena v base -> (
+      let _ := lacking v lacking_call at;
+      release v base at
+    )
+    | _ -> (
+      let rows := keep_rows v (run_binding_count v) base 0 at;
+      let _    := store_word v 16 base;
+      let _    := match run_halted v with
+        | true  -> 0
+        | false -> store_word v (result + 8) rows;
+      result
+    )
+
+// An arena ends with its binding, and a pause has no place for one yet.
+let holds_arena :=
+  | (v : bytes) (index : u32) : bool -> match true with
+    | _ when index = run_binding_count v -> false
+    | _ when 0 < held_arenas v index     -> true
+    | _                                  -> holds_arena v (index + 1)
+
+// The bindings below index down to base, the oldest first.
+let keep_rows :=
+  | (v : bytes) (index base later at : u32) : u32 -> match index = base with
+    | true  -> later
+    | false -> (
+      let row   := run_binding_row (index - 1);
+      let state := get (v, row + 8) + get (v, row + 9) * 256;
+      let kept  := new_value v (value_row + state * 256) (load_word v row)
+        (load_word v (row + 4)) later at;
+      keep_rows v (index - 1) base kept at
+    )
+
+// Bind them again, wherever the bindings of the run end now.
+let restore_rows :=
+  | (v : bytes) (row at : u32) : u32 -> match row with
+    | 0 -> 0
+    | _ -> (
+      let state := get (v, row + 1);
+      let index := bind_value v (value_first v row) (value_second v row) state at;
+      let _     := put (v, run_binding_row index + 9, get (v, row + 2));
+      restore_rows v (value_third v row) at
+    )
+
+let step_of :=
+  | (v : bytes) (pause : u32) : u32 -> get (v, pause + 1)
+
+// Go on with a paused evaluation, which gives its value or another pause. A step takes
+// a level as the evaluation of its node did.
+let resume_pause :=
+  | (b v : bytes) (pause at : u32) : u32 -> match run_enter v at with
+    | false -> 0
+    | true  -> run_leave v (
+      match step_of v pause with
+        | 1 -> resume_sequence b v pause at
+        | 2 -> (
+          let given := resume_pause b v (value_third v pause) at;
+          evaluate_local b v (value_first v pause) given
+        )
+        | 3 -> resume_arm    b v pause at
+        | 4 -> resume_frame  b v pause at
+        | 5 -> (
+          let result := resume_pause b v (value_third v pause) at;
+          end_future v (value_first v pause) result at
+        )
+        | _ -> shared_value shared_unit
+    )
+
+let resume_sequence :=
+  | (b v : bytes) (pause at : u32) : u32 -> (
+    let rest     := value_first v pause;
+    let sequence := value_third v rest;
+    let trailing := node_detail b sequence;
+    let base     := run_binding_count v;
+    let _        := restore_rows v (value_second v pause) at;
+    let given    := resume_pause b v (value_third v pause) at;
+    let result   := evaluate_sequence b v (value_first v rest) trailing
+      (value_second v rest) in_open given;
+    end_scope v base (keep_sequence v sequence result) (node_start b sequence)
+  )
+
+// The first binding is the hidden one of the subject.
+let resume_arm :=
+  | (b v : bytes) (pause at : u32) : u32 -> (
+    let clause := value_first v pause;
+    let base   := run_binding_count v;
+    let _      := restore_rows v (value_second v pause) at;
+    let given  := resume_pause b v (value_third v pause) at;
+    let result := end_arm v clause (base + 1) given (node_start b clause);
+    end_scope v base result at
+  )
+
+let resume_frame :=
+  | (b v : bytes) (pause at : u32) : u32 -> (
+    let first   := value_first v pause;
+    let second  := value_third v first;
+    let body    := value_first  v second;
+    let written := value_second v second;
+    let base    := run_binding_count v;
+    let (floor, running, outer) :=
+      swap_frame v base (value_first v first) (value_second v first);
+    let _     := restore_rows v (value_second v pause) at;
+    let given := resume_pause b v (value_third v pause) at;
+    let (result, types) :=
+      run_body b v base body written (value_third v second) in_open given;
+    let _ := swap_frame v floor running outer;
+    end_frame b v written types result
+  )
+
+// A task that never goes on gives up what its levels hold, the innermost first, as a
+// failure at its pause would.
+let drop_pause :=
+  | (v : bytes) (pause at : u32) : u32 -> (
+    let about := value_first v pause;
+    let inner := value_third v pause;
+    let base  := run_binding_count v;
+    match step_of v pause with
+      | 0 -> 0
+      | 5 -> (
+        let _ := drop_value v inner at;
+        drop_value v about at
+      )
+      | 4 -> (
+        let (floor, running, outer) :=
+          swap_frame v base (value_first v about) (value_second v about);
+        let _ := drop_scope v pause base at;
+        let _ := swap_frame v floor running outer;
+        0
+      )
+      | _ -> drop_scope v pause base at
+  )
+
+let drop_scope :=
+  | (v : bytes) (pause base at : u32) : u32 -> (
+    let _ := restore_rows v (value_second v pause) at;
+    let _ := drop_value v (value_third v pause) at;
+    release v base at
+  )
+
+// Whether a paused task still keeps value, see awaits_loan.
+let pause_keeps :=
+  | (b v : bytes) (pause value : u32) : bool -> match true with
+    | _ when pause = 0 -> false
+    | _ when rows_keep b v (value_second v pause) value  -> true
+    | _ when pause_keeps b v (value_third v pause) value -> true
+    | _ when step_of v pause = step_future ->
+      keeps_loan b v (value_first v pause) value
+    | _                                                  -> false
+
+let rows_keep :=
+  | (b v : bytes) (row value : u32) : bool -> match true with
+    | _ when row = 0 -> false
+    | _ when value_second v row = value                 -> true
+    | _ when keeps_loan  b v (value_second v row) value -> true
+    | _ when awaits_loan b v (value_second v row) value -> true
+    | _ -> rows_keep b v (value_third v row) value
