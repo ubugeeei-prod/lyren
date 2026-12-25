@@ -6,7 +6,7 @@ that is damaged after the checker accepted it. These are the cases of
 
 [The kernel probe](../../../lyren/compiler/dependent/tests/mutations.lyr)
 takes a single raw byte. Compile the core followed by the probe's cases and the
-probe. The module `cases` has five variants:
+probe. The module `cases` has six variants:
 [cases.kernel.lyr](../../../lyren/compiler/dependent/tests/cases.kernel.lyr)
 imports `pairs.lyr` and has the bytes below 122,
 [cases.sums.lyr](../../../lyren/compiler/dependent/tests/cases.sums.lyr)
@@ -14,9 +14,11 @@ imports `sums.lyr`, `groups.lyr` and `functions.lyr` for the others,
 [cases.records.lyr](../../../lyren/compiler/dependent/tests/cases.records.lyr)
 has the evidence that no source leads to,
 [cases.paths.lyr](../../../lyren/compiler/dependent/tests/cases.paths.lyr) that of
-paths and
+paths,
 [cases.numbers.lyr](../../../lyren/compiler/dependent/tests/cases.numbers.lyr) that of
-numbers. First the source must elaborate and pass
+numbers and
+[cases.orders.lyr](../../../lyren/compiler/dependent/tests/cases.orders.lyr) that of
+proofs of orders. First the source must elaborate and pass
 [the rechecker](../../../lyren/compiler/dependent/kernel.lyr). Then the probe
 can change the resulting graph before checking it again. Each rejection hides all
 occurrences and every run must restore the original arena cursor.
@@ -341,7 +343,7 @@ The path of case 7 is x at both ends and p in between. Only transport will use s
 claim, so the kernel accepts none yet. A kernel that put each line in `type 0` would
 refuse case 19. Every other rejected case gives K without the check that it is for.
 
-The last filter holds the
+A filter of its own holds the
 [evidence of numbers](../../../lyren/compiler/dependent/tests/cases.numbers.lyr), for the
 [rules of chapter 12](../../../lyren/.x/spec/12-kernel.md#numbers). The first program
 proves `2 * m + n + 3 = n + 3 + 2 * m` with refl. In cases 3 to 8 and 10 both ends of the
@@ -383,6 +385,34 @@ and the second part of a sum or a product (5 and 8, 4 and 7), the numeral that c
 type (17), the number, both methods, the link and the motive of an induction (23 to 27).
 Case 9 gives K if a number without a limb reads as zero. No case shows the check of the
 order inside of its proof: the kernel compares it with a type that it has checked.
+
+The last filter holds the
+[proofs of orders](../../../lyren/compiler/dependent/tests/cases.orders.lyr), for the
+[rules of chapter 12](../../../lyren/.x/spec/12-kernel.md#proofs-of-orders). The first
+program proves `i * w + j < h * w` by `w * p + q` from `p : i < h` and `q : j < w`.
+
+| Byte | Evidence | Exit and stdout |
+| --- | --- | --- |
+| 0 | The proof as it is | 0, K |
+| 1 | Turn the order around in the claim and in its proof | 1, E38@4 and LF |
+| 2–3 | Let refl prove the claim, or `w * p` alone | 1, E38@4 and LF |
+| 4 | Let the number w prove `0 ≤ w` | 1, E38@4 and LF |
+| 5 | Let `w + q` prove `j + 1 ≤ w + w` | 1, E38@4 and LF |
+| 6 | Let the product of the numbers w and w prove `0 ≤ w * w` | 1, E38@4 and LF |
+| 7 | Let p prove `i + 2 ≤ h` inside of the proof | 1, E38@4 and LF |
+| 8 | Put `p * q` in place of `w * p` | 1, E38@4 and LF |
+| 9 | Refute `n + 1 ≤ 0` for a value of any type | 0, K |
+| 10 | Let the motive be about `n + 1 ≤ n`, which is false too | 1, E38@4 and LF |
+| 11 | Refute `n ≤ 0` | 1, E38@4 and LF |
+| 12 | Let the claim `p 1 refl` hold the proof `1 * refl` | 0, K |
+| 13 | Let it hold a proof of `0 ≤ 2` | 1, E38@4 and LF |
+| 64–127 | Case 0 with room for 0, 8, 16 and up to 504 records | A limit (E39), then the answer of case 0 |
+| 128–191 | Case 1 in the same steps | A limit (E39), then the answer of case 1 |
+
+The orders of cases 4 to 6 are true, and refl proves two of them. But a number is no
+proof. Without that check these cases give K, cases 2, 3, 7 and 8 without the comparison
+of the counts, case 10 without the check of the motive and case 11 without the search
+for the contradiction. Case 12 fails if conversion compares proofs and not their orders.
 
 The kernel checks both arms before comparing their signatures. It opens
 the right prefix under the left binder identities, including named levels.

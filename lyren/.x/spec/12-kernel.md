@@ -355,8 +355,42 @@ let law :=
     elim (| (n : nat) -> 2 * sum n = n * (n + 1)) refl step n
 ```
 
-Nothing uses the proof of an order yet, not even the proof of another one. That needs a
-rule for [certificates](13-solver.md#search), which gives a new order from others.
+### Proofs of orders
+
+`refl` proves an order by counting. All others follow from orders that are known, and
+the operations of numbers build their proofs:
+
+```lyren
+let cell :=
+  | (i j w h : nat) (p : i < h) (q : j < w) : i * w + j < h * w -> w * p + q
+
+let squares :=
+  | (a b : nat) (h : a ≤ b) : 2 * a * b ≤ a * a + b * b -> h * h
+```
+
+- **Sum.** For `h : a ≤ b` and `k : c ≤ d`, `h + k` proves `a + c ≤ b + d`.
+- **Product.** `h * k` proves `a * d + b * c ≤ a * c + b * d`, which says that b - a times
+  d - c is not negative. A number n next to a proof stands for a proof of `0 ≤ n`, so
+  `n * h` proves `n * a ≤ n * b`. The product of two numbers is always a number, and a
+  proof and a number have no sum.
+- **Counting.** A proof of `p ≤ q` also proves `x ≤ y` if `y + p` has all products of
+  `x + q` at least as often. This step has no sign. It happens where the type of a proof
+  is known, as for an argument or the body of a clause with a result type.
+- **Refutation.** Let x have all products of `y + 1` at least as often. Then no number
+  satisfies `x ≤ y`, and for a motive `p : x ≤ y -> type v` the function `elim p` is
+  `| (h : x ≤ y) : p h -> elim p h`. It has no method. So an arm that cannot run needs
+  no value. The contradiction has to show for all numbers: `n < n` has a refutation, and
+  `n ≤ 0` has none, since it holds for 0.
+- **Conversion.** Two proofs of one order are equal by conversion. Nothing can tell them
+  apart, since an order has no elimination but its refutation. So `(i, h)` and `(i, k)`
+  are one element of `(i : nat, i < n)`, whatever h and k are.
+- **Usage.** An order has no value when the program runs, and no code comes from its
+  proof. So a proof can use erased inputs, and nothing counts how often an input that
+  proves an order is used.
+
+These rules prove all that [certificates](13-solver.md#search) of sums and products can.
+A proof by contradiction starts from a split, `x ≤ y` or `y < x`. That is a program by
+induction over both numbers and no rule.
 
 ## Opaque definitions
 

@@ -30,7 +30,7 @@ let main :=
     let b    := alloc 964096;
     let t    := alloc 1024;
     let part := read 0;
-    let _    := ensure (part < 24);
+    let _    := ensure (part < 28);
     let _    := store32 b 20 65620;
     let keys := (node b 1 0 0 0 0, node b 1 0 0 0 0, node b 1 0 0 0 0);
     let _    := store32 t 0 (part * 7919 + 1);
@@ -40,7 +40,8 @@ let main :=
         let _ := check_alone b keys;
         check_room b (arithmetic.numeral b 10) 12
       )
-      | _  -> check_draws b t keys 30;
+      | _ when part < 22 -> check_draws  b t keys 30
+      | _                -> check_orders b t keys 12;
     write 75
   )
 
@@ -396,4 +397,91 @@ let loose :=
           | _ when kind = sum -> node b 68 0 one (arithmetic.numeral b 1) other
           | _                 -> node b 69 0 one other 0
       )
+  )
+
+// The rules for proofs of orders, on orders between drawn numbers. Where the orders that
+// a rule starts from hold at a point, so must the one that it gives.
+let check_orders :=
+  | (b t : bytes) (keys : (u32, u32, u32)) (left : u32) : u32 -> match left with
+    | 0 -> 0
+    | _ -> (
+      let base  := load32 b 20;
+      let _     := store32 t 4 8;
+      let x     := drawn t 2 |> built b t keys;
+      let y     := drawn t 2 |> built b t keys;
+      let one   := order b x y;
+      let other := order b (drawn t 2 |> built b t keys) (drawn t 2 |> built b t keys);
+      let _     := check_steps b keys one other;
+      let _     := check_steps b keys one (order b (arithmetic.plus b x (small b t)) y);
+      let _     := check_steps b keys one (order b x (arithmetic.plus b y (small b t)));
+      let _     := check_steps b keys one (order b y x);
+      let _     := check_found b one other;
+      let _     := refuse (arena.failed b);
+      let _     := store32 b 20 base;
+      check_orders b t keys (left - 1)
+    )
+
+let order :=
+  | (b : bytes) (x y : u32) : u32 -> node b 70 0 x y 0
+
+let small :=
+  | (b t : bytes) : u32 -> draw t 3 |> arithmetic.numeral b
+
+let check_steps :=
+  | (b : bytes) (keys : (u32, u32, u32)) (one other : u32) : u32 -> (
+    let joint   := arithmetic.joint   b one other;
+    let area    := arithmetic.area    b one other;
+    let follows := arithmetic.follows b one other;
+    let refuted := arithmetic.refuted b other;
+    check_points b keys (one, other, joint, area) follows refuted 0
+  )
+
+let check_points :=
+  | (b : bytes) (keys : (u32, u32, u32)) (orders : (u32, u32, u32, u32))
+    (follows refuted : bool) (n : u32) : u32 -> match n with
+    | 64 -> 0
+    | _  -> (
+      let (one, other, joint, area) := orders;
+      let point := (n % 4, n / 4 % 4, n / 16);
+      let given := holds_at b keys point one;
+      let goal  := holds_at b keys point other;
+      let _     := match follows with
+        | true  -> implied given goal
+        | false -> 0;
+      let _ := match refuted with
+        | true  -> refuse goal
+        | false -> 0;
+      let _ := match given with
+        | true  -> implied goal (holds_at b keys point joint)
+        | false -> 0;
+      let _ := match given with
+        | true  -> implied goal (holds_at b keys point area)
+        | false -> 0;
+      check_points b keys orders follows refuted (n + 1)
+    )
+
+let implied :=
+  | (given goal : bool) : u32 -> match given with
+    | true  -> ensure goal
+    | false -> 0
+
+// No value of a drawn number exceeds 81, so none of these exceeds the prime.
+let holds_at :=
+  | (b : bytes) (keys point : (u32, u32, u32)) (claim : u32) : bool -> (
+    let high := measured b keys point 65521 (second b claim);
+    measured b keys point 65521 (first b claim) < high + 1
+  )
+
+// More on the right side follows, also if both sides have the same more. An order whose
+// left side has all of the right one and one more is refuted.
+let check_found :=
+  | (b : bytes) (one other : u32) : u32 -> (
+    let x    := first b one;
+    let y    := second b one;
+    let z    := first b other;
+    let more := arithmetic.plus b z (second b other);
+    let next := order b (arithmetic.plus b x z) (arithmetic.plus b y more);
+    let _    := ensure (arithmetic.follows b one next);
+    let over := arithmetic.plus b (arithmetic.plus b y z) (arithmetic.numeral b 1);
+    ensure (arithmetic.refuted b (order b over y))
   )

@@ -39,7 +39,10 @@ let verify_part :=
       let _ := replay_records dir 0;
       let _ := replay_paths   dir 0;
       let _ := replay_numbers dir 0;
-      let _ := replay_drawn   dir 0;
+      let _ := replay_orders  dir 0;
+      let _ := replay_room dir 64  0 "K";
+      let _ := replay_room dir 128 0 "E38@4\n";
+      let _ := replay_drawn dir 0;
       replay_kernel dir 0
     )
     | 2 -> verify_arguments dir
@@ -66,6 +69,7 @@ let prepare_filters :=
     let _      := build_mutations dir buffer core "records" "cases.records";
     let _      := build_mutations dir buffer core "paths"   "cases.paths";
     let _      := build_mutations dir buffer core "numbers" "cases.numbers";
+    let _      := build_mutations dir buffer core "orders"  "cases.orders";
     let drawn  := dependent_file "tests/arithmetic.lyr";
     let _      := build_filter dir buffer "drawn" core "" drawn;
     let pass   := dependent_file "specialize.lyr";
@@ -177,6 +181,55 @@ let replay_numbers :=
       replay_numbers dir (id + 1)
     )
 
+// Changes to the proofs of orders.
+let replay_orders :=
+  | (dir : bytes) (id : u32) : u32 -> match id with
+    | 14 -> 0
+    | _  -> (
+      let (status, answer) := match id with
+        | 0  -> (0, "K")
+        | 9  -> (0, "K")
+        | 12 -> (0, "K")
+        | _  -> (1, "E38@4\n");
+      let input := alloc 1;
+      let _     := put (input, 0, id);
+      let _     := observe dir (append_bytes dir "evidence-orders") input status answer;
+      replay_orders dir (id + 1)
+    )
+
+// The proof of case 0 from 64 on and that of case 1 from 128 on. Each step leaves room
+// for 8 more records. The answer is a limit until there is enough room, and then that
+// of the case for good. So a comparison that runs out of room decides nothing.
+let replay_room :=
+  | (dir : bytes) (id since : u32) (answer : bytes) : u32 -> (
+    let filter := append_bytes dir "evidence-orders";
+    let output := append_bytes dir "stdout";
+    let input  := alloc 1;
+    let _      := put (input, 0, id);
+    let enough := match limited dir filter input with
+      | true  -> require (since = 0) "a proof with more room has a limit again"
+      | false -> (
+        let _ := expect filter output answer;
+        id
+      );
+    match id % 64 with
+      | 63 -> require (0 < enough) "a proof never has enough room"
+      | _  -> replay_room dir (id + 1) enough answer
+  )
+
+// Whether the filter ends with the error of a limit.
+let limited :=
+  | (dir filter input : bytes) : bool -> (
+    let data   := append_bytes dir "stdin";
+    let output := append_bytes dir "stdout";
+    let _      := save data input;
+    let pid    := spawn (arg (filter, no_args)) data output "/dev/null" false;
+    let _      := wait_process pid;
+    let text   := alloc 8;
+    let _      := checked (read_file output text) output;
+    equal_prefix text "E39@" 4
+  )
+
 // Each part draws other numbers. The filter refuses the number after the last part, so
 // one that this suite does not know is noticed.
 let replay_drawn :=
@@ -185,7 +238,7 @@ let replay_drawn :=
     let input  := alloc 1;
     let _      := put (input, 0, part);
     match part with
-      | 24 -> observe dir filter input 1 ""
+      | 28 -> observe dir filter input 1 ""
       | _  -> (
         let _ := observe dir filter input 0 "K";
         replay_drawn dir (part + 1)
@@ -407,7 +460,7 @@ let verify_tree :=
 
 let verify_erased :=
   | (dir : bytes) (i : u32) : u32 -> match i with
-    | 8 -> 0
+    | 9 -> 0
     | _ -> (
       let _ := emit_fixture dir (erased_fixture i) "input_s0.lyr";
       verify_erased dir (i + 1)
@@ -426,8 +479,8 @@ let emit_fixture :=
 let specialize_fixture :=
   | (leaf : bytes) : bytes -> append_bytes "tests/dependent/specialize/" leaf
 
-// Levels, types, proofs and function arguments leave nothing behind here,
-// so each program returns its input.
+// Levels, types, proofs, also those of orders, and function arguments leave nothing
+// behind here, so each program returns its input.
 let erased_fixture : u32 -> bytes :=
   | 0 -> "paths.lyr"
   | 1 -> "induction.lyr"
@@ -436,6 +489,7 @@ let erased_fixture : u32 -> bytes :=
   | 4 -> "pairs.lyr"
   | 5 -> "sums.lyr"
   | 6 -> "opaque.lyr"
+  | 7 -> "orders.lyr"
   | _ -> "polymorphic.lyr"
 
 // The shared fan is first reached one call deep, which puts the arguments

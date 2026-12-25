@@ -4,7 +4,8 @@
 // order and the grouping of their parts are one number. A numeral (2) keeps the type
 // nat. A product (69) has a first factor and the rest. A sum (68) has a product, the
 // numeral that counts it and the rest of the sum. Any other term is a factor that is
-// not known yet. A sum lists each product once, and its numeral comes last.
+// not known yet. A sum lists each product once, and its numeral comes last. Proofs of
+// orders have tags of their own, so no number reads as a proof.
 //
 // Each function here is true of the numbers that the records stand for, also if a sum
 // is not in normal form. So a damaged record can hide that two numbers are equal, but
@@ -47,15 +48,108 @@ let {super} derive_order :=
     universe b (level b 0 0)
   )
 
-// A proof of an order (72) holds that order. refl proves x <= y if y has all that x
-// has.
+// A proof of an order (72) states it and holds a proof of another order from which it
+// follows by counting. refl holds none (0), which stands for 0 <= 0.
 let {super} derive_bound :=
   | (b : bytes) (scope term : u32) : u32 -> (
     let order := first b term;
+    let given := second b term;
     let _     := kernel.derive b scope order;
+    let from  := match given with
+      | 0 -> above_zero b (numeral b 0)
+      | _ -> derive_proof b scope given;
     match tag_of b order with
-      | 70 when at_most b (first b order) (second b order) -> order
-      | _                                                  -> invalid_evidence b
+      | 70 when follows b from order -> order
+      | _                            -> invalid_evidence b
+  )
+
+// The order that a term proves. A number proves none.
+let derive_proof :=
+  | (b : bytes) (scope term : u32) : u32 -> (
+    let order := kernel.derive b scope term;
+    match tag_of b order with
+      | 70 -> order
+      | _  -> invalid_evidence b
+  )
+
+// The sum of two proofs (73).
+let {super} derive_joint :=
+  | (b : bytes) (scope term : u32) : u32 -> (
+    let left  := derive_proof b scope (first  b term);
+    let right := derive_proof b scope (second b term);
+    joint b left right
+  )
+
+// The product of two proofs (74). A number can stand for one of them, not for both.
+let {super} derive_scaled :=
+  | (b : bytes) (scope term : u32) : u32 -> (
+    let x     := first b term;
+    let y     := second b term;
+    let left  := kernel.derive b scope x;
+    let right := kernel.derive b scope y;
+    match tag_of b left with
+      | 34 -> area b (above_zero b x) (derive_proof b scope y)
+      | 70 when tag_of b right = 34 -> area b left (above_zero b y)
+      | _ -> area b (derive_proof b scope x) (derive_proof b scope y)
+  )
+
+// A number is not negative.
+let {super} above_zero :=
+  | (b : bytes) (n : u32) : u32 -> node b 70 0 (numeral b 0) n 0
+
+// x <= y and z <= w give x + z <= y + w.
+let {super} joint :=
+  | (b : bytes) (left right : u32) : u32 -> (
+    let low := plus b (first b left) (first b right);
+    node b 70 0 low (plus b (second b left) (second b right)) 0
+  )
+
+// x <= y and z <= w give x * w + y * z <= x * z + y * w, since y - x times w - z is not
+// negative.
+let {super} area :=
+  | (b : bytes) (left right : u32) : u32 -> (
+    let x    := first b left;
+    let y    := second b left;
+    let z    := first b right;
+    let w    := second b right;
+    let low  := plus b (times b x w) (times b y z);
+    let high := plus b (times b x z) (times b y w);
+    node b 70 0 low high 0
+  )
+
+// x <= y follows from p <= q if y + p has all that x + q has.
+let {super} follows :=
+  | (b : bytes) (given order : u32) : bool -> (
+    let low := plus b (first b order) (second b given);
+    at_most b low (plus b (second b order) (first b given))
+  )
+
+// The refutation of an order (75) proves whatever the motive says about its proof.
+let {super} derive_refuted :=
+  | (b : bytes) (scope term : u32) : u32 -> (
+    let motive := first b term;
+    let proof  := second b term;
+    let order  := derive_proof b scope proof;
+    let _      := verify_motive b scope motive order;
+    match refuted b order with
+      | true  -> apply b motive proof
+      | false -> invalid_evidence b
+  )
+
+// x <= y is false for all values of the factors if x has all that y + 1 has.
+let {super} refuted :=
+  | (b : bytes) (order : u32) : bool ->
+    at_most b (plus b (second b order) (numeral b 1)) (first b order)
+
+// A motive must map each value of its domain to one universe, whose level is all that
+// its own type supplies here.
+let verify_motive :=
+  | (b : bytes) (scope motive domain : u32) : u32 -> (
+    let family := kernel.derive b scope motive;
+    let rank   := kernel.sort_rank b (third b family);
+    match convertible b family (motive_type b domain rank) with
+      | true  -> 0
+      | false -> invalid_evidence b
   )
 
 // Whether each product of x counts at least as often in y, in a place there that no
@@ -164,28 +258,27 @@ let without_factor :=
     arena.leave b result
   )
 
-// Induction (71). The motive must map every number to one universe, whose level is
-// all that its own type supplies here. The methods are a link (53) to p 0 and to a
-// function that takes n and p n to p (n + 1). Then the term inhabits p at its number.
+// Induction (71). The methods are a link (53) to p 0 and to a function that takes n and
+// p n to p (n + 1). Then the term inhabits p at its number.
 let {super} derive_recursion :=
   | (b : bytes) (scope term : u32) : u32 -> (
     let motive  := first b term;
     let methods := second b term;
-    let family  := kernel.derive b scope motive;
-    let rank    := kernel.sort_rank b (third b family);
+    let _       := verify_motive b scope motive (nat b);
     match tag_of b methods with
-      | 53 when convertible b family (motive_type b rank) -> (
+      | 53 -> (
         let start := apply b motive (numeral b 0);
         let _     := verify_value b scope (first b methods) start;
         let _     := verify_value b scope (second b methods) (step_type b motive);
         let _     := verify_number b scope (third b term);
         apply b motive (third b term)
       )
-      | _                                                 -> invalid_evidence b
+      | _  -> invalid_evidence b
   )
 
 let {super} motive_type :=
-  | (b : bytes) (rank : u32) : u32 -> node b 11 0 (fresh b) (nat b) (universe b rank)
+  | (b : bytes) (domain rank : u32) : u32 ->
+    node b 11 0 (fresh b) domain (universe b rank)
 
 let {super} step_type :=
   | (b : bytes) (motive : u32) : u32 -> (
