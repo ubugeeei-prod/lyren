@@ -29,7 +29,7 @@ let answered : tcp.stream -> result () io_error / async, net, diverge :=
 | `port_of listener` | The number of the port |
 | `accept listener body` | Waits for the next caller and gives `body` the `stream` to it |
 | `connect host port body` | Calls a port and gives `body` the `stream` |
-| `read stream most` | The next bytes: at least one, and at most `most` or 65,536. No bytes mean that the other end sends no more |
+| `read stream most` | The next bytes: at least one, and at most `most` or 65,536. No bytes mean that the other end sends no more. If `most` is 0, there are none at once |
 | `write stream data` | Sends all bytes, and waits while the other end has no room |
 
 `listen`, `accept` and `connect` give what `body` gives, or the error that kept it from
