@@ -258,8 +258,7 @@ wall milliseconds. Changes are cumulative and runner load can vary.
 The compiler rows run `lyr build //bootstrap:compiler`. A miss moves
 only the target key aside after warmup. Filesystem caches remain warm.
 The hit still included startup, manifest parsing, planning and validation.
-See the separate [Mac phase measurements](latency.md) for the cost of
-running the packed CLI in the interpreter.
+[latency.md](latency.md) has the times of the present commands on a Mac.
 
 Each [synthetic graph](scale.md) run includes compilation
 of the probe, setup, scans and reference checks. On the largest graph,
