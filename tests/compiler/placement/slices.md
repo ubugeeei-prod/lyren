@@ -26,6 +26,11 @@ evaluator say of them.
 | table_many | 30,000 reads of a table of 300 elements. | `value (1258474700, 55166, 58743, 25792)` |
 | table_passes | A table of records, each a name, a number and a function. | `value (("twice", 10, 2), ("grow", 31, 7))` |
 | table_tuples | A table of tuples, which hold a text and a tuple, in front of another table. | `value ((2, "sub", (5, 4294967296)), (0, "none", (0, 0)), 99)` |
+| packed_kinds | Arrays, [tables](../../../lyren/generate/arrays.md#elements-of-less-than-a-word), `stack.array` and slices of elements of one or two bytes, with writes through a loan and a part read as `bytes`. | `value (-1, -128, 65535, 258, -1, 32767, -32768, false, 255, -3, 200, 205, 160)` |
+| packed_letters | Slices of truth values and of `i16` for a letter, and `slice.get` of octets. | `value (4, false, true, 2, -7, 254)` |
+| packed_given | `main` gives an array of `i8`. | `value [-1, 127, -128, 0, 7]` |
+| packed_vectors | Vectors of `u8`, `i16` and `bool` that grow, are written, popped and viewed as `bytes`, some through a function for any element. | `value (16, 7, 99, -300, 32767, some -1, false, true)` |
+| packed_view | A push after the last use of a view as `bytes`. MEM.ALLOC.186 refuses one before it. | `value (1, 1, 2)` |
 | slice_guessed | A slice of `[4, 5]`, which a binding names, for a `slice u8 2`. | unsupported expression at `xs` |
 | slice_generic | A slice for a type parameter. | unsupported instance at `xs` |
 | slice_option | A slice in an option. | unsupported instance at `xs` |

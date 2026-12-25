@@ -73,10 +73,10 @@ let fill_array :=
       | false -> (
         let entry := unwind_count g - words + 1;
         let _     := note_effect g;
-        let block := new_block g words at;
+        let block := new_block g element words at;
         let _     := match words with
           | 0 -> 0
-          | _ -> put_words g b block entry 0 words;
+          | _ -> put_words g b element block entry 0 words;
         let _ := pop_unwind g words;
         (array_type g element count at, block)
       )
@@ -103,15 +103,14 @@ let lower_elements :=
       lower_elements g b (next_sibling b node) element early operand (count + words)
     )
 
-// A block of a number of words and, unless it has none, the start of the statement
-// that fills it. One statement stores all words, since every statement takes a word
+// A block for elements of so many words and, unless it has none, the start of the
+// statement that fills it. One statement stores all words, since every statement takes a word
 // of the frame.
 let new_block :=
-  | (g : bytes) (words at : u32) : u32 -> (
+  | (g : bytes) (element words at : u32) : u32 -> (
     let block := fresh_variable g at;
     let _     := emit_binding g block;
-    let _     := emit_text    g "block_new m ";
-    let _     := emit_decimal g words;
+    let _     := emit_block   g element words;
     let _     := emit_byte    g 59;
     match words with
       | 0 -> block
@@ -123,19 +122,19 @@ let new_block :=
   )
 
 let put_words :=
-  | (g b : bytes) (block entry index words : u32) : u32 -> match index = words with
+  | (g b : bytes) (ty block entry index words : u32) : u32 -> match index = words with
     | true  -> emit_byte g 59
     | false -> (
-      let _ := put_word g b block index (unwind_operand g entry);
-      put_words g b block (entry + 1) (index + 1) words
+      let _ := put_word g b ty block index (unwind_operand g entry);
+      put_words g b ty block (entry + 1) (index + 1) words
     )
 
 let put_word :=
-  | (g b : bytes) (block index operand : u32) : u32 -> (
+  | (g b : bytes) (element block index operand : u32) : u32 -> (
     let _ := match index with
       | 0 -> 0
       | _ -> emit_on_line g 2 "+ ";
-    let _ := emit_text     g "block_put m ";
+    let _ := emit_writing    g element;
     let _ := emit_variable g block;
     let _ := emit_byte     g 32;
     let _ := emit_decimal  g index;
@@ -345,22 +344,22 @@ let read_element :=
       | 0 -> 0
       | _ -> (
         let first := begin_words g words at;
-        let _     := read_words g b block start place words 0;
+        let _     := read_words g b ty block start place words 0;
         first
       )
   )
 
 let read_words :=
-  | (g b : bytes) (block start place width i : u32) : u32 -> match i = width with
+  | (g b : bytes) (ty block start place width i : u32) : u32 -> match i = width with
     | true  -> (
       let _ := end_list g width;
       emit_byte g 59
     )
     | false -> (
       let _ := emit_comma g width i;
-      let _ := emit_text g "block_word m ";
+      let _ := emit_reading  g ty;
       let _ := emit_place g b block start place width i;
-      read_words g b block start place width (i + 1)
+      read_words g b ty block start place width (i + 1)
     )
 
 // A block and the place of word i of an element of width words. place counts from the
@@ -391,6 +390,15 @@ let emit_sum :=
     emit_operand g b second
   )
 
+// Keep an element of less than a word where say_value finds word 1 of a value.
+let keep_packed :=
+  | (g : bytes) (element : u32) : u32 -> (
+    let _ := emit_text g "\n      let _ := keep m 0 (";
+    let _ := emit_reading g element;
+    let _ := emit_text g "array at);";
+    1
+  )
+
 // What main gives as an array prints as its literal spells it, [7, 5, 12], each
 // element as say_value of tuples.lyr says it.
 let emit_array_report :=
@@ -405,8 +413,12 @@ let emit_array_report :=
     let _ := emit_text    g "\n        | _ -> say m \", \";";
     let _ := emit_text    g "\n      let at := i * ";
     let _ := emit_decimal g words;
-    let _ := emit_text    g ";\n      let _ := say m \"";
-    let _ := say_value g b element element_word;
+    let _    := emit_byte g 59;
+    let word := match packed_bytes g element with
+      | 0 -> element_word
+      | _ -> keep_packed g element;
+    let _ := emit_text g "\n      let _ := say m \"";
+    let _ := say_value g b element word;
     let _ := emit_text g "\";\n      say_items m array (i + 1)\n    )\n";
     let _ := emit_text g "\nlet report_array :=\n  | (m : bytes) (outcome result";
     let _ := emit_text g " : u32) : u32 -> match outcome with\n    | 0 -> (";

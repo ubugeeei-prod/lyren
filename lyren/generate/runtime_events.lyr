@@ -95,7 +95,7 @@ let machine_write :=
 
 // A block holds the words of an array behind two of its own: its state, which is
 // odd while it is live and grows whenever the block changes hands, and how many
-// words it holds or, in a free block, the next free one of its size. A handle is the
+// bytes it holds or, in a free block, the next free one of its size. A handle is the
 // place of the block and its state, so a handle that outlived its array is found
 // even when the block serves again. Word 56 of the machine is where the blocks end
 // and word 60 how many are live.
@@ -117,16 +117,16 @@ let fresh_block :=
       )
   )
 
-let block_new :=
-  | (m : bytes) (count : u32) : u32 -> (
-    let power  := block_size count 0 1;
+let bytes_new :=
+  | (m : bytes) (extent : u32) : u32 -> (
+    let power  := block_size (extent / 4 + (extent % 4 + 3) / 4) 0 1;
     let head   := machine_block_base + power * 4;
     let block  := free_block m head power;
     let record := block_record block;
     let state  := (word_at m record + 1) % 524288;
     let _      := set_word m head (word_at m (record + 4));
     let _      := set_word m record state;
-    let _      := set_word m (record + 4) count;
+    let _      := set_word m (record + 4) extent;
     let _      := set_word m 60 (word_at m 60 + 1);
     block + state / 2 * block_places
   )
@@ -138,14 +138,26 @@ let block_live :=
   | (m : bytes) (handle : u32) : bool ->
     word_at m (block_record handle) = handle / block_places * 2 + 1
 
-// The place of a word of a block. A place past its end would mean that the proof of
-// an index was wrong.
-let block_place :=
-  | (m : bytes) (handle index : u32) : u32 -> match block_live m handle with
+// Where the words of a block start.
+let block_start :=
+  | (m : bytes) (handle : u32) : u32 -> match block_live m handle with
     | false -> machine_fault m "use of an array that is not live"
-    | true  -> match index < word_at m (block_record handle + 4) with
-      | true  -> block_record handle + 8 + index * 4
+    | true  -> block_record handle + 8
+
+// Where the byte at an offset lies. One past the end of the block would mean that the
+// proof of an index was wrong.
+let block_spot :=
+  | (m : bytes) (handle offset : u32) : u32 -> (
+    let start := block_start m handle;
+    match offset < word_at m (block_record handle + 4) with
+      | true  -> start + offset
       | false -> machine_fault m "index past the end of an array"
+  )
+
+let block_place :=
+  | (m : bytes) (handle index : u32) : u32 -> match index < block_places with
+    | true  -> block_spot   m handle (index * 4)
+    | false -> machine_fault m "index past the end of an array"
 
 let block_word :=
   | (m : bytes) (handle index : u32) : u32 -> word_at m (block_place m handle index)
@@ -157,18 +169,18 @@ let block_put :=
 let table_place :=
   | (handle : u32) : u32 -> machine_block_base + 8 + handle * 4
 
-// Take the room of a constant table, whose last line may write seven words behind it. A
-// table is live from the start and stays so. It is no block that main has to give back,
-// so nothing counts it.
+// Take the room of a constant table of so many bytes, whose last line may write seven
+// words behind it. A table is live from the start and stays so. It is no block that main
+// has to give back, so nothing counts it.
 let table_open :=
-  | (m : bytes) (handle count : u32) : u32 -> (
-    let end := handle + count + 2;
+  | (m : bytes) (handle extent : u32) : u32 -> (
+    let end := handle + (extent + 3) / 4 + 2;
     let _   := match machine_block_room / 4 < end + 7 with
       | true  -> machine_full m "array space"
       | false -> set_word m 56 (end - 32);
     let record := block_record handle;
     let _      := set_word m record 1;
-    set_word m (record + 4) count
+    set_word m (record + 4) extent
   )
 
 let block_drop :=
@@ -176,7 +188,8 @@ let block_drop :=
     | false -> machine_fault m "drop of an array that is not live"
     | true  -> (
       let record := block_record handle;
-      let power  := block_size (word_at m (record + 4)) 0 1;
+      let extent := word_at m (record + 4);
+      let power  := block_size (extent / 4 + (extent % 4 + 3) / 4) 0 1;
       let head   := machine_block_base + power * 4;
       let _      := set_word m record (word_at m record + 1);
       let _      := set_word m (record + 4) (word_at m head);

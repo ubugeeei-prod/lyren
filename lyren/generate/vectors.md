@@ -76,13 +76,14 @@ value (2, 2, 7, 11)
 
 A vector is a block of five words beside the [arrays](arrays.md#runtime): the block of
 its buffer or 0, its length, its capacity, its provider, and what an element owns. The
-words of the elements lie one after another in the buffer. A machine of a test has
+elements lie one after another in the buffer, [as in an
+array](arrays.md#elements-of-less-than-a-word). A machine of a test has
 64 KiB for all blocks, that of a user 8 MiB for the blocks and the built texts. Without
 room a test ends with `fault: array space full` and a program with
 `Not completed: the array space is full`. A block takes a power of two of words and its
 header, and the old and the new buffer live together for a moment. So a vector of words
 grows to 4,096 elements in a test and to 524,288 for a user, who has room for two of
-these. Three words for each element let it grow to 131,072.
+these. Three words for each element let it grow to 131,072, and one byte to 2,097,152.
 
 A test prints an event for each buffer: `r+[4]` for four slots that `r` granted,
 `r![8]` for eight that it refused and `r-[4]` for a buffer that went. The end of a
