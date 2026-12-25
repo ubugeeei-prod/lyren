@@ -1,5 +1,6 @@
-// Every way to search has to find the same. The expressions and the texts here
-// are drawn, and the machine of machine.lyr says what is right.
+// Every way to search has to find the same. The expressions and the texts here are
+// drawn, and the engine of tries.lyr says what is right. It has no code for a search in
+// common with the one that is tested here.
 let env.memory := 15
 
 let env.package.encoding.little
@@ -14,8 +15,6 @@ let env.package.regex.engine
 
 let env.package.regex.letters
 
-let env.package.regex.machine
-
 let env.package.regex.opening
 
 let env.package.regex.search
@@ -28,66 +27,98 @@ let env.package.regex.terms
 
 let env.package.regex.tree
 
+let env.package.regex.tries
+
 let env.package.regex.walk
 
 let env.package.text.copy
 
 let env.package.text.scalar
 
-// The number of the first drawn case with another answer, or 0.
+// The number of drawn cases that take too many steps to try, and 1000 times that of the
+// first one with another answer.
 let surprise :=
-  | (die : bytes) (goal : drawn.aim) (cases at : u32) : u32 -> match at with
-    | _ when at = cases -> 0
-    | _ ->
-      let words := drawn.expression die goal
-      let text  := drawn.text die goal
-      match agrees words text with
-        | true  -> surprise die goal cases (at + 1)
-        | false -> at + 1
+  | (die : bytes) (goal : drawn.aim) (cases : u32) : u32 ->
+    let (other, undecided) := first_other die goal cases 0 0
+    1000 * other + undecided
+
+let first_other :=
+  | (die : bytes) (goal : drawn.aim) (cases at undecided : u32) : (u32, u32) ->
+    match at with
+      | _ when at = cases -> (0, undecided)
+      | _ ->
+        let words := drawn.expression die goal
+        let text  := drawn.text die goal
+        match judged words text with
+          | agrees     -> first_other die goal cases (at + 1) undecided
+          | takes_long -> first_other die goal cases (at + 1) (undecided + 1)
+          | differs    -> (at + 1, undecided)
+
+let verdict := (
+  | agrees
+  | differs
+  | takes_long
+)
 
 // The search has to say the same with a table that fits, with one that has to be
 // emptied all the time and with none at all.
-let agrees :=
-  | (words text : bytes) : bool ->
-    let old   := machine_of words
-    let every := by_machine old machine.whole    text
-    let first := by_machine old machine.anywhere text
-    finds states.usual words text first every
-      + finds states.smallest words text first every
-      + finds states.nothing words text first every = 3
+let judged :=
+  | (words text : bytes) : verdict -> match by_trying tries.anywhere words text with
+    | gives_up    -> takes_long
+    | tells first -> match by_trying tries.at_the_end words text with
+      | gives_up    -> takes_long
+      | tells every -> compared words text first every
 
-// No set that is drawn here takes more than twelve words of code.
-let machine_of :=
-  | (words : bytes) : machine.machine ->
-    let tree.pattern (tree := top, groups := groups, ..) := pattern_of words
-    let tree.tree (extent := measure, ..) := top
-    let ops   := alloc (engine.terms_in measure * 48)
-    let end   := code.emit ops top
-    let slots := 2 * groups + 2
-    machine.machine (
-      code  := ops,
-      room  := machine.room_size end end slots * 4 |> alloc,
-      words := end,
-      stops := end,
-      slots := slots,
-    )
+let compared :=
+  | (words text : bytes) (first every : [u32]) : verdict ->
+    let same := finds states.usual words text first every
+      + finds states.smallest words text first every
+      + finds states.nothing words text first every
+    match same with
+      | 3 -> agrees
+      | _ -> differs
+
+let agreed :=
+  | (words text : bytes) : u32 -> match judged words text with
+    | agrees     -> 1
+    | differs    -> 0
+    | takes_long -> 2
 
 // Where a match starts and stops, and then the same for each group. There is nothing
 // if there is no match.
-let by_machine :=
-  | (old : machine.machine) (goal : machine.aim) (text : bytes) : [u32] ->
-    match machine.search goal old text 0 with
-      | machine.missing -> []
-      | machine.found   ->
-        let machine.machine (slots := slots, ..) := old
-        machine_places old slots []
+let tried := (
+  | tells [u32]
+  | gives_up
+)
 
-let machine_places :=
-  | (old : machine.machine) (count : u32) (later : [u32]) : [u32] -> match count with
+let by_trying :=
+  | (goal : tries.aim) (words text : bytes) : tried ->
+    let this := trier words
+    let _    := tries.with_steps 200000 this
+    let tries.ending (outcome := made, ..) := tries.search goal this text 0
+    match made with
+      | tries.missing       -> tells []
+      | tries.no_steps_left -> gives_up
+      | tries.found         -> tried_places this (slots_of words) [] |> tells
+
+let trier :=
+  | (words : bytes) : tries.engine ->
+    let tree.pattern (tree := top, groups := groups, ..) := pattern_of words
+    match code.code_of top with
+      | code.written made -> tries.engine_of top groups made
+      | code.too_long     -> trier ""
+
+let slots_of :=
+  | (words : bytes) : u32 ->
+    let tree.pattern (groups := groups, ..) := pattern_of words
+    2 * groups + 2
+
+let tried_places :=
+  | (this : tries.engine) (count : u32) (later : [u32]) : [u32] -> match count with
     | 0 -> later
     | _ ->
-      let place := machine.place_of old (count - 1)
-      machine_places old (count - 1) [place, ..later]
+      let place := tries.place_of this (count - 1)
+      tried_places this (count - 1) [place, ..later]
 
 // The first answer counts. Another search would find the table in another state.
 let finds :=
@@ -208,11 +239,17 @@ let after_another :=
     let room := searched states.smallest words one
     stop_of room words text
 
+let end_of :=
+  | (words text : bytes) : u32 -> stop_of (engine_for states.usual words) words text
+
 let random := drawn.long_text (drawn.die_of 3) 3000
 
 let slow   := copy.concat [copy.repeat 20 "a", copy.repeat 20 "b", copy.repeat 20 "a"]
 
 let evil   := "(?:a|b)*a(?:a|b){20}c"
+
+// A match of it that ends in front of the last letter.
+let late := copy.concat [random, "a", copy.repeat 20 "b", "cb"]
 
 // The number of letters that an expression tells apart.
 let letters_of :=
@@ -251,14 +288,15 @@ let many :=
 env.test (
   let env.test.(expect, to_be);
 
-  | it "finds with the terms of an expression what the machine finds"
-    | expect (surprise (drawn.die_of 1) drawn.ordinary 150 0) to_be 0
+  | it "finds with the terms of an expression what trying all ways finds"
+    | expect (surprise (drawn.die_of 1) drawn.ordinary 150) to_be 0
 
+  // One of these takes more steps to try than anybody waits for.
   | it "keeps the order of the ways in loops that can be empty"
-    | expect (surprise (drawn.die_of 2) drawn.loops 100 0) to_be 0
-    | expect (agrees "(?:a*|b*?)*"     "abba" |> told) to_be 1
-    | expect (agrees "(?:a*|b*?|b*?)*" "abba" |> told) to_be 1
-    | expect (agrees "(?:(|a)|(?:|b)|(|b))*" "abba" |> told) to_be 1
+    | expect (surprise (drawn.die_of 2) drawn.loops 100) to_be 1
+    | expect (agreed "(?:a*|b*?)*"     "abba") to_be 1
+    | expect (agreed "(?:a*|b*?|b*?)*" "abba") to_be 1
+    | expect (agreed "(?:(|a)|(?:|b)|(|b))*" "abba") to_be 1
 
   | it "makes one term of equal expressions"
     | expect (equal "a|b|a"     "a|b"         |> told) to_be 1
@@ -294,30 +332,32 @@ env.test (
   | it "empties a table that is full and goes on with it"
     | expect (searched states.smallest "a+b+a+c" slow |> emptied) to_be 1
     | expect (searched states.smallest "a+b+a+c" slow |> given_up |> told) to_be 0
-    | expect (agrees "a+b+a+c?" slow |> told) to_be 1
-    | expect (agrees "ax|bbz" "ccccccccccacbbz" |> told) to_be 1
+    | expect (agreed "a+b+a+c?" slow) to_be 1
+    | expect (agreed "ax|bbz" "ccccccccccacbbz") to_be 1
     | expect (after_another "ax|bbz" "ccccccccccacb" "bz") to_be no_place
 
   | it "gives a table up that is always full"
     | expect (searched states.usual evil random |> emptied) to_be 1
     | expect (searched states.usual evil random |> given_up |> told) to_be 1
-    | expect (agrees evil (copy.slice 0 300 random) |> told) to_be 1
-    | expect (agrees "(?:a|b)*a(?:a|b){20}" (copy.slice 0 300 random) |> told) to_be 1
+    | expect (agreed evil (copy.slice 0 60 random)) to_be 1
+    | expect (end_of evil random) to_be no_place
+    | expect (end_of evil late)   to_be 3022
+    | expect (agreed "(?:a|b)*a(?:a|b){20}" (copy.slice 0 300 random)) to_be 1
 
   | it "has room for the terms of repetitions that come twice"
-    | expect (agrees "(?:abcd){2,}x" "abcdabcdabcdx" |> told) to_be 1
-    | expect (agrees "(?:(?:abcd){2,}x){2,}" "abcdabcdxabcdabcdx" |> told) to_be 1
-    | expect (agrees "(?:(?:abc|abc)x){2,}y" "abcxabcxy" |> told) to_be 1
-    | expect (agrees "(?:(?:abcd){2,}x){0}y" "xy" |> told) to_be 1
-    | expect (agrees "(?:(?:ab){0,3}c){9}" (copy.repeat 9 "abababc") |> told) to_be 1
-    | expect (agrees "(?:(?:ab)*c){9}"     (copy.repeat 9 "abababc") |> told) to_be 1
+    | expect (agreed "(?:abcd){2,}x" "abcdabcdabcdx") to_be 1
+    | expect (agreed "(?:(?:abcd){2,}x){2,}" "abcdabcdxabcdabcdx") to_be 1
+    | expect (agreed "(?:(?:abc|abc)x){2,}y" "abcxabcxy") to_be 1
+    | expect (agreed "(?:(?:abcd){2,}x){0}y" "xy") to_be 1
+    | expect (agreed "(?:(?:ab){0,3}c){9}" (copy.repeat 9 "abababc")) to_be 1
+    | expect (agreed "(?:(?:ab)*c){9}"     (copy.repeat 9 "abababc")) to_be 1
 
   | it "goes from one place of a plain word to the next"
-    | expect (agrees "\\bab[^b]" "xabc cab aba abc"    |> told) to_be 1
-    | expect (agrees "ab\\B"     "ab cab abab"         |> told) to_be 1
-    | expect (agrees "(ab)c|abd" "ababab abcabd"       |> told) to_be 1
-    | expect (agrees "\xe6b"     "a\xe6\xbc\xa2b\xe6b" |> told) to_be 1
-    | expect (agrees "\xe6\xbc\xa2b" "a\xe6\xbcb\xe6\xbc\xa2b" |> told) to_be 1
+    | expect (agreed "\\bab[^b]" "xabc cab aba abc" ) to_be 1
+    | expect (agreed "ab\\B"     "ab cab abab"      ) to_be 1
+    | expect (agreed "(ab)c|abd" "ababab abcabd"    ) to_be 1
+    | expect (agreed "\xe6b" "a\xe6\xbc\xa2b\xe6b") to_be 1
+    | expect (agreed "\xe6\xbc\xa2b" "a\xe6\xbcb\xe6\xbc\xa2b") to_be 1
 
   | it "refuses an expression whose sets take too much room"
     | expect (takes_sets 300 |> told) to_be 1

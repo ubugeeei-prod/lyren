@@ -97,11 +97,11 @@ the forms above and these:
 | `(?<=x)`, `(?<!x)` | The place behind an `x`, any other place. `x` can have any length. |
 | `\1`, `\k<name>` | What this group has found, once more. The group has to end in front of it. If the group took no part, nothing matches. |
 
-The time for a text has no bound here that a program could rely on: `(a|a)*b` takes twice
-the time for each `a` more. So a program says how many steps a search can have, and one
-that has none left answers so. That is never the answer that there is no match. No
-function of `env.std.regex` goes over to this engine by itself: who wants it writes its
-name.
+The time for a text has no bound here that a program could rely on: `(a|a)*b` takes
+twice the time for each `a` more. So a program says how many steps a search can have,
+and one that has none left answers so. That is never the answer that there is no match.
+No function of `env.std.regex` goes over to this engine by itself: who wants it writes
+its name.
 
 ```lyren
 let env.std.io.print
@@ -141,20 +141,20 @@ it was the best of times
 | `all steps expression text` | `hits [hit]`, or `too_few_steps` if the steps do not do for all of them |
 | `named name expression hit text` | What the group with this name has found |
 
-A `hit` is the one of `env.std.regex`, so `group`, `put_in` and `between` take it. On the
-forms that both engines take they find the same matches and groups.
+A `hit` is the one of `env.std.regex`, so `group`, `put_in` and `between` take it. On
+the forms that both engines take they find the same matches and groups.
 [back_spec.lyr](back_spec.lyr) compares them on drawn expressions.
 
 A step is one instruction of the expression, or one byte that a reference compares. A
 search keeps what it has to come back to, which is at most sixteen bytes for a step and
-stays far below that as a rule. Four rules say what else could differ from one library to
-the next:
+stays far below that as a rule. Four rules say what else could differ from one library
+to the next:
 
 - A look finds its body once. The search does not come back into it for another match.
 - The groups in `(?=x)` and `(?<=x)` keep what they have found. Those in `(?!x)` and
   `(?<!x)` never take part.
-- `(?<=x)` tries the nearest start first. That decides what its groups find, and Perl and
-  Node can find something else there.
+- `(?<=x)` tries the nearest start first. That decides what its groups find, and Perl
+  and Node can find something else there.
 - A way that comes to the same instruction again without a character ends. That is how
   `(a*)*` stops.
 
@@ -178,10 +178,10 @@ next.
 
 `all`, `replace` and `split` search again behind each match. A search can read far
 behind the end of its match: `.*a|b` looks for an `a` behind each `b`. If the searches
-have read four times the text in vain, one pass finds all matches that are left. It reads
-the text as one match of `(?:E|any)*`, where `E` is the expression, and each way carries
-where its match has started. So the time for all matches is that of a few searches
-through the text. The pass needs eight bytes for each character that is left.
+have read four times the text in vain, one pass finds all matches that are left. It
+reads the text as one match of `(?:E|any)*`, where `E` is the expression, and each way
+carries where its match has started. So the time for all matches is that of a few
+searches through the text. The pass needs eight bytes for each character that is left.
 
 An expression keeps the room for its searches. That is two kilobytes for `[a-z]+`, six
 for `(\d{4})-(\d\d)-(\d\d)` and seven for `(cat|dog|bird)s`. The table in it has 64 KiB
@@ -189,6 +189,75 @@ at most. Repetitions are written out, so `(\w{100}){10}` is a long expression of
 KiB. An expression is `too_large` if it needs more than 12,288 terms, 40 KB for a list
 of ways with their groups, or 256 KiB for its sets. So the search in the next text
 allocates only its answer, and two threads need an expression each.
+
+## What derivatives are bad at
+
+Derivatives of expressions are short to write down, and a first engine made of them is
+slow in many ways. This is what this engine does about each of them, and the test
+or the measurement that shows it. The tests are in [drawn_spec.lyr](drawn_spec.lyr) and
+[sweep_spec.lyr](sweep_spec.lyr).
+
+| Disadvantage | Remedy | Test or measurement |
+| --- | --- | --- |
+| The terms grow with each character. | Each term exists once and has a normal form, so equal terms are the same number. `(a?){30}a{30}` has 218 of them after 40 characters and after 400. | "makes no new terms for a longer text", "makes one term of equal expressions" |
+| `(a\|b)*a(a\|b){20}` has a million states. | States are made when a text leads to them, in a table of 64 KiB at most. A full table is emptied. If it was filled for fewer than four characters for each state, the search goes on with a walk over the terms for each character. | "empties a table that is full and goes on with it", "gives a table up that is always full" |
+| There are 1,114,112 characters. | Characters that the expression cannot tell apart are one letter. `[a-z]+=[0-9]` has four of them. A byte that is no UTF-8 is a character of its own. | "tells only the characters apart that an expression tells apart" |
+| A derivative for each character is slow. | A step that a search has made before is one look into the table. | "keeps the states of an ordinary expression", and the times below |
+| A derivative says whether a text matches, not where. | The terms of a state keep the order in which a search from left to right tries them. What stands behind a match in this order is dropped. One pass forward finds the end and one back finds the start. | "finds with the terms of an expression what trying all ways finds" |
+| It says nothing about groups either. | A third pass over the match alone carries the places of the groups with each term, and only if the program asks for them. | The same test compares all groups. |
+| Loops whose body can be empty lose the order. | A fork of such a loop knows the loop that it belongs to. | "keeps the order of the ways in loops that can be empty" |
+| All matches of a text can take the square of its length: `.*a\|b` in a text of many `b`. | If the searches have read four times the text in vain, one pass finds the rest. | "finds all matches in the time of a few searches", "finds in one pass what one search after the other finds" |
+| `x{1000}` is a thousand times `x`. | Nothing better than copies: they are made in place, and only as many as the expression says. The limits above end this. | "has room for the terms of repetitions that come twice" |
+| `^`, `$` and `\b` depend on what stands beside a place. | A state knows the kind of its last character: none, a line feed, a letter of a word or another one. Only an expression with such an edge tells them apart. | The drawn expressions have all of them. |
+| Reading each character is slower than looking for a word. | If all matches start with a plain word, [text.find](../text/find.lyr) finds the next place of it. | "goes from one place of a plain word to the next" |
+
+These are times for texts of about 1 MB on an Apple computer, in seconds without the
+start of the program. The engine before this one went through the text with all ways at
+once, as the package of Go does without its table. "No end" is a program that ran out of
+its time, which is about .6 seconds.
+
+| Expression | Text | Before | Now |
+| --- | --- | --- | --- |
+| `zebra` | words, no match | .019 | .005 |
+| `[0-9]+-[0-9]+` | words, no match | .473 | .013 |
+| `\bq\w*e\b` | words, no match | .421 | .005 |
+| `[ぁ-ん]+漢` | Japanese, no match | .200 | .036 |
+| `(a*)*b$` | only `a` | no end | .010 |
+| `[a-z]+@x` | only letters | no end | .010 |
+| `(?:a\|b)*a(?:a\|b){4}c` | 300 KB of `a` and `b` | no end | .002 |
+| `(?:a\|b)*a(?:a\|b){6}c` | the same | no end | .360 |
+| `(?:a\|b)*a(?:a\|b){12}c` | the same | no end | .525 |
+| `(?:a\|b)*a(?:a\|b){16}c` | the same | no end | no end |
+| all of `[a-z]+` | 200 KB of words | .178 | .031 |
+| all of `(\w+) (\w+)` | the same | .348 | .121 |
+| all of `.*a\|b` | 1,000 times `b` | .433 | .002 |
+| all of `.*a\|b` | 100,000 times `b` | no end | .131 |
+
+The table has room for eight states and three for each term that waits for a character,
+as far as 64 KiB go. The rows from `{6}` on have more states than that, so each
+character costs a walk over the terms, a microsecond or more. That is linear, but slow.
+The other price is what `parse` has to prepare: `parse` and one short search take 10
+microseconds for `abc` and 43 for `(cat|dog|bird)s`, where the engine before took 6 and
+28. A program that searches many texts should read its expression once.
+
+The ideas come from these:
+
+- Janusz Brzozowski, Derivatives of Regular Expressions, 1964.
+- Valentin Antimirov, Partial Derivatives of Regular Expressions and Finite Automaton
+  Constructions, 1996.
+- Alain Frisch and Luca Cardelli, Greedy Regular Expression Matching, 2004.
+- Scott Owens, John Reppy and Aaron Turon, Regular-expression Derivatives Re-examined,
+  2009.
+- Niels Grathwohl, Fritz Henglein and Ulrik Rasmussen, Optimally Streaming Greedy
+  Regular Expression Parsing, 2014.
+- Dan Moseley and others, Derivative Based Nonbacktracking Real-World Regex Matching
+  with Backtracking Semantics, 2023.
+- Ian Erik Varatalu, Margus Veanes and Juhan-Peep Ernits,
+  [RE#](https://arxiv.org/abs/2407.20479), 2025.
+- [Let's start functional](https://github.com/ubugeeei-prod/lets-start-functional), a
+  book that builds an engine out of derivatives, one test after the other.
+
+## Files
 
 | File | Holds |
 | --- | --- |
@@ -203,4 +272,4 @@ allocates only its answer, and two threads need an expression each.
 | [search.lyr](search.lyr) | The end, the start and the groups of a match |
 | [sweep.lyr](sweep.lyr) | All matches that are left in one pass |
 | [backtrack.lyr](backtrack.lyr), [tries.lyr](tries.lyr), [code.lyr](code.lyr) | The engine for looks and references, and the instructions that it runs |
-| [machine.lyr](machine.lyr) | An older engine for the same instructions. No search uses it, and [drawn_spec.lyr](drawn_spec.lyr) compares it on expressions and texts that [drawn.lyr](drawn.lyr) draws. |
+| [drawn.lyr](drawn.lyr) | Expressions and texts for the tests. The two engines judge each other on them. |
