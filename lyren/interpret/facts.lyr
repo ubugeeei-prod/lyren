@@ -1,0 +1,128 @@
+// What a run finds out once about a node of the tree. A name of the unit, the width
+// that a type writes and the binder of a name in a body follow from the source alone,
+// so a loop that evaluates the same node again reads them here.
+//
+// Each node has two words, zero until something asks. The first holds the index of the
+// declaration that a name denotes, plus two, or 1 for none, and fact_width times the
+// scalar of a type or of an operand, plus one. The second holds the node that binds a
+// name, or fact_unbound for one that the running frame does not bind, and for a numeral
+// its value.
+let fact_width   := 2048
+
+let fact_unbound := 1
+
+let fact_row :=
+  | (node : u32) : u32 -> run_fact_base + (node - syntax_node_base) / 5 * 2
+
+// A lookup compares the name with each declaration of its bucket, a step
+// each, and gives the declaration plus one, or zero.
+let lookup_declaration :=
+  | (b v : bytes) (name : u32) : u32 -> (
+    let row   := fact_row name;
+    let fact  := load_word v row;
+    let known := fact % fact_width;
+    match known with
+      | 0 -> (
+        let denoted := denoted_name b name;
+        let found   := scan_bucket b v denoted (load_word v (run_bucket_row b denoted));
+        let _       := store_word v row (fact + found + 1);
+        found
+      )
+      | _ -> known - 1
+  )
+
+let scan_bucket :=
+  | (b v : bytes) (name link : u32) : u32 -> match link with
+    | 0 -> 0
+    | _ -> (
+      let _ := take_steps v 1;
+      match same_global b name (run_declaration_name v (link - 1)) with
+        | true  -> link
+        | false -> scan_bucket b v name (run_declaration_next v (link - 1))
+    )
+
+// The width of an integer type, or of a transparent alias of one, which
+// type_class follows as the checker does: the prelude word of its scalar,
+// whose bits word_bits gives, or zero.
+let scalar_width :=
+  | (b v : bytes) (written : u32) : u32 -> (
+    let known := match written with
+      | 0 -> 1
+      | _ -> known_width v written;
+    match known with
+      | 0 -> (
+        let (class, word) := type_class b v written 0;
+        let scalar := match true with
+          | _ when class = value_u32   -> word
+          | _ when class = value_float -> word
+          | _                          -> 0;
+        keep_width v written scalar
+      )
+      | _ -> known - 1
+  )
+
+// The width of the left operand of an addition, see left_width.
+let addition_width :=
+  | (b v : bytes) (left : u32) : u32 -> (
+    let known := known_width v left;
+    match known with
+      | 0 -> keep_width v left (left_width b v left)
+      | _ -> known - 1
+  )
+
+// The scalar that something found for a node, plus one, or zero before.
+let known_width :=
+  | (v : bytes) (node : u32) : u32 -> load_word v (fact_row node) / fact_width
+
+let keep_width :=
+  | (v : bytes) (node width : u32) : u32 -> (
+    let row := fact_row node;
+    let _ := store_word v row (load_word v row % fact_width + (width + 1) * fact_width);
+    width
+  )
+
+// The binding of a name that the running frame evaluates, plus one, or zero. One node
+// binds the name whenever this use of it runs, unless both sides of a | in a pattern
+// bind it, so a search compares nodes first, and spellings only when that fails.
+let local_use :=
+  | (b v : bytes) (name : u32) : u32 -> (
+    let row   := fact_row name + 4;
+    let known := load_word v row;
+    let count := run_binding_count v;
+    let found := match known with
+      | 0 -> 0
+      | _ -> bound_by v known count;
+    match true with
+      | _ when known = fact_unbound -> 0
+      | _ when 0 < found            -> found
+      | _ -> (
+        let index := lookup_binding b v name count;
+        let binds := match index with
+          | 0 -> fact_unbound
+          | _ -> run_binding_name v (index - 1);
+        let _ := store_word v row binds;
+        index
+      )
+  )
+
+// The newest binding of the running frame below i whose name is this node, plus one, or
+// zero. Every eighth place that the search passes takes a step, as in lookup_binding.
+let bound_by :=
+  | (v : bytes) (binder i : u32) : u32 -> match i = load_word v 20 with
+    | true  -> 0
+    | false -> (
+      let _ := match i % 8 with
+        | 0 -> take_steps v 1
+        | _ -> 0;
+      match run_binding_name v (i - 1) = binder with
+        | true  -> i
+        | false -> bound_by v binder (i - 1)
+    )
+
+// The number that a numeral names, once its scalar is known or a pattern has read it.
+// Every use shares the record, which no later use changes.
+let known_number :=
+  | (v : bytes) (node : u32) : u32 -> load_word v (fact_row node + 4)
+
+let keep_number :=
+  | (v : bytes) (node value : u32) : u32 -> store_word v (fact_row node + 4) value

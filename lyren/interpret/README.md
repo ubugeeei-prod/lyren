@@ -29,73 +29,76 @@ join these files in this order.
    with the values of their holes, and wraps integers.
 2. [evaluate.lyr](evaluate.lyr) evaluates names, calls and groups in frames
    of bindings.
-3. [frames.lyr](frames.lyr) runs a body in the frame of its call, and a
+3. [facts.lyr](facts.lyr) keeps what a run finds out once about a node: the
+   declaration that a name denotes, the binder of a local, the scalar of a type
+   and the value of a numeral.
+4. [frames.lyr](frames.lyr) runs a body in the frame of its call, and a
    [call in last position](calls.md#calls-in-last-position) in the same frame.
-4. [guards.lyr](guards.lyr) runs matches and their guards, selects the
+5. [guards.lyr](guards.lyr) runs matches and their guards, selects the
    clause that an argument takes, through the guards of its group, and
    reads the width that a written type names. An input that is a name alone
    and a clause without a result have the types that the parse filter took
    from the signature.
-5. [numerals.lyr](numerals.lyr) tests a numeral pattern against a number and
+6. [numerals.lyr](numerals.lyr) tests a numeral pattern against a number and
    reads the integer scalar that a name spells.
-6. [floats.lyr](floats.lyr) gives a numeral the scalar that a written type
+7. [floats.lyr](floats.lyr) gives a numeral the scalar that a written type
    names and keeps the literals.
-7. [literals.lyr](literals.lyr) reads the exact value of a numeral and rounds a
+8. [literals.lyr](literals.lyr) reads the exact value of a numeral and rounds a
    number to a floating format, see [floats](floats.md). The
    [generator](../generate/lowering.md) joins this file, too.
-8. [reals.lyr](reals.lyr) runs the operators on floating numbers, and
+9. [reals.lyr](reals.lyr) runs the operators on floating numbers, and
    `ieee.equal` and `bits.equal`, and gives the bits of a number.
-9. [records.lyr](records.lyr) constructs nominal values, through their
-   constructor clauses or, for a record, field by field, reads fields,
-   writes cells and drops values.
-10. [handlers.lyr](handlers.lyr) finds the handler of a scope `with h (e)` and
+10. [records.lyr](records.lyr) constructs nominal values, through their
+    constructor clauses or, for a record, field by field, reads fields,
+    writes cells and drops values.
+11. [handlers.lyr](handlers.lyr) finds the handler of a scope `with h (e)` and
     runs `with attempt (e)`.
-11. [storage.lyr](storage.lyr) makes boxes and arenas and runs the scope
+12. [storage.lyr](storage.lyr) makes boxes and arenas and runs the scope
     `with (alloc p) (e)`.
-12. [pointers.lyr](pointers.lyr) runs the members of `ptr` and asks each access
+13. [pointers.lyr](pointers.lyr) runs the members of `ptr` and asks each access
     of a place that has a pointer or a loan whether it is valid.
-13. [operators.lyr](operators.lyr) runs the operators on integers and truth
+14. [operators.lyr](operators.lyr) runs the operators on integers and truth
     values.
-14. [overflow.lyr](overflow.lyr) runs `checked.add`, `overflowing.add` and
+15. [overflow.lyr](overflow.lyr) runs `checked.add`, `overflowing.add` and
     `saturating.add`, and the same forms of `sub` and `mul`.
-15. [bits.lyr](bits.lyr) runs the bit operations and the shifts.
-16. [division.lyr](division.lyr) runs `div`, `mod`, `quot` and `rem`.
-17. [wide.lyr](wide.lyr) runs numbers of more than 64 bits.
-18. [quadruple.lyr](quadruple.lyr) rounds to `float 128` and runs its
+16. [bits.lyr](bits.lyr) runs the bit operations and the shifts.
+17. [division.lyr](division.lyr) runs `div`, `mod`, `quot` and `rem`.
+18. [wide.lyr](wide.lyr) runs numbers of more than 64 bits.
+19. [quadruple.lyr](quadruple.lyr) rounds to `float 128` and runs its
     operators, with whole numbers of any size.
-19. [lanes.lyr](lanes.lyr) runs [vectors and masks](operators.md#lanes).
-20. [arrays.lyr](arrays.lyr) makes arrays and reads their elements.
-21. [slices.lyr](slices.lyr) makes the slices `xs[a..b]` and runs `slice.get`.
-22. [locals.lyr](locals.lyr) runs sequences, binds their locals and drops
+20. [lanes.lyr](lanes.lyr) runs [vectors and masks](operators.md#lanes).
+21. [arrays.lyr](arrays.lyr) makes arrays and reads their elements.
+22. [slices.lyr](slices.lyr) makes the slices `xs[a..b]` and runs `slice.get`.
+23. [locals.lyr](locals.lyr) runs sequences, binds their locals and drops
     them when they end. An application runs there too, since the input
     of a pipeline waits for it as a hidden local. `drop x` is one, and
     `linear x`, which is `x`.
-23. [sums.lyr](sums.lyr) constructs values of declared sums and gives a
+24. [sums.lyr](sums.lyr) constructs values of declared sums and gives a
     payload the widths that its declaration writes.
-24. [results.lyr](results.lyr) makes the values `ok v` and `err x` and reads
+25. [results.lyr](results.lyr) makes the values `ok v` and `err x` and reads
     the types that `result t e` writes.
-25. [products.lyr](products.lyr) makes products, names the inputs of a clause,
+26. [products.lyr](products.lyr) makes products, names the inputs of a clause,
     binds the parts of products and records in patterns and takes them out of
     what a match or a call consumes.
-26. [letters.lyr](letters.lyr) finds the loans that a type letter stands for.
-27. [futures.lyr](futures.lyr) makes clause values and futures with their
+27. [letters.lyr](letters.lyr) finds the loans that a type letter stands for.
+28. [futures.lyr](futures.lyr) makes clause values and futures with their
     captures, awaits futures and runs the children of `join` and `race`.
-28. [tasks.lyr](tasks.lyr) runs `with scope (e)` and the tasks that `fork`
+29. [tasks.lyr](tasks.lyr) runs `with scope (e)` and the tasks that `fork`
     gives it.
-29. [atomics.lyr](atomics.lyr) runs the operations on atomic cells.
-30. [vectors.lyr](vectors.lyr) runs [growable vectors](storage.md#vectors).
-31. [stages.lyr](stages.lyr) evaluates the `comptime` expressions before
+30. [atomics.lyr](atomics.lyr) runs the operations on atomic cells.
+31. [vectors.lyr](vectors.lyr) runs [growable vectors](storage.md#vectors).
+32. [stages.lyr](stages.lyr) evaluates the `comptime` expressions before
     `main` and writes their values into a tree, see
     [values at build time](stages.md).
-32. [extents.lyr](../compiler/layout/extents.lyr) and
+33. [extents.lyr](../compiler/layout/extents.lyr) and
     [layouts.lyr](../elaborate/layouts.lyr) compute the layout of a written
     type, and [queries.lyr](queries.lyr) answers `mem.size_of`,
     `mem.align_of` and `mem.offset_of` with them.
-33. [text.lyr](../syntax/text.lyr) and [fragments.lyr](../syntax/fragments.lyr)
+34. [text.lyr](../syntax/text.lyr) and [fragments.lyr](../syntax/fragments.lyr)
     decode a literal, and [texts.lyr](texts.lyr) runs `str.len`, `str.get`,
     `str.slice` and `string.view` on the [bytes](texts.md#how-a-program-reads-a-text).
-34. [run.lyr](run.lyr) calls `main` and checks that nothing leaked.
-35. [main.lyr](main.lyr) is the run filter.
+35. [run.lyr](run.lyr) calls `main` and checks that nothing leaked.
+36. [main.lyr](main.lyr) is the run filter.
 
 For the observer, join [text.lyr](../syntax/text.lyr) and
 [fragments.lyr](../syntax/fragments.lyr) of lyren/syntax, which decode a
@@ -447,13 +450,13 @@ first one decides the exit status.
 | events | 4,096 |
 | resources | 2,048 |
 | values | 4,096 records of 16 bytes |
-| steps | 40,000, within the native fuel of B0 code, counting one per declaration of its name's bucket or capture a name lookup compares, one per eight places of the stack it passes, one per source byte a capture check scans, one per node the lending walk visits, one per argument or input of a function type that the search for a [type letter](#ownership-at-run-time) reads and one per step of a [layout query](../elaborate/layouts.md#layout-queries) |
+| steps | 40,000, within the native fuel of B0 code, counting one per declaration of its name's bucket that the first lookup of a name compares, one per capture that a lookup compares, one per eight places of the stack it passes, one per source byte a capture check scans, one per node the lending walk visits, one per argument or input of a function type that the search for a [type letter](#ownership-at-run-time) reads and one per step of a [layout query](../elaborate/layouts.md#layout-queries) |
 | depth | 31, less what the value of the most levels reserves, nested evaluations, constructions, guards of a group's clauses and applications of leftover arguments |
 | resolutions | 256 resolved `default` calls, read before the run |
 
-The arena takes 508,016 bytes beside the syntax arena. The last 98,304 hold a
-word for each node of the tree, the type that the checker gave a numeral, and
-the observer goes without them. A value is never
+The arena takes 704,624 bytes beside the syntax arena. The last 294,912 hold
+three words for each node of the tree, the type that the checker gave a numeral
+and the two of [facts.lyr](facts.lyr), and the observer goes without them. A value is never
 freed during a run. Unit, the Booleans, none and each prelude word have
 one shared value, and a function, a constructor or a top-level value is
 made at its first use and shared by every later one, so a call or a
@@ -465,7 +468,10 @@ words takes a record more for each four of them, so 2^65535 - 1 takes 513,
 see [Wide numbers](operators.md#wide-numbers).
 
 A name lookup compares only the declarations whose names hash to the
-same bucket, as the checker's lookups do. On darwin-01 a main that calls
+same bucket, as the checker's lookups do, and only when the run meets the name
+the first time. A local is found by the node that binds it. A loop that calls a
+function in each turn takes about 600,000 B0 records a turn that way, and took
+980,000 before. On darwin-01 a main that calls
 each of 1,000 functions once runs to its value in 0.18 s of user time.
 
 Native B0 code runs on a fixed fuel of B0 records and stops without a
