@@ -124,8 +124,8 @@ at the edge.
 
 Nothing falls through to the next block. Block 0 is the entry, and no edge leads to it.
 Blocks that no path reaches are checked too, since a pass could make them reachable. The
-endings are `return`, `jump`, `switch`, `tail` and `trap`. The proposal adds `tail_ref`
-and `alloc`.
+endings are `return`, `jump`, `switch`, `tail` and `trap`. The proposal adds
+`return_as`, `tail_ref`, `alloc`, `invoke` and `invoke_ref`.
 Rejected: structured control flow only. Front ends would need extra variables for a
 graph that does not nest.
 
@@ -204,10 +204,11 @@ hidden edge.
 **Only a zero divisor stops a division, and every shift has a result.** Main.
 
 The signed minimum divided by −1 is the minimum with remainder 0. A shift takes its
-count modulo the width. Lyren defines the division in the same way and compares the
-count before a shift, so a trap would never help it. A shift can move freely, and so can
-a division with a divisor known not to be 0.
-Rejected: a wide shift that gives 0. Both processors and Wasm mask the count.
+count modulo the width. Lyren defines `quot`/`rem` in the same way (while floored
+`div`/`mod` adds a small adjustment) and compares shift counts first, so a trap would
+never help it. A shift moves freely, as does a division with a non-zero divisor.
+Rejected: a wide shift that gives 0. x86-64, aarch64, riscv64, loongarch64 and Wasm
+mask the count (other targets emit an explicit mask).
 
 ### ADR-071
 
@@ -322,10 +323,10 @@ Rejected: a state for every function. Pure functions would look as if they used 
 
 **The layout of data in memory follows one fixed rule.** Proposed.
 
-Fields keep the declared order and their natural alignment, and no backend changes this.
-A module has no aggregate types, so the producer writes the offsets. Padding has no
-defined value. In owned memory a copy reads all bytes of its range, so the producer
-fills the padding first or copies field by field.
+Fields keep declared order for `layout c` and `layout packed`, while plain Lyren
+records allow deterministic front-end ordering (`24-layout.md`), and no backend changes
+what the producer writes. Padding has no defined value. In owned memory a copy reads all
+bytes of its range, so the producer fills padding first or copies field by field.
 Rejected: a layout that each backend chooses. Separately compiled code would disagree
 about offsets.
 
@@ -564,10 +565,10 @@ code would break with each change.
 
 **Wasm is a target and not the IR.** Partly.
 
-Main compiles modules without actions to Wasm. Core32 with memory and actions comes next
-after Linux x86-64. WASI Preview 1 uses only imports that the module declares, and the
-component model comes later. Wasm has no jump to any place and does not know owned
-memory.
+Main compiles Wire v1 modules (including flat memory, actions, charges and WASI Preview
+1 via `compile_wasi`) to Wasm. F0 to F5 forms follow next. WASI Preview 1 uses only
+imports that the module declares, and the component model comes later. Wasm has no jump
+to any place and does not know owned memory.
 Rejected: a valid Wasm file as proof of a correct compilation. Its validator never sees
 the module that it came from.
 
@@ -598,9 +599,9 @@ for reading.
 
 It includes the triple, conventions, features, object format, relocation, code model,
 alignments and the settings for loading, unwinding, debugging, Wasm and boards. Its
-digest is in each artifact and each cache key. Flags in the `CABI` record announce
-extensions, and a loader refuses one that it does not know. The flags for features that
-are not needed now stay unset.
+digest is in each artifact and each cache key (reconciled with the five-field container
+descriptor in `34-artifacts.md`). Flags in the `CABI` record announce extensions, and a
+loader refuses one that it does not know. Unused extension flags stay unset.
 Rejected: only the triple and the basic properties. Two builds with different settings
 would share one cache entry.
 
@@ -608,10 +609,9 @@ would share one cache entry.
 
 **Linux x86-64 is the first condition among the targets.** Proposed.
 
-The bootstrap, the tests and the ABI of Lyren are there. Main lowers programs to arm64
-on macOS, and that path goes on beside it. The register choice and its witness are
-shared, so the second processor also tests them. Wasm Core32 follows, and no other
-target is a condition.
+The bootstrap, the tests and the ABI of Lyren are there. Main already has seven native
+targets with `x64_linux` and `aarch64_macos` at Supported status, sharing register
+choice and the witness. Wasm Core32 follows, and no other target is a condition.
 Rejected: all twelve targets at once, for the reason of ADR-075.
 
 ### ADR-078
@@ -657,6 +657,6 @@ Points about the forms of tokens are in [types](types.md) and [memory](memory.md
 | Do limits on allocations or work need a field? (ADR-034) | The old text had seven fields for each function. The new forms have none |
 | What does the IR section of a container hold? (ADR-046) | JSON or a later binary form. Nobody has decided |
 
-[graph]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/graph/README.md
-[order]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/optimizations/order.md#questions
-[passes]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/.x/spec/semantics.md#pass-obligations
+[graph]: ../../graph/README.md
+[order]: ../../optimizations/order.md#questions
+[passes]: semantics.md#pass-obligations

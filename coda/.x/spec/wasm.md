@@ -15,16 +15,19 @@ all Wire v1 actions (`load8`, `load32`, `store8`, `store32`, `read`, `write`, `c
 and charges (`spend`, `enter`, `leave`, `room`). It gives each value a local, nests the
 blocks with `block` and `loop`, and uses multiple results and tail calls.
 `//coda/graph:compile_wasi` emits WASI Preview 1 command modules (`_start`, `memory`,
-`fd_read`, `fd_write`), wired into `lyr build` for optimized `wasip1` targets. All rules
-there stay as they are. The rest of this page adds F0 (`data`, general `imports`,
-`ref`/`call_ref`), F1 (`f32`/`f64`), F2 (`slot`/`alloc`), F3 (`atomics`/`threads`), and
-F5 (`v128`).
+`fd_read`, `fd_write`), wired into `lyr build` for optimized `wasip1` targets. (On
+main, `wasi_main.lyr` currently emits `_start` before `memory` and returns `-1` on
+`fd_read` errors, and `compile_main.lyr` omits the `memory` export on collision rather
+than refusing `_start`/`__coda_trap_code` collisions; §3, §6, and §8 state the target
+alpha contract.) All other rules there stay as they are. The rest of this page adds F0
+(`data`, general `imports`, `ref`/`call_ref`), F1 (`f32`/`f64`), F2 (`slot`/`alloc`),
+F3 (`atomics`/`threads`), and F5 (`v128`).
 
 ## 2. Targets
 
-| | Core | WASI Preview 1 |
+| | Core (`wasm32`) | WASI Preview 1 (`wasip1`) |
 | --- | --- | --- |
-| Old name of the target | `wasm32-unknown-unknown` | `wasm32-wasi` |
+| Old triple | `wasm32-unknown-unknown` | `wasm32-wasi` |
 | Use | A library, or a program with its own host | A command |
 | Exports | Those of the module, and `memory` if there is one | The same, `memory` always, and `_start` |
 | Module name of imports | `env` | `wasi_snapshot_preview1` |
@@ -34,8 +37,10 @@ F5 (`v128`).
 - Both need WebAssembly 3 with 32-bit addresses. Atomics also need the threads
   proposal, which the build has to permit.
 - Memory with 64-bit addresses and the garbage collector of WebAssembly are not used.
-- The compiler adds only the imports that this table names, and each only if the
-  module has the action. Every other import comes from the import list of the module.
+- The compiler adds only the imports needed by the module (`read`/`write`, `proc_exit`
+  when WASI `main` returns `i32`, and `args_*`/`environ_*` for `["start", ...]`),
+  deduplicating any import that the module also declares explicitly. Every other import
+  comes from the import list of the module.
 
 ## 3. The output
 
@@ -44,15 +49,15 @@ Sections stand in the order of WebAssembly. One without entries is left out.
 | Section | Contents |
 | --- | --- |
 | Type | A type for each function and import, then those of `call_ref` and `tail_ref` |
-| Import | First `read` and `write`, then the import list in its order |
+| Import | Compiler-added imports (`read`/`write`, WASI `proc_exit`/`args_*`/`environ_*`), optional imported `shared` memory for multi-instance threads, then the import list in its order (deduplicated) |
 | Function | All functions in the order of the module, as in main, then helpers of the compiler and `_start` |
 | Table | One table of `funcref`, if the module has a `ref` |
-| Memory | One memory, if the module needs one. See [section 5](#5-memory) |
+| Memory | One memory, if the module defines one (omitted when importing a `shared` memory). See [section 5](#5-memory) |
 | Global | The globals of section 4 that the module needs, in that order |
 | Export | The exports of the module in their order, then `memory`, `_start` and `__coda_trap_code` |
 | Element | The functions that a `ref` names, from index 0 on, in the order of the module |
 | Code | The bodies in the same order |
-| Data | One active segment for each element of [`data`](host.md#12-data) |
+| Data | Active segments for `data` on non-shared memory; passive segments + atomic once-guarded `memory.init`/`data.drop` on `shared` memory so multi-instance threads never clobber live memory |
 
 There is no start section and no relocation. Numbers have their shortest encoding, so
 the same module and options give the same bytes.
@@ -94,14 +99,21 @@ There is one memory. Its parts stand in this order, each at a multiple of 16.
 | Stack | From the charges, as for a [native stack](machine.md) | Objects of `slot`. It grows downward |
 | Objects | Grows | What the allocator gives out |
 
-If the first three parts need more than 65,536 pages, the build fails. A module with
-flat memory alone has exactly its pages, as minimum and maximum. Then an engine traps
-where Coda does, and no test is needed.
+If the first three parts need more than 65,536 pages, the build fails (so on Wasm32,
+flat `memory` is capped at `65536 - reserved_pages` whenever Exchange, Stack, or
+Objects exist, and byte-size math always uses 64-bit unsigned arithmetic to avoid
+`65536 * 65536 == 0 mod 2^32` wrap-around). A module with flat memory alone (`1 <= n <=
+65536`) has exactly its pages as minimum and maximum; then an engine traps where Coda
+does, and no test is needed.
 
 In every other module a flat access could reach the parts behind. So the compiler
-compares first. For n pages and an access of w bytes it traps if the address is
-greater than 65,536 · n − w, without a sign. It leaves the test out for an address
-that is known to be in range.
+compares first:
+- For `n >= 1` pages and a fixed-width access of `w` bytes (including `load128`,
+  `store128`, and flat `atomic_*`/`wait`/`wake`), trap if unsigned `a > 65536 * n - w`.
+- For variable-length ranges (`copy`, `fill`, `copy_in`, `copy_out`, and `["flat", ...]`
+  imports), trap if `i64.gt_u(i64.add(i64.extend_i32_u(a), len_u64), flat_bytes_u64)`
+  (with overflow-checked `arg * s` for `flat` imports).
+It leaves the test out for an address that is known to be in range.
 
 This function loads a byte in a WASI module that has one page and reads its input.
 
@@ -121,9 +133,9 @@ to its local. `W` is the type of the access.
 | Form | Wasm |
 | --- | --- |
 | `load8` `load32` `store8` `store32` | `i32.load8_u`, `i32.load`, `i32.store8`, `i32.store` with alignment 1, behind the test of section 5 |
-| `load16` `load64` `store16` `store64` | `i32.load16_u`, `i64.load`, `i32.store16`, `i64.store`, with the same test |
-| `copy` `fill` | `memory.copy` `memory.fill`, behind a test if parts follow the flat one |
-| Import | `call`, behind a test of each `flat` range. The address is passed as it is |
+| `load16` `load64` `load128` `store16` `store64` `store128` | `i32.load16_u`, `i64.load`, `v128.load`, `i32.store16`, `i64.store`, `v128.store`, with the same test (see [vectors.md](vectors.md#5-lowering) for `v128` and `feature` lowering) |
+| `copy` `fill` | `memory.copy` `memory.fill`, behind the `i64` range test of section 5 if parts follow the flat one |
+| Import | `call`, behind the `i64` range test of each `flat` range. The address is passed as it is |
 | `read` in Core | `call` of `env.read`, type `() -> i32`: a byte, or −1 at the end |
 | `write` in Core | `call` of `env.write`, type `(i32) -> ()`, with the low byte |
 | `read` in WASI | `fd_read` for one buffer. A count of 0 is the end and gives −1, and from then on the input is not asked again |
@@ -153,9 +165,10 @@ program waits for input, calls an import or ends in any way.
 **The NaN rule.** An engine may choose the sign and the lower bits of a NaN that an
 operation makes. Coda has one NaN ([ADR-076](decisions.md#adr-076)). So the compiler
 compares the result with itself and selects the bits `0x7fc00000` or
-`0x7ff8000000000000` if they differ. It may leave this out if the result only feeds
-arithmetic, `widen`, `narrow` or a comparison. Moves, loads, stores and `bits` keep
-all bits.
+`0x7ff8000000000000` if they differ. It may leave this out only if the result feeds
+solely scalar arithmetic, `widen`, `narrow` or a comparison (it is required before
+`bits`, stores, calls, returns, and `v128` bit-observing ops). Moves, loads, stores and
+`bits` keep all bits. `fmuladd` contraction is recorded in build evidence.
 
 ### 6.3 Calls
 
@@ -164,7 +177,7 @@ all bits.
 | `call` | `call`. An import has a number like a function |
 | `ref` | `i32.const` with the index in the table |
 | `call_ref` | `call_indirect` with the type of the reference |
-| `return_as` | The number of the outcome as an `i32`, then the results. The type of the function has the number first, then of each Wasm type as many places as the outcome with the most needs. Unused places get 0 |
+| `return_as` | The number of the outcome as an `i32`, then the results. The type of the function has the number first, then of each Wasm type as many places as the outcome with the most needs. Unused scalar places get 0; unused `v128` places get `v128.const 0` |
 | `invoke`, `invoke_ref` | The call, then `br_table` on the number |
 | `tail` | `return_call`, as in main |
 | `tail_ref` | `return_call_indirect` |
@@ -204,12 +217,12 @@ Compiled code holds no table of objects and no bitmap of written bytes
 
 | Form | Wasm |
 | --- | --- |
-| `atomic_load` `atomic_store`, here and below also with `_at` | `atomic.load` `atomic.store`. The narrow forms end in `_u` |
-| `atomic_rmw` with `xchg` `add` `sub` `and` `or` `xor` | The same operation of `atomic.rmw` |
+| `atomic_load` `atomic_store`, here and below also with `_at` | `atomic.load` (narrow loads end in `_u`) and `atomic.store` (`atomic.store8`/`16`/`32`, no `_u` suffix), behind the flat bounds check of section 5 for non-`_at` forms |
+| `atomic_rmw` with `xchg` `add` `sub` `and` `or` `xor` | The same operation of `atomic.rmw` (behind flat bounds check for non-`_at`) |
 | `atomic_rmw` with `min_u` `max_u` `min_s` `max_s` | A loop: load, choose, `cmpxchg`, again if another word was there. The signed ones extend the sign of an `i8` or `i16` first |
-| `atomic_cas` | `atomic.rmw.cmpxchg`, for `i8` and `i16` with a masked to its width. Its flag is a comparison of the old word with a |
+| `atomic_cas` | `atomic.rmw.cmpxchg`; for `i8` and `i16`, mask `a` to its width for the `i32.eq` flag comparison against the zero-extended old word |
 | `fence` | `atomic.fence` |
-| `wait` `wake` | `memory.atomic.wait32` `memory.atomic.notify` |
+| `wait` `wake` | `memory.atomic.wait32` `memory.atomic.notify` (behind flat bounds check; requires `shared` memory so `wait32` does not trap) |
 | `thread` | Refused, see [open points](#12-open-points) |
 | `share` `unshare` | Nothing |
 | `volatile_load` `volatile_store` | Refused |
@@ -218,15 +231,18 @@ Every atomic access of Wasm is `seq_cst`. That is at least as strong as each ord
 Coda, so the order has no effect on the code. Wasm has no device memory, so a module
 that declares a mapping is refused.
 
-The memory is `shared` if the program has several threads. It then needs a maximum,
-and all instances use the same one.
+The memory is `shared` (with an explicit maximum) whenever the program uses `wait` or
+runs multiple instances across threads. With `shared` memory, `data` uses passive
+segments initialized once atomically (§3).
 
 ## 7. Loops with two entries
 
 Main answers `unsupported loop with two entries`. A function with such a loop gets
 another form instead, and all other functions keep theirs. A local holds the number of
-the next block. A `loop` around all blocks reads it with `br_table`. An edge sets the
-inputs, then the local, and goes back to the `loop`. Block 0 is the first.
+the next block. A `loop` around all blocks reads it with `br_table` (for large block
+counts, a binary-search / chunked `br_table` of `O(log N)` nesting avoids engine
+control-stack depth limits). An edge sets the inputs, then the local, and goes back to
+the `loop`. Block 0 is the first.
 
 ```wat
 (loop $next
@@ -251,9 +267,10 @@ inputs, then the local, and goes back to the `loop`. Block 0 is the first.
 - In a WASI program the module exports `main` without inputs. It has no result, as in a
   [native program of main][programs], or one `i32`, the status.
 - `_start` is written by the compiler. It calls `main` once.
-- `proc_exit` is used only if the import list of the module has it. Without it a status
-  other than 0 ends in `unreachable`. Status 1 for *exhausted* is that of a native
-  program.
+- When WASI `main` returns `i32`, the compiler automatically imports `proc_exit`
+  (deduplicating if also listed in `imports`) and passes `status & 255` when nonzero so
+  a clean nonzero exit status never becomes `unreachable`. Status 1 for *exhausted* is
+  that of a native program.
 - *Exhausted* is no trap in Coda, but Wasm has no third way to stop. The global makes
   the difference visible to the host.
 - A build can ask for reports. Then each trap also writes its reason, the
@@ -341,12 +358,12 @@ show which reasons were one.
 | Depth of calls | An engine limits it and does not say where. So the promise that an admitted call [has its frame](overview.md) cannot be kept on Wasm. A module would need a stack of its own in memory, or the build a stated engine |
 | Status numbers | The old design ended a trap with status 128 plus its code. Wasmtime 46 refuses every status above 125, so this is dropped |
 | Who serves `alloc`? | Old rule, kept here: an import of the module. Preview 1 has no such name, so `alloc` is refused there. An allocator inside the output over `memory.grow` would serve both |
-| Width of `ptr` | 32 bits here. `address` after an `offset` past 2^32 then differs from the sum modulo 2^64 that [instructions](instructions.md#6-owned-memory) demand. Accesses are not touched. The rule should say “modulo the width of an address” |
+| Width of `ptr` | 32 bits here; [instructions](instructions.md#6-owned-memory) defines `offset` modulo target pointer width so Wasm and native agree with their address widths |
 | A second memory | WebAssembly 3 permits it. Flat memory alone in one of them needs no comparison. But a foreign function sees only the exported one |
-| Threads | Preview 1 cannot start one. A host can start several instances over one shared memory, and then the start data must be written once only. Each instance has its own globals, so each thread needs its own stack |
+| Threads | Preview 1 cannot start one. A host can start several instances over one imported `shared` memory, with passive data segments initialized once (§3). Each instance has its own globals, so each thread needs its own stack |
 | Budget at the start | Main gives a native program 312,500,000 units for each page, at least for 16 pages. The same number here would make both end at the same place |
 | A record of versions | The old design put 42 bytes into a section `coda.abi`. Main writes none, and no reader exists |
 
-[compile]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/graph/README.md#compile-a-module
-[programs]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/targets/README.md#programs
-[l35]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/lyren/.x/spec/35-abi.md#webassembly
+[compile]: ../../graph/README.md#compile-a-module
+[programs]: ../../targets/README.md#programs
+[l35]: ../../../lyren/.x/spec/35-abi.md#webassembly

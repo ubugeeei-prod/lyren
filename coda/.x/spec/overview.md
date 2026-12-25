@@ -5,7 +5,7 @@
 
 Status: proposed. This page says what Coda is for, what Lyren needs from it and in
 which order to build that. It replaces chapters 00, 01, 26, 27 and 43. Facts about
-main are those of revision `ba91ef2f3`.
+main reflect `main` at the time of this proposal (see relative links below).
 
 ## 1. What Coda is
 
@@ -43,7 +43,7 @@ C0 compiles today.
 | Format, verifier, interpreter | Words, calls, flat memory, input and output, charges (`coda/graph`) | Floats, references, `data`, host imports, owned memory, atomics, vectors |
 | Passes | Sixteen (`fold`, `ranges`, `dead`, `share`, `pure`/`summary`, `inputs`, `line`, `charges`, `loads`, `hoist`, `given`, `inline`, `embed`, `loop`, `uncalled`, `halt`) | Passes that use tokens, loops/vectors, with [checks](verification.md) |
 | Wasm | Flat memory, all Wire v1 actions and charges (`compile`), WASI Preview 1 commands (`compile_wasi`, wired into `lyr build` `wasip1`) | [F0 `data`/imports/`ref`, floats, atomics, owned memory, vectors](wasm.md) |
-| Native | Seven targets (`x64_linux`, `aarch64_macos`, `aarch64_linux`, `riscv64_linux`, `loongarch64_linux`, `ppc64le_linux`, `s390x_linux`) across `coda/{machine,system,arch,targets}` | [F0–F5 forms, C ABI, stack charges, and further targets](machine.md) |
+| Native | Seven targets (`x64_linux`, `aarch64_macos`, `aarch64_linux`, `riscv64_linux`, `loongarch64_linux`, `ppc64le_linux`, `s390x_linux`) across `coda/{machine,system,arch,targets}`, plus `thumbv7m` instruction encoder/branches | [F0–F5 forms, C ABI, stack charges, and further targets](machine.md) |
 | Producer | Both the B0 [lifter][lift] and [`next_coda`][next_coda] lowering checked next-dialect terms (scalars, ADTs, unions, flat-memory cells/boxes/arrays/vectors/strings, `fail`/`attempt`, closed closures) | Open function references (P2), host/float/thread lowering, owned tokens (P3) |
 
 The tools are written in S0, packaged into nested `coda/*` packages, and built by `lyr`.
@@ -74,16 +74,16 @@ The first design had 30 features. Seven need forms of their own
 | Products and tuples | One value for each field. In memory a layout with fixed offsets |
 | Vectors and masks | [`v128`](vectors.md), as many as the lanes fill |
 | `refine t p` | The words of t. The predicate is tested where Lyren has no proof, and it leaves nothing behind |
-| Choice by processor | [`feature`](vectors.md#4-processor-features) and a function with `needs` (`cpu.find f : option (has f)` evidence propagates `needs` or captures a `ref` inside the `1` branch) |
-| Sums, `option`, `result` | A tag and the words of the largest alternative, or the compact code of the [layout](types.md). A match is a `switch` |
+| Choice by processor | [`feature`](vectors.md#4-processor-features) and a function with `needs` (`cpu.find f : option (has f)` evidence propagates `needs` for direct calls; see §4.1 for stored `has f`) |
+| Sums, `option`, `result` | A tag and the words of the largest alternative, or the compact code of the [layout](types.md). Direct and mutual recursive sums use immediate tags for nullary constructors and owning handles (`alloc`, `fail oom`) on recursive payload positions. A match is a `switch` |
 | `unit`, `never` | No value. A block that no path leaves by a return |
-| `fail e` and `with attempt` | A result list that starts with a tag. The caller branches on it. Several failure types are cases of one tag. If a result owns an object, each case is an [outcome](instructions.md#outcomes) |
+| `fail e` and `with attempt` | A result list that starts with a tag (or an [outcome](instructions.md#outcomes) when owning an object). The caller branches on it. Materialized multi-failure `with attempt` results use Lyren's canonical right-associated binary sum ordered by interface key |
 | Slices and strings | A pointer and a length |
 | Closures | A function reference and the captured values. A closure that is known at the call needs neither |
 | Dictionaries and type parameters | Specialized. What stays open is a record of function references |
 | Handlers | A direct call where the handler is known. Else a function reference, or a state machine if the rest of the computation is captured |
 | `async` and futures | A state machine whose storage the caller owns |
-| Threads, channels, locks, `tls` | [`thread`, `wait` and `wake`](host.md#4-threads), and library code with atomics on flat memory |
+| Threads, channels, locks | [`thread`, `wait` and `wake`](host.md#4-threads) and library code with atomics on flat memory; per-worker TLS (`with (scope n)`) uses target TLS or worker-context pointers |
 | Loans, regions, proofs, usage | Nothing at run time. Owners become [tokens](memory.md), and a loan is a grant that [comes back from a call](memory.md#6-lending-to-a-call) |
 | Destructors | Calls on every path that leaves the scope, in the order of [chapter 26][l26] |
 | Distinct types with one layout | The same words. Coda has no nominal types, so a boundary that must keep them apart needs a wrapper |
@@ -112,7 +112,7 @@ behind it can notice a mistake here, so these are rules.
 | Subject | Rule |
 | --- | --- |
 | Order | Names, types, evidence, usage, effects and lifetimes are checked first. Then evidence is erased, known dictionaries are specialized, and values, cleanup and closures are lowered |
-| Erasure | Only what cannot influence a retained branch, representation or effect. An argument that is used zero times goes only if its evaluation cannot be observed |
+| Erasure | Parameters marked `@ 0` (proofs, erased indices) are always removed from runtime call signatures and closure environments; call sites still evaluate any observable argument expression in strict source order before discarding its result |
 | Evaluation | The callee and strict arguments once, in the order of the source. The first failure wins |
 | Choice of memory | By the type and the interface, never by whether a proof was found. Otherwise a stronger analysis would change signatures and sizes. The first lowering takes flat memory for all |
 | Safe code | Reaches no trap ([chapter 30][l30]). A comparison with a failure edge stands in front, or there is evidence |
@@ -190,8 +190,10 @@ cover the operations of the released language, and all of this holds:
 5. Images have no hidden dependency, such as a C library or a loader.
 6. The bootstrap still works without Coda, from the seed to C0.
 
-Owned memory is no condition. It makes accesses cheaper and finds errors of the
-lowering. A program that needs one of the [gaps](#10-what-is-missing-for-all-of-lyren)
+Owned memory is no condition for replacing B0 on S0 and pre-alpha programs. Full Lyren
+Native Profile 1 conformance (64-bit native pointers, `option (ref a)` in one 8-byte
+word, and `foreign` with raw `ptr`) requires owned memory / nullable pointers (F2 + F4
+/ gap #7). A program that needs one of the [gaps](#10-what-is-missing-for-all-of-lyren)
 is refused.
 
 | Step | Rule |
@@ -232,14 +234,17 @@ own objects, lend them to calls and return them. These things are left.
 | 5 | A thread that gets a `state`, and two threads with a grant for the same bytes | `thread` passes a word | A thread that takes a list of grants as a call does, and gives them back at its join |
 | 6 | An owned object in a tree, a list or a sum that stays a value | A `state` is never stored | [Shapes](memory.md#9-pointers-in-memory), step F4 |
 | 7 | `option (ref a)` in one word, which [Lyren promises][l24] on native targets | `ptr` has no null, and an address in flat memory has 4 bytes | A pointer that may be absent, with an ending that asks. It comes with F4 |
-| 8 | In owned memory: an empty vector without a request, two providers of storage, a leak that Lyren permits. An alignment above 16 on arm64 | No form | One small form or rule for each |
+| 8 | In owned memory: an empty vector without a request, two providers of storage (`with (alloc r)`), bulk arena reset, a leak that Lyren permits, C-layout records passed by value in `imports`/`exports`, and stored `has f` evidence passed to open callees | No form | One small form or rule for each |
 
-Flat memory is a way around 4 to 6 and 8, except for the alignment.
+Flat memory is a way around 4 to 6 and parts of 8.
 
 `["mul_high_u",a,b]` for 64 bits is no gap in what can be written, but wide integers and
-`checked.mul` cost a dozen words without it. The other direction: Lyren never needs
-`spend` and `check`, which are main's, nor `fmuladd`, because the front end knows the
-target and can choose. Atomic access to a `ptr` has no user before protocols exist.
+`checked.mul` cost a dozen words without it. The other direction: `next_coda` on main
+currently emits `check` for Wire v1 array and flat-memory bounds guards, while the
+final panic-free Lyren lowering replaces safe checks with failure edges and emits no
+`spend`. `fmuladd` is kept only for explicit `fast` scopes where build evidence records
+the contraction decision (`15-numeric.md`). Atomic access to a `ptr` waits for F4 shapes
+and protocols.
 
 The order of work still lacks owned memory in the native lowering, and references in the
 reader and verifier.
@@ -252,13 +257,13 @@ reader and verifier.
 | May a trap report its reason? (Q4) | Yes, as a diagnostic that no program can read |
 | Shapes, certificates or flat memory for trees? | Flat memory now, shapes after an experiment |
 
-[graph]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/graph/README.md
-[lift]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/lift/README.md
-[next_coda]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/lyren/coda/README.md
-[targets]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/targets/README.md
-[spec]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/lyren/.x/spec/README.md
-[l24]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/lyren/.x/spec/24-layout.md
-[l22]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/lyren/.x/spec/22-memory.md#operations
-[l26]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/lyren/.x/spec/26-destruction.md#exit-paths
-[l30p]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/lyren/.x/spec/30-execution.md#operation-preconditions
-[l30]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/lyren/.x/spec/30-execution.md#panic-free-safe-code
+[graph]: ../../graph/README.md
+[lift]: ../../lift/README.md
+[next_coda]: ../../../lyren/coda/README.md
+[targets]: ../../targets/README.md
+[spec]: ../../../lyren/.x/spec/README.md
+[l24]: ../../../lyren/.x/spec/24-layout.md
+[l22]: ../../../lyren/.x/spec/22-memory.md#operations
+[l26]: ../../../lyren/.x/spec/26-destruction.md#exit-paths
+[l30p]: ../../../lyren/.x/spec/30-execution.md#operation-preconditions
+[l30]: ../../../lyren/.x/spec/30-execution.md#panic-free-safe-code
