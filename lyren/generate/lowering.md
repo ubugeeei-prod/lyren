@@ -262,45 +262,40 @@ value. Status 1 means it failed and already dropped what it held.
   a numeral or call a function that does or that calls itself: those are unsupported
   `expression`, as is a guard that moves an owned value, inside `attempt` too. A guarded
   arm covers nothing.
-- **Results that may overflow.** A sum of two words leaves the range just
-  when the second one is more than `4294967295 - a`, which borrows
-  nothing. `checked.add a b` is an option, whose tag and payload are
+- **Results that may overflow.** A sum of two words leaves the range just when the
+  second one is more than `4294967295 - a`, which borrows nothing. `checked.add a b` is
+  an option, whose tag and payload are
   `match 4294967295 - v1 < v2 with | true -> (0, 0) | false -> (2, v1 + v2)`.
-  `overflowing.add a b` takes the arms `1` and `0`, a bool, and
-  `saturating.add a b` the arms `4294967295` and `v1 + v2`. A difference is
-  out of range when `v1 < v2`, and saturates at 0. A product is when
-  `4294967295 / v2 < v1`, asked in a match on `v2` whose arm `0` fits, so
-  nothing divides by zero. For another type a function of
-  [runtime_integers.lyr](runtime_integers.lyr) such as `wide_sum_side` gives the
-  side of the result, 0 within the type, 1 above and 2 below, and then the
-  result. A match on the side takes the arm of the family. A `u128` and an `i128`
-  call functions that the program writes for each, as `checked_sum_i128`. A product
-  there is made with twice the words by `row_8` and fits when the upper ones are
-  zero or copies of the sign. None of them can
-  fail or request a slot. The operands run and take their types as those of
-  the operator do, but `b |> checked.add a` runs `b` before `a`, as
-  [chapter 02](../.x/spec/02-language.md#projections-and-pipelines) asks.
-- **Division.** `div a 3` and `quot a 3` are `a / 3`, and `mod a 3` and
-  `rem a 3` are `a % 3`, which for words are the same pair. A zero numeral
-  is a type error, as in the checker, so no test stands before the
-  division. Any other divisor `y` gets the check of
-  [chapter 16](../.x/spec/16-division.md#failure-and-evidence): the step
-  `match y with | 0 -> zero_failed m | _ -> (0, x / y)` fails as a refused
-  request does, and word 52 of the machine keeps the two apart. The checker
-  decides which divisors may fail and names those that its prover showed to be no
-  zero, see `mark_places` in [conversions.lyr](conversions.lyr). They get no test. The
-  test still stands where an arm for 0 has excluded zero, although the chapter asks
-  for none. The input of a pipeline is the divisor and runs
-  before the dividend. Two numbers of a signed type go to `signed_div`,
-  `signed_mod`, `signed_quot` or `signed_rem` of
-  [runtime_integers.lyr](runtime_integers.lyr), which divide the sizes and set
-  the signs, and the result is cut to the width, since `div (i8 (-128)) (-1)`
-  is -128. A `u64` or an `i64` is divided by the functions of the same names
-  behind `wide_` and `wide_signed_`. They divide digits of 16 bits, with a
-  quicker way for a divisor of one word, and check the divisor in a step of its
-  own. A `u128` or an `i128` goes to `quad_divided` of
-  [runtime_quotients.lyr](runtime_quotients.lyr), which divides the sizes in the
-  memory of the machine, a word of the quotient at a time.
+  `overflowing.add a b` takes the arms `1` and `0`, a bool, and `saturating.add a b` the
+  arms `4294967295` and `v1 + v2`. A difference is out of range when `v1 < v2`, and
+  saturates at 0. A product is when `4294967295 / v2 < v1`, asked in a match on `v2`
+  whose arm `0` fits, so nothing divides by zero. For another type a function of
+  [runtime_integers.lyr](runtime_integers.lyr) such as `wide_sum_side` gives the side of
+  the result, 0 within the type, 1 above and 2 below, and then the result. A match on
+  the side takes the arm of the family. A `u128` and an `i128` call functions that the
+  program writes for each, as `checked_sum_i128`. A product there is made with twice the
+  words by `row_8` and fits when the upper ones are zero or copies of the sign. None of
+  them can fail or request a slot. The operands run and take their types as those of the
+  operator do, but `b |> checked.add a` runs `b` before `a`, as [chapter
+  02](../.x/spec/02-language.md#projections-and-pipelines) asks.
+- **Division.** `div a 3` and `quot a 3` are `a / 3`, and `mod a 3` and `rem a 3` are
+  `a % 3`, which for words are the same pair. A zero numeral is a type error, as in the
+  checker, so no test stands before the division. Any other divisor `y` gets the check
+  of [chapter 16](../.x/spec/16-division.md#failure-and-evidence): the step
+  `match y with | 0 -> zero_failed m | _ -> (0, x / y)` fails as a refused request does,
+  and word 52 of the machine keeps the two apart. The checker decides which divisors may
+  fail and names those that its prover showed to be no zero, see `mark_places` in
+  [conversions.lyr](conversions.lyr). They get no test. The test still stands where an
+  arm for 0 has excluded zero, although the chapter asks for none. The input of a
+  pipeline is the divisor and runs before the dividend. Two numbers of a signed type go
+  to `signed_div`, `signed_mod`, `signed_quot` or `signed_rem` of
+  [runtime_integers.lyr](runtime_integers.lyr), which divide the sizes and set the
+  signs, and the result is cut to the width, since `div (i8 (-128)) (-1)` is -128. A
+  `u64` or an `i64` is divided by the functions of the same names behind `wide_` and
+  `wide_signed_`. They divide digits of 16 bits, with a quicker way for a divisor of one
+  word, and check the divisor in a step of its own. A `u128` or an `i128` goes to
+  `quad_divided` of [runtime_quotients.lyr](runtime_quotients.lyr), which divides the
+  sizes in the memory of the machine, a word of the quotient at a time.
 - **Logical demand.** `a && b` and `a || b` match the word of `a`. The
   arm that it decides is `(0, 0)` or `(0, 1)`, and the other one runs `b`
   in a group of its own, as a match arm runs, so nothing of a skipped `b`
@@ -642,20 +637,18 @@ value. Status 1 means it failed and already dropped what it held.
   only fields that the constructors found so far have. The same walk, run
   without output, finds a value that no arm takes and an arm that no value
   selects.
-- **Consuming matches.** Reading a handle field in place would make it a
-  loan into the value. So when an arm names a handle field, a box too, the match
-  consumes its subject instead, as
-  [chapter 26](../.x/spec/26-destruction.md) allows for a value without a
-  custom destructor: a local subject moves into the match, and the local
-  is then moved. An arm that names a handle field reads every handle
-  field of its constructor into a value it owns, under its name or none,
-  then frees the node with `slot_free`, which prints nothing. A field whose
-  own pattern names a handle is taken apart the same way, and any other
-  field stays whole, so `node (node (c, _), leaf 5)` takes `c`, frees two
-  nodes and holds the inner node's right field and the leaf. Any other
-  arm holds the whole value. Each arm drops what it still holds at its
-  end, after its value, so `mirror` of `sample ()` prints
-  `r+2 r-2 r+1 r-1` between the input's `r+N` and the new node's.
+- **Consuming matches.** Reading a handle field in place would make it a loan into the
+  value. So when an arm names a handle field, a box too, the match consumes its subject
+  instead, as [chapter 26](../.x/spec/26-destruction.md) allows for a value without a
+  custom destructor: a local subject moves into the match, and the local is then moved.
+  An arm that names a handle field reads every handle field of its constructor into a
+  value it owns, under its name or none, then frees the node with `slot_free`, which
+  prints nothing. A field whose own pattern names a handle is taken apart the same way,
+  and any other field stays whole, so `node (node (c, _), leaf 5)` takes `c`, frees two
+  nodes and holds the inner node's right field and the leaf. Any other arm holds the
+  whole value. Each arm drops what it still holds at its end, after its value, so
+  `mirror` of `sample ()` prints `r+2 r-2 r+1 r-1` between the input's `r+N` and the new
+  node's.
 - **Values that arms take.** An arm may move a value that a local outside the
   match owns, as `| 0 -> xs | _ -> nil` moves `xs`. The match gives such a value to
   all its arms: each owns it from its start on and drops at its end what it
