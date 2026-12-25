@@ -42,13 +42,21 @@ let fill_elements :=
         | 19 -> lacking v lacking_loan       at
         | _ when bears_resource v value -> lacking v lacking_expression at
         | _ when holds_future v value   -> lacking v lacking_expression at
-        | _                             -> store_word v (row + 4) value;
+        | _                             -> store_element v array row value;
       let _     := raise_height v array (value_height v value);
       let shown := match scalar with
         | 0 -> shown_scalar v value
         | _ -> scalar;
       fill_elements b v array (next_sibling b element) (row + 16) shown
     )
+
+// The record of an element holds the value and the array, whose height a later
+// write through a slice may raise.
+let store_element :=
+  | (v : bytes) (array row value : u32) : u32 -> (
+    let _ := store_word v (row + 4) value;
+    store_word v (row + 8) array
+  )
 
 let raise_height :=
   | (v : bytes) (array height : u32) : u32 -> match value_third v array < height with
@@ -166,6 +174,15 @@ let evaluate_index :=
 
 let evaluate_element :=
   | (b v : bytes) (node : u32) : u32 -> (
+    let row := selected_row b v node;
+    match run_halted v with
+      | true  -> 0
+      | false -> value_first v row
+  )
+
+// The record of the element that xs[i] selects.
+let selected_row :=
+  | (b v : bytes) (node : u32) : u32 -> (
     let operand := first_child b node;
     let index   := first_child b (next_sibling b operand);
     let array   := lent_value v (evaluate b v operand take_loan);
@@ -182,6 +199,54 @@ let evaluate_element :=
         lacking v lacking_expression (node_start b node)
       | _ when without_content v array ->
         lacking v lacking_expression (node_start b node)
-      | _ when within -> value_first v (element_row v array (value_first v place))
+      | _ when within -> element_row v array (value_first v place)
       | _             -> lacking v lacking_expression (node_start b index)
   )
+
+// xs[i] := e; selects the element, then runs e, and stores what it gave in the
+// record that every loan of the element reads. A number that shows no scalar
+// takes that of the element before it. The checker keeps owners out of an
+// array, so nothing drops.
+let assign_element :=
+  | (b v : bytes) (node : u32) : u32 -> (
+    let target := first_child b node;
+    let place  := inside_parentheses b target;
+    let at     := node_start b node;
+    let row    := match node_kind b place = tree_index with
+      | true  -> selected_row b v place
+      | false -> lacking v lacking_expression at;
+    let value := match run_halted v with
+      | true  -> 0
+      | false -> evaluate b v (next_sibling b target) take_consume;
+    let _ := match true with
+      | _ when run_halted v -> 0
+      | _ when opposite (unsettled_number v value) -> 0
+      | _ -> settled v value (shown_scalar v (value_first v row)) at;
+    match true with
+      | _ when run_halted v -> 0
+      | _ when opposite (shows_scalars v value) -> lacking v lacking_expression at
+      | _ -> (
+        let array := value_second v row;
+        let _     := store_word v (row + 4) value;
+        let _     := raise_height v array (value_height v value);
+        match admits_height v (value_height v array) with
+          | true  -> shared_value shared_unit
+          | false -> exceeded v exceeded_depth at
+      )
+  )
+
+// Whether each number in a value that an element may hold shows its scalar. A
+// later addition would guess that of one that does not.
+let shows_scalars :=
+  | (v : bytes) (value : u32) : bool -> match value_kind v value with
+    | 1  -> true
+    | 2  -> 0 < value_second v value
+    | 3  -> true
+    | 4  -> true
+    | 6  -> true
+    | 7  -> shows_scalars v (value_first v value)
+    | 22 -> match value_second v value with
+      | 0 -> true
+      | _ -> shows_scalars v (value_second v value)
+    | 24 -> 0 < value_second v value
+    | _  -> false

@@ -88,7 +88,8 @@ have the rules for [guards and patterns](guards.md) and for
   an ownership error. A sequence that binds a local gives a truth value, a
   number, a text, unit or a product of these, and any other value, such as
   a loan or a function, is unsupported, as are several names or a pattern,
-  `let x := mut e;` and `let _ := with h;` for any handler but `unsafe`.
+  `let x := mut e;` of anything but an [array](arrays.md#writes) and
+  `let _ := with h;` for any handler but `unsafe`.
 - **Arithmetic.** Both operands of `+`, `-` and `*` have one integer
   type, any of `u8` to `u128`, `i8` to `i128` and the other widths, which
   the result has too, and it wraps at that width, as
