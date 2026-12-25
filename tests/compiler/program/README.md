@@ -55,6 +55,7 @@ An output of 4,096 bytes or more shows its length.
 | [placed_vectors](placed_vectors.lyr) | The same in a vector, whose index at the length or past it fails with `bounds`. |
 | [levels](levels.lyr) | Loads and stores so deep in a function that only a call has room. |
 | [spread](spread.lyr) | Tasks that [go to other workers](../../../lyren/generate/turns.md#tasks-on-other-workers): they read a vector, fill an arena of their own, and one gives its worker back. |
+| [at_home](at_home.lyr) | Tasks that have to stay on their worker, since they change a place around them or wait, also through a call, a function that they are given or a task of their own. |
 | [divisors](divisors.lyr) | 20,098 words divided by 24 numbers of the program, which needs [both forms of factor](../../../lyren/compiler/backends/native/linux_records.lyr) and no division. Python's integers gave the sums. |
 | [tags](tags.lyr) | 20,000 trees whose match reads a [tag](../../../lyren/generate/program.md) from a constructor without a payload or from a slot. |
 
@@ -99,3 +100,5 @@ Each of these changes makes the suite fail:
   for the next vector.
 - A task that leaves although it writes to a vector around it: spread counts the tasks
   that may leave.
+- A task that leaves although a call of it writes to a place around it or waits: at_home
+  prints other numbers and counts more tasks.
