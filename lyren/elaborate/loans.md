@@ -38,6 +38,16 @@ loan only passes that loan on. Where an input is a loan of a loan, as in
 `ref (mut t)`, a name of type `mut t` lends its own place and not what it
 lends itself.
 
+### A callback that names a region
+
+An input such as `g : ref {r} t -> ref {r} t` takes loans of the region `r` alone. A
+place goes to it directly, as in `g p.a`, only when the last loan on the way to the
+place has the region `r`. Anything else is a type error, as it is for an argument that
+is a loan itself: a place of this computation ends with it, and the result would
+carry `r` while it lends what another region protects. The same holds for a function
+that calls itself with another place than `r` lends. An exclusive loan inside another
+value counts for nothing here, since it holds no longer than that value.
+
 ## Functions and futures
 
 A partial application retains the loans it was given, a clause value those
