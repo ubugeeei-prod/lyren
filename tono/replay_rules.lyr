@@ -4,6 +4,7 @@
 let env.package.forms
 let env.package.forms.(constructor_slot, input_count)
 let env.package.linear.(slot_mask)
+let env.package.terms
 let env.package.terms.(sort_of_arrow, splits)
 let env.package.words
 let env.package.words.(binding_base, node_field, set_word, word_at)
@@ -19,19 +20,27 @@ let env.std.num.bits
 // claim about each variable of v's own sort as a hypothesis.
 //
 // Node words: 0 start and 1 length of the conclusion, 2 and 3 the set of
-// hypothesis nodes that stay open and 4 the certificate variables that stay
-// free. A proof ends with none of either.
+// hypothesis nodes that stay open and 4 the variables that stay free. A proof
+// ends without such a node and leaves only variables of the problem free.
 let widen_node :=
   | (arena : bytes) (i field mask : u32) : u32 ->
     set_word arena (words.node_base + i * words.node_width + field)
       (bits.or (node_field arena i field) mask)
 
-// The certificate variables of a form, as the bits from 16.
-let form_locals :=
+// The variables that a form uses, as the bits of a word. A law binds the ones
+// that it lists.
+let free_slots :=
   | (arena : bytes) (at : u32) : u32 -> (
-    let (_, mask) := slot_mask arena at 0;
-    mask / 65536 * 65536
+    let (path, listed) := law_slots arena at 0;
+    let (_, used)      := slot_mask arena path 0;
+    bits.and used (bits.not listed)
   )
+
+// The position of the path of a law and the variables that the law lists.
+let law_slots :=
+  | (arena : bytes) (at mask : u32) : (u32, u32) -> match word_at arena at with
+    | 8 -> law_slots arena (at + 4) (bits.set (word_at arena (at + 3)) mask)
+    | _ -> (at, mask)
 
 let inherit_premises :=
   | (arena : bytes) (i ps count : u32) : u32 -> match count with
@@ -47,7 +56,7 @@ let inherit_premises :=
 // Record what node i leaves open once its rule holds.
 let {package} close_node :=
   | (arena : bytes) (i rule ps count : u32) : u32 -> (
-    let _ := widen_node arena i 4 (form_locals arena (node_field arena i 0));
+    let _ := widen_node arena i 4 (free_slots arena (node_field arena i 0));
     match rule with
       | 9  -> (
         let _ := widen_node arena i (2 + i / 32) (bits.bit (i % 32));
@@ -58,12 +67,91 @@ let {package} close_node :=
       | _  -> inherit_premises arena i ps count
   )
 
-let {package} node_closed :=
-  | (arena : bytes) (i : u32) : bool -> match node_field arena i 2 with
-    | 0 -> match node_field arena i 3 with
-      | 0 -> node_field arena i 4 = 0
-      | _ -> false
-    | _ -> false
+// Verdict 8 if node i, which states the goal at a position, leaves a hypothesis
+// open or a variable free that the problem does not have.
+let {package} settled :=
+  | (arena : bytes) (goal i : u32) : u32 ->
+    match bits.or (node_field arena i 2) (node_field arena i 3) with
+      | 0 when bits.within (problem_slots arena goal) (node_field arena i 4) -> 0
+      | _                                                                    -> 8
+
+// The variables of the problem, which stand for elements. A law binds the ones that
+// it lists, and stating it does not say that their sorts have elements. Such a
+// variable belongs to the problem only if a constructor, the goal or a fact uses it.
+let problem_slots :=
+  | (arena : bytes) (goal : u32) : u32 -> (
+    let declared := bits.bit (words.slot_count arena) - 1;
+    let listed   := law_lists arena 0 0;
+    match listed with
+      | 0 -> declared
+      | _ -> (
+        let _     := note_terms arena 0;
+        let named := constructor_slots arena 0 (free_slots arena goal);
+        let used  := fact_slots arena 0 named;
+        bits.or used (bits.and declared (bits.not listed))
+      )
+  )
+
+// The variables that the laws from fact i on list.
+let law_lists :=
+  | (arena : bytes) (i mask : u32) : u32 -> match i with
+    | _ when i = words.assumption_count arena -> mask
+    | _ -> term_lists arena (terms.assumption_word arena i 1) mask
+      |> law_lists arena (i + 1)
+
+let term_lists :=
+  | (arena : bytes) (t mask : u32) : u32 -> match terms.kind arena t with
+    | 8 -> bits.set (listed_slot arena t) mask
+      |> term_lists arena (terms.word arena t 3)
+    | _ -> mask
+
+let listed_slot :=
+  | (arena : bytes) (law : u32) : u32 -> terms.word arena (terms.word arena law 2) 2
+
+// Keep the variables that each term from term t on uses. Every operand stands
+// before its term, so one pass is enough for a graph of any shape.
+let note_terms :=
+  | (arena : bytes) (t : u32) : u32 -> match t with
+    | _ when t = words.term_count arena -> t
+    | _ -> (
+      let _ := set_word arena (note_place t) (term_slots arena t);
+      note_terms arena (t + 1)
+    )
+
+// The rules leave these words free once the last node is checked.
+let note_place :=
+  | (t : u32) : u32 -> words.work_base + 1536 + t
+
+// The sort of a proof names the path that it inhabits.
+let term_slots :=
+  | (arena : bytes) (t : u32) : u32 -> (
+    let x := terms.word arena t 2;
+    let y := terms.word arena t 3;
+    match terms.kind arena t with
+      | 1 when terms.sort arena t = 5 -> bits.set x (noted arena y)
+      | 1  -> bits.bit x
+      | 2  -> 0
+      | 8  -> bits.clear (listed_slot arena t) (noted arena y)
+      | 9  -> 0
+      | 10 -> noted arena x
+      | _  -> bits.or (noted arena x) (noted arena y)
+  )
+
+let noted :=
+  | (arena : bytes) (t : u32) : u32 -> word_at arena (note_place t)
+
+let constructor_slots :=
+  | (arena : bytes) (k mask : u32) : u32 -> match k with
+    | _ when k = words.constructor_count arena -> mask
+    | _ -> bits.set (constructor_slot arena k) mask
+      |> constructor_slots arena (k + 1)
+
+let fact_slots :=
+  | (arena : bytes) (i mask : u32) : u32 -> match i with
+    | _ when i = words.assumption_count arena -> mask
+    | _ -> noted arena (terms.assumption_word arena i 1)
+      |> bits.or mask
+      |> fact_slots arena (i + 1)
 
 // The words of a form before its next operand.
 let head_width :=
@@ -105,16 +193,6 @@ let bind_form :=
       | _ when words.unequal (word_at arena (d + 1)) sort_id -> false
       | _ -> set_word arena (binding_base + slot) d = d
   )
-
-// The variables that a law lists, and the position of its path.
-let law_slots :=
-  | (arena : bytes) (at mask : u32) : (u32, u32) -> match word_at arena at with
-    | 8 -> law_slots arena (at + 4) (bits.or mask (listed_bit arena at))
-    | _ -> (at, mask)
-
-// The bit of the variable that the law form at a position lists first.
-let listed_bit :=
-  | (arena : bytes) (at : u32) : u32 -> bits.bit (word_at arena (at + 3))
 
 let all_bound :=
   | (arena : bytes) (mask slot : u32) : bool -> match slot with
@@ -232,8 +310,8 @@ let settle_hypothesis :=
 // Leave hypothesis h open in node i, unless it mentions an input.
 let keep_open :=
   | (arena : bytes) (i h inputs : u32) : bool -> (
-    let locals := form_locals arena (node_field arena h 0);
-    match bits.and locals inputs = 0 with
+    let used := free_slots arena (node_field arena h 0);
+    match bits.and used inputs = 0 with
       | false -> false
       | true  -> (
         let _ := widen_node arena i (2 + h / 32) (bits.bit (h % 32));
@@ -291,9 +369,7 @@ let {package} induction :=
     let s     := match extra with
       | 0 -> 0
       | _ -> variable_sort_of arena v;
-    let _ := match forms.local_slot v with
-      | true  -> widen_node arena i 4 (bits.bit v)
-      | false -> 0;
+    let _ := widen_node arena i 4 (bits.bit v);
     match true with
       | _ when s = 0     -> 5
       | _ when count = 0 -> 5

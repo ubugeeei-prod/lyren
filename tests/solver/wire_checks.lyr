@@ -10,6 +10,7 @@ let {super} single :=
     let _ := header_checks ctx results;
     let _ := form_checks ctx results;
     let _ := law_checks ctx results;
+    let _ := value_checks ctx results;
     carrier_checks ctx results
   )
 
@@ -148,6 +149,47 @@ let only_element :=
       |> followed_by sort_id
       |> followed_by "\x03"
 
+// The variable that a law lists has a value only if something else uses it too.
+let value_checks :=
+  | (ctx results : bytes) : u32 -> (
+    // The law `suc n = suc n` for every n in slot 3.
+    let _ := "\x0f\x00\x03\x0d\x0e\x05\x05\x11\x03\x06\x08\x01\x07"
+      |> only_successors "\x03" "\x11"
+      |> wire.case ctx results "a law does not say that its variable has a value"
+        "\x05\x0c\x08\x0e\x0f";
+    let _ := wire.carrierless "\x01\x10\x03" "\x05" "" "\x06" ""
+      |> wire.case ctx results "an instance takes no value from a law"
+        "\x05\x0c\x08\x0e\x12";
+    // The same proof with the fact `n = n`, with n as a constructor and with the fact
+    // `p = p` about a proof p of `n = n`.
+    let _ := ""
+      |> wire.carrierless "\x01\x10\x03" "\x05" "\x0d\x0e\x03\x03\x08\x03\x0b" "\x06"
+      |> wire.case ctx results "a fact gives the variable of a law a value"
+        "\x05\x0c\x00\x0e\x14";
+    let _ := wire.carrierless "\x01\x10\x03" "\x05" "\x12\x03" "\x06" ""
+      |> wire.case ctx results "a constructor gives the variable of a law a value"
+        "\x05\x0c\x00\x0e\x13";
+    let about := "\x0d\x0e\x03\x03\x0e\x0b\x0d\x0e\x0c\x0c\x08\x03\x0d";
+    let _     := wire.carrierless "\x01\x10\x03" "\x05" about "\x06" ""
+      |> wire.case ctx results "a proof gives the variable of a law a value"
+        "\x05\x0c\x00\x0e\x16";
+    // The sort of n has a function f to itself but no element. The element c of
+    // another sort is no input of f.
+    let _ := ""
+      |> wire.carrierless "\x05\x10\x01\x13\x04\x01\x11\x01" "\x05"
+        "\x10\x10\x10\x02\x13" "\x06"
+      |> wire.case ctx results "a function takes only elements of its domain"
+        "\x05\x0c\x01\x0e\x14";
+    // The goal `f n = c` from the law that states it for every n.
+    "\x01\x01\x05\x10\x00\x00\x10\x10\x10\x02\x11\x02\x10\x02\x10\x0f"
+      |> followed_by "\x00\x02\x0d\x0e\x03\x01\x11\x02\x04\x08\x01\x05\x0c\x04\x2a\x01"
+      |> followed_by "\x01\x05\x02\x01\x00\x01\x01\x10\x08\x01\x10\x02\x0e\x05\x10\x01"
+      |> followed_by "\x11\x00\x01\x10\x02\x01\x10\x01\x08\x01\x00\x00\x0c\x0e\x05\x10"
+      |> followed_by "\x01\x11\x00\x01\x10\x02\x01\x10\x01"
+      |> wire.case ctx results "a goal gives the variable of a law a value"
+        "\x05\x0c\x00\x0e\x0b"
+  )
+
 let carrier_checks :=
   | (ctx results : bytes) : u32 -> (
     let _ := "\x01\x01\x05\x10\x00\x00\x02\x10\x02\x10\x0d\x0e\x00\x01\x0c\x02"
@@ -158,14 +200,15 @@ let carrier_checks :=
     let _ := wire.inducted "\x0a\x02\x00\x06\x03\x03\x10\x10"
       |> wire.case ctx results "induction takes no other parameter"
         "\x05\x0c\x05\x0e\x17";
-    let _ := only_successors "\x03"
+    let _ := only_successors "\x03" "\x11" ""
       |> wire.case ctx results "a variable of the problem has a value"
         "\x05\x0c\x00\x0e\x0b";
-    let _ := only_successors "\x10"
+    let _ := only_successors "\x10" "\x11" ""
       |> wire.case ctx results "induction needs an element of its carrier"
         "\x05\x0c\x08\x0e\x0b";
     let _ := "\x0a\x01\x05\x01\x05\x07\x0e\x01\x11\x01\x01\x11\x02"
-      |> wire.carrierless "\x05" "\x10\x00\x00\x02\x13\x12\x0b\x02\x13" "\x07"
+      |> wire.carrierless "\x01\x10\x10" "\x05"
+        "\x10\x00\x00\x02\x13\x12\x0b\x02\x13" "\x07"
       |> wire.case ctx results "induction keeps what a case needs of a carrier"
         "\x05\x0c\x08\x0e\x16";
     // From `suc m = zero` for one m nothing follows about n.
@@ -181,12 +224,16 @@ let carrier_checks :=
 
 // Version 5: a carrier whose only constructor takes an element of it, one variable
 // in slot 3 of that sort, and the goal `x = y` in another sort. The claim does not
-// mention the variable of the induction, so it is its own hypothesis.
+// mention the variable of the induction, so it is its own hypothesis. The input of the
+// case has a slot of its own. More is what follows the goal.
 let only_successors :=
-  | (slot : bytes) : bytes ->
+  | (slot input more : bytes) : bytes ->
     "\x01\x01\x05\x10\x00\x00\x10\x10\x10\x10\x00\x00\x02\x11\x12\x00"
-      |> followed_by "\x02\x12\x02\x12\x02\x10\x0d\x0e\x01\x02\x0c\x04\x28\x01\x01\x05"
+      |> followed_by "\x02\x12\x02\x12\x02\x10\x0d\x0e\x01\x02"
+      |> followed_by more
+      |> followed_by "\x0c\x04\x28\x01\x01\x05"
       |> followed_by "\x03\x04\x00\x00\x07\x0e\x01\x10\x10\x01\x10\x10\x09\x00\x00\x07"
       |> followed_by "\x0e\x01\x12\x01\x01\x12\x02\x0a\x01\x01\x02"
       |> followed_by slot
-      |> followed_by "\x11\x07\x0e\x01\x12\x01\x01\x12\x02"
+      |> followed_by input
+      |> followed_by "\x07\x0e\x01\x12\x01\x01\x12\x02"
