@@ -68,6 +68,7 @@ any logs.
 
 The run of a program is complete all the same, so `other` alone would pass
 for what it gave. `lyren exec --next` therefore ends with 3 and shows N36 at
-the literal of the first such text, or at `main` for another value. A native
-program of [lyren build --next](../build/next.md#native-programs) prints texts
-of any size that it has the memory for.
+the literal of the first such text, or at `main` for another value. At
+[build time](stages.md) that is the `fail`. A native program of
+[lyren build --next](../build/next.md#native-programs) prints texts of any
+size that it has the memory for.

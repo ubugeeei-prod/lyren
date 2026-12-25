@@ -41,11 +41,11 @@ the type of an index.
 - A value of the running program in `comptime e`, or as the argument of
   a comptime input, is `rejected stage` at that value. Those are the inputs
   of the clauses around it.
-- A local of the program or a comptime input in `comptime e` is
-  `unsupported expression`, although its value may be known. So is an
-  argument without `comptime` that is no number, truth value or name of a
-  declaration that holds one: no chapter says whether a closed pure
-  argument counts as known.
+- A local of the program, as a name in a pattern, or a comptime input in
+  `comptime e` is `unsupported expression`, although its value may be known.
+  So is an argument without `comptime` that is no number, truth value or
+  name of a declaration that holds one: no chapter says whether a closed
+  pure argument counts as known.
 - `(scale 4) x` and `x |> scale 4` are calls of `scale` as `scale 4 x` is.
   A call gives every comptime input its argument, and the inputs after the
   last of them may wait, as in `let quadruple := scale 4`. Any other use of
