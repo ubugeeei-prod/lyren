@@ -143,10 +143,20 @@ let link_source :=
       | _                                         -> from_elsewhere
   )
 
+// let env.package names the root module of the package as the package.
+let whole_name :=
+  | (b l : bytes) (select : u32) : u32 -> (
+    let owner := load_word l package_cell;
+    match true with
+      | _ when owner = 0              -> next_sibling b (first_child b select)
+      | _ when names_package b select -> next_sibling b (first_child b owner)
+      | _                             -> next_sibling b (first_child b select)
+  )
+
 // let env.path, which names the module by the last name of its path.
 let link_whole :=
   | (b l : bytes) (declaration select number : u32) : u32 -> (
-    let name := next_sibling b (first_child b select);
+    let name := whole_name b l select;
     let row  := find_module b l select module_row_base;
     let from := match row with
       | 0 -> whole_library b select
@@ -307,6 +317,7 @@ let link_modules :=
     | true  -> 0
     | false -> (
       let header := load_word l (row + 8);
+      let _      := store_word l package_cell (package_path b (load_word l row));
       let _      := link_module b l (load_word l (row + 4)) header (row_module row);
       let _      := match first_of_path b l row with
         | true  -> mark_linked b header
@@ -320,6 +331,19 @@ let link_module :=
     let _    := clear_imports l import_head_base;
     let body := link_imports b l node header number;
     link_body b l body header number
+  )
+
+// The open module goes up to its end, behind the declaration that names its package.
+let link_open :=
+  | (b l : bytes) (first : u32) : u32 -> (
+    let owner := owner_path b first;
+    let _     := store_word l package_cell owner;
+    match owner with
+      | 0 -> link_module b l first 0 0
+      | _ -> (
+        let _ := link_module b l (next_sibling b first) 0 0;
+        mark_linked b first
+      )
   )
 
 // Take the linked declarations out of the list whose next link is at at.
@@ -352,7 +376,7 @@ let link_unit :=
         let last := enter_modules b l first module_first;
         let _    := export_modules b l module_row_base;
         let _    := link_modules b l module_row_base;
-        let _    := link_module b l last 0 0;
+        let _    := link_open    b l last;
         drop_linked b (root + 12) first
       )
   )

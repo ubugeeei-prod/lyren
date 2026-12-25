@@ -37,6 +37,12 @@ let main :=
   name the same way. An element of a list is either of the two forms.
 - `let {public} env.path.(name, ...)` imports the names and gives them to
   other modules too. Each keeps the declaration that it had.
+- `env.package` at the start of an import is the package of the importing module, by its
+  path: `env.deps.kit` in `env.deps.kit.text`, and `env.std` in each module of the
+  library. A module of any other path has none, so that import is the missing feature
+  `import`. `let env.package` alone imports the root module `env.deps.kit` as `kit`. The
+  last module of a unit has no header, so its first line may say
+  `let env.package := env.deps.kit`.
 - `env.builtin` stands for the prelude, whose words stay in scope without
   an import.
 
@@ -83,7 +89,8 @@ scope but `{public}`. An input without a written type cannot take the name
 of a renamed import yet, unsupported `binder`. A unit holds at most 126
 closed modules, and a header past them is unsupported too.
 LIB.MOD shows each rule, for [imports](../.x/tests/library/modules/imports.lyr),
-the [order](../.x/tests/library/modules/order.lyr) of modules,
+the [order](../.x/tests/library/modules/order.lyr) of modules, their
+[packages](../.x/tests/library/modules/package.lyr),
 [patterns](../.x/tests/library/modules/patterns.lyr) and
 [renames](../.x/tests/library/modules/renames.lyr). The pass hashes the names
 that each closed module gives. Importing 480 of 1,200 names takes 1.47 of the
