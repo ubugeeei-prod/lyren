@@ -5,11 +5,12 @@
 // of a unit, constructors included, shares one scope, so a clause can name
 // a later declaration.
 //
-// The table holds the bytes "LTD3", the numbers of declarations and of
+// The table holds the bytes "LTD4", the numbers of declarations and of
 // declared providers as words, the declaration records, the name buckets,
 // the numbers of texts and of their bytes as words, the text records, the text
 // bytes, the number of words of the product types that fields have and
-// those words, as they lie in the generator's arena. A recovered tree
+// those words, and the number of rows of the instances of sums and those rows, as they
+// lie in the generator's arena. A recovered tree
 // or one without declarations gives an empty table, so the generator
 // reports it.
 
@@ -164,9 +165,11 @@ let classify :=
         | true  -> node_kind b value = tree_clauses
         | false -> false;
       let _ := match true with
-        | _ when generation_failed g   -> 0
-        | _ when function              -> function_signed g b index value after
-        | _ when kind = kind_sum       -> declare_sum g b index
+        | _ when generation_failed g -> 0
+        | _ when function            -> function_signed g b index value after
+        | _ when kind = kind_sum -> match sum_row g index with
+          | 0 -> declare_sum g b index
+          | _ -> 0
         | _ when 0 < kind              -> 0
         | _ when arena_value b value   -> declare_provider g b     index        value
         | _ when gives_type b value 11 -> declare_meaning  g index kind_nominal 0
@@ -338,11 +341,41 @@ let input_fits :=
 // of the same letter. Two arrows are one when the source spells them alike.
 let same_signed :=
   | (g b : bytes) (first second : u32) : bool -> match true with
+    | _ when same_letters g b first second -> true
     | _ when 0 < first_part b first ->
       same_parts g b (first_part b first) (first_part b second)
     | _ when 0 < result_arguments g b first ->
       same_parts g b (result_arguments g b first) (result_arguments g b second)
-    | _                                     -> same_plain g b first second
+    | _ when 0 < sum_arguments g b first    ->
+      match applied_template g b first = applied_template g b second with
+        | true  ->
+          same_parts g b (sum_arguments g b first) (sum_arguments g b second)
+        | false -> false
+    | _ when 0 < boxed_inner g b first  ->
+      match boxed_inner g b second with
+        | 0 -> false
+        | _ -> same_signed g b (boxed_inner g b first) (boxed_inner g b second)
+    | _ when 0 < option_inner g b first ->
+      match option_inner g b second with
+        | 0 -> false
+        | _ -> same_signed g b (option_inner g b first) (option_inner g b second)
+    | _                                 -> same_plain g b first second
+
+// Whether both spell one type that applies a sum to type parameters, as box (tree a),
+// which has no type of its own before a call.
+let same_letters :=
+  | (g b : bytes) (first second : u32) : bool -> match same_spelling b first second with
+    | false -> false
+    | true  -> match names_letter g b (sum_arguments g b first) with
+      | true  -> true
+      | false -> applies_letter g b (child_of b first)
+
+let applies_letter :=
+  | (g b : bytes) (node : u32) : bool -> match true with
+    | _ when node = 0 -> false
+    | _ when names_letter g b (sum_arguments g b node) -> true
+    | _ when applies_letter g b (first_child b node)   -> true
+    | _ -> applies_letter g b (next_sibling b node)
 
 let same_parts :=
   | (g b : bytes) (part other : u32) : bool -> match true with
@@ -381,9 +414,10 @@ let collect_unit :=
     | _ -> (
       let r   := reach_from_main b root;
       let _   := collect_declared g b r (first_child b root);
-      let _   := mark_sums    g b 0;
-      let _   := mark_imports g b 0;
-      let _   := settle_sums g b;
+      let _   := mark_sums      g b 0;
+      let _   := mark_recursive g b 0;
+      let _   := mark_imports   g b 0;
+      let _   := settle_sums g b 0 (declared_count g);
       let _   := classify g b 0;
       let out := alloc (generate_text_capacity + 8);
       let _   := mark_byte_literals b syntax_node_base;
@@ -402,7 +436,7 @@ let write_table :=
   | (g : bytes) : u32 -> (
     let records := declaration_record (declared_count g);
     let texts   := generate_text_base + load_word g 116 * 12;
-    let _       := write_text "LTD3";
+    let _       := write_text "LTD4";
     let _       := write_word (declared_count g);
     let _       := write_word (load_word g 56);
     let _       := write_range g generate_declaration_base records;
@@ -413,7 +447,10 @@ let write_table :=
     let _ := write_range g generate_text_bytes (generate_text_bytes + load_word g 120);
     let types := load_word g generate_product_base;
     let _     := write_word types;
-    write_range g (product_word 0) (product_word types)
+    let _     := write_range g (product_word 0) (product_word types);
+    let rows  := instance_count g;
+    let _     := write_word rows;
+    write_range g (row_record 1) (row_record (rows + 1))
   )
 
 let main :=

@@ -1,0 +1,212 @@
+// Constructors of sums with type parameters, see applied.lyr. What surrounds a value
+// tells its instance, or else what the constructor carries does: the payload is lowered
+// first and read against what the declaration writes, as the arguments of a generic
+// function are, see instances.lyr. A parameter that neither tells, as b in left 3 for
+// | a b -> ( | left a | right b ), is a u32, and the byte 125 notes the guess.
+
+// The value of the constructor index, which node names or applies to argument.
+let constructor_value :=
+  | (g b : bytes) (node index argument : u32) : (u32, u32) -> (
+    let template := is_template g (constructor_sum (declared_meaning g index));
+    let member   := constructor_in g (marked_type g b (unwrapped b node)) index;
+    match true with
+      | _ when opposite template -> settled_constructor g b node index argument
+      | _ when member = 0        -> infer_constructor g b node index argument
+      | _                        -> settled_constructor g b node (member - 1) argument
+  )
+
+let infer_constructor :=
+  | (g b : bytes) (node index argument : u32) : (u32, u32) -> (
+    let at       := node_start b node;
+    let template := constructor_sum (declared_meaning g index);
+    let row      := take_row g at;
+    let waiting  := unwind_count g;
+    let (first, second, here, there) :=
+      fields_apart b argument (payload_of b (declared_value g index));
+    let (left_type, left) := infer_field g b row first here;
+    let (right_type, right) := infer_field g b row second there;
+    let _  := guess_rest g b row (declared_meaning g template) at;
+    let ty := sum_at g b template row at;
+    match true with
+      | _ when generation_failed g -> (0, 0)
+      | _ -> (
+        let member := constructor_in g ty index - 1;
+        let fields := ((left_type, left), (right_type, right));
+        match argument with
+          | 0 -> settled_constructor g b node member 0
+          | _ when is_variant ty -> (
+            let _     := pop_unwind g (unwind_count g - waiting);
+            let tag   := constructor_tag (declared_meaning g member);
+            let _     := push_unwind g 0 (constant_operand tag) at;
+            let words := push_fields g fields at;
+            let _     := push_zeros g (words_of ty - 1 - words) 0 at;
+            (ty, land_words g b argument ty (words_of ty) at)
+          )
+          | _ -> (
+            let (one, two) := stored_fields g b member argument fields at;
+            place_fields g b member one two waiting at
+          )
+      )
+  )
+
+// What the declaration writes for the fields of a constructor and the expressions that
+// give them. A pair on both sides is two fields and anything else one.
+let fields_apart :=
+  | (b : bytes) (argument payload : u32) : (u32, u32, u32, u32) -> (
+    let first := first_part b payload;
+    let one   := first_part b argument;
+    let two   := sibling_of b one;
+    let pairs := match true with
+      | _ when first = 0              -> false
+      | _ when two = 0                -> false
+      | _ when 0 < next_sibling b two -> false
+      | _ when sibling_of b first = 0 -> false
+      | _                             -> next_sibling b (next_sibling b first) = 0;
+    match pairs with
+      | true  -> (first, next_sibling b first, one, two)
+      | false -> (payload, 0, argument, 0)
+  )
+
+// Lower what gives a field, which tells the row the parameters that the written type
+// names. An owned value waits on the unwind stack.
+let infer_field :=
+  | (g b : bytes) (row written node : u32) : (u32, u32) -> match node with
+    | _ when generation_failed g -> (type_unit, 0)
+    | 0 -> (type_unit, 0)
+    | _ -> (
+      let known := known_type g b row written;
+      let _     := match known with
+        | 0 -> expect_written g b row written node
+        | _ -> expect g b node known;
+      let (ty, operand) := lower g b node;
+      let at := node_start b node;
+      let _  := match true with
+        | _ when generation_failed g -> 0
+        | _ when 0 < known           -> checked_type g b node ty known
+        | _ when match_type g b row written node ty known at -> ty
+        | _ when never_sum g b written ty -> refuse g violated_type at
+        | _                               -> lacking g lacking_instance at;
+      let _ := match owned ty with
+        | true  -> push_unwind g (drop_action ty) operand at
+        | false -> 0;
+      (ty, operand)
+    )
+
+// Whether the written type is an applied sum and ty a plain value, as the 1 of
+// node (1, 2) is none for a field tree a, whatever a stands for.
+let never_sum :=
+  | (g b : bytes) (written ty : u32) : bool -> match applied_template g b written with
+    | 0 -> false
+    | _ -> match true with
+      | _ when ty = type_bool -> true
+      | _ when is_text ty     -> true
+      | _                     -> number_type ty
+
+let guess_rest :=
+  | (g b : bytes) (row parameter at : u32) : u32 -> match true with
+    | _ when parameter = 0       -> 0
+    | _ when generation_failed g -> 0
+    | _ -> (
+      let _ := match bound_type g b (row_record row) parameter 0 with
+        | 0 -> (
+          let _ := guess_type g type_word;
+          fill_row g (row_record row) parameter type_word at 0
+        )
+        | _ -> true;
+      guess_rest g b row (next_sibling b parameter) at
+    )
+
+// The words of both fields wait. Return how many there are.
+let push_fields :=
+  | (g : bytes) (fields : ((u32, u32), (u32, u32))) (at : u32) : u32 -> (
+    let ((left_type, left), (right_type, right)) := fields;
+    let words := push_words g left_type left 0 0 at;
+    words + push_words g right_type right 0 0 at
+  )
+
+// The operands of the fields of the constructor member. Two plain ones are a single
+// field, whose words lie in a row.
+let stored_fields :=
+  | (g b : bytes) (member argument : u32) (fields : ((u32, u32), (u32, u32))) (at : u32)
+    : (u32, u32) -> (
+    let ((_, left), (right_type, right)) := fields;
+    let apart := declared_field g member 2;
+    match true with
+      | _ when 0 < apart -> match first_part b argument with
+        | 0 -> mistyped g b argument
+        | _ -> (left, right)
+      | _ when right_type = type_unit -> (left, 0)
+      | _ -> (gather_words g b (push_fields g fields at) at, 0)
+  )
+
+// Tell a constructor of a template its instance, and a call of a generic function the
+// type of its result, by a mark as an array has it. A mark that another instance of the
+// function around it left goes where ty tells nothing. Return 1 for such a node.
+let expect_instance :=
+  | (g b : bytes) (node ty : u32) : u32 -> (
+    let head := match node_kind b node = tree_apply with
+      | true  -> first_child b node
+      | false -> node;
+    let named := match node_kind b head = tree_name with
+      | false -> 0
+      | true  -> match find_local g b head with
+        | 0 -> find_declared g b (meant_name g b head)
+        | _ -> 0;
+    let kind := match named with
+      | 0 -> 0
+      | _ -> declared_kind g (named - 1);
+    let calls := match kind = kind_template with
+      | true  -> opposite (head = node)
+      | false -> false;
+    let builds := match kind = kind_constructor with
+      | true  -> is_template g (constructor_sum (declared_meaning g (named - 1)))
+      | false -> false;
+    let tells := match true with
+      | _ when builds -> 0 < constructor_in g ty (named - 1)
+      | _ when calls  -> tells_result ty
+      | _             -> false;
+    let mark := match tells with
+      | true  -> type_mark g ty (node_start b node)
+      | false -> 1;
+    match true with
+      | _ when builds -> marked_node b node mark
+      | _ when calls  -> marked_node b node mark
+      | _             -> 0
+  )
+
+let marked_node :=
+  | (b : bytes) (node mark : u32) : u32 -> (
+    let _ := put (b, node + 2, mark);
+    1
+  )
+
+let tells_result :=
+  | (ty : u32) : bool -> match true with
+    | _ when ty = 0     -> false
+    | _ when in_slot ty -> true
+    | _                 -> printable ty
+
+// Read the type that a call was marked with against the result that code writes, which
+// may tell parameters before the arguments do.
+let tell_result :=
+  | (g b : bytes) (row code node : u32) : u32 -> (
+    let ty := match code < syntax_node_base with
+      | true  -> noted_mark g b node
+      | false -> 0;
+    let (_, slot, _) := match ty with
+      | 0 -> (0, 0, 0)
+      | _ -> code_parts b (code_value g code);
+    let written := match slot with
+      | 0 -> 0
+      | _ -> without_effect g b (child_of b slot);
+    let names := match written with
+      | 0 -> false
+      | _ -> names_parameter g b written;
+    match names with
+      | false -> 0
+      | true  -> (
+        let known := known_type g b row written;
+        let _     := match_type g b row written 0 ty known (node_start b node);
+        0
+      )
+  )

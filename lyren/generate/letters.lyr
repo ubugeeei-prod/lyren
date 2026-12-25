@@ -110,22 +110,9 @@ let free_letter :=
     | _ when opposite (parameter_letter b node)      -> false
     | _                                              -> find_declared g b node = 0
 
-// Whether a sum's argument that is a type parameter stands for a word, as
-// one without a type does.
-let word_letter :=
-  | (g b : bytes) (name : u32) : bool -> (
-    let row := environment g;
-    let ty  := match row with
-      | 255 -> 0
-      | _   -> found_type g b row name;
-    match ty with
-      | 0 -> true
-      | _ -> ty = type_word
-  )
-
 // The type parameter that decides the words of a written type, a itself, the one of
-// option a or the first in the parts of a tuple, or zero. A declared sum is a handle
-// whatever its argument, so the a of tree a decides nothing.
+// option a or the first in the parts of a tuple or among the arguments of a sum, or
+// zero.
 let generic_part :=
   | (g b : bytes) (place : u32) : u32 -> (
     let node  := without_loan g b place;
@@ -148,25 +135,56 @@ let without_loan :=
       | false -> 0;
     let target := match head with
       | 0 -> 0
-      | _ when prelude_code b head = word_mut -> 0
-      | _                                     -> lent_node b head (next_sibling b head);
+      | _ -> lent_node b head (next_sibling b head);
     let inner := match target with
       | 0 -> 0
       | _ -> unwrapped b target;
+    let changes := match prelude_code b head = word_mut with
+      | true  -> sum_arguments g b inner = 0
+      | false -> false;
     match true with
       | _ when inner = 0 -> node
+      | _ when changes   -> node
       | _ when node_kind b inner = tree_name     -> inner
       | _ when 0 < first_written g b inner       -> inner
       | _ when option_argument g b inner = inner -> node
       | _                                        -> inner
   )
 
-// The first of the types that a written type has for its parts, as a tuple and
-// result t e do, or zero.
+// The first of the types that a written type has for its parts, as a tuple, result t e,
+// either t e for a sum of the unit, option (t, e) and box t do, or zero.
 let first_written :=
-  | (g b : bytes) (node : u32) : u32 -> match first_part b node with
-    | 0 -> result_arguments g b node
-    | _ -> first_part b node
+  | (g b : bytes) (node : u32) : u32 -> match true with
+    | _ when 0 < first_part b node         -> first_part b node
+    | _ when 0 < result_arguments g b node -> result_arguments g b node
+    | _ when 0 < sum_arguments g b node    -> sum_arguments g b node
+    | _ when 0 < option_inner g b node     -> option_inner g b node
+    | _                                    -> boxed_inner g b node
+
+// The argument of the prelude's box, or zero.
+let boxed_inner :=
+  | (g b : bytes) (node : u32) : u32 -> (
+    let head := match node_kind b node = tree_apply with
+      | true  -> first_child b node
+      | false -> 0;
+    match true with
+      | _ when head = 0 -> 0
+      | _ when opposite (box_word b head) -> 0
+      | _ when 0 < find_declared g b head -> 0
+      | _                                 -> next_sibling b head
+  )
+
+// The argument of the prelude's option when it is more than a name, or zero.
+let option_inner :=
+  | (g b : bytes) (node : u32) : u32 -> (
+    let argument := option_argument g b node;
+    match true with
+      | _ when argument = node -> 0
+      | _ when prelude_code b (first_child b node) = word_slice -> 0
+      | _ when 0 < sibling_of b argument -> 0
+      | _ when node_kind b (unwrapped b argument) = tree_name -> 0
+      | _                                                     -> argument
+  )
 
 // The first argument of the prelude's result, which takes two, or zero.
 let result_arguments :=

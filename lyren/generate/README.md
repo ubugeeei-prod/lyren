@@ -31,6 +31,8 @@ Both start with the parser's arena, the tree loader and [shared.files](shared.fi
 [arena.lyr](arena.lyr), which holds the registers, tables, limits and
 verdicts, [names.lyr](names.lyr), which finds names and reads numerals and the
 prelude's words, [declarations.lyr](declarations.lyr), which reads written types,
+[rows.lyr](rows.lyr), which keeps what type parameters stand for,
+[applied.lyr](applied.lyr), which makes the instances of sums with type parameters,
 [products.lyr](products.lyr), which keeps the types of tuples and records,
 [composed.lyr](composed.lyr), which reads the types of cells, arrays and `fin`s,
 [indices.lyr](indices.lyr), which computes the lengths in them,
@@ -52,6 +54,7 @@ output and a verdict. These files follow.
 | | [options.lyr](options.lyr) lowers `some e` and `none`, finds the type of a `none` and prints an option or a result. |
 | | [results.lyr](results.lyr) lowers `ok e` and `err e` of a [result](results.md). |
 | | [variants.lyr](variants.lyr) lowers and prints a constructor of a sum that copies. |
+| | [constructors.lyr](constructors.lyr) finds the instance of a sum that a constructor belongs to. |
 | | [failures.lyr](failures.lyr) lowers `fail e`, `x?` and the result of an attempt. [raised.lyr](raised.lyr) tracks the types that a function raises and passes on those that `attempt e` leaves. |
 | | [applications.lyr](applications.lyr) lowers constructors, calls and integer types. |
 | | [handlers.lyr](handlers.lyr) lowers handler values, scopes, also those of a function that takes the body, bindings with a handler and `alloc.in`, installs and restores providers and runs what `attempt` protects. |
@@ -91,36 +94,33 @@ output and a verdict. These files follow.
 | | [main.lyr](main.lyr) is the filter. |
 
 Drop comments and needless blanks from both units with
-[bind_input.lyr](../build/native/bind_input.lyr) as the workspace builder
-does. The collect filter reads an image on
-standard input and writes the table: the bytes `LTD3`, the numbers of
-declarations and of declared providers as words, the declaration
-records, the name buckets, the numbers of texts and of their bytes as
-words, the text records, the text bytes and the product types of the
-constructors' fields, as they lie in the generator's arena. A recovered tree or one without declarations gives an
-empty table, so the generator reports it. The generator reads a request byte,
-the image and the table, and prints the program. What request `E` of the
-[settling filter](../elaborate/settle.lyr) wrote for the same unit may follow
-the table. It names the types that the checker found for numerals, the conversions
-of integers whose numbers fit and the lengths that calls found. Without it a numeral that no written
-type meets is a `u32` and only a conversion of a number to its own type runs.
-Either filter prints one verdict line instead and traps, so no partial table or
-program escapes, and a verdict of the collect filter is the generator's: the
-first verdict wins, as in
-one filter. The request names the build restriction: `G` none, `H`
-`no_heap`, `A` `no_alloc`. `V` has none, and its program also prints
-main's value after the outcome, see [Values](#values). These four write
-the program of a test. Join [runtime.lyr](runtime.lyr),
-[runtime_integers.lyr](runtime_integers.lyr),
-[runtime_quotients.lyr](runtime_quotients.lyr), [runtime_vectors.lyr](runtime_vectors.lyr),
-[runtime_events.lyr](runtime_events.lyr) and the program with one LF
-between them and compile the result with C0. If the first line of the program
-says `with floats`, also join [runtime_floats.lyr](runtime_floats.lyr)
-after runtime_quotients.lyr, and if it ends in `with host` the files of a
-[recorded run](../interpret/record.md#who-reads-it) before the program. `P` has no
-restriction either and writes the program of a user, which joins [another
-runtime](program.md). A malformed image, table or answer of `E` is an unsupported
-tree, and a table's links are not checked, as an image's are not.
+[bind_input.lyr](../build/native/bind_input.lyr) as the workspace builder does. The
+collect filter reads an image on standard input and writes the table: the bytes `LTD4`,
+the numbers of declarations and of declared providers as words, the declaration records,
+the name buckets, the numbers of texts and of their bytes as words, the text records,
+the text bytes, the product types of the constructors' fields and the types that the
+parameters of sums stand for, as they lie in the generator's arena. A recovered tree or
+one without declarations gives an empty table, so the generator reports it. The
+generator reads a request byte, the image and the table, and prints the program. What
+request `E` of the [settling filter](../elaborate/settle.lyr) wrote for the same unit
+may follow the table. It names the types that the checker found for numerals, the
+conversions of integers whose numbers fit and the lengths that calls found. Without it a
+numeral that no written type meets is a `u32` and only a conversion of a number to its
+own type runs. Either filter prints one verdict line instead and traps, so no partial
+table or program escapes, and a verdict of the collect filter is the generator's: the
+first verdict wins, as in one filter. The request names the build restriction: `G` none,
+`H` `no_heap`, `A` `no_alloc`. `V` has none, and its program also prints main's value
+after the outcome, see [Values](#values). These four write the program of a test. Join
+[runtime.lyr](runtime.lyr), [runtime_integers.lyr](runtime_integers.lyr),
+[runtime_quotients.lyr](runtime_quotients.lyr),
+[runtime_vectors.lyr](runtime_vectors.lyr), [runtime_events.lyr](runtime_events.lyr)
+and the program with one LF between them and compile the result with C0. If the first
+line of the program says `with floats`, also join
+[runtime_floats.lyr](runtime_floats.lyr) after runtime_quotients.lyr, and if it ends in
+`with host` the files of a [recorded run](../interpret/record.md#who-reads-it) before
+the program. `P` has no restriction either and writes the program of a user, which joins
+[another runtime](program.md). A malformed image, table or answer of `E` is an
+unsupported tree, and a table's links are not checked, as an image's are not.
 
 ```text
 $ printf I | cat - unit.lyr | parse > unit.image
@@ -292,7 +292,7 @@ describes for options.
 
 | Declaration | Meaning |
 | --- | --- |
-| `let t := \| a -> ( \| c a \| d (t a, t a) )` | A sum with any number of type parameters. |
+| `let t := \| a -> ( \| c a \| d (t a, t a) )` | A sum with any number of type parameters, at [any types](sums.md#type-parameters). |
 | `let f := \| -> body` | A nullary function. |
 | `let f := \| () -> body` | A function of the unit input, which binds nothing. |
 | `let f := \| (p : provider) (t : tree u32) -> body` | A function with typed inputs. |
@@ -531,7 +531,7 @@ where a program names it, since no call of foreign code is lowered yet.
 
 | Limit | Bound |
 | --- | --- |
-| 1 | 256 declarations that `main` names, itself or through others, constructors included, in 256 name buckets |
+| 1 | 256 declarations that `main` names, itself or through others, constructors and the instances of sums with theirs included, in 256 name buckets |
 | 2 | 128 locals in scope |
 | 3 | 256 unwind entries |
 | 4 | 800,000 steps |
@@ -544,7 +544,7 @@ where a program names it, since no call of foreign code is lowered yet.
 | 11 | 16 local providers per function |
 | 12 | 256 decoded text literals with 16,384 bytes of text |
 | 13 | 256 arms of a match on a bool, an option, a result or a sum, whose patterns look at 128 places |
-| 14 | 64 instances and calls choosing one, with 8 type parameters and functions each, 128 kinds of function values and 2,048 words for the types of tuples and records |
+| 14 | 64 instances of functions and sums and calls choosing one, with 8 type parameters and functions each, 128 kinds of function values and 2,048 words for the types of tuples and records |
 | 15 | 96 types of options, results, [arrays and `fin`s](arrays.md#limits) that a `none` and literals are checked against |
 
 A level of depth nests at most six calls and a nested typing about eight, so
@@ -635,9 +635,8 @@ of `layout t`, several clauses without a pattern, what [function values](lowerin
 lack, a tuple or a record with a part that is owned, a provider or a function, one of
 more than 15 words and one in a box, a field whose type only its initializer tells,
 what [tasks and joins](lowering.md) lack, a constructor or a prelude word as a
-function, other instantiations of a sum's type parameter, an instance chosen by the
-type around a call, as `greet (same "Lyren")` for a `str` input, a type parameter that
-stands for a loan, `cell a` before an argument gives `a` its type, guarded arms of a
+function, a parameter of a sum that only a later argument or a later use tells, a
+record with type parameters, a type parameter that stands for a loan, `cell a` before an argument gives `a` its type, guarded arms of a
 sum that owns a slot, `decide`, an equality of anything but integers and bools or as a
 value, an arm that moves an owned value from outside the match where another arm keeps
 it for what follows, `>>` of a signed integer, `==` and `!=`, since [chapter

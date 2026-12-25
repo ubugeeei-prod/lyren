@@ -101,6 +101,19 @@ let pattern_head :=
         | _ -> visible_word g b head type_outcome_base tag
     )
 
+// The same for a value of type ty. The constructor of a template is that of its
+// instance ty, which has the fields.
+let typed_head :=
+  | (g b : bytes) (ty pattern : u32) : (u32, u32) -> (
+    let (own, index) := pattern_head g b pattern;
+    let member := match has_constructors own with
+      | true  -> constructor_in g ty index
+      | false -> 0;
+    match member with
+      | 0 -> (own, index)
+      | _ -> (ty, member - 1)
+  )
+
 let head_value :=
   | (g b : bytes) (head : u32) : (u32, u32) -> (
     let constructor := pattern_constructor g b head;
@@ -197,17 +210,14 @@ let names_part :=
 let check_plain :=
   | (g b : bytes) (ty pattern root : u32) : u32 -> (
     let (head, payload) := pattern_parts b pattern;
-    let (own, index) := pattern_head g b pattern;
+    let (own, index) := typed_head g b ty pattern;
     let at     := node_start b head;
     let number := numeral_node b head;
-    let held   := match ty = type_parameter with
-      | true  -> type_word
-      | false -> ty;
-    let word := match wide_type held with
+    let word   := match wide_type ty with
       | true  -> false
-      | false -> integer_type held;
+      | false -> integer_type ty;
     let fit := match number with
-      | true  -> numeral_fit g b held head
+      | true  -> numeral_fit g b ty head
       | false -> literal_fits;
     let unit  := ty = type_unit;
     let named := node_kind b head = tree_name;
@@ -224,11 +234,11 @@ let check_plain :=
       | _ when 0 < sibling_of b payload -> lacking g lacking_expression at
       | _ when number -> match true with
         | _ when 0 < payload        -> lacking g lacking_expression at
-        | _ when wide_type held     -> lacking g lacking_expression at
-        | _ when float_type held    -> lacking g lacking_expression at
+        | _ when wide_type ty       -> lacking g lacking_expression at
+        | _ when float_type ty      -> lacking g lacking_expression at
         | _ when opposite word      -> mismatched g b head ty type_word
         | _ when fit = literal_fits -> 0
-        | _ when fit = literal_wide -> outside_type g b head held
+        | _ when fit = literal_wide -> outside_type g b head ty
         | _                         -> lacking g lacking_expression at
       | _ when unit_group b head -> match unit with
         | true  -> 0
@@ -330,7 +340,7 @@ let check_arm_patterns :=
       | _ when nested        -> true
       | _ when is_product ty -> true
       | _ when guarded       -> true
-      | _ when tests_payload g b patterns -> true
+      | _ when tests_payload g b ty patterns -> true
       | 0 -> false
       | _ -> opposite (names_value g b patterns);
     match true with
@@ -354,8 +364,8 @@ let check_arm_patterns :=
 
 // Whether an arm's pattern tests more than the head of the value.
 let tests_payload :=
-  | (g b : bytes) (pattern : u32) : bool -> (
-    let (own, index) := pattern_head g b pattern;
+  | (g b : bytes) (ty pattern : u32) : bool -> (
+    let (own, index) := typed_head g b ty pattern;
     let (_, payload) := pattern_parts b pattern;
     let (left, right) := match sum_kind own with
       | true  -> constructor_fields g b index pattern
@@ -421,7 +431,7 @@ let consumes :=
 // Whether a pattern for a value of type ty has a binder for a handle.
 let names_handle :=
   | (g b : bytes) (ty pattern : u32) : bool -> (
-    let (own, index) := pattern_head g b pattern;
+    let (own, index) := typed_head g b ty pattern;
     let (head, _) := pattern_parts b pattern;
     match true with
       | _ when pattern = 0           -> false
@@ -459,7 +469,7 @@ let bind_arm :=
 let bind_copies :=
   | (g b : bytes) (pattern ty operand : u32) : u32 -> (
     let (head, payload) := pattern_parts b pattern;
-    let (own, tag) := pattern_head g b pattern;
+    let (own, tag) := typed_head g b ty pattern;
     let part := match is_product ty with
       | true  -> pattern_tuple g b pattern
       | false -> 0;
@@ -499,7 +509,7 @@ let bind_copy :=
 // Any other pattern leaves the value whole, and the arm's end drops it.
 let bind_owned :=
   | (g b : bytes) (pattern ty handle : u32) : u32 -> (
-    let (own, index) := pattern_head g b pattern;
+    let (own, index) := typed_head g b ty pattern;
     let (head, _) := pattern_parts b pattern;
     let (left, right) := constructor_fields g b index pattern;
     let first  := declared_field g index 1;
@@ -541,7 +551,7 @@ let take_field :=
 // which stays where it is, and loans of the sums in it.
 let bind_place :=
   | (g b : bytes) (pattern ty handle place : u32) : u32 -> (
-    let (own, index) := pattern_head g b pattern;
+    let (own, index) := typed_head g b ty pattern;
     let (left, right) := constructor_fields g b index pattern;
     let first  := declared_field g index 1;
     let second := declared_field g index 2;
@@ -574,7 +584,7 @@ let bind_lent :=
 let bind_field :=
   | (g b : bytes) (pattern ty handle above word : u32) : u32 -> (
     let (head, payload) := pattern_parts b pattern;
-    let (own, tag) := pattern_head g b pattern;
+    let (own, tag) := typed_head g b ty pattern;
     let part := match is_product ty with
       | true  -> pattern_tuple g b pattern
       | false -> 0;
@@ -593,11 +603,8 @@ let bind_field :=
       | _ when wildcard_name b head -> 0
       | _ when opposite (node_kind b head = tree_name) -> 0
       | _ -> (
-        let held := match ty = type_parameter with
-          | true  -> type_word
-          | false -> ty;
-        let value := read_field g b handle above word (words_of held) at;
-        push_local g head held value 0 at
+        let value := read_field g b handle above word (words_of ty) at;
+        push_local g head ty value 0 at
       )
   )
 

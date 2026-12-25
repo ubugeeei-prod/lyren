@@ -1,0 +1,386 @@
+// Sums and the types that their parameters stand for. A sum with type parameters is a
+// template, which no value has: either u32 bool and either bool u32 are two sums, each
+// with constructors and a layout of its own. Such an instance is a declaration without
+// a name that anything finds: after its record come those of its constructors, in the
+// order of the template's. Its next declaration is the template plus one, and the
+// fourth field of a sum holds the row of its arguments, see instances.lyr, or zero for
+// a sum that the unit declares.
+//
+// The first use of a sum settles it: one whose payloads all copy lies in line, see
+// products.lyr. While that is found out the sum counts as one in a slot, and so does
+// what holds it. So a sum that holds itself, through whatever types, stays in its slot.
+let sum_row :=
+  | (g : bytes) (sum : u32) : u32 -> declared_field g sum 3
+
+let is_template :=
+  | (g : bytes) (sum : u32) : bool -> match declared_kind g sum = kind_sum with
+    | true  -> 0 < declared_meaning g sum
+    | false -> false
+
+// The declaration of a sum's type.
+let sum_index :=
+  | (g : bytes) (ty : u32) : u32 -> match true with
+    | _ when sum_kind ty  -> ty - type_sum_base
+    | _ when enum_kind ty -> ty - type_enum_base
+    | _                   -> variant_sum g ty
+
+// Whether ty is an instance of the template sum.
+let instance_of :=
+  | (g : bytes) (ty sum : u32) : bool -> match has_constructors ty with
+    | false -> false
+    | true  -> match sum_row g (sum_index g ty) with
+      | 0 -> false
+      | _ -> declared_next g (sum_index g ty) = sum + 1
+
+// Whether two types are instances of one template.
+let same_template :=
+  | (g : bytes) (ty other : u32) : bool -> match has_constructors other with
+    | false -> false
+    | true  -> match sum_row g (sum_index g ty) with
+      | 0 -> false
+      | _ -> instance_of g other (declared_next g (sum_index g ty) - 1)
+
+// The constructor of the instance ty that a constructor of its template stands for, as
+// its declaration plus one, or zero where ty is no instance of the template.
+let constructor_in :=
+  | (g : bytes) (ty index : u32) : u32 -> (
+    let meaning := declared_meaning g index;
+    match instance_of g ty (constructor_sum meaning) with
+      | true  -> sum_index g ty + constructor_tag meaning + 2
+      | false -> 0
+  )
+
+// What the parameter of its template stands for in the instance ty.
+let sum_argument :=
+  | (g b : bytes) (ty parameter : u32) : u32 ->
+    bound_type g b (row_record (sum_row g (sum_index g ty))) parameter 0
+
+// The first argument of a template that a written type applies, or zero.
+let sum_arguments :=
+  | (g b : bytes) (node : u32) : u32 -> match applied_template g b node with
+    | 0 -> 0
+    | _ -> next_sibling b (first_child b node)
+
+// That template as its declaration plus one, or zero.
+let applied_template :=
+  | (g b : bytes) (node : u32) : u32 -> (
+    let declared := match node_kind b node = tree_apply with
+      | true  -> find_declared g b (meant_name g b (first_child b node))
+      | false -> 0;
+    match declared with
+      | 0 -> 0
+      | _ -> match is_template g (declared - 1) with
+        | true  -> declared
+        | false -> 0
+  )
+
+// The type of a sum that a written type names, with its arguments from argument on.
+let applied_type :=
+  | (g b : bytes) (sum argument feature at : u32) : u32 -> match true with
+    | _ when is_template g sum -> (
+      let row := take_row g at;
+      let _   := match generation_failed g with
+        | true  -> 0
+        | false ->
+          fill_arguments g b row (declared_meaning g sum) argument feature at;
+      sum_at g b sum row at
+    )
+    | _ when 0 < argument -> lacking g feature at
+    | _                   -> settled_type g b sum at
+
+let fill_arguments :=
+  | (g b : bytes) (row parameter argument feature at : u32) : u32 -> match true with
+    | _ when generation_failed g      -> 0
+    | _ when parameter + argument = 0 -> 0
+    | _ when parameter * argument = 0 -> lacking g feature at
+    | _ -> (
+      let ty   := written_type g b argument feature;
+      let next := next_sibling b parameter;
+      let _    := match true with
+        | _ when generation_failed g -> false
+        | _ when open_letter ty      -> 0 < lacking g lacking_instance at
+        | _ when is_arrow ty         -> 0 < lacking g feature at
+        | _                          -> fill_row g (row_record row) parameter ty at 0;
+      fill_arguments g b row next (next_sibling b argument) feature at
+    )
+
+// Whether a type is a parameter that stands for itself, see letters.lyr.
+let open_letter :=
+  | (ty : u32) : bool -> ty - type_letter_base < type_box_base - type_letter_base
+
+// The instance of a template for the arguments of a row, which the caller filled. Two
+// uses with the same arguments have one.
+let sum_at :=
+  | (g b : bytes) (sum row at : u32) : u32 -> (
+    let _     := drop_row g row;
+    let found := match generation_failed g with
+      | true  -> 0
+      | false -> find_sum g b sum row (sum + 1);
+    match true with
+      | _ when generation_failed g      -> 0
+      | _ when found < declared_count g -> sum_type g found
+      | _                               -> make_sum g b sum row at
+  )
+
+let find_sum :=
+  | (g b : bytes) (sum row index : u32) : u32 -> (
+    let ours := match true with
+      | _ when index = declared_count g -> false
+      | _ when opposite (declared_kind g index = kind_sum) -> false
+      | _ when sum_row g index = 0 -> false
+      | _                          -> declared_next g index = sum + 1;
+    let same := match ours with
+      | true  -> same_row g b row (sum_row g index) 0
+      | false -> false;
+    match true with
+      | _ when index = declared_count g -> index
+      | _ when same -> index
+      | _           -> find_sum g b sum row (index + 1)
+  )
+
+let make_sum :=
+  | (g b : bytes) (sum row at : u32) : u32 -> (
+    let index  := declared_count g;
+    let number := instance_count g + 1;
+    let record := declaration_record index;
+    let (list, _) := sum_parts b (declared_value g sum);
+    let first := first_child b list;
+    let count := index + 1 + alternatives_from b first 0;
+    match true with
+      | _ when generate_declaration_limit < count ->
+        exceeded g exceeded_declarations at
+      | _ when generate_instance_limit - pending_count g < number ->
+        exceeded g exceeded_instances at
+      | _ -> (
+        let _ := copy_words g (row_record row) (row_record number) 0 64;
+        let _ := store_word g (generate_instance_base + 4) number;
+        let _ := clear_registers g record (declaration_record count);
+        let _ := store_word g record (declared_name g sum);
+        let _ := store_word g (record + 4) (declared_value g sum);
+        let _ := declare_meaning g index kind_sum 0;
+        let _ := put (g, record + 14, (sum + 1) % 256);
+        let _ := put (g, record + 15, (sum + 1) / 256);
+        let _ := declare_fields g index 0 (declared_field g sum 2);
+        let _ := store_word g (record + 24) number;
+        let _ := name_constructors g b index 0 first;
+        let _ := store_word g 16 count;
+        settle_instance g b index first at
+      )
+  )
+
+let alternatives_from :=
+  | (b : bytes) (alternative count : u32) : u32 -> match alternative with
+    | 0 -> count
+    | _ -> alternatives_from b (next_sibling b alternative) (count + 1)
+
+// The constructors stand before their fields are read, which may make more instances.
+let name_constructors :=
+  | (g b : bytes) (sum tag alternative : u32) : u32 -> match alternative with
+    | 0 -> 0
+    | _ -> (
+      let index  := sum + 1 + tag;
+      let record := declaration_record index;
+      let _      := store_word g record (child_of b (first_child b alternative));
+      let _      := store_word g (record + 4) alternative;
+      let _      := declare_meaning g index kind_constructor (tag + sum * 65536);
+      name_constructors g b sum (tag + 1) (next_sibling b alternative)
+    )
+
+let settle_instance :=
+  | (g b : bytes) (sum first at : u32) : u32 -> match generation_descend g at with
+    | false -> 0
+    | true  -> (
+      let ty    := settled_type g b sum at;
+      let outer := enter_row g (sum_row g sum);
+      let _     := fill_constructors g b (sum + 1) first;
+      let _     := enter_row g outer;
+      let _     := generation_ascend g 0;
+      match generation_failed g with
+        | true  -> 0
+        | false -> ty
+    )
+
+let fill_constructors :=
+  | (g b : bytes) (index alternative : u32) : u32 -> match true with
+    | _ when alternative = 0     -> 0
+    | _ when generation_failed g -> 0
+    | _ -> (
+      let _ := match payload_of b alternative with
+        | 0 -> 0
+        | _ -> set_payload g b index (payload_of b alternative);
+      fill_constructors g b (index + 1) (next_sibling b alternative)
+    )
+
+// Read the fields of a constructor, whose meaning has its tag and its sum already.
+let set_payload :=
+  | (g b : bytes) (index payload : u32) : u32 -> (
+    let (first, second) := payload_fields g b payload;
+    let meaning := declared_meaning g index + layout_of first second * 256;
+    match generation_failed g with
+      | true  -> 0
+      | false -> (
+        let _ := declare_meaning g index kind_constructor meaning;
+        declare_fields g index first second
+      )
+  )
+
+// The type of a sum, which its first use finds.
+let settled_type :=
+  | (g b : bytes) (sum at : u32) : u32 -> match declared_state g sum with
+    | 0 -> (
+      let _ := declare_state g sum 1;
+      let (list, _) := sum_parts b (declared_value g sum);
+      let first := first_child b list;
+      let outer := enter_row g (sum_row g sum);
+      let words := copied_words g b first 0;
+      let ty    := match words < 15 with
+        | false -> 0
+        | true  -> (
+          let count := keep_payloads g b first 0;
+          variant_type g sum count words at
+        );
+      let _ := enter_row g outer;
+      let _ := match ty with
+        | 0 -> 0
+        | _ -> (
+          let _ := declare_fields g sum ty 0;
+          renew_rows g (type_sum_base + sum) ty (row_record 1)
+        );
+      let _ := declare_state g sum 2;
+      sum_type g sum
+    )
+    | _ -> sum_type g sum
+
+// The words of the largest payload from this alternative on, or 99 when one of them
+// does not copy. All of them are read, so that no instance is made later on.
+let copied_words :=
+  | (g b : bytes) (alternative most : u32) : u32 -> match true with
+    | _ when alternative = 0     -> most
+    | _ when generation_failed g -> 99
+    | _ -> (
+      let (first, second) := match payload_of b alternative with
+        | 0 -> (type_unit, 0)
+        | _ -> payload_fields g b (payload_of b alternative);
+      let words := match true with
+        | _ when 0 < second      -> 99
+        | _ when printable first -> words_of first
+        | _                      -> 99;
+      copied_words g b (next_sibling b alternative) (larger_of most words)
+    )
+
+// The type of each payload waits, see keep_part, and that of a constructor without one
+// is unit.
+let keep_payloads :=
+  | (g b : bytes) (alternative count : u32) : u32 -> match alternative with
+    | 0 -> count
+    | _ -> (
+      let (ty, _) := match payload_of b alternative with
+        | 0 -> (type_unit, 0)
+        | _ -> payload_fields g b (payload_of b alternative);
+      let _ := keep_part g ty lacking_field (node_start b alternative);
+      keep_payloads g b (next_sibling b alternative) (count + 1)
+    )
+
+// A row may name a sum that was being settled when the row was filled.
+let renew_rows :=
+  | (g : bytes) (old new place : u32) : u32 -> (
+    let stop := row_record (instance_count g + 1);
+    match place < stop with
+      | false -> 0
+      | true  -> (
+        let _ := match load_word g (place + 4) = old with
+          | true  -> store_word g (place + 4) new
+          | false -> 0;
+        renew_rows g old new (place + 8)
+      )
+  )
+
+// A sum is a group of constructors, or one clause from its type parameter
+// to such a group. Return the list and the clause's patterns, if any.
+let sum_parts :=
+  | (b : bytes) (value : u32) : (u32, u32) -> (
+    let clause   := child_of b value;
+    let patterns := child_of b clause;
+    let body     := sibling_of b patterns;
+    let single   := match node_kind b value = tree_clauses with
+      | true  -> next_sibling b clause = 0
+      | false -> false;
+    match true with
+      | _ when node_kind b value = tree_group -> (constructors_in b value, 0)
+      | _ when opposite single                -> (0, 0)
+      | _ when node_kind b body = tree_group  -> (constructors_in b body, patterns)
+      | _                                     -> (0, 0)
+  )
+
+// The list of constructors in a group, or zero.
+let constructors_in :=
+  | (b : bytes) (group : u32) : u32 -> (
+    let inner := first_child b group;
+    match true with
+      | _ when opposite (node_kind b group = tree_group) -> 0
+      | _ when inner = 0                -> 0
+      | _ when 0 < next_sibling b inner -> 0
+      | _ when node_kind b inner = tree_sum -> inner
+      | _                                   -> 0
+  )
+
+let payload_of :=
+  | (b : bytes) (alternative : u32) : u32 ->
+    sibling_of b (child_of b (first_child b alternative))
+
+// A payload is one field type, or a parenthesized pair of them. Return
+// both field types, zero for an absent second field. Plain values are one field that is
+// a product.
+let payload_fields :=
+  | (g b : bytes) (payload : u32) : (u32, u32) -> (
+    let inner  := child_of b payload;
+    let first  := child_of b inner;
+    let second := sibling_of b first;
+    let pair   := match node_kind b payload = tree_group with
+      | false -> false
+      | true  -> node_kind b inner = tree_tuple;
+    let at := node_start b payload;
+    match true with
+      | _ when opposite pair -> (field_type g b payload, 0)
+      | _ when second = 0    -> failed_pair (lacking g lacking_field at)
+      | _ when next_sibling b second = 0 -> (
+        let left  := field_type g b first;
+        let right := field_type g b second;
+        let plain := match printable left with
+          | true  -> printable right
+          | false -> false;
+        match true with
+          | _ when generation_failed g -> (0, 0)
+          | _ when plain               -> (field_type g b payload, 0)
+          | _                          -> (left, right)
+      )
+      | _                                -> (field_type g b payload, 0)
+  )
+
+// A field is of plain values, which take the slot's two payload words or fewer, or lie
+// in a block, or it owns a slot.
+let field_type :=
+  | (g b : bytes) (node : u32) : u32 -> (
+    let ty   := written_type g b (unwrapped b node) lacking_field;
+    let held := match printable ty with
+      | true  -> true
+      | false -> in_slot ty;
+    match held with
+      | true  -> ty
+      | false -> lacking g lacking_field (node_start b node)
+  )
+
+// The bits of the second field stand above those of the words of the first.
+let layout_of :=
+  | (first second : u32) : u32 -> match fields_fit first second with
+    | false -> stored_bits first + stored_bits second * 4
+    | true  -> match payload_words first with
+      | 0 -> field_bits second
+      | 1 -> field_bits first + field_bits second * 4
+      | _ -> field_bits first + field_bits second * 16
+
+// The bits of the one word that a field takes where not all of them fit.
+let stored_bits :=
+  | (ty : u32) : u32 -> match 1 < payload_words ty with
+    | true  -> 17
+    | false -> field_bits ty

@@ -94,7 +94,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | typed_string | A string input as a local of type `str`. | rejected type at `t` |
 | typed_match | A match of literals as a local of type `str`. | unsupported expression at `match` |
 | typed_provider | `let p : provider := arena 3;`. | unsupported expression at `arena` |
-| typed_instance | A local of a sum of `bool`. | unsupported instance at `box_of` |
+| typed_instance | A local of a sum of `bool`. | `value 3` |
 | bit_model | `&`, `\|`, `^`, `~`, a shift each way and a mask of low bits, on 0, 2^31 and 2^32 - 1 and on eleven random pairs. | the lines that Python's integers give |
 | bit_widths | The same operators, a mask and a `\|` with a numeral in hex and both shifts at `u8`, `i8`, `u16`, `i16` and `i32`, at the ends of each and on drawn pairs. | the lines that Python's integers give |
 | bit_wide | The same at `u64` and `i64`: shifts within a half, by one and past one, and masks of which a half is zero, all ones or neither. | the lines that Python's integers give |
@@ -163,7 +163,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | int_masked | `n & u8 1` of such an `n`. | unsupported expression at `u8` |
 | int_count | `n << 40` of such an `n`. | unsupported expression at `40` |
 | int_width | `u24 3`. | unsupported name at `u24` |
-| int_parameter | An input of a sum at `u24`, whose field wraps to 0. | unsupported instance at `held` |
+| int_parameter | An input of a sum at `u24`, whose field wraps to 0. | unsupported name at `u24` |
 | int_piped | Numerals as the inputs of pipelines, typed by the last input of the stage. | one log, then `value -1500` |
 | wide_wrap | `+`, `-` and `*` of a `u64` and an `i64` with a carry, a borrow, every part of a product and a wrap. | seven logs, then `value 9223372036854775807` |
 | wide_order | Orders that either half decides, signed and unsigned. | `value true` |
@@ -255,7 +255,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | name_float | `f32 1`. | `value 1` |
 | float_relation | `ieee.equal` and `bits.equal` of the two zeros of `f64`. | `value true` |
 | name_input | An input and a result of the type `f64`. | `value 0x1p-1` |
-| name_held | An input of a sum at `f32`, whose field rounds. | unsupported instance at `held` |
+| name_held | An input of a sum at `f32`, whose field rounds. | `value 16777216` |
 | name_passed | `arena` as a value. | unsupported name at `arena` |
 | name_exact | An input of the type `int`. | unsupported name at `int` |
 | name_member | `add 3`, a member without its family. | rejected scope at `add` |
@@ -318,16 +318,17 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | generic_named | Functions whose type parameters braces name, and which nothing calls. | `value 3` |
 | generic_braces | A call of one of them. | unsupported expression at `same` |
 | generic_deep | Thirteen nested calls. | `value 1` |
-| generic_lent | `greet (same "hey")` for a `str` input. | unsupported instance at `same` |
+| generic_lent | `greet (same "hey")` for a `str` input, which tells the instance. | `value "hey"` |
 | generic_none | `unwrap none true`, an option of a bool. | unsupported instance at `true` |
 | generic_result | A parameter that no argument gives a type. | unsupported instance at `a` |
-| generic_field | `tree a` at a bool. | unsupported instance at `tree` |
+| generic_field | `tree a` at a bool. | `heap+1 heap-1`, then `value 1` |
 | generic_turn | A call of `turn` with its inputs' types exchanged, inside `turn`. | unsupported recursion at `turn` |
 | generic_growth | A call whose type grows each time. | unsupported recursion at `grow` |
 | generic_many | 65 sets of types for one function. | limit 14 |
 | generic_foreign | A field of a letter that is no parameter of its sum. | unsupported instance at `b` |
 | generic_cycle | Generic functions that call each other 100,001 times at a `u64`, and one in a cycle with a plain function. | `log a`, `log 8`, then `value 4294967299` |
-| generic_guessed | `u8 (unwrap (some 3) 4)`, whose numerals the generator took as words. | unsupported expression at `unwrap` |
+| generic_guessed | `u8 (unwrap (some 3) 4)`, whose `u8` tells the instance. | `value 3` |
+| generic_literal | A binding of `unwrap (some 3) 4`, whose numerals the generator takes as words, meets a `u8`. | unsupported expression at `n` |
 | generic_piped | The input of a pipeline runs before the stage's own argument, and a numeral takes the type that this gives. | `log say 2`, `log say 1`, `log 2 4294967299`, then `value 3` |
 | generic_cell | A parameter that stands for a cell, and one for the contents of a cell or a loan. | `log a`, then `value 8` |
 | generic_loan | A loan for a parameter alone. | unsupported instance at `c` |
@@ -371,7 +372,8 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | closure_wider | Clauses that hold a `u8` and both words of a `u64`, as stages of pipelines. | `log 44`, then `value 4294967302` |
 | closure_apart | Clauses with `_` and with inputs that have the names of an owned local and of a second word. | `heap+3 heap+4 heap-4 heap-3`, then `value 196` |
 | closure_curried | An arrow of two inputs takes a function that gives one, and two inputs share one arrow. | `value 1221` |
-| closure_guessed | A literal decides `b` before the function that gives a `str`. | unsupported expression at `n` |
+| closure_guessed | A literal decides `b` before the function that gives a `str`, but the input of `greet` told it already. | `value "hey"` |
+| closure_literal | The same in a binding, where nothing tells the result. | unsupported expression at `n` |
 | closure_module | Two modules, each with a private function `square`. | `value 14` |
 | closure_later | Generic functions that wait for the argument after them, also in a call that lacks its last one. | `log late`, then `value 3` |
 | closure_same | A recursive function gives its function through a generic one. | `value 4` |
@@ -584,22 +586,21 @@ cell_tail and cell_piped_fails follow from the evaluator's rule that a write
 drops the old contents in the running call, worked out by hand. Nor does it
 read the recursion of cell_cycle.
 
-The checker leaves generic_tail, turn, growth and cycle unsupported, whose
-recursion nothing certifies, and generic_moved, region and foreign, and
-accepts every other generic program. The evaluator gives the values and logs
-above for generic_same, signed, unit, option, names, unused, unread, product,
-named, deep, piped, cell and plain, and values for generic_braces, lent, none,
-result, field, many, guessed and loan, whose verdicts are the generator's own. It
-gives 9 for generic_owned and fails with `oom` for generic_failure, as the
-programs do. The events of both come from the rules of
+The checker leaves generic_tail, turn, growth and cycle unsupported, whose recursion
+nothing certifies, and generic_moved, region and foreign, and accepts every other
+generic program. The evaluator gives the values and logs above for generic_same, signed,
+unit, option, names, unused, unread, product, named, deep, piped, cell, plain, lent,
+field and guessed, and values for generic_braces, none, result, many, literal and loan,
+whose verdicts are the generator's own. It gives 9 for generic_owned and fails with
+`oom` for generic_failure, as the programs do. The events of both come from the rules of
 [lowering](../../../lyren/generate/lowering.md).
 
-The checker accepts every closure program but six. It leaves closure_tail and
-closure_growth unsupported, whose recursion nothing certifies, closure_failure
-and closure_attempt for their handlers and closure_word at the same offset, and
-it rejects closure_input for type at its `3`. The evaluator gives the same value
-and logs for the others that pass. It also gives values for closure_choice,
-constructor, prelude, unread, provider, inner, swapped, instance and guessed,
+The checker accepts every closure program but seven. It leaves closure_tail and
+closure_growth unsupported, whose recursion nothing certifies, closure_failure and
+closure_attempt for their handlers and closure_word at the same offset, and it rejects
+closure_input for type at its `3` and closure_literal at its `n`. The evaluator gives
+the same value and logs for the others that pass. It also gives values for
+closure_choice, constructor, prelude, unread, provider, inner, swapped and instance,
 whose verdicts are the generator's own.
 
 It accepts tuple_tail, tuple_long and tuple_owner. The evaluator reaches limit 7
@@ -641,5 +642,6 @@ The programs of [functions that call each other](cycles.md), of
 [results and failures](results.md), of [slices](slices.md), of
 [wide integers](integers.md), of [writes](writes.md), of [storage](storage.md), of
 [vectors](vectors.md), of [futures and tasks](futures.md), of [pointers](pointers.md), of
-[sums that copy](variants.md) and of [lent owners](loans.md) stand on pages of
+[sums that copy](variants.md), of [sums with type parameters](applied.md) and of
+[lent owners](loans.md) stand on pages of
 their own.

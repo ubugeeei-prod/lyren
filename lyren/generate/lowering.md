@@ -389,6 +389,8 @@ value. Status 1 means it failed and already dropped what it held.
   instances is still being typed, as `grow (leaf n) (n - 1)` inside
   `grow : a -> u32 -> u32`, is unsupported recursion at that call: its types
   could grow without end, which nothing here bounds but limit 14.
+  Before the arguments the type around a call tells, as `str` does in
+  `greet (same "hey")` for `greet : str -> str`. [Sums](sums.md) have instances too.
 - **Function values.** Chapter 28 asks for direct application of known code
   and inline storage of a known environment, so the type of a function value
   names its code and the types that it holds, and its value is the held words
