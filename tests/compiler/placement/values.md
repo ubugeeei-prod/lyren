@@ -19,7 +19,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | option_empty | main gives `none`, whose tag 0 is a success too. | `value none` |
 | option_cover | No arm for `none`. | rejected coverage at `match` |
 | option_twice | A second arm for `some` and none for `none`. | rejected coverage at `match` |
-| option_nested | `some (some 3)`. | unsupported instance at `some` |
+| option_nested | Options of an option, and arms that look into both. | `value (some none, some (some 2), (2, 3, 9))` |
 | option_word | A word is no option: `payload 3`. | rejected type at `3` |
 | prelude_log | `(log "hi"; u32 5)`: a log entry is an event. | `log hi`, then `value 5` |
 | prelude_bool | A bool input and result. | `value true` |
@@ -80,7 +80,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | bool_equal | `==`, which chapter 10 does not give this dialect. | unsupported expression at `u32` |
 | bool_unequal | `!=`, likewise. | unsupported expression at `u32` |
 | bool_chain | `1 < 2 < 3`, a chain. | unsupported expression at `u32` |
-| bool_option | `some true`. | unsupported instance at `true` |
+| bool_option | `some true`. | `value some true` |
 | bool_field | A constructor's field of type `bool`. | unsupported field at `bool` |
 | typed_word | `let b : u32 := a - 1;`, a bool and a discarded value of written types. | `value 28` |
 | typed_text | Locals of `str`, `string`, unit and `option u32`. The literal lends its text to the `str`. | `log hi Lyren`, then `value 4` |
@@ -140,7 +140,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | int_arm | The pattern `(-129)` of an `i8`. | rejected type at the pattern |
 | int_twice | The patterns `0` and `(-0)`. | unsupported expression at the second |
 | int_cover | One arm of an `i8`. | rejected coverage at `3` |
-| int_option | `some (u8 3)`. | unsupported instance at `u8` |
+| int_option | `some (u8 3)`. | `value some 3` |
 | int_hex | `u8 0xff`. | unsupported expression at `0xff` |
 | int_field | A constructor's field of type `u8`. | unsupported field at `u8` |
 | int_bits | `u8 5 & 1`: bits are read at `u32` alone. | unsupported expression at `u8` |
@@ -162,7 +162,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | wide_negative | `u64 (-1)`. | rejected type at the numeral |
 | wide_joined | `i64 1 + u64 2`. | rejected type at `u64` |
 | wide_twice | The pattern `4294967299` twice. | unsupported expression at the second |
-| wide_option | `some (u64 3)`. | unsupported instance at `u64` |
+| wide_option | `some (u64 3)`, whose payload takes two words. | `value some 3` |
 | wide_box | `box (i64 3)`. | unsupported expression at `box` |
 | wide_more | `u128 3`. | unsupported name at `u128` |
 | wide_field | A constructor's field of type `u64`. | unsupported field at `u64` |
@@ -434,6 +434,14 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | atomic_cell | A local atomic cell and a load. | unsupported input at `u32`, the result with its effect |
 | atomic_input | An input that borrows an atomic cell. | unsupported input at `u32` |
 | atomic_fence | A fence without a signature around it. | unsupported expression at `atomic.fence` |
+| option_kinds | Options of a record and of a text, in fields and results. | `value (entry (key 1, name none, place none), entry (key 2, name some "b", place some (point (x 3, y 4))), (0, 12))` |
+| option_arms | Arms that look into the payload: a numeral, a guard, a bool and parts. | `value ((1, 2, 3), (2, 0, 1), (1, 5, 106))` |
+| option_letters | A type parameter that stands for a payload or for an option. | `value (some (some 2), (true, 3, 3), (some true, some 3))` |
+| option_guessed | A first arm `none` whose type only the second arm tells. | unsupported expression at `true` |
+| option_array | `some [1, 2]`. | unsupported instance at the `[` |
+| option_wider | An option of 15 words, so 16 with its tag. | unsupported instance at the payload |
+| marks_full | 48 types of `none` and 48 of arrays and their numerals, as many as the table takes. | `value 20` |
+| marks_past | One type of `none` more. | limit 15 at the last `none` |
 
 The checker rejects unit_word, word_unit and option_word for type,
 option_cover and option_twice for coverage and unknown_call for scope at
@@ -618,3 +626,7 @@ rules. It also accepts array_arm, attempt, guessed and widths, which run there
 and whose verdicts are the generator's own. It rejects array_outside, length,
 element, mixed and word at the same offsets and leaves the others
 unsupported.
+
+It accepts the programs of options and marks, whose runs give the same values, and
+also option_guessed, option_array, option_wider and marks_past, whose verdicts are
+the generator's own.

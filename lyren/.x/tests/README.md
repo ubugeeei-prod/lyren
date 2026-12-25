@@ -451,11 +451,11 @@ status.
   rejected compile, a failed or a trapped program, `fail oom`, another
   value, other entries or any other event before `heap` never earn a
   pass.
-- The generator reports a number in decimal, unit as `()`, an option of a
-  word as its constructor applies, text between quotes, and a tuple and an array
-  of these as they are written, and refuses any other value. It runs a text literal, decoded, rendered and spelled
-  as the evaluator decodes, renders and spells it, with holes of an
-  integer or a text, as in
+- The generator reports a number in decimal, unit as `()`, an option as its
+  constructor applies, text between quotes, and a tuple and an array of these as
+  they are written, and refuses any other value. It runs a text literal,
+  decoded, rendered and spelled as the evaluator decodes, renders and spells
+  it, with holes of an integer or a text, as in
   `native heap 0 success value "hello Lyren", native pass` for
   RUN.UNIT.002. Integers of at most 64 bits run, as the `u8` hole of
   RUN.UNIT.020 and the `u64` of RUN.NUM.648, and wider ones stay
