@@ -70,3 +70,19 @@ the explicit values first, and a failure drops what is there in the reverse orde
 
 The checker accepts these but filled_region, unsupported `region`. The evaluator gives
 the same values.
+
+## Elements of vectors
+
+| Program | Shows | Observed |
+| --- | --- | --- |
+| holding_refused | A push gives its tuple back, and the match drops the box. A discarded push drops it at once. | `r![2] heap-2`, `r![2] heap-3`, then `value (20, 1)` |
+| holding_popped | Three pops of records: one is kept, one matched and one discarded. | `heap-1`, at the end `heap-3 r-[4]`, then `value (2, 0, 0)` |
+| holding_written | Three writes of an option. Each drops the one that stood there. | `heap-1`, `heap-2`, at the end `heap-3 r-[2]`, then `value 2` |
+| holding_nested | A pop moves two boxes out of a result with an option. | `heap-2 heap-1 r-[2]`, then `value 1` |
+| holding_failed | A write past the end fails, and the vector keeps its element. | `r![2] heap-1 heap-2 r-[1]`, then `value (ok 3, err bounds, 1)` |
+| holding_cells | An element holds a cell and a box, and a pop takes the cell out. | `heap-2 heap-1 r-[2]`, then `value 2` |
+| holding_generic | A function with a type parameter pushes tuples. | `heap-2 heap-1 r-[2]`, then `value 3` |
+| holding_read | A loan of such an element. | unsupported expression at `xs` |
+
+The checker accepts these. The evaluator gives the same values and drops as many values,
+and it runs holding_read, which is 1.
