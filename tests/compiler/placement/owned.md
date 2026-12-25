@@ -130,3 +130,19 @@ crate_moved for ownership and crate_escape for region, and crate_kept is unsuppo
 
 The checker accepts all of these but crated_moved, which it rejects for ownership, and
 crated_escape, which is unsupported `region` there.
+
+## Replacing and swapping
+
+| Program | Shows | Observed |
+| --- | --- | --- |
+| exchanged_taken | `take` empties a place twice, which then gets a new box. | Both boxes once, then `value 707` |
+| exchanged_dropped | Old contents drop at once under `_`, and at the end of the scope under a name. The place drops what it holds last. | `heap-1`, then `heap-2` and at the end `heap-3 heap-5`, then `value 6` |
+| exchanged_swapped | Swaps of two locals, one of them in a callee. | `heap-2 heap-1`, then `value 770` |
+| exchanged_moved | One arm moves the local, and the other leaves it to its scope. | `heap-2 heap-9` for the first call, `heap-9 heap-5` for the other, then `value 72` |
+| exchanged_failing | An arena refuses the third box. What the place holds at that time drops. | `r-3 r!1 r-2`, then `fail oom` |
+| exchanged_held | Function values replace, lend and take the local around them. | `heap-1 heap-2`, then `value 814` |
+| exchanged_rounds | 5,000 places in turn, where the table has room for 1,024 records. | `value 5000` |
+| exchanged_field | The option is a field of a record. | unsupported expression |
+
+The checker accepts all but exchanged_field, unsupported `region` there. The evaluator
+gives the same values and the same failure, and 2 for exchanged_field.
