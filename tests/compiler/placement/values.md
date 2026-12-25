@@ -388,10 +388,10 @@ programs, int_option, int_hex and int_field, whose runs give the same values
 and logs, does not read the recursion of int_tail, and rejects int_wide,
 int_negative, int_mixed and int_arm at the generator's offsets, or at the
 parenthesis before one, and int_cover at its `match`.
-int_word, int_two and int_twice are unsupported there too, and so are
-int_guessed, int_outside, int_below, int_masked and int_count, already at
-their `let`. It accepts int_bits, int_not, int_shift, int_width and
-int_parameter, whose runs give 1, -6, 10, 3 and `true`.
+int_word and int_twice are unsupported there too, and so are int_outside,
+already at its `let`, int_below and int_count. It accepts int_bits, int_not,
+int_shift, int_width, int_two, int_guessed, int_masked and int_parameter, whose
+runs give 1, -6, 10, 3, 3, 4, 1 and `true`.
 It accepts int_arms_open, int_subject_open and int_payload_open, whose runs give
 1, `false` and 4, and rejects int_arms_written at the same offset.
 It accepts sum_model, sum_order and sum_piped, whose runs give the same
@@ -423,11 +423,12 @@ bool_option and bool_field, whose runs give `value some true` and `value 3`.
 It rejects bool_cover, bool_foreign, bool_pattern, bool_left, bool_right and
 bool_not at the same offsets, and bool_equal and bool_unequal for their
 operator. It leaves bool_order_bool and bool_chain unsupported at the same
-offsets and bool_mixed at its `true`. It does not read `1 < 2`, two numerals
-without a type, in bool_flow, nor the recursion of bool_tail, so the `.out`
-files of these two come from the rules, worked out by hand.
+offsets and bool_mixed at its `true`. It accepts bool_flow, whose run gives
+the same value. It does not read the recursion of bool_tail, so the `.out`
+file comes from the rules, worked out by hand.
 The checker accepts equal_words, equal_guards, equal_options and
-equal_joined, whose runs give the same values, and equal_sum. It rejects
+equal_joined, whose runs give the same values, and equal_sum and equal_bare,
+whose runs give 1 and `true`. It rejects
 equal_mixed, equal_number, equal_ready and equal_cover_bool at the same
 offsets, equal_cover for coverage at its `match`, equal_effect for effect
 at `noisy` and equal_truth for type at `true`. equal_plain and equal_moves
@@ -437,8 +438,8 @@ equal_subject, equal_typed and equal_trailing, whose runs give the same
 values and logs, equal_spare, whose run gives 1, and equal_arm, whose run
 gives 3. It accepts equal_deep, whose run reaches
 limit 7. It rejects equal_held for ownership, since a guard takes nothing,
-and equal_signs at the same offset, leaves equal_bare unsupported there too
-and equal_guessed at its `let`, and does not read the recursion of
+and equal_signs at the same offset, leaves equal_guessed unsupported at its
+`let`, and does not read the recursion of
 equal_cycle and equal_inner.
 
 It accepts cycle_lists and cycle_wide, whose runs give the same values. The other cycle

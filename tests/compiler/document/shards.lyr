@@ -138,24 +138,33 @@ let typing_of :=
     | _ when is (slice checked 0 8) "accepted" -> well_typed
     | _                                        -> ill_typed
 
-// What the reference evaluator prints when it runs the image of a unit
+// The tree image of a unit as the run filter reads it: if the checker accepted
+// the unit, what the settling filter solved with request E follows.
+let conformance_solved :=
+  | (tools known image checked : u32) : u32 -> match typing_of checked with
+    | ill_typed  -> image
+    | well_typed -> (
+      let asked := cat (literal "E") known image;
+      append image (run_filter (under tools "case-settle") asked)
+    )
+
+// What the reference evaluator prints when it runs the solved image of a unit
 // that the checker accepted, with request D, which also lists what each
-// drop destroyed and the log entries in order: its run filter writes the
-// trace of the run, and its observer prints that, unless the run filter
-// fails. The observer spells a line break in a text as \n, so a run keeps
-// to one line, and its output joins all the same. Nothing runs a unit that
-// the checker refused, whose line reads unchecked.
+// drop destroyed and the log entries in order: its run filter writes the trace
+// of the run, and its observer prints that, unless the run filter fails. The
+// observer spells a line break in a text as \n, so a run keeps to one line,
+// and its output joins all the same. Nothing runs a unit that the checker
+// refused, whose line reads unchecked.
 let conformance_run :=
-  | (tools evaluate image checked : u32) : u32 ->
-    match typing_of checked with
-      | ill_typed  -> literal "unchecked\n"
-      | well_typed -> (
-        let input := append (literal "D") image;
-        let (code, trace) := conformance_output evaluate input;
-        match code with
-          | 0 -> conformance_joined (under tools "case-observer") trace
-          | _ -> exit_line code
-      )
+  | (tools evaluate solved checked : u32) : u32 -> match typing_of checked with
+    | ill_typed  -> literal "unchecked\n"
+    | well_typed -> (
+      let input := append (literal "D") solved;
+      let (code, trace) := conformance_output evaluate input;
+      match code with
+        | 0 -> conformance_joined (under tools "case-observer") trace
+        | _ -> exit_line code
+    )
 
 // The B0 image of a generated program, lowered by the tools' filter and
 // run on no input: what it printed on one line, or its exit status when
@@ -249,12 +258,12 @@ let conformance_native :=
 // unit goes to the generator as it is, and so does one whose comptime
 // expression has no value, which the collect filter refuses.
 let conformance_staged :=
-  | (evaluate image grouped checked : u32) : u32 ->
+  | (evaluate image solved grouped checked : u32) : u32 ->
     match typing_of checked with
       | ill_typed  -> image
       | well_typed -> match length grouped with
         | _ when at_build_time grouped -> (
-          let spliced := run_filter evaluate (append (literal "K") image);
+          let spliced := run_filter evaluate (append (literal "K") solved);
           match length spliced with
             | _ when is (slice spliced 0 4) "LTI4" -> spliced
             | _                                    -> image
@@ -270,11 +279,10 @@ let at_build_time :=
   )
 
 // The line of the settling filter on the checked image that the checker
-// writes for a tree image: the verdict and, for a unit that it accepts, the
+// wrote for a tree image: the verdict and, for a unit that it accepts, the
 // type of target where that has a spelling.
 let conformance_verdict :=
-  | (tools check image : u32) : u32 -> (
-    let known := run_filter check (append (literal "C") image);
+  | (tools known image : u32) : u32 -> (
     let input := cat (literal "T") known image;
     conformance_line (under tools "case-settle") input
   )
@@ -294,10 +302,12 @@ let conformance_checks :=
         let (parse, groups, check, evaluate, generate) := stages;
         let image   := run_filter parse (append (literal "I") source);
         let grouped := conformance_line groups (append (literal "G") image);
-        let checked := conformance_verdict tools check image;
-        let ran     := conformance_run    tools    evaluate image   checked;
-        let staged  := conformance_staged evaluate image    grouped checked;
-        let native  := conformance_native tools    generate staged  checked;
+        let known   := run_filter check (append (literal "C") image);
+        let checked := conformance_verdict tools known image;
+        let solved  := conformance_solved tools known    image  checked;
+        let ran     := conformance_run    tools evaluate solved checked;
+        let staged  := conformance_staged evaluate image solved grouped checked;
+        let native  := conformance_native tools generate staged checked;
         let lines   := cat (cat seen grouped checked) ran native;
         conformance_checks tools cases stages shard (case + 1) lines
       )

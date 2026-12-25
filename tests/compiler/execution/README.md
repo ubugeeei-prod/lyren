@@ -284,7 +284,7 @@ Each case changes one thing next to a row or another case.
 | [float_equality](cases/float_equality.lyr) | float_quotients | 16 pairs at `float 16`, `f32` and `f64`, among them signed zeros, NaNs, infinities and subnormal numbers, compare by `ieee.equal` and `bits.equal` as Python's `struct` and `float` do. |
 | [float_equality_word](cases/float_equality_word.lyr) | float_equality | On integers `bits.equal` is unsupported. |
 | [float_equality_partial](cases/float_equality_partial.lyr) | float_equality | So is `ieee.equal` with one operand. |
-| [less_unshown](cases/less_unshown.lyr) | less_shown_right | Neither operand shows a width: `unsupported 1`, never a guess. |
+| [less_unshown](cases/less_unshown.lyr) | less_shown_right | Neither operand shows a width, so the checker tells the evaluator that both are `u32`: `value true`. Before: `unsupported 1`. |
 | [future_skipped](cases/future_skipped.lyr) | future_own | An awaited future whose `∧` skips the operand that consumes its captured handle drops the handle as its run ends. |
 | [bits_widths](cases/bits_widths.lyr) | add_wide | `&`, `\|`, `^`, `~`, `<<` and, unsigned, `>>` at every width with a name up to 64 bits, against Python's integers. |
 | [bounded_widths](cases/bounded_widths.lyr) | bits_widths | `checked`, `saturating` and `overflowing` with `sub` and `mul` at every width with a name up to 64 bits, at the ends of the range, against Python's integers. |
@@ -364,7 +364,7 @@ Each case changes one thing next to a row or another case.
 | [stage_share](cases/stage_share.lyr) | stage_budget | 1,000 calls fit, and `main` still has the steps for 1,000 more. |
 | [stage_owner](cases/stage_owner.lyr) | stage_kept | A handle made at build time would have many owners: `comptime unsupported 1`. |
 | [stage_handle](cases/stage_handle.lyr) | stage_failure | The failure owns a handle, which the build drops: `comptime failed handle 1`, no leak. |
-| [stage_unrounded](cases/stage_unrounded.lyr) | stage_failure | A failure takes out a number that may be a floating one that nothing rounded: `comptime unsupported 1`. |
+| [stage_unrounded](cases/stage_unrounded.lyr) | stage_failure | A failure takes out a number that no written type names, a floating one that nothing rounded: `comptime unsupported 1`. |
 | [stage_dangling](cases/stage_dangling.lyr) | partial_dangling | A function value of the build keeps a view of a dropped handle. The first handle of `main` is another one, so the call is `invalid 5` too. The checker rejects it. |
 | [stage_storage](cases/stage_storage.lyr) | stage_kept | A recursive constructor allocates, and no chapter says that a build may: `unsupported effects`. |
 | [stage_index](cases/stage_index.lyr) | stage_kept | An index that must be evaluated is `unsupported type`, since the checker runs nothing. |
@@ -385,7 +385,8 @@ t=$(dirname "$(cat .work/boot-path)")/workspace-tools
 printf I | cat - tests/compiler/execution/cases/sequence_stop.lyr | "$t/lsp_parse" > image
 printf C | cat - image | "$t/lsp_check" > checked
 printf C | cat - checked image | "$t/lsp_settle"
-printf L | cat - image | "$t/next_run" | "$t/next_observe"
+printf E | cat - checked image | "$t/lsp_settle" > solved
+printf L | cat - image solved | "$t/next_run" | "$t/next_observe"
 ```
 
 On darwin-01, beside other work, a replica of the suite's harness, whose
