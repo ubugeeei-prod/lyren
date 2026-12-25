@@ -21,6 +21,10 @@
 # a file imports from its package, another member or std, and those that these
 # import, come right before it without being listed. That is the order of
 # lyren build, so both make the same image.
+#
+# C0 reads a limited number of bytes, so a line that holds only a comment comes
+# out empty. Every tool of this repository fits then, and no unit needs a filter
+# in front of C0.
 set -euo pipefail
 [ -f .config.lyr ] || { echo ".x/join.sh: no .config.lyr here" >&2; exit 1; }
 
@@ -161,7 +165,8 @@ listed {
     $0 = ""
 }
 
-{ line[NR] = $0 }
+# A line keeps its number without its comment, so C0 names the same one.
+{ line[NR] = $0 ~ /^ *\/\// ? "" : $0 }
 
 # A unit has one file for each module, so it holds one variant of a module.
 function check_paths(i) {

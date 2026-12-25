@@ -150,12 +150,12 @@ the checker meets the form and match it in `settle_check`. The first
 check that fails gives the verdict, also over a verdict that the checker
 reached later, so the split does not change which error a unit reports.
 
-Trim each unit with
-[bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
-workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
-which reads 655,359 bytes and 163,838 tokens. Trimmed, the checker takes
-445,700 bytes and 113,300 tokens, the settling filter 119,400 bytes
-and 31,800 tokens, and the parse filter 120,100 bytes and 32,800 tokens.
+Join each unit with [join.sh](../../.x/join.sh), which empties the comment lines,
+as the workspace builder does, and compile it with the
+[wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
+which reads 655,359 bytes and 163,838 tokens. Joined, the checker takes
+585,200 bytes and 116,000 tokens, the settling filter 156,500 bytes
+and 31,800 tokens, and the parse filter 158,900 bytes and 32,800 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -205,9 +205,8 @@ printf L | cat - image solved | "$t/next_run" | "$t/next_observe"
 ```
 
 To try a change without a boot, join the files of the changed filter with
-one LF between files, trim the unit with
-[bind_input.lyr](../build/native/bind_input.lyr), compile it with the wide
-compiler, lower it and link it.
+[join.sh](../../.x/join.sh), compile the unit with the wide compiler, lower it and
+link it.
 
 ### Images
 

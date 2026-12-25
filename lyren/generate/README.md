@@ -77,9 +77,8 @@ output and a verdict. These files follow in this order, one LF between files.
 | | [queries.lyr](queries.lyr) lowers `mem.size_of`, `mem.align_of` and `mem.offset_of` to their numbers, after [extents.lyr](../compiler/layout/extents.lyr) and [layouts.lyr](../elaborate/layouts.lyr), which compute them. |
 | | [main.lyr](main.lyr) is the filter. |
 
-Drop comments and needless blanks from both units with
-[bind_input.lyr](../build/native/bind_input.lyr) as the workspace builder
-does. The collect filter reads an image on
+Join both units with [join.sh](../../.x/join.sh), as the workspace builder does. The
+collect filter reads an image on
 standard input and writes the table: the bytes `LTD3`, the numbers of
 declarations and of declared providers as words, the declaration
 records, the name buckets, the numbers of texts and of their bytes as

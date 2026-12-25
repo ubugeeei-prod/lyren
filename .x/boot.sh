@@ -32,7 +32,8 @@ c=lyren/bootstrap/c0/core
 n=lyren/compiler/backends/native
 m=lyren/bootstrap/b0/mlir
 api=(lyren/build/native/records.lyr .x/native_host.lyr)
-# C0 reads at most 122,879 source bytes. Comment lines do not count.
+# C0 reads at most 122,879 source bytes. join.sh empties the comment lines, and
+# code drops them from the units of which it only sees a part.
 code() { sed '/^[[:space:]]*\/\//d' "$@"; }
 join() { bash .x/join.sh "$@"; }
 binder() {
@@ -51,7 +52,7 @@ darwin_units() {
         sed '/^let main :/,$d' "$n/darwin_arm64.lyr"
         cat "$n/darwin_host.lyr"
     } > "$1/arm64.lyr"
-    binder layout | code > "$1/plain_bind.lyr"
+    binder layout > "$1/plain_bind.lyr"
     code "${linker[@]}" > "$1/plain_link.lyr"
     # The packer binds every unit with the wide limits of C0 and links the
     # longest images. The headers of layout_wide.lyr and memory.lyr must stay at
@@ -61,9 +62,9 @@ darwin_units() {
     # The first line of the packer asks for memory, as in the driver. One worker
     # can build every tool.
     join lyren/cli/memory.lyr "${api[@]}" \
-        .x/{build_steps,workspace,darwin_sources,darwin_units,darwin_pack}.lyr |
-        code > "$1/pack.lyr"
-    join "${api[@]}" .x/old_installs.lyr | code > "$1/old_installs.lyr"
+        .x/{build_steps,workspace,darwin_sources,darwin_units,darwin_pack}.lyr \
+        > "$1/pack.lyr"
+    join "${api[@]}" .x/old_installs.lyr > "$1/old_installs.lyr"
 }
 
 if [[ -n $units ]]; then
@@ -229,13 +230,12 @@ darwin_lyre() {
 }
 
 linux_units() {
-    binder layout | code > "$w/bind.lyr"
+    binder layout > "$w/bind.lyr"
     join "$n"/{linux_x64,lower_entry}.lyr > "$w/lower.lyr"
-    join "$n"/{process_table,linux_{x64,code,records,segments,threads,process}}.lyr |
-        code > "$w/link.lyr"
-    join "${api[@]}" .x/{build_steps,workspace,tool_sizes,pack}.lyr |
-        code > "$w/pack.lyr"
-    join "${api[@]}" .x/old_installs.lyr | code > "$w/old_installs.lyr"
+    join "$n"/{process_table,linux_{x64,code,records,segments,threads,process}}.lyr \
+        > "$w/link.lyr"
+    join "${api[@]}" .x/{build_steps,workspace,tool_sizes,pack}.lyr > "$w/pack.lyr"
+    join "${api[@]}" .x/old_installs.lyr > "$w/old_installs.lyr"
 }
 
 # A program can make a new one of its own name.

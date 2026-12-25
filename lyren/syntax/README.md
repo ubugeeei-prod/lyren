@@ -8,9 +8,9 @@ operator. Broken input keeps zero-width missing nodes and its intact
 siblings. S0, C0 and the [dependent checker](../compiler/dependent/)
 keep their own parsers.
 
-Join sources in this order with one LF between files. Append [main.lyr](main.lyr)
-for the filter. Pass units over 122,879 bytes through
-[bind_input.lyr](../build/native/bind_input.lyr) before compiling with C0.
+Join sources in this order with [join.sh](../../.x/join.sh). Append
+[main.lyr](main.lyr) for the filter. Compile a unit over 122,879 bytes with the
+[wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens).
 
 1. [arena.lyr](arena.lyr) lays out the arena and reads its source and
    node table, all that a reader of a finished tree image needs.

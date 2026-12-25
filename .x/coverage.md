@@ -143,14 +143,13 @@ A boot builds the [workspace tools](workspace.lyr) with the [packer](pack.lyr).
 The resource, smoke and timing steps run its driver with tracing disabled.
 `probes units "$work"` lists, in `workspace-tools.c0-units.tsv`, what C0 sees in each
 packaged filter, the binder and the linker, the `lyren` and `lsp` processes
-and the harness units the checks workflow binds, once trimmed. A row gives the
+and the harness units the checks workflow binds. A row gives the
 source bytes, the instructions C0 emits before removing unreachable code and
 the tokens it reads, as counted by [c0_count.lyr](c0_count.lyr) built from the
 nine core sources. That compiles each unit once more, so only the report does it.
 The report fails a packaged tool above 120,831 bytes, 50,111 instructions or
 32,585 tokens: 2 KiB, 1,024 and 512 below C0's limits.
-Every filter but `trim`, `lower`, `bind`, `link` and those of `lyren profile`
-goes through the
+Every filter but `lower`, `bind` and `link` goes through the
 [wide compiler](../lyren/bootstrap/c0/core/README.md#units-with-more-tokens),
 which C0 compiles first, and keeps the same margins from the limits of that
 one. So do the processes `lyren`, `lsp` and `editor`, since the builder makes a

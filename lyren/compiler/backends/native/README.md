@@ -136,7 +136,7 @@ at the top, where C0 wants it. The seed refuses such a program, so use the
 ```
 n=lyren/compiler/backends/native
 bash .x/join.sh "$n"/{process_table,linux_{x64,code,records,segments,threads,process}}.lyr |
-  sed '/^[[:space:]]*\/\//d' | "$work/c0" | "$work/lower" > "$work/link"
+  "$work/c0" | "$work/lower" > "$work/link"
 ```
 
 The image, the state and the code of a program have these properties.

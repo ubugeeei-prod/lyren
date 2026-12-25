@@ -62,7 +62,7 @@ n=lyren/compiler/backends/native
 c=lyren/bootstrap/c0/core
 h=lyren/build/native
 sed '/^[[:space:]]*\/\//d' "$c"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$n/process_entry.lyr" > "$dir/bind.lyr"
-bash .x/join.sh "$n"/{process_table,linux_{x64,code,records,segments,threads,process}}.lyr | sed '/^[[:space:]]*\/\//d' > "$dir/link.lyr"
+bash .x/join.sh "$n"/{process_table,linux_{x64,code,records,segments,threads,process}}.lyr > "$dir/link.lyr"
 cat "$c"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
   "$n"/{linux_x64,process}.lyr lyren/build/native.lyr > "$dir/driver.lyr"
 cp "$h/bind_input.lyr" "$dir/trim.lyr"
