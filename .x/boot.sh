@@ -37,9 +37,10 @@ binder() {
         "$n/process_entry.lyr" "${@:2}"
 }
 
-# C0 has just enough room for the source of the binder, so lines that hold nothing go.
+# C0 has just enough room for the source of the binder, so the space in front of each
+# line goes, and so do lines that hold nothing. No string of it goes over a line.
 dense() {
-    sed '/^[[:space:]]*$/d'
+    sed 's/^[[:space:]]*//; /^$/d'
 }
 
 # The program that shows the tasks of ./x. Its files are in one scope.

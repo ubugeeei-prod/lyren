@@ -37,9 +37,10 @@ join "$n"/{linux_x64,lower_entry}.lyr | "$w/c0" > "$w/lower.b0"
 "$w/lower" < "$c/compiler.b0" | program "$w/c0"
 
 # The seed also refuses programs that ask for memory, such as the linker. The binder
-# only fits into the narrow layout of C0 without the lines that hold nothing.
+# only fits into the narrow layout of C0 without the space in front of its lines and
+# without the lines that hold nothing.
 join "$c"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
-    "$n/process_entry.lyr" | sed '/^[[:space:]]*$/d' |
+    "$n/process_entry.lyr" | sed 's/^[[:space:]]*//; /^$/d' |
     "$w/c0" | "$w/lower" | program "$w/bind"
 join "$n"/{process_table,linux_{x64,code,records,segments,threads,files,process}}.lyr |
     "$w/c0" | "$w/lower" | program "$w/link"
