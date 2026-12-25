@@ -238,7 +238,10 @@ stale and its dereference traps with T8.
 
 The following table summarizes the required behavior. The verifier code
 is reported when the condition is statically provable; the trap code is
-reported when the condition is reached at run time.
+reported when the condition is reached at run time. For Lyren the verifier has
+to prove liveness, permission, initialization and ownership, and refuses the
+module otherwise. T6, T7, T8, T10 and T11 then occur in no accepted module
+(ADR-074).
 
 | Condition | Verifier | Trap |
 | --- | --- | --- |

@@ -141,8 +141,8 @@ The trap codes used by this file are:
 | Code | Name | Produced by |
 | --- | --- | --- |
 | T1 | `div_zero` | `udiv`, `sdiv`, `urem`, `srem` |
-| T2 | `overflow` | `sdiv`, `srem` for `INT_MIN / -1` |
-| T3 | `shift_range` | `shl`, `lshr`, `ashr` |
+| T2 | `overflow` | integer instructions on a range type |
+| T3 | `shift_range` | `shl`, `lshr`, `ashr` on a range type |
 | T13 | `invalid_conversion` | `fptoui`, `fptosi` |
 
 Range arithmetic and range conversions also trap T2 or T13 as specified in
@@ -364,9 +364,9 @@ declare `trap` in the function's effects. Invalid: `%q = udiv i32 %a, i64 %b`
 (V502).
 
 **`sdiv`** — `%r = sdiv T %a, %b`. Semantics: signed division truncating toward
-zero on the two's-complement values. Traps T1 if `b` is zero. Traps T2 if
-`a = INT_MIN` and `b = -1`, where `INT_MIN = -2^(w-1)`. Valid:
-`%q = sdiv i32 %a, %b`. Invalid: `%q = sdiv i32 %a, %b` with the function
+zero on the two's-complement values. Traps T1 if `b` is zero. No other trap: for
+`a = INT_MIN` and `b = -1`, where `INT_MIN = -2^(w-1)`, the result is `INT_MIN`.
+Valid: `%q = sdiv i32 %a, %b`. Invalid: `%q = sdiv i32 %a, %b` with the function
 effects missing `trap` (V624).
 
 **`urem`** — `%r = urem T %a, %b`. Semantics: unsigned remainder
@@ -374,31 +374,39 @@ effects missing `trap` (V624).
 `%q = urem i16 %a, %b`. Invalid: `%q = urem ptr<2> %a, %b` (V502).
 
 **`srem`** — `%r = srem T %a, %b`. Semantics: signed remainder with the sign of
-the dividend; the magnitude is less than the magnitude of the divisor. Traps T1
-if `b` is zero. Traps T2 if `a = INT_MIN` and `b = -1`. Valid:
-`%q = srem i64 %a, %b`. Invalid: `%q = srem i32 %a, %b` with missing `trap` effect (V624).
+the dividend; the magnitude is less than the magnitude of the divisor. Traps T1 if
+`b` is zero. No other trap: for `a = INT_MIN` and `b = -1` the result is zero.
+Valid: `%q = srem i64 %a, %b`. Invalid: `%q = srem i32 %a, %b` with missing `trap`
+effect (V624).
 
 **Lowering from Lyren.** `sdiv` and `srem` correspond to `quot` and `rem`, which
 truncate. The [division rules](https://github.com/ubugeeei-prod/lyren/blob/a12ed0e2/lyren/.x/spec/16-division.md#arithmetic)
-of Lyren also have `div` and `mod`, which take the floor, and give the minimum
-and remainder zero for `INT_MIN / -1`. A lowering corrects the floor itself and
-branches around the T2 case, since both instructions trap there.
+of Lyren also have `div` and `mod`, which take the floor. All four give the
+minimum and remainder zero for `INT_MIN / -1`, and so do these instructions
+(ADR-070). A lowering corrects the floor itself. In Lyren a zero divisor is
+`fail zero_divisor`, so the lowering compares the divisor first and takes a
+failure edge. T1 is never the meaning of a Lyren program.
 
 ### 4.3 Shifts and rotates
 
 **`shl`** — `%r = shl T %a, %b`. Semantics: shift `a` left by the unsigned value
-of `b`; the result is the low `w` bits. Traps T3 if the unsigned value of `b` is
-at least `w`. Valid: `%s = shl i32 %a, %b`. Invalid: `%s = shl i32 %a, i64 %b`
+of `b` modulo `w`; the result is the low `w` bits. No trap.
+Valid: `%s = shl i32 %a, %b`. Invalid: `%s = shl i32 %a, i64 %b`
 (V509: shift operand types differ).
 
 **`lshr`** — `%r = lshr T %a, %b`. Semantics: logical right shift; vacated high
-bits are zero. Traps T3 if the unsigned value of `b` is at least `w`. Valid:
+bits are zero. The count is the unsigned value of `b` modulo `w`. No trap. Valid:
 `%s = lshr i32 %a, %b`. Invalid: `%s = lshr f32 %a, %b` (V502).
 
 **`ashr`** — `%r = ashr T %a, %b`. Semantics: arithmetic right shift; vacated
-high bits are copies of the sign bit. Traps T3 if the unsigned value of `b` is
-at least `w`. Valid: `%s = ashr i32 %a, %b`. Invalid: `%s = ashr i32 %a, %b`
-with missing `trap` effect (V624).
+high bits are copies of the sign bit. The count is the unsigned value of `b`
+modulo `w`. No trap. Valid: `%s = ashr i32 %a, %b`. Invalid:
+`%s = ashr f32 %a, %b` (V502).
+
+**Lowering from Lyren.** A fixed-width shift by the width or more is
+`fail invalid_shift` in Lyren. The lowering compares the count first and takes
+a failure edge, unless checked evidence bounds the count. The instruction stands
+on the other edge and needs no check of its own (ADR-070).
 
 **`rotl`** — `%r = rotl T %a, %b`. Semantics: rotate the `w`-bit pattern left by
 `(unsigned(b) mod w)`. The shift count is reduced modulo the width, so no trap
@@ -474,14 +482,14 @@ No trap. Valid: `%m = smax i64 %a, %b`. Invalid: `%m = smax i64 %a` (V501).
 integer mnemonics `add`, `sub`, `mul`, `udiv`, `sdiv`, `urem`, `srem`, `shl`,
 `lshr`, `ashr`, `and`, `or`, `xor`, `not`, `umin`, `umax`, `smin`, `smax`, and
 `icmp` accept a range type as `T`. The operands and result have the range type.
-The operation computes on the base value and then checks that the result is in
-the range; an out-of-range result traps T2 before producing a result. Division
-by zero traps T1, signed division overflow traps T2, and a shift amount at
-least the base width traps T3. `umin`, `umax`, `smin`, `smax`, and `icmp` are
-total because their result is an operand or a truth value; `not` traps T2 when
-the complemented value leaves the range. `eq`/`ne` accept every range type;
-the unsigned and signed ordering predicates require the base type's signedness
-as in section 4.
+The operation computes on the base value and then checks that the result is in the
+range; an out-of-range result traps T2 before producing a result. Division by zero
+traps T1. The exact quotient of `INT_MIN / -1` is outside every range of its base
+type, so it traps T2. A shift amount at least the base width traps T3. `umin`,
+`umax`, `smin`, `smax`, and `icmp` are total because their result is an operand or
+a truth value; `not` traps T2 when the complemented value leaves the range.
+`eq`/`ne` accept every range type; the unsigned and signed ordering predicates
+require the base type's signedness as in section 4.
 
 `range_from_int T_range, %v` converts a base-type value to `T_range` and traps
 T13 when the value is outside the range. `range_to_int T_range, %v` returns the

@@ -523,9 +523,12 @@ rejected with V706. On the board the tail call uses a branch and the AAPCS32
 stack rules. A component tail call is lowered through the core module's
 `tail-call` feature when declared; otherwise it is rejected with V706.
 
-A tail call is eligible only when the ABI guarantees that the transfer is
-safe after the caller's frame is torn down. The following make a tail call
-ineligible:
+A tail call between two functions of the `coda` convention always reuses the
+frame (ADR-072). The convention keeps arguments beyond the registers in storage
+that belongs to no frame, and the callee owns aggregate temporaries and result
+buffers. At a foreign convention the transfer has to be safe after the caller's
+frame is torn down. The following rule it out there, and a pending duty rules it
+out everywhere:
 
 * an aggregate argument that needs a caller-owned temporary, a stack
   argument area that would overlap the callee's incoming area, a vector
@@ -544,15 +547,13 @@ ineligible:
 * a feature variant whose dispatch entry requires a feature check that cannot
   be evaluated before the frame is torn down.
 
-An ineligible tail call is not emitted as a tail call. The backend lowers it
-to a normal call followed by a return with the same result list, preserving
-the call's effects, traps, exception behavior, GC safepoints, and return-edge
-ownership transfer. The lowering records that the call was not emitted as a
-tail call. A target that has no tail-call instruction at all rejects the
-terminator with V706 before this lowering. A callee signature that cannot be
-represented in the caller's convention is rejected with V514 or V706. A
-tail-call chain that crosses a `nounwind` boundary preserves the no-unwind
-rule; a tail call does not bypass an exception landing pad.
+A backend rejects such a `tailcall` with V706. It never emits an ordinary call in
+its place, since a program would then need stack for a cycle that has none. A
+producer that can afford the frame writes a `call` and a `return`. A target that
+has no tail-call instruction at all rejects every `tailcall` with V706. A callee
+signature that cannot be represented in the caller's convention is rejected with
+V514 or V706. A tail-call chain that crosses a `nounwind` boundary preserves the
+no-unwind rule; a tail call does not bypass an exception landing pad.
 
 A function with feature variants has one dispatch entry per variant. The
 dispatch entry uses the same Coda signature and convention as the function;

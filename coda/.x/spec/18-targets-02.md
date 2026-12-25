@@ -74,7 +74,7 @@ Wasm32 features:
 | `multi-value` | optional | Required for a `wasm`-convention function whose physical result list has more than one scalar result. |
 | `reference-types` | optional | Enables funcref table operations beyond the v1 baseline table. |
 | `threads` | optional | Required for every atomic instruction, shared linear memory, and thread-local access. |
-| `tail-call` | optional | Enables `return_call` and `return_call_indirect` for eligible tail calls. |
+| `tail-call` | optional | Enables `return_call` and `return_call_indirect` for tail calls. |
 | `exception-handling` | optional | Required for exception tags, throws, catches, and landing pads on Wasm. |
 
 Board (Thumb-2 / ARMv7-M) features:

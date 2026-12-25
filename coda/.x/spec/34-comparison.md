@@ -326,14 +326,14 @@ checked overflow is expressed by instructions such as `sadd_overflow` and
 `uadd_overflow`, which return a value plus an overflow flag. Cranelift
 defines for each instruction whether it traps, succeeds, or is undefined.
 Coda follows the same shape: `add`, `sub`, and `mul` wrap; `udiv` and `urem`
-trap with T1 on a zero divisor; `sdiv` and `srem` trap with T1 or T2; the
+trap with T1 on a zero divisor, and so do `sdiv` and `srem`; the
 `*_with_overflow` instructions return a value and an `i1` flag; explicit trap
 terminators carry T-codes and occur before mutation (ADR-011).
 
 **Positive example.** In Coda, `%q = sdiv i32 %a, %b` traps with T1 when
-`%b` is zero and with T2 when `%a` is `INT_MIN` and `%b` is `-1`. If the
-program wants to continue after an overflow, it uses `sadd_with_overflow` and
-branches on the flag.
+`%b` is zero. When `%a` is `INT_MIN` and `%b` is `-1` it gives `INT_MIN`, the
+quotient modulo 2^32. A program that must notice an overflow uses
+`sadd_with_overflow` and branches on the flag.
 
 **Negative example.** A pass moves a trapping division after a store, or
 removes a trap because the optimizer believes the divisor cannot be zero.

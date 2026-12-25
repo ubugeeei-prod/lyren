@@ -314,7 +314,7 @@ issue #76 in Phase 5.
   missed constraints.
 - The validator rejects a transformation that removes a trap, duplicates a
   trap, removes a reachable block, breaks a parallel move, clobbers a live
-  register, or changes a trap code.
+  register, or moves a trap past an observable event.
 - Every pass record is deterministic. Cold, warm, and post-eviction runs of
   the same pinned inputs produce the same selected rewrites.
 - The effect set of the output covers every instruction and call. A pass
@@ -325,7 +325,7 @@ issue #76 in Phase 5.
 
 - For each accepted transformation, the input and output are executed in the
   reference interpreter on the same inputs and compared for the preserved
-  observables: result, trap code, divergence, volatile and device events,
+  observables: result, trap, divergence, volatile and device events,
   and externally observable memory.
 - The validator is compared with the pass's own proof record. A pass that
   claims a rule the validator cannot recompute is rejected.
@@ -478,7 +478,7 @@ compare observables with the B0 native path.
 
 - A verified v1 module emits a static ELF64 image for x86_64 and AArch64 with
   no dynamic loader, no libc, no CRT, and no language runtime. The image's
-  exit status, standard output, trap code, and divergence match the
+  exit status, standard output, trap, and divergence match the
   reference interpreter for the same program and inputs.
 - A verified v1 module emits a Wasm Core32 module that passes the Wasm
   validator and executes in Wasmtime with the same observables. WASI Preview
@@ -486,8 +486,8 @@ compare observables with the B0 native path.
   defined. The Phase 4 backend rejects component emission with V706; the
   Phase 7 backend emits a component from a version-locked WIT world and the
   Canonical ABI. It does not silently fall back to Preview 1.
-- Every trap code that the interpreter can produce is mapped to the target's
-  observable failure with the same code. A trap is terminal. No unwinding
+- Every trap that the interpreter can produce is mapped to the target's observable
+  failure. The code is a diagnostic (ADR-071). A trap is terminal. No unwinding
   crosses an unprepared frame.
 - The target descriptor is part of module identity and every cache key. A
   target mismatch is a miss, not a semantic match. A feature that the target
@@ -589,7 +589,7 @@ pinned.
 - A target ABI may be implemented from a mismatched specification.
 - The Wasm structurization of an arbitrary CFG may lose parallel edge moves
   or trap order.
-- A trap code may map to a different native failure.
+- A target may continue after a trap, or lose output written before it.
 - A freestanding image may acquire a hidden helper or CRT object.
 - The component, WASI, and Core contracts may be conflated.
 - A prepared and unprepared frame boundary may be conflated, allowing an

@@ -2,7 +2,7 @@
 
 [← 35-decisions-05](35-decisions-05.md) · [Contents](README.md) · [35-decisions-07 →](35-decisions-07.md)
 
-[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 6 of 9
+[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 6 of 10
 
 ## ADR-042: Translation validation uses proof records and independent checkers
 

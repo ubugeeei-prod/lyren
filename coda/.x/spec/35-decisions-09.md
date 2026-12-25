@@ -1,12 +1,13 @@
 # Coda Wire v1 Architecture Decision Records · 9
 
-[← 35-decisions-08](35-decisions-08.md) · [Contents](README.md) · [36-registry →](36-registry.md)
+[← 35-decisions-08](35-decisions-08.md) · [Contents](README.md) · [35-decisions-10 →](35-decisions-10.md)
 
-[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 9 of 9
+[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 9 of 10
 
 ## ADR-064: Wire v1 is the complete Lyren 0.15 target; no required feature is deferred to a later wire version
 
-**Status:** Accepted.
+**Status:** Superseded by ADR-075 as a condition for the main backend. The
+feature designs remain.
 
 **Context:** The earlier v1 draft treated Wire v1 as a small closed core and
 placed SIMD, arbitrary-width integers, exception handling, async and

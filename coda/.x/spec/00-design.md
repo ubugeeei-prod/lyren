@@ -85,8 +85,8 @@ semantics. (ADR-003, ADR-055.)
 
 Wire v1 is a new format. It uses typed SSA, an explicit CFG, explicit memory
 state tokens, explicit traps, and explicit target metadata. It has a
-canonical text form and a canonical binary form; JSON is not a Wire v1
-encoding. Its verifier uses the V-code namespace, and its runtime traps use
+canonical text form as notation, and tools exchange the JSON of upstream Wire v1
+(ADR-069). Its verifier uses the V-code namespace, and its runtime traps use
 the T-code namespace. The complete v1 feature set is closed, and unknown
 types, opcodes, attributes, error codes, trap codes, target triples, and
 features are rejected. (ADR-064, ADR-036, ADR-037, ADR-038, ADR-039.)
@@ -257,7 +257,7 @@ ADR-029.)
 
 ```text
 %x = add i32 %a, %b                 // wrapping modulo 2^32 for every input
-%q = sdiv i32 %x, %d                // T1 if %d is 0; T2 if %x is INT_MIN and %d is -1
+%q = sdiv i32 %x, %d                // T1 if %d is 0, otherwise a result
 %o, %flag = sadd_with_overflow i32 %x, 1   // explicit value plus overflow flag
 ```
 
@@ -598,7 +598,8 @@ normal result. Each outcome is represented by a different terminator and is
 observable by the reference interpreter.
 
 **Negative example.** A pass replaces a checked `trap T4` with `unreachable`
-because "the guard should never fail". That changes the observable trap code
-from T4 to T0 and removes a check. Another negative example is treating a
-fuel stop or host stack exhaustion as proof of mathematical divergence; a
-bounded interpreter's stop is inconclusive for divergence.
+because "the guard should never fail" and a later pass drops the branch to it.
+That removes a check. The code alone would be a diagnostic (ADR-071). Another
+negative example is treating a fuel stop or host stack exhaustion as proof of
+mathematical divergence; a bounded interpreter's stop is inconclusive for
+divergence.

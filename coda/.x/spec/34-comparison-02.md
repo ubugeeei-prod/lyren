@@ -219,9 +219,9 @@ relation. The v0 implementation uses only `i32` values, so this issue does
 not arise there; the v1 floating-point instructions require the contract to
 be explicit.
 
-**Positive example.** A Coda profile that requires canonical NaN results
-emits Wasm operations plus explicit canonicalization where needed, and its
-reference interpreter models the same canonicalization.
+**Positive example.** Coda has one NaN result (ADR-076). Its Wasm backend adds
+an explicit canonicalization where the bits can be read, and its reference
+interpreter gives the same bits.
 
 **Negative example.** A Coda profile claims bit-identical results for all
 floating-point operations but lowers to Wasm without constraining NaN

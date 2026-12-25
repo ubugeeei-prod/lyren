@@ -2,7 +2,7 @@
 
 [← 35-decisions-03](35-decisions-03.md) · [Contents](README.md) · [35-decisions-05 →](35-decisions-05.md)
 
-[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 4 of 9
+[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 4 of 10
 
 ## ADR-024: Effects are split into state effects and control effects
 
@@ -268,7 +268,7 @@ and closures.
 
 ## ADR-028: Tail calls are in v1
 
-**Status:** Accepted.
+**Status:** Accepted, amended by ADR-072.
 
 **Context:** Tail calls are a control-flow optimization that preserves the
 callee's results while reusing the caller's frame. The v1 terminator set
@@ -284,8 +284,8 @@ apply to the caller, and the call must match the caller's result signature
 (V514). A tail call consumes the current state token when the caller has one
 and produces no further state or results after the terminator. An indirect
 tail call also checks the function reference and can trap with T8 or T13. A
-tail call may be lowered as a tail jump only when the target and ABI permit
-frame reuse; otherwise the backend must preserve the call semantics.
+tail call is always a tail jump between functions of the `coda` convention, as
+ADR-072 decides; a backend that cannot reuse the frame rejects the module.
 
 **Rationale:** Tail calls are needed to express tail-recursive and
 continuation-style lowering without unbounded stack growth. Making them
@@ -296,8 +296,8 @@ call from hiding an effect or a trap.
 **Consequences:** The verifier must check the tail-call signature (V514), the
 function reference for an indirect tail call (V515), and the state operand
 (V600, V601). The interpreter must execute the call and return the callee's
-results as the caller's results. A backend must either implement a proper tail
-call or document that it preserves the semantics without frame reuse. A pass
+results as the caller's results. A backend must implement a proper tail
+call or reject the module (ADR-072). A pass
 must not convert an ordinary call to a tail call unless the callee's results
 and the caller's results match exactly.
 

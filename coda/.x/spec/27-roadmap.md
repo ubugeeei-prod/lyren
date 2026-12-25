@@ -26,6 +26,23 @@ format with its own reader.
 
 ## 1. How to read the phases
 
+**For Lyren the order is that of [chapter 43](43-lyren.md#9-order-of-work).** It
+starts from what upstream has, runs three tracks side by side, and asks for a
+part of the features and one native target (ADR-075, ADR-077). The phases below
+remain as the inventory of all work for the complete design, with evidence and
+risks for each part. They are no order for Lyren.
+
+| Phase | State upstream at `1a84ed0f6` | Steps of chapter 43 |
+| --- | --- | --- |
+| 0 | Without subject, since Wire v0 is gone | – |
+| 1 | Reader, verifier and interpreter exist for the JSON format, with words, calls and tail calls | F1, P2 |
+| 2 | Flat memory, input and output, charges. No owners | F2 to F4, P3 |
+| 3 | A driver with nine passes. No proof records | After the tracks |
+| 4 | Whole programs for arm64 on macOS. Wasm without memory. No x86-64 | M1 to M4 |
+| 5 | A lifter from B0 images. No adapter | P1 |
+| 6 | – | Only what Lyren needs |
+| 7 | Mach-O objects for arm64 | After the tracks |
+
 The work has eight phases, numbered 0 through 7. A phase starts only when
 the exit criteria of every phase it depends on are met. A phase publishes
 only when its own completion criteria are met. A phase may contain parallel
@@ -95,18 +112,14 @@ operations and does not replace source effect-row checking.
 ### 1.1 Entry condition for Wire v1
 
 Coda is implemented in Lyren, and Lyren's self-host in `lyren/` does not pass
-through Coda. Language work in `lyren/` therefore comes first. Phase 0 covers
-existing behavior and can run at any time. Phase 1 starts only when both of
-these hold:
+through Coda. An earlier form of this section made the work wait for more syntax
+in the Lyren compiler. Upstream has answered that: its reader, verifier,
+interpreter, passes and machine path are written in S0, the dialect that C0
+compiles today. So no language feature blocks a step.
 
-1. The Wire v1 design is approved. This specification set is a proposal; the
-   [README](README.md) states the approval rule.
-2. The Lyren compiler handles enough syntax to implement Wire v1 in Lyren.
-
-**Open decision.** "Enough syntax" has no agreed list yet. Before Phase 1
-starts, the project records the language forms the implementation uses and the
-compiler entry point that must accept them, with a passing example of each.
-This file does not choose that list.
+What remains is approval. Each new form is a consequential change to Wire v1 and
+needs the [project review](../../../.github/CONTRIBUTING.md#roles-and-review)
+before a reader accepts it.
 
 The Lyren compiler is routed through Coda later, by the issue #16 adapter in
 Phase 5. [Integration section 5.2](26-lyren-03.md#52-building-with-the-coda-backend)

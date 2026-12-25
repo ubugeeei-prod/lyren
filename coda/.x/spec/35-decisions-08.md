@@ -2,7 +2,7 @@
 
 [← 35-decisions-07](35-decisions-07.md) · [Contents](README.md) · [35-decisions-09 →](35-decisions-09.md)
 
-[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 8 of 9
+[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 8 of 10
 
 ## ADR-057: The internal `coda` ABI version is 1 and every artifact carries an ABI version record
 

@@ -65,10 +65,9 @@ marked freed. A `state_split` has no certificate guard and no runtime trap;
 its certificate is a static proof, and the interpreter only partitions the
 grants.
 
-For an instruction with a value-domain trap such as `sdiv`, the divisor-zero
-check precedes the overflow check: a zero divisor traps with T1, and only a
-nonzero divisor with `INT_MIN / -1` traps with T2. For a shift, the amount
-check traps with T3 before any result is computed. For a conversion, the
+For a division or remainder a zero divisor traps with T1, and every other input
+has a result. On a range type the zero check comes first, then T3 for a shift
+amount, then T2 for a result outside the range. For a conversion, the
 out-of-range or NaN check traps with T13 before any result is produced; a
 `fin`, checked `f128`, or wide-integer range check traps with T38.
 
@@ -176,16 +175,18 @@ The interpreter charges work units before each transition. The charge is:
   scheduler enables charges its own work.
 
 If the remaining fuel is less than the charge of the next transition, the run
-traps with T20 before the transition and before any mutation of that
-transition. The fuel is a declared run budget, not a property of the program;
-the program's resource contract may also declare a `max_work` bound, which the
-resource checker verifies statically. The reference interpreter's fuel and
-the resource contract's `max_work` are separate quantities. Fuel exhaustion
-is an observable trap T20 and is inconclusive for the mathematical question
-of whether the program would diverge without the bound. T20 is a run-contract
-trap and is not a function effect token: a pure function (empty effect set) or
-a total function (no `trap` or `diverge` effect) has no trap effect, yet a run
-with bounded fuel can stop it with T20. The effect set describes the program's
+traps with T20 before the transition and before any mutation of that transition.
+The fuel is a declared run budget, not a property of the program; the program's
+resource contract may also declare a `max_work` bound, which the resource checker
+verifies statically. The reference interpreter's fuel and the resource contract's
+`max_work` are separate quantities. Fuel exhaustion is an observable trap T20 and
+is inconclusive for the mathematical question of whether the program would diverge
+without the bound. T20 is a run-contract trap and is not a function effect token:
+a pure function (empty effect set) or a total function (no `trap` or `diverge`
+effect) has no trap effect, yet a run with bounded fuel can stop it with T20. A
+program that sets its own budget charges it with `spend` of
+[chapter 43](43-lyren.md#6-budgets), and running out of that ends the run
+*exhausted*, which is no trap (ADR-073). The effect set describes the program's
 declared control effects; the run contract describes the bounded execution
 environment.
 
@@ -199,7 +200,14 @@ exceed the memory limit, the run traps with T18 before the origin is created.
 The allocation-count limit and the trace-event limit are checked the same
 way, before the allocation or the event. A limit that is not declared is
 unbounded. An implementation may impose a lower local limit, but it must
-report the corresponding trap code and must not silently truncate.
+report that it stopped there and must not silently truncate.
+
+T19 is the last resort for a program that did not ask. Lyren
+[has to know before a frame is entered](../../../lyren/.x/spec/31-cost.md#stack-capacity)
+whether there is room and to report a failure otherwise. A program does this with
+the `room` and `enter` charges of [chapter 43](43-lyren.md#5-stack-capacity), and
+the image reserves enough stack for them. T19 cannot occur in such a program
+(ADR-073).
 
 The stack limit is per thread. A spawned thread's stack is bounded by its
 entry function's contract, not by the parent's. The operation limit is
@@ -382,7 +390,7 @@ unit and binds `%one`. `store` costs one unit; its guards pass (the pointer
 is non-null, its origin is live, the 4-byte footprint is in bounds, the
 alignment is 4, the write permission is present, and the value is encodable);
 the store writes the four bytes and produces `%s1`. `const 2` costs one unit.
-`sdiv` costs one unit; the divisor is 2, so no T1 and no T2; the result is 3.
+`sdiv` costs one unit; the divisor is 2, so no T1; the result is 3.
 `add` costs one unit; the result is 4. `return` costs one unit and finishes
 with `Return((4, state))`. The trace is empty. The final memory contains the
 four stored bytes. The work count is 6.

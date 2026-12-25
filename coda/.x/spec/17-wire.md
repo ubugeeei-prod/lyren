@@ -32,12 +32,14 @@ reader accepts the canonical encodings, validates the module, and produces a
 module value that can be re-encoded. A strict reader can verify canonicality
 by re-encoding and comparing bytes or tokens.
 
-JSON is not a Wire v1 encoding. JSON remains only the Wire v0 encoding and is
-defined in `28-wire-v0.md`. A v0 reader must reject a v1 module;
-a v1 reader may expose a separate v0 compatibility mode, and that mode must
-not upgrade v0 semantics to v1 semantics.
+Tools exchange the JSON of upstream Wire v1 and not this text (ADR-069). The
+text form below is the notation of these documents. The binary form is a design
+on hold. [Chapter 43](43-lyren.md) writes the forms that Lyren needs in JSON.
 
 ## 1. Why Wire v1 does not use JSON
+
+ADR-069 has overruled this section. It stays as the reason for the binary form,
+in case an artifact needs one.
 
 The following properties are required for Wire v1 and are not provided by
 JSON.

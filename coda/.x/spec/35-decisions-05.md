@@ -2,7 +2,7 @@
 
 [← 35-decisions-04](35-decisions-04.md) · [Contents](README.md) · [35-decisions-06 →](35-decisions-06.md)
 
-[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 5 of 9
+[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 5 of 10
 
 ## ADR-033: Globals have static origins and constant-expression initializers
 
@@ -229,7 +229,7 @@ relevance; issues [#16](https://github.com/ubugeeei-prod/lyren/issues/16) and
 
 ## ADR-036: Wire v1 uses text and binary; JSON is not a v1 encoding
 
-**Status:** Accepted.
+**Status:** Superseded by ADR-069.
 
 **Context:** Wire v0 is JSON. Wire v1 must carry typed SSA, block structure,
 explicit memory state, target metadata, and a closed instruction set. The

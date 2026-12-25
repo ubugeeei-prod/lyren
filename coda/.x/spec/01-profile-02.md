@@ -27,9 +27,9 @@ the linked chapter are authoritative; the sentence here is a guide.
   Formal: [Wire v0 section 1](28-wire-v0.md#1-module-schema).
   Examples:
   [Wire v0 section 7](28-wire-v0.md#7-scalar-execution-semantics).
-- **Wire v1** — The canonical text and binary encoding for typed SSA with a
-  CFG, block parameters, memory state tokens, traps, and target metadata;
-  JSON is not a v1 encoding. Intuition:
+- **Wire v1** — Typed SSA with a CFG, block parameters, memory state tokens,
+  traps, and target metadata. The text form is a notation, and tools exchange
+  the JSON of upstream Wire v1 (ADR-069). Intuition:
   [design philosophy section 1.3](00-design.md#13-wire-v0-wire-v1-and-current-status).
   Formal:
   [wire format section 4](17-wire.md#4-module-text-grammar).

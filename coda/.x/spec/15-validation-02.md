@@ -139,10 +139,10 @@ blocks publication.
 ### 8.7 Negative: instruction selection trap mismatch
 
 Instruction selection replaces a checked access with a target load that does
-not preserve the T4 bounds trap. The validator checks O-ISEL-2: the trap code
-and its position differ. The rewrite is rejected. A target sequence that
-implements the access but relies on a different trap code is not a valid
-simulation.
+not preserve the T4 bounds trap. The validator checks O-ISEL-2: an input that
+trapped now reads a byte outside. The rewrite is rejected. A sequence that traps
+for the same inputs at the same place among the events is valid even if it
+reports another code (ADR-071).
 
 ### 8.8 Negative: reachability removing a reachable block
 

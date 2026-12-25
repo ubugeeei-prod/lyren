@@ -55,7 +55,7 @@ permits `memory.copy` and `memory.fill`; loops are emitted when it is
 absent. `sign-ext` permits sign-extension operators; shifts are emitted
 when it is absent. `simd128` is required for vector and mask operations.
 `reference-types` permits funcref table operations beyond the baseline.
-`tail-call` enables `return_call` and `return_call_indirect` for eligible tail
+`tail-call` enables `return_call` and `return_call_indirect` for tail
 calls. `exception-handling` is required for exception tags, throws, catches,
 and landing pads. `memory64` and the Wasm GC proposal are not recognized v1
 target features; a descriptor that lists one is rejected with V703. The

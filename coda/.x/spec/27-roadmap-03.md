@@ -25,10 +25,9 @@ through 3.14. It implements the effect-row mapping, the resource-contract
 mapping, the adapter validation boundary, and the build profiles and LTO
 boundary. The v1 features are selected by their `coda.v1.*` feature flags and
 lowered to the v1 types, instructions, and effect rows defined by the v1
-design. The adapter does not scalarize SIMD, legalize an arbitrary-width
-integer to a closed width, externalize threads or async, or erase handlers,
-fail, state regions, arenas, or mutable views as a substitute for the v1
-feature. Feature semantics and target backends implemented in Phases 6 and 7
+design, for a producer that declares them. For Lyren the adapter lowers most of
+them to words, calls and branches (ADR-075,
+[chapter 43](43-lyren.md#4-how-lyren-reaches-words-calls-and-branches)). Feature semantics and target backends implemented in Phases 6 and 7
 lower through the same adapter as they land.
 
 The v1 session is architecture-level and content-addressed. Its cache key
@@ -326,6 +325,8 @@ boundary.
 ## 8. Phase 6: v1 feature semantics and runtime
 
 ### 8.1 Scope
+
+No part of this phase is a condition for Lyren (ADR-075).
 
 Phase 6 implements the v1 features of
 [ADR-064](35-decisions.md) whose semantics are not implemented

@@ -183,18 +183,18 @@ names the condition, the LIR form, and the preserved obligations.
   on a 32-bit target it is split into two `i64` Wasm values. `add`, `sub`,
   and `mul` use the target's wrapping arithmetic and preserve modulo-2^width
   semantics. `udiv`, `sdiv`, `urem`, and `srem` emit the divisor-zero check
-  (T1) and, for signed operations, the `INT_MIN / -1` check (T2). `shl`,
-  `lshr`, and `ashr` emit the shift-range check (T3). `rotl` and `rotr` use
-  the count modulo the width and do not trap. `ctlz`, `cttz`, `ctpop`,
+  (T1). A signed operation on a machine whose division traps for `INT_MIN / -1`
+  avoids that division and produces `INT_MIN` or 0. `shl`, `lshr`, `ashr`,
+  `rotl`, and `rotr` use the count modulo the width and do not trap; a width
+  that the machine does not mask itself needs an explicit mask. `ctlz`, `cttz`, `ctpop`,
   `bitreverse`, and `bswap` use a target instruction when the target has one
   and a target-independent sequence otherwise; `bswap` is legal only for
   widths 8, 16, 32, 64, and 128. The `with_overflow` forms return the wrapping
   value and the overflow flag in two lanes; they do not trap.
 - **Floating point.** `f16`, `f32`, and `f64` use IEEE 754 round-to-nearest-even.
-  NaNs are not canonicalized; the bit pattern of a NaN operand is preserved
-  where the target instruction preserves it, and the target sequence must not
-  convert a signaling NaN to a quiet NaN except where the IEEE operation
-  itself requires it. `fadd`, `fsub`, `fmul`, `fdiv`, `fneg`, `fabs`,
+  An arithmetic NaN result is the canonical one on every target. Moves, loads,
+  stores, `bitcast`, `fneg`, `fabs`, and `copysign` keep the bits of a NaN,
+  signaling or not. `fadd`, `fsub`, `fmul`, `fdiv`, `fneg`, `fabs`,
   `copysign`, `fsqrt`, `fceil`, `ffloor`, `ftrunc`, `froundeven`, and `fcmp`
   use target instructions or exact software sequences. `frem` uses an exact
   target-independent sequence or a backend-provided helper that is emitted
@@ -252,11 +252,11 @@ names the condition, the LIR form, and the preserved obligations.
   freestanding target has no trace sink and rejects `trace` with V706.
 - **Control.** `br`, `jmp`, `switch`, `return`, `trap`, `unreachable`,
   `diverge`, `tailcall`, and `tailcall_indirect` keep their CFG form. `trap`
-  emits the target trap with the same code; `unreachable` emits T0. `diverge`
+  emits the target trap, and so does `unreachable`. `diverge`
   emits a nonreturning target loop; it must not be lowered to a return or to a
   trap. `tailcall` and `tailcall_indirect` are lowered to a true tail call on
-  native targets; Wasm32 rejects them with V706. A tail call whose callee
-  stack argument layout differs from the caller's is rejected with V706.
+  native targets and on Wasm with `tail-call`; Wasm without that feature rejects
+  them with V706. The callee may take more arguments than the caller (ADR-072).
 - **Calls.** `call` and `call_indirect` remain calls until stage 2. The
   callee's effects, traps, and state use are unchanged. A call to a function
   with state effects consumes one state token and produces one state token;
@@ -277,24 +277,23 @@ names the condition, the LIR form, and the preserved obligations.
   width. Floating-point constants are emitted as exact bit patterns; a NaN
   constant is not canonicalized. A null pointer constant is emitted as zero in
   the target address space; a non-null pointer constant does not exist.
-- **Vector, mask, and wide values.** A vector value is legalized to its
-  declared vector lanes and element type. A 128-bit vector uses one vector
-  lane; a 256-bit vector uses two vector lanes; a 512-bit vector uses four
-  vector lanes. A vector operation that requires a target feature that the
-  descriptor does not declare is rejected with V711, or is legalized to the
-  documented exact software sequence when the operation permits software
-  lowering. A mask value is legalized to its integer representation when the
-  mask width is at most 64 bits, or to an aggregate temporary when it is
-  wider. An arbitrary-width integer `int<N>`/`uint<N>` is legalized to its
-  integer lanes for widths up to 128 bits and to an aggregate temporary for
-  wider widths. Arithmetic on a wide integer uses the exact wrapping,
-  division, remainder, shift, comparison, and conversion rules of the type
-  system; division and remainder emit the divisor-zero and signed-overflow
-  checks T1 and T2. `f128` is legalized to two 64-bit float lanes on x86-64,
-  AArch64, and Wasm and to a 16-byte aggregate temporary on the board; its
-  arithmetic and conversions use exact software sequences. `fin<N>` is
-  legalized to the representation of its underlying width and emits the
-  range check T38 when the value can be outside the declared range.
+- **Vector, mask, and wide values.** A vector value is legalized to its declared
+  vector lanes and element type. A 128-bit vector uses one vector lane; a 256-bit
+  vector uses two vector lanes; a 512-bit vector uses four vector lanes. A vector
+  operation that requires a target feature that the descriptor does not declare is
+  rejected with V711, or is legalized to the documented exact software sequence
+  when the operation permits software lowering. A mask value is legalized to its
+  integer representation when the mask width is at most 64 bits, or to an
+  aggregate temporary when it is wider. An arbitrary-width integer
+  `int<N>`/`uint<N>` is legalized to its integer lanes for widths up to 128 bits
+  and to an aggregate temporary for wider widths. Arithmetic on a wide integer
+  uses the exact wrapping, division, remainder, shift, comparison, and conversion
+  rules of the type system; division and remainder emit the divisor-zero check T1.
+  `f128` is legalized to two 64-bit float lanes on x86-64, AArch64, and Wasm and
+  to a 16-byte aggregate temporary on the board; its arithmetic and conversions
+  use exact software sequences. `fin<N>` is legalized to the representation of its
+  underlying width and emits the range check T38 when the value can be outside the
+  declared range.
 - **Views, collections, handlers, and handles.** A slice or span is legalized
   to two integer lanes (address, length); a mutable slice or span has the same
   representation and carries its writeability in the type and binding record.
@@ -374,7 +373,8 @@ fixed order before any mutation:
 A check that the verifier proved unreachable is not emitted; the proof record
 names the obligation that discharged it. Every remaining check is emitted as
 a guard block with the condition and the trap code. The guard blocks form a
-chain from the entry of the operation to the operation itself. The state token
+chain from the entry of the operation to the operation itself. Guards with no
+event between them may share one trap block (ADR-071). The state token
 is threaded through the chain; a trap block consumes the state token and
 terminates. The successful path carries the state token to the operation. The
 guard chain must not mutate memory, must not allocate, must not call an
@@ -384,13 +384,13 @@ checks overlap before copying. An atomic operation checks alignment and
 ordering before the atomic instruction. A failed check traps with its code
 before any mutation.
 
-The origin, bounds, permission, and initialization checks use the target
-profile's checked-memory representation. The lowering pipeline fixes the
-check order, the trap code, and the pre-mutation obligation; the concrete
-sequence is emitted by `backend-elf64.md` or `backend-wasm.md`. A backend may
-not reorder the checks, merge two checks into a different trap code, or drop a
-check without a proof record. A check that the target cannot implement is
-rejected with V706.
+The origin, bounds, permission, and initialization checks use the target profile's
+checked-memory representation. The lowering pipeline fixes the check order, the
+trap code, and the pre-mutation obligation; the concrete sequence is emitted by
+`backend-elf64.md` or `backend-wasm.md`. A backend may not move a check past an
+event or drop a check without a proof record. It may order and merge the checks of
+one operation, since each of them stops the run. A check that the target cannot
+implement is rejected with V706.
 
 ### 4.2.1 ABI trap codes
 

@@ -2,7 +2,7 @@
 
 [← 34-comparison-02](34-comparison-02.md) · [Contents](README.md) · [35-decisions-02 →](35-decisions-02.md)
 
-[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 1 of 9
+[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 1 of 10
 
 This chapter continues in the following files.
 
@@ -14,6 +14,7 @@ This chapter continues in the following files.
 - [35 · ADR-050: B0 is the seed image and executor; C0 owns syntax, typing, and ELF; Coda is the optional main backend](35-decisions-07.md)
 - [35 · ADR-057: The internal `coda` ABI version is 1 and every artifact carries an ABI version record](35-decisions-08.md)
 - [35 · ADR-064: Wire v1 is the complete Lyren 0.15 target; no required feature is deferred to a later wire version](35-decisions-09.md)
+- [35 · ADR-069: The extensions are forms of upstream Wire v1, and JSON is the exchange format](35-decisions-10.md)
 
 Status: design record of the Coda Wire v1 proposal, not yet approved by the
 project. The [README](README.md) states the approval rule. This file

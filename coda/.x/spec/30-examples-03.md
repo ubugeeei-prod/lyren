@@ -84,12 +84,12 @@ accepts the module. The reference interpreter returns `Trap(T1)` for `@fail`.
 
 The `safe_div` function divides two `i32` values. The division instruction
 can trap at run time even though the module verifies. It has no state token.
-It declares `trap` because `sdiv` has trap codes T1 and T2.
+It declares `trap` because `sdiv` has trap code T1.
 
 The verifier accepts the module; it does not decide whether the divisor is
 zero. For `safe_div(7, 2)` the interpreter returns 3. For `safe_div(1, 0)` it
 returns `Trap(T1)` before producing a result. For
-`safe_div(-2147483648, -1)` it returns `Trap(T2)`. A trap occurs before any
+`safe_div(-2147483648, -1)` it returns -2147483648. A trap occurs before any
 mutation caused by the trapping instruction; in this function the division
 has no memory mutation.
 
@@ -110,7 +110,7 @@ terminator.
 
 | Aspect | Wire v0 | Wire v1 |
 | --- | --- | --- |
-| Encoding | JSON, one module object | Canonical text or canonical binary; JSON is not a v1 encoding |
+| Encoding | JSON, one module object | JSON of upstream Wire v1; canonical text as notation (ADR-069) |
 | Version | `version: 0` | Major 1, minor 0, required feature flags |
 | Values | One `i32` result per function; value numbers `args + i` | Typed SSA values; multiple results are a signature-level list |
 | Control flow | One block; no branch, loop, or trap instruction | Explicit CFG; block parameters; `br`, `jmp`, `switch`, `return`, `trap`, `unreachable`, `diverge`, tail calls |

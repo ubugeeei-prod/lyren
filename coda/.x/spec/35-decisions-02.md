@@ -2,7 +2,7 @@
 
 [← 35-decisions](35-decisions.md) · [Contents](README.md) · [35-decisions-03 →](35-decisions-03.md)
 
-[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 2 of 9
+[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 2 of 10
 
 ## ADR-008: Type aliases are transparent and type equality is structural
 
@@ -227,8 +227,9 @@ board, component, and range codes. An instruction that can trap
 lists its codes, and the verifier checks that every code is in the set. A trap
 occurs before any mutation caused by the trapping instruction. A trap is
 terminal; it does not return to the caller and does not promise cleanup after
-the trap. The runtime maps each trap to observable termination with the same
-code. A verifier rejection is reported before execution and has no execution
+the trap. The runtime maps each trap to observable termination. ADR-071 amends
+this record: the code is a diagnostic and not a part of the observation. A
+verifier rejection is reported before execution and has no execution
 trace.
 
 **Rationale:** Explicit trap codes make failure an observable event with a
@@ -242,9 +243,9 @@ partially executed state.
 **Consequences:** The verifier must check trap codes (V318) and the trap
 conditions implied by each instruction. The interpreter must evaluate guards
 before any state change and must stop at the first trap. Passes must preserve
-trap order and trap codes; removing a trapping instruction requires proving
+the order of traps among effects; removing a trapping instruction requires proving
 that the trap cannot occur or that the replacement preserves the same failure
-behavior. A backend must report a trap with the same code and must not turn a
+behavior. A backend must stop at a trap and must not turn a
 verifier rejection into a runtime trap. Debug information and cleanup
 metadata are not part of the trap contract.
 

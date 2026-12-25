@@ -381,8 +381,8 @@ module with V645.
 
 An `int<N>` or `uint<N>` value is an integer of width `N` with an unsigned
 residue in `[0, 2^N)`. Arithmetic wraps modulo `2^N` for both signed and
-unsigned types. A signed division or remainder traps with T1 on zero and with
-T2 on `INT_MIN / -1`; a shift amount at or above `N` traps with T3. A
+unsigned types. A division or remainder traps with T1 on zero and for no other
+input; a shift takes its amount modulo `N`. A
 conversion between wide types and between a wide type and a closed-width type
 is `trunc`, `zext`, or `sext` and follows the width rules. An overflow-with-
 overflow form produces the wrapped result and a flag computed from the exact
@@ -393,14 +393,13 @@ width; the adapter inserts the conversion explicitly.
 
 An `f128` value is an IEEE 754 binary128 bit pattern with a 16-byte layout and
 16-byte alignment. Arithmetic, comparison, and conversion use IEEE 754
-round-to-nearest-even semantics; NaNs are not canonicalized. A conversion to a
-narrower float is `fptrunc` and one from a narrower float is `fpext`. A
-conversion to an integer traps with T13 on an out-of-range or NaN value. A
-checked conversion whose mathematical result lies outside the destination's
-declared range traps with T38. A
-literal is an exact 128-bit hexadecimal bit pattern. A target that does not
-implement `f128` rejects the module with V647; it must not silently lower
-`f128` to a narrower float.
+round-to-nearest-even semantics, and a NaN result is the canonical one (ADR-076).
+A conversion to a narrower float is `fptrunc` and one from a narrower float is
+`fpext`. A conversion to an integer traps with T13 on an out-of-range or NaN
+value. A checked conversion whose mathematical result lies outside the
+destination's declared range traps with T38. A literal is an exact 128-bit
+hexadecimal bit pattern. A target that does not implement `f128` rejects the
+module with V647; it must not silently lower `f128` to a narrower float.
 
 ### 16.4 fin range types
 
@@ -437,19 +436,18 @@ length are checked at each access.
 
 ### 16.7 Trap mapping
 
-The numeric and collection features add no trap codes of their own; they use
-the existing numeric codes and the target-specific T38 range code. They use T1 for
-integer division by zero, T2 for signed division overflow and pointer
-arithmetic overflow, T3 for shift range, T4 for out-of-bounds access, T5 for
-alignment, T6 for permission, T7 for uninitialized access, T13 for an
-out-of-range or NaN float-to-integer conversion or an unencodable load,
-store, or call-boundary value, T18 for resource exhaustion, T22 for an
-invalid run-time operation such as an out-of-range dynamic lane index, and
-T38 for a `fin`, `f128`, or wide-integer range violation. A static violation
-is rejected with V645-V651 before execution. T38 is a range violation of a
-`fin` value, a checked `f128` conversion, or a wide-integer conversion; T13
-is an out-of-range or NaN numeric conversion and an unencodable load, store,
-or call-boundary value.
+The numeric and collection features add no trap codes of their own; they use the
+existing numeric codes and the target-specific T38 range code. They use T1 for
+integer division by zero, T2 for a result outside a range type and pointer
+arithmetic overflow, T3 for a shift amount on a range type, T4 for out-of-bounds
+access, T5 for alignment, T6 for permission, T7 for uninitialized access, T13 for
+an out-of-range or NaN float-to-integer conversion or an unencodable load, store,
+or call-boundary value, T18 for resource exhaustion, T22 for an invalid run-time
+operation such as an out-of-range dynamic lane index, and T38 for a `fin`, `f128`,
+or wide-integer range violation. A static violation is rejected with V645-V651
+before execution. T38 is a range violation of a `fin` value, a checked `f128`
+conversion, or a wide-integer conversion; T13 is an out-of-range or NaN numeric
+conversion and an unencodable load, store, or call-boundary value.
 
 ## 17. Resource limits, trap codes, and termination outcomes
 
@@ -493,9 +491,10 @@ T23 are unchanged. The v1 feature and target-specific codes are:
 A target-specific trap code is declared by the target descriptor and the
 target/ABI contract. A data race is an invalid
 execution, not a trap. An uncaught failure and an uncaught exception are
-distinct termination outcomes, not T-codes. The trap code of a runtime trap is
-reported exactly; the verifier has checked that every `trap` terminator uses a
-code in the closed set (V318).
+distinct termination outcomes, not T-codes. The reference interpreter reports
+the code of a trap exactly. That report is a diagnostic and not an observation
+of the program (ADR-071). The verifier has checked that every `trap` terminator
+uses a code in the closed set (V318).
 
 ### 17.3 Target-specific verification codes
 
@@ -527,7 +526,8 @@ value)`, `UncaughtException(tag, value)`, `InvalidExecution(reason)`,
 `Inconclusive(reason)`, or the mathematical classification `Diverge`. The
 bounded interpreter never returns `Diverge`; a fuel stop is T20 and a host or
 engine stop is `Inconclusive`. The observation of a finite run is the tuple
-`(termination, values, trace, memory)`; the thread set, the scheduler input,
+`(termination, values, trace, memory)`, where `Trap(code)` counts as one
+termination for all codes; the thread set, the scheduler input,
 the resource counters, and the GC roots are part of the run summary and are
 not externally observable by the program.
 

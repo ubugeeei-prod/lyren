@@ -34,13 +34,14 @@ to another checkout. This proposal branch does not ship those tools.
 
 ## Extension proposal
 
-Chapters 00–27 and 29–36 record a design under review, **Coda Wire alpha**.
+Chapters 00–27, 29–36 and 43 record a design under review, **Coda Wire alpha**.
 Within that text the historical labels Wire v1 and v1 identify this
 **extension proposal**. Its feature strings `coda.v1.*`, ADRs and byte examples
-keep those labels, so the name changes no encoding. Its [text and binary
-formats](17-wire.md) exclude JSON. A module beginning with `module @arith_v1`
-belongs to this proposal. Do not feed it to the graph reader or silently
-upgrade graph input. No migration between these two designs has been approved.
+keep those labels. ADR-069 gives up the separate encoding: what the proposal adds
+becomes forms of the upstream JSON, and [chapter 43](43-lyren.md) writes them that
+way. The [text format](17-wire.md) is a notation. A module beginning with
+`module @arith_v1` is written in it, and no tool reads it. No new form has been
+approved upstream.
 
 The [registry](36-registry.md) resolves internal naming conflicts.
 “Accepted” in an ADR and “normative” in a chapter describe the proposal's

@@ -148,11 +148,8 @@ would make the total stack bytes exceed the stack limit, the run traps with
 T19 before the call takes effect. T19 is a run-contract trap and is not part
 of the function effect set. The caller's arguments have already been
 snapshotted for the call, but the callee frame is not pushed and no callee
-effect occurs. A tail call replaces the current frame when the target and
-ABI permit frame reuse; the reference interpreter models a tail call as a
-return of the callee's results to the caller's caller without growing the
-stack beyond the current frame, and the stack check uses the frame that
-would remain.
+effect occurs. A tail call always replaces the current frame (ADR-072), and the
+stack check uses the frame that would remain.
 
 ### 2.3 Blocks and instruction pointers
 
@@ -178,7 +175,8 @@ A value is a tagged record. The tags are:
   `uint<N>`. The bits are an unsigned residue in `[0, 2^width)`. Signed
   interpretation is computed from the bits on demand.
 - `float(width, pattern)`: an IEEE 754 binary16, binary32, binary64, or
-  binary128 bit pattern. NaNs are not canonicalized.
+  binary128 bit pattern. A value keeps every bit of a NaN; arithmetic produces
+  only the canonical one (ADR-076).
 - `fin(lo, hi, bits)`: a range value with a closed range `[lo, hi]` and an
   unsigned residue that lies in the range. A residue outside the range is
   not a value; the operation that would produce it traps with T38.
@@ -398,12 +396,12 @@ residue and `s(x)` for the signed interpretation.
 | `sub` | `u(a) - u(b) mod 2^N` | none |
 | `mul` | `u(a) * u(b) mod 2^N` | none |
 | `udiv` | `u(a) / u(b)` | T1 when `u(b) == 0` |
-| `sdiv` | `s(a) / s(b)` truncated toward zero | T1 when `s(b) == 0`; T2 when `s(a) == INT_MIN` and `s(b) == -1` |
+| `sdiv` | `s(a) / s(b)` truncated toward zero modulo 2^N | T1 when `s(b) == 0` |
 | `urem` | `u(a) mod u(b)` | T1 when `u(b) == 0` |
-| `srem` | `s(a) mod s(b)` with the sign of `s(a)` | T1 when `s(b) == 0`; T2 when `s(a) == INT_MIN` and `s(b) == -1` |
-| `shl` | `u(a) << u(b) mod 2^N` | T3 when `u(b) >= N` |
-| `lshr` | `u(a) >> u(b)` | T3 when `u(b) >= N` |
-| `ashr` | arithmetic shift of `s(a)` right by `u(b)` | T3 when `u(b) >= N` |
+| `srem` | `s(a) mod s(b)` with the sign of `s(a)` | T1 when `s(b) == 0` |
+| `shl` | `u(a) << (u(b) mod N)`, modulo 2^N | none |
+| `lshr` | `u(a) >> (u(b) mod N)` | none |
+| `ashr` | arithmetic shift of `s(a)` right by `u(b) mod N` | none |
 | `rotl` | rotate left by `u(b) mod N` | none |
 | `rotr` | rotate right by `u(b) mod N` | none |
 | `and` | `u(a) & u(b)` | none |
@@ -435,7 +433,8 @@ other predicate.
 ### 3.3 Floating-point arithmetic and conversion
 
 All floating-point operations use IEEE 754 semantics with round-to-nearest-
-even. NaNs are not canonicalized. Fast-math flags do not exist in v1.
+even. A NaN result of arithmetic is the positive quiet NaN with only the high
+fraction bit set (ADR-076).
 
 | Mnemonic | Result | Traps |
 | --- | --- | --- |

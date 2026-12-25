@@ -347,15 +347,15 @@ the unaligned access.
 ### 23.2 Wide integers
 
 `int<N>` and `uint<N>` have a width `N` in the closed range fixed by the
-type-system. The verifier checks the width, the layout (size `ceil(N/8)` and
-the alignment fixed by the type-system), the arithmetic and shift forms, and
-the conversion forms; a failure is V646. Arithmetic wraps modulo `2^N` for
-both signed and unsigned types. A signed division or remainder traps with T1
-on zero and with T2 on `INT_MIN / -1`; a shift amount at or above `N` traps
-with T3. A conversion between wide types and between a wide type and a
-closed-width type is `trunc`, `zext`, or `sext` and follows the width rules;
-an out-of-range conversion is V646. The overflow-with-overflow forms produce
-the wrapped result and a flag computed from the exact mathematical result.
+type-system. The verifier checks the width, the layout (size `ceil(N/8)` and the
+alignment fixed by the type-system), the arithmetic and shift forms, and the
+conversion forms; a failure is V646. Arithmetic wraps modulo `2^N` for both signed
+and unsigned types. A division or remainder traps with T1 on zero and for no other
+input; a shift takes its amount modulo `N`. A conversion between wide types and
+between a wide type and a closed-width type is `trunc`, `zext`, or `sext` and
+follows the width rules; an out-of-range conversion is V646. The
+overflow-with-overflow forms produce the wrapped result and a flag computed from
+the exact mathematical result.
 
 ### 23.3 f128
 
@@ -411,8 +411,8 @@ origin, base, and length are checked at each access.
 
 The numeric and collection features add no trap codes of their own; they use
 the existing numeric codes and the target-specific T38 range code as
-follows: T1 for integer division by zero, T2 for signed
-division overflow and pointer arithmetic overflow, T3 for shift range, T4 for
+follows: T1 for integer division by zero, T2 for a result outside a range type
+and pointer arithmetic overflow, T3 for a shift amount on a range type, T4 for
 out-of-bounds access, T5 for alignment, T6 for permission, T7 for
 uninitialized access, T13 for an out-of-range or NaN float-to-integer
 conversion or a value that cannot be encoded at a load, store, or call

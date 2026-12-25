@@ -246,9 +246,9 @@ for v1 and is part of every contract.
   origins. A pass may not change a byte that the program can observe, may not
   change padding in a way that is observable, and may not change the address
   of an externally visible symbol.
-- **Traps**: if the source traps with a code on an execution, the target
-  traps with the same code in the corresponding position of the observable
-  event order; if the source does not trap, the target does not trap. A
+- **Traps**: if the source traps on an execution, the target traps in the
+  corresponding position of the observable event order, and the code may
+  differ (ADR-071); if the source does not trap, the target does not trap. A
   check may be removed only when the trap is proven unreachable.
 - **Calls**: the callee identity, the call order, and the effects of every
   surviving call. A pass may not drop a call that has an effect or a trap.

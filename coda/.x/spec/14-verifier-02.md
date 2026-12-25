@@ -149,9 +149,8 @@ The verifier checks the following instruction-specific rules.
   size change, a pointer bitcast across address spaces, or a bitcast
   involving `state`, `cert`, `never`, or `unit` is V506.
 - Integer arithmetic: both operands have the same integer type. `udiv`,
-  `urem`, `sdiv`, and `srem` trap on divisor zero; `sdiv` and `srem` also
-  trap on `INT_MIN / -1`. `shl`, `lshr`, and `ashr` require a shift count
-  below the width. `rotl` and `rotr` use the count modulo the width.
+  `urem`, `sdiv`, and `srem` trap on divisor zero and for no other input.
+  `shl`, `lshr`, `ashr`, `rotl`, and `rotr` use the count modulo the width.
   `bswap` requires a width of 8, 16, 32, 64, or 128 bits.
 - `icmp`: all ten predicates are legal for integers and `i1`; only `eq` and
   `ne` are legal for pointers. A pointer ordering comparison is V507.

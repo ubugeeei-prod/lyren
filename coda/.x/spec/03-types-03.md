@@ -502,7 +502,7 @@ fn @safe_div(%a: i32, %b: i32) -> (i32)
 }
 ```
 
-The function declares `trap` because `sdiv` has trap T1 and T2. It has no state
+The function declares `trap` because `sdiv` has trap T1. It has no state
 token. A function with a load:
 
 ```

@@ -34,9 +34,9 @@ These rows work inside one function and need no memory model.
 | S12 | Overflow checks into plain arithmetic: the check is decided by ranges | SSA, facts | `check-elimination`† | None. The check stays when the range is unknown (F5). | Missing | S |
 | S13 | Selects from branches, and back: if-conversion before machine code | SSA, target | `switch-and-cfg`† | LLVM may speculate an operation that yields `poison`. Coda speculates only total operations, and a load never without proof. | Missing | M |
 | S14 | Comparison chains: several fields in one compare | SSA, state | `store-and-copy-opt`† | The merged compare reads bytes that the source may skip. Both ranges must be proved live and initialized. | Missing | S |
-| S15 | Bit idioms: rotate, byte swap, count of ones | SSA, target | `simplify-arithmetic` | A shift by the width or more is `poison` in LLVM and T3 here. In Lyren it fails. An idiom must keep that check or prove it. | Missing | S |
+| S15 | Bit idioms: rotate, byte swap, count of ones | SSA, target | `simplify-arithmetic` | A shift by the width or more is `poison` in LLVM and takes its count modulo the width here. In Lyren it fails, by a comparison in front. An idiom keeps that comparison or proves it. | Missing | S |
 | S16 | Floating point fusion: multiply-add, sine with cosine, exact integers | types, target | `simplify-arithmetic` | Fusing changes the rounding. The `fast` profile of Lyren permits one multiply-add and nothing else. Exact integer forms need no permission. | Missing | M |
-| S17 | Canonical NaN: one bit pattern per NaN result | types | adapter | None. Instructions of this proposal do not canonicalize a NaN, so the adapter states it. | Missing | S |
+| S17 | Canonical NaN: one bit pattern per NaN result | types | adapter | None. Arithmetic gives the canonical NaN (ADR-076). A pass drops the selection behind it where nothing reads the bits. | Missing | S |
 | S18 | Placement of `freeze`: stops the spread of `poison` | – | – | The problem is `poison` itself. | No subject: Coda has no undefined value | – |
 
 ## 2. Control flow
@@ -63,7 +63,7 @@ These rows work inside one function and need no memory model.
 | K2 | Range checks split from a loop: first, checked, last part | loops, facts | `check-elimination`† | The bounds of the middle part come from counters that do not wrap. A counter of type `fin n` proves that. | Missing | M |
 | K3 | Range checks moved out of a loop: one early, wider check | loops, facts | `check-elimination`† | These fail early because deoptimizing is always allowed. Coda keeps the checked loop and enters it when the wide test fails. | Missing | M |
 | K4 | Null checks by page fault: no compare at all | – | – | The machine fault stands for the check. | No subject: a reference is never null | – |
-| K5 | One charge for many limit checks: fuel, stack and interrupts | SSA | `check-elimination`† | None. The trap code is observable here, so checks with different codes cannot share one charge. | Exists: Darwin segments check once per segment | S |
+| K5 | One charge for many limit checks: fuel, stack and interrupts | SSA | `check-elimination`† | None. A trap is one outcome (ADR-071), so checks share a charge if no event stands between them. | Exists: Darwin segments check once per segment | S |
 | K6 | Conditional traps: instead of a branch to a trap block | SSA, target | `instruction-selection` | None. | Missing | S |
 | K7 | Shape and contract checks: removed as a class | facts | `check-elimination`† | The MLIR pass replaces every constraint with a true witness, so the caller promises them. Coda removes one only with its proof (F4). | Missing | S |
 
@@ -75,18 +75,18 @@ has the conditions of each pass, and
 obligations. The candidates have neither. These requirements cover the rows.
 
 - **Traps.** A check goes only when its trap is proved unreachable. The traps
-  that remain keep their code and their place among the observable events. The
+  that remain keep their place among the observable events. The
   [order](37-plan.md#8-order-of-traps-and-effects) is that of chapter 37.
-- **Shifts and division (S10, S11, S15).** `shl`, `lshr` and `ashr` trap T3
-  for a count of the width or more. `sdiv` and `srem` trap T2 for
-  `INT_MIN / -1`. An upstream rule that takes them as total does not carry
-  over. It holds for constant operands, or for operands with a proved range.
+- **Shifts and division (S10, S11, S15).** `shl`, `lshr` and `ashr` have a
+  result for every count, and a division stops only for a zero divisor
+  (ADR-070). The upstream rules carry over as they are. An earlier form of this
+  proposal trapped for a wide count and for `INT_MIN / -1`.
 - **Fusion (S16).** A multiply-add rounds once, so it fails the condition of
   `simplify-arithmetic` that both sides are equal for every input. It needs a
   rule that asks for `contract`, and an obligation that permits it.
-- **NaN (S17).** The canonical NaN is a rule of strict Lyren and not of the
-  instructions here. The adapter states it with a compare and a `select`. A
-  pass only removes what is redundant.
+- **NaN (S17).** The canonical NaN is a rule of the instructions, as in strict
+  Lyren. A lowering for x86-64 or Wasm adds a compare and a selection and leaves
+  them out where nothing reads the bits.
 - **Exhaustive switch (C6).** The default is always required (V418). A tag
   from outside is checked when it is decoded, before it becomes a sum.
 - **Loop guards (K2, K3).** A complete checked loop stays for the case that

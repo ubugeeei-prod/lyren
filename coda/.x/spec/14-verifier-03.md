@@ -159,12 +159,11 @@ The verifier and the reference interpreter have disjoint responsibilities.
   produces a value, a trap with a T-code, divergence, or an inconclusive
   result. A trap is an observable termination of an accepted program.
 - A condition that depends on run-time values is not a verifier error. For
-  example, division by zero is T1 at run time, not V-code; a shift amount at
-  or above the width is T3 at run time; a load from an address that is
-  provably out of bounds on some run-time path is T4 at run time unless the
-  verifier's definite-violation analysis proves it on a reachable path. The
-  verifier checks that the operation and its types are legal; it does not
-  decide whether the trap fires.
+  example, division by zero is T1 at run time, not V-code; a load from an address
+  that is provably out of bounds on some run-time path is T4 at run time unless
+  the verifier's definite-violation analysis proves it on a reachable path. The
+  verifier checks that the operation and its types are legal; it does not decide
+  whether the trap fires.
 - The verifier may reject a module whose static obligation it cannot prove,
   such as a state that is not used exactly once on every path or a memory
   access the analysis proves invalid. The interpreter may trap on a module

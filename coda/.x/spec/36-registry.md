@@ -1,6 +1,6 @@
 # Coda Wire alpha registry
 
-[← 35-decisions-09](35-decisions-09.md) · [Contents](README.md) · [36-registry-02 →](36-registry-02.md)
+[← 35-decisions-10](35-decisions-10.md) · [Contents](README.md) · [36-registry-02 →](36-registry-02.md)
 
 [Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 1 of 4
 
@@ -29,11 +29,14 @@ direction in the repository history is `plectra/` to `coda/` (commit
   reader, verifier, error codes P1-P9, and Wasm v1 emitter.
 - Wire v1 is a new format. It uses typed SSA, an explicit CFG, explicit
   memory state tokens, explicit traps, and explicit target metadata.
-- Wire v1 has a canonical text form and a canonical binary form. JSON is
-  not a Wire v1 encoding. JSON remains only the Wire v0 encoding.
+- The exchange format is the JSON of upstream Wire v1, which receives the forms
+  of this proposal step by step (ADR-069). The canonical text form is a notation
+  for these documents, and the canonical binary form is on hold.
 - A v0 reader must never accept a v1 module as v0. A v1 reader may expose
   a separate v0 compatibility mode; it must not silently upgrade v0
   semantics to v1 semantics.
+- [Chapter 43](43-lyren.md) selects what Lyren needs, and it wins for modules
+  that come from Lyren.
 - Wire v1 is complete. The types, instructions, effects, targets, and
   features in this ledger are the complete v1 design. The v1 feature set is
   closed; unknown type constructors, opcodes, attributes, error codes, trap
@@ -51,9 +54,9 @@ direction in the repository history is `plectra/` to `coda/` (commit
 - The closed v1 feature set has exactly 30 flags, and the closed v1 target
   set has exactly 12 triples. Every feature and target is v1 supported; the
   implementation roadmap orders the work and is not a wire-version deferral.
-- No Lyren 0.15 requirement is deferred to a later wire version. The
-  implementation roadmap may implement the features in phases; that is an
-  implementation order, not a wire-version deferral.
+- No Lyren 0.15 requirement is deferred to a later wire version. A front end may
+  still lower a source feature to words, calls and branches, and for Lyren it
+  does so for most of the 30 (ADR-075).
 - Source maps travel in artifact sections. Core debug information is a v1
   feature selected by `coda.v1.debug`.
 

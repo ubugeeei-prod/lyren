@@ -143,8 +143,8 @@ V508. `int<N>` and `uint<N>` are distinct from each other and from the closed
 `iN` spelling of the same width. `i1` accepts only the values 0 and 1; any
 other bit pattern is not a valid `i1` value. `bool` and `i1` are the same type.
 The floating-point types use IEEE 754 semantics with round-to-nearest-even.
-NaN payloads are preserved and a NaN is not canonicalized unless a fast-math
-attribute is present; the `coda.v1.fastmath` feature adds the explicit
+Moves keep the payload of a NaN, and an arithmetic result that is NaN is the
+canonical one (ADR-076); the `coda.v1.fastmath` feature adds the explicit
 fast-math attribute of section 10.8. `f16`, `f32`, `f64`, and `f128` have sizes
 2, 4, 8, and 16 and natural alignments 2, 4, 8, and 16, each capped at the
 target maximum alignment.
@@ -299,8 +299,8 @@ the range traps T13 before producing or writing a value.
 Range arithmetic is checked. `add`, `sub`, `mul`, `udiv`, `sdiv`, `urem`,
 `srem`, `shl`, `lshr`, `ashr`, and the bitwise operations produce a value of
 the same range type; if the exact result is outside the range the instruction
-traps T2, and division by zero and signed division overflow trap T1 or T2 as
-for the base type. `umin`, `umax`, `smin`, `smax`, and `icmp` are total and
+traps T2. Division by zero traps T1, and a shift amount of the base width or
+more traps T3. `umin`, `umax`, `smin`, `smax`, and `icmp` are total and
 compare the base values. `range_from_int T_range, %v` converts a value of the
 base type to the range type and traps T13 when the value is outside the range.
 `range_to_int T_range, %v` returns the base value and is total. A `bitcast`

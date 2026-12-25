@@ -61,7 +61,9 @@ projects call it.
 form, sometimes in a stage before Coda. *No subject* means that Lyren has
 nothing for the row to act on, such as `poison`. These numbers describe the
 upstream repository. Nothing of this proposal is implemented. Its work is in
-the [roadmap](27-roadmap.md).
+the [roadmap](27-roadmap.md). At `1a84ed0f6` the last line reads 10, 35, 79 and
+12: two rows of values (S7, S12), one of control flow, one of checks and four of
+machine code have become partial, and one of the whole program is gone.
 
 ## 3. Ten steps with the best expected gain
 
@@ -180,17 +182,18 @@ An operation that can fail, and every load, runs early only with a proof.
 
 ## 7. Meaning of instructions and rules of the source
 
-Upstream, this proposal and Lyren give the same operation different meanings.
-A rule copied from upstream can be a wrong rewrite here.
+Upstream and this proposal agree on integer words since ADR-070 and on NaN
+results since ADR-076. Lyren is stricter for some inputs: there the operation
+fails, and the lowering writes that as a comparison and an edge.
 
 | Input | Upstream `coda/graph` | Coda Wire alpha | Lyren |
 | --- | --- | --- | --- |
 | `add`, `sub`, `mul` overflow | Modulo 2^w | The same. T2 outside the range of a `fin` or `range` type | Modulo 2^w |
 | Checked arithmetic overflows | Compare and edge | Flag of `*_with_overflow` and a branch | Failure edge, no value |
 | Divisor zero | Trap | T1 | Failure edge |
-| Signed minimum by −1 | Minimum, remainder 0 | **T2** | Minimum, remainder 0 |
-| Shift by the width or more | Modulo the width | **T3** | Failure edge |
-| Floating-point NaN result | One pattern | **Not canonicalized** | Positive quiet NaN in strict mode |
+| Signed minimum by −1 | Minimum, remainder 0 | Minimum, remainder 0 | Minimum, remainder 0 |
+| Shift by the width or more | Modulo the width | Modulo the width | Failure edge |
+| Floating-point NaN result | One pattern | One pattern | Positive quiet NaN in strict mode |
 | Float to integer, not finite or out of range | Failure edge | T13 | Failure edge |
 | Selector of a switch | `i32` only | Any integer type, otherwise V416 | – |
 | Switch without a matching case | Default. Optional if the type has no other value | Default, **always required** (V418) | Exhaustive match |
@@ -198,14 +201,13 @@ A rule copied from upstream can be a wrong rewrite here.
 | Load of a byte that was never written | Trap | T7, or V610 if certain | Not reached |
 | Allocation without room | Failure edge | T18 for `alloc`, failure edge for `alloc_try` | Failure edge |
 | Double free | Does not verify | V614 if certain, otherwise T10 | Rejected by the checker |
-| Call without room for its frame | Open (Q6) | T19 | A bound or a capacity check |
+| Call without room for its frame | A program counts it with `room` | The same for Lyren (ADR-073), otherwise T19 | A bound or a capacity check |
 | Interpreter runs out of fuel | `inconclusive` | T20, which is no evidence of divergence | – |
 
-The upstream column follows its rule for the target language. Its reader has
-no memory or floats yet. A lowering from Lyren bridges the differences with a
-compare and a branch before the instruction, as for `INT_MIN / -1`, shift
-counts and canonical NaN. A pass may drop that compare only with checked
-evidence that the input is in range.
+The upstream column follows its rule for the target language. Its reader has no
+owned memory and no floats yet. A lowering from Lyren puts a compare and a branch
+before the instruction, as for a zero divisor and a shift count. A pass may drop
+that compare only with checked evidence that the input is in range.
 
 `load` and `store` are single checked instructions. No instruction stands for
 the check alone. To remove a check means that `instruction-selection` leaves

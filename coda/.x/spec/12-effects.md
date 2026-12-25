@@ -171,7 +171,7 @@ table lists the state effects and the control effects separately.
 | --- | --- | --- |
 | `const`, `addr_of`, `select`, `bitcast` | none | none |
 | integer, float, bit, comparison, and conversion instructions whose Traps column is empty | none | none |
-| `udiv`, `sdiv`, `urem`, `srem`, `shl`, `lshr`, `ashr`, `fptoui`, `fptosi`, `addrspacecast`, `ptr_add`, `ptr_sub`, `ptr_diff` | none | `trap` |
+| `udiv`, `sdiv`, `urem`, `srem`, `shl`, `lshr` and `ashr` on a range type, `fptoui`, `fptosi`, `addrspacecast`, `ptr_add`, `ptr_sub`, `ptr_diff` | none | `trap` |
 | `struct_make`, `struct_extract`, `struct_insert`, `array_make`, `array_extract`, `array_insert`, `enum_make`, `enum_tag` | none | none |
 | `enum_payload` | none | `trap` |
 | `call` | the callee's state effects | the callee's control effects |

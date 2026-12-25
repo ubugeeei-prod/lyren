@@ -252,13 +252,13 @@ function references:
 - No exception, unwind, suspension, or cancellation crosses an unprepared
   frame. A prepared frame uses the v1 exception or async boundary. A Coda v1
   trap is terminal and is not an exception.
-- A tail call with an aggregate argument that requires a caller-owned
-  temporary, or with a live owned span, registered callback, or explicit
-  cleanup path, is rejected in v1 with V514 or V706 unless the temporary is
-  moved into the callee's incoming area or copied into callee-owned storage
-  and every release or revocation obligation is discharged before the tail
-  call. A tail call is not a cleanup path. A stack argument that must move
-  from the caller's incoming area to the callee's outgoing area follows the
+- Lyren promises that [mutual tail calls](../../../lyren/.x/spec/38-rules.md)
+  (R044) need a constant stack. The adapter writes them as `tailcall`, which
+  reuses the frame between functions of the `coda` convention (ADR-072). The
+  callee owns an aggregate temporary. A call with a live owned span, a registered
+  callback, or an explicit cleanup path after it is not in tail position, and the
+  adapter writes a `call`, the cleanup, and a `return`. A stack argument that must
+  move from the caller's incoming area to the callee's outgoing area follows the
   parallel-move rule, and the move must not overwrite a frame that the callee
   still needs.
 
@@ -293,28 +293,33 @@ The adapter follows these trap rules:
 - A failed guard traps before any mutation caused by the trapping
   instruction. The verifier and the runtime use the same check order.
 - A trap code is a closed set value. The verifier checks that the code is
-  listed. The runtime maps each trap to observable termination with the same
-  code on every target.
+  listed. The runtime maps each trap to observable termination on every target,
+  and the code is a diagnostic (ADR-071).
+- Safe Lyren code reaches no trap.
+  [Chapter 30](../../../lyren/.x/spec/30-execution.md#panic-free-safe-code)
+  forbids lowering a safe failed check to one. The adapter compares first and
+  takes a failure edge, or it has evidence that the check cannot fail. Traps are
+  left for other producers, platform faults and edges proved impossible.
 - A verifier rejection precedes execution and has no trace. A trap is an
   execution event with a code. The two are never reported as the same
   outcome.
 - Divergence, a fuel stop, stack exhaustion, an engine limit, and a timeout
   are distinct. A fuel stop, stack exhaustion, or engine limit is
   inconclusive for mathematical divergence.
-- The trap mapping covers division by zero (T1), signed division overflow
-  and pointer arithmetic overflow and allocation size overflow (T2), shift
-  range (T3), bounds (T4), alignment (T5), permission (T6), uninitialized
-  (T7), invalid pointer (T8), null dereference (T9), double free (T10),
-  invalid free (T11), invalid enum (T12), invalid conversion (T13), atomic
-  violation (T14), sync violation (T15), MMIO fault (T16), external failure
-  (T17), resource exhausted (T18), stack overflow (T19), fuel exhausted
-  (T20), overlap (T21), invalid operation (T22), and invalid state (T23).
-  The v1 feature and target-specific codes extend the same closed set: thread
-  error (T24), channel error (T25), future error (T26), continuation error
-  (T27), unhandled operation (T28), exception error (T29), invalid GC
-  operation (T30), invalid region (T31), dynamic link error (T32), feature
-  unavailable (T33), suspension limit (T34), operation limit (T35), board
-  fault (T36), component ABI violation (T37), and range violation (T38).
+- The trap mapping covers division by zero (T1), a result outside a range type and
+  pointer arithmetic overflow and allocation size overflow (T2), a shift amount on
+  a range type (T3), bounds (T4), alignment (T5), permission (T6), uninitialized
+  (T7), invalid pointer (T8), null dereference (T9), double free (T10), invalid
+  free (T11), invalid enum (T12), invalid conversion (T13), atomic violation
+  (T14), sync violation (T15), MMIO fault (T16), external failure (T17), resource
+  exhausted (T18), stack overflow (T19), fuel exhausted (T20), overlap (T21),
+  invalid operation (T22), and invalid state (T23). The v1 feature and
+  target-specific codes extend the same closed set: thread error (T24), channel
+  error (T25), future error (T26), continuation error (T27), unhandled operation
+  (T28), exception error (T29), invalid GC operation (T30), invalid region (T31),
+  dynamic link error (T32), feature unavailable (T33), suspension limit (T34),
+  operation limit (T35), board fault (T36), component ABI violation (T37), and
+  range violation (T38).
 - Coda v1 has exception handling and unwinding through `coda.v1.exceptions`.
   An exception uses a prepared frame, a landing pad, and the unwinding ABI. A
   Lyren construct that requires unwinding across an unprepared frame is
@@ -515,6 +520,12 @@ additionally uses `coda.v1.board`. The implementation phase names the roadmap
 phase in
 [`27-roadmap.md`](27-roadmap.md) that implements the
 feature semantics or target backend.
+
+The matrix describes what Coda can offer to any front end. Lyren uses a part of
+it: [chapter 43](43-lyren.md#3-the-features-sorted) says which rows it needs, which
+it lowers to words, calls and branches, and which it does not use. A row that says
+“does not scalarize” or “does not legalize” binds a producer that declares the
+feature, and Lyren need not declare it (ADR-075).
 
 | Lyren 0.15 feature | Feature flag | v1 design status | Implementation phase | Lowering contract | Acceptance and test |
 | --- | --- | --- | --- | --- | --- |

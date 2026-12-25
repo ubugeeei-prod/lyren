@@ -7,7 +7,9 @@
 ### 3.11 Lowering contracts
 
 The following contracts are the authoritative v1 lowering rules for the
-features in section 3.10. They are referenced by the matrix and by the
+features in section 3.10, for a producer that declares them. Lyren declares few
+of them (ADR-075), and [chapter 43](43-lyren.md) wins where the two differ. The
+contracts are referenced by the matrix and by the
 Phase 5, Phase 6, and Phase 7 acceptance criteria. Every contract uses the v1
 types, instructions, and effect rows defined for the feature and selects the
 feature by its `coda.v1.*` flag. A module that uses a feature without
@@ -308,15 +310,13 @@ tests, or its provenance. B0 remains separate from Coda.
 
 The default changes only when all of these conditions hold:
 
-1. Wire v1 is implemented through Phase 7: the complete v1 feature set of
-   [ADR-064](35-decisions.md), the core, memory, effects,
-   passes, translation validation, ELF64 x86-64 and AArch64, Wasm Core32,
-   WASI Preview 1, Mach-O, PE/COFF, the board, Thumb, and AAPCS32 profile,
-   the Wasm Component backend, and dynamic linking. The Phase 4 backend emits
-   ELF64, Wasm Core32, and WASI Preview 1 and rejects component emission with
-   V706; the Phase 7 backend emits the component and the board profile.
+1. The steps P1, P2, M1 and M2 of [chapter 43](43-lyren.md#9-order-of-work) are
+   done on Linux x86-64, and F1 and M3 cover the operations of the released
+   language (ADR-075, ADR-077). Features and targets that Lyren does not use are
+   no condition, and neither is owned memory.
 2. Coda independently demonstrates equivalent observables on shared
-   programs: exit status, standard output, trap code, and divergence.
+   programs: exit status, standard output, failure, and divergence. No safe
+   program reaches a trap or runs out of stack without a report.
 3. Coda's verifier accepts and rejects independently. It does not call the
    B0 verifier and does not reuse B0 limits as Coda limits.
 4. Coda's target output is validated by the target validator and by Coda's
@@ -324,10 +324,10 @@ The default changes only when all of these conditions hold:
    loader, hidden initialization, or forbidden helper.
 5. Cold, warm, and post-eviction builds of the same pinned inputs produce
    byte-identical artifacts.
-6. The C0 subset lowers through issue #16, and issues #17, #75, and #76 are
-   closed or have their required evidence. The C0 through C3 feature coverage
-   matrix of section 2.1 is complete, and every C3 feature is a v1 feature
-   implemented through its feature flag.
+6. The compiler builds itself through Coda, and the second generation equals the
+   first. Issue #16 has its lowering, and issues #17, #75, and #76 have the
+   evidence for the parts that this path uses. Build time and run time on the
+   pinned workloads are not worse than before.
 7. The B0 bootstrap chain still builds C0 and the seed executor. The separate
    B0 native path remains available for bootstrap and comparison. Coda is not
    required to build the bootstrap.

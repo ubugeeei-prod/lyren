@@ -202,17 +202,16 @@ The `dev`, `release`, `size`, and `full` profiles are build and link profiles
 defined by the roadmap and integration documents; they do not change the Wire
 format or the internal ABI version.
 
-Wire v1 has canonical text and canonical binary encodings. The writer
-emits the canonical text form and the canonical binary form. JSON is not
-a v1 encoding. The text form uses UTF-8 with LF line endings. Comments
-start with `//` and end at LF. Identifiers match
-`[a-z][a-z_0-9]{0,95}` and are compared by exact UTF-8 bytes. Integer
-literals are decimal or `0x` hexadecimal with an optional leading `-`.
-Floating-point literals are an exact hexadecimal bit pattern or a
-decimal or exponent literal rounded to nearest-even; the canonical writer
-emits the hexadecimal bit pattern. Pointer constants are `null` of a
-declared pointer type; non-null pointer constants are produced by
-`addr_of` or computed at run time.
+Wire v1 has canonical text and canonical binary encodings. ADR-069 puts the binary
+form on hold and makes the JSON of upstream Wire v1 the exchange format, so the
+rest of this section describes the notation. The text form uses UTF-8 with LF line
+endings. Comments start with `//` and end at LF. Identifiers match
+`[a-z][a-z_0-9]{0,95}` and are compared by exact UTF-8 bytes. Integer literals are
+decimal or `0x` hexadecimal with an optional leading `-`. Floating-point literals
+are an exact hexadecimal bit pattern or a decimal or exponent literal rounded to
+nearest-even; the canonical writer emits the hexadecimal bit pattern. Pointer
+constants are `null` of a declared pointer type; non-null pointer constants are
+produced by `addr_of` or computed at run time.
 
 The v1 verifier uses the V-code namespace. V1xx covers module, header,
 and encoding. V2xx covers names and symbols. V3xx covers types and

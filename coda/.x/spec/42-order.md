@@ -1,6 +1,6 @@
 # Order of work, measurements and open decisions
 
-[← 41-functions](41-functions.md) · [Contents](README.md)
+[← 41-functions](41-functions.md) · [Contents](README.md) · [43-lyren →](43-lyren.md)
 
 [Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 1 of 1
 
@@ -135,9 +135,9 @@ proposal answer some of them already.
 | Q1 | May the compiler start parallel tasks on its own? | No tasks. Lanes and scheduling only | A pass may not change the [thread model](16-passes.md#4-preserved-observable-properties) | Settled: no |
 | Q2 | May the compiler cache results of pure calls? | Sharing inside one function only | None | Open |
 | Q3 | Is a profile a build input? | No profile | Rejected by ADR-043 | Settled: no, until that decision changes |
-| Q4 | Can a user tell two traps apart? | Traps keep their order | The [trap code](15-validation.md#13-the-relation) is observable | Yes, if the codes differ |
-| Q5 | Is fuel part of a compiled program? | Coda programs carry no fuel | [Fuel](13-execution-02.md#51-work-units-and-fuel) is a budget of an execution. A declared `max_work` or `max_ops` is a separate contract | No |
-| Q6 | What happens when a call finds no room for its frame? Are tail calls guaranteed? | Inlining may only lower the bound. Self tail calls only | T19. An [ineligible `tailcall`](19-abi.md) becomes an ordinary call | First part settled. A constant stack is not guaranteed |
+| Q4 | Can a user tell two traps apart? | Traps keep their order | A trap is one outcome, and its code is a diagnostic (ADR-071) | Settled: no |
+| Q5 | Is fuel part of a compiled program? | Coda programs carry no fuel | [Fuel](13-execution-02.md#51-work-units-and-fuel) is a budget of an execution. A program that wants a limit writes `spend` (ADR-073) | Settled: only if it asks |
+| Q6 | What happens when a call finds no room for its frame? Are tail calls guaranteed? | Inlining may only lower the bound. Self tail calls only | A program compares its [room](43-lyren.md#5-stack-capacity) and fails (ADR-073). A tail call always reuses the frame (ADR-072) | Settled |
 | Q7 | May a call with an empty row disappear if it would run out of stack or memory? | Removed only when its stack is bounded | Nothing relates T19 to the effect row | Open |
 | Q8 | Who defines certificates for Coda, and who checks them? | Facts that the verifier can recompute | Only `cert_disjoint`. No dependence on Lyren proof terms (ADR-051) | Open |
 | Q9 | Is an allocation request observable? | It may go only where the text promises direct construction | `alloc` has a state effect. A live origin [may not be dropped](15-validation.md#12-origin-injection) | Treated as observable |
@@ -159,8 +159,8 @@ Upstream names four places that look like contradictions rather than gaps.
   want the same requests at every optimization level (Q9).
 - The semantics lets a failed guard trap. Chapter 30 forbids lowering a safe
   failed check to a trap. Coda needs a failure edge for Lyren and a trap for
-  other producers (Q4). This proposal keeps `coda.v1.fail` apart from the trap
-  codes (ADR-067).
+  other producers (Q4). Here a failure of Lyren is a value and an edge, and a
+  trap is never its meaning (ADR-071).
 
 ## 5. Decisions that are needed
 
@@ -195,11 +195,15 @@ classes in [section 1](#1-the-136-rows). Each row appears once in chapters 39 to
 41 and once in section 1.
 
 Upstream has moved on. At `21b7b071` it has retired Wire v0 with its sessions
-and lowers Coda to arm64. There 10 rows exist, 31 are partial, 83 are missing
-and 12 have no subject. I22 went from existing to missing, and G3, G9, G10 and
-G15 from missing to partial.
+and lowers Coda to arm64. I22 went from existing to missing, and G3, G9, G10 and
+G15 from missing to partial. At `1a84ed0f6` 10 rows exist, 35 are partial, 79 are
+missing and 12 have no subject. S7 and S12 are done inside one function by
+`ranges`, so `check-elimination`† has a first implementation there. Whole
+programs run on arm64, charges join by [rules][charges], and a lifter reads B0
+images, so step 5 has programs to measure before the generator writes Coda.
 
 [source]: https://github.com/ubugeeei-prod/lyren/blob/a12ed0e2/coda/optimizations/order.md
+[charges]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/.x/spec/semantics.md#charges
 [#16]: https://github.com/ubugeeei-prod/lyren/issues/16
 [#21]: https://github.com/ubugeeei-prod/lyren/issues/21
 [linux]: https://github.com/ubugeeei-prod/lyren/blob/a12ed0e2/.x/bench/performance.md#linux-measurements--2026-12-21

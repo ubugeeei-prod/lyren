@@ -102,8 +102,8 @@ every `(C_s, C_t)` in `R`.
    `(C_s', C_t')` in `R`, or the source transition is matched by a target
    stutter sequence that leaves the observation unchanged and strictly
    decreases `mu`, or the source transition is a trap and the target traps
-   with the same code at the corresponding position of the observable event
-   order. A target stutter sequence is finite and its measure decreases at
+   at the corresponding position of the observable event order. The codes may
+   differ (ADR-071). A target stutter sequence is finite and its measure decreases at
    every stutter step.
 3. **Target progress.** If the target takes a transition `C_t -> C_t'`, then
    either the source takes one or more transitions to `C_s'` with
@@ -112,8 +112,8 @@ every `(C_s, C_t)` in `R`.
    decreases `mu`. There is no infinite target stutter sequence without a
    source step.
 4. **Termination and traps.** If the source terminates with `Return(v*)`, the
-   target terminates with `Return(iota(v*))`. If the source traps with a
-   code, the target traps with the same code. If the source does not trap, the
+   target terminates with `Return(iota(v*))`. If the source traps, the target
+   traps, with this code or another one. If the source does not trap, the
    target does not trap. If the source ends with `UncaughtFailure(tag, value)`
    or `UncaughtException(tag, value)`, the target ends with the same outcome.
    If the source ends with `InvalidExecution(data_race)`, the target ends with
@@ -449,8 +449,8 @@ check each one; a pass may add obligations but may not remove one.
 
 - **O-ISEL-1**: each target sequence simulates the source transition, or a
   finite sequence with a decreasing stutter measure.
-- **O-ISEL-2**: traps are preserved with the same code and the same position
-  in the observable event order.
+- **O-ISEL-2**: traps are preserved at the same position in the observable
+  event order. The code may differ (ADR-071).
 - **O-ISEL-3**: effects, state use, and memory ordering are preserved.
 - **O-ISEL-4**: the target operation is supported by the target descriptor;
   an unsupported operation is rejected.

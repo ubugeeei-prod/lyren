@@ -213,8 +213,9 @@ Semantics: unconditionally terminates execution with the listed trap code. The
 trap occurs before any mutation caused by the trapping instruction; in a
 terminator there is no following instruction. The terminator has no successors.
 If the function has a state token, the token is consumed by the trap; a trap
-does not return the state to the caller. The code is a static constant; the
-runtime reports the same code.
+does not return the state to the caller. The code is a static constant that
+names the reason in a report. No program can read it, and a target may leave it
+out (ADR-071).
 
 Verifier rules: V318 (`invalid_trap_code`) if the code is not in T0 through T38;
 V600 if the function has a state token and the `state` operand is absent; V601
@@ -341,22 +342,23 @@ the tail call is rejected with V514. The symmetric case, a state-pure caller
 tail-calling a stateful callee, is also rejected with V514. A tail call whose
 callee has a different calling convention is rejected with V514. A target that
 cannot represent a tail call rejects it with V706
-(`unsupported_target_operation`); the v1 Wasm Core32 profile has no tail-call
-instruction and rejects a tail call with V706.
+(`unsupported_target_operation`); the Wasm profiles need the `tail-call`
+feature for it.
 
-Tail-call eligibility. A `tailcall` terminator is emitted as a tail call only
-when the ABI guarantees that the transfer is safe after the caller's frame is
-torn down. A terminator is not tail-position eligible when it has an aggregate
-argument that needs a caller-owned temporary, a stack argument area that would
-overlap the callee's incoming area, a hidden result buffer in the caller's
-frame, or a pending cleanup on the return edge (an owned-span release, a
-callback revocation, or an explicit cleanup call). An ineligible terminator is
-lowered to a normal call followed by a return with the same result list; the
-lowering preserves effects, traps, and the return-edge ownership transfer. The
-backend records the lowered choice. A `tailcall` is not a successful return
-edge: an owned span's release is transferred only on a successful `return`
-edge. A target with no tail-call instruction rejects the terminator with V706;
-the v1 Wasm32 profiles do. A callee signature that cannot be represented in
+Tail-call guarantee (ADR-072). Between functions of the `coda` convention a
+`tailcall` always reuses the frame, so a cycle of tail calls needs no more stack
+than its largest frame. The internal convention makes this possible for every
+signature: arguments beyond the registers go to storage that no caller's frame
+owns, and the callee owns aggregate temporaries and result buffers. A backend
+never replaces a `tailcall` by an ordinary call. It emits the tail call or
+rejects the module with V706. This happens at a foreign convention when an
+argument would need the frame that is gone.
+
+A pending cleanup (an owned-span release, a callback revocation, or an explicit
+cleanup call) means that the call is not the last action of the function. The
+producer then writes a `call`, the cleanup, and a `return`. A `tailcall` is not
+a successful return edge: an owned span's release is transferred only on a
+successful `return` edge. A callee signature that cannot be represented in
 the caller's convention is rejected with V514 or V706.
 
 Verifier rules: V511 for a call target that is not a function or import; V512
@@ -429,13 +431,11 @@ reconciled with the static `fn` type traps T13 before transfer. If the callee
 has state effects, the state is passed as the first argument and the callee's
 state result is the caller's state result. The signature, calling convention,
 and result-list rules are the same as for `tailcall`. A target that cannot
-represent an indirect tail call rejects it with V706; the v1 Wasm Core32
-profile rejects `tailcall_indirect` with V706.
+represent an indirect tail call rejects it with V706.
 
-The tail-call eligibility rules of `tailcall` apply to
-`tailcall_indirect`: an indirect tail call with an aggregate temporary, a
-hidden result buffer in the caller's frame, or a pending cleanup is lowered to
-a normal indirect call followed by a return. The lowering records the choice.
+The guarantee of `tailcall` holds for `tailcall_indirect` as well: it reuses the
+frame or the module is rejected. The lowering never turns it into an ordinary
+call.
 
 Verifier rules: V515 if the function reference type does not match the call;
 V512 and V513 for argument count and types; V514 if the result list or calling
@@ -531,18 +531,19 @@ contain `throw`. The `coda.v1.exceptions` feature is required.
 
 ## 5. Trap code table
 
-Trap codes are a closed set T0 through T38. The verifier checks that every
-`trap` terminator uses a listed code (V318). A runtime trap maps to observable
-termination with the same code. A trap occurs before any mutation caused by the
-trapping instruction. Trap codes are distinct from verifier error codes: a
-verifier rejection has no execution trace and is reported before execution.
+Trap codes are a closed set T0 through T38. The verifier checks that every `trap`
+terminator uses a listed code (V318). A runtime trap ends the run, which is
+observable. Its code is a diagnostic (ADR-071). A trap occurs before any mutation
+caused by the trapping instruction. Trap codes are distinct from verifier error
+codes: a verifier rejection has no execution trace and is reported before
+execution.
 
 | Code | Name | Meaning | Instructions that can raise it |
 | --- | --- | --- | --- |
 | T0 | `unreachable` | executed an `unreachable` terminator | `unreachable` |
 | T1 | `div_zero` | integer division or remainder by zero | `udiv`, `sdiv`, `urem`, `srem` |
-| T2 | `overflow` | signed division overflow, pointer arithmetic overflow, allocation size overflow | `sdiv`, `srem`, `ptr_add`, `ptr_sub`, `alloc` |
-| T3 | `shift_range` | shift amount is at least the integer width | `shl`, `lshr`, `ashr` |
+| T2 | `overflow` | result outside a range type, pointer arithmetic overflow, allocation size overflow | integer instructions on a range type, `ptr_add`, `ptr_sub`, `alloc` |
+| T3 | `shift_range` | shift amount on a range type is at least the base width | `shl`, `lshr`, `ashr` on a range type |
 | T4 | `bounds` | access outside the live allocation or out of bounds | `alloc`, `load`, `store`, `copy`, `fill`, `atomic_load`, `atomic_store`, `atomic_rmw`, `cmpxchg`, `ptr_add`, `ptr_sub` |
 | T5 | `alignment` | access alignment is less than required | `load`, `store`, `copy`, `fill`, `atomic_load`, `atomic_store`, `atomic_rmw`, `cmpxchg` |
 | T6 | `permission` | access lacks the required permission | `alloc`, `free`, `load`, `store`, `copy`, `fill`, `atomic_load`, `atomic_store`, `atomic_rmw`, `cmpxchg` |
@@ -581,7 +582,7 @@ verifier rejection has no execution trace and is reported before execution.
 
 The `trap` terminator accepts any code in the table. A `trap T<code>` whose
 code is not in the table is rejected with V318. A trap terminator's code is
-static; the runtime reports exactly that code. T20 is raised by a bounded
+static and serves reports only (ADR-071). T20 is raised by a bounded
 execution engine when a declared fuel or work budget is exhausted; a fuel stop
 is inconclusive for mathematical divergence and is not proof that the program
 diverges. T19 and T22 are raised by the target runtime or by an execution

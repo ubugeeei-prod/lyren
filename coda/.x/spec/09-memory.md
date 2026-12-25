@@ -198,7 +198,9 @@ a stack return, after a thread ends, and after an external unmap.
   discard the initialized set.
 - A byte that is not in `init` is uninitialized. A read of an
   uninitialized value byte traps with T7. The verifier reports V610 when
-  it can prove that a read may reach an uninitialized byte.
+  it can prove that a read may reach an uninitialized byte. In a module for
+  Lyren it is the other way round: V610 stands for every read whose bytes are
+  not proved initialized, and no such check runs (ADR-074).
 
 Initialization facts are path-sensitive. At a control-flow join, a byte
 is definitely initialized only when it is initialized on every incoming

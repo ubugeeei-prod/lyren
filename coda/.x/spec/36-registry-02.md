@@ -39,12 +39,12 @@ All integer instructions operate on `i1`, `i8`, `i16`, `i32`, `i64`, or
 | `sub` | T, T | T | none | none | wrapping modulo 2^width |
 | `mul` | T, T | T | none | none | wrapping modulo 2^width |
 | `udiv` | T, T | T | none | T1 | unsigned division; divisor 0 traps |
-| `sdiv` | T, T | T | none | T1, T2 | signed division; divisor 0 or INT_MIN / -1 traps |
+| `sdiv` | T, T | T | none | T1 | signed division toward zero; divisor 0 traps; INT_MIN / -1 is INT_MIN |
 | `urem` | T, T | T | none | T1 | unsigned remainder; divisor 0 traps |
-| `srem` | T, T | T | none | T1, T2 | signed remainder; divisor 0 or INT_MIN / -1 traps |
-| `shl` | T, T | T | none | T3 | shift count must be < width; result wraps |
-| `lshr` | T, T | T | none | T3 | logical right shift; count < width |
-| `ashr` | T, T | T | none | T3 | arithmetic right shift; count < width |
+| `srem` | T, T | T | none | T1 | signed remainder; divisor 0 traps; INT_MIN / -1 leaves 0 |
+| `shl` | T, T | T | none | none | left shift; count modulo width; result wraps |
+| `lshr` | T, T | T | none | none | logical right shift; count modulo width |
+| `ashr` | T, T | T | none | none | arithmetic right shift; count modulo width |
 | `rotl` | T, T | T | none | none | rotate left; count modulo width |
 | `rotr` | T, T | T | none | none | rotate right; count modulo width |
 | `and` | T, T | T | none | none | bitwise AND |
@@ -73,8 +73,9 @@ All integer instructions operate on `i1`, `i8`, `i16`, `i32`, `i64`, or
 
 All floating-point instructions operate on `f16`, `f32`, or `f64`, with
 both operands of the same type unless stated otherwise. All operations
-use IEEE 754 semantics with round-to-nearest-even. NaNs are not
-canonicalized. Fast-math flags do not exist in v1.
+use IEEE 754 semantics with round-to-nearest-even. An arithmetic NaN
+result is the positive quiet NaN with only the high fraction bit set
+(ADR-076). `fneg`, `fabs`, and `copysign` change the sign bit only.
 
 | Mnemonic | Operands | Results | Effects | Traps | Semantics |
 | --- | --- | --- | --- | --- | --- |
@@ -546,16 +547,17 @@ uses of one linear state. The state is not duplicated at run time.
 
 ## 7. Trap codes
 
-Trap codes are a closed set. The verifier checks the code is listed. The
-runtime maps each trap to observable termination with the same code. A
+Trap codes are a closed set. The verifier checks the code is listed. A trap is
+one observable outcome, and its code is a diagnostic: the reference interpreter
+reports it, a target may, and no program can depend on it (ADR-071). A
 trap occurs before any mutation caused by the trapping instruction.
 
 | Code | Name | Meaning |
 | --- | --- | --- |
 | T0 | `unreachable` | executed an unreachable terminator |
 | T1 | `div_zero` | integer division or remainder by zero |
-| T2 | `overflow` | signed division overflow, pointer arithmetic overflow, allocation size overflow |
-| T3 | `shift_range` | shift amount is at least the integer width |
+| T2 | `overflow` | result outside a range type, pointer arithmetic overflow, allocation size overflow |
+| T3 | `shift_range` | shift amount on a range type is at least the width of its base type |
 | T4 | `bounds` | access outside the live allocation or out of bounds |
 | T5 | `alignment` | access alignment is less than required |
 | T6 | `permission` | access lacks the required permission |

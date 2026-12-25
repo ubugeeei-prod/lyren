@@ -4,6 +4,9 @@
 
 [Wire v0 contract](contracts.md#wire-v0)
 
+History: upstream removed Wire v0 at `21b7b071`. This chapter describes the
+format that the base revision of this branch still has.
+
 Status: normative for the frozen Wire v0 JSON format and for the current
 one-shot verifier, one-shot compiler, and native session library. This
 document does not define Wire v1. Wire v1 is specified separately in

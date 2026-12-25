@@ -11,6 +11,10 @@ format that upstream calls Wire v1. Where these chapters say “Wire v1” witho
 more, they mean Coda Wire alpha.
 Their normative statements and accepted decisions govern the proposal only.
 
+**To see what Lyren needs from Coda, read [chapter 43](43-lyren.md) first.** It
+selects from the other chapters, puts the selection on the upstream JSON format
+and gives the order of work.
+
 ## Reading order
 
 For a first tour, follow [design](00-design.md), [a complete program](30-examples.md),
@@ -99,6 +103,10 @@ These chapters compare the upstream plan with the eleven passes of the proposal.
 They change no rule. [Chapter 42](42-order.md#5-decisions-that-are-needed) lists
 what the plan needs before it fits.
 
+## Lyren
+
+- [43 · The profile for all of Lyren](43-lyren.md)
+
 ## Direct references
 
 | Task | Start here | Cross-check |
@@ -107,7 +115,8 @@ what the plan needs before it fits.
 | Implement a reader | [Grammar](17-wire.md) | [Limits](36-registry-04.md#12-limits-and-resource-contracts) |
 | Diagnose a refusal | [Error codes](36-registry-03.md#10-verifier-error-codes) | [Counterexamples](33-refusals.md) |
 | Review a rewrite | [Passes](16-passes.md) | [Validation](15-validation.md) |
-| Lower Lyren terms | [Adapter](26-lyren-03.md#311-lowering-contracts) | [Examples](32-programs.md) |
+| Lower Lyren terms | [Profile](43-lyren.md) | [Adapter](26-lyren-02.md) |
+| Pick the next piece of work | [Order](43-lyren.md#9-order-of-work) | [Inventory](27-roadmap.md) |
 | Plan an optimization | [Plan](37-plan.md) | [Open decisions](42-order.md#5-decisions-that-are-needed) |
 | Trace a decision | [ADR index](36-registry-04.md#16-adr-index) | [Decision records](35-decisions.md) |
 

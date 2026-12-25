@@ -22,7 +22,7 @@ is complete for the closed v1 instruction set.
 
 **Postconditions.** Each selected target sequence simulates the source
 transition, or a finite sequence with a decreasing stutter measure. Traps are
-preserved with the same code and the same position in the observable event
+preserved at the same position in the observable event
 order. Effects, state use, memory ordering, volatile and device events, and
 divergence are preserved. No memory access is added beyond the source access
 and the internal stack or spill access. The ABI and register constraints are
@@ -100,8 +100,8 @@ and ordering.
 | --- | --- | --- | --- | --- |
 | `add`, `sub`, `mul` (wrapping) | `add`, `sub`, `imul` | `add`, `sub`, `mul` | `i32` or `i64` add, sub, mul | No trap. |
 | `udiv`, `urem` | `xor` + `div` with zero check | compare + `udiv` with zero check | `i32.div_u`, `i32.rem_u` with zero check | T1. |
-| `sdiv`, `srem` | checks + `idiv` | checks + `sdiv` | checks + `i32.div_s`, `i32.rem_s` | T1, T2. |
-| `shl`, `lshr`, `ashr` | shift + range check | shift + range check | shift + range check | T3. |
+| `sdiv`, `srem` | zero check, branch around `idiv` for -1 | zero check + `sdiv` | zero check, branch around `i32.div_s` for -1; `i32.rem_s` | T1. |
+| `shl`, `lshr`, `ashr` | shift | shift | shift | No trap. Mask the count below 32 bits. |
 | `icmp` | `cmp` + `setcc` | `cmp` + `cset` | `i32.eq`, `i32.lt_s`, `i32.lt_u` | No trap. |
 | `fcmp` | `ucomis` + `setcc` | `fcmp` + `cset` | `f32` or `f64` comparison | No trap; NaN predicates. |
 | `select` scalar | `cmov` | `csel` | `select` | No trap. |
@@ -126,12 +126,12 @@ and ordering.
 | `call` | `call` | `bl` | `call` | Callee effects and traps. |
 | `call_indirect` | `call` after null check | `blr` after null check | `call_indirect` with table type check | T8, T13. |
 | `tailcall` | restore frame + `jmp` | restore frame + `b` | `return_call` with `tail-call`, else V706 | No stack growth. |
-| `trap` | target trap sequence | target trap sequence | `unreachable` | Same code. |
+| `trap` | target trap sequence | target trap sequence | `unreachable` | Ends the run. The code is a diagnostic. |
 | `diverge` | nonreturning loop | nonreturning loop | `loop` with `br` to itself | No return. |
 | vector lane operations | SSE/AVX/AVX-512 sequence | NEON/SVE sequence | `v128` sequence with `simd128` | Feature per pattern; exact lane semantics. |
 | vector load/store, unaligned | vector move or split lanes | NEON/SVE load or store | `v128.load`/`store` or split | T4, T5, T6, T8, T9; alignment mode recorded. |
 | vector reduction, shuffle | horizontal sequence | NEON/SVE sequence | `v128` sequence | Feature per pattern; deterministic. |
-| wide integer arithmetic | lane sequence | lane sequence | `i64` lane sequence | Exact modulo semantics; T1, T2, T3. |
+| wide integer arithmetic | lane sequence | lane sequence | `i64` lane sequence | Exact modulo semantics; T1. |
 | `f128` arithmetic | software sequence | software sequence | software sequence | Exact binary128 rounding. |
 | `fin` range check | compare and branch | compare and branch | compare and branch | T38 on out-of-range. |
 | `slice`/`span` access | pointer and length guards | pointer and length guards | offset and length guards | T4, T5, T6, T8, T9; T21 for overlap. |
@@ -483,52 +483,46 @@ argument moves, hidden result pointer setup, aggregate temporary setup, stack
 argument copies, callee-saved save and restore, parallel moves, indirect-call
 checks, tail-call jumps, callback pair setup, status output pointer setup,
 owned-span release setup, and entry stubs. The output records, for each call
-site, whether a tail-call terminator was emitted as a tail call or lowered to
-a normal call.
+site, its convention and the place of every argument.
 
 **Preconditions.** The frame is built. The ABI assignment is known. The call
 sites are known. The callee-saved contract is known. The stack alignment is
 known. The target supports the required call, indirect-call, and tail-call
 operations.
 
-**Postconditions.** Every call passes its arguments in the physical locations
-of its convention. Every result is received in its physical location. The
-hidden result pointer is passed in the correct position. The stack is
-16-byte aligned at every call. The callee-saved registers are preserved. The
-argument moves do not clobber a live value. A parallel move cycle is resolved
-without losing a value. An indirect call checks the function reference for
-null and, on Wasm, for the table type. A tail call restores the frame and
-jumps; it does not grow the stack. An eligible tail call is emitted as a true
-tail call; a tail call with aggregate temporaries, a hidden result buffer in
-the caller's frame, or pending cleanup is not tail-position eligible and is
-lowered to a normal call followed by a return with the same result list. The
-lowering records the choice. A callback is passed as a function reference and
-a context pointer, with the context first. A status function receives the
-output pointer as its final parameter. An owned span passes the pointer,
-length, context, and release function; a pending owned-span release is not
-left in a tail position. The entry stub calls `coda_entry` and exits with the
-returned status. The state token is compile-time and is not passed to the
-stub. A dynamic call uses the target's PLT, stub, IAT, or module import and
-records the dynamic symbol version. An exception call records the landing pad
-and unwind metadata; a `nounwind` boundary is checked. A GC safepoint records
-the stack map and emits the collector check. A feature dispatch call selects
-the matching variant and records the feature check. The Mach-O `_main`
-wrapper, the PE entry stub, the board startup, and the component WIT entry
+**Postconditions.** Every call passes its arguments in the physical locations of
+its convention. Every result is received in its physical location. The hidden
+result pointer is passed in the correct position. The stack is 16-byte aligned at
+every call. The callee-saved registers are preserved. The argument moves do not
+clobber a live value. A parallel move cycle is resolved without losing a value. An
+indirect call checks the function reference for null and, on Wasm, for the table
+type. A tail call restores the frame and jumps; it does not grow the stack. Every
+`tailcall` is emitted as a true tail call or the module is rejected (ADR-072). A
+callback is passed as a function reference and a context pointer, with the context
+first. A status function receives the output pointer as its final parameter. An
+owned span passes the pointer, length, context, and release function; a pending
+owned-span release is not left in a tail position. The entry stub calls
+`coda_entry` and exits with the returned status. The state token is compile-time
+and is not passed to the stub. A dynamic call uses the target's PLT, stub, IAT, or
+module import and records the dynamic symbol version. An exception call records
+the landing pad and unwind metadata; a `nounwind` boundary is checked. A GC
+safepoint records the stack map and emits the collector check. A feature dispatch
+call selects the matching variant and records the feature check. The Mach-O
+`_main` wrapper, the PE entry stub, the board startup, and the component WIT entry
 are emitted when required.
 
 **Failure policy.** A call sequence that cannot satisfy the ABI, the stack
-alignment, or the parallel-move constraints is rejected with V706. A tail call
-that is ineligible under `abi-and-calling-convention.md` section 4.6 is
-lowered to a normal call, not rejected. A target that has no tail-call
-instruction at all rejects the terminator with V706. An indirect call on a
-target without the required table or signature check is rejected with V706. A
-required fixup that cannot be represented is deferred to stage 7 and rejected
-there if it cannot be resolved. A dynamic symbol that cannot be resolved is a
-load-time error or V733. An exception crossing a `nounwind` boundary is
-rejected with V729. A GC reference that is live across a call without a stack
-map entry is rejected with V728. A feature variant with no matching dispatch
-entry traps with T33, and an unguarded cross-feature link is rejected with
-V732.
+alignment, or the parallel-move constraints is rejected with V706. So is a tail
+call that [section 4.6](19-abi.md#46-indirect-calls-tail-calls-and-dispatch) of
+the ABI rules out. A target that has no tail-call instruction at all rejects the
+terminator with V706. An indirect call on a target without the required table or
+signature check is rejected with V706. A required fixup that cannot be represented
+is deferred to stage 7 and rejected there if it cannot be resolved. A dynamic
+symbol that cannot be resolved is a load-time error or V733. An exception crossing
+a `nounwind` boundary is rejected with V729. A GC reference that is live across a
+call without a stack map entry is rejected with V728. A feature variant with no
+matching dispatch entry traps with T33, and an unguarded cross-feature link is
+rejected with V732.
 
 ### 9.1 Parallel moves and clobbers
 
@@ -563,11 +557,9 @@ does not return to the caller; it returns to the caller's caller. A tail call
 to an import uses the import's symbol and convention. A tail call on Wasm32 is
 emitted as `return_call` when the `tail-call` feature is declared and is
 rejected with V706 when the feature is absent. A tail call on the board uses
-the AAPCS32 branch and frame rules. A tail call that carries an aggregate
-temporary, a hidden result buffer in the caller's frame, a vector or view
-temporary, a pending owned-span, `vec`, handler, cont<A,B>, GC-root, or
-other cleanup is not emitted as a tail call: the sequence is a normal call
-followed by a return, and the call sequence record marks it lowered.
+the AAPCS32 branch and frame rules. A tail call with a pending owned-span,
+`vec`, handler, cont<A,B>, GC-root, or other cleanup is rejected with V706. The
+producer writes the call, the cleanup, and the return.
 Ownership of an owned span or `vec` transfers only on the successful `return`
 edge, not on a `tailcall` terminator.
 

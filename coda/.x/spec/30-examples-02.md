@@ -221,7 +221,7 @@ module @multi {
 ```
 
 The function `@divmod` has two results in signature order. The `sdiv` and
-`srem` instructions can trap T1 (divisor zero) and T2 (signed overflow), so
+`srem` instructions can trap T1 (divisor zero), so
 the function declares `trap`. The caller calls `@divmod`, binds `%q` and `%r`
 in result order, and adds them. The call contributes the callee's `trap`
 effect; the caller declares `trap`. The function `@caller` has one result.

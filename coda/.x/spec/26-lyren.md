@@ -61,10 +61,10 @@ The integration preserves these invariants:
    cited.
 9. Coda v1 is the complete Lyren 0.15 lowering target. Every Lyren 0.15
    feature is a v1 feature selected by a `coda.v1.*` feature flag and
-   represented by v1 types, instructions, and effect rows. The adapter does
-   not scalarize SIMD, legalize an arbitrary-width integer to a closed width,
-   externalize threads or async, or erase effect handlers as a substitute for
-   a v1 feature. A source construct that cannot be represented is an explicit
+   represented by v1 types, instructions, and effect rows. For Lyren itself the
+   adapter lowers most of them to words, calls and branches before Coda, in the
+   way of [chapter 43](43-lyren.md#4-how-lyren-reaches-words-calls-and-branches)
+   (ADR-075). A source construct that cannot be represented is an explicit
    adapter lowering error, not a silent semantic change. The v1 feature set
    is closed and complete; an unknown feature is rejected.
 10. The Coda effect set is an over-approximation of runtime operations, not a
@@ -81,13 +81,17 @@ The phrase "the native B0 path is separate" means all of the following:
   Wire v1 modules. The Coda native backend consumes Wire v1 modules. It does
   not consume B0 images.
 - The Lyren-to-Coda lowering does not route through B0. The lowering is a
-  direct translation from checked runtime terms to Wire v1.
+  direct translation from checked runtime terms to Wire v1. Upstream also has a
+  [lifter](https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/lift/README.md)
+  that makes modules from B0 images. It gives real programs to measure before
+  the adapter exists. It is no part of the target path, since types and owners
+  are gone in an image.
 - B0 is not the Coda IR, and a B0 image is not a Coda module. A Coda module
   has typed SSA, a CFG, explicit memory state, explicit traps, and target
   metadata. A B0 image has a bounded instruction record format with an
   operand stack, a return stack, and fuel.
 - The two paths may share observable requirements (exit status, standard
-  output, trap code, divergence) and comparison harnesses. They do not share
+  output, trap, divergence) and comparison harnesses. They do not share
   a verifier contract or a semantic definition.
 
 ## 2. Stage map: B0, C0, C1, C2, C3, and Coda
@@ -120,6 +124,8 @@ The table describes the base revision `de6a74e2`. Upstream has changed since.
   and a binding with a plain `=` with E9.
 - `coda/graph` has a single `optimize` tool for all of its passes (`746204f0`).
 - Wire v0 and its sessions are gone (`21b7b071`).
+- Upstream lowers whole programs from Wire v1 to arm64, among them all of C0. Its
+  tools are written in S0.
 
 ### 2.1 C0, C1, C2, C3 and Coda v1 coverage
 

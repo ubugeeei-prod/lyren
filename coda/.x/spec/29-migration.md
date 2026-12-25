@@ -4,6 +4,9 @@
 
 [Proposed migration](contracts.md) · The destination is the extension format.
 
+History: no work follows from this chapter. Upstream removed Wire v0 at
+`21b7b071`, and the exchange format is JSON (ADR-069).
+
 Status: normative migration policy. Wire v0 is frozen as specified in
 `normative-v0.md`. Wire v1 is a separate format with its own reader,
 verifier, text form, and binary form. This document defines how a v0

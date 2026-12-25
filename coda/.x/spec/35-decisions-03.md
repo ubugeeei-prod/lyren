@@ -2,7 +2,7 @@
 
 [← 35-decisions-02](35-decisions-02.md) · [Contents](README.md) · [35-decisions-04 →](35-decisions-04.md)
 
-[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 3 of 9
+[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 3 of 10
 
 ## ADR-016: Concurrent split/merge requires a certificate or a declared sync protocol
 

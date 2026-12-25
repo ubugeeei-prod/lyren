@@ -310,6 +310,10 @@ covered by Coda translation validation (ADR-063).
   feature; an unknown feature is rejected with V116 or V102.
 - There is no silent downgrade or silent acceptance of an unknown
   required feature.
+- In the JSON form a module has no list of features. A reader refuses each form
+  that it does not know (ADR-069). For Lyren only `core`, `memory`, `sync`,
+  `atomics` and `fnptr` are needed. [Chapter 43](43-lyren.md#3-the-features-sorted)
+  sorts all 30.
 
 The canonical feature requirements are:
 
@@ -445,7 +449,21 @@ and rejected alternatives.
 | ADR-066 | State is per thread, and thread, future, task, region, continuation, and handler handles are linear with explicit state transfer. |
 | ADR-067 | GC references, exception unwinding, and recoverable failure are distinct typed mechanisms; a trap remains terminal and is not catchable. |
 | ADR-068 | The complete target identity sequence and the 42-byte `CABI` record with 16-bit extension flags and `CABX` records are the v1 target and ABI identity. |
+| ADR-069 | The extensions are forms of upstream Wire v1, and JSON is the exchange format. |
+| ADR-070 | Only a zero divisor stops a division, and every shift has a result. |
+| ADR-071 | A trap is one outcome, and its code is a diagnostic. |
+| ADR-072 | A tail call inside the internal convention always reuses the frame. |
+| ADR-073 | A program counts its stack and its budget, and running out is no trap. |
+| ADR-074 | Authority over owned memory is checked before the run and leaves nothing behind. |
+| ADR-075 | Lyren needs a small part of the feature set, and only that part gates the work. |
+| ADR-076 | Floating-point arithmetic has one NaN result. |
+| ADR-077 | Linux x86-64 is the first condition among the targets. |
 
 ADR-007, ADR-009, ADR-029, ADR-030, ADR-031, ADR-047, ADR-049, ADR-052,
 ADR-058, and ADR-060 are superseded by ADR-064. Their feature-specific
 restrictions remain historical records.
+
+ADR-036 is superseded by ADR-069, and ADR-064 by ADR-075 as a condition for the
+main backend. Amended are ADR-003 and ADR-037 by ADR-069, ADR-011 by ADR-070 and
+ADR-071, ADR-012, ADR-020 and ADR-056 by ADR-074, ADR-028 by ADR-072, ADR-034 by
+ADR-073, ADR-041 by ADR-071, and ADR-047 by ADR-077.

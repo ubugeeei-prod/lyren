@@ -8,8 +8,10 @@
 
 All instructions in this section operate on `F` with both operands of the same
 type unless stated otherwise. They use IEEE 754 semantics with
-round-to-nearest-even. NaNs are not canonicalized unless the instruction carries
-a fast-math attribute. A floating-point arithmetic instruction may carry the
+round-to-nearest-even. An arithmetic result that is NaN is the positive quiet NaN
+with only the high fraction bit set, whatever the operands were (ADR-076).
+`fneg`, `fabs`, and `copysign` change the sign bit and nothing else, also on a
+NaN. A floating-point arithmetic instruction may carry the
 optional `fast { flags }` attribute of type-system section 2.10; the flags are `nnan`,
 `ninf`, `nsz`, `arcp`, `contract`, `reassoc`, and `afn`, and the attribute
 requires `coda.v1.fastmath`. Every instruction has no effects, no state
@@ -49,38 +51,38 @@ unchanged. No trap. Valid: `%r = fabs f64 %a`. Invalid:
 and the sign bit of `%b`. No trap. Valid: `%r = copysign f32 %a, %b`. Invalid:
 `%r = copysign f32 %a` (V501).
 
-**`fma`** — `%r = fma T %a, %b, %c`. Fused multiply-add: computes `a * b + c`
-with a single rounding to `T`. NaN propagation follows IEEE 754 and does not
-canonicalize a NaN. No trap. Valid: `%r = fma f64 %a, %b, %c`. Invalid:
-`%r = fma f64 %a, %b` (V501).
+**`fma`** — `%r = fma T %a, %b, %c`. Fused multiply-add: computes `a * b + c` with
+a single rounding to `T`. A NaN result is the canonical one. No trap. Valid:
+`%r = fma f64 %a, %b, %c`. Invalid: `%r = fma f64 %a, %b` (V501).
 
 **`fsqrt`** — `%r = fsqrt T %a`. IEEE square root. `fsqrt(-0.0)` is `-0.0`;
 `fsqrt` of a negative nonzero value is NaN; `fsqrt(+inf)` is `+inf`. No trap.
 Valid: `%r = fsqrt f32 %a`. Invalid: `%r = fsqrt f32 %a, %b` (V501).
 
 **`fceil`** — `%r = fceil T %a`. Smallest integral floating-point value greater
-than or equal to `%a`. NaN and infinities are returned unchanged; `-0.0` is
-preserved. No trap. Valid: `%r = fceil f64 %a`. Invalid:
+than or equal to `%a`. Infinities are returned unchanged, a NaN becomes the
+canonical one, and `-0.0` is preserved. No trap. Valid: `%r = fceil f64 %a`. Invalid:
 `%r = fceil i64 %a` (V502).
 
 **`ffloor`** — `%r = ffloor T %a`. Largest integral floating-point value less
-than or equal to `%a`. NaN and infinities are returned unchanged; `-0.0` is
-preserved. No trap. Valid: `%r = ffloor f32 %a`. Invalid:
+than or equal to `%a`. Infinities are returned unchanged, a NaN becomes the
+canonical one, and `-0.0` is preserved. No trap. Valid: `%r = ffloor f32 %a`. Invalid:
 `%r = ffloor f32 %a, %b` (V501).
 
-**`ftrunc`** — `%r = ftrunc T %a`. Integral part toward zero. NaN and
-infinities are returned unchanged; `-0.0` is preserved. No trap. Valid:
-`%r = ftrunc f64 %a`. Invalid: `%r = ftrunc f64 %a` with result type `f32`
-(V503).
+**`ftrunc`** — `%r = ftrunc T %a`. Integral part toward zero. Infinities are
+returned unchanged, a NaN becomes the canonical one, and `-0.0` is preserved. No
+trap. Valid: `%r = ftrunc f64 %a`. Invalid: `%r = ftrunc f64 %a` with result type
+`f32` (V503).
 
 **`froundeven`** — `%r = froundeven T %a`. Nearest integral value, with ties
-rounded to even. NaN and infinities are returned unchanged; `-0.0` is
-preserved. No trap. Valid: `%r = froundeven f32 %a`. Invalid:
+rounded to even. Infinities are returned unchanged, a NaN becomes the canonical
+one, and `-0.0` is preserved. No trap. Valid: `%r = froundeven f32 %a`. Invalid:
 `%r = froundeven f32 %a, %b` (V501).
 
 **Lowering from Lyren.** Arithmetic here rounds to nearest, ties to even, and
-does not canonicalize a NaN. The [numeric profile](https://github.com/ubugeeei-prod/lyren/blob/a12ed0e2/lyren/.x/spec/15-numeric.md#floating-semantics)
-of Lyren returns the positive quiet NaN in strict mode. It also offers
+returns the positive quiet NaN. Both agree with strict mode in the
+[numeric profile](https://github.com/ubugeeei-prod/lyren/blob/a12ed0e2/lyren/.x/spec/15-numeric.md#floating-semantics)
+of Lyren, so an operation lowers to one instruction. Lyren also offers
 explicit rounding modes such as nearest with ties away, and `decimal p s`. A
 lowering states each of these with instructions or a library call.
 
@@ -391,9 +393,9 @@ fn @checked_div(%a: i32, %b: i32) -> (i32) cc coda effects { trap } inline norma
 ```
 
 The declared effect set contains `trap`, which is required because `sdiv` can
-trap with T1 or T2. Removing `trap` from the effects is rejected with V624.
+trap with T1. Removing `trap` from the effects is rejected with V624.
 `%q = sdiv i32 %a, %b` with `%b = 0` traps T1 before producing a result;
-`%a = -2147483648` and `%b = -1` traps T2.
+`%a = -2147483648` and `%b = -1` gives -2147483648.
 
 ### 11.3 Checked addition
 

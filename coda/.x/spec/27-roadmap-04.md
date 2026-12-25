@@ -8,6 +8,9 @@
 
 ### 9.1 Scope
 
+No part of this phase is a condition for Lyren (ADR-077). Upstream already emits
+Mach-O objects for arm64.
+
 Phase 7 implements the remaining v1 target features of
 [ADR-064](35-decisions.md): Mach-O for `x86_64-apple-darwin`
 and `aarch64-apple-darwin`; PE/COFF for `x86_64-pc-windows-msvc` and
@@ -69,7 +72,7 @@ B0 native path remains separate.
 - A dynamic-linking program has an explicit loader, relocation, symbol
   resolution, and lifetime contract. A dynamic dependency in a freestanding
   image is rejected.
-- A trap code maps to the target's observable failure with the same code. A
+- A trap maps to the target's observable failure (ADR-071). A
   prepared exception frame uses the v1 unwinding ABI; an unprepared frame is
   rejected. No output falls back silently to another target, profile, or the
   B0 path.
@@ -86,7 +89,7 @@ B0 native path remains separate.
 ### 9.5 Differential tests
 
 - Each Phase 7 target is compared with the reference interpreter for result,
-  trap code, divergence, and observable events.
+  trap, divergence, and observable events.
 - A Mach-O or PE/COFF program is compared with its checked peer declaration
   and its ABI fixture. A board program is compared with the board descriptor
   and the AAPCS32 ABI peer.
@@ -172,10 +175,9 @@ only when its acceptance examples, contracts, and negative controls are met.
 
 The dependency order is:
 
-1. Phase 0 baseline, then the entry condition of
-   [section 1.1](27-roadmap.md#11-entry-condition-for-wire-v1), then Phase 1 core, which
-   provides the typed CFG, calls, traps, and versioning needed by every later
-   phase.
+1. Phase 1 core with the reviews of
+   [section 1.1](27-roadmap.md#11-entry-condition-for-wire-v1), which provides the
+   typed CFG, calls, traps, and versioning needed by every later phase.
 2. Phase 2 memory, state, effects, and atomics, which completes the #17
    memory extension and the memory-related part of #75.
 3. Phase 3 passes and translation validation, which makes optimization and
@@ -196,8 +198,7 @@ The dependency order is:
 The bootstrap provenance issues #8, #29, and #14 run in parallel with Coda
 work but are not Coda blockers. They become prerequisites for the B0
 downgrade and the self-host trust statement. The C1, C2, and C3 issues #10,
-#11, #12, and #13 supply the syntax that the entry condition names before
-Phase 1. Their remaining work runs in parallel with Phases 1 through 4 and is
+#11, #12, and #13 decide what the adapter receives. Their work runs in parallel with Phases 1 through 4 and is
 a prerequisite for the full closure of #16. The artifact, package, and
 performance issues #19, #20, and #21 are prerequisites for the full closure
 of #76.
@@ -265,7 +266,7 @@ v1 oracle is the reference interpreter. The Wasm oracle is the Wasm validator
 and Wasmtime execution. The native oracle is execution on the declared
 target. The ABI oracle is the checked peer declaration and the C17 and C++20
 reference pairs in 12 combinations. The shared-program oracle is the B0
-native path for the observables of exit status, standard output, trap code,
+native path for the observables of exit status, standard output, trap,
 and divergence. The lowering oracle is the Lyren reference evaluator. No
 oracle is allowed to be the implementation under test. A thread or future
 program whose observation depends on interthread visibility uses the explicit
@@ -288,7 +289,7 @@ denominator and is not reported as a pass, a rejection, or a trap.
 | Gate | Exit condition | Evidence |
 | --- | --- | --- |
 | G0 | Wire v0 is frozen and the baseline reproduces. | 94 v0, 47 native, sessions, WASI polynomial, 14 semantics rows, two paths. |
-| Entry | Wire v1 implementation may start. | The approved design, the recorded language-form list, and a passing example of each form at the named Lyren compiler entry point. |
+| Entry | A new form of Wire v1 may be implemented. | The approved design of that form. No language feature has to come first. |
 | G1 | The v1 core reader, writer, verifier, and interpreter are accepted. | V1xx-V5xx and V8xx negative cases, round-trip properties, fuel cases, v0 compatibility. |
 | G2 | Memory, state, effects, and atomics are accepted. | V6xx and V7xx cases, trap-before-mutation, resource contracts, memory-profile cases. |
 | G3 | Passes and translation validation are accepted. | Pass contracts, proof records, independent validation, negative transformations. |

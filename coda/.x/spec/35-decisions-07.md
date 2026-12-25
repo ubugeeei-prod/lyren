@@ -2,7 +2,7 @@
 
 [← 35-decisions-06](35-decisions-06.md) · [Contents](README.md) · [35-decisions-08 →](35-decisions-08.md)
 
-[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 7 of 9
+[Coda Wire alpha](contracts.md#extension-proposal) · “Wire v1” here denotes this proposal · Part 7 of 10
 
 ## ADR-050: B0 is the seed image and executor; C0 owns syntax, typing, and ELF; Coda is the optional main backend
 

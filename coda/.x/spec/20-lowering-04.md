@@ -258,12 +258,11 @@ artifact:
    stack probes, and the stack limit check. The frame has the GC stack maps
    and exception metadata required by the target and is within the resource
    contract.
-7. Call sequences satisfy the ABI, the stack alignment, the parallel-move
-   rules, the indirect-call checks, the dynamic call sequences, the exception
-   landing pads, the GC safepoints, the feature dispatch entries, and the
-   tail-call rules. An ineligible tail call is lowered to a normal call and
-   recorded; a pending owned-span, `vec`, handler, cont<A,B>, GC root, or
-   other cleanup is not left in a tail position.
+7. Call sequences satisfy the ABI, the stack alignment, the parallel-move rules,
+   the indirect-call checks, the dynamic call sequences, the exception landing
+   pads, the GC safepoints, the feature dispatch entries, and the tail-call rules.
+   No tail call became an ordinary call; a pending owned-span, `vec`, handler,
+   cont<A,B>, GC root, or other cleanup is not left in a tail position.
 8. Relocation resolves every fixup or records a valid relocation. A static
    model emits no dynamic relocation, PLT, GOT, interpreter, or shared object;
    a dynamic model emits the target's dynamic sections, symbols, versions,
