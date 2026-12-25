@@ -1,6 +1,6 @@
 // Check vectors of a fixed number of lanes: the type simd t n, simd.splat, the
-// arithmetic that rule R085 applies to each lane, and the comparisons, whose
-// masks select lanes by rule R086.
+// arithmetic that rule R085 applies to each lane, the comparisons, whose masks
+// select lanes by rule R086, and the loads and stores of chapter 43.
 //
 // The number of lanes is a decimal numeral above zero. No chapter gives a
 // vector without lanes a meaning, and none lists the types that a lane may
@@ -93,14 +93,18 @@ let calls_lanes :=
     match lanes_call_of b head with
       | other_call    -> false
       | fills_lanes   -> prelude_head b e name word_simd
+      | loads_lanes   -> prelude_head b e name word_simd
+      | stores_lanes  -> prelude_head b e name word_simd
+      | counts_lanes  -> prelude_head b e name word_simd
       | equates_lanes -> prelude_head b e name word_simd
       | orders_lanes  -> prelude_head b e name word_simd
       | joins_masks   -> prelude_head b e name word_simd
       | selects_lanes -> prelude_head b e name word_select_lanes
   )
 
-// Such a call takes all of its arguments, two or, for select_lanes, three. They
-// run from left to right. Any other number of them is unsupported.
+// Such a call takes all of its arguments, two but for the loads and
+// simd.count_true, which take one, and select_lanes, which takes three. They run
+// from left to right. Any other number of them is unsupported.
 let synth_lanes :=
   | (b e : bytes) (call : u32) : u32 -> (
     let head   := first_child b call;
@@ -110,6 +114,9 @@ let synth_lanes :=
     let last   := match found with
       | selects_lanes -> following b second
       | fills_lanes   -> second
+      | loads_lanes   -> first
+      | stores_lanes  -> second
+      | counts_lanes  -> first
       | equates_lanes -> second
       | orders_lanes  -> second
       | joins_masks   -> second
@@ -121,6 +128,9 @@ let synth_lanes :=
       | false -> unsupported e missing_expression (node_start b call)
       | true  -> match found with
         | fills_lanes   -> synth_splat b e first second
+        | loads_lanes   -> loaded_lanes b e first
+        | stores_lanes  -> stored_lanes b e head first second
+        | counts_lanes  -> counted_lanes b e first
         | equates_lanes -> compared_lanes b e first false
         | orders_lanes  -> compared_lanes b e first true
         | joins_masks   -> joined_masks b e first
@@ -201,3 +211,55 @@ let selected_lanes :=
         checked_as b e (next_sibling b left) ty
       | _ -> reject_rule e rule_type at
   )
+
+// simd.load xs and simd.load_unaligned xs : ref (slice t n) -> simd t n read
+// every element of xs and nothing else, so n has to be known and above zero. The
+// type of a slice states no alignment beyond that of t, so neither call promises
+// more.
+let loaded_lanes :=
+  | (b e : bytes) (source : u32) : u32 -> (
+    let at     := node_start b source;
+    let base   := loan_count e;
+    let found  := resolve e (synth b e source use_shared);
+    let held   := lent_type e found;
+    let extent := stated_extent e held;
+    let _      := match type_kind e held with
+      | _ when elaborate_failed e -> 0
+      | 28 when 1 < extent        -> use_value e base found at
+      | 28 -> unsupported e missing_expression at
+      | 11 -> unsupported e missing_expression at
+      | 46 -> unsupported e missing_expression at
+      | _  -> reject_rule e rule_type at;
+    let _ := end_value e base held_by_value false;
+    match elaborate_failed e with
+      | true  -> 0
+      | false -> lanes_of e (type_first e held) (extent - 1) missing_expression at
+  )
+
+// simd.store v xs : simd t n -> mut (slice t n) -> () writes lane i to xs[i]. The
+// slice is an input that the call borrows alone, and the write has the state of
+// its region, as that of an element has.
+let stored_lanes :=
+  | (b e : bytes) (head value target : u32) : u32 -> (
+    let at := node_start b value;
+    let ty := resolve e (synth b e value use_consume);
+    match true with
+      | _ when elaborate_failed e       -> 0
+      | _ when opposite (is_lanes e ty) -> unsupported e missing_expression at
+      | _ -> (
+        let lanes  := type_first e ty / lane_span;
+        let slice  := slice_of e (type_second e ty) (lanes + 1) at;
+        let region := fresh_region e;
+        let lent   := new_type e type_mut slice region 0 at;
+        let writes := state_of region;
+        let callee := new_type e type_arrow lent (prim type_unit) writes at;
+        apply_call b e head callee target 0
+      )
+  )
+
+// simd.count_true m : nat. In the book its result joins a sum that ends with that
+// of iter.count, a nat by chapter 43.
+let counted_lanes :=
+  | (b e : bytes) (node : u32) : u32 -> match mask_operand b e node with
+    | 0 -> 0
+    | _ -> new_scalar e type_integer integer_exact (node_start b node)

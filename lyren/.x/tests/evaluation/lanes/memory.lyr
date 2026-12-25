@@ -1,0 +1,357 @@
+// RUN.LANE - chapter 43, Storage, text and services: simd.load gives the elements
+// of a slice as lanes and simd.store writes lanes to a slice that the call borrows
+// alone. The book names simd.load_unaligned and counts the lanes of a comparison
+// with simd.count_true. The expected values are counted by hand.
+
+// Lane i is element i of the range, and nothing before or after it is read.
+let loaded_lanes := (
+  id := "RUN.LANE.021",
+  source := raw """
+    let main :=
+      | () -> (
+        let xs : array u8 5 := [10, 20, 30, 40, 50];
+        (simd.load xs[0..2], simd.load_unaligned xs[1..5])
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "([10, 20], [20, 30, 40, 50])"),
+)
+
+// A lane has the scalar of the elements.
+let loaded_floats := (
+  id := "RUN.LANE.022",
+  source := raw """
+    let main :=
+      | () -> (
+        let xs := [f32 1.5, f32 2.5, f32 0.5];
+        simd.load xs[1..3] + simd.load xs[0..2]
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "[4, 3]"),
+)
+
+// A store writes its lanes in order and leaves the elements around them.
+let stored_lanes := (
+  id := "RUN.LANE.023",
+  source := raw """
+    let main :=
+      | () -> (
+        let xs := mut [u8 10, u8 20, u8 30, u8 40, u8 50];
+        simd.store (simd.load xs[0..3]) xs[1..4];
+        (xs[0], xs[1], xs[2], xs[3], xs[4])
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "(10, 10, 20, 30, 50)"),
+)
+
+// A vector keeps what the load read when a store then writes the elements.
+let loaded_before := (
+  id := "RUN.LANE.024",
+  source := raw """
+    let main :=
+      | () -> (
+        let xs := mut [u8 1, u8 2];
+        let v := simd.load xs[0..2];
+        simd.store (v + v) xs[0..2];
+        (v, xs[0], xs[1])
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "([1, 2], 2, 4)"),
+)
+
+// A store through a loan of the caller writes the elements of the caller.
+let stored_through := (
+  id := "RUN.LANE.025",
+  source := raw """
+    let twice : mut (slice u8 2) -> () / state :=
+      | xs -> (let v := simd.load xs; simd.store (v + v) xs)
+
+    let main :=
+      | () -> (
+        let xs := mut [u8 200, u8 20, u8 30];
+        twice xs[0..2];
+        (xs[0], xs[1], xs[2])
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "(144, 40, 30)"),
+)
+
+// So the function has the state of that loan.
+let store_observed := (
+  id := "RUN.LANE.026",
+  source := raw """
+    let clear : mut (slice u8 2) -> () :=
+      | xs -> simd.store (simd.splat 2 (u8 0)) xs
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 1, text := "clear : mut"),
+    message := "clear has the effect state of what xs borrows.",
+  ),
+)
+
+// A shared loan never becomes exclusive.
+let store_shared := (
+  id := "RUN.LANE.027",
+  source := raw """
+    let clear : ref (slice u8 2) -> () :=
+      | xs -> (
+        let zeros := simd.splat 2 (u8 0);
+        simd.store zeros xs
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 4, text := "xs"),
+    message := "simd.store writes to its slice, and xs is a shared loan.",
+  ),
+)
+
+// A store needs its elements alone, so a loan of one of them that is used later
+// conflicts.
+let store_lent := (
+  id := "RUN.LANE.028",
+  source := raw """
+    let main :=
+      | () -> (
+        let xs := mut [u8 1, u8 2, u8 3];
+        let part := xs[1..3];
+        simd.store (simd.splat 2 (u8 7)) xs[0..2];
+        part[0]
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 5, text := "xs[0..2]"),
+    message := "part[0] still reads xs[1], which the store writes.",
+  ),
+)
+
+// A loan of other elements stays.
+let store_apart := (
+  id := "RUN.LANE.029",
+  source := raw """
+    let main :=
+      | () -> (
+        let xs := mut [u8 1, u8 2, u8 3];
+        let part := xs[2..3];
+        simd.store (simd.splat 2 (u8 7)) xs[0..2];
+        (part[0], xs[1])
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "(3, 7)"),
+)
+
+// No other name reads elements that an exclusive loan still holds.
+let load_lent_alone := (
+  id := "RUN.LANE.030",
+  source := raw """
+    let main :=
+      | () -> (
+        let xs := mut [u8 1, u8 2];
+        let part := mut xs[0..2];
+        let v := simd.load xs[0..2];
+        simd.store v part;
+        0
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 5, text := "xs[0..2]"),
+    message := "The store still writes through part, which borrows xs alone.",
+  ),
+)
+
+// The range of a load ends at the length at the latest.
+let load_past := (
+  id := "RUN.LANE.031",
+  source := raw """
+    let main :=
+      | () -> (let xs : array u8 3 := [1, 2, 3]; simd.load xs[1..4])
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 2, text := "4])"),
+    message := "The array has three elements.",
+  ),
+)
+
+// A store writes as many elements as the vector has lanes.
+let store_count := (
+  id := "RUN.LANE.032",
+  source := raw """
+    let main :=
+      | () -> (
+        let xs := mut [u8 1, u8 2, u8 3];
+        simd.store (simd.splat 2 (u8 1)) xs[0..3];
+        0
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 4, text := "xs[0..3]"),
+    message := "Two lanes go to a slice u8 2, not to a slice u8 3.",
+  ),
+)
+
+// The elements have the scalar of the lanes.
+let store_scalar := (
+  id := "RUN.LANE.033",
+  source := raw """
+    let main :=
+      | () -> (
+        let xs := mut [u8 1, u8 2];
+        simd.store (simd.splat 2 (u16 1)) xs[0..2];
+        0
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 4, text := "xs[0..2]"),
+    message := "Lanes of u16 go to a slice u16 2, not to a slice u8 2.",
+  ),
+)
+
+// A load reads a slice.
+let load_number := (
+  id := "RUN.LANE.034",
+  source := raw """
+    let main :=
+      | () -> simd.load (u8 3)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 2, text := "(u8 3)"),
+    message := "A u8 is no slice.",
+  ),
+)
+
+// simd.count_true counts none, some and all lanes.
+let true_lanes := (
+  id := "RUN.LANE.035",
+  source := raw """
+    let main :=
+      | () -> (
+        let xs := [u8 1, u8 3, u8 1, u8 0];
+        let v := simd.load xs[0..4];
+        let count : u8 -> nat :=
+          | x -> simd.count_true (simd.eq v (simd.splat 4 x));
+        (count 7, count 3, count 1, simd.count_true (simd.eq v v))
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "(0, 1, 2, 4)"),
+)
+
+// That count is a nat, as the sum with iter.count in the book asks.
+let count_type := (
+  id := "RUN.LANE.036",
+  source := raw """
+    let count : simd u8 2 -> u32 :=
+      | v -> simd.count_true (simd.eq v v)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 2, text := "simd.count_true"),
+    message := "simd.count_true gives a nat, not a u32.",
+  ),
+)
+
+// Loaded lanes differ, so a mask takes some from each vector. By rule R086 a true lane
+// takes the first.
+let lanes_apart := (
+  id := "RUN.LANE.037",
+  source := raw """
+    let main :=
+      | () -> (
+        let xs := [u8 1, u8 200, u8 3, u8 0];
+        let v := simd.load xs[0..4];
+        let limit := simd.splat 4 (u8 3);
+        select_lanes (simd.lt_u v limit) v limit
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "[1, 3, 3, 0]"),
+)
+
+// The count of the book in blocks of four and a tail of single octets. The octets that
+// equal 1 are at 0, 2, 3, 5, 7 and 8.
+let blocks_counted := (
+  id := "RUN.LANE.038",
+  source := raw """
+    let ones_from : u8 -> ref (array u8 9) -> u32 -> nat -> nat :=
+      | key xs i hits when i < 6 -> (
+        let v := simd.load_unaligned xs[i..i + 4];
+        let mask := simd.eq v (simd.splat 4 key);
+        ones_from key xs (i + 4) (hits + simd.count_true mask)
+      )
+      | key xs i hits when i < 9 -> (
+        let x := xs[i];
+        let one := match decide_bool (x = key) with
+          | true  -> nat 1
+          | false -> 0;
+        ones_from key xs (i + 1) (hits + one)
+      )
+      | key xs i hits -> hits
+
+    let main :=
+      | () -> (
+        let xs : array u8 9 := [1, 3, 1, 1, 2, 1, 2, 1, 1];
+        ones_from 1 xs 0 0
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "6"),
+)
+
+// A guard against slice.len proves a block of bytes of any length, up to the last one,
+// which starts four before the end. In abaaca it starts at 2 and holds a three times.
+let block_of_bytes := (
+  id := "RUN.LANE.039",
+  source := raw """
+    let ones_at : bytes -> u32 -> nat :=
+      | xs i when i < slice.len xs ∧ 4 ≤ slice.len xs - i ->
+        simd.count_true (simd.eq (simd.load xs[i..i + 4]) (simd.splat 4 (u8 97)))
+      | xs i -> 9
+
+    let main :=
+      | () -> (
+        let xs := bytes "abaaca";
+        (ones_at xs 0, ones_at xs 2, ones_at xs 3, ones_at (bytes "aaa") 0)
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "(3, 3, 9, 9)"),
+)
