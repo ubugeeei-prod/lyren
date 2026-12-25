@@ -35,6 +35,11 @@ let part_1 :=
   levels do not suffice is the unit lowered again with parts that begin early, a last
   element included. That costs the program some calls without a frame, and a program that
   fits without it keeps its code. See `run_again` in [taken.lyr](taken.lyr).
+- **Behind a local arena.** The arena ends after the rest of the sequence, so that rest
+  ends no body and its part has to come back. If the second lowering does not fit, a third
+  one begins parts early there too. The values that live in the arena go in the part, or
+  behind it, and always before the arena ends. If the third does not fit either, the
+  message is that of the second.
 - **More than eight drops** in one place are one sum of calls, which takes one name.
 
 ## What still ends with a limit
