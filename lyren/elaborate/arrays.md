@@ -17,8 +17,10 @@ such an element in place, and `let e := all[0]` is unsupported.
 An element may be an array, as in `let g := [[u8 1, 2], [3, 4]]` of type
 `array (array u8 2) 2`. `g[1][0]` checks each index against its own length, `g[1]` by
 value is a copy of that row, and `f g[1][0]` lends one element of it to a `mut` input.
-Unsupported are a write `g[1][0] := e;`, a loan of a whole row for a `mut` input, a
-slice of a row and `mem.replace` of one.
+`g[1][0] := e;` writes one: it checks the indices from the left and then `e`, and it is
+an exclusive use of these elements of `g`. Each step has to be an array, since an element
+that is a loan leads out of `g`, so such a write is unsupported. So are a loan of a whole row for a `mut` input, a
+slice of a row, `mem.replace` of one and a path through a field, as `p.xs[1] := e;`.
 
 `xs[i]` reads an element in place, also through a `ref` or `mut` loan, and
 lends `xs` while the index runs. An element that is a loan itself is no loan

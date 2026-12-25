@@ -324,7 +324,8 @@ let check_access :=
     | unstated       -> unsupported e missing_expression at
 
 // xs[i] := e; updates an element of a local or through an exclusive loan that a
-// local holds. Any other target is unsupported. For a vector see store_element.
+// local holds, and g[i][j] := e; one of an array in it. Any other target is unsupported.
+// For a vector see store_element.
 let assign_element :=
   | (b e : bytes) (node : u32) : u32 -> (
     let place   := unwrapped b (first_child b node);
@@ -333,8 +334,10 @@ let assign_element :=
     let indexes := match node_kind b place = tree_index with
       | true  -> opposite (selects_range b place)
       | false -> false;
+    let inner := selects_row b operand;
+    let root  := row_holder b operand;
     let owner := match indexes with
-      | true  -> named_local b e operand
+      | true  -> named_local b e root
       | false -> 0;
     let found := match owner with
       | 0 -> 0
@@ -343,14 +346,55 @@ let assign_element :=
     let grows  := type_kind e held = type_vector;
     let access := match true with
       | _ when opposite (node_detail b node = role_update) -> unstated
-      | _ when grows   -> mutable_place
-      | _ when indexes -> access_of b e operand owner found
+      | _ when grows   -> match inner with
+        | true  -> unstated
+        | false -> mutable_place
+      | _ when indexes -> access_of b e root owner found
       | _              -> unstated;
     let _ := check_access e access (node_start b operand) at;
     match true with
       | _ when elaborate_failed e -> 0
       | _ when grows              -> store_element b e node operand held
       | _                         -> write_element b e node place owner found
+  )
+
+// Whether xs in xs[i] := e; is an element itself, as g[0] or g[0][1], of what a name or
+// another expression holds.
+let selects_row :=
+  | (b : bytes) (operand : u32) : bool -> (
+    let place := unwrapped b operand;
+    match node_kind b place = tree_index with
+      | true  -> opposite (selects_range b place)
+      | false -> false
+  )
+
+let row_holder :=
+  | (b : bytes) (operand : u32) : u32 -> match selects_row b operand with
+    | true  -> row_holder b (first_child b (unwrapped b operand))
+    | false -> operand
+
+// Whether each step of such a path gives an array. An element that is a loan or a slice
+// leads out of what the root holds, so the access of the root says nothing about it.
+let rows_inside :=
+  | (b e : bytes) (operand : u32) : bool -> match selects_row b operand with
+    | false -> true
+    | true  -> (
+      let place := unwrapped b operand;
+      match type_kind e (selected_type b e place) = 46 with
+        | true  -> rows_inside b e (first_child b place)
+        | false -> false
+    )
+
+// The type of such an element, whose indices are checked here from the left.
+let checked_row :=
+  | (b e : bytes) (operand owner : u32) : u32 -> (
+    let base := loan_count e;
+    let row  := resolve e (synth_operand b e operand owner whole_place use_shared);
+    let _    := end_value e base held_by_value false;
+    match true with
+      | _ when elaborate_failed e        -> 0
+      | _ when rows_inside b e operand   -> row
+      | _ -> unsupported e missing_expression (node_start b operand)
   )
 
 // The index is checked, then e, and the write follows, as chapter 10 reads the
@@ -361,8 +405,21 @@ let assign_element :=
 // that does not copy would have to drop what it held. The part is that of the last
 // index alone, as in lend_element: any longer path has to take span_of first.
 let write_element :=
-  | (b e : bytes) (node place owner found : u32) : u32 -> (
+  | (b e : bytes) (node place owner whole : u32) : u32 -> (
     let operand := first_child b place;
+    let found   := match selects_row b operand with
+      | true  -> checked_row b e operand owner
+      | false -> whole;
+    match elaborate_failed e with
+      | true  -> 0
+      | false -> write_inside b e node place owner whole found
+  )
+
+// whole is the type of the local and found that of xs, which may be an element of it.
+let write_inside :=
+  | (b e : bytes) (node place owner whole found : u32) : u32 -> (
+    let operand := first_child b place;
+    let root    := row_holder b operand;
     let index   := first_child b (next_sibling b operand);
     let at      := node_start b node;
     let held    := lent_type e found;
@@ -383,8 +440,9 @@ let write_element :=
       | _ when can_keep e element             -> unsupported e missing_region at
       | _ when copyable e element             -> 0
       | _                                     -> unsupported e missing_expression at;
-    let _ := mark_local e (unwrapped b operand) (owner - 1);
+    let _ := mark_local e (unwrapped b root) (owner - 1);
     let _ := use_local b e (owner - 1) part use_exclusive at;
+    let _ := mark_type e (unwrapped b root) whole;
     let _ := mark_type e (unwrapped b operand) found;
     let _ := mark_type e place element;
     let _ := use_elements e (owner - 1) part claiming at;
