@@ -40,6 +40,7 @@ files follow in this order, one LF between files.
 | [lyren/syntax/text.lyr](../syntax/text.lyr) and [fragments.lyr](../syntax/fragments.lyr) decode a literal's fragments. | [emit.lyr](emit.lyr) writes the output, a text as an S0 literal, and counts frame words. |
 | [collect.lyr](collect.lyr) collects names, reads sums, constructors, their fields and providers, decodes the literals, writes the table and is the filter. | |
 | | [expressions.lyr](expressions.lyr) lowers names, literals, groups and sequences, and emits the steps that can fail. |
+| | [values.lyr](values.lyr) puts the words of a value in a row and hands on those that a step has no room for. |
 | | [applications.lyr](applications.lyr) lowers constructors, options, calls, integer types and `alloc.in`, and installs and restores providers. |
 | | [handlers.lyr](handlers.lyr) lowers handler values, scopes and bindings with a handler, and discards their results. |
 | | [functions.lyr](functions.lyr) loads the table, types and emits functions and the entry, and provides `generate_unit`. |

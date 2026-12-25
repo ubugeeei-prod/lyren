@@ -1,0 +1,155 @@
+// Values of several words. A value takes as many words as words_of says, in
+// consecutive variables, and its operand names the first: the tag and the payload
+// of an option, the halves of a u64 and what a function value holds.
+//
+// A generated function gives two words, its status and the first word of its value,
+// and so does the group of an arm. An option uses both. What else a value has goes
+// through the machine: keep writes it as the last thing that a group does, and kept
+// reads it as the first thing after the step that ran the group, so no other value
+// comes between. A failure gives (1, 0) as always, and a pair that passes through a
+// tail call leaves the words where they are.
+
+// The words that wait on top of the unwind stack become one value. Variables in a
+// row are one already.
+let gather_words :=
+  | (g b : bytes) (count at : u32) : u32 -> (
+    let entry := unwind_count g - count + 1;
+    let first := unwind_operand g entry;
+    let value := match count with
+      | 0 -> 0
+      | 1 -> first
+      | _ when in_a_row g entry count first -> first
+      | _ -> (
+        let copy := begin_words g count at;
+        let _    := emit_waiting g b entry count 0;
+        copy
+      );
+    let _ := pop_unwind g count;
+    value
+  )
+
+let in_a_row :=
+  | (g : bytes) (entry count operand : u32) : bool -> match count with
+    | 0 -> true
+    | _ when operand = 0 -> false
+    | _ when unwind_operand g entry = operand ->
+      in_a_row g (entry + 1) (count - 1) (operand + 1)
+    | _                                       -> false
+
+// New variables in a row, whose values the caller writes: let v1 := for one of them
+// and let (v1, v2) := for more. Return the first.
+let begin_words :=
+  | (g : bytes) (count at : u32) : u32 -> (
+    let first := load_word g 36 + 1;
+    let _     := emit_on_line g 0 "let ";
+    let _     := emit_fresh g count 0 at;
+    let _     := emit_text g " := ";
+    first
+  )
+
+let emit_fresh :=
+  | (g : bytes) (count i at : u32) : u32 -> match i = count with
+    | true  -> end_list g count
+    | false -> (
+      let _ := emit_comma g count i;
+      let _ := emit_variable g (fresh_variable g at);
+      emit_fresh g count (i + 1) at
+    )
+
+let emit_waiting :=
+  | (g b : bytes) (entry count i : u32) : u32 -> match i = count with
+    | true  -> (
+      let _ := end_list g count;
+      emit_byte g 59
+    )
+    | false -> (
+      let _ := emit_comma g count i;
+      let _ := emit_operand g b (unwind_operand g (entry + i));
+      emit_waiting g b entry count (i + 1)
+    )
+
+// What stands before item i of a list of count items: one alone has no parentheses.
+let emit_comma :=
+  | (g : bytes) (count i : u32) : u32 -> match i with
+    | 0 -> match count with
+      | 1 -> 0
+      | _ -> emit_byte g 40
+    | _ -> emit_text g ", "
+
+let end_list :=
+  | (g : bytes) (count : u32) : u32 -> match count with
+    | 1 -> 0
+    | _ -> emit_byte g 41
+
+// The value that a group gives after its status.
+let emit_result :=
+  | (g b : bytes) (ty operand : u32) : u32 ->
+    emit_kept g b operand (further_words ty)
+
+// The words of a value that a pair has no room for.
+let further_words :=
+  | (ty : u32) : u32 -> match words_of ty with
+    | 0 -> 0
+    | _ when ty = type_option -> 0
+    | _                       -> words_of ty - 1
+
+let emit_kept :=
+  | (g b : bytes) (operand count : u32) : u32 -> match count with
+    | 0 -> emit_operand g b operand
+    | _ -> (
+      let index := count - 1;
+      let _     := emit_text    g "keep m ";
+      let _     := emit_decimal g index;
+      let _     := emit_byte    g 32;
+      let _     := emit_operand g b (operand + count);
+      let _     := emit_byte g 32;
+      let _     := match index with
+        | 0 -> 0
+        | _ -> emit_byte g 40;
+      let _ := emit_kept g b operand index;
+      match index with
+        | 0 -> 0
+        | _ -> emit_byte g 41
+    )
+
+// The value of a step that ran a group: status and value are its variables. An
+// option is its tag, the status, and its payload, the value, so it names the status.
+// Further words land right after the first one, which is copied when other variables
+// were made since, as by the arms of a match. A step that gives its pair on as it is
+// binds nothing.
+let landed_value :=
+  | (g : bytes) (ty status value : u32) (direct : bool) (at : u32) : (u32, u32) -> (
+    let further := match direct with
+      | true  -> 0
+      | false -> further_words ty;
+    match further with
+      | _ when ty = type_option -> (ty, status)
+      | 0 -> (ty, value)
+      | _ -> (
+        let first := match load_word g 36 = value with
+          | true  -> value
+          | false -> (
+            let copy := fresh_variable g at;
+            let _    := emit_binding  g copy;
+            let _    := emit_variable g value;
+            let _    := emit_byte     g 59;
+            copy
+          );
+        let _ := begin_words g further at;
+        let _ := emit_landed g further 0;
+        (ty, first)
+      )
+  )
+
+let emit_landed :=
+  | (g : bytes) (count i : u32) : u32 -> match i = count with
+    | true  -> (
+      let _ := end_list g count;
+      emit_byte g 59
+    )
+    | false -> (
+      let _ := emit_comma g count i;
+      let _ := emit_text    g "kept m ";
+      let _ := emit_decimal g i;
+      emit_landed g count (i + 1)
+    )

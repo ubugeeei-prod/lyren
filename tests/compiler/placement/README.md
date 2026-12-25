@@ -333,7 +333,7 @@ Each of these changes made the replay fail when it was tried.
 - The high halves of an `i64` compare as they are: wide_order prints
   `value false`.
 - `wide_same` compares the low halves alone: wide_match logs `10 20 10`.
-- `wide_keep` keeps no high half: wide_flow logs `5` first.
+- `keep` keeps nothing: wide_flow logs `5` first.
 - A numeral that nothing types is rejected where a `u32` does not hold it:
   wide_word is rejected for type.
 - A result of a box is taken for a box, as before: attempt_box drops its
