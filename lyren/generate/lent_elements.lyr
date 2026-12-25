@@ -4,6 +4,8 @@
 // After the call, and also where it fails, the block gets what the records hold, and
 // these go back. Nothing else uses the part meanwhile, which the checker proves, so
 // nobody sees the difference. Other fields of the element may be lent at the same time.
+// An element of a vector lies in its buffer. The checker lets nothing push or pop
+// meanwhile, so the buffer stays where it is.
 //
 // The entry on the unwind stack has the number of the first record as its operand. The
 // two variables after the records are the block and the place of the first word in it.
@@ -77,13 +79,13 @@ let pass_element :=
     let index   := child_of b (sibling_of b operand);
     let start   := node_start b operand;
     let plain   := match true with
-      | _ when names_vector g b operand       -> false
       | _ when 0 < borrowed_local g b operand -> false
       | _ when 0 < next_sibling b index       -> false
       | _                                     -> true;
-    let access := match plain with
-      | true  -> holder_access g b operand
-      | false -> unstated_place;
+    let access := match true with
+      | _ when opposite plain           -> unstated_place
+      | _ when names_vector g b operand -> writable_place
+      | _                               -> holder_access g b operand;
     let local := find_local g b (path_start b operand);
     let held  := match local with
       | 0 -> true
@@ -129,17 +131,52 @@ let may_change :=
     | _ when lendable (local_type g index) -> false
     | _                                    -> true
 
+// The type of an element, its block, the operand of the first element there, as viewed
+// gives it, and the place of the element.
+let place_in_array :=
+  | (g b : bytes) (node operand index : u32) : (u32, u32, u32, u32) -> (
+    let (found, block) := lend_local g b operand;
+    let (_, element, extent, start) := viewed g found block;
+    let place := match true with
+      | _ when generation_failed g -> 0
+      | _ when extent = 0 -> lacking g lacking_expression (node_start b node)
+      | _                 -> lower_proved g b node index (extent - 1);
+    (element, block, start, place)
+  )
+
+// The index is checked against the length that the vector has now, as a write does it.
+// An element that owns something may have a block of its own, which no loan names here.
+let place_in_buffer :=
+  | (g b : bytes) (operand index at : u32) : (u32, u32, u32, u32) -> (
+    let element := named_element g b operand;
+    let direct  := match element with
+      | 0 -> false
+      | _ -> match printable element with
+        | true  -> stored_words g element = words_of element
+        | false -> false;
+    let (_, vector) := match direct with
+      | false -> not_lowered g at
+      | true  -> lend_changing g b operand element;
+    let word := match generation_failed g with
+      | true  -> 0
+      | false -> lower_place_word g b operand index;
+    match generation_failed g with
+      | true  -> (0, 0, 0, 0)
+      | false -> (
+        let place := check_place g b "vector_index m " vector word at;
+        let block := count_through g b "vector_buffer m " vector at;
+        (element, block, 0, place)
+      )
+  )
+
 let copy_element :=
   | (g b : bytes) (argument index expected : u32) : (u32, u32) -> (
     let node    := element_of b argument;
     let operand := first_child b node;
     let at      := node_start b node;
-    let (found, block) := lend_local g b operand;
-    let (_, element, extent, start) := viewed g found block;
-    let place := match true with
-      | _ when generation_failed g -> 0
-      | _ when extent = 0          -> lacking g lacking_expression at
-      | _                          -> lower_proved g b node index (extent - 1);
+    let (element, block, start, place) := match names_vector g b operand with
+      | true  -> place_in_buffer g b operand index at
+      | false -> place_in_array  g b node operand index;
     let (ty, skipped) := match generation_failed g with
       | true  -> (0, 0)
       | false -> part_of_element g b argument element;

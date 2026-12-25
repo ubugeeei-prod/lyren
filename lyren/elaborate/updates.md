@@ -36,7 +36,7 @@ error, and one of any other name an ownership error.
   name each of them. So `f xs[i].y` lends one field of an element, `f p.xs[i]` an
   element of a field and `f xs[0][i]` one of an element. `xs[i].x` and `xs[j].y` are
   never the same place, and `xs[i].y` may lie in `xs[1]`. What stands behind a second
-  index is not told apart. An element of a vector is unsupported there.
+  index is not told apart. An element of a [vector](vectors.md) is lent likewise.
 - The old value of an owner drops once, after `e` has run, so a failure of `e` leaves it
   in place. The new one moves in. It may not lie in an arena that ends before the place,
   also where a callee writes it, as for [`mem.replace`](#replacing-and-swapping).

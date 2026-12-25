@@ -55,6 +55,10 @@ value (2, 2, 7, 11)
   option. The vector forgets it first, and its slot serves the next push.
 - **Writing.** `xs[i] := e;` checks i before it runs e, so a failure of either leaves
   the old element. It is dropped once the new one stands in its place.
+- **Lending.** `f xs[i]` for a `mut` input checks i, then takes the words of the element
+  out of the buffer and puts them back after the call, also after one that fails, as for
+  an [array](arrays.md). The checker keeps the buffer and the length as they are until
+  then. [lent_elements.lyr](lent_elements.lyr) does it.
 - **Elements.** A number, a bool, a text, an option, a result, a tuple, a record or a
   sum that copies takes the words that it has as a value, 14 at most. An owned sum and a
   box take the word of their slot and a cell that of its record. A tuple, a record, an
@@ -101,6 +105,8 @@ local provider is a fault while a vector that it serves lives, see
 - An element that is a vector, an array, a loan or a function, and a vector in a
   record, a sum, a box, a cell or an option.
 - What a pattern names behind `xs[i]` cannot move, since the vector keeps the element.
+- `mem.swap` and `mem.replace` of `xs[i]`, and a function that gives a loan of `xs[i]`
+  back.
 - `main` cannot give a vector.
 - A generic function takes no vector whose elements nothing told before the call, as
   `count (vector.empty_in r ())`.

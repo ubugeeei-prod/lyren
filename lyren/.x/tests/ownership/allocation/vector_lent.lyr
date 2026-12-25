@@ -1,0 +1,585 @@
+// MEM.ALLOC - 26, Storage obligations, and 43, Collection storage: a mut input takes an
+// element of a vector where it lies. While it is lent the vector may not grow, shrink,
+// move or end, and its index is checked before the loan is formed, chapter 30.
+
+// A call writes an element where it lies.
+let lent_element := (
+  id := "MEM.ALLOC.189",
+  source := raw """
+    let slots := arena 99
+
+    let put : mut u32 -> u32 -> () / state :=
+      | p n -> (p := n;)
+
+    let main :=
+      | () -> (
+        let v : vector u32 := mut (vector.empty_in slots ());
+        vector.push 1 v;
+        vector.push 2 v;
+        put v[1] 5;
+        (v[0], v[1])
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(1, 5)", native := pass),
+)
+
+// So it does through a loan of the vector.
+let lent_through_input := (
+  id := "MEM.ALLOC.190",
+  source := raw """
+    let slots := arena 99
+
+    let put : mut u32 -> u32 -> () / state :=
+      | p n -> (p := n;)
+
+    let set : mut (vector u32) -> u64 -> () / state, fail bounds :=
+      | v i -> (put v[i] 5;)
+
+    let main :=
+      | () -> (
+        let v : vector u32 := mut (vector.empty_in slots ());
+        vector.push 1 v;
+        vector.push 2 v;
+        set v 1;
+        (v[0], v[1])
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(1, 5)", native := pass),
+)
+
+// Two numerals name two elements.
+let lent_apart := (
+  id := "MEM.ALLOC.191",
+  source := raw """
+    let slots := arena 99
+
+    let two : mut u32 -> mut u32 -> () / state :=
+      | a b -> (
+        a := a + 10;
+        b := b + 20;
+      )
+
+    let main :=
+      | () -> (
+        let v : vector u32 := mut (vector.empty_in slots ());
+        vector.push 1 v;
+        vector.push 2 v;
+        two v[0] v[1];
+        (v[0], v[1])
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(11, 22)", native := pass),
+)
+
+// A loan ends with its call, and then the vector may grow.
+let lent_and_grown := (
+  id := "MEM.ALLOC.192",
+  source := raw """
+    let slots := arena 99
+
+    let put : mut u32 -> u32 -> () / state :=
+      | p n -> (p := n;)
+
+    let main :=
+      | () -> (
+        let v : vector u32 := mut (vector.empty_in slots ());
+        vector.push 1 v;
+        vector.push 2 v;
+        put v[1] 5;
+        vector.push 7 v;
+        put v[2] 8;
+        let last := vector.pop v;
+        (v[0], v[1], last)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(1, 5, some 8)", native := pass),
+)
+
+// The check comes before the loan, so nothing is written.
+let lent_past_end := (
+  id := "MEM.ALLOC.193",
+  source := raw """
+    let slots := arena 99
+
+    let put : mut u32 -> u32 -> () / state :=
+      | p n -> (p := n;)
+
+    let set : mut (vector u32) -> u64 -> () / state, fail bounds :=
+      | v i -> (put v[i] 5;)
+
+    let main :=
+      | () -> (
+        let v : vector u32 := mut (vector.empty_in slots ());
+        vector.push 1 v;
+        vector.push 2 v;
+        let a := with attempt (set v 1);
+        let b := with attempt (set v 2);
+        (a, b, v[0], v[1])
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(ok (), err bounds, 1, 5)", native := pass),
+)
+
+// What a call wrote before it failed stays.
+let lent_and_failed := (
+  id := "MEM.ALLOC.194",
+  source := raw """
+    let slots := arena 99
+
+    let work : mut u32 -> u32 / state, fail u8 :=
+      | p -> (
+        p := 9;
+        fail (u8 3)
+      )
+
+    let main :=
+      | () -> (
+        let v : vector u32 := mut (vector.empty_in slots ());
+        vector.push 1 v;
+        vector.push 2 v;
+        let a := with attempt (work v[0]);
+        (a, v[0], v[1])
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(err (inr 3), 9, 2)", native := pass),
+)
+
+// Two fields of one element lie apart.
+let lent_fields := (
+  id := "MEM.ALLOC.195",
+  source := raw """
+    let slots := arena 99
+
+    let two : mut u32 -> mut u32 -> () / state :=
+      | a b -> (
+        a := a + 10;
+        b := b + 20;
+      )
+
+    let point := (x : u32, y : u32)
+
+    let main :=
+      | () -> (
+        let v : vector point := mut (vector.empty_in slots ());
+        vector.push (point (x := 1, y := 2)) v;
+        two v[0].x v[0].y;
+        (v[0].x, v[0].y)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(11, 22)", native := pass),
+)
+
+// An element of a byte leaves those beside it.
+let lent_octet := (
+  id := "MEM.ALLOC.196",
+  source := raw """
+    let slots := arena 99
+
+    let set : mut u8 -> () / state :=
+      | p -> (p := 200;)
+
+    let main :=
+      | () -> (
+        let v : vector u8 := mut (vector.empty_in slots ());
+        vector.push 1 v;
+        vector.push 2 v;
+        vector.push 3 v;
+        set v[1];
+        (v[0], v[1], v[2])
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(1, 200, 3)", native := pass),
+)
+
+// So does one of several words.
+let lent_words := (
+  id := "MEM.ALLOC.197",
+  source := raw """
+    let slots := arena 99
+
+    let set : mut (u64, u8) -> () / state :=
+      | p -> (p := (7000000000, 4);)
+
+    let main :=
+      | () -> (
+        let v : vector (u64, u8) := mut (vector.empty_in slots ());
+        vector.push (1, 2) v;
+        vector.push (3, 5) v;
+        set v[1];
+        (v[0], v[1])
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "((1, 2), (7000000000, 4))", native := pass),
+)
+
+// The value beside the loan is read before the call writes.
+let read_beside := (
+  id := "MEM.ALLOC.198",
+  source := raw """
+    let slots := arena 99
+
+    let take : mut u32 -> u32 -> u32 / state :=
+      | p n -> (
+        p := 9;
+        n
+      )
+
+    let main :=
+      | () -> (
+        let v : vector u32 := mut (vector.empty_in slots ());
+        vector.push 1 v;
+        vector.push 2 v;
+        let n := take v[0] v[0];
+        (n, v[0])
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(1, 9)", native := pass),
+)
+
+// A function may give the loan back, and the vector grows after its last use.
+let lent_result := (
+  id := "MEM.ALLOC.199",
+  source := raw """
+    let slots := arena 99
+
+    let put : mut u32 -> u32 -> () / state :=
+      | p n -> (p := n;)
+
+    let same : mut {r} u32 -> mut {r} u32 :=
+      | p -> p
+
+    let main :=
+      | () -> (
+        let v : vector u32 := mut (vector.empty_in slots ());
+        vector.push 1 v;
+        vector.push 2 v;
+        let k := same v[0];
+        put k 5;
+        vector.push 3 v;
+        (v[0], v[2])
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(5, 3)", native := pending),
+)
+
+// mem.swap takes two elements.
+let swapped_elements := (
+  id := "MEM.ALLOC.200",
+  source := raw """
+    let slots := arena 99
+
+    let main :=
+      | () -> (
+        let v : vector u32 := mut (vector.empty_in slots ());
+        vector.push 1 v;
+        vector.push 2 v;
+        mem.swap v[0] v[1];
+        (v[0], v[1])
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(2, 1)", native := pending),
+)
+
+// A push may move the elements, chapter 26.
+let push_beside := (
+  id := "MEM.ALLOC.201",
+  source := raw """
+    let slots := arena 99
+
+    let both : mut u32 -> a -> () / state :=
+      | p _ -> (p := 5;)
+
+    let main :=
+      | () -> (
+        let v : vector u32 := mut (vector.empty_in slots ());
+        vector.push 1 v;
+        vector.push 2 v;
+        both v[0] (vector.push 3 v);
+        v[0]
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 11, text := "both v[0] (vector.push 3 v)"),
+    message := "The push meets the loan of v[0].",
+  ),
+)
+
+// So may a function that takes the vector.
+let grow_beside := (
+  id := "MEM.ALLOC.202",
+  source := raw """
+    let slots := arena 99
+
+    let put : mut u32 -> u32 -> () / state :=
+      | p n -> (p := n;)
+
+    let grow : mut (vector u32) -> u32 / alloc, state :=
+      | v -> (
+        vector.push 3 v;
+        9
+      )
+
+    let main :=
+      | () -> (
+        let v : vector u32 := mut (vector.empty_in slots ());
+        vector.push 1 v;
+        vector.push 2 v;
+        put v[0] (grow v);
+        v[0]
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 17, text := "put v[0] (grow v)"),
+    message := "grow may move v[0].",
+  ),
+)
+
+// A pop may end the element.
+let pop_beside := (
+  id := "MEM.ALLOC.203",
+  source := raw """
+    let slots := arena 99
+
+    let both : mut u32 -> a -> () / state :=
+      | p _ -> (p := 5;)
+
+    let main :=
+      | () -> (
+        let v : vector u32 := mut (vector.empty_in slots ());
+        vector.push 1 v;
+        vector.push 2 v;
+        both v[1] (vector.pop v);
+        v[0]
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 11, text := "both v[1] (vector.pop v)"),
+    message := "The pop takes v[1] out.",
+  ),
+)
+
+// Nothing tells that i and j differ, chapter 21.
+let two_unknown := (
+  id := "MEM.ALLOC.204",
+  source := raw """
+    let slots := arena 99
+
+    let two : mut u32 -> mut u32 -> () / state :=
+      | a b -> (
+        a := a + 10;
+        b := b + 20;
+      )
+
+    let f : mut (vector u32) -> u64 -> u64 -> () / state, fail bounds :=
+      | v i j -> (two v[i] v[j];)
+
+    let main :=
+      | () -> (
+        let v : vector u32 := mut (vector.empty_in slots ());
+        vector.push 1 v;
+        vector.push 2 v;
+        f v 0 1;
+        (v[0], v[1])
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 10, text := "two v[i] v[j]"),
+    message := "i and j may name one element.",
+  ),
+)
+
+// The vector holds the element.
+let whole_beside := (
+  id := "MEM.ALLOC.205",
+  source := raw """
+    let slots := arena 99
+
+    let f : mut u32 -> ref (vector u32) -> () / state :=
+      | p v -> (p := vector.len v;)
+
+    let main :=
+      | () -> (
+        let v : vector u32 := mut (vector.empty_in slots ());
+        vector.push 1 v;
+        vector.push 2 v;
+        f v[0] v;
+        v[0]
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 11, text := "f v[0] v"),
+    message := "v is lent while p may write v[0].",
+  ),
+)
+
+// A vector that moves takes its elements along.
+let moved_beside := (
+  id := "MEM.ALLOC.206",
+  source := raw """
+    let slots := arena 99
+
+    let f : mut u32 -> vector u32 -> () / state :=
+      | p v -> (p := vector.len v;)
+
+    let main :=
+      | () -> (
+        let v : vector u32 := mut (vector.empty_in slots ());
+        vector.push 1 v;
+        vector.push 2 v;
+        f v[0] v;
+        1
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 11, text := "f v[0] v"),
+    message := "v moves while v[0] is lent.",
+  ),
+)
+
+// A loan that a function gave back lives until its last use.
+let kept_past_push := (
+  id := "MEM.ALLOC.207",
+  source := raw """
+    let slots := arena 99
+
+    let put : mut u32 -> u32 -> () / state :=
+      | p n -> (p := n;)
+
+    let same : mut {r} u32 -> mut {r} u32 :=
+      | p -> p
+
+    let main :=
+      | () -> (
+        let v : vector u32 := mut (vector.empty_in slots ());
+        vector.push 1 v;
+        vector.push 2 v;
+        let k := same v[0];
+        vector.push 3 v;
+        put k 5;
+        v[0]
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 15, text := "vector.push 3 v"),
+    message := "k may name an element that moved.",
+  ),
+)
+
+// A shared loan of a vector lends no element for a write.
+let shared_loan := (
+  id := "MEM.ALLOC.208",
+  source := raw """
+    let slots := arena 99
+
+    let put : mut u32 -> u32 -> () / state :=
+      | p n -> (p := n;)
+
+    let f : ref (vector u32) -> () / state, fail bounds :=
+      | v -> (put v[0] 5;)
+
+    let main :=
+      | () -> (
+        let v : vector u32 := mut (vector.empty_in slots ());
+        vector.push 1 v;
+        vector.push 2 v;
+        f v;
+        v[0]
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 7, text := "put v[0] 5"),
+    message := "v is lent for reading alone.",
+  ),
+)
