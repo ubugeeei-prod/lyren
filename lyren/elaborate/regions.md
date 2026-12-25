@@ -48,8 +48,9 @@ unsupported `region`, also in some correct programs:
   compare the two.
 - A call that may write, in a scope of a local arena or after one served a
   value, may store a box in a cell that it is lent or captured, and so may
-  an `await`. A number, a truth value, a text and the types of these hold no
-  box.
+  an `await`. Any callee but a declared function may have captured one, also
+  an expression as in `(same f) 1`. A number, a truth value, a text and the
+  types of these hold no box.
 - A callback whose effects a letter names, as `f : u32 -> box u32 / e`, may
   request and write. So a call of it counts as both.
 - The provider around a [scope of tasks](rules.md) serves the tasks, so what
