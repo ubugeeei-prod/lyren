@@ -322,7 +322,8 @@ A whole array keeps its record and its rows, as slices share them. `a := e;`,
 array in a field has no name of its own, so `p.xs := e;` gives the field a copy of `e`.
 `e` in `g[i][j] := e;`, `p.xs[i] := e;` or `p.xs[i].y := e;` may write `g` or `p`, which
 gives it other arrays. So the way to the element is walked once for the indices and once
-more after `e`, see [array_paths.lyr](array_paths.lyr).
+more after `e`, see [array_paths.lyr](array_paths.lyr). The checker lets no `e` change a
+vector in a field, and the write drops the old element there.
 
 Of any other place `mem.replace` and `mem.swap` copy the record of the old contents and
 then write as above, also where an input lends an element or a field. Where a call gives

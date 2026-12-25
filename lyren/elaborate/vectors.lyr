@@ -438,8 +438,14 @@ let request_bounds :=
         let _ := store_word e elaborate_unproved 1;
         let _ := defer b e (reads_array node)
           (new_type e type_arrow held ty 0 (node_start b node));
-        note_standing b e failure_bounds proof_open
+        note_standing b e failure_bounds (length_ahead b (first_child b node))
       )
+
+// No proof reads the length of a vector in a field yet, see sized.lyr.
+let length_ahead :=
+  | (b : bytes) (operand : u32) : prospect -> match selects_part b operand with
+    | true  -> proof_barred
+    | false -> proof_open
 
 // Whether nothing in scope can tell the length of the vector that an operand
 // names, so that no proof decides an index: an open input, see zero_state, or a
@@ -456,9 +462,11 @@ let length_open :=
 
 // xs[i] := e; is a call that lends xs alone, then runs the index, its check and
 // e, and stores. So e may read xs, and any other exclusive use of it conflicts.
-// The write has the state that a push has. See assign_element.
+// The write has the state that a push has. xs may be a field, as in p.xs[i] := e;, and
+// e may then write any other field of p. root is the name that this path starts with. See
+// assign_element.
 let store_element :=
-  | (b e : bytes) (node operand held : u32) : u32 -> (
+  | (b e : bytes) (node operand root held : u32) : u32 -> (
     let at      := node_start b node;
     let target  := first_child b node;
     let index   := first_child b (next_sibling b operand);
@@ -466,7 +474,7 @@ let store_element :=
     let base    := loan_count e;
     let domain  := new_type e type_mut held 0 0 at;
     let callee  := new_type e type_arrow domain (prim type_unit) 0 at;
-    let owner   := binding_type e (named_local b e operand - 1);
+    let owner   := binding_type e (named_local b e root - 1);
     let value   := next_sibling b target;
     let around  := open_call e;
     let _       := match lend_input b e domain operand use_exclusive with
@@ -484,6 +492,22 @@ let store_element :=
     let _ := end_loans e lent (prim type_unit);
     let _ := end_value e base held_by_value false;
     let _ := keeps_element e element at;
+    let _ := match selects_part b operand with
+      | true  -> write_field b e operand root at
+      | false -> 0;
     let _ := add_effect_word e (lent_state b e operand (resolve e owner));
     prim type_unit
   )
+
+// The write ends each loan that shares a place with the field.
+let write_field :=
+  | (b e : bytes) (operand root at : u32) : u32 -> match elaborate_failed e with
+    | true  -> 0
+    | false -> (
+      let index := named_local b e root - 1;
+      let base  := loan_count e;
+      let (part, use) := written_part b e operand root;
+      let _ := use_local b e index part use_exclusive at;
+      let _ := use_elements e index part use at;
+      end_value e base held_by_value false
+    )
