@@ -145,6 +145,25 @@ sources of [shared.lyr](shared.lyr) have to fail under D at an exact place:
 | `p n` for `p 3` below an input `n`, with a declaration `n := 3` | E38 | The input hides the declaration |
 | `q p.0` for `q p.1` | E38 | The components of a pair differ |
 
+## Blocks
+
+[blocks.lyr](blocks.lyr) sends one program to the filter in both spellings.
+[One](../../dependent/blocks.lyr) opens a block at each place that can have one, and
+[the other](../../dependent/blocks_equiv.lyr) has parentheses there. Both select the
+dependent checker, and they give the same types and the same S0. Then these layouts
+fail under D at an exact place:
+
+| Layout | Code |
+| --- | --- |
+| A second line at the column of the block, an operator there or a line at the column of no block | E65 at its first token |
+| A `let` as a step, which this fragment does not have | E31 at the `let` |
+| A semicolon in a block | E30 at the semicolon |
+| A value behind `:=` or a body that is missing | E31 at the next `let` |
+
+The last source has each token on a line of its own at column 0, as the
+[editor contract](../../../lyren/.x/spec/05-bars.md#editor-contract) asks for. No
+block opens there.
+
 ## Goals at a cursor
 
 Suite 37 builds the [goal reporter](../../../lyren/compiler/dependent/goals.md)

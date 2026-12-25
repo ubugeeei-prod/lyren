@@ -4,6 +4,7 @@ let env.package.dependent.arena
 let env.package.dependent.arena.(at_pos, here, node, reject, source, store32, token)
 let env.package.dependent.paths.(equality)
 let env.package.dependent.sums
+let env.package.steps
 
 // The most significant differing limb decides the order.
 let {super} compare_nat :=
@@ -133,10 +134,25 @@ let {super} expect :=
     | false -> reject b 31 (here b)
 
 let {super} advance :=
-  | (b : bytes) : u32 -> (
-    let start := store32 b 8 (skip b (arena.load32 b 12));
-    let end   := store32 b 12 (start + 1);
-    let kind  := scan b start (source b start);
+  | (b : bytes) : u32 -> advance_to b steps.expects_any
+
+// Read the first token of a part of the source, which starts outside of any block.
+let {super} start_at :=
+  | (b : bytes) (offset : u32) : u32 -> (
+    let _ := steps.restart (blocks b) arena.most_blocks;
+    let _ := store32 b 12 offset;
+    advance b
+  )
+
+let advance_to :=
+  | (b : bytes) (before : steps.state) : u32 -> (
+    let (start, place) := skip b (arena.load32 b 12) 0;
+    let _ := store32 b 8 start;
+    let _ := store32 b 12 (start + 1);
+    let _ := match place with
+      | 0 -> 0
+      | _ -> check_column b start place before;
+    let kind := scan b start (source b start);
     match arena.failed b with
       | true  -> 0
       | false -> (
@@ -145,25 +161,49 @@ let {super} advance :=
       )
   )
 
+// The next token and its column. That is zero inside a line, behind a tab and in a
+// line that a lone CR starts, as in S0. line is where the present line starts if only
+// spaces stand on it so far, or zero.
 let {super} skip :=
-  | (b : bytes) (i : u32) : u32 -> match source b i with
-    | 9  -> skip b (i + 1)
-    | 10 -> skip b (i + 1)
-    | 13 -> skip b (i + 1)
-    | 32 -> skip b (i + 1)
+  | (b : bytes) (i line : u32) : (u32, u32) -> match source b i with
+    | 9  -> skip b (i + 1) 0
+    | 10 -> skip b (i + 1) (i + 1)
+    | 13 -> skip b (i + 1) 0
+    | 32 -> skip b (i + 1) line
     | 47 -> match source b (i + 1) with
-      | 47 -> skip b (comment b (i + 2))
-      | _  -> reject b 30 i
-    | _  -> i
+      | 47 -> skip b (comment b (i + 2)) 0
+      | _  -> (reject b 30 i, 0)
+    | _  -> match line with
+      | 0 -> (i, 0)
+      | _ -> (i, i - line + 1)
 
 // A comment ends at its line break: LF, CRLF or a lone CR. Editors start a line
 // at each of them, so what they show as code is read as code.
 let comment :=
   | (b : bytes) (i : u32) : u32 -> match source b i with
     | 0  -> i
-    | 10 -> i + 1
-    | 13 -> i + 1
+    | 10 -> i
+    | 13 -> i
     | _  -> comment b (i + 1)
+
+// A body that starts a line stands in a block, which has the column of its first
+// token. A block holds one step here, since this grammar has no sequences. So a line
+// at its column is misplaced, like a line at the column of no block.
+let check_column :=
+  | (b : bytes) (start place : u32) (before : steps.state) : u32 ->
+    match source b start with
+      | 0 -> 0
+      | _ -> (
+        let drawn := steps.signs (blocks b) b (64 + start) place before;
+        match steps.role_of drawn with
+          | steps.next _    -> reject b 65 start
+          | steps.nowhere   -> reject b 65 start
+          | steps.opens     -> 0
+          | steps.continues -> 0
+      )
+
+let blocks :=
+  | (b : bytes) : steps.reading -> steps.reading (b, arena.blocks)
 
 // Punctuation uses ASCII except := (22), -> (23), |> (25), && (26) and || (27).
 let scan :=
@@ -173,10 +213,10 @@ let scan :=
     | 38  -> match source b (i + 1) with
       | 38 -> (let end := store32 b 12 (i + 2); 26)
       | _  -> reject b 30 i
-    | 40  -> c
-    | 41  -> c
+    | 40  -> open_group b c
+    | 41  -> end_blocks b i c
     | 43  -> c
-    | 44  -> c
+    | 44  -> end_blocks b i c
     | 46  -> c
     | 58  -> match source b (i + 1) with
       | 61 -> (let end := store32 b 12 (i + 2); 22)
@@ -186,12 +226,12 @@ let scan :=
       | _  -> reject b 30 i
     | 61  -> c
     | 64  -> c
-    | 123 -> c
+    | 123 -> open_group b c
     | 124 -> match source b (i + 1) with
       | 62  -> (let end := store32 b 12 (i + 2); 25)
       | 124 -> (let end := store32 b 12 (i + 2); 27)
       | _   -> c
-    | 125 -> c
+    | 125 -> end_blocks b i c
     | _ when 127 < c     -> (
       let end := store32 b 12 (i + arena.symbol_width b i);
       arena.symbol_at b i
@@ -199,6 +239,21 @@ let scan :=
     | _ when c - 48 < 10 -> read_decimal b i i
     | _ when letter c < 37 -> identifier b i 1
     | _                    -> reject b 30 i
+
+// The blocks around parentheses and braces do not count inside of them.
+let open_group :=
+  | (b : bytes) (c : u32) : u32 -> (
+    let _ := steps.regroup (blocks b) c;
+    c
+  )
+
+// A closing sign and a comma end the blocks that opened behind the last open sign.
+let end_blocks :=
+  | (b : bytes) (i c : u32) : u32 -> (
+    let _ := steps.signs (blocks b) b (64 + i) 0 steps.expects_any;
+    let _ := steps.regroup (blocks b) c;
+    c
+  )
 
 let read_decimal :=
   | (b : bytes) (start i : u32) : u32 -> match source b i - 48 < 10 with
@@ -336,12 +391,19 @@ let named :=
     match token b with
       | 1  -> named b start chain
       | 23 -> (
-        let arrow := advance b;
+        let arrow := expect_body b 23;
         let body  := expression b true;
         further_clause b start (restart b (bind_group b 12 41 chain 0 body) start)
       )
       | _  -> sums.declared b chain
   )
+
+// Take the arrow of a clause or the := of a value. What stands behind it can open a
+// block. The arrow of a type opens none.
+let {super} expect_body :=
+  | (b : bytes) (kind : u32) : u32 -> match token b = kind with
+    | true  -> advance_to b steps.expects_body
+    | false -> reject b 31 (here b)
 
 let further_clause :=
   | (b : bytes) (start left : u32) : u32 -> (
@@ -431,11 +493,11 @@ let more_groups :=
       | 58 -> (
         let colon       := advance b;
         let result_type := expression b false;
-        let arrow       := expect b 23;
+        let arrow       := expect_body b 23;
         node b 13 (at_pos b result_type) result_type (expression b true) 0
       )
       | _  -> (
-        let arrow := expect b 23;
+        let arrow := expect_body b 23;
         expression b true
       );
     arena.leave b tail
@@ -548,7 +610,7 @@ let argument_atom :=
 let argument_label :=
   | (b : bytes) : u32 -> (
     let label  := name b;
-    let assign := expect b 22;
+    let assign := expect_body b 22;
     label
   )
 
