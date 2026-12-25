@@ -1,0 +1,296 @@
+// env.std.num.decimal: decimal numbers of a fixed number of places, for money and
+// other amounts that people write with digits. A sum and a product are exact. Where a
+// step has to round, its caller names the rounding.
+//
+// A decimal is an i64 of units and up to 18 places, so 19.99 is 1999 units of 2
+// places. It owns nothing. A step without an answer says why, and it is out of range
+// only if the answer does not fit. Two decimals of different places can have one
+// value, as 1.5 and 1.50, and order calls them equal. The names of currencies are
+// not here.
+let env.std.cmp
+let env.std.num.u128.(
+  added,
+  divided,
+  joined,
+  low,
+  negative,
+  positive,
+  side,
+  sign,
+  signed,
+  size,
+  turned
+)
+let env.std.num.u64
+
+let {public} decimal := (
+  units  : i64,
+  places : u32,
+)
+
+let {public} cause := (
+  | by_zero
+  | out_of_range
+)
+
+// Which of the two neighbors with fewer places takes the place of a number between
+// them. The first three take the nearest and differ for one in the middle.
+let {public} rounding := (
+  | half_to_even
+  | half_from_zero
+  | half_to_zero
+  | from_zero
+  | to_zero
+  | up
+  | down
+)
+
+// The decimal of these units, as in decimal.of 2 1999 for 19.99.
+let {public} of : u32 -> i64 -> result decimal cause :=
+  | p n -> match p < 19 with
+    | true  -> ok (decimal (units := n, places := p))
+    | false -> err out_of_range
+
+// x + y with the places of the longer one, as in x |> plus y, and likewise x - y.
+let {public} plus : ref decimal -> ref decimal -> result decimal cause :=
+  | y x -> summed (side y.units) y x
+
+let {public} less : ref decimal -> ref decimal -> result decimal cause :=
+  | y x -> summed (turned (side y.units)) y x
+
+let summed : sign -> ref decimal -> ref decimal -> result decimal cause :=
+  | s y x -> (
+    let p := longer x.places y.places;
+    let m := lengthened (p - y.places) (size y.units);
+    let n := lengthened (p - x.places) (size x.units);
+    fitted p (added s m (side x.units) n)
+  )
+
+let longer : u32 -> u32 -> u32 :=
+  | p q -> match p < q with
+    | true  -> q
+    | false -> p
+
+// The size n with k more places. From 19 places on the answer is 2^126 instead, which
+// is above every i64 with less of them, as is the true one.
+let lengthened : u32 -> u64 -> u128 :=
+  | k n -> match n with
+    | 0             -> 0
+    | _ when k < 19 -> u128 n * u128 (ten_to k 1)
+    | _             -> 0x40000000000000000000000000000000
+
+// 10^k * n
+let ten_to : u32 -> u64 -> u64 :=
+  | k n -> match k with
+    | 0 -> n
+    | _ -> ten_to (k - 1) (n * 10)
+
+let fitted : u32 -> (sign, u128) -> result decimal cause :=
+  | p (s, m) -> match signed s m with
+    | some n when p < 19 -> ok (decimal (units := n, places := p))
+    | _                  -> err out_of_range
+
+// x * y with the places of both together.
+let {public} times : ref decimal -> ref decimal -> result decimal cause :=
+  | y x -> (
+    let s := joined (side x.units) (side y.units);
+    let m := u128 (size x.units) * u128 (size y.units);
+    fitted (together x.places y.places) (s, m)
+  )
+
+// The places of a product, and 99 as too many if one of the two has too many. A sum
+// could wrap around to a small number there.
+let together : u32 -> u32 -> u32 :=
+  | p q -> match (p < 19, q < 19) with
+    | (true, true) -> p + q
+    | _            -> 99
+
+// x with p places, as in x |> rounded half_to_even 2.
+let {public} rounded : rounding -> u32 -> ref decimal -> result decimal cause :=
+  | how p x -> x |> over how p (decimal (units := 1, places := 0))
+
+// x / y with p places.
+let {public} over :
+  rounding -> u32 -> ref decimal -> ref decimal -> result decimal cause :=
+  | how p y x -> match y.units with
+    | 0 -> err by_zero
+    | n -> (
+      let s     := joined (side x.units) (side n);
+      let sized := of_size how (joined (side x.units) (side n));
+      placed sized s p (together p y.places) x.places (size x.units) (size n)
+    )
+
+// The rounding of the size of a number with this sign, which has no up and down.
+let of_size : rounding -> sign -> rounding :=
+  | how s -> match (how, s) with
+    | (up, positive)      -> from_zero
+    | (up, negative)      -> to_zero
+    | (down, positive)    -> to_zero
+    | (down, negative)    -> from_zero
+    | (from_zero, _)      -> from_zero
+    | (to_zero, _)        -> to_zero
+    | (half_from_zero, _) -> half_from_zero
+    | (half_to_zero, _)   -> half_to_zero
+    | _                   -> half_to_even
+
+// m / n * 10^(a - b) rounded, with p places.
+let placed :
+  rounding -> sign -> u32 -> u32 -> u32 -> u64 -> u64 -> result decimal cause :=
+  | how s p a b m n -> match a < b with
+    | _ when 36 < a -> err out_of_range
+    | _ when 18 < b -> err out_of_range
+    | true          -> shortened how s p (ten_to (b - a) 1) m n
+    | false         -> extended how s p (a - b) m n
+
+// m / (n * t) for a power t of ten.
+let shortened : rounding -> sign -> u32 -> u64 -> u64 -> u64 -> result decimal cause :=
+  | how s p t m n -> match t with
+    | 0 -> err by_zero
+    | u -> parted how s p (div m u) (mod m u) u n
+
+// The same with q * t + r for m.
+let parted :
+  rounding -> sign -> u32 -> u64 -> u64 -> u64 -> u64 -> result decimal cause :=
+  | how s p q r t n -> match n with
+    | 0 -> err by_zero
+    | k -> finished how s p (u128 (div q k)) (between (mod q k) r t k)
+
+// Where m * t + r lies for a division by n * t.
+let between : u64 -> u64 -> u64 -> u64 -> position :=
+  | m r t n -> compared (u128 m * u128 t + u128 r) (u128 n * u128 t)
+
+// m * 10^k / n for a k up to 36, in two steps of up to 18 places.
+let extended : rounding -> sign -> u32 -> u32 -> u64 -> u64 -> result decimal cause :=
+  | how s p k m n -> match k < 19 with
+    | true  -> ended how s p 0 n (divided n (lengthened k m))
+    | false -> carried how s p (k - 18) n (divided n (lengthened 18 m))
+
+let carried :
+  rounding -> sign -> u32 -> u32 -> u64 -> (u128, u64) -> result decimal cause :=
+  | how s p k n (q, r) -> match q < 0x10000000000000000 with
+    | true  -> (
+      let first := lengthened k (low q);
+      ended how s p first n (divided n (lengthened k r))
+    )
+    | false -> err out_of_range
+
+// The first part and the quotient q, rounded by the rest r of a division by n.
+let ended :
+  rounding -> sign -> u32 -> u128 -> u64 -> (u128, u64) -> result decimal cause :=
+  | how s p first n (q, r) -> finished how s p (first + q) (compared (u128 r) (u128 n))
+
+// The decimal of the lower size q and of what follows it.
+let finished : rounding -> sign -> u32 -> u128 -> position -> result decimal cause :=
+  | how s p q half -> fitted p (s, q + raised how (low q) half)
+
+// Where a rest lies between two neighbors that are n apart.
+let position := (
+  | exact
+  | first_half
+  | middle
+  | second_half
+)
+
+let compared : u128 -> u128 -> position :=
+  | r n -> match r + r with
+    | 0            -> exact
+    | t when t < n -> first_half
+    | t when n < t -> second_half
+    | _            -> middle
+
+// What to add to the lower size q, 1 or 0.
+let raised : rounding -> u64 -> position -> u128 :=
+  | how q half -> match (half, how) with
+    | (exact, _)               -> 0
+    | (_, from_zero)           -> 1
+    | (_, to_zero)             -> 0
+    | (second_half, _)         -> 1
+    | (middle, half_to_even)   -> u128 (q & 1)
+    | (middle, half_from_zero) -> 1
+    | _                        -> 0
+
+// What the shares of an amount are: extra of them are larger by one unit, the others
+// smaller. Without an extra one both are the same.
+let {public} shares := (
+  extra   : u64,
+  larger  : decimal,
+  smaller : decimal,
+)
+
+// The amount in n shares that lose no unit, as 10.00 for three is 3.34, 3.33, 3.33.
+let {public} share : u64 -> ref decimal -> result shares cause :=
+  | n x -> match n with
+    | 0 -> err by_zero
+    | k -> (
+      let m := size x.units;
+      shared (mod m k) (div m k) x
+    )
+
+let shared : u64 -> u64 -> ref decimal -> result shares cause :=
+  | r q x -> (
+    let smaller := fitted x.places (side x.units, u128 q);
+    let larger  := fitted x.places (side x.units, u128 q + least_one r);
+    match (smaller, larger) with
+      | (ok a, ok b) -> ok (shares (extra := r, larger := b, smaller := a))
+      | _            -> err out_of_range
+  )
+
+// 1 for a rest that somebody gets, and 0 without one.
+let least_one : u64 -> u128 :=
+  | r -> match r with
+    | 0 -> 0
+    | _ -> 1
+
+// The order of the values, for env.std.cmp, so 1.5 and 1.50 are equal.
+let {public} order : ref decimal -> ref decimal -> cmp.ordering :=
+  | x y -> (
+    let p := longer x.places y.places;
+    let m := lengthened (p - x.places) (size x.units);
+    let n := lengthened (p - y.places) (size y.units);
+    signs (added (side x.units) m (turned (side y.units)) n)
+  )
+
+let signs : (sign, u128) -> cmp.ordering :=
+  | (s, m) -> match s with
+    | _ when m = 0 -> cmp.equal
+    | negative     -> cmp.less
+    | positive     -> cmp.greater
+
+// The decimal as text with all its places, as "-0.05".
+let {public} shown : ref decimal -> string :=
+  | x -> match side x.units with
+    | negative -> "-${digits x.places (size x.units)}"
+    | positive -> digits x.places (size x.units)
+
+let digits : u32 -> u64 -> string :=
+  | p m -> match p with
+    | 0             -> "${m}"
+    | _ when p < 19 -> pointed p m (ten_to p 1)
+    | _             -> "${m}e-${p}"
+
+let pointed : u32 -> u64 -> u64 -> string :=
+  | p m t -> match t with
+    | 0 -> "${m}"
+    | k -> "${div m k}.${zeros (p - u64.digits (mod m k))}${mod m k}"
+
+let zeros : u32 -> str :=
+  | 0  -> ""
+  | 1  -> "0"
+  | 2  -> "00"
+  | 3  -> "000"
+  | 4  -> "0000"
+  | 5  -> "00000"
+  | 6  -> "000000"
+  | 7  -> "0000000"
+  | 8  -> "00000000"
+  | 9  -> "000000000"
+  | 10 -> "0000000000"
+  | 11 -> "00000000000"
+  | 12 -> "000000000000"
+  | 13 -> "0000000000000"
+  | 14 -> "00000000000000"
+  | 15 -> "000000000000000"
+  | 16 -> "0000000000000000"
+  | _  -> "00000000000000000"
+
+let env.module := env.std.num.decimal
