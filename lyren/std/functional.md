@@ -490,16 +490,17 @@ What works on 2026-12-25:
   [induction](../compiler/dependent/sums.md): `map_fuses` holds for a `list`
   whose `map` is written with `elim`. The fragment has no recursive functions,
   and no induction over its own `nat`.
-- **Read, not checked.** The termination rules accept `map`, `gather` and
-  `value` as written. The next checker reads their
+- **Read, not checked.** The termination rules accept `map` and `gather` as
+  written. The next checker reads their
   [clauses by pattern](../elaborate/declarations.md) and stops at their types:
   `unsupported effects` at `map`, whose type names neither `alloc` nor `fail`,
-  and `unsupported type` at `monoid` and at `nat`.
+  and `unsupported type` at `monoid`.
 - **Run.** A program for the dependent checker may use a structure, because
   the structure [reduces away](../compiler/dependent/pairs.md). In the next
   dialect a `gather` with the two clauses above that takes the empty value and
   the operation as two inputs runs in the evaluator and as native code. So does
-  `value` over `u32`. A `map` with `/ alloc, fail` runs in the evaluator.
+  `value` over `u32`. `value` as written, over `nat`, runs in the evaluator, and
+  so does a `map` with `/ alloc, fail`.
 
 ## How laws pay off
 
