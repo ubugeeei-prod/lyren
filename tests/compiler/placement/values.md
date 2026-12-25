@@ -202,6 +202,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | cycle_unstated | A function without a written result type is called back. | unsupported recursion at `a` |
 | cycle_five | Five functions in a ring, one typed within another. | limit 10 at `e` |
 | call_chain | Eight functions, each above the one that it calls, which the generator types from the last one up. | `value 512` |
+| call_template | A function that calls one for any type, above a chain that is typed first. | `value 40` |
 | call_unreached | Functions that main never reaches: a cycle that names a function in use and chooses an instance of its own. | `log 7 0`, then `value 10` |
 | cycle_forward | A member whose whole body is a call, in a ring that 100,000 rounds run. | `value 5` |
 | cycle_wide | An `i64` and nested patterns in two functions that take a list apart in turn. | the events, a log of three numbers, then `value 9223372021854775803` |
