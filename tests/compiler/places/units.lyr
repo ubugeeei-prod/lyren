@@ -1,0 +1,461 @@
+// The tokens, the names and the declarations of the files that make one program.
+let env.deps.compiler.backends.native.host_process.(host_close, host_read)
+let env.deps.driver.native.host.(append_bytes, open_file)
+let env.package.compiler.native.checks.(checked, require)
+let env.package.compiler.native.texts.(slice)
+let env.package.compiler.places.desk.(cleared, heads_base, heads_most, most_names)
+let env.package.compiler.places.desk.(most_rows, most_text, most_tokens, name_row)
+let env.package.compiler.places.desk.(names_base, names_used, programs_seen, room)
+let env.package.compiler.places.desk.(row_size, rows_base, rows_used, text_used)
+let env.package.compiler.places.desk.(token_row, tokens_base, tokens_used)
+
+// The codes. A symbol of one byte has that byte, and a name its row behind 1024.
+let {super} assign     := 256
+
+let {super} arrow      := 257
+
+let {super} pipe       := 258
+
+let {super} dots       := 259
+
+let {super} number     := 260
+
+let {super} quoted     := 261
+
+let {super} first_name := 1024
+
+// The words that the suite asks for have the first rows, in this order.
+let known_words : [bytes] := [
+  "let", "match", "with", "when", "in", "size", "load_word", "store_word",
+  "load_half", "store_half", "get4", "put4", "get", "put",
+]
+
+let {super} word_let    := 1025
+
+let {super} word_match  := 1026
+
+let {super} word_with   := 1027
+
+let {super} word_in     := 1029
+
+let {super} word_size   := 1030
+
+let {super} accessors   := 1031
+
+let {super} pair_access := 1035
+
+let {super} after_known := 1039
+
+// Forget the last program, so that all of them can use one set of tables.
+let {super} emptied :=
+  | (m : bytes) : u32 -> (
+    let _ := cleared m heads_base rows_base;
+    let _ := cleared m text_used  programs_seen;
+    let _ := put4 (m, names_used, 1);
+    interned m known_words
+  )
+
+let interned :=
+  | (m : bytes) (words : [bytes]) : u32 -> match words with
+    | [] -> 0
+    | [word, ..rest] -> (
+      let start := get4 (m, text_used);
+      let _     := add_text m word 0;
+      let _     := name_code m start (start + size word);
+      interned m rest
+    )
+
+let add_text :=
+  | (m word : bytes) (i : u32) : u32 -> match size word - i with
+    | 0 -> 0
+    | _ -> (
+      let at := get4 (m, text_used);
+      let _  := room (at + 1) most_text;
+      let _  := put (m, at, get (word, i));
+      let _  := put4 (m, text_used, at + 1);
+      add_text m word (i + 1)
+    )
+
+// Read a file behind the others.
+let {super} add_file :=
+  | (m path : bytes) (file : u32) : u32 -> (
+    let start := get4 (m, text_used);
+    let fd    := checked (open_file path 0 0) path;
+    let end   := read_from m fd start;
+    let _     := checked (host_close fd) path;
+    add_range m start end file
+  )
+
+let read_from :=
+  | (m : bytes) (fd at : u32) : u32 -> (
+    let _ := room (at + 1) most_text;
+    let n := checked (host_read (fd, at, most_text - at - 1, m)) "source";
+    match n with
+      | 0 -> at
+      | _ -> read_from m fd (at + n)
+  )
+
+// Take a text as a file.
+let {super} add_source :=
+  | (m source : bytes) (file : u32) : u32 -> (
+    let start := get4 (m, text_used);
+    let _     := add_text m source 0;
+    add_range m start (get4 (m, text_used)) file
+  )
+
+// The scan reads at most one byte behind a token, which is a line feed here.
+let add_range :=
+  | (m : bytes) (start end file : u32) : u32 -> (
+    let _ := put (m, end, 10);
+    let _ := put4 (m, text_used, end + 1);
+    scan m start start end file 0
+  )
+
+// Go on at i. The innermost open bracket is the token before `open`.
+let scan :=
+  | (m : bytes) (start i end file open : u32) : u32 -> (
+    let byte := get (m, i);
+    let next := get (m, i + 1);
+    let pair := pair_code byte next;
+    match i < end with
+      | false -> 0
+      | true  -> match byte with
+        | _ when byte < 33  -> scan m start (i + 1) end file open
+        | 47 when next = 47 -> scan m start (line_end m i) end file open
+        | 34 -> (
+          let _ := add_token m quoted 0;
+          scan m start (quote_end m (i + 1)) end file open
+        )
+        | _ when is_digit byte  -> (
+          let stop := digits_end m i;
+          let _    := add_token m number (number_of m i stop 0);
+          scan m start stop end file open
+        )
+        | _ when is_letter byte -> (
+          let stop := name_end m i;
+          let _    := add_name m start i stop file;
+          scan m start stop end file open
+        )
+        | _ -> match pair with
+          | 0 -> (
+            let token := add_token m byte 0;
+            scan m start (i + 1) end file (paired m byte token open)
+          )
+          | _ -> (
+            let _ := add_token m pair 0;
+            scan m start (i + 2) end file open
+          )
+  )
+
+let line_end :=
+  | (m : bytes) (i : u32) : u32 -> match get (m, i) with
+    | 10 -> i
+    | _  -> line_end m (i + 1)
+
+// A string ends in its line.
+let quote_end :=
+  | (m : bytes) (i : u32) : u32 -> match get (m, i) with
+    | 34 -> i + 1
+    | 10 -> i
+    | 92 -> quote_end m (i + 2)
+    | _  -> quote_end m (i + 1)
+
+let digits_end :=
+  | (m : bytes) (i : u32) : u32 -> match is_digit (get (m, i)) with
+    | true  -> digits_end m (i + 1)
+    | false -> i
+
+let number_of :=
+  | (m : bytes) (i end n : u32) : u32 -> match i with
+    | _ when i = end -> n
+    | _              -> number_of m (i + 1) end (n * 10 + get (m, i) - 48)
+
+let is_digit :=
+  | (byte : u32) : bool -> byte - 48 < 10
+
+let is_letter :=
+  | (byte : u32) : bool -> match byte with
+    | 95 -> true
+    | _ when byte - 97 < 26 -> true
+    | _                     -> byte - 65 < 26
+
+// A dot goes on with a name only in front of a letter.
+let name_end :=
+  | (m : bytes) (i : u32) : u32 -> (
+    let byte := get (m, i);
+    match byte with
+      | 46 when is_letter (get (m, i + 1)) -> name_end m (i + 2)
+      | _ when is_letter byte              -> name_end m (i + 1)
+      | _ when is_digit byte               -> name_end m (i + 1)
+      | _                                  -> i
+  )
+
+let pair_code :=
+  | (byte next : u32) : u32 -> match byte with
+    | 58 when next = 61  -> assign
+    | 45 when next = 62  -> arrow
+    | 124 when next = 62 -> pipe
+    | 46 when next = 46  -> dots
+    | _                  -> 0
+
+let add_token :=
+  | (m : bytes) (code value : u32) : u32 -> (
+    let token := get4 (m, tokens_used);
+    let at    := tokens_base + token * token_row;
+    let _     := room token most_tokens;
+    let _     := put4 (m, at, code);
+    let _     := put4 (m, at + 4,  value);
+    let _     := put4 (m, at + 8,  0);
+    let _     := put4 (m, at + 12, 0);
+    let _     := put4 (m, at + 16, get4 (m, rows_used) - 1);
+    let _     := put4 (m, tokens_used, token + 1);
+    token
+  )
+
+// Join a bracket to its partner. Until then an open one has the one around it there.
+let paired :=
+  | (m : bytes) (byte token open : u32) : u32 -> (
+    match byte with
+      | _ when is_open byte -> (
+        let _ := put4 (m, tokens_base + token * token_row + 8, open);
+        token + 1
+      )
+      | _ when is_shut byte -> match open with
+        | 0 -> 0
+        | _ -> (
+          let at     := tokens_base + (open - 1) * token_row + 8;
+          let around := get4 (m, at);
+          let _      := put4 (m, at, token);
+          let _      := put4 (m, tokens_base + token * token_row + 8, open - 1);
+          around
+        )
+      | _                   -> open
+  )
+
+let {super} is_open :=
+  | (code : u32) : bool -> match code with
+    | 40  -> true
+    | 91  -> true
+    | 123 -> true
+    | _   -> false
+
+let {super} is_shut :=
+  | (code : u32) : bool -> match code with
+    | 41  -> true
+    | 93  -> true
+    | 125 -> true
+    | _   -> false
+
+// Add the last part of a path. A let at the start of a line starts a declaration, and
+// the name behind it, or behind its scope, is that of the declaration.
+let add_name :=
+  | (m : bytes) (start i stop file : u32) : u32 -> (
+    let code := name_code m (last_part m i stop) stop;
+    let _    := match code with
+      | _ when code = word_let -> match i with
+        | _ when i = start           -> add_row m file
+        | _ when get (m, i - 1) = 10 -> add_row m file
+        | _                          -> 0
+      | _                      -> 0;
+    let token := add_token m code 0;
+    let last  := names_base + (code - first_name) * name_row + 12;
+    let _     := put4 (m, tokens_base + token * token_row + 12, get4 (m, last));
+    let _     := put4 (m, last, token + 1);
+    named_row m code token
+  )
+
+let last_part :=
+  | (m : bytes) (start i : u32) : u32 -> match i with
+    | _ when i = start           -> i
+    | _ when get (m, i - 1) = 46 -> i
+    | _                          -> last_part m start (i - 1)
+
+let add_row :=
+  | (m : bytes) (file : u32) : u32 -> (
+    let row := get4 (m, rows_used);
+    let at  := rows_base + row * row_size;
+    let _   := room (row + 1) most_rows;
+    let _   := put4 (m, at, get4 (m, tokens_used));
+    let _   := put4 (m, at + 4,  0);
+    let _   := put4 (m, at + 8,  file);
+    let _   := put4 (m, at + 12, 0);
+    let _   := put4 (m, at + 16, 0);
+    let _   := put4 (m, at + 20, 0);
+    put4 (m, rows_used, row + 1)
+  )
+
+let named_row :=
+  | (m : bytes) (code token : u32) : u32 -> (
+    let row := row_count m - 1;
+    match row with
+      | 4294967295 -> 0
+      | _ when token = first_token m row        -> 0
+      | _ when 0 < name_token m row             -> 0
+      | _ when code_at m (token - 1) = word_let -> give_name m code token row
+      | _ when code_at m (token - 1) = 125      -> give_name m code token row
+      | _                                       -> 0
+  )
+
+let {super} row_count :=
+  | (m : bytes) : u32 -> get4 (m, rows_used)
+
+let give_name :=
+  | (m : bytes) (code token row : u32) : u32 -> (
+    let last := names_base + (code - first_name) * name_row + 16;
+    let _    := put4 (m, rows_base + row * row_size + 4, token);
+    let _    := put4 (m, rows_base + row * row_size + 20, get4 (m, last));
+    put4 (m, last, row + 1)
+  )
+
+// The code of the name at this place of the text.
+let name_code :=
+  | (m : bytes) (start end : u32) : u32 -> (
+    let bucket := heads_base + hashed m start end 0 % heads_most * 4;
+    find_name m start end bucket (get4 (m, bucket))
+  )
+
+let hashed :=
+  | (m : bytes) (i end n : u32) : u32 -> match i with
+    | _ when i = end -> n
+    | _              -> hashed m (i + 1) end (n * 31 + get (m, i))
+
+let find_name :=
+  | (m : bytes) (start end bucket name : u32) : u32 -> (
+    let at := names_base + name * name_row;
+    match name with
+      | 0 -> add_code m start end bucket
+      | _ when equal_parts m start end (get4 (m, at)) (get4 (m, at + 4)) ->
+        first_name + name
+      | _ -> find_name m start end bucket (get4 (m, at + 8))
+  )
+
+let equal_parts :=
+  | (m : bytes) (start end other length : u32) : bool -> match end - start with
+    | _ when end - start = length -> same_bytes m start other length
+    | _                           -> false
+
+let same_bytes :=
+  | (m : bytes) (i j n : u32) : bool -> match n with
+    | 0 -> true
+    | _ when get (m, i) = get (m, j) -> same_bytes m (i + 1) (j + 1) (n - 1)
+    | _                              -> false
+
+let add_code :=
+  | (m : bytes) (start end bucket : u32) : u32 -> (
+    let name := get4 (m, names_used);
+    let at   := names_base + name * name_row;
+    let _    := room name most_names;
+    let _    := put4 (m, at, start);
+    let _    := put4 (m, at + 4, end - start);
+    let _    := put4 (m, at + 8, get4 (m, bucket));
+    let _    := put4 (m, at + 12, 0);
+    let _    := put4 (m, at + 16, 0);
+    let _    := put4 (m, bucket, name);
+    let _    := put4 (m, names_used, name + 1);
+    first_name + name
+  )
+
+// The code of a word that need not stand in the program.
+let {super} code_of :=
+  | (m word : bytes) : u32 -> (
+    let start := get4 (m, text_used);
+    let _     := add_text m word 0;
+    name_code m start (start + size word)
+  )
+
+let {super} spelled :=
+  | (m : bytes) (code : u32) : bytes -> (
+    let at    := names_base + (code - first_name) * name_row;
+    let start := get4 (m, at);
+    slice m start (start + get4 (m, at + 4))
+  )
+
+let {super} code_at :=
+  | (m : bytes) (token : u32) : u32 -> token_word m token 0
+
+let token_word :=
+  | (m : bytes) (token field : u32) : u32 ->
+    get4 (m, tokens_base + token * token_row + field)
+
+let {super} value_at :=
+  | (m : bytes) (token : u32) : u32 -> token_word m token 4
+
+let {super} partner :=
+  | (m : bytes) (token : u32) : u32 -> token_word m token 8
+
+// The token before with the same name, or zero, since a name never stands first.
+let {super} before_it :=
+  | (m : bytes) (token : u32) : u32 -> token_word m token 12 |> less_one
+
+// The declaration that holds a token.
+let {super} row_of :=
+  | (m : bytes) (token : u32) : u32 -> token_word m token 16
+
+let less_one :=
+  | (n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ -> n - 1
+
+let {super} last_token :=
+  | (m : bytes) (code : u32) : u32 ->
+    get4 (m, names_base + (code - first_name) * name_row + 12) |> less_one
+
+// The last declaration of a name, counted from one, or zero.
+let {super} last_row :=
+  | (m : bytes) (code : u32) : u32 ->
+    get4 (m, names_base + (code - first_name) * name_row + 16)
+
+let {super} first_token :=
+  | (m : bytes) (row : u32) : u32 -> row_word m row 0
+
+let row_word :=
+  | (m : bytes) (row field : u32) : u32 ->
+    get4 (m, rows_base + row * row_size + field)
+
+let {super} name_token :=
+  | (m : bytes) (row : u32) : u32 -> row_word m row 4
+
+let {super} file_of :=
+  | (m : bytes) (row : u32) : u32 -> row_word m row 8
+
+let {super} known_as :=
+  | (m : bytes) (row : u32) : u32 -> row_word m row 12
+
+let {super} value_of :=
+  | (m : bytes) (row : u32) : u32 -> row_word m row 16
+
+let {super} row_before :=
+  | (m : bytes) (row : u32) : u32 -> row_word m row 20
+
+let {super} settle :=
+  | (m : bytes) (row known value : u32) : u32 -> (
+    let _ := put4 (m, rows_base + row * row_size + 12, known);
+    put4 (m, rows_base + row * row_size + 16, value)
+  )
+
+// Give a constant that is one number another one.
+let {super} set_number :=
+  | (m : bytes) (row value : u32) : u32 -> (
+    let token := name_token m row + 2;
+    let _     := require (code_at m token = number) "the constant is no number";
+    put4 (m, tokens_base + token * token_row + 4, value)
+  )
+
+// The first token behind a declaration.
+let {super} end_of :=
+  | (m : bytes) (row : u32) : u32 -> match row + 1 < row_count m with
+    | true  -> first_token m (row + 1)
+    | false -> token_count m
+
+let {super} token_count :=
+  | (m : bytes) : u32 -> get4 (m, tokens_used)
+
+let {super} concat :=
+  | (parts : [bytes]) : bytes -> match parts with
+    | []              -> ""
+    | [first, ..rest] -> append_bytes first (concat rest)
+
+let {super} apart :=
+  | (a b : u32) : bool -> match a = b with
+    | true  -> false
+    | false -> true

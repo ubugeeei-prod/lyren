@@ -1,0 +1,290 @@
+// Suite 72 looks for two names of the same byte. A filter keeps what it knows in one
+// block of memory, and constants say where. Two changes can take the same free word
+// without a conflict, and then one feature switches the other one off. The README here
+// says how the suite finds the places and what it cannot see.
+let env.memory := 15
+
+let env.deps.compiler.backends.native.host_process.(host_fork)
+let env.deps.compiler.backends.native.process.(argc, process_exit, select_output)
+let env.deps.driver.native.host.(append_bytes, arg, argv, exited, failed, no_args)
+let env.deps.driver.native.host.(read_file, signaled, spawn, wait_process)
+let env.package.compiler.native.checks.(checked, digits, expect_exit, path_arg)
+let env.package.compiler.native.checks.(fail, require, show)
+let env.package.compiler.native.texts.(slice)
+let env.package.compiler.places.cases.(directories, mutants, programs, shared_places)
+let env.package.compiler.places.desk.(add_total, mistakes, new_desk, programs_seen)
+let env.package.compiler.places.desk.(shared_seen)
+let env.package.compiler.places.flow.(searched)
+let env.package.compiler.places.overlaps.(compared, name_count, pair_count, pair_row_of)
+let env.package.compiler.places.overlaps.(pair_word, place_word)
+let env.package.compiler.places.programs.(add_list, ends_with, forget_paths, path_at)
+let env.package.compiler.places.programs.(same_text)
+let env.package.compiler.places.shapes.(settle_all)
+let env.package.compiler.places.units.(add_source, code_at, code_of, concat, emptied)
+let env.package.compiler.places.units.(file_of, last_row, name_token, set_number)
+let env.package.compiler.places.units.(spelled)
+
+let main :=
+  | (_ : u32) : u32 -> (
+    let _   := select_output 2;
+    let _   := require (argc 0 = 3) "usage: places LOWER0 DIR";
+    let dir := append_bytes (path_arg 2) "/";
+    let m   := new_desk 0;
+    let _   := check_programs m programs;
+    let _   := check_directories m dir directories;
+    let _   := check_lists m dir (lists_of dir) 0;
+    let _   := check_mutants m dir mutants;
+    let _   := show (concat [digits (get4 (m, programs_seen)), " programs, "]);
+    let _   := show (concat [digits (get4 (m, mistakes)), " wrong\n"]);
+    let all := get4 (m, shared_seen) = count_of shared_places 0;
+    let _   := require all "a pair of cases.lyr names a program that is not there";
+    require (get4 (m, mistakes) = 0) "two constants name the same byte of a state"
+  )
+
+let count_of :=
+  | (rows : [(bytes, bytes, bytes)]) (n : u32) : u32 -> match rows with
+    | []          -> n
+    | [_, ..rest] -> count_of rest (n + 1)
+
+// The small programs come first. If one of them is wrong, so can be all the rest.
+let check_programs :=
+  | (m : bytes) (rows : [(bytes, [bytes], bytes, bytes)]) : u32 -> match rows with
+    | [] -> 0
+    | [(name, source, one, other), ..rest] -> (
+      let _    := emptied m;
+      let _    := add_source m (concat source) 0;
+      let _    := looked m;
+      let n    := pair_count m;
+      let good := match size one with
+        | 0            -> n = 0
+        | _ when n = 1 -> has_pair m one other 0
+        | _            -> false;
+      let _ := match good with
+        | true  -> 0
+        | false -> mistake m ["cannot be told in the small program: ", name];
+      check_programs m rest
+    )
+
+let mistake :=
+  | (m : bytes) (parts : [bytes]) : u32 -> (
+    let _ := show (concat ["OVERLAP ", concat parts, "\n"]);
+    add_total m mistakes 1
+  )
+
+let looked :=
+  | (m : bytes) : u32 -> (
+    let _ := settle_all m 0;
+    let _ := searched m;
+    compared m
+  )
+
+let has_pair :=
+  | (m one other : bytes) (pair : u32) : bool -> match pair_count m - pair with
+    | 0 -> false
+    | _ when is_pair m one other pair -> true
+    | _                               -> has_pair m one other (pair + 1)
+
+// Whether the pair has these two names, in either order.
+let is_pair :=
+  | (m one other : bytes) (pair : u32) : bool -> match true with
+    | _ when is_name m pair 0 one   -> is_name m pair 1 other
+    | _ when is_name m pair 0 other -> is_name m pair 1 one
+    | _                             -> false
+
+let is_name :=
+  | (m : bytes) (pair i : u32) (name : bytes) : bool ->
+    same_text (name_in m pair i) name
+
+let name_in :=
+  | (m : bytes) (pair i : u32) : bytes -> (
+    code_at m (name_token m (pair_row_of m pair i)) |> spelled m
+  )
+
+let check_directories :=
+  | (m dir : bytes) (rows : [(bytes, [bytes], bytes)]) : u32 -> match rows with
+    | [] -> 0
+    | [(name, roots, omitted), ..rest] -> (
+      let _ := list_sources (list_of dir name) dir roots omitted;
+      let _ := judge_apart m dir name;
+      check_directories m dir rest
+    )
+
+// Every source right below the directories but for the one that is left out.
+let list_sources :=
+  | (list dir : bytes) (roots : [bytes]) (omitted : bytes) : u32 -> (
+    let depth := ["-maxdepth", "1", "-name", "*.lyr", "!", "-name", omitted];
+    found_files dir (words_of roots (words_of depth no_args)) list
+  )
+
+// The list with the files of a program. The suite writes one for a program without.
+let list_of :=
+  | (dir name : bytes) : bytes -> match ends_with name ".files" with
+    | true  -> name
+    | false -> append_bytes dir name
+
+let found_files :=
+  | (dir : bytes) (words : argv) (list : bytes) : u32 -> (
+    let error := append_bytes dir "stderr";
+    let pid   := spawn (arg ("/usr/bin/find", words)) "/dev/null" list error false;
+    expect_exit pid 0 "find"
+  )
+
+let words_of :=
+  | (words : [bytes]) (rest : argv) : argv -> match words with
+    | []              -> rest
+    | [first, ..more] -> arg (first, words_of more rest)
+
+// Every list of files in the tree, so a new one needs no entry here.
+let lists_of :=
+  | (dir : bytes) : bytes -> (
+    let list  := append_bytes dir "lists";
+    let roots := ["coda", "lyren", "tono", "-type", "f", "-name", "*.files"];
+    let _     := found_files dir (words_of roots no_args) list;
+    let text  := alloc 65536;
+    slice text 0 (checked (read_file list text) list)
+  )
+
+let check_lists :=
+  | (m dir lists : bytes) (i : u32) : u32 -> match size lists with
+    | _ when i = size lists -> 0
+    | _ -> (
+      let end  := line_end lists i;
+      let list := slice lists i end;
+      let _    := judge_apart m dir list;
+      check_lists m dir lists (end + 1)
+    )
+
+let line_end :=
+  | (text : bytes) (i : u32) : u32 -> match get (text, i) with
+    | 10 -> i
+    | _  -> line_end text (i + 1)
+
+let judge_apart :=
+  | (m dir name : bytes) : u32 -> (
+    let _   := add_total m programs_seen 1;
+    let _   := add_total m shared_seen (rows_of name shared_places 0);
+    let pid := checked (host_fork 0) "fork";
+    match pid with
+      | 0 -> (
+        let _     := put4 (m, mistakes, 0);
+        let _     := read_program m (list_of dir name);
+        let _     := looked m;
+        let count := digits (name_count m 0 0);
+        let _     := show (concat [name, ": ", count, " places\n"]);
+        let _     := judge_pairs  m name 0;
+        let _     := judge_shared m name shared_places;
+        leave m
+      )
+      | _ -> ended m pid
+  )
+
+let read_program :=
+  | (m list : bytes) : u32 -> (
+    let _ := emptied m;
+    let _ := forget_paths m;
+    add_list m list
+  )
+
+let leave :=
+  | (m : bytes) : u32 -> match get4 (m, mistakes) with
+    | 0 -> process_exit 0
+    | _ -> process_exit 1
+
+// Each program gets a process of its own, since all of them take more steps than one
+// has. The child shows its mistakes, and its status says whether there was one.
+let ended :=
+  | (m : bytes) (pid : u32) : u32 -> match wait_process pid with
+    | failed _   -> fail "the check of a program is lost"
+    | signaled _ -> fail "a signal ended the check of a program"
+    | exited n   -> match n with
+      | 0 -> 0
+      | _ -> add_total m mistakes 1
+
+let rows_of :=
+  | (name : bytes) (rows : [(bytes, bytes, bytes)]) (n : u32) : u32 -> match rows with
+    | [] -> n
+    | [(program, _, _), ..rest] -> match same_text program name with
+      | true  -> rows_of name rest (n + 1)
+      | false -> rows_of name rest n
+
+let judge_pairs :=
+  | (m name : bytes) (pair : u32) : u32 ->
+    match pair_count m - pair with
+      | 0 -> 0
+      | _ -> (
+        let _ := match is_shared m name pair shared_places with
+          | true  -> 0
+          | false -> mistake m (told m name pair);
+        judge_pairs m name (pair + 1)
+      )
+
+let is_shared :=
+  | (m name : bytes) (pair : u32) (rows : [(bytes, bytes, bytes)]) : bool ->
+    match rows with
+      | [] -> false
+      | [(program, one, other), ..rest] -> match same_text program name with
+        | false -> is_shared m name pair rest
+        | true  -> match is_pair m one other pair with
+          | true  -> true
+          | false -> is_shared m name pair rest
+
+// first (FILE) and second (FILE) name byte N of b in LIST.
+let told :=
+  | (m name : bytes) (pair : u32) : [bytes] -> (
+    let place := pair_word m pair 1;
+    let state := spelled m (place_word m place 3);
+    let names := concat [named m pair 0, " and ", named m pair 1];
+    let byte  := digits (place_word m place 1);
+    [names, " name byte ", byte, " of ", state, " in ", name]
+  )
+
+let named :=
+  | (m : bytes) (pair i : u32) : bytes -> (
+    let file := file_of m (pair_row_of m pair i);
+    concat [name_in m pair i, " (", path_at m file, ")"]
+  )
+
+// Each pair of this program that cases.lyr allows must be there.
+let judge_shared :=
+  | (m name : bytes) (rows : [(bytes, bytes, bytes)]) : u32 -> match rows with
+    | [] -> 0
+    | [(program, one, other), ..rest] -> (
+      let _ := match same_text program name with
+        | false -> 0
+        | true  -> match has_pair m one other 0 with
+          | true  -> 0
+          | false -> mistake m ["is no longer there: ", one, " and ", other];
+      judge_shared m name rest
+    )
+
+let check_mutants :=
+  | (m dir : bytes) (rows : [(bytes, bytes, u32, bytes)]) : u32 -> match rows with
+    | [] -> 0
+    | [(list, name, value, other), ..rest] -> (
+      let pid := checked (host_fork 0) "fork";
+      let _   := match pid with
+        | 0 -> check_mutant m dir list name value other
+        | _ -> ended m pid;
+      check_mutants m dir rest
+    )
+
+let check_mutant :=
+  | (m dir list name : bytes) (value : u32) (other : bytes) : u32 -> (
+    let _   := put4 (m, mistakes, 0);
+    let _   := read_program m (list_of dir list);
+    let row := last_row m (code_of m name);
+    let _   := require (0 < row) name;
+    let _   := set_number m (row - 1) value;
+    let _   := looked m;
+    let _   := match has_pair m name other 0 with
+      | true  -> show_pair m list name other 0
+      | false -> mistake m ["cannot be told in ", list, ": ", name, " and ", other];
+    leave m
+  )
+
+// The log shows what a change of this kind looks like.
+let show_pair :=
+  | (m list name other : bytes) (pair : u32) : u32 ->
+    match is_pair m name other pair with
+      | true  -> show (concat ["mutant: ", concat (told m list pair), "\n"])
+      | false -> show_pair m list name other (pair + 1)
