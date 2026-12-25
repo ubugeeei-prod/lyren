@@ -120,6 +120,7 @@ let coda_next_check :=
     let _     := ensure (same (command dir (append driver run)) want) "Wrong output.\n";
     let _     := failing_main dir driver;
     let _     := many_cells dir driver;
+    let _     := two_tasks dir driver;
     let bin   := file (join dir (literal "coda_pure"));
     match takes_coda (buffer bin) with
       | false -> way_is through_b0 way
@@ -127,12 +128,14 @@ let coda_next_check :=
         let _    := way_is through_coda way;
         let unit := literal "let main :=\n  | () -> 8\n";
         let _    := save (join dir (literal "eight.lyr")) unit;
-        let _    :=
-          broken_filter dir driver "next_coda" "eight.lyr" "next_coda: no verdict";
+        let said := "The direct compiler failed in next_coda: no verdict";
+        let _    := broken_filter dir driver "next_coda" "eight.lyr" 1 said;
         match is (slice bin 0 4) "\x7fELF" with
           | false -> 0
           | true  -> (
-            let _ := broken_filter dir driver "lift" "fails.lyr" "lift: no verdict";
+            let _ := passed_over dir driver "lift"      "in lift: no verdict";
+            let _ := passed_over dir driver "optimize"  "in optimize: no verdict";
+            let _ := passed_over dir driver "x64_linux" "in x64_linux: no verdict";
             ensure (length bin < 8192) "Expected a compact Coda ELF.\n"
           )
       )
@@ -206,6 +209,25 @@ let many_cells :=
     ensure (is shown "value 15150000\n") "Wrong value after many cells.\n"
   )
 
+// Two tasks on workers ask for more of the system than any other program, so the table in
+// front of its image is the longest one. The lifter has to refuse it in words.
+let two_tasks :=
+  | (dir driver : u32) : u32 -> (
+    let head  := literal "let sum : u32 -> u32 -> u32 / diverge :=\n";
+    let zero  := literal "  | n acc -> match n with\n    | 0 -> acc\n";
+    let next  := literal "    | _ -> sum (n - 1) (acc + n)\n\nlet main :=\n";
+    let scope := literal "  | () -> with (scope 4) (\n";
+    let one   := literal "    let a := fork (future (sum 1000 0));\n";
+    let two   := literal "    let b := fork (future (sum 2000 0));\n";
+    let last  := literal "    (a.await, b.await)\n  )\n";
+    let unit  := cat (cat head zero next) scope (cat one two last);
+    let _     := save (join dir (literal "tasks.lyr")) unit;
+    let args  := "tasks.lyr\t--out\ttasks";
+    let _ := program_report dir driver args "   Built  " "tasks" |> way_is through_b0;
+    let shown := command dir (join dir (literal "tasks"));
+    ensure (is shown "value (500500, 2001000)\n") "Wrong values of two tasks.\n"
+  )
+
 let way_is :=
   | (want way : program_way) : u32 ->
     ensure (way_number want = way_number way) "A native program took the wrong way.\n"
@@ -222,10 +244,21 @@ let takes_coda :=
     | false -> starts b 0 "\xcf\xfa\xed\xfe" 0
     | true  -> get (b, 18) = 62
 
+// If the lifter, a pass or the lowerer has an error, link makes the program, and the
+// build says so in a line. The report of each other build is compared as a whole, so
+// that line is a failure there.
+let passed_over :=
+  | (dir driver : u32) (filter want : bytes) : u32 -> (
+    let _      := broken_filter dir driver filter "fails.lyr" 0 want;
+    let status := capture_in (join dir (literal ".work/next/fails")) 0 dir;
+    let _      := ensure (status = 1) "Wrong status without Coda.\n";
+    ensure (is (stream 1) "first\n") "Wrong output without Coda.\n"
+  )
+
 // A filter of Coda that ends without a refusal has an error. The generator and the
 // linker must not hide it. Another identity keeps the programs of the right filter out.
 let broken_filter :=
-  | (dir driver : u32) (filter leaf want : bytes) : u32 -> (
+  | (dir driver : u32) (filter leaf : bytes) (status : u32) (want : bytes) : u32 -> (
     let tool  := literal filter;
     let place := literal "tools=$(dirname \"$(readlink -f \"$0\")\") && ";
     let clean := literal "rm -rf mute && cp -R \"$tools\" mute && ";
@@ -235,6 +268,6 @@ let broken_filter :=
     let shell := cat (literal "/bin/sh\t-c\t") place (cat clean mute known);
     let _     := command dir (append shell driver);
     let build := join dir (literal "mute/lyr\tbuild\t--dialect\tfull\t");
-    let said  := check_result dir (append build (literal leaf)) 1;
+    let said  := check_result dir (append build (literal leaf)) status;
     ensure (contains (buffer said) 0 want) "A build hides a broken filter.\n"
   )

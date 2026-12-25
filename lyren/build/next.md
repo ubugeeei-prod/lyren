@@ -212,7 +212,10 @@ each unit with `comptime`. On Linux [the passes of Coda](../generate/program.md#
 make most of these programs faster as well. What each of the two ways reads is ready by
 then, since
 [its tools](../cli/next.lyr) run beside the checks. A filter that ends in any other way
-has an error, and the build stops with `The direct compiler failed in next_coda`.
+has an error. If that is `next_coda`, the build stops with
+`The direct compiler failed in next_coda`. Behind it the program still has another way,
+so the build takes that and says `Coda failed in optimize: G6@sum.0.2, so this program is
+built without it.` Such a line is a fault of Lyren and worth an issue.
 The program prints what `lyr exec` prints and needs nothing of Lyren
 to run:
 
