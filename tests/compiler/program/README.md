@@ -19,6 +19,7 @@ An output of 4,096 bytes or more shows its length.
 | [alternatives](alternatives.lyr) | 200,000 rounds that match, swap, move and leave [sums without a name](../../../lyren/elaborate/results.md#sums-without-a-name) with a list or a box. |
 | [captured](captured.lyr) | 200,000 attempts around [storage and an index](../../../lyren/elaborate/results.md#several-failures), of which five of eight fail behind a list. |
 | [deep](deep.lyr) | The drop of a list with far more cells than B0 has frames. |
+| [elements](elements.lyr) | [Array literals](../../../lyren/generate/arrays.md) and a table where no element tells the type of all, so the checker does. |
 | [output](output.lyr) | An output that is longer than the buffer. |
 | [lines](lines.lyr) | 10,000 rounds of a loop that logs before it calls itself. |
 | [arena](arena.lyr) | A request that an arena refuses, with the entry before it. |

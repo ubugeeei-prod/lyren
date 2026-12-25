@@ -264,7 +264,9 @@ declaration around the use and how often it is taken. One row for each such inpu
 first, and a row with a zero and the number to add ends each index. After the zero come
 the types that uses gave the type parameters which an
 [entry names](handlers.md#entries-with-parameters), and a zero: where the name of the
-use starts, the name node of the parameter and the type. `write_type` in
+use starts, the name node of the parameter and the type. An array literal whose elements
+are options, results, sums, tuples or of a type with arguments has such a row for their
+type, under its own node. `write_type` in
 [answers.lyr](answers.lyr) lists the three words of each part of a type. Last come
 the attempts around [several failures](results.md#several-failures), each by where it
 starts and the type of its error, and a zero. Any other unit makes `E` write nothing

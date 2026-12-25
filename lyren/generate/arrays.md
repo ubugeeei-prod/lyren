@@ -44,8 +44,11 @@ let main :=
   on the unwind stack until the last one ran, and only then `block_new` makes
   the array and `block_put` fills it, so a failure never finds half an array.
   Where the type of the array is known, its elements have that type, and another
-  number of them is a type error. Without one, the first element that leaves
-  nothing open tells the type of all. A numeral, `none` and `some 1` leave a part open.
+  number of them is a type error. Without one, the checker tells the type of elements
+  that have parts, as in `[err true, ok (u64 1)]`, where each element leaves a part
+  open. [told.lyr](told.lyr) reads it. Where a part is a function, a loan, an array or a
+  type of the storage, as a box, the first element that leaves nothing open tells the type
+  of all, as it does for elements without parts.
 - **Ownership.** An array is owned as a leaf is. It moves, and its last owner
   drops it with `block_drop`. It is no slot of a provider: making one requests
   nothing, prints nothing and counts under neither `no_heap` nor `no_alloc`. An
@@ -246,9 +249,9 @@ time](../interpret/stages.md). [tables.lyr](tables.lyr) finds these.
   and zeros up to those of the longest case, as such a value has them anywhere. A sum
   that owns a slot, as a recursive one, is no element of a table.
   [choices.lyr](choices.lyr) writes them.
-- **Types.** Options, results, tuples and sums with type parameters need the type of the
-  table, as in `let found : array (option u32) 2 := [none, some 7]`. Without it such an
-  array is made where its name stands.
+- **Types.** The checker tells the type of a table without a written one, as in
+  `let found := [(none, 1), (some (u64 7), 2)]`. Elements that hold functions in such
+  parts need the type of the table, or the array is made where its name stands.
 - **Loans.** The table lends its elements to an index, a range, `slice.len` and a
   `ref (array t n)`. A slice of it may go anywhere, since the table never ends.
 - **Place.** S0 has no data beside its instructions, so a table lies in the space for
