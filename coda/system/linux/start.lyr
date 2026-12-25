@@ -1,0 +1,156 @@
+// How a program for Linux starts and how it ends. This holds for every processor. What
+// differs between them is in the module linux of each, and the parts of the memory are
+// in its layout.
+//
+// The run ends with a status. That is 0 after a return, 1 after a trap or if
+// the input or the output fails, 1 with a line if no units are left, and 2
+// with a line if the stack is full.
+let env.package.graph.places
+
+let env.package.graph.cells
+
+let env.package.arch.bank
+
+let env.package.machine.tables
+
+let env.package.machine.budget
+
+let env.package.machine.texts
+
+let env.package.arch.encoder
+
+let env.package.arch.branches
+
+let env.package.machine.jumps
+
+let env.package.system.addresses
+
+let env.package.arch.layout
+
+let env.package.arch.linux
+
+let env.package.system.calls
+
+let env.package.arch.streams
+
+let full_line := ": Out of stack\n"
+
+let input :=
+  | (b : bytes) (k n to : u32) : u32 -> encoder.literal b (linux.input_of k) n 0 to
+
+// The ways out that all functions share, and the routines for the streams.
+let {public} exits :=
+  | (b : bytes) (to : u32) : u32 -> (
+    let _      := cells.store4 b tables.leave to;
+    let broken := calls.choose b calls.exit to |> calls.enter b calls.exit;
+    let _      := cells.store4 b tables.broken broken;
+    let trap   := status b 1 broken |> streams.routines b;
+    let _      := cells.store4 b tables.trap trap;
+    jumps.to_known b branches.call tables.flush trap
+      |> jumps.to_known b branches.jump tables.broken
+      |> complaints b
+  )
+
+let status :=
+  | (b : bytes) (n to : u32) : u32 ->
+    input b 0 n to |> jumps.to_known b branches.jump tables.leave
+
+// Write the name of the program and a line behind the output. The registers for that
+// are free, since the program is over. They have the status, the line and its length.
+// The name is the last part of the text with which the program was called. Without one
+// there is no line.
+let complaints :=
+  | (b : bytes) (say : u32) : u32 -> (
+    let named := jumps.to_known b branches.call tables.flush say
+      |> input b 0 0
+      |> linux.load b (linux.input_of 1) layout.own_name
+      |> linux.wait_if_zero b (linux.input_of 1);
+    let over := linux.last_part b named
+      |> linux.two_parts b (linux.kept_of 1) (linux.kept_of 2)
+      |> input b 0 2
+      |> input b 2 2
+      |> calls.choose b calls.write_parts
+      |> calls.enter  b calls.write_parts;
+    let _    := branches.aim b (named - 4) over;
+    let fuel := linux.move b (linux.input_of 0) (linux.kept_of 0) over
+      |> jumps.to_known b branches.jump tables.leave;
+    let (line, count) := budget.pages_of b |> budget.fuel_line "";
+    let stack     := texts.line b line count fuel;
+    let exhausted := texts.line b full_line (size full_line) stack;
+    let _         := cells.store4 b tables.exhausted exhausted;
+    let crowded   := complain b fuel count 1 say exhausted;
+    let _         := cells.store4 b tables.crowded crowded;
+    complain b stack (size full_line) 2 say crowded
+  )
+
+let complain :=
+  | (b : bytes) (line length answer say to : u32) : u32 ->
+    encoder.literal b (linux.kept_of 1) (addresses.address_of line) 0 to
+      |> encoder.literal b (linux.kept_of 2) length 0
+      |> encoder.literal b (linux.kept_of 0) answer 0
+      |> branches.back b branches.jump say
+
+// Where the system starts the program, behind all functions. It runs function f.
+// Return this place and the one after the code.
+let {public} main :=
+  | (b : bytes) (f to : u32) : (u32, u32) -> (
+    let entry := match linux.guarded with
+      | linux.by_fault -> linux.fault b to
+      | linux.by_test  -> to;
+    let (low, high) := budget.pages_of b |> budget.units_of;
+    let stop := linux.begin b entry
+      |> second_stack b
+      |> careful b
+      |> faults b
+      |> encoder.literal b bank.budget low high
+      |> encoder.literal b bank.room (cells.load4 b places.room) 0
+      |> jumps.to_function b branches.call f
+      |> jumps.to_known b branches.call tables.flush
+      |> status b 0;
+    (entry, stop)
+  )
+
+let request :=
+  | (n : u32) : u32 -> layout.request + n
+
+// A handler for faults needs a stack of its own, since the first one can be full. The
+// system gets a place, no flags and a size.
+let second_stack :=
+  | (b : bytes) (to : u32) : u32 -> match linux.guarded with
+    | linux.by_test  -> to
+    | linux.by_fault ->
+      linux.store_number b layout.last_stack (request 0) to
+        |> linux.store_number b 65536 (request 16)
+        |> input b 0 layout.request
+        |> input b 1 0
+        |> calls.choose b calls.second_stack
+        |> calls.enter  b calls.second_stack
+
+// The system would stop a program that writes to a closed pipe. Without the
+// signal the write fails, and the program ends as after any other failure.
+let careful :=
+  | (b : bytes) (to : u32) : u32 ->
+    linux.store_number b 1 (request 0) to
+      |> linux.store_number b 0 (request 16)
+      |> on_signal b 13
+
+// The flags say that the handler gets the address, that it runs on the second stack
+// and that a place to return to follows, which it never uses.
+let faults :=
+  | (b : bytes) (to : u32) : u32 -> match linux.guarded with
+    | linux.by_test  -> to
+    | linux.by_fault -> (
+      let handler := cells.load4 b tables.fault |> addresses.address_of;
+      linux.store_number b handler (request 0) to
+        |> linux.store_number b 201326596 (request 8)
+        |> on_signal b 11
+    )
+
+let on_signal :=
+  | (b : bytes) (signal to : u32) : u32 ->
+    input b 0 signal to
+      |> input b 1 layout.request
+      |> input b 2 0
+      |> input b 3 8
+      |> calls.choose b calls.on_signal
+      |> calls.enter  b calls.on_signal

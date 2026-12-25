@@ -1,8 +1,8 @@
-# aarch64 and macOS
+# aarch64
 
-This directory writes the code for macOS on aarch64, as an
-[object file](#object-file) with functions that C can call or as a whole
-[program](#programs). The [shared part](../../machine/README.md) chooses where the
+This directory writes the code for aarch64. With the files for
+[macOS](../../system/README.md#macos) that is an [object file](#object-file) with functions
+that C can call, or a whole [program](#programs). The [shared part](../../machine/README.md) chooses where the
 values live and checks the choice. The boot of a Mac makes the
 [filters of the workspace](../../../lyren/build/native_darwin.md#filters-through-coda)
 with it.
@@ -65,7 +65,7 @@ moving x29 to the stack pointer.
 
 ## Object file
 
-[object.lyr](object.lyr) puts the header of a Mach-O file in front of the code
+[object.lyr](../../system/macos/object.lyr) puts the header of a Mach-O file in front of the code
 and a symbol for each export behind it. A linker for macOS 13 or later takes
 it, and a C program can call the exports.
 
@@ -108,7 +108,7 @@ for it. The file is written last, so a refused module leaves no part of one.
 
 ## Programs
 
-[program_main.lyr](program_main.lyr) makes a program of a module that has one
+[program_main.lyr](../../machine/program_main.lyr) makes a program of a module that has one
 export, `main` without inputs and results. Its target is `//coda:program`. Build
 it like the tool above, then turn an [example](../../examples/reverse.json) into a
 program that writes its input backwards.
@@ -123,22 +123,11 @@ The answers of the tool are those of `//coda:lower`, with two differences.
 `unsupported exports` means that `main` is not the only export or has an input
 or a result. The work for a module can be up to 1,150,000.
 
-### How a program ends
-
-| Status | Line on stderr | Meaning |
-| --- | --- | --- |
-| 0 | | `main` returned |
-| 1 | | A trap, or the system refused memory, input or output |
-| 1 | `NAME: Out of fuel after 5 billion steps` | The [budget](../../graph/README.md#actions) has too few units left. A step is a unit, and the number is the budget |
-| 2 | `NAME: Out of stack` | The stack is full. The interpreter calls this `inconclusive room` |
-
-The output so far is written in each case, before the line. A program has
-312,500,000 units for each page of its memory, and at least those of 16 pages.
-These are the units that a program of C0 has with as much memory.
+A program ends with a [status and a line](../../system/README.md#how-a-program-ends).
 
 ### Memory and streams
 
-[start.lyr](start.lyr) asks the system for one region of zeros. It has 8 MiB for
+[start.lyr](../../system/macos/start.lyr) asks the system for one region of zeros. It has 8 MiB for
 the stack, then 64 KiB with the buffers, then the pages of the module. x28 holds
 the place where these pages begin.
 
@@ -152,8 +141,7 @@ flags.
 one that gives a byte to the output. Each has a buffer of 16 KiB. The routines
 change no other register than x15 to x17, so a value can stay in x0 to x14. The
 output goes out before the program waits for more input, and at the end. An
-input that has ended is not asked again. A closed pipe is a failure of the
-output and no signal.
+input that has ended is not asked again.
 
 ### Units and room
 
@@ -256,9 +244,9 @@ the first and the third did so as well.
 
 ## Files
 
-[program.files](program.files), [lower.files](lower.files) and
-[spots.files](spots.files) list the units of the three programs for tools that join
-the files. [all.files](all.files) has the part that two of them share. The programs
+[lower.files](lower.files) and [spots.files](spots.files) list the units of two programs
+for tools that join the files. The third one is
+[aarch64_macos.files](../../targets/aarch64_macos.files). The programs
 that end in `_main` ask for 4 MiB, and the one for whole programs for 15, since the
 instructions of a native tool
 [grow with its memory](../../../lyren/.x/spec/s0/README.md).
@@ -277,11 +265,7 @@ instructions of a native tool
 | [actions.lyr](actions.lyr) | Memory, streams, checks and charges of a program |
 | [lower.lyr](lower.lyr) | The functions: their blocks, calls and edges |
 | [streams.lyr](streams.lyr) | The buffers for input and output |
-| [start.lyr](start.lyr) | How a program starts and ends |
-| [whole.lyr](whole.lyr) | All code of a program |
-| [library.lyr](library.lyr) | The functions of macOS that a program calls |
-| [object.lyr](object.lyr) | The file for the system |
-| [program_main.lyr](program_main.lyr) | The program that lowers a module to a program |
+| [macos.lyr](macos.lyr) | What an object file for macOS says about the processor |
 | [entry.lyr](entry.lyr) | The entries of exported functions and the ways out |
 | [exports.lyr](exports.lyr) | All code of a module for C |
 | [lower_main.lyr](lower_main.lyr) | The program that lowers a module to functions for C |

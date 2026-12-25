@@ -1,7 +1,7 @@
-# Programs for Linux on x86-64
+# x86-64
 
-This directory lowers a [module](../../graph/README.md) with a `main` to a static
-program for Linux. The choice of registers and the witness are those of
+This directory lowers a [module](../../graph/README.md) with a `main`. With the files for
+[Linux](../../system/README.md#linux) that is a static program. The choice of registers and the witness are those of
 [the machine path](../../machine/README.md).
 [Each boot](#the-tools-of-a-boot) makes the filters of `lyren` this way.
 
@@ -18,10 +18,8 @@ chmod +x tool
 A large tool needs [more than one request](../../graph/README.md#size-of-a-request) to
 `optimize`.
 
-A program reads its input, writes its output and ends as the interpreter says. It
-exits with 0 after a return, with 1 after a trap, with 1 and a line if the
-[units](../../.x/spec/semantics.md#charges) are used up, and with 2 and a line if the
-stack is full. The lifter refuses an image that uses calls of the system, so only
+A program reads its input, writes its output and
+[ends](../../system/README.md#how-a-program-ends) as the interpreter says. The lifter refuses an image that uses calls of the system, so only
 filters can go this way.
 
 ## The tools of a boot
@@ -100,7 +98,7 @@ result of `extend_u` takes the word itself, see [zeros.lyr](zeros.lyr).
 The parts of a program have [fixed addresses](layout.lyr). Nothing is below the
 stack, and nothing for 4 GiB behind the start of the memory unless the module asks
 for it. So the code compares no address and no stack pointer. An access outside of
-the memory faults, and [start.lyr](start.lyr) has a handler on a second stack that
+the memory faults, and [linux.lyr](linux.lyr) has a handler on a second stack that
 ends the program as a trap. A fault below the stack means that it is full. An
 access at a literal address is decided when the program is lowered.
 
@@ -148,8 +146,8 @@ end.
 
 ## Files
 
-[program.files](program.files) lists the variants for tools that join the files of
-the unit.
+[x64_linux.files](../../targets/x64_linux.files) lists the variants for tools that join
+the files of the unit.
 
 | File | Contents |
 | --- | --- |
@@ -157,7 +155,7 @@ the unit.
 | [forms.lyr](forms.lyr) | Operations that a power of two turns into another one |
 | [encoder.lyr](encoder.lyr) | The instructions as bytes |
 | [branches.lyr](branches.lyr) | Branches, and how one gets its distance |
-| [layout.lyr](layout.lyr) | The addresses of a program |
+| [layout.lyr](layout.lyr) | How a program divides its memory |
 | [debts.lyr](debts.lyr) | Units that the code has not paid yet |
 | [rooms.lyr](rooms.lyr) | Room that the code has not subtracted yet |
 | [frame.lyr](frame.lyr) | The part of the stack that a function uses |
@@ -168,10 +166,7 @@ the unit.
 | [actions.lyr](actions.lyr) | Memory, streams, checks and charges |
 | [lower.lyr](lower.lyr) | The functions: their blocks, calls and edges |
 | [streams.lyr](streams.lyr) | The buffers for input and output. A byte in a register goes to its buffer without a call, see [actions.lyr](actions.lyr) |
-| [start.lyr](start.lyr) | How a program starts and ends |
-| [whole.lyr](whole.lyr) | All code of a program |
-| [object.lyr](object.lyr) | The file for the system |
-| [program_main.lyr](program_main.lyr) | The program that lowers a module |
+| [linux.lyr](linux.lyr) | What Linux has to know about the processor, and the handler for faults |
 
 [Suite 69](../../../tests/compiler/coda/x64/README.md) starts such programs and
 compares them with the interpreter.

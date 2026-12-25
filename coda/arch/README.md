@@ -1,17 +1,17 @@
 # Processors
 
-What Coda knows about one processor is in a directory here. It stands for the
-processor together with the system that its programs run on.
+What Coda knows about one processor is in a directory here. The
+[system](../system/README.md) that a program runs on is a choice of its own.
 
-| Directory | Processor | System | What it writes |
+| Directory | Processor | Systems | What it writes |
 | --- | --- | --- | --- |
-| [aarch64](aarch64/README.md) | aarch64, as in Apple silicon | macOS | Programs, and functions that C can call |
-| [x64](x64/README.md) | x86-64 | Linux | Programs |
+| [aarch64](aarch64/README.md) | aarch64, as in Apple silicon | [macOS](../system/README.md#macos) | Programs, and functions that C can call |
+| [x64](x64/README.md) | x86-64 | [Linux](../system/README.md#linux) | Programs |
 
 Files of the same name are [variants](../../lyren/build/packages.md#modules) of one
 module. `aarch64/bank.lyr` and `x64/bank.lyr` are both `env.package.arch.bank`, and a
 program chooses between them with the first file of a directory that it lists. All
-files of a program come from one directory.
+files of a program come from one directory here and from one in `system`.
 
 ## What the shared code needs
 
@@ -42,7 +42,7 @@ that. A name that is missing stops the build of the first program that needs it.
 
 ## What a processor does for itself
 
-Everything that writes instructions belongs to one processor. The two directories
+Everything that writes instructions belongs to one processor. The directories
 use the same names for the same work.
 
 | Module | Work |
@@ -54,10 +54,14 @@ use the same names for the same work.
 | `actions` | Memory, streams, checks and charges |
 | `lower` | A function: its blocks, calls and edges |
 | `streams` | The buffers for input and output |
-| `start` | How a program starts and ends |
-| `whole` | All code of a program |
-| `object` | The file for the system |
-| `program_main` | The program that lowers a module |
+| `linux`, `macos` | What this system has to know about the processor. A processor without such a file has no programs for the system |
+
+[whole.lyr](../machine/whole.lyr) puts a program together. It takes three names from
+`lower`: `begin` decides what holds for all functions, `exits` writes ways out that
+only this processor needs, and `functions` writes the functions. `streams` has
+`routines`, which stand between the ways out. They ask the system through
+[calls](../system/README.md#what-a-system-provides) and fill the entries `flush`, `input`
+and `output` of [tables.lyr](../machine/tables.lyr).
 
 Both keep [what a module means](../.x/spec/semantics.md). Where the processors
 differ from it, the lowerer writes a test or another instruction.
@@ -75,8 +79,10 @@ differ from it, the lowerer writes a test or another instruction.
    an assembler, see [the suite](../../tests/compiler/coda/machine/README.md#instructions).
 2. Add `bank`, `forms` and `branches`. Then `//coda:spots` with these files shows
    and checks the choice of registers.
-3. Add the modules of the second table, and `program.files`, which lists `bank`,
-   `branches`, `forms` and `program_main`. A build finds the others by import.
-4. Add the targets to the [configuration](../.config.lyr).
+3. Add the modules of the second table. For Linux the module `linux` has the numbers
+   and steps that [start.lyr](../system/linux/start.lyr) puts together.
+4. Add a list to [targets](../targets/) with one file of the processor and one of the
+   system in front of [program_main.lyr](../machine/program_main.lyr). A build finds the
+   others by import. Add the targets to the [configuration](../.config.lyr).
 5. Run the modules of the other suites and compare them with the interpreter, as
    [suite 69](../../tests/compiler/coda/x64/README.md) does.

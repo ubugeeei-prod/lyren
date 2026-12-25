@@ -9,7 +9,9 @@ let env.package.graph.text
 
 let env.package.graph.names
 
-let env.package.arch.library
+let env.package.arch.macos
+
+let env.package.system.calls
 
 let half :=
   | (n : u32) : u32 -> (
@@ -57,30 +59,34 @@ let zeros :=
 // The commands of the header stand in front of the code.
 let header_size := 312
 
-// Write the code between two places. names.values has the entry of each
-// export, counted in instructions from the start.
+// Write a program. Its entry is the only export.
+let {public} program :=
+  | (b : bytes) (_ stop : u32) : u32 -> print b stop
+
+// Write all code up to this place. names.values has the entry of each export,
+// counted in instructions from the start.
 let {public} print :=
-  | (b : bytes) (at stop : u32) : u32 -> (
+  | (b : bytes) (stop : u32) : u32 -> (
     let count  := cells.load b places.export_count;
-    let calls  := library.count b;
-    let length := stop - at;
-    let _      := segment length calls;
+    let called := calls.count b;
+    let length := stop - places.other_code;
+    let _      := segment length called;
     let _      := system 0;
-    let _      := tables b (header_size + length + 8 * calls) count calls;
-    let _      := code b at stop;
-    let _      := relocations b count calls;
-    let _      := symbols b 0 count 1 |> needed b 0 calls;
+    let _      := tables b (header_size + length + 8 * called) count called;
+    let _      := code b places.other_code stop;
+    let _      := relocations b count called;
+    let _      := symbols b 0 count 1 |> needed b 0 called;
     let _      := write 0;
     let _      := spellings b 0 count;
-    needed_spellings b 0 calls
+    needed_spellings b 0 called
   )
 
 // The header of the file with four commands. The first one is for the only
 // segment and its section `__text`, which has code alone.
 let segment :=
-  | (length calls : u32) : u32 -> (
+  | (length called : u32) : u32 -> (
     let _ := word 4277009103;
-    let _ := word 16777228;
+    let _ := word macos.machine;
     let _ := word 0;
     let _ := word 1;
     let _ := word 4;
@@ -102,10 +108,10 @@ let segment :=
     let _ := long length;
     let _ := word header_size;
     let _ := word 2;
-    let _ := match calls with
+    let _ := match called with
       | 0 -> word 0
       | _ -> word (header_size + length);
-    let _ := word calls;
+    let _ := word called;
     let _ := word 2147484672;
     words 0 3
   )
@@ -123,19 +129,19 @@ let system :=
 // Where the symbols and their names are. All of them are visible from
 // outside, first those that are defined here.
 let tables :=
-  | (b : bytes) (at count calls : u32) : u32 -> (
+  | (b : bytes) (at count called : u32) : u32 -> (
     let _ := word 2;
     let _ := word 24;
     let _ := word at;
-    let _ := word (count + calls);
-    let _ := word (at + 16 * (count + calls));
-    let _ := spelling_size b 0 count 1 |> needed_size b 0 calls |> word;
+    let _ := word (count + called);
+    let _ := word (at + 16 * (count + called));
+    let _ := spelling_size b 0 count 1 |> needed_size b 0 called |> word;
     let _ := word 11;
     let _ := word 80;
     let _ := words 0 3;
     let _ := word count;
     let _ := word count;
-    let _ := word calls;
+    let _ := word called;
     words 0 12
   )
 
@@ -191,42 +197,42 @@ let spellings :=
     )
 
 let needed_size :=
-  | (b : bytes) (k calls total : u32) : u32 -> match k with
-    | _ when k = calls -> total
+  | (b : bytes) (k called total : u32) : u32 -> match k with
+    | _ when k = called -> total
     | _ -> (
-      let n := size (library.name b k) + 2;
-      needed_size b (k + 1) calls (total + n)
+      let n := size (calls.name b k) + 2;
+      needed_size b (k + 1) called (total + n)
     )
 
 // A symbol without an address, which the linker has to find.
 let needed :=
-  | (b : bytes) (k calls name : u32) : u32 -> match k with
-    | _ when k = calls -> 0
+  | (b : bytes) (k called name : u32) : u32 -> match k with
+    | _ when k = called -> 0
     | _ -> (
       let _ := word name;
       let _ := word 1;
       let _ := long 0;
-      needed b (k + 1) calls (name + size (library.name b k) + 2)
+      needed b (k + 1) called (name + size (calls.name b k) + 2)
     )
 
 let needed_spellings :=
-  | (b : bytes) (k calls : u32) : u32 -> match k with
-    | _ when k = calls -> 0
+  | (b : bytes) (k called : u32) : u32 -> match k with
+    | _ when k = called -> 0
     | _ -> (
       let _ := write 95;
-      let _ := library.name b k |> text.show;
+      let _ := calls.name b k |> text.show;
       let _ := write 0;
-      needed_spellings b (k + 1) calls
+      needed_spellings b (k + 1) called
     )
 
 // The linker puts the distance into the branch at an offset. It wants the last
 // one first.
 let relocations :=
-  | (b : bytes) (count calls : u32) : u32 -> match calls with
+  | (b : bytes) (count called : u32) : u32 -> match called with
     | 0 -> 0
     | _ -> (
-      let k := calls - 1;
-      let _ := library.offset b k |> word;
-      let _ := word (754974720 + count + k);
+      let k := called - 1;
+      let _ := calls.offset b k |> word;
+      let _ := word (macos.call_row + count + k);
       relocations b count k
     )
