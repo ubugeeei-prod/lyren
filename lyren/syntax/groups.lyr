@@ -103,32 +103,14 @@ let element_ends :=
 // ends after the separator, including at a let that starts the next
 // declaration.
 let element_after :=
-  | (b : bytes) : u32 -> (
+  | (b : bytes) (separator : u32) : u32 -> (
     let _    := cursor_skip b;
     let kind := cursor_kind b;
     match kind with
       | _ when element_ends kind -> 0
+      | _ when separator = 59    -> parse_step b false
       | _                        -> parse_element b
   )
-
-// Whether a let at the cursor starts its line right below an earlier step, which starts
-// its own line at the same column. Declarations start at the first column. So this let
-// is the next step of a sequence, and the semicolon before it is missing.
-let step_below :=
-  | (b : bytes) (start : u32) : bool -> match cursor_kind b with
-    | 5 -> (
-      let column := block_line b (cursor_start b) (cursor_start b) 0;
-      match 1 < column with
-        | true  -> block_line b start start 0 = column
-        | false -> false
-    )
-    | _ -> false
-
-let lacks_semicolon :=
-  | (b : bytes) (separator last : u32) : bool -> match last with
-    | _ when opposite (separator = 59) -> false
-    | 0 -> false
-    | _ -> step_below b (node_start b last)
 
 // Return the last element and the detail of the list, 1 after a trailing
 // separator and 0 without one. Junk stays inside the group. Any closing
@@ -140,7 +122,7 @@ let parse_elements :=
     match kind with
       | _ when lacks_semicolon b separator last -> (
         let absent := parse_missing b missing_semicolon;
-        let next   := parse_element b;
+        let next   := parse_step    b false;
         match next with
           | 0 -> (last, 0)
           | _ -> (
@@ -151,7 +133,7 @@ let parse_elements :=
       | _ when closer kind -> (last, 0)
       | _ when step b (cursor_start b) -> (
         let next := match kind with
-          | _ when kind = separator -> element_after b
+          | _ when kind = separator -> element_after b separator
           | _                       -> parse_junk b mode_arrows;
         match next with
           | 0 -> (last, 1)
@@ -203,12 +185,12 @@ let settle_spreads :=
 let parse_items :=
   | (b : bytes) (form : group_form) : (u32, u32) -> (
     let start := cursor_start b;
-    let first := parse_range b form (parse_element b);
+    let first := parse_range b form (parse_first b form);
     match cursor_kind b with
       | 44 -> parse_product b start first form
       | 59 -> parse_sequence b start first
-      | _ when lacks_semicolon b 59 first -> parse_sequence b start first
-      | _                                 -> parse_single   b first form
+      | _ when steps_apart b form first -> parse_sequence b start first
+      | _                               -> parse_single   b first form
   )
 
 // xs[a..b] selects a range, whose dots join its two bounds. They are looser
