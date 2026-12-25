@@ -30,8 +30,8 @@ one line holds any text: a quote, a backslash and a `$` take a
 backslash, a tab, a line break, a carriage return and NUL take `\t`,
 `\n`, `\r` and `\0`, any other control takes `\u{H}`, and every other
 byte, UTF-8 beyond ASCII included, stands for itself. A text lives in a
-table of 64 texts and 4,096 bytes, in which `text_of` copies a literal's
-text the first time it runs, so a literal that a loop runs again takes
+table of 64 texts and 4,096 bytes, into which `load_text` copies the text
+of each literal before `main` runs, so a literal in a loop takes
 no more room. Limit 12 keeps every generated program within the table,
 so a full table, which would be a fault, stays out of reach. A text that
 the program builds lives in a second table, of 256 texts and 16,384
