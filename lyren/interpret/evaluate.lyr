@@ -93,6 +93,21 @@ let lookup_binding :=
 let local_place :=
   | (b v : bytes) (name : u32) : bool -> 0 < binder_of b v name
 
+// Whether a name that no local has is that of a top-level value, which holds
+// its value until the run ends.
+let names_constant :=
+  | (b v : bytes) (name : u32) : bool -> (
+    let found := lookup_declaration b v name;
+    let value := match found with
+      | 0 -> 0
+      | _ -> run_declaration_value v (found - 1);
+    match true with
+      | _ when found = 0                -> false
+      | _ when declares_nominal b value -> false
+      | _ when node_kind b value = tree_clauses -> false
+      | _ -> opposite (node_kind b value = tree_alternative)
+  )
+
 // The width of what a name reads, for an addition: the type written for
 // its local or capture, or the signature of the declared value it names,
 // as in let wrapped : u8 := u8 255 + 1.
@@ -188,19 +203,19 @@ let take_capture :=
   )
 
 // A top-level value is evaluated in the scope of the unit, which has no
-// local and no capture. It runs no effect, its arenas last as long as the
-// run, and one that holds a resource is not supported yet.
+// local and no capture. It runs no effect, and its arenas last as long as the
+// run. So do its resources: every use lends the value, and nothing drops it.
 let declared_constant :=
-  | (b v : bytes) (value at : u32) : u32 -> (
+  | (b v : bytes) (value : u32) : u32 -> (
     let (floor, running, captures) :=
       swap_frame v (run_binding_count v) (load_word v 40) 0;
     let before := load_word v 76;
+    let first  := load_word v 36;
     let result := evaluate b v value take_consume;
     let _      := claim v before;
+    let _      := keep_resources v first;
     let _      := swap_frame v floor running captures;
-    match bears_resource v result with
-      | true  -> lacking v lacking_expression at
-      | false -> result
+    result
   )
 
 let made_declared :=
@@ -215,7 +230,7 @@ let made_declared :=
       | _ when nominal -> plain_value v value_constructor index at
       | _ when node_kind b value = tree_clauses -> plain_value v value_function index at
       | _ when node_kind b value = tree_alternative -> made_constructor b v index at
-      | _ -> written_as b v written (declared_constant b v value at)
+      | _ -> written_as b v written (declared_constant b v value)
   )
 
 // A number whose written type is an integer type carries its scalar, which
@@ -279,6 +294,15 @@ let global_value :=
       | _ -> declared_value b v (declared - 1) (node_start b node)
   )
 
+// Nothing owns what a top-level value holds, so no use moves it. The checker
+// rejects one that would.
+let lend_global :=
+  | (v : bytes) (value how at : u32) : u32 -> match how = take_consume with
+    | false -> value
+    | true  -> match kept_resource v value with
+      | true  -> broken v broken_moved at
+      | false -> value
+
 // A local wins over a capture, and a capture over a declaration.
 let evaluate_name :=
   | (b v : bytes) (node how : u32) : u32 -> (
@@ -290,7 +314,7 @@ let evaluate_name :=
     match true with
       | _ when 0 < found    -> read_whole v (take_binding b v (found - 1) how at) how at
       | _ when 0 < captured -> take_capture v captured how at
-      | _                   -> global_value b v node
+      | _                   -> lend_global v (global_value b v node) how at
   )
 
 let evaluate_group :=
@@ -329,20 +353,20 @@ let inside_parentheses :=
   )
 
 // An argument lent from a place, a part of one or a capture stays with
-// its owner, in parentheses and in a scope too. Any other argument is a
-// temporary that the callee owns, so its frame drops it, even when its
-// input lends it.
+// its owner, in parentheses and in a scope too, and a top-level value has
+// none that could drop it. Any other argument is a temporary that the callee
+// owns, so its frame drops it, even when its input lends it.
 let argument_state :=
-  | (b v : bytes) (argument mode : u32) : u32 -> (
-    let target := read_place b v argument;
-    let place  := match node_kind b target = tree_name with
-      | true  -> local_place b v target
-      | false -> stays_put b v target;
-    match true with
-      | _ when opposite (mode = take_loan) -> held_owner
-      | _ when place -> held_pending
-      | _            -> held_lent
-  )
+  | (b v : bytes) (argument mode : u32) : u32 -> match true with
+    | _ when opposite (mode = take_loan)              -> held_owner
+    | _ when lent_place b v (read_place b v argument) -> held_pending
+    | _                                               -> held_lent
+
+let lent_place :=
+  | (b v : bytes) (target : u32) : bool -> match true with
+    | _ when opposite (node_kind b target = tree_name) -> stays_put b v target
+    | _ when local_place b v target -> true
+    | _                             -> names_constant b v target
 
 // A loan given as an argument or a subject binds as a view of what it
 // lends, which must still live.
