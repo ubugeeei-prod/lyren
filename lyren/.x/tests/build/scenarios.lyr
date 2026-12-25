@@ -2,6 +2,7 @@
 // request named in build.jsonl. When the driver cannot complete the same
 // request on an adjacent valid case, the scenario is unsupported. A parse
 // failure, trap or missing command never passes a rejection scenario.
+
 let verdict := (
   | passed      u32
   | failed      u32
@@ -12,79 +13,11 @@ let verdict := (
 // on the unmodified package example.
 let replay := new (u32, u32, run, run)
 
-let summary :=
-  | (label : bytes) (result : run) : u32 ->
-    cat (literal label) (literal " ") (outcome_text result)
-
-let not :=
-  | (value : bool) : bool -> match value with
-    | true  -> false
-    | false -> true
-
-let not_accepted :=
-  | (result : run) : bool -> not (accepted result)
-
-// Keep the scenario's own outcome beside the reason it cannot decide.
-let undecided :=
-  | (reason : u32) (result : run) : verdict ->
-    unsupported (cat reason (literal "; scenario ") (outcome_text result))
-
-let request_args :=
-  | (plan : bool) : bytes -> match plan with
-    | true  -> "--ai\tplan"
-    | false -> "--ai\tbuild"
-
-// Return zero when the literal package completes the request, otherwise
-// the observed baseline outcome.
-let baseline_gate :=
-  | (state : replay) (plan : bool) : u32 -> (
-    let replay (_, _, built, planned) := state;
-    match true with
-      | _ when not_accepted built   -> summary "baseline build" built
-      | _ when not plan             -> 0
-      | _ when not_accepted planned -> summary "baseline plan" planned
-      | _                           -> 0
-  )
-
-// A positive scenario may use constructs the literal package does not.
-// When the configuration check rejects them, the scenario is undecided.
-let checked :=
-  | (tools dir : u32) : u32 -> (
-    let result := request tools dir "--ai\tcheck\t.config.lyr";
-    match accepted result with
-      | true  -> 0
-      | false -> summary "configuration check" result
-  )
-
 let side_effect := (
   | no_side_effect
   | spawned_file
   | escaped_file
 )
-
-// A rejected plan may not have run a process or written the escaping
-// output. Search the whole private directory above the scenario root.
-let forbidden :=
-  | (root dir : u32) (effect : side_effect) : bool -> match effect with
-    | no_side_effect -> false
-    | spawned_file   -> exists (under dir "spawned.lyr")
-    | escaped_file   -> (
-      let anywhere := literal "find\t..\t-name\tescaped";
-      0 < (length (must_run anywhere 0 root))
-    )
-
-// Count a rejection only with a structured error and no product action.
-let rejection :=
-  | (root dir : u32) (result : run) (effect : side_effect) : verdict -> (
-    let built    := product_count dir;
-    let observed := cat (outcome_text result) (literal ", products ") (digits built);
-    let effects  := append observed (literal ", side effect");
-    match true with
-      | _ when (rejection_code result) = 0 -> failed observed
-      | _ when 0 < built                 -> failed observed
-      | _ when forbidden root dir effect -> failed effects
-      | _                                -> passed observed
-  )
 
 // The adjacent valid case uses the same constructs and request. Only its
 // success attributes the scenario's rejection to the property under test.
@@ -103,6 +36,64 @@ let rejected :=
         undecided (summary "adjacent valid case" adjacent) result
       | _                            -> rejection root dir result effect
   )
+
+let request_args :=
+  | (plan : bool) : bytes -> match plan with
+    | true  -> "--ai\tplan"
+    | false -> "--ai\tbuild"
+
+// Return zero when the literal package completes the request, otherwise
+// the observed baseline outcome.
+let baseline_gate :=
+  | (state : replay) (plan : bool) : u32 -> (
+    let replay (_, _, built, planned) := state;
+    match true with
+      | _ when not_accepted built   -> summary "baseline build" built
+      | _ when not plan             -> 0
+      | _ when not_accepted planned -> summary "baseline plan" planned
+      | _                           -> 0
+  )
+
+let not_accepted :=
+  | (result : run) : bool -> not (accepted result)
+
+let not :=
+  | (value : bool) : bool -> match value with
+    | true  -> false
+    | false -> true
+
+let summary :=
+  | (label : bytes) (result : run) : u32 ->
+    cat (literal label) (literal " ") (outcome_text result)
+
+// Keep the scenario's own outcome beside the reason it cannot decide.
+let undecided :=
+  | (reason : u32) (result : run) : verdict ->
+    unsupported (cat reason (literal "; scenario ") (outcome_text result))
+
+// Count a rejection only with a structured error and no product action.
+let rejection :=
+  | (root dir : u32) (result : run) (effect : side_effect) : verdict -> (
+    let built    := product_count dir;
+    let observed := cat (outcome_text result) (literal ", products ") (digits built);
+    let effects  := append observed (literal ", side effect");
+    match true with
+      | _ when (rejection_code result) = 0 -> failed observed
+      | _ when 0 < built                 -> failed observed
+      | _ when forbidden root dir effect -> failed effects
+      | _                                -> passed observed
+  )
+
+// A rejected plan may not have run a process or written the escaping
+// output. Search the whole private directory above the scenario root.
+let forbidden :=
+  | (root dir : u32) (effect : side_effect) : bool -> match effect with
+    | no_side_effect -> false
+    | spawned_file   -> exists (under dir "spawned.lyr")
+    | escaped_file   -> (
+      let anywhere := literal "find\t..\t-name\tescaped";
+      0 < (length (must_run anywhere 0 root))
+    )
 
 // The literal package is the adjacent valid case of a missing or extra root.
 let rejected_root :=
@@ -132,6 +123,16 @@ let same_graph :=
       | _                -> compared_graph planned built baseline
   )
 
+// A positive scenario may use constructs the literal package does not.
+// When the configuration check rejects them, the scenario is undecided.
+let checked :=
+  | (tools dir : u32) : u32 -> (
+    let result := request tools dir "--ai\tcheck\t.config.lyr";
+    match accepted result with
+      | true  -> 0
+      | false -> summary "configuration check" result
+  )
+
 let compared_graph :=
   | (planned built baseline : run) : verdict -> (
     let unchanged := same (run_output planned) (run_output baseline);
@@ -140,20 +141,6 @@ let compared_graph :=
       | _ when not_accepted built   -> failed (summary "build" built)
       | _ when unchanged            -> passed (literal "same normalized plan")
       | _ -> failed (literal "normalized plan differs from the literal package")
-  )
-
-// Count the plan lines naming each source. The selected one must appear
-// and the rejected branch must not.
-let selected :=
-  | (plan : u32) (wanted unwanted : bytes) : verdict -> (
-    let hits     := mentions plan wanted;
-    let misses   := mentions plan unwanted;
-    let counts   := cat (digits hits) (literal " selected, ") (digits misses);
-    let observed := append counts (literal " rejected");
-    match true with
-      | _ when hits = 0   -> failed observed
-      | _ when 0 < misses -> failed observed
-      | _                 -> passed observed
   )
 
 // Plan on an x86_64 host for an arm64 target, so host and target differ.
@@ -177,15 +164,18 @@ let host_target :=
       | _ -> selected (run_output planned) "core_arm64.lyr" "core_x86_64.lyr"
   )
 
-// A private LYREN_HOME that pins touch 1.0, the generator of the tool case.
-// Its directories and program belong to this user, as the store requires.
-let tool_store :=
-  | (root : u32) : u32 -> (
-    let home := under root "tool-home";
-    let bin  := under home "tools/touch/1.0/bin";
-    let _    := system_call "mkdir\t-p\t" bin;
-    let _    := system_call "cp\t/usr/bin/touch\t" bin;
-    home
+// Count the plan lines naming each source. The selected one must appear
+// and the rejected branch must not.
+let selected :=
+  | (plan : u32) (wanted unwanted : bytes) : verdict -> (
+    let hits     := mentions plan wanted;
+    let misses   := mentions plan unwanted;
+    let counts   := cat (digits hits) (literal " selected, ") (digits misses);
+    let observed := append counts (literal " rejected");
+    match true with
+      | _ when hits = 0   -> failed observed
+      | _ when 0 < misses -> failed observed
+      | _                 -> passed observed
   )
 
 // A described generator is one plan node. Planning must not run it.
@@ -201,6 +191,17 @@ let pinned_tool :=
       | _ when 0 < gate  -> undecided gate  planned
       | _ when 0 < check -> undecided check planned
       | _                -> generator_plan dir planned
+  )
+
+// A private LYREN_HOME that pins touch 1.0, the generator of the tool case.
+// Its directories and program belong to this user, as the store requires.
+let tool_store :=
+  | (root : u32) : u32 -> (
+    let home := under root "tool-home";
+    let bin  := under home "tools/touch/1.0/bin";
+    let _    := system_call "mkdir\t-p\t" bin;
+    let _    := system_call "cp\t/usr/bin/touch\t" bin;
+    home
   )
 
 // The generator's output names its node. Only running touch creates it.
