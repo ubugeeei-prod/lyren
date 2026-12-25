@@ -46,7 +46,10 @@ overload sets. The [other rules](rules.md) hold inside them.
   match in `| f none -> none | f (some x) -> some (f x)` is on the second
   input alone, and `f` drops after what an arm binds. Every other input is part
   of the subject, also one that only has several names, as the second in
-  `| true x -> x | _ y -> y + 1`. Several of them are one
+  `| true x -> x | _ y -> y + 1`, and one with a product of names whose
+  type is written as a loan, as in `ref (box u32, u32)`, since only a
+  [pattern](../.x/spec/26-destruction.md#patterns-through-a-loan) looks through
+  the loan. Several of them are one
   [product](products.md), which the match tries from left to right, clause by
   clause. A type that a clause writes beside its pattern has to be the one that
   the signature gives there, as in `(0 : u32)`. If each clause tells the type of
