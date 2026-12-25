@@ -15,13 +15,13 @@ let checker_verdicts :=
     let c     := next_client path;
     let id    := literal "let f := | (x : u32) : u32 -> x\\n\\n";
     let _     := open_document c "x" "1" (append id (literal "let n : bool := f 1"));
-    let noted := "Rejected by the type check: expected bool, found u32";
+    let noted := "Expected bool, found u32";
     let annotated := next_verdict 2 6 12 "1" "30" noted;
     let _         := exact (receive c) (next_published "x" 1 annotated);
     let _         := change c "x" 2 (patch (point (2, 8)) (point (2, 12)) "u32");
     let _         := exact (receive c) (next_published "x" 2 0);
     let _         := change c "x" 3 (patch (point (2, 17)) (point (2, 18)) "true");
-    let truth     := "Rejected by the type check: expected u32, found bool";
+    let truth     := "Expected u32, found bool";
     let argument  := next_verdict 2 17 21 "1" "30" truth;
     let _         := exact (receive c) (next_published "x" 3 argument);
     let _         := change c "x" 4 (patch (point (2, 21)) (point (2, 21)) " +");
@@ -42,25 +42,38 @@ let checker_verdicts :=
 let operator_verdicts :=
   | (c : client) : u32 -> (
     let _       := change c "x" 7 (replacement "let b := true == true");
-    let equal   := "Rejected by the operator check: write x = y, or !(x = y) for !=";
+    let equal   := "There is no ==. Write true = true";
     let doubled := next_verdict 0 14 16 "1" "30" equal;
     let _       := exact (receive c) (next_published "x" 7 doubled);
     let _       := change c "x" 8 (replacement "let b := u32 7 / 2");
-    let divided := "Rejected by the operator check: write div x y or quot x y";
-    let slash   := next_verdict 0 15 16 "1" "30" divided;
+    let slash   := next_verdict 0 15 16 "1" "30" (next_division 47);
     let _       := exact (receive c) (next_published "x" 8 slash);
     let _       := change c "x" 9 (patch (point (0, 15)) (point (0, 16)) "%");
-    let modulo  := "Rejected by the operator check: write mod x y or rem x y";
-    let percent := next_verdict 0 15 16 "1" "30" modulo;
+    let percent := next_verdict 0 15 16 "1" "30" (next_division 37);
     let _       := exact (receive c) (next_published "x" 9 percent);
     let _ := change c "x" 10 (replacement "let f := | (x : u32) : u32 -> (_ / _) x 2");
-    let named := next_verdict 0 30 41 "1" "30" divided;
+    let named := next_verdict 0 30 41 "1" "30" (next_division 40);
     exact (receive c) (next_published "x" 10 named)
   )
 
+// An operator that integers do not have and the functions in its place. The left side
+// is a call here, which no message repeats.
+let next_division :=
+  | (operator : u32) : bytes -> match operator with
+    | 47 -> next_message "Integers have no /, since it would not say how it rounds. "
+      "Write div x y to round down, " "or quot x y to round toward zero"
+    | 37 -> next_message "Integers have no %, since it would not say how the "
+      "division rounds. Write mod x y to round down, "
+      "or rem x y to round toward zero"
+    | _  -> next_message "Integers have no / and no %. Write div or mod to round "
+      "down, or quot or rem " "to round toward zero"
+
+let next_message :=
+  | (first second third : bytes) : bytes ->
+    next_bytes (cat (literal first) (literal second) (literal third))
+
 let next_ambiguous :=
-  | (_ : u32) : bytes ->
-    "Rejected as ambiguous: more than one clause fits. Write a type that chooses one"
+  | (_ : u32) : bytes -> "More than one clause fits. Write a type that chooses one"
 
 // A binding only exports, so the direction of an old import names what to write.
 let import_verdict :=
@@ -73,8 +86,7 @@ let import_verdict :=
     let front := cat (literal start) (literal way) (literal place);
     let text  := append front (literal ends);
     let _     := open_document c "x" "1" text;
-    let named :=
-      "Rejected by the type check: declare a function from outside with foreign (...)";
+    let named := "Declare a function from outside with foreign (...)";
     let found := next_verdict 2 37 45 "1" "30" named;
     let _     := exact (receive c) (next_published "x" 1 found);
     finish c 0
@@ -101,7 +113,7 @@ let hole_verdicts :=
     let _         := exact (receive c) (next_published "x" 2 rendered);
     let typed    := "let f := | (x : u32) : u32 -> x\\n\\nlet s := \\\"x=${f true}\\\"";
     let _        := change c "x" 3 (replacement typed);
-    let truth    := "Rejected by the type check: expected u32, found bool";
+    let truth    := "Expected u32, found bool";
     let argument := next_verdict 2 16 20 "1" "30" truth;
     let _        := exact (receive c) (next_published "x" 3 argument);
     let _        := change c "x" 4 (replacement "let s := \\\"a${}b\\\"");
@@ -119,8 +131,8 @@ let operator_holes :=
     let c      := next_client path;
     let text   := literal "let add : u8 -> u16 -> u8 := (_ + _)";
     let _      := open_document c "x" "1" text;
-    let wider  := "Rejected by the type check: expected u8, found u16. ";
-    let step   := "Both sides need one type, so convert one, as in u16 x";
+    let wider  := "The left side has type u8 and the right side u16, ";
+    let step   := "and both need one type. Convert the left, as in u16 x";
     let kinds  := next_bytes (append (literal wider) (literal step));
     let second := next_verdict 0 34 35 "1" "30" kinds;
     let _      := exact (receive c) (next_published "x" 1 second);
@@ -144,22 +156,20 @@ let opened_verdicts :=
     let c       := next_client path;
     let half    := "let f := | (n : u32) -> (let (a, 1) := (n, 2); a)";
     let _       := open_document c "x" "1" (literal half);
-    let partial :=
-      "Rejected by the coverage check: the pattern of a let must take every value";
-    let one   := next_verdict 0 29 35 "1" "30" partial;
-    let _     := exact (receive c) (next_published "x" 1 one);
-    let wide  := "let f := | (n : u32) -> (let (a, b, c) := (n, 2); a)";
-    let _     := change c "x" 2 (replacement wide);
-    let shape :=
-      "Rejected by the type check: the value does not have the shape of the pattern";
-    let three := next_verdict 0 29 38 "1" "30" shape;
-    let _     := exact (receive c) (next_published "x" 2 three);
-    let typed := "let f := | (n : u32) -> (let (a, 1) : (u32, u32) := (n, 2); a)";
-    let _     := change c "x" 3 (replacement typed);
-    let _     := exact (receive c) (next_published "x" 3 one);
-    let whole := "let f := | (n : u32) -> (let (a, b) := (n, u32 2); a + b + 3)";
-    let _     := change c "x" 4 (replacement whole);
-    let _     := exact (receive c) (next_published "x" 4 0);
+    let partial := "The pattern of a let must take every value";
+    let one     := next_verdict 0 29 35 "1" "30" partial;
+    let _       := exact (receive c) (next_published "x" 1 one);
+    let wide    := "let f := | (n : u32) -> (let (a, b, c) := (n, 2); a)";
+    let _       := change c "x" 2 (replacement wide);
+    let shape   := "The value does not have the shape of the pattern";
+    let three   := next_verdict 0 29 38 "1" "30" shape;
+    let _       := exact (receive c) (next_published "x" 2 three);
+    let typed   := "let f := | (n : u32) -> (let (a, 1) : (u32, u32) := (n, 2); a)";
+    let _       := change c "x" 3 (replacement typed);
+    let _       := exact (receive c) (next_published "x" 3 one);
+    let whole   := "let f := | (n : u32) -> (let (a, b) := (n, u32 2); a + b + 3)";
+    let _       := change c "x" 4 (replacement whole);
+    let _       := exact (receive c) (next_published "x" 4 0);
     finish c 0
   )
 
@@ -252,18 +262,51 @@ let reason_lines :=
     let text  := "let n := missing 1";
     let plain := "Rejected by the type check";
     let whole := next_verdict 0 9 18 "1" "30" plain;
-    let told  := "Rejected by the type check: expected u32, found string";
-    let types := next_verdict 0 9 18 "1" "30" told;
+    let types := next_verdict 0 9 18 "1" "30" "Expected u32, found string";
     let line  := "rejected type@9 expects\tu32\tstring\n";
     let _     := exact (next_judged dir text line) types;
     let _     := exact (next_judged dir text "rejected type@9 expects\tu32\n") whole;
     let _ := exact (next_judged dir text "rejected type@9 expects\tu32\tu32\n") whole;
     let _ := exact (next_judged dir text "rejected type@9 surprised\tu32\n")    whole;
-    let range := "Rejected by the type check: this range starts after its end";
+    let range := "This range starts after its end";
     let _     := exact (next_judged dir text "rejected type@9 backwards\n")
       (next_verdict 0 9 18 "1" "30" range);
-    exact (next_judged dir text "rejected scope@9 unknown\n")
-      (next_verdict 0 9 18 "1" "30" (next_unknown "missing"))
+    let _ := exact (next_judged dir text "rejected scope@9 unknown\n")
+      (next_verdict 0 9 18 "1" "30" (next_unknown "missing"));
+    place_reasons dir
+  )
+
+// A message names what the source has at the place, and shows a guard only if that one
+// proves an index: its type has no sign and the array a length.
+let place_reasons :=
+  | (dir : u32) : u32 -> (
+    let least := "Nothing shows that the index n is below 4, the length of xs. ";
+    let guard := "Test it in a guard, as in when n < 4. ";
+    let fails := "write / fail bounds behind the result type";
+    let short := next_message guard "If the function should fail instead, " fails;
+    let known := next_message least short "";
+    let _     := place_reason dir "effect@33 index\tarray u32 4\tu32" known;
+    let sign  := "Nothing shows that the index n is at least 0 and below 4, ";
+    let plain := "Test it in a guard. If the function should fail instead, ";
+    let open  := next_message sign "the length of xs. " plain;
+    let _     := place_reason dir "effect@33 index\tarray u32 4\ti32"
+      (next_message open fails "");
+    let long := "Nothing shows that the index n is below the length of xs. ";
+    let _    := place_reason dir "effect@33 index\tslice u32\tu32"
+      (next_message long plain fails);
+    let past  := "The index n is not below 4, the length of xs";
+    let _     := place_reason dir "type@33 index\tarray u32 4" past;
+    let taken := "An earlier use moved n, and a value of type list u32 does not copy. ";
+    let lent  := "If a function only reads it, let it take a ref (list u32) ";
+    place_reason dir "ownership@33 moved\tlist u32"
+      (next_message taken lent "and leave its call as it is")
+  )
+
+let place_reason :=
+  | (dir : u32) (line message : bytes) : u32 -> (
+    let text := "let f := | (n : u32) : u32 -> xs[n]";
+    let told := next_message "rejected " line "\n";
+    exact (next_judged dir text told) (next_verdict 0 33 34 "1" "30" message)
   )
 
 // Request V of lsp_syntax with a verdict line and the image of text.

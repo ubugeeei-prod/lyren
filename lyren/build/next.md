@@ -44,7 +44,7 @@ hello next, 5
 two\nlines
 value retries 3
 $ lyr check type.lyr
-type.lyr:4:7  error[N30] Rejected by the type check: expected bool, found u32
+type.lyr:4:7  error[N30] Expected bool, found u32
   | let n : bool := f 1
   |       ^
 ```
@@ -104,7 +104,7 @@ $ lyr exec scale.lyr uses.lyr
 twice
 value 42
 $ lyr check scale.lyr misuse.lyr
-misuse.lyr:4:18  error[N30] Rejected by the type check: expected u32, found bool
+misuse.lyr:4:18  error[N30] Expected u32, found bool
   |   | () -> double true
   |                  ^
 ```

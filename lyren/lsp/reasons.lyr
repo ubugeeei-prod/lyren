@@ -5,12 +5,13 @@
 //   rejected type@39 expects	u32	string
 //
 // A message says what is wrong at the place and then what mends most such programs. It
-// stands in JSON, so no text here has a quote, and \\\\ shows one backslash. A verdict
-// without a reason, or with one that has no words here, keeps the words of around_rule.
+// stands in JSON, so no text here has a quote, and \\\\ shows one backslash. It starts
+// with a capital letter, so a name of the source never comes first. A verdict without a
+// reason, or with one that has no words here, names its check alone.
 
-// Write what the reason says behind the words that name the check, and return whether
-// it has words. proves tells that the effect rule speaks, which it does of a place that
-// nothing proves. The type rule speaks of the same place where the opposite is known.
+// Write what the reason says, and return whether it has words. proves tells that the
+// effect rule speaks, which it does of a place that nothing proves. The type rule
+// speaks of the same place where the opposite is known.
 let reason_text :=
   | (out b text : bytes) (root offset from end : u32) (proves : bool) : bool -> (
     let start  := load_word out 0;
@@ -21,16 +22,18 @@ let reason_text :=
       | _ when from = end -> 0
       | _ when part_is text word "differs" -> differs_text out text first second
       | _ when part_is text word "expects" ->
-        expects_text out b text offset first second
+        expects_text out b text root offset first second
       | _ when part_is text word "row"     -> row_text out text first second
       | _ when part_is text word "left_out" -> left_text out text first
       | _ when part_is text word "moved"    ->
-        moved_text out text "an earlier use moved this value" first
+        moved_text out b text "An earlier use moved " root offset first
       | _ when part_is text word "owned"    ->
-        moved_text out text "this use would move the value" first
+        moved_text out b text "This use would move " root offset first
       | _ when names_place text word -> name_text out b text offset word first
       | _ -> match size (value_lead text word) with
-        | 0 -> place_text out b text root offset word proves
+        | 0 when needs_proof text word ->
+          proof_text out b text root offset word first second proves
+        | 0 -> put_text out (state_text text word) 0
         | _ when has_part first -> (
           let _ := put_text out (value_lead text word) 0;
           let _ := put_part out text first;
@@ -80,14 +83,14 @@ let part_end :=
 // The words before and after the type of a value, or the name of a field.
 let value_lead :=
   | (text : bytes) (word : (u32, u32)) : bytes -> match true with
-    | _ when part_is text word "beyond"      -> "this number does not fit "
-    | _ when part_is text word "applied"     -> "one input too many. A value of type "
+    | _ when part_is text word "beyond"      -> "This number does not fit "
+    | _ when part_is text word "applied"     -> "One input too many. A value of type "
     | _ when part_is text word "elements"    -> "[ ] reads an element, and "
-    | _ when part_is text word "omitted"     -> "this value lacks the field "
-    | _ when part_is text word "untaken"     -> "no clause of the function takes "
-    | _ when part_is text word "operand"     -> "this operator takes numbers, and not "
-    | _ when part_is text word "foreign"     -> "no value has this form in the type "
-    | _ when part_is text word "undefaulted" -> "no default belongs to the type "
+    | _ when part_is text word "omitted"     -> "This value lacks the field "
+    | _ when part_is text word "untaken"     -> "No clause of the function takes "
+    | _ when part_is text word "operand"     -> "This operator takes numbers, and not "
+    | _ when part_is text word "foreign"     -> "No value has this form in the type "
+    | _ when part_is text word "undefaulted" -> "No default belongs to the type "
     | _                                      -> ""
 
 let value_trail :=
@@ -96,20 +99,45 @@ let value_trail :=
     | _ when part_is text word "elements" -> " has none"
     | _                                   -> ""
 
-// A value that does not copy. A function does unless it holds a value that does not.
+// A value that does not copy, by the name of its binding, which a field of it starts
+// with too. A function copies unless it holds a value that does not.
 let moved_text :=
-  | (out text lead : bytes) (ty : (u32, u32)) : u32 -> (
-    let _ := put_text out lead 0;
+  | (out b text lead : bytes) (root offset : u32) (ty : (u32, u32)) : u32 -> (
+    let node := starting_at b root offset 0;
+    let stop := name_stop b offset;
+    let _    := put_text out lead 0;
+    let _    := match true with
+      | _ when stop = offset     -> put_text out "this value" 0
+      | _ when named_kind b node -> put_source out b offset stop
+      | _                        -> put_text out "this value" 0;
     match true with
       | _ when part_holds text ty " -> " ->
         put_text out ", a function that holds something which does not copy" 0
       | _ when has_part ty -> (
         let _ := put_text out ", and a value of type " 0;
         let _ := put_part out text ty;
-        put_text out " does not copy. A function that takes a ref borrows it" 0
+        let _ := put_text out " does not copy. " 0;
+        let _ := put_text out "If a function only reads it, let it take a " 0;
+        let _ := put_lent out text ty;
+        put_text out " and leave its call as it is" 0
       )
       | _ ->
         put_text out ". It does not copy. A function that takes a ref borrows it" 0
+  )
+
+// The type of a loan, where a type with an argument stands in parentheses.
+let put_lent :=
+  | (out text : bytes) (ty : (u32, u32)) : u32 -> (
+    let wrapped := match part_starts text ty "(" with
+      | true  -> false
+      | false -> part_holds text ty " ";
+    let _ := put_text out (match wrapped with
+      | true  -> "ref ("
+      | false -> "ref ") 0;
+    let _ := put_part out text ty;
+    match wrapped with
+      | true  -> put_byte out 41
+      | false -> 0
   )
 
 let part_holds :=
@@ -126,7 +154,7 @@ let differs_text :=
     match told_apart text first second with
       | false -> 0
       | true  -> (
-        let _ := put_text out "the types " 0;
+        let _ := put_text out "The types " 0;
         let _ := put_part out text         first;
         let _ := put_text out " and "      0;
         let _ := put_part out text         second;
@@ -153,20 +181,29 @@ let same_part :=
     | _                                    -> false
 
 let expects_text :=
-  | (out b text : bytes) (offset : u32) (wanted found : (u32, u32)) : u32 ->
+  | (out b text : bytes) (root offset : u32) (wanted found : (u32, u32)) : u32 ->
     match true with
       | _ when beyond_type text wanted found -> (
-        let _ := put_text out "this number does not fit " 0;
+        let _ := put_text out "This number does not fit " 0;
         put_part out text wanted
       )
       | _ when opposite (told_apart text wanted found) -> 0
+      | _ when sides_differ b text offset wanted found ->
+        sides_text out b text root offset wanted found
       | _ -> (
-        let _ := put_text out "expected " 0;
+        let _ := put_text out "Expected " 0;
         let _ := put_told out text        wanted;
         let _ := put_text out ", found "  0;
         let _ := put_told out text        found;
         expected_step out b text offset wanted found
       )
+
+// The right side of an operator has another integer type than the left one.
+let sides_differ :=
+  | (b text : bytes) (offset : u32) (left right : (u32, u32)) : bool -> match true with
+    | _ when number_width text left = 0  -> false
+    | _ when number_width text right = 0 -> false
+    | _                                  -> after_sign b offset
 
 // A numeral whose type is still open meets an integer type.
 let beyond_type :=
@@ -206,13 +243,6 @@ let expected_step :=
         | false -> 0
       | _ when width = 0 -> 0
       | _ when given = 0 -> 0
-      | _ when after_sign b offset -> (
-        let _ := put_text out ". Both sides need one type, so convert one, as in " 0;
-        let _ := match width < given with
-          | true  -> put_part out text found
-          | false -> put_part out text wanted;
-        put_text out " x" 0
-      )
       | _ -> (
         let _ := put_text out ". Convert it, as in " 0;
         let _ := put_part out text wanted;
@@ -269,11 +299,11 @@ let row_text :=
     let (_, stop) := found;
     let slash := row_start_of text found stop;
     match slash with
-      | 0 -> put_text out "the body has an effect that its type does not name" 0
+      | 0 -> put_text out "The body has an effect that its type does not name" 0
       | _ when ends_alike text written (slash, stop) ->
-        put_text out "the effects of the body do not agree with its type" 0
+        put_text out "The effects of the body do not agree with its type" 0
       | _ -> (
-        let _ := put_text out "the body has effects that its type does not name. Write "
+        let _ := put_text out "The body has effects that its type does not name. Write "
           0;
         let _ := put_range out text slash stop;
         put_text out " behind the result type" 0
@@ -314,9 +344,9 @@ let ends_alike :=
 // Values that no arm takes, where the first text is the pattern of one.
 let left_text :=
   | (out text : bytes) (missed : (u32, u32)) : u32 -> match has_part missed with
-    | false -> put_text out "some values match nothing here. Add | _ -> for them" 0
+    | false -> put_text out "Some values match nothing here. Add | _ -> for them" 0
     | true  -> (
-      let _ := put_text out "some values match nothing here, such as " 0;
+      let _ := put_text out "Some values match nothing here, such as " 0;
       let _ := put_part out text       missed;
       let _ := put_text out ". Add | " 0;
       let _ := put_part out text       missed;
@@ -339,28 +369,32 @@ let name_text :=
       | _ when stop = offset -> 0
       | _ when part_is text word "part" -> (
         let _ := match has_part first with
-          | true  -> put_part out text first
-          | false -> put_text out "this value" 0;
+          | true  -> (
+            let _ := put_text out "The type " 0;
+            put_part out text first
+          )
+          | false -> put_text out "This value" 0;
         let _ := put_text out " has no field " 0;
         let _ := put_source out b offset stop;
         put_similar out b offset stop
       )
       | _ when part_is text word "misplaced" -> (
-        let _ := put_text out "no field " 0;
+        let _ := put_text out "No field " 0;
         let _ := put_source out b offset stop;
         put_text out " may stand here. Give each field once, as the type orders them" 0
       )
       | _ when part_is text word "taken"     -> (
-        let _ := put_text out "something here has the name " 0;
+        let _ := put_text out "Something here has the name " 0;
         let _ := put_source out b offset stop;
         put_text out " already" 0
       )
       | _ when part_is text word "word" -> (
+        let _ := put_text out "The word " 0;
         let _ := put_source out b offset stop;
         put_text out " means nothing by itself" 0
       )
       | _ -> (
-        let _ := put_text out "nothing here has the name " 0;
+        let _ := put_text out "Nothing here has the name " 0;
         let _ := put_source out b offset stop;
         match capital b offset stop with
           | true  -> put_text out ". A type parameter is one small letter, as a" 0
@@ -456,82 +490,45 @@ let rest_alike :=
     | _ when source_byte b i = source_byte b j -> rest_alike b (i + 1) end (j + 1) stop
     | _                                        -> false
 
+// Whether a place lacks a proof, see proof_text in operands.lyr.
+let needs_proof :=
+  | (text : bytes) (word : (u32, u32)) : bool -> match true with
+    | _ when part_is text word "index"   -> true
+    | _ when part_is text word "divisor" -> true
+    | _ when part_is text word "count"   -> true
+    | _                                  -> part_is text word "fits"
+
 // The reasons that tell of the place alone.
-let place_text :=
-  | (out b text : bytes) (root offset : u32) (word : (u32, u32)) (proves : bool)
-    : u32 -> (
-    let open := open_text text word;
-    match size open with
-      | 0 -> put_text out (state_text text word) 0
-      | _ -> match proves with
-        | false -> put_text out (known_text text word) 0
-        | true  -> (
-          let _ := put_text out "nothing shows that " 0;
-          let _ := put_text out open 0;
-          match in_guard b root offset 0 with
-            | true  ->
-              put_text out ", and a guard may not fail. Test it in one before this" 0
-            | false -> (
-              let _ := put_text out ". Test it in a guard, or write / fail " 0;
-              let _ := put_text out (open_failure text word) 0;
-              put_text out " behind the result type" 0
-            )
-        )
-    )
-
-let open_text :=
-  | (text : bytes) (word : (u32, u32)) : bytes -> match true with
-    | _ when part_is text word "index"   -> "this index is below the length"
-    | _ when part_is text word "divisor" -> "this divisor is not 0"
-    | _ when part_is text word "count" -> "this count is below the width of the number"
-    | _ when part_is text word "fits"  -> "this number fits the new type"
-    | _                                -> ""
-
-let open_failure :=
-  | (text : bytes) (word : (u32, u32)) : bytes -> match true with
-    | _ when part_is text word "index"   -> "bounds"
-    | _ when part_is text word "divisor" -> "zero_divisor"
-    | _ when part_is text word "count"   -> "invalid_shift"
-    | _                                  -> "out_of_range"
-
-let known_text :=
-  | (text : bytes) (word : (u32, u32)) : bytes -> match true with
-    | _ when part_is text word "index"   -> "this index is not below the length"
-    | _ when part_is text word "divisor" -> "this divisor is 0"
-    | _ when part_is text word "count"   ->
-      "this count is not below the width of the number"
-    | _                                  -> "this number does not fit the new type"
-
 let state_text :=
   | (text : bytes) (word : (u32, u32)) : bytes -> match true with
     | _ when part_is text word "guard" ->
-      "a guard has no effects. Give the value a name before it"
+      "A guard has no effects. Give the value a name before it"
     | _ when part_is text word "top"   ->
-      "a value of the top level has no effects. A function may have them"
+      "A value of the top level has no effects. A function may have them"
     | _ when part_is text word "lent"  ->
-      "a loan of this place is still in use. Use it before the loan or after its end"
+      "A loan of this place is still in use. Use it before the loan or after its end"
     | _ when part_is text word "fixed" ->
-      "this place never changes. Write let x := mut e; for one that does"
+      "This place never changes. Write let x := mut e; for one that does"
     | _ when part_is text word "read_only" ->
-      "this loan only reads. A write needs a mut in place of the ref"
+      "This loan only reads. A write needs a mut in place of the ref"
     | _ when part_is text word "unused"    ->
-      "a linear value is left unused here. Something has to take it"
+      "A linear value is left unused here. Something has to take it"
     | _ when part_is text word "once" ->
-      "this function may run only once, and more calls could follow here"
+      "This function may run only once, and more calls could follow here"
     | _ when part_is text word "unreached" ->
-      "no value reaches this. What stands before it takes all of them"
+      "No value reaches this. What stands before it takes all of them"
     | _ when part_is text word "guarded"   ->
-      "a value can fail this guard and all before it. Add a last case without one"
+      "A value can fail this guard and all before it. Add a last case without one"
     | _ when part_is text word "task"  ->
-      "a task would outlive this scope. Await it inside"
+      "A task would outlive this scope. Await it inside"
     | _ when part_is text word "arena" ->
-      "this would outlive the arena that holds it"
-    | _ when part_is text word "backwards" -> "this range starts after its end"
-    | _ when part_is text word "past"      -> "this range ends past the last element"
+      "This would outlive the arena that holds it"
+    | _ when part_is text word "backwards" -> "This range starts after its end"
+    | _ when part_is text word "past"      -> "This range ends past the last element"
     | _ when part_is text word "unnamed" ->
-      "a record needs the name of each field, as in width := 3"
+      "A record needs the name of each field, as in width := 3"
     | _ when part_is text word "unmet"   ->
-      "this value does not meet the condition of its type"
+      "This value does not meet the condition of its type"
     | _                                  -> ""
 
 // Whether the guard of a clause or an arm holds an offset.
@@ -545,44 +542,69 @@ let in_guard :=
   )
 
 // A hole of a text shows numbers and texts. The first text is the type of another
-// value.
+// value. A function never has a text, and any other value may have one some day.
 let hole_text :=
-  | (out text : bytes) (word shown : (u32, u32)) : u32 -> match true with
-    | _ when opposite (part_is text word "shown") -> 0
-    | _ when opposite (has_part shown)            -> 0
-    | _ -> (
-      let _ := put_text out ". A text shows numbers and texts, and this is " 0;
-      let _ := match part_holds text shown " -> " with
-        | true  -> put_text out "a function, "     0
-        | false -> put_text out "a value of type " 0;
-      let _ := put_part out text shown;
-      match part_holds text shown " -> " with
-        | true  -> put_text out ". An input may be missing" 0
-        | false -> 0
-    )
+  | (out text lead : bytes) (word shown : (u32, u32)) (called : bool) : u32 ->
+    match true with
+      | _ when opposite (part_is text word "shown")     -> 0
+      | _ when opposite (has_part shown)                -> 0
+      | _ when opposite (hole_called text shown called) -> 0
+      | _ -> (
+        let _ := put_text out lead 0;
+        let _ := put_text out "A text shows numbers and texts, and this is " 0;
+        let _ := match called with
+          | true  -> put_text out "a function, "     0
+          | false -> put_text out "a value of type " 0;
+        let _ := put_part out text shown;
+        match called with
+          | true  -> put_text out ". An input may be missing" 0
+          | false -> 0
+      )
+
+// Whether a type is that of a function, as asked.
+let hole_called :=
+  | (text : bytes) (shown : (u32, u32)) (called : bool) : bool -> match called with
+    | true  -> part_holds text shown " -> "
+    | false -> opposite (part_holds text shown " -> ")
 
 // Write what a rule without a reason always means, and return whether it has words.
 let rule_text :=
   | (out b text : bytes) (from at offset : u32) : bool -> (
     let start := load_word out 0;
     let (lead, trail) := rule_words b text from at offset;
-    let _ := put_text out lead  0;
-    let _ := put_text out trail 0;
+    let _ := match size lead with
+      | 0 when detail_is text from at "termination" -> endless_text out b offset
+      | _ -> (
+        let _ := put_text out lead 0;
+        put_text out trail 0
+      );
     opposite (load_word out 0 = start)
+  )
+
+// A call at the offset that no input of a smaller size goes with.
+let endless_text :=
+  | (out b : bytes) (offset : u32) : u32 -> (
+    let stop := name_stop b offset;
+    let _    := match stop = offset with
+      | true  -> put_text out "Nothing shows that this ends" 0
+      | false -> (
+        let _ := put_text out "Nothing shows that the calls of " 0;
+        let _ := put_source out b offset stop;
+        put_text out " end" 0
+      );
+    let _ := put_text out ". Pass an input that gets smaller, as n - 1 does. " 0;
+    put_text out "If it may run forever, write / diverge behind the result type" 0
   )
 
 let rule_words :=
   | (b text : bytes) (from at offset : u32) : (bytes, bytes) -> match at with
     | _ when detail_is text from at "termination" -> match names_let b offset with
-      | true  -> ("the value needs itself", "")
-      | false -> (
-        "nothing shows that this ends. Pass an input that gets smaller, ",
-        "or write / diverge behind the result type"
-      )
+      | true  -> ("The value needs itself", "")
+      | false -> ("", "")
     | _ when detail_is text from at "positivity"  ->
-      ("a type cannot use itself here, ", "as in the input of a function that it holds")
+      ("A type cannot use itself here, ", "as in the input of a function that it holds")
     | _ when detail_is text from at "usage"   ->
-      ("the body uses this input more or less often than its @ says", "")
+      ("The body uses this input more or less often than its @ says", "")
     | _ when detail_is text from at "literal" -> escape_words b (offset + 1)
     | _ when detail_is text from at "scope"   -> (scope_words b offset, "")
     | _                                       -> ("", "")
@@ -590,8 +612,8 @@ let rule_words :=
 let escape_words :=
   | (b : bytes) (offset : u32) : (bytes, bytes) -> match source_byte b offset with
     | 120 ->
-      ("a text holds characters, and \\x names a byte. ", "Write one as \\u{e9}")
-    | _   -> ("no such escape exists", "")
+      ("A text holds characters, and \\x names a byte. ", "Write one as \\u{e9}")
+    | _   -> ("No such escape exists", "")
 
 // The scope rule without a reason speaks of an import or a header, of a name that has
 // two declarations or of one that a {public} declaration shows, but which is not
@@ -599,10 +621,10 @@ let escape_words :=
 let scope_words :=
   | (b : bytes) (offset : u32) : bytes -> match true with
     | _ when names_let b offset -> match spells_at b offset "env." 0 with
-      | true  -> "imports and headers come first, each once, and name what exists"
-      | false -> "another declaration has this name"
-    | _ when names_bar b offset -> "another declaration has this name"
-    | _ -> "a {public} declaration shows this name, which is not {public}"
+      | true  -> "Imports and headers come first, each once, and name what exists"
+      | false -> "Another declaration has this name"
+    | _ when names_bar b offset -> "Another declaration has this name"
+    | _ -> "A {public} declaration shows this name, which is not {public}"
 
 // Whether the name at offset stands behind a bar, as that of a constructor does.
 let names_bar :=
