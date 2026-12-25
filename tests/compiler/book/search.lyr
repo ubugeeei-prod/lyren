@@ -1,143 +1,41 @@
-let write_length :=
-  | (fd : u32) (width : bytes) (n : u32) -> (
-    let _ := put (width, 0, n % 256);
-    let _ := put (width, 1, n / 256);
-    write_part fd width 0 2
+let check_search :=
+  | (dir pages : bytes) : u32 -> (
+    let _       := test_web_link dir;
+    let image   := search_image dir;
+    let program := append_bytes dir "rule-search";
+    let _       := build dir (append_bytes dir "lower3") image program;
+    let _       := check_events dir program;
+    let _       := check_titles dir program pages;
+    let wasm    := append_bytes dir "wasm/wasm1";
+    let first   := append_bytes dir "search.wasm";
+    let second  := append_bytes dir "search-again.wasm";
+    let _       := run dir wasm image first  0;
+    let _       := run dir wasm image second 0;
+    identical first second
   )
 
-// Frame each link label from the visible rule ID and Japanese title, then
-// the card markup in place of its text. The current titles have no HTML
-// entities or inline tags. The queries below never span a tag or entity,
-// so the markup matches exactly where the card text would.
-let write_labels :=
-  | (fd : u32) (pages width : bytes) (pos left : u32) : u32 -> match left with
-    | 0 -> 0
-    | _ -> (
-      let id      := find_text pages "<h3><em>" pos + 8;
-      let title   := find_text pages "</em>"    id  + 5;
-      let end     := find_text pages "</h3>" title;
-      let _       := write_length fd width (4 + (end - title));
-      let _       := write_part fd pages id (id + 4);
-      let _       := write_part fd pages title end;
-      let heading := id - 8;
-      let card    := find_text pages "</div>\n</div>" id + 6;
-      let _       := write_length fd width (card - heading);
-      let _       := write_part fd pages heading card;
-      write_labels fd pages width card (left - 1)
-    )
-
-let search_chapter :=
-  | (dir program pages query expected : bytes) -> (
-    let input := append_bytes dir "query";
-    let fd    := checked (open_file input 577 384) input;
-    let _     := write_part fd query 0 (size query);
-    let _     := write_part fd "\x0d\x01" 0 2;
-    let _     := write_labels fd pages (alloc 2) 0 269;
-    let _     := checked (host_close fd) input;
-    observe_file dir program input 0 expected
-  )
-
-let hide_all :=
-  | (mask : bytes) (i : u32) : u32 -> match i with
-    | _ when i = size mask -> 0
-    | _ -> (
-      let _ := put (mask, i, 1);
-      hide_all mask (i + 1)
-    )
-
-let rule_number :=
-  | (ids : bytes) (i : u32) : u32 -> (
-    let hundreds := get (ids, i) - 48;
-    let tens     := get (ids, i + 1) - 48;
-    let ones     := get (ids, i + 2) - 48;
-    hundreds * 100 + tens * 10 + ones
-  )
-
-// List the visible rules as consecutive three-digit numbers.
-let reveal :=
-  | (mask ids : bytes) (i : u32) : u32 -> match i with
-    | _ when i = size ids -> 0
-    | _ -> (
-      let _ := put (mask, rule_number ids i - 1, 0);
-      reveal mask ids (i + 3)
-    )
-
-let only_rules :=
-  | (ids count : bytes) -> (
-    let mask := alloc 269;
-    let _    := hide_all mask 0;
-    let _    := reveal mask ids 0;
-    append_bytes mask count
-  )
-
-// The Japanese word for hygiene appears only in three titles. The word for
-// ownership names three rules and appears in the statements, premises or
-// examples of nine more.
-let check_titles :=
-  | (dir program pages : bytes) -> (
-    let all     := append_bytes (alloc 269) "269";
-    let _       := search_chapter dir program pages "\x01\x00r" all;
-    let hygiene := "\x06\x00\xe8\xa1\x9b\xe7\x94\x9f";
-    let titles  := only_rules "039245263" "3";
-    let _       := search_chapter dir program pages hygiene titles;
-    let owner   := "\x06\x00\xe6\x89\x80\xe6\x9c\x89";
-    let ids     := "004008011016021025045175184197206213";
-    search_chapter dir program pages owner (only_rules ids "12")
-  )
-
-let check_restarts :=
-  | (dir program : bytes) -> (
-    // A failed prefix can lose all progress or keep an overlapping suffix.
-    // The last label ends with an incomplete prefix. Cards are empty.
-    let query   := "\x03\x00aAb\x03\x00";
-    let restart := "\x07\x00aa..AAb\x00\x00";
-    let overlap := "\x05\x00xAAab\x00\x00";
-    let short   := "\x04\x00xAaa\x00\x00";
-    let labels  := append_bytes restart (append_bytes overlap short);
-    let input   := append_bytes query labels;
-    let _       := observe dir program input 0 "\x00\x00\x012";
-
-    // A one-byte match at the last position is distinct from the end
-    // sentinel, even after an empty label.
-    let blank_row := "\x01\x00B\x03\x00\x00\x00\x00\x00";
-    let last      := append_bytes blank_row "\x02\x00ab\x00\x00\x01\x00x\x00\x00";
-    observe dir program last 0 "\x01\x00\x011"
-  )
-
-let check_title_encoding :=
-  | (dir program : bytes) -> (
-    // Match a four-byte scalar after a two-byte scalar. A trailing NUL
-    // is valid data and the final row must still be checked after a hit.
-    let term   := "\x04\x00\xf0\x90\x80\x80";
-    let first  := "\x02\x00\x07\x00\xc2\x80\xf0\x90\x80\x80\x00\x00\x00";
-    let input  := append_bytes term first;
-    let last   := "\x04\x00\xf4\x8f\xbf\xbf\x00\x00";
-    let _      := observe dir program (append_bytes input last) 0 "\x00\x011";
-    let third  := "\x04\x00\xf0\x90\x7f\x80\x00\x00";
-    let _      := observe dir program (append_bytes input third) 1 "";
-    let fourth := "\x04\x00\xf0\x90\x80\xc0\x00\x00";
-    let _      := observe dir program (append_bytes input fourth) 1 "";
-    let short  := "\x03\x00\xf0\x90\x80\x00\x00";
-    observe dir program (append_bytes input short) 1 ""
-  )
-
-// A card can reveal a row whose label misses. Each row still reads its
-// card after a label hit, so a bad or missing card rejects the event.
-let check_cards :=
-  | (dir program : bytes) -> (
-    let query     := "\x03\x00aAb\x02\x00";
-    let rows      := "\x02\x00xx\x03\x00AAB\x01\x00q\xff\xff";
-    let _         := observe dir program (append_bytes query rows) 0 "\x00\x011";
-    let hit       := append_bytes query "\x03\x00aab";
-    let _         := observe dir program hit 1 "";
-    let broken    := append_bytes hit "\x02\x00\xe3\x81";
-    let _         := observe dir program broken 1 "";
-    let oversized := append_bytes hit "\x01\x04";
-    observe dir program oversized 1 ""
+let search_image :=
+  | (dir : bytes) : bytes -> (
+    let buf    := alloc 16384;
+    let base   := append_bytes dir "search-base.lyr";
+    let _      := join buf base "lyren/std/text/utf8.lyr" "" "lyren/std/doc/find.lyr";
+    let io     := append_bytes dir "search-io.lyr";
+    let text   := "lyren/std/web/text.lyr";
+    let target := "lyren/std/web/search_target.lyr";
+    let _      := join buf io text "lyren/std/web/frame.lyr" target;
+    let client := append_bytes dir "search-client.lyr";
+    let count  := "lyren/std/web/count.lyr";
+    let _      := join buf client io count "lyren/.x/examples/rule_search.lyr";
+    let unit   := link_handler dir "search" base client;
+    let raw    := append_bytes dir "rule-search.b0";
+    let _      := run dir (append_bytes dir "c3") unit raw 0;
+    let folded := append_bytes dir "rule-search-folded.b0";
+    let _      := run dir (append_bytes dir "fold") raw folded 0;
+    folded
   )
 
 let check_events :=
-  | (dir program : bytes) -> (
+  | (dir program : bytes) : u32 -> (
     let _ := check_restarts dir program;
     let _ := check_title_encoding dir program;
     let _ := check_cards dir program;
@@ -171,38 +69,140 @@ let check_events :=
     observe dir program (append_bytes query "!") 1 ""
   )
 
-let search_image :=
-  | (dir : bytes) -> (
-    let buf    := alloc 16384;
-    let base   := append_bytes dir "search-base.lyr";
-    let _      := join buf base "lyren/std/text/utf8.lyr" "" "lyren/std/doc/find.lyr";
-    let io     := append_bytes dir "search-io.lyr";
-    let text   := "lyren/std/web/text.lyr";
-    let target := "lyren/std/web/search_target.lyr";
-    let _      := join buf io text "lyren/std/web/frame.lyr" target;
-    let client := append_bytes dir "search-client.lyr";
-    let count  := "lyren/std/web/count.lyr";
-    let _      := join buf client io count "lyren/.x/examples/rule_search.lyr";
-    let unit   := link_handler dir "search" base client;
-    let raw    := append_bytes dir "rule-search.b0";
-    let _      := run dir (append_bytes dir "c3") unit raw 0;
-    let folded := append_bytes dir "rule-search-folded.b0";
-    let _      := run dir (append_bytes dir "fold") raw folded 0;
-    folded
+let check_restarts :=
+  | (dir program : bytes) : u32 -> (
+    // A failed prefix can lose all progress or keep an overlapping suffix.
+    // The last label ends with an incomplete prefix. Cards are empty.
+    let query   := "\x03\x00aAb\x03\x00";
+    let restart := "\x07\x00aa..AAb\x00\x00";
+    let overlap := "\x05\x00xAAab\x00\x00";
+    let short   := "\x04\x00xAaa\x00\x00";
+    let labels  := append_bytes restart (append_bytes overlap short);
+    let input   := append_bytes query labels;
+    let _       := observe dir program input 0 "\x00\x00\x012";
+
+    // A one-byte match at the last position is distinct from the end
+    // sentinel, even after an empty label.
+    let blank_row := "\x01\x00B\x03\x00\x00\x00\x00\x00";
+    let last      := append_bytes blank_row "\x02\x00ab\x00\x00\x01\x00x\x00\x00";
+    observe dir program last 0 "\x01\x00\x011"
   )
 
-let check_search :=
-  | (dir pages : bytes) : u32 -> (
-    let _       := test_web_link dir;
-    let image   := search_image dir;
-    let program := append_bytes dir "rule-search";
-    let _       := build dir (append_bytes dir "lower3") image program;
-    let _       := check_events dir program;
-    let _       := check_titles dir program pages;
-    let wasm    := append_bytes dir "wasm/wasm1";
-    let first   := append_bytes dir "search.wasm";
-    let second  := append_bytes dir "search-again.wasm";
-    let _       := run dir wasm image first  0;
-    let _       := run dir wasm image second 0;
-    identical first second
+let check_title_encoding :=
+  | (dir program : bytes) : u32 -> (
+    // Match a four-byte scalar after a two-byte scalar. A trailing NUL
+    // is valid data and the final row must still be checked after a hit.
+    let term   := "\x04\x00\xf0\x90\x80\x80";
+    let first  := "\x02\x00\x07\x00\xc2\x80\xf0\x90\x80\x80\x00\x00\x00";
+    let input  := append_bytes term first;
+    let last   := "\x04\x00\xf4\x8f\xbf\xbf\x00\x00";
+    let _      := observe dir program (append_bytes input last) 0 "\x00\x011";
+    let third  := "\x04\x00\xf0\x90\x7f\x80\x00\x00";
+    let _      := observe dir program (append_bytes input third) 1 "";
+    let fourth := "\x04\x00\xf0\x90\x80\xc0\x00\x00";
+    let _      := observe dir program (append_bytes input fourth) 1 "";
+    let short  := "\x03\x00\xf0\x90\x80\x00\x00";
+    observe dir program (append_bytes input short) 1 ""
+  )
+
+// A card can reveal a row whose label misses. Each row still reads its
+// card after a label hit, so a bad or missing card rejects the event.
+let check_cards :=
+  | (dir program : bytes) : u32 -> (
+    let query     := "\x03\x00aAb\x02\x00";
+    let rows      := "\x02\x00xx\x03\x00AAB\x01\x00q\xff\xff";
+    let _         := observe dir program (append_bytes query rows) 0 "\x00\x011";
+    let hit       := append_bytes query "\x03\x00aab";
+    let _         := observe dir program hit 1 "";
+    let broken    := append_bytes hit "\x02\x00\xe3\x81";
+    let _         := observe dir program broken 1 "";
+    let oversized := append_bytes hit "\x01\x04";
+    observe dir program oversized 1 ""
+  )
+
+// The Japanese word for hygiene appears only in three titles. The word for
+// ownership names three rules and appears in the statements, premises or
+// examples of nine more.
+let check_titles :=
+  | (dir program pages : bytes) : u32 -> (
+    let all     := append_bytes (alloc 269) "269";
+    let _       := search_chapter dir program pages "\x01\x00r" all;
+    let hygiene := "\x06\x00\xe8\xa1\x9b\xe7\x94\x9f";
+    let titles  := only_rules "039245263" "3";
+    let _       := search_chapter dir program pages hygiene titles;
+    let owner   := "\x06\x00\xe6\x89\x80\xe6\x9c\x89";
+    let ids     := "004008011016021025045175184197206213";
+    search_chapter dir program pages owner (only_rules ids "12")
+  )
+
+let search_chapter :=
+  | (dir program pages query expected : bytes) : u32 -> (
+    let input := append_bytes dir "query";
+    let fd    := checked (open_file input 577 384) input;
+    let _     := write_part fd query 0 (size query);
+    let _     := write_part fd "\x0d\x01" 0 2;
+    let _     := write_labels fd pages (alloc 2) 0 269;
+    let _     := checked (host_close fd) input;
+    observe_file dir program input 0 expected
+  )
+
+// Frame each link label from the visible rule ID and Japanese title, then
+// the card markup in place of its text. The current titles have no HTML
+// entities or inline tags. The queries below never span a tag or entity,
+// so the markup matches exactly where the card text would.
+let write_labels :=
+  | (fd : u32) (pages width : bytes) (pos left : u32) : u32 -> match left with
+    | 0 -> 0
+    | _ -> (
+      let id      := find_text pages "<h3><em>" pos + 8;
+      let title   := find_text pages "</em>"    id  + 5;
+      let end     := find_text pages "</h3>" title;
+      let _       := write_length fd width (4 + (end - title));
+      let _       := write_part fd pages id (id + 4);
+      let _       := write_part fd pages title end;
+      let heading := id - 8;
+      let card    := find_text pages "</div>\n</div>" id + 6;
+      let _       := write_length fd width (card - heading);
+      let _       := write_part fd pages heading card;
+      write_labels fd pages width card (left - 1)
+    )
+
+let write_length :=
+  | (fd : u32) (width : bytes) (n : u32) : u32 -> (
+    let _ := put (width, 0, n % 256);
+    let _ := put (width, 1, n / 256);
+    write_part fd width 0 2
+  )
+
+let only_rules :=
+  | (ids count : bytes) : bytes -> (
+    let mask := alloc 269;
+    let _    := hide_all mask 0;
+    let _    := reveal mask ids 0;
+    append_bytes mask count
+  )
+
+let hide_all :=
+  | (mask : bytes) (i : u32) : u32 -> match i with
+    | _ when i = size mask -> 0
+    | _ -> (
+      let _ := put (mask, i, 1);
+      hide_all mask (i + 1)
+    )
+
+// List the visible rules as consecutive three-digit numbers.
+let reveal :=
+  | (mask ids : bytes) (i : u32) : u32 -> match i with
+    | _ when i = size ids -> 0
+    | _ -> (
+      let _ := put (mask, rule_number ids i - 1, 0);
+      reveal mask ids (i + 3)
+    )
+
+let rule_number :=
+  | (ids : bytes) (i : u32) : u32 -> (
+    let hundreds := get (ids, i) - 48;
+    let tens     := get (ids, i + 1) - 48;
+    let ones     := get (ids, i + 2) - 48;
+    hundreds * 100 + tens * 10 + ones
   )
