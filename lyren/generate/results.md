@@ -65,6 +65,9 @@ let main :=
   `oom`, what is around the attempt fails as well. Around an arena of the function
   itself such an attempt is unsupported `handler`, and so are failures of two
   types in one attempt that is kept.
+- A division counts as a failure here even where the program has excluded a divisor of
+  zero. Beside a failure with a value it is left out, since the checker keeps no
+  attempt that can fail in both ways.
 
 ## What is missing
 
