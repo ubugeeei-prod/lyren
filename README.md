@@ -42,16 +42,157 @@ the packet is too short
 - **A missing proof is no crash.** With `1 ≤ slice.len xs` the compiler does not build
   the program and points at `xs[1]`.
 
-This is [frames.lyr](lyren/compiler/examples/next/frames.lyr). More to try:
+This is [frames.lyr](lyren/compiler/examples/next/frames.lyr). Each idea below has an
+[example](lyren/compiler/examples/README.md) to run and a twin with one mistake, which
+the compiler refuses.
 
-| Idea | Example |
-| --- | --- |
-| A value has one owner, and loans read it | [owners](lyren/compiler/examples/next/owners.lyr) |
-| The type of a function says how it can fail | [failures](lyren/compiler/examples/next/failures.lyr) |
-| A task cannot outlive its scope | [tasks](lyren/compiler/examples/next/tasks.lyr) |
-| You choose where memory comes from | [arenas](lyren/compiler/examples/next/arenas.lyr) |
-| The compiler computes a table ahead of time | [tables](lyren/compiler/examples/next/tables.lyr) |
-| A program and a proof about it stand side by side | [append](lyren/compiler/examples/dependent/append.lyr) |
+[Syntax](#one-shape-for-every-case) · [Effects](#effects-in-the-type) ·
+[Memory](#memory-without-a-collector) · [Types and proofs](#types-are-statements) ·
+[Self-hosting](#lyren-builds-lyren) · [Builds](#small-and-fast-builds)
+
+## One shape for every case
+
+```lyren
+let coin := (
+  | copper
+  | silver
+  | gold
+)
+
+let worth : coin -> u32 :=
+  | copper -> 1
+  | silver -> 20
+  | gold   -> 400
+```
+
+- **One sign for every case.** A line that starts with `|` is a case of a type, a
+  function, a `match` or a handler of effects.
+- **One way to define.** Types, functions, constants and proofs all read
+  `let name : type := value`.
+- **Top to bottom.** `main` comes first and what it uses follows, in any order.
+- **Few parentheses.** Functions take their inputs one by one, and `some 4 |> map grow`
+  reads in the order in which it runs.
+- **Nobody aligns by hand.** `lyren fmt` lines up arrows, labels and `:=`.
+
+## Effects in the type
+
+Whatever a function does besides giving a result stands behind the slash of its type.
+Here it asks for a tax rate, and the caller answers:
+
+```lyren
+let main :=
+  | () ->
+    log "Japan:   ${with (taxed 10) (total 200)}"
+    log "Germany: ${with (taxed 19) (total 200)}"
+
+let total : u32 -> u32 / rate :=
+  | net -> net + div (net * rate ()) 100
+
+let rate : () -> u32 / rate
+
+let taxed : u32 -> (() -> a / (rate, e)) -> a / e :=
+  | percent -> (
+    | (rate () k) -> k percent
+    | x           -> x
+  )
+```
+
+- **No hidden control flow.** Without the `/ rate` the compiler refuses `total`.
+- **One mechanism.** [Failures](lyren/compiler/examples/next/failures.lyr),
+  [tasks](lyren/compiler/examples/next/tasks.lyr), state and allocation stand in the same
+  row. A failure needs no exception, and a task cannot outlive its scope.
+- **Yours to define.** `rate` is no part of the language. A test can answer it with
+  another handler and leave `total` as it is.
+
+This is [effects.lyr](lyren/compiler/examples/next/effects.lyr), and it compiles to a
+native program. [Operations and handlers](lyren/elaborate/handlers.md) has the limits.
+
+## Memory without a collector
+
+- **One owner.** A value goes away where its owner ends, in a fixed order. There is no
+  garbage collector and no reference count. A loan reads or changes the value
+  meanwhile, and [using it after a move](lyren/compiler/examples/next/reject/owners.lyr)
+  does not compile.
+- **You say where memory comes from.** `with (alloc scratch) (work ())` serves each
+  allocation of `work` from [an arena](lyren/compiler/examples/next/arenas.lyr), which
+  gives everything back at once.
+- **What needs no memory takes none.** Tuples, records and functions held in a value
+  are plain machine words. A function that ends by calling itself runs in one frame.
+- **Work moves to the compiler.** `comptime` leaves [a finished
+  table](lyren/compiler/examples/next/tables.lyr) in the program, and a proved bound
+  leaves no check.
+
+Still to come are updates in place for a value with one owner, and results that are built
+where the caller wants them. The [plan](coda/optimizations/memory.md) compares 21 such
+optimizations with LLVM, MLIR, V8, JavaScriptCore, Cranelift and Zig.
+
+## Types are statements
+
+A type can say more than how many bytes a value has. By the correspondence of Curry and
+Howard it is a statement, and a program of that type is the proof:
+
+| Statement | Type | Proof |
+| --- | --- | --- |
+| p and q | `(p, q)` | A pair of both proofs |
+| p or q | a sum with two cases | One of the cases |
+| If p, then q | `p -> q` | A function |
+| P holds for every n | `∀ (n : nat) -> P n` | A function that takes n |
+| P holds for some n | `(n : nat, P n)` | A number and a proof about it |
+| x is y | `x = y` | `refl`, if both compute to the same |
+
+```lyren
+// From "p and q" follows "q and p".
+let and_swap :=
+  | {p q : type 0} (h : (p, q)) : (q, p) -> (h.1, h.0)
+
+// Some number is its own double.
+let own_double : (n : nat, 2 * n = n) := (0, refl)
+```
+
+- **Dependent types.** A type may name a value. If `xs : vec a m` and `ys : vec a n`,
+  then [append](lyren/compiler/examples/dependent/numbers.lyr) gives a `vec a (m + n)`,
+  so a wrong length is a type error.
+- **Universes.** A type is a value, so it has a type: `u32 : type 0`, `type 0 : type 1`
+  and so on. One [`twice`](lyren/compiler/examples/dependent/levels.lyr) over a level `u`
+  repeats a function on numbers and one on types.
+- **Equality you can compute with.** Proofs of `x = y` are
+  [cubical paths](lyren/compiler/examples/dependent/paths.lyr). Two functions with equal
+  results are equal, and a type can have [paths of its
+  own](lyren/compiler/examples/dependent/circle.lyr), as the circle has.
+- **Nothing left at run time.** Proofs, levels and types [leave no
+  code](lyren/compiler/dependent/polymorphism.md).
+
+The snippet is from [logic.lyr](lyren/compiler/examples/dependent/logic.lyr). This checker
+is still a [part of its own](#what-works-today): it does not check the programs above yet.
+
+## Lyren builds Lyren
+
+The compiler, the build system, the test runner, the formatter, the language server and
+the optimizer are written in Lyren, and a boot needs no other compiler. It starts from
+two small files: a 171 KB image of the compiler, and a translator to machine code, which
+has 71 KB on Linux. From there it compiles the whole toolchain from the sources of your
+checkout. The compiler compiles itself on the way, and that has to give [the same image
+again](lyren/bootstrap/c0/core/README.md#rebuild-the-compiler), byte for byte.
+
+## Small and fast builds
+
+| Step | Time |
+| --- | ---: |
+| `./x boot` in a fresh checkout, the whole toolchain from source | 12 s |
+| `lyren build` of all 63 programs of this workspace | 1.7 s |
+| The same after a change in one file, or in none | 0.1 s |
+| `lyren check --next` of the example above | 0.03 s |
+
+Measured on 25 December 2026 on an Apple M5 Pro that had other work to do.
+
+- **Nothing is built twice.** A product is used again if its whole input is the same,
+  byte for byte and not only by a hash. All others build side by side.
+- **Kind to your disk.** After those steps `.work` took 37 MB. What lyren keeps there has
+  a [budget](lyren/build/README.md#budget-of-the-cache), 512 MiB unless you set another
+  one, and what was not used for the longest time goes first.
+- **Kind to your memory.** Building the compiler peaks at 2.2 MB. CI has a
+  [ceiling](.x/resources.lyr) for that, for the size of each tool and for the storage.
+- **Small programs.** `frames` above is a native program of 85 KB.
 
 ## Get started
 

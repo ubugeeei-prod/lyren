@@ -30,6 +30,7 @@ lyren check --next lyren/compiler/examples/next/reject/tasks.lyr
 | [steps](next/steps.lyr) | Steps below each other, and a function with one clause for each case | [A case that no clause takes](next/reject/steps.lyr) |
 | [functions](next/functions.lyr) | Functions for every type, functions as values and a pipeline | |
 | [failures](next/failures.lyr) | A failure in the type of a function, and `attempt` | [A failure that the type leaves out](next/reject/failures.lyr) |
+| [effects](next/effects.lyr) | A question that a function leaves to its caller, and a handler that answers it | [A type that leaves the question out](next/reject/effects.lyr) |
 | [owners](next/owners.lyr) | A record that is lent twice and then handed over | [A record that is used after it moved](next/reject/owners.lyr) |
 | [frames](next/frames.lyr) | A length read from bytes that the caller lends | [A second byte that nothing proves](next/reject/frames.lyr) |
 | [arrays](next/arrays.lyr) | An index that a guard or a mask proves | [An index that nothing proves](next/reject/arrays.lyr) |
@@ -37,13 +38,9 @@ lyren check --next lyren/compiler/examples/next/reject/tasks.lyr
 | [tables](next/tables.lyr) | A table that the compiler computes | |
 | [arenas](next/arenas.lyr) | Storage from a named arena | [A box that would outlive its arena](next/reject/arenas.lyr) |
 
-`lyren build --next FILE` makes a native program. It takes
-[steps](next/steps.lyr), [functions](next/functions.lyr),
-[failures](next/failures.lyr), [owners](next/owners.lyr),
-[frames](next/frames.lyr), [arrays](next/arrays.lyr) and [tasks](next/tasks.lyr) today and says for the
-others what it does not compile yet. The [transcript](next/transcript.txt) holds each command with its exact
-output. [Everyday programs](../../.x/tests/evaluation/programs/) show what the
-dialect still lacks.
+`lyren build --next FILE` makes a native program of each of them. The
+[transcript](next/transcript.txt) holds each command with its exact output. [Everyday
+programs](../../.x/tests/evaluation/programs/) show what the dialect still lacks.
 
 ## Dependent checker
 
@@ -63,6 +60,7 @@ lyren check --dependent lyren/compiler/examples/dependent/reject/levels.lyr
 | [constructors](dependent/constructors.lyr) | One function that joins the maps of two type constructors | [A map over `u32`](dependent/reject/constructors.lyr) |
 | [ranks](dependent/ranks.lyr) | A polymorphic input that is used at two types | [An input for words only](dependent/reject/ranks.lyr) |
 | [pairs](dependent/pairs.lyr) | A packet whose header gives the type of its body | [A body that is too short](dependent/reject/pairs.lyr) |
+| [logic](dependent/logic.lyr) | Statements as types, with "and", "or", "if" and "some" | [A number that is not its own double](dependent/reject/logic.lyr) |
 | [sums](dependent/sums.lyr) | A law for every number, by induction | [A law that is false for zero](dependent/reject/sums.lyr) |
 | [paths](dependent/paths.lyr) | Symmetry, transitivity, congruence and transport as functions | [A value that does not go along its path](dependent/reject/paths.lyr) |
 | [functions](dependent/functions.lyr) | Two functions with the same results are equal | [`refl` in place of that path](dependent/reject/functions.lyr) |
