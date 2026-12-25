@@ -2,8 +2,9 @@
 
 This directory writes programs for [Linux](../../system/README.md#linux) on riscv64. The
 code uses rv64im: 64-bit registers, multiplication and division. A program needs no other
-[extension](#extensions). The functions come from the
-[shared lowerer](../../machine/README.md#registers-only).
+[extension](#extensions). The directory has what this processor does its own way. The rest
+is [shared](../../machine/README.md#without-flags) with the other processors that have no
+flags.
 
 ## Registers
 
@@ -16,43 +17,16 @@ code uses rv64im: 64-bit registers, multiplication and division. A program needs
 | x3 to x6 | The frame of the entry, the memory, the units and the room of a program |
 | x0, x1, x2 | Zero, the return address and the stack |
 
-An i32 in a register or a slot has copies of its sign above it, since every instruction
-for 32 bits leaves its result like that. So `extend_s` is a move, `wrap` is `sext.w`, and
-`extend_u` takes two shifts. One comparison serves both widths, with and without a sign.
+## Instructions
 
-## Encoder
-
-[encoder.lyr](encoder.lyr) has the instructions, and [branches.lyr](branches.lyr) has the
-branches. A literal takes one to eight instructions. The
+[encoder.lyr](encoder.lyr) has the instructions, and [distances.lyr](distances.lyr) says
+how a branch holds its distance. A literal takes one to eight instructions. A number in an
+instruction has 12 bits with a sign. The
 [suite](../../../tests/compiler/coda/machine/README.md#instructions) compares the words
 with those of an assembler, which takes no part in a build.
 
-## Operations
-
-[forms.lyr](forms.lyr) says which literal an instruction can hold. That is a number of 12
-bits with a sign, and all counts of a shift. A division by zero gives a number on this
-processor and is a trap in Coda, so there is a test in front of it.
-
-There is no register for flags. A branch compares two registers itself, so a comparison
-right in front of a switch or a `check` has no instruction of its own. Any other
-comparison takes one or two instructions for its result.
-
-## Branches
-
-A branch with a condition gets 4 KiB far, and a jump or a call 1 MiB. Beyond 4 KiB the
-opposite branch goes around a jump. The lowerer writes each function
-[twice](../../machine/README.md#branches) to know which branches are near.
-
-A module whose code needs more than 1 MiB for a jump or a call is refused with
-`unsupported size`.
-
-## Calls and frames
-
-Calls work [as on aarch64](../aarch64/README.md#calls-and-frames), with x3 for the frame of
-the entry. The first 15 inputs and results stand in x8, x9 and so on. A
-[frame](frame.lyr) has the return address and the registers that the function restores,
-then the slots above them. A function with a call compares the stack pointer with the
-limit before it uses its frame.
+A branch with a condition gets 4 KiB far, and a jump or a call 1 MiB. A module whose code
+needs more than that for a jump or a call is refused with `unsupported size`.
 
 ## Programs
 
@@ -70,18 +44,14 @@ chmod +x "$P/reverse"
 printf 'hello, world' | qemu-riscv64-static "$P/reverse"
 ```
 
-[access.lyr](access.lyr) compares each address with the size of the memory before it
-loads or stores. The address is compared without a sign, so one of 2 GiB or more is
-always outside. Nothing is added to it before that, since the sum could start again at
-zero.
+A load or a store adds a number to a register, but not another register. So
+[access.lyr](access.lyr) first adds the address to the place of the memory, behind the
+[test](../../machine/flagless/bounds.lyr) of the address.
 
 A word may stand at any address. The
 [calling convention of Linux](https://docs.kernel.org/arch/riscv/uabi.html#misaligned-accesses)
 promises that a load or a store without alignment works in a program, though maybe slowly.
 There is no measurement of this target, since an emulator says nothing about speed.
-
-[charges.lyr](charges.lyr) takes the units away and then looks whether the rest is below
-zero. The room for frames is compared first.
 
 ## Extensions
 

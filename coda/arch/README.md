@@ -7,6 +7,7 @@ together are a [target](../targets/README.md).
 | Directory | Processor | Systems | What it writes |
 | --- | --- | --- | --- |
 | [aarch64](aarch64/README.md) | aarch64, as in Apple silicon | [macOS](../system/README.md#macos), [Linux](../system/README.md#linux) | Programs, and for macOS functions that C can call |
+| [loongarch64](loongarch64/README.md) | loongarch64, as in desktops and servers | [Linux](../system/README.md#linux) | Programs |
 | [riscv64](riscv64/README.md) | riscv64, the base rv64im | [Linux](../system/README.md#linux) | Programs |
 | [x64](x64/README.md) | x86-64 | [Linux](../system/README.md#linux) | Programs |
 
@@ -66,9 +67,10 @@ and `output` of [tables.lyr](../machine/tables.lyr).
 
 ### With the shared lowerer
 
-A processor that computes in registers only, such as aarch64 or riscv64, takes the
+A processor that computes in registers only, which is any here but x86-64, takes the
 [shared lowerer](../machine/README.md#registers-only). Its `lower` has one line for that,
-and these modules write the instructions.
+and these modules write the instructions. For a processor
+[without flags](../machine/README.md#without-flags) most of them are shared, too.
 
 | Module | Names | Work |
 | --- | --- | --- |
@@ -91,9 +93,9 @@ and these modules write the instructions.
 Every processor keeps [what a module means](../.x/spec/semantics.md). Where the processors
 differ from it, the lowerer writes a test or another instruction.
 
-| Case | Meaning | aarch64 | riscv64 | x86-64 |
+| Case | Meaning | aarch64 | riscv64, loongarch64 | x86-64 |
 | --- | --- | --- | --- | --- |
-| Division by zero | A trap | A test in front, since the result would be zero | A test in front, since the result would be -1 | A test in front |
+| Division by zero | A trap | A test in front, since the result would be zero | A test in front, since the result would be some number | A test in front |
 | The smallest number divided by -1 | The smallest number again, and the remainder 0 | The instruction does that | The instruction does that | Not divided, since the processor would fault |
 | A shift by the width or more | The count modulo the width | The instruction does that | The instruction does that | The instruction does that |
 | An access outside of the memory | A trap | A comparison in front | A comparison in front | No page is there, and a handler makes the fault a trap |

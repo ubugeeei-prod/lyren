@@ -1,0 +1,79 @@
+// The part of the stack that a function uses. The registers that it has to
+// restore are at the bottom, the one with the return address first, and the slots are
+// above them. The stack pointer stays a multiple of 16.
+//
+// The frame of the entry stays where one register says. Its first word has the lowest place that
+// the stack may reach. The words behind it pass the values that have no register, from a
+// call to the function and from a return to the caller. They are full only for a moment:
+// the code fills them right before a call, a tail call or a return, and the code that
+// goes on empties them first. So one place is enough for all functions.
+let env.package.graph.cells
+
+let env.package.arch.bank
+
+let env.package.machine.registers
+
+let env.package.machine.tables
+
+let env.package.machine.sizes
+
+let env.package.arch.encoder
+
+let env.package.arch.branches
+
+let env.package.machine.jumps
+
+let {public} limit := 0
+
+// Only a function with a call can take part in endless recursion, so only such a one
+// looks whether there is room.
+let {public} enter :=
+  | (b : bytes) (room to : u32) : u32 -> match room with
+    | 0 -> to
+    | _ -> (
+      let next := encoder.add_number b 1 bank.stack bank.stack (0 - room) to;
+      match cells.load b tables.calls with
+        | 0 -> each b saving registers.first_kept 0 next
+        | _ -> (
+          let w := branches.jump_if branches.below bank.stack bank.spare;
+          encoder.load b bank.spare bank.entry limit next
+            |> jumps.to_known b w tables.crowded
+            |> one b saving bank.return 0
+            |> each b saving registers.first_kept 1
+        )
+    )
+
+// Take the frame down, and return.
+let {public} return :=
+  | (b : bytes) (room to : u32) : u32 -> leave b room to |> encoder.return b
+
+let {public} leave :=
+  | (b : bytes) (room to : u32) : u32 -> match room with
+    | 0 -> to
+    | _ -> (
+      let calls := cells.load b tables.calls;
+      let next  := match calls with
+        | 0 -> to
+        | _ -> one b restoring bank.return 0 to;
+      each b restoring registers.first_kept calls next
+        |> encoder.add_number b 1 bank.stack bank.stack room
+    )
+
+// Which way the registers go between the processor and the stack.
+let {public} direction := (
+  | saving
+  | restoring
+)
+
+// Go through the registers that the function has to restore. Word k is free.
+let each :=
+  | (b : bytes) (way : direction) (spot k to : u32) : u32 -> match spot with
+    | _ when registers.last_kept < spot -> to
+    | _ -> match sizes.is_used b spot with
+      | 0 -> each b way (spot + 1) k to
+      | _ -> one b way (bank.register_of spot) k to |> each b way (spot + 1) (k + 1)
+
+let {public} one :=
+  | (b : bytes) (way : direction) (x k to : u32) : u32 -> match way with
+    | saving    -> encoder.store b x bank.stack (8 * k) to
+    | restoring -> encoder.load  b x bank.stack (8 * k) to
