@@ -342,8 +342,9 @@ It never says that the proofs differ.
 
 A fact can be a law: a path that holds for every value of the variables it
 lists. The only use of a law is an instance, which gives each listed
-variable one element of its sort. A goal is never a law. Its variables
-already stand for any value.
+variable one element of its sort. A law binds these variables, and stating
+it does not say that their sorts have elements. A goal is never a law. Its
+variables already stand for any value.
 
 A carrier can have constructors: functions into it that together reach
 each of its elements. The host lists all of them, for example zero and suc
@@ -359,14 +360,17 @@ applied to new variables, in place of the named one. It may use the claim
 about each new variable of the same carrier as a hypothesis.
 
 A hypothesis is a node of its own. Replay tracks for each node which
-hypotheses stay open and which certificate variables stay free. Induction
-closes the hypotheses and the variables of its cases. A
-[case node](#cases) closes the hypotheses of its two proofs. Nothing else
-closes any. The last node must leave neither. These two sets have a reason
-each:
+hypotheses stay open and which variables stay free. Induction closes the
+hypotheses and the variables of its cases. A [case node](#cases) closes the
+hypotheses of its two proofs. Nothing else closes any. The last node must
+leave no hypothesis open and no variable free but those of the problem.
+These two sets have a reason each:
 
 - An open hypothesis at the end would prove the goal from itself.
-- A free variable at the end would assume that its sort has an element.
+- A free variable at the end assumes that its sort has an element. The
+  variables of the problem may do that, because a host declares them for
+  elements that it has. A variable that a law lists is one of them only if the
+  goal, a fact or a constructor uses it outside the laws that list it.
 
 The variables of a case are never variables of the problem. No fact can
 mention them, so replay compares them only with the claim and with the

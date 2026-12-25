@@ -280,7 +280,9 @@ of a path between elements, or in front of another law, and gives a term
 that only `assume` accepts. The law `∀ (m : nat) -> f (suc m) = suc (f m)`
 is the path, then command 17 with m. A law lists a variable once. The
 variable is an ordinary one of the session, and its other uses mean what
-they meant before.
+they meant before. The law alone gives it no value, because its sort may be
+empty. So a proof can take it for an element only if the goal, a fact or a
+constructor uses it outside the laws that list it.
 
 Command 18 declares a variable as the next constructor of the carrier that
 its sort leads to. Each input of a constructor is the carrier or a sort
@@ -498,24 +500,24 @@ Rules 8 to 10 need version 5, rule 11 needs version 7, rule 12 version 8 and rul
 version 9.
 Rule 12 closes the hypothesis with the form of the left side in the second
 premise only and the one of the right side in the third only. Every other
-hypothesis stays open and every variable of the certificate stays free, also
-those of the disjunction. Slots 16 to 31 are variables of the certificate. The
-first use of such a slot fixes its sort. In rule 10 the inputs of a case are
-such variables. They are distinct, and neither the conclusion nor a hypothesis
-that stays open may use them. An instance needs a form for every listed
-variable, so a law that lists a variable without using it has none.
+hypothesis stays open and every variable stays free, also those of the
+disjunction. Slots 16 to 31 are variables of the certificate. The first use of
+such a slot fixes its sort. In rule 10 the inputs of a case are such variables.
+They are distinct, and neither the conclusion nor a hypothesis that stays open
+may use them. An instance needs a form for every listed variable, so a law that
+lists a variable without using it has none.
 
 Replay verdicts: 0 valid, 1 malformed, 2 premise not earlier, 3 unknown
 rule, 4 foreign assumption, 5 failed rule check, 6 other goal,
-7 other signature and 8 a hypothesis or a certificate variable that is still
-open. An invalid certificate never falls back to search.
+7 other signature and 8 an open hypothesis or a free variable that the problem
+does not have. An invalid certificate never falls back to search.
 
 ### Table of nodes
 
 Replay keeps a row for each node: the place of its conclusion, the hypotheses
-that it leaves open and the variables of the certificate that it leaves free. The
-rows of earlier replays are still there. So replay trusts no count, index or slot
-of a certificate. It compares each one with the present certificate and session
+that it leaves open and the variables that it leaves free. The rows of earlier
+replays are still there. So replay trusts no count, index or slot of a
+certificate. It compares each one with the present certificate and session
 before a rule reads with it. Rule 8 once cited a premise without counting its
 premises, and a node of an earlier certificate served as its law.
 
@@ -539,12 +541,13 @@ A rule adds its own:
 | 4 to 7 | None for 4, one for 5 and two for 6 and 7. All are paths | None | The conclusion is a path |
 | 8 | One, which is a law | None | No variable has a form yet. In the end each listed one has a form of its sort |
 | 9 | None | None | The conclusion is a path, from version 8 on also a comparison or a disjunction. The node leaves itself open |
-| 10 | One for each constructor that the session has for the carrier, and at least one | The slot of the variable, one slot for each input of each constructor and no more | The inputs of a case are variables of the certificate that the claim does not use, each a different one. An open hypothesis states the claim about an input, or it mentions no input and stays open. The variable of the induction stays free if it belongs to the certificate, because its carrier may be empty |
+| 10 | One for each constructor that the session has for the carrier, and at least one | The slot of the variable, one slot for each input of each constructor and no more | The inputs of a case are variables of the certificate that the claim does not use, each a different one. An open hypothesis states the claim about an input, or it mentions no input and stays open. The variable of the induction stays free, because its carrier may be empty |
 | 11 | Compare naturals, or integers from version 9 on | Four words for each term | Version 7. The conclusion compares terms of the same sort. A factor is a slot or one of the listed premises, and for integers no slot. A slot that no form uses stands for any natural |
 | 12 | Three: a disjunction and two that state the goal of the node | None | Version 8. The hypothesis of a side closes only in the proof of its own case |
 | 13 | None | None | Version 9. The conclusion is a disjunction whose two sides compare naturals or both integers |
 
-At the end the last node states the goal, word by word, and leaves nothing open.
+At the end the last node states the goal, word by word. It leaves no hypothesis
+open, and it leaves only [variables of the problem](#laws-and-constructors) free.
 Leave out one of these checks, and a [session](../tests/solver/README.md#wire-checks)
 or a [changed certificate](../tests/solver/README.md#changed-certificates) of the
 tests ends with another verdict. A few further checks only keep an address inside

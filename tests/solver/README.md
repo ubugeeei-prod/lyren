@@ -235,7 +235,10 @@ no other session needs. Its forgeries pass all checks but one. Four of them woul
 prove a false goal. They bind the variable of a law to an element of another
 sort, use an induction without any case on a carrier without constructors, use
 one on a carrier that may be empty, and take a variable of the problem for the
-input of a case, about which there is a fact.
+input of a case, about which there is a fact. Three more prove a goal that needs an
+element of a sort that may be empty. Two of them take the variable that a law lists
+for one, and the same proof passes if a fact, the goal or a constructor uses this
+variable too. The third one applies a function to an element of the wrong sort.
 
 [wire_bounds.lyr](wire_bounds.lyr) replays one certificate with a product under
 version 7, the bound `i * w + j < h * w` of an index into a grid. Seven others
