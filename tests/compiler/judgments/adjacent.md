@@ -224,7 +224,7 @@ The programs beside the scenarios of the [replay](README.md).
 | [drop_alone](cases/drop_alone.lyr) | judgments_max | `drop` as an argument: its type would ask what a letter may drop, so it is unsupported. |
 | [drop_typed](cases/drop_typed.lyr) | drop_alone | No chapter gives `drop` a type argument in braces, so it is unsupported. |
 | [linear_alone](cases/linear_alone.lyr) | drop_alone | `linear` as an argument: its type would let a letter stand for a value with a duty, so it is unsupported. |
-| [linear_part](cases/linear_part.lyr) | linear_alone | A pair with a linear part would have the duty of that part, which this fragment does not follow: unsupported. |
+| [linear_part](cases/linear_part.lyr) | linear_alone | A pair with a linear part carries its duty, so leaving it unused at the end of the scope is an ownership error. |
 | [linear_captured](cases/linear_captured.lyr) | linear_alone | A clause value that captures a linear value may run once, more often or never: unsupported. |
 | [linear_awaited](cases/linear_awaited.lyr) | linear_alone | An await while a linear value waits. A cancellation there may not consume it, so it is unsupported. |
 | [linear_lent](cases/linear_lent.lyr) | linear_alone | No chapter says whether `ref t` takes a loan of a `linear t`, so it is unsupported and no type error. |

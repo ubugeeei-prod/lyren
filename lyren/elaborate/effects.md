@@ -152,20 +152,17 @@ What the [checker](README.md) asks of effect rows, handlers and failures.
   [result](loans.md#what-keeps-a-loan) of the type of the payload would hold it.
   So `| (h : handle) : u32 -> stop h` is an ownership error at the call, and
   `first g (same h)` is accepted for `first : ref {r} handle -> ref handle ->
-  u32 / fail (ref {r} handle)`. These are `unsupported region` where the loan
-  is of a place that the failure drops.
-  - A function value that waits for the rest of its inputs or that a call gave,
-    and a future that a call gave. Their types do not tell which of the loans
-    that they retain a failure carries.
-  - A bare `fail`, which names no payload, if any `fail x` or `x?` of the unit
-    may raise a loan to a caller.
-  - A task of a scope inside an attempt inside that scope, since the attempt does
-    not handle its failure.
+  u32 / fail (ref {r} handle)`. A returned function or future keeps the loans
+  that its declared failure payload can carry, a direct `fork (future e)` inside
+  an `attempt` checks `e` against the scope's outer handler, and a checked bare
+  `fail` declaration checks what its body raised. Other retained loans without a
+  payload type stay `unsupported region`.
 
   An effect variable stands for no such payload. In `apply : (ref handle -> u32 / e) ->
   ref handle -> u32 / e` the loan of the inner input ends with the call that `apply`
-  makes, and `e` belongs to the caller of `apply`. So `apply stop` is
-  `unsupported region`, wherever `h` lies, see `raises_own` in
+  makes, and `e` belongs to the caller of `apply`. So `apply stop` is an ownership
+  error when a concrete loan escapes through `e`, and `unsupported region` for
+  opaque function or future loans, see `raises_own` in
   [function_regions.lyr](function_regions.lyr). The same holds for the parameter of an
   [entry](handlers.md#entries-with-parameters) and for a payload that is or holds a
   function. A bare `fail` there is unsupported if some `fail x` or `x?` of the unit may

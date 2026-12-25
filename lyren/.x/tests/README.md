@@ -380,8 +380,8 @@ fails shows its exit status, never a verdict.
   the future, as EFF.BATCH.263 and 264 observe, and a loan that overlaps an
   exclusive loan of the same call, so `overlapping_loans` is ownership, as
   INF.PROJ.025 observes. A linear value that a path leaves is `ownership` where
-  it is left, so `unused_linear` and `linear_exit` are ownership, as MEM.OWN.095
-  and EFF.FAIL.063 observe. A failure payload that keeps a loan of the frame
+  it is left, so `unused_linear`, `linear_discard` and `linear_exit` are
+  ownership, as MEM.OWN.095, EFF.FAIL.062 and EFF.FAIL.063 observe. A failure payload that keeps a loan of the frame
   it leaves is `ownership` at the payload, so `escaping_loan` is ownership, as
   EFF.FAIL.073 observes. A write to a place that `mut` did not bind is `ownership` at
   the write, so `immutable_place` is ownership, as TYP.ARRAY.092 observes, and one
@@ -434,8 +434,8 @@ unit without `main` shows `run unsupported 4`, the evaluator's missing
 entry. The observer spells a line break in a text as `\n`, and any line
 breaks in its output would become spaces, so each run stays one line.
 
-- A run says `pass` only after a check of the entire unit that passes
-  by `next` and accepts. The run must complete, so its line starts with
+- A run says `pass` only after a check that passes by `next` and accepts,
+  for a unit with `main` or a top-level value `target`. The run must complete, so its line starts with
   `entries`. A `value` must end it after ` value `, and a `trace` must
   give exactly its events as the log entries, so `trace := ("start",
   "note")` holds of `logs start,note value 5` and `trace := ()` of a run
@@ -454,8 +454,8 @@ breaks in its output would become spaces, so each run stays one line.
   backslash that RUN.UNIT.021 decodes. A text nested more than 16 deep
   prints `other`, so the run of RUN.UNIT.025 stays `pending` and only its
   native run passes.
-- No adapter observes events besides drops and logs or runs a `target`, so
-  those stay `pending`.
+- No adapter observes events besides drops and logs or runs a `target`
+  natively, so those stay `pending`.
 
 ## Compiled code
 

@@ -102,14 +102,84 @@ let propagate :=
     give_type e around value
   )
 
+// Whether an error type has no value, has one, or holds never in a shape whose
+// reachability is undecided here. An option, slice or vector always has an empty
+// value, so option never is inhabited and its failure remains.
+let error_values := (
+  | error_empty
+  | error_inhabited
+  | error_open
+)
+
+let error_reachability :=
+  | (e : bytes) (ty : u32) : error_values -> (
+    let t    := resolve e ty;
+    let kind := type_kind e t;
+    match true with
+      | _ when kind = type_never                 -> error_empty
+      | _ when opposite (holds_kind e t type_never) -> error_inhabited
+      | _ when kind = type_option                -> error_inhabited
+      | _ when kind = type_slice                 -> error_inhabited
+      | _ when kind = type_vector                -> error_inhabited
+      | _ when kind = type_linear -> error_inner_values e t
+      | _ when kind = type_box    -> error_inner_values e t
+      | _ when kind = type_cell   -> error_inner_values e t
+      | _ when kind = type_result -> error_sum_values e t
+      | _ when kind = type_product -> error_pair_values e t
+      | _ when kind = type_array -> match stated_extent e t with
+        | 0 -> error_open
+        | 1 -> error_inhabited
+        | _ -> error_inner_values e t
+      | _ -> error_open
+  )
+
+let error_inner_values :=
+  | (e : bytes) (t : u32) : error_values -> match branch e 0 with
+    | false -> error_open
+    | true  -> (
+      let result := error_reachability e (type_first e t);
+      let _      := ascend e 0;
+      result
+    )
+
+let error_sum_values :=
+  | (e : bytes) (t : u32) : error_values -> match branch e 0 with
+    | false -> error_open
+    | true  -> (
+      let first := error_reachability e (type_first e t);
+      let _     := ascend e 0;
+      match first with
+        | error_inhabited -> error_inhabited
+        | error_empty     -> error_reachability e (type_second e t)
+        | error_open      -> match error_reachability e (type_second e t) with
+          | error_inhabited -> error_inhabited
+          | error_empty     -> error_open
+          | error_open      -> error_open
+    )
+
+let error_pair_values :=
+  | (e : bytes) (t : u32) : error_values -> match branch e 0 with
+    | false -> error_open
+    | true  -> (
+      let first := error_reachability e (type_first e t);
+      let _     := ascend e 0;
+      match first with
+        | error_empty     -> error_empty
+        | error_inhabited -> error_reachability e (type_second e t)
+        | error_open      -> match error_reachability e (type_second e t) with
+          | error_empty     -> error_empty
+          | error_inhabited -> error_open
+          | error_open      -> error_open
+    )
+
 let propagate_error :=
   | (e : bytes) (found base at : u32) : u32 -> (
     let value := type_first e found;
     let error := resolve e (type_second e found);
-    match true with
-      | _ when type_kind e error = type_never -> value
-      | _ when holds_kind e error type_never  -> unsupported e missing_effect_set at
-      | _ -> (
+    match error_reachability e error with
+      | error_empty -> value
+      | error_open  -> unsupported e missing_effect_set at
+      | error_inhabited -> (
         let _ := add_effect_word e (failure_of error);
         let _ := place_verdict e at;
         let _ := use_value e base error at;

@@ -97,11 +97,11 @@ have the rules for [guards and patterns](guards.md) and for
   and a failure while a name or an argument has the value are ownership errors.
   A loan of type `ref (linear t)` consumes nothing. No `linear t` stands for a
   `t`, so a function that may drop its input in silence takes none.
-  Unsupported are a linear value in a pair, a payload, a field or another
-  linear value, one that a letter would stand for, a capture or a partial
-  application of one, an await with one around, a match on one, a result of
-  `main`, a loan of one for `ref t`, and `linear` of a loan, a function, a
-  box, a vector or a value whose type is a letter.
+  Unsupported are a linear value in a field, sum or another linear value,
+  one that a letter stands for, a capture or partial application of one, an
+  await with one around, a match or projection on one, a result of `main`, a
+  loan for `ref t`, and `linear` of a loan, function, box, vector or letter.
+  A result or product may hold one and inherits its linear duty.
   `e` cannot see the new binding, so `let x := x;` names an unknown `x`
   unless an outer one exists. `let n : u8 := 3;` checks the value against
   the written type first, so `256` there is a type error at the numeral.

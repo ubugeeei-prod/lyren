@@ -76,6 +76,7 @@ let raise_arrows :=
 let raise_arrow :=
   | (b e : bytes) (call : (u32, u32)) (types : (u32, u32, u32)) (word n : u32)
     : u32 -> (
+    let (head, _) := call;
     let (callee, named, given) := types;
     let arrow   := after_inputs e named (given + n - 1);
     let written := match type_kind e arrow = type_arrow with
@@ -87,10 +88,158 @@ let raise_arrow :=
     let raised := raised_by e (call_effects e word);
     match raised with
       | raises_none -> 0
-      | raises_some -> raise_given b e call n (0, 0, 0, 0) raised 0
+      | raises_some -> raise_unnamed b e call callee n raised
       | raises_type payload -> match written with
         | 0 -> raise_given b e call n (callee, 0,     callee, payload) raised solved
         | _ -> raise_given b e call n (named,  given, callee, written) raised 0
+  )
+
+// If the callee is a checked top-level declaration with a bare fail, use what
+// its body actually raised; otherwise keep the call conservative.
+let raise_unnamed :=
+  | (b e : bytes) (call : (u32, u32)) (callee n : u32) (raised : raised_type) : u32 -> (
+    let (head, _) := call;
+    let recorded  := raised_of_declaration b e head;
+    match recorded with
+      | 0 -> raise_given b e call n (0, 0, 0, 0) raised 0
+      | _ -> match raised_by e (recorded - 1) with
+        | raises_none -> 0
+        | raises_some -> raise_given b e call n (0, 0, 0, 0) raised 0
+        | raises_type payload ->
+          raise_given b e call n (callee, 0, callee, payload)
+            (raises_type payload) 0
+  )
+
+let raised_of_declaration :=
+  | (b e : bytes) (head : u32) : u32 -> (
+    let node := unwrapped b head;
+    match find_local b e node with
+      | 0 -> (
+        let found := find_declaration b e node;
+        match found with
+          | 0 -> 0
+          | _ when declaration_state e (found - 1) = 2 ->
+            load_word e (elaborate_decl_raised + (found - 1) * 4)
+          | _ -> 0
+      )
+      | _ -> 0
+  )
+
+// Remember what a top-level declaration with a bare fail actually raised.
+let start_decl_raised :=
+  | (e : bytes) (index : u32) : u32 -> (
+    let saved := load_word e elaborate_decl_now;
+    let _     := store_word e (elaborate_decl_raised + index * 4) 0;
+    let _     := store_word e elaborate_decl_now (index + 1);
+    saved
+  )
+
+let record_raised :=
+  | (e : bytes) (word : u32) : u32 -> (
+    let decl := load_word e elaborate_decl_now;
+    let _    := match true with
+      | _ when decl = 0                              -> 0
+      | _ when 0 < capture_floor e                   -> 0
+      | _ when opposite (unnamed e word effect_fail) -> 0
+      | _ -> (
+        let slot := elaborate_decl_raised + (decl - 1) * 4;
+        let prev := load_word e slot;
+        let body := body_effects e;
+        let next := match prev with
+          | 0 -> body + 1
+          | _ -> merge_words e (prev - 1) body + 1;
+        store_word e slot next
+      );
+    word
+  )
+
+// Record which argument loans fit the failure payload of a returned function or
+// future, so calling or awaiting it knows which retained loans it raises.
+let pass_raised :=
+  | (e : bytes) (base stop whole before callee left fixed : u32) : u32 -> (
+    let payload := left_raised_payload e left;
+    match payload with
+      | 0 -> 0
+      | _ -> (
+        let rstart   := loan_count e;
+        let _        := open_rooms e whole before callee payload 0 1;
+        let rlast    := loan_count e;
+        let declared := after_inputs e whole before;
+        let kept     := match type_kind e (resolve e left) = type_future with
+          | true  -> loan_retained + loan_owing
+          | false -> loan_retained;
+        pass_raised_loans e base stop rstart rlast declared fixed kept
+      )
+  )
+
+let left_raised_payload :=
+  | (e : bytes) (ty : u32) : u32 -> (
+    let t := resolve e ty;
+    match type_kind e t with
+      | 14 -> match raised_by e (call_effects e (type_effects e t)) with
+        | raises_type payload -> payload
+        | raises_none         -> 0
+        | raises_some         -> 0
+      | 10 -> match raised_by e (call_effects e (type_effects e t)) with
+        | raises_type payload -> payload
+        | raises_none         -> left_raised_payload e (type_second e t)
+        | raises_some         -> left_raised_payload e (type_second e t)
+      | _  -> 0
+  )
+
+let pass_raised_loans :=
+  | (e : bytes) (i stop rstart rlast declared fixed kept : u32) : u32 ->
+    match i < stop with
+      | false -> 0
+      | true  -> (
+        let flags := loan_flags e i;
+        let arg   := flags % loan_part / loan_argument;
+        let _     := match true with
+          | _ when 0 < loan_holder e i -> 0
+          | _ when arg = 0             -> 0
+          | _ -> (
+            let plain := flags % loan_argument;
+            let input := numbered_input e declared arg;
+            let (given, rest) := given_marks e input flags;
+            let more := match shares_mark given marks_region 1 with
+              | true  -> fixed
+              | false -> 0;
+            let goes := match holds_kind e input type_future with
+              | true  -> without_flag plain loan_owing
+              | false -> plain;
+            fill_raised_rooms e i rstart rlast given more rest goes kept
+          );
+        pass_raised_loans e (i + 1) stop rstart rlast declared fixed kept
+      )
+
+let fill_raised_rooms :=
+  | (e : bytes) (i room last given more rest flags kept : u32) : u32 ->
+    match room < last with
+      | false -> 0
+      | true  -> (
+        let marks := loan_flags e room;
+        let part  := loan_place e room;
+        let path  := match given = marks with
+          | true  -> joined_path part rest
+          | false -> part;
+        let known   := unite (at_path flags path) kept 1;
+        let perhaps := with_flag known loan_doubtful;
+        let _ := match true with
+          | _ when holds_marks marks given    -> add_raised_loan e i known
+          | _ when shares_mark more marks 1   -> add_raised_loan e i known
+          | _ when shares_mark given marks 1  -> add_raised_loan e i perhaps
+          | _ when mask_has marks mark_hidden -> add_raised_loan e i perhaps
+          | _                                 -> 0;
+        fill_raised_rooms e i (room + 1) last given more rest flags kept
+      )
+
+let add_raised_loan :=
+  | (e : bytes) (i flags : u32) : u32 -> (
+    let made := loan_count e;
+    let _    := copy_loan e i held_by_value flags;
+    match made < loan_count e with
+      | true  -> put (e, elaborate_raised_loan + made, 1)
+      | false -> 0
   )
 
 // Copies of the loans that came in with the first n arguments go into the rooms
@@ -145,16 +294,19 @@ let copy_given :=
     )
 
 // What a function or a future itself retains, if the flags of the loan have the
-// wanted one.
+// wanted one. Loans marked as raised keep their own doubtfulness.
 let copy_retained :=
   | (e : bytes) (i stop wanted : u32) : u32 -> match i < stop with
     | false -> 0
     | true  -> (
-      let flags := loan_flags e i;
-      let _     := match true with
+      let flags  := loan_flags e i;
+      let raised := get (e, elaborate_raised_loan + i);
+      let _      := match true with
         | _ when 0 < loan_holder e i -> 0
         | _ when 0 < flags % loan_part / loan_argument   -> 0
         | _ when opposite (mask_has flags loan_retained) -> 0
+        | _ when raised = 1 ->
+          add_loan e (loan_place e i) held_by_value (flags % loan_owing)
         | _ when flags % loan_owing < wanted             -> 0
         | _ -> add_loan e (loan_place e i) held_by_value loan_doubtful;
       copy_retained e (i + 1) stop wanted
@@ -197,7 +349,7 @@ let raise_forked :=
       | false -> raise_retained e raised base loan_doubtful at
       | true  -> (
         let floor := attempt_floor e;
-        let _     := store_word e 92 0;
+        let _     := store_word e 92 (load_word e elaborate_scope_floor);
         let _     := raise_retained e raised base 0 at;
         store_word e 92 floor
       )
