@@ -14,59 +14,6 @@ let link_probe :=
     out (append elf (literal "linked"))
   )
 
-let link_config :=
-  | (dir root args : u32) : u32 -> (
-    let added := cat (literal "\nlet driver : [bytes] := [") args (literal "]\n");
-    save (join dir (literal ".config.lyr")) (append root added)
-  )
-
-// A failed link names reason and publishes nothing. With a previous build
-// the last good executable stays in place.
-let link_failure :=
-  | (dir : u32) (reason : bytes) (previous : u32) : u32 -> (
-    let args     := lyren "build\t//app:main\t--profile\tcustom";
-    let status   := capture_in args 0 dir;
-    let failed   := ensure (0 < status) "Unexpected linker success.";
-    let detail   := stream 2;
-    let expected := match contains (buffer detail) 0 reason with
-      | true  -> 0
-      | false -> (let shown := log detail; fail "Unexpected linker diagnostic.");
-    let path := join dir (literal ".work/custom/app/main");
-    match previous with
-      | 0 -> (
-        let absent := ensure (optional path = 0) "Published invalid output.";
-        let key    := append path (literal ".key");
-        ensure (optional key = 0) "Published invalid key."
-      )
-      | _ -> ensure (same (file path) previous) "Replaced last good executable."
-  )
-
-// The command is part of the profile, so a root without it or with an empty
-// program name stops before anything is compiled.
-let invalid_linkers :=
-  | (dir root : u32) : u32 -> (
-    let _ := save (join dir (literal ".config.lyr")) root;
-    let _ := link_failure dir "Unknown identifier" 0;
-    let _ := link_config dir root (literal "\"\"");
-    link_failure dir "Invalid value" 0
-  )
-
-let invalid_artifacts :=
-  | (dir root elf : u32) : u32 -> (
-    let echo    := link_config dir root (literal "\"cat\"");
-    let b0      := link_failure dir "Expected an x86-64 ELF" 0;
-    let object  := cat (slice elf 0 16) (literal "\x01") (slice elf 17 (length elf));
-    let fixture := join dir (literal "object");
-    let saved   := save fixture object;
-    let wrong   := link_config dir root (literal "\"cat\", \"object\", \"-\"");
-    let relocatable := link_failure dir "Expected an x86-64 ELF" 0;
-    let arm     := cat (slice elf 0 18) (literal "\xb7") (slice elf 19 (length elf));
-    let other   := save fixture arm;
-    let machine := link_failure dir "Expected an x86-64 ELF" 0;
-    let short   := save fixture (slice elf 0 256);
-    link_failure dir "Expected an x86-64 ELF" 0
-  )
-
 let linker_tests :=
   | (base : u32) : u32 -> (
     let created    := command base (lyren "new\tlinkcase");
@@ -93,195 +40,57 @@ let linker_tests :=
     link_failure dir "failed (" actual
   )
 
-let greeting :=
-  | (dir : u32) (program : bytes) : u32 -> (
-    let output := command dir (literal program);
-    ensure (is output "Hello, demo!\n") "Wrong greeting from native binary."
+// The command is part of the profile, so a root without it or with an empty
+// program name stops before anything is compiled.
+let invalid_linkers :=
+  | (dir root : u32) : u32 -> (
+    let _ := save (join dir (literal ".config.lyr")) root;
+    let _ := link_failure dir "Unknown identifier" 0;
+    let _ := link_config dir root (literal "\"\"");
+    link_failure dir "Invalid value" 0
   )
 
-// A native test is a Mach-O or ELF executable and leaves no B0 image.
-let native_artifact :=
-  | (dir : u32) (relative : bytes) : u32 -> (
-    let path       := join dir (literal relative);
-    let executable := require_executable path "Missing native test executable.";
-    let image      := file path;
-    let magic      := match darwin 0 with
-      | true  -> "\xcf\xfa\xed\xfe\x0c\x00\x00\x01"
-      | false -> "\x7fELF\x02\x01\x01\x00";
-    let format   := ensure (is (slice image 0 8) magic) "Wrong native test format.";
-    let fallback := append path (literal ".b0");
-    let absent   := ensure (optional fallback = 0) "Native test wrote a VM image.";
-    image
+// A failed link names reason and publishes nothing. With a previous build
+// the last good executable stays in place.
+let link_failure :=
+  | (dir : u32) (reason : bytes) (previous : u32) : u32 -> (
+    let args     := lyren "build\t//app:main\t--profile\tcustom";
+    let status   := capture_in args 0 dir;
+    let failed   := ensure (0 < status) "Unexpected linker success.";
+    let detail   := stream 2;
+    let expected := match contains (buffer detail) 0 reason with
+      | true  -> 0
+      | false -> (let shown := log detail; fail "Unexpected linker diagnostic.");
+    let path := join dir (literal ".work/custom/app/main");
+    match previous with
+      | 0 -> (
+        let absent := ensure (optional path = 0) "Published invalid output.";
+        let key    := append path (literal ".key");
+        ensure (optional key = 0) "Published invalid key."
+      )
+      | _ -> ensure (same (file path) previous) "Replaced last good executable."
   )
 
-// lyren --linked leaves a generated program in a file and names it on stderr.
-let linked_program :=
-  | (dir : u32) : u32 -> (
-    let output := command dir (lyren "--linked\texec\tapp/main.lyr");
-    let note   := stream 2;
-    let path   := slice note 10 (length note - 1);
-    let _      := ensure (is (slice note 0 10) "  Linked  ") "Missing linked program.";
-    let _      := require_executable path "Missing linked program.";
-    ensure (same (command dir path) output) "The linked program differs."
+let link_config :=
+  | (dir root args : u32) : u32 -> (
+    let added := cat (literal "\nlet driver : [bytes] := [") args (literal "]\n");
+    save (join dir (literal ".config.lyr")) (append root added)
   )
 
-let failed_test :=
-  | (dir : u32) (args reason : bytes) : u32 -> (
-    let status := capture_in (lyren args) 0 dir;
-    let failed := ensure (status = 1) "Expected test failure.";
-    let silent := ensure (length (stream 1) = 0) "Failed test leaked stale output.";
-    let detail := stream 2;
-    match contains (buffer detail) 0 reason with
-      | true  -> detail
-      | false -> (let shown := log detail; fail "Wrong test diagnostic.")
-  )
-
-// A failed suite streams its whole report to stdout before lyren exits 1.
-// Only the native program's path and its exit status reach stderr.
-let failed_suite :=
-  | (dir : u32) (args : bytes) (report : u32) (program : bytes) : u32 -> (
-    let status  := capture_in (lyren args) 0 dir;
-    let failed  := ensure (status = 1) "Expected test failure.";
-    let printed := ensure (same (stream 1) report) "Wrong failed suite report.";
-    let detail  := stream 2;
-    let named   := ensure (contains (buffer detail) 0 program)
-      "Wrong native suite program.";
-    let exited := ensure (contains (buffer detail) 0 " failed (exit status: 1)")
-      "Missing suite exit status.";
-    detail
-  )
-
-// The report of the suite below, which names the place of its expect.
-let bad_sum :=
-  | (path : u32) : u32 -> (
-    let heading := cat (literal "FAIL bad sum\n  ") path (literal ":5:7");
-    append heading (literal "  expected 5, actual 4\n0 passed, 1 failed\n")
-  )
-
-// The offset of text in b, which must contain it.
-let text_offset :=
-  | (b text : bytes) (i : u32) : u32 -> match true with
-    | _ when size b < i + size text -> fail "Missing text in a generated file.\n"
-    | _ when starts b i text 0      -> i
-    | _                             -> text_offset b text (i + 1)
-
-// Put text where the file at path first says replaced.
-let edit_file :=
-  | (path : u32) (replaced text : bytes) : u32 -> (
-    let source := file path;
-    let at     := text_offset (buffer source) replaced 0;
-    let rest   := slice source (at + size replaced) (length source);
-    save path (cat (slice source 0 at) (literal text) rest)
-  )
-
-let cached_test :=
-  | (dir : u32) : u32 -> (
-    let output      := command dir (lyren "test\t//app:main");
-    let greeting_ok := ensure (is output "Hello, manifests!\n")
-      "Unexpected test output.";
-    ensure (contains (buffer (stream 2)) 0 "Reused") "Expected an artifact hit."
-  )
-
-// Change only the source path, keeping the module of the member the same
-// size.
-let redirect_target :=
-  | (dir : u32) : u32 -> (
-    let path     := join dir (literal "app/.config.lyr");
-    let original := file path;
-    let next     := join dir (literal "app/next.lyr");
-    let created  := save next (literal "let main : u32 -> u32 :=\n  | _ -> write 66\n");
-    let changed  := edit_file path "\"main.lyr\"" "\"next.lyr\"";
-    let output   := command dir (lyren "test\t//app:main");
-    let current  := ensure (is output "B") "Stale target after member edit.";
-    let restored := save path original;
-    let rebuilt  := command dir (lyren "test\t//app:main");
-    cached_test dir
-  )
-
-// Break the root, whose text is pinned, in one place and expect reason.
-let broken_root :=
-  | (dir pinned : u32) (replaced text reason : bytes) : u32 -> (
-    let root   := join dir (literal ".config.lyr");
-    let edited := edit_file root replaced text;
-    let failed := failed_test dir "test\t//app:main" reason;
-    save root pinned
-  )
-
-// A package is the one that its member names, so a renamed member has no
-// target of the old name. A module that returns a workspace is no package.
-let manifest_failures :=
-  | (dir slot : u32) : u32 -> (
-    let args      := "test\t//app:main";
-    let previous  := file slot;
-    let pinned    := file (join dir (literal ".config.lyr"));
-    let listed    := "  tools    := [absent],\n  profiles :=";
-    let missing   := broken_root dir pinned "  profiles :=" listed "lyren absent";
-    let renamed   := broken_root dir pinned "\"app\"" "\"alt\"" "E2";
-    let path      := join dir (literal "app/.config.lyr");
-    let backup    := join dir (literal "saved.lyr");
-    let moved     := move_path path backup;
-    let absent    := failed_test dir args "app/.config.lyr";
-    let other     := save path pinned;
-    let mistaken  := failed_test dir args "Expected a package";
-    let unexposed := save path (literal "let hidden := 1\n");
-    let malformed := failed_test dir args "C12";
-    let original  := file backup;
-    let commented := save path (append original (literal "\n// frozen\n"));
-    let frozen    := failed_test dir "test\t//app:main\t--frozen" "Missing lyren.lock";
-    let intact    := ensure (same previous (file slot))
-      "Failed command published rows.";
-    let reset := save path original;
-    cached_test dir
-  )
-
-// The open itself refuses a final symlink, even to a valid module.
-let linked_manifest :=
-  | (dir : u32) -> (
-    let path  := join dir (literal "app/.config.lyr");
-    let saved := join dir (literal "linked.lyr");
-    let _     := move_path path saved;
-    let _     := command dir (literal "ln\t-s\t../linked.lyr\tapp/.config.lyr");
-    let _     := failed_test dir "test\t//app:main" "without symlinks";
-    let _     := command dir (literal "rm\t--\tapp/.config.lyr");
-    let _     := move_path saved path;
-    cached_test dir
-  )
-
-// Cache lookups keep sources in a 32769-byte buffer. A larger module is
-// evaluated by each command, and one that C0 cannot hold is E1.
-let oversized_manifest :=
-  | (dir : u32) -> (
-    let path     := join dir (literal "app/.config.lyr");
-    let original := file path;
-    let padding  := doubled (literal "// padding\n");
-    let _        := save path (append original padding);
-    let _        := cached_test dir;
-    let _        := save path (cat original padding padding);
-    let _        := failed_test dir "test\t//app:main" "E1";
-    let _        := save path original;
-    cached_test dir
-  )
-
-// Cache slots are advisory. Neither an occupied entry nor an unusable
-// parent may stop lint or suppress a warning from the actual source.
-let unavailable_cache :=
-  | (base : u32) -> (
-    let _        := command base (lyren "new\tcache");
-    let dir      := join base (literal "cache");
-    let occupied := literal "mkdir\t-p\t.work/.config/app\t.work/lint.key";
-    let _        := command dir occupied;
-    let _        := command dir (lyren   "run\tlint");
-    let _        := command dir (literal "test\t-d\t.work/.config/app");
-    let _        := command dir (literal "test\t-d\t.work/lint.key");
-    let root     := join dir (literal ".work");
-    let _        := move_path root (join dir (literal "saved"));
-    let _        := save root (literal "keep");
-    let _        := command dir (lyren "run\tlint");
-    let _        := ensure (is (file root) "keep") "Cache replaced an existing file.\n";
-    let source   := join dir (literal "app/main.lyr");
-    let bad      := literal "let first := 1\nlet second := 2\n";
-    let _        := save source bad;
-    failed_test dir "run\tlint" "L4"
+let invalid_artifacts :=
+  | (dir root elf : u32) : u32 -> (
+    let echo    := link_config dir root (literal "\"cat\"");
+    let b0      := link_failure dir "Expected an x86-64 ELF" 0;
+    let object  := cat (slice elf 0 16) (literal "\x01") (slice elf 17 (length elf));
+    let fixture := join dir (literal "object");
+    let saved   := save fixture object;
+    let wrong   := link_config dir root (literal "\"cat\", \"object\", \"-\"");
+    let relocatable := link_failure dir "Expected an x86-64 ELF" 0;
+    let arm     := cat (slice elf 0 18) (literal "\xb7") (slice elf 19 (length elf));
+    let other   := save fixture arm;
+    let machine := link_failure dir "Expected an x86-64 ELF" 0;
+    let short   := save fixture (slice elf 0 256);
+    link_failure dir "Expected an x86-64 ELF" 0
   )
 
 let manifest_tests :=
@@ -321,6 +130,184 @@ let manifest_tests :=
     match same member current with
       | true  -> fail "Reused records from a different workspace path."
       | false -> 0
+  )
+
+// Cache slots are advisory. Neither an occupied entry nor an unusable
+// parent may stop lint or suppress a warning from the actual source.
+let unavailable_cache :=
+  | (base : u32) : u32 -> (
+    let _        := command base (lyren "new\tcache");
+    let dir      := join base (literal "cache");
+    let occupied := literal "mkdir\t-p\t.work/.config/app\t.work/lint.key";
+    let _        := command dir occupied;
+    let _        := command dir (lyren   "run\tlint");
+    let _        := command dir (literal "test\t-d\t.work/.config/app");
+    let _        := command dir (literal "test\t-d\t.work/lint.key");
+    let root     := join dir (literal ".work");
+    let _        := move_path root (join dir (literal "saved"));
+    let _        := save root (literal "keep");
+    let _        := command dir (lyren "run\tlint");
+    let _        := ensure (is (file root) "keep") "Cache replaced an existing file.\n";
+    let source   := join dir (literal "app/main.lyr");
+    let bad      := literal "let first := 1\nlet second := 2\n";
+    let _        := save source bad;
+    failed_test dir "run\tlint" "L4"
+  )
+
+let failed_test :=
+  | (dir : u32) (args reason : bytes) : u32 -> (
+    let status := capture_in (lyren args) 0 dir;
+    let failed := ensure (status = 1) "Expected test failure.";
+    let silent := ensure (length (stream 1) = 0) "Failed test leaked stale output.";
+    let detail := stream 2;
+    match contains (buffer detail) 0 reason with
+      | true  -> detail
+      | false -> (let shown := log detail; fail "Wrong test diagnostic.")
+  )
+
+let cached_test :=
+  | (dir : u32) : u32 -> (
+    let output      := command dir (lyren "test\t//app:main");
+    let greeting_ok := ensure (is output "Hello, manifests!\n")
+      "Unexpected test output.";
+    ensure (contains (buffer (stream 2)) 0 "Reused") "Expected an artifact hit."
+  )
+
+// A package is the one that its member names, so a renamed member has no
+// target of the old name. A module that returns a workspace is no package.
+let manifest_failures :=
+  | (dir slot : u32) : u32 -> (
+    let args      := "test\t//app:main";
+    let previous  := file slot;
+    let pinned    := file (join dir (literal ".config.lyr"));
+    let listed    := "  tools    := [absent],\n  profiles :=";
+    let missing   := broken_root dir pinned "  profiles :=" listed "lyren absent";
+    let renamed   := broken_root dir pinned "\"app\"" "\"alt\"" "E2";
+    let path      := join dir (literal "app/.config.lyr");
+    let backup    := join dir (literal "saved.lyr");
+    let moved     := move_path path backup;
+    let absent    := failed_test dir args "app/.config.lyr";
+    let other     := save path pinned;
+    let mistaken  := failed_test dir args "Expected a package";
+    let unexposed := save path (literal "let hidden := 1\n");
+    let malformed := failed_test dir args "C12";
+    let original  := file backup;
+    let commented := save path (append original (literal "\n// frozen\n"));
+    let frozen    := failed_test dir "test\t//app:main\t--frozen" "Missing lyren.lock";
+    let intact    := ensure (same previous (file slot))
+      "Failed command published rows.";
+    let reset := save path original;
+    cached_test dir
+  )
+
+// Break the root, whose text is pinned, in one place and expect reason.
+let broken_root :=
+  | (dir pinned : u32) (replaced text reason : bytes) : u32 -> (
+    let root   := join dir (literal ".config.lyr");
+    let edited := edit_file root replaced text;
+    let failed := failed_test dir "test\t//app:main" reason;
+    save root pinned
+  )
+
+// Put text where the file at path first says replaced.
+let edit_file :=
+  | (path : u32) (replaced text : bytes) : u32 -> (
+    let source := file path;
+    let at     := text_offset (buffer source) replaced 0;
+    let rest   := slice source (at + size replaced) (length source);
+    save path (cat (slice source 0 at) (literal text) rest)
+  )
+
+// The offset of text in b, which must contain it.
+let text_offset :=
+  | (b text : bytes) (i : u32) : u32 -> match true with
+    | _ when size b < i + size text -> fail "Missing text in a generated file.\n"
+    | _ when starts b i text 0      -> i
+    | _                             -> text_offset b text (i + 1)
+
+// The open itself refuses a final symlink, even to a valid module.
+let linked_manifest :=
+  | (dir : u32) : u32 -> (
+    let path  := join dir (literal "app/.config.lyr");
+    let saved := join dir (literal "linked.lyr");
+    let _     := move_path path saved;
+    let _     := command dir (literal "ln\t-s\t../linked.lyr\tapp/.config.lyr");
+    let _     := failed_test dir "test\t//app:main" "without symlinks";
+    let _     := command dir (literal "rm\t--\tapp/.config.lyr");
+    let _     := move_path saved path;
+    cached_test dir
+  )
+
+// Cache lookups keep sources in a 32769-byte buffer. A larger module is
+// evaluated by each command, and one that C0 cannot hold is E1.
+let oversized_manifest :=
+  | (dir : u32) : u32 -> (
+    let path     := join dir (literal "app/.config.lyr");
+    let original := file path;
+    let padding  := doubled (literal "// padding\n");
+    let _        := save path (append original padding);
+    let _        := cached_test dir;
+    let _        := save path (cat original padding padding);
+    let _        := failed_test dir "test\t//app:main" "E1";
+    let _        := save path original;
+    cached_test dir
+  )
+
+// Change only the source path, keeping the module of the member the same
+// size.
+let redirect_target :=
+  | (dir : u32) : u32 -> (
+    let path     := join dir (literal "app/.config.lyr");
+    let original := file path;
+    let next     := join dir (literal "app/next.lyr");
+    let created  := save next (literal "let main : u32 -> u32 :=\n  | _ -> write 66\n");
+    let changed  := edit_file path "\"main.lyr\"" "\"next.lyr\"";
+    let output   := command dir (lyren "test\t//app:main");
+    let current  := ensure (is output "B") "Stale target after member edit.";
+    let restored := save path original;
+    let rebuilt  := command dir (lyren "test\t//app:main");
+    cached_test dir
+  )
+
+let native_tests :=
+  | (base : u32) : u32 -> (
+    let created         := command base (lyren "new\tdemo");
+    let dir             := join base (literal "demo");
+    let binary_tests_ok := binary_tests dir;
+    let built           := command dir (lyren "build\t//app:main");
+    let direct          := greeting dir ".work/dev/app/main";
+    let kept            := linked_program dir;
+    let checked         := command dir (lyren "run\tcheck");
+    let passed          := ensure (is checked "ok adds two numbers\n1 passed\n")
+      "Missing task suite output.";
+    let task       := greeting dir ".work/dev/app/main";
+    let running    := running_program dir;
+    let separate   := separate_file dir;
+    let verified   := native_artifact dir ".work/dev/app/main";
+    let suites     := suite_tests dir;
+    let profiles   := profile_tests dir;
+    let lock_input := missing_input dir;
+    let portable   :=command dir (lyren "build\t//app:main\t--profile\tb0");
+    let image      := file (join dir (literal ".work/b0/app/main.b0"));
+    let header     := ensure (is (slice image 0 4) "LB0\x01") "Expected B0 v1.";
+    let web        := command dir (lyren "build\t//app:main\t--profile\twasm1");
+    let wasm       := file (join dir (literal ".work/wasm1/app/main.wasm"));
+    let magic      := ensure (is (slice wasm 0 4) "\x00asm") "Expected Wasm.";
+    let linux      := command dir (lyren "build\t//app:main\t--profile\tlinux_x64");
+    let binary     := file (join dir (literal ".work/linux_x64/app/main"));
+    let format     := ensure (is (slice binary 0 4) "\x7fELF") "Expected Linux ELF.";
+    let padded     := padded_elf dir binary;
+    match darwin 0 with
+      | true  -> (
+        let explicit := command
+          dir (lyren "build\t//app:main\t--profile\tdarwin_arm64");
+        greeting dir ".work/darwin_arm64/app/main"
+      )
+      | false -> (
+        let elf := greeting dir ".work/linux_x64/app/main";
+        reject dir "build\t//app:main\t--profile\tdarwin_arm64"
+          "requires a Darwin arm64 host" ".work/darwin_arm64/app/main"
+      )
   )
 
 // Start before any build, then invalidate both the executable and source.
@@ -370,11 +357,105 @@ let binary_tests :=
     save source saved
   )
 
+// A native test is a Mach-O or ELF executable and leaves no B0 image.
+let native_artifact :=
+  | (dir : u32) (relative : bytes) : u32 -> (
+    let path       := join dir (literal relative);
+    let executable := require_executable path "Missing native test executable.";
+    let image      := file path;
+    let magic      := match darwin 0 with
+      | true  -> "\xcf\xfa\xed\xfe\x0c\x00\x00\x01"
+      | false -> "\x7fELF\x02\x01\x01\x00";
+    let format   := ensure (is (slice image 0 8) magic) "Wrong native test format.";
+    let fallback := append path (literal ".b0");
+    let absent   := ensure (optional fallback = 0) "Native test wrote a VM image.";
+    image
+  )
+
 // Put a task that tests //app:main first in the new project's root.
 let add_smoke_task :=
   | (config : u32) : u32 -> (
     let smoke := "[task (name := \"smoke\", action := test \"//app:main\"), task";
     edit_file config "[task" smoke
+  )
+
+let greeting :=
+  | (dir : u32) (program : bytes) : u32 -> (
+    let output := command dir (literal program);
+    ensure (is output "Hello, demo!\n") "Wrong greeting from native binary."
+  )
+
+// lyren --linked leaves a generated program in a file and names it on stderr.
+let linked_program :=
+  | (dir : u32) : u32 -> (
+    let output := command dir (lyren "--linked\texec\tapp/main.lyr");
+    let note   := stream 2;
+    let path   := slice note 10 (length note - 1);
+    let _      := ensure (is (slice note 0 10) "  Linked  ") "Missing linked program.";
+    let _      := require_executable path "Missing linked program.";
+    ensure (same (command dir path) output) "The linked program differs."
+  )
+
+// Build a target again while its program waits for a byte. That process ends
+// as the program that it started from, and the path starts the new one.
+let running_program :=
+  | (dir : u32) : u32 -> (
+    let source  := join dir (literal "app/main.lyr");
+    let saved   := file source;
+    let request := lyren "build\t//app:main";
+    let program := literal ".work/dev/app/main";
+    let _       := save source (literal (
+      "let main : u32 -> u32 :=\n  | _ -> (\n    let _ := write 97;\n    let _ := read 0;\n    write 98\n  )\n"
+    ));
+    let _ := command dir request;
+    let (pid, feed, answer) := start_program dir program;
+    let b := alloc 2;
+    let _ := read_all answer b 0 1;
+    let _ := save source (literal (
+      "let main : u32 -> u32 :=\n  | _ -> write 99\n"
+    ));
+    let _ := command dir request;
+    let _ := write_all feed "\n" 0 1;
+    let _ := read_all answer b 1 1;
+    let _ := io_result (host_close feed);
+    let _ := io_result (host_close answer);
+    let _ := ensure (io_result (host_wait pid) = 0) "A build ended a program.\n";
+    let _ := ensure (equal_chunk b 0 "ab" 0 2) "A build changed a program.\n";
+    let _ := ensure (is (command dir program) "c") "The earlier program started.\n";
+    save source saved
+  )
+
+// Start program in dir with a pipe on each side. Return the process, the
+// end that feeds it and the end that it answers on.
+let start_program :=
+  | (dir program : u32) : (u32, u32, u32) -> (
+    let args := arguments program dir;
+    let (input, feed)    := host_pipe 0;
+    let (answer, output) := host_pipe 0;
+    let pid := io_result (host_fork 0);
+    match pid with
+      | 0 -> (spawn input output 2 args, 0, 0)
+      | _ -> (
+        let _ := io_result (host_close input);
+        let _ := io_result (host_close output);
+        (pid, feed, answer)
+      )
+  )
+
+// A second name of the earlier file shows whether a new program was written
+// into it. The new one leaves no other file beside it.
+let separate_file :=
+  | (dir : u32) : u32 -> (
+    let program := join dir (literal "program");
+    let _       := save_mode program (literal "old") 448;
+    let _       := command dir (literal "ln\tprogram\tearlier");
+    let _       := save_mode program (literal "new") 448;
+    let kept    := is (file (join dir (literal "earlier"))) "old";
+    let _       := ensure kept "A program was written into the earlier file.\n";
+    let _       := ensure (is (file program) "new") "The earlier program stayed.\n";
+    let _       := require_executable program "Missing execute permission.";
+    let left    := command dir (literal "find\t.\t-name\tprogram.*");
+    ensure (length left = 0) "A program left another file beside it.\n"
   )
 
 let suite_tests :=
@@ -432,6 +513,28 @@ let suite_without_room :=
     let left := command dir (literal "find\t.work/dev/.suites\t.work/linked\t-type\tf");
     let _    := ensure (length left = 0) "A program stayed without room.\n";
     native_artifact dir ".work/dev/app/main"
+  )
+
+// The report of the suite below, which names the place of its expect.
+let bad_sum :=
+  | (path : u32) : u32 -> (
+    let heading := cat (literal "FAIL bad sum\n  ") path (literal ":5:7");
+    append heading (literal "  expected 5, actual 4\n0 passed, 1 failed\n")
+  )
+
+// A failed suite streams its whole report to stdout before lyren exits 1.
+// Only the native program's path and its exit status reach stderr.
+let failed_suite :=
+  | (dir : u32) (args : bytes) (report : u32) (program : bytes) : u32 -> (
+    let status  := capture_in (lyren args) 0 dir;
+    let failed  := ensure (status = 1) "Expected test failure.";
+    let printed := ensure (same (stream 1) report) "Wrong failed suite report.";
+    let detail  := stream 2;
+    let named   := ensure (contains (buffer detail) 0 program)
+      "Wrong native suite program.";
+    let exited := ensure (contains (buffer detail) 0 " failed (exit status: 1)")
+      "Missing suite exit status.";
+    detail
   )
 
 // Two lanes write what each target alone writes, its build note included,
@@ -522,68 +625,6 @@ let missing_input :=
     move_path aside source
   )
 
-// Start program in dir with a pipe on each side. Return the process, the
-// end that feeds it and the end that it answers on.
-let start_program :=
-  | (dir program : u32) : (u32, u32, u32) -> (
-    let args := arguments program dir;
-    let (input, feed)    := host_pipe 0;
-    let (answer, output) := host_pipe 0;
-    let pid := io_result (host_fork 0);
-    match pid with
-      | 0 -> (spawn input output 2 args, 0, 0)
-      | _ -> (
-        let _ := io_result (host_close input);
-        let _ := io_result (host_close output);
-        (pid, feed, answer)
-      )
-  )
-
-// Build a target again while its program waits for a byte. That process ends
-// as the program that it started from, and the path starts the new one.
-let running_program :=
-  | (dir : u32) : u32 -> (
-    let source  := join dir (literal "app/main.lyr");
-    let saved   := file source;
-    let request := lyren "build\t//app:main";
-    let program := literal ".work/dev/app/main";
-    let _       := save source (literal (
-      "let main : u32 -> u32 :=\n  | _ -> (\n    let _ := write 97;\n    let _ := read 0;\n    write 98\n  )\n"
-    ));
-    let _ := command dir request;
-    let (pid, feed, answer) := start_program dir program;
-    let b := alloc 2;
-    let _ := read_all answer b 0 1;
-    let _ := save source (literal (
-      "let main : u32 -> u32 :=\n  | _ -> write 99\n"
-    ));
-    let _ := command dir request;
-    let _ := write_all feed "\n" 0 1;
-    let _ := read_all answer b 1 1;
-    let _ := io_result (host_close feed);
-    let _ := io_result (host_close answer);
-    let _ := ensure (io_result (host_wait pid) = 0) "A build ended a program.\n";
-    let _ := ensure (equal_chunk b 0 "ab" 0 2) "A build changed a program.\n";
-    let _ := ensure (is (command dir program) "c") "The earlier program started.\n";
-    save source saved
-  )
-
-// A second name of the earlier file shows whether a new program was written
-// into it. The new one leaves no other file beside it.
-let separate_file :=
-  | (dir : u32) : u32 -> (
-    let program := join dir (literal "program");
-    let _       := save_mode program (literal "old") 448;
-    let _       := command dir (literal "ln\tprogram\tearlier");
-    let _       := save_mode program (literal "new") 448;
-    let kept    := is (file (join dir (literal "earlier"))) "old";
-    let _       := ensure kept "A program was written into the earlier file.\n";
-    let _       := ensure (is (file program) "new") "The earlier program stayed.\n";
-    let _       := require_executable program "Missing execute permission.";
-    let left    := command dir (literal "find\t.\t-name\tprogram.*");
-    ensure (length left = 0) "A program left another file beside it.\n"
-  )
-
 // C0 reads fewer bytes than this source has, so the build drops the comments
 // first. The program is the one without them.
 let padded_elf :=
@@ -596,45 +637,4 @@ let padded_elf :=
     let built   := file (join dir (literal ".work/linux_x64/app/main"));
     let _       := save path source;
     ensure (same built binary) "Comments changed a Linux program."
-  )
-
-let native_tests :=
-  | (base : u32) : u32 -> (
-    let created         := command base (lyren "new\tdemo");
-    let dir             := join base (literal "demo");
-    let binary_tests_ok := binary_tests dir;
-    let built           := command dir (lyren "build\t//app:main");
-    let direct          := greeting dir ".work/dev/app/main";
-    let kept            := linked_program dir;
-    let checked         := command dir (lyren "run\tcheck");
-    let passed          := ensure (is checked "ok adds two numbers\n1 passed\n")
-      "Missing task suite output.";
-    let task       := greeting dir ".work/dev/app/main";
-    let running    := running_program dir;
-    let separate   := separate_file dir;
-    let verified   := native_artifact dir ".work/dev/app/main";
-    let suites     := suite_tests dir;
-    let profiles   := profile_tests dir;
-    let lock_input := missing_input dir;
-    let portable   :=command dir (lyren "build\t//app:main\t--profile\tb0");
-    let image      := file (join dir (literal ".work/b0/app/main.b0"));
-    let header     := ensure (is (slice image 0 4) "LB0\x01") "Expected B0 v1.";
-    let web        := command dir (lyren "build\t//app:main\t--profile\twasm1");
-    let wasm       := file (join dir (literal ".work/wasm1/app/main.wasm"));
-    let magic      := ensure (is (slice wasm 0 4) "\x00asm") "Expected Wasm.";
-    let linux      := command dir (lyren "build\t//app:main\t--profile\tlinux_x64");
-    let binary     := file (join dir (literal ".work/linux_x64/app/main"));
-    let format     := ensure (is (slice binary 0 4) "\x7fELF") "Expected Linux ELF.";
-    let padded     := padded_elf dir binary;
-    match darwin 0 with
-      | true  -> (
-        let explicit := command
-          dir (lyren "build\t//app:main\t--profile\tdarwin_arm64");
-        greeting dir ".work/darwin_arm64/app/main"
-      )
-      | false -> (
-        let elf := greeting dir ".work/linux_x64/app/main";
-        reject dir "build\t//app:main\t--profile\tdarwin_arm64"
-          "requires a Darwin arm64 host" ".work/darwin_arm64/app/main"
-      )
   )

@@ -1,6 +1,46 @@
 // Compare absolute, relative and PATH launches of the installed driver.
+
+let main :=
+  | (_ : u32) -> (
+    let _ := initialize_driver 0;
+    let _ := decimal_cases 0;
+
+    let tools := arg 1;
+
+    let work := arg 2;
+
+    let _ := driver_location work tools;
+    let _ := lsp_suite work tools;
+    let _ := next_lsp_suite work tools;
+    let _ := warm_lsp_suite work tools;
+    let _ := imported_lsp_suite work tools;
+    tool_tests work tools
+  )
+
+let decimal_cases :=
+  | (_ : u32) : u32 -> (
+    let _ := decimal_case 0  "0";
+    let _ := decimal_case 9  "9";
+    let _ := decimal_case 10 "10";
+    let _ := decimal_case 1000000000 "1000000000";
+    decimal_case 4294967295 "4294967295"
+  )
+
+// A decimal field occupies one length header and its payload, even
+// when the formatter crosses a power of ten.
+let decimal_case :=
+  | (n : u32) (expected : bytes) : u32 -> (
+    let start := extent (data_fd 0);
+    let field := digits n;
+    let end   := extent (data_fd 0);
+    let _     := ensure (field = start) "Unexpected decimal prefix record.\n";
+    let used  := end - start;
+    let _     := ensure (used = 4 + size expected) "Wrong decimal size.\n";
+    ensure (is field expected) "Unexpected decimal bytes.\n"
+  )
+
 let driver_location :=
-  | (work tools : u32) -> (
+  | (work tools : u32) : u32 -> (
     let driver   := under tools "lyren";
     let dir      := under work  "launcher";
     let _        := system_call "mkdir\t" dir;
@@ -14,18 +54,10 @@ let driver_location :=
     ensure (same found expected) "PATH launch changed help.\n"
   )
 
-let lsp_tests :=
-  | (first second : bytes) -> (
-    let base := literal "tests/compiler/lsp/";
-
-    let pair := cat base (literal first) base;
-    append pair (literal second)
-  )
-
 // The transport and configuration cases run as programs of their own, since
 // all of them together passed C0's instruction limit.
 let lsp_suite :=
-  | (work tools : u32) -> (
+  | (work tools : u32) : u32 -> (
     let client  := lsp_tests "client.lyr\t" "documents.lyr\t";
     let facts   := lsp_tests "hover.lyr\t"  "facts.lyr\t";
     let cases   := lsp_tests "hints.lyr\t"  "main.lyr";
@@ -40,11 +72,28 @@ let lsp_suite :=
     lsp_program work tools "lsp_config_tests" checked configs
   )
 
+let lsp_tests :=
+  | (first second : bytes) : u32 -> (
+    let base := literal "tests/compiler/lsp/";
+
+    let pair := cat base (literal first) base;
+    append pair (literal second)
+  )
+
+// Each editor test program prints one line once every case has passed.
+let lsp_program :=
+  | (work tools : u32) (id expected : bytes) (sources : u32) : u32 -> (
+    let test  := stage_process work tools id sources;
+    let reply := must_run (cat test (literal "\t") tools) 0 0;
+    let _     := ensure (is reply expected) "LSP tests failed.\n";
+    out reply
+  )
+
 // Next-dialect sessions reuse the client and its document requests. The
 // hover cases run as a second program: together they passed C0's
 // instruction limit. The edits run on the router alone.
 let next_lsp_suite :=
-  | (work tools : u32) -> (
+  | (work tools : u32) : u32 -> (
     let client := lsp_tests "client.lyr\t" "documents.lyr\t";
     let shared := append client (literal "tests/compiler/lsp/next_client.lyr\t");
     let edits  := append shared (literal "tests/compiler/lsp/edits.lyr");
@@ -62,7 +111,7 @@ let next_lsp_suite :=
 // A server that has followed edits answers like a fresh one. This program
 // also reads a file of traces.
 let warm_lsp_suite :=
-  | (work tools : u32) -> (
+  | (work tools : u32) : u32 -> (
     let client  := lsp_tests "client.lyr\t" "documents.lyr\t";
     let shared  := append client (literal "tests/compiler/lsp/next_client.lyr\t");
     let sources := append shared (lsp_tests "warm_text.lyr\t" "warm.lyr");
@@ -78,7 +127,7 @@ let warm_lsp_suite :=
 // Snapshots that import run on a copy of the workspace of modules.lyr, whose
 // name holds a space for the sake of the URIs.
 let imported_lsp_suite :=
-  | (work tools : u32) -> (
+  | (work tools : u32) : u32 -> (
     let dir     := under work "lsp imports";
     let _       := system_call "/bin/cp\t-R\tlyren/build/tests/modules\t" dir;
     let client  := lsp_tests "client.lyr\t" "documents.lyr\t";
@@ -90,30 +139,8 @@ let imported_lsp_suite :=
     ensure (is reply "LSP import tests passed.\n") "LSP tests failed.\n"
   )
 
-// Each editor test program prints one line once every case has passed.
-let lsp_program :=
-  | (work tools : u32) (id expected : bytes) (sources : u32) : u32 -> (
-    let test  := stage_process work tools id sources;
-    let reply := must_run (cat test (literal "\t") tools) 0 0;
-    let _     := ensure (is reply expected) "LSP tests failed.\n";
-    out reply
-  )
-
-let tool_test :=
-  | (name : bytes) -> append (literal "tests/compiler/tools/") (literal name)
-
-let runner_sources :=
-  | (_ : u32) -> (
-    let imports := literal ".x/native_host.lyr\t";
-
-    let cases := cat imports (tool_test "fixture.lyr\t") (tool_test "selection.lyr\t");
-
-    let tests := cat cases (tool_test "rejection.lyr\t") (tool_test "filter.lyr\t");
-    append tests (tool_test "main.lyr")
-  )
-
 let tool_tests :=
-  | (work dir : u32) -> (
+  | (work dir : u32) : u32 -> (
     let fields   := tool_module "fields.lyr\t";
     let source   := cat fields (tool_module "policy.lyr\t") (tool_test "policy.lyr");
     let policy   := run_generator work dir source 0;
@@ -130,41 +157,15 @@ let tool_tests :=
     out reply
   )
 
-// A decimal field occupies one length header and its payload, even
-// when the formatter crosses a power of ten.
-let decimal_case :=
-  | (n : u32) (expected : bytes) -> (
-    let start := extent (data_fd 0);
-    let field := digits n;
-    let end   := extent (data_fd 0);
-    let _     := ensure (field = start) "Unexpected decimal prefix record.\n";
-    let used  := end - start;
-    let _     := ensure (used = 4 + size expected) "Wrong decimal size.\n";
-    ensure (is field expected) "Unexpected decimal bytes.\n"
-  )
+let tool_test :=
+  | (name : bytes) : u32 -> append (literal "tests/compiler/tools/") (literal name)
 
-let decimal_cases :=
-  | (_ : u32) -> (
-    let _ := decimal_case 0  "0";
-    let _ := decimal_case 9  "9";
-    let _ := decimal_case 10 "10";
-    let _ := decimal_case 1000000000 "1000000000";
-    decimal_case 4294967295 "4294967295"
-  )
+let runner_sources :=
+  | (_ : u32) : u32 -> (
+    let imports := literal ".x/native_host.lyr\t";
 
-let main :=
-  | (_ : u32) -> (
-    let _ := initialize_driver 0;
-    let _ := decimal_cases 0;
+    let cases := cat imports (tool_test "fixture.lyr\t") (tool_test "selection.lyr\t");
 
-    let tools := arg 1;
-
-    let work := arg 2;
-
-    let _ := driver_location work tools;
-    let _ := lsp_suite work tools;
-    let _ := next_lsp_suite work tools;
-    let _ := warm_lsp_suite work tools;
-    let _ := imported_lsp_suite work tools;
-    tool_tests work tools
+    let tests := cat cases (tool_test "rejection.lyr\t") (tool_test "filter.lyr\t");
+    append tests (tool_test "main.lyr")
   )
