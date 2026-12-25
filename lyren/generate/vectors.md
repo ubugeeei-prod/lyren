@@ -1,0 +1,94 @@
+# Vectors in generated programs
+
+How a program holds the vectors of
+[collection storage](../.x/spec/43-operations.md#collection-storage).
+[vectors.lyr](vectors.lyr) lowers what the checker reads of them, see
+[its page](../elaborate/vectors.md), and
+[runtime_vectors.lyr](runtime_vectors.lyr) is their runtime.
+
+```lyren
+let r := arena 15
+
+let fill : mut (vector u8) -> u8 -> () / alloc, state :=
+  | xs n -> (
+    vector.push n xs;
+    vector.push (n + 10) xs;
+  )
+
+let main :=
+  | () -> (
+    let xs := mut (vector.empty_in r ());
+    fill xs 1;
+    xs[0] := 7;
+    (vector.len xs, vector.capacity xs, xs[0], xs[1])
+  )
+```
+
+The program of a test prints this:
+
+```text
+r+[1]
+r+[2]
+r-[1]
+r-[2]
+heap 0
+success
+value (2, 2, 7, 11)
+```
+
+- **Making one.** `vector.empty_in r ()` requests nothing and keeps `r`, which serves
+  each buffer, whatever `alloc p` is around the push. A written type, a call or the
+  first element tells what the elements are.
+- **Growing.** A push takes the element, then lends the vector. A full vector of the
+  capacity c asks its provider for 2c slots at once, and an empty one for 1. The new
+  buffer is there before the old one goes, so a refused push changes nothing. An arena
+  gets no slot back. An arena of 7 slots therefore serves the capacities 1, 2 and 4.
+- **A refusal.** A push gives `ok ()`, or `err (e, oom)` with the element again.
+  A match, `?` and a report read it. The provider is the only one that refuses here.
+- **Reading.** `xs[i]` copies an element that copies and lends any other one where it
+  stands. The program compares i with the length and fails with `bounds`, which
+  `with attempt (xs[i])` gives as `err bounds`. An index may be of any integer type.
+- **Writing.** `xs[i] := e;` checks i before it runs e, so a failure of either leaves
+  the old element. It is dropped once the new one stands in its place.
+- **Elements.** A number, a bool, a text, an option, a result, a tuple, a record or a
+  sum that copies takes the words that it has as a value, 14 at most. An owned sum and a
+  box take the word of their slot and a cell that of its record. The vector drops them,
+  the last one first, then its buffer. A type with one value at most, as `()`, `fin 1`
+  or a record of these, takes no storage, so its first push gives the capacity
+  4294967295 and asks for nothing.
+- **Owners.** A local, an input or a result owns a vector as it owns an array, so
+  exactly one of them drops it. A vector that nothing names, as in `vector.len (make 3)`,
+  is dropped after the expression that lends it. `ref (vector t)` and `mut (vector t)`
+  are one word, and only the checker tells whether a loan still lives while the vector
+  changes, or whether an element outlives its arena.
+
+## Runtime
+
+A vector is a block of five words beside the [arrays](arrays.md#runtime): the block of
+its buffer or 0, its length, its capacity, its provider, and what an element owns. The
+words of the elements lie one after another in the buffer. A machine of a test has
+64 KiB for all blocks, that of a user 2 MiB, and either stops with
+`fault: array space full`. A block takes a power of two of words, one of them for
+itself, and the old and the new buffer live together for a moment. So a vector of words
+grows to 2,048 elements in a test and to 65,536 for a user.
+
+A test prints an event for each buffer: `r+[4]` for four slots that `r` granted,
+`r![8]` for eight that it refused and `r-[4]` for a buffer that went. The end of a
+local provider is a fault while a vector that it serves lives, see
+[closing](runtime.md).
+
+## Not yet
+
+- A push of an owned element whose result anything reads, as a match or `?`: no
+  [result](results.md#what-is-missing) holds an owner. Discarded, a refused one drops
+  the element.
+- An element that is a vector, an array, a loan or a function, and a vector in a
+  record, a sum, a box, a cell or an option.
+- An element of a record that owns a box or a cell, as such a record is unsupported
+  anywhere, see RUN.STORE.034 to 036.
+- `main` cannot give a vector.
+- A generic function takes no `vector a`.
+- What the checker does not read: `reserve`, `try_push`, `pop`, `fixed`, `view`,
+  `spare`, `write`, `put`, `finish` and `collect_in`.
+
+[Programs of vectors](../../tests/compiler/placement/vectors.md) show each point.

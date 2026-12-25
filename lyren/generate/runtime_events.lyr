@@ -11,8 +11,9 @@
 // up to 23 label bytes and the closed flag.
 // Slots start at 1088 with 16 bytes each: the provider, the layout, the
 // tag and the state, then two payload words and one that slot_drop uses.
-// Generations start at 66624, built texts at 71616 and their bytes at 73664. The texts
-// of literals come last, first their records and then their bytes.
+// Generations start at 66624, the numbers of live vectors at 66752, built texts at
+// 71616 and their bytes at 73664. The texts of literals come last, first their records
+// and then their bytes.
 let machine_provider_limit  := 32
 
 let machine_slot_limit      := 4096
@@ -22,6 +23,9 @@ let machine_provider_base   := 64
 let machine_slot_base       := 1088
 
 let machine_generation_base := 66624
+
+// For each provider how many vectors it serves, a word each.
+let machine_vector_base     := 66752
 
 let machine_built_base      := 71616
 
@@ -214,7 +218,58 @@ let live_in :=
 let check_closing :=
   | (m : bytes) (provider : u32) : u32 -> match live_in m provider 0 with
     | true  -> machine_fault m "a closed provider still holds a live slot"
-    | false -> 0
+    | false -> match word_at m (vector_record provider) with
+      | 0 -> 0
+      | _ -> machine_fault m "a closed provider still serves a vector"
+
+// A provider serves a vector from its construction on, before it grants any slot.
+let vector_record :=
+  | (provider : u32) : u32 -> machine_vector_base + provider * 4
+
+let vector_opened :=
+  | (m : bytes) (handle : u32) : u32 -> (
+    let record := vector_record (provider_number m handle);
+    set_word m record (word_at m record + 1)
+  )
+
+let vector_closed :=
+  | (m : bytes) (handle : u32) : u32 -> (
+    let record := vector_record (provider_number m handle);
+    set_word m record (word_at m record - 1)
+  )
+
+// Whether a provider grants count slots at once, for the buffer of a vector. An
+// event says so with the count in brackets, as r+[4], r![8] and r-[4].
+let grant_room :=
+  | (m : bytes) (handle count : u32) : bool -> (
+    let provider := provider_number m handle;
+    let record   := provider_record provider;
+    let capacity := word_at m record;
+    match capacity < count with
+      | true  -> (
+        let _ := print_room m provider 33 count;
+        false
+      )
+      | false -> (
+        let _ := set_word m record (capacity - count);
+        let _ := print_room m provider 43 count;
+        true
+      )
+  )
+
+let give_room :=
+  | (m : bytes) (handle count : u32) : u32 ->
+    print_room m (provider_number m handle) 45 count
+
+let print_room :=
+  | (m : bytes) (provider sign count : u32) : u32 -> (
+    let _ := print_label m (provider_record provider) 0;
+    let _ := write sign;
+    let _ := write 91;
+    let _ := machine_decimal m count;
+    let _ := write 93;
+    write 10
+  )
 
 // An event names the provider by its label.
 let name_provider :=

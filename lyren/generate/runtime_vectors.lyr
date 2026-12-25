@@ -1,0 +1,184 @@
+// Growable vectors in a generated program, for a test and for a user. A vector is a
+// block of the machine, see block_new, whose five words are
+//
+//   0   the block of its elements, or zero before the first growth
+//   1   how many elements it has
+//   2   its capacity
+//   3   the provider that empty_in fixed
+//   4   what an element owns: nothing, a slot or a cell
+//
+// The words of the elements stand one after another. The runtime of a test and that
+// of a user each say how a provider grants the slots, see grant_room.
+let vector_new :=
+  | (m : bytes) (provider : u32) : u32 -> (
+    let vector := block_new m 5;
+    let _      := block_put m vector 0 0;
+    let _      := block_put m vector 1 0;
+    let _      := block_put m vector 2 0;
+    let _      := block_put m vector 3 provider;
+    let _      := block_put m vector 4 0;
+    let _      := vector_opened m provider;
+    vector
+  )
+
+let vector_length :=
+  | (m : bytes) (vector : u32) : u32 -> block_word m vector 1
+
+let vector_capacity :=
+  | (m : bytes) (vector : u32) : u32 -> block_word m vector 2
+
+// Make room for one more element of width words. The answer is the tag of the result
+// that a push gives: 0 for ok and 1 for a provider that refused, which leaves the
+// vector as it was. An element without size asks for nothing, so the first one takes
+// the greatest capacity.
+let vector_room :=
+  | (m : bytes) (vector width : u32) : u32 -> (
+    let length   := vector_length   m vector;
+    let capacity := vector_capacity m vector;
+    match true with
+      | _ when length < capacity -> 0
+      | _ when 0 < width -> match capacity with
+        | 0 -> grow_vector m vector width 1
+        | _ -> grow_vector m vector width (capacity * 2)
+      | _ when capacity = 0 -> (
+        let _ := block_put m vector 2 4294967295;
+        0
+      )
+      | _                   -> 1
+  )
+
+// The provider grants the new buffer before the old one goes, so a refusal changes
+// nothing. The elements move in order and none of them is dropped.
+let grow_vector :=
+  | (m : bytes) (vector width count : u32) : u32 -> (
+    let provider := block_word m vector 3;
+    match grant_room m provider count with
+      | false -> 1
+      | true  -> (
+        let old    := block_word m vector 0;
+        let length := vector_length m vector;
+        let new    := block_new m (count * width);
+        let _      := move_words m old new 0 (length * width);
+        let _      := end_buffer m vector;
+        let _      := block_put m vector 0 new;
+        let _      := block_put m vector 2 count;
+        0
+      )
+  )
+
+let move_words :=
+  | (m : bytes) (from to i count : u32) : u32 -> match i < count with
+    | false -> 0
+    | true  -> (
+      let _ := block_put m to i (block_word m from i);
+      move_words m from to (i + 1) count
+    )
+
+let end_buffer :=
+  | (m : bytes) (vector : u32) : u32 -> (
+    let old := block_word m vector 0;
+    match old with
+      | 0 -> 0
+      | _ -> (
+        let _ := give_room m (block_word m vector 3) (vector_capacity m vector);
+        block_drop m old
+      )
+  )
+
+// Word i of the element that vector_room made room for, and the element once all of
+// its words are there. owns is the last word of the vector.
+let vector_put :=
+  | (m : bytes) (vector width i word : u32) : u32 ->
+    block_put m (block_word m vector 0) (vector_length m vector * width + i) word
+
+let vector_added :=
+  | (m : bytes) (vector owns : u32) : u32 -> (
+    let _ := block_put m vector 4 owns;
+    block_put m vector 1 (vector_length m vector + 1)
+  )
+
+// An element of one word, and one without size.
+let vector_push :=
+  | (m : bytes) (vector owns word : u32) : u32 -> match vector_room m vector 1 with
+    | 0 -> (
+      let _ := vector_put   m vector 1 0 word;
+      let _ := vector_added m vector owns;
+      0
+    )
+    | _ -> 1
+
+let vector_count :=
+  | (m : bytes) (vector : u32) : u32 -> match vector_room m vector 0 with
+    | 0 -> (
+      let _ := vector_added m vector 0;
+      0
+    )
+    | _ -> 1
+
+// The index of an element that is there, or the failure bounds.
+let vector_index :=
+  | (m : bytes) (vector index : u32) : (u32, u32) ->
+    match index < vector_length m vector with
+      | true  -> (0, index)
+      | false -> bounds_failed m
+
+let vector_get :=
+  | (m : bytes) (vector index : u32) : (u32, u32) ->
+    match index < vector_length m vector with
+      | true  -> (0, vector_word m vector index)
+      | false -> bounds_failed m
+
+let vector_word :=
+  | (m : bytes) (vector place : u32) : u32 ->
+    block_word m (block_word m vector 0) place
+
+let vector_set :=
+  | (m : bytes) (vector place word : u32) : u32 ->
+    block_put m (block_word m vector 0) place word
+
+// Put an owned element in the place of another one, which it gives.
+let vector_swap :=
+  | (m : bytes) (vector place word : u32) : u32 -> (
+    let old := vector_word m vector place;
+    let _   := vector_set m vector place word;
+    old
+  )
+
+// Drop the elements, the last one first, then the buffer and the vector.
+let vector_drop :=
+  | (m : bytes) (vector : u32) : u32 -> (
+    let owns := block_word m vector 4;
+    let _    := match owns with
+      | 0 -> 0
+      | _ -> drop_elements m vector owns (vector_length m vector);
+    let _ := end_buffer m vector;
+    let _ := vector_closed m (block_word m vector 3);
+    block_drop m vector
+  )
+
+let drop_elements :=
+  | (m : bytes) (vector owns left : u32) : u32 -> match left with
+    | 0 -> 0
+    | _ -> (
+      let element := vector_word m vector (left - 1);
+      let _       := match owns with
+        | 1 -> slot_drop m element
+        | _ -> end_cell  m element;
+      drop_elements m vector owns (left - 1)
+    )
+
+// Drop a cell as the helpers of cells.lyr do, which only a program that uses cells
+// has.
+let end_cell :=
+  | (m : bytes) (cell : u32) : u32 -> (
+    let record   := machine_cell_base + cell * 8 - 8;
+    let state    := word_at m record;
+    let contents := word_at m (record + 4);
+    let _        := set_word m record 0;
+    let _        := set_word m (record + 4) (word_at m 40);
+    let _        := set_word m 40 cell;
+    match state with
+      | 0 -> machine_fault m "use of a cell that is not live"
+      | 1 -> 0
+      | _ -> slot_drop m contents
+  )

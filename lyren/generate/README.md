@@ -83,7 +83,7 @@ output and a verdict. These files follow.
 | | [host.lyr](host.lyr) calls the [operations of the host](../elaborate/host.md), which [host_words.lyr](../elaborate/host_words.lyr) lists, and finds the `exit` of a `main`. |
 | | [pointers.lyr](pointers.lyr) lowers the members of `ptr` and keeps the locals that they write. |
 | | [arrays.lyr](arrays.lyr) lowers `[x, y]` and `xs[i]` and writes the helper that prints an [array](arrays.md). |
-| | [slices.lyr](slices.lyr) lowers `xs[a..b]`. |
+| | [slices.lyr](slices.lyr) lowers `xs[a..b]`, and [vectors.lyr](vectors.lyr) what a program does with a [vector](vectors.md). |
 | | [writes.lyr](writes.lyr) lowers `xs[i] := e;` and `mut xs[a..b]`, and [storage.lyr](storage.lyr) lowers `stack.array t n`. |
 | | [texts.lyr](texts.lyr) lowers `str.len`, `str.get`, `str.slice`, `string.view` and literals with holes. |
 | | [evidence.lyr](evidence.lyr) proves an index by the guards around it. |
@@ -112,7 +112,7 @@ one filter. The request names the build restriction: `G` none, `H`
 main's value after the outcome, see [Values](#values). These four write
 the program of a test. Join [runtime.lyr](runtime.lyr),
 [runtime_integers.lyr](runtime_integers.lyr),
-[runtime_quotients.lyr](runtime_quotients.lyr),
+[runtime_quotients.lyr](runtime_quotients.lyr), [runtime_vectors.lyr](runtime_vectors.lyr),
 [runtime_events.lyr](runtime_events.lyr) and the program with one LF
 between them and compile the result with C0. If the first line of the program
 says `with floats`, also join [runtime_floats.lyr](runtime_floats.lyr)
@@ -313,7 +313,7 @@ own and write its binding scope, as `let {public} f := ...` does.
 
 An input's type is `u8`, `u16`, `u32`, `u64`, `u128`, `i8`, `i16`, `i32`, `i64`,
 `i128`, `f32`, `f64`, `float 32`, `float 64`, `bool`, `str`, `string`, `option
-t`, `provider`, a cell `cell t`, a box `box t` of a `u32`, an enumeration or an
+t`, `provider`, a cell `cell t`, a box `box t` of a number, an enumeration or an
 owner, or a declared sum, applied or not, or the input is `()`, which matches
 unit. A loan is `ref t` or `ref {r} t`, or `mut t` of anything but a cell. The
 prelude's other types take no argument, so `str u32` is unsupported, as the
@@ -322,7 +322,7 @@ and an `i128` four, an option one more than what it holds, unit none and any
 other input one, and each input starts within the first 14 words of a function.
 The types `array t n`, `slice t` and `fin n`, the literal `[x, y]`, the index
 `xs[i]` and the range `xs[a..b]` have [a page of their own](arrays.md), and so
-have [`result t e`, `ok x`, `err x`, `fail e` and `x?`](results.md).
+have [`result t e`, `ok x`, `err x`, `fail e` and `x?`](results.md) and [`vector t`](vectors.md).
 
 The parts of a tuple type, `(t, u)` or `(t,)`, and the fields of a record, as
 `let point := (x : u32, y : u32)`, are numbers, `bool`, `()`, `str`, `string`,
@@ -650,12 +650,12 @@ that reach a provider which its first ones do not, a piped write `e |> cell.set 
 a `c` that is no name, a guard that calls a function with a cell of its own, a letter
 that a loan of an owner would give its type, a pointer to an owner, explicit region
 annotations, a direct initializer that names its destination, pinning, cancellation
-and what [arrays](arrays.md) and [results](results.md#what-is-missing) lack are
+and what [arrays](arrays.md), [vectors](vectors.md#not-yet) and [results](results.md#what-is-missing) lack are
 missing, and so are an option of an array or of another value that is owned, a `none`
 whose type only a later arm or argument tells, a report of a value other than a
 number, a bool, unit, text or an option, a result, a product, an array or a sum of
 these, the other prelude words that the checker reads, as `nat`, an integer with a
-point or an exponent, a box of anything but a `u32`, an enumeration or an owner, a
+point or an exponent, a box of `()`, a `u128`, a product or an option but `option u32`, a
 match or a sequence checked against `str`, a hole of another type than an integer or a
 text, as a bool, a product with labels and freeing a built text. Recursion through a
 function without a written result type is unsupported, as is an effect other than `log`,
