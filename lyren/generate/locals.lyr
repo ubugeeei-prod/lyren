@@ -1,0 +1,244 @@
+// The elements of a sequence, one after the other. A binding scopes over the rest of
+// its sequence, so its names stay on the stack of locals until the sequence ends, and
+// a run of bindings is a loop that nests nothing. Where the elements so far fill the
+// function that they are written in, the rest goes to another one, see parts.lyr.
+//
+// An owned local is on the unwind stack while it lives. What the sequence still holds
+// at its end is dropped there, after its value is computed, the newest first.
+let lower_sequence :=
+  | (g b : bytes) (first : u32) : (u32, u32) -> (
+    let place := take_tail g first;
+    let mark  := local_count  g;
+    let entry := unwind_count g;
+    let start := levels_taken g;
+    let (ty, operand) := lower_steps g b first place entry start;
+    let _ := drop_down g (unwind_count g) entry (node_start b first);
+    let _ := store_word g 20 mark;
+    let _ := store_word g 28 entry;
+    (ty, operand)
+  )
+
+// Drop what is still live from entry down to the floor, newest first, as the end of a
+// scope does, see emit_undo.
+let drop_down :=
+  | (g : bytes) (entry floor at : u32) : u32 ->
+    match few_undone < count_entries g floor entry 0 with
+      | false -> drop_each g entry floor at
+      | true  -> (
+        let _ := reserve_wildcard g at;
+        let _ := emit_on_line g 0 "let _ := ";
+        let _ := emit_undoings g entry floor 2;
+        emit_byte g 59
+      )
+
+let drop_each :=
+  | (g : bytes) (entry floor at : u32) : u32 -> match floor < entry with
+    | false -> 0
+    | true  -> (
+      let action := unwind_action g entry;
+      let _      := match action with
+        | 0 -> 0
+        | _ -> emit_statement g action (unwind_operand g entry) at;
+      drop_each g (entry - 1) floor at
+    )
+
+// Each element is bound or discarded in turn, and the last one is the value of the
+// sequence, whose entries on the unwind stack lie above entry. It began at start
+// levels of its function. A binding at the end leaves unit.
+let lower_steps :=
+  | (g b : bytes) (element place entry start : u32) : (u32, u32) -> (
+    let rest := next_sibling b element;
+    let at   := node_start   b element;
+    match true with
+      | _ when opposite (generation_step g at) -> (0, 0)
+      | _ when fills_function g b element place start -> match place with
+        | 1 -> (
+          let _ := turn_page g b element;
+          lower_steps g b element 1 entry 0
+        )
+        | _ -> lower_apart g b element place entry
+      | _ when nests_rest g b element -> nested_binding g b element rest
+      | _ when rest = 0 -> match node_kind b element = tree_binding with
+        | false -> lower g b element
+        | true  -> (
+          let _ := bind_element g b element 0;
+          (type_unit, 0)
+        )
+      | _ -> (
+        let _ := match node_kind b element = tree_binding with
+          | true  -> bind_element    g b element rest
+          | false -> discard_element g b element;
+        lower_steps g b rest place entry start
+      )
+  )
+
+let discard_element :=
+  | (g b : bytes) (element : u32) : u32 -> (
+    let (ty, operand) := lower_unused g b element;
+    discard g ty operand (node_start b element)
+  )
+
+let lower_unused :=
+  | (g b : bytes) (node : u32) : (u32, u32) -> (
+    let outer := discard_next g node;
+    let (ty, operand) := lower g b node;
+    let _ := discard_next g outer;
+    (ty, operand)
+  )
+
+// Whether an element opens a scope around the rest of its sequence: a local provider
+// or a handler, but not unsafe, which changes nothing here.
+let nests_rest :=
+  | (g b : bytes) (element : u32) : bool -> (
+    let patterns := first_child b element;
+    let pattern  := first_child b patterns;
+    let value    := next_sibling b patterns;
+    match true with
+      | _ when opposite (node_kind b element = tree_binding)     -> false
+      | _ when opposite (node_detail b element = binding_with) ->
+        0 < arena_within g b element
+      | _ when next_sibling b element = 0                        -> true
+      | _ when opposite (wildcard_name b pattern)                -> true
+      | _ -> opposite (stands_for g b value word_unsafe)
+  )
+
+// The arena that let a := arena n; or let h := alloc (arena n); opens, or zero.
+let arena_within :=
+  | (g b : bytes) (binding : u32) : u32 -> (
+    let patterns := first_child b binding;
+    let written  := next_sibling b patterns;
+    let unnamed  := match node_kind b written = tree_signature with
+      | true  -> 0
+      | false -> unnamed_arena g b written;
+    match unnamed with
+      | 0 when takes_apart b patterns               -> 0
+      | 0 when node_kind b written = tree_signature -> 0
+      | 0 when arena_value b written                -> written
+      | _                                           -> unnamed
+  )
+
+// The rest of the sequence stands inside such a scope, one level deeper.
+let nested_binding :=
+  | (g b : bytes) (binding rest : u32) : (u32, u32) ->
+    match generation_descend g (node_start b binding) with
+      | false -> (0, 0)
+      | true  -> (
+        let (ty, operand) := open_scope g b binding rest;
+        let _ := generation_ascend g 0;
+        (ty, operand)
+      )
+
+// let a := arena n; opens a local provider, and let _ := with h; hands the rest of the
+// sequence to a handler. A type before with h is not read yet.
+let open_scope :=
+  | (g b : bytes) (binding rest : u32) : (u32, u32) -> (
+    let patterns := first_child b binding;
+    let pattern  := first_child b patterns;
+    let after    := next_sibling b patterns;
+    let at       := node_start b binding;
+    let arena    := arena_within g b binding;
+    let kind     := match arena = after with
+      | true  -> type_provider
+      | false -> type_alloc;
+    match true with
+      | _ when rest = 0                         -> not_lowered g at
+      | _ when node_kind b after = tree_signature -> not_lowered g at
+      | _ when node_detail b binding = binding_with ->
+        handled_rest g b binding pattern after rest at
+      | _ when opposite (node_kind b pattern = tree_name) -> not_lowered g at
+      | _ -> open_local g b pattern arena kind rest
+  )
+
+// let x := e; binds one name or the wildcard, let x : t := e; does so with the type t,
+// and let (a, b) := e; takes the value apart, see openings.lyr. A local function is not
+// read yet. rest is the first element that may use the names.
+let bind_element :=
+  | (g b : bytes) (binding rest : u32) : u32 -> (
+    let patterns := first_child b binding;
+    let pattern  := first_child b patterns;
+    let after    := next_sibling b patterns;
+    match true with
+      | _ when node_detail b binding = binding_with -> 0
+      | _ when opens_value b binding                -> bind_opening g b binding
+      | _ when opposite (node_kind b pattern = tree_name) ->
+        lacking g lacking_expression (node_start b binding)
+      | _ when node_kind b after = tree_signature ->
+        bind_typed g b pattern after rest
+      | _ -> bind_value g b pattern after rest
+  )
+
+let bind_value :=
+  | (g b : bytes) (pattern written rest : u32) : u32 -> (
+    let (value, marks) := initial_value g b written;
+    let _      := note_guess g b value;
+    let unused := match wildcard_name b pattern with
+      | true  -> marks = 0
+      | false -> false;
+    let (ty, operand) := match unused with
+      | true  -> lower_unused g b value
+      | false -> lower_initial g b value marks;
+    bind_lowered g b pattern ty operand marks rest
+  )
+
+let bind_typed :=
+  | (g b : bytes) (pattern signature rest : u32) : u32 -> (
+    let (ty, operand, marks) := lower_typed g b signature;
+    bind_lowered g b pattern ty operand marks rest
+  )
+
+// let x : t := e; checks e against the written type t, as a body is checked
+// against a written result, so x : str lends the text of a literal. A local
+// provider takes no written type yet. The marks are those of initial_value.
+let lower_typed :=
+  | (g b : bytes) (signature : u32) : (u32, u32, u32) -> (
+    let (value, marks) := initial_value g b (next_sibling b signature);
+    let written := written_type g b (first_child b signature) lacking_expression;
+    let at      := node_start b value;
+    let _       := match arena_value b value with
+      | true  -> lacking g lacking_expression at
+      | false -> 0;
+    match generation_failed g with
+      | true  -> (0, 0, 0)
+      | false -> (
+        let _ := expect g b value written;
+        let (found, first) := lower_initial g b value marks;
+        let (ty, operand)  := as_octets g b found first written at;
+        let bound := match generation_failed g with
+          | true  -> 0
+          | false -> checked_type g b value ty written;
+        (bound, operand, marks)
+      )
+  )
+
+let bind_lowered :=
+  | (g b : bytes) (pattern ty operand marks rest : u32) : u32 -> match true with
+    | _ when generation_failed g   -> 0
+    | _ when changes_in_place ty   -> bind_kept g b pattern ty operand marks rest
+    | _ when marks < local_storage -> bind_kept g b pattern ty operand 0     rest
+    | _ -> lacking g lacking_expression (node_start b pattern)
+
+let bind_kept :=
+  | (g b : bytes) (pattern ty operand marks rest : u32) : u32 -> (
+    let at := node_start b pattern;
+    match true with
+      | _ when wildcard_name b pattern -> discard g ty operand at
+      | _ when is_result ty            -> lacking g lacking_handler at
+      | _ when is_function ty -> (
+        let known := known_function g b ty at;
+        keep_value g b pattern known operand 0 rest
+      )
+      | _                     -> keep_value g b pattern ty operand marks rest
+  )
+
+let keep_value :=
+  | (g b : bytes) (pattern found value marks rest : u32) : u32 -> (
+    let at := node_start b pattern;
+    let (ty, operand) := kept_local g b pattern found value rest;
+    let holds := match owned ty with
+      | true  -> true
+      | false -> is_place ty;
+    let entry := match holds with
+      | true  -> push_unwind g (drop_action ty) operand at
+      | false -> 0;
+    push_local g pattern ty operand (entry + marks) at
+  )

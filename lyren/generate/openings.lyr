@@ -1,0 +1,108 @@
+// let (a, b) := e; takes the value of e apart. Its names are those that the arm of
+// match e with | (a, b) -> binds, for the rest of the sequence, and what the arm would
+// drop at its end is dropped at the end of the sequence. The binding starts with its
+// pattern as an arm does, so it is read as the only arm of a match, without what
+// follows it in its sequence.
+let bind_opening :=
+  | (g b : bytes) (binding : u32) : u32 -> (
+    let after := next_sibling b (first_child b binding);
+    let value := last_sibling b after;
+    let typed := node_kind b after = tree_signature;
+    let local := match typed with
+      | true  -> 0
+      | false -> held_sum g b (unwrapped b value);
+    let (ty, operand) := match true with
+      | _ when 0 < local -> (local_type g (local - 1), local_operand g (local - 1))
+      | _ when typed     -> lower_whole g b after
+      | _                -> lower g b value;
+    let rest := next_sibling b binding;
+    let _    := store_word b (binding + 16) 0;
+    let _    := match local with
+      | 0 -> open_value g b binding ty operand (node_start b value)
+      | _ -> open_local_sum g b binding (local - 1) (node_start b value);
+    store_word b (binding + 16) rest
+  )
+
+let lower_whole :=
+  | (g b : bytes) (signature : u32) : (u32, u32) -> (
+    let (ty, operand, _) := lower_typed g b signature;
+    (ty, operand)
+  )
+
+// The local plus one whose sum a binding opens where it is, as match_sum does, or zero.
+let held_sum :=
+  | (g b : bytes) (subject : u32) : u32 -> (
+    let local := match node_kind b subject = tree_name with
+      | true  -> find_local g b subject
+      | false -> 0;
+    match local with
+      | 0 -> 0
+      | _ -> match sum_kind (local_type g (local - 1)) with
+        | true  -> local
+        | false -> 0
+  )
+
+// The sequence owns a sum that no local holds, unless the pattern takes the value.
+let open_value :=
+  | (g b : bytes) (binding given operand value : u32) : u32 -> (
+    let at   := node_start b (first_child b binding);
+    let lent := shows_sum g b given binding;
+    let ty   := match lent with
+      | true  -> lent_inside given
+      | false -> given;
+    let _     := check_opening g b binding ty operand value;
+    let holds := match lent with
+      | true  -> false
+      | false -> sum_kind ty;
+    let takes := match holds with
+      | true  -> consumes g b ty binding
+      | false -> false;
+    let stays := match takes with
+      | true  -> false
+      | false -> holds;
+    match true with
+      | _ when generation_failed g -> 0
+      | _ when opposite stays      -> bind_names g b binding ty operand takes
+      | _ -> (
+        let _ := push_unwind g unwind_drop operand at;
+        bind_names g b binding ty operand false
+      )
+  )
+
+let open_local_sum :=
+  | (g b : bytes) (binding index value : u32) : u32 -> (
+    let ty      := local_type    g index;
+    let operand := local_operand g index;
+    let takes   := consumes g b ty binding;
+    let _       := match local_entry g index with
+      | 0 -> refuse g violated_ownership value
+      | _ -> check_opening g b binding ty operand value;
+    let _ := match true with
+      | _ when generation_failed g -> 0
+      | _ when opposite takes      -> 0
+      | _ -> (
+        let (_, _) := use_local g index value;
+        0
+      );
+    match generation_failed g with
+      | true  -> 0
+      | false -> bind_names g b binding ty operand takes
+  )
+
+// The pattern has to fit the value and to take every one of its type.
+let check_opening :=
+  | (g b : bytes) (binding ty operand value : u32) : u32 -> (
+    let at     := node_start b (first_child b binding);
+    let shaped := match true with
+      | _ when ty = type_bool   -> true
+      | _ when ty = type_option -> true
+      | _ when in_line ty       -> true
+      | _                       -> has_constructors ty;
+    let _ := match true with
+      | _ when generation_failed g -> false
+      | _ when shaped              -> check_shapes g b ty operand binding at
+      | _ when number_type ty      -> check_numerals g b ty binding
+      | _ when named_only ty       -> check_numerals g b ty binding
+      | _                          -> unread_match g value;
+    0
+  )

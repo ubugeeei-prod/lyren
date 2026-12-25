@@ -182,9 +182,9 @@ entries 0 body - drops main,main destroys first,second value 3
 
 There `let x := first 1; let y := second 2; let z := x;` left `z` as the
 last owner bound, so the first handle goes before the second one.
-`let (a, b) := e;` runs as the match that the parse filter
-[makes of it](../elaborate/rules.md#bindings-of-a-pattern), so a part that no name
-takes drops with that match.
+`let (a, b) := e;` binds its names for the rest of the sequence, as the
+[rule](../elaborate/rules.md#bindings-of-a-pattern) says, so a part that no name takes
+drops at the end of the sequence.
 
 ## Calls
 

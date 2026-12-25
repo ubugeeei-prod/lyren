@@ -130,7 +130,7 @@ program ends with 1 and `Out of fuel`.
 
 The generator compiles less than the evaluator runs. It says N38 at the first
 part that it lacks, and N39 where it reaches one of its
-[limits](../generate/README.md#limits-and-cost):
+[limits](../generate/limits.md):
 
 ```text
 $ lyren build --next hello.lyr

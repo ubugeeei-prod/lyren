@@ -1,0 +1,103 @@
+// let _ := with h; hands the rest of its sequence to h, chapter 28, and the parse
+// filter writes the scope with h (rest) in its place, see give_rest in bodies.lyr. No
+// other reader knows such a binding. Any other binding stays an element of its
+// sequence, so a run of them nests nothing.
+
+// The most nodes that one binding adds.
+let binding_nodes := 8
+
+// The height that what follows a binding may have. With the levels of the scope and
+// those of the parser around it, a height stays within its byte. Every reader has a
+// lower limit of its own on nested scopes.
+let opened_height := 180
+
+// Open every such binding, inner sequences first. The table holds a node after what it
+// contains, so one walk also corrects the heights above a new scope.
+let open_rests :=
+  | (b : bytes) (unit node last opened : u32) : u32 -> match node < last with
+    | false -> opened
+    | true  -> (
+      let found := match node_kind b node = tree_sequence with
+        | true  -> opened + open_sequence b unit node
+        | false -> opened;
+      let _ := match found with
+        | 0 -> 0
+        | _ -> measure_node b node;
+      open_rests b unit (node + 20) last found
+    )
+
+let measure_node :=
+  | (b : bytes) (node : u32) : u32 ->
+    put (b, node + 2, tallest b (first_child b node) 0 + 1)
+
+// Open the handlers of a sequence, the last one first, and return how many there were.
+// A sequence that starts with one holds nothing else then.
+let open_sequence :=
+  | (b : bytes) (unit sequence : u32) : u32 -> (
+    let opened := open_elements b unit sequence 0;
+    let first  := first_child b sequence;
+    let _      := match next_sibling b first + node_detail b sequence with
+      | 0 when 0 < opened -> (
+        let _ := put (b, sequence, tree_group);
+        put (b, sequence + 1, 40)
+      )
+      | _                 -> 0;
+    opened
+  )
+
+// Each round opens the last such binding, which ends the sequence then.
+// Where one has no room, those before it have none either.
+let open_elements :=
+  | (b : bytes) (unit sequence opened : u32) : u32 -> (
+    let binding := last_opening b unit (first_child b sequence) 0;
+    match binding with
+      | 0 -> opened
+      | _ -> match has_space b binding with
+        | false -> opened
+        | true  -> (
+          let _ := give_rest b sequence binding unit;
+          open_elements b unit sequence (opened + 1)
+        )
+  )
+
+// The last binding of a handler from element on, or the one found before.
+let last_opening :=
+  | (b : bytes) (unit element found : u32) : u32 -> match element with
+    | 0 -> found
+    | _ -> match opens_rest b element unit with
+      | true  -> last_opening b unit (next_sibling b element) element
+      | false -> last_opening b unit (next_sibling b element) found
+
+// Whether a binding has room to open: in the table and in height. Without room it
+// stays, and its readers find it unsupported.
+let has_space :=
+  | (b : bytes) (binding : u32) : bool -> (
+    let last := syntax_node_base + syntax_node_limit * 20;
+    match last < load_word b 20 + binding_nodes * 20 with
+      | true  -> false
+      | false -> tallest b (next_sibling b binding) 0 < opened_height
+  )
+
+// What follows a binding, as one node: the last element, or a group of the rest.
+// Nothing but a semicolon follows in (let _ := with h;), whose value is unit. The
+// sequence ends at the binding.
+let rest_of :=
+  | (b : bytes) (sequence binding : u32) : u32 -> (
+    let rest     := next_sibling b binding;
+    let trailing := node_detail b sequence;
+    let end      := node_end    b sequence;
+    let _        := put (b, sequence + 1, 0);
+    match rest with
+      | 0 -> new_node b tree_group 40 end end
+      | _ when next_sibling b rest + trailing = 0 -> rest
+      | _ -> (
+        let start := node_start b rest;
+        let held  := new_node b tree_sequence trailing start end;
+        let group := new_node b tree_group 40 start end;
+        let _     := store_word b (held  + 12) rest;
+        let _     := store_word b (group + 12) held;
+        let _     := measure_node b held;
+        let _     := measure_node b group;
+        group
+      )
+  )

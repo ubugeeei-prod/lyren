@@ -19,7 +19,7 @@ parser sources `arena.lyr`, `tokens.lyr`, `lexer.lyr`, `names.lyr`,
 [link.lyr](link.lyr), which link the [modules](modules.md) of a unit,
 [columns.lyr](columns.lyr) and [arms.lyr](arms.lyr), which make
 [clauses by pattern](declarations.md) one clause,
-[apart.lyr](apart.lyr), which makes a `let` of a pattern a match,
+[scopes.lyr](scopes.lyr), which makes `let _ := with h;` a scope,
 [stages.lyr](stages.lyr), which marks `comptime`,
 [operations.lyr](operations.lyr), which lets an [operation](host.md) call the host,
 [bodies.lyr](bodies.lyr), [handlers.lyr](handlers.lyr),
@@ -316,8 +316,9 @@ group that `stage_mark` of arena.lyr tells apart, see
 [values at build time](stages.md). This comes before the facts and the links.
 Clauses under a signature that a pattern or a guard chooses among become one
 clause whose body is a match, see [arms.lyr](arms.lyr), so no reader has a rule
-for them either. A `let` that takes a value apart becomes a match in the same way,
-see [apart.lyr](apart.lyr) and the [rule](rules.md#bindings-of-a-pattern).
+for them either. A `let` that takes a value apart stays an element of its sequence, and
+[openings.lyr](openings.lyr) checks it there, see the
+[rule](rules.md#bindings-of-a-pattern).
 [integers.lyr](../syntax/integers.lyr) counts the bits, for the editor's
 hover too, and the checker compares them with the width of the type. An
 image starts with `LTI4`, and a reader rejects the `LTI3` images that lack
