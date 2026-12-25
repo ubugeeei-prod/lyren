@@ -72,6 +72,7 @@ output and a verdict. These files follow in this order, one LF between files.
 | | [overflow.lyr](overflow.lyr) lowers `checked.add`, `overflowing.add` and `saturating.add` of words and the same forms of `sub` and `mul`. |
 | | [cells.lyr](cells.lyr) lowers `cell e`, `cell.set` and the loans of a cell, and writes the helpers they call. |
 | | [arrays.lyr](arrays.lyr) lowers `[x, y]` and `xs[i]` and writes the helper that prints an [array](arrays.md). |
+| | [slices.lyr](slices.lyr) lowers `xs[a..b]`. |
 | | [evidence.lyr](evidence.lyr) proves an index by the guards around it. |
 | | [queries.lyr](queries.lyr) lowers `mem.size_of`, `mem.align_of` and `mem.offset_of` to their numbers, after [extents.lyr](../compiler/layout/extents.lyr) and [layouts.lyr](../elaborate/layouts.lyr), which compute them. |
 | | [main.lyr](main.lyr) is the filter. |
@@ -300,8 +301,8 @@ declared sum, applied or not, or the input is `()`, which matches unit. The
 prelude's other types take no argument, so `str u32` is unsupported, as the
 checker reads it. A `u64`, an `i64` and an `f64` take two words, an option one
 more than what it holds, unit none and any other input one, and each input
-starts within the first 14 words of a function. The types `array t n` and
-`fin n`, the literal `[x, y]` and the index `xs[i]` have
+starts within the first 14 words of a function. The types `array t n`, `slice t`
+and `fin n`, the literal `[x, y]`, the index `xs[i]` and the range `xs[a..b]` have
 [a page of their own](arrays.md), and so have [`result t e`, `ok x`, `err x`,
 `fail e` and `x?`](results.md).
 

@@ -327,6 +327,10 @@ Each of these changes made the replay fail when it was tried.
 - `n <= 4` bounds an index as `n < 4` does, or a signed local needs no lower
   side: array_guard_wide and array_signed stop with `fault: index past the end
   of an array`.
+- A range of a slice counts from the start of the array: slice_ranges prints
+  `value (20, 20, 30, 20, 60)`.
+- The start of a slice counts words and not elements: slice_kinds prints
+  `value ((2, 4294967298), ` first.
 - An index leaves the array that no local holds: array_order stops with `fault: a
   live array has no owner`.
 - A failure arm skips the drop of an array: array_held stops with the same
