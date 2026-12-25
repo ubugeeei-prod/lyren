@@ -216,8 +216,9 @@ group, put a wrong check into the generator, to see that the suite finds it.
 ## Files and folders on Linux x86-64
 
 [linux_files.lyr](linux_files.lyr) has the system calls of
-[file_process.lyr](file_process.lyr) for LRP6 to LRP8 programs and the one of
-[signal_process.lyr](signal_process.lyr) for LRP8, one slot of 128 bytes for each. The [guide for macOS](../../../build/native_darwin.md#files-and-folders) says what
+[file_process.lyr](file_process.lyr) for LRP6 to LRP9 programs, the one of
+[signal_process.lyr](signal_process.lyr) from LRP8 on and the one of
+[poll_process.lyr](poll_process.lyr) for LRP9, one slot of 128 bytes for each. The [guide for macOS](../../../build/native_darwin.md#files-and-folders) says what
 both systems have in common.
 
 ## Worker threads on Linux x86-64

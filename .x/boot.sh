@@ -37,8 +37,7 @@ binder() {
         "$n/process_entry.lyr" "${@:2}"
 }
 
-# The narrow layout of C0 has just enough room for the source of the binder, so
-# lines that hold nothing go.
+# C0 has just enough room for the source of the binder, so lines that hold nothing go.
 dense() {
     sed '/^[[:space:]]*$/d'
 }
@@ -64,7 +63,7 @@ darwin_units() {
     join "${linker[@]}" > "$1/plain_link.lyr"
     # The packer binds every unit with the wide limits of C0 and links the
     # longest images.
-    binder layout_wide "$n/process.lyr" > "$1/bind.lyr"
+    binder layout_wide "$n/process.lyr" | dense > "$1/bind.lyr"
     join "$n/memory.lyr" "${linker[@]}" "$n/process.lyr" > "$1/link.lyr"
     # The first line of the packer asks for memory, as in the driver. One worker
     # can build every tool.

@@ -244,6 +244,7 @@ separate from these process tests.
 | LRP6 | 28 | LRP3 and all of `file_process.lyr` |
 | LRP7 | 33 | LRP4 and all of `file_process.lyr` |
 | LRP8 | 34 | LRP7 and `signal_process.lyr` |
+| LRP9 | 35 | LRP8 and `poll_process.lyr` |
 
 [darwin_host.lyr](../compiler/backends/native/darwin_host.lyr) emits the extra
 routines before B0 layout and records each libSystem call for relocation.
@@ -280,7 +281,7 @@ file and process permissions and no timeout. Bind only trusted sources.
   get an error at once instead of waiting. The error is EWOULDBLOCK, 35 here
   and 11 on Linux. The lock belongs to the open file, so a forked child and a
   duplicate share it. It ends when the last of them closes the file.
-- In Darwin LRP4, LRP5, LRP7 and LRP8, `host_arg (4294967295, buffer)` with a 4096-byte
+- In Darwin LRP4, LRP5 and from LRP7 on, `host_arg (4294967295, buffer)` with a 4096-byte
   buffer asks `proc_pidpath` for the current executable. Check for a
   positive byte count below 4096 and a leading slash before using it.
   Other buffer sizes at that index still return negative EINVAL.
@@ -306,6 +307,15 @@ frames. The wait for one is also its pause. Linux has `rt_sigtimedwait` for that
 the program sleeps in `poll`, looks with `sigpending` and takes the signal with
 `sigwait`, so one that comes during the pause is seen at its end. The number of SIGTSTP
 is 20 on both systems, although macOS counts it as 18.
+
+### Waiting
+
+LRP9 adds `host_poll` of
+[poll_process.lyr](../compiler/backends/native/poll_process.lyr), which is `poll` on both
+systems. It blocks until a descriptor can go on or a time is over, so an event loop
+needs no other wait. The programs of users have it, see
+[turns](../generate/turns.md#tasks-that-wait-for-a-time). It does not retry after a
+signal, because the caller knows how much of the time is left.
 
 ### Worker threads
 

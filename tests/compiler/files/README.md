@@ -1,4 +1,4 @@
-# Calls for files, folders and signals
+# Calls for files, folders, signals and waits
 
 Suite 71 checks the [calls](../../../lyren/compiler/backends/native/file_process.lyr) that
 an LRP7 program has for files, folders and links.
@@ -15,6 +15,10 @@ writes 39 for both.
 [signals.lyr](signals.lyr) does the same for the
 [call](../../../lyren/compiler/backends/native/signal_process.lyr) that LRP8 adds. Shells
 send it the signals, also two at once and one while it waits.
+
+[polls.lyr](polls.lyr) does it for the
+[wait](../../../lyren/compiler/backends/native/poll_process.lyr) that LRP9 adds, with
+pipes that are empty, full of room or written to later, and as a sleep.
 
 An LRP6 program has the same calls without those for reports. The
 [file module](../../../lyren/std/next/fs.md) of the next dialect runs on it.
