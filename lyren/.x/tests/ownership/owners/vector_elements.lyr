@@ -396,3 +396,66 @@ let exchanged_owning_elements := (
     native := pass,
   ),
 )
+
+// The right side of a write may exchange elements and parts of them, also the part that
+// is written. The new value goes in only then, so the box 30 is the old one that drops.
+let exchanged_while_written := (
+  id := "MEM.OWN.296",
+  source := raw """
+    let spot := (n : u32, b : box u32)
+
+    let look : ref (box u32) -> u32 :=
+      | (box n) -> n
+
+    let main :=
+      | () -> (
+        let r := arena 200;
+        let v := mut (vector.empty_in r ());
+        let _ := vector.push (spot (n := 1, b := box 2)) v;
+        let _ := vector.push (spot (n := 3, b := box 4)) v;
+        v[0].b := mem.replace v[0].b (box 30);
+        v[0].n := (mem.swap v[0] v[1]; 9);
+        (v[0].n, look v[0].b, v[1].n, look v[1].b)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(9, 4, 1, 2)",
+    drops := ("main", "main", "main", "main", "main", "main"),
+    destroys := ("box", "spot", "box", "spot", "box", "vector"),
+    native := pass,
+  ),
+)
+
+// An exchange of the vector itself puts other elements there, so the part that is written
+// would lie in the wrong one.
+let vector_exchanged_while_written := (
+  id := "MEM.OWN.297",
+  source := raw """
+    let spot := (n : u32, b : box u32)
+
+    let main :=
+      | () -> (
+        let r := arena 200;
+        let v := mut (vector.empty_in r ());
+        let w := mut (vector.empty_in r ());
+        let _ := vector.push (spot (n := 1, b := box 2)) v;
+        let _ := vector.push (spot (n := 3, b := box 4)) w;
+        v[0].b := (mem.swap v w; box 5);
+        v[0].n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 10, text := "v w"),
+    message := "The write of v[0].b has lent v until it is done.",
+  ),
+)

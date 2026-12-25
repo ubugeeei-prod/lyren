@@ -173,3 +173,89 @@ let place_exchanged :=
         ty
       )
   )
+
+// While e in v[i].y := e; is checked: where the loan of the field was taken, plus one,
+// the local that has v, counted from one, and the capture floor.
+let written_loan  := 46336
+
+let written_owner := 46340
+
+let written_floor := 46344
+
+// The first of them again while an exchange starts that may meet this loan.
+let spared_loan   := 46348
+
+let store_write :=
+  | (e : bytes) (written : (u32, u32, u32)) : u32 -> (
+    let (loan, owner, floor) := written;
+    let _ := store_word e written_loan  loan;
+    let _ := store_word e written_owner owner;
+    store_word e written_floor floor
+  )
+
+// Return what the words said of a write around this one. A second index on the path may
+// lead into an array or a vector that an exchange of the element replaces, so there e
+// may exchange nothing that meets the write.
+let enter_write :=
+  | (b e : bytes) (place root : u32) : (u32, u32, u32) -> (
+    let around :=
+      (load_word e written_loan, load_word e written_owner, load_word e written_floor);
+    let loan := match index_steps b e place = 1 with
+      | true  -> node_start b place + 1
+      | false -> 0;
+    let _ := store_write e (loan, find_local b e root, capture_floor e);
+    around
+  )
+
+let index_steps :=
+  | (b e : bytes) (node : u32) : u32 -> (
+    let whole := lent_node b e node;
+    match true with
+      | _ when opposite (projects b whole)   -> 0
+      | _ when opposite (elaborate_step e 0) -> 2
+      | _ when node_kind b whole = tree_index ->
+        index_steps b e (first_child b whole) + 1
+      | _ -> index_steps b e (first_child b whole)
+  )
+
+// The loans of the arguments take effect. An exchange of elements, or of parts of them,
+// changes no length and leaves each element where it is. So in e of v[i].y := e; it may
+// have the field that is written, whose old value goes only once e is done. A body that
+// runs later may not.
+let start_call :=
+  | (b e : bytes) (head argument input base : u32) : u32 -> (
+    let loan  := load_word e written_loan;
+    let spare := match true with
+      | _ when loan = 0    -> false
+      | _ when 0 < input   -> false
+      | _ when opposite (load_word e written_floor = capture_floor e) -> false
+      | _ when opposite (exchanges b e head)            -> false
+      | _ when opposite (keeps_elements b e argument)   -> false
+      | _ when replaces b head -> true
+      | _ -> keeps_elements b e (next_sibling b argument);
+    let _ := match spare with
+      | true  -> store_word e spared_loan loan
+      | false -> 0;
+    let _ := start_loans e base;
+    store_word e spared_loan 0
+  )
+
+// Whether an exchange of this place leaves the elements of the vector being written where
+// they are: it is an element or a part of one, or it belongs to a local without loans.
+let keeps_elements :=
+  | (b e : bytes) (place : u32) : bool -> (
+    let owner := place_owner b e place;
+    match true with
+      | _ when owner = 0                         -> false
+      | _ when owner = load_word e written_owner -> match names_own_part b e place with
+        | true  -> 0 < index_steps b e place
+        | false -> false
+      | _ -> loan_free e (binding_type e (owner - 1))
+  )
+
+// Whether the loan of row i is the one that this exchange may meet. It waits for its write.
+let spared :=
+  | (e : bytes) (i : u32) : bool -> match true with
+    | _ when load_word e spared_loan = 0 -> false
+    | _ when 0 < loan_holder e i         -> false
+    | _ -> loan_mark e i = load_word e spared_loan
