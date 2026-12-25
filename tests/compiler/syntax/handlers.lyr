@@ -10,6 +10,50 @@
 // process. Scenario rows that a checker rejects for a handler type or an
 // escaping provider are well formed. scopes.lyr reads the neighbors of the
 // rows in its own process.
+
+let main :=
+  | (_ : u32) -> (
+    let buffer := alloc 4096;
+    let rows   := rewrite_exact buffer (row_read buffer 0);
+    let b      := alloc syntax_arena_size;
+    let out    := alloc 4096;
+    let (seen, count) := handlers_rows rows b out 0 0 0;
+    let _ := check_require "rows" (count = 10)   "expected 10 rows";
+    let _ := check_require "rows" (seen  = 1023) "expected every id once";
+    check_put "handlers: 10 rows, 1 recovered\n"
+  )
+
+let handlers_rows :=
+  | (rows b out : bytes) (i seen count : u32) : (u32, u32) ->
+    match i with
+      | _ when i < size rows -> (
+        let end := row_line_end rows i;
+        match end with
+          | _ when end = i -> handlers_rows rows b out (end + 1) seen count
+          | _ -> (
+            let bit   := handlers_row rows b out i end;
+            let fresh := seen / bit % 2 = 0;
+            let _     := check_require "rows" fresh "duplicate id";
+            handlers_rows rows b out (end + 1) (seen + bit) (count + 1)
+          )
+      )
+      | _                    -> (seen, count)
+
+// The only syntax rejection among the rows is a missing body.
+let handlers_row :=
+  | (rows b out : bytes) (start end : u32) : u32 -> (
+    let id      := row_field rows "\"id\""   start end;
+    let source  := row_field rows "\"expr\"" start end;
+    let missing := row_find rows "\"missing body\"" start end;
+    let status  := match missing with
+      | _ when missing < end -> recovers
+      | _                    -> parses;
+    let (index, want) := handlers_expected id;
+    let _ := check_require id (index < 10) "no independent tree";
+    let _ := steady_tree id b out source status want;
+    handlers_bit index 1
+  )
+
 let handlers_expected :=
   | (id : bytes) : (u32, bytes) -> match true with
     | _ when check_same id "direct" 0   ->
@@ -44,46 +88,3 @@ let handlers_bit :=
   | (index bit : u32) : u32 -> match index with
     | 0 -> bit
     | _ -> handlers_bit (index - 1) (bit * 2)
-
-// The only syntax rejection among the rows is a missing body.
-let handlers_row :=
-  | (rows b out : bytes) (start end : u32) : u32 -> (
-    let id      := row_field rows "\"id\""   start end;
-    let source  := row_field rows "\"expr\"" start end;
-    let missing := row_find rows "\"missing body\"" start end;
-    let status  := match missing with
-      | _ when missing < end -> recovers
-      | _                    -> parses;
-    let (index, want) := handlers_expected id;
-    let _ := check_require id (index < 10) "no independent tree";
-    let _ := steady_tree id b out source status want;
-    handlers_bit index 1
-  )
-
-let handlers_rows :=
-  | (rows b out : bytes) (i seen count : u32) : (u32, u32) ->
-    match i with
-      | _ when i < size rows -> (
-        let end := row_line_end rows i;
-        match end with
-          | _ when end = i -> handlers_rows rows b out (end + 1) seen count
-          | _ -> (
-            let bit   := handlers_row rows b out i end;
-            let fresh := seen / bit % 2 = 0;
-            let _     := check_require "rows" fresh "duplicate id";
-            handlers_rows rows b out (end + 1) (seen + bit) (count + 1)
-          )
-      )
-      | _                    -> (seen, count)
-
-let main :=
-  | (_ : u32) -> (
-    let buffer := alloc 4096;
-    let rows   := rewrite_exact buffer (row_read buffer 0);
-    let b      := alloc syntax_arena_size;
-    let out    := alloc 4096;
-    let (seen, count) := handlers_rows rows b out 0 0 0;
-    let _ := check_require "rows" (count = 10)   "expected 10 rows";
-    let _ := check_require "rows" (seen  = 1023) "expected every id once";
-    check_put "handlers: 10 rows, 1 recovered\n"
-  )

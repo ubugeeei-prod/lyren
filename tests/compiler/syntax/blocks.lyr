@@ -8,114 +8,33 @@
 //
 // A source must give the tree of its explicit form, with LF and with CRLF, and
 // its layout must keep that tree and lay out to itself.
-let blocks_next :=
-  | (all : bytes) (i : u32) : u32 -> match i with
-    | _ when i = size all      -> i
-    | _ when get (all, i) = 10 -> i + 1
-    | _                        -> blocks_next all (i + 1)
 
-// Whether three dashes or three equals signs start the line at i.
-let blocks_marked :=
-  | (all : bytes) (i : u32) : bool -> match i with
-    | _ when i + 3 < size all -> match load_word all i % 16777216 with
-      | 2960685 -> true
-      | 4013373 -> true
-      | _       -> false
-    | _                       -> i = size all
-
-// Where the part that starts at line i ends.
-let blocks_end :=
-  | (all : bytes) (i : u32) : u32 -> match i with
-    | _ when blocks_marked all i -> i
-    | _                          -> blocks_end all (blocks_next all i)
-
-let blocks_cut :=
-  | (all : bytes) (start end : u32) : bytes -> (
-    let text := alloc (end - start);
-    let _    := rewrite_span all text start end 0;
-    text
+let main :=
+  | (_ : u32) -> (
+    let buffer := alloc 12288;
+    let all    := rewrite_exact buffer (blocks_read buffer 0);
+    let b      := alloc syntax_arena_size;
+    let out    := alloc 8192;
+    let _      := blocks_tabs  b out;
+    let _      := blocks_holes b out;
+    let _      := blocks_far   b out;
+    let (complete, recovered) := blocks_cases b out all 0 0 0;
+    let _ := check_require "blocks" (complete  = 25) "programs missing";
+    let _ := check_require "blocks" (recovered = 24) "recovered sources missing";
+    check_put "blocks: 25 programs read as their signs, 24 recovered\n"
   )
 
-// The bytes of a source without a string, with CRLF for each LF.
-let blocks_crlf :=
-  | (source text : bytes) (i at : u32) : u32 -> match i with
-    | _ when i = size source -> at
-    | _ -> (
-      let next := match get (source, i) with
-        | 10 -> (
-          let _ := put (text, at, 13);
-          at + 1
-        )
-        | _  -> at;
-      let _ := put (text, next, get (source, i));
-      match get (source, i) with
-        | 34 -> 0
-        | _  -> blocks_crlf source text (i + 1) (next + 1)
-    )
-
-let blocks_twin :=
-  | (name b out source signs written : bytes) : u32 -> (
-    let want := parsed_tree name b out signs  parses observe_spelled;
-    let seen := parsed_tree name b out source parses observe_spelled;
-    let _    := check_text name seen want;
-    let _    := format_same name (format_of name b out source) written;
-    let _    := settles name b out source;
-    let text := alloc (2 * size source);
-    let last := blocks_crlf source text 0 0;
-    match last with
-      | 0 -> 0
+let blocks_read :=
+  | (buffer : bytes) (i : u32) : u32 -> (
+    let c := read 0;
+    match i with
+      | _ when c = 4294967295  -> i
+      | _ when i = size buffer -> check_fail "blocks" "input too long"
       | _ -> (
-        let copy := blocks_cut text 0 last;
-        check_text name (parsed_tree name b out copy parses observe_spelled) want
+        let _ := put (buffer, i, c);
+        blocks_read buffer (i + 1)
       )
   )
-
-// What a case holds, by the first letter of its line.
-let blocks_kind := (
-  | twin
-  | laid
-  | broken
-)
-
-let blocks_kind_of :=
-  | (name : bytes) : blocks_kind -> match get (name, 0) with
-    | 116 -> twin
-    | 108 -> laid
-    | 98  -> broken
-    | _   -> (
-      let _ := check_fail name "unknown case";
-      twin
-    )
-
-// Run the cases from line i on and count them, those that parse first.
-let blocks_cases :=
-  | (b out all : bytes) (i complete recovered : u32) : (u32, u32) -> match i with
-    | _ when i = size all -> (complete, recovered)
-    | _ -> (
-      let line   := blocks_next all i;
-      let name   := blocks_cut all (i + 4) (line - 1);
-      let middle := blocks_end all line;
-      let source := blocks_cut all line middle;
-      let second := blocks_next all middle;
-      let end    := blocks_end  all second;
-      let other  := blocks_cut all second end;
-      match blocks_kind_of name with
-        | twin   -> (
-          let _ := blocks_twin name b out source other source;
-          blocks_cases b out all end (complete + 1) recovered
-        )
-        | laid   -> (
-          let third := blocks_next all end;
-          let last  := blocks_end  all third;
-          let _     := blocks_twin name b out source other (blocks_cut all third last);
-          blocks_cases b out all last (complete + 1) recovered
-        )
-        | broken -> (
-          let seen := parsed_tree name b out source recovers observe_located;
-          let _    := check_text name seen (blocks_cut other 0 (size other - 1));
-          blocks_cases b out all end complete (recovered + 1)
-        )
-    )
 
 // Only spaces indent the lines that a block compares, those of bars included.
 // Outside a block a bar behind a tab stays one.
@@ -171,29 +90,111 @@ let blocks_spaces :=
       blocks_spaces text at (n - 1)
     )
 
-let blocks_read :=
-  | (buffer : bytes) (i : u32) : u32 -> (
-    let c := read 0;
-    match i with
-      | _ when c = 4294967295  -> i
-      | _ when i = size buffer -> check_fail "blocks" "input too long"
+// What a case holds, by the first letter of its line.
+let blocks_kind := (
+  | twin
+  | laid
+  | broken
+)
+
+// Run the cases from line i on and count them, those that parse first.
+let blocks_cases :=
+  | (b out all : bytes) (i complete recovered : u32) : (u32, u32) -> match i with
+    | _ when i = size all -> (complete, recovered)
+    | _ -> (
+      let line   := blocks_next all i;
+      let name   := blocks_cut all (i + 4) (line - 1);
+      let middle := blocks_end all line;
+      let source := blocks_cut all line middle;
+      let second := blocks_next all middle;
+      let end    := blocks_end  all second;
+      let other  := blocks_cut all second end;
+      match blocks_kind_of name with
+        | twin   -> (
+          let _ := blocks_twin name b out source other source;
+          blocks_cases b out all end (complete + 1) recovered
+        )
+        | laid   -> (
+          let third := blocks_next all end;
+          let last  := blocks_end  all third;
+          let _     := blocks_twin name b out source other (blocks_cut all third last);
+          blocks_cases b out all last (complete + 1) recovered
+        )
+        | broken -> (
+          let seen := parsed_tree name b out source recovers observe_located;
+          let _    := check_text name seen (blocks_cut other 0 (size other - 1));
+          blocks_cases b out all end complete (recovered + 1)
+        )
+    )
+
+let blocks_next :=
+  | (all : bytes) (i : u32) : u32 -> match i with
+    | _ when i = size all      -> i
+    | _ when get (all, i) = 10 -> i + 1
+    | _                        -> blocks_next all (i + 1)
+
+let blocks_cut :=
+  | (all : bytes) (start end : u32) : bytes -> (
+    let text := alloc (end - start);
+    let _    := rewrite_span all text start end 0;
+    text
+  )
+
+// Where the part that starts at line i ends.
+let blocks_end :=
+  | (all : bytes) (i : u32) : u32 -> match i with
+    | _ when blocks_marked all i -> i
+    | _                          -> blocks_end all (blocks_next all i)
+
+// Whether three dashes or three equals signs start the line at i.
+let blocks_marked :=
+  | (all : bytes) (i : u32) : bool -> match i with
+    | _ when i + 3 < size all -> match load_word all i % 16777216 with
+      | 2960685 -> true
+      | 4013373 -> true
+      | _       -> false
+    | _                       -> i = size all
+
+let blocks_kind_of :=
+  | (name : bytes) : blocks_kind -> match get (name, 0) with
+    | 116 -> twin
+    | 108 -> laid
+    | 98  -> broken
+    | _   -> (
+      let _ := check_fail name "unknown case";
+      twin
+    )
+
+let blocks_twin :=
+  | (name b out source signs written : bytes) : u32 -> (
+    let want := parsed_tree name b out signs  parses observe_spelled;
+    let seen := parsed_tree name b out source parses observe_spelled;
+    let _    := check_text name seen want;
+    let _    := format_same name (format_of name b out source) written;
+    let _    := settles name b out source;
+    let text := alloc (2 * size source);
+    let last := blocks_crlf source text 0 0;
+    match last with
+      | 0 -> 0
       | _ -> (
-        let _ := put (buffer, i, c);
-        blocks_read buffer (i + 1)
+        let copy := blocks_cut text 0 last;
+        check_text name (parsed_tree name b out copy parses observe_spelled) want
       )
   )
 
-let main :=
-  | (_ : u32) -> (
-    let buffer := alloc 12288;
-    let all    := rewrite_exact buffer (blocks_read buffer 0);
-    let b      := alloc syntax_arena_size;
-    let out    := alloc 8192;
-    let _      := blocks_tabs  b out;
-    let _      := blocks_holes b out;
-    let _      := blocks_far   b out;
-    let (complete, recovered) := blocks_cases b out all 0 0 0;
-    let _ := check_require "blocks" (complete  = 25) "programs missing";
-    let _ := check_require "blocks" (recovered = 24) "recovered sources missing";
-    check_put "blocks: 25 programs read as their signs, 24 recovered\n"
-  )
+// The bytes of a source without a string, with CRLF for each LF.
+let blocks_crlf :=
+  | (source text : bytes) (i at : u32) : u32 -> match i with
+    | _ when i = size source -> at
+    | _ -> (
+      let next := match get (source, i) with
+        | 10 -> (
+          let _ := put (text, at, 13);
+          at + 1
+        )
+        | _  -> at;
+      let _ := put (text, next, get (source, i));
+      match get (source, i) with
+        | 34 -> 0
+        | _  -> blocks_crlf source text (i + 1) (next + 1)
+    )

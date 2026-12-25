@@ -4,47 +4,36 @@
 // that settle a layout take this file after kept.lyr. relaid.lyr, which only
 // compares its rewrites, leaves it out. Nothing here allocates.
 
-// The offset where the line holding offset i starts, and its indentation.
-let kept_line :=
-  | (b : bytes) (i : u32) : u32 -> match i with
-    | 0 -> 0
-    | _ -> match source_byte b (i - 1) with
-      | 10 -> i
-      | _  -> kept_line b (i - 1)
+// Whether every group and clause list of the last parse, which must be of
+// a layout, sits at the levels that lyren/syntax/README.md#layout gives.
+let kept_levels :=
+  | (b : bytes) : bool -> kept_levels_from b syntax_node_base (load_word b 20)
 
-let kept_spaces :=
-  | (b : bytes) (i count : u32) : u32 -> match source_byte b i with
-    | 32 -> kept_spaces b (i + 1) (count + 1)
-    | _  -> count
-
-let kept_indent :=
-  | (b : bytes) (i : u32) : u32 -> kept_spaces b (kept_line b i) 0
-
-let kept_leads :=
-  | (b : bytes) (i : u32) : bool -> kept_line b i + kept_indent b i = i
-
-// The closing line of a multiline string starts inside the string, and its
-// indentation is the string's own bytes, which no level decides.
-let kept_inside :=
-  | (b : bytes) (i : u32) : bool -> (
-    let line := kept_line b i;
-    let next := token_at b line 0 (token_count b);
-    match next with
-      | 0 -> false
-      | _ -> line < token_end b (next - 1)
-  )
-
-let kept_elements :=
-  | (b : bytes) (element want : u32) : bool -> match element with
-    | 0 -> true
-    | _ -> (
-      let start := node_start b element;
-      match start with
-        | _ when opposite (kept_leads b start) -> false
-        | _ when kept_indent b start = want    ->
-          kept_elements b (next_sibling b element) want
-        | _                                    -> false
+let kept_levels_from :=
+  | (b : bytes) (node last : u32) : bool -> match node with
+    | _ when node < last -> (
+      let kind := node_kind b node;
+      let kept := match true with
+        | _ when kept_in_string b node -> true
+        | _ when kind = tree_group     -> kept_group b node
+        | _ when kind = tree_brackets  -> kept_group b node
+        | _ when kind = tree_clauses   -> kept_bars  b node
+        | _                            -> true;
+      match node with
+        | _ when kept -> kept_levels_from b (node + 20) last
+        | _           -> false
     )
+    | _                  -> true
+
+// A node in a hole of a string starts inside the string's token, since the
+// token table drops the tokens of a hole, and the layout keeps those bytes
+// as written, so no level applies to it.
+let kept_in_string :=
+  | (b : bytes) (node : u32) : bool -> (
+    let start := node_start b node;
+    let token := token_at b start 0 (token_count b);
+    opposite (token_start b token = start)
+  )
 
 // A group whose close starts a line puts each element on a line of its own
 // one level past the line that opened it, and closes at that line's level. A
@@ -70,16 +59,47 @@ let kept_group :=
       | _                                    -> false
   )
 
-// The token before a clause list's first bar opens or separates the
-// elements of a group when the list is one of them.
-let kept_listed :=
-  | (kind : u32) : bool -> match kind with
-    | 40  -> true
-    | 44  -> true
-    | 59  -> true
-    | 91  -> true
-    | 123 -> true
-    | _   -> false
+let kept_indent :=
+  | (b : bytes) (i : u32) : u32 -> kept_spaces b (kept_line b i) 0
+
+let kept_spaces :=
+  | (b : bytes) (i count : u32) : u32 -> match source_byte b i with
+    | 32 -> kept_spaces b (i + 1) (count + 1)
+    | _  -> count
+
+// The offset where the line holding offset i starts, and its indentation.
+let kept_line :=
+  | (b : bytes) (i : u32) : u32 -> match i with
+    | 0 -> 0
+    | _ -> match source_byte b (i - 1) with
+      | 10 -> i
+      | _  -> kept_line b (i - 1)
+
+// The closing line of a multiline string starts inside the string, and its
+// indentation is the string's own bytes, which no level decides.
+let kept_inside :=
+  | (b : bytes) (i : u32) : bool -> (
+    let line := kept_line b i;
+    let next := token_at b line 0 (token_count b);
+    match next with
+      | 0 -> false
+      | _ -> line < token_end b (next - 1)
+  )
+
+let kept_elements :=
+  | (b : bytes) (element want : u32) : bool -> match element with
+    | 0 -> true
+    | _ -> (
+      let start := node_start b element;
+      match start with
+        | _ when opposite (kept_leads b start) -> false
+        | _ when kept_indent b start = want    ->
+          kept_elements b (next_sibling b element) want
+        | _                                    -> false
+    )
+
+let kept_leads :=
+  | (b : bytes) (i : u32) : bool -> kept_line b i + kept_indent b i = i
 
 // Any other clause list, of a declaration, a match or a callback, starts its
 // bars one level past the line of the token before the first bar.
@@ -99,33 +119,13 @@ let kept_bars :=
       )
   )
 
-// A node in a hole of a string starts inside the string's token, since the
-// token table drops the tokens of a hole, and the layout keeps those bytes
-// as written, so no level applies to it.
-let kept_in_string :=
-  | (b : bytes) (node : u32) : bool -> (
-    let start := node_start b node;
-    let token := token_at b start 0 (token_count b);
-    opposite (token_start b token = start)
-  )
-
-let kept_levels_from :=
-  | (b : bytes) (node last : u32) : bool -> match node with
-    | _ when node < last -> (
-      let kind := node_kind b node;
-      let kept := match true with
-        | _ when kept_in_string b node -> true
-        | _ when kind = tree_group     -> kept_group b node
-        | _ when kind = tree_brackets  -> kept_group b node
-        | _ when kind = tree_clauses   -> kept_bars  b node
-        | _                            -> true;
-      match node with
-        | _ when kept -> kept_levels_from b (node + 20) last
-        | _           -> false
-    )
-    | _                  -> true
-
-// Whether every group and clause list of the last parse, which must be of
-// a layout, sits at the levels that lyren/syntax/README.md#layout gives.
-let kept_levels :=
-  | (b : bytes) : bool -> kept_levels_from b syntax_node_base (load_word b 20)
+// The token before a clause list's first bar opens or separates the
+// elements of a group when the list is one of them.
+let kept_listed :=
+  | (kind : u32) : bool -> match kind with
+    | 40  -> true
+    | 44  -> true
+    | 59  -> true
+    | 91  -> true
+    | 123 -> true
+    | _   -> false

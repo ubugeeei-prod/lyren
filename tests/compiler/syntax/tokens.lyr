@@ -3,6 +3,58 @@
 // written from the source profile in lyren/.x/spec/03-syntax.md before
 // the lexer ran. A string token covers its holes, so a quote or a brace
 // inside a hole never ends the literal around it.
+
+// One byte selects the half to run, c the listed tokens and s the long
+// literals. Together they took 0.98 s of the native fuel of about 1.1 s in
+// one process, so each half runs in a process of its own.
+let main :=
+  | (_ : u32) -> (
+    let mode := read 0;
+    let b    := alloc syntax_arena_size;
+    match mode with
+      | 99  -> tokens_listed   b
+      | 115 -> tokens_stressed b
+      | _   -> check_fail "tokens" "unknown mode"
+  )
+
+// The listed tokens: the keyword words, every case, the edit and the
+// random draws.
+let tokens_listed :=
+  | (b : bytes) : u32 -> (
+    let out   := alloc 32768;
+    let _     := check_require "words" (tokens_words 0) "a packed word differs";
+    let cases := tokens_cases b out 0;
+    let _     := check_require "tokens" (cases = 126) "expected 126 cases";
+    let _     := tokens_edit b out;
+    let _     := tokens_random b (tokens_alphabet 0) 2000 1;
+    check_put "tokens: 126 cases, 1 edit, 2000 random\n"
+  )
+
+// The lexer spells its keyword words and the byte order mark as literals.
+// Each must be the word that packed computes from the bytes.
+let tokens_words :=
+  | (_ : u32) : bool -> match true with
+    | _ when opposite (packed 108 101 116 0 = word_let)    -> false
+    | _ when opposite (packed 119 105 116 104 = word_with) -> false
+    | _ when opposite (packed 119 104 101 110 = word_when) -> false
+    | _ when opposite (packed 109 97 116 99 = word_matc)   -> false
+    | _ when opposite (packed 101 120 105 115 = word_exis) -> false
+    | _ when opposite (packed 102 111 114 97 = word_fora)  -> false
+    | _ when opposite (packed 114 97 108 108 = word_rall)  -> false
+    | _ when opposite (packed 114 97 119 0 = word_raw)     -> false
+    | _ -> packed 239 187 191 0 = word_bom
+
+let tokens_cases :=
+  | (b out : bytes) (i : u32) : u32 -> (
+    let (id, source, want) := tokens_case i;
+    match size id with
+      | 0 -> i
+      | _ -> (
+        let _ := check_text id (tokens_listing id b out source) want;
+        tokens_cases b out (i + 1)
+      )
+  )
+
 let tokens_case :=
   | (i : u32) : (bytes, bytes, bytes) -> match i with
     | 0  -> ("invalid", "a\xffb", "name 0 1, error 1 2, name 2 3, end 3 3")
@@ -305,29 +357,15 @@ let tokens_split :=
         "let 33 36, name 37 38, := 39 41, number 42 43, end 43 43")
     | _   -> ("", "", "")
 
-let tokens_word :=
-  | (out : bytes) (kind : u32) : u32 -> match kind with
-    | 0  -> copy_out out "end"
-    | 1  -> copy_out out "name"
-    | 2  -> copy_out out "number"
-    | 3  -> copy_out out "string"
-    | 4  -> copy_out out "error"
-    | 5  -> copy_out out "let"
-    | 9  -> copy_out out ":="
-    | 10 -> copy_out out "->"
-    | 23 -> copy_out out ".."
-    | _  -> emit out kind
-
-let copy_out :=
-  | (out text : bytes) : u32 -> emit_text out text 0
-
-let emit_text :=
-  | (out text : bytes) (i : u32) : u32 -> match i with
-    | _ when i < size text -> (
-      let _ := emit out (get (text, i));
-      emit_text out text (i + 1)
-    )
-    | _                    -> i
+// Lex a source and return its listing. A limit failure has no table.
+let tokens_listing :=
+  | (id b out source : bytes) : bytes -> (
+    let _ := syntax_parse_text b source;
+    let _ := check_require id (opposite (syntax_failed b)) "limit failure";
+    let _ := reset_output out;
+    let _ := tokens_rows b out 0 (token_count b);
+    format_copy out
+  )
 
 let tokens_rows :=
   | (b out : bytes) (i count : u32) : u32 -> match i with
@@ -344,15 +382,29 @@ let tokens_rows :=
       tokens_rows b out (i + 1) count
     )
 
-// Lex a source and return its listing. A limit failure has no table.
-let tokens_listing :=
-  | (id b out source : bytes) : bytes -> (
-    let _ := syntax_parse_text b source;
-    let _ := check_require id (opposite (syntax_failed b)) "limit failure";
-    let _ := reset_output out;
-    let _ := tokens_rows b out 0 (token_count b);
-    format_copy out
-  )
+let copy_out :=
+  | (out text : bytes) : u32 -> emit_text out text 0
+
+let emit_text :=
+  | (out text : bytes) (i : u32) : u32 -> match i with
+    | _ when i < size text -> (
+      let _ := emit out (get (text, i));
+      emit_text out text (i + 1)
+    )
+    | _                    -> i
+
+let tokens_word :=
+  | (out : bytes) (kind : u32) : u32 -> match kind with
+    | 0  -> copy_out out "end"
+    | 1  -> copy_out out "name"
+    | 2  -> copy_out out "number"
+    | 3  -> copy_out out "string"
+    | 4  -> copy_out out "error"
+    | 5  -> copy_out out "let"
+    | 9  -> copy_out out ":="
+    | 10 -> copy_out out "->"
+    | 23 -> copy_out out ".."
+    | _  -> emit out kind
 
 // syntax_edit: delete the brace that closes {x} inside a hole, then put it
 // back. The hole then takes the closing quote as the start of an embedded
@@ -378,15 +430,24 @@ let tokens_edit :=
     check_text "restored" restored clean
   )
 
-let tokens_cases :=
-  | (b out : bytes) (i : u32) : u32 -> (
-    let (id, source, want) := tokens_case i;
-    match size id with
-      | 0 -> i
-      | _ -> (
-        let _ := check_text id (tokens_listing id b out source) want;
-        tokens_cases b out (i + 1)
-      )
+// Three literals that each stay one token however long they grow.
+let tokens_stressed :=
+  | (b : bytes) : u32 -> (
+    let _ := tokens_single "holes"   b (tokens_holes    8000)  0 token_string;
+    let _ := tokens_single "lines"   b (tokens_lines    15000) 0 token_string;
+    let _ := tokens_single "openers" b (tokens_unclosed 10000) 2 token_error;
+    check_put "tokens: 8000 holes and 15000 lines in one literal, 10000 unclosed\n"
+  )
+
+// The text from start must be one token of the given kind.
+let tokens_single :=
+  | (id b text : bytes) (start kind : u32) : u32 -> (
+    let _    := syntax_parse_text b text;
+    let _    := check_require id (opposite (syntax_failed b)) "limit failure";
+    let last := token_count b - 2;
+    let _    := check_require id (token_start b last = start) "split literal";
+    let _    := check_require id (token_kind  b last = kind)  "wrong kind";
+    check_require id (token_end b last = size text) "short literal"
   )
 
 // count holes in one literal, "${x}" after "${x}". The lexer leaves each
@@ -400,6 +461,11 @@ let tokens_holes :=
     text
   )
 
+let tokens_repeat :=
+  | (text piece : bytes) (at count : u32) : u32 -> match count with
+    | 0 -> at
+    | _ -> tokens_repeat text piece (copy_into text piece at 0) (count - 1)
+
 // One multiline string of count indented lines. The lexer reads the lines
 // once to find the closing run and once to check their indentation.
 let tokens_lines :=
@@ -411,22 +477,6 @@ let tokens_lines :=
     text
   )
 
-let tokens_repeat :=
-  | (text piece : bytes) (at count : u32) : u32 -> match count with
-    | 0 -> at
-    | _ -> tokens_repeat text piece (copy_into text piece at 0) (count - 1)
-
-// The text from start must be one token of the given kind.
-let tokens_single :=
-  | (id b text : bytes) (start kind : u32) : u32 -> (
-    let _    := syntax_parse_text b text;
-    let _    := check_require id (opposite (syntax_failed b)) "limit failure";
-    let last := token_count b - 2;
-    let _    := check_require id (token_start b last = start) "split literal";
-    let _    := check_require id (token_kind  b last = kind)  "wrong kind";
-    check_require id (token_end b last = size text) "short literal"
-  )
-
 // Every line opens a multiline string that no later line closes. The
 // first one is an error token up to the end, so no line is read twice.
 let tokens_unclosed :=
@@ -434,53 +484,4 @@ let tokens_unclosed :=
     let text := alloc (count * 6);
     let _    := tokens_repeat text "a \"\"\"\n" 0 count;
     text
-  )
-
-// The lexer spells its keyword words and the byte order mark as literals.
-// Each must be the word that packed computes from the bytes.
-let tokens_words :=
-  | (_ : u32) : bool -> match true with
-    | _ when opposite (packed 108 101 116 0 = word_let)    -> false
-    | _ when opposite (packed 119 105 116 104 = word_with) -> false
-    | _ when opposite (packed 119 104 101 110 = word_when) -> false
-    | _ when opposite (packed 109 97 116 99 = word_matc)   -> false
-    | _ when opposite (packed 101 120 105 115 = word_exis) -> false
-    | _ when opposite (packed 102 111 114 97 = word_fora)  -> false
-    | _ when opposite (packed 114 97 108 108 = word_rall)  -> false
-    | _ when opposite (packed 114 97 119 0 = word_raw)     -> false
-    | _ -> packed 239 187 191 0 = word_bom
-
-// The listed tokens: the keyword words, every case, the edit and the
-// random draws.
-let tokens_listed :=
-  | (b : bytes) : u32 -> (
-    let out   := alloc 32768;
-    let _     := check_require "words" (tokens_words 0) "a packed word differs";
-    let cases := tokens_cases b out 0;
-    let _     := check_require "tokens" (cases = 126) "expected 126 cases";
-    let _     := tokens_edit b out;
-    let _     := tokens_random b (tokens_alphabet 0) 2000 1;
-    check_put "tokens: 126 cases, 1 edit, 2000 random\n"
-  )
-
-// Three literals that each stay one token however long they grow.
-let tokens_stressed :=
-  | (b : bytes) : u32 -> (
-    let _ := tokens_single "holes"   b (tokens_holes    8000)  0 token_string;
-    let _ := tokens_single "lines"   b (tokens_lines    15000) 0 token_string;
-    let _ := tokens_single "openers" b (tokens_unclosed 10000) 2 token_error;
-    check_put "tokens: 8000 holes and 15000 lines in one literal, 10000 unclosed\n"
-  )
-
-// One byte selects the half to run, c the listed tokens and s the long
-// literals. Together they took 0.98 s of the native fuel of about 1.1 s in
-// one process, so each half runs in a process of its own.
-let main :=
-  | (_ : u32) -> (
-    let mode := read 0;
-    let b    := alloc syntax_arena_size;
-    match mode with
-      | 99  -> tokens_listed   b
-      | 115 -> tokens_stressed b
-      | _   -> check_fail "tokens" "unknown mode"
   )
