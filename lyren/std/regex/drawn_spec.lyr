@@ -1,0 +1,182 @@
+// Every way to search has to find the same. The expressions and the texts here
+// are drawn, and the machine of regex.lyr says what is right. Its answers come from
+// the package regexp of Go, as the rows of spec.lyr show.
+let env.memory := 15
+
+let env.package.encoding.little
+
+let env.package.regex
+
+let env.package.regex.alphabet
+
+let env.package.regex.drawn
+
+let env.package.regex.engine
+
+let env.package.regex.syntax
+
+let env.package.regex.terms
+
+let env.package.regex.tree
+
+let env.package.regex.walk
+
+let env.package.text.copy
+
+// The number of the first drawn case with another answer, or 0.
+let surprise :=
+  | (die : bytes) (goal : drawn.aim) (cases at : u32) : u32 -> match at with
+    | _ when at = cases -> 0
+    | _ ->
+      let words := drawn.expression die goal
+      let text  := drawn.text die goal
+      match agrees words text with
+        | true  -> surprise die goal cases (at + 1)
+        | false -> at + 1
+
+let agrees :=
+  | (words text : bytes) : bool -> match regex.parse words with
+    | regex.wrong  _ -> false
+    | regex.parsed expression ->
+      let wanted := stop_of expression text
+      let this   := engine_for words
+      match stop_by_terms this text with
+        | _ when stop_by_terms this text = wanted ->
+          whole expression text = whole_by_terms this text
+        | _                                       -> false
+
+let no_place := 4294967295
+
+let stop_of :=
+  | (expression : regex.regex) (text : bytes) : u32 ->
+    match regex.first expression text with
+      | regex.missing    -> no_place
+      | regex.found this ->
+        let regex.hit (stop := stop, ..) := this
+        stop
+
+let whole :=
+  | (expression : regex.regex) (text : bytes) : u32 ->
+    match regex.whole expression text with
+      | regex.missing -> 0
+      | regex.found _ -> 1
+
+// The same by the terms of the expression.
+let stop_by_terms :=
+  | (this : engine.engine) (text : bytes) : u32 ->
+    let engine.engine (anywhere := term, ..) := this
+    last_end (start this walk.first_wins term) text 0 1 no_place
+
+let whole_by_terms :=
+  | (this : engine.engine) (text : bytes) : u32 ->
+    let engine.engine (onward := term, ..) := this
+    let stop := last_end (start this walk.every_way term) text 0 1 no_place
+    match stop with
+      | _ when stop = size text -> 1
+      | _                       -> 0
+
+let start :=
+  | (this : engine.engine) (rule term : u32) : engine.engine ->
+    let engine.engine (room := room, now := now, ..) := this
+    let _ := little.store room rule walk.rule
+    let _ := little.store room term now
+    this
+
+// The last place where a way has come to its end.
+let last_end :=
+  | (this : engine.engine) (text : bytes) (at count last : u32) : u32 ->
+    let engine.engine (letters := letters, room := room, ..) := this
+    let alphabet.reader (sight := sight, ..) := letters
+    let (letter, after) := engine.letter_at letters text at
+    let left  := engine.left_at  sight text at
+    let right := engine.right_at sight text at
+    let made  := engine.advance this 0 left right letter count
+    let newer := match get4 (room, walk.accepted) with
+      | 0 -> last
+      | _ -> at
+    match made with
+      | 0 -> newer
+      | _ -> last_end (engine.turned this) text after made newer
+
+let engine_for :=
+  | (words : bytes) : engine.engine -> tree_of words |> engine.engine_of 0
+
+// All that is drawn or written here is an expression.
+let tree_of :=
+  | (words : bytes) : tree.tree -> match syntax.parse words with
+    | tree.wrong  _    -> tree_of ""
+    | tree.parsed made ->
+      let tree.pattern (tree := top, ..) := made
+      top
+
+// Whether two expressions have the same term. Then a choice between them is none.
+let equal :=
+  | (one other : bytes) : bool ->
+    let words := copy.concat ["x(?:", one, ")|x(?:", other, ")"]
+    let engine.engine (room := room, onward := term, ..) := engine_for words
+    match terms.kind_of room term with
+      | 6 -> false
+      | _ -> true
+
+// How many terms an expression has after a text.
+let terms_after :=
+  | (words text : bytes) : u32 ->
+    let this := engine_for words
+    let _    := whole_by_terms this text
+    let engine.engine (room := room, ..) := this
+    (get4 (room, terms.free) - terms.head_bytes) / terms.term_bytes
+
+// How many ways are left of an expression after its first character.
+let ways_after :=
+  | (words text : bytes) : u32 ->
+    let this := engine_for words
+    let engine.engine (letters := letters, onward := term, ..) := this
+    let (letter, _) := engine.letter_at letters text 0
+    let ready := start this walk.every_way term
+    engine.advance ready 0 alphabet.nobody alphabet.plain letter 1
+
+let told :=
+  | (true : bool) -> 1
+  | false         -> 0
+
+let many :=
+  | (count : u32) : bytes -> copy.repeat count "a"
+
+env.test (
+  let env.test.(expect, to_be);
+
+  | it "finds with the terms of an expression what the machine finds"
+    | expect (surprise (drawn.die_of 1) drawn.ordinary 250 0) to_be 0
+
+  | it "keeps the order of the ways in loops that can be empty"
+    | expect (surprise (drawn.die_of 2) drawn.loops 250 0) to_be 0
+    | expect (agrees "(?:a*|b*?)*"     "abba" |> told) to_be 1
+    | expect (agrees "(?:a*|b*?|b*?)*" "abba" |> told) to_be 1
+    | expect (agrees "(?:(|a)|(?:|b)|(|b))*" "abba" |> told) to_be 1
+
+  | it "makes one term of equal expressions"
+    | expect (equal "a|b|a"     "a|b"         |> told) to_be 1
+    | expect (equal "(?:a|b)|c" "a|(?:b|c)"   |> told) to_be 1
+    | expect (equal "(?:ab)c"   "a(?:b(?:c))" |> told) to_be 1
+    | expect (equal "(?:a*)*" "a*" |> told) to_be 1
+    | expect (equal "(?:a+)*b" "(?:a+)*b{1}" |> told) to_be 1
+    | expect (equal "(?:)*a{0}" ""         |> told) to_be 1
+    | expect (equal "[a-c]"     "[cba]"    |> told) to_be 1
+    | expect (equal "[^a]"      "[^aa]"    |> told) to_be 1
+    | expect (equal "(?s:.)"    "[\\d\\D]" |> told) to_be 1
+
+  | it "keeps expressions apart that prefer something else"
+    | expect (equal "a|b" "b|a" |> told) to_be 0
+    | expect (equal "a*"  "a*?" |> told) to_be 0
+    | expect (equal "a|"  "|a"  |> told) to_be 0
+
+  | it "goes one way where several come together"
+    | expect (ways_after "(?:a|[ab]|[ac])x" "a") to_be 1
+    | expect (ways_after "(?:ax|[ab]y)"     "a") to_be 2
+    | expect (ways_after "(?:a?){9}a{9}"    "a") to_be 10
+
+  | it "makes no new terms for a longer text"
+    | expect (terms_after "(a?){30}a{30}"        (many 400)) to_be 219
+    | expect (terms_after "(a?){30}a{30}"        (many 40))  to_be 219
+    | expect (terms_after "(?:a|b)*a(?:a|b){20}" (many 400)) to_be 91
+)

@@ -1,0 +1,212 @@
+// From the tree of an expression to its terms. What still has to be put in front
+// of the terms made so far waits in a list, so trees in trees need no calls.
+let env.package.regex.alphabet
+
+let env.package.regex.terms
+
+let env.package.regex.terms.(body, can_be_empty, fills)
+
+let env.package.regex.tree.(
+  appetite, between, captured, choice, edge, endless, extent, greedy, lazy, line_end,
+  line_start, most, no_word_edge, one, repeated, sequence, shape, text_end, text_start,
+  tree, up_to, word_edge,
+)
+
+let env.package.text.characters
+
+// The way in which a search will read. For one that goes back, the last item of
+// a sequence comes first. It looks for the start of a match only, so it needs no
+// groups and does not care which way is the better one.
+let {super} way := (
+  | onward
+  | back
+)
+
+// Whether equal terms from two places of the expression are one term.
+let twins := (
+  | merge
+  | stay_apart
+)
+
+let task := (
+  | before (this : tree, equals : twins)
+  | mark   u32
+  | next_choice (
+    others : [tree],
+    equals : twins,
+    own    : u32,
+    made   : [u32],
+    rest   : u32,
+  )
+  | repeat (
+    least  : u32,
+    most   : most,
+    hunger : appetite,
+    body   : body,
+    own    : u32,
+    outer  : u32,
+    rest   : u32,
+  )
+)
+
+// The term of a tree. The rows of its sets start at a place of the region.
+let {super} term_of :=
+  | (sets : alphabet.alphabet) (rows : u32) (room : bytes) (toward : way)
+      (top : tree) : u32 ->
+    run sets rows room toward [before (this := top, equals := merge)] terms.done
+
+// The term for a match that starts here or, if there is none, behind some more
+// characters. So a match that starts earlier is always the better one.
+let {super} anywhere :=
+  | (sets : alphabet.alphabet) (rows : u32) (room : bytes) (term : u32) : u32 ->
+    let any := put_set sets rows room characters.any terms.done
+    terms.in_front room terms.is_again any (terms.hunger_number lazy) term
+
+let run :=
+  | (sets : alphabet.alphabet) (rows : u32) (room : bytes) (toward : way)
+      (tasks : [task]) (term : u32) : u32 ->
+    match tasks with
+      | [] -> term
+      | [first, ..rest] ->
+        let (more, made) := match first with
+          | mark slot -> (rest, terms.in_front room terms.is_mark slot 0 term)
+          | before (this := this, equals := equals) ->
+            let tree (shape := item, ..) := this
+            put_tree sets rows room toward item equals rest term
+          | next_choice (others := others, equals := equals, own := own,
+              made := chosen, rest := after) ->
+            choose room others equals own [term, ..chosen] after rest
+          | repeat (least := least, most := limit, hunger := hunger, body := what,
+              own := own, outer := outer, rest := after) ->
+            let whole := repeated_term room own outer least limit hunger what term
+            (rest, terms.then room whole after)
+        run sets rows room toward more made
+
+// Put a tree in front of a term, or say what to do for that.
+let put_tree :=
+  | (sets : alphabet.alphabet) (rows : u32) (room : bytes) (toward : way)
+      (item : shape) (equals : twins) (rest : [task]) (term : u32) : ([task], u32) ->
+    match item with
+      | one set -> (rest, put_set sets rows room set term)
+      | between place  ->
+        let number := edge_number place
+        (rest, terms.in_front room terms.is_edge number 0 term)
+      | sequence items -> match toward with
+        | onward -> (in_turn equals items rest, term)
+        | back   -> (in_turn equals (turned items []) rest, term)
+      | choice items   -> choose room items equals (number_for room equals) [] term rest
+      | captured (number := number, body := inside) ->
+        let next := before (this := inside, equals := equals)
+        match toward with
+          | onward -> ([mark (2 * number + 1), next, mark (2 * number), ..rest], term)
+          | back   -> ([next, ..rest], term)
+      | repeated (body := inside, least := least, most := limit, appetite := hunger) ->
+        let what   := body_of toward inside
+        let within := twins_in limit what equals
+        let number := number_for room within
+        let ending := repeat (
+          least  := least,
+          most   := limit,
+          hunger := hunger_of toward hunger,
+          body   := what,
+          own    := number,
+          outer  := outer_number equals number,
+          rest   := term,
+        )
+        ([before (this := inside, equals := within), ending, ..rest], terms.done)
+
+// The last item of a sequence goes in front of the term first.
+let in_turn :=
+  | (equals : twins) (items : [tree]) (later : [task]) : [task] -> match items with
+    | [] -> later
+    | [first, ..rest] ->
+      in_turn equals rest [before (this := first, equals := equals), ..later]
+
+let turned :=
+  | (items later : [tree]) : [tree] -> match items with
+    | []              -> later
+    | [first, ..rest] -> turned rest [first, ..later]
+
+let number_for :=
+  | (room : bytes) (equals : twins) : u32 -> match equals with
+    | merge      -> 0
+    | stay_apart -> terms.next_number room
+
+let outer_number :=
+  | (equals : twins) (number : u32) : u32 -> match equals with
+    | merge      -> 0
+    | stay_apart -> number
+
+// A walk can only go around in a repetition without an end.
+let twins_in :=
+  | (limit : most) (what : body) (outside : twins) : twins -> match limit with
+    | up_to _ -> outside
+    | endless -> match what with
+      | can_be_empty -> stay_apart
+      | fills        -> outside
+
+let put_set :=
+  | (sets : alphabet.alphabet) (rows : u32) (room : bytes) (set : characters.set)
+      (term : u32) : u32 ->
+    let alphabet.alphabet (letters := letters, ..) := sets
+    let alphabet.reader  (count := count, ..)     := letters
+    match alphabet.member_of sets set with
+      | alphabet.none -> terms.nothing
+      | alphabet.some number -> match number with
+        | _ when number < count -> terms.in_front room terms.is_letter number 0 term
+        | _ ->
+          let row := rows + (number - count) * (count + 1)
+          terms.in_front room terms.is_set row 0 term
+
+let {super} edge_number :=
+  | (place : edge) : u32 -> match place with
+    | text_start   -> 0
+    | text_end     -> 1
+    | line_start   -> 2
+    | line_end     -> 3
+    | word_edge    -> 4
+    | no_word_edge -> 5
+
+let hunger_of :=
+  | (toward : way) (hunger : appetite) : appetite -> match toward with
+    | onward -> hunger
+    | back   -> greedy
+
+// Without a better way, a repetition of what can be empty is like any other one.
+let body_of :=
+  | (toward : way) (tree (extent := inside, ..) : tree) : body ->
+    let extent (shortest := shortest, ..) := inside
+    match toward with
+      | back   -> fills
+      | onward -> match shortest with
+        | 0 -> can_be_empty
+        | _ -> fills
+
+// Go on with the first of some choices, alone, or put all of them together in
+// front of what follows. Those that are ready stand with the last one first.
+let choose :=
+  | (room : bytes) (others : [tree]) (equals : twins) (own : u32) (made : [u32])
+      (after : u32) (rest : [task]) : ([task], u32) ->
+    match others with
+      | [] -> (rest, terms.then room (terms.choice_of room own made) after)
+      | [first, ..more] ->
+        let ending := next_choice (
+          others := more,
+          equals := equals,
+          own    := own,
+          made   := made,
+          rest   := after,
+        )
+        ([before (this := first, equals := equals), ending, ..rest], terms.done)
+
+let repeated_term :=
+  | (room : bytes) (own outer least : u32) (limit : most) (hunger : appetite)
+      (what : body) (term : u32) : u32 ->
+    let number := terms.hunger_number hunger
+    match limit with
+      | up_to times_most ->
+        terms.counted room own number term least times_most terms.done
+      | endless -> match least with
+        | 0 -> terms.star room own outer hunger what term
+        | _ -> terms.plus room own outer hunger term
+          |> terms.counted room own number term (least - 1) (least - 1)

@@ -1,0 +1,337 @@
+// What is left of a regular expression while a text is read. A term says what may
+// come next and what has to follow it, so every sequence leans to the right. The
+// terms lie in one region, and a term that exists already is never made again. So two
+// terms are equal if their places are, and a set of them needs no comparison.
+//
+// The rules that keep terms small are applied where a term is made. Nothing in front
+// of a term or behind it gives nothing. A choice is flat, has no member twice and
+// none that is nothing. A repetition of a repetition is one repetition.
+let env.package.encoding.little
+
+let env.package.regex.tree.(appetite, greedy, lazy)
+
+// The region starts with sixteen words. They say where the parts of it are, and
+// what a walk over the terms has to remember.
+let {super} free       := 0
+
+let {super} full       := 4
+
+let {super} buckets    := 8
+
+let {super} chains     := 12
+
+let {super} stamp      := 16
+
+let {super} spine      := 20
+
+let {super} numbers    := 56
+
+let {super} head_bytes := 64
+
+// A term has ten words: what it is, two words that depend on that, the term that
+// follows, the next term with the same hash, the two terms of a fork once somebody
+// has asked for them, the walk that has come here last, the one that has listed it
+// last, and a place for the pile of a walk.
+let {super} term_bytes := 40
+
+let {super} right_of :=
+  | (room : bytes) (term : u32) : u32 -> get4 (room, term + 24)
+
+// The kinds of terms. Nothing matches no text and done matches the empty one. The
+// last three fork, and the word of such a kind can have a number times 16 as well.
+//
+// A walk can go around in a repetition whose body can be empty without taking a
+// character, and it stops where it has been before. So it matters there which of two
+// equal terms it has met. Those that fork in such a body have the number of their
+// place in the expression, and equal ones at two places stay apart.
+let {super} is_nothing := 0
+
+let {super} is_done    := 1
+
+let {super} is_letter  := 2
+
+let {super} is_set     := 3
+
+let {super} is_edge    := 4
+
+let {super} is_mark    := 5
+
+let {super} is_either  := 6
+
+let {super} is_again   := 7
+
+let {super} is_counted := 8
+
+// The first two terms have fixed places.
+let {super} nothing := 64
+
+let {super} done    := 104
+
+// Make a region ready for a number of terms with some words behind them. A walk has
+// a stamp above 0, so a term that no walk has seen has none.
+let {super} ready_for :=
+  | (terms : u32) (room : bytes) : bytes ->
+    let stop := head_bytes + terms * term_bytes
+    let _    := little.store room stop  full
+    let _    := little.store room stop  buckets
+    let _    := little.store room terms chains
+    let _    := little.store room (stop + 4 * terms) spine
+    let _    := little.store room (head_bytes + 2 * term_bytes) free
+    let _    := little.store room is_done done
+    room
+
+// The bytes for a number of terms: the terms, a chain for each, and a word for
+// each on the way through a sequence.
+let {super} bytes_for :=
+  | (terms : u32) : u32 -> head_bytes + terms * (term_bytes + 8)
+
+// A number for the next place of an expression that must stay apart.
+let {super} next_number :=
+  | (room : bytes) : u32 ->
+    let number := get4 (room, numbers) + 16
+    let _      := little.store room number numbers
+    number
+
+// Whether the body of a repetition can be empty.
+let {super} body := (
+  | fills
+  | can_be_empty
+)
+
+// A term as often as it can come, or not at all. If it can be empty, there are two
+// ways to the end: one through it and one past it.
+let {super} star :=
+  | (room : bytes) (own outer : u32) (hunger : appetite) (what : body) (term : u32)
+      : u32 ->
+    match loop_of room own outer hunger term with
+      | same loop -> loop
+      | more loop -> match what with
+        | fills        -> loop
+        | can_be_empty -> optional room own hunger (then room term loop)
+
+// A term and then another one. The first one is taken apart up to its end, and its
+// pieces go in front of the second one from the last to the first.
+let {super} then :=
+  | (room : bytes) (term rest : u32) : u32 -> match rest with
+    | 104 -> term
+    | 64  -> nothing
+    | _   -> match term with
+      | 64 -> nothing
+      | _  -> take_apart room term rest 0
+
+let take_apart :=
+  | (room : bytes) (term rest depth : u32) : u32 -> match term with
+    | 104 -> put_back room rest depth
+    | _   ->
+      let _ := little.store room term (get4 (room, spine) + 4 * depth)
+      take_apart room (rest_of room term) rest (depth + 1)
+
+let {super} rest_of :=
+  | (room : bytes) (term : u32) : u32 -> get4 (room, term + 12)
+
+let put_back :=
+  | (room : bytes) (rest depth : u32) : u32 -> match depth with
+    | 0 -> rest
+    | _ ->
+      let term := get4 (room, get4 (room, spine) + 4 * (depth - 1))
+      let made := rest
+        |> term_of room (get4 (room, term)) (first_of room term) (second_of room term)
+      put_back room made (depth - 1)
+
+let {super} second_of :=
+  | (room : bytes) (term : u32) : u32 -> get4 (room, term + 8)
+
+let {super} first_of :=
+  | (room : bytes) (term : u32) : u32 -> get4 (room, term + 4)
+
+// The term with these four words. There is no other one like it. What the region
+// was made for is all that can be made of an expression, and a mistake about that
+// stops the program here.
+let {super} term_of :=
+  | (room : bytes) (kind first second rest : u32) : u32 ->
+    let hash  := (((first * 31 + second) * 31 + rest) * 31 + kind) * 2654435761
+    let chain := get4 (room, buckets) + hash / 256 % get4 (room, chains) * 4
+    find_term room chain (get4 (room, chain)) kind first second rest
+
+let find_term :=
+  | (room : bytes) (chain term kind first second rest : u32) : u32 -> match term with
+    | 0 -> new_term room chain kind first second rest
+    | _ -> match is_like room term kind first second rest with
+      | true  -> term
+      | false -> find_term room chain (get4 (room, term + 16)) kind first second rest
+
+let is_like :=
+  | (room : bytes) (term kind first second rest : u32) : bool ->
+    match are_same (rest_of room term) rest (first_of room term) first with
+      | true  -> are_same (second_of room term) second (get4 (room, term)) kind
+      | false -> false
+
+let are_same :=
+  | (one other two another : u32) : bool -> match one with
+    | _ when one = other -> two = another
+    | _                  -> false
+
+let new_term :=
+  | (room : bytes) (chain kind first second rest : u32) : u32 ->
+    let term := get4 (room, free)
+    let _    := match get4 (room, full) with
+      | _ when term < get4 (room, full) -> 0
+      | _                               -> get (room, size room)
+    let _ := little.store room (term + term_bytes) free
+    let _ := little.store room kind term
+      |> little.store room first
+      |> little.store room second
+      |> little.store room rest
+      |> little.store room (get4 (room, chain))
+    let _ := little.store room term chain
+    term
+
+let {super} plus :=
+  | (room : bytes) (own outer : u32) (hunger : appetite) (term : u32) : u32 ->
+    match loop_of room own outer hunger term with
+      | same loop -> loop
+      | more loop -> then room term loop
+
+// What follows a term that has come once and can come again. A repetition that comes
+// again is the same as it was. It has no other one around it any more, so it gets
+// the number of the place outside.
+let looping := (
+  | same u32
+  | more u32
+)
+
+let loop_of :=
+  | (room : bytes) (own outer : u32) (hunger : appetite) (term : u32) : looping ->
+    let number := hunger_number hunger
+    match kind_of room term with
+      | 0 -> more done
+      | 1 -> same done
+      | 7 when second_of room term = number -> match rest_of room term with
+        | 104 -> same (term_of room (is_again + outer) (first_of room term) number done)
+        | _   -> more (term_of room (is_again + own) term number done)
+      | _ -> more (term_of room (is_again + own) term number done)
+
+let {super} kind_of :=
+  | (room : bytes) (term : u32) : u32 -> get4 (room, term) % 16
+
+let {super} hunger_number :=
+  | (hunger : appetite) : u32 -> match hunger with
+    | greedy -> 0
+    | lazy   -> 1
+
+let {super} optional :=
+  | (room : bytes) (own : u32) (hunger : appetite) (term : u32) : u32 ->
+    match hunger with
+      | greedy -> choice_of room own [done, term]
+      | lazy   -> choice_of room own [term, done]
+
+// One of some terms, the best one first. They come with the last one first. This
+// takes a stamp, so no walk can do it on its way.
+let {super} choice_of :=
+  | (room : bytes) (own : u32) (members : [u32]) : u32 ->
+    let turn := next_stamp room
+    turned members [] |> kept room turn [] |> joined room own nothing
+
+let joined :=
+  | (room : bytes) (own choice : u32) (members : [u32]) : u32 -> match members with
+    | [] -> choice
+    | [last, ..rest] -> match choice with
+      | 64 -> joined room own last rest
+      | _  -> joined room own (term_of room (is_either + own) last choice done) rest
+
+// Drop the members that stand there already, and take a choice apart into its
+// members. A choice that something follows is a member of its own.
+let kept :=
+  | (room : bytes) (turn : u32) (chosen members : [u32]) : [u32] ->
+    match members with
+      | [] -> chosen
+      | [first, ..rest] -> match first with
+        | 64 -> kept room turn chosen rest
+        | _ when get4 (room, first + 28) = turn -> kept room turn chosen rest
+        | _ when is_choice room first ->
+          kept room turn chosen [first_of room first, second_of room first, ..rest]
+        | _ ->
+          let _ := little.store room turn (first + 28)
+          kept room turn [first, ..chosen] rest
+
+let is_choice :=
+  | (room : bytes) (term : u32) : bool -> match kind_of room term with
+    | 6 -> rest_of room term = done
+    | _ -> false
+
+let turned :=
+  | (terms later : [u32]) : [u32] -> match terms with
+    | []              -> later
+    | [first, ..rest] -> turned rest [first, ..later]
+
+let {super} next_stamp :=
+  | (room : bytes) : u32 ->
+    let turn := get4 (room, stamp) + 1
+    let _    := little.store room turn stamp
+    turn
+
+// The two ways of a term that forks, the better one first. A term asks for them
+// once, when a walk comes to it.
+let {super} fork :=
+  | (room : bytes) (term : u32) : u32 -> match left_of room term with
+    | 0 ->
+      let kind   := kind_of room term
+      let first  := first_of room term
+      let second := second_of room term
+      let rest   := rest_of room term
+      let _      := match kind with
+        | 6 -> then room second rest |> forks_to room term (then room first rest)
+        | 7 -> then room first term |> with_hunger room term second rest
+        | _ -> fork_count room term first second rest
+      left_of room term
+    | _ -> left_of room term
+
+let {super} left_of :=
+  | (room : bytes) (term : u32) : u32 -> get4 (room, term + 20)
+
+let forks_to :=
+  | (room : bytes) (term left right : u32) : u32 ->
+    little.store room left (term + 20) |> little.store room right
+
+let with_hunger :=
+  | (room : bytes) (term hunger past into : u32) : u32 -> match hunger with
+    | 0 -> forks_to room term into past
+    | _ -> forks_to room term past into
+
+// A body that still has to come leaves one way only.
+let fork_count :=
+  | (room : bytes) (term body_of times rest : u32) : u32 ->
+    let hunger := times / 1048576
+    let most   := times / 1024 % 1024
+    let least  := times % 1024
+    let own    := get4 (room, term) - is_counted
+    match least with
+      | 0 -> counted room own hunger body_of 0 (most - 1) rest
+        |> then room body_of
+        |> with_hunger room term hunger rest
+      | _ ->
+        let into := counted room own hunger body_of (least - 1) (most - 1) rest
+          |> then room body_of
+        forks_to room term into nothing
+
+// A term from the least to the most times, and the rest. Counts go up to 1000, so
+// both and the hunger fit in a word.
+let {super} counted :=
+  | (room : bytes) (own hunger term least most rest : u32) : u32 -> match most with
+    | 0 -> rest
+    | _ -> match term with
+      | 104 -> rest
+      | 64  -> match least with
+        | 0 -> rest
+        | _ -> nothing
+      | _   ->
+        let times := least + most * 1024
+        match times with
+          | 1025 -> then room term rest
+          | _ -> in_front room (is_counted + own) term (times + hunger * 1048576) rest
+
+// Something in front of a term. What cannot go on matches nothing as a whole.
+let {super} in_front :=
+  | (room : bytes) (kind first second : u32) (rest : u32) : u32 -> match rest with
+    | 64 -> nothing
+    | _  -> term_of room kind first second rest
