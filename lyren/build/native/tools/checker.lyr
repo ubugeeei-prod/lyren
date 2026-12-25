@@ -1,3 +1,49 @@
+// A normal rejection is exit 1 and a single compiler diagnostic. Check
+// the whole reply here. Print nothing for an accepted source and the
+// diagnostic without its LF for a rejection.
+let run_checker :=
+  | (path : u32) -> (
+    let _ := verify_checker path;
+    let (status, reply) := capture_checker (buffer path) 0;
+    let n := length reply;
+    match status with
+      | 0 when n = 0 -> 0
+      | 0            -> invalid_reply 0
+      | 256 when n < 24 -> match diagnostic_line (buffer reply) n with
+        | true  -> out (slice reply 0 (n - 1))
+        | false -> invalid_reply 0
+      | 256 -> invalid_reply 0
+      | _   -> failure (literal "Packaged lyren-check failed.")
+  )
+
+let verify_checker :=
+  | (path : u32) : u32 -> (
+    let fd := io_result (host_open (133120, 0, buffer path));
+    let (hash, width) := checker_hash 0;
+    let (status, row) := capture_checker hash fd;
+    let _     := io_result (host_close fd);
+    let error := literal "Packaged lyren-check does not match this lyren.";
+    match status with
+      | 0 when length row = width -> (
+        let actual := slice row 0 64;
+        match same actual (expected_checker 0) with
+          | true  -> 0
+          | false -> failure error
+      )
+      | _                         -> failure error
+  )
+
+// The driver already checked ownership, access and file kind. Hash the
+// final executable, ignoring the installation path and any mutable .id.
+// As with other pinned tools the directory must stay stable during use.
+let capture_checker :=
+  | (args : bytes) (src : u32) : (u32, u32) -> (
+    let (status, data, detail) := captured args src;
+    match length detail with
+      | 0 -> (status, data)
+      | _ -> (failure detail, 0)
+  )
+
 // Run a packaged executable on src with an empty environment and without
 // the driver's diagnostic channel. Return the raw wait status, stdout and
 // stderr.
@@ -22,38 +68,13 @@ let captured :=
       )
   )
 
-// The driver already checked ownership, access and file kind. Hash the
-// final executable, ignoring the installation path and any mutable .id.
-// As with other pinned tools the directory must stay stable during use.
-let capture_checker :=
-  | (args : bytes) (src : u32) -> (
-    let (status, data, detail) := captured args src;
-    match length detail with
-      | 0 -> (status, data)
-      | _ -> (failure detail, 0)
-  )
+let invalid_reply :=
+  | (_ : u32) : u32 -> failure (literal "Invalid response from packaged lyren-check.")
 
-let verify_checker :=
-  | (path : u32) -> (
-    let fd := io_result (host_open (133120, 0, buffer path));
-    let (hash, width) := checker_hash 0;
-    let (status, row) := capture_checker hash fd;
-    let _     := io_result (host_close fd);
-    let error := literal "Packaged lyren-check does not match this lyren.";
-    match status with
-      | 0 when length row = width -> (
-        let actual := slice row 0 64;
-        match same actual (expected_checker 0) with
-          | true  -> 0
-          | false -> failure error
-      )
-      | _                         -> failure error
-  )
-
-let digits_end :=
-  | (b : bytes) (i : u32) : u32 -> match get (b, i) - 48 < 10 with
-    | true  -> digits_end b (i + 1)
-    | false -> i
+let diagnostic_line :=
+  | (b : bytes) (n : u32) : bool -> match get (b, 0) with
+    | 69 -> diagnostic_body b n
+    | _  -> false
 
 // After the code letter: <code>@<offset> and LF. Each number needs a
 // digit and nothing follows. The buffer ends with NUL, so each scan stops
@@ -71,28 +92,7 @@ let diagnostic_body :=
       | _              -> false
   )
 
-let diagnostic_line :=
-  | (b : bytes) (n : u32) : bool -> match get (b, 0) with
-    | 69 -> diagnostic_body b n
-    | _  -> false
-
-let invalid_reply :=
-  | (_ : u32) : u32 -> failure (literal "Invalid response from packaged lyren-check.")
-
-// A normal rejection is exit 1 and a single compiler diagnostic. Check
-// the whole reply here. Print nothing for an accepted source and the
-// diagnostic without its LF for a rejection.
-let run_checker :=
-  | (path : u32) -> (
-    let _ := verify_checker path;
-    let (status, reply) := capture_checker (buffer path) 0;
-    let n := length reply;
-    match status with
-      | 0 when n = 0 -> 0
-      | 0            -> invalid_reply 0
-      | 256 when n < 24 -> match diagnostic_line (buffer reply) n with
-        | true  -> out (slice reply 0 (n - 1))
-        | false -> invalid_reply 0
-      | 256 -> invalid_reply 0
-      | _   -> failure (literal "Packaged lyren-check failed.")
-  )
+let digits_end :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) - 48 < 10 with
+    | true  -> digits_end b (i + 1)
+    | false -> i

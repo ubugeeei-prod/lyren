@@ -6,6 +6,19 @@ let env.deps.compiler.backends.native.host_process.(host_pipe, host_dup, host_ar
 let env.deps.compiler.backends.native.host_process.(host_fork, host_exec, host_wait)
 let env.deps.compiler.backends.native.process.(process_exit)
 
+// Explicit argv, including the executable as argument zero. Only the
+// backend sees the packed representation. Empty trailing args are legal.
+let {public} argv := (
+  | no_args
+  | arg (bytes, argv)
+)
+
+let {public} process_result := (
+  | exited   u32
+  | signaled u32
+  | failed   u32
+)
+
 let {public} host_error :=
   | (n : u32) : bool -> 4294963200 < n
 
@@ -38,26 +51,17 @@ let {public} append_bytes :=
     result
   )
 
-let contains_nul :=
-  | (s : bytes) (i : u32) : bool -> match true with
-    | _ when i = size s     -> false
-    | _ when get (s, i) = 0 -> true
-    | _                     -> contains_nul s (i + 1)
-
 let {public} open_file :=
   | (path : bytes) (flags mode : u32) : u32 -> match true with
     | _ when 4095 < size path    -> 0 - 36
     | _ when contains_nul path 0 -> 0 - 22
     | _                          -> host_open (flags, mode, append_bytes path (alloc 1))
 
-let close_file :=
-  | (fd result : u32) : u32 -> (
-    let closed := host_close fd;
-    match true with
-      | _ when host_error result -> result
-      | _ when host_error closed -> closed
-      | _                        -> result
-  )
+let contains_nul :=
+  | (s : bytes) (i : u32) : bool -> match true with
+    | _ when i = size s     -> false
+    | _ when get (s, i) = 0 -> true
+    | _                     -> contains_nul s (i + 1)
 
 // Fill a buffer up to EOF or drain it completely. A zero-length write
 // with data outstanding is an I/O error, not a reason to spin.
@@ -96,6 +100,15 @@ let {public} read_file :=
           );
         close_file fd result
       )
+  )
+
+let close_file :=
+  | (fd result : u32) : u32 -> (
+    let closed := host_close fd;
+    match true with
+      | _ when host_error result -> result
+      | _ when host_error closed -> closed
+      | _                        -> result
   )
 
 // O_WRONLY | O_CREAT | O_TRUNC. New data files are private (0600).
@@ -147,13 +160,6 @@ let {public} compare_files :=
       )
   )
 
-// Explicit argv, including the executable as argument zero. Only the
-// backend sees the packed representation. Empty trailing args are legal.
-let {public} argv := (
-  | no_args
-  | arg (bytes, argv)
-)
-
 let {public} argv_size :=
   | (args : argv) (n : u32) : u32 -> match args with
     | no_args -> n
@@ -181,6 +187,44 @@ let {public} redirect :=
     match host_error fd with
       | true  -> fd
       | false -> close_file fd (host_dup (fd, to))
+  )
+
+// Set executable for compiler stdout (0700 on creation). Supply distinct
+// paths in a private directory. Every successful spawn needs one wait.
+let {public} spawn :=
+  | (args : argv) (input output error : bytes) (executable : bool) : u32 -> (
+    let n := argv_size args 0;
+    match n with
+      | 0 -> 0 - 22
+      | _ when host_error n -> n
+      | _ -> (
+        let packed := pack_argv args (alloc n) 0;
+        let mode   := match executable with
+          | true  -> 448
+          | false -> 384;
+        start_child packed input output error mode
+      )
+  )
+
+let start_child :=
+  | (args input output error : bytes) (mode : u32) : u32 -> (
+    let (reader, writer) := host_pipe 0;
+    match true with
+      | _ when host_error reader -> reader
+      | _ when reader < 3        -> close_file reader (close_file writer (0 - 9))
+      | _ -> (
+        let pid := host_fork 0;
+        match pid with
+          | 0 -> (
+            let failure := launch (args, input, output, error, mode);
+            child_failure writer (0 - failure)
+          )
+          | _ when host_error pid -> close_file reader (close_file writer pid)
+          | _ -> (
+            let _ := host_close writer;
+            child_started reader pid
+          )
+      )
   )
 
 let launch :=
@@ -226,50 +270,6 @@ let child_started :=
           | _ -> n
       )
   )
-
-let start_child :=
-  | (args input output error : bytes) (mode : u32) : u32 -> (
-    let (reader, writer) := host_pipe 0;
-    match true with
-      | _ when host_error reader -> reader
-      | _ when reader < 3        -> close_file reader (close_file writer (0 - 9))
-      | _ -> (
-        let pid := host_fork 0;
-        match pid with
-          | 0 -> (
-            let failure := launch (args, input, output, error, mode);
-            child_failure writer (0 - failure)
-          )
-          | _ when host_error pid -> close_file reader (close_file writer pid)
-          | _ -> (
-            let _ := host_close writer;
-            child_started reader pid
-          )
-      )
-  )
-
-// Set executable for compiler stdout (0700 on creation). Supply distinct
-// paths in a private directory. Every successful spawn needs one wait.
-let {public} spawn :=
-  | (args : argv) (input output error : bytes) (executable : bool) : u32 -> (
-    let n := argv_size args 0;
-    match n with
-      | 0 -> 0 - 22
-      | _ when host_error n -> n
-      | _ -> (
-        let packed := pack_argv args (alloc n) 0;
-        let mode   := match executable with
-          | true  -> 448
-          | false -> 384;
-        start_child packed input output error mode
-      )
-  )
-
-let {public} process_result := (
-  | exited   u32
-  | signaled u32
-  | failed   u32
-)
 
 let {public} wait_process :=
   | (pid : u32) : process_result -> match true with

@@ -34,11 +34,14 @@ let address_x0   := 268435456
 
 let address_x1   := 268435457
 
-// bl to a place in this text.
-let call_to :=
-  | (b : bytes) (target : u32) -> (
-    let words := (target - host_position b) / 4;
-    instruction b (2483027968 + words % 67108864)
+let loader :=
+  | (b : bytes) -> (
+    let (damaged, failed, leave, stub) := way_out b;
+    let (flush, reads, writes) := streams b;
+    let _ := load_object b damaged failed;
+    let _ := check_object b damaged;
+    let _ := bind_calls b failed stub reads writes;
+    start_object b failed leave flush
   )
 
 // Save the frame, x19 to x24 and the four arguments of main. The ways out
@@ -48,7 +51,7 @@ let call_to :=
 // instructions of a stub. They load x17 and x16 from the 16 bytes behind them
 // and jump to x16.
 let way_out :=
-  | (b : bytes) -> (
+  | (b : bytes) : (u32, u32, u32, u32) -> (
     let _       := arm b "\xfd\x7b\xb9\xa9\xfd\x03\x00\x91\xf3\x53\x01\xa9";
     let _       := arm b "\xf5\x5b\x02\xa9\xf7\x63\x03\xa9\xe0\x07\x05\xa9";
     let _       := arm b "\xe2\x0f\x06\xa9";
@@ -84,7 +87,7 @@ let way_out :=
 // number of bytes of output at 16, the input from 32 and the output from 16384
 // on.
 let streams :=
-  | (b : bytes) -> (
+  | (b : bytes) : (u32, u32, u32) -> (
     let over   := pending b always;
     let flush  := write_out b;
     let reads  := take_byte b flush;
@@ -143,6 +146,13 @@ let take_byte :=
     reads
   )
 
+// bl to a place in this text.
+let call_to :=
+  | (b : bytes) (target : u32) : u32 -> (
+    let words := (target - host_position b) / 4;
+    instruction b (2483027968 + words % 67108864)
+  )
+
 // Keep the byte at x1 and return 1. The last one of 16 KiB writes them all and
 // returns -1 if that fails.
 let keep_byte :=
@@ -164,7 +174,7 @@ let keep_byte :=
 // x19 is the length of the object, x20 its place in memory and x24 that of the
 // buffers.
 let load_object :=
-  | (b : bytes) (damaged failed : u32) -> (
+  | (b : bytes) (damaged failed : u32) : u32 -> (
     // The name of the program is the second argument.
     let _ := arm b "\x1f\x08\x00\x71";
     let _ := condition b signed_below failed;
@@ -203,7 +213,7 @@ let load_object :=
 // Nothing of the object runs before its digest agrees. The first 16 bytes
 // must be those of an arm64 object, and the rest of the header must exist.
 let check_object :=
-  | (b : bytes) (damaged : u32) -> (
+  | (b : bytes) (damaged : u32) : u32 -> (
     // w9 * 257 + byte and w10 * 65599 + byte, both from 1 and with the
     // length in front, as hash_field in workspace_host.lyr has them.
     let _    := arm b "\x29\x00\x80\x52\x2a\x00\x80\x52\x2b\x20\x80\x52";
@@ -232,7 +242,7 @@ let check_object :=
 // of the text at 152, of the relocations at 160 and their number at 164, of
 // the symbols at 216 and of the names at 224.
 let bind_calls :=
-  | (b : bytes) (failed stub reads writes : u32) -> (
+  | (b : bytes) (failed stub reads writes : u32) : u32 -> (
     // x21 is the next stub, x22 the next relocation, w23 the number left.
     let _    := arm b "\x95\x02\x13\x8b\xb5\x3e\x00\x91\xb5\xee\x7c\x92";
     let _    := arm b "\x96\x5e\x54\x29\x96\x02\x16\x8b";
@@ -279,7 +289,7 @@ let bind_calls :=
 
 // Memory is writable or executable, never both.
 let start_object :=
-  | (b : bytes) (failed leave flush : u32) -> (
+  | (b : bytes) (failed leave flush : u32) : u32 -> (
     // mprotect(x20, x19 + 16384, PROT_READ | PROT_EXEC)
     let _ := arm b "\x73\x12\x40\x91\xe0\x03\x14\xaa\xe1\x03\x13\xaa";
     let _ := arm b "\xa2\x00\x80\x52";
@@ -304,16 +314,6 @@ let start_object :=
     let _ := call_to b flush;
     let _ := arm b "\x1f\x00\x00\xf1\x60\x06\x9f\x1a";
     jump_to b leave
-  )
-
-let loader :=
-  | (b : bytes) -> (
-    let (damaged, failed, leave, stub) := way_out b;
-    let (flush, reads, writes) := streams b;
-    let _ := load_object b damaged failed;
-    let _ := check_object b damaged;
-    let _ := bind_calls b failed stub reads writes;
-    start_object b failed leave flush
   )
 
 let loader_names :=

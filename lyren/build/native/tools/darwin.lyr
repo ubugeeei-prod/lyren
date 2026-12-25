@@ -1,65 +1,12 @@
 let checker_hash :=
   | (_ : u32) -> ("/usr/bin/openssl\x00dgst\x00-sha256\x00", 65)
 
-// The driver reserves fd 3 for helper diagnostics. Keep it out of every
-// external command. Only printenv and the linker inherit it.
-let inspect :=
-  | (request : u32) (inherit : bool) -> (
-    let dst := io_result (host_memfd "query\x00");
-    let pid := io_result (host_fork  0);
-    match pid with
-      | 0 -> (
-        let _    := io_result (host_dup (dst, 1));
-        let _    := io_result (host_close 3);
-        let args := buffer request;
-        let _    := match inherit with
-          | true  -> host_command args
-          | false -> host_exec    args;
-        (process_exit 127, 0)
-      )
-      | _ -> (
-        let status := io_result (host_wait pid);
-        (status, read_fd dst)
-      )
+let query_kind :=
+  | (path : u32) -> (
+    let b := alloc 1;
+    let _ := put (b, 0, path_kind path);
+    write_all 1 b 0 1
   )
-
-let inherited :=
-  | (key : bytes) -> (
-    let name := slice (literal key) 0 (size key - 1);
-    let cmd  := separate (literal "/usr/bin/printenv") name;
-    let (status, data) := inspect cmd true;
-    match status with
-      | 256 -> 0
-      | 0   -> slice data 0 (length data - 1)
-      | _   -> failure (literal "Cannot read tool variable.")
-  )
-
-let number :=
-  | (b : bytes) (i radix value : u32) : (u32, u32) -> (
-    let digit := get (b, i) - 48;
-    match digit < radix with
-      | true  -> number b (i + 1) radix (value * radix + digit)
-      | false -> (value, i + 1)
-  )
-
-// BSD stat reports the full mode in octal. Inspect the file type before
-// accepting a pin. A symbolic link must never inherit its target's mode.
-let classify :=
-  | (row : u32) -> (
-    let (status, user) := inspect (literal "/usr/bin/id\x00-u") false;
-    let _ := io_ensure (status = 0) "Cannot identify current user.\n";
-    let (uid, _) := number (buffer user) 0 10 0;
-    let b := buffer row;
-    let (owner, start) := number b 0 10 0;
-    let (mode, end) := number b start 8 0;
-    file_kind owner uid mode (get (b, end) = 48)
-  )
-
-let without_trailing_slash :=
-  | (b : bytes) (n : u32) : u32 -> match true with
-    | _ when n < 2               -> n
-    | _ when get (b, n - 1) = 47 -> without_trailing_slash b (n - 1)
-    | _                          -> n
 
 let path_kind :=
   | (path : u32) : u32 -> (
@@ -79,11 +26,53 @@ let path_kind :=
       )
   )
 
-let query_kind :=
-  | (path : u32) -> (
-    let b := alloc 1;
-    let _ := put (b, 0, path_kind path);
-    write_all 1 b 0 1
+let without_trailing_slash :=
+  | (b : bytes) (n : u32) : u32 -> match true with
+    | _ when n < 2               -> n
+    | _ when get (b, n - 1) = 47 -> without_trailing_slash b (n - 1)
+    | _                          -> n
+
+// The driver reserves fd 3 for helper diagnostics. Keep it out of every
+// external command. Only printenv and the linker inherit it.
+let inspect :=
+  | (request : u32) (inherit : bool) : (u32, u32) -> (
+    let dst := io_result (host_memfd "query\x00");
+    let pid := io_result (host_fork  0);
+    match pid with
+      | 0 -> (
+        let _    := io_result (host_dup (dst, 1));
+        let _    := io_result (host_close 3);
+        let args := buffer request;
+        let _    := match inherit with
+          | true  -> host_command args
+          | false -> host_exec    args;
+        (process_exit 127, 0)
+      )
+      | _ -> (
+        let status := io_result (host_wait pid);
+        (status, read_fd dst)
+      )
+  )
+
+// BSD stat reports the full mode in octal. Inspect the file type before
+// accepting a pin. A symbolic link must never inherit its target's mode.
+let classify :=
+  | (row : u32) : u32 -> (
+    let (status, user) := inspect (literal "/usr/bin/id\x00-u") false;
+    let _ := io_ensure (status = 0) "Cannot identify current user.\n";
+    let (uid, _) := number (buffer user) 0 10 0;
+    let b := buffer row;
+    let (owner, start) := number b 0 10 0;
+    let (mode, end) := number b start 8 0;
+    file_kind owner uid mode (get (b, end) = 48)
+  )
+
+let number :=
+  | (b : bytes) (i radix value : u32) : (u32, u32) -> (
+    let digit := get (b, i) - 48;
+    match digit < radix with
+      | true  -> number b (i + 1) radix (value * radix + digit)
+      | false -> (value, i + 1)
   )
 
 let query_realpath :=
@@ -93,30 +82,6 @@ let query_realpath :=
     match status with
       | 0 -> out data
       | _ -> invalid path "Cannot resolve tool path."
-  )
-
-// Require more than 32 bytes, the arm64 Mach-O magic and CPU type, and
-// the file type kind (1 for an object, 2 for an executable).
-let macho_path :=
-  | (path kind : u32) : u32 -> (
-    let fd     := host_open (133120, 0, buffer path);
-    let header := alloc 33;
-    let n      := match fd < 2147483648 with
-      | false -> 0
-      | true  -> (
-        let count := host_read (fd, 0, 33, header);
-        let _     := host_close fd;
-        count
-      );
-    let arm64 := "\xcf\xfa\xed\xfe\x0c\x00\x00\x01";
-    let valid := match n = 33 with
-      | false -> false
-      | true  -> match equal_chunk header 0 arm64 0 8 with
-        | false -> false
-        | true  -> load_word header 12 = kind;
-    match valid with
-      | true  -> 0
-      | false -> invalid path "Expected an arm64 Mach-O file of the requested type."
   )
 
 // Operation 45 links PROGRAM.o against the active SDK with the inherited
@@ -144,6 +109,30 @@ let link_object :=
       | _ -> invalid program "Cannot publish the linked program."
   )
 
+// Require more than 32 bytes, the arm64 Mach-O magic and CPU type, and
+// the file type kind (1 for an object, 2 for an executable).
+let macho_path :=
+  | (path kind : u32) : u32 -> (
+    let fd     := host_open (133120, 0, buffer path);
+    let header := alloc 33;
+    let n      := match fd < 2147483648 with
+      | false -> 0
+      | true  -> (
+        let count := host_read (fd, 0, 33, header);
+        let _     := host_close fd;
+        count
+      );
+    let arm64 := "\xcf\xfa\xed\xfe\x0c\x00\x00\x01";
+    let valid := match n = 33 with
+      | false -> false
+      | true  -> match equal_chunk header 0 arm64 0 8 with
+        | false -> false
+        | true  -> load_word header 12 = kind;
+    match valid with
+      | true  -> 0
+      | false -> invalid path "Expected an arm64 Mach-O file of the requested type."
+  )
+
 // LYREN_LD replaces Apple's linker with one that takes the same arguments.
 // Unset and empty mean the default. Any other value must be absolute and
 // free of control bytes, because it enters argv and a cache key.
@@ -166,9 +155,16 @@ let linker_path :=
       )
   )
 
-// What operation 47 reports for the key of a linked program.
-let linker_identity :=
-  | (_ : u32) : u32 -> separate (sdk_dir 0) (linker_path 0)
+let inherited :=
+  | (key : bytes) : u32 -> (
+    let name := slice (literal key) 0 (size key - 1);
+    let cmd  := separate (literal "/usr/bin/printenv") name;
+    let (status, data) := inspect cmd true;
+    match status with
+      | 256 -> 0
+      | 0   -> slice data 0 (length data - 1)
+      | _   -> failure (literal "Cannot read tool variable.")
+  )
 
 // xcrun prints one absolute path. Reject control bytes and allow one
 // trailing LF before the path enters the linker's argv.
@@ -193,6 +189,26 @@ let sdk_dir :=
     slice reply 0 end
   )
 
+// What operation 47 reports for the key of a linked program.
+let linker_identity :=
+  | (_ : u32) : u32 -> separate (sdk_dir 0) (linker_path 0)
+
+// Return one LF-terminated row per entry name.
+let entry_names :=
+  | (path : u32) : u32 -> (
+    let cmd     := separate (literal "/usr/bin/find\x00-s") path;
+    let options := literal "-mindepth\x001\x00-maxdepth\x001\x00-print0";
+    let (status, data) := inspect (separate cmd options) false;
+    let _ := match status with
+      | 0 -> 0
+      | _ -> invalid path "Cannot list tool directory.";
+    let b    := alloc (length data);
+    let _    := read_all (data_fd 0) b 0 (size b);
+    let rows := io_result (host_memfd "names\x00");
+    let _    := inventory b 0 0 true rows;
+    read_fd rows
+  )
+
 // Consume whole NUL-delimited names. A newline in a name invalidates
 // the entire entry, including any valid-looking version on its last line.
 let inventory :=
@@ -210,19 +226,3 @@ let inventory :=
           inventory b (i + 1) (i + 1) true fd
         )
         | _  -> inventory b start (i + 1) clean fd
-
-// Return one LF-terminated row per entry name.
-let entry_names :=
-  | (path : u32) : u32 -> (
-    let cmd     := separate (literal "/usr/bin/find\x00-s") path;
-    let options := literal "-mindepth\x001\x00-maxdepth\x001\x00-print0";
-    let (status, data) := inspect (separate cmd options) false;
-    let _ := match status with
-      | 0 -> 0
-      | _ -> invalid path "Cannot list tool directory.";
-    let b    := alloc (length data);
-    let _    := read_all (data_fd 0) b 0 (size b);
-    let rows := io_result (host_memfd "names\x00");
-    let _    := inventory b 0 0 true rows;
-    read_fd rows
-  )

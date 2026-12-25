@@ -3,6 +3,30 @@
 // byte order, so the rows are too. Entries that are not named like a tool
 // or a version are skipped, and so is a release that is not usable.
 
+let query_store :=
+  | (store : u32) : u32 -> (
+    let names := entry_names store;
+    store_rows (buffer names) names 0 store
+  )
+
+let store_rows :=
+  | (b : bytes) (names i store : u32) : u32 -> match get (b, i) with
+    | 0 -> 0
+    | _ -> (
+      let end := line_end b i;
+      let _   := match true with
+        | _ when get (b, i) - 48 < 10 -> 0
+        | _ when tool_name b i end    -> tool_rows store (slice names i end)
+        | _                           -> 0;
+      store_rows b names (end + 1) store
+    )
+
+let tool_name :=
+  | (b : bytes) (i end : u32) : bool -> match true with
+    | _ when i = end                -> true
+    | _ when tool_byte (get (b, i)) -> tool_name b (i + 1) end
+    | _                             -> false
+
 // A tool has a name of lowercase letters, digits and underscores. The
 // caller excludes a leading digit.
 let tool_byte :=
@@ -11,11 +35,35 @@ let tool_byte :=
     | _ when x - 48 < 10 -> true
     | _                  -> x = 95
 
-let tool_name :=
-  | (b : bytes) (i end : u32) : bool -> match true with
-    | _ when i = end                -> true
-    | _ when tool_byte (get (b, i)) -> tool_name b (i + 1) end
-    | _                             -> false
+// Only a directory named like a tool holds releases.
+let tool_rows :=
+  | (store tool : u32) : u32 -> (
+    let folder := store_entry store tool;
+    match path_kind folder with
+      | 1 -> (
+        let releases := entry_names folder;
+        release_rows (buffer releases) releases 0 folder tool
+      )
+      | _ -> 0
+  )
+
+let store_entry :=
+  | (folder leaf : u32) : u32 -> cat folder (literal "/") leaf
+
+let release_rows :=
+  | (b : bytes) (names i folder tool : u32) : u32 ->
+    match get (b, i) with
+      | 0 -> 0
+      | _ -> (
+        let end := line_end b i;
+        let _   := match release_name b i true with
+          | false -> 0
+          | true  -> (
+            let release := slice names i end;
+            release_row tool release (store_entry folder release)
+          );
+        release_rows b names (end + 1) folder tool
+      )
 
 // A version is lowercase letters and digits with single dots, hyphens or
 // underscores between nonempty parts, as in a pin. Each listed name ends
@@ -33,9 +81,6 @@ let release_name :=
       | _ when x = 95      -> release_name b (i + 1) true
       | _                  -> false
   )
-
-let store_entry :=
-  | (folder leaf : u32) : u32 -> cat folder (literal "/") leaf
 
 // A usable release has a bin directory holding a nonempty executable
 // named after its tool. Check the three kinds in that order, as operation
@@ -55,49 +100,4 @@ let release_row :=
         let fields := cat tool (literal "\t") release;
         out (cat fields (literal "\t") (append program (lf 0)))
       )
-  )
-
-let release_rows :=
-  | (b : bytes) (names i folder tool : u32) : u32 ->
-    match get (b, i) with
-      | 0 -> 0
-      | _ -> (
-        let end := line_end b i;
-        let _   := match release_name b i true with
-          | false -> 0
-          | true  -> (
-            let release := slice names i end;
-            release_row tool release (store_entry folder release)
-          );
-        release_rows b names (end + 1) folder tool
-      )
-
-// Only a directory named like a tool holds releases.
-let tool_rows :=
-  | (store tool : u32) : u32 -> (
-    let folder := store_entry store tool;
-    match path_kind folder with
-      | 1 -> (
-        let releases := entry_names folder;
-        release_rows (buffer releases) releases 0 folder tool
-      )
-      | _ -> 0
-  )
-
-let store_rows :=
-  | (b : bytes) (names i store : u32) : u32 -> match get (b, i) with
-    | 0 -> 0
-    | _ -> (
-      let end := line_end b i;
-      let _   := match true with
-        | _ when get (b, i) - 48 < 10 -> 0
-        | _ when tool_name b i end    -> tool_rows store (slice names i end)
-        | _                           -> 0;
-      store_rows b names (end + 1) store
-    )
-
-let query_store :=
-  | (store : u32) : u32 -> (
-    let names := entry_names store;
-    store_rows (buffer names) names 0 store
   )
