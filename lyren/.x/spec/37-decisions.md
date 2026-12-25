@@ -75,6 +75,16 @@ them, with the reason.
 | D72 | [28](28-computation.md#operations-of-a-program) | An operation is a function without a value, and a handler is a function by clauses. No keyword defines either. | [#2630](https://github.com/ubugeeei-prod/lyren/issues/2630) |
 | D73 | [35](35-abi.md#foreign-functions) | A function of another language has the body `foreign`, which names its symbol and vouches for its signature. | [#2629](https://github.com/ubugeeei-prod/lyren/issues/2629) |
 | D74 | [19](19-services.md#streams-of-a-program) | A program asks the host by operations, and the result of `main` is its status. | [#2628](https://github.com/ubugeeei-prod/lyren/issues/2628) |
+| D75 | [18](18-interfaces.md#one-operation-one-name) | An operation of several types is one general function, as `len`, and the type of the data chooses the implementation. | [#2926](https://github.com/ubugeeei-prod/lyren/issues/2926) |
+| D76 | [35](35-abi.md#features-of-the-processor) | A test for a feature of the processor gives evidence, and a function that needs the feature asks for it. | [#2927](https://github.com/ubugeeei-prod/lyren/issues/2927) |
+| D77 | [15](15-numeric.md#one-module-for-each-type) | All functions on a type of numbers stand in the module with the name of the type. | [#2950](https://github.com/ubugeeei-prod/lyren/issues/2950) |
+| D78 | [00](00-design.md#three-measures) | Judge every design by three measures: general, controllable and free of cost. | [#2926](https://github.com/ubugeeei-prod/lyren/issues/2926) |
+
+The book keeps the words of its draft. Read its `length xs` as `len xs`,
+`cpu.features.avx2` as `cpu.find avx2`, `target.features.avx2` as `env.target.find avx2`,
+`std.num.trailing_zeros` as the general `trailing_zeros`, `std.num.parse_f64` as
+`f64.parse`, `std.num.f64_le_bytes` as `f64.bytes_le`, and `std.num.decimal n` as
+`"${n}"`.
 
 ## Recommendations in the original ledger
 

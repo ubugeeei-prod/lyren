@@ -158,6 +158,40 @@ requirements on functions through inlining, cloning and LTO. Reject
 unsupported reachable operations before code emission. Repeat the audit
 on imported objects and final code.
 
+### Features of the processor
+
+A function that needs an instruction which not every processor of the target has asks
+for evidence. Two functions give it, and a program chooses with an ordinary match:
+
+```lyren
+let env.std.cpu
+let env.std.cpu.(avx2, has)
+
+let sum_avx2 : has avx2 -> ref (slice f32) -> f32 := …
+
+let sum : ref (slice f32) -> f32 :=
+  | xs -> match cpu.find avx2 with
+    | some proof -> sum_avx2 proof xs
+    | none       -> sum_portable xs
+```
+
+1. `cpu.find f` asks the processor that runs the program. `env.target.find f` asks the
+   build alone and is a constant of it. Both have the type `option (has f)`.
+2. `has f` has no constructor outside of the library, so a program cannot call
+   `sum_avx2` without a test. The value takes no room and may be passed on and kept,
+   and it opens no other feature than those that `f` includes.
+3. A profile states what its target guarantees, as in
+   `linux_x64 (features := [avx2])`, and vouches for it. There both functions give
+   `some`, and no test is left at run time. On a target that permits no detection
+   `cpu.find` answers what the target guarantees.
+4. The answer of `cpu.find` is the same for a whole run, so it is no effect. It is no
+   input of a build, so `comptime` refuses it, and nothing can be proved about it. The
+   reference evaluator has no feature and gives `none`.
+5. A feature is a constructor of the type `feature` in `env.std.cpu`. An unknown name is
+   a scope error, as any other. A name arrives with the first function that needs it.
+6. A function whose body has such an instruction names the evidence among its inputs.
+   Refuse the function otherwise, also after inlining.
+
 For native profile 1 use a single flat data address space with separate
 RAM, read-only and device permissions. Code pointers have their own
 call signatures. No implicit conversion to data pointers. Pass a span as

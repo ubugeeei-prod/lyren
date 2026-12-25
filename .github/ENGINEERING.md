@@ -5,6 +5,9 @@ tools and the editor. They guide human and AI-assisted work, including
 direct commits. They describe how we make decisions. For implemented
 behavior, check the [stage contracts](../lyren/.x/spec/contracts.md)
 and the evidence for the revision you use.
+A design of the language or of the library also answers the
+[three measures](../lyren/.x/spec/00-design.md#three-measures): general, controllable
+and free of cost.
 
 ## State exactly what the evidence covers
 

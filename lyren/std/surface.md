@@ -118,6 +118,10 @@ evaluator where it says *eval* and the code generator where it says *gen*.
 
 ### Numbers
 
+A function on a type of numbers belongs into the module of that type, as
+[chapter 18](../.x/spec/18-interfaces.md#one-operation-one-name) has it. So `num.bits`
+and its neighbors move into `num.u8` to `num.u64`, and `num.float` becomes `num.f64`.
+
 | Module | Takes over | Today | Needs | Effect | Size |
 | --- | --- | --- | --- | --- | --- |
 | `num` | `limits.h`, `stdint.h`, `inttypes.h`, `stdckdint.h`, `div` of `stdlib.h` | Library: [checked arithmetic](README.md), [division](num/README.md#integer-division). Next dialect: [ends, divisors, powers, roots and distances](next/README.md#numbers) of the eight integer types. The prelude has `checked.add`, `overflowing.add`, `saturating.add` and the same forms of `sub` and `mul`. | `integers` | none, or fail | medium |

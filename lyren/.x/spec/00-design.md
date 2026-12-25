@@ -18,16 +18,29 @@ let small  := type 0
 let exact : answer = 42 := refl
 
 let frame_length : ref (slice u8) -> option u16 :=
-  | xs when length xs ≥ 2 ->
-    some ((widen xs[0] << 8) | widen xs[1])
-  | _                     -> none
+  | xs when slice.len xs ≥ 2 ->
+    some ((u16 xs[0] << 8) | u16 xs[1])
+  | _                        -> none
 ```
 
-The guard supplies both bounds facts. A checked implementation should read two bytes without copying the input or allocating a proof object. No Lyren compiler currently checks this example.
+The guard supplies both bounds facts. A checked implementation should read two bytes without copying the input or allocating a proof object. `frame_length` is the case [TYP.SLICE.083](../tests/types/slice/lengths.lyr), which runs natively. The general name of `slice.len` is [`len`](18-interfaces.md#one-operation-one-name).
 
 A local binding shares the result of one evaluation. A nullary closure can start a new computation on each call. Pattern matching and function clauses share the same arm syntax. Effects, usage and borrowing are part of the inferred interface. The goal is to inspect omitted information at the source location, including unresolved constraints.
 
 The [formal fragments](core.lyr) use typed terms indexed by their result sort. The separate [contract examples](contracts.lyr) describe path usage, operation bounds and disjoint memory ranges. The round-trip statement is a goal. Checking a finite model does not establish a general theorem.
+
+## Three measures
+
+Every rule, library function and pass is judged by three questions.
+
+| Measure | Question | Example |
+| --- | --- | --- |
+| General | Is it one mechanism that a type or a function of a program can join, and no list of special cases? | [`len`](18-interfaces.md#one-operation-one-name) works on every type whose owner says how |
+| Controllable | Can a program see each choice that the language makes for it, and make another one? | The path `slice.len` fixes the implementation, a profile fixes what the [processor](35-abi.md#features-of-the-processor) has |
+| Free of cost | Is nothing of the abstraction left at run time, and does the generated code show that? | The choice of a dictionary and the evidence for a feature are gone before code generation |
+
+A design that fails one of them says so and gives the reason. None of the three is a
+reason for an unsound rule or for undefined behavior.
 
 ## Toolchain
 

@@ -70,3 +70,27 @@ bound on all scratch and result sizes. Reject possible dynamic growth,
 including intermediate growth before rational normalization. Explicit
 bounded operations on caller storage can return capacity failure without
 allocating. No transparent heap fallback or wrapping exact arithmetic.
+
+## One module for each type
+
+All that a type of numbers can do stands in the module with its name under env.std.num,
+as `u32.gcd` and `f64.scale`. An operation of several types has a
+[general name](18-interfaces.md#one-operation-one-name) as well. Beside the
+[integer operations](43-operations.md#integers) T has these, where T is one of the eight
+integer types and f64, unless the table says less:
+
+| Path | Inputs | Result | Types |
+| --- | --- | --- | --- |
+| num.T.count_ones | T | u32 | without a sign |
+| num.T.width | T | u32, the bits that the number needs | without a sign |
+| num.T.leading_zeros, trailing_zeros | T | u32, the width of T for zero | without a sign |
+| num.T.rotate_left, rotate_right | u32, T | T | without a sign |
+| num.T.reverse_bits, reverse_bytes | T | T | without a sign |
+| num.T.parse | str | result T problem | all |
+| num.T.bytes_le, bytes_be | T | array of its octets | all |
+| num.T.of_bytes_le, of_bytes_be | array of its octets | T | all |
+
+`u32.leading_zeros 40` is 26 and `u64.leading_zeros 40` is 58. `f64.parse` gives the
+nearest number, and the even one of two. `f64.bytes_le 1.5` is
+`[0, 0, 0, 0, 0, 0, 248, 63]`. The hole of `"${n}"` writes the digits of a number, so no
+function is needed for that.
