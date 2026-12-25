@@ -376,6 +376,20 @@ Each case changes one thing next to a row or another case.
 | [foreign_value](cases/foreign_value.lyr) | foreign_call | The function goes through an alias, a generic function and an option: `unsupported 2`. |
 | [foreign_unused](cases/foreign_unused.lyr) | foreign_call | A unit may declare an import that its run never reaches. |
 | [foreign_main](cases/foreign_main.lyr) | foreign_unused | An imported `main` has no body to run: `unsupported 4`. |
+| [ptr_live_input](cases/ptr_live_input.lyr) | sequence_complete | The pointer is read while the input `n` lives. |
+| [ptr_ended_input](cases/ptr_ended_input.lyr) | ptr_live_input | `n` ends with the call, and the read stops: `invalid 8`. |
+| [ptr_new_input](cases/ptr_new_input.lyr) | ptr_ended_input | A later place does not revive the pointer, though it holds the same number: `invalid 8`. |
+| [ptr_ended_write](cases/ptr_ended_write.lyr) | ptr_ended_input | A write after the end: `invalid 8`, the after_free of R092. |
+| [ptr_lent_temporary](cases/ptr_lent_temporary.lyr) | ptr_ended_input | A temporary ends with the call it is lent to: `invalid 8`. |
+| [ptr_stale_shared](cases/ptr_stale_shared.lyr) | ptr_fresh_shared | An exclusive pointer made later ends `q`: `invalid 9`. |
+| [ptr_fresh_shared](cases/ptr_fresh_shared.lyr) | ptr_stale_shared | With `q` made after the write, the read gives 7. |
+| [ptr_owner_read](cases/ptr_owner_read.lyr) | ptr_fresh_shared | The owner reads `x`, which ends the exclusive `p`: `invalid 9`. |
+| [ptr_callee_write](cases/ptr_callee_write.lyr) | ptr_callee_read | The `mut` loan of the call ends `p`: `invalid 9`. |
+| [ptr_callee_read](cases/ptr_callee_read.lyr) | ptr_callee_write | A `ref` loan leaves `p` alone. |
+| [ptr_kept_loan](cases/ptr_kept_loan.lyr) | ptr_kept_loan_first | The write ends the loan that a partial application keeps: `invalid 6`. The checker rejects it. |
+| [ptr_kept_loan_first](cases/ptr_kept_loan_first.lyr) | ptr_kept_loan | Called before the write, it gives 4 + 1, and `x` is then 5. |
+| [ptr_captured](cases/ptr_captured.lyr) | ptr_kept_loan | The run cannot tell whether `f` holds a loan or a copy of `x`: `unsupported 5`. |
+| [ptr_bound_payload](cases/ptr_bound_payload.lyr) | ptr_live_input | A pointer to a name that a pattern bound is not followed yet: `unsupported 1`. |
 
 ## Controls
 
