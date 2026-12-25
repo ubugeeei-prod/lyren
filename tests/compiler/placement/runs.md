@@ -17,6 +17,13 @@ The [value programs](values.md) of what the generator's guide says about
 | last_kept | A box lives over seven reads that can fail, the most that fit. | `heap+50 heap-50`, then `value 42`, without a part |
 | last_owner | One read more, so the last element goes to a part, which drops the box. | `heap+50 heap-50`, then `value 52`, in parts |
 | last_fails | The last read fails in the part. | `heap+50 heap-50`, then `fail bounds`, in parts |
+| sure_deep | A failure comes three calls deep, past calls that cannot fail, while two boxes live. | `heap+77 heap+1 heap-1 heap+3 heap-3 heap-77`, then `value (19, 900, 78)` |
+| sure_letter | The effect letter of a generic function is a failure in one instance and nothing in the other. | `heap+7 heap-7`, then `value (13, 1, 900)` |
+| sure_mutual | Two functions call each other, and only one has a step that fails. | `heap+3 heap-3`, then `value (10, 7, 903)` |
+| sure_argument | A call in an attempt cannot fail, but its argument can, while the attempt holds a box or not. | each box dropped once, then `value ((7, 13), (900, 900))` |
+| sure_self | A function calls itself in an inner match and fails in a later step, and one that calls itself never fails. | the boxes of each depth, the innermost first, then `value (19, 900, 55)` |
+| sure_option | A result whose first word is the tag of an option comes from a call without a check. | `heap+9 heap-9`, then `value (9, 4, none, some 4)` |
+| sure_sum | 19 calls in one sum, the most that fit where none can fail. | `value 209` |
 | literal_names | Five arrays of two `option u64`, which give the names of their elements back. | `value (5000000001, 0)` |
 | literal_around | An array holds values from before it, and both are read behind it. | `value (7, 9, 9000000000, 9)` |
 | literal_fails | Arrays whose elements can fail. | `value (3, 3)` |

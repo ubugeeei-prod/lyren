@@ -37,8 +37,9 @@ before limit 7 ends a fourteenth. A local provider takes two words and two
 levels, its binding and the wildcard of its close, so all sixteen of limit
 11 fit. The arms of a match share their words and levels, since only one of
 them runs, so its widest arm counts. A step that can fail takes two words
-and two levels, its binding and the group behind its failure arm. So 21
-calls in one expression fit, and 22 reach limit 7.
+and two levels, its binding and the group behind its failure arm. A call that
+[cannot fail](lowering.md) takes two words and one level. So a sum of 14 calls that can
+fail fits, and one of 19 that cannot.
 A comparison or `!` takes one variable and `&&` or `||` two and a group,
 so a function that only joins names with `&&` fits twenty of them, or
 thirteen comparisons. The [guards](guards.md) of a match share their words, so any

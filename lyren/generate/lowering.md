@@ -468,6 +468,11 @@ value. Status 1 means it failed and already dropped what it held.
   a descending argument, or lets a runtime definition carry `diverge`,
   while the generator accepts `build`, whose argument grows toward its
   arm `3`, with neither.
+- **Calls that cannot fail.** Such a call has no failure arm and opens no group. The
+  program names its callee, which is typed, may not pause, is in no group of functions
+  that call each other with the caller and has no step that may give the status 1.
+  [calls.lyr](calls.lyr) decides that from the steps that were lowered, and any
+  other call is checked.
 - **Tail calls.** The step that ends the body of a function or of an arm gives
   its status and value as the body's own, unchecked, when the body holds
   nothing else. It is a call or a match, also in parentheses or behind the
