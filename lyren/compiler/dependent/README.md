@@ -88,7 +88,7 @@ The term, substitution and display helpers take curried inputs, as in
 `level b 0 0`. The core writes `: u32` as a result type where C0 needs one, on
 a function that an earlier definition or the function itself calls (E28). A
 `: bool` or product result stays written. A record's tag is read with
-`tag_of b term`, which costs one call: the boundary case of thirteen wraps took
+`tag_of b term`, which costs one call: the level case of thirteen wraps took
 0.23 to 0.24 s instead of 0.22 s on darwin-01. A byte inside a record, such as
 the binder marks at `record + 2`, is still read with `get`. `facts.next`,
 `origin_of`, `print_slice`, `report_error`, `display_type` and
@@ -614,10 +614,11 @@ The [level replay](../../../tests/compiler/levels/README.md) checks each
 [level case](../../.x/tests/types/levels/README.md) that this fragment
 can state: the scenarios of chapter 11 and the cases next to them.
 
-The maximum source size is 65,535 bytes. The 964,096-byte arena holds up to
-44,557 records after the header, the source buffer, the word of a signature's
+The maximum source size is 65,535 bytes. The arena of 3,904,096 bytes holds up to
+191,557 records after the header, the source buffer, the word of a signature's
 inserted levels and the 16-byte [goal probe](goals.md), followed by the open
-blocks and 1,024 buckets for global names. Hash collisions compare the full spelling.
+blocks and 1,024 buckets for global names. The [goal reporter](goals.md) has one of
+964,096 bytes with 44,557 records. Hash collisions compare the full spelling.
 Display uses ellipses for large terms, long names and long numerals.
 Conversion retains the full values. An expression nests 200 times at most, so 99 parentheses
 can stand in each other. Every walk over a term asks how many more
@@ -632,8 +633,9 @@ every term that contains it. Opening `a -> a` with a fresh key therefore
 keeps a shared `a`. A substitution that reaches the variable still copies
 each use, and the kernel reconstructs the type of a shared term at each
 use. When `wrap a = a -> a` is applied through `twice`, the work doubles
-with each application: thirteen check in 0.22 s on darwin-01 and
-fourteen exhaust the arena (E39). The
+with each application: fifteen check in 0.08 s on darwin-01 and
+sixteen exhaust the arena (E39). The kernel also stops with E39 after 16,000
+declarations and calls, since it numbers them for its cache. The
 [level replay](../../../tests/compiler/levels/README.md) pins both.
 
 This fragment requires written universe levels, apart from the one-letter

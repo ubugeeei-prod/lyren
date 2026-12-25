@@ -103,6 +103,8 @@ On the last `x` the answer holds the error in `a` and the context in `b`:
   name, so an unknown name elsewhere is not the error of the unit.
 - A unit past the source limit is not checked at all (E39). One that fills the
   arena is checked up to the declaration that does (E39).
+- The reporter is also a WebAssembly module, which has one MiB of memory. So its arena
+  holds 44,557 records, and a large unit that `lyren check` accepts can fill it.
 - Every check runs before the first byte of output. A trap, such as the
   checker's fuel, leaves no partial reply.
 
