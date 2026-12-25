@@ -1,0 +1,235 @@
+// Texts in patterns. A text literal in a pattern matches a text with the same bytes, by
+// chapter 14, so the match
+//
+//   match rows with
+//     | ("red", n) when n < 3 -> n
+//     | _                     -> 0
+//
+// is the one with the arm | (t, n) when (t = "red") ∧ (n < 3) -> n, and the parse
+// filter puts that arm in its place. No reader knows such a pattern, and what it takes,
+// covers and moves is what a guard does.
+//
+// The name of the part is the literal itself, or for another one in the same pattern the
+// source from it to the body. No unit spells a name with a quote, so it hides nothing. A
+// finding about the test stands at the literal.
+//
+// A literal stays as it is, and the checker says that it does not know the pattern, if
+// it has holes, if an arm before has it as its whole pattern without a guard, so that
+// this one never runs, or if the tree has no room for the test.
+
+// The detail of a guard that is the test of a literal alone.
+let guard_of_text := 1
+
+// The code of true in install_prelude, and that of the word bytes.
+let word_true  := 3
+
+let word_bytes := 29
+
+// Levels that a test adds above the guard of the source or the one before it.
+let test_levels := 4
+
+// Four nodes for a literal and four for the guard of its arm.
+let test_nodes := 8
+
+let test_texts :=
+  | (b : bytes) (node last : u32) : u32 -> match node < last with
+    | false -> 0
+    | true  -> (
+      let _ := match node_kind b node with
+        | 17 -> (
+          let first := first_child b (next_sibling b (first_child b node));
+          test_arms b first first
+        )
+        | _  -> 0;
+      test_texts b (node + 20) last
+    )
+
+let test_arms :=
+  | (b : bytes) (first arm : u32) : u32 -> match arm with
+    | 0 -> 0
+    | _ -> (
+      let patterns := first_child b arm;
+      let slot     := next_sibling b patterns;
+      let whole    := whole_text b patterns;
+      let _        := match true with
+        | _ when node_kind b slot = tree_result               -> 0
+        | _ when syntax_height_limit / 2 < node_height b slot -> 0
+        | _ when text_listed b first arm whole                -> 0
+        | _ -> (
+          let body := node_start b (last_sibling b slot);
+          test_pattern b patterns body 0 |> guard_arm b patterns whole
+        );
+      test_arms b first (next_sibling b arm)
+    )
+
+// Ask the test, unless it is zero, before the guard of an arm or in its place.
+let guard_arm :=
+  | (b : bytes) (patterns whole test : u32) : u32 -> (
+    let slot := next_sibling b patterns;
+    match node_kind b slot with
+      | _ when test = 0 -> 0
+      | 16 -> first_child b slot |> stated b |> joined_tests b test |> hold b slot
+      | _  -> (
+        let detail := match whole with
+          | 0 -> 0
+          | _ -> guard_of_text;
+        let guard := new_node b tree_guard detail (node_start b test) (node_end b test);
+        let _     := hold b guard test;
+        let _     := store_word b (guard + 16) slot;
+        store_word b (patterns + 16) guard
+      )
+  )
+
+// A test is a proposition, and a truth value is none, see check_condition in
+// conditions.lyr. So a guard that is a truth value g is joined as g = true.
+let stated :=
+  | (b : bytes) (guard : u32) : u32 -> match says b guard with
+    | proposes -> guard
+    | orders   -> guard
+    | tells    -> (
+      let start := node_start b guard;
+      let end   := node_end   b guard;
+      let same  := new_node b tree_infix 61 start end;
+      let _     := store_word b (guard + 16) (new_word b word_true start);
+      hold b same guard
+    )
+
+// What a condition is by its form: a proposition, an order, which stands with both, or
+// a truth value.
+let saying := (
+  | proposes
+  | orders
+  | tells
+)
+
+let says :=
+  | (b : bytes) (node : u32) : saying -> (
+    let first := first_child b node;
+    match node_kind b node with
+      | 6 -> match node_detail b node with
+        | 61 -> proposes
+        | 60 -> orders
+        | 62 -> orders
+        | 15 -> orders
+        | 16 -> orders
+        | 11 -> says_either b first
+        | 17 -> says_either b first
+        | _  -> tells
+      | 8 when in_braces b node         -> tells
+      | 8 when next_sibling b first = 0 -> says b first
+      | 27 when node_detail b node = 33 -> says b first
+      | _                               -> tells
+  )
+
+let says_either :=
+  | (b : bytes) (left : u32) : saying -> match says b left with
+    | proposes -> proposes
+    | tells    -> tells
+    | orders   -> says b (next_sibling b left)
+
+// Whether an arm before this one is the same literal without a guard. The same spelling
+// is the same text, and no answer is lost when two spellings of a text differ.
+let text_listed :=
+  | (b : bytes) (arm stop literal : u32) : bool -> match true with
+    | _ when arm = stop  -> false
+    | _ when literal = 0 -> false
+    | _ -> (
+      let slot := next_sibling b (first_child b arm);
+      let same := match node_kind b slot = tree_guard with
+        | false -> false
+        | true  -> match node_detail b slot = guard_of_text with
+          | true  -> alike b literal (text_of_guard b slot)
+          | false -> false;
+      match same with
+        | true  -> true
+        | false -> text_listed b (next_sibling b arm) stop literal
+    )
+
+let text_of_guard :=
+  | (b : bytes) (guard : u32) : u32 ->
+    last_sibling b (first_child b (first_child b guard))
+
+// The literal that a pattern is, past its parentheses, or zero.
+let whole_text :=
+  | (b : bytes) (node : u32) : u32 -> (
+    let inner := first_child b node;
+    match node_kind b node with
+      | 3 -> plain_text b node
+      | 8 when in_braces b node -> 0
+      | 8 -> whole_text b inner
+      | 14 when next_sibling b inner = 0 -> whole_text b inner
+      | _                                -> 0
+  )
+
+// A literal without holes, or zero.
+let plain_text :=
+  | (b : bytes) (literal : u32) : u32 -> match first_child b literal with
+    | 0 -> literal
+    | _ -> 0
+
+// Put a name in the place of each literal in a pattern whose body starts at body. test
+// is what the literals before ask, or zero, and the answer what all of them ask.
+let test_pattern :=
+  | (b : bytes) (node body test : u32) : u32 -> (
+    let first := first_child b node;
+    match node_kind b node with
+      | _ when node = 0              -> test
+      | 3 when 0 < plain_text b node -> test_text b node body test
+      | 7 when node_fact b first = word_bytes -> test
+      | 7 -> test_parts b first body test
+      | 8 when in_braces b node -> test
+      | 8  -> test_parts   b first body test
+      | 9  -> test_parts   b first body test
+      | 11 -> test_pattern b first body test
+      | 14 when node_fact b first = word_bytes -> test
+      | 14 -> test_parts b first body test
+      | 25 ->
+        test_pattern b (next_sibling b first) body test
+      | _  -> test
+  )
+
+let test_parts :=
+  | (b : bytes) (part body test : u32) : u32 -> match part with
+    | 0 -> test
+    | _ -> (
+      let more := test_pattern b part body test;
+      test_parts b (next_sibling b part) body more
+    )
+
+let test_text :=
+  | (b : bytes) (literal body test : u32) : u32 -> match has_room b test with
+    | false -> test
+    | true  -> (
+      let start := node_start b literal;
+      let end   := match test with
+        | 0 -> node_end b literal
+        | _ -> body;
+      let held  := copy_node b literal;
+      let named := new_node b tree_name 1 start end;
+      let same  := new_node b tree_infix 61 start (node_end b literal);
+      let _     := store_word b (named + 16) held;
+      let _     := hold b same named;
+      let _     := put (b, literal, tree_name);
+      let _     := put (b, literal + 1, 1);
+      let _     := put (b, literal + 3, 0);
+      let _     := store_word b (literal + 8) end;
+      match test with
+        | 0 -> same
+        | _ -> joined_tests b test same
+    )
+
+// Whether the table and the height of a tree take the test of one more literal.
+let has_room :=
+  | (b : bytes) (test : u32) : bool -> (
+    let last := syntax_node_base + syntax_node_limit * 20;
+    match last < load_word b 20 + test_nodes * 20 with
+      | true  -> false
+      | false -> node_height b test + test_levels < syntax_height_limit / 2
+  )
+
+let joined_tests :=
+  | (b : bytes) (left right : u32) : u32 -> (
+    let node := new_node b tree_infix token_and (node_start b left) (node_end b right);
+    let _    := store_word b (left + 16) right;
+    hold b node left
+  )

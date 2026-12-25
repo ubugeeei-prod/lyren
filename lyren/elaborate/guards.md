@@ -45,6 +45,34 @@ an integer type and has to fit the one that the numeral takes.
 [judgment replay](../../tests/compiler/judgments/README.md#adjacent-cases)
 show each case.
 
+## Text patterns
+
+```lyren
+let price : (str, u32) -> u32 :=
+  | ("tea", n) when n < 3 -> n * 4
+  | ("tea", n)            -> n * 3
+  | _                     -> 0
+```
+
+A text literal in a pattern matches a text with the same bytes, by [chapter
+14](../.x/spec/14-data.md#text-representations). No reader of the tree has a rule for
+it: the parse filter puts a name in its place and asks for the text in the guard, so the
+first arm is `(t, n) when (t = "tea") ∧ (n < 3)`, see [text_arms.lyr](text_arms.lyr).
+What follows from that:
+
+- An arm with a text covers nothing, so some arm has to take the rest.
+- The subject is a `str` or a `string`. Any other type is a type error at the literal,
+  and a loan of a `string` is unsupported as an operand of `=`. `string.view` gives its
+  text.
+- The texts of a pattern are compared from left to right and before its guard.
+- An arm that repeats a text which an earlier arm takes without a guard is unsupported,
+  as with a numeral, if both have the same spelling. Of two spellings of one text the
+  second arm never runs.
+- Unsupported are a literal with holes, one of `bytes` and more than 27 texts in one
+  pattern.
+
+[chosen.lyr](../../tests/next/text/chosen.lyr) shows them.
+
 ## Coverage
 
 An unguarded arm covers its pattern and a guarded arm covers nothing. Every
