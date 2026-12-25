@@ -96,6 +96,22 @@ callback row to pure. Separate row parameters erase after checking.
 See [typed failure composition](21-resources.md#typed-failure-composition)
 for non-resuming requests, selective removal and capture into data.
 
+### Operations
+
+An operation is a function that has a type and no value. A `let` may end after
+its type if that is a function type whose last result has a row:
+
+```lyren
+let read_file : string -> result string io_error / fs.read
+
+let write_file : string -> string -> result () io_error / fs.write
+```
+
+Call an operation, pass it and name it like any other function. Its row says
+what a call requests, and the nearest handler or the host answers the call.
+Any other type needs a value behind it: `let f : u32 -> u32` is an incomplete
+declaration, and so is `let x : u32 / io`, since a value requests nothing.
+
 ## Handler values
 
 A handler is an ordinary value. Constructing, binding or passing one does

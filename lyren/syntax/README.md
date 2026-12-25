@@ -66,7 +66,9 @@ parse.
 
 ```text
 unit        = declaration+
-declaration = "let" [scope] (name [":" signature] ":=" expression | selection)
+declaration = "let" [scope] (name (":" operation | [":" signature] ":=" expression)
+            | selection)
+operation   = signature              -- rule 19, then the next let or the end
 scope       = "{" name {"." name} "}"
 selection   = name ("." (name | number | group))+
 signature   = expression             -- rows after a slash, rule 18
@@ -343,6 +345,12 @@ any other scalar outside these sets is one error token.
     error, and a guard ends at the comma. Each effect binds tighter than the
     slash, so in `a -> b / x, y -> c` the arrow ends the row, and a comma
     with no effect after it keeps `(missing operand)`.
+19. A `let` may end after its type if that is a function type whose last
+    result has a row, as in `let read_file : string -> string / fs.read`. It
+    declares an [operation](../.x/spec/28-computation.md#operations), which has
+    no value, and its tree has the signature alone. A type without an arrow, as
+    in `let x : u32 / io`, or without a row at its end still misses `:=` and the
+    value, and so does every local binding.
 
 Infix operators bind, from the loosest: the path former `=`, `|>`, `||`,
 `&&`, the comparisons, `|`, `^`, `&`, the shifts `<<` and `>>`, `+` and
@@ -442,6 +450,7 @@ before it.
 | `let f : a / x, := g` | the row keeps `(missing operand)` after its comma |
 | `\| x ->`, six spaces and `a`, four spaces and `b` on three lines | the line at the column of no step keeps `(error b)` behind `a` |
 | `let f :=` and `let g := 1` on two lines | the first declaration keeps `(missing value)` |
+| `let f : u32 -> u32` | the declaration keeps `(missing define)` and `(missing value)` |
 
 A local binding that reaches the end of input or another `let` without
 its semicolon was never local. The parser returns to that `let`, ends the

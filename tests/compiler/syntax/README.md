@@ -186,7 +186,7 @@ its line, nested and in a pipeline, and four break one: two clauses, a match
 in its body, a comment and braces. It prints no tree: each layout must also keep its
 source's tree, as [laid.lyr](laid.lyr) checks, and a copy of the layout that
 glues a name to the next token fails `table` with `tree changed`. The runner
-checks `aligned: 47 layouts at a fixed point`.
+checks `aligned: 48 layouts at a fixed point`.
 
 [fixtures.lyr](fixtures.lyr) reads the 11 next-dialect fixtures at the top of
 [tests/dependent](../../dependent/) in a third process. Each must parse
@@ -363,7 +363,7 @@ runner checks `constructors: 18 cases at a fixed point`.
 
 ## Effects
 
-[effects.lyr](effects.lyr) pins 16 located trees from rule 18 of the
+[effects.lyr](effects.lyr) pins 22 located trees from rules 18 and 19 of the
 [syntax library](../../../lyren/syntax/README.md): the row of
 [21-resources](../../../lyren/.x/spec/21-resources.md), one effect, rows in
 a clause, a local binding, a callback and a constructor, a row ended by
@@ -371,13 +371,16 @@ an arrow, and the console record and a pair, whose commas separate
 components. The book's `read_text` with a body, its row on a line of its
 own, is one declaration. A value, a guard, a trailing comma, a bar, a
 row without its first effect and one whose arrow lacks its type recover,
-and 8,188 effects stay one node at the token limit. The program prints
+and 8,188 effects stay one node at the token limit. A `let` that ends after
+a function type with a row is an operation. Without the row, without the
+arrow, with a row on its input alone and in a sequence it misses its value.
+The program prints
 trees without the layout: [aligned.lyr](aligned.lyr) pins layouts of the
 complete forms, the declaration's on several lines. Rows are parsed
 only, and the checker reports them unsupported. The parser before this
 rule fails `spec`, a copy that reads rows in every mode fails `console`
 and one without rows in results fails `result`. The runner checks
-`effects: 16 cases, 8188 effects in one row`.
+`effects: 22 cases, 8188 effects in one row`.
 
 ## Corpora
 
