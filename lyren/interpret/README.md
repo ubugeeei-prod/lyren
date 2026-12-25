@@ -567,11 +567,12 @@ A step is a measure of work. An evaluation takes one, and so does each of these:
   for [wide numbers](operators.md#wide-numbers)
 
 Native B0 code runs on a fixed fuel of B0 records, 75 billion for 15 MiB, and stops
-once it is spent. A step of a plain call takes 36,400 of them. With call_budget of the
-execution suite, a limit of 2,050,000 steps still ends the run and one of 2,060,000
-writes no whole trace, so the 2,000,000 steps leave 3% of the fuel. To read the largest
-unit and to write the largest trace can take more than that, so a run that spends its
-steps on calls and has such a trace still ends without its limit. On darwin-01 the
+once it is spent. A step of a plain call takes about 37,000 of them. The run writes its
+trace at the end, 230 for each byte of up to 14 MB. So behind 1,880,000 steps
+the run takes another one for each 128 bytes that the trace has by then. With call_budget of the execution suite 1.3%
+of the fuel is left when the run has ended, and with
+[trace_budget](../../tests/compiler/execution/cases/trace_budget.lyr), whose trace has
+10 MB, 2%. To read the largest unit can take more than that. On darwin-01 the
 steps take about a second of user time.
 
 A loop of 100,000 turns ends with its value if a turn takes at most 20 steps, as one
