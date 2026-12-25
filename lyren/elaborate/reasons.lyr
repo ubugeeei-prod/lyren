@@ -1,0 +1,165 @@
+// Request W of settle.lyr writes the line of request C and behind it why the checker
+// came to that verdict, as in
+//
+//   rejected type@39 differs	u32	string
+//
+// The word is one of refusals.lyr. A TAB stands before each type that belongs to it, or
+// before the field that a record leaves out and the value that no arm takes. A type
+// without a spelling leaves its place empty, and so does one that is too long to help a
+// reader. The words for people are in lyren/lsp/reasons.lyr.
+let shown_type_limit := 64
+
+let reason_words :=
+  | (_ : u32) : bytes ->
+    "differs expects beyond part shown index divisor count fits row guard top "
+
+let more_reason_words :=
+  | (_ : u32) : bytes ->
+    "moved lent fixed owned unused once unreached guarded left_out task arena "
+
+let last_reason_words :=
+  | (_ : u32) : bytes ->
+    "unknown taken word applied elements omitted misplaced read_only untaken operand "
+
+let newest_reason_words :=
+  | (_ : u32) : bytes ->
+    "backwards past foreign undefaulted unnamed unmet "
+
+let print_reason :=
+  | (b e : bytes) : u32 -> (
+    let _      := print_line e;
+    let reason := match verdict e with
+      | 0 -> 0
+      | _ -> load_word e told_reason;
+    // A walk over a type stops after a verdict, and this one is written already.
+    let _ := store_word e 0 0;
+    let _ := match reason with
+      | 0 -> 0
+      | _ when reason_limit < reason + 1 -> write 256
+      | _ -> (
+        let _     := write 32;
+        let _     := print_reason_word reason;
+        let first := load_word e told_first;
+        match reason with
+          | 21 -> print_missed e (load_word e missed_length)
+          | 29 -> print_name b (node_start b first) (node_end b first)
+          | _  -> (
+            let _ := print_told b e first;
+            print_told b e (load_word e told_second)
+          )
+      );
+    write 10
+  )
+
+let print_reason_word :=
+  | (reason : u32) : u32 -> match reason with
+    | _ when reason < reason_moved     -> print_word (reason_words 0) "" (reason - 1) 0
+    | _ when reason < reason_unknown   ->
+      print_word (more_reason_words 0) "" (reason - reason_moved) 0
+    | _ when reason < reason_backwards ->
+      print_word (last_reason_words 0) "" (reason - reason_unknown) 0
+    | _ -> print_word (newest_reason_words 0) "" (reason - reason_backwards) 0
+
+// A TAB and the spelling of a type, or nothing without one.
+let print_told :=
+  | (b e : bytes) (ty : u32) : u32 -> match ty with
+    | 0 -> 0
+    | _ -> (
+      let _   := write 9;
+      let _   := store_word e spelled_loosely 1;
+      let out := alloc spelling_size;
+      let end := spell_type b e out 1 ty place_whole;
+      match true with
+        | _ when end = 0 -> 0
+        | _ when shown_type_limit < end - 1 -> 0
+        | _                                 -> print_spelling out 1 end
+    )
+
+let print_name :=
+  | (b : bytes) (at stop : u32) : u32 -> (
+    let out := alloc spelling_size;
+    let _   := write 9;
+    print_spelling out 1 (spell_source b out 1 at stop)
+  )
+
+let print_missed :=
+  | (e : bytes) (length : u32) : u32 -> match length with
+    | 0 -> 0
+    | _ -> (
+      let _ := write 9;
+      print_spelling e missed_pattern (missed_pattern + length)
+    )
+
+// Keep the pattern of a value that no arm takes, unless it is too long to help. The
+// walk of coverage.lyr forgets what it knew of the value.
+let keep_case :=
+  | (b e : bytes) (value : u32) : u32 -> (
+    let out := alloc spelling_size;
+    let end := spell_case b e out 1 value false;
+    match end - 1 < shown_type_limit with
+      | false -> 0
+      | true  -> (
+        let _ := store_word e missed_length (end - 1);
+        keep_text e out 1 end
+      )
+  )
+
+let keep_text :=
+  | (e out : bytes) (i end : u32) : u32 -> match i with
+    | _ when i = end -> 0
+    | _ -> (
+      let _ := put (e, missed_pattern + i - 1, get (out, i));
+      keep_text e out (i + 1) end
+    )
+
+// The pattern of what the walk knows of a value: _ where it is any one of its type.
+let spell_case :=
+  | (b e out : bytes) (i value : u32) (nested : bool) : u32 -> (
+    let code := load_word e value;
+    let part := type_second e value;
+    let ty   := type_first  e value;
+    match code with
+      | _ when i = 0 -> 0
+      | 0            -> spell_byte out i 95
+      | 1            -> spell_holding b e out "some" i part nested
+      | 2            -> spell_text out i "none"  0
+      | 3            -> spell_text out i "true"  0
+      | 4            -> spell_text out i "false" 0
+      | 5 when type_kind e ty = type_nominal -> 0
+      | 5 -> spell_byte out (spell_cases b e out (spell_byte out i 40) value) 41
+      | 6 -> spell_node b out i part
+      | _ when code = word_ok            -> spell_holding b e out "ok"  i part nested
+      | _ when code = word_err           -> spell_holding b e out "err" i part nested
+      | _ when code = word_box           -> spell_holding b e out "box" i part nested
+      | _ when code < known_constructors -> 0
+      | _ -> (
+        let name := declaration_name e (code - known_constructors);
+        let open := match part with
+          | 0 -> i
+          | _ -> spell_paren out i 40 nested;
+        let named := spell_node b out open name;
+        match part with
+          | 0 -> named
+          | _ -> (
+            let last := spell_case b e out (spell_byte out named 32) part true;
+            spell_paren out last 41 nested
+          )
+      )
+  )
+
+let spell_holding :=
+  | (b e out word : bytes) (i part : u32) (nested : bool) : u32 -> (
+    let open  := spell_paren out i 40 nested;
+    let named := spell_byte out (spell_text out open word 0) 32;
+    let last  := spell_case b e out named part true;
+    spell_paren out last 41 nested
+  )
+
+let spell_cases :=
+  | (b e out : bytes) (i value : u32) : u32 -> (
+    let last := spell_case b e out i (type_second e value) false;
+    let next := type_effects e value;
+    match next with
+      | 0 -> last
+      | _ -> spell_cases b e out (spell_text out last ", " 0) next
+  )

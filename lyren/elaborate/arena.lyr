@@ -199,7 +199,24 @@ let allowed_row := 33932
 // Three words of spans.lyr on the path of fields being checked.
 let focus_row := 33960
 
-// The bytes from 33976 to 99456 are free. The type records stand behind all other
+// What the next verdict would be about and what the first one is about: a reason and
+// two types each, see refusals.lyr.
+let noted_reason := 33976
+
+let noted_first  := 33980
+
+let noted_second := 33984
+
+let told_reason  := 33988
+
+let told_first   := 33992
+
+let told_second  := 33996
+
+// The type of the first hole of a text that shows nothing, see literals.lyr.
+let hidden_hole := 34000
+
+// The bytes from 34004 to 99456 are free. The type records stand behind all other
 // tables, and behind them a byte for each, the latest walk that saw it, see kinds.lyr.
 let elaborate_type_base  := 153984
 
@@ -318,63 +335,6 @@ let limit_loans        := 14
 // The guard floor outside any guard. No binding index lies below it.
 let outside_guard := 0
 
-let verdict :=
-  | (e : bytes) : u32 -> load_word e 0
-
-let verdict_detail :=
-  | (e : bytes) : u32 -> load_word e 4
-
-// A comparison of types does not know where it stands. It reports nowhere,
-// and the caller that fails after it gives the position.
-let nowhere := 4294967295
-
-let verdict_offset :=
-  | (e : bytes) : u32 -> match load_word e 8 = nowhere with
-    | true  -> 0
-    | false -> load_word e 8
-
-let elaborate_failed :=
-  | (e : bytes) : bool -> 0 < verdict e
-
-// Keep the first verdict. Later code only unwinds, so a rejection is never
-// replaced by a consequence of the same error.
-let elaborate_fail :=
-  | (e : bytes) (kind detail at : u32) : u32 -> match elaborate_failed e with
-    | true  -> (
-      let _ := match load_word e 8 = nowhere with
-        | true  -> store_word e 8 at
-        | false -> 0;
-      0
-    )
-    | false -> (
-      let _ := store_word e 4 detail;
-      let _ := store_word e 8 at;
-      let _ := store_word e 0 kind;
-      0
-    )
-
-// A verdict that was reported nowhere belongs to what starts at the given offset.
-let place_verdict :=
-  | (e : bytes) (at : u32) : u32 -> match elaborate_failed e with
-    | true  -> elaborate_fail e (verdict e) (verdict_detail e) at
-    | false -> 0
-
-let reject_rule :=
-  | (e : bytes) (rule at : u32) : u32 -> elaborate_fail e verdict_rejected rule at
-
-let unsupported :=
-  | (e : bytes) (feature at : u32) : u32 ->
-    elaborate_fail e verdict_unsupported feature at
-
-// A walk over types has no position, so the caller that fails gives one, see nowhere.
-let exhausted :=
-  | (e : bytes) (limit at : u32) : u32 -> (
-    let place := match at with
-      | 0 -> nowhere
-      | _ -> at;
-    elaborate_fail e verdict_limit limit place
-  )
-
 // A check that the settling filter makes on the finished types, with where it starts.
 // Beside it goes what the check is about: the constructor, counted from one, that a
 // name in a pattern names, the end of a text or a byte literal whose escapes must
@@ -413,6 +373,7 @@ let unsettled := (
   | owes_proofs       u32
   | lends_part        u32
   | captures_failures u32
+  | tells_reason      u32
 )
 
 // What the escapes of a literal name, scalars in a text and also single octets
@@ -453,6 +414,7 @@ let unsettled_words :=
     | owes_proofs head       -> (19, head)
     | lends_part node        -> (20, node)
     | captures_failures at   -> (21, at)
+    | tells_reason first     -> (reason_check, first)
 
 // What becomes of a place without a proof, see allowed.lyr. The first word of its row
 // has it above the code of the check.
@@ -463,7 +425,9 @@ let standing := (
   | gated  // so does one, since the prover found no proof
 )
 
-let standing_step := 256
+let standing_step  := 256
+
+let standing_count := 4
 
 let unsettled_row :=
   | (index : u32) : u32 -> unsettled_base + index * 12
@@ -485,13 +449,25 @@ let set_standing :=
 
 let standing_at :=
   | (b : bytes) (index : u32) : standing -> (
-    let code := load_word b (unsettled_row index) / standing_step;
+    let code := load_word b (unsettled_row index) / standing_step % standing_count;
     match code with
       | 0 -> unruled
       | 1 -> forbidden
       | 2 -> permitted
       | _ -> gated
   )
+
+// What a check there would fail with stands above that, for the message.
+let set_failure :=
+  | (b : bytes) (index failure : u32) : u32 -> (
+    let row := unsettled_row index;
+    store_word b row
+      (load_word b row + failure * (standing_step * standing_count))
+  )
+
+let failure_at :=
+  | (b : bytes) (index : u32) : u32 ->
+    load_word b (unsettled_row index) / (standing_step * standing_count)
 
 let defer :=
   | (b e : bytes) (check : unsettled) (about : u32) : u32 -> (

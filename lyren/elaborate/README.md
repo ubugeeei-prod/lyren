@@ -232,8 +232,9 @@ type again. A unit with a verdict has no marks, and `M` gives it the image of `C
 Where an index is no numeral or a value enters a refinement, both requests write the marks, since the prover reads
 them, also beside a verdict.
 The settling filter reads either checked image, then the tree image. Its request `C` prints
-`accepted` or the verdict and its source offset. Its request `T` prints the
-same line and, after `accepted`, the type of the declaration `target`, as
+`accepted` or the verdict and its source offset. Its request `W` prints the same line
+and, after a verdict, the [reason](#reasons) for it. Its request `T` prints the
+line of `C` and, after `accepted`, the type of the declaration `target`, as
 in `accepted : u8 -> u8 / fail u16`. A type that holds a region, a type
 parameter that no binder in it makes, two effects without an order or
 anything else without a faithful spelling, see [spelling.lyr](spelling.lyr),
@@ -521,6 +522,31 @@ or an exhausted limit is never a rejection, and neither is an internal error.
 | `unsupported` | `tree`, `binder`, `recursion`, `clauses`, `pattern`, `expression`, `type`, `effects`, `sync`, `import`, `generic`, `visibility` or `region` |
 | `limit` | `declarations`, `bindings`, `types`, `steps`, `depth`, `snapshots`, `nesting`, `solutions`, `resolutions`, `references`, `calls`, `candidates`, `checks` or `loans` |
 | `internal` | `proof`: the two [replays](../audit/README.md) of a proof disagree, which is a bug in Lyren |
+
+### Reasons
+
+A verdict names a rule and a place, which is enough for a tool and too little for a
+person. So the checker also notes why it came to the verdict: one of the reasons in
+[refusals.lyr](refusals.lyr) and up to two types. `reject_because` takes the reason with
+the rule, and a check that calls another one first, as `meets_expected` in
+[unify.lyr](unify.lyr) does, notes it with `note_reason`. The first verdict keeps its
+note, and a note about two types that disagree counts for the type rule alone.
+
+The note travels in the checked image as one more row behind the checks, and the
+settling filter notes its own reasons in the same way. Its request `W` prints the word
+of the reason behind the line of `C`, then each type after a TAB:
+
+```text
+rejected type@39 expects	u32	string
+```
+
+A type without a spelling, or with one of more than 64 bytes, leaves its place empty.
+[reasons.lyr](reasons.lyr) writes the line and [the editor filter](../lsp/reasons.lyr)
+puts it into words. The line of `C` stays as it is, so nothing that compares verdicts
+depends on a reason. A rule without a note keeps the plain message. To add a reason,
+give it a number and a word, in the order of the numbers, and its sentence in the
+editor filter. The sentence has to be true wherever the reason is noted: replay the
+rejected programs of the corpora and read what it says about each.
 
 ## Limits and cost
 
