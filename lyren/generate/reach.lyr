@@ -1,0 +1,184 @@
+// The declarations that main needs. A program may join many modules of a library, and
+// the table of the generator has room for a few hundred names. So the collect filter
+// keeps those that main names, itself or through others, and a module costs a program
+// what it uses of it: a function that only another one needs may do what no native
+// program can yet.
+//
+// The walk goes by names alone. A local that is spelled like a declaration of its
+// module keeps that declaration too, which costs a row and changes no program. A unit
+// without main keeps everything, and so does one with too many names or too deep a
+// tree for the walk.
+//
+// The region holds the number of names, 1 once the walk gave up, and the declarations
+// that wait for it and those that it took. Then come the buckets of the names, the names
+// of 12 bytes, those of constructors among them, the declarations found and a byte for
+// each node, 1 once the walk came by.
+let reach_name_limit  := 2048
+
+let reach_bucket_base := 16
+
+let reach_name_base   := 1040
+
+let reach_found_base  := 25616
+
+let reach_mark_base   := 33808
+
+let reach_size        := 58384
+
+// The calls of the program that a level of the walk needs at most.
+let reach_calls := 16
+
+// Find what main needs. The region that comes back tells it, see main_needs.
+let reach_from_main :=
+  | (b : bytes) (root : u32) : bytes -> (
+    let r     := alloc reach_size;
+    let _     := clear_registers r 0 reach_name_base;
+    let _     := clear_registers r reach_mark_base reach_size;
+    let first := first_child b root;
+    let _     := list_names r b first;
+    let _     := reach_main r b first;
+    let _     := match load_word r 8 with
+      | 0 -> give_up r
+      | _ -> (
+        let _ := take_imports r b first;
+        walk_found r b
+      );
+    r
+  )
+
+// Whether a node is part of what main needs.
+let main_needs :=
+  | (r : bytes) (node : u32) : bool -> match load_word r 4 with
+    | 0 -> 0 < get (r, reach_mark node)
+    | _ -> true
+
+let reach_mark :=
+  | (node : u32) : u32 -> reach_mark_base + (node - syntax_node_base) / 20
+
+let give_up :=
+  | (r : bytes) : u32 -> store_word r 4 1
+
+let list_names :=
+  | (r b : bytes) (declaration : u32) : u32 -> match declaration with
+    | 0 -> 0
+    | _ -> (
+      let name  := bound_name b declaration;
+      let value := declared_part b name;
+      let _     := match node_kind b name = tree_name with
+        | true  -> list_name r b declaration name
+        | false -> 0;
+      let (list, _) := sum_parts b value;
+      let _ := list_constructors r b declaration (child_of b list);
+      list_names r b (next_sibling b declaration)
+    )
+
+// The value of a declaration, behind its name and its signature.
+let declared_part :=
+  | (b : bytes) (name : u32) : u32 -> (
+    let after := next_sibling b name;
+    match node_kind b after = tree_signature with
+      | true  -> next_sibling b after
+      | false -> after
+  )
+
+let list_constructors :=
+  | (r b : bytes) (declaration alternative : u32) : u32 -> match alternative with
+    | 0 -> 0
+    | _ -> (
+      let name := child_of b (first_child b alternative);
+      let _    := match node_kind b name = tree_name with
+        | true  -> list_name r b declaration name
+        | false -> 0;
+      list_constructors r b declaration (next_sibling b alternative)
+    )
+
+let list_name :=
+  | (r b : bytes) (declaration name : u32) : u32 -> (
+    let count := load_word r 0;
+    let row   := reach_name_base + count * 12;
+    let head  := reach_bucket_base + bucket_of b name * 4;
+    match count with
+      | _ when count = reach_name_limit -> give_up r
+      | _ -> (
+        let _ := store_word r row name;
+        let _ := store_word r (row + 4) declaration;
+        let _ := store_word r (row + 8) (load_word r head);
+        let _ := store_word r head row;
+        store_word r 0 (count + 1)
+      )
+  )
+
+let reach_main :=
+  | (r b : bytes) (declaration : u32) : u32 -> match declaration with
+    | 0 -> 0
+    | _ when names_main b (bound_name b declaration) -> take_declaration r declaration
+    | _ -> reach_main r b (next_sibling b declaration)
+
+// The declaration that binds a function to foreign code names it, and not the other way
+// round. A call of the function must not run the body here, see mark_imports.
+let take_imports :=
+  | (r b : bytes) (declaration : u32) : u32 -> match declaration with
+    | 0 -> 0
+    | _ -> (
+      let value := declared_part b (bound_name b declaration);
+      let _     := match import_subject b value with
+        | 0 -> 0
+        | _ -> take_declaration r declaration;
+      take_imports r b (next_sibling b declaration)
+    )
+
+// Put a declaration that nobody found before behind those that wait.
+let take_declaration :=
+  | (r : bytes) (declaration : u32) : u32 -> (
+    let mark  := reach_mark declaration;
+    let count := load_word r 8;
+    match get (r, mark) with
+      | 0 -> (
+        let _ := put (r, mark, 1);
+        let _ := store_word r (reach_found_base + count * 4) declaration;
+        store_word r 8 (count + 1)
+      )
+      | _ -> 0
+  )
+
+let walk_found :=
+  | (r b : bytes) : u32 -> (
+    let taken := load_word r 12;
+    match taken with
+      | _ when 0 < load_word r 4     -> 0
+      | _ when taken = load_word r 8 -> 0
+      | _ -> (
+        let declaration := load_word r (reach_found_base + taken * 4);
+        let _           := store_word r 12 (taken + 1);
+        let _           := walk_named r b (first_child b declaration);
+        walk_found r b
+      )
+  )
+
+// Take every name from this node on, with those below it and behind it.
+let walk_named :=
+  | (r b : bytes) (node : u32) : u32 -> match node with
+    | 0 -> 0
+    | _ when slack () < reach_calls -> give_up r
+    | _ -> (
+      let _ := put (r, reach_mark node, 1);
+      let _ := match node_kind b node with
+        | 1 -> find_named r b (denoted_name b node)
+        | _ -> walk_named r b (first_child b node);
+      walk_named r b (next_sibling b node)
+    )
+
+let find_named :=
+  | (r b : bytes) (name : u32) : u32 ->
+    find_row r b name (load_word r (reach_bucket_base + bucket_of b name * 4))
+
+// Every declaration of a name counts, so that a second one is still rejected.
+let find_row :=
+  | (r b : bytes) (name row : u32) : u32 -> match row with
+    | 0 -> 0
+    | _ -> (
+      let _ := match same_global b name (load_word r row) with
+        | true  -> take_declaration r (load_word r (row + 4))
+        | false -> 0;
+      find_row r b name (load_word r (row + 8))
+    )
