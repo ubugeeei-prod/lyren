@@ -60,7 +60,7 @@ files follow in this order, one LF between files.
 | | [bits.lyr](bits.lyr) lowers `&`, `\|`, `^`, `~`, `<<` and `>>` of words and writes the helpers they call. |
 | | [integers.lyr](integers.lyr) gives a numeral the type it is checked against and lowers what integers beside `u32` need. |
 | | [wide.lyr](wide.lyr) lowers what a `u64` and an `i64` need, whose values are two words. |
-| | [floats.lyr](floats.lyr) rounds the numerals of an `f32` and an `f64` with [literals.lyr](../interpret/literals.lyr) of the evaluator, which joins after it, and lowers their orders, `ieee.equal` and `bits.equal`. |
+| | [floats.lyr](floats.lyr) rounds the numerals of an `f32` and an `f64` with [literals.lyr](../interpret/literals.lyr) of the evaluator, which joins after it, and lowers `+`, `-`, `*`, the orders, `ieee.equal` and `bits.equal`. |
 | | [division.lyr](division.lyr) lowers `div`, `mod`, `quot` and `rem` of `u32`s. |
 | | [overflow.lyr](overflow.lyr) lowers `checked.add`, `overflowing.add` and `saturating.add` of words and the same forms of `sub` and `mul`. |
 | | [cells.lyr](cells.lyr) lowers `cell e`, `cell.set` and the loans of a cell, and writes the helpers they call. |
@@ -427,8 +427,8 @@ Every program joins runtime.lyr, which keeps the words, the texts and the
 providers of a machine and prints a value, and runtime_integers.lyr. A program
 that names `f32` or `f64` says so in its first line and joins
 runtime_floats.lyr, too. C0 leaves out the functions that a program does not
-reach, so the condition saves the others no instruction, but 3,700 of the bytes
-and 1,100 of the tokens that C0 reads. The rest depends on who runs it. runtime_events.lyr is for a test and shows what
+reach, so the condition saves the others no instruction, but 11,200 of the bytes
+and 3,300 of the tokens that C0 reads. The rest depends on who runs it. runtime_events.lyr is for a test and shows what
 happened to each slot. This section describes it, and
 [Programs of a user](program.md) what program.lyr does instead. Either
 file lays out the tables of the machine, grants and drops the slots and
@@ -598,8 +598,8 @@ numeral arm of a match is compared with every earlier one, which counts as
 eight steps, so 158 of them generate and one more reaches limit 4.
 
 The arena takes 106,700 bytes beside the syntax arena in each filter.
-The generator's trimmed unit has 234,000 of the 655,359 input bytes and
-about 61,900 of the 163,838 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
+The generator's trimmed unit has 234,600 of the 655,359 input bytes and
+about 62,100 of the 163,838 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
 reads, and the collect filter's 60,600 bytes and about 16,500 tokens with the
 text and fragment decoders. In one unit, before the collect filter took the declarations,
 generation had 81,152 bytes and 21,964
@@ -636,8 +636,8 @@ through a loan without consuming the value, a division of integers other than
 `u32`,
 `==` and `!=`, since [chapter 10](../.x/spec/10-elaboration.md#binding-update-and-equality)
 gives this dialect no default `==`, a chain such as `a < b < c`, an order
-on anything but numbers and the other operators, `+`, `-`, `*` and `/` of
-floating numbers, `float 16` and `float 128`, a floating number in a hole, an
+on anything but numbers and the other operators, `/` of floating numbers,
+`float 16` and `float 128`, a floating number in a hole, an
 option or a field, `checked.add` and its
 siblings on another integer than a `u32`,
 reading a cell, for which no chapter names an operation yet, a function

@@ -134,11 +134,18 @@ value. Status 1 means it failed and already dropped what it held.
   `let v5 := match f64_order v1 v2 v3 v4 with | 0 -> 1 | 1 -> 1 | _ -> 0;` is
   `x ≤ y`, which is not the negation of `y < x`, since a NaN stands in no
   order. `ieee.equal` is the 1 alone, and `bits.equal` compares the words.
+  `let v3 := f32_sum v1 v2;` and `let (v5, v6) := f64_product v1 v2 v3 v4;` call
+  the operators. Each opens the exponents and the significands, computes with
+  more bits below than a format keeps and rounds once. A bit lost under those
+  sets the lowest one, so a tie still differs from what lies above it. The
+  exponent counts from 4096, since S0 has no negative number.
   A numeral counts the work on its digits, a step for each eight bytes of the
   long integers. One of 2,000 digits fits, and one of 4,000 reaches limit 4. An
   order of two `f32`s takes about 1,060 B0 instructions and one of two `f64`s
-  3,040, and a program that prints an `f64` has 740 more than one that prints a
-  `u64`.
+  3,040. A sum or a difference takes about 5,900 and 11,500, and a product 6,700
+  and 17,600, where `wide_product` of two `u64`s takes 2,000. A program with one
+  of them at `f64` has about 1,050 more, and one that prints an `f64` 740 more
+  than one that prints a `u64`.
 - **Numerals.** A numeral has the type it is checked against, and its sign
   counts before the range, as chapter 14 asks: `i8 (-128)` is a value,
   while `i8 128`, `u8 256` and `u8 (-1)` are type errors. A written result,
