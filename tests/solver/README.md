@@ -44,8 +44,9 @@ From the repository root, with the client and solver built in `.work`:
 
 Build the client from `json`, `formula`, `numbers`, `logic`, `paths`, `problem`,
 `phases`, `forged`, `judge`, `wire_checks`, `wire_bounds`, `wire_split`,
-`wire_search`, `wire_integers`, `wire` and `main` in that order, as described for the
-solver. Each of them is a module that imports what it takes from the others.
+`wire_search`, `wire_integers`, `wire_either`, `wire` and `main` in that order, as
+described for the solver. Each of them is a module that imports what it takes from the
+others.
 
 ## Observations
 
@@ -265,6 +266,12 @@ another goal in a case, split a comparison, add a parameter, drop a premise,
 leave a hypothesis open or state version 7. A search whose mask lacks the rules
 9 and 12 finds no proof. In wire.lyr a case node keeps the assumption of its
 proofs that a carrier has an element.
+
+Six more sessions fix what a search by cases does. A side that its proof does not use
+has no case node. A fact that no case can split ends the search, but a case with too
+many sides does not. The second case tries as many values as the first, and a
+disjunction holds by its last side. The last session solves a problem with two
+disjunctions of 62 sides thirty times, which once took more than a process has.
 
 [wire_search.lyr](wire_search.lyr) fixes every word of two proofs that version 9
 finds, one that divides and one that multiplies. One step less stops the first

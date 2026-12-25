@@ -437,13 +437,16 @@ and which answer counts.
 | `m < n` | `m <= a or m <= b`, `a < n`, `b < n` | 27 | 8 |
 | `i < n` | `i < n or n < i`, `i <= n` | 18 | 7 |
 
-A search assumes at most 64 sides at the same time and stops with reason 4 when
-it needs more. The certificate is a tighter limit for most proofs. The side of a
-disjunction can be a disjunction again. A fact with any other part than such
-comparisons, such as `x < 3 or p` with an atom p, is not split. A case without a
-proof and without a further disjunction goes on to the assignments below. The
-first countermodel is the answer. Without one it is the reason of the last case
-that stayed open.
+A search assumes at most 64 sides at the same time. A case that needs more stays
+open with reason 4, and the search goes on with the next case. The certificate is a
+tighter limit for most proofs. The side of a disjunction can be a disjunction again.
+A case without a proof and without a further disjunction goes on to the assignments
+below. The first countermodel is the answer. Without one it is the reason of the last
+case that stayed open.
+
+A fact with any other part than such comparisons, such as `x < 3 or p` with an atom p,
+is not split and stays in every case. So the first case that has no proof and no other
+disjunction ends the search with reason 2.
 
 ### Assignments
 
