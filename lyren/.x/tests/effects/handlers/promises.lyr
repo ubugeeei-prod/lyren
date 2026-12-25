@@ -1,0 +1,245 @@
+// EFF.HANDLE - 28, Operations of a program, and Handlers by clauses: what breaks the
+// promise of a declaration, hides a request or uses the rest wrongly is an error.
+
+// No handler is left behind main, and the host does not know ask.
+let unanswered := (
+  id := "EFF.HANDLE.022",
+  source := raw """
+    let ask : () -> u32 / ask
+
+    let main : () -> u32 / ask :=
+      | () -> ask () + 1
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := effect,
+    at := (line := 3, text := "main"),
+    message := "Nothing answers ask, and main may leave only what the host answers.",
+  ),
+)
+
+let undeclared := (
+  id := "EFF.HANDLE.023",
+  source := raw """
+    let ask : () -> u32 / ask
+
+    let double : () -> u32 :=
+      | () -> ask () + ask ()
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := effect,
+    at := (line := 3, text := ":"),
+    message := "double requests ask, and its type does not say so.",
+  ),
+)
+
+let rest_twice := (
+  id := "EFF.HANDLE.024",
+  source := raw """
+    let flip : () -> bool / flip
+
+    let either : (() -> u32 / (flip, e)) -> u32 / e :=
+      | (flip () k) -> k true + k false
+      | x           -> x
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 4, text := "k false"),
+    message := "A rest runs once, for it owns what the body holds.",
+  ),
+)
+
+let dropped_rest := (
+  id := "EFF.HANDLE.025",
+  source := raw """
+    let ask : () -> u32 / ask
+
+    let skip : (() -> a / (ask, e)) -> option a / e :=
+      | (ask () _) -> none
+      | x          -> some x
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := effect,
+    at := (line := 4, text := "(ask () _)"),
+    message := "ask comes back, but this clause drops its rest.",
+  ),
+)
+
+let failing_answer := (
+  id := "EFF.HANDLE.026",
+  source := raw """
+    let ask : () -> u32 / ask
+
+    let half : u32 -> u32 / fail u32 :=
+      | n when n % 2 = 0 -> n / 2
+      | n                -> fail n
+
+    let give : u32 -> (() -> a / (ask, e)) -> a / fail u32, e :=
+      | n (ask () k) -> k n (half n)
+      | _ x          -> x
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := unhandled_failure,
+    at := (line := 8, text := "half n"),
+    message := "ask comes back, but the failure would leave this clause.",
+  ),
+)
+
+// A letter that nobody can make is an answer that never comes.
+let answered_never := (
+  id := "EFF.HANDLE.027",
+  source := raw """
+    let stop : u32 -> a / stop
+
+    let ignore : (() -> u32 / (stop, e)) -> u32 / e :=
+      | (stop n k) -> k n
+      | x          -> x
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := effect,
+    at := (line := 4, text := "k)"),
+    message := "stop never comes back, so there is no rest to name.",
+  ),
+)
+
+// The subject of a match has already run.
+let request_in_match := (
+  id := "EFF.HANDLE.028",
+  source := raw """
+    let ask : () -> u32 / ask
+
+    let main : () -> u32 / ask :=
+      | () -> match ask () with
+        | (ask () k) -> 1
+        | x          -> x
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := pattern_shape,
+    at := (line := 5, text := "(ask () k)"),
+    message := "Only the last column of a clause takes a computation apart.",
+  ),
+)
+
+let request_first := (
+  id := "EFF.HANDLE.029",
+  source := raw """
+    let ask : () -> u32 / ask
+
+    let give : (() -> a / (ask, e)) -> u32 -> a / e :=
+      | (ask () k) n -> k n
+      | x _          -> x
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := pattern_shape,
+    at := (line := 4, text := "(ask () k)"),
+    message := "The computation of a handler is its last input.",
+  ),
+)
+
+// Whoever passes f could request ask itself, and give would answer it unseen.
+let hidden_capture := (
+  id := "EFF.HANDLE.030",
+  source := raw """
+    let ask : () -> u32 / ask
+
+    let give : u32 -> (() -> a / (ask, e)) -> a / e :=
+      | n -> (
+        | (ask () k) -> k n
+        | x          -> x
+      )
+
+    let shut : (() -> u32 / e) -> u32 / e :=
+      | f -> with (give 1) (ask () + f ())
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := effect,
+    at := (line := 10, text := "with (give 1)"),
+    message := "e may hold ask, which give answers here. Name ask in the row of f.",
+  ),
+)
+
+let nameless := (
+  id := "EFF.HANDLE.031",
+  source := raw """
+    let half : u32 -> u32 / fail string
+
+    let main := 3
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := effect,
+    at := (line := 1, text := "half"),
+    message := "half has no value, and its row does not name it.",
+  ),
+)
+
+// Two ways to fail would hide one of them. An answer can be a result.
+let second_entry := (
+  id := "EFF.HANDLE.032",
+  source := raw """
+    let load : () -> u32 / load, fail u32
+
+    let main := 3
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := effect,
+    at := (line := 1, text := "load"),
+    message := "An operation requests itself alone. Let it answer with a result.",
+  ),
+)
+
+let uncovered := (
+  id := "EFF.HANDLE.033",
+  source := raw """
+    let put : u32 -> () / put
+
+    let keep : u32 -> (() -> a / (put, e)) -> (a, u32) / e :=
+      | _ (put 0 k) -> k 0 ()
+      | s x         -> (x, s)
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := missing_case,
+    at := (line := 4, text := "| _ (put 0 k) -> k 0 ()"),
+    message := "No clause answers put 1.",
+  ),
+)
+
+let wrong_answer := (
+  id := "EFF.HANDLE.034",
+  source := raw """
+    let ask : () -> u32 / ask
+
+    let give : (() -> a / (ask, e)) -> a / e :=
+      | (ask () k) -> k true
+      | x          -> x
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 4, text := "true"),
+    message := "ask promises a u32.",
+  ),
+)

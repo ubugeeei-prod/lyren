@@ -137,6 +137,46 @@ call does: reading a file has `fs.read`, and a type that says `log` instead is
 an effect error at the declaration. The [program entry](30-execution.md#program-entry)
 says which requests may reach the host.
 
+### Operations of a program
+
+An operation that the host does not know belongs to the program. Its row names the
+operation itself, with the parameters that tell two of its requests apart:
+
+```lyren
+let ask : () -> u32 / ask
+
+let get : () -> s / get s
+
+let put : s -> () / put s
+
+let stop : x -> a / stop x
+```
+
+What stands in the row is an *entry*. `get u32` and `get string` are two entries, and
+each call chooses the parameters that the entry leaves out. The module of the
+operation belongs to its identity. Every call adds its entry to the row of its caller,
+and a row of a function may name an entry like any other effect.
+
+The declaration promises its callers how a call ends:
+
+| Declaration | A call | A clause that answers it |
+| --- | --- | --- |
+| *plain*, `ask : () -> u32 / ask` | Comes back once, at once | Goes on with the rest on every path |
+| *never*, `stop : x -> a / stop x` | Does not come back | Has no rest, and gives the result of the handler |
+| *async*, `yield : a -> () / yield a, async` | May wait or not come back | Uses the rest at most once |
+
+An operation never comes back if nobody can make its answer: the answer is `never`, or
+a letter that stands neither in the inputs nor in the entry. Whoever calls an operation
+relies on this promise, so a value that must not get lost may live across a plain call
+and not across the other two.
+
+Reject a declaration whose row does not name it, since a caller could not tell what it
+requests. Reject every other entry beside it but `async`. An operation that can fail
+answers with a `result`, and its caller propagates the failure with `?`.
+
+What a handler does not answer stays in the row. An entry that is still in the row of
+`main` is an error there, since no handler is left and the host does not know it.
+
 ## Handler values
 
 A handler is an ordinary value. Constructing, binding or passing one does
@@ -185,6 +225,67 @@ source and callback effects. The empty path invokes no callback. Consuming
 a future similarly exposes its pending operations. Construction, invocation
 and disposal have separate summaries. Only a total, verified pure
 interpretation can participate in definitional equality.
+
+### Handlers by clauses
+
+A handler is a function whose last input is a computation, `() -> a / (ask, e)`, and
+`with h (body)` is the application `h (| () -> body)`. So every function that takes
+such an input is one. `let _ := with h;` gives it the rest of the block.
+
+A clause takes a computation apart by what it does next. A *request pattern* in the last
+column is the call of an operation with one more name for the *rest* of the
+computation. Any other pattern there matches the final value:
+
+```lyren
+let give : u32 -> (() -> a / (ask, e)) -> a / e :=
+  | n -> (
+    | (ask () k) -> k n
+    | x          -> x
+  )
+
+let keep : s -> (() -> a / (get s, put s, e)) -> (a, s) / e :=
+  | s (get () k) -> k s s
+  | _ (put t k)  -> k t ()
+  | s x          -> (x, s)
+
+let caught : (() -> a / (stop x, e)) -> result a x / e :=
+  | (stop cause _) -> err cause
+  | x              -> ok x
+
+let main : () -> u32 :=
+  | () -> with (give 21) (ask () + ask ())
+```
+
+`main` is 42. The order of two handlers decides what survives. With the state outside,
+`with (keep 0) (with caught (stop (put 1)))` is `(err (), 1)`. With the state inside,
+`with caught (with (keep 0) (stop (put 1)))` is `err ()`.
+
+1. A request pattern stands in the last column of a clause, never in an arm of `match`
+   and never inside another pattern. There it is an error, because the subject of a
+   match has already run.
+2. The rest is the same handler, resumed. It takes the other inputs of the handler and
+   then the answer, so `k t ()` and `() |> k t` go on with the state `t`. An input
+   that never changes stays outside, as `n` of `give`.
+3. The nearest handler with a clause for a request answers it. Other requests go outward
+   and come back through it. A clause runs outside its own handler, so a request in it
+   goes outward too, also one that this handler answers.
+4. The clauses cover all final values, and all inputs of each operation that they name.
+5. The rest runs at most once, since it owns what the computation holds. A second use of
+   `k` is a use after a move.
+6. A clause for a plain operation keeps the promise of its declaration: each path ends
+   with `k`. It may neither drop the rest nor leave through a failure or another
+   operation that never comes back. Handle those within the clause, or keep them in the
+   state.
+7. A clause for an operation that never comes back writes `_` for the rest. What the
+   computation still holds is destroyed first, while its handlers still stand, and
+   then the clause runs.
+8. A letter in a row holds none of the entries beside it. Reject a handler around a
+   callback whose letter may hold an entry that the handler answers: the request would
+   meet a handler that its caller cannot see. Name the entry in the row of the
+   callback.
+
+The row of `with h (body)` is what evaluating `h` requests, what the body requests and
+`h` does not answer, and what the clauses of `h` request.
 
 ## Suspension
 
