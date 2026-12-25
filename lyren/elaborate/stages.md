@@ -58,6 +58,10 @@ that evaluates an index before the types that use it.
 - A comptime input anywhere but in the one clause of a declared function
   without a signature is `unsupported binder`. So is a part of a product,
   which has no argument of its own.
+- [Braces](declarations.md#higher-kinds) of a call hold types and fill no
+  input, so `scale {a := u8} 4 x` gives `n` the 4. A type parameter is no value
+  of the program, and `comptime e` may name it. A `comptime` inside braces is
+  `unsupported type`.
 - An effect of `e` other than `fail`, `log`, `random`, `io` and `fs.read`, as
   the `alloc` of a recursive constructor, is `unsupported effects`: no chapter
   says which ones a build admits.
