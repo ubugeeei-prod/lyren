@@ -69,6 +69,9 @@ The signature is all that is known of the function. Without one the body is a ty
 error, and so is a signature of no function. The inputs and the result need a place
 in a C signature. A signature with a raw pointer among its inputs, also in a field of
 a `layout c` record, must name `unsafe`, an effect error at the signature otherwise.
+A row that names `log`, another effect of the host or an operation of the program is an
+effect error at the row, since no handler can answer for such a function. The subject of
+an import has the same rule. Where nothing writes its row, the error is at the subject.
 Anywhere but as the whole body of a declaration `foreign` names nothing, a scope
 error, unless the unit declares that name itself.
 

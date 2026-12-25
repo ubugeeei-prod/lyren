@@ -294,6 +294,68 @@ let check_c_signature :=
       | _                              -> place_type e result at board
   )
 
+// A row names what a handler may answer, chapter 28, and nobody answers for a function
+// that comes from outside, since it asks nobody. So chapter 35 lets its row name no
+// effect of the host and no operation of the program. codomain is what the signature
+// writes behind the arrow, or zero, and at is the place without such a row.
+let asks_nobody :=
+  | (b e : bytes) (codomain arrow at : u32) : u32 -> (
+    let word   := type_effects e arrow;
+    let result := resolve e (type_second e arrow);
+    let row    := row_start b codomain at;
+    match true with
+      | _ when elaborate_failed e       -> 0
+      | _ when row_has word effect_log  -> reject_rule e rule_effect row
+      | _ when row_has word effect_asks -> reject_rule e rule_effect row
+      | _ when type_kind e result = type_arrow ->
+        asks_nobody b e (codomain_of b (without_row b codomain)) result at
+      | _                                      -> 0
+  )
+
+// A written type without the row behind it.
+let without_row :=
+  | (b : bytes) (written : u32) : u32 -> match written with
+    | 0 -> 0
+    | _ when node_with b written tree_infix 47 -> first_child b written
+    | _                                        -> written
+
+// What a written type has behind its first arrow, or zero for another type.
+let codomain_of :=
+  | (b : bytes) (written : u32) : u32 -> (
+    let arrow := match written with
+      | 0 -> 0
+      | _ -> unwrapped b written;
+    match arrow with
+      | 0 -> 0
+      | _ when node_with b arrow tree_infix 10 -> next_sibling b (first_child b arrow)
+      | _                                      -> 0
+  )
+
+// The same for a declared function, whose row its signature or its only clause writes.
+let declared_asks_nobody :=
+  | (b e : bytes) (index arrow at : u32) : u32 -> (
+    let signature := declaration_signature b (declaration_name e index);
+    let value     := declaration_value e index;
+    let slot      := match node_kind b value = tree_clauses with
+      | true  -> next_sibling b (first_child b (first_child b value))
+      | false -> 0;
+    match true with
+      | _ when 0 < signature ->
+        asks_nobody b e (codomain_of b (first_child b signature)) arrow at
+      | _ when slot = 0 -> asks_nobody b e 0 arrow at
+      | _ when writes_result b slot ->
+        asks_nobody b e 0 arrow (row_start b (first_child b slot) at)
+      | _                           -> asks_nobody b e 0 arrow at
+  )
+
+// Where the row of a written type starts, or at without one.
+let row_start :=
+  | (b : bytes) (written at : u32) : u32 -> match written with
+    | 0 -> at
+    | _ when node_with b written tree_infix 47 ->
+      next_sibling b (first_child b written) |> node_start b
+    | _                                        -> at
+
 // The declaration that has a name, counted from one, among the first i, or
 // zero. The names of a unit differ.
 let declaration_named :=
@@ -355,13 +417,13 @@ let bound_way :=
     let symbol    := match argument with
       | 0 when record_elements b value = 0 -> 0
       | 0 when direction = 0               -> 0
-      | 0                                  -> next_sibling b direction
-      | _                                  -> record_elements b argument;
+      | 0 -> next_sibling b direction
+      | _ -> record_elements b argument;
     let target := next_sibling b symbol;
     match true with
       | _ when symbol = 0 -> binds_nothing
       | _ when target = 0 -> binds_nothing
-      | _ when opposite (same_value b symbol own)                  -> binds_nothing
+      | _ when opposite (same_value b symbol own) -> binds_nothing
       | _ when opposite (same_value b target (next_sibling b own)) -> binds_nothing
       | _ when 0 < argument -> match foreign_body b e value with
         | true  -> binds_in
@@ -441,9 +503,26 @@ let check_binding :=
   | (b e : bytes) (index field direction : u32) : u32 -> (
     let symbol  := next_sibling b direction;
     let subject := bound_value b (field_element e field);
+    let way     := way_of b direction;
+    let _       := match way = binds_in with
+      | true  -> check_outside b e subject (field_type e field)
+      | false -> 0;
     let _ := check_subject b e subject (field_type e field) (names_board b symbol);
     let _ := one_of b e (bound_value b direction) "export" "import";
-    check_symbol_fields b e index (way_of b direction) symbol
+    check_symbol_fields b e index way symbol
+  )
+
+// The subject of an import stands for the function that comes from outside.
+let check_outside :=
+  | (b e : bytes) (subject ty : u32) : u32 -> (
+    let arrow := resolve e ty;
+    let named := match node_kind b subject with
+      | 1 -> declaration_named b e (denoted_name b subject) (declaration_count e)
+      | _ -> 0;
+    match true with
+      | _ when named = 0 -> 0
+      | _ when opposite (type_kind e arrow = type_arrow) -> 0
+      | _ -> declared_asks_nobody b e (named - 1) arrow (node_start b subject)
   )
 
 // Whether a value of this type has a raw pointer in it, whose validity depends on the
@@ -461,9 +540,9 @@ let holds_pointer :=
 let field_points :=
   | (e : bytes) (field : u32) : bool -> match field with
     | 0 -> false
-    | _ when opposite (elaborate_step e 0)      -> false
+    | _ when opposite (elaborate_step e 0)        -> false
     | _ when holds_pointer e (field_type e field) -> true
-    | _ -> field_points e (next_field e field)
+    | _                                           -> field_points e (next_field e field)
 
 // The author of a foreign function vouches for what holds at every call. So one that
 // takes a raw pointer has to name unsafe, and its caller takes the obligation.
@@ -476,7 +555,7 @@ let check_obligation :=
     match true with
       | _ when elaborate_failed e              -> 0
       | _ when type_kind e result = type_arrow -> check_obligation e result at given
-      | _ when opposite given                  -> 0
+      | _ when opposite given -> 0
       | _ when row_has (type_effects e arrow) effect_unsafe -> 0
       | _ -> reject_rule e rule_effect at
   )
@@ -489,14 +568,15 @@ let check_foreign :=
     let arrow    := resolve e ty;
     let at       := node_start b (declaration_signature b (declaration_name e index));
     let known    := match true with
-      | _ when symbol = 0                    -> false
-      | _ when 0 < next_sibling b argument   -> false
-      | _ when labels b symbol "symbol"      -> documented_rest b symbol
-      | _                                    -> false;
+      | _ when symbol = 0 -> false
+      | _ when 0 < next_sibling b argument -> false
+      | _ when labels b symbol "symbol"    -> documented_rest b symbol
+      | _                                  -> false;
     match true with
       | _ when elaborate_failed e -> 0
       | _ when opposite known -> unsupported e missing_type_form (node_start b value)
       | _ -> (
+        let _ := declared_asks_nobody b e index arrow at;
         let _ := check_c_signature e arrow 0 at (names_board b symbol);
         let _ := check_obligation e arrow at false;
         check_symbol_fields b e index binds_in symbol
