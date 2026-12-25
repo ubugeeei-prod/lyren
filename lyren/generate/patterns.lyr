@@ -117,11 +117,33 @@ let names_value :=
     0 < ty
   )
 
-// The first part of a pattern for a product, or zero for any other pattern.
+// The first part of a pattern for a product, or zero for any other pattern. One
+// that opens a type of its own, as meters n, has n as its only part, and that of a
+// record, as point (x := a, y := b), the parts between the parentheses.
 let pattern_tuple :=
-  | (b : bytes) (pattern : u32) : u32 -> (
-    let (head, _) := pattern_parts b pattern;
-    first_part b head
+  | (g b : bytes) (pattern : u32) : u32 -> (
+    let (head, payload) := pattern_parts b pattern;
+    match opened_declaration g b pattern with
+      | 0 -> first_part b head
+      | _ when declared_kind g (opened_declaration g b pattern - 1) = kind_record ->
+        first_part b payload
+      | _ -> payload
+  )
+
+// The type of its own that a pattern opens, as its declaration plus one, or zero.
+let opened_declaration :=
+  | (g b : bytes) (pattern : u32) : u32 -> (
+    let (head, payload) := pattern_parts b pattern;
+    let named := match true with
+      | _ when payload = 0 -> 0
+      | _ when opposite (node_kind b head = tree_name) -> 0
+      | _ when 0 < find_local g b head                 -> 0
+      | _ -> find_declared g b (meant_name g b head);
+    match true with
+      | _ when named = 0 -> 0
+      | _ when declared_kind g (named - 1) = kind_nominal -> named
+      | _ when declared_kind g (named - 1) = kind_record  -> named
+      | _                                                 -> 0
   )
 
 // Check a pattern against the type of the value it meets. A pattern of
@@ -130,11 +152,14 @@ let pattern_tuple :=
 let check_pattern :=
   | (g b : bytes) (ty pattern root : u32) : u32 -> (
     let part := match is_product ty with
-      | true  -> pattern_tuple b pattern
+      | true  -> pattern_tuple g b pattern
       | false -> 0;
+    let opened := opened_declaration g b pattern;
     match part with
-      | 0 -> check_plain g b ty pattern root
-      | _ -> check_parts g b ty 0 part root
+      | 0                 -> check_plain g b ty pattern root
+      | _ when opened = 0 -> check_parts g b ty 0 part root
+      | _ when opened = record_owner g ty -> check_parts g b ty 0 part root
+      | _ -> refuse g violated_type (node_start b pattern)
   )
 
 // A product takes a pattern for each of its parts, from part on, the number index,
@@ -388,7 +413,7 @@ let bind_copies :=
     let (head, payload) := pattern_parts b pattern;
     let (own, _) := pattern_head g b pattern;
     let part := match is_product ty with
-      | true  -> pattern_tuple b pattern
+      | true  -> pattern_tuple g b pattern
       | false -> 0;
     match true with
       | _ when generation_failed g -> 0
