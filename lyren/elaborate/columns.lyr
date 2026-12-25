@@ -140,40 +140,65 @@ let input_column := (
 )
 
 // Keep the node of each input that the new clause takes over, from position k
-// on, and zero for a part of the subject. Return how many inputs have a
-// pattern and how many parts the subject has.
+// on, and zero for a part of the subject. ty is the type from that input on.
+// Return how many inputs have a pattern and how many parts the subject has.
 let place_inputs :=
-  | (b : bytes) (first count k tested parts : u32) : (u32, u32) ->
+  | (b : bytes) (first count ty k tested parts : u32) : (u32, u32) ->
     match count - k with
       | 0 -> (tested, parts)
-      | _ -> match input_column_at b first k count with
-        | column_open -> (
-          let _ := store_word b (input_words + k * 4) (atom_at b first k);
-          place_inputs b first count (k + 1) tested parts
-        )
-        | column_named atom -> (
-          let _ := store_word b (input_words + k * 4) atom;
-          place_inputs b first count (k + 1) tested parts
-        )
-        | column_split  -> (
-          let _ := store_word b (input_words + k * 4) 0;
-          place_inputs b first count (k + 1) tested (parts + 1)
-        )
-        | column_tested -> (
-          let _ := store_word b (input_words + k * 4) 0;
-          place_inputs b first count (k + 1) (tested + 1) (parts + 1)
-        )
+      | _ -> (
+        let (domain, after) := next_domain b (atom_at b first k) ty;
+        let (kept, more, part) := match input_column_at b first k count domain with
+          | column_open       -> (atom_at b first k, 0, 0)
+          | column_named atom -> (atom, 0, 0)
+          | column_split      -> (0,    0, 1)
+          | column_tested     -> (0,    1, 1);
+        let _ := store_word b (input_words + k * 4) kept;
+        place_inputs b first count after (k + 1) (tested + more) (parts + part)
+      )
+
+// What a type says of the input that a clause writes as atom, and the type
+// behind it. The first is zero for an implicit input or if the type says nothing.
+let next_domain :=
+  | (b : bytes) (atom ty : u32) : (u32, u32) -> (
+    let arrow := match in_braces b atom with
+      | true  -> 0
+      | false -> explicit_arrow b ty;
+    match arrow with
+      | 0 -> (0, ty)
+      | _ -> (first_child b arrow, next_sibling b (first_child b arrow))
+  )
 
 // A name stays an input only if it means the same in every clause.
 let input_column_at :=
-  | (b : bytes) (first k count : u32) : input_column ->
-    match read_column b first k count column_open with
+  | (b : bytes) (first k count domain : u32) : input_column ->
+    match read_column b first k count domain column_open with
       | column_open -> column_open
       | column_named atom -> match clashes b first k (input_name b atom) with
         | true  -> column_split
         | false -> column_named atom
       | column_split  -> column_split
       | column_tested -> column_tested
+
+// Whether an input is a product of names for a loan. Only a match takes what is
+// lent apart, so the names are a pattern there.
+let opens_loan :=
+  | (b : bytes) (atom domain : u32) : bool -> match node_kind b atom with
+    | 8  -> opens_loan b (first_child b atom) domain
+    | 9  -> lends b domain
+    | 11 -> opens_loan b (first_child b atom) domain
+    | _  -> false
+
+// Whether a type is written as a loan, as ref t or (x : ref t).
+let lends :=
+  | (b : bytes) (ty : u32) : bool -> (
+    let inner := first_child b ty;
+    match node_kind b ty with
+      | 7  -> node_fact b (denoted_name b inner) - 9 < 2
+      | 8  -> lends b inner
+      | 11 -> lends b (next_sibling b inner)
+      | _  -> false
+  )
 
 let atom_at :=
   | (b : bytes) (clause k : u32) : u32 ->
@@ -185,19 +210,20 @@ let sibling_at :=
     | _ -> sibling_at b (next_sibling b node) (k - 1)
 
 let read_column :=
-  | (b : bytes) (clause k count : u32) (seen : input_column) : input_column ->
+  | (b : bytes) (clause k count domain : u32) (seen : input_column) : input_column ->
     match clause with
       | 0 -> seen
       | _ -> (
         let atom := atom_at b clause k;
-        let role := match heads_payload b atom (count - k) with
-          | true  -> tests_value
-          | false -> role_of b atom;
+        let role := match true with
+          | _ when heads_payload b atom (count - k) -> tests_value
+          | _ when opens_loan b atom domain         -> tests_value
+          | _                                       -> role_of b atom;
         let next := match role with
           | skips_value -> seen
           | names_value -> join_name b seen atom
           | tests_value -> column_tested;
-        read_column b (next_sibling b clause) k count next
+        read_column b (next_sibling b clause) k count domain next
       )
 
 // Whether an input, the left-th from the end, is the constructor that heads
