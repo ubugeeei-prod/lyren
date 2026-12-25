@@ -50,12 +50,14 @@ bytes, 65,536 cells and 256 providers. A full table is a limit, but a heap
 without slots is `oom`, which an `attempt` handles.
 
 Two limits of B0 stay whatever the memory. It has 255 frames, so about 230
-calls may wait for one another. Every generated function first counts the
-frames that are left, and with less than 20 the program ends with
-`Not completed: the call stack is full`. The runtime needs 15 of them to write
-out a log entry. A tail call takes no frame, see [lowering](lowering.md). And B0
-has fuel for 75 billion instructions, after which the program says
-`Out of fuel` and has status 1.
+calls may wait for one another. A generated function with a step that waits for
+a call first counts the frames that are left, and with less than 20 the program
+ends with `Not completed: the call stack is full`. The runtime needs 15 of them
+to write out a log entry. A tail call takes no frame, see
+[lowering](lowering.md), so a function whose only calls are such ones, as most
+loops are, takes a single frame and counts nothing. And B0 has fuel for 75
+billion instructions, after which the program says `Out of fuel` and has status
+1.
 
 ## Packaged tools
 
@@ -101,12 +103,16 @@ at 31 [nested evaluations](../interpret/README.md#limits-and-cost):
 | a tree of 255 nodes, built and folded | 15 ms | 0.3 ms |
 | a tree of 131,071 nodes | stops | 79 ms |
 | `mix 12`, a loop on `u64` | 0.9 ms | below 0.1 ms |
-| `mix 10000000` | stops | 588 ms |
+| `mix 10000000` | stops | 566 ms |
+| `turn 50000000`, a loop on `u32` | stops | 402 ms |
 
 So a call takes 18 ns instead of 32 µs, 3 ns of them for the count of the
-frames, a node 0.6 µs instead of 59 µs and a round of the loop 59 ns instead of
-78 µs. The programs are these, and `sum` folds the tree that functions such as
-`grow_2` double:
+frames, a node 0.6 µs instead of 59 µs and a round of `mix` 57 ns instead of
+78 µs. The same text in S0 takes 64 ms for `fib 32` and 225 ms for
+`turn 50000000`. An S0 function gives its value alone. A generated one gives a
+status beside it, which each step that waits for a call checks, and all of them
+pass the machine on. The programs are these, and `sum` folds the tree that
+functions such as `grow_2` double:
 
 ```lyren
 let fib : u32 -> u32 / diverge :=
@@ -119,6 +125,11 @@ let mix : u32 -> u64 -> u64 / diverge :=
   | (n : u32) (x : u64) -> match n with
     | 0 -> x
     | _ -> mix (n - 1) (x * 6364136223846793005 + 1442695040888963407)
+
+let turn : u32 -> u32 -> u32 / diverge :=
+  | (n : u32) (x : u32) -> match n with
+    | 0 -> x
+    | _ -> turn (n - 1) (x * 1664525 + 1013904223)
 
 let grow_2 :=
   | (n : u32) -> node (grow_1 n, grow_1 (n + 2))

@@ -20,6 +20,7 @@ error and its exit status. An output of 4,096 bytes or more shows its length.
 | [full](full.lyr) | A heap without a slot left, which fails with the same word. |
 | [divide](divide.lyr) | A zero divisor after a refused request that was handled. |
 | [nested](nested.lyr) | The last call that has room, with the longest chain of the runtime below it, and one call more. |
+| [leaf](leaf.lyr) | The same for a call of a function that asks for no room itself. |
 | [texts](texts.lyr) | A limit of the program, with status 3. |
 
 The suite does not ask the checker, which accepts all of them. The
@@ -36,5 +37,6 @@ Each of these changes makes the suite fail:
 - A buffer that starts over when it is full: output prints its last 9 bytes.
 - An entry that waits for the end: texts prints no `before`.
 - Functions that leave room for 10 calls instead of 20: nested completes.
+- Functions that all ask for room: leaf stops before its first entry.
 - A call that ends a sequence but gives no tail call: lines ends with status 3
   after 233 lines.
