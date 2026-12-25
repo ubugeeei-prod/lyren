@@ -1,14 +1,16 @@
-// Programs of a user, from request P of the generator, as native programs. A
-// line `$ NAME` of transcript.txt runs NAME.lyr of this directory with 16 MiB, and
-// `$ NAME 256` with 256 MiB. The lines up to the next one are its stdout, its stderr and
-// its exit status in brackets. The packaged tools build them.
+// Programs of a user, from request P of the generator, as native programs. NAME.out has
+// what NAME.lyr of this directory gives with 16 MiB, and NAME.256.out what it gives with
+// 256 MiB: its stdout, its stderr and its exit status in brackets. The replay finds the
+// files itself. The packaged tools build the programs.
 
 let main :=
   | (_ : u32) -> (
     let _       := initialize_driver 0;
     let tools   := arg 1;
     let runtime := append (file (under tools "next_runtime")) (lf 0);
-    let want    := file (program_path (literal "transcript.txt"));
+    let sources := folder_names (arg 2) "*.lyr";
+    let wants   := folder_names (arg 2) "*.out";
+    let _       := all_expected (buffer sources) sources wants 0;
     let _       := expect_call tools "divide.lyr"         "zero_failed"    true;
     let _       := expect_call tools "refined.lyr"        "zero_failed"    false;
     let _       := expect_call tools "placed.lyr"         "octet_signed m" false;
@@ -17,14 +19,48 @@ let main :=
     let _       := expect_joined tools runtime;
     let _       := expect_leaving tools "spread.lyr"  10;
     let _       := expect_leaving tools "at_home.lyr" 3;
-    let actual  := transcribe tools (arg 2) runtime want (buffer want) 0;
-    let count   := digits (count_programs (buffer want) 0 0);
-    match same actual want with
-      | true  -> out (cat (literal "programs of a user: ") count (literal " passed\n"))
-      | false -> (
-        let _ := log actual;
-        fail "The programs of a user printed another transcript.\n"
+    let failed  := replay_from tools (arg 2) runtime sources wants (buffer wants) 0 0;
+    let count   := digits (count_lines (buffer wants) 0 0);
+    match failed with
+      | 0 -> out (cat (literal "programs of a user: ") count (literal " passed\n"))
+      | _ -> (
+        let _ := log (cat (digits failed) (literal " of ") count);
+        fail " runs of the programs of a user failed.\n"
       )
+  )
+
+// The names of the files of this directory with this form, one a line. The replay itself
+// is no program, and a name that begins with a dot belongs to the tools.
+let folder_names :=
+  | (work : u32) (form : bytes) : u32 -> (
+    let folder := literal "/usr/bin/find\ttests/compiler/program\t-name\t";
+    let others := literal "\t!\t-name\t.*\t!\t-name\treplay.lyr\t-printf\t%f\\n";
+    let found  := must_run (cat folder (literal form) others) 0 0;
+    let path   := under work "program-names";
+    let _      := save path found;
+    must_run (append (literal "/usr/bin/env\tLC_ALL=C\tsort\t") path) 0 0
+  )
+
+// A program without a file of what it gives would show nothing.
+let all_expected :=
+  | (b : bytes) (sources wants i : u32) : u32 -> match get (b, i) with
+    | 0 -> 0
+    | _ -> (
+      let end  := line_end b i;
+      let want := append (slice sources i (end - 4)) (literal ".out");
+      let _    := match names_line wants want with
+        | true  -> 0
+        | false -> (
+          let _ := log want;
+          fail " is missing beside its program.\n"
+        );
+      all_expected b sources wants (end + 1)
+    )
+
+let names_line :=
+  | (lines name : u32) : bool -> (
+    let line := cat (lf 0) name (lf 0);
+    holds (buffer (append (lf 0) lines)) (buffer line) 0
   )
 
 // Whether the generated program of a source calls a function: the one that a divisor of
@@ -108,24 +144,46 @@ let stands_at :=
 let program_path :=
   | (leaf : u32) : u32 -> append (literal "tests/compiler/program/") leaf
 
-let transcribe :=
-  | (tools work runtime want : u32) (b : bytes) (i : u32) : u32 -> match get (b, i) with
-    | 0  -> 0
-    | 36 -> (
-      let end   := line_end b i;
-      let large := is (slice want (end - 4) end) " 256";
-      let (stop, memory) := match large with
-        | true  -> (end - 4, "\x1c")
-        | false -> (end, "\x18");
-      let leaf   := append (slice want (i + 2) stop) (literal ".lyr");
-      let path   := built tools work runtime (file (program_path leaf)) memory;
-      let code   := capture_in path 0 0;
-      let output := cat (slice want i (end + 1)) (shown (stream 1)) (stream 2);
-      let status := cat (literal "[") (digits code) (literal "]\n");
-      let later  := transcribe tools work runtime want b (end + 1);
-      cat output status later
-    )
-    | _  -> transcribe tools work runtime want b (line_end b i + 1)
+// How many runs give something else than their files say, from the one at i on.
+let replay_from :=
+  | (tools work runtime sources wants : u32) (b : bytes) (i failed : u32) : u32 ->
+    match get (b, i) with
+      | 0 -> failed
+      | _ -> (
+        let end   := line_end b i;
+        let name  := slice wants i end;
+        let wrong := replay_one tools work runtime sources name;
+        replay_from tools work runtime sources wants b (end + 1) (failed + wrong)
+      )
+
+let replay_one :=
+  | (tools work runtime sources name : u32) : u32 -> (
+    let stop  := length name - 4;
+    let large := match 4 < stop with
+      | true  -> is (slice name (stop - 4) stop) ".256"
+      | false -> false;
+    let (end, memory) := match large with
+      | true  -> (stop - 4, "\x1c")
+      | false -> (stop, "\x18");
+    let leaf := append (slice name 0 end) (literal ".lyr");
+    let _    := match names_line sources leaf with
+      | true  -> 0
+      | false -> (
+        let _ := log name;
+        fail " has no program.\n"
+      );
+    let path   := built tools work runtime (file (program_path leaf)) memory;
+    let code   := capture_in path 0 0;
+    let output := append (shown (stream 1)) (stream 2);
+    let actual := append output (cat (literal "[") (digits code) (literal "]\n"));
+    match same actual (file (program_path name)) with
+      | true  -> 0
+      | false -> (
+        let _ := log (cat (literal "Not what ") name (literal " says:\n"));
+        let _ := log actual;
+        1
+      )
+  )
 
 // The native program of a source.
 let built :=
@@ -185,9 +243,7 @@ let shown :=
     | true  -> output
     | false -> append (digits (length output)) (literal " bytes\n")
 
-// The programs that a transcript names from its position i on.
-let count_programs :=
+let count_lines :=
   | (b : bytes) (i n : u32) : u32 -> match get (b, i) with
-    | 0  -> n
-    | 36 -> count_programs b (line_end b i + 1) (n + 1)
-    | _  -> count_programs b (line_end b i + 1) n
+    | 0 -> n
+    | _ -> count_lines b (line_end b i + 1) (n + 1)

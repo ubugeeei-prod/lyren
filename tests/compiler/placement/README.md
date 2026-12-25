@@ -242,24 +242,23 @@ gap passes as one of these rejections.
 
 ## Value programs
 
-Each line of [values.txt](values.txt), [floats.txt](floats.txt),
-[vectors.txt](vectors.txt), [stored.txt](stored.txt), [applied.txt](applied.txt),
-[polymorphic.txt](polymorphic.txt), [names.txt](names.txt), [runs.txt](runs.txt),
-[tables.txt](tables.txt), [pointers.txt](pointers.txt), [owned.txt](owned.txt),
-[loans.txt](loans.txt), [labels.txt](labels.txt), [guards.txt](guards.txt),
-[wide.txt](wide.txt) and
-[turns.txt](turns.txt) starts with the name of a whole unit
-in [values](values/), whose `main` takes unit as the checker's and the
-reference evaluator's programs do. The rest of the line is the outcome, which
-the replay has to observe again. The replay generates it for request
-`V`, so its program prints main's value after the outcome, and the
-program's output must be its `.out` file exactly. A line `2048 * heap-N` there
-stands for 2,048 lines `heap-N`. A program that the
+Each line of a file in [lists](lists/) starts with the name of a whole unit in
+[values](values/), whose `main` takes unit as the checker's and the reference
+evaluator's programs do. The rest of the line is the outcome, which the replay has to
+observe again. The replay generates it for request `V`, so its program prints main's
+value after the outcome, and the program's output must be its `.out` file exactly. A
+line `2048 * heap-N` there stands for 2,048 lines `heap-N`. A program that the
 generator refuses is listed with its verdict, as a case is. [values.md](values.md)
-lists what each program shows, and what the checker and the reference evaluator
-say of the same unit. A `library_` program imports a module of
+lists what each program shows, and what the checker and the reference evaluator say
+of the same unit. A `library_` program imports a module of
 [lyren/std/next](../../../lyren/std/next/README.md), whose file
-[programs.lyr](programs.lyr) joins before it.
+[programs.lyr](programs.lyr) joins before it. The list of a program is that of the
+first word of its name, and the names in a list rise. [lists.lyr](lists.lyr) checks
+this, finds each program that no list names and says how many ran.
+
+To add a program, write `values/NAME.lyr` and, unless it is refused, `values/NAME.out`.
+Put its line into `lists/WORD.txt`, where WORD is the name up to the first underscore, at
+its place in the order of the names. A new word gets a new file, which the replay finds.
 
 ## Depth of a drop
 
