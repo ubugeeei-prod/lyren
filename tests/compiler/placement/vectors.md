@@ -31,6 +31,10 @@ say of them. The expected events and values come from the rules of
 | vector_field | A record with a vector, which goes with it. | `value 1` |
 | vector_fields | Pushes and pops of `h.xs` of a `mut` input and of `p.inner.xs` of a local, where nothing writes a place. | `heap-6` for the box of the pop, at the end `r-[1] heap-5 r-[2]`, then `value (1, 2, some 7)` |
 | vector_steps | Functions as elements. The buffer moves two of them, a refused push gives one back and a pop another. | `r![4]`, then `value (42, ok 20, 35, 1)` |
+| vector_parts | `xs[i].b := e;` drops the old box once the new one stands there, `f xs[0].b` lends the box alone, and two elements are lent to one call, which swaps their boxes. | `heap+7`, `heap-4`, `heap+9`, `heap-2`, `value (4, 7, 9)` |
+| vector_parts_failing | A callee writes the box of the element that it got and fails after that. The element has the new box, which goes with the vector. | `heap+9`, `heap-2`, `heap-9`, `fail bounds` |
+| vector_part_late | A failure of `e` in `xs[0].b := e;` leaves the old box. | `log e runs` twice, `heap-2`, `fail bounds` |
+| vector_part_past | The index of `xs[i].n := e;` is past the end, so `e` never runs. | `heap-2`, `fail bounds`, no log |
 | box_wide | Boxes of a `u64`, a bool, a `u8` and an `option u32`, which a slot holds in its two words. Each event shows the first one. | `r+2`, `r+1`, `r+7`, `r+2`, `r-2`, `r-7`, `r-1`, `r-2` |
 
 The checker accepts vector_words, failure, index, picked, loop, cells, given and

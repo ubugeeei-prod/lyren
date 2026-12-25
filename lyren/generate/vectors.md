@@ -57,11 +57,14 @@ value (2, 2, 7, 11)
 - **Taking.** `vector.pop xs`, in [pops.lyr](pops.lyr), gives the last element as an
   option. The vector forgets it first, and its slot serves the next push.
 - **Writing.** `xs[i] := e;` checks i before it runs e, so a failure of either leaves
-  the old element. It is dropped once the new one stands in its place.
+  the old element. It is dropped once the new one stands in its place. `xs[i].y := e;`
+  does the same with the words of one field and keeps the others.
 - **Lending.** `f xs[i]` for a `mut` input checks i, then takes the words of the element
   out of the buffer and puts them back after the call, also after one that fails, as for
-  an [array](arrays.md). The checker keeps the buffer and the length as they are until
-  then. [lent_elements.lyr](lent_elements.lyr) does it.
+  an [array](arrays.md). So does `f xs[i].y`. An element with owners has a block of its
+  own, and the words come from there and return there, so the owners stay with the
+  element. The checker keeps the buffer and the length as they are until then.
+  [lent_elements.lyr](lent_elements.lyr) does it.
 - **Exchanges.** `mem.swap v[i] v[j]` and `mem.replace v[i] e` check each index against
   the length and then read and write the words in the buffer, as for an array. An element
   that owns something is unsupported here and in the checker.
