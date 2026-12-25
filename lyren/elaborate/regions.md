@@ -45,7 +45,7 @@ serves the box, or at the pattern that takes it out of a value:
 - `cell.set` or `cell.replace` moves the box into a cell bound before the arena or behind an
   input's loan, also from a clause value that captured the box. The box may
   come from one arm of a match, or from a pattern that takes it out of a
-  record or a sum. So do `vector.push` and `xs[i] := e;` with an older vector.
+  record or a sum. `mem.replace` into such a place is unsupported. So do `vector.push` and `xs[i] := e;` with an older vector.
 - `fail` raises a box of an arena made after its `attempt` began, or of one
   made in this function if no `attempt` in it handles the failure.
 - The box comes from a function that owns the arena or was given it, as `f`

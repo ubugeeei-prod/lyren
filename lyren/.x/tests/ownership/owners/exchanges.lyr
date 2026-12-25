@@ -1,0 +1,260 @@
+// MEM.OWN - 21, Places, bits and raw memory: mem.replace gives the old owner and leaves a
+// valid replacement, and mem.swap lets two places without overlap change what they hold.
+
+// The new value may come from the old one, which is still there while it is computed.
+let old_given := (
+  id := "MEM.OWN.127",
+  source := raw """
+    let main :=
+      | () -> (
+        let x : u32 := mut 1;
+        let old := mem.replace x (x + 5);
+        old * 10 + x
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "16",
+    native := pass,
+  ),
+)
+
+// Two fields are two places.
+let fields_swapped := (
+  id := "MEM.OWN.128",
+  source := raw """
+    let point := (a : u32, b : u32)
+
+    let main :=
+      | () -> (
+        let p : point := mut (a := 1, b := 2);
+        mem.swap p.a p.b;
+        p.a * 10 + p.b
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "21",
+    native := pass,
+  ),
+)
+
+// So are two elements.
+let elements_swapped := (
+  id := "MEM.OWN.129",
+  source := raw """
+    let main :=
+      | () -> (
+        let xs : array u32 3 := mut [1, 2, 3];
+        mem.swap xs[0] xs[2];
+        let old := mem.replace xs[1] 7;
+        xs[0] * 1000 + xs[1] * 100 + xs[2] * 10 + old
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "3712",
+    native := pass,
+  ),
+)
+
+// What an exclusive loan lends is a place too.
+let inputs_swapped := (
+  id := "MEM.OWN.130",
+  source := raw """
+    let turn : mut u32 -> mut u32 -> u32 / state :=
+      | p q -> (
+        mem.swap p q;
+        mem.replace p 7
+      )
+
+    let main :=
+      | () -> (
+        let x : u32 := mut 1;
+        let y : u32 := mut 2;
+        let old := turn x y;
+        x * 100 + y * 10 + old
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "712",
+    native := pass,
+  ),
+)
+
+// An owner leaves the place for the caller, who drops it once. The place holds none
+// afterwards.
+let slot_taken := (
+  id := "MEM.OWN.131",
+  source := raw """
+    let take : mut (option (box u32)) -> option (box u32) / state :=
+      | slot -> mem.replace slot none
+
+    let main :=
+      | () -> (
+        let slot : option (box u32) := mut (some (box 1));
+        let first  := take slot;
+        let second := take slot;
+        let one : u32 := match first with
+          | none   -> 0
+          | some b -> 7;
+        let two : u32 := match second with
+          | none   -> 0
+          | some b -> 7;
+        one * 10 + two
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "70",
+    drops := ("main",),
+  ),
+)
+
+// Nothing drops where two owners change places.
+let owners_swapped := (
+  id := "MEM.OWN.132",
+  source := raw """
+    let handle := new u32
+
+    let main :=
+      | () -> (
+        let x : handle := mut (handle 1);
+        let y : handle := mut (handle 2);
+        mem.swap x y;
+        let handle a := x;
+        let handle b := y;
+        a * 10 + b
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "21",
+    drops := ("main", "main",),
+    native := pass,
+  ),
+)
+
+// A failure of the new value leaves the place as it was.
+let nothing_replaced := (
+  id := "MEM.OWN.133",
+  source := raw """
+    let risky : u32 -> u32 / fail bool :=
+      | 0 -> fail true
+      | n -> n
+
+    let main :=
+      | () -> (
+        let x : u32 := mut 1;
+        let tried := with attempt (mem.replace x (risky 0));
+        x
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "1",
+    native := pass,
+  ),
+)
+
+// One place is not two.
+let swapped_with_itself := (
+  id := "MEM.OWN.134",
+  source := raw """
+    let main :=
+      | () -> (
+        let x : u32 := mut 1;
+        mem.swap x x;
+        x
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 4, text := "x;"),
+    message := "The call has x twice.",
+  ),
+)
+
+// The old owner is one value.
+let old_dropped_twice := (
+  id := "MEM.OWN.135",
+  source := raw """
+    let handle := new u32
+
+    let main :=
+      | () -> (
+        let x : handle := mut (handle 1);
+        let old := mem.replace x (handle 2);
+        drop old;
+        drop old;
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 8, text := "old;"),
+    message := "old moved into the first drop.",
+  ),
+)
+
+// A place that mut did not make keeps what it holds.
+let fixed_replaced := (
+  id := "MEM.OWN.136",
+  source := raw """
+    let main :=
+      | () -> (
+        let x : u32 := 1;
+        mem.replace x 2
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := immutable_place,
+    at := (line := 4, text := "x 2"),
+    message := "x has no mut.",
+  ),
+)

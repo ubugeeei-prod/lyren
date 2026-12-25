@@ -1,0 +1,130 @@
+// Replacing what a place holds without leaving it empty, chapter 21:
+//
+//   replace : mut {r} a -> a -> a / state r
+//   swap    : mut {r} a -> mut {s} a -> () / state (r, s)
+//
+// The old contents go to who called mem.replace. Both take their places as any call
+// takes a loan, so the loans of a field or an element, and two places that may be one,
+// have the rules of a call.
+
+// Whether the head of a call is one of the two. A local or a declaration takes the
+// name mem.
+let exchanges :=
+  | (b e : bytes) (head : u32) : bool -> match node_kind b head = tree_select with
+    | false -> false
+    | true  -> match names_exchange b (first_child b head) with
+      | false -> false
+      | true  -> prelude_head b e (first_child b head) word_mem
+
+// The operations that give what a cell or another place holds.
+let takes_contents :=
+  | (b e : bytes) (head : u32) : bool -> match reads_cell b e head with
+    | true  -> true
+    | false -> exchanges b e head
+
+let contents_call :=
+  | (b e : bytes) (node argument expected : u32) : u32 ->
+    match exchanges b e (first_child b node) with
+      | true  -> exchange_call b e node argument expected
+      | false -> cell_call b e node argument expected
+
+let replaces :=
+  | (b : bytes) (head : u32) : bool ->
+    match exchange_member_of b (first_child b head) with
+    | replaces_contents  -> true
+    | exchanges_contents -> false
+    | no_exchange        -> false
+
+let exchange_call :=
+  | (b e : bytes) (node argument expected : u32) : u32 -> (
+    let head     := first_child b node;
+    let at       := node_start b head;
+    let contents := fresh_meta e at;
+    let callee   := exchange_type e contents (replaces b head) at;
+    let _        := match true with
+      | _ when opposite (count_arguments b argument 0 = 2) ->
+        unsupported e missing_expression at
+      | _ when replaces b head -> 0
+      | _ when perhaps_one b e argument (next_sibling b argument) ->
+        unsupported e missing_expression (node_start b argument)
+      | _                                                         -> 0;
+    let _ := match expected with
+      | 0 -> false
+      | _ -> meet_result b e callee argument expected 64;
+    let result := match elaborate_failed e with
+      | true  -> 0
+      | false -> apply_call b e head callee argument (earlier_input b e node);
+    let _ := check_exchanged e contents at;
+    result
+  )
+
+// Whether two elements of one local are perhaps the same. A proof that the indices
+// differ is not read yet, and numerals tell by themselves.
+let perhaps_one :=
+  | (b e : bytes) (left right : u32) : bool -> (
+    let one   := unwrapped b left;
+    let other := unwrapped b right;
+    let owner := place_owner b e (first_child b one);
+    match true with
+      | _ when opposite (node_kind b one = tree_index)   -> false
+      | _ when opposite (node_kind b other = tree_index) -> false
+      | _ when owner = 0 -> false
+      | _ when opposite (owner = place_owner b e (first_child b other)) -> false
+      | _ when opposite (plain_bound b (chosen_index b one))            -> true
+      | _ -> opposite (plain_bound b (chosen_index b other))
+  )
+
+let chosen_index :=
+  | (b : bytes) (node : u32) : u32 ->
+    first_child b (next_sibling b (first_child b node))
+
+let exchange_type :=
+  | (e : bytes) (contents : u32) (gives_old : bool) (at : u32) : u32 -> (
+    let region := fresh_region e;
+    let place  := new_type e type_mut contents region 0 at;
+    match gives_old with
+      | true  -> (
+        let gives := new_type e type_arrow contents contents (state_of region) at;
+        new_type e type_arrow place gives 0 at
+      )
+      | false -> (
+        let other  := fresh_region e;
+        let second := new_type e type_mut contents other 0 at;
+        let gives  :=
+          new_type e type_arrow second (prim type_unit) (state_of other) at;
+        new_type e type_arrow place gives (state_of region) at
+      )
+  )
+
+// No name takes on the loan of a value that went into the place after the name was
+// bound, so contents that may hold a loan are unsupported. So are those that a
+// duty or an address binds to where they are: a linear value, a future, a provider
+// and an atomic.
+let check_exchanged :=
+  | (e : bytes) (contents at : u32) : u32 -> match true with
+    | _ when elaborate_failed e                -> 0
+    | _ when opposite (loan_free e contents)   -> unsupported e missing_region     at
+    | _ when holds_kind e contents type_linear -> unsupported e missing_expression at
+    | _ when holds_kind e contents type_future -> unsupported e missing_expression at
+    | _ when holds_kind e contents type_provider -> unsupported e missing_expression at
+    | _ when holds_kind e contents type_atomic   -> unsupported e missing_expression at
+    | _                                          -> 0
+
+// The new contents move into the place, as those of cell.set do, see writes.lyr, and
+// the old ones may lie in any arena that serves it. For two places nothing tells yet
+// which of them outlasts the arena of the other.
+let place_exchanged :=
+  | (b e : bytes) (head ty at : u32) : u32 -> (
+    let given := load_word e region_given;
+    match replaces b head with
+      | true  -> (
+        let _ := check_move b e (next_sibling b head);
+        marked b e ty (loosened given) at
+      )
+      | false -> match given with
+        | 0 -> ty
+        | _ -> (
+          let _ := unsupported e missing_region at;
+          ty
+        )
+  )
