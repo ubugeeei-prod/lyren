@@ -42,6 +42,7 @@ start. What it answers with is a new text or an index, never a view.
 | [text.characters](characters.lyr) | Sets of characters: `any`, `only`, `among` and `except` some ranges, `has`. `class_at` reads the name of a class, such as `[:digit:]`. |
 | [text.pattern](pattern.lyr) | [Patterns](#patterns) for names, as `*.lyr` and `src/**`: `for_text`, `for_path`, `matches`, `chosen`, `escape` |
 | [text.table](table.lyr) | [Tables](#tables) for a terminal or for Markdown: `aligned`, `markdown` |
+| [text.diff](diff.lyr) | [What changes](#differences) from one text to another by lines: `changes`, `unified` |
 | [text.unicode](unicode/README.md) | What Unicode 17.0.0 says about text: the category and the classes of a code point, clusters, columns in a terminal, upper and lower case, and the normal forms NFC and NFD. This is the nested package `//std/text/unicode`. |
 
 `find.is_at "let " text at` tells whether a part stands at an index, and
@@ -210,3 +211,63 @@ A cell is as wide as [text.unicode.cluster](unicode/README.md#columns) says, and
 tab has no width there. A table with other characters than printable ASCII
 unpacks 45 KB of tables for this. A program that lays out more than a few of them
 needs a larger `env.memory`.
+
+## Differences
+
+[diff.lyr](diff.lyr) finds out which lines go away and which ones come between two
+texts, and never more of them than necessary:
+
+```lyren
+let env.std.io.print
+let env.std.num.digits
+let env.std.text.diff
+
+let before := "name = demo\nport = 80\nlog = no\n"
+
+let after  := "name = demo\nport = 8080\nlog = no\nuser = web\n"
+
+// One short line for each change.
+let summary :=
+  | (changes : [diff.change]) : u32 -> match changes with
+    | [] -> 0
+    | [next, ..rest] ->
+      let diff.change (before := old, after := new_one) := next
+      let diff.span (line := line, ..)                  := old
+      let diff.span (count := come, ..)                 := new_one
+      let _ := print.text "behind line "
+      let _ := digits.decimal line |> print.text
+      let _ := print.text " come "
+      let _ := digits.decimal come |> print.line
+      summary rest
+
+let main :=
+  | (_ : u32) ->
+    let _ := diff.changes before after |> summary
+    diff.unified 1 ("old.conf", before) ("new.conf", after) |> print.text
+```
+
+```text
+behind line 1 come 1
+behind line 3 come 1
+--- old.conf
++++ new.conf
+@@ -1,3 +1,4 @@
+ name = demo
+-port = 80
++port = 8080
+ log = no
++user = web
+```
+
+| Function | Answer |
+| --- | --- |
+| `changes before after` | The changes in their order. Each has a span of lines `before` that go and a span `after` that come, both from line 0 on. Equal texts have none. |
+| `unified context before after` | The same as text for `patch` and `git apply`, with `context` lines around each change. Each text comes with its name. Equal texts give an empty one. |
+
+A line holds its break, so `"b"` at the end of a text and `"b\n"` are different
+lines. Two texts can have several shortest ways from one to the other. This is one of
+them, not always the one that `diff` takes.
+
+Lines that only one of the texts has cost next to nothing. The time for the others
+grows with their number times the changes among them. In 1 MiB of `env.memory` a
+program has fuel for about 1,200 such changes, and in 15 MiB for about 4,500.

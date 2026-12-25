@@ -1,0 +1,242 @@
+// The unified texts are those of diff -U on the same files. The number of changed
+// lines comes from the table of longest common subsequences, which this file fills
+// without the module, for all pairs of short texts. These pairs need the room.
+let env.memory := 15
+
+let env.package.cmp.(larger, same)
+
+let env.package.encoding.little
+
+let env.package.num.digits
+
+let env.package.text.copy
+let env.package.text.diff
+
+let one_to_ten := "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n"
+
+let to_eleven  := "one\n2\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\neleven\n"
+
+let head       := "--- a.txt\n+++ b.txt\n"
+
+let shown :=
+  | (context : u32) (before after : bytes) : bytes ->
+    diff.unified context ("a.txt", before) ("b.txt", after)
+
+// Changes as a text, each one as the first line and the count of both spans.
+let listed :=
+  | (before after : bytes) : bytes -> rows_of (diff.changes before after) ""
+
+let rows_of :=
+  | (list : [diff.change]) (done : bytes) : bytes -> match list with
+    | [] -> done
+    | [next, ..rest] ->
+      let diff.change (before := old, after := now) := next
+      copy.concat [done, words_of old, " -> ", words_of now, "; "] |> rows_of rest
+
+let words_of :=
+  | (diff.span (line := line, count := count) : diff.span) : bytes ->
+    copy.concat [digits.decimal line, "+", digits.decimal count]
+
+let is :=
+  | (wanted seen : bytes) : u32 -> match same wanted seen with
+    | true  -> 1
+    | false -> 0
+
+// The first pair of texts below a number for which this does not hold, or the number
+// if there is none.
+let first_wrong :=
+  | (letters stop pair : u32) : u32 -> match pair with
+    | _ when pair = stop * stop -> pair
+    | _ ->
+      let before := text_number letters (pair / stop) ""
+      let after  := text_number letters (pair % stop) ""
+      match holds before after with
+        | false -> pair
+        | true  -> first_wrong letters stop (pair + 1)
+
+// Whether the changes lead to the second text and are as few as possible.
+let holds :=
+  | (before after : bytes) : bool ->
+    let list := diff.changes before after
+    match same after (applied list before after 0 "") with
+      | false -> false
+      | true  -> changed_lines list 0 = fewest before after
+
+let changed_lines :=
+  | (list : [diff.change]) (sum : u32) : u32 -> match list with
+    | [] -> sum
+    | [next, ..rest] ->
+      let diff.change (before := old, after := now) := next
+      let diff.span (count := gone, ..)             := old
+      let diff.span (count := come, ..)             := now
+      changed_lines rest (sum + gone + come)
+
+// The second text again: lines of the first one that stay and lines that come. All
+// lines here have one letter and a break.
+let applied :=
+  | (list : [diff.change]) (before after : bytes) (at : u32) (done : bytes) : bytes ->
+    match list with
+      | [] -> copy.append done (copy.slice at (size before) before)
+      | [next, ..rest] ->
+        let diff.change (before := old, after := now) := next
+        let diff.span (line := top,  count := gone) := old
+        let diff.span (line := left, count := come) := now
+        let kept := copy.slice at (2 * top) before
+        let more := copy.slice (2 * left) (2 * (left + come)) after
+        copy.concat [done, kept, more] |> applied rest before after (2 * (top + gone))
+
+// The least number of changed lines from one of these texts to another. row has the
+// longest common subsequence of the lines so far with each start of the second text.
+let fewest :=
+  | (before after : bytes) : u32 ->
+    let row := alloc (4 * (size after / 2 + 1))
+    let _   := fill_rows before after row 0
+    size before / 2 + size after / 2 - 2 * little.load row (2 * size after)
+
+let fill_rows :=
+  | (before after row : bytes) (at : u32) : u32 -> match at with
+    | _ when at = size before -> at
+    | _ ->
+      let _ := fill_row (get (before, at)) after row 0 0
+      fill_rows before after row (at + 2)
+
+let fill_row :=
+  | (letter : u32) (after row : bytes) (at corner : u32) : u32 -> match at with
+    | _ when at = size after -> at
+    | _ ->
+      let above := little.load row (2 * at + 4)
+      let best  := match get (after, at) with
+        | _ when get (after, at) = letter -> corner + 1
+        | _                               -> larger above (little.load row (2 * at))
+      let _ := little.store row best (2 * at + 4)
+      fill_row letter after row (at + 2) above
+
+// The text number n of all texts over some letters, the shortest ones first.
+let text_number :=
+  | (letters n : u32) (after : bytes) : bytes -> match n with
+    | 0 -> after
+    | _ ->
+      let line := alloc 2
+      let _    := put (line, 0, 97 + (n - 1) % letters)
+      let _    := put (line, 1, 10)
+      text_number letters ((n - 1) / letters) (copy.append line after)
+
+// The same for pairs of longer texts, whose numbers come from a mixer.
+let first_wrong_drawn :=
+  | (letters stop pair : u32) : u32 -> match pair with
+    | _ when pair = stop -> pair
+    | _ ->
+      let one    := mixed (2 * pair)
+      let two    := mixed (2 * pair + 1)
+      let before := text_number letters one "" |> text_number letters (two / 65536)
+      let after  := text_number letters two "" |> text_number letters (one / 65536)
+      match holds before after with
+        | false -> pair
+        | true  -> first_wrong_drawn letters stop (pair + 1)
+
+let mixed :=
+  | (n : u32) : u32 ->
+    let once := (n + 1) * 2654435769
+    (once / 32768 + once) * 2246822519
+
+// Lines with numbers from 10000 on, taken with a step. A step that has no divisor in
+// common with the count mixes them.
+let numbered :=
+  | (sign count step : u32) : bytes ->
+    let text := alloc (7 * count)
+    let _    := put_numbered text sign count step 0 0
+    text
+
+let put_numbered :=
+  | (text : bytes) (sign count step line at : u32) : u32 -> match line with
+    | _ when line = count -> at
+    | _ ->
+      let _    := put (text, at, sign)
+      let next := digits.put_decimal text (10000 + line * step % count) (at + 1)
+      let _    := put (text, next, 10)
+      put_numbered text sign count step (line + 1) (next + 1)
+
+let two_hunks    := "@@ -1,5 +1,5 @@\n one\n-two\n+2\n three\n four\n five\n"
+
+let last_hunk    := "@@ -8,3 +8,4 @@\n eight\n nine\n ten\n+eleven\n"
+
+let one_hunk     := "@@ -1,10 +1,11 @@\n one\n-two\n+2\n three\n four\n five\n six\n"
+
+let rest_of_it   := " seven\n eight\n nine\n ten\n+eleven\n"
+
+let bare         := "@@ -2 +2 @@\n-two\n+2\n@@ -10,0 +11 @@\n+eleven\n"
+
+let no_break     := "\\ No newline at end of file\n"
+
+let apart        := copy.concat [head, two_hunks, odd_gap]
+
+let near         := copy.concat [head, one_hunk,  rest_of_it]
+
+let far          := copy.concat [head, two_hunks, last_hunk]
+
+let break_comes  := copy.concat [head, "@@ -1,2 +1,2 @@\n x\n-y\n", no_break, "+y\n"]
+
+let from_nothing := copy.concat [head, "@@ -0,0 +1,2 @@\n+x\n+y\n", no_break]
+
+let count_changed :=
+  | (before after : bytes) : u32 -> changed_lines (diff.changes before after) 0
+
+let abcabba := "a\nb\nc\na\nb\nb\na\n"
+
+let cbabac  := "c\nb\na\nb\na\nc\n"
+
+let odd_gap : bytes := "@@ -7,4 +7,4 @@\n seven\n eight\n nine\n-ten\n+10\n"
+
+let two_changed : bytes := "one\n2\nthree\nfour\nfive\nsix\nseven\neight\nnine\n10\n"
+
+let many : bytes := copy.repeat 9 "a\nb\n"
+
+env.test (
+  let env.test.(expect, to_be);
+
+  | it "has no changes between equal texts"
+    | expect (listed "" "" |> is "") to_be 1
+    | expect (listed one_to_ten one_to_ten |> is "") to_be 1
+    | expect (shown 3 one_to_ten one_to_ten |> is "") to_be 1
+
+  | it "names the lines that go and those that come"
+    | expect (listed one_to_ten to_eleven |> is "1+1 -> 1+1; 10+0 -> 10+1; ") to_be 1
+    | expect (listed ""       "a\nb\n" |> is "0+0 -> 0+2; ") to_be 1
+    | expect (listed "a\nb\n" ""       |> is "0+2 -> 0+0; ") to_be 1
+    | expect (listed "b\n"    "a\nb\n" |> is "0+0 -> 0+1; ") to_be 1
+    | expect (listed "a\nb\nc\n" "a\n" |> is "1+2 -> 1+0; ") to_be 1
+
+  | it "takes a last line without a break for another line"
+    | expect (listed "x\ny" "x\ny\n" |> is "1+1 -> 1+1; ") to_be 1
+    | expect (listed "x\n"  "x\n\n"  |> is "1+0 -> 1+1; ") to_be 1
+
+  | it "finds the five changed lines of the example by Myers"
+    | expect (count_changed abcabba cbabac) to_be 5
+
+  | it "leads from each short text to each other one with the fewest lines"
+    | expect (first_wrong 2 31 0) to_be 961
+    | expect (first_wrong 3 40 0) to_be 1600
+
+  | it "does so for long texts and for a long one with a short one"
+    | expect (first_wrong_drawn 3 1000 0) to_be 1000
+    | expect (first_wrong_drawn 2 500  0) to_be 500
+    | expect (count_changed many     "b\na\n") to_be 16
+    | expect (count_changed "b\na\n" many)     to_be 16
+
+  | it "writes what diff -U writes"
+    | expect (shown 3 one_to_ten to_eleven   |> is far)   to_be 1
+    | expect (shown 4 one_to_ten to_eleven   |> is near)  to_be 1
+    | expect (shown 3 one_to_ten two_changed |> is apart) to_be 1
+    | expect (shown 0 one_to_ten to_eleven |> is (copy.append head bare)) to_be 1
+
+  | it "says where the last line has no break"
+    | expect (shown 3 "x\ny" "x\ny\n" |> is break_comes)  to_be 1
+    | expect (shown 3 ""     "x\ny"   |> is from_nothing) to_be 1
+
+  | it "goes through long texts"
+    | expect (count_changed (numbered 97 4000 1) (numbered 98 4000 1)) to_be 8000
+    | expect (count_changed (numbered 97 4000 1) (numbered 97 4000 1)) to_be 0
+
+  | it "finds the fewest lines in five hundred that are mixed"
+    | expect (count_changed (numbered 97 500 1) (numbered 97 500 201)) to_be 800
+)
