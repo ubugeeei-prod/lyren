@@ -305,7 +305,8 @@ Such a run trusts the checker that no loan conflicts. A unit that names pointers
 each access instead, and there only a number or a truth value is written.
 
 A whole array keeps its record and its rows, as slices share them. `a := e;`,
-`mem.replace` and `mem.swap` copy the new elements into the rows, see `fill_array`.
+`mem.replace` and `mem.swap` copy the new elements into the rows, see `fill_array`. An
+array in a field has no name of its own, so `p.xs := e;` gives the field a copy of `e`.
 
 Of any other place `mem.replace` and `mem.swap` copy the record of the old contents and
 then write as above, also where an input lends an element or a field. They may move an owner. The copy
