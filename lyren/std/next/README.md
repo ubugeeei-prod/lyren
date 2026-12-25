@@ -10,6 +10,7 @@ header of its module, and a program imports it by that path.
 | [function.lyr](function.lyr) | `env.std.function` |
 | [option.lyr](option.lyr) | `env.std.option` |
 | [result.lyr](result.lyr) | `env.std.result` |
+| [container.lyr](container.lyr) | `env.std.container` |
 | [num/bits.lyr](num/bits.lyr) | `env.std.num.bits` |
 
 Name the file of a module before the program that uses it, and before a module
@@ -238,6 +239,74 @@ says has no name either:
   without one, what `make ()` gives. Only then does `make` run.
 - `fold (option.map ok) (compose some err)` is the way back from `transpose`.
 
+## Containers
+
+An option, a result with one cause and a list can change what they hold, and
+some functions need no more than that. Such a function works for any type `f`
+that takes a type, and the caller gives it the `map` of that `f`. Inside, one
+call uses the `map` from `a` to `b` and the next one from `b` to `a`, so its
+type has parameters of its own:
+
+```lyren
+let via :
+  {f : type -> type} -> ({a b : type} -> (a -> b) -> f a -> f b / e) -> (a -> b) ->
+    (b -> a) -> (f b -> f b / e) -> f a -> f a / e
+```
+
+| Function | Answer |
+| --- | --- |
+| `both move` | The pair with `move` applied to each part, which may hold different types |
+| `via map there back work` | What `work` makes of the items as another type, in their own type again |
+| `keeps map make` | Both sides of `map same = same` |
+| `fuses map g h make` | Both sides of `compose (map g) (map h) = map (compose g h)` |
+| `moves map_from map_to move h make` | Both sides of `compose move (map_from h) = compose (map_to h) move` |
+
+```text
+$ cat admit.lyr
+let env.std.container
+let env.std.option
+let env.std.result
+
+let user := (
+  name : string,
+  age  : u32,
+)
+
+let named : (string, u32) -> user :=
+  | (name, age) -> user (name := name, age := age)
+
+let plain : user -> (string, u32) :=
+  | u -> (u.name, u.age)
+
+let grown : ref user -> bool :=
+  | u -> 17 < u.age
+
+let admitted : (string, u32) -> option (string, u32) :=
+  | entry -> some entry |> container.via option.map named plain (option.filter grown)
+
+let main :=
+  | () ->
+    (
+      admitted ("Ada", 30),
+      admitted ("Bob", 9)
+    ) |> container.both (result.from_option "too young")
+$ lyren exec --next lyren/std/next/{function,option,result,container}.lyr admit.lyr
+value (ok ("Ada", 30), err "too young")
+```
+
+- Nobody names the `f`. The type of the data tells it, or the function that is
+  passed: `result.map` tells that `f a` is `result a string`, although `a` is
+  not the last argument there.
+- A clause value may be the function too, as `both (| x -> (x, 1))`.
+- A `map` that allocates fits as well. Its effects `e` are those of the call.
+- The last three are laws. `make` gives the value that both sides start from,
+  so an owner is made twice and never copied. A program compares the sides, as
+  [container_laws.lyr](../../../tests/next/container_laws.lyr) does for an
+  option, a result, an option in an option and a list. That finds a broken law
+  and proves none.
+- A function that keeps the type of its item is no `map`. The
+  [transcript](../../../tests/next/transcript.txt) shows the error.
+
 ## Bits of a word
 
 The functions take a `u32`, answer for every word and request no effect.
@@ -299,6 +368,13 @@ evaluator.
   loan. No operator and no text hole reads a number or a text through one yet,
   so a test of a `ref u32` cannot say `n < 10`. A field of a record reads as
   usual, as in `grown` above.
+- **A container as a value.** The [design](../functional_focus.md) puts `map` and
+  the proofs of its laws into one record over `f`. The checker reads no record
+  with a parameter of the kind `type -> type`, and no field whose type has
+  parameters of its own. So each call names its `map`.
+- **The `map` with effects.** The parameters of an input are types, so an input
+  cannot say that it holds for every effect. A `map` that is passed gets pure
+  functions, as in `via`. A caller that wants effects uses `option.map` itself.
 - **All causes.** `and_then` stops at the first failure. A function that joins
   the causes of two steps needs a
   [semigroup](../functional.md#structures) of them, and the checker does not
@@ -306,5 +382,6 @@ evaluator.
 - **Native code.** `lyren build --next` runs `env.std.function`, all but `curry`,
   `uncurry` and `tap`, and `env.std.option`, all but `filter` and `flatten`. An
   option holds a `u32` alone there, a loan is one of a cell, and a function
-  takes no pair and no result. A call of any other function is unsupported. The
-  reference evaluator runs every module.
+  takes no pair and no result. A call of any other function is unsupported, and
+  so is all of `env.std.container`, since the generator makes no instance for a
+  parameter that takes a type. The reference evaluator runs every module.
