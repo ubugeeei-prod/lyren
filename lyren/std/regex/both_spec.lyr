@@ -1,0 +1,156 @@
+// Expressions that are made of others. What a row wants comes from the sets themselves:
+// a program went over all pieces of the text and asked for each piece whether an
+// expression matches it, and took the first ones and of these the longest.
+let env.memory := 15
+
+let env.package.cmp.(same)
+
+let env.package.num.digits
+
+let env.package.regex
+
+let env.package.regex.drawn
+
+let env.package.text.copy
+
+let wish := (
+  | pair    (bytes, bytes)
+  | none_of bytes
+  | without (bytes, bytes)
+)
+
+// What is wanted, a text and the places of all matches.
+let row := new (wish, bytes, bytes)
+
+// The number of the first row that goes otherwise, or 0.
+let surprise :=
+  | (rows : [row]) (at : u32) : u32 -> match rows with
+    | [] -> 0
+    | [row (wanted, text, places), ..rest] ->
+      match made_of wanted |> all_in text |> same places with
+        | true  -> surprise rest (at + 1)
+        | false -> at
+
+let made_of :=
+  | (wanted : wish) : regex.reading -> match wanted with
+    | none_of words        -> none_of_these words
+    | pair (one, other)    -> regex.parse other |> with_both one
+    | without (one, other) -> none_of_these other |> with_both one
+
+let none_of_these :=
+  | (words : bytes) : regex.reading -> match regex.parse words with
+    | regex.wrong  problem -> regex.wrong problem
+    | regex.parsed this    -> regex.other_than this
+
+let with_both :=
+  | (words : bytes) (other : regex.reading) : regex.reading -> match other with
+    | regex.wrong  problem -> regex.wrong problem
+    | regex.parsed second  -> match regex.parse words with
+      | regex.wrong  problem -> regex.wrong problem
+      | regex.parsed first   -> regex.both first second
+
+let all_in :=
+  | (text : bytes) (made : regex.reading) : bytes -> match made with
+    | regex.wrong (flaw := what, ..) -> regex.explain what
+    | regex.parsed this              -> regex.all this text |> show_hits ""
+
+let show_hits :=
+  | (done : bytes) (hits : [regex.hit]) : bytes -> match hits with
+    | [] -> done
+    | [regex.hit (start := start, stop := stop, ..), ..rest] ->
+      let line := [done, digits.decimal start, "-", digits.decimal stop, ";"]
+      show_hits (copy.concat line) rest
+
+let pairs := [
+  row (pair ("\\w+", ".*[0-9].*"), "abc a1b 12 xyz", "4-7;8-10;"),
+  row (pair ("\\b\\w+\\b", ".*[0-9].*"), "abc a1b 12 xyz", "4-7;8-10;"),
+  row (pair ("a+?|b", "[ab]{2}|a"), "aab", "0-2;"),
+  row (pair ("a*", "b*"), "ab", "0-0;1-1;2-2;"),
+  row (pair ("^a|b$", "."), "aab", "0-1;2-3;"),
+  row (pair ("(?m:^)a+", "a{2}|a"), "a\naaa", "0-1;2-4;"),
+  row (pair ("\xc3\xa9.*", ".*b"), "a\xc3\xa9ab", "1-5;"),
+  row (pair ("\\Ba|x", "a\\B|y"), "aaaa xy", "1-2;2-3;"),
+  row (pair ("(?:ab|ba)*", "(?:aba|bab)*"), "abababab", "0-6;7-7;8-8;"),
+  row (pair ("a", "b"), "ab", ""),
+  row (pair ("a+|b", "^a|b$"), "aab", "0-1;2-3;"),
+  row (pair ("a+", "(?m:^)a+"), "a\naa", "0-1;2-4;"),
+  row (pair (".*", "\\b\\w+\\b"), "ab, a", "0-2;4-5;"),
+  row (pair (".", "\\b\\w"), "ab", "0-1;"),
+  row (pair ("\\bab|b", ".*"), "aab", "2-3;"),
+  row (pair ("ab\\B|b", ".*"), "ab", "1-2;"),
+  row (pair ("a{6}b", ".*"), "aaaaaaab", "1-8;"),
+  row (pair ("(?:a|b)*a(?:a|b){12}", "ab?"), "aba", ""),
+]
+
+let others := [
+  row (without ("\\w+", "abc|xyz"), "abc a1b xyz", "0-2;2-3;4-7;8-10;10-11;"),
+  row (none_of "a*", "aab", "0-3;"),
+  row (none_of "", "ab", "0-2;"),
+  row (none_of ".*b.*", "aabaa", "0-2;3-5;"),
+  row (none_of "\\w+", "ab cd", "0-5;"),
+  row (none_of "(?s:.)*", "ab", ""),
+  row (none_of "\\b[ab]+\\b", "ab a", "0-4;"),
+  row (none_of "\xc3\xa9", "\xc3\xa9a", "0-3;"),
+]
+
+// The number of the first drawn case in which an expression of two others, or one that
+// is none of the first, takes a whole text and should not, or the other way round.
+let strange :=
+  | (die : bytes) (cases at : u32) : u32 -> match at with
+    | _ when at = cases -> 0
+    | _ ->
+      let one        := drawn.expression die drawn.ordinary
+      let other      := drawn.expression die drawn.ordinary
+      let text       := drawn.text       die drawn.ordinary
+      let near       := regex.parse one   |> takes text
+      let far        := regex.parse other |> takes text
+      let pair_wrong := pair (one, other) |> made_of |> takes text |> apart (near * far)
+      let other_wrong := none_of one |> made_of |> takes text |> apart (1 - near)
+      match pair_wrong + other_wrong with
+        | 0 -> strange die cases (at + 1)
+        | _ -> at + 1
+
+let takes :=
+  | (text : bytes) (made : regex.reading) : u32 -> match made with
+    | regex.wrong  _    -> 9
+    | regex.parsed this -> match regex.whole this text with
+      | regex.missing -> 0
+      | regex.found _ -> 1
+
+let apart :=
+  | (one other : u32) : u32 -> match one with
+    | _ when one = other -> 0
+    | _                  -> 1
+
+let is :=
+  | (wanted text : bytes) : u32 -> match same wanted text with
+    | true  -> 1
+    | false -> 0
+
+let large := "the pattern needs too much room"
+
+// One of these remembers which of the last twelve characters were an a.
+let too_many     := pair ("(?:a|b)*a(?:a|b){12}", "a.*")
+
+let with_digit   := pair ("\\w+", ".*[0-9].*")
+
+let many_letters := copy.repeat 50000 "a"
+
+env.test (
+  let env.test.(expect, to_be);
+
+  | it "matches what two expressions match"
+    | expect (surprise pairs 1) to_be 0
+
+  | it "matches what an expression does not match"
+    | expect (surprise others 1) to_be 0
+
+  | it "agrees with the expressions that it is made of"
+    | expect (strange (drawn.die_of 8) 60 0) to_be 0
+
+  | it "says when two expressions have too many states together"
+    | expect (made_of too_many |> all_in "" |> is large) to_be 1
+
+  | it "takes no longer for a text without a match"
+    | expect (made_of with_digit |> all_in many_letters |> is "") to_be 1
+)

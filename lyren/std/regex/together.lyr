@@ -1,0 +1,433 @@
+// Two expressions that read the same text at once. All their terms are known, so all
+// states that the two can be in together are known too, before there is any text. They
+// are the states of an automaton for the texts that both match, or for those that
+// only the first one matches. Each expression keeps its own letters and neighbors.
+let env.package.cmp.(smaller)
+
+let env.package.collections.words
+
+let env.package.encoding.little
+
+let env.package.regex.alphabet
+
+let env.package.regex.engine
+
+let env.package.regex.letters
+
+let env.package.regex.states.(spare)
+
+let env.package.regex.walk
+
+let env.package.text.copy
+
+let {super} rule := (
+  | both_match
+  | only_first
+)
+
+// A state has a cell for each letter and one for the end of the text. A cell has the
+// number of the next state and one more, or 0 if no match can come any more. It has
+// `ends` as well if a match can end in front of this letter. A match starts in the
+// state of the neighbor in front of it.
+let {super} graph := new (
+  cells   : bytes,
+  states  : u32,
+  letters : alphabet.reader,
+  starts  : [(u32, u32)],
+)
+
+let {super} ends   := 2147483648
+
+let {super} making := (
+  | made graph
+  | too_large
+)
+
+let most_states := 1000
+
+let most_cells  := 65536
+
+// Two letters make one, so there are at most as many as pairs of them.
+let most_pairs := 65536
+
+let {super} graph_of :=
+  | (wanted : rule) (one other : bytes) : making ->
+    match get4 (one, letters.count) * get4 (other, letters.count) with
+      | _ when most_pairs < get4 (one, letters.count) * get4 (other, letters.count) ->
+        too_large
+      | _ ->
+        let known := shared one other
+        let (first, starts) := started one other known 0 (empty_book known) []
+        let whole := explored wanted one other known 0 0 first
+        finished known starts whole
+
+// The letters of both together, and for each what it is for the first one and for the
+// second one. The last one is the end of the text.
+let shared_letters := new (
+  reader : alphabet.reader,
+  left   : bytes,
+  right  : bytes,
+)
+
+let shared :=
+  | (one other : bytes) : shared_letters ->
+    let most   := get4 (one, letters.run_count) + get4 (other, letters.run_count)
+    let draft  := alloc (12 * most)
+    let length := merge one other draft 0 0 0 0
+    let width  := get4 (other, letters.count)
+    let runs   := alloc (8 * length)
+    let left   := alloc (4 * length + 4)
+    let right  := alloc (4 * length + 4)
+    let seen   := alloc (4 * width * get4 (one, letters.count))
+    let count  := number_pairs draft runs left right seen width length 0 0
+    let _      := words.store left (get4 (one, letters.count)) count
+    let _      := words.store right width count
+    let reader := alphabet.reader (
+      runs  := runs,
+      low   := alphabet.low_letters runs length (alloc 128) 0 0,
+      sight := sight_of one other,
+      count := count,
+    )
+    shared_letters (reader := reader, left := left, right := right)
+
+// Three words for each run that lies in one run of both: where it starts and its two
+// letters.
+let merge :=
+  | (one other draft : bytes) (here there from at : u32) : u32 ->
+    let next  := smaller (start_at one (here + 1)) (start_at other (there + 1))
+    let after := words.store draft from (3 * at)
+      |> words.store draft (letter_at one here)
+      |> words.store draft (letter_at other there)
+    match next with
+      | 4294967295 -> after / 3
+      | _ ->
+        let more := passed one   here  next
+        let last := passed other there next
+        merge one other draft more last next (at + 1)
+
+let start_at :=
+  | (room : bytes) (run : u32) : u32 -> match run with
+    | _ when run < get4 (room, letters.run_count) ->
+      get4 (room, get4 (room, letters.runs) + 4 * run)
+    | _                                           -> 4294967295
+
+let letter_at :=
+  | (room : bytes) (run : u32) : u32 ->
+    get4 (room, get4 (room, letters.runs) + 4 * (get4 (room, letters.run_count) + run))
+
+let passed :=
+  | (room : bytes) (run next : u32) : u32 -> match start_at room (run + 1) with
+    | _ when start_at room (run + 1) = next -> run + 1
+    | _                                     -> run
+
+// Each pair of letters is a letter, in the order in which their first characters come.
+let number_pairs :=
+  | (draft runs left right seen : bytes) (width length run count : u32) : u32 ->
+    match run with
+      | _ when run = length -> count
+      | _ ->
+        let one   := words.load draft (3 * run + 1)
+        let other := words.load draft (3 * run + 2)
+        let pair  := one * width + other
+        let known := words.load seen pair
+        let mine  := match known with
+          | 0 -> count + 1
+          | _ -> known
+        let _    := words.store runs (words.load draft (3 * run)) run
+        let _    := words.store runs (mine - 1) (length + run)
+        let _    := words.store seen mine pair
+        let _    := words.store left  one   (mine - 1)
+        let _    := words.store right other (mine - 1)
+        let more := match known with
+          | 0 -> count + 1
+          | _ -> count
+        number_pairs draft runs left right seen width length (run + 1) more
+
+// What an edge of one of the two can see. What neither asks for is `plain`, which is
+// the largest one.
+let sight_of :=
+  | (one other : bytes) : alphabet.sight ->
+    let beyond := smaller (outside_of one) (outside_of other)
+    let feed   := smaller (seen_as 10 one) (seen_as 10 other)
+    let name   := smaller (seen_as 97 one) (seen_as 97 other)
+    alphabet.sight (outside := beyond, line_feed := feed, in_word := name)
+
+let outside_of :=
+  | (room : bytes) : u32 -> get4 (room, letters.count) |> letters.neighbor room
+
+let seen_as :=
+  | (byte : u32) (room : bytes) : u32 ->
+    get (room, letters.map + byte) - 1 |> letters.neighbor room
+
+// The states that are known, and what each of them is: the neighbors in front of it as
+// the two see them, how many terms each has, and then these terms in the order of
+// their places. All regions grow. A state has the place of this record and its hash.
+let book := new (
+  cells   : bytes,
+  records : bytes,
+  places  : bytes,
+  states  : u32,
+  free    : u32,
+)
+
+let empty_book :=
+  | (shared_letters (left := left, ..) : shared_letters) : book -> book (
+    cells   := alloc (16 * size left),
+    records := alloc 1024,
+    places  := alloc 128,
+    states  := 0,
+    free    := 0,
+  )
+
+// The state for a match that starts behind each kind of neighbor.
+let started :=
+  | (one other : bytes) (known : shared_letters) (kind : u32) (now : book)
+      (starts : [(u32, u32)]) : (book, [(u32, u32)]) ->
+    match kind with
+      | 4 -> (now, starts)
+      | _ -> match letter_like one other known kind 0 with
+        | nobody_is -> started one other known (kind + 1) now starts
+        | letter_is this ->
+          let ready := with_room 6 now
+          let _     := put_first one other known this ready
+          let (state, more) := state_of ready 1 1
+          started one other known (kind + 1) more [(kind, state), ..starts]
+
+let likeness := (
+  | letter_is u32
+  | nobody_is
+)
+
+let letter_like :=
+  | (one other : bytes) (known : shared_letters) (kind letter : u32) : likeness ->
+    let shared_letters (left := left, right := right, ..) := known
+    match letter with
+      | _ when count_of known < letter -> nobody_is
+      | _ ->
+        let near := words.load left  letter |> letters.neighbor one
+        let far  := words.load right letter |> letters.neighbor other
+        match kind with
+          | _ when kind = smaller near far -> letter_is letter
+          | _ -> letter_like one other known kind (letter + 1)
+
+let count_of :=
+  | (shared_letters (reader := alphabet.reader (count := count, ..), ..)
+      : shared_letters) : u32 -> count
+
+let put_first :=
+  | (one other : bytes) (known : shared_letters) (letter : u32) (now : book) : u32 ->
+    let shared_letters (left := left, right := right, ..) := known
+    let book (records := records, free := free, ..) := now
+    words.store records (words.load left letter |> letters.neighbor one) free
+      |> words.store records (words.load right letter |> letters.neighbor other)
+      |> words.store records 1
+      |> words.store records 1
+      |> words.store records (get4 (one,   engine.onward))
+      |> words.store records (get4 (other, engine.onward))
+
+// A record of so many words has to fit behind the others, and its state with them.
+let with_room :=
+  | (count : u32) (now : book) : book ->
+    let book (
+      cells   := cells,
+      records := records,
+      places  := places,
+      states  := states,
+      free    := free,
+    ) := now
+    let full := 8 * states + 8
+    match size places with
+      | _ when size places < full ->
+        let wider := book (
+          cells   := twice cells,
+          records := records,
+          places  := twice places,
+          states  := states,
+          free    := free,
+        )
+        with_room count wider
+      | _ -> match size records with
+        | _ when size records < 4 * (free + count) ->
+          let longer := book (
+            cells   := cells,
+            records := twice records,
+            places  := places,
+            states  := states,
+            free    := free,
+          )
+          with_room count longer
+        | _                                        -> now
+
+let twice :=
+  | (region : bytes) : bytes ->
+    let larger := alloc (2 * size region)
+    let _      := copy.into larger region 0
+    larger
+
+// The state with the record that stands behind all others, which has so many terms of
+// both. If there is such a state already, the record is free again.
+let state_of :=
+  | (now : book) (near far : u32) : (u32, book) ->
+    let book (
+      cells   := cells,
+      records := records,
+      places  := places,
+      states  := states,
+      free    := free,
+    ) := now
+    let stop  := free + 4 + near + far
+    let _     := words.sort records (free + 4) (free + 4 + near)
+    let _     := words.sort records (free + 4 + near) stop
+    let hash  := hash_of records free stop 0
+    let state := find_state now stop hash 0
+    match state with
+      | _ when state < states -> (state, now)
+      | _ ->
+        let _    := words.store places free (2 * states) |> words.store places hash
+        let more := book (
+          cells   := cells,
+          records := records,
+          places  := places,
+          states  := states + 1,
+          free    := stop,
+        )
+        (state, more)
+
+let hash_of :=
+  | (records : bytes) (at stop hash : u32) : u32 -> match at with
+    | _ when at = stop -> hash
+    | _ -> hash * 31 + words.load records at |> hash_of records (at + 1) stop
+
+let find_state :=
+  | (now : book) (stop hash state : u32) : u32 ->
+    let book (records := records, places := places, states := states, free := free, ..)
+      := now
+    match state with
+      | _ when state = states -> state
+      | _ -> match words.load places (2 * state + 1) with
+        | _ when words.load places (2 * state + 1) = hash ->
+          match is_like records free stop (words.load places (2 * state)) with
+            | true  -> state
+            | false -> find_state now stop hash (state + 1)
+        | _ -> find_state now stop hash (state + 1)
+
+// The numbers of the terms stand in front of them, so two records of one length are
+// compared as long as they are equal.
+let is_like :=
+  | (records : bytes) (at stop other : u32) : bool -> match at with
+    | _ when at = stop -> true
+    | _ when words.load records at = words.load records other ->
+      is_like records (at + 1) stop (other + 1)
+    | _                                                       -> false
+
+// Let all states read all letters. New states come behind the others, so the work ends
+// when there are none left, or too many.
+let explored :=
+  | (wanted : rule) (one other : bytes) (known : shared_letters) (state letter : u32)
+      (now : book) : book ->
+    let book (states := states, ..) := now
+    let width := count_of known + 1
+    match state with
+      | _ when state = states              -> now
+      | _ when most_states < states        -> now
+      | _ when most_cells < states * width -> now
+      | _ when letter = width -> explored wanted one other known (state + 1) 0 now
+      | _ ->
+        let (cell, more) := cell_for wanted one other known state letter now
+        let book (cells := cells, ..) := more
+        let _ := words.store cells cell (state * width + letter)
+        explored wanted one other known state (letter + 1) more
+
+let cell_for :=
+  | (wanted : rule) (one other : bytes) (known : shared_letters) (state letter : u32)
+      (now : book) : (u32, book) ->
+    let (near, far) := step_both one other known state letter now
+    let mark := get4 (other, walk.accepted)
+      |> ends_with wanted (get4 (one, walk.accepted))
+    match goes_on wanted near far with
+      | false -> (mark, now)
+      | true  ->
+        let ready := with_room (4 + near + far) now
+        let _     := put_record one other known letter near far ready
+        let (next, more) := state_of ready near far
+        (mark + next + 1, more)
+
+let step_both :=
+  | (one other : bytes) (known : shared_letters) (state letter : u32) (now : book)
+      : (u32, u32) ->
+    let shared_letters (left := left, right := right, ..) := known
+    let book (records := records, places := places, ..) := now
+    let from := words.load places (2 * state)
+    let here := words.load records (from + 2)
+    let mine := words.load left  letter
+    let hers := words.load right letter
+    let near := step one records mine (words.load records from) (from + 4) here
+    let far  := words.load records (from + 3)
+      |> step other records hers (words.load records (from + 1)) (from + 4 + here)
+    (near, far)
+
+// Let one of the two read a letter. Its next terms are in the spare list.
+let step :=
+  | (room records : bytes) (letter left from count : u32) : u32 ->
+    let list  := get4 (room, engine.now)
+    let _     := put_terms records room from count list
+    let _     := little.store room walk.every_way walk.rule
+    let right := letters.neighbor room letter
+    let next  := get4 (room, spare)
+    engine.advance room 0 list next left right letter count
+
+let put_terms :=
+  | (from to : bytes) (at count there : u32) : u32 -> match count with
+    | 0 -> there
+    | _ ->
+      little.store to (words.load from at) there
+        |> put_terms from to (at + 1) (count - 1)
+
+let ends_with :=
+  | (wanted : rule) (near far : u32) : u32 -> match near with
+    | 0 -> 0
+    | _ -> match wanted with
+      | both_match -> match far with
+        | 0 -> 0
+        | _ -> ends
+      | only_first -> match far with
+        | 0 -> ends
+        | _ -> 0
+
+// If the first one has no way left, there is no match any more.
+let goes_on :=
+  | (wanted : rule) (near far : u32) : bool -> match near with
+    | 0 -> false
+    | _ -> match wanted with
+      | both_match -> 0 < far
+      | only_first -> true
+
+let put_record :=
+  | (one other : bytes) (known : shared_letters) (letter near far : u32) (now : book)
+      : u32 ->
+    let shared_letters (left := left, right := right, ..) := known
+    let book (records := records, free := free, ..) := now
+    words.store records (words.load left letter |> letters.neighbor one) free
+      |> words.store records (words.load right letter |> letters.neighbor other)
+      |> words.store records near
+      |> words.store records far
+      |> take_terms one   records (get4 (one,   spare)) near
+      |> take_terms other records (get4 (other, spare)) far
+
+let take_terms :=
+  | (room records : bytes) (list count at : u32) : u32 -> match count with
+    | 0 -> at
+    | _ ->
+      words.store records (get4 (room, list)) at
+        |> take_terms room records (list + 4) (count - 1)
+
+let finished :=
+  | (known : shared_letters) (starts : [(u32, u32)]) (now : book) : making ->
+    let book (cells := cells, states := states, ..) := now
+    let shared_letters (reader := reader, ..) := known
+    match states with
+      | _ when most_states < states -> too_large
+      | _ when most_cells < states * (count_of known + 1) -> too_large
+      | _ -> made (
+        graph (cells := cells, states := states, letters := reader, starts := starts)
+      )

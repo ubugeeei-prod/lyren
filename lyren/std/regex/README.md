@@ -60,9 +60,20 @@ let main :=
 | `split regex text` | The parts of the text between the matches |
 | `put_in pieces hits text`, `between hits text` | What `replace` and `split` do, for matches that a program has already |
 | `escape text` | The expression that matches this text alone |
+| `both regex regex`, `other_than regex` | An expression for the texts that two others both match, or for those that another one does not match, as `parse` answers it |
 
 A `hit` has the index where the match starts, the one behind it and the same for
 each group. Nothing is copied before a program asks for the text.
+
+`both` and `other_than` make expressions that no text can say. `both` of `\w+` and
+`.*[0-9].*` finds the words with a digit, and `both` of `\w+` and `other_than` of
+`the|a` finds the words that are neither. That means the text of a match: in `the` the
+second one finds `th`, which is another word than `the`. Put `\b` around the first
+expression if it has to be a whole one. What they make has no groups, and of the matches
+that start first the longest one wins. All functions here take it, in the same time as
+any other expression. They go through all states that the two can be in together, and
+answer `too_large` if these are more than 1,000 or have more than 65,536 cells. An
+expression such as `(a|b)*a(a|b){12}` has too many.
 
 ## What an expression can say
 
@@ -263,10 +274,6 @@ The ideas come from these:
   matches the empty text when the engine says so, is only tested. A proof needs the
   relation between an expression and the texts that it matches, first for a plain tree
   and then for these terms.
-- `both` of two expressions and `other_than` one are written and tested, in [pull
-  request 3011](https://github.com/ubugeeei-prod/lyren/pull/3011). They wait for the
-  planner: with their three targets the graph of the workspace has more than the 65,535
-  bytes that [plan.lyr](../../build/plan.lyr) takes.
 - The engine takes characters of UTF-8 only. A module for the next dialect that takes
   any class of characters does not exist yet.
 - An expression whose states do not fit into its table is slow.
@@ -290,5 +297,6 @@ The ideas come from these:
 | [opening.lyr](opening.lyr) | The plain word that every match starts with |
 | [search.lyr](search.lyr) | The end, the start and the groups of a match |
 | [sweep.lyr](sweep.lyr) | All matches that are left in one pass |
+| [together.lyr](together.lyr), [automaton.lyr](automaton.lyr) | The states of two expressions together, and an engine from them |
 | [backtrack.lyr](backtrack.lyr), [tries.lyr](tries.lyr), [code.lyr](code.lyr) | The engine for looks and references, and the instructions that it runs |
 | [drawn.lyr](drawn.lyr) | Expressions and texts for the tests. The two engines judge each other on them. |
