@@ -31,6 +31,11 @@ keeps. The body is never read.
   `apply view (view x)` keeps the loan of `x` for `apply : (a -> b) -> a -> b`.
 - A result that holds no loan, as a number, keeps none.
 
+A result may be a `mut` as well. With
+`cell : mut r -> bool -> mut u32` and `let k := cell x true;` nobody else uses `x` until
+the last use of `k`: not `x.m`, no second `cell x false` and no write of `x`. A tuple, an
+option or a function value that holds `k` holds `x` in the same way.
+
 A name that a pattern binds keeps the loans of the part that it names, and
 another name for a value the same loans. A lent field is a loan of that part of
 the record that owns it, so `swap p.x p.y` and a write of `p.y` under a loan of
