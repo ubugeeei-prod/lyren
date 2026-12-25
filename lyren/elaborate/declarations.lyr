@@ -28,9 +28,12 @@ let kind_row := 10
 // A body fits its bound when its mask does and its variable, if any, is
 // the bound's own.
 let within_bound :=
-  | (e : bytes) (bound at : u32) : bool -> match word_fits e (body_effects e) bound with
-    | true  -> payload_fits e (body_effects e) bound at
-    | false -> false
+  | (e : bytes) (bound at : u32) : bool -> match true with
+    | _ when opposite (meet_entries e (names_of bound) (names_of (body_effects e))) ->
+      0 < unsupported e missing_effect_set at
+    | _ when word_fits e (body_effects e) bound ->
+      payload_fits e (body_effects e) bound at
+    | _                                         -> false
 
 // A result annotation fixes the type before the body is checked, so the
 // body's literals check against it: : u8 -> 255 gives an octet and
@@ -116,7 +119,9 @@ let check_clause :=
     let row := match bound with
       | 0 -> 0
       | _ -> effect_row b e bound;
-    let _    := tell_row e (body_row (goal_row b e first goal) bound row annotated);
+    let kept := body_row (goal_row b e first goal) bound row annotated;
+    let _    := tell_row     e kept;
+    let _    := tell_entries e kept;
     let _    := open_above e (binding_count e);
     let _    := claim_calls b e after 1;
     let body := check_guarded b e after result next_clause;
@@ -151,6 +156,14 @@ let check_clause :=
 // Clauses that share one head are one ordinary function, as chapter 04
 // prefers, so a list whose clauses form one group gives its arrow.
 let check_function :=
+  | (b e : bytes) (clauses : u32) (goal : clause_goal) : u32 -> (
+    let around := load_word e asked_row;
+    let ty     := check_clauses b e clauses goal;
+    let _      := store_word e asked_row around;
+    ty
+  )
+
+let check_clauses :=
   | (b e : bytes) (clauses : u32) (goal : clause_goal) : u32 -> (
     let clause := first_child b clauses;
     match next_sibling b clause with
@@ -296,11 +309,11 @@ let elaborate_declaration :=
     match true with
       | _ when 0 < named_entries b (declaration_name e index) ->
         (kind_row, row_type b e value)
-      | _ when nominal_value b value -> (kind_nominal, nominal_type b e index value)
-      | _ when foreign_body b e value -> foreign_function b e index written
+      | _ when nominal_value b value   -> (kind_nominal, nominal_type b e index value)
+      | _ when foreign_body b e value  -> foreign_function b e index written
       | _ when foreign_match b e value ->
         (kind_value, unsupported e missing_expression (node_start b value))
-      | _ when 0 < aliased           -> (kind_nominal, aliased)
+      | _ when 0 < aliased -> (kind_nominal, aliased)
       | _ when aliases_constructor b e value -> (kind_alias, alias_function b e value)
       | _ when writes_arrow b value          -> (kind_type,  arrow_alias    b e value)
       | _ when makes_refinement b e (unwrapped b value) ->
@@ -638,7 +651,8 @@ let elaborate_unit :=
         let _ := check_all   b e 0;
         let _ := check_entry b e 0;
         let _ := check_waiting e elaborate_type_base;
-        let _ := check_raised e;
+        let _ := check_parameters e;
+        let _ := check_raised     e;
         check_unnamed e
       );
     verdict e
