@@ -377,10 +377,12 @@ EFF.FAIL.121 to 127 trace kept results.
 
 `with (attempt t) (e)` does so for a payload of type `t`. Any other failure goes on
 to the next handler. The evaluator keeps no types and reads the head of `t` off the
-payload, as it does for [overloads](#calls). So a payload of an option, a
-product, a function or a declared type with parameters is unsupported 1 there, as is
-a number without a scalar. `let _ := with attempt;` protects the rest of its sequence,
-whose last call then keeps the frame. EFF.FAIL.240 to 249 trace both.
+payload, as it does for [overloads](#calls). It asks each part of a tuple, and one
+that differs shows that the types do. A payload of an option, a function, a declared
+type with parameters or a product with labels does not tell and is unsupported 1 there,
+as is a number without a scalar. `let _ := with attempt;` protects the rest of its
+sequence, whose last call then keeps the frame. EFF.FAIL.240 to 249 trace both, and
+EFF.FAIL.264 and 265 take tuples.
 
 `e?` runs `e` once and gives the payload of `ok v`, or raises that of
 `err x` as `fail x` does, at the offset of `e`. EFF.FAIL.141 to 145 trace
