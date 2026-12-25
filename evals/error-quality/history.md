@@ -17,6 +17,7 @@ Agreement beyond chance, on the tune cases and then on the held cases:
 | 6 | 1.00, 1.00 | 0.90, 1.00 | 0.91, 1.00 | 0.94, 0.79 | 1.00, 1.00 | 1.00, -0.02 | 0 |
 | 7 | 1.00, 1.00 | 0.82, 1.00 | 0.91, 0.91 | 0.93, 1.00 | 1.00, 1.00 | 1.00, -0.02 | 0 |
 | 8 | 1.00, 1.00 | 0.82, 0.83 | 0.78, 0.91 | 1.00, 1.00 | 1.00, 1.00 | 1.00, -0.02 | 0 |
+| 9 | 1.00, 0.88 | 0.90, 1.00 | 0.95, 1.00 | 0.93, 0.89 | 1.00, 1.00 | 1.00, -0.02 | 0 |
 
 Mean score of the messages on the tune cases, in the order compiler, clear and wrong:
 
@@ -30,6 +31,7 @@ Mean score of the messages on the tune cases, in the order compiler, clear and w
 | 6 | 2.00, 2.00, 0.00 | 2.00, 1.91, 1.45 | 1.54, 1.62, 0.00 | 1.95, 1.91, 0.00 | 2.00, 2.00, 0.00 | 2.00, 1.91, 2.00 |
 | 7 | 2.00, 2.00, 0.00 | 1.95, 1.91, 1.45 | 1.54, 1.62, 0.00 | 1.95, 2.00, 0.00 | 2.00, 2.00, 0.00 | 2.00, 1.91, 2.00 |
 | 8 | 2.00, 2.00, 0.00 | 1.95, 1.91, 1.45 | 1.54, 1.58, 0.00 | 2.00, 2.00, 0.00 | 2.00, 2.00, 0.00 | 2.00, 1.91, 2.00 |
+| 9 | 2.00, 2.00, 0.00 | 1.95, 1.91, 1.50 | 1.66, 1.62, 0.00 | 1.95, 2.00, 0.00 | 2.00, 2.00, 0.00 | 2.00, 1.91, 2.00 |
 
 The clear message had more than the wrong one in every case of every round.
 
@@ -378,3 +380,55 @@ alone, twice with the same result, and so was round 7.
 Next: change the advice of `unclosed_group`, since a parser that does not know where the
 group ends should not sound as if the end of the line will do. Then let the message of
 `missing_semicolon` say that a `;` is missing behind this step, and no more.
+
+## Round 9, 25 December 2026
+
+One message changed, that of `unclosed_group`. Its advice was `Write ) behind the last
+thing that it should hold`, which most repairers read as the end of the line. Now it
+counts the inputs of the function and writes the call as it should read:
+
+```text
+main.lyr:4:20  error[N5] This ( has no ) that closes it. Since times takes 2 inputs, write (times 2 3)
+  |     let sum := add (times 2 3 (times 4 5)
+  |                    ^
+```
+
+If the unit does not tell how many inputs there are, the row ends with `Write ) where it
+should end`. The other 17 messages are the same as in round 8. Expected, written down
+before the judges ran:
+
+| Expected of the messages of the compiler | What happened |
+| --- | --- |
+| `unclosed_group` has 23 or more | 24, after 22 in rounds 7 and 8 |
+| Its *action* is 4 of 4 | 4 |
+| The other 17 keep their mean within 1.0, and none moves by more than 4 | 23.1 after 22.9. None moved by more than 1 |
+| The mean total is 22.9 or more | 23.1 |
+| Both repairs of `unclosed_group` work | Both do, after 1 of 4 |
+| At least 34 of 36 repairs work | 36 do |
+
+The clear messages have 23.0. Eight new repairers tried every message twice:
+
+| Message | Round 8, of 36 | Round 9, of 36 |
+| --- | --- | --- |
+| None | 26 repaired, 1 detour | 25 repaired |
+| Wrong | 13 repaired, 2 detours | 13 repaired, 3 detours |
+| Compiler | 32 repaired | 36 repaired |
+| Clear | 36 repaired | 35 repaired |
+
+Do not take the 36 for more than it is:
+
+- Two of the four repairs gained are of `missing_semicolon`, whose message is the old one.
+  With it 7 of 10 attempts work by now, 0 of 12 without any and 10 of 12 with the clear
+  one.
+- Two repairs of `unclosed_group` are few. Without any message 11 of 12 work, so this
+  program can show that a message misleads but not that it helps.
+- A trial before the change tried to find the better words with 12 other programs, each
+  with one open group. Eight small models repaired them with four messages: the old
+  advice, none, `Write ) behind the last input of times` and `It may belong before the
+  end of the line`. All 96 attempts worked, 24 with each. So the trial could not tell
+  them apart, and the words were chosen because they state what is known and leave
+  nothing to find out. That form was not in the trial.
+
+Next: let the message of `missing_semicolon` say that a `;` is missing behind this step,
+and no more. A trial for it needs programs that small models fail without a message, or
+it will show as little as this one.
