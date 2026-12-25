@@ -23,8 +23,8 @@ has it, the program prints no value. The entry ends with
 `machine_exit m outcome result` then, and the status is the one that `main` says.
 
 Join [program.lyr](program.lyr), [program_host.lyr](program_host.lyr),
-[program_files.lyr](program_files.lyr), `process.lyr`, `host_process.lyr` and
-`file_process.lyr` of the [native backends](../compiler/backends/native/), runtime.lyr,
+[program_files.lyr](program_files.lyr), `process.lyr`, `host_process.lyr`,
+`report_process.lyr` and `file_process.lyr` of the [native backends](../compiler/backends/native/), runtime.lyr,
 runtime_integers.lyr, runtime_quotients.lyr, runtime_vectors.lyr, runtime_utf8.lyr,
 [runtime_floats.lyr](runtime_floats.lyr) if the first
 line of the program ends in `with floats`, and the program, and build a
@@ -84,7 +84,7 @@ the length of its path and 16 bytes from them, `take_facts` 144 more and `take_l
 256 more. A copy goes through the free end of the built texts and takes nothing there.
 
 A program is started as `host_run` does it: a child process gets the streams and
-calls `host_exec`. A pipe between the two closes when that succeeds and carries the
+calls `host_exec`, or `host_command` to pass the environment on. A pipe between the two closes when that succeeds and carries the
 error if not, so an error is no status. Random bytes come from `/dev/urandom`.
 
 ## Packaged tools
