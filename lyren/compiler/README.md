@@ -82,6 +82,10 @@ A tool finds the tokens itself, since each one skips texts and comments in its o
 way. It calls `advance` at each token, with the state that `follow` gave for the
 last one. Then `blocks` and `groups` tell how many of them are open there.
 
+The open blocks stand in a `reading`. `fresh` allocates one for a number of blocks.
+A tool with an arena of its own can also give `restart` a place there with `room`
+for them. A full reading opens no other block.
+
 ## Effects and arena cost
 
 [cost.lyr](cost.lyr) also follows C0's analysis, then reads the B0 code
