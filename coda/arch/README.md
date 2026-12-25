@@ -8,7 +8,7 @@ together are a [target](../targets/README.md).
 | --- | --- | --- | --- |
 | [aarch64](aarch64/README.md) | aarch64, as in Apple silicon | [macOS](../system/README.md#macos), [Linux](../system/README.md#linux) | Programs, and for macOS functions that C can call |
 | [loongarch64](loongarch64/README.md) | loongarch64, as in desktops and servers | [Linux](../system/README.md#linux) | Programs |
-| [ppc64le](ppc64le/README.md) | ppc64le, POWER8 or later | [Linux](../system/README.md#linux) | Programs |
+| [ppc64le](ppc64le/README.md) | ppc64le, POWER8 or later | [Linux](../system/README.md#linux) | Programs, whose output [fails on a real machine](../targets/README.md#known-fault) |
 | [riscv64](riscv64/README.md) | riscv64, the base rv64im | [Linux](../system/README.md#linux) | Programs |
 | [s390x](s390x/README.md) | s390x, z13 or later | [Linux](../system/README.md#linux) | Programs |
 | [x64](x64/README.md) | x86-64 | [Linux](../system/README.md#linux) | Programs |

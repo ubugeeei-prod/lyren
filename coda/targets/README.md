@@ -10,7 +10,7 @@ build tool. Here is what each one can do.
 | `aarch64_macos` | Supported | An object file for a linker | [List](aarch64_macos.files) |
 | `aarch64_linux` | Programs only | A static program | [List](aarch64_linux.files) |
 | `loongarch64_linux` | Programs only | A static program | [List](loongarch64_linux.files) |
-| `ppc64le_linux` | Programs only | A static program | [List](ppc64le_linux.files) |
+| `ppc64le_linux` | Programs only | A static program. It fails on a real machine as soon as it writes output, see [below](#known-fault) | [List](ppc64le_linux.files) |
 | `riscv64_linux` | Programs only | A static program | [List](riscv64_linux.files) |
 | `s390x_linux` | Programs only | A static program | [List](s390x_linux.files) |
 | `x64_linux` | Supported | A static program | [List](x64_linux.files) |
@@ -25,6 +25,16 @@ targets.
 A list has one file of the processor, one of the system and the main file. The
 others follow [by import](../../lyren/build/packages.md#modules). `//coda:NAME` is the
 program that reads a module and writes the code for the target NAME.
+
+## Known fault
+
+A program for `ppc64le_linux` that writes output ends with status 1 on a real machine. It
+keeps a place in r4 while the system writes, and Linux sets that register to zero, see
+`ZEROIZE_GPRS` in
+[interrupt_64.S](https://github.com/torvalds/linux/blob/v6.12/arch/powerpc/kernel/interrupt_64.S).
+This follows from the source of Linux, since no program for this target has run on a real
+machine yet. QEMU leaves the register alone, so the tests pass. Do not use this target
+until the fault is repaired.
 
 ## Add a target
 
