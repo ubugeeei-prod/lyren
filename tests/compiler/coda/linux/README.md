@@ -10,6 +10,10 @@ is one suite for each target.
 | 69 | [x64_linux](x64_linux.lyr) | [Table](x64_linux.wrong.txt) | In the job `native` |
 | 74 | [aarch64_linux](aarch64_linux.lyr) | [Table](aarch64_linux.wrong.txt) | In the job `processors`, with QEMU |
 
+The file of a target also says what starts a program. For another processor that is
+QEMU from the package `qemu-user-static` of Debian or Ubuntu, with the program as its
+argument. So nothing has to tell the system about foreign programs.
+
 Each runs these modules:
 
 - The [runs of suite 51](../graph/README.md#runs) that end with a result or a trap,
