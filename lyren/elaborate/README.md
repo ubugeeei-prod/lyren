@@ -26,7 +26,8 @@ parser sources `arena.lyr`, `tokens.lyr`, `reorder.lyr`, `lexer.lyr`, `names.lyr
 [misplaced.lyr](misplaced.lyr), [rests.lyr](rests.lyr) and [afters.lyr](afters.lyr),
 which make calls of the [handlers of a unit](handlers.md),
 [leaves.lyr](leaves.lyr) for what every reader asks of names and numbers,
-and [parse.lyr](parse.lyr).
+[text_arms.lyr](text_arms.lyr), which asks for a [text in a
+pattern](guards.md#text-patterns) in the guard, and [parse.lyr](parse.lyr).
 The checker comes in two units, since one does not fit the wide
 compiler's limits with room for more rules. The first checks scopes,
 types, effects and ownership and writes a *checked image*. The second,
