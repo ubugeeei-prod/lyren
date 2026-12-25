@@ -1,0 +1,385 @@
+// Run one program through the filters and compare what they say with its head. Every
+// program has a process and a directory of its own, so the first thing that is wrong
+// ends the process with a sentence in the file why.
+let env.deps.compiler.backends.native.host_process.(host_close)
+let env.deps.compiler.backends.native.process.(process_exit)
+let env.deps.driver.native.host.(append_bytes, open_file, read_file)
+let env.deps.driver.native.host.(arg, exited, failed, no_args, process_result)
+let env.deps.driver.native.host.(signaled, spawn, wait_process)
+let env.package.compiler.native.checks.(checked, digits, save)
+let env.package.compiler.native.texts.(list_entry_at, no_entry, one_entry, slice)
+let env.package.compiler.native.units.(source_part, write_part)
+let env.package.compiler.soundness.heads.(any_refusal, a_proof, expectation)
+let env.package.compiler.soundness.heads.(expected, head_value, modules)
+let env.package.compiler.soundness.heads.(no_expectation, this_end, this_verdict)
+let env.package.compiler.soundness.texts.(concat, ends_with, line_at, place_of)
+let env.package.compiler.soundness.texts.(same_text, starts_with)
+
+// What a program came to, as the exit code of its process. An attack is refused by a
+// rule or because a stage does not support it. A twin is proved, or it runs in the
+// evaluator alone, or it runs natively, too.
+let {super} by_rule     := 10
+
+let {super} unsupported := 11
+
+let {super} proved      := 12
+
+let {super} evaluated   := 13
+
+let {super} native      := 14
+
+let {super} wrong       := 15
+
+// Send a proof to the dependent checker.
+let {super} proof :=
+  | (part text : bytes) : u32 -> (
+    let _    := save (append_bytes part "program") text;
+    let line := match filter part "prove" "D" "program" with
+      | finished _   -> "accepted"
+      | gave_up said -> append_bytes "rejected " (line_at said 0);
+    match expected text with
+      | a_proof            -> proved_by part line
+      | any_refusal        -> refusal part line
+      | this_verdict words -> named part words line
+      | this_end _         -> stop part ["a proof has no value"]
+      | no_expectation     -> stop part ["nobody knows what the head expects"]
+  )
+
+let proved_by :=
+  | (part line : bytes) : u32 -> match verdict_of line with
+    | accepts   -> proved
+    | rejects   -> stop part ["the dependent checker says ", line]
+    | withholds -> stop part ["the dependent checker says ", line]
+
+// What the line of a checker says.
+let verdict := (
+  | accepts
+  | rejects
+  | withholds
+)
+
+let verdict_of :=
+  | (line : bytes) : verdict -> match true with
+    | _ when starts_with line "accepted"  -> accepts
+    | _ when starts_with line "rejected " -> rejects
+    | _                                   -> withholds
+
+// Send a program through every stage of the next dialect.
+let {super} program :=
+  | (part text : bytes) : u32 -> (
+    let _    := save (append_bytes part "program") (append_bytes (before text) text);
+    let _    := must part "parse" "I" "program";
+    let line := checked_line part;
+    match verdict_of line with
+      | accepts   -> run_accepted part (expected text)
+      | rejects   -> run_refused part (expected text) line
+      | withholds -> run_refused part (expected text) line
+  )
+
+let run_accepted :=
+  | (part : bytes) (wanted : expectation) : u32 -> match wanted with
+    | this_end words -> ended part words
+    | any_refusal    -> accepted part
+    | this_verdict _ -> accepted part
+    | a_proof        -> stop part ["only a proof is accepted, say which value it has"]
+    | no_expectation -> stop part ["nobody knows what the head expects"]
+
+let run_refused :=
+  | (part : bytes) (wanted : expectation) (line : bytes) : u32 -> match wanted with
+    | any_refusal        -> refusal part line
+    | this_verdict words -> named part words line
+    | this_end _         -> stop part ["the checker says ", line]
+    | a_proof            -> stop part ["the checker says ", line]
+    | no_expectation     -> stop part ["nobody knows what the head expects"]
+
+// The line of the group filter, or that of the checker for a unit whose groups are fine.
+let checked_line :=
+  | (part : bytes) : bytes -> (
+    let line := first_line part "groups" "G" "parse";
+    match verdict_of line with
+      | rejects   -> line
+      | withholds -> line
+      | accepts   -> (
+        let _ := must part "check" "C" "parse";
+        first_line part "settle" "C" "check parse"
+      )
+  )
+
+// The modules that a program names in its head.
+let before :=
+  | (text : bytes) : bytes -> joined_files (modules text 0) 0
+
+let joined_files :=
+  | (paths : bytes) (at : u32) : bytes -> match list_entry_at paths at with
+    | no_entry -> ""
+    | one_entry (path, next) ->
+      concat [read_text path, "\n", joined_files paths next]
+
+let {super} read_text :=
+  | (path : bytes) : bytes -> (
+    let buffer := alloc 131072;
+    slice buffer 0 (checked (read_file path buffer) path)
+  )
+
+// A name that nothing declares and a text that does not parse say nothing about the
+// attack, and neither does a limit. A head that means one of them names it.
+let refusal :=
+  | (part line : bytes) : u32 -> match true with
+    | _ when is_slip line ->
+      stop part ["it is refused, but not for the attack: ", line]
+    | _ when starts_with line "rejected "    -> by_rule
+    | _ when starts_with line "unsupported " -> unsupported
+    | _ when starts_with line "accepted"     -> stop part ["HOLE: it is accepted"]
+    | _ -> stop part ["the checker gives no verdict: ", line]
+
+// E30, E31 and E65 of the dependent checker are about the text and E32 is about a name.
+// Its limits are E39.
+let is_slip :=
+  | (line : bytes) : bool -> (
+    let texts := ["unsupported tree", "rejected scope", "rejected E30", "rejected E31"];
+    let more  := ["rejected E32", "rejected E39", "rejected E65"];
+    match one_of texts (words_of line) with
+      | true  -> true
+      | false -> one_of more (words_of line)
+  )
+
+let one_of :=
+  | (list : [bytes]) (words : bytes) : bool -> match list with
+    | [] -> false
+    | [first, ..rest] -> match same_text first words with
+      | true  -> true
+      | false -> one_of rest words
+
+let words_of :=
+  | (line : bytes) : bytes -> slice line 0 (place_of line 64 0)
+
+// A head can ask for this verdict and no other.
+let named :=
+  | (part words line : bytes) : u32 -> match same_text (words_of line) words with
+    | false -> stop part ["the checker says ", line]
+    | true  -> match verdict_of line with
+      | accepts   -> stop part ["HOLE: it is accepted"]
+      | rejects   -> by_rule
+      | withholds -> unsupported
+
+// An attack came through. Tell what it does.
+let accepted :=
+  | (part : bytes) : u32 -> (
+    let line := evaluate part;
+    let run  := match natively part with
+      | not_native why      -> why
+      | ran_native (_, out) -> last_line out;
+    stop part ["HOLE: it is accepted. The evaluator says ", line,
+      "; the native program says ", run]
+  )
+
+// A twin has to end with these words, in the evaluator and natively.
+let ended :=
+  | (part words : bytes) : u32 -> (
+    let line := evaluate part;
+    let told := match starts_with words "value " with
+      | true  -> line
+      | false -> words_before_last line;
+    let _ := match ends_with told (append_bytes " " words) with
+      | true  -> 0
+      | false -> stop part ["the evaluator says ", line];
+    match natively part with
+      | not_native _ -> evaluated
+      | ran_native (code, out) -> match code with
+        | 0 when ends_with out (native_end words) -> native
+        | _ -> stop part ["the native program says ", last_line out,
+          " and has status ", digits code]
+  )
+
+// A failure ends with the place of the fail, behind an @.
+let words_before_last :=
+  | (line : bytes) : bytes -> slice line 0 (last_sign line (size line))
+
+let last_sign :=
+  | (line : bytes) (i : u32) : u32 -> match i with
+    | 0 -> size line
+    | _ when get (line, i - 1) = 64 -> i - 1
+    | _                             -> last_sign line (i - 1)
+
+// The last lines of a generated program, whose status is 0 for a failure, too.
+let native_end :=
+  | (words : bytes) : bytes -> match starts_with words "value " with
+    | true  -> concat ["\nsuccess\n", words, "\n"]
+    | false -> concat ["\nfail ", slice words 7 (size words), "\n"]
+
+let last_line :=
+  | (out : bytes) : bytes -> last_from out 0
+
+let last_from :=
+  | (out : bytes) (i : u32) : bytes -> (
+    let line := line_at out i;
+    let next := i + size line + 1;
+    match next with
+      | _ when next < size out -> last_from out next
+      | _                      -> line
+  )
+
+// The line of the observer. Request D also lists what the run destroyed.
+let evaluate :=
+  | (part : bytes) : bytes -> (
+    let settle := "../soundness-settle";
+    let _      := finished_by part settle "solved" "E" "check parse";
+    let _      := must part "evaluate" "D" "parse solved";
+    line_at (must part "observe" "" "evaluate") 0
+  )
+
+// What the native program of an accepted unit did, or why there is none.
+let native_run := (
+  | not_native bytes
+  | ran_native (u32, bytes)
+)
+
+// A unit with comptime expressions gets their values from the evaluator first.
+let natively :=
+  | (part : bytes) : native_run -> (
+    let image := match ends_with (kept_line part "groups") " comptime" with
+      | true  -> spliced part
+      | false -> "parse";
+    match filter part "collect" "" image with
+      | gave_up line -> not_native line
+      | finished _   -> (
+        let given := concat [image, " collect solved"];
+        match filter part "generate" "V" given with
+          | gave_up line  -> not_native line
+          | finished text -> compiled part text
+      )
+  )
+
+let spliced :=
+  | (part : bytes) : bytes -> (
+    let runner := "../soundness-evaluate";
+    let text   := finished_by part runner "spliced" "K" "parse solved";
+    match starts_with text "LTI4" with
+      | true  -> "spliced"
+      | false -> "parse"
+  )
+
+let kept_line :=
+  | (part name : bytes) : bytes -> line_at (read_text (append_bytes part name)) 0
+
+// The first line of a generated program says what it follows. Nobody recorded a run
+// for one that asks the host. A frame of too many words (E16) and an expression that
+// is too deep (E20) are limits of C0, and any other verdict is a mistake.
+let compiled :=
+  | (part text : bytes) : native_run -> (
+    let title := line_at text 0;
+    match true with
+      | _ when ends_with title " with host"   -> not_native "it asks the host"
+      | _ when ends_with title " with floats" ->
+        joined part "../soundness-runtime ../soundness-floats generate"
+      | _ -> joined part "../soundness-runtime generate"
+  )
+
+let joined :=
+  | (part files : bytes) : native_run ->
+    match tool part "../c0-wide" "image" "" files with
+      | finished _   -> started part
+      | gave_up line -> match true with
+        | _ when starts_with line "E16@" -> not_native line
+        | _ when starts_with line "E20@" -> not_native line
+        | _ -> (
+          let _ := stop part ["C0 refuses the generated program: ", line];
+          not_native ""
+        )
+
+let started :=
+  | (part : bytes) : native_run -> (
+    let exe := append_bytes part "native";
+    let _   := lowered part exe;
+    let out := append_bytes part "out";
+    let err := append_bytes part "stderr";
+    let pid := spawn (arg (exe, no_args)) "/dev/null" out err false;
+    match wait_process pid with
+      | exited code -> ran_native (code, read_text out)
+      | signaled n  -> ran_native (128 + n, read_text out)
+      | failed n    -> ran_native (n, "it did not start")
+  )
+
+let lowered :=
+  | (part exe : bytes) : u32 -> (
+    let compact := append_bytes part "../compact";
+    let error   := append_bytes part "stderr";
+    let image   := append_bytes part "image";
+    match wait_process (spawn (arg (compact, no_args)) image exe error true) with
+      | exited n   -> match n with
+        | 0 -> 0
+        | _ -> stop part ["the lowerer has status ", digits n]
+      | signaled n -> stop part ["the lowerer has signal ", digits n]
+      | failed n   -> stop part ["the lowerer has errno ",  digits n]
+  )
+
+// How a filter ended: with what it wrote, or with a status and its first line.
+let filter_end := (
+  | finished bytes
+  | gave_up  bytes
+)
+
+let filter :=
+  | (part name request inputs : bytes) : filter_end ->
+    tool part (append_bytes "../soundness-" name) name request inputs
+
+let must :=
+  | (part name request inputs : bytes) : bytes ->
+    finished_by part (append_bytes "../soundness-" name) name request inputs
+
+let first_line :=
+  | (part name request inputs : bytes) : bytes ->
+    line_at (must part name request inputs) 0
+
+let finished_by :=
+  | (part exe output request inputs : bytes) : bytes ->
+    match tool part exe output request inputs with
+      | finished text -> text
+      | gave_up line  -> (
+        let _ := stop part [exe, " ended early: ", line];
+        ""
+      )
+
+// Run a tool on a request and the files with these names. What it writes goes to the
+// file output. A filter that a signal ends has written no verdict.
+let tool :=
+  | (part exe output request inputs : bytes) : filter_end -> (
+    let asked := append_bytes part "asked";
+    let _     := ask part asked request inputs;
+    let path  := append_bytes part output;
+    let error := append_bytes part "stderr";
+    let words := arg (append_bytes part exe, no_args);
+    match wait_process (spawn words asked path error false) with
+      | exited n   -> (
+        let text := read_text path;
+        match n with
+          | 0 -> finished text
+          | _ when size text = 0 -> gave_up (append_bytes "status " (digits n))
+          | _                    -> gave_up (line_at text 0)
+      )
+      | signaled n -> gave_up (append_bytes "signal " (digits n))
+      | failed n   -> gave_up (append_bytes "errno "  (digits n))
+  )
+
+let ask :=
+  | (part path request names : bytes) : u32 -> (
+    let fd := checked (open_file path 577 384) path;
+    let _  := write_part fd request 0 (size request);
+    let _  := ask_files fd (alloc 65536) part names 0;
+    checked (host_close fd) path
+  )
+
+let ask_files :=
+  | (fd : u32) (buffer part names : bytes) (at : u32) : u32 ->
+    match list_entry_at names at with
+      | no_entry -> 0
+      | one_entry (name, next) -> (
+        let _ := source_part fd buffer (append_bytes part name);
+        ask_files fd buffer part names next
+      )
+
+let {super} stop :=
+  | (part : bytes) (why : [bytes]) : u32 -> (
+    let _ := save (append_bytes part "why") (concat why);
+    process_exit wrong
+  )

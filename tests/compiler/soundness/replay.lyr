@@ -1,0 +1,268 @@
+// Suite 70 runs the attacks of tests/soundness. The README there says what the head of
+// an attack holds. The suite looks for the files itself, so a new one needs no list.
+// It goes through all of them and then names each one that is wrong.
+let env.memory := 4
+
+let env.deps.compiler.backends.native.host_process.(host_fork)
+let env.deps.compiler.backends.native.process.(argc, process_exit, select_output)
+let env.deps.driver.native.host.(append_bytes, arg, argv, no_args)
+let env.deps.driver.native.host.(exited, failed, signaled, spawn, wait_process)
+let env.package.compiler.native.checks.(checked, digits, expect_exit, path_arg)
+let env.package.compiler.native.checks.(require, save, show)
+let env.package.compiler.native.texts.(slice)
+let env.package.compiler.native.units.(source_part)
+let env.package.compiler.soundness.heads
+let env.package.compiler.soundness.judge
+let env.package.compiler.soundness.texts.(concat, ends_with, line_at, place_of)
+let env.package.compiler.soundness.texts.(same_text, starts_with)
+let env.package.compiler.soundness.tools
+
+// The workers share the programs.
+let workers_most := 4
+
+let root         := "tests/soundness/"
+
+let main :=
+  | (_ : u32) : u32 -> (
+    let _       := select_output 2;
+    let _       := require (argc 0 = 3) "usage: soundness LOWER0 DIR";
+    let dir     := append_bytes (path_arg 2) "/";
+    let _       := tools.built dir;
+    let paths   := attack_paths dir;
+    let count   := lines_of paths 0 0;
+    let _       := work_from dir paths 0;
+    let codes   := gathered dir (alloc count) 0;
+    let _       := show_areas paths codes areas;
+    let _       := show_named paths codes judge.unsupported "only unsupported: " 0 0;
+    let _       := show_named paths codes judge.evaluated   "not native yet: "   0 0;
+    let _       := show_failures dir 0;
+    let bad     := how_many codes judge.wrong       0 0;
+    let refused := how_many codes judge.by_rule     0 0;
+    let open    := how_many codes judge.unsupported 0 0;
+    let attacks := concat [digits (refused + open), " attacks refused, "];
+    let _       := show (concat [attacks, digits open, " of them only unsupported, "]);
+    let twins   := count - refused - open - bad;
+    let _       := show (concat [digits twins, " twins accepted, ", digits bad]);
+    let _       := show " wrong\n";
+    let _       := require (0 < refused) "no attack ran";
+    require (bad = 0) "the soundness suite found something"
+  )
+
+let areas : [bytes] := [
+  "kernel",
+  "types",
+  "ownership",
+  "effects",
+  "numbers",
+  "code",
+  "library",
+]
+
+// Every file below tests/soundness, one path a line in the order of the bytes, but a
+// README and the pages about the bugs of other systems.
+let attack_paths :=
+  | (dir : bytes) : bytes -> (
+    let found  := append_bytes dir "soundness-found";
+    let sorted := append_bytes dir "soundness-paths";
+    let first  := ["/usr/bin/find", "tests/soundness", "-type", "f"];
+    let guides := ["!", "-name", "README.md", "!", "-name", ".*"];
+    let pages  := ["!", "-path", "tests/soundness/sources/*.md", "-print"];
+    let words  := words_of first (words_of guides (words_of pages no_args));
+    let _      := listed dir words "/dev/null" found;
+    let _      := listed dir (words_of ["/usr/bin/sort"] no_args) found sorted;
+    judge.read_text sorted
+  )
+
+let words_of :=
+  | (words : [bytes]) (rest : argv) : argv -> match words with
+    | []              -> rest
+    | [first, ..more] -> arg (first, words_of more rest)
+
+let listed :=
+  | (dir : bytes) (words : argv) (input output : bytes) : u32 ->
+    expect_exit (spawn words input output (append_bytes dir "stderr") false) 0 output
+
+let lines_of :=
+  | (text : bytes) (at n : u32) : u32 -> match size text with
+    | _ when at = size text -> n
+    | _                     -> lines_of text (place_of text 10 at + 1) (n + 1)
+
+// Start the workers from w on, then wait for them.
+let work_from :=
+  | (dir paths : bytes) (w : u32) : u32 -> match w with
+    | _ when w = workers_most -> 0
+    | _ -> (
+      let part := part_of dir w;
+      let make := words_of ["/bin/mkdir", "-p", part] no_args;
+      let _    := listed dir make "/dev/null" (append_bytes dir "stdout");
+      let pid  := checked (host_fork 0) "worker fork";
+      match pid with
+        | 0 -> (
+          let codes := alloc (lines_of paths 0 0 / workers_most + 1);
+          let why   := work_through part paths codes w 0 0 "";
+          let _     := save (append_bytes part "codes")    codes;
+          let _     := save (append_bytes part "failures") why;
+          process_exit 0
+        )
+        | _ -> (
+          let _ := work_from dir paths (w + 1);
+          expect_exit pid 0 "soundness worker"
+        )
+    )
+
+let part_of :=
+  | (dir : bytes) (w : u32) : bytes ->
+    concat [dir, "soundness-part-", digits w, "/"]
+
+// Judge every line after skip others and then in steps of the workers. n is the number
+// of the program among those of this worker. Give what is wrong, behind said.
+let work_through :=
+  | (part paths codes : bytes) (skip at n : u32) (said : bytes) : bytes ->
+    match skip with
+      | _ when at = size paths -> said
+      | 0 -> (
+        let path := line_at paths at;
+        let next := at + size path + 1;
+        let code := judged part path;
+        let _    := put (codes, n, code);
+        let more := match code with
+          | _ when code = judge.wrong ->
+            concat [said, path, ": ", judge.read_text (append_bytes part "why"), "\n"]
+          | _                         -> said;
+        work_through part paths codes (workers_most - 1) next (n + 1) more
+      )
+      | _ -> (
+        let next := place_of paths 10 at + 1;
+        work_through part paths codes (skip - 1) next n said
+      )
+
+// A process that ends with none of the codes has met something that no program should
+// do to a tool.
+let judged :=
+  | (part path : bytes) : u32 -> (
+    let _   := save (append_bytes part "why") "a tool of the suite failed";
+    let pid := checked (host_fork 0) "attack fork";
+    match pid with
+      | 0 -> process_exit (judge_file part path)
+      | _ -> match wait_process pid with
+        | signaled _  -> judge.wrong
+        | failed _    -> judge.wrong
+        | exited code -> match code with
+          | _ when code < judge.by_rule -> judge.wrong
+          | _                           -> code
+    )
+
+let judge_file :=
+  | (part path : bytes) : u32 -> (
+    let text := judge.read_text path;
+    let lack := heads.missing text;
+    match area_of path areas with
+      | nowhere -> judge.stop part ["it is not at tests/soundness/AREA/NAME.lyr"]
+      | at_area name -> match size lack with
+        | 0 when same_text name "kernel" -> judge.proof   part text
+        | 0 -> judge.program part text
+        | _ -> judge.stop part ["its head has no ", lack]
+  )
+
+let place := (
+  | nowhere
+  | at_area bytes
+)
+
+let area_of :=
+  | (path : bytes) (names : [bytes]) : place -> match names with
+    | [] -> nowhere
+    | [name, ..rest] -> (
+      let start := concat [root, name, "/"];
+      match starts_with path start with
+        | false -> area_of path rest
+        | true  -> match true with
+          | _ when place_of path 47 (size start) < size path -> nowhere
+          | _ when ends_with path ".lyr" -> at_area name
+          | _                            -> nowhere
+    )
+
+// The code of each program in the order of the paths.
+let gathered :=
+  | (dir codes : bytes) (w : u32) : bytes -> match w with
+    | _ when w = workers_most -> codes
+    | _ -> (
+      let part := judge.read_text (append_bytes (part_of dir w) "codes");
+      let _    := spread codes part w 0;
+      gathered dir codes (w + 1)
+    )
+
+let spread :=
+  | (codes part : bytes) (at n : u32) : u32 -> match at < size codes with
+    | false -> 0
+    | true  -> (
+      let _ := put (codes, at, get (part, n));
+      spread codes part (at + workers_most) (n + 1)
+    )
+
+let show_areas :=
+  | (paths codes : bytes) (names : [bytes]) : u32 -> match names with
+    | [] -> 0
+    | [name, ..rest] -> (
+      let _ := show (append_bytes name ": ");
+      let _ := show_count paths codes name judge.by_rule     " refused by a rule, ";
+      let _ := show_count paths codes name judge.unsupported " as unsupported, ";
+      let _ := match same_text name "kernel" with
+        | true  -> show_count paths codes name judge.proved " proved, "
+        | false -> (
+          let _ := show_count paths codes name judge.native " run natively, ";
+          show_count paths codes name judge.evaluated " in the evaluator alone, "
+        );
+      let _ := show_count paths codes name judge.wrong " wrong\n";
+      show_areas paths codes rest
+    )
+
+let show_count :=
+  | (paths codes name : bytes) (code : u32) (words : bytes) : u32 -> (
+    let n := in_area paths codes name code 0 0 0;
+    show (append_bytes (digits n) words)
+  )
+
+// How many programs of an area came to this code.
+let in_area :=
+  | (paths codes name : bytes) (code at i n : u32) : u32 -> match i with
+    | _ when i = size codes -> n
+    | _ -> (
+      let path := line_at paths at;
+      let next := at + size path + 1;
+      let here := starts_with path (concat [root, name, "/"]);
+      let more := match get (codes, i) with
+        | _ when get (codes, i) = code -> match here with
+          | true  -> 1
+          | false -> 0
+        | _                            -> 0;
+      in_area paths codes name code next (i + 1) (n + more)
+    )
+
+let how_many :=
+  | (codes : bytes) (code i n : u32) : u32 -> match i with
+    | _ when i = size codes        -> n
+    | _ when get (codes, i) = code -> how_many codes code (i + 1) (n + 1)
+    | _                            -> how_many codes code (i + 1) n
+
+// Name the programs that came to this code, one a line.
+let show_named :=
+  | (paths codes : bytes) (code : u32) (words : bytes) (at i : u32) : u32 ->
+    match size codes with
+      | _ when i = size codes -> 0
+      | _ -> (
+        let path := line_at paths at;
+        let _    := match get (codes, i) with
+          | _ when get (codes, i) = code -> show (concat [words, path, "\n"])
+          | _                            -> 0;
+        show_named paths codes code words (at + size path + 1) (i + 1)
+      )
+
+let show_failures :=
+  | (dir : bytes) (w : u32) : u32 -> match w with
+    | _ when w = workers_most -> 0
+    | _ -> (
+      let path := append_bytes (part_of dir w) "failures";
+      let _    := source_part 2 (alloc 65536) path;
+      show_failures dir (w + 1)
+    )

@@ -65,6 +65,9 @@ See [next](next/) for the sources that `lyren check --next`,
 `lyren exec --next` and `lyren build --next` take in the CLI harness, with a
 [transcript](next/transcript.txt) of their output and exit statuses.
 
+See [soundness](soundness/README.md) for programs that try to get something wrong past a
+checker. Add one there for each hole that is found.
+
 See [elaboration cases](elaboration/) for the separate next-dialect suite
 and its executable dependent-checker controls.
 
