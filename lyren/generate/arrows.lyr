@@ -426,7 +426,10 @@ let letter_among :=
 // An input that takes a function keeps the function's type in the row.
 let take_function :=
   | (g b : bytes) (row pattern ty at : u32) : u32 -> (
-    let taken := meet_arrow g b row (arrow_of b (input_written b pattern)) ty at;
+    let arrow := arrow_of b (input_written b pattern);
+    let taken := match binds_parameter b arrow with
+      | true  -> keep_open g b arrow ty
+      | false -> meet_arrow g b row arrow ty at;
     match taken with
       | 0 -> lacking g lacking_instance at
       | _ -> (
@@ -434,6 +437,62 @@ let take_function :=
         taken
       )
   )
+
+// An input {a : type} -> a -> a takes a function that works for every a. It stays open,
+// and each call of the input makes the instance that its arguments ask for. So a
+// function that is one instance already does not fit, as the checker says.
+let binds_parameter :=
+  | (b : bytes) (arrow : u32) : bool -> match arrow with
+    | 0 -> false
+    | _ -> binds_names b (first_child b arrow)
+
+let binds_names :=
+  | (b : bytes) (node : u32) : bool -> match node_kind b node = tree_group with
+    | true  -> node_detail b node = 123
+    | false -> false
+
+let keep_open :=
+  | (g b : bytes) (arrow ty : u32) : u32 -> match true with
+    | _ when opposite (is_function ty) -> 0
+    | _ when chosen g ty               -> 0
+    | _ when owned ty -> 0
+    | _ when names_outside g b arrow arrow -> 0
+    | _                                    -> ty
+
+// Whether the type of such an input names a parameter of the function around it, which
+// the calls of the input would have to tell.
+let names_outside :=
+  | (g b : bytes) (arrow node : u32) : bool -> match true with
+    | _ when node = 0           -> false
+    | _ when binds_names b node -> names_outside g b arrow (next_sibling b node)
+    | _ when free_letter g b node -> match bound_there b arrow node with
+      | true  -> names_outside g b arrow (next_sibling b node)
+      | false -> true
+    | _ when names_outside g b arrow (first_child b node) -> true
+    | _ when node = arrow -> false
+    | _                   -> names_outside g b arrow (next_sibling b node)
+
+let bound_there :=
+  | (b : bytes) (arrow name : u32) : bool -> match binds_parameter b arrow with
+    | false -> false
+    | true  -> (
+      let group := first_child b arrow;
+      let bound := child_of b (child_of b group);
+      let named := match node_kind b bound = tree_apply with
+        | true  -> names_among b (first_child b bound) name
+        | false -> same_spelling b bound name;
+      match named with
+        | true  -> true
+        | false -> bound_there b (arrow_of b (next_sibling b group)) name
+    )
+
+// The names in {a b : type} stand like a function and its arguments.
+let names_among :=
+  | (b : bytes) (node name : u32) : bool -> match node with
+    | 0 -> false
+    | _ -> match same_spelling b node name with
+      | true  -> true
+      | false -> names_among b (next_sibling b node) name
 
 // A generic function that is an argument may have its types from the
 // arguments after it, as same in apply same 3. So once all of them ran, each
@@ -470,6 +529,8 @@ let require_functions :=
     match true with
       | _ when pattern = 0 -> 0
       | _ when kept = 0    -> require_functions g b row (next_sibling b pattern) at
+      | _ when binds_parameter b (arrow_of b (input_written b pattern)) ->
+        require_functions g b row (next_sibling b pattern) at
       | _ when resolved g b kept ->
         require_functions g b row (next_sibling b pattern) at
       | _                        -> lacking g lacking_instance at

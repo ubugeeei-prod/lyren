@@ -643,5 +643,5 @@ The programs of [functions that call each other](cycles.md), of
 [wide integers](integers.md), of [writes](writes.md), of [storage](storage.md), of
 [vectors](vectors.md), of [futures and tasks](futures.md), of [pointers](pointers.md), of
 [sums that copy](variants.md), of [sums with type parameters](applied.md), of
-[functions in places](stored.md) and of [lent owners](loans.md) stand on pages of
-their own.
+[functions in places](stored.md), of [polymorphic inputs](polymorphic.md) and of
+[lent owners](loans.md) stand on pages of their own.
