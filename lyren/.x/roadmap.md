@@ -41,7 +41,7 @@ dialect of a file, and the first ports. All else runs beside it.
 
 | Part | What it adds | Ticks | Visible result |
 | --- | --- | --- | --- |
-| C0 | Room for one unit of 1.3 MB, then tail calls between two functions | use.2 | A state of a scanner is a function that calls the next state |
+| C0 | Done: room for one unit of 1.3 MB, tail calls between two functions, and an evaluator with room for loops | use.2 | A state of a scanner is a function that calls the next state, and `lyren exec --next` ends a loop of 100,000 turns with its value |
 | Marks and writer | The table of marks, and a filter that prints one next module as S0 | use.1 | `text/ascii` in the next dialect, used by the formatter |
 | Build | Units join without the trimmer. A library says `dialect := next` in its `.config.lyr`, and no tool guesses it from the text | use.1 | `./x boot` builds a tool with a next module, and nobody sees a second copy |
 | Ports | `text/ascii`, the words of `cmp`, the registers of Coda, `num/digits`, `time/calendar`, then the trimmer. Each port deletes its S0 file | use.1, use.2 | `lyren fmt`, `lint`, `docs` and the editor run code of the next dialect |
@@ -179,8 +179,9 @@ Each can be turned around. Write the reason here if you do.
   vector. For texts the names of [chapter 14](spec/14-data.md) stay.
 - The difference of two `nat` stays unsupported, and allocation stays visible in
   a signature.
-- A state machine in the next dialect may be twice as slow as in S0 until C0 has
-  tail calls. Sums stay the style.
+- A state machine in the next dialect is a function for each state, since a call in
+  last position takes over the frame. Sums stay the style for states that
+  something keeps.
 
 ## Risks
 

@@ -30,10 +30,10 @@ bits, with the rest jammed into the lowest one. Rounding takes those for
 `float 128`, which keeps 113 bits, and the highest 64 for the other formats,
 which keep at most 53, so the rounding still sees a tie as a tie. Every literal of a
 source has a value: one past 10^4933 or below 10^-4966 rounds as such a power
-does, without computing it. The work counts as steps, one for each forty
-bytes, so 519 numerals such as `987654321e-323`, three such as `1e-4965` or
-one of 7,000 digits fit in a run, and more end with `limit 6`. The format
-that takes the literal does not matter: five of `1e-4000` fit at `f32`.
+does, without computing it. The work counts as steps, one for each 25 bytes, so a
+hundred numerals such as `1e-4965` or one of 40,000 digits fit in a run, and more
+end with `limit 6`. The format that takes the literal does not matter: 150 such as
+`1e-4000` fit at `f32`.
 
 ## Operators
 
@@ -49,8 +49,8 @@ failure: `f64 1 / 0` is `inf`, `f64 1 / (-0.0)` is `-inf` and `f64 0 / 0` is
 
 `<`, `>`, `≤` and `≥` compare the numbers: the two zeros are equal, and a NaN
 stands in no order, not even with itself. So `x < y` and `x ≥ y` may both be
-false. An operation counts as the steps of one on integers, and at `float 128`
-as 16 more, or 32 for a quotient. The
+false. An operation counts as a step more than one on integers, a quotient as four
+more, and at `float 128` each as 16 or 32 on top of that. The
 [RUN.NUM operators](../.x/tests/evaluation/numbers/float_operators.lyr), the
 [cases of 128 bits](../.x/tests/evaluation/numbers/quadruple.lyr) and the rows
 [float_operators](../../tests/compiler/execution/cases/float_operators.lyr) and

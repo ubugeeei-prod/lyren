@@ -456,16 +456,19 @@ first one decides the exit status.
 | --- | --- |
 | declarations | 1,024 in 1,024 name buckets |
 | bindings | 512 |
-| events | 4,096 |
-| resources | 2,048 |
-| values | 4,096 records of 16 bytes |
-| steps | 40,000, within the native fuel of B0 code, counting one per declaration of its name's bucket that the first lookup of a name compares, one per capture that a lookup compares, one per eight places of the stack it passes, one per source byte a capture check scans, one per node the lending walk visits, one per argument or input of a function type that the search for a [type letter](#ownership-at-run-time) reads and one per step of a [layout query](../elaborate/layouts.md#layout-queries) |
+| events | 262,144 |
+| resources | 262,144 |
+| values | 655,360 records of 16 bytes |
+| steps | 2,000,000, see [Steps](#steps) |
 | depth | 31, less what the value of the most levels reserves, nested evaluations, constructions, guards of a group's clauses and applications of leftover arguments |
 | resolutions | 256 resolved `default` calls, read before the run |
 
-The arena takes 704,624 bytes beside the syntax arena. The last 294,912 hold
-three words for each node of the tree, the type that the checker gave a numeral
-and the two of [facts.lyr](facts.lyr), and the observer goes without them. A value is never
+Both filters have 15 MiB of memory, and the arena takes 14,481,536 bytes beside the
+syntax arena. Its tables start as zeros and the values lie at the end, so a run
+touches only the memory that it uses: a small unit takes 3.6 MiB and as long as it
+took with an arena of 0.7 MB. Three words for each node of the tree, the type that
+the checker gave a numeral and the two of [facts.lyr](facts.lyr), have no use in the
+observer. A value is never
 freed during a run. Unit, the Booleans, none and each prelude word have
 one shared value, and a function, a constructor or a top-level value is
 made at its first use and shared by every later one, so a call or a
@@ -479,22 +482,42 @@ see [Wide numbers](operators.md#wide-numbers).
 A name lookup compares only the declarations whose names hash to the
 same bucket, as the checker's lookups do, and only when the run meets the name
 the first time. A local is found by the node that binds it. A loop that calls a
-function in each turn takes about 600,000 B0 records a turn that way, and took
-980,000 before. On darwin-01 a main that calls
+function in each turn takes about 570,000 B0 records a turn that way. On darwin-01 a main that calls
 each of 1,000 functions once runs to its value in 0.18 s of user time.
 
-Native B0 code runs on a fixed fuel of B0 records and stops without a
-line once it is spent. With call_budget of the execution suite, a limit
-of 45,000 steps still ends the run and one of 46,000 writes no trace,
-when the repository's Darwin lowerer builds the run filter, so the 40,000
-steps leave about an eighth of the fuel. On darwin-01 they take 0.26 s of
-user time. Asking whether the run has halted reads one byte, which every
+### Steps
+
+A step is a measure of work. An evaluation takes one, and so does each of these:
+
+- a declaration of its name's bucket that the first lookup of a name compares
+- a capture that a lookup compares, eight places of the stack that it passes, or four
+  inputs that a partial application or a clause value looks through
+- an arm that does not match, a clause that a call selects, three inputs that it
+  names, or an input that a partial application kept
+- an argument or an input of a function type that the search for a
+  [type letter](#ownership-at-run-time) reads
+- a source byte that a capture check scans, or a node that the lending walk visits
+- a step of a [layout query](../elaborate/layouts.md#layout-queries)
+- an operation on two floating numbers, and more for a quotient, for `float 128` and
+  for [wide numbers](operators.md#wide-numbers)
+
+Native B0 code runs on a fixed fuel of B0 records, 75 billion for 15 MiB, and stops
+without a line once it is spent. A step takes 20,000 to 35,000 of them. With
+call_budget of the execution suite, a limit of 2,150,000 steps still ends the run and
+one of 2,250,000 writes no trace, so the 2,000,000 steps leave a ninth of the fuel. On
+darwin-01 they take about a second of user time.
+
+A loop of 100,000 turns ends with its value if a turn takes at most 20 steps, as one
+that tests a number, calls a function and goes on with two arguments does. One that
+makes a record anew in each turn takes 30 and stops after 66,000 turns.
+
+Asking whether the run has halted reads one byte, which every
 evaluation does several times.
 
-Trimmed as the replays build them, the run filter takes 258,800 of the
-655,359 bytes and about 70,000 of the 163,838 tokens that the
+Trimmed as the replays build them, the run filter takes 324,600 of the
+655,359 bytes and about 86,000 of the 163,838 tokens that the
 [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens) reads, and the observer, with
-the lexer's text decoder, 62,700 bytes and about 17,700 tokens. A written byte
+the lexer's text decoder, 70,800 bytes and about 19,200 tokens. A written byte
 takes a system call, and the run filter writes the tree again for the
 observer, so lookup_cost's run took 0.28 s and its report 0.03 s on darwin-01.
 

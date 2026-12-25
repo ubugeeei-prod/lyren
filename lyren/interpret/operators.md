@@ -123,11 +123,11 @@ number too large for the run ends it with a limit, never with wrong bits:
 
 | Work | Cost | Largest that a run holds |
 | --- | --- | --- |
-| Keeping a number | one record per four words | seven numbers of 65,535 bits, then `limit 5` |
-| `+`, `-`, `&`, `\|`, `^`, `~`, a shift, an order | one step per four words | about 78 at 65,535 bits, then `limit 6` |
-| `*` | one step per eight products of two words | one of two numbers of 18,000 bits, then `limit 6` |
-| A division | one step per two products of a word of the divisor and one of the quotient | one of a number of 16,000 bits by one of half as many, then `limit 6` |
-| Reading a numeral | one step per eight digits, and for a decimal one per eight products of a word | about 2,000 hex numerals of 160 digits, then `limit 6` |
+| Keeping a number | one record per four words | about 1,270 numbers of 65,535 bits, then `limit 5` |
+| `+`, `-`, `&`, `\|`, `^`, `~`, a shift, an order | two steps per five words | about 2,400 at 65,535 bits, then `limit 6` |
+| `*` | one step per six products of two words | one of two numbers of 110,000 bits, then `limit 6` |
+| A division | two steps per three products of a word of the divisor and one of the quotient | two of a number of 65,535 bits by one of half as many, then `limit 6` |
+| Reading a numeral | one step per six digits, and for a decimal one per six products of a word | a decimal numeral of 20,000 digits, then `limit 6` |
 | Printing in decimal | 6n² + 20n of the observer's 4,750,000 units for n words, see [digits.lyr](digits.lyr) | 28,000 bits, then `value other` |
 
 The checker counts a decimal numeral of at most 380 digits past 256 bits,
@@ -207,8 +207,8 @@ to, so `g 255 + 1` is an octet addition when that clause is
 `match small () with | x -> ...` when small writes `u8`, or a future's
 awaited call of it. Of an overload set, the candidate that ran decides,
 not the first one. The width goes into the record, as `u8 n` writes it,
-so a call takes no new record, and the 5,555 calls of call_values still
-fit the 4,096 records. An input that writes its scalar gives the
+so a call takes no new record, and the 5,555 calls of call_values make
+600 in all. An input that writes its scalar gives the
 numeral it binds that width the same way, so `g 255 + 1` is an octet
 addition for `| (x : u8) -> x` too, which writes no result type.
 A type written for a declared sum or an option, as `shape u8` or
