@@ -238,7 +238,7 @@ let clear_entry :=
     )
 
 // Submit the entry with the mark of a job. If the system does not take it, take it back
-// and end the job.
+// and end the job. An answer of zero says no cause, so it is EIO.
 let submit_entry :=
   | (m : bytes) (job : u32) : u32 -> (
     let at    := word_at m loop_rings + ring_entries + entry_slot m * 64;
@@ -246,6 +246,7 @@ let submit_entry :=
     let taken := enter_entry m;
     match taken with
       | 1 -> 0
+      | 0 -> end_job m job 5
       | _ -> end_job m job (0 - taken)
   )
 
@@ -260,6 +261,21 @@ let enter_entry :=
     taken
   )
 
+// Without a request that waits, nobody watches the rings. So take the answers for jobs
+// that are given up here, or they would keep their places and their files.
+let take_given_up :=
+  | (m : bytes) : u32 -> match word_at m loop_ring < 2 with
+    | true  -> 0
+    | false -> match busy_job m 0 with
+      | true  -> take_answers m
+      | false -> 0
+
+let busy_job :=
+  | (m : bytes) (job : u32) : bool -> match true with
+    | _ when job = job_count             -> false
+    | _ when job_word m job 3 = job_free -> busy_job m (job + 1)
+    | _                                  -> true
+
 // Take what the system has done until now. A file that has more to give is read on, and
 // what comes of that waits for the next time, so a file without an end holds up nobody.
 let take_answers :=
@@ -270,7 +286,9 @@ let take_answers :=
   )
 
 // A thread of the system can write the word meanwhile, and the program may read it one
-// octet at a time. Two readings that agree have no part of two values.
+// octet at a time. Two readings that agree have no part of two values. On x86-64 the
+// answers before this end are there by then. A processor with a weaker order needs a
+// load that acquires.
 let steady_word :=
   | (m : bytes) (at seen : u32) : u32 -> (
     let again := word_at m at;
@@ -317,10 +335,18 @@ let job_answer :=
       | _                 -> (
         let (tag, cause) := give_rest m (job_word m job 2) (piece_of m job) answer;
         match tag with
-          | 0 -> read_piece m job
-          | _ -> end_job m job cause
+          | 0 when too_long m job -> end_job m job 0
+          | 0                     -> read_piece m job
+          | _                     -> end_job m job cause
       )
   )
+
+// Whether the copy has more than all texts of the program can hold. Then the task meets
+// that limit as soon as it reads the copy, so a file without an end does not fill the
+// memory of the system.
+let too_long :=
+  | (m : bytes) (job : u32) : bool ->
+    built_capacity m < host_seek (job_word m job 2, 0, 1)
 
 // The job is over. Its request goes on, if it has one.
 let end_job :=

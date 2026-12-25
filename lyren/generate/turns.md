@@ -108,10 +108,11 @@ rings stands beside those of the programs, so the driver still waits in one plac
 
 The program makes the rings with the first such file. It reads up to eight files at the
 same time, each in pieces of 4,096 octets. Without io_uring, and for a ninth file, the
-driver reads the file at once, as an operation without `async` does, and the task goes on
-at a later turn. So the answer is the same, but the other tasks wait meanwhile. macOS
-always does so, and many containers do not allow io_uring. So do not read a pipe with a
-name this way if another task starts its writer later: the program would wait forever.
+driver reads the file at once, as an operation without `async` does, and the task goes
+on at a later turn. So the answer is the same, but the other tasks wait meanwhile. macOS
+always does so, and many containers do not allow io_uring, and a Linux before 6.5 has no
+rings of this kind. So do not read a pipe with a name this way if another task starts
+its writer later: where the driver reads at once, the program would wait forever.
 
 If the request is given up, the driver asks the system to stop and does not wait for it.
 The place for the pieces stays taken until the system has answered.

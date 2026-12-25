@@ -84,7 +84,7 @@ What it writes is written from there without a copy, so `cat` moves each byte on
 Nothing gives this room back: a program that reads more than 8 MiB in all, less what its
 arrays take, ends with
 `Not completed: the text space is full`. The system reads a path and the words of a
-command from bytes of their own, for which 400,000 bytes are left. Each call takes
+command from bytes of their own, for which 355,000 bytes are left. Each call takes
 the length of its path and 16 bytes from them, `take_facts` 144 more and `take_link`
 256 more. A copy goes through the free end of the built texts and takes nothing there.
 
