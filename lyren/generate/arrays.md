@@ -51,10 +51,12 @@ let main :=
   of all, as it does for elements without parts.
 - **Copying.** An array copies if its elements do
   ([chapter 21](../.x/spec/21-resources.md#copying)), and no write to one copy shows in
-  the other. A use by value takes the block itself if it is the result of the function,
-  or if nothing else in the function names the array but elements read or written before.
-  Any other use makes a block with `block_copy`. A clause keeps a loan of an array around
-  it and copies at each such use. [moves.lyr](moves.lyr) decides which it is.
+  the other. A use by value takes the block itself if it is the last use: the result of
+  the function, or where nothing else in the function names the array but elements read
+  or written before. An element in the same call as the use counts as a name, as the call
+  may lend it. Any other use makes a block with `block_copy`. A function value that uses
+  an array by value owns a copy, and a use of that function, as a call, copies what it
+  owns. [moves.lyr](moves.lyr) decides which it is.
 - **Names of a literal.** The words of the elements take names of the generated function
   until the block has them. A literal with six of them or more, the block's included,
   gives them back and keeps one for its handle, so later values can have them. The cost

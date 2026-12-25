@@ -1,16 +1,32 @@
 // Whether an array moves where the program uses it by value. By chapter 21 an array
 // copies if its elements do, and a write to one copy never shows in the other. A copy
-// costs a block and a pass over its words. So the local gives its own block where
-// nothing after the use can tell: where the use is the result of the function, or where
-// nothing else in the function names the array but an element that was read or written
-// before. Any other name, as a slice, may lead to the block later.
+// costs a block and a pass over its words, so the local gives its own block at its last
+// use: where the use is the result of the function, or where nothing else in the
+// function names the array but an element that was read or written before. An element
+// in the same call as the use does not count as read, since the call may lend it. A
+// function value that uses the array takes a copy of its own, see copies_function.
 let array_moves :=
   | (g b : bytes) (name : u32) : bool -> (
-    let whole := declared_value g (load_word g 92 - 1);
+    let whole   := declared_value g (load_word g 92 - 1);
+    let clauses := child_of b whole;
+    let several := node_kind b whole = tree_clauses;
+    let result  := match several with
+      | true  -> body_around b clauses name
+      | false -> whole;
     match true with
       | _ when opposite (lies_in b whole name) -> false
-      | _ when gives_result b whole name       -> true
-      | _ -> opposite (named_beside b whole name false)
+      | _ when gives_result b result name      -> true
+      | _ when several -> opposite (named_in_arms b clauses name false)
+      | _              -> opposite (named_beside b whole name false)
+  )
+
+// The body of the clause that a name lies in, or zero.
+let body_around :=
+  | (b : bytes) (first name : u32) : u32 -> (
+    let clause := clause_around b first name;
+    match clause with
+      | 0 -> 0
+      | _ -> last_sibling b (child_of b clause)
   )
 
 let copies_array :=
@@ -38,10 +54,9 @@ let gives_result :=
       match true with
         | _ when kind = tree_group -> gives_result b first name
         | _ when node_with b whole tree_sequence 0 -> gives_result b last name
-        | _ when kind = tree_match   -> gives_result b last name
-        | _ when kind = tree_clauses -> gives_result b (clause_around b first name) name
-        | _ when kind = tree_clause  -> gives_result b last name
-        | _                          -> false
+        | _ when kind = tree_match ->
+          gives_result b (body_around b (child_of b last) name) name
+        | _ -> false
     )
 
 // The clause among those from clause on that the name lies in, or zero.
@@ -76,11 +91,12 @@ let named_within :=
           | false -> named_in_arms b arms name kept
       )
       | _ when kind = tree_clauses -> match holds with
-        | true  -> named_in_arms b first name kept
-        | false -> named_beside  b first name true
+        | true  -> true
+        | false -> named_beside b first name true
       | _ when holds               -> match kind with
         | _ when kind = tree_assignment -> named_beside b first name true
         | _ when kind = tree_index -> named_beside b first name true
+        | _ when kind = tree_apply -> named_beside b first name true
         | _  -> named_beside b first name kept
       | _ when delays b node       -> named_beside b first name true
       | _ when opposite kept -> match reads_before b node name with
@@ -101,9 +117,9 @@ let named_in_arms :=
       | _ -> named_beside b first name true
   )
 
-// Whether a node is xs[i] for the array xs, in front of the use. A loan of an element is
-// a copy, see copied_loan, or ends with its call, see lent_elements.lyr. If one ever
-// lives longer in the block itself, this has to tell it from a read.
+// Whether a node is xs[i] for the array xs, in front of the use. What a call wrote to
+// an element that it borrowed goes back to the block after it, see lent_elements.lyr.
+// So named_within does not ask this inside the call that takes the use.
 let reads_before :=
   | (b : bytes) (node name : u32) : bool -> (
     let operand := unwrapped b (child_of b node);
@@ -139,3 +155,57 @@ let copy_array :=
     let _      := emit_byte     g 59;
     (ty, block)
   )
+
+// Whether a function value owns arrays and nothing else. Each use by value copies it, a
+// call too, so every call has arrays of its own.
+let copies_function :=
+  | (g : bytes) (ty : u32) : bool -> match is_function ty with
+    | false -> false
+    | true  -> copies_held g (shape_of ty) 0
+
+let copies_held :=
+  | (g : bytes) (record i : u32) : bool -> (
+    let ty := load_word g (record + 24 + i * 8);
+    match true with
+      | _ when i = load_word g (record + 16) -> true
+      | _ when opposite (owned ty)           -> copies_held g record (i + 1)
+      | _ when is_array ty                   -> copies_held g record (i + 1)
+      | _ when copies_function g ty          -> copies_held g record (i + 1)
+      | _                                    -> false
+  )
+
+// Each word gets one new variable, so those of the copy stand one after another.
+let copy_function :=
+  | (g : bytes) (ty operand at : u32) : (u32, u32) -> (
+    let first := load_word g 36 + 1;
+    let _     := copy_held g (shape_of ty) 0 operand at;
+    (ty, first)
+  )
+
+let copy_held :=
+  | (g : bytes) (record i operand at : u32) : u32 ->
+    match i = load_word g (record + 16) with
+      | true  -> 0
+      | false -> (
+        let ty := load_word g (record + 24 + i * 8);
+        let _  := match true with
+          | _ when is_array ty -> (
+            let (_, block) := copy_array g ty operand at;
+            block
+          )
+          | _ when is_function ty -> copy_held g (shape_of ty) 0 operand at
+          | _                     -> copy_plain g operand (words_of ty) at;
+        copy_held g record (i + 1) (operand + words_of ty) at
+      )
+
+let copy_plain :=
+  | (g : bytes) (operand count at : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let made := fresh_variable g at;
+      let _ := set_region    g made (region_of g operand);
+      let _ := emit_binding  g made;
+      let _ := emit_variable g operand;
+      let _ := emit_byte     g 59;
+      copy_plain g (operand + 1) (count - 1) at
+    )
