@@ -1,8 +1,8 @@
 # Turns of tasks in native code
 
-A task that calls [`give_turn` or `pass_time`](../elaborate/host.md) pauses, in the order
-that the [evaluator](../interpret/ownership.md#turns-of-tasks) has too. A unit without
-the two has none of what follows, and neither has a function that never pauses.
+A task that calls `give_turn`, `pass_time` or a `run_command` with `async` in its row, see
+[operations of the host](../elaborate/host.md), pauses in the order that the
+[evaluator](../interpret/ownership.md#turns-of-tasks) has too. A unit without them has none of what follows, and neither has a function that never pauses.
 
 ## Functions that pause
 
@@ -48,27 +48,48 @@ go on with a failure, as above.
 If the first child of a `race` never pauses, it wins before the others start. Then the
 race stays a call of that child.
 
-## Tasks that wait for a time
+## Tasks that wait for the host
 
 [`pass_time`](../elaborate/host.md) submits a request and pauses. The request is a block
 of the machine and the frame of that pause, so scopes, joins and races treat it like any
 other. [loops.lyr](loops.lyr) writes the loop:
 
-- A task asks its request at each turn whether it is due. All requests that are asked in
-  one round see the same time, so among those the order of the tasks and children
+- A task asks its request at each turn whether it is complete. All requests that are asked in
+  one round see the same time and the same completions, so among those the order of the tasks and children
   decides, as chapter 29 says of a [batch](../.x/spec/29-concurrency.md#commitment).
 - If nothing moved on in a whole round, every task waits. The loop blocks there and
   nowhere else.
 - A task that never goes on gives its request up.
 
-What depends on the system is a driver of three functions, `driver_submit`,
-`driver_cancel` and `driver_wait`. Another driver takes their place without a change of
+What depends on the system is a driver. Another one takes its place without a change of
 the generated code:
+
+| Function | What it does |
+| --- | --- |
+| `driver_submit` | Reads the clock for a new deadline |
+| `driver_command` | Starts the program of a request |
+| `driver_wait` | Finds the requests that are complete, and blocks first if every task waits |
+| `driver_finish` | Gives the answer of a request that is complete |
+| `driver_cancel` | Gives up a request, and does not wait for it |
+
+A request keeps in one word what the driver still waits for, and zero once it is
+complete. That word and `driver_wait` know nothing of programs. So a request of another
+kind needs a function that submits it and its answer, and no other way to wait.
+
+There are two drivers:
 
 | Driver | Where | How it waits |
 | --- | --- | --- |
-| [program_host.lyr](program_host.lyr) | A program of a user | It reads the monotonic clock and sleeps in `poll` of the system until the deadline, see [poll_process.lyr](../compiler/backends/native/poll_process.lyr) |
-| [runtime_events.lyr](runtime_events.lyr) | A test, as in the evaluator | Its clock is a number, which moves to the deadline at once |
+| [program_loop.lyr](program_loop.lyr) | A program of a user | It sleeps in `poll` of the system until a descriptor is ready or the monotonic clock reaches the deadline, see [poll_process.lyr](../compiler/backends/native/poll_process.lyr) |
+| [runtime_events.lyr](runtime_events.lyr) | A test, as in the evaluator | Its clock is a number, which moves to the deadline at once. A program has the answer of the recorded run when it is submitted |
+
+### Programs beside the tasks
+
+A started program holds one end of a pipe, whose other end is ready when that closes. So
+its request is complete once the program has ended, and all that it started and that kept
+the descriptor. Its output goes to a file without a name, so it never waits for a reader.
+If the request is given up, the program runs on, and nobody reads its output or its
+status. A program that does not start completes its request at once with the error.
 
 ## What is unsupported
 

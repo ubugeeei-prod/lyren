@@ -1,0 +1,103 @@
+// EFF.HOST - 28, Operations: programs that run beside the tasks. The record has each
+// request in the order in which the tasks submit it.
+
+// With async in its row run_command pauses, so the tasks start their programs one after
+// another and go on in turns. The one that loses a race has started, too.
+let programs_beside := (
+  id := "EFF.HOST.051",
+  source := raw """
+    let run_command : u32 -> u32 -> string -> result (u32, string) u32 / async, process
+
+    let run :=
+      | (name : string) -> match run_command 2 1 name with
+        | ok (n, out) -> (log out; n)
+        | err e       -> (log "err"; e)
+
+    let either :=
+      | () -> (race (future (run "/c\u{0}"), future (run "/d\u{0}"))).await
+
+    let main :=
+      | () -> (
+        let c := either ();
+        with scope (
+          let a := fork (future (run "/a\u{0}"));
+          let b := fork (future (run "/b\u{0}"));
+          log "body";
+          a.await + b.await + c
+        )
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    host := raw """
+      run_command 2 1 "/c\0" = ok (1, "c")
+      run_command 2 1 "/d\0" = ok (2, "d")
+      run_command 2 1 "/a\0" = ok (4, "a")
+      run_command 2 1 "/b\0" = err 8
+      """,
+    trace := ("c", "body", "a", "err"),
+    native := pass,
+  ),
+)
+
+// A clause for run_command also answers the one that pauses, so no process is left.
+let pausing_answered := (
+  id := "EFF.HOST.052",
+  source := raw """
+    let run_command : u32 -> u32 -> string -> result (u32, string) u32 / async, process
+
+    let run_program : u32 -> string -> result u32 u32 / process
+
+    let calm : (() -> a / (process, e)) -> a / e :=
+      | (run_command _ _ _ k) -> k (ok (7, "x"))
+      | (run_program _ _ k)   -> k (ok 1)
+      | x                     -> x
+
+    let main : () -> u32 / async :=
+      | () -> with calm (
+        match run_command 2 1 "/bin/ls\u{0}" with
+          | ok (n, _) -> n
+          | err e     -> e
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "7", native := pass),
+)
+
+// Without a clause for it a program can still run.
+let pausing_unanswered := (
+  id := "EFF.HOST.053",
+  source := raw """
+    let run_command : u32 -> u32 -> string -> result (u32, string) u32 / async, process
+
+    let run_program : u32 -> string -> result u32 u32 / process
+
+    let calm : (() -> a / (process, e)) -> a / e :=
+      | (run_program _ _ k) -> k (ok 1)
+      | x                   -> x
+
+    let main : () -> u32 / async :=
+      | () -> with calm (
+        match run_command 2 1 "/bin/ls\u{0}" with
+          | ok (n, _) -> n
+          | err e     -> e
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 5, text := ":"),
+    message := "No clause answers run_command, so process stays in the row.",
+  ),
+)

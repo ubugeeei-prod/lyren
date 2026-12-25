@@ -7,8 +7,8 @@
 // then open: run_open_node holds it just before it is evaluated, as run_last does with
 // the node in last position. The body of a future is open, and of an open node the
 // expression in its parentheses, the elements of its sequence, the initializers of its
-// locals, the body of the arm that its match selects, the body of the clause that its
-// call runs and the future that it awaits. Nothing else is.
+// locals, the subject of its match, the body of the arm that the match selects, the
+// body of the clause that its call runs and the future that it awaits. Nothing else is.
 //
 // A step holds what its level is about, its bindings, see keep_rows, and the next step
 // or zero. The byte after its kind tells the level.
@@ -39,6 +39,9 @@ let step_future := 5
 
 // A join or a race keeps its slots in place of the next step, see joins.lyr.
 let step_scope := 6
+
+// A match whose subject pauses holds a rest: its node and whether it is in last position.
+let step_subject := 7
 
 // What run_open_node holds between the start of an open call and its clause.
 let in_open := 1
@@ -78,6 +81,12 @@ let pause_element :=
   | (v : bytes) (element last inner at : u32) : u32 -> (
     let rest := new_value v value_rest element last 0 at;
     pause_step v step_sequence rest inner at
+  )
+
+let pause_subject :=
+  | (v : bytes) (node last inner at : u32) : u32 -> (
+    let rest := new_value v value_rest node last 0 at;
+    pause_step v step_subject rest inner at
   )
 
 let keep_sequence :=
@@ -169,6 +178,7 @@ let resume_pause :=
           end_future v (value_first v pause) result at
         )
         | 6 -> run_slots b v (value_first v pause) (value_third v pause) in_open at
+        | 7 -> resume_subject b v pause at
         | _ -> go_on_turn v (value_first v pause) at
     )
 
@@ -184,6 +194,33 @@ let resume_sequence :=
       (value_second v rest) in_open given;
     end_scope v base (keep_sequence v sequence result) (node_start b sequence)
   )
+
+let resume_subject :=
+  | (b v : bytes) (pause at : u32) : u32 -> (
+    let rest   := value_first v pause;
+    let before := load_word v 76;
+    let given  := resume_pause b v (value_third v pause) at;
+    select_arm b v (value_first v rest) (value_second v rest) in_open given before
+  )
+
+// Go on with a match whose subject gave a value or a pause. before is the use of arenas
+// before the subject.
+let select_arm :=
+  | (b v : bytes) (node last open given before : u32) : u32 -> match paused v given with
+    | true  -> pause_subject v node last given (node_start b node)
+    | false -> (
+      let at     := node_start b node;
+      let first  := first_child b (next_sibling b (first_child b node));
+      let base   := run_binding_count v;
+      let hidden := bind_argument v given held_owner at;
+      let _      := keep_arenas v before;
+      let tested := still_stored v (viewed_value v given) at;
+      let result := match run_halted v with
+        | true  -> 0
+        | false ->
+          try_arms b v first tested hidden last open at (guarded_match b first);
+      end_scope v base result at
+    )
 
 // The first binding is the hidden one of the subject.
 let resume_arm :=

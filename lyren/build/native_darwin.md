@@ -314,7 +314,7 @@ LRP9 adds `host_poll` of
 [poll_process.lyr](../compiler/backends/native/poll_process.lyr), which is `poll` on both
 systems. It blocks until a descriptor can go on or a time is over, so an event loop
 needs no other wait. The programs of users have it, see
-[turns](../generate/turns.md#tasks-that-wait-for-a-time). It does not retry after a
+[turns](../generate/turns.md#tasks-that-wait-for-the-host). It does not retry after a
 signal, because the caller knows how much of the time is left.
 
 ### Worker threads

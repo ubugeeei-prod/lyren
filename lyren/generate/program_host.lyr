@@ -202,6 +202,10 @@ let host_run :=
 // writes to its output instead of showing it. With the bit 4 the text starts with the
 // input of the program: its length in decimal, a zero octet and that many octets.
 let host_command_run :=
+  | (m : bytes) (how count text : u32) : (u32, u32, u32) ->
+    read_command m (how % 8) count text
+
+let read_command :=
   | (m : bytes) (how count text : u32) : (u32, u32, u32) -> (
     let record := text_record m text;
     let start  := word_at m record;
@@ -264,6 +268,7 @@ let run_checked :=
 let run_words :=
   | (m : bytes) (how : u32) (words : bytes) (input : u32)
     : (u32, u32, u32) -> match how / 2 % 2 with
+    | _ when how / runs_later = 1 -> run_beside m how words input
     | 0 -> run_child m how words (input, 0, 0)
     | _ -> (
       let (reader, writer) := host_pipe 0;
@@ -272,45 +277,63 @@ let run_words :=
         | false -> run_child m how words (input, reader, writer)
     )
 
-// The pipe closes when the program starts, and has the error if it does not, so no
-// status of the program can be taken for an error. The streams are the file of the
-// input and both ends of a pipe for the output, or zeros for those of this program.
+// The streams are the file of the input and both ends of a pipe for the output, or
+// zeros for those of this program.
 let run_child :=
   | (m : bytes) (how : u32) (arguments : bytes) (streams : (u32, u32, u32))
     : (u32, u32, u32) -> (
     let (input, source, target) := streams;
+    let (tag, child) := begin_child m how arguments (input, target, 0);
+    let _      := close_pipe target 0;
+    let length := match source with
+      | 0 -> 0
+      | _ when tag = 1 -> 0
+      | _              -> read_whole m source 0;
+    let _ := close_pipe source 0;
+    match tag with
+      | 1 -> (1, child, 0)
+      | _ -> end_child m child length
+  )
+
+// Start a program and return its number, or 1 and an error. The pipe closes when the
+// program starts, and has the error if it does not, so no status of the program can be
+// taken for an error. The streams are those for its input and its output and one that
+// it holds until it ends, or zeros.
+let begin_child :=
+  | (m : bytes) (how : u32) (arguments : bytes) (streams : (u32, u32, u32))
+    : (u32, u32) -> (
     let (reader, writer) := host_pipe 0;
     match host_failed reader with
-      | true  -> (
-        let _ := close_pipe source target;
-        (1, 0 - reader, 0)
-      )
+      | true  -> (1, 0 - reader)
       | false -> (
         let child := host_fork 0;
         match child with
-          | 0 -> (start_child writer how arguments (input, target), 0, 0)
+          | 0 -> (start_child writer how arguments streams, 0)
           | _ -> (
-            let _      := host_close writer;
-            let _      := close_pipe target 0;
-            let told   := name_bytes m 4;
-            let count  := host_read (reader, 0, 4, told);
-            let _      := host_close reader;
-            let length := match source with
-              | 0 -> 0
-              | _ -> read_whole m source 0;
-            let _      := close_pipe source 0;
-            let status := match host_failed child with
-              | true  -> child
-              | false -> host_wait child;
+            let _     := host_close writer;
+            let told  := name_bytes m 4;
+            let count := host_read (reader, 0, 4, told);
+            let _     := host_close reader;
             match true with
-              | _ when host_failed status -> (1, 0 - status, 0)
-              | _ when count = 4          -> (1, word_at told 0, 0)
-              | _ when host_failed length -> (1, 0 - length, 0)
-              | _ when status % 128 = 0 ->
-                ended_child m (status / 256 % 256) length
-              | _                       -> ended_child m (128 + status % 128) length
+              | _ when host_failed child -> (1, 0 - child)
+              | _ when count = 4 -> (
+                let _ := host_wait child;
+                (1, word_at told 0)
+              )
+              | _ -> (0, child)
           )
       )
+  )
+
+// Wait for the end of a program, whose output has that length or an error.
+let end_child :=
+  | (m : bytes) (child length : u32) : (u32, u32, u32) -> (
+    let status := host_wait child;
+    match true with
+      | _ when host_failed status -> (1, 0 - status, 0)
+      | _ when host_failed length -> (1, 0 - length, 0)
+      | _ when status % 128 = 0   -> ended_child m (status / 256 % 256) length
+      | _                         -> ended_child m (128 + status % 128) length
   )
 
 let close_pipe :=
@@ -335,17 +358,26 @@ let ended_child :=
 
 // The rest of a child, which comes back only from a program that does not start.
 let start_child :=
-  | (writer how : u32) (arguments : bytes) (streams : (u32, u32)) : u32 -> (
-    let (input, target) := streams;
+  | (writer how : u32) (arguments : bytes) (streams : (u32, u32, u32)) : u32 -> (
+    let (input, target, life) := streams;
     let fed   := move_stream input  0;
     let moved := move_stream target 1;
+    let held  := move_stream life (free_place writer life 9);
     let cause := match true with
       | _ when host_failed fed   -> fed
       | _ when host_failed moved -> moved
+      | _ when host_failed held  -> held
       | _ when how % 2 = 1       -> host_command arguments
       | _                        -> host_exec    arguments;
     tell_failure writer (0 - cause)
   )
+
+// A copy stays open in the program that starts, so it needs another number.
+let free_place :=
+  | (writer life place : u32) : u32 -> match true with
+    | _ when place = writer -> free_place writer life (place - 1)
+    | _ when place = life   -> free_place writer life (place - 1)
+    | _                     -> place
 
 let move_stream :=
   | (file stream : u32) : u32 -> match file with
@@ -363,44 +395,6 @@ let tell_failure :=
 // Seconds and nanoseconds of a clock that never goes back. Its start says nothing.
 let host_time :=
   | (_ : bytes) : (u32, u32) -> host_monotonic 0
-
-// The driver of the event loop, see loops.lyr of the generator. The words of the loop
-// follow the texts: the first request, the seconds and the nanoseconds of the last
-// reading of the clock, the number of the round and whether it moved anything on.
-let driver_submit :=
-  | (_ : bytes) (_ : u32) : (u32, u32) -> host_monotonic 0
-
-let driver_cancel :=
-  | (_ : bytes) (_ : u32) : u32 -> 0
-
-// Read the clock, and if nothing else can go on, sleep until it reaches the deadline. A
-// signal can end the sleep early, and a long one is cut, so the clock decides.
-let driver_wait :=
-  | (m : bytes) (seconds nanos idle : u32) : u32 -> (
-    let (now, part) := host_monotonic 0;
-    let early := match true with
-      | _ when idle = 0      -> false
-      | _ when now < seconds -> true
-      | _ when seconds < now -> false
-      | _                    -> part < nanos;
-    match early with
-      | true  -> (
-        let left := milliseconds (seconds - now) (nanos + 1000000000 - part);
-        let _    := host_poll (left, "");
-        driver_wait m seconds nanos idle
-      )
-      | false -> (
-        let _ := set_word m (machine_loop_base + 4) now;
-        set_word m (machine_loop_base + 8) part
-      )
-  )
-
-// The time in whole milliseconds, rounded up. The nanoseconds have one second more
-// than the time, and no sleep takes more than a million seconds.
-let milliseconds :=
-  | (seconds nanos : u32) : u32 -> match seconds < 1000000 with
-    | true  -> seconds * 1000 + (nanos + 999999) / 1000000 - 1000
-    | false -> 1000000000
 
 // Octets from the entropy of the system, which nobody can guess from earlier ones.
 let host_random :=
