@@ -13,96 +13,49 @@ let program_limit := 81919
 
 let input_limit   := 65536
 
-// Stop before the first output byte.
-let require : bool -> u32 :=
-  | true  -> 0
-  | false -> write 256
+let main :=
+  | (_ : u32) -> match read 0 with
+    | 69 -> encode_request 0
+    | 68 -> decode_request 0
+    | _  -> write 256
 
-let digit_char :=
-  | (n : u32) -> match true with
-    | _ when n < 26 -> n + 65
-    | _ when n < 52 -> n + 71
-    | _ when n < 62 -> n - 4
-    | _ when n = 62 -> 45
-    | _             -> 95
-
-// 64 marks a byte outside the alphabet.
-let char_digit :=
-  | (c : u32) -> match true with
-    | _ when c - 65 < 26 -> c - 65
-    | _ when c - 97 < 26 -> c - 71
-    | _ when c - 48 < 10 -> c + 4
-    | _ when c = 45      -> 62
-    | _ when c = 95      -> 63
-    | _                  -> 64
-
-// Digits for n bytes: four per full group, then two or three.
-let encoded_size :=
-  | (n : u32) -> match n % 3 with
-    | 0 -> n / 3 * 4
-    | 1 -> n / 3 * 4 + 2
-    | _ -> n / 3 * 4 + 3
-
-let byte_at :=
-  | (data : bytes) (i : u32) -> match i with
-    | _ when i < size data -> get (data, i)
-    | _                    -> 0
-
-// A group of one, two or three bytes becomes two, three or four digits.
-let encode_group :=
-  | (data : bytes) (i used : u32) -> (
-    let high  := byte_at data i * 256 + byte_at data (i + 1);
-    let value := high * 256 + byte_at data (i + 2);
-    let _     := write (digit_char (value / 262144));
-    let _     := write (digit_char (value / 4096 % 64));
-    let _     := match used with
-      | 1 -> 0
-      | _ -> write (digit_char (value / 64 % 64));
-    match used with
-      | 3 -> write (digit_char (value % 64))
-      | _ -> 0
-  )
-
-let encode :=
-  | (data : bytes) (i : u32) : u32 -> (
-    let left := size data - i;
-    match true with
-      | _ when left = 0 -> 0
-      | _ when left < 3 -> encode_group data i left
-      | _ -> (
-        let _ := encode_group data i 3;
-        encode data (i + 3)
-      )
+let encode_request :=
+  | (_ : u32) : u32 -> (
+    let low     := input_byte 0 + input_byte 0 * 256;
+    let high    := input_byte 0 + input_byte 0 * 256;
+    let length  := low + high * 65536;
+    let _       := require (length < program_limit + 1);
+    let program := alloc length;
+    let _       := read_exact program 0;
+    let buffer  := alloc input_limit;
+    let input   := copy_range buffer 0 (read_until buffer 0 4294967295);
+    let _       := utf8_text program;
+    let _       := utf8_text input;
+    let _       := emit_text "program=" 0;
+    let _       := encode program 0;
+    let _       := emit_text "&input=" 0;
+    encode input 0
   )
 
 let input_byte :=
-  | (_ : u32) -> (
+  | (_ : u32) : u32 -> (
     let x := read 0;
     match x with
       | 4294967295 -> write 256
       | _          -> x
   )
 
-let expect_text :=
-  | (pattern : bytes) (i : u32) : u32 -> match size pattern - i with
-    | 0 -> 0
-    | _ -> (
-      let _ := require (input_byte 0 = get (pattern, i));
-      expect_text pattern (i + 1)
-    )
+// Stop before the first output byte.
+let require : bool -> u32 :=
+  | true  -> 0
+  | false -> write 256
 
-let utf8_text :=
-  | (data : bytes) -> (
-    let _ := require (utf8_valid_prefix data = size data);
-    data
-  )
-
-let emit_text :=
-  | (data : bytes) (i : u32) : u32 -> match size data - i with
-    | 0 -> 0
+let read_exact :=
+  | (buffer : bytes) (count : u32) : u32 -> match size buffer - count with
+    | 0 -> count
     | _ -> (
-      let _ := write (get (data, i));
-      emit_text data (i + 1)
+      let _ := put (buffer, count, input_byte 0);
+      read_exact buffer (count + 1)
     )
 
 // Read bytes up to the stop value, which is never stored. Reading past
@@ -120,56 +73,106 @@ let read_until :=
       )
   )
 
-let read_exact :=
-  | (buffer : bytes) (count : u32) : u32 -> match size buffer - count with
-    | 0 -> count
+let utf8_text :=
+  | (data : bytes) : bytes -> (
+    let _ := require (utf8_valid_prefix data = size data);
+    data
+  )
+
+let emit_text :=
+  | (data : bytes) (i : u32) : u32 -> match size data - i with
+    | 0 -> 0
     | _ -> (
-      let _ := put (buffer, count, input_byte 0);
-      read_exact buffer (count + 1)
+      let _ := write (get (data, i));
+      emit_text data (i + 1)
     )
 
-let encode_request :=
-  | (_ : u32) -> (
-    let low     := input_byte 0 + input_byte 0 * 256;
-    let high    := input_byte 0 + input_byte 0 * 256;
-    let length  := low + high * 65536;
-    let _       := require (length < program_limit + 1);
-    let program := alloc length;
-    let _       := read_exact program 0;
-    let buffer  := alloc input_limit;
-    let input   := copy_range buffer 0 (read_until buffer 0 4294967295);
-    let _       := utf8_text program;
-    let _       := utf8_text input;
-    let _       := emit_text "program=" 0;
-    let _       := encode program 0;
-    let _       := emit_text "&input=" 0;
-    encode input 0
+let encode :=
+  | (data : bytes) (i : u32) : u32 -> (
+    let left := size data - i;
+    match true with
+      | _ when left = 0 -> 0
+      | _ when left < 3 -> encode_group data i left
+      | _ -> (
+        let _ := encode_group data i 3;
+        encode data (i + 3)
+      )
+  )
+
+// A group of one, two or three bytes becomes two, three or four digits.
+let encode_group :=
+  | (data : bytes) (i used : u32) : u32 -> (
+    let high  := byte_at data i * 256 + byte_at data (i + 1);
+    let value := high * 256 + byte_at data (i + 2);
+    let _     := write (digit_char (value / 262144));
+    let _     := write (digit_char (value / 4096 % 64));
+    let _     := match used with
+      | 1 -> 0
+      | _ -> write (digit_char (value / 64 % 64));
+    match used with
+      | 3 -> write (digit_char (value % 64))
+      | _ -> 0
+  )
+
+let byte_at :=
+  | (data : bytes) (i : u32) : u32 -> match i with
+    | _ when i < size data -> get (data, i)
+    | _                    -> 0
+
+let digit_char :=
+  | (n : u32) : u32 -> match true with
+    | _ when n < 26 -> n + 65
+    | _ when n < 52 -> n + 71
+    | _ when n < 62 -> n - 4
+    | _ when n = 62 -> 45
+    | _             -> 95
+
+// Decode and check both parts before writing the framing back.
+let decode_request :=
+  | (_ : u32) : u32 -> (
+    let _             := expect_text "program=" 0;
+    let program_text  := alloc (encoded_size program_limit);
+    let program_count := read_until program_text 0 38;
+    let _             := expect_text "input=" 0;
+    let input_text    := alloc (encoded_size input_limit);
+    let input_count   := read_until input_text 0 4294967295;
+    let program       := decode_part program_text program_count program_limit;
+    let input         := decode_part input_text   input_count   input_limit;
+    let _             := write_word (size program);
+    let _             := emit_text program 0;
+    emit_text input 0
+  )
+
+let expect_text :=
+  | (pattern : bytes) (i : u32) : u32 -> match size pattern - i with
+    | 0 -> 0
+    | _ -> (
+      let _ := require (input_byte 0 = get (pattern, i));
+      expect_text pattern (i + 1)
+    )
+
+// Digits for n bytes: four per full group, then two or three.
+let encoded_size :=
+  | (n : u32) : u32 -> match n % 3 with
+    | 0 -> n / 3 * 4
+    | 1 -> n / 3 * 4 + 2
+    | _ -> n / 3 * 4 + 3
+
+let decode_part :=
+  | (data : bytes) (n limit : u32) : bytes -> (
+    let length := decoded_size n;
+    let _      := require (length < limit + 1);
+    let out    := alloc length;
+    let _      := decode data out n 0 0;
+    utf8_text out
   )
 
 let decoded_size :=
-  | (n : u32) -> match n % 4 with
+  | (n : u32) : u32 -> match n % 4 with
     | 0 -> n / 4 * 3
     | 1 -> write 256
     | 2 -> n / 4 * 3 + 1
     | _ -> n / 4 * 3 + 2
-
-let digit_at :=
-  | (data : bytes) (i n : u32) -> match i with
-    | _ when i < n -> (
-      let d := char_digit (get (data, i));
-      match d with
-        | 64 -> write 256
-        | _  -> d
-    )
-    | _            -> 0
-
-// The unused low bits of a short final group must be zero, so every byte
-// sequence has exactly one spelling.
-let spare_bits :=
-  | (digits b c : u32) -> match digits with
-    | 2 -> b % 16
-    | 3 -> c % 4
-    | _ -> 0
 
 let decode :=
   | (data out : bytes) (n i j : u32) : u32 -> match i with
@@ -194,41 +197,38 @@ let decode :=
     )
     | _            -> j
 
-let decode_part :=
-  | (data : bytes) (n limit : u32) -> (
-    let length := decoded_size n;
-    let _      := require (length < limit + 1);
-    let out    := alloc length;
-    let _      := decode data out n 0 0;
-    utf8_text out
-  )
+let digit_at :=
+  | (data : bytes) (i n : u32) : u32 -> match i with
+    | _ when i < n -> (
+      let d := char_digit (get (data, i));
+      match d with
+        | 64 -> write 256
+        | _  -> d
+    )
+    | _            -> 0
+
+// 64 marks a byte outside the alphabet.
+let char_digit :=
+  | (c : u32) : u32 -> match true with
+    | _ when c - 65 < 26 -> c - 65
+    | _ when c - 97 < 26 -> c - 71
+    | _ when c - 48 < 10 -> c + 4
+    | _ when c = 45      -> 62
+    | _ when c = 95      -> 63
+    | _                  -> 64
+
+// The unused low bits of a short final group must be zero, so every byte
+// sequence has exactly one spelling.
+let spare_bits :=
+  | (digits b c : u32) : u32 -> match digits with
+    | 2 -> b % 16
+    | 3 -> c % 4
+    | _ -> 0
 
 let write_word :=
-  | (n : u32) -> (
+  | (n : u32) : u32 -> (
     let _ := write (n % 256);
     let _ := write (n / 256   % 256);
     let _ := write (n / 65536 % 256);
     write (n / 16777216)
   )
-
-// Decode and check both parts before writing the framing back.
-let decode_request :=
-  | (_ : u32) -> (
-    let _             := expect_text "program=" 0;
-    let program_text  := alloc (encoded_size program_limit);
-    let program_count := read_until program_text 0 38;
-    let _             := expect_text "input=" 0;
-    let input_text    := alloc (encoded_size input_limit);
-    let input_count   := read_until input_text 0 4294967295;
-    let program       := decode_part program_text program_count program_limit;
-    let input         := decode_part input_text   input_count   input_limit;
-    let _             := write_word (size program);
-    let _             := emit_text program 0;
-    emit_text input 0
-  )
-
-let main :=
-  | (_ : u32) -> match read 0 with
-    | 69 -> encode_request 0
-    | 68 -> decode_request 0
-    | _  -> write 256

@@ -4,12 +4,17 @@
 // there, so a length that runs past the input is refused, never read.
 // S0 cannot prove these bounds yet. A missing check that reaches past
 // the buffer still traps.
+
 let capacity := 1024
 
-let frame    := (
-  | payload (u32, u32)
-  | refused (u32, bytes)
-)
+let main :=
+  | (_ : u32) -> (
+    let buffer := alloc capacity;
+    let end    := fill buffer 0;
+    match end with
+      | _ when capacity < end -> emit "input over 1024 bytes\n"
+      | _                     -> frames buffer end 0
+  )
 
 // Copy standard input into the buffer and return the byte count. One
 // byte more than the buffer holds means the input does not fit.
@@ -25,28 +30,15 @@ let fill :=
       )
   )
 
-// The payload and its comma must lie before the end of the input.
-let payload_at :=
-  | (buffer : bytes) (end at length : u32) : frame -> match true with
-    | _ when (end - at) < (length + 1)        -> refused (at, "frame past the input")
-    | _ when (get (buffer, at + length)) = 44 -> payload (at, length)
-    | _                                       -> refused (at + length, "no comma")
-
-// A length has at least one digit and ends at a colon. It cannot exceed
-// the buffer, so a longer numeral is refused before it can wrap.
-let length_at :=
-  | (buffer : bytes) (end start at length : u32) : frame -> match true with
-    | _ when at = end          -> refused (at,    "no colon")
-    | _ when capacity < length -> refused (start, "length over the buffer")
-    | _ -> (
-      let byte  := get (buffer, at);
-      let digit := byte - 48;
-      match byte with
-        | 58 when at = start -> refused (at, "no length")
-        | 58                 -> payload_at buffer end (at + 1) length
-        | _ when 9 < digit   -> refused (at, "not a digit")
-        | _ -> length_at buffer end start (at + 1) ((length * 10) + digit)
-    )
+// The argument type selects the clause: text or a decimal number.
+let emit :=
+  | (text : bytes) : u32 -> print text 0 (size text)
+  | (n    : u32)   : u32 -> (
+    let _ := match n / 10 with
+      | 0 -> 0
+      | _ -> emit (n / 10);
+    write (48 + (n % 10))
+  )
 
 let print :=
   | (text : bytes) (at end : u32) : u32 -> match end - at with
@@ -56,15 +48,10 @@ let print :=
       print text (at + 1) end
     )
 
-// The argument type selects the clause: text or a decimal number.
-let emit :=
-  | (text : bytes)  -> print text 0 (size text)
-  | (n : u32) : u32 -> (
-    let _ := match n / 10 with
-      | 0 -> 0
-      | _ -> emit (n / 10);
-    write (48 + (n % 10))
-  )
+let frame := (
+  | payload (u32, u32)
+  | refused (u32, bytes)
+)
 
 // Line breaks may separate frames. The first refusal ends the output
 // with the offset of the byte it could not accept.
@@ -86,11 +73,25 @@ let frames :=
         write 10
       )
 
-let main :=
-  | (_ : u32) -> (
-    let buffer := alloc capacity;
-    let end    := fill buffer 0;
-    match end with
-      | _ when capacity < end -> emit "input over 1024 bytes\n"
-      | _                     -> frames buffer end 0
-  )
+// A length has at least one digit and ends at a colon. It cannot exceed
+// the buffer, so a longer numeral is refused before it can wrap.
+let length_at :=
+  | (buffer : bytes) (end start at length : u32) : frame -> match true with
+    | _ when at = end          -> refused (at,    "no colon")
+    | _ when capacity < length -> refused (start, "length over the buffer")
+    | _ -> (
+      let byte  := get (buffer, at);
+      let digit := byte - 48;
+      match byte with
+        | 58 when at = start -> refused (at, "no length")
+        | 58                 -> payload_at buffer end (at + 1) length
+        | _ when 9 < digit   -> refused (at, "not a digit")
+        | _ -> length_at buffer end start (at + 1) ((length * 10) + digit)
+    )
+
+// The payload and its comma must lie before the end of the input.
+let payload_at :=
+  | (buffer : bytes) (end at length : u32) : frame -> match true with
+    | _ when (end - at) < (length + 1)        -> refused (at, "frame past the input")
+    | _ when (get (buffer, at + length)) = 44 -> payload (at, length)
+    | _                                       -> refused (at + length, "no comma")

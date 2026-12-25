@@ -4,43 +4,19 @@
 // section. The module streams through once, so its size is not limited
 // by this program's memory. Every section is checked before any output.
 
-let input_byte :=
+let main :=
   | (_ : u32) -> (
-    let x := read 0;
-    match x with
-      | 4294967295 -> write 256
-      | _          -> x
-  )
-
-let skip :=
-  | (n : u32) : u32 -> match n with
-    | 0 -> 0
-    | _ -> (
-      let _ := input_byte 0;
-      skip (n - 1)
-    )
-
-let expect_byte :=
-  | (expected : u32) -> match input_byte 0 - expected with
-    | 0 -> 0
-    | _ -> write 256
-
-// An unsigned LEB128 u32 has at most five bytes, and the fifth holds only
-// four bits. Return the value and the number of bytes.
-let leb :=
-  | (value scale width : u32) : (u32, u32) -> (
-    let octet := input_byte 0;
-    let next  := value + octet % 128 * scale;
-    match width with
-      | 4 when octet < 16 -> (next, 5)
-      | 4                 -> (write 256, 0)
-      | _ when octet < 128 -> (next, width + 1)
-      | _                  -> leb next (scale * 128) (width + 1)
+    let image := image_size 0;
+    let _     := module_header 0;
+    let sizes := alloc 44;
+    let (total, functions) := sections sizes 0 8 0;
+    let _ := summary image total functions;
+    section_rows sizes 1
   )
 
 // A B0 image is LB0, version 1 and at least one five-byte instruction.
 let image_size :=
-  | (_ : u32) -> (
+  | (_ : u32) : u32 -> (
     let low    := input_byte 0 + input_byte 0 * 256;
     let high   := input_byte 0 + input_byte 0 * 256;
     let length := low + high * 65536;
@@ -56,8 +32,29 @@ let image_size :=
     length
   )
 
+let input_byte :=
+  | (_ : u32) : u32 -> (
+    let x := read 0;
+    match x with
+      | 4294967295 -> write 256
+      | _          -> x
+  )
+
+let expect_byte :=
+  | (expected : u32) : u32 -> match input_byte 0 - expected with
+    | 0 -> 0
+    | _ -> write 256
+
+let skip :=
+  | (n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ -> (
+      let _ := input_byte 0;
+      skip (n - 1)
+    )
+
 let module_header :=
-  | (_ : u32) -> (
+  | (_ : u32) : u32 -> (
     let _ := expect_byte 0;
     let _ := expect_byte 97;
     let _ := expect_byte 115;
@@ -66,33 +63,6 @@ let module_header :=
     let _ := expect_byte 0;
     let _ := expect_byte 0;
     expect_byte 0
-  )
-
-let put_word :=
-  | (table : bytes) (at value : u32) -> (
-    let _ := put (table, at, value % 256);
-    let _ := put (table, at + 1, value / 256   % 256);
-    let _ := put (table, at + 2, value / 65536 % 256);
-    put (table, at + 3, value / 16777216)
-  )
-
-let get_word :=
-  | (table : bytes) (at : u32) -> (
-    let low  := get (table, at) + get (table, at + 1) * 256;
-    let high := get (table, at + 2) + get (table, at + 3) * 256;
-    low + high * 65536
-  )
-
-// The function section starts with its count of defined functions.
-let function_count :=
-  | (length : u32) -> (
-    let (count, width) := leb 0 1 0;
-    match length with
-      | _ when length < width -> write 256
-      | _ -> (
-        let _ := skip (length - width);
-        count
-      )
   )
 
 // Sections come at most once and in increasing ID order. The wasm1
@@ -115,70 +85,41 @@ let sections :=
       )
   )
 
-let section_name :=
-  | 1  -> "type"
-  | 2  -> "import"
-  | 3  -> "function"
-  | 4  -> "table"
-  | 5  -> "memory"
-  | 6  -> "global"
-  | 7  -> "export"
-  | 8  -> "start"
-  | 9  -> "element"
-  | 10 -> "code"
-  | _  -> "data"
-
-let emit_text :=
-  | (text : bytes) (i : u32) : u32 -> match size text - i with
-    | 0 -> 0
-    | _ -> (
-      let _ := write (get (text, i));
-      emit_text text (i + 1)
-    )
-
-let digit_count :=
-  | (n : u32) : u32 -> match n / 10 with
-    | 0 -> 1
-    | _ -> 1 + digit_count (n / 10)
-
-let decimal :=
-  | (n : u32) : u32 -> (
-    let _ := match n / 10 with
-      | 0 -> 0
-      | _ -> decimal (n / 10);
-    write (48 + n % 10)
+// An unsigned LEB128 u32 has at most five bytes, and the fifth holds only
+// four bits. Return the value and the number of bytes.
+let leb :=
+  | (value scale width : u32) : (u32, u32) -> (
+    let octet := input_byte 0;
+    let next  := value + octet % 128 * scale;
+    match width with
+      | 4 when octet < 16 -> (next, 5)
+      | 4                 -> (write 256, 0)
+      | _ when octet < 128 -> (next, width + 1)
+      | _                  -> leb next (scale * 128) (width + 1)
   )
 
-let spaces :=
-  | (n : u32) : u32 -> match n with
-    | 0 -> 0
-    | _ -> (
-      let _ := write 32;
-      spaces (n - 1)
-    )
-
-// A name padded to ten columns, then a size right aligned in eight.
-let section_row :=
-  | (name : bytes) (bytes_in : u32) -> (
-    let _ := emit_text name 0;
-    let _ := spaces (18 - size name - digit_count bytes_in);
-    let _ := decimal bytes_in;
-    write 10
+// The function section starts with its count of defined functions.
+let function_count :=
+  | (length : u32) : u32 -> (
+    let (count, width) := leb 0 1 0;
+    match length with
+      | _ when length < width -> write 256
+      | _ -> (
+        let _ := skip (length - width);
+        count
+      )
   )
 
-let section_rows :=
-  | (sizes : bytes) (id : u32) : u32 -> match id with
-    | 12 -> 0
-    | _  -> (
-      let stored := get_word sizes ((id - 1) * 4);
-      let _      := match stored with
-        | 0 -> 0
-        | _ -> section_row (section_name id) (stored - 1);
-      section_rows sizes (id + 1)
-    )
+let put_word :=
+  | (table : bytes) (at value : u32) : u32 -> (
+    let _ := put (table, at, value % 256);
+    let _ := put (table, at + 1, value / 256   % 256);
+    let _ := put (table, at + 2, value / 65536 % 256);
+    put (table, at + 3, value / 16777216)
+  )
 
 let summary :=
-  | (image total functions : u32) -> (
+  | (image total functions : u32) : u32 -> (
     let instructions := (image - 4) / 5;
     let _            := emit_text "B0 image: " 0;
     let _            := decimal image;
@@ -194,12 +135,71 @@ let summary :=
     emit_text " defined functions\n\nSection      Bytes\n" 0
   )
 
-let main :=
-  | (_ : u32) -> (
-    let image := image_size 0;
-    let _     := module_header 0;
-    let sizes := alloc 44;
-    let (total, functions) := sections sizes 0 8 0;
-    let _ := summary image total functions;
-    section_rows sizes 1
+let emit_text :=
+  | (text : bytes) (i : u32) : u32 -> match size text - i with
+    | 0 -> 0
+    | _ -> (
+      let _ := write (get (text, i));
+      emit_text text (i + 1)
+    )
+
+let decimal :=
+  | (n : u32) : u32 -> (
+    let _ := match n / 10 with
+      | 0 -> 0
+      | _ -> decimal (n / 10);
+    write (48 + n % 10)
   )
+
+let section_rows :=
+  | (sizes : bytes) (id : u32) : u32 -> match id with
+    | 12 -> 0
+    | _  -> (
+      let stored := get_word sizes ((id - 1) * 4);
+      let _      := match stored with
+        | 0 -> 0
+        | _ -> section_row (section_name id) (stored - 1);
+      section_rows sizes (id + 1)
+    )
+
+let get_word :=
+  | (table : bytes) (at : u32) : u32 -> (
+    let low  := get (table, at) + get (table, at + 1) * 256;
+    let high := get (table, at + 2) + get (table, at + 3) * 256;
+    low + high * 65536
+  )
+
+// A name padded to ten columns, then a size right aligned in eight.
+let section_row :=
+  | (name : bytes) (bytes_in : u32) : u32 -> (
+    let _ := emit_text name 0;
+    let _ := spaces (18 - size name - digit_count bytes_in);
+    let _ := decimal bytes_in;
+    write 10
+  )
+
+let spaces :=
+  | (n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ -> (
+      let _ := write 32;
+      spaces (n - 1)
+    )
+
+let digit_count :=
+  | (n : u32) : u32 -> match n / 10 with
+    | 0 -> 1
+    | _ -> 1 + digit_count (n / 10)
+
+let section_name : u32 -> bytes :=
+  | 1  -> "type"
+  | 2  -> "import"
+  | 3  -> "function"
+  | 4  -> "table"
+  | 5  -> "memory"
+  | 6  -> "global"
+  | 7  -> "export"
+  | 8  -> "start"
+  | 9  -> "element"
+  | 10 -> "code"
+  | _  -> "data"
