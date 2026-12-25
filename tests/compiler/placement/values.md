@@ -181,7 +181,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | wide_word | `u64 1 + n` after `let n := 4294967296;`. | unsupported expression at the numeral |
 | wide_payload | The payload `4294967296` of a field `u32`. | rejected type at the numeral |
 | wide_inputs | A `u64` as the fourteenth input after 13 words. | `value 4294967296` |
-| wide_beyond | A `u64` as the fifteenth. | unsupported input at `x` |
+| wide_beyond | A `u64` that starts at the fifteenth word of the inputs. | `value 4294967296` |
 | wide_piped | An `i64` as the input of each stage of a pipeline. | `value -18000000000` |
 | pattern_numeral | `leaf 0`, `leaf r` and `empty` in order. | `value 935` |
 | pattern_last | `cons (x, nil)` before `cons (_, rest)`, in a function that calls itself. | three requests, one drop, then `value 7` |
@@ -383,7 +383,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | closure_same | A recursive function gives its function through a generic one. | `value 4` |
 | closure_effects | Signatures whose effect parameter stands for what a callback does. | `log 3`, `log 4`, `log 7`, `log 8`, then `value 59` |
 | tuple_tail | 100,000 calls that pass a tuple on. | `value 200001` |
-| tuple_long | A tuple of 16 words. | unsupported expression at `1` |
+| tuple_long | A tuple of 41 words. | unsupported expression at `1` |
 | tuple_owner | A pattern opens a part that is a slot. | `heap+1 heap-1`, then `value 3` |
 | tuple_float | A tuple of an `f64`, an `f32` and an order, whose numerals take the types of the parts. | `value ((0x1.999999999999ap-4, false), -0, 0x1.99999ap-4)` |
 | unit_value | Values of the unit: a call, an octet, and a tuple with a literal that has a hole, which a local of the same name hides. | `log at most 6`, then `value (253, 6, 2)` |
@@ -393,7 +393,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | nominal_owner | `main` gives a `new (box u32)`, which owns its box. | unsupported result at `main` |
 | record_tail | 100,000 calls that pass a record on. | `value counter (steps 0, total 200001)` |
 | record_scope | Initializers with calls, beside locals that have the names of the fields. | `log next` four times, then `value ((3, 71, 72), (3, 4, 5))` |
-| record_long | A record of 16 words. | unsupported field at the declaration's `(` |
+| record_long | A record of 41 words. | unsupported field at the declaration's `(` |
 | record_owner | `main` gives a record with a box. | unsupported result at `main` |
 | call_shared | One call gives boxes of two arenas, and the one of the longer arena leaves the shorter one. | unsupported expression at the arena `s` |
 | call_shared_on | The same through a function that gives one of the two boxes on. | unsupported expression at the arena `s` |
@@ -443,7 +443,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | option_unread | `match none with` and a pattern `some true`. | unsupported expression at `true` |
 | option_opened | The same for the `x` of `some x`, which a match compares with `true`. | unsupported expression at `true` |
 | option_array | `main` gives `some [1, 2]`. | unsupported result at `main` |
-| option_wider | An option of 15 words, so 16 with its tag. | unsupported instance at the payload |
+| option_wider | An option of 40 words, so 41 with its tag. | unsupported instance at the payload |
 | marks_full | 48 types of `none` and 48 of arrays and their numerals, as many as the table takes. | `value 20` |
 | marks_past | One type of `none` more. | limit 15 at the last `none` |
 | fields_plain | Constructors that hold integers, a bool, a type of its own, an option and a record. | `value ((9, 4, 7), (6, 8, 12), 5000000000)` |
@@ -614,7 +614,7 @@ closure_choice, constructor, prelude, unread, provider, inner, swapped and insta
 whose verdicts are the generator's own.
 
 It accepts tuple_tail, tuple_long and tuple_owner. The evaluator reaches limit 7
-at the first and gives the 16 numbers of the second and 3 for the third. It
+at the first and gives the 41 numbers of the second and 3 for the third. It
 accepts the four of records too. The evaluator reaches limit 5 at record_tail,
 gives the value and logs of record_scope, 8 for record_long and
 `holder (name "a", held box 3)` for record_owner. It accepts call_shared and call_shared_on,
@@ -655,6 +655,6 @@ The programs of [functions that call each other](cycles.md), of
 [wide integers](integers.md), of [writes](writes.md), of [storage](storage.md), of
 [vectors](vectors.md), of [futures and tasks](futures.md), of [pointers](pointers.md), of
 [sums that copy](variants.md), of [sums with type parameters](applied.md), of
-[functions in places](stored.md), of [long runs of bindings](runs.md), of [polymorphic inputs](polymorphic.md), of
+[functions in places](stored.md), of [wide values](wide.md), of [long runs of bindings](runs.md), of [polymorphic inputs](polymorphic.md), of
 [options and results with owners](owned.md) and of
 [lent owners](loans.md) stand on pages of their own.

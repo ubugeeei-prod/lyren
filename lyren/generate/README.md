@@ -330,14 +330,17 @@ applied or not, or the input is `()`, which matches unit. A loan is `ref t` or `
 t`, or `mut t` of anything but a cell. The prelude's other types take no argument, so
 `str u32` is unsupported, as the checker reads it. A `u64`, an `i64` and an `f64` take
 two words, a `u128` and an `i128` four, an option one more than what it holds, unit none
-and any other input one, and each input starts within the first 14 words of a function.
+and any other input one. An owner lies within the first 14 words of the inputs.
 The types `array t n`, `slice t` and `fin n`, the literal `[x, y]`, the index `xs[i]`
 and the range `xs[a..b]` have [a page of their own](arrays.md), and so have [`result t
 e`, `ok x`, `err x`, `fail e` and `x?`](results.md) and [`vector t`](vectors.md).
 
 The parts of a tuple type, `(t, u)` or `(t,)`, and the fields of a record, as `let point
 := (x : u32, y : u32)`, are numbers, `bool`, `()`, `str`, `string`, options, results,
-tuples and records of these, in at most 15 words. An option takes one word for its tag
+tuples and records of these. A value takes at most 40 words, whether it is a tuple, a
+record, an option, a result or what a function value holds, and a wider one is
+unsupported. A function has [names for 57 words](limits.md), so few such values fit one
+at a time. An option takes one word for its tag
 beside those of what it holds, which may be the same types. An input may name the parts:
 `((x, y) : (u32, bool))` and `(x : u32, y : bool)` write their types, and `(x, y)` or
 `(x := a, y := b)` has those of the signature. A loan `ref t` of a type that copies, as

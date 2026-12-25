@@ -406,7 +406,7 @@ value. Status 1 means it failed and already dropped what it held.
   an indirect call, and nothing is requested for one. Too few arguments start no call:
   the value holds them until one gives the rest. More arguments apply to the result
   once the call gave it, so they run after it, as in the evaluator.
-- **Held values.** A function value holds at most 8 values in 15 words: integers,
+- **Held values.** A function value holds at most 8 values in 40 words: integers,
   bools, texts, unit, options, functions and loans, all of which copy, and
   [owners](owners.md#function-values). A clause or a future that names an owner
   around it, as a list, an array or a cell, holds a loan of it, and the owner
