@@ -4,24 +4,12 @@
 // lyren/elaborate/tree.lyr. It reads a tree image's records and source,
 // counts UTF-16 positions and writes JSON.
 
-// The router sends at most this many positions.
-let selection_limit := 64
-
-let say_text :=
-  | (text : bytes) (i : u32) : u32 -> match i with
-    | _ when i = size text -> 0
-    | _ -> (
-      let _ := write (get (text, i));
-      say_text text (i + 1)
-    )
-
-let say_decimal :=
-  | (n : u32) : u32 -> (
-    let _ := match n with
-      | _ when n < 10 -> 0
-      | _             -> say_decimal (n / 10);
-    write (48 + n % 10)
-  )
+// How a walk along the links of an image ended. A broken one met a link off
+// the record grid, a level too deep or more nodes than an image holds.
+let tree_walk := (
+  | complete_walk
+  | broken_walk
+)
 
 let say_hex :=
   | (n digits : u32) : u32 -> (
@@ -34,45 +22,11 @@ let say_hex :=
       | _                 -> write (55 + digit)
   )
 
-// The ID passes straight through up to the first tab, so its length
-// needs no storage. JSON escapes every tab inside the ID. Return the bytes
-// of the packet left after the tab. The host always sends the whole
-// packet, and a short one is a broken request.
-let copy_id :=
-  | (n : u32) : u32 -> match n with
-    | 0 -> 0
-    | _ -> (
-      let c := read 0;
-      match c with
-        | 9 -> n - 1
-        | _ when c < 256 -> (
-          let _ := write c;
-          copy_id (n - 1)
-        )
-        | _              -> write 256
-    )
-
 // A decimal while it is read: no digit yet, or the value of its digits.
 let decimal := (
   | no_digits
   | digits_so_far u32
 )
-
-let with_digit :=
-  | (number : decimal) (digit : u32) : decimal -> match number with
-    | no_digits           -> digits_so_far digit
-    | digits_so_far value -> digits_so_far (value * 10 + digit)
-
-// Keep an offset if there is one and room for it. Return the new count.
-let keep_offset :=
-  | (offsets : bytes) (count : u32) (number : decimal) : u32 -> match number with
-    | no_digits -> count
-    | digits_so_far value -> match count with
-      | _ when count = selection_limit -> count
-      | _ -> (
-        let _ := store_word offsets (count * 4) value;
-        count + 1
-      )
 
 // Read the decimal offsets after the ID, each ended by a tab or the end of
 // the packet. Return how many were stored.
@@ -90,6 +44,48 @@ let read_offsets :=
           read_offsets offsets (left - 1) count (with_digit number (c - 48))
         | _                  -> write 256
     )
+
+// The router sends at most this many positions.
+let selection_limit := 64
+
+// Keep an offset if there is one and room for it. Return the new count.
+let keep_offset :=
+  | (offsets : bytes) (count : u32) (number : decimal) : u32 -> match number with
+    | no_digits -> count
+    | digits_so_far value -> match count with
+      | _ when count = selection_limit -> count
+      | _ -> (
+        let _ := store_word offsets (count * 4) value;
+        count + 1
+      )
+
+let with_digit :=
+  | (number : decimal) (digit : u32) : decimal -> match number with
+    | no_digits           -> digits_so_far digit
+    | digits_so_far value -> digits_so_far (value * 10 + digit)
+
+// The cursor holds a source offset with its line and UTF-16 column. A
+// symbol needs the start of its declaration and of its name, then their
+// ends, in that order, so for declarations in source order the cursor
+// only moves forward.
+let position_of :=
+  | (b cursor : bytes) (offset : u32) : (u32, u32) -> (
+    let target := within_source b offset;
+    let from   := load_word cursor 0;
+    let (reached, line, column) := match target with
+      | _ when target < from -> advance b 0 target 0 0
+      | _ -> advance b from target (load_word cursor 4) (load_word cursor 8);
+    let _ := store_word cursor 0 reached;
+    let _ := store_word cursor 4 line;
+    let _ := store_word cursor 8 column;
+    (line, column)
+  )
+
+// No offset counts past the end of the source.
+let within_source :=
+  | (b : bytes) (offset : u32) : u32 -> match offset with
+    | _ when source_length b < offset -> source_length b
+    | _                               -> offset
 
 // Count on from i to stop as the router does: CR, LF and CRLF each end a
 // line, and a scalar takes one UTF-16 unit, or two from U+10000. A stop
@@ -117,28 +113,22 @@ let advance :=
     )
     | _               -> (i, line, column)
 
-// No offset counts past the end of the source.
-let within_source :=
-  | (b : bytes) (offset : u32) : u32 -> match offset with
-    | _ when source_length b < offset -> source_length b
-    | _                               -> offset
-
-// The cursor holds a source offset with its line and UTF-16 column. A
-// symbol needs the start of its declaration and of its name, then their
-// ends, in that order, so for declarations in source order the cursor
-// only moves forward.
-let position_of :=
-  | (b cursor : bytes) (offset : u32) : (u32, u32) -> (
-    let target := within_source b offset;
-    let from   := load_word cursor 0;
-    let (reached, line, column) := match target with
-      | _ when target < from -> advance b 0 target 0 0
-      | _ -> advance b from target (load_word cursor 4) (load_word cursor 8);
-    let _ := store_word cursor 0 reached;
-    let _ := store_word cursor 4 line;
-    let _ := store_word cursor 8 column;
-    (line, column)
+let say_range :=
+  | (start_line start_column end_line end_column : u32) : u32 -> (
+    let _ := say_text "{\"start\":" 0;
+    let _ := say_point start_line start_column;
+    let _ := say_text ",\"end\":" 0;
+    let _ := say_point end_line end_column;
+    write 125
   )
+
+let say_text :=
+  | (text : bytes) (i : u32) : u32 -> match i with
+    | _ when i = size text -> 0
+    | _ -> (
+      let _ := write (get (text, i));
+      say_text text (i + 1)
+    )
 
 let say_point :=
   | (line column : u32) : u32 -> (
@@ -149,29 +139,13 @@ let say_point :=
     write 125
   )
 
-let say_range :=
-  | (start_line start_column end_line end_column : u32) : u32 -> (
-    let _ := say_text "{\"start\":" 0;
-    let _ := say_point start_line start_column;
-    let _ := say_text ",\"end\":" 0;
-    let _ := say_point end_line end_column;
-    write 125
+let say_decimal :=
+  | (n : u32) : u32 -> (
+    let _ := match n with
+      | _ when n < 10 -> 0
+      | _             -> say_decimal (n / 10);
+    write (48 + n % 10)
   )
-
-// A record lies on the 20-byte grid between the first node and the end
-// that the image recorded.
-let tree_record :=
-  | (b : bytes) (node : u32) : bool -> match node with
-    | _ when node < syntax_node_base    -> false
-    | _ when load_word b 20 < node + 20 -> false
-    | _                                 -> (node - syntax_node_base) % 20 = 0
-
-// How a walk along the links of an image ended. A broken one met a link off
-// the record grid, a level too deep or more nodes than an image holds.
-let tree_walk := (
-  | complete_walk
-  | broken_walk
-)
 
 // The first part of a node in the source. The type of a name and a result
 // that the clause does not write come from the signature, where they have
@@ -210,6 +184,14 @@ let holding :=
     | _ when offset < node_start b node    -> (0,    steps)
     | _ when offset < shown_end b node     -> (node, steps)
     | _ -> holding b (next_sibling b node) offset (steps + 1)
+
+// A record lies on the 20-byte grid between the first node and the end
+// that the image recorded.
+let tree_record :=
+  | (b : bytes) (node : u32) : bool -> match node with
+    | _ when node < syntax_node_base    -> false
+    | _ when load_word b 20 < node + 20 -> false
+    | _                                 -> (node - syntax_node_base) % 20 = 0
 
 // Where a reader sees a node end. The parse filter names an input of
 // (_ + _) by the source from its hole to the closing parenthesis, which no
@@ -265,3 +247,21 @@ let query_reply :=
     let _    := query_result b request left;
     write 125
   )
+
+// The ID passes straight through up to the first tab, so its length
+// needs no storage. JSON escapes every tab inside the ID. Return the bytes
+// of the packet left after the tab. The host always sends the whole
+// packet, and a short one is a broken request.
+let copy_id :=
+  | (n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ -> (
+      let c := read 0;
+      match c with
+        | 9 -> n - 1
+        | _ when c < 256 -> (
+          let _ := write c;
+          copy_id (n - 1)
+        )
+        | _              -> write 256
+    )
