@@ -188,13 +188,45 @@ let any_weight :=
   | (arena : bytes) (goal premise : u32) : u32 ->
     linear_weight arena goal premise 0 1 (exact_limit - 1)
 
+// The edges of a search for differences, where the table of the edges starts. An edge
+// has three words, both ends and its weight. Edge j belongs to fact j and the last one
+// that has room to the goal. A search never needs so many edges.
+let {package} goal_edge := 84
+
+let {package} write_edge :=
+  | (arena : bytes) (e from to weight : u32) : u32 -> (
+    let at := words.point_base + e * 3;
+    let _  := set_word arena at from;
+    let _  := set_word arena (at + 1) to;
+    let _  := set_word arena (at + 2) weight;
+    e + 1
+  )
+
+// The ends of a row with at most one coefficient 1, at most one -1 and no
+// other. A missing variable is zero. Any other row has the ends 17.
+let row_ends :=
+  | (arena : bytes) (r k from to : u32) : (u32, u32) -> match k = row_width with
+    | true  -> (from, to)
+    | false -> (
+      let entry := row_entry arena r k;
+      match true with
+        | _ when entry = 0     -> row_ends arena r (k + 1) from to
+        | _ when entry = 1     -> match to with
+          | 16 -> row_ends arena r (k + 1) from (k - 1)
+          | _  -> (17, 17)
+        | _ when entry = 0 - 1 -> match from with
+          | 16 -> row_ends arena r (k + 1) (k - 1) to
+          | _  -> (17, 17)
+        | _                    -> (17, 17)
+    )
+
 // The row of fact j is row kept_rows + j, in the numbering from row_base on.
 let {package} kept_rows :=
   (words.kept_base - words.row_base + row_width - 1) / row_width
 
 // Read the present form of fact j once, so that no pair has to. A fact of another
 // sort or with a number out of range becomes 0 <= 2^28, which is true and proves
-// nothing. So does a disjunction.
+// nothing. So does a disjunction. The edge of the fact comes with the row.
 let {package} keep_row :=
   | (arena : bytes) (j : u32) : u32 -> (
     let form    := certificates.fact_form arena j;
@@ -202,13 +234,18 @@ let {package} keep_row :=
     let stop    := match natural with
       | true  -> linear.proposition_row arena form 0
       | false -> 0;
-    let _ := match stop with
+    let r := kept_rows + j;
+    match stop with
       | 0 -> (
-        let _ := linear.clear_row arena 0;
-        set_word arena (linear.row_at 0) exact_limit
+        let _ := linear.clear_row arena r;
+        let _ := set_word arena (linear.row_at r) exact_limit;
+        write_edge arena j 16 16 exact_limit
       )
-      | _ -> 0;
-    linear.copy_row arena (kept_rows + j) 0
+      | _ -> (
+        let _ := linear.copy_row arena r 0;
+        let (from, to) := row_ends arena r 1 16 16;
+        write_edge arena j from to (row_entry arena r 0)
+      )
   )
 
 let {package} keep_rows :=
@@ -228,6 +265,8 @@ let {package} keep_goal :=
       | 1 -> linear.proposition_row arena goal_start 0
       | _ -> 0;
     let _ := linear.copy_row arena 44 0;
+    let (from, to) := row_ends arena 44 1 16 16;
+    let _ := write_edge arena goal_edge from to 0;
     match stop with
       | 0 -> set_word arena (linear.row_at 44) 2147483648
       | _ -> 0

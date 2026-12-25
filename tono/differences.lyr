@@ -10,8 +10,9 @@
 // facts and of the negated goal give a candidate countermodel instead.
 //
 // The tables take the region of the path points, which no natural search
-// uses. An edge has three words: both ends and its weight. A fact of another
-// shape keeps its place with the ends 17. That point never has a bound, so
+// uses. An edge has three words: both ends and its weight. The search writes the edge
+// of a fact with its row, so that only a new form of a fact costs anything. A fact of
+// another shape keeps its place with the ends 17. That point never has a bound, so
 // the edge is never followed.
 let env.package.countermodels
 let env.package.certificates.(cite_form, goal_start, key_limit, linear_node, permits)
@@ -38,43 +39,6 @@ let bound_of :=
 // Larger than every bound that the search keeps.
 let no_bound := 1073741824
 
-let write_edge :=
-  | (arena : bytes) (e from to weight : u32) : u32 -> (
-    let at := point_base + e * 3;
-    let _  := set_word arena at from;
-    let _  := set_word arena (at + 1) to;
-    let _  := set_word arena (at + 2) weight;
-    e + 1
-  )
-
-// The ends of a row with at most one coefficient 1, at most one -1 and no
-// other. A missing variable is zero. Any other row has the ends 17.
-let row_ends :=
-  | (arena : bytes) (r k from to : u32) : (u32, u32) -> match k = words.row_width with
-    | true  -> (from, to)
-    | false -> (
-      let entry := row_entry arena r k;
-      match true with
-        | _ when entry = 0     -> row_ends arena r (k + 1) from to
-        | _ when entry = 1     -> match to with
-          | 16 -> row_ends arena r (k + 1) from (k - 1)
-          | _  -> (17, 17)
-        | _ when entry = 0 - 1 -> match from with
-          | 16 -> row_ends arena r (k + 1) (k - 1) to
-          | _  -> (17, 17)
-        | _                    -> (17, 17)
-    )
-
-let fact_edges :=
-  | (arena : bytes) (i : u32) : u32 -> match i = assumption_count arena with
-    | true  -> i
-    | false -> (
-      let r := search.kept_rows + i;
-      let (from, to) := row_ends arena r 1 16 16;
-      let _ := write_edge arena i from to (row_entry arena r 0);
-      fact_edges arena (i + 1)
-    )
-
 // An edge for each natural variable in the mask, from place e on. The mask
 // covers the goal and the facts. Other variables of the session are no part
 // of the problem and must not change its cost.
@@ -86,19 +50,25 @@ let variable_edges :=
         | 1 -> slot_word arena slot = 1
         | _ -> false;
       let next := match natural with
-        | true  -> write_edge arena e 16 slot 0
+        | true  -> search.write_edge arena e 16 slot 0
         | false -> e;
       variable_edges arena (mask / 2) (slot + 1) next
     )
 
-// Give points 0 to 16 one bound and point 17 none.
+// Give points 0 to 16 one bound and point 17 none, four points at a time.
 let set_bounds :=
-  | (arena : bytes) (point bound : u32) : u32 -> match point with
-    | 17 -> set_word arena (bound_base + 17) no_bound
-    | _  -> (
-      let _ := set_word arena (bound_base + point) bound;
-      set_bounds arena (point + 1) bound
-    )
+  | (arena : bytes) (point bound : u32) : u32 -> (
+    let at := bound_base + point;
+    let _  := set_word arena at bound;
+    match point with
+      | 16 -> set_word arena (at + 1) no_bound
+      | _  -> (
+        let _ := set_word arena (at + 1) bound;
+        let _ := set_word arena (at + 2) bound;
+        let _ := set_word arena (at + 3) bound;
+        set_bounds arena (point + 4) bound
+      )
+  )
 
 let at_most :=
   | (x y : u32) : bool -> match words.negative (y - x) with
@@ -298,12 +268,12 @@ let refuted_by_bounds :=
     | true  -> search.refutes_goal arena
     | false -> false
 
-// Enter the edges of the facts and of the variables. Return the mask of the
-// variables and the number of the edges.
+// Enter the edges of the variables behind those that the facts keep. Return the mask
+// of the variables and the number of the edges.
 let enter_edges :=
   | (arena : bytes) : (u32, u32) -> (
     let mask := search.shared_mask arena;
-    (mask, variable_edges arena mask 0 (fact_edges arena 0))
+    (mask, variable_edges arena mask 0 (assumption_count arena))
   )
 
 // The goal row in row 44 is a - b <= weight for its ends a and b. Without the
@@ -312,7 +282,11 @@ let {package} served_ends :=
   | (arena : bytes) : (u32, u32) -> match true with
     | _ when search.goal_missing arena -> (17, 17)
     | _ when permits arena 6 -> match chains arena with
-      | true  -> row_ends arena 44 1 16 16
+      | true  -> (
+        let from := edge_word arena search.goal_edge 0;
+        let to   := edge_word arena search.goal_edge 1;
+        (from, to)
+      )
       | false -> (17, 17)
     | _                      -> (17, 17)
 
@@ -341,7 +315,8 @@ let {package} refute_route :=
   | (arena : bytes) (source target budget spent : u32) : (u32, u32, u32) -> (
     let (mask, facts) := enter_edges arena;
     let passes := facts - assumption_count arena + 1;
-    let edges  := write_edge arena facts target source (0 - row_entry arena 44 0 - 1);
+    let weight := 0 - row_entry arena 44 0 - 1;
+    let edges  := search.write_edge arena facts target source weight;
     let _      := set_bounds arena 0 0;
     let (outcome, after) := settle arena passes edges 17 0 budget spent;
     match true with
