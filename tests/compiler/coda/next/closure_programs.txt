@@ -1,0 +1,301 @@
+=== fn_pure
+// Pure higher-order functions & non-capturing lambdas (must emit NO "memory").
+let {public} inc : u32 -> u32 :=
+  | x -> x + 1
+
+let {public} dbl : u32 -> u32 :=
+  | x -> x * 2
+
+let {public} add : u32 -> u32 -> u32 :=
+  | a b -> a + b
+
+let cl_0 : u32 -> u32 :=
+  | x -> x + 7
+
+let {public} apply : (u32 -> u32) -> u32 -> u32 :=
+  | f x -> f x
+
+let {public} twice : (u32 -> u32) -> u32 -> u32 :=
+  | f x -> f (f x)
+
+let {public} apply2 : (u32 -> u32 -> u32) -> u32 -> u32 -> u32 :=
+  | f a b -> f a b
+
+let {public} choose_op : bool -> (u32 -> u32) :=
+  | true  -> inc
+  | false -> dbl
+
+let {public} ops_rec := (
+  step : u32 -> u32,
+  comb : u32 -> u32 -> u32,
+)
+
+let {public} run_pure : u32 -> u32 :=
+  | n -> (
+    let a := apply inc n;
+    let b := twice (| x -> x + 3) n;
+    let c := apply2 add a b;
+    let d := apply2 (| x y -> x * 2 + y) n 5;
+    let f := choose_op (n < 5);
+    let g := choose_op (5 < n);
+    let o := ops_rec (step := cl_0, comb := | x y -> x + y * 3);
+    let p := (inc, dbl);
+    let (p0, p1) := p;
+    let opt : option (u32 -> u32) := some (| x -> x + 10);
+    let ov := match opt with
+      | some h -> h n
+      | none   -> 0;
+    let piped := n |> apply (| x -> x * 3);
+    c + d + f n + g n + o.step n + o.comb 2 n + p0 n + p1 n + ov + piped
+  )
+
+let {public} main : () -> u32 :=
+  | () -> run_pure 4 + run_pure 6
+
+=== fn_captures
+// Capturing closures: u32, i64, tuples, records, cells (mutable state),
+// compose, nested lambdas, partial application, and over-application.
+let {public} inc : u32 -> u32 :=
+  | x -> x + 1
+
+let {public} dbl : u32 -> u32 :=
+  | x -> x * 2
+
+let {public} add : u32 -> u32 -> u32 :=
+  | a b -> a + b
+
+let {public} twice : (u32 -> u32) -> u32 -> u32 :=
+  | f x -> f (f x)
+
+let {public} compose : (u32 -> u32) -> (u32 -> u32) -> (u32 -> u32) :=
+  | f g -> (| x -> f (g x))
+
+let {public} make_adder : u32 -> u32 -> u32 :=
+  | k -> (| x -> x + k)
+
+let {public} make_triple : u32 -> u32 -> u32 -> u32 :=
+  | a -> (| b -> (| c -> a * 100 + b * 10 + c))
+
+let {public} vec2 := (
+  dx : u32,
+  dy : u32,
+)
+
+let {public} make_linear64 : i64 -> (u32, vec2) -> (i64 -> i64) :=
+  | slope (bias, v) -> (| x -> slope * x + i64 bias + i64 v.dx + i64 v.dy)
+
+let {public} make_counter : ref {r} (cell u32) -> (() -> u32 / state r) :=
+  | c -> (
+    | () -> (
+      let next := cell.get c + 1;
+      cell.set c next;
+      next
+    )
+  )
+
+let {public} test_partial : u32 -> u32 :=
+  | n -> (
+    let add10 := add 10;
+    let a     := twice add10 n;
+    let b     := make_adder 7 n;
+    let c     := n |> make_adder 5;
+    let d     := make_triple 2 3 n;
+    a + b + c + d
+  )
+
+let {public} test_compose : u32 -> u32 :=
+  | n -> (
+    let f := compose (make_adder 10) dbl;
+    let g := compose (compose inc dbl) inc;
+    let h := compose f g;
+    h n
+  )
+
+let {public} test_counters : () -> u32 / state :=
+  | () -> (
+    let s1 := cell (u32 0);
+    let s2 := cell (u32 100);
+    let c1 := make_counter s1;
+    let c2 := make_counter s2;
+    let a  := c1 ();
+    let b  := c1 ();
+    let d  := c2 ();
+    let e  := c1 ();
+    let acc := cell (u32 0);
+    let add_acc := | (x : u32) -> (
+      cell.set acc (cell.get acc + x);
+      cell.get acc
+    );
+    let f := add_acc 10 + add_acc 20;
+    a + b * 10 + d + e * 100 + f
+  )
+
+let {public} test_wide_cap : i64 -> i64 :=
+  | x -> (
+    let lin := make_linear64 1000000000 (3, vec2 (dx := 4, dy := 5));
+    lin x
+  )
+
+let {public} main : () -> u32 / state :=
+  | () -> (
+    let a := test_partial 4;
+    let b := test_compose 3;
+    let c := test_counters ();
+    let w := test_wide_cap 5;
+    let bonus := match decide_bool (w = 5000000012) with
+      | true  -> u32 1000
+      | false -> 0;
+    a + b + c + bonus
+  )
+
+=== fn_containers
+// Closures stored in records, tuples, options, results, copy sums, cells, and
+// arrays, plus higher-order functions taking `ref` loan parameters.
+let {public} point := (
+  x : u32,
+  y : u32,
+)
+
+let {public} action := (
+  | noop
+  | unary (u32 -> u32)
+  | binary (u32 -> u32 -> u32)
+)
+
+let {public} run_action : action -> u32 -> u32 -> u32 :=
+  | a x y -> match a with
+    | noop     -> 0
+    | unary f  -> f x
+    | binary g -> g x y
+
+let {public} metric : (ref point -> u32) -> point -> u32 :=
+  | key p -> key p
+
+let {public} get_x : ref point -> u32 :=
+  | p -> p.x
+
+let {public} fn_pair := (
+  first  : u32 -> u32,
+  second : u32 -> u32 -> u32,
+)
+
+let {public} run_containers : u32 -> u32 / state :=
+  | k -> (
+    let s1 := run_action noop 3 4;
+    let s2 := run_action (unary (| n -> n + k)) 10 0;
+    let s3 := run_action (binary (| a b -> a * b + k)) 3 5;
+    let r1 : result (u32 -> u32) u32 := ok (| n -> n * 4 + k);
+    let rv := match r1 with
+      | ok f  -> f 6
+      | err e -> e;
+    let fp := fn_pair (first := | n -> n + 1, second := | a b -> a + b + k);
+    let pv := fp.first 10 + fp.second 20 3;
+    let opt : option (u32 -> u32) := some (| n -> n * 3 + k);
+    let ov := match opt with
+      | some f -> f 4
+      | none   -> 0;
+    let acc := cell (u32 0);
+    let bump := | (d : u32) -> (
+      cell.set acc (cell.get acc + d);
+      cell.get acc
+    );
+    let cv := bump 5 + bump k;
+    let fs : array (u32 -> u32) 3 := [
+      | n -> n + 1,
+      | n -> n + k,
+      | n -> n * 2,
+    ];
+    let av := fs[0] 5 + fs[1] 5 + fs[2] 5;
+    let pt := point (x := 13, y := 29);
+    let mv := metric get_x pt + metric (| (p : ref point) -> p.y + k) pt;
+    s1 + s2 + s3 + rv + pv + ov + cv + av + mv
+  )
+
+let {public} main : () -> u32 / state :=
+  | () -> run_containers 7
+
+=== fn_recursion
+// Higher-order recursion: tail-recursive fold & filter_count over recursive
+// lists, fold over slices, and deep tail iteration through closure dispatch.
+let {public} list :=
+  | a -> (
+    | nil
+    | cons (a, list a)
+  )
+
+let {public} fold_list :
+  (u32 -> u32 -> u32) -> u32 -> ref (list u32) -> u32 / diverge :=
+  | f acc xs -> match xs with
+    | nil          -> acc
+    | cons (h, tl) -> fold_list f (f acc h) tl
+
+let {public} filter_count :
+  (u32 -> bool) -> ref (list u32) -> u32 -> u32 / diverge :=
+  | pred xs acc -> match xs with
+    | nil          -> acc
+    | cons (h, tl) -> (
+      let next := match pred h with
+        | true  -> acc + 1
+        | false -> acc;
+      filter_count pred tl next
+    )
+
+let {public} fold_slice_at :
+  (u32 -> u32 -> u32) -> u32 -> slice u32 -> u32 -> u32 / diverge :=
+  | f acc s i -> match slice.get i s with
+    | none   -> acc
+    | some v -> fold_slice_at f (f acc (v + 0)) s (i + 1)
+
+let {public} iterate : u32 -> (u32 -> u32) -> u32 -> u32 / diverge :=
+  | 0 _ x -> x
+  | n f x -> iterate (n - 1) f (f x)
+
+let {public} make_range : u32 -> list u32 -> list u32 / alloc, fail oom, diverge :=
+  | 0 acc -> acc
+  | n acc -> make_range (n - 1) (cons (n, acc))
+
+let {public} test_list_ho : u32 -> u32 / alloc, fail oom, diverge :=
+  | scale -> (
+    let xs := make_range 10 nil;
+    let s1 := fold_list (| a x -> a + x) 0 xs;
+    let s2 := fold_list (| a x -> a + x * scale) 0 xs;
+    let c1 := filter_count (| x -> scale < x) xs 0;
+    s1 + s2 + c1
+  )
+
+let {public} test_slice_ho : u32 -> u32 / state, diverge :=
+  | bias -> (
+    let arr : array u32 5 := [2, 4, 6, 8, 10];
+    let sl  := arr[1..4];
+    let s1  := fold_slice_at (| a x -> a + x) 0 sl 0;
+    let s2  := fold_slice_at (| a x -> a + x + bias) 0 sl 0;
+    s1 + s2
+  )
+
+let {public} test_iter : u32 -> u32 / diverge :=
+  | step -> iterate 200 (| x -> x + step) 0
+
+let {public} main : () -> u32 / alloc, fail oom, state, diverge :=
+  | () -> test_list_ho 3 + test_slice_ho 5 + test_iter 2
+
+=== fn_effects
+// Effectful closures: capturing strings, logging inside closures, and
+// combining state + log through higher-order helpers.
+let {public} repeat_fn :
+  u32 -> (u32 -> () / (log, state)) -> () / log, state, diverge :=
+  | 0 _ -> ()
+  | n f -> (
+    f n;
+    repeat_fn (n - 1) f
+  )
+
+let {public} main : () -> u32 / log, state, diverge :=
+  | () -> (
+    let tag := "step";
+    let sum := cell (u32 0);
+    repeat_fn 3 (| i -> (
+      cell.set sum (cell.get sum + i);
+      log "${tag}:${i}"
+    ));
+    cell.get sum
+  )

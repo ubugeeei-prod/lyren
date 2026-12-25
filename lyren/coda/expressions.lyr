@@ -39,6 +39,7 @@ let lower_node :=
       | 9  -> finish_tail e f (lower_tuple b e f node at) tail
       | 10 -> lower_sequence b e f (first_child b node) (node_detail b node)
         (coda_node_type b e node) tail
+      | 12 -> finish_tail e f (lower_lambda b e f node at) tail
       | 17 -> lower_match b e f node tail at
       | 25 -> finish_tail e f (lower_elem_assign b e f node at) tail
       | 26 -> finish_tail e f (lower_select      b e f node at) tail
@@ -63,13 +64,15 @@ let lower_name :=
           let _ := unsupported e missing_expression at;
           (0, 0)
         )
-      | means_local binder -> match coda_is_function_ty e (coda_node_type b e node) with
-        | true  -> (
-          let _ := unsupported e missing_expression at;
-          (0, 0)
-        )
-        | false -> finish_tail e f (ir_lookup_node f binder) tail
+      | means_local binder   ->
+        match coda_is_unsupported_fn_ty e (coda_node_type b e node) with
+          | true  -> (
+            let _ := unsupported e missing_expression at;
+            (0, 0)
+          )
+          | false -> finish_tail e f (ir_lookup_node f binder) tail
       | means_declared index -> match declaration_kind e index with
+        | 2 -> finish_tail e f (lower_decl_value b e f index at) tail
         | 3 -> lower_direct_call e f index 0 0 (coda_node_type b e node) 0 tail at
         | 7 -> finish_tail e f (lower_nullary_ctor b e f node index at) tail
         | _ -> (
@@ -239,23 +242,18 @@ let lower_apply :=
     let arg  := next_sibling b head;
     let ty   := coda_node_type b e node;
     match true with
-      | _ when coda_is_function_ty e ty -> (
+      | _ when coda_is_unsupported_fn_ty e ty -> (
         let _ := unsupported e missing_expression at;
         (0, 0)
       )
-      | _ when node_kind b head = tree_select ->
+      | _ when cl_is_prelude_select b e head  ->
         finish_tail e f (lower_select_call b e f node head arg ty at) tail
-      | _ when opposite (node_kind b head = tree_name) -> (
-        let _ := unsupported e missing_expression at;
-        (0, 0)
-      )
+      | _ when opposite (node_kind b head = tree_name) ->
+        lower_closure_call b e f node head arg ty tail at
       | _ -> match marked_meaning e head with
         | means_declared index -> lower_declared_call b e f node index arg ty tail at
         | means_prelude        -> lower_prelude_call  b e f node head  arg ty tail at
-        | means_local _ -> (
-          let _ := unsupported e missing_expression at;
-          (0, 0)
-        )
+        | means_local _        -> lower_closure_call  b e f node head  arg ty tail at
         | means_nothing -> (
           let _ := unsupported e missing_expression at;
           (0, 0)
@@ -340,9 +338,16 @@ let lower_declared_call :=
       | 7 -> finish_tail e f (lower_payload_ctor b e f index ty arg at) tail
       | 9 -> finish_tail e f (lower_convert b e f ty arg at) tail
       | 2 -> (
-        let (as_, ac)  := lower_call_args b e f node arg dty at;
-        let callee_err := coda_call_fail_type b e arg dty at;
-        lower_direct_call e f index as_ ac ty callee_err tail at
+        let arity := cl_decl_arity b e index;
+        let arg_n := cl_count_siblings b arg;
+        match true with
+          | _ when arity = 0     -> (unsupported e missing_clause_set at, 0)
+          | _ when arg_n = arity -> (
+            let (as_, ac)  := lower_call_args b e f node arg dty at;
+            let callee_err := coda_call_fail_type b e arg dty at;
+            lower_direct_call e f index as_ ac ty callee_err tail at
+          )
+          | _ -> lower_declared_fn_call b e f node index dty arity arg arg_n ty tail at
       )
       | _ -> (
         let _ := unsupported e missing_expression at;
