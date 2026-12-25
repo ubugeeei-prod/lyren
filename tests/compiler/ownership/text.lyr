@@ -1,0 +1,139 @@
+// The source of a drawn program: a type for each owner, the functions, the body of
+// work with a line for each step, and a main that gives work its inputs.
+let program_text :=
+  | (functions : bytes) (all : steps) : bytes -> (
+    let inputs := "(h0 : one) (h1 : mut two) (h2 : ref three)";
+    let work   := joined "\nlet work :=\n  | " inputs " : u32 -> (\n";
+    let owners := "    let h1 := two 1;\n    let h2 := three 1;\n";
+    let called := append_bytes owners "    work (one 1) h1 h2\n  )\n";
+    let ending := append_bytes "\nlet main :=\n  | () -> (\n" called;
+    let made   := joined (type_lines (owners_made all) 0) functions work;
+    joined made (step_lines all) (append_bytes "    3\n  )\n" ending)
+  )
+
+// A line for each type that has an owner.
+let type_lines :=
+  | (made : bytes) (t : u32) : bytes -> match t with
+    | _ when t = types_most    -> ""
+    | _ when get (made, t) = 0 -> type_lines made (t + 1)
+    | _ -> (
+      let line := joined "let " (type_name t) " := new u32\n\n";
+      append_bytes line (type_lines made (t + 1))
+    )
+
+let type_name : u32 -> bytes :=
+  | 0  -> "one"
+  | 1  -> "two"
+  | 2  -> "three"
+  | 3  -> "four"
+  | 4  -> "five"
+  | 5  -> "six"
+  | 6  -> "seven"
+  | 7  -> "eight"
+  | 8  -> "nine"
+  | 9  -> "ten"
+  | 10 -> "eleven"
+  | 11 -> "twelve"
+  | _  -> "thirteen"
+
+let step_lines :=
+  | (all : steps) : bytes -> (
+    let (text, _) := numbered_lines all;
+    text
+  )
+
+// The lines and the number of the next name.
+let numbered_lines :=
+  | (all : steps) : (bytes, u32) -> match all with
+    | no_steps -> ("", 3)
+    | followed (before, last) -> (
+      let (text, n) := numbered_lines before;
+      let bound := joined "    let " (name_text n) " := ";
+      let line  := joined bound (step_text last) ";\n";
+      (append_bytes text line, n + 1)
+    )
+
+let joined :=
+  | (first second third : bytes) : bytes ->
+    append_bytes first (append_bytes second third)
+
+let name_text :=
+  | (h : u32) : bytes -> append_bytes "h" (digits h)
+
+let step_text :=
+  | (last : one_step) : bytes -> match last with
+    | makes t         -> owner_text t
+    | evaluates code  -> body_text code
+    | passes h        -> name_text h
+    | views h         -> call_text "view" h
+    | edits h         -> call_text "grab" h
+    | picks (h, k)    -> joined (call_text "left" h) " " (name_text k)
+    | keeps h         -> call_text "keep" h
+    | retains code    -> append_bytes "| () -> " (body_text code)
+    | waits code      -> future_text code
+    | wraps h         -> call_text "some" h
+    | pairs (h, t)    -> joined "(" (joined (name_text h) ", " (owner_text t)) ")"
+    | boxes h         -> call_text "cell" h
+    | refills (h, t)  -> joined (call_text "cell.set" h) " " (wrapped (owner_text t))
+    | opens_reading h -> matched (name_text h) "some x -> size x | none -> 0"
+    | opens_closing h -> matched (name_text h) "some x -> shut x | none -> 0"
+    | splits h        -> matched (name_text h) "(x, y) -> shut x + size y"
+    | chooses (k, _, a, b)  -> chosen k (body_text a) (body_text b)
+    | attempts (k, _, a, b) -> attempt_text k (body_text a) (body_text b)
+    | borrows_past  (h, t)  -> inner_text t (joined "left " (name_text h) " k")
+    | borrows_inner (h, t)  -> inner_text t (append_bytes "left k " (name_text h))
+    | shares (code, own)    -> scope_text code own
+
+let owner_text :=
+  | (t : u32) : bytes -> append_bytes (type_name t) " 1"
+
+let call_text :=
+  | (function : bytes) (h : u32) : bytes -> joined function " " (name_text h)
+
+let wrapped :=
+  | (text : bytes) : bytes -> joined "(" text ")"
+
+let body_text :=
+  | (code : body) : bytes -> match code with
+    | single first           -> act_text first
+    | double (first, second) -> joined (act_text first) " + " (act_text second)
+
+let act_text :=
+  | (first : act) : bytes -> match first with
+    | sizes h      -> call_text "size" h
+    | bumps h      -> call_text "bump" h
+    | shuts h      -> call_text "shut" h
+    | runs h       -> append_bytes (name_text h) " ()"
+    | awaits h     -> append_bytes (name_text h) ".await"
+    | fills (h, k) -> joined (call_text "fill" h) " " (name_text k)
+
+let future_text :=
+  | (code : body) : bytes -> append_bytes "future " (wrapped (body_text code))
+
+let matched :=
+  | (subject arms : bytes) : bytes ->
+    append_bytes "match " (joined subject " with | " arms)
+
+let chosen :=
+  | (k : u32) (first second : bytes) : bytes -> (
+    let arms := append_bytes "0 -> " (joined first " | _ -> " second);
+    matched (append_bytes "u32 " (digits k)) arms
+  )
+
+let attempt_text :=
+  | (k : u32) (first second : bytes) : bytes -> (
+    let ends := append_bytes "; " (chosen k "fail (u32 3)" second);
+    append_bytes "with attempt " (wrapped (joined "let x := " first ends))
+  )
+
+// A sequence with an owner of its own.
+let inner_text :=
+  | (t : u32) (value : bytes) : bytes ->
+    wrapped (joined "let k := " (owner_text t) (append_bytes "; " value))
+
+let scope_text :=
+  | (code own : body) : bytes -> (
+    let task := joined "let t := fork (" (future_text code) "); ";
+    let mine := joined "let n := " (body_text own) "; t.await + n";
+    append_bytes "with scope " (wrapped (append_bytes task mine))
+  )

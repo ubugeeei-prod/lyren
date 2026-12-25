@@ -1,0 +1,238 @@
+// Suite 68 draws programs about ownership and asks the filters of the next dialect
+// what a user would. The model says beforehand whether a program keeps the rules. The
+// checker has to say the same, and the run of an accepted program has to destroy each
+// owner once.
+//
+// The same seeds give the same programs each time. A few processes share them.
+let programs_drawn := 1500
+
+let workers_most   := 4
+
+// What a program came to, as the exit code of the process that asked about it.
+let result_run     := 10
+
+let result_silent  := 11
+
+let result_refused := 12
+
+let result_wrong   := 13
+
+let main :=
+  | (_ : u32) -> (
+    let _       := select_output 2;
+    let _       := require (argc 0 = 3) "usage: ownership LOWER0 DIR";
+    let dir     := append_bytes (path_arg 2) "/";
+    let _       := ownership_tools dir;
+    let _       := work_from dir (read_text "tests/compiler/ownership/functions.lyr") 0;
+    let done    := count_results dir result_run     0;
+    let silent  := count_results dir result_silent  0;
+    let refused := count_results dir result_refused 0;
+    let wrong   := programs_drawn - done - silent - refused;
+    let _       := show_count programs_drawn " programs drawn, ";
+    let _       := show_count (done + silent) " accepted, ";
+    let _       := show_count done    " of them run, ";
+    let _       := show_count refused " refused, ";
+    let _       := show_count wrong   " wrong\n";
+    let _       := require (0 < done)    "no drawn program ran";
+    let _       := require (0 < refused) "no drawn program was refused";
+    require (wrong = 0) "the checker and the model disagree"
+  )
+
+let show_count :=
+  | (n : u32) (text : bytes) : u32 -> show (append_bytes (digits n) text)
+
+// Build the filters in a child, so that their buffers stay out of this arena.
+let ownership_tools :=
+  | (dir : bytes) : u32 -> (
+    let (parse, checkers, evaluator, observer) := next_filters dir;
+    let pid := checked (host_fork 0) "tools fork";
+    match pid with
+      | 0 -> (
+        let trim := compile dir "lyren/build/native/bind_input.lyr" "ownership-trim";
+        let _    := trimmed_tool dir trim parse "ownership-parse";
+        let _    := checker_tools dir trim "ownership" checkers;
+        let _    := trimmed_tool dir trim evaluator "ownership-evaluate";
+        let _    := trimmed_tool dir trim observer  "ownership-observe";
+        process_exit 0
+      )
+      | _ -> expect_exit pid 0 "ownership tools"
+  )
+
+let read_text :=
+  | (path : bytes) : bytes -> (
+    let buffer := alloc 65536;
+    let n      := checked (read_file path buffer) path;
+    slice buffer 0 n
+  )
+
+// Start the workers from w on, then wait for them.
+let work_from :=
+  | (dir functions : bytes) (w : u32) : u32 -> match w with
+    | _ when w = workers_most -> 0
+    | _ -> (
+      let part := worker_dir dir w;
+      let _    := make_dir dir part;
+      let pid  := checked (host_fork 0) "worker fork";
+      match pid with
+        | 0 -> (
+          let said := alloc (programs_drawn / workers_most + 1);
+          let n    := work_through part functions said w 0;
+          let _    := save (append_bytes part "results") (slice said 0 n);
+          process_exit 0
+        )
+        | _ -> (
+          let _ := work_from dir functions (w + 1);
+          expect_exit pid 0 "ownership worker"
+        )
+    )
+
+let worker_dir :=
+  | (dir : bytes) (w : u32) : bytes ->
+    append_bytes dir (append_bytes "part-" (append_bytes (digits w) "/"))
+
+let make_dir :=
+  | (dir part : bytes) : u32 -> (
+    let words  := arg ("/bin/mkdir", arg ("-p", arg (part, no_args)));
+    let output := append_bytes dir "stdout";
+    let pid    := spawn words "/dev/null" output (append_bytes dir "stderr") false;
+    expect_exit pid 0 part
+  )
+
+// Each program has a process, which gives its memory back. Give the number of
+// results.
+let work_through :=
+  | (part functions said : bytes) (seed n : u32) : u32 -> match true with
+    | _ when programs_drawn < seed + 1 -> n
+    | _ -> (
+      let pid  := checked (host_fork 0) "program fork";
+      let code := match pid with
+        | 0 -> process_exit (ask_program part functions seed)
+        | _ -> exit_code (wait_process pid);
+      let _ := put (said, n, code);
+      work_through part functions said (seed + workers_most) (n + 1)
+    )
+
+let exit_code :=
+  | (ended : process_result) : u32 -> match ended with
+    | exited n   -> n
+    | signaled _ -> result_wrong
+    | failed _   -> result_wrong
+
+// Each result that is not one of the three known ones is a wrong one.
+let count_results :=
+  | (dir : bytes) (wanted w : u32) : u32 -> match w with
+    | _ when w = workers_most -> 0
+    | _ -> (
+      let said := read_text (append_bytes (worker_dir dir w) "results");
+      count_in said wanted 0 + count_results dir wanted (w + 1)
+    )
+
+let count_in :=
+  | (said : bytes) (wanted i : u32) : u32 -> match i with
+    | _ when i = size said          -> 0
+    | _ when get (said, i) = wanted -> 1 + count_in said wanted (i + 1)
+    | _                             -> count_in said wanted (i + 1)
+
+// Draw a program, check it and compare the answer with the one of the model.
+let ask_program :=
+  | (part functions : bytes) (seed : u32) : u32 -> (
+    let (all, verdict) := draw_program seed;
+    let text   := program_text functions all;
+    let path   := append_bytes part "program.lyr";
+    let _      := save path text;
+    let buffer := alloc 65536;
+    let image  := append_bytes part "image";
+    let asked  := staged_request part buffer "I" path "";
+    let _      := run part (append_bytes part "../ownership-parse") asked image 0;
+    let said   := append_bytes part "said";
+    let _      := check_image part buffer "../ownership" image said;
+    let answer := read_text said;
+    match verdict with
+      | broken -> match starts_with answer "rejected ownership@" with
+        | true  -> result_refused
+        | false -> disagreement seed text "refuses" answer
+      | sound  -> match starts_with answer "accepted" with
+        | true  -> run_program part buffer seed (owners_made all) text
+        | false -> disagreement seed text "accepts" answer
+  )
+
+let starts_with :=
+  | (text start : bytes) : bool -> match size text < size start with
+    | true  -> false
+    | false -> equal_prefix text start (size start)
+
+// Request D also lists what the run destroys. The evaluator does not run a function that
+// calls one which runs once.
+let run_program :=
+  | (part buffer : bytes) (seed : u32) (made text : bytes) : u32 -> (
+    let image    := append_bytes part "image";
+    let traced   := append_bytes part "trace";
+    let said     := append_bytes part "said";
+    let evaluate := append_bytes part "../ownership-evaluate";
+    let solved   := append_bytes part "next-solved";
+    let _        := settle_image part buffer "../ownership" "E" image solved;
+    let request  := staged_request part buffer "D" image solved;
+    let _        := run part evaluate request traced 0;
+    let _        := run part (append_bytes part "../ownership-observe") traced said 0;
+    let line     := read_text said;
+    match starts_with line "unsupported 5@" with
+      | true  -> result_silent
+      | false -> match destroys_once line made with
+        | true  -> result_run
+        | false -> disagreement seed text "accepts" line
+  )
+
+let disagreement :=
+  | (seed : u32) (text model answer : bytes) : u32 -> (
+    let head := joined "seed " (digits seed) ", the model ";
+    let tail := joined " this, the filters say " answer text;
+    let _    := show (joined head model tail);
+    result_wrong
+  )
+
+// Whether the run ends with the value of work and its line names the type of each
+// owner as often as the program made one.
+let destroys_once :=
+  | (line made : bytes) : bool -> (
+    let start := after_word line " destroys " 0;
+    let seen  := alloc types_most;
+    let stop  := count_names line seen start start;
+    match starts_with line "entries 0 body - drops " with
+      | false -> false
+      | true  -> match starts_with (slice line stop (size line)) "value 3\n" with
+        | false -> false
+        | true  -> equal_prefix seen made types_most
+  )
+
+// Where the first word like this ends, or the end of the line.
+let after_word :=
+  | (line mark : bytes) (i : u32) : u32 -> match true with
+    | _ when size line < i + size mark -> size line
+    | _ when starts_with (slice line i (size line)) mark -> i + size mark
+    | _                                                  -> after_word line mark (i + 1)
+
+// Count the names from start on, which commas part. Give the place behind the space
+// that ends them.
+let count_names :=
+  | (line seen : bytes) (start i : u32) : u32 -> match true with
+    | _ when i = size line -> i
+    | _ when get (line, i) = 44 -> (
+      let _ := count_name seen (slice line start i) 0;
+      count_names line seen (i + 1) (i + 1)
+    )
+    | _ when get (line, i) = 32 -> (
+      let _ := count_name seen (slice line start i) 0;
+      i + 1
+    )
+    | _                         -> count_names line seen start (i + 1)
+
+let count_name :=
+  | (seen name : bytes) (t : u32) : u32 -> match t with
+    | _ when t = types_most                -> 0
+    | _ when equal_text (type_name t) name -> put (seen, t, get (seen, t) + 1)
+    | _                                    -> count_name seen name (t + 1)
+
+let equal_text :=
+  | (left right : bytes) : bool -> match size left = size right with
+    | true  -> equal_prefix left right (size left)
+    | false -> false
