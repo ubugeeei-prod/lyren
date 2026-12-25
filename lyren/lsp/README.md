@@ -201,6 +201,10 @@ takes 3 inputs, and the written type has 2. A pattern with a payload stands in p
 write (cons (h, t))`. This also holds for N31, and the code of the verdict stays.
 
 Only a message without any of them names the check, as in `Rejected by the type check`.
+If the place is an input that starts its line at the column of the step around it,
+[next_step.lyr](next_step.lyr) adds `If the next step starts here, write ; before it`,
+since `log 1` above `log 2` in parentheses is one call. It does not in a tuple or in
+brackets, where a comma would be missing.
 A message says what is wrong in the words of the source and then, if there is one usual
 way out, the step to take. A step that suits few programs comes last and says when. It
 states only what the checker knows: when a type has no spelling, or two types read the
