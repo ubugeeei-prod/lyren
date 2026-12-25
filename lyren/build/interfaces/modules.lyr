@@ -26,7 +26,7 @@
 let env.package.interfaces.input.(at_names, emit, load, number, require, stop, store)
 let env.package.interfaces.scan
 let env.package.interfaces.scan.(common_prefix, equal, finish, hash, initial, part)
-let env.package.interfaces.scan.(quoted, skip, starts)
+let env.package.interfaces.scan.(block_at, nested, quoted, skip, starts)
 let env.package.interfaces.scan.(after_scope, is_function, is_let, is_sum, is_word)
 let env.package.interfaces.scan.(import_at, import_end, last_name, names_at, next_name)
 let env.package.interfaces.scan.(path_end, hidden)
@@ -160,7 +160,7 @@ let enter_files :=
     | 0 -> 0
     | _ -> (
       let start := enter_imports b p (load b (p + 9));
-      let _     := enter_declarations b p start 0 0;
+      let _     := enter_declarations b p start 0 0 0;
       enter_files b (load b p)
     )
 
@@ -192,41 +192,43 @@ let enter_names :=
       enter_names b p (next_name b i) scope from
     )
 
-// Enter the declarations from start on. depth counts the open brackets.
-// After the header of a sum each name behind a bar is a variant, and
-// variants is 1 more than the scope of the sum, else 0.
+// Enter the declarations from start on. depth counts the open brackets, and
+// edge is the column of a block outside of them. After the header of a sum each
+// name behind a bar is a variant, and variants is 1 more than the scope of the
+// sum, else 0.
 let enter_declarations :=
-  | (b : bytes) (p start depth variants : u32) : u32 -> (
-    let i := skip b start;
-    let x := get (b, i);
+  | (b : bytes) (p start depth last variants : u32) : u32 -> (
+    let i    := skip b start;
+    let x    := get (b, i);
+    let edge := match depth with
+      | 0 -> block_at b start i last
+      | _ -> last;
     match x with
       | 0  -> 0
-      | 40 -> enter_declarations b p (i + 1) (depth + 1) variants
-      | 41 -> enter_declarations b p (i + 1) (depth - 1) variants
-      | 34 -> enter_declarations b p (quoted b (i + 1)) depth variants
+      | 34 -> enter_declarations b p (quoted b (i + 1)) depth edge variants
       | 124 when 0 < variants -> (
         let name := skip b (i + 1);
         let _    := enter b p name 1 (variants - 1) 0;
-        enter_declarations b p (finish b name) depth variants
+        enter_declarations b p (finish b name) depth edge variants
       )
       | _ when initial x -> (
         let end    := finish b i;
-        let header := match depth with
+        let header := match depth + edge with
           | 0 -> is_let b i end
           | _ -> false;
         match header with
-          | false -> enter_declarations b p end depth variants
+          | false -> enter_declarations b p end depth edge variants
           | true  -> (
             let scope := scope_at b p i;
             let name  := after_scope b (skip b end);
             let after := finish b name;
             let _     := enter b p name 1 scope 0;
             match is_sum b (skip b after) with
-              | true  -> enter_declarations b p after depth (scope + 1)
-              | false -> enter_declarations b p after depth 0
+              | true  -> enter_declarations b p after 0 0 (scope + 1)
+              | false -> enter_declarations b p after 0 0 0
           )
       )
-      | _                -> enter_declarations b p (i + 1) depth variants
+      | _ -> enter_declarations b p (i + 1) (nested x depth) edge variants
   )
 
 // The first of two rows for a name stays, since C0 reports the second one.
