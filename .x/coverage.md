@@ -6,9 +6,9 @@ of the literal adapter, by family and by specification group, and the totals
 of the [compiler adapter](../tests/corpus/README.md#compiler-adapter).
 [coverage.lyr](coverage.lyr) prints the first two.
 
-For a manual report, build the [native workspace driver](checks.md)
-through `probes pack`. Build the [runner and adapter](../tests/corpus/README.md)
-in the same private directory, and
+For a manual report, build the [native workspace driver](checks.md) and
+`probes`. Build the [runner and adapter](../tests/corpus/README.md) in the same
+directory `$work`, and
 [the lists of all shards](../lyren/.x/tests/README.md#reproduce) in
 `$work/lists`. Run
 `"$work/runner" "$work" --verify` separately to check fixtures. Run the
@@ -52,10 +52,9 @@ adapter matched a rejection expectation. No compiler is invoked on the
 corpus by this adapter. The denominator includes unsupported cases.
 `probes corpus` then runs the
 [compiler adapter](../tests/corpus/README.md#compiler-adapter) twice: with
-the lyren that `probes pack` staged, recorded in compiler.log, and with the
-next-dialect filters that the workflow builds in the same directory,
-recorded in next.log. It appends both totals to the report. They never
-fail the step.
+the lyren of the boot, recorded in compiler.log, and with the
+next-dialect filters of the same boot, recorded in next.log. It appends both
+totals to the report. They never fail the step.
 
 The reader accepts LF lines up to 4,095 bytes, IDs up to 12 bytes, 269 rules
 numbered from R001 without a gap, and
@@ -140,16 +139,16 @@ a separate file of length-prefixed byte strings, limited to less than 2 GiB.
 The driver uses 32 KiB of scratch space to copy and compare large artifacts.
 The standalone single-file CLI has no report imports.
 
-`probes pack` builds the [workspace tools](workspace.lyr) through a separate
-[native entry point](pack.lyr). The resource, smoke and timing steps run this
-driver with tracing disabled.
-`probes pack` also lists, beside `workspace-tools`, what C0 sees in each
+A boot builds the [workspace tools](workspace.lyr) with the [packer](pack.lyr).
+The resource, smoke and timing steps run its driver with tracing disabled.
+`probes units "$work"` lists, in `workspace-tools.c0-units.tsv`, what C0 sees in each
 packaged filter, the binder and the linker, the `lyren` and `lsp` processes
 and the harness units the checks workflow binds, once trimmed. A row gives the
 source bytes, the instructions C0 emits before removing unreachable code and
 the tokens it reads, as counted by [c0_count.lyr](c0_count.lyr) built from the
-nine core sources. The report fails a packaged tool above 120,831 bytes,
-50,111 instructions or 32,585 tokens: 2 KiB, 1,024 and 512 below C0's limits.
+nine core sources. That compiles each unit once more, so only the report does it.
+The report fails a packaged tool above 120,831 bytes, 50,111 instructions or
+32,585 tokens: 2 KiB, 1,024 and 512 below C0's limits.
 Every filter but `trim`, `lower`, `bind`, `link` and those of `lyren profile`
 goes through the
 [wide compiler](../lyren/bootstrap/c0/core/README.md#units-with-more-tokens),
@@ -162,13 +161,14 @@ The report also shows the full staging directory size, with a breakdown in
 `native-tools-kib.txt`. The checks workflow runs the offline CLI checks and
 the manifest, linker, native test and WASI suites with this same package.
 
-Last, `probes pack` prints the bytes of every executable of the package beside its
-limit in [tool_sizes.lyr](tool_sizes.lyr). A tool above its limit ends the step with
-one line on standard error, which names the tool, its size and the limit. So a pull
-request that makes a tool much larger shows it before the merge. Raise the limit in
-the change that needs the room, and say there what the bytes are for. A new tool
-needs a row. A row whose tool is gone stops the step too. The report shows the same
-rows. No Mac runs in CI, so the images of the Mac have no limit.
+A boot also writes the bytes of every executable of the package beside its
+limit in [tool_sizes.lyr](tool_sizes.lyr) to `workspace-tools.sizes.tsv`. A tool
+above its limit ends the boot with one line on standard error, which names the tool,
+its size and the limit. So a pull request that makes a tool much larger shows it
+before the merge. Raise the limit in the change that needs the room, and say there
+what the bytes are for. A new tool needs a row. A row whose tool is gone stops the
+boot too. The report shows the same rows. No Mac runs in CI, so the images of the
+Mac have no limit.
 
 The optional Rust benchmark records the compiler version in `compare.log` when
 available.

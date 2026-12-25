@@ -504,9 +504,9 @@ backends. The planner hands the command only to the CLI's extended plan.
 The program runs on every build. A launch error, nonzero status or rejected
 output stops publication before the CLI writes the executable or cache key.
 The [focused replay](tests/linker.lyr) runs in the native Linux x86-64 WASI
-test driver. First [build the report driver](../../.x/checks.md)
-from the repository root through the `probes pack` step. In that same Bash
-session, use the staged driver and a fresh private directory.
+test driver. First run `./x boot` from the repository root and set
+[`$work`](../../.x/checks.md) to its directory. In that same Bash
+session, use the driver of the boot and a fresh private directory.
 
 ~~~bash
 bash .x/join.sh lyren/build/native/records.lyr .x/{native_host,test_shell}.lyr \

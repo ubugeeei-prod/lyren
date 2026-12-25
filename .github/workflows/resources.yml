@@ -15,17 +15,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with: {persist-credentials: false}
-      - name: Build the native Lyren report driver
+      - name: Boot and build the report driver
         id: driver
         run: |
           mkdir reports
-          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
-          work="$RUNNER_TEMP" n=lyren/compiler/backends/native c=lyren/bootstrap/c0/core seed=lyren/bootstrap/b0/mlir/linux0.static
-          "$seed" < "$c/compiler.b0" > "$work/c0" && chmod 700 "$work/c0"
-          sed '/^[[:space:]]*\/\//d' "$c"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$n/process_entry.lyr" | "$work/c0" | "$seed" > "$work/bind"
-          cat "$n"/{linux_x64,lower_entry}.lyr | "$work/c0" | "$seed" > "$work/lower" && chmod 700 "$work/lower"
-          bash .x/join.sh "$n"/{process_table,linux_{x64,code,records,segments,threads,process}}.lyr | sed '/^[[:space:]]*\/\//d' | "$work/c0" | "$work/lower" > "$work/link"
-          chmod 700 "$work/bind" "$work/link"
+          ./x boot
+          work=$(dirname "$(cat .work/boot-path)")
+          echo "$work" >> "$GITHUB_PATH"
+          echo "WORK=$work" >> "$GITHUB_ENV"
           bash .x/join.sh lyren/build/native/records.lyr .x/{native_host,report,evidence,corpus,replay,standalone,compare,resources,probes}.lyr | "$work/bind" | "$work/link" > "$work/probes"
           chmod 700 "$work/probes"
           if ! test -x /usr/bin/time || ! command -v jq || ! command -v hyperfine; then
@@ -33,12 +30,12 @@ jobs:
             sudo apt-get install -y time jq hyperfine
           fi
           "$work/probes" host
-      - name: Stage native lyren
+      - name: Count what C0 sees in each tool
         id: pack
         run: |
-          probes pack "$RUNNER_TEMP"
+          probes units "$WORK"
           # The next-dialect adapter of the corpus runs the packed filters.
-          cd "$RUNNER_TEMP"
+          cd "$WORK"
           ln -s workspace-tools/lsp_parse   next-parse
           ln -s workspace-tools/next_groups next-groups
           ln -s workspace-tools/lsp_check   next-check
@@ -46,19 +43,19 @@ jobs:
       - name: Verify rules, fixtures and reference models
         id: verify
         if: "!cancelled() && steps.driver.outcome == 'success'"
-        run: probes verify "$RUNNER_TEMP"
+        run: probes verify "$WORK"
       - name: Measure corpus matches and skips
         id: corpus
         if: "!cancelled() && steps.driver.outcome == 'success'"
-        run: probes corpus "$RUNNER_TEMP"
+        run: probes corpus "$WORK"
       - name: Check compiler cache and resource budgets
         id: resources
         if: "!cancelled() && steps.pack.outcome == 'success'"
-        run: probes resources "$RUNNER_TEMP"
+        run: probes resources "$WORK"
       - name: Compare native processes
         id: native
         if: "!cancelled() && steps.driver.outcome == 'success'"
-        run: probes native "$RUNNER_TEMP"
+        run: probes native "$WORK"
       - name: Check acceptance, rejection and failed assertions
         id: smoke
         if: "!cancelled() && steps.pack.outcome == 'success'"
@@ -72,16 +69,16 @@ jobs:
         if: "!cancelled() && steps.driver.outcome == 'success'"
         run: |
           seed=lyren/bootstrap/b0/mlir/linux0.static
-          ln -s "$RUNNER_TEMP/bind" "$RUNNER_TEMP/link" . && dir=$(mktemp -d)
-          bash .x/join.sh tests/compiler/runner.lyr | ./bind | ./link > "$RUNNER_TEMP/replay"
-          chmod 700 "$RUNNER_TEMP/replay"
-          "$RUNNER_TEMP/replay" "$seed" "$dir" --only 61 "$(nproc)" "$(command -v google-chrome)"
+          ln -s "$WORK/bind" "$WORK/link" . && dir=$(mktemp -d)
+          bash .x/join.sh tests/compiler/runner.lyr | ./bind | ./link > "$WORK/replay"
+          chmod 700 "$WORK/replay"
+          "$WORK/replay" "$seed" "$dir" --only 61 "$(nproc)" "$(command -v google-chrome)"
           cp "$dir/browser/pages.md" reports/
       - name: Publish measurements and step outcomes
         if: always()
         run: |
-          if test -x "$RUNNER_TEMP/probes"; then
-            "$RUNNER_TEMP/probes" summary "$GITHUB_SHA" \
+          if test -x "$WORK/probes"; then
+            "$WORK/probes" summary "$GITHUB_SHA" \
               ${{ steps.pack.outcome }} ${{ steps.verify.outcome }} ${{ steps.corpus.outcome }} \
               ${{ steps.resources.outcome }} ${{ steps.native.outcome }} ${{ steps.smoke.outcome }} \
               ${{ steps.timing.outcome }} ${{ steps.pages.outcome }} >> "$GITHUB_STEP_SUMMARY"

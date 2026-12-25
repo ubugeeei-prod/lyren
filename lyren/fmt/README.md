@@ -46,8 +46,7 @@ filters and builds `fmt_next` beside the editor's next-dialect filters.
 [steps.lyr](../compiler/steps.lyr) and the modules of the [alignment
 pass](#one-pass-for-both-dialects), and all of them import modules of the
 [standard library](../std/README.md#modules), which `.x/join.sh` puts in front of
-them. Follow the
-[native build instructions](../../.x/checks.md) through `probes pack`. The
+them. A [boot](../../.x/checks.md) builds it. The
 resulting `workspace-tools/fmt` filter takes a source file on stdin and writes
 the formatted bytes to stdout.
 
