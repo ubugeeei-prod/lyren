@@ -166,11 +166,13 @@ of functions that call each other. It takes a name in a comment, in a text, behi
 a dot or before a colon for no call, and it does not look for calls in the holes
 of a text.
 
-The tree moves to this order one directory at a time. The rule has a list of the
-places that follow it, and a change that converts a directory adds it there. A
-second list names the files that stay: fixtures whose places a test pins, and the
-[bits of a word](../std/next/num/bits.lyr), whose widths the generator has to
-read from the innermost one.
+The rule holds for every source. A list in it names the places that differ, and
+the longest one that a path starts with decides. Some have an order of their own,
+such as fixtures whose places a test pins and the
+[bits of a word](../std/next/num/bits.lyr), whose widths the generator has to read
+from the innermost one. Others wait for their turn, since the tree moves to this
+order one directory at a time. A change that converts one takes its row out, so in
+the end only the first kind is left.
 
 Do not convert the programs that a suite compiles as its cases, such as those of
 [execution](../../tests/compiler/execution/) and
