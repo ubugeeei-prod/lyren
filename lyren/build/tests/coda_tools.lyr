@@ -1,0 +1,294 @@
+// Send the filters of a Mac through Coda, as .x/darwin_units.lyr lists them:
+//
+//     coda_tools TOOLS WORK JOBS [SDK LINKER]
+//
+// Each one has to become an object file, but for those that refused.txt names with
+// the reason. That file is empty as long as Coda takes all of them. Then some of
+// them run in Coda's interpreter, after all passes, and have to do what the
+// installed tool does. No Mac is needed for that.
+//
+// TOOLS has the tools of a boot, and WORK is an empty directory. The list and the
+// table of runs stand in lyren/build/tests/coda_tools. A Mac needs its SDK and
+// linker to build Coda.
+let env.memory := 4
+
+let place := new (
+  tools : u32,
+  work  : u32,
+  coda  : u32,
+  kind  : machine,
+)
+
+let machine := (
+  | linux
+  | mac (u32, u32)
+)
+
+let main :=
+  | (_ : u32) -> (
+    let at := here 0;
+    let place (tools := tools, work := work, coda := coda, ..) := at;
+    let _       := system_call "/bin/mkdir\t" coda;
+    let _       := build_coda at 0;
+    let _       := share_out objects;
+    let missing := refusals work 0 0;
+    let known   := file (fixture "refused.txt");
+    let _       := match missing with
+      | _ when same missing known -> 0
+      | _ -> (
+        let _ := log (literal "Coda refused these tools:\n");
+        let _ := log missing;
+        fail "lyren/build/tests/coda_tools/refused.txt has others.\n"
+      );
+    let source := file (fixture "factorial.lyr");
+    let image  := run_filter (under tools "c0") source;
+    let _      := save (under work "image") image;
+    let _      := share_out trials;
+    let rows   := buffer (file (fixture "runs.txt"));
+    let count  := digits (count_lines rows 0 0);
+    out (append count (literal " runs of tools did the same in Coda's interpreter.\n"))
+  )
+
+let here :=
+  | (_ : u32) : place -> (
+    let _    := initialize_driver 0;
+    let work := arg 2;
+    let kind := match argc 0 with
+      | 4 -> linux
+      | _ -> mac (arg 4, arg 5);
+    place (
+      tools := arg 1,
+      work  := work,
+      coda  := under work "coda",
+      kind  := kind,
+    )
+  )
+
+let fixture :=
+  | (leaf : bytes) : u32 -> join (literal "lyren/build/tests/coda_tools") (literal leaf)
+
+let build_coda :=
+  | (at : place) (i : u32) : u32 -> match coda_program_count - i with
+    | 0 -> 0
+    | _ -> (
+      let (name, path) := coda_program i;
+      let place (tools := tools, coda := coda, kind := kind, ..) := at;
+      let _ := match kind with
+        | linux -> assemble_coda tools coda name path
+        | mac (sdk, linker) -> (
+          let unit := run_filter (under tools "trim") (filter_text path);
+          bind_program at name unit (mac_flags sdk linker)
+        );
+      build_coda at (i + 1)
+    )
+
+let assemble_coda :=
+  | (tools coda : u32) (name : bytes) (path : u32) : u32 -> (
+    let image := compile_filter tools name path;
+    install_image coda name image (under tools "filter")
+  )
+
+let bind_program :=
+  | (at : place) (name : bytes) (unit flags : u32) : u32 -> (
+    let place (tools := tools, coda := coda, ..) := at;
+    let table  := compile_unit (literal name) (under tools "bind") unit;
+    let object := append (under coda name) (literal ".o");
+    let _      := save object (run_filter (under tools "link") table);
+    let names  := cat (under coda name) (literal "\t") object;
+    must_run (append flags names) 0 0
+  )
+
+let mac_flags :=
+  | (sdk linker : u32) : u32 -> (
+    let target := literal "\t-arch\tarm64\t-platform_version\tmacos\t13.0\t13.0";
+    let root   := append (literal "\t-syslibroot\t") sdk;
+    cat linker target (append root (literal "\t-lSystem\t-o\t"))
+  )
+
+// The two parts of the work. A worker takes every job of a part whose number
+// leaves the same rest as its own.
+let part := (
+  | objects
+  | trials
+)
+
+let share_out :=
+  | (all : part) : u32 -> (
+    let jobs   := number (buffer (arg 3)) 0 0;
+    let _      := ensure (0 < jobs) "Expected the number of jobs.\n";
+    let _      := start_workers all 0 jobs;
+    let failed := await_workers jobs 0;
+    ensure (failed = 0) "A tool did something else through Coda.\n"
+  )
+
+// A fork inherits the record file and its seek position, so each worker opens its
+// own and reads the arguments again.
+let start_workers :=
+  | (all : part) (i jobs : u32) : u32 -> match jobs - i with
+    | 0 -> 0
+    | _ -> match io_result (host_fork 0) with
+      | 0 -> (
+        let at := here 0;
+        let _  := match all with
+          | objects -> make_objects at i jobs
+          | trials  -> compare_runs at (file (fixture "runs.txt")) i jobs 0 0;
+        process_exit 0
+      )
+      | _ -> start_workers all (i + 1) jobs
+
+let await_workers :=
+  | (left failed : u32) : u32 -> match left with
+    | 0 -> failed
+    | _ -> match host_wait 4294967295 with
+      | 0 -> await_workers (left - 1) failed
+      | _ -> await_workers (left - 1) (failed + 1)
+
+let number :=
+  | (b : bytes) (i n : u32) : u32 -> (
+    let digit := get (b, i) - 48;
+    match digit with
+      | _ when digit < 10 -> number b (i + 1) (n * 10 + digit)
+      | _                 -> n
+  )
+
+// Only a filter goes through Coda. The other programs call the system. A
+// filter is what has a digest beside it.
+let make_objects :=
+  | (at : place) (i jobs : u32) : u32 -> match i < darwin_unit_count with
+    | false -> 0
+    | true  -> (
+      let place (tools := tools, ..) := at;
+      let (name, kind, unit) := trimmed_unit tools i;
+      let _ := match kind with
+        | undigested -> 0
+        | digested   -> make_object at name unit;
+      make_objects at (i + jobs) jobs
+    )
+
+let make_object :=
+  | (at : place) (name : bytes) (unit : u32) : u32 -> (
+    let place (tools := tools, work := work, coda := coda, ..) := at;
+    let image := compile_unit (literal name) (under tools "c0_wide") unit;
+    let _     := save (kept work name ".b0") image;
+    match module_of coda image with
+      | refused why  -> refuse work name why
+      | given module -> (
+        let _ := save (kept work name ".json") module;
+        match object_of coda module with
+          | refused why  -> refuse work name why
+          | given object -> (
+            let start := slice object 0 4;
+            let _     := ensure (is start "\xcf\xfa\xed\xfe") "No object file.\n";
+            save (kept work name ".o") object
+          )
+      )
+  )
+
+let kept :=
+  | (work : u32) (name end : bytes) : u32 -> append (under work name) (literal end)
+
+let refuse :=
+  | (work : u32) (name : bytes) (program : bytes, reason : u32) : u32 -> (
+    let why  := cat (literal program) (literal " ") reason;
+    let line := cat (literal name)    (literal " ") why;
+    save (kept work name ".refused") (append line (lf 0))
+  )
+
+// The lines of all refused tools in the order of the units.
+let refusals :=
+  | (work i lines : u32) : u32 -> match i with
+    | _ when i = darwin_unit_count -> lines
+    | _ -> (
+      let (name, _, _) := darwin_unit i;
+      let more := optional (kept work name ".refused");
+      let next := match more with
+        | 0 -> lines
+        | _ -> append lines more;
+      refusals work (i + 1) next
+    )
+
+let count_lines :=
+  | (b : bytes) (i n : u32) : u32 -> match get (b, i) with
+    | 0  -> n
+    | 10 -> count_lines b (i + 1) (n + 1)
+    | _  -> count_lines b (i + 1) n
+
+// A row is `TOOL MODE INPUT STATUS`. MODE is the letter that some tools read
+// first. INPUT is a file of the tree, or `image` for what C0 writes for
+// factorial.lyr. Either can be `-` for nothing. STATUS is 0 after a return and 1
+// after a trap.
+let compare_runs :=
+  | (at : place) (rows i jobs from n : u32) : u32 -> match from with
+    | _ when from = length rows -> 0
+    | _ -> (
+      let end := line_end (buffer rows) from;
+      let _   := match n % jobs with
+        | _ when n % jobs = i -> compare_run at (slice rows from end)
+        | _                   -> 0;
+      compare_runs at rows i jobs (end + 1) (n + 1)
+    )
+
+let compare_run :=
+  | (at : place) (row : u32) : u32 -> (
+    let place (tools := tools, work := work, coda := coda, ..) := at;
+    let b      := buffer row;
+    let mode   := after_word b 0;
+    let source := after_word b mode;
+    let end    := after_word b source;
+    let tool   := slice row 0 (mode - 1);
+    let letter := optional_word (slice row mode (source - 1));
+    let text   := slice row source (end - 1) |> input_of work;
+    let input  := append letter text;
+    let status := filter_status (join tools tool) input;
+    let wanted := expected (stream 1) status;
+    let _      := must_be row (status = number b end 0) "The tool ended otherwise.\n";
+    let module := append (join work tool) (literal ".json") |> file;
+    let whole  := cat (literal "4294967295 main\n") module input;
+    let code   := filter_status (under coda "evaluate") whole;
+    let answer := stream 1;
+    let _      := must_be row (code = 0) "The interpreter refused the module.\n";
+    must_be row (starts answer wanted) "Coda gives something else.\n"
+  )
+
+// The place behind the next space.
+let after_word :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
+    | 32 -> i + 1
+    | 0  -> fail "Expected four words.\n"
+    | _  -> after_word b (i + 1)
+
+let optional_word :=
+  | (word : u32) : u32 -> match word with
+    | _ when is word "-" -> 0
+    | _                  -> word
+
+let input_of :=
+  | (work name : u32) : u32 -> match name with
+    | _ when is name "-"     -> 0
+    | _ when is name "image" -> file (under work "image")
+    | _                      -> file name
+
+// What a program writes ends with a line break, and then comes how it ended. The
+// next line says how many units it has spent.
+let expected :=
+  | (output status : u32) : u32 -> (
+    let end := match status with
+      | 0 -> literal "return\nspent "
+      | _ -> literal "trap\nspent ";
+    match length output with
+      | 0 -> end
+      | _ -> cat output (lf 0) end
+  )
+
+let starts :=
+  | (text start : u32) : bool -> match length text < length start with
+    | true  -> false
+    | false -> same (slice text 0 (length start)) start
+
+let must_be :=
+  | (row : u32) (ok : bool) (message : bytes) : u32 -> match ok with
+    | true  -> 0
+    | false -> (
+      let _ := log (append row (lf 0));
+      fail message
+    )

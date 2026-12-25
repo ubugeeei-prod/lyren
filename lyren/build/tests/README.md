@@ -109,6 +109,13 @@ boot drops. A list that names a missing file stops the join. C0 refuses a name
 that a unit misses or declares twice, and a line that asks for memory behind
 another one.
 
+[coda_tools.lyr](coda_tools.lyr) sends the filters of that list through
+[Coda](../../../coda/README.md) and compares the filters that
+[runs.txt](coda_tools/runs.txt) names in its interpreter with the installed ones.
+CI starts it after `./x build`. If Coda refuses a filter, it stops with the name
+and the reason. Put that line into [refused.txt](coda_tools/refused.txt) if the
+filter is right and only too large.
+
 The workspace fixture also boots a copy of the tree with a broken binder and then
 without it. Both times the boot must
 [name its step](../../bootstrap/b0/native/README.md#when-a-boot-stops) and the
