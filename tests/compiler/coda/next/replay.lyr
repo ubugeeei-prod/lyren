@@ -26,6 +26,10 @@ let main :=
     let _     := report cases " runs agreed across evaluate, optimize and wasm\n";
     let _     := in_child dir "native" ran_native;
     let _     := show "native x86-64 binaries matched evaluate\n";
+    let pmode := check_entry_programs dir (load (next_file "entry_programs.txt")) 0 0;
+    let _     := report pmode " direct program-mode binaries matched evaluator\n";
+    let _     := in_child dir "entry_refusals" checked_entry_refusals;
+    let _     := show "program mode refused invalid entries cleanly\n";
     let refuse := check_refusals dir (load (next_file "refusals.txt")) 0 0;
     let _      := report refuse " unsupported modules refused cleanly\n";
     let _      := in_child dir "semantics_shift" shift_control;
@@ -37,6 +41,8 @@ let task := (
   | lowered_program
   | checked_case
   | ran_native
+  | checked_entry
+  | checked_entry_refusals
   | checked_refusal
   | shift_control
 )
@@ -47,8 +53,10 @@ let answer_line :=
     | lowered_program -> lower_and_compare dir line
     | checked_case    -> run_case dir line
     | ran_native      -> run_native_checks dir
-    | checked_refusal -> run_refusal dir line
-    | shift_control   -> test_shift_control dir
+    | checked_entry   -> run_entry_program dir line
+    | checked_entry_refusals -> run_entry_refusals dir
+    | checked_refusal        -> run_refusal dir line
+    | shift_control          -> test_shift_control dir
 
 let next_file :=
   | (leaf : bytes) : bytes -> append_bytes "tests/compiler/coda/next/" leaf
@@ -86,6 +94,26 @@ let lower_programs :=
       let _      := in_child dir name lowered_program;
       lower_programs dir text next (count + 1)
     )
+
+// Walk === sections in entry_programs.txt, testing next_coda Program mode ("P")
+// -> verify -> optimize (all) -> verify -> x64_linux -> native execution vs
+// the Lyren reference evaluator.
+let check_entry_programs :=
+  | (dir text : bytes) (at count : u32) : u32 -> match size text - at with
+    | 0 -> count
+    | _ -> (
+      let end    := find text 10 at;
+      let next   := next_section text end;
+      let name   := slice text (at  + 4) end;
+      let source := slice text (end + 1) next;
+      let _      := save (entry_source dir name) source;
+      let _      := in_child dir name checked_entry;
+      check_entry_programs dir text next (count + 1)
+    )
+
+let entry_source :=
+  | (dir name : bytes) : bytes ->
+    append_bytes dir (append_bytes "entry-" (append_bytes name ".lyr"))
 
 let next_section :=
   | (text : bytes) (at : u32) : u32 -> match size text - at - 1 with
@@ -216,6 +244,92 @@ let wrap_module :=
     let out  := append_bytes dir "wrapped.json";
     let _    := run dir (append_bytes dir "wrap") path out 0;
     out
+  )
+
+// Lower one program with next_coda "P", verify, optimize ("all"), re-verify,
+// emit Linux x86-64 ELF directly, execute, and compare exact stdout against
+// next-run + next-observe.
+let run_entry_program :=
+  | (dir name : bytes) : u32 -> (
+    let buf    := alloc 65536;
+    let src    := entry_source dir name;
+    let tree   := append_bytes dir "entry.tree";
+    let marked := append_bytes dir "next-checked";
+    let said   := append_bytes dir "entry.settled";
+    let _      := run dir (append_bytes dir "coda-parse")
+      (staged_request dir buf "I" src "") tree 0;
+    let _ := run dir (append_bytes dir "coda-check")
+      (staged_request dir buf "M" tree "") marked 0;
+    let _ := settle_image dir buf "coda" "C" tree said;
+    let _ := require (equal_prefix (load said) "accepted\n" 9)
+      (append_bytes "checker must accept entry " name);
+    let pair := append_bytes dir "entry-pair";
+    let fd   := checked (open_file pair 577 384) pair;
+    let _    := write_part fd "P" 0 1;
+    let _    := source_part fd buf marked;
+    let _    := source_part fd buf tree;
+    let _    := checked (host_close fd) pair;
+    let json := append_bytes dir "entry.json";
+    let _    := run dir (append_bytes dir "coda-emit") pair json 0;
+    let _    := observe_file dir (append_bytes dir "check") json 0 "";
+    let _    := optimized dir "optimize" "all" json "entry-opt.json";
+    let opt  := append_bytes dir "entry-opt.json";
+    let _    := observe_file dir (append_bytes dir "check") opt 0 "";
+    let exe  := append_bytes dir "entry-bin";
+    let _    := run dir (append_bytes dir "program") opt exe 0;
+    let _    := make_executable exe;
+    let out  := append_bytes dir "entry-stdout";
+    let err  := append_bytes dir "entry-stderr";
+    let pid  := spawn (arg (exe, no_args)) "/dev/null" out err false;
+    let code := match wait_process pid with
+      | exited n   -> n
+      | signaled n -> unexpected exe " signal " n
+      | failed n   -> unexpected exe " errno "  n;
+    let _ := require (code = 0) (append_bytes "program mode non-zero exit: " name);
+    let _ := require (size (load err) = 0)
+      (append_bytes "unexpected stderr: " name);
+    let req   := solved_request dir buf "coda" tree;
+    let trace := append_bytes dir "entry.trace";
+    let obs   := append_bytes dir "entry.observed";
+    let _     := run dir (append_bytes dir "coda-run")     req   trace 0;
+    let _     := run dir (append_bytes dir "coda-observe") trace obs   0;
+    let ref   := load obs;
+    let at    := place_of ref " value " 0;
+    let want  := append_bytes "value " (slice ref (at + 7) (size ref));
+    require (same (load out) want)
+      (append_bytes "program mode stdout disagrees on " name)
+  )
+
+// Verify Program mode refuses missing main and main with non-unit input.
+let run_entry_refusals :=
+  | (dir : bytes) : u32 -> (
+    let no_main  := "let {public} f : u32 -> u32 :=\n  | x -> x + 1\n";
+    let _        := expect_entry_refusal dir "no_main" no_main "unsupported entry@0\n";
+    let arg_main := "let main : u32 -> u32 :=\n  | x -> x\n";
+    expect_entry_refusal dir "arg_main" arg_main "unsupported entry@4\n"
+  )
+
+let expect_entry_refusal :=
+  | (dir name source expected : bytes) : u32 -> (
+    let buf    := alloc 65536;
+    let src    := append_bytes dir "bad-entry.lyr";
+    let tree   := append_bytes dir "bad-entry.tree";
+    let marked := append_bytes dir "next-checked";
+    let _      := save src source;
+    let _      := run dir (append_bytes dir "coda-parse")
+      (staged_request dir buf "I" src "") tree 0;
+    let _ := run dir (append_bytes dir "coda-check")
+      (staged_request dir buf "M" tree "") marked 0;
+    let pair := append_bytes dir "bad-entry-pair";
+    let fd   := checked (open_file pair 577 384) pair;
+    let _    := write_part fd "P" 0 1;
+    let _    := source_part fd buf marked;
+    let _    := source_part fd buf tree;
+    let _    := checked (host_close fd) pair;
+    let out  := append_bytes dir "bad-entry.out";
+    let _    := run dir (append_bytes dir "coda-emit") pair out 1;
+    require (same (load out) expected)
+      (append_bytes "unexpected program-mode refusal for " name)
   )
 
 let make_executable :=

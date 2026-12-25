@@ -7,7 +7,7 @@ let main : u32 -> u32 :=
     let dir := arg 2;
     let _   := ensure (0 < dir) (bytes "Expected lyren and a scratch directory.");
     let _   := ensure (arg 3 = 0) (bytes "Unexpected extra driver argument.");
-    let _   := check_tests dir (arg 1);
+    let _   := driver_checks dir (arg 1);
     let _   := suite_profile dir (arg 1);
     let _   := replay_transcript (arg 1) "tests/next";
     let _   := replay_library (arg 1);
@@ -72,3 +72,34 @@ let suite_profile :=
 let names_place :=
   | (table line : bytes) : u32 ->
     ensure (contains table 0 line) "Wrong place in the profile of a suite.\n"
+
+// Run offline checks and verify the direct Coda path for pure next-dialect units.
+let driver_checks :=
+  | (dir driver : u32) : u32 -> (
+    let _ := check_tests dir driver;
+    coda_next_check dir driver
+  )
+
+// A pure next-dialect unit builds through next_coda -> optimize -> x64_linux
+// directly on Linux, producing a compact static ELF without S0 or B0, and
+// matches lyren exec --next byte-for-byte.
+let coda_next_check :=
+  | (dir driver : u32) : u32 -> (
+    let head   := literal "let main :=\n  | () -> ((), true, false, ";
+    let ints   := literal "u32 4294967295, i32 (-2147483648), ";
+    let wide   := literal "u64 18446744073709551615, i64 (-9223372036854775808))\n";
+    let _      := save (join dir (literal "coda_pure.lyr")) (cat head ints wide);
+    let args   := "coda_pure.lyr\t--out\tcoda_pure";
+    let _      := program_report dir driver args "   Built  " "coda_pure";
+    let w1     := literal "value ((), true, false, 4294967295, -2147483648, ";
+    let w2     := literal "18446744073709551615, -9223372036854775808)\n";
+    let want   := append w1 w2;
+    let shown  := command dir (join dir (literal "coda_pure"));
+    let _      := ensure (same shown want) "Wrong Coda native output.\n";
+    let native := append driver (literal "\texec\t--next\t--native\tcoda_pure.lyr");
+    let _      := ensure (same (command dir native) want) "Wrong --native output.\n";
+    let bin    := file (join dir (literal "coda_pure"));
+    match is (slice bin 0 4) "\x7fELF" with
+      | false -> 0
+      | true  -> ensure (length bin < 8192) "Expected a compact Coda ELF.\n"
+  )
