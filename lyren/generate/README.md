@@ -65,6 +65,7 @@ output and a verdict. These files follow.
 | | [regions.lyr](regions.lyr) tracks which providers a value reaches and opens and closes local providers. |
 | | [boxes.lyr](boxes.lyr) lowers `box e` and the direct initializer `box.init e`. |
 | | [matches.lyr](matches.lyr) lowers matches on an integer, a text, a bool, an option, a result, a product or a sum, read in place or consumed, one group per arm. |
+| | [given.lyr](given.lyr) gives the arms of a match what one of them moves from outside. |
 | | [patterns.lyr](patterns.lyr) checks the patterns of a bool, an option, a result, a product or a sum and binds an arm's names. |
 | | [decisions.lyr](decisions.lyr) decides between arms that look inside a payload. |
 | | [comparisons.lyr](comparisons.lyr) lowers `<`, `>`, `<=` and `>=` of integers, `&&`, `\|\|` and `!`, `decide_bool` of an equality and the guards of match arms. |
@@ -625,42 +626,39 @@ final check.
 
 ## Not yet
 
-Other handlers, naming a handler's input as in `let x := with h;`, a written
-type of a local provider, as in `let p : provider := arena 3;`, inputs of
-handler type, a value of `layout t`, several clauses without a pattern, what
-[function values](lowering.md) lack, a tuple or a record with a part that is
-owned, a provider or a function, one of more than 15 words and one in a box, a
-field whose type only its initializer tells, what [tasks and
-joins](lowering.md) lack, a constructor or a prelude word as a function, other
-instantiations of a sum's type parameter, an
-instance chosen by the type around a call, as `greet (same "Lyren")` for a
-`str` input, a type parameter that stands for a loan, `cell a` before an
-argument gives `a` its type, guarded arms of a sum that owns a slot, `decide`, an equality of
-anything but integers and bools or as a value, an arm that moves an owned value
-from outside the match, reading a handle field through a loan without consuming
-the value, a division of 128 bits, `>>` of a signed integer, `==` and `!=`, since
-[chapter 10](../.x/spec/10-elaboration.md#binding-update-and-equality) gives
-this dialect no default `==`, a chain such as `a < b < c`, an order on anything
-but numbers and the other operators, `/` of integers, `float 16` and
-`float 128`, a floating number in a hole, reading a cell, for which no chapter
-names an operation yet, a function that gives a loan of a cell back, a cell in
-a cell or in a field, new contents of a cell that reach a provider which its
-first ones do not, a piped write `e |> cell.set c` to a `c` that is no name, a
-guard that calls a function with a cell of its own, a letter that a loan of an owner
-would give its type, a pointer to an owner, explicit region annotations, a direct initializer that names its destination,
-pinning, cancellation and what [arrays](arrays.md) and
-[results](results.md#what-is-missing) lack are missing, and so are an option
-of an array or of another value that is owned, a `none` whose type only
-a later arm or argument tells, a report of a value other than a number, a bool,
-unit, text or an option, a result, a product, an array or a sum of these,
-the other prelude words that the checker reads, as `nat`, an integer with a
-point or an exponent, a box
-of anything but a `u32`, an enumeration or an owner, a match or a sequence checked against
-`str`, a hole of another type than an integer or a text, as a bool, and freeing
-a built text. Recursion through a function without a written result type is
-unsupported, as is an effect other than `log`, `state`, `fail e`, `async`,
-`diverge`, `unsafe`, `io`, `fs.read` and a parameter that a signature writes, and an
-implicit input `{e : effect}`. The checker asks for `diverge`, as in
+Other handlers, naming a handler's input as in `let x := with h;`, a written type of a
+local provider, as in `let p : provider := arena 3;`, inputs of handler type, a value
+of `layout t`, several clauses without a pattern, what [function values](lowering.md)
+lack, a tuple or a record with a part that is owned, a provider or a function, one of
+more than 15 words and one in a box, a field whose type only its initializer tells,
+what [tasks and joins](lowering.md) lack, a constructor or a prelude word as a
+function, other instantiations of a sum's type parameter, an instance chosen by the
+type around a call, as `greet (same "Lyren")` for a `str` input, a type parameter that
+stands for a loan, `cell a` before an argument gives `a` its type, guarded arms of a
+sum that owns a slot, `decide`, an equality of anything but integers and bools or as a
+value, an arm that moves an owned value from outside the match where another arm keeps
+it for what follows, reading a handle field through a loan without consuming the
+value, a division of 128 bits, `>>` of a signed integer, `==` and `!=`, since [chapter
+10](../.x/spec/10-elaboration.md#binding-update-and-equality) gives this dialect no
+default `==`, a chain such as `a < b < c`, an order on anything but numbers and the
+other operators, `/` of integers, `float 16` and `float 128`, a floating number in a
+hole, reading a cell, for which no chapter names an operation yet, a function that
+gives a loan of a cell back, a cell in a cell or in a field, new contents of a cell
+that reach a provider which its first ones do not, a piped write `e |> cell.set c` to
+a `c` that is no name, a guard that calls a function with a cell of its own, a letter
+that a loan of an owner would give its type, a pointer to an owner, explicit region
+annotations, a direct initializer that names its destination, pinning, cancellation
+and what [arrays](arrays.md) and [results](results.md#what-is-missing) lack are
+missing, and so are an option of an array or of another value that is owned, a `none`
+whose type only a later arm or argument tells, a report of a value other than a
+number, a bool, unit, text or an option, a result, a product, an array or a sum of
+these, the other prelude words that the checker reads, as `nat`, an integer with a
+point or an exponent, a box of anything but a `u32`, an enumeration or an owner, a
+match or a sequence checked against `str`, a hole of another type than an integer or a
+text, as a bool, and freeing a built text. Recursion through a function without a
+written result type is unsupported, as is an effect other than `log`, `state`, `fail
+e`, `async`, `diverge`, `unsafe`, `io`, `fs.read` and a parameter that a signature
+writes, and an implicit input `{e : effect}`. The checker asks for `diverge`, as in
 `u32 -> u32 / diverge`, of recursion that nothing certifies. Termination is not
 checked here, and the program of a test does not bound its call depth. See the
 [placement replay](../../tests/compiler/placement/README.md).

@@ -262,7 +262,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | equal_trailing | A guarded arm after the two that cover a bool. | `value 2` |
 | equal_spare | A guarded `none` after `none`. | unsupported expression at the second `none` |
 | equal_held | Inside `attempt`, a guard moves an owned local. | unsupported expression at `empty` |
-| equal_arm | So does one arm. | unsupported expression at `empty` |
+| equal_arm | So does one arm. | unsupported expression at `l` |
 | equal_deep | Three functions of four guards inside each other. | limit 5 at the operand `x` |
 | equal_bare | `3 = 3`, two numerals without a type. | unsupported expression at `3` |
 | equal_signs | `i64 1 = u64 1`. | rejected type at `u64` |
@@ -416,7 +416,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | array_held | A request fails while a local, a literal and a call hold arrays. | `r+1 r!2 r-1 r!2 r!3`, then `value 6` |
 | array_turns | 9,000 turns that each make an array for a call. | `value 9000` |
 | array_frame | A literal of 32 elements in one function. | `value 32` |
-| array_arm | One arm of two moves an array from outside. | unsupported expression at `take xs` |
+| array_arm | One arm of two moves an array from outside. | `value 1` |
 | array_attempt | An array moves into `attempt` after a request that can fail. | unsupported expression at the protected call |
 | array_guessed | A numeral that a binding names indexes as a `fin 3`. | unsupported expression at `i` |
 | array_widths | `[3]` that a binding names is lent as an `array u8 1`. | unsupported expression at `xs` |
@@ -641,10 +641,10 @@ The checker accepts atomic_cell, atomic_input and atomic_fence, whose runs give
 It accepts array_index, bounds, kinds, passed, order, held and frame, whose runs
 give the same values and logs, array_turns, whose run reaches limit 7, and
 array_pairs, whose run is unsupported, so the values of these two come from the
-rules. It also accepts array_arm, attempt, guessed and widths, which run there
-and whose verdicts are the generator's own. It rejects array_outside, length,
-element, mixed and word at the same offsets and leaves the others
-unsupported.
+rules. It also accepts array_arm, whose run gives the same, and array_attempt,
+guessed and widths, which run there and whose verdicts are the generator's own. It
+rejects array_outside, length, element, mixed and word at the same offsets and
+leaves the others unsupported.
 
 It accepts the programs of options, marks and fields, nominal_opened,
 clauses_guarded, words_held, tuple_ends, enum_main, enum_arms, enum_held,

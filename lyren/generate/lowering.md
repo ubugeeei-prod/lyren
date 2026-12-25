@@ -640,3 +640,12 @@ value. Status 1 means it failed and already dropped what it held.
   arm holds the whole value. Each arm drops what it still holds at its
   end, after its value, so `mirror` of `sample ()` prints
   `r+2 r-2 r+1 r-1` between the input's `r+N` and the new node's.
+- **Values that arms take.** An arm may move a value that a local outside the
+  match owns, as `| 0 -> xs | _ -> nil` moves `xs`. The match gives such a value to
+  all its arms: each owns it from its start on and drops at its end what it
+  did not move. A first pass over the arms finds what they move, and the
+  second one writes them, see [given.lyr](given.lyr). A value goes at the end
+  of its own scope, so this is read where that is the end of the arm too, in a
+  match that gives its function the value, whose arms take all that the function
+  still holds, and where each arm moves the value itself. Any other move out of
+  an arm is unsupported.
