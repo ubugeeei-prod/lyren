@@ -3,15 +3,20 @@
 // settling filter hands over what each use gave a type parameter that an entry names,
 // and what a handler gave one of an operation that it answers, see write_type in
 // lyren/elaborate/answers.lyr. It also has the type of the elements of an array
-// literal, under the node of the literal. The words lie behind those of pauses.lyr:
+// literal, under the node of the literal, and that of the value of a let, under the
+// name that it binds. The words lie behind those of pauses.lyr:
 //
 //   0   how many words the rows take
 //   4   for each row where the name of the use starts, or the node of the name if a
-//       handler answers it, the name of the parameter and the word behind the row, then
-//       the type: three words for each part of it, a part before those that it has
+//       handler answers it, or told_alone, the name of the parameter or the node and the
+//       word behind the row, then the type: three words for each part of it, a part
+//       before those that it has
 let generate_told_limit := 8192
 
 let generate_told_size  := 32772
+
+// What stands first in the row of a literal or a let, see lyren/elaborate/types.lyr.
+let told_alone := 4294967295
 
 let told_base :=
   | (_ : u32) : u32 -> generate_arena_size + generate_pause_size
@@ -43,7 +48,7 @@ let load_told :=
         match read_all with
           | false -> false
           | true  -> (
-            let stop := told_stop g b name row;
+            let stop := told_stop g row;
             let _ := store_word g (told_place (row + 2)) stop;
             let _ := store_word g (told_base 0) stop;
             load_told g b
@@ -52,11 +57,11 @@ let load_told :=
   )
 
 // Where the rows end once this one is read. An array literal can do without its row, see
-// guess_elements, so those behind half of the room keep none.
+// guess_elements, and so can a let, so those behind half of the room keep none.
 let told_stop :=
-  | (g b : bytes) (node row : u32) : u32 -> match generate_told_limit / 2 < row with
+  | (g : bytes) (row : u32) : u32 -> match generate_told_limit / 2 < row with
     | false -> told_words g
-    | true  -> match node_kind b node = tree_array with
+    | true  -> match told_at g row = told_alone with
       | true  -> row
       | false -> told_words g
 
@@ -95,7 +100,7 @@ let load_part :=
       | 2 -> told_name b own
       | 3 -> told_name b own
       | 8 -> own - 1 < 5
-      | _ -> kind < 8;
+      | _ -> kind < 11;
     let kept := match true with
       | _ when left = 0       -> false
       | _ when 64 < parts     -> false
@@ -130,23 +135,32 @@ let told_known :=
         | false -> false
     )
 
-// The type that the checker found for the elements of an array literal, or zero where it
-// gave none or a part of it has no type here. The search starts at row i.
-let listed_element :=
-  | (g b : bytes) (literal i at : u32) : u32 -> match i < told_words g with
+// The type that the checker found for the elements of an array literal or for the value
+// of a let, whose name is the node then. It is zero where the checker gave none or a
+// part of it has no type here. The search starts at row i.
+let listed_type :=
+  | (g b : bytes) (node i at : u32) : u32 -> match i < told_words g with
     | false -> 0
     | true  -> (
       let next  := told_at g (i + 2);
-      let known := match told_at g (i + 1) = literal with
+      let known := match told_at g (i + 1) = node with
         | true  -> told_known g b (i + 3) next
         | false -> false;
       match known with
-        | false -> listed_element g b literal next at
+        | false -> listed_type g b node next at
         | true  -> (
           let (ty, _) := told_type g b (i + 3) at;
           ty
         )
     )
+
+// Whether nothing settled a part of a type from i up to stop. No use of a declaration
+// goes on with such a type.
+let leaves_unsettled :=
+  | (g : bytes) (i stop : u32) : bool -> match true with
+    | _ when stop < i + 1    -> false
+    | _ when told_at g i = 9 -> true
+    | _                      -> leaves_unsettled g (i + 3) stop
 
 // What a type parameter around the use stands for in the instance being lowered.
 let letter_told :=
@@ -165,10 +179,21 @@ let told_type :=
       | 2 -> (letter_told g b own, next)
       | 3 -> told_declared g b (find_declared g b own - 1) parts next at
       | 4 -> (told_word own, next)
+      | 9 -> (
+        let _ := guess_type g type_word;
+        (type_word, next)
+      )
       | 8 -> (type_fixed_base + own - 1, next)
       | 5 -> (
         let (payload, after) := told_type g b next at;
         (option_type g payload lacking_instance at, after)
+      )
+      | 10 -> (
+        let (held, after) := told_type g b next at;
+        match true with
+          | _ when generation_failed g -> (0, after)
+          | _ when box_contents held   -> (box_type g held at, after)
+          | _                          -> (lacking g lacking_instance at, after)
       )
       | 6 -> (
         let (value, middle) := told_type g b next at;
@@ -238,9 +263,10 @@ let fill_told :=
     | _ -> (
       let next  := told_at g (i + 2);
       let ours  := told_at g i = from;
-      let known := match ours with
-        | true  -> told_known g b (i + 3) next
-        | false -> false;
+      let known := match true with
+        | _ when opposite ours                   -> false
+        | _ when leaves_unsettled g (i + 3) next -> false
+        | _                                      -> told_known g b (i + 3) next;
       let (ty, _) := match known with
         | true  -> told_type g b (i + 3) at
         | false -> (0, 0);
