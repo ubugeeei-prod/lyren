@@ -106,7 +106,9 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | divide_piped | `u32 7 \|> rem (3 \|> div (u32 100))`. | `value 5` |
 | divide_ordered | `say 3 \|> div (say 20)`, where `say` logs its input: the divisor runs first. | `log 3`, `log 20`, then `value 6` |
 | divide_guard | A guard that divides by an input, so it may fail. | unsupported expression at `div` |
-| divide_width | `div (u8 200) 7`. | unsupported expression at `div` |
+| divide_width | `div (u8 200) 7`. | `value 28` |
+| divide_widths | The four on `u8`, `u16` and `u64`, by an input and by a numeral. The divisors of a `u64` have one word or two. | the lines that Python's integers give |
+| divide_signs | The same on `i8`, `i16`, `i32` and `i64`, with the least number by -1 and numbers of either sign. | the lines that Python's integers give |
 | sum_model | `checked.add`, `overflowing.add` and `saturating.add` on eight pairs of edge words and eight random ones, of which half overflow. | the lines that Python's integers give |
 | sum_order | Both operands of `checked.add` log once, the left one first. | `log left`, `log right`, then `value none` |
 | sum_piped | The input of a pipeline logs before the stage that adds to it. | six logs in the order of the text, then `value 608` |
@@ -538,7 +540,8 @@ come from the rules, worked out by hand. With one it accepts cycle_main and cycl
 
 It accepts divide_model, divide_dynamic, divide_piped and divide_width, whose
 runs give the same values and 28, and divide_failure and divide_refused, whose
-runs fail as the programs do. It rejects divide_zero and divide_truth at
+runs fail as the programs do. The runs of divide_widths and divide_signs log
+the same lines. It rejects divide_zero and divide_truth at
 the same offsets, or at the parenthesis before one. divide_value and divide_guard are
 unsupported there too, and so is divide_ordered, whose divisor is a call:
 nothing says whether it may give zero.

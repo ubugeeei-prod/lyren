@@ -40,6 +40,45 @@ let text_signed :=
       text_close m
     )
 
+let size_of :=
+  | (n : u32) : u32 -> match negative n with
+    | true  -> 0 - n
+    | false -> n
+
+// Division of signed numbers. Those of the sizes give quot, which rounds
+// toward zero, and rem, which has the sign of the first number. div rounds down,
+// so it is one less where the signs differ and something remains, and mod has the
+// sign of the divisor.
+let signed_quot :=
+  | (x y : u32) : u32 -> (
+    let quotient := size_of x / size_of y;
+    match x / 2147483648 = y / 2147483648 with
+      | true  -> quotient
+      | false -> 0 - quotient
+  )
+
+let signed_rem :=
+  | (x y : u32) : u32 -> (
+    let rest := size_of x % size_of y;
+    match negative x with
+      | true  -> 0 - rest
+      | false -> rest
+  )
+
+let signed_mod :=
+  | (x y : u32) : u32 -> (
+    let rest := signed_rem x y;
+    match rest with
+      | 0 -> 0
+      | _ when rest / 2147483648 = y / 2147483648 -> rest
+      | _                                         -> rest + y
+  )
+
+let signed_div :=
+  | (x y : u32) : u32 -> match signed_mod x y = signed_rem x y with
+    | true  -> signed_quot x y
+    | false -> signed_quot x y - 1
+
 // A u64 or an i64 is two words, its low and its high half.
 let wide_same :=
   | (low high other other_high : u32) : bool -> match low = other with
@@ -90,6 +129,138 @@ let wide_product :=
   | (low high other other_high : u32) : (u32, u32) -> (
     let (result, carried) := word_product low other;
     (result, carried + low * other_high + high * other)
+  )
+
+// The quotient of a u64 by another one that is not zero, and what remains. A
+// quotient by a divisor of one word takes two steps, one for each half.
+let wide_divided :=
+  | (low high other other_high : u32) : ((u32, u32), (u32, u32)) -> match true with
+    | _ when wide_same high other_high 0 0 -> ((low / other, 0), (low % other, 0))
+    | _ when other_high = 0 -> (
+      let (quotient, rest) := long_quotient low (high % other) other;
+      ((quotient, high / other), (rest, 0))
+    )
+    | _ when wide_below low high other other_high -> ((0, 0), (low, high))
+    | _ -> near_quotient low high other other_high
+
+// The divisor has more than one word, so the quotient has one. Half of the number
+// divided by the highest 32 bits of the divisor gives it or one more, and one less
+// than that is never too much.
+let near_quotient :=
+  | (low high other other_high : u32) : ((u32, u32), (u32, u32)) -> (
+    let scale := scale_of other_high 1;
+    let below := 2147483648 / scale;
+    let top   := other_high * scale + other / below / 2;
+    let (estimate, _) := long_quotient (low / 2 + high % 2 * 2147483648) (high / 2) top;
+    let guess := estimate / below;
+    let first := match guess with
+      | 0 -> 0
+      | _ -> guess - 1;
+    let (product, product_high) := wide_product first 0 other other_high;
+    let (rest, rest_high)       := wide_difference low high product product_high;
+    match wide_below rest rest_high other other_high with
+      | true  -> ((first, 0), (rest, rest_high))
+      | false -> ((first + 1, 0), wide_difference rest rest_high other other_high)
+  )
+
+// The power of two that moves the highest 1 of a word to bit 31.
+let scale_of :=
+  | (word scale : u32) : u32 -> match negative word with
+    | true  -> scale
+    | false -> scale_of (word * 2) (scale * 2)
+
+// Two words divided by one that is above the high one, so the quotient is a word.
+// The divisor is scaled until its highest bit is 1. Then a digit of 16 bits that
+// its high part gives is at most two too large, which near_digit repairs.
+let long_quotient :=
+  | (low high divisor : u32) : (u32, u32) -> (
+    let scale := scale_of divisor 1;
+    let below := 2147483648 / scale;
+    let whole := divisor * scale;
+    let top   := high * scale + low / below / 2;
+    let rest  := low * scale;
+    let first := near_digit top (rest / 65536) whole;
+    let next  := top * 65536 + rest / 65536 - first * whole;
+    let last  := near_digit next (rest % 65536) whole;
+    (first * 65536 + last, (next * 65536 + rest % 65536 - last * whole) / scale)
+  )
+
+let near_digit :=
+  | (top next divisor : u32) : u32 -> (
+    let high := divisor / 65536;
+    lower_digit (top / high) (top % high) next divisor
+  )
+
+let lower_digit :=
+  | (digit rest next divisor : u32) : u32 -> (
+    let high   := divisor / 65536;
+    let joined := rest * 65536 + next;
+    match digit with
+      | _ when digit < 65536 -> match joined < digit * (divisor % 65536) with
+        | false -> digit
+        | true  -> match rest + high < 65536 with
+          | true  -> lower_digit (digit - 1) (rest + high) next divisor
+          | false -> digit - 1
+      | _ when rest + high < 65536 ->
+        lower_digit (digit - 1) (rest + high) next divisor
+      | _                          -> digit - 1
+  )
+
+let wide_quot :=
+  | (low high other other_high : u32) : (u32, u32) -> (
+    let (quotient, _) := wide_divided low high other other_high;
+    quotient
+  )
+
+let wide_rem :=
+  | (low high other other_high : u32) : (u32, u32) -> (
+    let (_, rest) := wide_divided low high other other_high;
+    rest
+  )
+
+// The same four operations as for words, on an i64.
+let wide_size :=
+  | (low high : u32) : (u32, u32) -> match negative high with
+    | true  -> wide_difference 0 0 low high
+    | false -> (low, high)
+
+let wide_signed_quot :=
+  | (low high other other_high : u32) : (u32, u32) -> (
+    let (amount, amount_high) := wide_size low high;
+    let (part, part_high)     := wide_size other other_high;
+    let (result, result_high) := wide_quot amount amount_high part part_high;
+    match high / 2147483648 = other_high / 2147483648 with
+      | true  -> (result, result_high)
+      | false -> wide_difference 0 0 result result_high
+  )
+
+let wide_signed_rem :=
+  | (low high other other_high : u32) : (u32, u32) -> (
+    let (amount, amount_high) := wide_size low high;
+    let (part, part_high)     := wide_size other other_high;
+    let (rest, rest_high)     := wide_rem amount amount_high part part_high;
+    match negative high with
+      | true  -> wide_difference 0 0 rest rest_high
+      | false -> (rest, rest_high)
+  )
+
+let wide_signed_mod :=
+  | (low high other other_high : u32) : (u32, u32) -> (
+    let (rest, rest_high) := wide_signed_rem low high other other_high;
+    match true with
+      | _ when wide_same rest rest_high 0 0 -> (0, 0)
+      | _ when rest_high / 2147483648 = other_high / 2147483648 -> (rest, rest_high)
+      | _ -> wide_sum rest rest_high other other_high
+  )
+
+let wide_signed_div :=
+  | (low high other other_high : u32) : (u32, u32) -> (
+    let (rest, rest_high)         := wide_signed_rem low high other other_high;
+    let (modulus, modulus_high)   := wide_signed_mod low high other other_high;
+    let (quotient, quotient_high) := wide_signed_quot low high other other_high;
+    match wide_same rest rest_high modulus modulus_high with
+      | true  -> (quotient, quotient_high)
+      | false -> wide_difference quotient quotient_high 1 0
   )
 
 // The quotient by ten and the last digit. A long division takes 16 bits at

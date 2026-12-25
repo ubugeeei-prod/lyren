@@ -1,13 +1,13 @@
-// Division of words, chapter 16.
+// Division of integers, chapter 16. division_operator counts the operations: 1 is
+// div, 2 mod, 3 quot and 4 rem.
 //
 // A divisor known to be zero is a type error, as in the checker, and one
 // known to be another number needs no test. Any other one is checked first,
 // and zero is a failure that the machine tells apart from a refused slot. The
-// other integer types are not divided yet, as for the operators on bits. The
 // operands run in the order of lower_in_order: the input of a pipeline is the
 // divisor and runs first.
 let lower_division :=
-  | (g b : bytes) (operator node : u32) : (u32, u32) -> (
+  | (g b : bytes) (operation node : u32) : (u32, u32) -> (
     let left   := next_sibling b (first_child b node);
     let right  := sibling_of b left;
     let at     := node_start b node;
@@ -18,59 +18,136 @@ let lower_division :=
       | false -> failed_pair (lacking g lacking_input at)
       | true  -> (
         let ((left_type, first), (right_type, second)) := lower_in_order g b node left;
-        let (status, number) := written_word g b right;
+        let divisor := written_divisor g b right;
         match true with
           | _ when generation_failed g               -> (0, 0)
           | _ when float_type left_type              -> not_lowered g at
           | _ when opposite (integer_type left_type) -> mistyped g b left
           | _ when opposite (right_type = left_type) ->
             failed_pair (mismatched g b right right_type left_type)
-          | _ when opposite (left_type = type_word)  -> not_lowered g at
-          | _ when status = 2 -> checked_division g b operator first second at
-          | _ when number = 0 -> mistyped g b right
+          | _ when divisor = divisor_zero -> mistyped g b right
+          | _ when wide_type left_type    ->
+            divided_halves g b left_type operation first second divisor at
+          | _ when divisor = divisor_unread ->
+            checked_division g b left_type operation first second at
           | _ -> (
             let result := fresh_variable g at;
             let _      := emit_binding g result;
-            let _      := emit_scaled g b first operator number;
+            let _      := emit_quotient g b left_type operation first second;
             let _      := emit_byte g 59;
-            (type_word, result)
+            (left_type, result)
           )
       )
   )
 
 let checked_division :=
-  | (g b : bytes) (operator first second at : u32) : (u32, u32) -> (
+  | (g b : bytes) (ty operation first second at : u32) : (u32, u32) -> (
     let _ := note_effect g;
     let _ := note_untyped g 1;
     let (status, value) := begin_step g at;
     let _ := emit_text g "match ";
     let _ := emit_operand g b second;
     let _ := emit_text g " with | 0 -> zero_failed m | _ -> (0, ";
-    let _ := emit_operand g b first;
-    let _ := emit_byte g 32;
-    let _ := emit_byte g operator;
-    let _ := emit_byte g 32;
-    let _ := emit_operand g b second;
+    let _ := emit_quotient g b ty operation first second;
     let _ := emit_byte g 41;
     let _ := end_step g status at;
-    (type_word, value)
+    (ty, value)
   )
 
-// numeral_word, also for a numeral under the constructor u32.
-let written_word :=
-  | (g b : bytes) (operand : u32) : (u32, u32) -> (
-    let head     := child_of b operand;
-    let argument := sibling_of b head;
-    let applied  := match node_kind b operand = tree_apply with
-      | true  -> spelled b head 3 (packed 117 51 50 0) 0
+// S0's / and % give the one pair of two unsigned words. The four operations on a
+// signed type differ, so the runtime has a function for each. The least number
+// divided by -1 leaves the width, which its result is cut to.
+let emit_quotient :=
+  | (g b : bytes) (ty operation first second : u32) : u32 -> (
+    let signed := signed_integer ty;
+    let _      := match signed with
+      | true  -> (
+        let _ := emit_text g "(signed_";
+        let _ := emit_operation g operation;
+        emit_byte g 32
+      )
+      | false -> 0;
+    let _ := emit_operand g b first;
+    let _ := match signed with
+      | true  -> emit_byte g 32
+      | false -> match operation % 2 with
+        | 1 -> emit_text g " / "
+        | _ -> emit_text g " % ";
+    let _ := emit_operand g b second;
+    match signed with
+      | true  -> emit_cut g ty
+      | false -> 0
+  )
+
+let emit_operation :=
+  | (g : bytes) (operation : u32) : u32 -> match operation with
+    | 1 -> emit_text g "div"
+    | 2 -> emit_text g "mod"
+    | 3 -> emit_text g "quot"
+    | _ -> emit_text g "rem"
+
+// Two halves pass through no pair of a status and a value, so the divisor is
+// checked in a step of its own.
+let divided_halves :=
+  | (g b : bytes) (ty operation first second divisor at : u32) : (u32, u32) -> (
+    let _ := match divisor = divisor_unread with
+      | false -> 0
+      | true  -> check_halves g b second at;
+    let (low, _) := begin_step g at;
+    let _ := match signed_integer ty with
+      | true  -> emit_text g "wide_signed_"
+      | false -> emit_text g "wide_";
+    let _ := match signed_integer ty with
+      | true  -> emit_operation g operation
+      | false -> emit_operation g (4 - operation % 2);
+    let _ := emit_halves g b first;
+    let _ := emit_halves g b second;
+    let _ := emit_byte g 59;
+    (ty, low)
+  )
+
+let check_halves :=
+  | (g b : bytes) (divisor at : u32) : u32 -> (
+    let _ := note_effect g;
+    let _ := note_untyped g 1;
+    let (status, _) := begin_step g at;
+    let _ := emit_text g "match wide_same";
+    let _ := emit_halves g b divisor;
+    let _ := emit_text g " 0 0 with | true -> zero_failed m | false -> (0, 0)";
+    end_step g status at
+  )
+
+// What the source says of a divisor: a numeral that is zero or not, perhaps under
+// the name of an integer type, as in u8 3, or something else.
+let divisor_zero    := 0
+
+let divisor_nonzero := 1
+
+let divisor_unread  := 2
+
+let written_divisor :=
+  | (g b : bytes) (operand : u32) : u32 -> (
+    let head    := child_of b operand;
+    let applied := match node_kind b operand = tree_apply with
+      | true  -> match find_local g b head + find_declared g b head with
+        | 0 -> 0 < number_word b head
+        | _ -> false
       | false -> false;
     match true with
+      | _ when operand = 0 -> divisor_unread
       | _ when applied     -> match find_local g b head + find_declared g b head with
-        | 0 -> written_word g b argument
-        | _ -> (2, 0)
-      | _ when operand = 0 -> (2, 0)
-      | _ when node_kind b operand = tree_number           -> numeral_word b operand
-      | _ when opposite (node_kind b operand = tree_group) -> (2, 0)
-      | _ when opposite (node_detail b operand = 40)       -> (2, 0)
-      | _ -> written_word g b (first_child b operand)
+        | 0 -> written_divisor g b (sibling_of b head)
+        | _ -> divisor_unread
+      | _ when numeral_node b operand -> (
+        let number := unsigned_number b operand;
+        let start  := node_start b number;
+        let (status, value) := literal_value b start (node_end b number) 0;
+        match status with
+          | 0 when value = 0 -> divisor_zero
+          | 2                -> divisor_unread
+          | _                -> divisor_nonzero
+      )
+      | _ when opposite (node_kind b operand = tree_group) -> divisor_unread
+      | _ when opposite (node_detail b operand = 40)       -> divisor_unread
+      | _ -> written_divisor g b (first_child b operand)
   )
