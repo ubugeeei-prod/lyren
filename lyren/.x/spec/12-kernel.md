@@ -308,6 +308,56 @@ r           : (∀ (x : t a) -> p x, ∀ (y : s a) -> q y)
   mentions a younger one that is not in it. So groups depend only on older
   groups.
 
+## Numbers
+
+`2 * (m + n)` and `n + m + (m + n)` are one number, whatever m and n are, and no
+program should have to prove it. So conversion compares natural numbers by a normal
+form: a sum of products, each with a numeral that counts it.
+
+```lyren
+let square :=
+  | (m n : nat) : (m + n) * (m + n) = m * m + 2 * m * n + n * n -> refl
+```
+
+- **Conversion.** Two numbers with equal normal forms are equal by conversion. The
+  order and the grouping of the parts do not matter, and a factor is any other term of
+  type `nat`, compared by conversion itself. No fact of the context takes part, such as
+  a proof of `m = n` among the inputs. So conversion stays decidable, and such a proof
+  has to be used by a program.
+- **Operands.** `+` and `*` take two values of type `nat`. A `u32` can wrap around and
+  has other laws. After a level, `+` and a numeral still give a successor.
+- **Order.** For two numbers, `x ≤ y` is a type in `type 0`. `x < y` is the type
+  `x + 1 ≤ y`, and `≥` and `>` exchange the sides. `refl` proves `x ≤ y` if the normal
+  form of y has each product of x at least as often. That holds for `m ≤ 3 * m + n`. It
+  does not hold for `n ≤ n * n`, which is true and needs a proof.
+- **Induction.** `elim` applied to a motive `p : nat -> type v` is the function
+  `| (z : p 0) (s : ∀ (n : nat) -> p n -> p (n + 1)) (n : nat) -> elim p z s n`.
+  `elim p z s 0` is z, and `elim p z s (n + 1)` is `s n (elim p z s n)`. So it
+  computes on a numeral. For a number that is not known it takes a step only if the
+  numeral at the end of its normal form is one or more: `elim p z s (n + 2)` takes two
+  steps, and `elim p z s (m + n)` none.
+
+A law that holds for all numbers but not by counting takes induction:
+
+```lyren
+let cong := opaque
+  | {x y : nat} (h : x = y) (f : nat -> nat) : f x = f y ->
+    elim (| (z : nat) (q : x = z) -> f x = f z) refl h
+
+let sum : nat -> nat := elim (| (n : nat) -> nat) 0 (| (n s : nat) -> s + n + 1)
+
+let step := opaque
+  | (n : nat) (h : 2 * sum n = n * (n + 1)) : 2 * sum (n + 1) = (n + 1) * (n + 2) ->
+    cong h (| x -> x + 2 * n + 2)
+
+let law :=
+  | (n : nat) : 2 * sum n = n * (n + 1) ->
+    elim (| (n : nat) -> 2 * sum n = n * (n + 1)) refl step n
+```
+
+Nothing uses the proof of an order yet, not even the proof of another one. That needs a
+rule for [certificates](13-solver.md#search), which gives a new order from others.
+
 ## Opaque definitions
 
 A law is used for its type. If conversion could still see its proof, each proof

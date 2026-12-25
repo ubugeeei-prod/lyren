@@ -1,0 +1,154 @@
+// Numbers in a source: sums, products, the order and induction over nat. The parser
+// calls comparison for the part of an expression that binds more tightly than the signs
+// of dimensions, and the checker calls the rest. arithmetic.lyr has the normal forms.
+let env.package.dependent.arena
+let env.package.dependent.arena.(first, node, second, store32, tag_of, third)
+let env.package.dependent.arithmetic
+let env.package.dependent.arithmetic.(motive_type, nat, numeral, plus, step_type, times)
+let env.package.dependent.check.(checked, fits)
+let env.package.dependent.substitution.(apply)
+let env.package.dependent.syntax.(advance, compare_nat, negation)
+let env.package.dependent.terms
+let env.package.dependent.terms.(fresh, level, typed, universe)
+let env.package.dependent.uses
+
+// x <= y (70) takes a sum on each side, so a second sign of order is a syntax error. The
+// other three signs are the same order: x < y is x + 1 <= y, and > and >= exchange
+// their sides.
+let {super} comparison :=
+  | (b : bytes) : u32 -> (
+    let left := summed b (multiplied b (negation b));
+    match arena.token b with
+      | 28 -> ordered b left (next_sum b)
+      | 29 -> ordered b (next_sum b) left
+      | 60 -> ordered b (after b left) (next_sum b)
+      | 62 -> ordered b (after b (next_sum b)) left
+      | _  -> left
+  )
+
+let ordered :=
+  | (b : bytes) (x y : u32) : u32 -> node b 70 (arena.at_pos b x) x y 0
+
+let next_sum :=
+  | (b : bytes) : u32 -> (
+    let _ := advance b;
+    summed b (multiplied b (negation b))
+  )
+
+let after :=
+  | (b : bytes) (x : u32) : u32 -> (
+    let at := arena.at_pos b x;
+    node b 9 at x (node b 2 at 1 0 0) 0
+  )
+
+// x + y (9) and x * y (69) associate left, and * binds more tightly.
+let summed :=
+  | (b : bytes) (left : u32) : u32 -> match arena.token b with
+    | 43 -> (
+      let _     := advance b;
+      let right := multiplied b (negation b);
+      summed b (node b 9 (arena.at_pos b left) left right 0)
+    )
+    | _  -> left
+
+let multiplied :=
+  | (b : bytes) (left : u32) : u32 -> match arena.token b with
+    | 42 -> (
+      let _     := advance b;
+      let right := negation b;
+      multiplied b (node b 69 (arena.at_pos b left) left right 0)
+    )
+    | _  -> left
+
+// Both operands of + and * are natural numbers (E37), and so is the result.
+let {super} computed :=
+  | (b : bytes) (env term : u32) : u32 -> (
+    let ty     := nat b;
+    let x      := checked b env (first  b term) ty 37;
+    let y      := checked b env (second b term) ty 37;
+    let result := match tag_of b term with
+      | 9 -> plus b x y
+      | _ -> times b x y;
+    typed b result ty
+  )
+
+// Both sides of an order are natural numbers (E37). They index a type, so they are
+// erased.
+let {super} compared :=
+  | (b : bytes) (env term : u32) : u32 -> (
+    let outer := uses.push b 0;
+    let x     := checked b env (first  b term) (nat b) 37;
+    let y     := checked b env (second b term) (nat b) 37;
+    let _     := uses.pop b outer;
+    typed b (node b 70 0 x y 0) (universe b (level b 0 0))
+  )
+
+// refl proves x <= y if y has all that x has. Any other order gives refl the type
+// x <= x, which does not convert to it (E38).
+let {super} reflexive :=
+  | (b : bytes) (term expected : u32) : u32 -> (
+    let x  := first b expected;
+    let ty := match arithmetic.at_most b x (second b expected) with
+      | true  -> expected
+      | false -> node b 70 0 x x 0;
+    let entry := typed b (node b 72 0 ty 0 0) ty;
+    let _     := terms.remember_entry b term entry;
+    entry
+  )
+
+// The prelude's elim applied to a motive p of type nat -> type v is the function
+// | (z : p 0) (s : forall (n : nat) -> p n -> p (n + 1)) (n : nat) : p n -> elim p z s n.
+// The motive only indexes types, so it is erased. The step can run many times and the
+// number decides how often, so none of the three inputs is. The occurrence of elim
+// records its type at this motive.
+let {super} induction :=
+  | (b : bytes) (head arg entry : u32) : u32 -> (
+    let motive := first b entry;
+    let family := second b entry;
+    let rank   := terms.rank_in b (third b family);
+    let _      := match rank with
+      | 0 -> arena.reject_at b 37 arg
+      | _ -> fits b arg entry (motive_type b rank) 37;
+
+    let start := fresh b;
+    let step  := fresh b;
+    let n     := fresh b;
+    let links := node b 53 0 start step 0;
+    let goal  := apply b motive n;
+    let value := node b 71 0 motive links n;
+    let keys  := (start, step, n);
+    let ty    := over_methods b 11 motive keys goal;
+    let _     := terms.remember b head (node b 11 0 (fresh b) family ty);
+    typed b (over_methods b 12 motive keys value) ty
+  )
+
+// A function (12) or its type (11) over the inputs of induction at a motive.
+let over_methods :=
+  | (b : bytes) (kind motive : u32) ((start, step, n) : (u32, u32, u32)) (body : u32)
+    : u32 -> (
+    let rest  := node b kind 0 n (nat b) body;
+    let steps := node b kind 0 step (step_type b motive) rest;
+    node b kind 0 start (apply b motive (numeral b 0)) steps
+  )
+
+// Inference reads an implicit input off an order at either side.
+let {super} matched_order :=
+  | (b : bytes) (key domain actual : u32) : u32 -> (
+    let found := terms.matched b key (first b domain) (first b actual);
+    match found with
+      | 0 -> terms.matched b key (second b domain) (second b actual)
+      | _ -> found
+  )
+
+// An implicit input x of a domain x + k is what is left of the number without k. Zero if
+// that has less than k, or if k is no small numeral.
+let {super} solved :=
+  | (b : bytes) (key domain actual : u32) : u32 -> (
+    let (open, k)  := arithmetic.split b domain;
+    let (rest, n)  := arithmetic.split b actual;
+    match n with
+      | _ when n < k         -> 0
+      | _ when 999999999 < n -> 0
+      | _ when open = key    -> plus b rest (numeral b (n - k))
+      | _                    -> 0
+  )

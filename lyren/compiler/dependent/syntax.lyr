@@ -2,6 +2,7 @@
 // the source and the records of arena.lyr.
 let env.package.dependent.arena
 let env.package.dependent.arena.(at_pos, here, node, reject, source, store32, token)
+let env.package.dependent.numbers
 let env.package.dependent.paths.(equality)
 let env.package.dependent.sums
 let env.package.steps
@@ -79,11 +80,22 @@ let {super} same_bytes :=
     | _ when source b i = source b j -> same_bytes b (i + 1) (j + 1) (n - 1)
     | _                              -> false
 
-// Token and leaf tags 1..8 are name, numeral, type, level, u32, bool,
-// true and false. Token 9 is max, which reads two levels, left first,
-// into a maximum (16). A successor (9) comes only from +. Application
-// (10) associates left. Parentheses delimit a full expression even
-// inside a result annotation. A projection .0 or .1 binds most tightly.
+// A negation (57) applies to the whole application after it.
+let {super} negation :=
+  | (b : bytes) : u32 -> match token b with
+    | 33 -> (
+      let start   := here b;
+      let depth   := arena.nest b;
+      let sign    := advance b;
+      let operand := negation b;
+      arena.unnest b (node b 57 start operand 0 0)
+    )
+    | _  -> application b (atom b)
+
+// Token and leaf tags 1..8 are name, numeral, type, level, u32, bool, true and false.
+// Token 9 is max, which reads two levels, left first, into a maximum (16). Application
+// (10) associates left. Parentheses delimit a full expression even inside a result
+// annotation. A projection .0 or .1 binds most tightly.
 let {super} atom :=
   | (b : bytes) : u32 -> (
     let start  := here b;
@@ -205,7 +217,8 @@ let check_column :=
 let blocks :=
   | (b : bytes) : steps.reading -> steps.reading (b, arena.blocks)
 
-// Punctuation uses ASCII except := (22), -> (23), |> (25), && (26) and || (27).
+// Punctuation uses ASCII except := (22), -> (23), |> (25), && (26), || (27), <= (28)
+// and >= (29).
 let scan :=
   | (b : bytes) (i c : u32) : u32 -> match c with
     | 0   -> 0
@@ -215,6 +228,7 @@ let scan :=
       | _  -> reject b 30 i
     | 40  -> open_group b c
     | 41  -> end_blocks b i c
+    | 42  -> c
     | 43  -> c
     | 44  -> end_blocks b i c
     | 46  -> c
@@ -224,7 +238,9 @@ let scan :=
     | 45  -> match source b (i + 1) with
       | 62 -> (let end := store32 b 12 (i + 2); 23)
       | _  -> reject b 30 i
+    | 60  -> order_sign b i 28
     | 61  -> c
+    | 62  -> order_sign b i 29
     | 64  -> c
     | 123 -> open_group b c
     | 124 -> match source b (i + 1) with
@@ -239,6 +255,15 @@ let scan :=
     | _ when c - 48 < 10 -> read_decimal b i i
     | _ when letter c < 37 -> identifier b i 1
     | _                    -> reject b 30 i
+
+// < and > stand for themselves, and an = behind them joins to one sign.
+let order_sign :=
+  | (b : bytes) (i joined : u32) : u32 -> match source b (i + 1) with
+    | 61 -> (
+      let _ := store32 b 12 (i + 2);
+      joined
+    )
+    | _  -> source b i
 
 // The blocks around parentheses and braces do not count inside of them.
 let open_group :=
@@ -355,18 +380,12 @@ let {super} expression :=
       )
       | _  -> (
         let head := equality b (pipeline b (disjunction b));
-        match token b with
-          | 43 -> (
-            let next   := advance b;
-            let amount := arena.load32 b 16;
-            let end    := expect b 2;
-            node b 9 (at_pos b head) head amount 0
-          )
-          | _ when arrow_allowed b arrows -> (
+        match arrow_allowed b arrows with
+          | false -> head
+          | true  -> (
             let next := advance b;
             node b 11 (at_pos b head) 0 head (expression b true)
           )
-          | _                             -> head
       );
     arena.unnest b result
   )
@@ -533,16 +552,16 @@ let {super} bind_group :=
       bind_group b kind close (arena.second b names) domain binder
     )
 
-// Dimensions join by || (59), which is looser than && (58). A negation (57)
-// applies to the whole application after it.
+// Dimensions join by || (59), which is looser than && (58), and that is looser than a
+// comparison.
 let {super} disjunction :=
-  | (b : bytes) : u32 -> disjoined b (conjoined b (negation b))
+  | (b : bytes) : u32 -> disjoined b (conjoined b (numbers.comparison b))
 
 let disjoined :=
   | (b : bytes) (left : u32) : u32 -> match token b with
     | 27 -> (
       let sign  := advance b;
-      let right := conjoined b (negation b);
+      let right := conjoined b (numbers.comparison b);
       disjoined b (node b 59 (at_pos b left) left right 0)
     )
     | _  -> left
@@ -551,21 +570,10 @@ let conjoined :=
   | (b : bytes) (left : u32) : u32 -> match token b with
     | 26 -> (
       let sign  := advance b;
-      let right := negation b;
+      let right := numbers.comparison b;
       conjoined b (node b 58 (at_pos b left) left right 0)
     )
     | _  -> left
-
-let negation :=
-  | (b : bytes) : u32 -> match token b with
-    | 33 -> (
-      let start   := here b;
-      let depth   := arena.nest b;
-      let sign    := advance b;
-      let operand := negation b;
-      arena.unnest b (node b 57 start operand 0 0)
-    )
-    | _  -> application b (atom b)
 
 // x |> f a is the application f a x. Each stage is a whole application.
 let {super} pipeline :=
