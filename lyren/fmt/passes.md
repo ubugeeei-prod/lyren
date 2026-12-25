@@ -26,7 +26,7 @@ On Apple silicon the packaged filter took 0.095 s for
 expressions.lyr and numerals.lyr into 58,533 bytes, whose 59,726-byte layout
 formats to itself. Without the width pass these took 0.081 s and 0.20 s, and the
 layout kept 9 lines over 88 columns instead of none. Its trimmed unit is about
-156,000 of the 655,359 bytes that the [wide
+156,000 of the 1,310,719 bytes that the [wide
 compiler](../bootstrap/c0/core/README.md#units-with-more-tokens) reads, since
 the trim drops the spaces that separate no two tokens. The alignment pass, the
 modules of `std` that it imports and the third reading of the layout that it
@@ -43,7 +43,7 @@ costs no second parse. Moving multiline strings took 420 bytes and no token, as
 the change also reused the lexer's line ends and byte search and compared new and
 raw as packed words. Its second read and write took lexer.lyr and
 expressions.lyr, 43,207 bytes, from 0.21 s to 0.26 s, and 2,800 strings in
-61,633 bytes take 0.17 s. The unit binds about 44,500 of 163,838 tokens, its
+61,633 bytes take 0.17 s. The unit binds about 44,500 of 327,678 tokens, its
 process prefix included. The syntax library, which every next-dialect filter
 starts with, takes most of them, so a change there changes this count too.
 Measure it as the bound unit's tokens, `trim` output plus the 68 of the process
