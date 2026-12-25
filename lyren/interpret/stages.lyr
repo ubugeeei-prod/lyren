@@ -119,10 +119,13 @@ let write_values :=
     )
 
 // The node becomes parentheses around a literal of the value, whose text joins
-// the source.
+// the source, see built.lyr. Under a written type a number needs none of its own.
 let write_value :=
   | (b v : bytes) (node value : u32) : u32 -> (
-    let literal := literal_of b v (node_start b node) value;
+    let word := match stated_stage b node syntax_node_base with
+      | true  -> word_u32
+      | false -> 0;
+    let literal := literal_of b v (node_start b node) value word;
     match run_halted v with
       | true  -> 0
       | false -> (
@@ -131,40 +134,30 @@ let write_value :=
       )
   )
 
-// The generator reads a number alone as a u32, so a number of another scalar,
-// or one that no written type gives a scalar, has no literal here. Neither has
-// a value that is no number, no truth value and no array of such ones.
-let literal_of :=
-  | (b v : bytes) (at value : u32) : u32 -> match value_kind v value with
-    | _ when run_halted v -> 0
-    | 1 when names_truth b syntax_node_base -> lacking v lacking_expression at
-    | 1 -> match value_first v value with
-      | 0 -> leaf_literal b v at tree_name word_false "false"
-      | _ -> leaf_literal b v at tree_name word_true  "true"
-    | 2 when value_second v value = word_u32 -> (
-      let number := value_first v value;
-      let digits := decimal_text number (alloc 10) 10;
-      leaf_literal b v at tree_number (bits_of number 0) digits
-    )
-    | 27 -> array_literal b v at value
-    | _  -> lacking v lacking_expression at
-
-// The brackets of [x, y] and in them its elements, which a tuple holds if there are
-// several. Only spaces part their texts, since the generator reads the nodes.
-let array_literal :=
-  | (b v : bytes) (at value : u32) : u32 -> (
-    let start := source_length b + 1;
-    let count := value_second v value;
-    let _     := join_text b v at "[";
-    let first := element_literals b v at value 0 0 0;
-    let end   := source_length b;
-    let _     := join_text b v at "]";
-    let inner := match count < 2 with
-      | true  -> first
-      | false -> new_node b v at (tree_tuple + 131072) (start + 2) end first;
-    let kind := tree_array + 91 * 256 + 196608;
-    new_node b v at kind start (source_length b) inner
+// Whether a declaration or a binding with a written type has the expression as its
+// value. at goes over the records.
+let stated_stage :=
+  | (b : bytes) (node at : u32) : bool -> (
+    let signature := match node_kind b at with
+      | 18 -> next_sibling b (first_child b at)
+      | 22 -> next_sibling b (first_child b at)
+      | _  -> 0;
+    let value := match node_kind b signature = tree_signature with
+      | true  -> next_sibling b signature
+      | false -> 0;
+    match true with
+      | _ when opposite (at < load_word b 20) -> false
+      | _ when signature = 0            -> stated_stage b node (at + 20)
+      | _ when value = 0                -> stated_stage b node (at + 20)
+      | _ when holds_stage b node value -> true
+      | _                               -> stated_stage b node (at + 20)
   )
+
+let holds_stage :=
+  | (b : bytes) (node value : u32) : bool -> match true with
+    | _ when value = node -> true
+    | _ when opposite (node_kind b value = tree_group) -> false
+    | _ -> holds_stage b node (first_child b value)
 
 // The type t of an input (x : comptime t) takes the place of comptime t, which
 // asks nothing of the program that the generator writes. A type is a leaf or
@@ -183,119 +176,4 @@ let plain_inputs :=
           store_word b (node + 12) (first_child b ty)
         );
       plain_inputs b (node + 20) last
-    )
-
-let word_true  := 3
-
-let word_false := 4
-
-// Whether the unit binds true or false, which a literal would then not name.
-let names_truth :=
-  | (b : bytes) (node : u32) : bool -> (
-    let first := first_child b node;
-    let name  := match node_kind b node with
-      | 11 -> first
-      | 18 when braced b first -> next_sibling b first
-      | 18 -> first
-      | 22 -> first_child b first
-      | _  -> 0;
-    let word := match name with
-      | 0 -> 0
-      | _ -> word_code b name;
-    match true with
-      | _ when opposite (node < load_word b 20) -> false
-      | _ when word - word_true < 2             -> true
-      | _                                       -> names_truth b (node + 20)
-  )
-
-let bits_of :=
-  | (number bits : u32) : u32 -> match number with
-    | 0 -> bits
-    | _ -> bits_of (number / 2) (bits + 1)
-
-// The digits of a number, written from the end of a text of ten bytes.
-let decimal_text :=
-  | (number : u32) (digits : bytes) (i : u32) : bytes -> (
-    let _ := put (digits, i - 1, 48 + number % 10);
-    match number / 10 with
-      | 0 -> (
-        let text := alloc (11 - i);
-        copy_digits digits text (i - 1) 0
-      )
-      | _ -> decimal_text (number / 10) digits (i - 1)
-  )
-
-let copy_digits :=
-  | (digits text : bytes) (from i : u32) : bytes -> match i = size text with
-    | true  -> text
-    | false -> (
-      let _ := put (text, i, get (digits, from + i));
-      copy_digits digits text from (i + 1)
-    )
-
-// The literals of the elements from i on, each one the sibling of the one before it,
-// and of all the first one, or zero for none.
-let element_literals :=
-  | (b v : bytes) (at value i before first : u32) : u32 -> match true with
-    | _ when run_halted v             -> 0
-    | _ when i = value_second v value -> first
-    | _ -> (
-      let element := value_first v (element_place v value i at);
-      let literal := literal_of b v at element;
-      let head    := match before with
-        | 0 -> literal
-        | _ -> (
-          let _ := store_word b (before + 16) literal;
-          first
-        );
-      element_literals b v at value (i + 1) literal head
-    )
-
-let leaf_literal :=
-  | (b v : bytes) (at kind fact : u32) (text : bytes) : u32 -> (
-    let start := join_text b v at text;
-    new_node b v at (kind + 65536 + fact * 16777216) start (source_length b) 0
-  )
-
-// A space and the text go behind the source. Give where the text starts.
-let join_text :=
-  | (b v : bytes) (at : u32) (text : bytes) : u32 -> (
-    let start := source_length b + 1;
-    let end   := start + size text;
-    match true with
-      | _ when run_halted v              -> 0
-      | _ when syntax_source_limit < end -> exceeded v exceeded_values at
-      | _ -> (
-        let _ := put (b, syntax_source_base + start - 1, 32);
-        let _ := append_source b text (syntax_source_base + start) 0;
-        let _ := store_word b 8 end;
-        start
-      )
-  )
-
-// A record behind all others, which has no sibling yet. kind is its first word.
-let new_node :=
-  | (b v : bytes) (at kind start end child : u32) : u32 -> (
-    let node := load_word b 20;
-    let last := syntax_node_base + syntax_node_limit * 20;
-    match true with
-      | _ when run_halted v     -> 0
-      | _ when last < node + 20 -> exceeded v exceeded_values at
-      | _ -> (
-        let _ := store_word b 20 (node + 20);
-        let _ := store_word b node kind;
-        let _ := store_word b (node + 4)  start;
-        let _ := store_word b (node + 8)  end;
-        let _ := store_word b (node + 12) child;
-        let _ := store_word b (node + 16) 0;
-        node
-      )
-  )
-
-let append_source :=
-  | (b text : bytes) (at i : u32) : u32 -> match i = size text with
-    | true  -> put (b, at + i, 0)
-    | false -> (
-      let _ := put (b, at + i, get (text, i));
-      append_source b text at (i + 1)
     )
