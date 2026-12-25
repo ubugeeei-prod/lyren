@@ -206,21 +206,22 @@ contents of literals and the text between their holes;
 check the values of numerals; [numerals.md](numerals.md) describes them.
 
 [lexical.lyr](lexical.lyr) lays out those lexical forms in a process of its own.
-`let s := "${"a"}" // kept` must lay out to itself: a lexer that split the holes
-made the layout put spaces into the literal. A multiline string keeps its
-indentation when the layout joins it to its line, also in the header of a clause.
-Two take CRLF from the line breaks between tokens alone: LF code around a raw string
-that holds CRLF stays LF, and CRLF code around a string of LF lines stays CRLF. Two
-keep a byte order mark first, before `let x := 1` and before a comment. Two keep
-`1.25e-2` and `2.5E+10` as spelled. Eleven place a dot or `?`: after a multiline
-string `?` and `. n` keep the space its closing quotes need, `x.0 . 1` lays out as
-`x.0 .1` and `0x1 . f` keeps both, as `.f` is a projection, while `x.0.size`, `1.f`,
-`m.1.1.0`, `1e5.0` and `"a"?` close up. A selection on the line after a comment is
-`. m` for the same reason, and `.(m, n)` stays together there. Five keep a string
-after the name `raw` on a line of its own, an argument as in `(app raw "x")`, also in
-a group and in a header, while `raw "x"` stays raw and `raw x` joins its line. Last,
-e and U+0301 make 3 bytes, 2 scalars and 1 grapheme. The runner checks
-`lexical: 25 layouts at a fixed point, a grapheme of 2 scalars`.
+`let s := "${"a"}" // kept` must lay out to itself: a lexer that split the holes made
+the layout put spaces into the literal. A multiline string keeps its indentation when
+the layout joins it to its line, also in the header of a clause. A tab behind its
+closing quotes becomes the space before the next word. Two take CRLF from the line
+breaks between tokens alone: LF code around a raw string that holds CRLF stays LF, and
+CRLF code around a string of LF lines stays CRLF. Two keep a byte order mark first,
+before `let x := 1` and before a comment. Two keep `1.25e-2` and `2.5E+10` as spelled.
+Eleven place a dot or `?`: after a multiline string `?` and `. n` keep the space its
+closing quotes need, `x.0 . 1` lays out as `x.0 .1` and `0x1 . f` keeps both, as `.f`
+is a projection, while `x.0.size`, `1.f`, `m.1.1.0`, `1e5.0` and `"a"?` close up. A
+selection on the line after a comment is `. m` for the same reason, and `.(m, n)`
+stays together there. Five keep a string after the name `raw` on a line of its own, an
+argument as in `(app raw "x")`, also in a group and in a header, while `raw "x"` stays
+raw and `raw x` joins its line. Last, e and U+0301 make 3 bytes, 2 scalars and 1
+grapheme. The runner checks
+`lexical: 26 layouts at a fixed point, a grapheme of 2 scalars`.
 
 [lines.lyr](lines.lyr) lays out the lines that comments, groups, callbacks and pipes
 start, in another process. Before a line-starting close five comments stay one level
