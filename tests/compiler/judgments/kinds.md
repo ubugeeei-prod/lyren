@@ -13,6 +13,7 @@ say why.
 | [kind_row](cases/kind_row.lyr) | unsolved_twice | No use has told the constructor of an input of `k`, and each use of `k` still has effects of its own: a pure one, then one that logs. |
 | [kind_settled](cases/kind_settled.lyr) | kind_row | `noisy` gives `k` a type `f (u32 -> u32 / log)`. It keeps the `log` until `some quiet` tells `f`, so no function that has to be pure fits: a type error. |
 | [kind_named](cases/kind_named.lyr) | kind_order | A binder takes the name of a declaration: unsupported, since the later stages read the names in types without their scope. |
+| [kind_unit](cases/kind_unit.lyr) | kind_named | A binder takes the word `unit`: unsupported for the same reason, since the word names the type `()`. |
 | [kind_slash](cases/kind_slash.lyr) | kind_named | `{log : type}` makes `log` a type, so it is no effect after a slash: a type error. |
 | [kind_whole](cases/kind_whole.lyr) | kind_open | `let small := option u32` names a whole type: unsupported, never an unbound name, since `let maybe := option` works. |
 | [kind_escape](cases/kind_escape.lyr) | kind_open | `f` stands for `box` in the region of the scope, so `keep (box 1)` gives a box that outlives its arena: a region error. |
