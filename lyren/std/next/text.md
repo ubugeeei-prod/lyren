@@ -28,6 +28,7 @@ value "[width: 88][title: 1 + 1 = 2]"
 | Function | Answer |
 | --- | --- |
 | `starts x`, `ends x`, `has x` | Whether `x` stands at the start, at the end or anywhere |
+| `matches pattern` | Whether all of the text follows a pattern such as `*.lyr` |
 | `find x`, `find_last x` | The first or the last offset of `x`, or `none` |
 | `cut x`, `cut_last x` | What stands before and after the first or the last `x`, or `none` |
 | `drop_start x`, `drop_end x` | The text without the `x` at that end, or `none` if it has none there |
@@ -40,6 +41,9 @@ value "[width: 88][title: 1 + 1 = 2]"
 - All but the last two copy nothing. What they give is a part of the text that they
   read, so it may not outlive that text. A function that makes a text and gives
   `text.trim` of it is an ownership error.
+- `*` is the only sign of a pattern. It stands for any text, also for an empty one and
+  for a `/`. Every other character stands for itself, so no pattern is wrong, and there
+  is none for a real `*`.
 - `drop_end ".lyr"` gives `none` for a name without that ending, so a program cannot
   take the wrong bytes off. `text.trim` always has an answer.
 - The empty text stands at every offset. So `find ""` gives 0 and `cut ""` gives the
@@ -61,7 +65,7 @@ one from 9 to 13.
 
 | Path | Inputs | Result |
 | --- | --- | --- |
-| text.starts, ends, has | str, str | bool |
+| text.starts, ends, has, matches | str, str | bool |
 | text.find, find_last | str, str | option u32 |
 | text.cut, cut_last | str, str | option (str, str) |
 | text.drop_start, drop_end | str, str | option str |
@@ -80,6 +84,9 @@ line feed and leaves out one carriage return before it.
 ```text
 starts x t if and only if find x t = some 0
 ends x (t + x) and starts x (x + t)
+matches p t if and only if p = t, if p has no *
+matches (p + "*" + q) t if and only if t = a + b, matches p a and ends q b,
+  if q has no *
 cut x t = some (a, b) where t = a + x + b and a is the shortest such part
 cut_last x t = some (a, b) where t = a + x + b and b is the shortest such part
 drop_start x (x + t) = some t
