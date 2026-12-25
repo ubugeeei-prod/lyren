@@ -1,0 +1,178 @@
+// Sums that hold each other. Chapter 25 makes each of them a handle, so every payload
+// takes a slot, unless a box breaks the cycle.
+// node, more and leaf each take a slot. An arena of two has no room for the third.
+let mutual_slots := (
+  id := "RUN.UNIT.289",
+  source := raw """
+    let tree := (
+      | leaf u32
+      | node forest
+    )
+
+    let forest := (
+      | empty
+      | more (tree, forest)
+    )
+
+    let sum_tree : tree -> u32 :=
+      | leaf n -> n
+      | node f -> sum_forest f
+
+    let sum_forest : forest -> u32 :=
+      | empty       -> 0
+      | more (t, f) -> sum_tree t + sum_forest f
+
+    let try_one : () -> tree / alloc, fail oom :=
+      | () -> node (more (leaf 3, empty))
+
+    let main :=
+      | () -> (
+        let r := arena 3;
+        let s := arena 2;
+        let a := with (alloc r) (with attempt (try_one ()));
+        let b := with (alloc s) (with attempt (try_one ()));
+        let n := match a with
+          | ok t  -> sum_tree t
+          | err _ -> 100;
+        let m := match b with
+          | ok t  -> sum_tree t
+          | err _ -> 100;
+        (n, m)
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "(3, 100)", native := pass),
+)
+
+// Only the box takes a slot. The constructors hold their payloads in line.
+let mutual_boxed := (
+  id := "RUN.UNIT.290",
+  source := raw """
+    let a := (
+      | x (b, u32)
+      | xs u32
+    )
+
+    let b := (
+      | y (box a)
+      | ys
+    )
+
+    let make : () -> a / alloc, fail oom :=
+      | () -> x (y (box (xs 4)), 6)
+
+    let main :=
+      | () -> (
+        let r := arena 1;
+        let s := arena 0;
+        let p := with (alloc r) (with attempt (make ()));
+        let q := with (alloc s) (with attempt (make ()));
+        let n := match p with
+          | ok (x (y (box (xs n)), m)) -> n * 10 + m
+          | _                          -> 0;
+        let m := match q with
+          | ok _  -> 1
+          | err _ -> 0;
+        (n, m)
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "(46, 0)", native := pass),
+)
+
+// Four sums, of which two hold a third one in two ways.
+let mutual_four := (
+  id := "RUN.UNIT.291",
+  source := raw """
+    let expr := (
+      | lit u32
+      | add (expr, expr)
+      | block stmt
+      | call args
+    )
+
+    let args := (
+      | no_args
+      | arg (expr, args)
+    )
+
+    let stmt := (
+      | done expr
+      | also (expr, stmt)
+      | when_true (cond, stmt)
+    )
+
+    let cond := (
+      | yes
+      | less (expr, expr)
+    )
+
+    let eval : expr -> u32 :=
+      | lit n      -> n
+      | add (a, b) -> eval a + eval b
+      | block s    -> run s
+      | call a     -> total a
+
+    let total : args -> u32 :=
+      | no_args    -> 0
+      | arg (e, a) -> eval e + total a
+
+    let run : stmt -> u32 :=
+      | done e           -> eval e
+      | also (e, s)      -> eval e * 0 + run s
+      | when_true (c, s) -> match holds_true c with
+        | true  -> run s
+        | false -> 0
+
+    let holds_true : cond -> bool :=
+      | yes         -> true
+      | less (a, b) -> eval a < eval b
+
+    let main :=
+      | () -> (
+        let test := when_true (less (lit 1, lit 2), done (lit 40));
+        eval (add (block test, call (arg (lit 1, arg (lit 1, no_args)))))
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "42", native := pass),
+)
+
+// A member of a group moves.
+let mutual_moved := (
+  id := "RUN.UNIT.292",
+  source := raw """
+    let tree := (
+      | leaf u32
+      | node forest
+    )
+
+    let forest := (
+      | empty
+      | more (tree, forest)
+    )
+
+    let sum_tree : tree -> u32 :=
+      | leaf n -> n
+      | node f -> sum_forest f
+
+    let sum_forest : forest -> u32 :=
+      | empty       -> 0
+      | more (t, f) -> sum_tree t + sum_forest f
+
+    let main :=
+      | () -> (
+        let oak := node empty;
+        let n   := sum_tree oak;
+        n + sum_tree oak
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 23, text := "oak"),
+    message := "oak moved into the first call.",
+  ),
+)

@@ -304,31 +304,29 @@ let keeps_sum :=
   )
 
 // The answer for a declared record, representation or sum is kept in its digit:
-// one for no, two for yes. While it is sought it is no, so that a recursive sum
-// adds nothing to itself, and a sum whose constructors are not checked yet has
-// none to keep.
+// one for no, two for yes. While it is sought it counts as no, so that a recursive sum
+// adds nothing to itself, see enter_walk, and a sum whose constructors are not checked
+// yet has none to keep.
 let keeps_declared :=
   | (e : bytes) (t index : u32) (part : arena_part) : bool -> (
     let digit := kept_digit part;
-    let known := get (e, region_kept + index) / digit % 4;
+    let place := region_kept + index;
+    let known := get (e, place) / digit % 4;
     match known with
       | 1 -> false
       | 2 -> true
+      | 3 -> false
       | _ when opposite (constructors_known e t) -> true
       | _ when opposite (branch e 0)             -> true
       | _ -> (
-        let _     := note_kept e index digit;
+        let outer := enter_walk e place digit;
         let found := ascended e (keeps_parts e t part);
         let _     := match found with
-          | true  -> note_kept e index digit
-          | false -> 0;
+          | true  -> leave_walk e place digit outer 2 1
+          | false -> leave_walk e place digit outer 3 1;
         found
       )
   )
-
-let note_kept :=
-  | (e : bytes) (index digit : u32) : u32 ->
-    put (e, region_kept + index, get (e, region_kept + index) + digit)
 
 let constructors_known :=
   | (e : bytes) (t : u32) : bool -> match type_kind e t = type_sum with
@@ -368,6 +366,100 @@ let field_keeps :=
     | 0 -> false
     | _ when may_keep e (field_type e field) part -> true
     | _ -> field_keeps e (next_field e field) part
+
+// What a declared sum or a record holds is asked for each value that is bound, lent
+// or given, so the answer is kept, in two bits for each thing sought: one for a type
+// that may hold it and two for one that is free of it. The first is kept only from a
+// walk with the whole budget, and the second for a record only where no sum around it
+// is taken to be free, as one is while its walk goes on, see enter_walk. A walk that
+// met a type which is not checked yet keeps nothing, and free_unsure tells of one. The
+// answers for a_bound_value have no room there: a sum has them in free_bound, a byte
+// for each declaration, and a record is read each time. loan_types.lyr asks.
+let free_answers := 137480
+
+let free_unsure  := 139528
+
+let free_bound   := 40168
+
+let free_digit :=
+  | (what : sought) : u32 -> match what with
+    | any_loan       -> 1
+    | a_function     -> 4
+    | a_future       -> 16
+    | a_store        -> 64
+    | a_link         -> 256
+    | a_vector       -> 1024
+    | a_later_future -> 4096
+    | an_outsider    -> 16384
+    | a_bound_value  -> 0
+
+let unsure_free :=
+  | (e : bytes) (left : u32) : u32 -> (
+    let _ := store_word e free_unsure 1;
+    left
+  )
+
+// What walks of loan_types.lyr and of this file keep of a declared sum is a digit below
+// four. Three stands for a sum whose walk goes on, or has ended without a finding while
+// one around it goes on. Sums of a group reach each other, so its answer holds only if
+// the outermost walk finds nothing either. That one settles all of them then.
+let walks_open   := 40160
+
+let walks_marked := 40164
+
+let enter_walk :=
+  | (e : bytes) (place digit : u32) : u32 -> (
+    let outer := load_word e walks_open;
+    let _     := store_word e walks_open (outer + 1);
+    let _     := put (e, place, get (e, place) + 3 * digit);
+    outer
+  )
+
+// The answer three says that the walk has found nothing, which the table notes as the
+// answer nothing.
+let leave_walk :=
+  | (e : bytes) (place digit outer answer nothing : u32) : u32 -> (
+    let kept := match outer with
+      | 0 when answer = 3 -> nothing
+      | _                 -> answer;
+    let _ := store_word e walks_open outer;
+    let _ := put (e, place, get (e, place) - (3 - kept) * digit);
+    match outer with
+      | 0 -> match load_word e walks_marked with
+        | 0 -> 0
+        | _ -> (
+          let _ := settle_walks e 0 (answer = 3);
+          store_word e walks_marked 0
+        )
+      | _ when answer = 3 -> store_word e walks_marked 1
+      | _                 -> 0
+  )
+
+let settle_walks :=
+  | (e : bytes) (index : u32) (held : bool) : u32 ->
+    match index < declaration_count e with
+      | false -> 0
+      | true  -> (
+        let free := free_answers + index * 2;
+        let _    := settle_digits e (region_kept + index) 1 held 1;
+        let _    := settle_digits e free                  2 held 1;
+        let _    := settle_digits e (free + 1)            2 held 1;
+        let _    := settle_digits e (free_bound + index)  2 held 1;
+        settle_walks e (index + 1) held
+      )
+
+let settle_digits :=
+  | (e : bytes) (place answer : u32) (held : bool) (digit : u32) : u32 ->
+    match digit < 256 with
+      | false -> 0
+      | true  -> (
+        let kept := get (e, place);
+        let _    := match kept / digit % 4 with
+          | 3 when held -> put (e, place, kept - (3 - answer) * digit)
+          | 3           -> put (e, place, kept - 3 * digit)
+          | _           -> 0;
+        settle_digits e place answer held (digit * 4)
+      )
 
 // Unit stands for the argument of the sum, which keeps_sum asks itself. The
 // constructors of one sum follow each other.
