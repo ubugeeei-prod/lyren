@@ -67,7 +67,7 @@ output and a verdict. These files follow.
 | | [entry.lyr](entry.lyr) finds `main`, writes the entry of the program and decides which value it prints. |
 | | [recursion.lyr](recursion.lyr) finds the functions that call each other and writes each such group as one S0 function. |
 | | [instances.lyr](instances.lyr) finds or makes the instance of a generic function that a call needs. |
-| | [closures.lyr](closures.lyr) makes function values, holds what they need and applies them. [lending.lyr](lending.lyr) finds the places that they hand to a `mut` input. |
+| | [closures.lyr](closures.lyr) makes function values, holds what they need and applies them. [lending.lyr](lending.lyr) finds the places that they hand to a `mut` input, and [copied_parts.lyr](copied_parts.lyr) the elements of which they hold a copy. |
 | | [arrows.lyr](arrows.lyr) matches a function value with the arrow that is written for its place, or leaves it open for a [polymorphic input](polymorphic.md). |
 | | [stored.lyr](stored.lyr) reads the arrow of a [place that keeps functions](stored.md), and [dispatch.lyr](dispatch.lyr) puts them there and calls them. [rooms.lyr](rooms.lyr) counts the words that a place needs, with what [measures.lyr](measures.lyr) says of a local. |
 | | [futures.lyr](futures.lyr) lowers `.await`, which runs what a future retains. [pauses.lyr](pauses.lyr) lets a function [pause](turns.md), [resumes.lyr](resumes.lyr) writes the one that goes on, [tasks.lyr](tasks.lyr) keeps the tasks of its scopes, and [joins.lyr](joins.lyr) the children of a `join` or a `race` that pause. [loops.lyr](loops.lyr) writes the event loop, and [away.lyr](away.lyr) sends tasks to other workers. |
