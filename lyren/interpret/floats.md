@@ -51,6 +51,31 @@ both be false. An operation counts as the steps of one on integers. The
 and [float_operators](../../tests/compiler/execution/cases/float_operators.lyr)
 pin these runs.
 
+## Fast types
+
+A product and the sum that alone uses it may round once at a fast type, by
+[chapter 15](../.x/spec/15-numeric.md#floating-semantics), instead of once each.
+That is all the profile permits, so a run may have more than one right value.
+The evaluator never fuses, which is always permitted. It gives the same bits at
+`fast f32` as at `f32`:
+
+```lyren
+let rest :=
+  | (x : fast f32) (y : fast f32) -> x * x - y
+
+let main :=
+  | () -> rest 4097 16785408
+```
+
+The run prints `0`. **`1` is as right**, the value with one rounding, and a
+backend may give it. So the value of a fast run is one permitted outcome and no
+reference for another implementation where the two differ. The decision that
+chapter 15 wants on record is the same for every run: nothing was contracted.
+[RUN.NUM.992](../.x/tests/evaluation/numbers/fast.lyr) checks this program and
+claims no value. The row
+[fast_rest](../../tests/compiler/execution/cases/fast_rest.lyr) pins the choice
+of this evaluator. Open is whether the `-` above counts as the consuming add.
+
 ## Equality
 
 `x = y` is a path and no comparison, and the checker does not accept it on

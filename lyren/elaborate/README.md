@@ -294,7 +294,9 @@ handler `attempt` and the boundary `unsafe`. The integer types are
 and `u<width>` and `i<width>` for any other width from 1 to 65535, as in
 `u24 3` or `i7 (-64)`. Each width and sign is a type of its own.
 The floating types are `float 16`, `float 32`, `float 64` and
-`float 128`; `f32` and `f64` are short names of the middle two.
+`float 128`; `f32` and `f64` are short names of the middle two. `fast f32`
+is another type, and so is `fast` of each of the four, see the
+[rules](rules.md).
 
 An implicit input `{e : effect}` binds an effect variable, which a
 function type in the same clause may name: `(f : a -> b / e)` and the
