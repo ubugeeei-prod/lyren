@@ -74,10 +74,10 @@ the call, and if a later argument fails, before the failure goes on.
 
 A `mut` loan of a tuple or a record is the same copy where the unit writes no local.
 Elsewhere it is a [place](places.lyr), whose words each have a record in the table of the
-cells. The numbers beside an owner may change there, but not the owner. So the entry on
-the unwind stack keeps the words that the value had when it was made, and what reads the
-place has a loan. A use that would take the whole value is unsupported, since that entry
-does not know the new words.
+cells. The numbers beside an owner may change there, but not the owner. What reads the
+place has a loan. One entry on the unwind stack stands for the place and what lies in it,
+as for an [option](holders.md#places) there. A use that takes the whole value reads the
+words that the records have by then and gives the records back.
 
 ## What it reaches
 
@@ -91,7 +91,7 @@ owner reaches more, so a cell that reaches the whole set takes any of them, as i
 
 ## Not yet
 
-A new owner in a field, a move or a match of a local whose fields change, a function
+A new owner in a field, a new value for the whole of a tuple or a record, a function
 that gives a loan of it back, `ref a` for one, one made for a loan behind an owned
 argument, a function with owners in one of these, in a sum, a tuple, an option or a
 result, one that `main` gives, and a value of more than 40 words are unsupported. An

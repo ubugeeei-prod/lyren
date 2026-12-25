@@ -156,10 +156,11 @@ let main :=
 - **One element.** For a `mut` input the words of `xs[i]`, or those of its field
   `xs[i].y` alone, go to records of their own, as a [local that is written](lowering.md)
   has them, and back into the block after the call, also where the call fails, see
-  [lent_elements.lyr](lent_elements.lyr). `xs` may be a field `p.xs` of a local too, but
-  not inside a function value. Unsupported are a part that owns or borrows something, a
-  slice that hides its length, a call that may pause, a partial application that keeps
-  the loan, and `mem.swap xs[i].x xs[i].y` without such a call.
+  [lent_elements.lyr](lent_elements.lyr). `xs` may be a field `p.xs` of a local too, and
+  a function value may lend either of a local around it. Unsupported are a part that
+  owns or borrows something, a slice that hides its length, a call that may pause, a
+  partial application that keeps the loan, and `mem.swap xs[i].x xs[i].y` without such a
+  call.
 - **What the checker proves.** Two exclusive loans never share an element, an exclusive
   loan moves where it is bound again, and only a `ref` input reads through one. The
   generator relies on this and does not look for it again.
@@ -367,7 +368,7 @@ limit 14.
 - An index in hex.
 - Arrays of arrays and of owned elements.
 - `stack.array` of anything but integers, a move of one, and one that no `let` binds.
-- `mut xs[0]`, and a write through a loan that a clause or a future captures.
+- `mut xs[0]`, and a write through a slice that a clause captures or any in a future.
 - A range of an array that no local holds and that is no constant table, as the
   result of a call, whose array would have to last as long as the slice.
 - A slice in an option, a tuple, a record or a cell, and one for a type parameter `a`.
