@@ -1,0 +1,224 @@
+// bytes, and what every slice answers: its length, an element and a lookup.
+//
+// The value of bytes is two words: where its octets start in the machine and how many
+// there are. So a part of it is two sums, and neither a part nor a length asks the
+// machine for anything. No index is checked here. The checker names each
+// one that it proved, see conversions.lyr, and one without a proof is unsupported.
+
+// bytes "..." is where the octets of its literal lie. bytes of anything else is
+// unsupported.
+let octets_value :=
+  | (g b : bytes) (node at : u32) : (u32, u32) -> match node_kind b node with
+    | 3 when 0 < text_record g node -> (
+      let first := begin_words g 2 at;
+      let _     := emit_text g "text_span m ";
+      let _     := emit_operand g b node;
+      let _     := emit_byte g 59;
+      (type_bytes, first)
+    )
+    | _                             -> not_lowered g at
+
+// b[i] and b[i..j] once b is selected, whose octets start at the operand start.
+let lower_octets :=
+  | (g b : bytes) (node index start at : u32) : (u32, u32) -> match true with
+    | _ when opposite (index_proved b node) -> not_lowered g (node_start b index)
+    | _ when node_with b index tree_infix operator_range -> (
+      let (first, last) := proved_bounds g b (first_child b index);
+      match generation_failed g with
+        | true  -> (0, 0)
+        | false -> (
+          let part := begin_words g 2 at;
+          let _    := emit_byte g 40;
+          let _    := emit_sum g b start first;
+          let _    := emit_text g ", ";
+          let _    := emit_difference g b last first;
+          let _    := emit_text g ");";
+          (type_bytes, part)
+        )
+    )
+    | _ -> (
+      let offset := proved_count g b index;
+      match generation_failed g with
+        | true  -> (0, 0)
+        | false -> (
+          let octet := begin_words g 1 at;
+          let _     := emit_octet g b start offset;
+          let _     := emit_byte g 59;
+          (type_u8, octet)
+        )
+    )
+
+let emit_octet :=
+  | (g b : bytes) (start offset : u32) : u32 -> (
+    let _ := emit_text g "get (m, ";
+    let _ := emit_sum g b start offset;
+    emit_byte g 41
+  )
+
+let emit_difference :=
+  | (g b : bytes) (last first : u32) : u32 -> (
+    let _ := emit_operand g b last;
+    let _ := emit_text g " - ";
+    emit_operand g b first
+  )
+
+// The words of both bounds of a range that the checker proved, in their order.
+let proved_bounds :=
+  | (g b : bytes) (from : u32) : (u32, u32) -> (
+    let first := proved_count g b from;
+    let last  := match generation_failed g with
+      | true  -> 0
+      | false -> proved_count g b (next_sibling b from);
+    (first, last)
+  )
+
+// An index or a bound that the checker proved. The low word of a wide one, which comes
+// first, is all of it, since a length fits a word.
+let proved_count :=
+  | (g b : bytes) (written : u32) : u32 -> (
+    let _ := match numeral_node b (unwrapped b written) with
+      | true  -> expect g b written type_word
+      | false -> 0;
+    let (ty, operand) := lower g b written;
+    match true with
+      | _ when generation_failed g -> 0
+      | _ when is_fin ty           -> operand
+      | _ when integer_type ty     -> operand
+      | _                          -> refuse g violated_type (node_start b written)
+  )
+
+// Whether a call's head is an operation of the prelude's slice.
+let calls_slice :=
+  | (b : bytes) (head : u32) (prelude : bool) : bool -> match true with
+    | _ when opposite prelude -> false
+    | _ when opposite (node_kind b head = tree_select) -> false
+    | _ -> prelude_code b (first_child b head) = word_slice
+
+let lower_slice :=
+  | (g b : bytes) (node : u32) : (u32, u32) -> (
+    let head     := meant_head g b (first_child b node);
+    let argument := next_sibling b (first_child b node);
+    let at       := node_start b node;
+    match slice_member_of b (first_child b head) with
+      | counts_elements -> match arguments_left b argument with
+        | 1 -> (
+          let (ty, place) := lend_local g b argument;
+          generated g type_word (length_word g ty place (node_start b argument))
+        )
+        | _ -> not_lowered g at
+      | finds_element   -> match arguments_left b argument with
+        | 2 -> find_element g b node argument at
+        | _ -> not_lowered g at
+      | no_slice_operation -> not_lowered g at
+  )
+
+// The last word of a slice counts its elements.
+let length_word :=
+  | (g : bytes) (ty place at : u32) : u32 -> match true with
+    | _ when generation_failed g         -> 0
+    | _ when shared_type ty = type_bytes -> place + 1
+    | _ when is_slice ty                 -> place + 2
+    | _                                  -> lacking g lacking_expression at
+
+// slice.get i xs runs i and then xs, and xs first where a pipeline gives it. The option
+// has the words of the element behind its tag.
+let find_element :=
+  | (g b : bytes) (node index at : u32) : (u32, u32) -> (
+    let piped := 0 < piped_input b node;
+    let xs    := next_sibling b index;
+    let early := match piped with
+      | true  -> lower g b xs
+      | false -> (0, 0);
+    let place := match generation_failed g with
+      | true  -> 0
+      | false -> proved_count g b index;
+    let (ty, whole) := match true with
+      | _ when generation_failed g -> (0, 0)
+      | _ when piped               -> early
+      | _                          -> lower g b xs;
+    let length  := length_word g ty whole (node_start b xs);
+    let element := match true with
+      | _ when generation_failed g -> 0
+      | _ when is_slice ty         -> slice_element g ty
+      | _                          -> type_u8;
+    let found := match generation_failed g with
+      | true  -> 0
+      | false -> option_type g element lacking_expression at;
+    match generation_failed g with
+      | true  -> (0, 0)
+      | false -> (
+        let words := words_of element;
+        let first := begin_words g (words + 1) at;
+        let _     := emit_text g "match ";
+        let _     := emit_operand g b place;
+        let _     := emit_text g " < ";
+        let _     := emit_operand g b length;
+        let _     := emit_text g " with | true -> (2";
+        let _     := match is_slice ty with
+          | true  -> found_words g b whole place words 0
+          | false -> (
+            let _ := emit_text g ", ";
+            emit_octet g b whole place
+          );
+        let _ := emit_text   g ") | false -> (0";
+        let _ := emit_absent g words;
+        let _ := emit_text   g ");";
+        (found, first)
+      )
+  )
+
+let found_words :=
+  | (g b : bytes) (whole place width i : u32) : u32 -> match i = width with
+    | true  -> 0
+    | false -> (
+      let _ := emit_text g ", block_word m ";
+      let _ := emit_place g b whole (whole + 1) place width i;
+      found_words g b whole place width (i + 1)
+    )
+
+let emit_absent :=
+  | (g : bytes) (count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let _ := emit_text g ", 0";
+      emit_absent g (count - 1)
+    )
+
+// The octets of an array are words of its block. Where a part of it stands for bytes, the
+// machine copies them behind the texts, once at that place. Nothing writes to the array
+// while the part is lent, so no program sees that it is a copy.
+let as_octets :=
+  | (g b : bytes) (ty operand expected at : u32) : (u32, u32) -> match true with
+    | _ when generation_failed g              -> (ty, operand)
+    | _ when opposite (expected = type_bytes) -> (ty, operand)
+    | _ when opposite (lends_octets g ty)     -> (ty, operand)
+    | _ -> (
+      let first := begin_words g 2 at;
+      let _     := emit_text g "octets_of m";
+      let _     := emit_values g b operand 3;
+      let _     := emit_byte g 59;
+      (type_bytes, first)
+    )
+
+let lends_octets :=
+  | (g : bytes) (ty : u32) : bool -> match is_slice ty with
+    | true  -> slice_element g ty = type_u8
+    | false -> false
+
+// What the letter a of a written slice a stands for where a value of type ty is given,
+// or zero. An instance for u8 takes bytes, so a part of an array of u8 finds none.
+let slice_letter :=
+  | (g b : bytes) (written ty : u32) : u32 -> (
+    let head     := first_child b written;
+    let argument := sibling_of b head;
+    match true with
+      | _ when opposite (node_kind b written = tree_apply) -> 0
+      | _ when opposite (prelude_code b head = word_slice) -> 0
+      | _ when 0 < find_declared g b head -> 0
+      | _ when 0 < sibling_of b argument  -> 0
+      | _ when ty = type_bytes            -> type_u8
+      | _ when opposite (is_slice ty)     -> 0
+      | _ when is_exclusive ty            -> 0
+      | _ when lends_octets g ty          -> 0
+      | _                                 -> slice_element g ty
+  )

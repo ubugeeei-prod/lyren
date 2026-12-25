@@ -75,22 +75,26 @@ let main :=
 
 `main` gives 21. [slices.lyr](slices.lyr) lowers the range.
 
-- **Value.** A slice is two words, the block of the array and the place of its first
-  element, so `middle` is `let (v4, v5) := (v1, 1);` and `s[1]` reads
-  `block_word m v1 (v2 + 1)`. Making one copies no element. It passes and returns as
+- **Value.** A slice is three words, the block of the array, the place of its first
+  element and its length, so `middle` is `let (v4, v5, v6) := (v1, 1, 3 - 1);` and
+  `s[1]` reads `block_word m v1 (v2 + 1)`. Making one copies no element. It passes and returns as
   other values of two words do, and it copies. `ref (slice t n)` is the same value.
 - **Lifetime.** A slice owns nothing, so no drop goes with it. The checker proves that
   its array neither moves nor ends while something uses the slice, and the generator
   relies on that. In a test the machine finds a use that comes too late.
-- **Length.** It is in the type alone. That of a `slice t` is hidden, and no operation
-  reads it yet, so `s[0]` of one is unsupported and its value holds no third word.
-  A `slice t n` passes for a `slice t`, and the arms of a match may give two lengths
-  where a `slice t` is expected.
-- **Bounds.** `xs` is selected, then `a` and `b` run. What [proves an
-  index](#what-proves-an-index) proves `n` in `xs[0..n]` up to the length and `i` in
-  `xs[i..c]` up to the numeral `c`. Two numerals state the length. One past the
+- **Length.** `slice.len s` is the third word. A `slice t n` passes for a `slice t`, and
+  the arms of a match may give two lengths where a `slice t` is expected.
+- **Lookup.** `slice.get i s` compares `i` with the length and gives an option, whose
+  words are those of the element behind a tag.
+- **Bounds.** `xs` is selected, then `a` and `b` run. The checker names each range that
+  it proved, as it names [an index](#what-proves-an-index). One past the
   length and a range that runs backwards are type errors, and any other range is
   unsupported `expression`, as in the [checker](../elaborate/slices.md).
+- **Octets.** `bytes`, which is `slice u8`, comes from a literal, the host or an array. So it
+  names no block: its two words are where the octets start in the machine and their
+  length. `b[i]` is `get (m, v1 + v3)`, a part is two sums, and `xs[a..b]` of an `array u8`
+  becomes `bytes` where one is expected. [octets.lyr](octets.lyr) lowers them.
+  `mut (slice u8)` stays a slice of a block, since a write goes through its header.
 - **Captures.** A clause value and a future may hold a shared slice.
 
 ## Writes
@@ -162,12 +166,9 @@ let main :=
 The checker proves that an index is below the length and names each element with such
 an index, see [the table](../elaborate/README.md) that request `E` writes. So
 [conversions.lyr](conversions.lyr) marks these elements, and no program checks an index
-while it runs. Without the table an index needs what the bounds of a range need.
-
-The checker does not hand on what proves a range `xs[a..b]`, so
-[evidence.lyr](evidence.lyr) looks for it again. It takes less than the checker: a
-range that only the checker proves is unsupported `expression`. One of these proves a
-bound of a range:
+while it runs. It names the ranges `xs[a..b]` that it proved in the same way. Without
+the table [evidence.lyr](evidence.lyr) looks for a proof of an index, and it takes less
+than the checker. One of these proves it:
 
 - It is a numeral. One from the length on is a type error, as is a negative
   one.
@@ -227,4 +228,5 @@ limit 14.
   loan that a clause or a future captures.
 - A range of an array that no local holds, as of a value of the unit, whose array
   would have to last as long as the slice.
-- A slice in an option, a tuple, a record or a cell, and one for a type parameter.
+- A slice in an option, a tuple, a record or a cell, and one for a type parameter `a`.
+  `bytes` may stand in the first three and for `a`, and `slice a` takes any slice.

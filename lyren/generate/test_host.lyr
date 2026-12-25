@@ -68,11 +68,9 @@ let expect_text :=
   )
 
 let expect_bytes :=
-  | (m : bytes) (key : u32) : u32 -> (
-    let record := text_record m key;
-    let first  := word_at m record;
-    let _      := expect m " (bytes \"";
-    let _ := expect_octets m spells_octets m first (first + word_at m (record + 4));
+  | (m : bytes) (start length : u32) : u32 -> (
+    let _ := expect m " (bytes \"";
+    let _ := expect_octets m spells_octets m start (start + length);
     expect m ")"
   )
 
@@ -98,19 +96,20 @@ let read_octets :=
       )
   )
 
+// Where the octets of the answer start and how many there are.
 let read_bytes :=
-  | (m : bytes) : u32 -> (
-    let _   := expect m "(bytes \"";
-    let key := read_literal m spells_octets;
-    let _   := expect m ")";
-    key
+  | (m : bytes) : (u32, u32) -> (
+    let _     := expect m "(bytes \"";
+    let first := word_at m 28;
+    let _     := read_octets m spells_octets;
+    let _     := expect m ")";
+    (machine_built_bytes + first, word_at m 28 - first)
   )
 
-// What a result holds: none, a number or bytes.
+// What a result holds beside bytes: nothing or a number.
 let holding := (
   | holds_nothing
   | holds_number
-  | holds_bytes
 )
 
 // The answer to an operation that gives a result, as its tag and its payload.
@@ -121,8 +120,7 @@ let read_result :=
         let _     := expect m "ok ";
         let inner := match held with
           | holds_nothing -> expect m "()"
-          | holds_number  -> recorded_number m
-          | holds_bytes   -> read_bytes m;
+          | holds_number  -> recorded_number m;
         (0, inner)
       )
       | _   -> (
@@ -132,6 +130,20 @@ let read_result :=
     let _ := end_answer m operation;
     (tag, payload)
   )
+
+// The answer that is bytes or the number of an error.
+let read_file_result :=
+  | (m operation : bytes) : (u32, u32, u32) -> match upcoming m with
+    | 111 -> (
+      let _ := expect m "ok ";
+      let (start, length) := read_bytes m;
+      let _ := end_answer m operation;
+      (0, start, length)
+    )
+    | _   -> (
+      let (tag, cause) := read_result m operation holds_number;
+      (tag, cause, 0)
+    )
 
 let host_argument :=
   | (m : bytes) (index : u32) : (u32, u32) -> (
@@ -147,43 +159,43 @@ let host_argument :=
   )
 
 let host_input :=
-  | (m : bytes) : (u32, u32, u32) -> (
+  | (m : bytes) : (u32, u32, u32, u32) -> (
     let _ := ask_unit m "take_input";
     match upcoming m with
       | 111 -> (
         let _ := expect m "ok ";
-        let (tag, payload) := read_piece m;
+        let (tag, start, length) := read_piece m;
         let _ := end_answer m "take_input";
-        (0, tag, payload)
+        (0, tag, start, length)
       )
       | _   -> (
         let (tag, cause) := read_result m "take_input" holds_number;
-        (tag, cause, 0)
+        (tag, cause, 0, 0)
       )
   )
 
 let read_piece :=
-  | (m : bytes) : (u32, u32) -> match upcoming m with
-    | 110 -> (expect m "none", 0)
+  | (m : bytes) : (u32, u32, u32) -> match upcoming m with
+    | 110 -> (expect m "none", 0, 0)
     | _   -> (
-      let _   := expect m "(some ";
-      let key := read_bytes m;
-      let _   := expect m ")";
-      (2, key)
+      let _ := expect m "(some ";
+      let (start, length) := read_bytes m;
+      let _ := expect m ")";
+      (2, start, length)
     )
 
 let host_file :=
-  | (m : bytes) (path : u32) : (u32, u32) -> (
+  | (m : bytes) (path : u32) : (u32, u32, u32) -> (
     let _ := expect m "take_file";
     let _ := expect_text m path;
     let _ := begin_answer m "take_file";
-    read_result m "take_file" holds_bytes
+    read_file_result m "take_file"
   )
 
 let host_give_bytes :=
-  | (m : bytes) (stream data : u32) : (u32, u32) -> (
+  | (m : bytes) (stream start length : u32) : (u32, u32) -> (
     let _ := ask_with m "give_bytes" stream;
-    let _ := expect_bytes m data;
+    let _ := expect_bytes m start length;
     let _ := begin_answer m "give_bytes";
     read_result m "give_bytes" holds_nothing
   )
@@ -197,10 +209,10 @@ let host_give_text :=
   )
 
 let host_put_file :=
-  | (m : bytes) (path data : u32) : (u32, u32) -> (
+  | (m : bytes) (path start length : u32) : (u32, u32) -> (
     let _ := expect m "put_file";
-    let _ := expect_text  m path;
-    let _ := expect_bytes m data;
+    let _ := expect_text m path;
+    let _ := expect_bytes m start length;
     let _ := begin_answer m "put_file";
     read_result m "put_file" holds_nothing
   )
@@ -235,7 +247,7 @@ let host_time :=
   )
 
 let host_random :=
-  | (m : bytes) (count : u32) : (u32, u32) -> (
+  | (m : bytes) (count : u32) : (u32, u32, u32) -> (
     let _ := ask_number m "take_random" count;
-    read_result m "take_random" holds_bytes
+    read_file_result m "take_random"
   )

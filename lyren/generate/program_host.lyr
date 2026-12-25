@@ -23,7 +23,7 @@ let host_argument :=
       let start  := built_room m length;
       let _      := copy_label m copy start 0;
       match is_utf8 m start (start + length) with
-        | true  -> (2, built_octets m length)
+        | true  -> (2, text_over m (built_octets m length) length)
         | false -> machine_stop_pair m "An argument is not text" 1
     )
 
@@ -42,12 +42,12 @@ let built_room :=
       | false -> machine_built_bytes + used
   )
 
-// A text of the count octets that lie there now.
+// Keep the count octets that lie there now, and give where they start.
 let built_octets :=
   | (m : bytes) (count : u32) : u32 -> (
-    let _ := text_open m;
-    let _ := set_word m 28 (word_at m 28 + count);
-    text_close m
+    let used := word_at m 28;
+    let _    := set_word m 28 (used + count);
+    machine_built_bytes + used
   )
 
 // The system reads a name from bytes of its own, which nothing gives back. Word 60
@@ -96,7 +96,7 @@ let second_fits :=
 
 // The next octets of the standard input, as the words of a result with an option.
 let host_input :=
-  | (m : bytes) : (u32, u32, u32) -> (
+  | (m : bytes) : (u32, u32, u32, u32) -> (
     let at    := built_room m 1;
     let left  := machine_built_bytes + machine_built_capacity - at;
     let count := match left < 65536 with
@@ -104,48 +104,49 @@ let host_input :=
       | false -> 65536;
     let n := host_read (0, at, count, m);
     match n with
-      | 0 -> (0, 0, 0)
-      | _ when host_failed n -> (1, 0 - n, 0)
-      | _                    -> (0, 2, built_octets m n)
+      | 0 -> (0, 0, 0, 0)
+      | _ when host_failed n -> (1, 0 - n, 0, 0)
+      | _                    -> (0, 2, built_octets m n, n)
   )
 
 let host_file :=
-  | (m : bytes) (path : u32) : (u32, u32) -> (
+  | (m : bytes) (path : u32) : (u32, u32, u32) -> (
     let file := open_named m path 0 0;
     match host_failed file with
-      | true  -> (1, 0 - file)
+      | true  -> (1, 0 - file, 0)
       | false -> read_text m file
   )
 
-// The whole file as a built text. It closes the file.
+// The whole file, as the words of a result. It closes the file.
 let read_text :=
-  | (m : bytes) (file : u32) : (u32, u32) -> (
+  | (m : bytes) (file : u32) : (u32, u32, u32) -> (
     let count := read_whole m file 0;
     let _     := host_close file;
     match host_failed count with
-      | true  -> (1, 0 - count)
-      | false -> (0, built_octets m count)
+      | true  -> (1, 0 - count, 0)
+      | false -> (0, built_octets m count, count)
   )
 
 // The octets become the file, which a new one gets the access that the system gives
 // it, 438 without what the umask takes. 577 creates a file and empties an old one.
-let host_put_text :=
-  | (m : bytes) (path text : u32) : (u32, u32) -> host_put_file m path text
-
 let host_put_file :=
-  | (m : bytes) (path data : u32) : (u32, u32) -> (
+  | (m : bytes) (path start length : u32) : (u32, u32) -> (
     let file := open_named m path 577 438;
     match host_failed file with
       | true  -> (1, 0 - file)
       | false -> (
-        let record := text_record m data;
-        let length := word_at m (record + 4);
-        let (tag, cause) := give_rest m file (word_at m record) length;
+        let (tag, cause) := give_rest m file start length;
         let closed := host_close file;
         match tag with
           | 0 when host_failed closed -> (1, 0 - closed)
           | _                         -> (tag, cause)
       )
+  )
+
+let host_put_text :=
+  | (m : bytes) (path text : u32) : (u32, u32) -> (
+    let (start, length) := text_span m text;
+    host_put_file m path start length
   )
 
 // The system would end a path at a zero octet and open another file, so such a path
@@ -197,17 +198,17 @@ let read_whole :=
       | _                    -> read_whole m file (count + n)
   )
 
-// Write a text or octets to the output, 1, or the error stream, 2. Each log entry is
+// Write octets or a text to the output, 1, or the error stream, 2. Each log entry is
 // out by now. Another stream is EBADF, and a system that takes nothing EIO.
-let host_give_text :=
-  | (m : bytes) (stream text : u32) : (u32, u32) -> host_give_bytes m stream text
-
 let host_give_bytes :=
+  | (m : bytes) (stream start length : u32) : (u32, u32) -> match stream - 1 < 2 with
+    | true  -> give_rest m stream start length
+    | false -> (1, 9)
+
+let host_give_text :=
   | (m : bytes) (stream text : u32) : (u32, u32) -> (
-    let record := text_record m text;
-    match stream - 1 < 2 with
-      | true  -> give_rest m stream (word_at m record) (word_at m (record + 4))
-      | false -> (1, 9)
+    let (start, length) := text_span m text;
+    host_give_bytes m stream start length
   )
 
 let give_rest :=
@@ -280,17 +281,17 @@ let host_time :=
 
 // Octets from the entropy of the system, which nobody can guess from earlier ones.
 let host_random :=
-  | (m : bytes) (count : u32) : (u32, u32) -> (
+  | (m : bytes) (count : u32) : (u32, u32, u32) -> (
     let at   := built_room m count;
     let file := host_open (0, 0, "/dev/urandom\x00");
     match host_failed file with
-      | true  -> (1, 0 - file)
+      | true  -> (1, 0 - file, 0)
       | false -> (
         let cause := fill_from file m at count;
         let _     := host_close file;
         match cause with
-          | 0 -> (0, built_octets m count)
-          | _ -> (1, cause)
+          | 0 -> (0, built_octets m count, count)
+          | _ -> (1, cause, 0)
       )
   )
 
