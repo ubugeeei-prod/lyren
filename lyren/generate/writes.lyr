@@ -114,10 +114,20 @@ let lend_whole :=
       | false -> lend_constant g b argument;
     match named_owner g b argument with
       | _ when generation_failed g -> (0, 0)
-      | 0 -> (ty, operand)
+      | 0 when lends_slot g b argument expected -> (exclusive_type ty, operand)
+      | 0                                       -> (ty, operand)
       | _ when is_exclusive expected -> (exclusive_type ty, operand)
       | _                            -> (ty, operand)
   )
+
+// Whether an exclusive input takes the slot that a place of this unit names now.
+let lends_slot :=
+  | (g b : bytes) (argument expected : u32) : bool -> match is_exclusive expected with
+    | false -> false
+    | true  -> (
+      let (ty, _) := named_place g b argument;
+      places_owner ty
+    )
 
 // A field that owns something is lent where it is, and the value that holds it stays.
 // An input that takes a loan borrows the cell or the array that its argument names.
@@ -153,9 +163,10 @@ let lower_write :=
       | false -> lower_element_write g b node
   )
 
-// x := e; and p.y := e; of a value of words, each of which has a record in the table of
-// the cells, see pointers.lyr. e runs first. A place whose value moved away, which e may
-// do as well, has no records left to fill.
+// x := e; and p.y := e; of a value each of whose words has a record in the table of the
+// cells, see pointers.lyr. e runs first. An owner that lay there drops once the new one
+// stands in its place, so a failure of e leaves it. A place whose value moved away, which
+// e may do as well, has no records left to fill.
 let write_local :=
   | (g b : bytes) (node target : u32) : (u32, u32) -> (
     let written := sibling_of b (first_child b node);
@@ -164,20 +175,24 @@ let write_local :=
     let (ty, record) := match gave_away g local with
       | true  -> not_lowered g at
       | false -> named_place g b target;
-    let words := match is_storage ty with
-      | true  -> holds_words g (held_in ty)
-      | false -> false;
-    match words with
+    match is_storage ty with
       | false -> not_lowered g at
       | true  -> (
-        let held := held_in ty;
+        let held := owned_in ty;
         let _    := expect g b written held;
         let (found, operand) := lower g b written;
         match true with
           | _ when generation_failed g -> (0, 0)
           | _ when checked_type g b written found held = 0 -> (0, 0)
-          | _ when gave_away g local -> not_lowered g at
-          | _ -> write_records g b record operand (words_of held) at
+          | _ when gave_away g local          -> not_lowered g at
+          | _ when opposite (places_owner ty) ->
+            write_records g b record operand (words_of held) at
+          | _ -> (
+            let old := read_held g b held 0 0 record at;
+            let _   := write_held g b held 0 0 record operand at;
+            let _   := discard g held old at;
+            (type_unit, 0)
+          )
       )
   )
 

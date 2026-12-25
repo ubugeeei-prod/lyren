@@ -73,11 +73,34 @@ A value made for the loan waits with that mark on its action. The caller drops i
 the call, and if a later argument fails, before the failure goes on.
 
 A `mut` loan of a tuple or a record is the same copy where the unit writes no local.
-Elsewhere it is a [place](places.lyr), whose words each have a record in the table of the
-cells. The numbers beside an owner may change there, but not the owner. What reads the
-place has a loan. One entry on the unwind stack stands for the place and what lies in it,
-as for an [option](holders.md#places) there. A use that takes the whole value reads the
-words that the records have by then and gives the records back.
+Elsewhere it is a place.
+
+## Places
+
+In a unit that writes a local or names `mem`, `let p := mut e;` keeps a value with owners
+in a [place](places.lyr) if the scope writes `p` or a field of it or hands either to a
+call. Each word has a record in the table of the cells, and what reads the place has a
+loan. The same holds for an [option or a result](holders.md#places). A box or a sum in a
+slot has one record, and only where the scope writes it by `b := e;`.
+
+```lyren
+let pair := (left : box u32, right : box u32)
+
+let main :=
+  | () -> (
+    let p := mut (pair (left := box 1, right := box 2));
+    p.left := box 9;
+    match p with
+      | (left := (box a), right := (box b)) -> a + b
+  )
+```
+
+- `x := e;` and `p.x := e;` run e, write its words and then drop the old owner once. A
+  failure of e leaves the old one where it was.
+- The unwind stack has one entry for the place. It reads the records at the end of the
+  scope or on a failure and drops what they name then.
+- A move or a match of the whole local reads the words, gives the records back and takes
+  the value.
 
 ## What it reaches
 
@@ -91,8 +114,9 @@ owner reaches more, so a cell that reaches the whole set takes any of them, as i
 
 ## Not yet
 
-A new owner in a field, a new value for the whole of a tuple or a record, a function
-that gives a loan of it back, `ref a` for one, one made for a loan behind an owned
+A write of a place whose value moved away, one through a `mut (box t)` or a `mut` of a
+sum in a slot, a function that gives a loan of it back, `ref a` for one, one made for a
+loan behind an owned
 argument, a function with owners in one of these, in a sum, a tuple, an option or a
 result, one that `main` gives, and a value of more than 40 words are unsupported. An
 attempt that a sequence discards may give one.

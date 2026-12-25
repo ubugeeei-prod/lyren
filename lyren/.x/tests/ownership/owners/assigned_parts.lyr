@@ -1,0 +1,329 @@
+// MEM.OWN - 26, Field updates: p.x := e; of a part that owns something, and what stays
+// in a place when e fails. assigned.lyr has the writes of whole places.
+
+// The box in a field goes with the write, and the one beside it stays.
+let box_in_field := (
+  id := "MEM.OWN.193",
+  source := raw """
+    let get : ref (box u32) -> u32 :=
+      | (box n) -> n
+
+    let pair := (
+      left : box u32,
+      right : box u32,
+      n : u32
+    )
+
+    let main :=
+      | () -> (
+        let p := mut (pair (left := box 1, right := box 2, n := 3));
+        p.left := box 9;
+        p.n := 4;
+        (get p.left, get p.right, p.n)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(9, 2, 4)",
+    drops := ("main", "main", "main", "main"),
+    destroys := ("box", "pair", "box", "box"),
+    native := pass,
+  ),
+)
+
+// A write of the record drops both boxes, and a later one of a field the new box alone.
+let field_after_whole := (
+  id := "MEM.OWN.194",
+  source := raw """
+    let get : ref (box u32) -> u32 :=
+      | (box n) -> n
+
+    let pair := (
+      left : box u32,
+      right : box u32,
+      n : u32
+    )
+
+    let main :=
+      | () -> (
+        let p := mut (pair (left := box 1, right := box 2, n := 3));
+        p := pair (left := box 5, right := box 6, n := 7);
+        p.right := box 8;
+        (get p.left, get p.right, p.n)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(5, 8, 7)",
+    drops := ("main", "main", "main", "main", "main", "main", "main"),
+    destroys := ("pair", "box", "box", "box", "pair", "box", "box"),
+    native := pass,
+  ),
+)
+
+// A callee fills a field in the place of its caller.
+let field_of_input := (
+  id := "MEM.OWN.195",
+  source := raw """
+    let get : ref (box u32) -> u32 :=
+      | (box n) -> n
+
+    let pair := (
+      left : box u32,
+      right : box u32,
+      n : u32
+    )
+
+    let set : mut pair -> box u32 -> () / state :=
+      | p b -> (
+        p.left := b;
+        p.n := 9;
+      )
+
+    let main :=
+      | () -> (
+        let p := mut (pair (left := box 1, right := box 2, n := 3));
+        set p (box 4);
+        (get p.left, get p.right, p.n)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(4, 2, 9)",
+    drops := ("set", "main", "main", "main"),
+    destroys := ("box", "pair", "box", "box"),
+    native := pass,
+  ),
+)
+
+// A new value that fails leaves the old box in its field.
+let field_kept := (
+  id := "MEM.OWN.196",
+  source := raw """
+    let get : ref (box u32) -> u32 :=
+      | (box n) -> n
+
+    let pair := (
+      left : box u32,
+      right : box u32,
+      n : u32
+    )
+
+    let bad : u32 -> box u32 / fail u8 :=
+      | _ -> fail (u8 1)
+
+    let main :=
+      | () -> (
+        let p := mut (pair (left := box 1, right := box 2, n := 3));
+        let r := with attempt (
+          p.left := bad 1;
+          u32 1
+        );
+        (get p.left, get p.right, p.n)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(1, 2, 3)",
+    drops := ("main", "main", "main"),
+    destroys := ("pair", "box", "box"),
+    native := pass,
+  ),
+)
+
+// So does a box that no field holds, and a later write drops it.
+let box_kept := (
+  id := "MEM.OWN.197",
+  source := raw """
+    let get : ref (box u32) -> u32 :=
+      | (box n) -> n
+
+    let bad : u32 -> box u32 / fail u8 :=
+      | _ -> fail (u8 1)
+
+    let main :=
+      | () -> (
+        let b := mut (box 1);
+        let r := with attempt (
+          b := bad 1;
+          u32 1
+        );
+        let old := get b;
+        b := box 2;
+        (old, get b)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(1, 2)",
+    drops := ("main", "main"),
+    destroys := ("box", "box"),
+    native := pass,
+  ),
+)
+
+// A failure behind the write drops the new box, as the end of the scope does.
+let box_dropped_late := (
+  id := "MEM.OWN.198",
+  source := raw """
+    let get : ref (box u32) -> u32 :=
+      | (box n) -> n
+
+    let bad : u32 -> u32 / fail u8 :=
+      | _ -> fail (u8 1)
+
+    let work : () -> u32 / alloc, fail oom, fail u8 :=
+      | () -> (
+        let b := mut (box 1);
+        b := box 2;
+        get b + bad 1
+      )
+
+    let main :=
+      | () -> with attempt (work ())
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "err (inr 1)",
+    drops := ("work", "work"),
+    destroys := ("box", "box"),
+    native := pass,
+  ),
+)
+
+// A sum in a slot drops with all that it holds.
+let sum_replaced := (
+  id := "MEM.OWN.199",
+  source := raw """
+    let list := (
+      | nil
+      | cons (u32, box list)
+    )
+
+    let sum : ref list -> u32 / diverge :=
+      | nil                -> 0
+      | cons (n, (box rest)) -> n + sum rest
+
+    let main :=
+      | () -> (
+        let l := mut nil;
+        l := cons (1, box nil);
+        l := cons (2, box (cons (3, box nil)));
+        sum l
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "5",
+    drops := ("main", "main", "main"),
+    destroys := ("box", "box", "box"),
+    native := pass,
+  ),
+)
+
+// A loan of the box in the field ends at the write.
+let field_lent := (
+  id := "MEM.OWN.200",
+  source := raw """
+    let get : ref (box u32) -> u32 :=
+      | (box n) -> n
+
+    let pair := (
+      left : box u32,
+      right : box u32,
+      n : u32
+    )
+
+    let same : ref (box u32) -> ref (box u32) :=
+      | b -> b
+
+    let main :=
+      | () -> (
+        let p := mut (pair (left := box 1, right := box 2, n := 3));
+        let k := same p.left;
+        p.left := box 9;
+        get k
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 17, text := "p.left"),
+    message := "k still lends the box in p.left.",
+  ),
+)
+
+// One of the box beside it does not.
+let other_field_lent := (
+  id := "MEM.OWN.201",
+  source := raw """
+    let get : ref (box u32) -> u32 :=
+      | (box n) -> n
+
+    let pair := (
+      left : box u32,
+      right : box u32,
+      n : u32
+    )
+
+    let same : ref (box u32) -> ref (box u32) :=
+      | b -> b
+
+    let main :=
+      | () -> (
+        let p := mut (pair (left := box 1, right := box 2, n := 3));
+        let k := same p.right;
+        p.left := box 9;
+        get k + get p.left
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "11",
+    drops := ("main", "main", "main", "main"),
+    destroys := ("box", "pair", "box", "box"),
+    native := pass,
+  ),
+)

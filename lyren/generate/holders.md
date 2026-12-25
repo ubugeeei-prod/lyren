@@ -64,13 +64,13 @@ let take : mut (option (box u32)) -> option (box u32) / state :=
 - A function value that lends or replaces such a local around it holds the records. One
   whose body moves the local takes the value when it is made.
 
-A product with owners in a place keeps its owners, see [owners.md](owners.md#loans). So
-an option in a field of it cannot be replaced or lent as a `mut`.
+An option in a field of a [product in a place](owners.md#places) is replaced and lent in
+the same way.
 
 ## Not yet
 
-- `mem.replace` and `mem.swap` of a box, a sum, a cell, an array or a vector itself, and
-  of an element or a field that owns something: unsupported `expression`.
+- `mem.replace` and `mem.swap` of a local that is a box, a sum, a cell, an array or a
+  vector itself, and of an element that owns something: unsupported `expression`.
 - A function that gives a loan of such a value back.
 - `x?` where `err` carries an owner, and an owner that `fail` raises: unsupported
   `expression`.
