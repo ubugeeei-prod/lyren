@@ -35,7 +35,8 @@ section 9.1 of CCHM: a path together with a face where it is known to be constan
 record has a field for another face, which the kernel wants to be false until step 2.
 
 - No program writes a face. It grows only when `elim` moves a path, and where it
-  becomes true the path is `refl`.
+  becomes true the path is `refl`. That can happen in a substitution, which knows no
+  type. So `refl` keeps its point alone.
 - [Chapter 27](../../.x/spec/27-transport.md) wants the identity at a constant path.
   That is `refl` here, and `| i -> x`
   [does not convert to it](../../.x/spec/12-kernel.md#paths-by-points). `elim` alone
