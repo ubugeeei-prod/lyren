@@ -15,6 +15,7 @@ nor a compiler to be useful.
 | [Programs of C0](lift/README.md) | The lifter, which makes a module of a B0 image |
 | [Execution](.x/spec/semantics.md) | What a module does, and what a pass must preserve |
 | [Optimizations](optimizations.md) | What exists, what is missing and in which order it comes |
+| [Wire alpha proposal](.x/spec/README.md) | Proposed extensions to Wire v1 (awaiting review) |
 
 ## Packages
 
