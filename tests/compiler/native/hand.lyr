@@ -1,4 +1,68 @@
 // Decode the hand listing independently of the packer's word format.
+
+let hand_images :=
+  | (dir : bytes) : u32 -> (
+    let lower    := append_bytes dir "lower3";
+    let original := "tests/bootstrap/c0/pack.b0";
+    let pack     := append_bytes dir "pack";
+    let image    := append_bytes dir "packed.b0";
+    let first    := build dir lower original pack;
+    let same     := repack dir pack "pack" image;
+    let rebuilt  := build dir lower image pack;
+    let digit    := repack dir pack "digit" image;
+    let probe    := build dir lower image (append_bytes dir "digit");
+    let decimal  := repack dir pack "decimal" image;
+    let verified := hand_listing image;
+    let compiler := build dir lower image (append_bytes dir "decimal");
+    let limit    := "LB0\x01\x01\xff\xff\xff\xff";
+    let maximum  := observe dir pack "1\n4294967295\n" 0 limit;
+    reject_pairs dir pack 0
+  )
+
+let repack :=
+  | (dir pack name path : bytes) : u32 -> (
+    let base   := append_bytes "tests/bootstrap/c0/" name;
+    let input  := append_bytes base ".words";
+    let result := run dir pack input path 0;
+    identical (append_bytes base ".b0") path
+  )
+
+let hand_listing :=
+  | (path : bytes) : u32 -> (
+    let image    := alloc 512;
+    let n        := checked (read_file path image) path;
+    let text     := alloc 1024;
+    let length   := listing (image, n, 4, text, 0);
+    let source   := "tests/bootstrap/c0/decimal.b0.txt";
+    let expected := alloc 1024;
+    let m        := checked (read_file source expected) source;
+    let count    := require (length = m) source;
+    require (equal_prefix text expected m) source
+  )
+
+let listing :=
+  | (image : bytes, size_in : u32, i : u32, text : bytes, at : u32) : u32 ->
+    match i with
+      | _ when i = size_in -> at
+      | _ -> (
+        let op   := get (image, i);
+        let line := instruction op (word image (i + 1));
+        let end  := copy_into text at line 0;
+        let lf   := put (text, end, 10);
+        listing (image, size_in, i + 5, text, end + 1)
+      )
+
+let instruction :=
+  | (op value : u32) : bytes -> (
+    let name := mnemonic op;
+    match op with
+      | 1 -> append_bytes name (append_bytes " " (digits value))
+      | _ when op - 12 < 3 ->
+        append_bytes name (append_bytes " " (digits value))
+      | _ when value = 0   -> name
+      | _                  -> "reserved operand"
+  )
+
 let mnemonic :=
   | (op : u32) : bytes -> match op with
     | 0  -> "Halt"
@@ -23,41 +87,14 @@ let mnemonic :=
     | 19 -> "Write"
     | _  -> "invalid"
 
-let instruction :=
-  | (op value : u32) : bytes -> (
-    let name := mnemonic op;
-    match op with
-      | 1 -> append_bytes name (append_bytes " " (digits value))
-      | _ when op - 12 < 3 ->
-        append_bytes name (append_bytes " " (digits value))
-      | _ when value = 0   -> name
-      | _                  -> "reserved operand"
-  )
-
-let listing :=
-  | (image : bytes, size_in : u32, i : u32, text : bytes, at : u32) : u32 ->
-    match i with
-      | _ when i = size_in -> at
-      | _ -> (
-        let op   := get (image, i);
-        let line := instruction op (word image (i + 1));
-        let end  := copy_into text at line 0;
-        let lf   := put (text, end, 10);
-        listing (image, size_in, i + 5, text, end + 1)
-      )
-
-let hand_listing :=
-  | (path : bytes) : u32 -> (
-    let image    := alloc 512;
-    let n        := checked (read_file path image) path;
-    let text     := alloc 1024;
-    let length   := listing (image, n, 4, text, 0);
-    let source   := "tests/bootstrap/c0/decimal.b0.txt";
-    let expected := alloc 1024;
-    let m        := checked (read_file source expected) source;
-    let count    := require (length = m) source;
-    require (equal_prefix text expected m) source
-  )
+let reject_pairs :=
+  | (dir pack : bytes) (i : u32) : u32 -> match i with
+    | 9 -> 0
+    | _ -> (
+      let (input, prefix) := invalid_pair i;
+      let result := observe dir pack input 1 prefix;
+      reject_pairs dir pack (i + 1)
+    )
 
 // Check exactly what is observable before the invalid Write traps.
 let invalid_pair :=
@@ -72,41 +109,26 @@ let invalid_pair :=
     | 7 -> ("1\n+1\n",         "LB0\x01\x01")
     | _ -> ("1\n1\r\n",        "LB0\x01\x01")
 
-let reject_pairs :=
-  | (dir pack : bytes) (i : u32) : u32 -> match i with
+let hand_batch :=
+  | (dir : bytes) (batch : u32) : u32 -> (
+    let digit   := append_bytes dir "digit";
+    let decimal := append_bytes dir "decimal";
+    match batch with
+      | 8 -> (
+        let eof     := observe dir digit (alloc 0) 0 "\x00";
+        let invalid := reject_numbers dir decimal 0;
+        decimal_limits dir decimal 0
+      )
+      | _ -> byte_cases dir digit decimal (batch * 32) ((batch + 1) * 32)
+  )
+
+let reject_numbers :=
+  | (dir decimal : bytes) (i : u32) : u32 -> match i with
     | 9 -> 0
     | _ -> (
-      let (input, prefix) := invalid_pair i;
-      let result := observe dir pack input 1 prefix;
-      reject_pairs dir pack (i + 1)
+      let rejected := observe dir decimal (bad_number i) 0 (alloc 0);
+      reject_numbers dir decimal (i + 1)
     )
-
-let repack :=
-  | (dir pack name path : bytes) : u32 -> (
-    let base   := append_bytes "tests/bootstrap/c0/" name;
-    let input  := append_bytes base ".words";
-    let result := run dir pack input path 0;
-    identical (append_bytes base ".b0") path
-  )
-
-let hand_images :=
-  | (dir : bytes) : u32 -> (
-    let lower    := append_bytes dir "lower3";
-    let original := "tests/bootstrap/c0/pack.b0";
-    let pack     := append_bytes dir "pack";
-    let image    := append_bytes dir "packed.b0";
-    let first    := build dir lower original pack;
-    let same     := repack dir pack "pack" image;
-    let rebuilt  := build dir lower image pack;
-    let digit    := repack dir pack "digit" image;
-    let probe    := build dir lower image (append_bytes dir "digit");
-    let decimal  := repack dir pack "decimal" image;
-    let verified := hand_listing image;
-    let compiler := build dir lower image (append_bytes dir "decimal");
-    let limit    := "LB0\x01\x01\xff\xff\xff\xff";
-    let maximum  := observe dir pack "1\n4294967295\n" 0 limit;
-    reject_pairs dir pack 0
-  )
 
 let bad_number :=
   | (i : u32) : bytes -> match i with
@@ -120,12 +142,13 @@ let bad_number :=
     | 7 -> "4294967300"
     | _ -> "99999999999"
 
-let reject_numbers :=
+let decimal_limits :=
   | (dir decimal : bytes) (i : u32) : u32 -> match i with
-    | 9 -> 0
+    | 7 -> observe_number dir decimal 42 "000042"
     | _ -> (
-      let rejected := observe dir decimal (bad_number i) 0 (alloc 0);
-      reject_numbers dir decimal (i + 1)
+      let n     := boundary i;
+      let valid := observe_number dir decimal n (digits n);
+      decimal_limits dir decimal (i + 1)
     )
 
 // Verify Const n, Halt first. Replace Halt with a comparison so a native
@@ -159,15 +182,6 @@ let boundary :=
     | 5 -> 4294967290
     | _ -> 4294967295
 
-let decimal_limits :=
-  | (dir decimal : bytes) (i : u32) : u32 -> match i with
-    | 7 -> observe_number dir decimal 42 "000042"
-    | _ -> (
-      let n     := boundary i;
-      let valid := observe_number dir decimal n (digits n);
-      decimal_limits dir decimal (i + 1)
-    )
-
 // The probe digit answers 1 for a decimal digit and 0 for any other byte.
 // Such a byte behind a 9 also makes decimal refuse the number.
 let byte_cases :=
@@ -185,16 +199,3 @@ let byte_cases :=
       let valid := observe_number dir decimal i (digits i);
       byte_cases dir digit decimal (i + 1) end
     )
-
-let hand_batch :=
-  | (dir : bytes) (batch : u32) : u32 -> (
-    let digit   := append_bytes dir "digit";
-    let decimal := append_bytes dir "decimal";
-    match batch with
-      | 8 -> (
-        let eof     := observe dir digit (alloc 0) 0 "\x00";
-        let invalid := reject_numbers dir decimal 0;
-        decimal_limits dir decimal 0
-      )
-      | _ -> byte_cases dir digit decimal (batch * 32) ((batch + 1) * 32)
-  )
