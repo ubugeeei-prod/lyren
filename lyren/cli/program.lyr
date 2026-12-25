@@ -5,8 +5,8 @@
 // ../generate/program.md. bind and link make the program of both.
 //
 // Below .work/next/.cache each program has the digest of its source and of the
-// tools as its name. So an unchanged unit starts no tool, and builds of two units
-// at the same time never write the same file.
+// tools as its name. So an unchanged unit starts no tool, and any builds may run
+// at the same time.
 let build_next :=
   | (files : u32) : u32 -> (
     let place := output_path files files;
@@ -77,23 +77,49 @@ let names_source :=
     | _ when length path < 5 -> false
     | _                      -> is (slice path (length path - 4) (length path)) ".lyr"
 
-// Where the program is, its bytes and whether an earlier build made it. The
-// stamp beside it is the digest of these bytes, so a damaged one is made again.
+// Where the program is, its bytes and whether an earlier build made it.
 let native_program :=
   | (files : u32) : (u32, u32, product_state) -> (
     let source := joined_source files;
     let key    := cache_key (tools_key 0) source 0;
     let path   := append (literal ".work/next/.cache/") key;
-    let stamp  := append path (literal ".key");
-    let old    := optional path;
-    match old with
-      | _ when same (optional stamp) (cache_key old 0 0) -> (path, old, reused)
-      | _ -> (
-        let _       := publish_code path (native_unit files source);
+    let old    := kept_program path;
+    match length old with
+      | 0 -> (path, make_program path (native_unit files source), made)
+      | _ -> (path, old, reused)
+  )
+
+// The bytes of a program that a build has finished. The stamp beside it is the
+// digest of these bytes, so a damaged one is made again.
+let kept_program :=
+  | (path : u32) : u32 -> (
+    let program := optional path;
+    let stamp   := optional (append path (literal ".key"));
+    match program with
+      | _ when same stamp (cache_key program 0 0) -> program
+      | _                                         -> 0
+  )
+
+// Another command may make the same program now, from files with the same names.
+// So only one at a time writes here, and one that waited finds the program. The
+// lock ends with the process at the latest.
+let make_program :=
+  | (path object : u32) : u32 -> (
+    let dir     := parent_dir path;
+    let _       := ensure_directory dir;
+    let lock    := io_result (host_open (0, 0, buffer dir));
+    let _       := host_lock (lock, 2);
+    let old     := kept_program path;
+    let program := match length old with
+      | 0 -> (
+        let _       := publish_code path object;
         let program := file path;
-        let _       := save stamp (cache_key program 0 0);
-        (path, program, made)
+        let _       := save (append path (literal ".key")) (cache_key program 0 0);
+        program
       )
+      | _ -> old;
+    let _ := host_close lock;
+    program
   )
 
 // What the program depends on beside its source. A Mac also has an SDK and a
