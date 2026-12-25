@@ -52,7 +52,7 @@ output and a verdict. These files follow.
 | | [options.lyr](options.lyr) lowers `some e` and `none`, finds the type of a `none` and prints an option or a result. |
 | | [results.lyr](results.lyr) lowers `ok e` and `err e` of a [result](results.md). |
 | | [variants.lyr](variants.lyr) lowers and prints a constructor of a sum that copies. |
-| | [failures.lyr](failures.lyr) lowers `fail e`, `x?` and the result of an attempt and tracks what a function raises. |
+| | [failures.lyr](failures.lyr) lowers `fail e`, `x?` and the result of an attempt. [raised.lyr](raised.lyr) tracks the types that a function raises and passes on those that `attempt e` leaves. |
 | | [applications.lyr](applications.lyr) lowers constructors, calls and integer types. |
 | | [handlers.lyr](handlers.lyr) lowers handler values, scopes, also those of a function that takes the body, bindings with a handler and `alloc.in`, installs and restores providers and runs what `attempt` protects. |
 | | [functions.lyr](functions.lyr) loads the table, types and emits functions and provides `generate_unit`. |

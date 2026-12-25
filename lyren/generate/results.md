@@ -37,13 +37,17 @@ let main :=
 
 ## Raising
 
-- `fail e` keeps the words of `e` in the machine and gives the status 1. All that
+- `fail e` keeps the words of `e` and its type in the machine and gives the status 1. All that
   the function holds is dropped after that, newest first, and nothing on the way
   out keeps other words. So a call that passes the failure on does nothing for it.
 - `x?` gives what `ok` carries and raises what `err` carries. An `x` of another type
   is a type error.
 - Neither the row nor the signature has to name the failure. A row that does, as
-  `u32 / fail u8`, gives the type to the numerals of each `fail` in the body.
+  `u32 / fail u8`, gives the type to the numerals of each `fail` in the body. With
+  several failures the only number among them does so, and a tuple takes the only one
+  of its length.
+- A function may fail with any number of types. [raised.lyr](raised.lyr) keeps them
+  as an ordered list in the table of the products, so equal sets are equal words.
 - An expression that never gives a value, as `fail e`, may be an arm, the end of a
   sequence and the body of a function or of an attempt. It is unsupported as an
   operand, an argument, a field or a payload.
@@ -56,6 +60,10 @@ let main :=
   and raise anything there.
 - Any other attempt is a value of type `result t e`: `t` is the type of its body and
   `e` that of the failures in it, or `never` without one.
+- `with (attempt e) (body)` gives `result t e`. If the body failed with another
+  type, what is around the scope fails with the same value, which never left the
+  machine. The test is one comparison with the type that the machine noted, and it
+  is left out where the body can fail with nothing else.
 - `oom`, `zero_divisor` and the other three failures of the language are types without
   a word. The machine notes which one a step raised, and `err` keeps none. `box`
   and the constructors of a sum that holds itself ask for storage in the type of the
@@ -67,7 +75,7 @@ let main :=
   provider of the caller or the heap refuses it inside an attempt whose `e` is not
   `oom`, what is around the attempt fails as well. Around an arena of the function
   itself such an attempt is unsupported `handler`, and so are failures of two
-  types in one attempt that is kept.
+  types in one `attempt` that is kept, whose result would need a union.
 - Any other division counts as a failure, even where the program excluded a divisor of
   zero. Beside a failure with a value it is left out, since the checker keeps no
   attempt that can fail in both ways.

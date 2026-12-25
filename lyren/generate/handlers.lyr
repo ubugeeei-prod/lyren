@@ -37,19 +37,29 @@ let unknown_name :=
 // The handler of a scope or of let _ := with h;, evaluated once in the
 // surrounding scope. An unknown name may be a handler that this generator
 // does not know, so it is unsupported rather than out of scope. Any other
-// value that is no handler cannot be installed: a type error.
+// value that is no handler cannot be installed: a type error. The value of attempt is
+// the type that it takes, or zero for any.
 let lower_handler :=
-  | (g b : bytes) (node : u32) : (u32, u32) -> match unknown_name g b node with
-    | true  -> failed_pair (lacking g lacking_handler (node_start b node))
-    | false -> (
-      let (ty, value) := lower g b node;
-      match true with
-        | _ when generation_failed g  -> (0, 0)
-        | _ when ty = type_alloc      -> (ty, value)
-        | _ when ty = type_attempt    -> (ty, value)
-        | _ when function_or_arrow ty -> (ty, value)
-        | _                           -> mistyped g b node
-    )
+  | (g b : bytes) (node : u32) : (u32, u32) -> (
+    let picked := picked_failure g b node;
+    match true with
+      | _ when generation_failed g -> (0, 0)
+      | _ when 0 < picked          -> (type_attempt, picked)
+      | _ when unknown_name g b node ->
+        failed_pair (lacking g lacking_handler (node_start b node))
+      | _                            -> handler_value g b node
+  )
+
+let handler_value :=
+  | (g b : bytes) (node : u32) : (u32, u32) -> (
+    let (ty, value) := lower g b node;
+    match true with
+      | _ when generation_failed g  -> (0, 0)
+      | _ when ty = type_alloc      -> (ty, value)
+      | _ when ty = type_attempt    -> (ty, 0)
+      | _ when function_or_arrow ty -> (ty, value)
+      | _                           -> mistyped g b node
+  )
 
 // with h (body). The parser keeps the handler and the parenthesized body
 // as the two children of the scope. For a function h they are the head and the argument
@@ -222,7 +232,7 @@ let protect :=
   | (g b : bytes) (ty handler scope body : u32) (rest : bool) (at : u32) : (u32, u32) ->
     match true with
       | _ when generation_failed g -> (0, 0)
-      | _ when ty = type_attempt   -> attempt_within g b scope body rest at
+      | _ when ty = type_attempt   -> attempt_within g b scope body rest handler at
       | _                          -> provide g b handler body rest at
 
 // alloc p installs p before what it protects and restores the previous
@@ -295,10 +305,12 @@ let restore_provider :=
 // keep_result. C0 takes the frame words of the group back at its end, so the steps
 // after it reuse its variables.
 let attempt_within :=
-  | (g b : bytes) (scope protected : u32) (rest : bool) (at : u32) : (u32, u32) -> (
+  | (g b : bytes) (scope protected : u32) (rest : bool) (picked at : u32)
+    : (u32, u32) -> (
     let given := marked_type g b scope;
     let asked := match given with
-      | 0 -> 0
+      | _ when 0 < picked -> asked_unknown
+      | 0                 -> 0
       | _ when part_type g given 1 = type_never -> 0
       | _                                       -> part_type g given 1;
     let (noted, further, outer, node) := enter_failures g asked;
@@ -321,10 +333,13 @@ let attempt_within :=
     let _      := store_word g 36 (status + 1);
     let _      := store_word g generate_flat_words flat;
     let _      := emit_on_line g 0 ");";
-    let raised := raised_type g;
+    let raised := raised_types g;
     let flags  := load_word g (generate_failure_base + 4);
     let _      := leave_failures g noted further outer node;
-    let whole  := match is_outcome given with
+    let _      := match picked with
+      | 0 -> 0
+      | _ -> pass_others g picked raised flags status at;
+    let whole := match is_outcome given with
       | true  -> lent_literal g b protected ty (part_type g given 0)
       | false -> ty;
     match true with
@@ -332,7 +347,12 @@ let attempt_within :=
       | _ when lost                -> not_lowered g (node_start b protected)
       | _ when is_task ty          -> not_lowered g (node_start b protected)
       | _ when opposite (node = scope) ->
-        keep_result g whole status given raised flags at
+        match picked with
+          | 0 -> (
+            let caught := caught_type g raised flags;
+            keep_result g whole status given caught (flags % reason_oom) at
+          )
+          | _ -> keep_result g whole status given picked 0 at
       | _ when is_cell ty          -> failed_pair (lacking g lacking_handler at)
       | _ when in_line ty          -> (type_result_base + ty, status)
       | _ when is_sized ty         -> (type_result_base + ty, status)
