@@ -30,6 +30,9 @@ still keep a view of a resource that the build dropped. Resources get their
 numbers once for the build and `main`, so a call of it is `invalid 5`, as it
 is at run time.
 
+A function that asks `cpu.find` for a [feature](../elaborate/features.md) has no value here:
+the build would keep the answer of its own processor. It is `comptime unsupported 2`.
+
 An expression without a value stops the build and `main` does not run:
 [chapter 16](../.x/spec/16-division.md) and
 [chapter 30](../.x/spec/30-execution.md) say that an unhandled failure
