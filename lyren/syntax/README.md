@@ -469,7 +469,8 @@ its semicolon was never local. The parser returns to that `let`, ends the
 group there with a missing close and reads the `let` as the next
 declaration. Each `let` is reread at most once, so the work stays linear.
 A `let` that starts its line at the column of the step above it, but not at the first
-column, is the next step instead: only the semicolon between them is missing. So one
+column, is the next step instead: only the semicolon between them is missing. The same
+holds for any other line there [if the step above it has an error](steps.md). So one
 forgotten `;` is one error, and the rest of the function keeps its tree.
 
 Other missing nodes name `with`, `arms`, `name`, `define` for `:=`,

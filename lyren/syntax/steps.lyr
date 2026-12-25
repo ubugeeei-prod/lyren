@@ -1,0 +1,220 @@
+// Steps in parentheses that lack the semicolon between them. Line breaks mean nothing
+// there, so a step takes in the lines below it as inputs, and the error shows up far
+// behind the place. But a line that starts at the column of a step is most likely the
+// next one. This file reads such a step once more up to that line, and only if it has an
+// error. So the columns never change what a source without errors means.
+
+// The token that no application reads past, or zero, and how many tokens were read again.
+// Both take a register of blocks.lyr, which is done with the source by then. The lexer of
+// a hole in a string uses neither.
+let step_stop : u32   := block_left_open
+
+let step_reread : u32 := block_repaired
+
+let forget_steps :=
+  | (b : bytes) : u32 -> (
+    let _ := store_word b step_stop 0;
+    store_word b step_reread 0
+  )
+
+// Whether the token at the cursor starts a line right below an earlier step, which starts
+// its own line at the same column. Declarations start at the first column. So this token
+// starts the next step of a sequence, and the semicolon before it is missing.
+let step_below :=
+  | (b : bytes) (start : u32) : bool -> match starts_step (cursor_kind b) with
+    | true  -> starts_below b start (cursor_start b)
+    | false -> false
+
+let starts_below :=
+  | (b : bytes) (start at : u32) : bool -> (
+    let column := block_line b at at 0;
+    match 1 < column with
+      | true  -> block_line b start start 0 = column
+      | false -> false
+  )
+
+// A minus would go on with the step before it, and a lost token has no column.
+let starts_step :=
+  | (kind : u32) : bool -> match kind with
+    | 5  -> true
+    | 24 -> false
+    | 45 -> false
+    | 46 -> false
+    | _  -> operand_start kind
+
+let lacks_semicolon :=
+  | (b : bytes) (separator last : u32) : bool -> match last with
+    | _ when opposite (separator = 59) -> false
+    | 0 -> false
+    | _ -> step_below b (node_start b last)
+
+// Whether the first element of a group is a step that lacks its semicolon. What stands on
+// lines of its own in brackets and braces lacks a comma, unless it is a let.
+let steps_apart :=
+  | (b : bytes) (form : group_form) (first : u32) : bool -> match form with
+    | parentheses -> lacks_semicolon b 59 first
+    | brackets    -> let_below b first
+    | subscript   -> let_below b first
+    | braces      -> let_below b first
+    | selection   -> let_below b first
+
+let let_below :=
+  | (b : bytes) (first : u32) : bool -> match cursor_kind b with
+    | 5 -> lacks_semicolon b 59 first
+    | _ -> false
+
+let parse_first :=
+  | (b : bytes) (form : group_form) : u32 -> match form with
+    | parentheses -> parse_step b true
+    | brackets    -> parse_element b
+    | subscript   -> parse_element b
+    | braces      -> parse_element b
+    | selection   -> parse_element b
+
+// An element of a sequence, or the first one of a group in parentheses.
+let parse_step :=
+  | (b : bytes) (opens : bool) : u32 -> (
+    let before := parse_state b;
+    let from   := cursor b;
+    let count  := repairs b;
+    let whole  := parse_element b;
+    let errors := step_errors b whole (repairs b - count);
+    let line   := match true with
+      | _ when errors = 0      -> 0
+      | _ when syntax_failed b -> 0
+      | _ when reread_ends b (cursor b - from) -> 0
+      | _ -> line_below b (token_start b from) (from + 1) (cursor b) 0;
+    match line with
+      | 0 -> whole
+      | _ -> parse_apart b before opens whole line (count + errors)
+  )
+
+// The errors of a step that holds so many. One with a := that ends its group or meets
+// another := also lacks the semicolon of an update, which no node says yet.
+let step_errors :=
+  | (b : bytes) (node held : u32) : u32 -> match true with
+    | _ when node = 0 -> held
+    | _ when opposite (node_kind b node = tree_assignment) -> held
+    | _ -> match cursor_kind b with
+      | 9  -> held + 1
+      | 41 -> held + 1
+      | _  -> held
+
+// Steps with errors that stand in each other are read again more often with each level. So
+// a unit has four times its tokens to read again and some more if it is small, and the
+// work stays linear.
+let reread_ends :=
+  | (b : bytes) (tokens : u32) : bool -> (
+    let all := load_word b step_reread + tokens * 2;
+    let _   := store_word b step_reread all;
+    token_count b * 4 + 4096 < all
+  )
+
+// The first token from i up to stop that starts a line at the column of a step and stands
+// in no group of it, or zero.
+let line_below :=
+  | (b : bytes) (start i stop depth : u32) : u32 -> match i < stop with
+    | false -> 0
+    | true  -> (
+      let kind := token_kind b i;
+      let here := match true with
+        | _ when 0 < depth -> false
+        | _ when opposite (starts_step kind) -> false
+        | _                                  -> starts_below b start (token_start b i);
+      match here with
+        | true  -> i
+        | false -> line_below b start (i + 1) stop (depth_after kind depth)
+    )
+
+let depth_after :=
+  | (kind depth : u32) : u32 -> match kind with
+    | 40  -> depth + 1
+    | 91  -> depth + 1
+    | 123 -> depth + 1
+    | 25  -> depth_least depth
+    | 41  -> depth_least depth
+    | 93  -> depth_least depth
+    | 125 -> depth_least depth
+    | _   -> depth
+
+let depth_least :=
+  | (depth : u32) : u32 -> match depth with
+    | 0 -> 0
+    | _ -> depth - 1
+
+// Try the step up to the line and what the line starts as the next one. If both take in
+// all that the step did and the unit has fewer errors then than the most, the semicolon
+// was missing. Then read the step up to the line for good, so that no node of the trial
+// stays in the table. Otherwise the first reading holds.
+let parse_apart :=
+  | (b : bytes) (before : (u32, u32, u32, u32, u32)) (opens : bool)
+    (whole line most : u32) : u32 -> (
+    let after  := parse_state b;
+    let around := load_word b step_stop;
+    let depth  := load_word b 24;
+    let _      := store_word b step_stop line;
+    let _      := parse_resume b before;
+    let _      := store_word b 20 (state_node after);
+    let _      := parse_element b;
+    let split  := match cursor b = line with
+      | true  -> parse_element b
+      | false -> 0;
+    let clean := match true with
+      | _ when split = 0                 -> false
+      | _ when syntax_failed b           -> false
+      | _ when names_field b opens whole -> false
+      | _ when cursor b < state_token after -> false
+      | _                                   -> repairs b < most;
+    let _    := store_word b 0  0;
+    let _    := store_word b 4  0;
+    let _    := store_word b 24 depth;
+    let held := match clean with
+      | true  -> (
+        let _ := parse_resume b before;
+        parse_element b
+      )
+      | false -> (
+        let _ := parse_resume b after;
+        whole
+      );
+    let _ := store_word b step_stop around;
+    held
+  )
+
+// Whether a comma could be missing as well, since the group has no separator so far. A
+// field and an update look the same. What stands behind the two steps then decides.
+let names_field :=
+  | (b : bytes) (opens : bool) (node : u32) : bool -> match opens with
+    | false -> false
+    | true  -> match cursor_kind b with
+      | 59 -> false
+      | 44 -> true
+      | _  -> node_kind b node = tree_assignment
+
+// The current token, the next free node, the nodes with an error, the steps taken and the
+// tokens in holes.
+let parse_state :=
+  | (b : bytes) : (u32, u32, u32, u32, u32) ->
+    (cursor b, load_word b 20, repairs b, load_word b 28, load_word b 48)
+
+let parse_resume :=
+  | (b : bytes) (state : (u32, u32, u32, u32, u32)) : u32 -> (
+    let (token, node, errors, taken, holes) := state;
+    let _ := store_word b 16 token;
+    let _ := store_word b 20 node;
+    let _ := store_word b 32 errors;
+    let _ := store_word b 28 taken;
+    store_word b 48 holes
+  )
+
+let state_node :=
+  | (state : (u32, u32, u32, u32, u32)) : u32 -> (
+    let (_, node, _, _, _) := state;
+    node
+  )
+
+let state_token :=
+  | (state : (u32, u32, u32, u32, u32)) : u32 -> (
+    let (token, _, _, _, _) := state;
+    token
+  )

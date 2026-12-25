@@ -22,6 +22,11 @@ Their trees were written by hand from the
 [rules for such groups](../../../lyren/syntax/unclosed.md). Each keeps the steps, clauses and
 elements behind the group, and has no other missing node or error.
 
+A third run reads [steps.txt](steps.txt), whose steps lack the
+[semicolon between them](../../../lyren/syntax/steps.md). Each tree is the one of the
+same source with a `;` at the places of the missing nodes. The last two cases are
+controls: another error and two fields without a comma keep the first reading.
+
 The `b` mode of [drawn.lyr](drawn.lyr) draws 120 programs and writes each twice
 from the same draws, once with signs and once with columns, comments and line
 breaks at random places. A bar, a pipe and a body start no line further left
