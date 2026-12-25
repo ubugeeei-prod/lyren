@@ -30,9 +30,12 @@ in places of one arrow are such a choice.
 - The value is a row of words: the number of a function, the words that it holds, and
   zeros. `mul` above is the row `1 3 0 0`. Nothing is requested for one.
 - Every place of a unit has the same number of words, which is four unless a function
-  needs more. [rooms.lyr](rooms.lyr) counts the locals that each function in a place
-  names, or the arguments of a call with too few of them, before any type is known. So
-  a function that holds five numbers makes every place of its unit six words wide.
+  needs more. [rooms.lyr](rooms.lyr) adds up the words of the locals that each function
+  in a place names, and of the arguments of a call with too few of them, before any type
+  is known. So a function that holds five words makes every place of its unit six words
+  wide. [measures.lyr](measures.lyr) tells the words of a local from what is written: the
+  type of an input or a binding, the result of a function, the head of a call and the
+  parts of a tuple. Anything else counts as one word.
 - It copies, so it goes to another name, into a second place and through a loan of its
   sum. A captured owner stays with its scope and is dropped there once, since the
   function only holds a loan of it.
@@ -57,7 +60,8 @@ in places of one arrow are such a choice.
 | Form | Verdict |
 | --- | --- |
 | A function that takes a captured owner, so that it may run only once | unsupported `expression` |
-| A function that holds more than three words and more words than locals, as two of type `u64` | unsupported `expression` |
+| A function that holds more than three words where nothing written tells it, as `a` and `b` of `let (a, b) := both ();` that are `u64` | unsupported `expression` |
+| One that holds more than 13 words | unsupported `expression` |
 | One that holds more than eight locals | limit 14 |
 | A function that holds another place with a function | unsupported `expression` |
 | A call of one with too few arguments, as `f 3` for `f : u32 -> u32 -> u32` | unsupported `input` |

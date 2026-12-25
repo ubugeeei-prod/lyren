@@ -1,0 +1,185 @@
+// How many words a local takes, as far as the source tells before any type is known.
+// rooms.lyr adds them up for a place that keeps functions. A wrong guess costs words or
+// leaves the program unsupported, since the generator checks what a function holds.
+// What nothing tells counts as one word, as most values are. Each step into another
+// declaration or local takes one of the steps that are left.
+let measure_steps := 8
+
+// The words of a type that is written.
+let written_words :=
+  | (g b : bytes) (place steps : u32) : u32 -> (
+    let node   := unwrapped b place;
+    let number := number_word b node;
+    let index  := find_declared g b node;
+    let width  := written_width g b node;
+    match node_kind b node with
+      | _ when steps = 0 -> 1
+      | 1  -> match true with
+        | _ when 0 < number -> words_of number
+        | _ when 0 < index  -> record_words g b (declared_value g (index - 1)) steps
+        | _                 -> 1
+      | 6  -> written_words g b (first_child b node) steps
+      | 7  -> match true with
+        | _ when 0 < width -> words_of width
+        | _ when option_word b (first_child b node) ->
+          1 + written_words g b (last_child b (first_child b node)) steps
+        | _                                         -> 1
+      | 9  -> component_words g b (first_child b node) steps 0
+      | 11 -> written_words g b (last_child b (first_child b node)) steps
+      | _  -> 1
+  )
+
+let record_words :=
+  | (g b : bytes) (value steps : u32) : u32 ->
+    match node_kind b (unwrapped b value) = tree_tuple with
+      | true  -> written_words g b value (steps - 1)
+      | false -> 1
+
+let component_words :=
+  | (g b : bytes) (part steps count : u32) : u32 -> match part with
+    | 0 -> count
+    | _ -> (
+      let words := written_words g b part steps;
+      component_words g b (next_sibling b part) steps (count + words)
+    )
+
+// The words of what an expression gives.
+let given_words :=
+  | (g b : bytes) (place steps : u32) : u32 -> (
+    let node  := unwrapped b place;
+    let first := first_child b node;
+    match node_kind b node with
+      | _ when steps = 0 -> 1
+      | 1                -> larger 1 (bound_words g b node (node - 20) (steps - 1))
+      | 6                -> given_words g b first steps
+      | 7                -> applied_words g b first steps
+      | 9                -> given_parts g b first steps 0
+      | 10               -> given_words g b (last_child b first) steps
+      | 11               -> written_words g b (last_child b first) steps
+      | 25               -> given_words g b (last_child b first) steps
+      | _                -> 1
+  )
+
+let given_parts :=
+  | (g b : bytes) (part steps count : u32) : u32 -> match part with
+    | 0 -> count
+    | _ -> (
+      let words := given_words g b part steps;
+      given_parts g b (next_sibling b part) steps (count + words)
+    )
+
+// A call gives the type of its head, one word more than its argument, or what its
+// function writes as its result.
+let applied_words :=
+  | (g b : bytes) (head steps : u32) : u32 -> (
+    let index  := find_declared g b head;
+    let number := number_word b head;
+    match true with
+      | _ when 0 < number       -> words_of number
+      | _ when some_word b head -> 1 + given_words g b (next_sibling b head) steps
+      | _ when index = 0        -> 1
+      | _ -> (
+        let value  := unwrapped b (declared_value g (index - 1));
+        let inputs := first_child b (first_child b value);
+        let result := next_sibling b inputs;
+        match true with
+          | _ when opposite (node_kind b value = tree_clauses) ->
+            record_words g b value steps
+          | _ when node_kind b result = tree_result ->
+            written_words g b (first_child b result) (steps - 1)
+          | _                                       -> 1
+      )
+  )
+
+// The words of the local that a pattern of the declaration bound to name before node,
+// or zero where none did.
+let bound_words :=
+  | (g b : bytes) (name node steps : u32) : u32 -> match true with
+    | _ when node < syntax_node_base             -> 0
+    | _ when node_kind b node = tree_declaration -> 0
+    | _ when same_name_node b name node -> match pattern_around b node (node + 20) with
+      | 0 -> bound_words g b name (node - 20) steps
+      | _ -> (
+        let patterns := pattern_around b node (node + 20);
+        larger 1 (pattern_words g b node patterns steps)
+      )
+    | _                                 -> bound_words g b name (node - 20) steps
+
+// The words of what patterns give the name at node. A binding has a value or a written
+// type behind its pattern, and an input may write its type.
+let pattern_words :=
+  | (g b : bytes) (node patterns steps : u32) : u32 -> (
+    let after   := next_sibling b patterns;
+    let part    := part_around b (first_child b patterns) node;
+    let written := input_written b part;
+    match true with
+      | _ when binds_value b patterns (patterns + 20) ->
+        value_words g b node (first_child b patterns) after steps
+      | _ when written = 0    -> 1
+      | _ when written = part -> 1
+      | _                     -> written_words g b written steps
+  )
+
+let value_words :=
+  | (g b : bytes) (node pattern after steps : u32) : u32 -> (
+    let inner := unwrapped b pattern;
+    let value := unwrapped b after;
+    let parts := node_kind b inner = tree_tuple;
+    let left  := first_child b inner;
+    match true with
+      | _ when parts -> match node_kind b value = tree_tuple with
+        | true  -> beside_words g b node left (first_child b value) steps
+        | false -> 1
+      | _ when node_kind b after = tree_signature ->
+        written_words g b (first_child b after) steps
+      | _                                         -> given_words g b after steps
+  )
+
+// The part of the value that stands where the pattern has the name.
+let beside_words :=
+  | (g b : bytes) (node pattern value steps : u32) : u32 -> match true with
+    | _ when pattern = 0 -> 1
+    | _ when value = 0   -> 1
+    | _ when node_end b pattern < node_end b node ->
+      beside_words g b node (next_sibling b pattern) (next_sibling b value) steps
+    | _                                           -> given_words g b value steps
+
+// The first of the nodes from part on that does not end before node.
+let part_around :=
+  | (b : bytes) (part node : u32) : u32 -> match true with
+    | _ when part = 0 -> 0
+    | _ when node_end b part < node_end b node ->
+      part_around b (next_sibling b part) node
+    | _                                        -> part
+
+// Whether patterns belong to a binding. The next node that starts no later holds them.
+let binds_value :=
+  | (b : bytes) (patterns node : u32) : bool -> match true with
+    | _ when load_word b 20 < node + 1 -> false
+    | _ when node_start b patterns < node_start b node ->
+      binds_value b patterns (node + 20)
+    | _ -> node_kind b node = tree_binding
+
+// The patterns that a name stands in, or zero. The next node that starts no later than
+// the name holds it.
+let pattern_around :=
+  | (b : bytes) (name node : u32) : u32 -> match true with
+    | _ when load_word b 20 < node + 1             -> 0
+    | _ when node_start b name < node_start b node -> pattern_around b name (node + 20)
+    | _ -> match node_kind b node with
+      | 14 -> node
+      | 7  -> pattern_around b name (node + 20)
+      | 8  -> pattern_around b name (node + 20)
+      | 9  -> pattern_around b name (node + 20)
+      | 11 -> pattern_around b name (node + 20)
+      | _  -> 0
+
+let last_child :=
+  | (b : bytes) (node : u32) : u32 -> match next_sibling b node with
+    | 0 -> node
+    | _ -> last_child b (next_sibling b node)
+
+let larger :=
+  | (first second : u32) : u32 -> match first < second with
+    | true  -> second
+    | false -> first
