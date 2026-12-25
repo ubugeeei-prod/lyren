@@ -124,7 +124,7 @@ evaluator where it says *eval* and the code generator where it says *gen*.
 | `num.bits` | `stdbit.h`, `ffs` of `strings.h`, Go `math/bits` | Library: [bits of a word, sets of numbers below 32](num/README.md#bits-of-a-word). Next dialect: [counts, turns and reversals](next/README.md#bits-of-a-word) of a `u8`, `u16`, `u32` and `u64` | `integers` | none | small |
 | `num.float` | `float.h`, `fenv.h`, classification in `math.h` | Tool: [rounding modes and flags of numerals](../../tests/compiler/syntax/numerals.md#bits). Next dialect: [classes, digits, neighbors and conversions](next/README.md#floating-numbers) of an `f64` | `floats` | none | medium |
 | `num.decimal` | the decimal types of `float.h` and `math.h` | Tool: [fixed decimal numerals](../../tests/compiler/syntax/numerals.md#decimals) | `integers` | none, or fail | medium |
-| `num.big` | Go `math/big` | None | `exact`, `storage` | alloc | large |
+| `num.big` | Go `math/big` | Next dialect: [ratios](next/exact.md) with parts of 64 bits | `exact`, `storage` | alloc | large |
 | `num.complex` | `complex.h`, Go `math/cmplx` | None | `floats`, `dictionaries` | none | medium |
 | `math` | `math.h`, `tgmath.h`, Go `math` | Next dialect: [roots, powers, logarithms, hyperbolic functions and angles](next/math.md) of an `f64` | `floats` | none | large |
 | `random` | `rand` and `drand48` of `stdlib.h`, Go `math/rand`, `math/rand/v2` | Library: [one test generator](random/README.md#deterministic-generators). Next dialect: [three generators and draws](next/random.md) | `integers`, `storage`, `dictionaries` | none for a seeded state | medium |

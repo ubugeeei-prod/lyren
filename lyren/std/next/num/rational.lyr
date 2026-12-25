@@ -1,0 +1,212 @@
+// env.std.num.rational: exact numbers with a fraction, as 7/12. A ratio holds its
+// numerator as an i64 and its denominator as a u64 without a common divisor, so two
+// equal ones have equal parts.
+//
+// A step fails only where its answer has no ratio: a denominator of zero, or parts
+// that no longer fit. Nothing is rounded on the way, wraps around or allocates.
+// Functions that read a ratio take a loan of it. Text goes out with shown, which
+// builds a string, and does not come in.
+let env.std.cmp
+let env.std.num.u64
+let env.std.num.wide
+
+// A number top / low. of keeps low above zero and the parts without a common divisor.
+// The functions also take a ratio with a common divisor, and see one whose low is 0
+// as a division by zero.
+let {public} ratio := (
+  top : i64,
+  low : u64,
+)
+
+// Why there is no ratio.
+let {public} cause := (
+  | by_zero
+  | out_of_range
+)
+
+// A whole number.
+let {public} whole : i64 -> ratio :=
+  | n -> ratio (top := n, low := 1)
+
+// The ratio of two whole numbers, as of 6 (-4), which is -3/2.
+let {public} of : i64 -> i64 -> result ratio cause :=
+  | a b -> crossed (joined (side a) (side b)) (size a) 1 1 (size b)
+
+let sign := (
+  | negative
+  | positive
+)
+
+let side : i64 -> sign :=
+  | n when n < 0 -> negative
+  | _            -> positive
+
+// The sign of a product.
+let joined : sign -> sign -> sign :=
+  | positive s        -> s
+  | negative negative -> positive
+  | negative positive -> negative
+
+// A number without its sign.
+let size : i64 -> u64 :=
+  | n when 0 ≤ n -> u64 n
+  | n            -> 0x8000000000000000 - u64 (n & 0x7fffffffffffffff)
+
+// a / b * (c / d) with a sign, for two ratios without a common divisor. Only a and d
+// or c and b can still share one, and without it both products are the parts of the
+// answer. So one that does not fit means that the answer does not either.
+let crossed : sign -> u64 -> u64 -> u64 -> u64 -> result ratio cause :=
+  | s a b c d -> match u64.gcd a d with
+    | 0 -> err by_zero
+    | g -> match u64.gcd c b with
+      | 0 -> err by_zero
+      | h ->
+        fitted s (u128 (div a g) * u128 (div c h)) (checked.mul (div b h) (div d g))
+
+let fitted : sign -> u128 -> option u64 -> result ratio cause :=
+  | s m low -> match (signed s m, low) with
+    | (_, some n) when n = 0 -> err by_zero
+    | (some a, some n)       -> ok (ratio (top := a, low := n))
+    | _                      -> err out_of_range
+
+let signed : sign -> u128 -> option i64 :=
+  | s m -> match m with
+    | n when n < 0x8000000000000000 -> some (with_sign s (i64 (n & 0x7fffffffffffffff)))
+    | n when n = 0x8000000000000000 -> least_of s
+    | _                             -> none
+
+let with_sign : sign -> i64 -> i64 :=
+  | negative n -> 0 - n
+  | positive n -> n
+
+// The least i64 has no counterpart above zero.
+let least_of : sign -> option i64 :=
+  | negative -> some (-9223372036854775808)
+  | positive -> none
+
+// x + y, as in x |> plus y, and likewise x - y, x * y and x / y.
+let {public} plus : ref ratio -> ref ratio -> result ratio cause :=
+  | y x -> joined_sum (side y.top) y x
+
+let {public} less : ref ratio -> ref ratio -> result ratio cause :=
+  | y x -> joined_sum (joined negative (side y.top)) y x
+
+let {public} times : ref ratio -> ref ratio -> result ratio cause :=
+  | y x -> (
+    let s := joined (side x.top) (side y.top);
+    crossed s (size x.top) x.low (size y.top) y.low
+  )
+
+let {public} over : ref ratio -> ref ratio -> result ratio cause :=
+  | y x -> match y.low with
+    | 0 -> err by_zero
+    | n -> (
+      let s := joined (side x.top) (side y.top);
+      crossed s (size x.top) x.low n (size y.top)
+    )
+
+// x plus the size of y with the sign s. With g for the common divisor of both
+// denominators the sum is t / (x.low / g * y.low), and what t shares with that
+// divides g, as Knuth shows.
+let joined_sum : sign -> ref ratio -> ref ratio -> result ratio cause :=
+  | s y x -> match u64.gcd x.low y.low with
+    | 0 -> err by_zero
+    | g -> (
+      let b := div x.low g;
+      let t := weighed s y x b (div y.low g);
+      over_shared t g b y.low
+    )
+
+let weighed : sign -> ref ratio -> ref ratio -> u64 -> u64 -> (sign, u128) :=
+  | s y x b d -> (
+    let m := u128 (size y.top) * u128 b;
+    added s m (side x.top) (u128 (size x.top) * u128 d)
+  )
+
+// The sum of m and n with their signs.
+let added : sign -> u128 -> sign -> u128 -> (sign, u128) :=
+  | positive m positive n -> (positive, m + n)
+  | negative m negative n -> (negative, m + n)
+  | s m _ n when n < m    -> (s, m - n)
+  | _ m t n               -> (t, n - m)
+
+let over_shared : (sign, u128) -> u64 -> u64 -> u64 -> result ratio cause :=
+  | (s, t) g b d -> match u64.gcd g (rest (divided g t)) with
+    | 0 -> err by_zero
+    | h -> fitted s (quotient (divided h t)) (checked.mul b (div d h))
+
+let quotient : (u128, u64) -> u128 :=
+  | (q, _) -> q
+
+let rest : (u128, u64) -> u64 :=
+  | (_, r) -> r
+
+// The quotient and the rest of t by n, which is not 0 here. What fits in 64 bits
+// takes one division. A longer one goes on bit by bit below its upper half.
+let divided : u64 -> u128 -> (u128, u64) :=
+  | n t -> match n with
+    | 0 -> (0, 0)
+    | k when t < 0x10000000000000000 -> (u128 (div (word t) k), mod (word t) k)
+    | k -> (
+      let high := word (t >> 64);
+      let r    := u128 (mod high k);
+      divided_low 64 k (word t) r (u128 (div high k))
+    )
+
+let divided_low : u32 -> u64 -> u64 -> u128 -> u128 -> (u128, u64) :=
+  | k n bits_left r q -> match k with
+    | 0 -> (q, word r)
+    | _ -> match (r << 1) + u128 (bits_left >> 63) with
+      | m when u128 n ≤ m ->
+        divided_low (k - 1) n (bits_left << 1) (m - u128 n) ((q << 1) + 1)
+      | m -> divided_low (k - 1) n (bits_left << 1) m (q << 1)
+
+// The lowest 64 bits.
+let word : u128 -> u64 :=
+  | n -> u64 (n & 0xffffffffffffffff)
+
+// What the first of two ratios is to the second, by their values. The functions of
+// env.std.cmp take it, as in cmp.larger rational.order x y.
+let {public} order : ref ratio -> ref ratio -> cmp.ordering :=
+  | x y -> match (side x.top, side y.top) with
+    | (positive, negative) -> cmp.greater
+    | (negative, positive) -> cmp.less
+    | (positive, positive) -> sizes (part x y) (part y x)
+    | _                    -> sizes (part y x) (part x y)
+
+let part : ref ratio -> ref ratio -> u128 :=
+  | x y -> u128 (size x.top) * u128 y.low
+
+let sizes : u128 -> u128 -> cmp.ordering :=
+  | m n -> match m with
+    | _ when m < n -> cmp.less
+    | _ when n < m -> cmp.greater
+    | _            -> cmp.equal
+
+// The f64 nearest to a ratio.
+let {public} near : ref ratio -> f64 :=
+  | x -> (
+    let top := pair_of (size x.top);
+    let q   :=
+      top
+        |> wide.over (pair_of x.low)
+        |> wide.near;
+    match side x.top with
+      | positive -> q
+      | negative -> 0 - q
+  )
+
+// A number of 64 bits as a pair, exactly.
+let pair_of : u64 -> (f64, f64) :=
+  | n -> wide.sum (half (n >> 32) * 0x1p32) (half (n & 0xffffffff))
+
+let half : u64 -> f64 :=
+  | n -> bits.f64 (n + 0x4330000000000000) - 0x1p52
+
+// The ratio as text, as "-3/2", and "4" for a whole number.
+let {public} shown : ref ratio -> string :=
+  | x -> match x.low with
+    | 1 -> "${x.top}"
+    | n -> "${x.top}/${n}"
+
+let env.module := env.std.num.rational
