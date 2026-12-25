@@ -16,7 +16,7 @@ and the evaluator say of them.
 | future_float | Futures that hold an `f64` and an `f32`, whose zero keeps its sign. | logs `kept`, then `value 0x1.999999999999ap-4` |
 | future_spread | A function returns one that holds nine words. | `log 140`, then `value 5000000000` |
 | future_choice | A match whose arms give two futures. | unsupported expression at the second |
-| future_owner | A future that names an owned tree. | unsupported input at `t` |
+| future_owner | A future that names an owned tree. | unsupported expression at `t` |
 | future_join | `join` of two futures. | `value 7` |
 | future_open | A numeral whose type only the await tells. | unsupported expression at `(future 255).await` |
 | future_options | The same in the options of an array, whose elements are a `fin`. | unsupported expression at `(future [some 1, some 2]).await` |

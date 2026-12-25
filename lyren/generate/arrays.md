@@ -189,4 +189,3 @@ limit 14.
 - A range of an array that no local holds, as of a value of the unit, whose array
   would have to last as long as the slice.
 - A slice in an option, a tuple, a record or a cell, and one for a type parameter.
-- An array that a clause or a future captures.
