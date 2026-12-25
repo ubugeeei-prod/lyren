@@ -41,7 +41,8 @@ output and a verdict. These files follow in this order, one LF between files.
 | Collect filter | Generator |
 | --- | --- |
 | [lyren/syntax/text.lyr](../syntax/text.lyr) and [fragments.lyr](../syntax/fragments.lyr) decode a literal's fragments. | [emit.lyr](emit.lyr) writes the output, a text as an S0 literal, and counts frame words. |
-| [collect.lyr](collect.lyr) collects names, reads sums, constructors, their fields and providers, decodes the literals, writes the table and is the filter. | |
+| [literals.lyr](literals.lyr) decodes the literals of texts and of `bytes`. | |
+| [collect.lyr](collect.lyr) collects names, reads sums, constructors, their fields and providers, writes the table and is the filter. | |
 | | [expressions.lyr](expressions.lyr) lowers names, literals, groups and sequences, and emits the steps that can fail. |
 | | [values.lyr](values.lyr) puts the words of a value in a row and hands on those that a step has no room for. |
 | | [tuples.lyr](tuples.lyr) lowers `(e, f)` and an arm that takes every value of a product, and writes the helper that prints one. |

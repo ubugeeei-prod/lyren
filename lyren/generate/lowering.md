@@ -301,6 +301,10 @@ value. Status 1 means it failed and already dropped what it held.
   a quote, a backslash and every byte outside printable ASCII as `\xHH`,
   which C0 reads as that byte, so `"a\tb"` is loaded by
   `load_text m N "a\x09b"`.
+- **Octets.** `bytes "a\xff"` is a word of the same kind, and its record holds the
+  octets that the literal names, also those that are no UTF-8. The collect filter
+  marks the literal, since `\xff` in a text is not allowed. `say_bytes` prints
+  every octet but a printable ASCII character as `\xHH`, as the evaluator does.
 - **Reading a text.** `str.len`, `str.get` and `str.slice` call `text_length`,
   `text_byte` and `text_part` of [runtime.lyr](runtime.lyr), which find the record of
   the text and give a word, an option or a result. A part is one more record over the

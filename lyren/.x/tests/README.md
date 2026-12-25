@@ -564,7 +564,7 @@ e=lyren/elaborate
 g=lyren/generate
 cat lyren/syntax/arena.lyr "$e/tree.lyr" \
   "$g"/{arena,names,declarations,products,composed,letters,report}.lyr \
-  lyren/syntax/{text,fragments}.lyr "$g/collect.lyr" |
+  lyren/syntax/{text,fragments}.lyr "$g/"{literals,collect}.lyr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/collect"
 cat "$g/memory.lyr" lyren/syntax/arena.lyr "$e/tree.lyr" \
   "$g"/{arena,names,declarations,products,composed,letters,report}.lyr \
