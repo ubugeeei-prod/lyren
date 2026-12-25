@@ -54,6 +54,17 @@ three runs in a fresh clone, or of five for the second check.
 | `./x build --jobs 8` | no binaries in `.work` | 1.1 | 3.3 + 1.4 |
 | `./x build --jobs 8` | nothing changed | 0.3 | 0.2 + 0.5 |
 
+A day later a boot looks at each part of
+[an install](../../lyren/bootstrap/b0/native/README.md#reuse) on its own. Medians of
+three runs in seconds, which took turns on the same Mac under a load of 4 to 8:
+
+| `./x boot` after | Wall (s) | Tools built |
+| --- | ---: | ---: |
+| `LYREN_BOOT_REBUILD=1` | 10.0 | 53 |
+| A new comment in a pass of Coda | 5.8, and as long as a rebuild before | 2 |
+| A new name in the linter | 2.1 | 1 |
+| No change | 0.6 | 0 |
+
 A check runs its suites again even if nothing changed. Four Unicode suites of the
 standard library take 2.1 of the 2.8 seconds: `std#clusters`, `std#cases`,
 `std#unicode` and `std#normal`.

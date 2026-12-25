@@ -360,7 +360,7 @@ bash .x/join.sh "$core"/{layout_wide,lexer,modules,image,signatures,expressions,
 bash .x/join.sh lyren/cli/memory.lyr lyren/build/native/records.lyr \
   .x/{native_host,build_steps,workspace}.lyr \
   .x/{darwin_sources,darwin_units,coda_tools}.lyr \
-  .x/{darwin_coda,darwin_pack,workers}.lyr \
+  .x/{darwin_coda,darwin_pack,reuse,workers}.lyr \
   > "$package/pack.lyr"
 "$work/bind" < "$package/bind.lyr" > "$package/bind.lrp"
 "$package/link" < "$package/bind.lrp" > "$package/bind.o"
@@ -400,10 +400,10 @@ driver, the editor and the language server call the host. They still take `bind`
 
 Before the first filter, `bind` and `link` make Coda's three programs and
 `c0_wide`. Then these make themselves again, because Coda's code is several times
-as fast. The second ones stay in the directory `coda` of the install. The texts
-of all of them are a part of the key of an install. So a change of C0, of Coda or
-of its passes builds every tool again, and the next boot takes the programs over
-if nothing of that has changed.
+as fast. The second ones stay in the directory `coda` of the install, and the next
+boot takes them over if C0, Coda and its passes have the same texts. If Coda has
+changed, a boot makes only these four again and
+[compares them](../bootstrap/b0/native/README.md#reuse) before it builds a tool.
 
 If Coda refuses a filter, the boot makes it with `bind` and `link` and says so:
 

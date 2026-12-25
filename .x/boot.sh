@@ -58,7 +58,7 @@ darwin_units() {
     # can build every tool.
     join lyren/cli/memory.lyr "${api[@]}" \
         .x/{build_steps,workspace,darwin_sources,darwin_units}.lyr \
-        .x/{coda_tools,darwin_coda,darwin_pack,workers}.lyr \
+        .x/{coda_tools,darwin_coda,darwin_pack,reuse,workers}.lyr \
         > "$1/pack.lyr"
     # The packer makes its filters with these three.
     join "$n/process.lyr" coda/lift/lift_main.lyr > "$1/lift.lyr"
@@ -140,11 +140,17 @@ mach() {
         -syslibroot "$sdk" -lSystem -o "$w/$1" "$w/$1.o"
 }
 
-# Only reuse a complete, local installation built with these exact tools. The
-# one before the current one is there for somebody who goes back one step.
+# Only take something from a complete install for the same system. Its digests are in
+# `outputs`. The one before the current one is there for somebody who goes back one step.
+#
+# What makes an install has three parts: `host` is the system, `toolchain` has the texts
+# of the programs that this script builds, and `filters` those of the programs that make
+# the filters. If the last two differ, they are built again. The packer then finds out
+# if the tools of the install are still right, see .x/reuse.lyr.
 previous=
+same=0
 find_previous() {
-    local current name prior LC_ALL=C
+    local current name prior level LC_ALL=C
     {
         printf '%s\n' "$way"
         if [[ $host == Darwin-arm64 ]]; then
@@ -152,10 +158,13 @@ find_previous() {
             /usr/bin/xcrun --sdk macosx --show-sdk-version
             "${sum[@]}" "$linker"
         fi
-        # The texts below have all of C0 but its entry.
+    } > "$w/host"
+    {
+        # The texts of this directory have all of C0 but its entry.
         "${sum[@]}" "$seed" "$c"/{compiler.b0,b0_entry.lyr} .x/{boot,first_stage,join}.sh
-        (cd "$w" && "${sum[@]}" *.lyr)
+        (cd "$w" && "${sum[@]}" *.lyr) | grep -v "$filters"
     } > "$w/toolchain"
+    (cd "$w" && "${sum[@]}" *.lyr) | grep "$filters" > "$w/filters"
     find .config.lyr lyren -name .x -prune -o \( -name '*.lyr' -o -name '*.files' \) \
         -exec "${sum[@]}" {} + | LC_ALL=C sort > "$w/sources"
     [[ ${LYREN_BOOT_REBUILD:-0} != 1 ]] || return 0
@@ -164,10 +173,15 @@ find_previous() {
     for name in "$name" "$(sed -n 2p ".work/$name/history" 2>/dev/null)"; do
         prior=$PWD/.work/$name
         [[ $name == boot.???????? && -x $prior/lyr ]] || continue
-        cmp -s "$w/toolchain" "$prior/toolchain" || continue
+        cmp -s "$w/host" "$prior/host" || continue
         (cd "$prior" && "${sum[@]}" -c outputs >/dev/null 2>&1) || continue
-        previous=${previous:-$prior}
-        cmp -s "$w/sources" "$prior/sources" || continue
+        level=1
+        if cmp -s "$w/toolchain" "$prior/toolchain"; then
+            level=2
+            if cmp -s "$w/filters" "$prior/filters"; then level=3; fi
+        fi
+        if ((same < level)); then previous=$prior same=$level; fi
+        ((level == 3)) && cmp -s "$w/sources" "$prior/sources" || continue
         echo 'Reusing workspace tools' >&2
         "$prior/lyr" tasks >/dev/null
         [[ $current -ef $prior ]] || name_install "$prior"
@@ -176,11 +190,12 @@ find_previous() {
     done
 }
 
-# Take the programs of the boot itself from the install that has them already.
+# Take the programs of the boot itself from the install that has them already, and with
+# the same texts also those that make the filters.
 reuse_toolchain() {
     step 'Reusing native toolchain'
     cp "$previous"/{bind,link,pack,old_installs,task_display} "$w/"
-    if [[ -d $previous/coda ]]; then
+    if ((same == 3)) && [[ -d $previous/coda ]]; then
         mkdir "$w/coda" && ln "$previous"/coda/* "$w/coda/"
     fi
 }
@@ -232,8 +247,8 @@ linux_units() {
     first_units "$w"
     binder layout | dense > "$w/bind.lyr"
     first_linker > "$w/link.lyr"
-    join "${api[@]}" .x/{build_steps,workspace,coda_tools,tool_sizes,pack,workers}.lyr \
-        > "$w/pack.lyr"
+    join "${api[@]}" .x/{build_steps,workspace,coda_tools,tool_sizes}.lyr \
+        .x/{pack,reuse,workers}.lyr > "$w/pack.lyr"
     join "${api[@]}" .x/old_installs.lyr > "$w/old_installs.lyr"
     display > "$w/task_display.lyr"
     compiler layout_wide "$c/b0_entry.lyr" > "$w/c0_wide.lyr"
@@ -271,18 +286,21 @@ if [[ $host == Darwin-arm64 ]]; then
     sum=(/usr/bin/shasum -a 256)
     # LYREN_LD names another linker by absolute path.
     linker=${LYREN_LD:-$(/usr/bin/xcrun --find ld)}
+    filters=' \(lift\|optimize\|aarch64_macos\).lyr$'
     step='Joining the first units'
     darwin_units "$w"
     find_previous
-    if [[ -n $previous ]]; then reuse_toolchain; else darwin_tools; fi
+    if ((1 < same)); then reuse_toolchain; else darwin_tools; fi
     if [[ -n ${LYREN_LYRE:-} ]]; then darwin_lyre & fi
 else
     seed=$linux_seed
     sum=(sha256sum)
+    filters=' \(c0_wide\|lift\|optimize\|x64_linux\).lyr$'
     step='Joining the first units'
     linux_units
     find_previous
-    if [[ -n $previous ]]; then
+    # An install has no lowerer from before Coda, so a change of Coda needs all of it.
+    if ((same == 3)); then
         reuse_toolchain
         ln "$previous"/{c0,lower} "$previous"/{bind,link}.id "$w/"
     else
@@ -305,8 +323,8 @@ step 'Checking lyr tasks'
 (
     cd "$w"
     made=(bind link pack old_installs task_display lyr units/*)
-    made+=($(find workspace-tools -type f))
-    if [[ $host == Darwin-arm64 ]]; then made+=(arm64.lyr); else made+=(c0 lower); fi
+    made+=($(find workspace-tools -type f) *.lyr)
+    if [[ $host != Darwin-arm64 ]]; then made+=(c0 lower); fi
     if [[ $way == coda ]]; then made+=(coda/*); fi
     "${sum[@]}" "${made[@]}" > outputs
 )
