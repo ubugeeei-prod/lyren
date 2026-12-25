@@ -1,0 +1,195 @@
+// env.std.text: finding, cutting and changing a text.
+//
+// The text comes last in every function, so a pipeline reads in the order in which it
+// runs. What find, cut, trim, drop, split and lines give are parts of the text that
+// they read, so they copy nothing. Only repeat and replace build a string. Offsets
+// count bytes, as str.len and str.slice do, and no part ends inside a letter.
+//
+// A blank is a space, a tab or one of the ASCII bytes 10 to 13, which end lines and
+// pages. No function looks at a locale, and none changes the case of a letter. There
+// is no list of parts yet: split and lines give them to a function one after another.
+
+// Whether a text starts with another one. Every text starts with an empty one.
+let {public} starts : str -> str -> bool :=
+  | part text -> fits 0 (str.len part) 0 part text
+
+// Whether a text ends with another one. Every text ends with an empty one.
+let {public} ends : str -> str -> bool :=
+  | part text when str.len text < str.len part -> false
+  | part text -> fits 0 (str.len part) (str.len text - str.len part) part text
+
+// Whether a text stands somewhere in another one.
+let {public} has : str -> str -> bool :=
+  | part text -> match find part text with
+    | none   -> false
+    | some _ -> true
+
+// The offset at which a text stands in another one for the first time. An empty one
+// stands at 0. A search tries every offset, so it takes the product of the lengths if
+// the two texts are alike everywhere, and close to the length of the text else.
+let {public} find : str -> str -> option u32 :=
+  | part text -> seek 0 part text
+
+// The offset at which it stands for the last time. An empty one stands at the end.
+let {public} find_last : str -> str -> option u32 :=
+  | part text when str.len text < str.len part -> none
+  | part text -> seek_back (str.len text - str.len part) part text
+
+// What stands before and after the first gap, or none without a gap.
+let {public} cut : str -> str -> option (str, str) :=
+  | gap text -> match find gap text with
+    | none    -> none
+    | some at -> some (around gap text at)
+
+// What stands before and after the last gap, or none without a gap.
+let {public} cut_last : str -> str -> option (str, str) :=
+  | gap text -> match find_last gap text with
+    | none    -> none
+    | some at -> some (around gap text at)
+
+// The rest of a text that starts with another one, or none if it does not.
+let {public} drop_start : str -> str -> option str :=
+  | part text -> match starts part text with
+    | false -> none
+    | true  -> some (between (str.len part) (str.len text) text)
+
+// The rest of a text that ends with another one, or none if it does not.
+let {public} drop_end : str -> str -> option str :=
+  | part text -> match ends part text with
+    | false -> none
+    | true  -> some (between 0 (str.len text - str.len part) text)
+
+// The text without the blanks at both of its ends. A text of blanks gives "".
+let {public} trim : str -> str :=
+  | text ->
+    text
+      |> trim_start
+      |> trim_end
+
+// The text without the blanks at its start.
+let {public} trim_start : str -> str :=
+  | text -> between (first_solid 0 (str.len text) text) (str.len text) text
+
+// The text without the blanks at its end.
+let {public} trim_end : str -> str :=
+  | text -> between 0 (last_solid (str.len text) text) text
+
+// Give the parts between the gaps to step, from left to right, each with what the step
+// before made. n gaps make n + 1 parts, some of them empty. So a text without a gap is
+// one part, and "" too. An empty gap cuts nothing.
+let {public} split : str -> (b -> str -> b / e) -> b -> str -> b / e :=
+  | gap step made text -> match str.len gap with
+    | 0 -> step made text
+    | _ -> parts (str.len text) 0 gap step made text
+
+// Give the lines to step in the same way. A line ends at a line feed, and a carriage
+// return at its end does not belong to it. What follows the last line feed is a line
+// only if it has a byte, so "" has no line and "a\n" has one.
+let {public} lines : (b -> str -> b / e) -> b -> str -> b / e :=
+  | step made text -> match str.len text with
+    | 0 -> made
+    | _ ->
+      text
+        |> drop_end "\n"
+        |> or_whole text
+        |> split "\n" (| (sum : b) (line : str) -> step sum (without_return line)) made
+
+// A text n times, one behind the other. 0 times is "".
+let {public} repeat : u32 -> str -> string :=
+  | n text -> grow n text ""
+
+// The text with another one in every gap, from left to right. A gap that only comes to
+// be by the change stays, and an empty gap changes nothing.
+let {public} replace : str -> str -> str -> string :=
+  | gap other text -> match split gap (join other) none text with
+    | none      -> ""
+    | some made -> made
+
+// Whether part stands at an offset, from its byte i on. It compares byte by byte, so
+// a search takes no part of the text.
+let fits : u32 -> u32 -> u32 -> str -> str -> bool :=
+  | i stop at part text when apart (str.get i part) (str.get (at + i) text) -> false
+  | i stop at part text when i < stop -> fits (i + 1) stop at part text
+  | _ _ _ _ _ -> true
+
+let apart : option u8 -> option u8 -> bool :=
+  | none _ -> false
+  | (some x) (some y) when x = y -> false
+  | _ _ -> true
+
+// The first offset from at on at which part stands.
+let seek : u32 -> str -> str -> option u32 :=
+  | _ part text when str.len text < str.len part -> none
+  | at part text -> seek_on at (str.len text - str.len part) part text
+
+let seek_on : u32 -> u32 -> str -> str -> option u32 :=
+  | at stop _ _ when stop < at -> none
+  | at stop part text -> match fits 0 (str.len part) at part text with
+    | true             -> some at
+    | _ when at < stop -> seek_on (at + 1) stop part text
+    | _                -> none
+
+let seek_back : u32 -> str -> str -> option u32 :=
+  | at part text -> match fits 0 (str.len part) at part text with
+    | true          -> some at
+    | _ when 0 < at -> seek_back (at - 1) part text
+    | _             -> none
+
+let around : str -> str -> u32 -> (str, str) :=
+  | gap text at -> (between 0 at text, between (at + str.len gap) (str.len text) text)
+
+// The part between two offsets. The bytes of a text stand in another text only where a
+// letter starts, and a blank is a letter of one byte. So every offset here starts a
+// letter or ends the text, and the last arm never runs.
+let between : u32 -> u32 -> str -> str :=
+  | from to text -> match str.slice from to text with
+    | ok part -> part
+    | err _   -> ""
+
+// The first offset from at on that has no blank, or the end.
+let first_solid : u32 -> u32 -> str -> u32 :=
+  | at _ text when solid (str.get at text) -> at
+  | at stop text when at < stop            -> first_solid (at + 1) stop text
+  | at _ _ -> at
+
+// The last offset up to at that has no blank before it.
+let last_solid : u32 -> str -> u32 :=
+  | 0 _ -> 0
+  | at text when solid (str.get (at - 1) text) -> at
+  | at text -> last_solid (at - 1) text
+
+let solid : option u8 -> bool :=
+  | (some 32)               -> false
+  | (some c) when c - 9 < 5 -> false
+  | _                       -> true
+
+// The parts from an offset on. Each gap takes a byte at least, so left, which counts
+// the bytes down, is not 0 before the last part.
+let parts : u32 -> u32 -> str -> (b -> str -> b / e) -> b -> str -> b / e :=
+  | 0 from gap step made text    -> step made (between from (str.len text) text)
+  | left from gap step made text -> match seek from gap text with
+    | none    -> step made (between from (str.len text) text)
+    | some at ->
+      parts (
+        left - 1
+      ) (at + str.len gap) gap step (step made (between from at text)) text
+
+let or_whole : str -> option str -> str :=
+  | _ (some rest) -> rest
+  | text none     -> text
+
+let without_return : str -> str :=
+  | line ->
+    line
+      |> drop_end "\r"
+      |> or_whole line
+
+let join : str -> option string -> str -> option string :=
+  | other none part        -> some "${part}"
+  | other (some made) part -> some "${made}${other}${part}"
+
+let grow : u32 -> str -> string -> string :=
+  | 0 _ made    -> made
+  | n text made -> grow (n - 1) text "${made}${text}"
+
+let env.module := env.std.text
