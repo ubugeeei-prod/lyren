@@ -22,7 +22,7 @@ image runs.
 
 ## What becomes of an image
 
-An image of C0 starts with 271 records: a trap, seven routines and the entry.
+An image of C0 starts with 246 records: a trap, seven routines and the entry.
 They are always the same, but for the two around the call of `main`, which
 depend on its type. The functions of the program follow. The module has a
 function `main` for the entry, `alloc` for the routine that takes memory, and
@@ -37,7 +37,7 @@ function `main` for the entry, `alloc` for the routine that takes memory, and
 | The index of `get` or `put` | `lt_u` with the size, `check`, `add`, and then `load8` or `store8` |
 | A byte that is stored or written | A `check` that it is less than 256 before it |
 | A word of a sum or a list in the arena | `load32` or `store32` |
-| The count of frames at address 0 | A room of 255 with `enter 1`, `leave 1` and `room` |
+| The two bytes at address 0 that count the free bytes for frames | A room of 64,512 bytes, with `enter N` and `leave N` for a frame of N bytes, and `room` where `slack ()` reads them |
 | The units that the records take | One `spend` for each segment |
 
 A segment is a piece of code that runs as a whole unless it traps. It begins
@@ -62,14 +62,16 @@ to them:
 - A function reads a slot only after it has written it. The lifter refuses a
   slot that has no value on some way.
 - The words on the stack fit. B0 traps above 4,096 of them, over all open
-  calls. The module has no such limit, so it goes on.
+  calls, and the module has no such limit. C0 makes a frame larger for each
+  word that waits while the function calls another, so the
+  [frames run out first](../../lyren/bootstrap/c0/core/calling-convention.md).
 
 ## Answers
 
 | Answer | Meaning |
 | --- | --- |
 | `malformed image` | The header is wrong, a record is cut off or unknown, or a branch leaves the image |
-| `unsupported record N` | C0 does not write record N there, or the lifter does not follow it. For N = 0 the first 271 records are not the ones that it knows |
+| `unsupported record N` | C0 does not write record N there, or the lifter does not follow it. For N = 0 the first 246 records are not the ones that it knows |
 | `unsupported size` | More than 262,144 records or 4,000 functions, or a function with more than 4,000 joins, 4,095 blocks, 16,000 segments or 60,000 values |
 
 Each of these is the last line, and the tool ends with status 1. A part of the
@@ -81,7 +83,7 @@ module can stand before it.
 | --- | --- |
 | [lift_main.lyr](lift_main.lyr) | The tool, and the functions `main` and `alloc` |
 | [image.lyr](image.lyr) | Reads an image and checks its records |
-| [runtime.lyr](runtime.lyr) | The 271 records of C0 and what a call of each routine costs |
+| [runtime.lyr](runtime.lyr) | The 246 records of C0 and what a call of each routine costs |
 | [functions.lyr](functions.lyr) | Finds the functions, their inputs and their results |
 | [body.lyr](body.lyr) | Walks through a function, once to find joins and segments, and once to write |
 | [joins.lyr](joins.lyr) | The places where ways meet |

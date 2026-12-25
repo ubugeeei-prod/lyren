@@ -1,6 +1,6 @@
 // The functions of an image of C0. They follow the entry one after the
-// other. Each one counts its frame first, takes its inputs from the stack
-// into slots, and has its only return at the end.
+// other. Each one takes its frame first, then its inputs from the stack into
+// slots, and has its only return at the end.
 let env.package.graph.cells
 
 let env.package.lift.room
@@ -18,10 +18,14 @@ let {public} count :=
 let {public} head :=
   | (b : bytes) (n : u32) : u32 -> cells.load4 b (room.heads + 4 * n)
 
-// The record behind the ones that count the frame. A function that calls
+// The size of a frame in bytes. The first record has it below zero.
+let {public} frame :=
+  | (b : bytes) (n : u32) : u32 -> 0 - image.operand b (head b n)
+
+// The record behind the two that take the frame. A function that calls
 // itself at its end jumps back to it.
 let {public} body :=
-  | (b : bytes) (n : u32) : u32 -> head b n + 6
+  | (b : bytes) (n : u32) : u32 -> head b n + 2
 
 let {public} inputs :=
   | (b : bytes) (n : u32) : u32 -> get (b, room.shapes + 2 * n)
@@ -41,7 +45,7 @@ let {public} find :=
     let first := match runtime.first_function b with
       | runtime.behind i -> i
       | runtime.nowhere  -> refusal.record b 0;
-    let n := list b "0DL1AW" stop 0 first;
+    let n := list b stop 0 first;
     let _ := cells.store4 b room.function_count n;
     let _ := clear b 0 stop;
     let _ := settle b n;
@@ -58,19 +62,27 @@ let clear :=
 
 // Return the number of functions from record i on, with the n before it.
 let list :=
-  | (b : bytes) (start : bytes) (stop n i : u32) : u32 -> (
+  | (b : bytes) (stop n i : u32) : u32 -> (
     let _ := cells.store4 b (room.heads + 4 * n) i;
     match n with
       | _ when i = stop                -> n
       | _ when n = room.most_functions -> refusal.too_large b
       | _ -> (
-        let next := match runtime.behind i |> runtime.follow b start with
-          | runtime.behind k -> k
-          | runtime.nowhere  -> refusal.record b i;
-        let _ := stored b next |> put_shape b n;
-        find_return b stop next + 1 |> list b start stop (n + 1)
+        let _ := takes_frame b i;
+        let _ := body b n |> stored b |> put_shape b n;
+        find_return b stop (i + 2) + 1 |> list b stop (n + 1)
       )
   )
+
+// A function starts with a number and the call that takes so many bytes. No
+// frame is empty or larger than all of them together.
+let takes_frame :=
+  | (b : bytes) (i : u32) : u32 -> match image.code_at b i with
+    | 1 when 0 - image.operand b i - 1 < runtime.frame_bytes ->
+      match runtime.moves_frame b (i + 1) with
+        | true  -> 0
+        | false -> refusal.record b i
+    | _                                                      -> refusal.record b i
 
 let find_return :=
   | (b : bytes) (stop i : u32) : u32 -> match image.code_at b i with
@@ -89,9 +101,12 @@ let put_shape :=
 let stored :=
   | (b : bytes) (i : u32) : u32 -> match image.code_at b (i + 1) with
     | 14 when image.operand b (i + 1) = 4 -> match image.code_at b i with
-      | 1 when image.operand b i < 252 -> image.operand b i / 4 + 1
-      | _                              -> 0
+      | 1 when slot b i < room.most_slots -> slot b i + 1
+      | _                                 -> 0
     | _                                   -> 0
+
+let slot :=
+  | (b : bytes) (i : u32) : u32 -> (image.operand b i - runtime.first_slot) / 4
 
 // A function returns what stands on the stack at its end. That is known
 // once the calls on some way to the end are. No way leads out of some
@@ -203,12 +218,12 @@ let effect :=
     | image.call    to -> match runtime.routine_at to with
       | runtime.store_slot -> (2, 0)
       | runtime.load_slot  -> (1, 1)
-      | runtime.allocate   -> (1, 2)
-      | runtime.address    -> (3, 1)
-      | runtime.store_word -> (2, 0)
       | runtime.load_word  -> (1, 1)
+      | runtime.move       -> (1, 0)
+      | runtime.address    -> (3, 1)
       | runtime.write_word -> (2, 1)
-      | runtime.function   -> (
+      | runtime.allocate   -> (1, 2)
+      | runtime.function -> (
         let n := starting_at b i to;
         (inputs b n, results b n)
       )
