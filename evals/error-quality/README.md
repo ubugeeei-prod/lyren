@@ -11,7 +11,7 @@ to change in it. [history.md](history.md) records what each round changed and wh
 | [prompts/judge.md](prompts/judge.md) | The task of a judge, who scores messages with the rubric |
 | [prompts/repair.md](prompts/repair.md) | The task of a repairer, who mends programs with nothing but the messages |
 | [cases](cases/) | The programs, their repairs and two written messages for each |
-| [repairs.tsv](repairs.tsv) | Every repair that was tried and how it ended, with a digest of its program and message |
+| [repairs](repairs/) | Every repair that was tried and how it ended, with a digest of its program and message. Each round has a file, and the first one, `4.tsv`, holds rounds 1 to 4 |
 | [collect.lyr](collect.lyr), [replay.lyr](replay.lyr), [score.lyr](score.lyr) | The tools of a round. [spec.lyr](spec.lyr) tests what they compute |
 
 ## How a round tells whether the rubric is good
@@ -77,10 +77,12 @@ Each judge and each repairer reads one packet and took about 85,000 tokens and a
    .work/error-quality/r1/repair-N/K.lyr, for every item.
    ```
 
-   Then let the compiler decide, and keep the results:
+   Then let the compiler decide, and keep the results in a file with the number of the
+   round, up to 99. Replay one round after the other, since two at the same time write to
+   the same files:
 
    ```bash
-   .work/error-quality/tools/replay r1 >> evals/error-quality/repairs.tsv
+   .work/error-quality/tools/replay r1 >> evals/error-quality/repairs/1.tsv
    ```
 
 4. Write the report:
