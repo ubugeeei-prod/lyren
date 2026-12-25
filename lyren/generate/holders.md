@@ -30,6 +30,9 @@ let first_or : u32 -> option (box u32) -> box u32 / alloc, fail oom :=
 - **Vectors.** `vector.pop xs` of an element that owns something gives `some` with the
   element, which the vector has forgotten. `vector.push x xs` gives `err (x, oom)` with
   the element where the provider refuses.
+- **Cells.** `cell e` keeps such a value, or a tuple or a record with owners, in a block
+  as a vector keeps its elements. The block is storage of the machine and no request to
+  a provider. `cell.set` drops the old value there, and `cell.replace` gives it back.
 - **Function values and handlers.** A clause that names such a local takes it, and the
   inputs of a handler may be such values. What they own goes with the function value or
   with the handler, as the owners in a tuple do.
@@ -44,6 +47,6 @@ let first_or : u32 -> option (box u32) -> box u32 / alloc, fail oom :=
 - A handler that leaves with an owner: unsupported `handler`.
 - `main` that gives one: unsupported `result`.
 - `xs[i]` of a vector with elements of such a type, an element of an array, a value in a
-  box or a cell, and one that holds a function with owners.
+  box, `cell.get` of one, and one that holds a function with owners.
 
 The [programs](../../tests/compiler/placement/owned.md) show most of these.

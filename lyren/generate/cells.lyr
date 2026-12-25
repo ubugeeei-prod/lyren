@@ -34,25 +34,42 @@ let stays_lent :=
     | true  -> opposite (in_slot (lent_inside ty))
     | false -> shows_product ty
 
-// A cell owns a word, a bool, a string, a sum or a box, but no cell.
+// cell e tells e what the cell holds.
+let expect_cell :=
+  | (g b : bytes) (node ty : u32) : u32 -> (
+    let head := first_child b node;
+    match true with
+      | _ when opposite (node_kind b node = tree_apply) -> 0
+      | _ when opposite (cell_word b head)              -> 0
+      | _ when 0 < find_local g b head                  -> 0
+      | _ when 0 < find_declared g b head               -> 0
+      | _ -> expect g b (sibling_of b head) (cell_held g ty)
+  )
+
+// A cell owns a word, a bool, a string, a sum or a box, but no cell alone. A tuple, a
+// record, an option or a result with owners lies in a block, as in a vector.
 let lower_cell :=
   | (g b : bytes) (argument at : u32) : (u32, u32) -> (
     let (ty, operand) := lower g b argument;
     match true with
       | _ when generation_failed g         -> (0, 0)
-      | _ when opposite (cell_contents ty) -> not_lowered g (node_start b argument)
+      | _ when opposite (holds_in_cell ty) -> not_lowered g (node_start b argument)
       | _ -> (
+        let word := stage_element g b ty operand at;
+        let kind := match in_block ty with
+          | true  -> 2
+          | false -> owned_count ty;
         let cell := fresh_variable g at;
         let _    := note_effect g;
         let _    := note_cells  g;
         let _    := emit_binding g cell;
         let _    := emit_text    g "cell_new m ";
-        let _    := emit_decimal g (owned_count ty);
+        let _    := emit_decimal g kind;
         let _    := emit_byte g 32;
-        let _    := emit_operand g b operand;
+        let _    := emit_operand g b word;
         let _    := emit_byte g 59;
-        let _    := set_region g cell (region_of g operand);
-        (cell_type ty, cell)
+        let _    := set_region g cell (value_region g ty operand);
+        (cell_type (in_cell g ty at), cell)
       )
   )
 
@@ -166,7 +183,7 @@ let use_cell :=
       | _ when opposite (is_loan lent) -> mistyped g b target
       | _ when opposite (is_cell (lent_inside lent)) -> mistyped g b target
       | _ -> (
-        let held := lent_contents lent;
+        let held := cell_held g (lent_inside lent);
         let (ty, value) := match contents with
           | 0 -> copy_contents g b cell held at
           | _ -> replace_contents g b target contents cell held swaps at;
@@ -215,10 +232,14 @@ let replace_contents :=
       | _ when checked_type g b contents ty expected = 0 -> (0, 0)
       | _ when opposite (still_lent g b target) ->
         failed_pair (refuse g violated_ownership (node_start b target))
-      | _ when opposite (union_of reached (region_of g operand) = reached) ->
+      | _ when opposite (union_of reached (value_region g ty operand) = reached) ->
         not_lowered g (node_start b contents)
-      | _ when swaps -> swap_contents g b cell operand expected at
-      | _            -> store_contents g b cell operand at
+      | _ -> (
+        let word := stage_element g b expected operand at;
+        match swaps with
+          | true  -> swap_contents g b cell word expected at
+          | false -> store_contents g b cell word at
+      )
   )
 
 // The old contents go to who called cell.replace, with the providers that the cell may
@@ -235,8 +256,39 @@ let swap_contents :=
     let _   := emit_operand g b operand;
     let _   := emit_byte g 59;
     let _   := set_region g old (region_of g cell);
-    (held, old)
+    match in_block held with
+      | false -> (held, old)
+      | true  -> (held, open_crate g held old (region_of g cell) at)
   )
+
+// The words of a block that the cell gave up, which ends.
+let open_crate :=
+  | (g : bytes) (held block region at : u32) : u32 -> (
+    let words := words_of held;
+    let first := begin_words g words at;
+    let _     := read_crate  g block words 0;
+    let _     := set_region  g first region;
+    let _     := reserve_wildcard g at;
+    let _     := emit_on_line  g 0 "let _ := block_drop m ";
+    let _     := emit_variable g block;
+    let _     := emit_byte     g 59;
+    first
+  )
+
+let read_crate :=
+  | (g : bytes) (block words i : u32) : u32 -> match i = words with
+    | true  -> (
+      let _ := end_list g words;
+      emit_byte g 59
+    )
+    | false -> (
+      let _ := emit_comma    g words i;
+      let _ := emit_text     g "block_word m ";
+      let _ := emit_variable g block;
+      let _ := emit_byte     g 32;
+      let _ := emit_decimal  g (i + 1);
+      read_crate g block words (i + 1)
+    )
 
 let store_contents :=
   | (g b : bytes) (cell operand at : u32) : (u32, u32) -> (
@@ -416,9 +468,10 @@ let emit_cell_drop :=
 
 // A program that calls these helpers ends with them, so any other one does
 // not pay for them. A record is two words: its state, 1 while it holds a
-// word and 2 while it holds an owned value, and the contents, or in a free
-// record the next free one. Word 40 of the machine is the first free
-// record, counted from one, and word 44 counts the records ever used.
+// word, 2 while it holds an owned value and 3 while it holds the block of a
+// value of more words, and the contents, or in a free record the next free
+// one. Word 40 of the machine is the first free record, counted from one, and
+// word 44 counts the records ever used.
 let emit_cell_helpers :=
   | (g : bytes) : u32 -> match get (g, 127) with
     | 0 -> 0
@@ -467,7 +520,7 @@ let emit_cell_replace :=
     let _ := emit_text g "    match held with\n";
     let _ := emit_text g "      | 0 -> machine_fault m ";
     let _ := emit_text g "\"use of a cell that is not live\"\n";
-    emit_text g "      | 1 -> 0\n      | _ -> slot_drop m old\n  )\n"
+    emit_text g "      | 1 -> 0\n      | 2 -> slot_drop m old\n      | _ -> end_row m old\n  )\n"
   )
 
 let emit_cell_uses :=
