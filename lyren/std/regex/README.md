@@ -105,8 +105,10 @@ expression each. Repetitions are written out, so `(\w{100}){10}` is a long one.
 | [machine.lyr](machine.lyr) | The search |
 | [alphabet.lyr](alphabet.lyr) | Classes of characters that an expression cannot tell apart |
 | [terms.lyr](terms.lyr), [build.lyr](build.lyr) | What is left of an expression, as terms that exist once each |
-| [walk.lyr](walk.lyr), [engine.lyr](engine.lyr) | The step from these terms to those behind a character |
+| [walk.lyr](walk.lyr) | The step from these terms to those behind a character |
+| [states.lyr](states.lyr) | A table with the steps that a search has made before |
+| [letters.lyr](letters.lyr), [engine.lyr](engine.lyr), [search.lyr](search.lyr) | All of this in one region, and the search with it |
 
-The last three rows are the engine that comes next. No search uses it yet, and
+The last five rows are the engine that comes next. No search uses it yet, and
 [drawn_spec.lyr](drawn_spec.lyr) compares it with the machine on expressions and texts
 that [drawn.lyr](drawn.lyr) draws.

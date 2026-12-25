@@ -1,0 +1,147 @@
+// The search through a text. As long as a text leads to states that the table
+// knows, a character costs a look into it. A new state costs one walk over the terms
+// of the expression at most. Without a table each character costs a walk. So a text
+// takes its length times that of the expression in the worst case.
+let env.package.encoding.little
+
+let env.package.regex.engine
+
+let env.package.regex.letters
+
+let env.package.regex.states
+
+let env.package.regex.walk
+
+let {super} no_place := 4294967295
+
+// Which end of a match a search wants. The last one is that of the way that wins,
+// as those behind it do not live on. The first one says that there is a match.
+let {super} goal := (
+  | first_end
+  | last_end
+)
+
+// The end of the match that starts first at an index or behind it, or no_place.
+let {super} end_of :=
+  | (room text : bytes) (wanted : goal) (at : u32) : u32 ->
+    let _    := little.store room walk.first_wins walk.rule
+    let term := get4 (room, engine.anywhere)
+    begin room text wanted states.first_onward term at
+
+// Whether the whole text is a match, also if a better way ends before.
+let {super} is_whole :=
+  | (room text : bytes) : bool ->
+    let _    := little.store room walk.every_way walk.rule
+    let term := get4 (room, engine.onward)
+    begin room text last_end states.every_onward term 0 = size text
+
+let begin :=
+  | (room text : bytes) (wanted : goal) (way term at : u32) : u32 ->
+    let left := letters.before room text at
+    match get4 (room, states.rows) with
+      | 0 ->
+        let list := get4 (room, engine.now)
+        let _    := little.store room term list
+        by_threads room text wanted list (get4 (room, states.spare)) left at 1 no_place
+      | _ ->
+        let state := states.start room way left term at
+        by_table room text wanted state at no_place
+
+let by_table :=
+  | (room text : bytes) (wanted : goal) (state at last : u32) : u32 ->
+    let (row, here)     := states.run room text state at
+    let (letter, after) := letters.at_index room text here
+    let cell  := states.next_cell room row letter here
+    let newer := match cell / states.ended % 2 with
+      | 0 -> last
+      | _ -> here
+    let next := cell / states.special * states.special + cell % states.ended
+    match next with
+      | _ when is_enough wanted newer -> newer
+      | 2147483648 -> newer
+      | 2147483652 -> leave_table room text wanted letter after newer
+      | _          -> by_table room text wanted next after newer
+
+let is_enough :=
+  | (wanted : goal) (last : u32) : bool -> match wanted with
+    | last_end  -> false
+    | first_end -> last < no_place
+
+// The table was full too soon. What would have been the next state is in the spare
+// list.
+let leave_table :=
+  | (room text : bytes) (wanted : goal) (letter at last : u32) : u32 ->
+    let list  := get4 (room, states.spare)
+    let other := get4 (room, engine.now)
+    let left  := letters.neighbor room letter
+    by_threads room text wanted list other left at (get4 (room, states.waiting)) last
+
+// The ways that are left go on together, a walk for each character.
+let by_threads :=
+  | (room text : bytes) (wanted : goal) (list other left at count last : u32) : u32 ->
+    let (letter, after) := letters.at_index room text at
+    let right := letters.neighbor room letter
+    let made  := engine.advance room 0 list other left right letter count
+    let newer := match get4 (room, walk.accepted) with
+      | 0 -> last
+      | _ -> at
+    match made with
+      | 0 -> newer
+      | _ when is_enough wanted newer -> newer
+      | _ -> by_threads room text wanted other list right after made newer
+
+// The start of the match that ends at an index. No match may start before the
+// floor. All ways count, and the first start of all is that of the way that wins: what
+// starts there has a match, and no match starts before the one that was found first.
+let {super} start_of :=
+  | (room text : bytes) (floor at : u32) : u32 ->
+    let _     := little.store room walk.every_way walk.rule
+    let term  := get4 (room, engine.back)
+    let right := letters.behind room text at
+    match get4 (room, states.rows) with
+      | 0 ->
+        let list := get4 (room, engine.now)
+        let _    := little.store room term list
+        back_by_threads room text floor list (get4 (room, states.spare)) right at 1 at
+      | _ ->
+        let state := states.start room states.every_back right term at
+        back_by_table room text floor state at at
+
+let back_by_table :=
+  | (room text : bytes) (floor state at last : u32) : u32 ->
+    let (row, here)    := states.run_back room text state floor at
+    let (letter, from) := letters.up_to_index room text (floor_at floor here) here
+    let cell  := states.next_cell room row letter here
+    let newer := match cell / states.ended % 2 with
+      | 0 -> last
+      | _ -> here
+    let next := cell / states.special * states.special + cell % states.ended
+    match next with
+      | _ when here = floor -> newer
+      | 2147483648          -> newer
+      | 2147483652 ->
+        let list  := get4 (room, states.spare)
+        let other := get4 (room, engine.now)
+        let count := get4 (room, states.waiting)
+        let right := letters.neighbor room letter
+        back_by_threads room text floor list other right from count newer
+      | _          -> back_by_table room text floor next from newer
+
+// At the floor the character before it is still a neighbor, though no match has it.
+let floor_at :=
+  | (floor at : u32) : u32 -> match at with
+    | _ when at = floor -> 0
+    | _                 -> floor
+
+let back_by_threads :=
+  | (room text : bytes) (floor list other right at count last : u32) : u32 ->
+    let (letter, from) := letters.up_to_index room text (floor_at floor at) at
+    let left  := letters.neighbor room letter
+    let made  := engine.advance room 0 list other left right letter count
+    let newer := match get4 (room, walk.accepted) with
+      | 0 -> last
+      | _ -> at
+    match made with
+      | 0                 -> newer
+      | _ when at = floor -> newer
+      | _ -> back_by_threads room text floor other list left from made newer
