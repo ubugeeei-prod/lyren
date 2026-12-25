@@ -8,47 +8,59 @@
 // is rejected as ambiguous. The == of the first dialect is no node, so its
 // verdict covers the operator and names the one to write. An accepted
 // version publishes nothing, and a recovered one keeps its syntax errors
-// alone.
+// alone. A message says what the verdict is about, in the types and names of the
+// source.
 let checker_verdicts :=
   | (path : bytes) -> (
-    let c  := next_client path;
-    let id := literal "let f := | (x : u32) : u32 -> x\\n\\n";
-    let _  := open_document c "x" "1" (append id (literal "let n : bool := f 1"));
-    let annotated := next_verdict 2 6 12 "1" "30" "Rejected by the type check";
+    let c     := next_client path;
+    let id    := literal "let f := | (x : u32) : u32 -> x\\n\\n";
+    let _     := open_document c "x" "1" (append id (literal "let n : bool := f 1"));
+    let noted := "Rejected by the type check: expected bool, found u32";
+    let annotated := next_verdict 2 6 12 "1" "30" noted;
     let _         := exact (receive c) (next_published "x" 1 annotated);
     let _         := change c "x" 2 (patch (point (2, 8)) (point (2, 12)) "u32");
     let _         := exact (receive c) (next_published "x" 2 0);
     let _         := change c "x" 3 (patch (point (2, 17)) (point (2, 18)) "true");
-    let argument  := next_verdict 2 17 21 "1" "30" "Rejected by the type check";
+    let truth     := "Rejected by the type check: expected u32, found bool";
+    let argument  := next_verdict 2 17 21 "1" "30" truth;
     let _         := exact (receive c) (next_published "x" 3 argument);
     let _         := change c "x" 4 (patch (point (2, 21)) (point (2, 21)) " +");
     let operand   := next_item 2 23 23 "4" "Expected an operand";
     let _         := next_errors (receive c) operand 1;
     let _         := change c "x" 5 (replacement "let n := missing 1");
-    let unknown   := next_verdict 0 9 18 "1" "30" "Rejected by the scope check";
+    let unknown   := next_verdict 0 9 18 "1" "30" (next_unknown "missing");
     let _         := exact (receive c) (next_published "x" 5 unknown);
     let first     := literal "let widen :=\\n  | (x : u8) : u32  -> 1\\n";
     let second := literal "  | (n : u32) : u32 -> 2\\n\\nlet large : u32 := widen 256";
     let _      := change c "x" 6 (next_text (append first second));
-    let ambiguous := next_verdict 4 25 28 "1" "30" "Rejected as ambiguous";
+    let ambiguous := next_verdict 4 25 28 "1" "30" (next_ambiguous 0);
     let _         := exact (receive c) (next_published "x" 6 ambiguous);
-    let _         := change c "x" 7 (replacement "let b := true == true");
-    let equal     := "Rejected by the operator check: write x = y, or !(x = y) for !=";
-    let doubled   := next_verdict 0 14 16 "1" "30" equal;
-    let _         := exact (receive c) (next_published "x" 7 doubled);
-    let _         := change c "x" 8 (replacement "let b := u32 7 / 2");
-    let divided   := "Rejected by the operator check: write div x y or quot x y";
-    let slash     := next_verdict 0 15 16 "1" "30" divided;
-    let _         := exact (receive c) (next_published "x" 8 slash);
-    let _         := change c "x" 9 (patch (point (0, 15)) (point (0, 16)) "%");
-    let modulo    := "Rejected by the operator check: write mod x y or rem x y";
-    let percent   := next_verdict 0 15 16 "1" "30" modulo;
-    let _         := exact (receive c) (next_published "x" 9 percent);
-    let _ := change c "x" 10 (replacement "let f := | (x : u32) : u32 -> (_ / _) x 2");
-    let named := next_verdict 0 30 41 "1" "30" divided;
-    let _     := exact (receive c) (next_published "x" 10 named);
+    let _         := operator_verdicts c;
     finish c 0
   )
+
+let operator_verdicts :=
+  | (c : client) : u32 -> (
+    let _       := change c "x" 7 (replacement "let b := true == true");
+    let equal   := "Rejected by the operator check: write x = y, or !(x = y) for !=";
+    let doubled := next_verdict 0 14 16 "1" "30" equal;
+    let _       := exact (receive c) (next_published "x" 7 doubled);
+    let _       := change c "x" 8 (replacement "let b := u32 7 / 2");
+    let divided := "Rejected by the operator check: write div x y or quot x y";
+    let slash   := next_verdict 0 15 16 "1" "30" divided;
+    let _       := exact (receive c) (next_published "x" 8 slash);
+    let _       := change c "x" 9 (patch (point (0, 15)) (point (0, 16)) "%");
+    let modulo  := "Rejected by the operator check: write mod x y or rem x y";
+    let percent := next_verdict 0 15 16 "1" "30" modulo;
+    let _       := exact (receive c) (next_published "x" 9 percent);
+    let _ := change c "x" 10 (replacement "let f := | (x : u32) : u32 -> (_ / _) x 2");
+    let named := next_verdict 0 30 41 "1" "30" divided;
+    exact (receive c) (next_published "x" 10 named)
+  )
+
+let next_ambiguous :=
+  | (_ : u32) : bytes ->
+    "Rejected as ambiguous: more than one clause fits. Write a type that chooses one"
 
 // A binding only exports, so the direction of an old import names what to write.
 let import_verdict :=
@@ -78,16 +90,19 @@ let hole_verdicts :=
   | (path : bytes) -> (
     let c         := next_client path;
     let _         := open_document c "x" "1" (literal "let s := \\\"a${q}b\\\"");
-    let unknown   := next_verdict 0 13 14 "1" "30" "Rejected by the scope check";
+    let unknown   := next_verdict 0 13 14 "1" "30" (next_unknown "q");
     let _         := exact (receive c) (next_published "x" 1 unknown);
     let flag      := patch (point (0, 0)) (point (0, 0)) "let q := true\\n\\n";
     let _         := change c "x" 2 flag;
-    let unchecked := "Not checked yet: unsupported expression";
-    let rendered  := next_verdict 2 11 15 "4" "31" unchecked;
+    let unchecked := literal "Not checked yet: unsupported expression. A text shows ";
+    let held      := literal "numbers and texts, and this is a value of type bool";
+    let hint      := next_bytes (append unchecked held);
+    let rendered  := next_verdict 2 11 15 "4" "31" hint;
     let _         := exact (receive c) (next_published "x" 2 rendered);
     let typed    := "let f := | (x : u32) : u32 -> x\\n\\nlet s := \\\"x=${f true}\\\"";
     let _        := change c "x" 3 (replacement typed);
-    let argument := next_verdict 2 16 20 "1" "30" "Rejected by the type check";
+    let truth    := "Rejected by the type check: expected u32, found bool";
+    let argument := next_verdict 2 16 20 "1" "30" truth;
     let _        := exact (receive c) (next_published "x" 3 argument);
     let _        := change c "x" 4 (replacement "let s := \\\"a${}b\\\"");
     let empty    := next_item 0 13 13 "4" "Expected an expression in the hole";
@@ -104,7 +119,10 @@ let operator_holes :=
     let c      := next_client path;
     let text   := literal "let add : u8 -> u16 -> u8 := (_ + _)";
     let _      := open_document c "x" "1" text;
-    let second := next_verdict 0 34 35 "1" "30" "Rejected by the type check";
+    let wider  := "Rejected by the type check: expected u8, found u16. ";
+    let step   := "Both sides need one type, so convert one, as in u16 x";
+    let kinds  := next_bytes (append (literal wider) (literal step));
+    let second := next_verdict 0 34 35 "1" "30" kinds;
     let _      := exact (receive c) (next_published "x" 1 second);
     let whole  := selected (span (point (0, 0), point (0, 36)), 0);
     let group  := parent_of (line_span 0 29 36) whole;
@@ -215,7 +233,7 @@ let verdict_lines :=
     let limit    := "Not checked: the checker's steps limit was reached";
     let steps    := next_verdict 0 9 18 "2" "32" limit;
     let _        := exact (next_judged dir text "limit steps@000009\n") steps;
-    let unchosen := next_verdict 0 9 18 "1" "30" "Rejected as ambiguous";
+    let unchosen := next_verdict 0 9 18 "1" "30" (next_ambiguous 0);
     let _        := exact (next_judged dir text "rejected ambiguous@9\n") unchosen;
     let doubt    := "Not checked: two checks of a proof disagree, a bug in Lyren";
     let internal := next_verdict 0 0 0 "2" "33" doubt;
@@ -224,6 +242,28 @@ let verdict_lines :=
     let _        := exact (next_judged dir text "rejected ambiguousx@9\n") longer;
     let operand  := next_item 0 20 20 "4" "Expected an operand";
     exact (next_judged dir "let n := missing 1 +" "rejected scope@9\n") operand
+  )
+
+// Behind its place a verdict line may give the reason, a word and up to two texts after
+// a TAB each. A reason without words for the place, and two types that read the same,
+// leave the plain message, and so does a word that nobody knows.
+let reason_lines :=
+  | (dir : u32) -> (
+    let text  := "let n := missing 1";
+    let plain := "Rejected by the type check";
+    let whole := next_verdict 0 9 18 "1" "30" plain;
+    let told  := "Rejected by the type check: expected u32, found string";
+    let types := next_verdict 0 9 18 "1" "30" told;
+    let line  := "rejected type@9 expects\tu32\tstring\n";
+    let _     := exact (next_judged dir text line) types;
+    let _     := exact (next_judged dir text "rejected type@9 expects\tu32\n") whole;
+    let _ := exact (next_judged dir text "rejected type@9 expects\tu32\tu32\n") whole;
+    let _ := exact (next_judged dir text "rejected type@9 surprised\tu32\n")    whole;
+    let range := "Rejected by the type check: this range starts after its end";
+    let _     := exact (next_judged dir text "rejected type@9 backwards\n")
+      (next_verdict 0 9 18 "1" "30" range);
+    exact (next_judged dir text "rejected scope@9 unknown\n")
+      (next_verdict 0 9 18 "1" "30" (next_unknown "missing"))
   )
 
 // Request V of lsp_syntax with a verdict line and the image of text.

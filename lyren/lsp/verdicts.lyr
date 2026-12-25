@@ -1,6 +1,7 @@
 // Request V publishes the verdict of the checker in lyren/elaborate on a
 // tree that parsed. A count byte follows the request byte, then that many
-// bytes of the checker's line, such as rejected type@39, then the image.
+// bytes of the checker's line, such as rejected type@39 and perhaps its reason, see
+// reasons.lyr, then the image.
 // A recovered tree keeps its syntax items alone, since the checker never
 // rejects one. On a complete tree the verdict adds at most one item:
 //
@@ -46,9 +47,9 @@ let verdict_items :=
   | (out b : bytes) : u32 -> (
     let n := read 0;
     let _ := match n with
-      | _ when n < 33 -> 0
-      | _             -> write 256;
-    let text  := alloc 32;
+      | _ when n < 256 -> 0
+      | _              -> write 256;
+    let text  := alloc 256;
     let count := read_into text 0 n;
     let root  := load_tree b;
     let _     := image_items out b root;
@@ -109,12 +110,16 @@ let same_from :=
 let detail_item :=
   | (out b text : bytes) (root code from end : u32) : u32 -> (
     let at     := letters_end text from end;
-    let digits := failure_digits text (at + 1) end;
+    let line   := place_end text at end;
+    let reason := match line with
+      | _ when line = end -> end
+      | _                 -> line + 1;
+    let digits := failure_digits text (at + 1) line;
     let offset := failure_number text (at + 1) digits 0;
     match code with
-      | _ when verdict_shaped b text from at digits end offset ->
-        verdict_found out b text root code from at offset
-      | _                                                      -> unchecked out b
+      | _ when verdict_shaped b text from at digits line offset ->
+        verdict_found out b text root code from at offset (reason, end)
+      | _                                                       -> unchecked out b
   )
 
 let letters_end :=
@@ -123,8 +128,16 @@ let letters_end :=
     | _ when get (text, i) - 97 < 26 -> letters_end text (i + 1) end
     | _                              -> i
 
+// Where the place of a detail ends, before a space and the reason if one follows.
+let place_end :=
+  | (text : bytes) (i end : u32) : u32 -> match i with
+    | _ when i = end            -> end
+    | _ when get (text, i) = 32 -> i
+    | _                         -> place_end text (i + 1) end
+
 // A well-formed detail is a word of lowercase letters, then @ and one to
-// six digits up to the end of the line, and its offset lies in the source.
+// six digits up to the end of the line or the space before its reason, and its offset
+// lies in the source.
 let verdict_shaped :=
   | (b text : bytes) (from at digits end offset : u32) : bool -> match at with
     | _ when opposite (from < at)           -> false
@@ -135,7 +148,8 @@ let verdict_shaped :=
     | _                                     -> opposite (source_length b < offset)
 
 let verdict_found :=
-  | (out b text : bytes) (root code from at offset : u32) : u32 -> (
+  | (out b text : bytes) (root code from at offset : u32) (reason : (u32, u32))
+    : u32 -> (
     let node := starting_at b root offset 0;
     let end  := verdict_end b text node from at offset;
     let (lead, trail) := match code with
@@ -146,8 +160,41 @@ let verdict_found :=
     let _ := item_start out b code offset end;
     let _ := put_text out lead 0;
     let _ := put_range out text from at;
-    let _ := put_text out trail 0;
+    let plain := size trail;
+    let told  := told_reason out b text root code from at offset reason plain;
+    let _     := match told with
+      | true  -> 0
+      | false -> put_text out trail 0;
     item_end out
+  )
+
+// Write the reason of a verdict instead of trail, if it has words, or else what its rule
+// always means. What around_rule says of the place, as of an old form of an import,
+// says more than either.
+let told_reason :=
+  | (out b text : bytes) (root code from at offset : u32) (reason : (u32, u32))
+    (trail : u32) : bool -> (
+    let (start, end) := reason;
+    let proves := detail_is text from at "effect";
+    let before := load_word out 0;
+    match code with
+      | 31 -> (
+        let word := told_part text start end 0;
+        let _    := hole_text out text word (told_part text start end 1);
+        opposite (load_word out 0 = before)
+      )
+      | 30 when trail = size " check" -> (
+        let _ := put_text out " check: " 0;
+        match reason_text out b text root offset start end proves with
+          | true  -> true
+          | false -> match rule_text out b text from at offset with
+            | true  -> true
+            | false -> (
+              let _ := store_word out 0 before;
+              false
+            )
+      )
+      | _  -> false
   )
 
 // The outermost node below node that starts at offset, or 0. Nodes that
@@ -190,7 +237,8 @@ let operator_length :=
 // of the first dialect may not know what the others with a text ask for.
 let around_rule :=
   | (b text : bytes) (from at offset : u32) : (bytes, bytes) -> match at with
-    | _ when detail_is text from at "ambiguous" -> ("Rejected as ", "")
+    | _ when detail_is text from at "ambiguous" ->
+      ("Rejected as ", ": more than one clause fits. Write a type that chooses one")
     | _ when detail_is text from at "operator"  ->
       ("Rejected by the ", operator_hint b offset)
     | _ when detail_is text from at "scope"     ->
