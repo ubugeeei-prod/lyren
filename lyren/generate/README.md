@@ -125,7 +125,9 @@ let main :=
 `sample` becomes this function. Both leaves are built before the parent
 requests its slot, and a failed request drops the fields it held right to
 left. A comment names the constructor of each request, so the layout and
-tag codes that `slot_place` takes need no lookup.
+tag codes that `slot_place` takes need no lookup. A name of S0 has only
+lowercase letters, digits and underscores. So a function with another name, as
+`readFile` or `α`, is `lrx_` and the offset of that name.
 
 ```lyren
 let lr_sample :=

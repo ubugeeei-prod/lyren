@@ -346,6 +346,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | tail_steps | 100,000 calls that end a sequence, a match inside an arm or both. | `value 50000` |
 | tail_typed | The literals at the end of a function lend their texts to its `str`, and those of a match that a binding names stay strings. | `log one more` and four more entries, then `value "more"` |
 | tail_owned | A leaf that the arm still holds goes after the call that ends the arm. | `heap+3 heap+2 heap+1 heap-1 heap-2 heap-3`, then `value 5` |
+| name_letters | Functions, constructors and an arena with letters that no name of S0 has. | `Größe+3 Größe+4 Größe+N Größe-3 Größe-4`, `log 7`, then `value 14` |
 
 The checker rejects unit_word, word_unit and option_word for type,
 option_cover and option_twice for coverage and unknown_call for scope at
@@ -492,4 +493,5 @@ swapped, instance and guessed, whose verdicts are the generator's own.
 The checker accepts tail_steps and tail_typed. The run of tail_typed gives the
 same value and logs, and that of tail_steps reaches limit 7. The checker leaves
 tail_owned unsupported, whose recursion nothing certifies, so its events come
-from the rules, worked out by hand.
+from the rules, worked out by hand. It accepts name_letters, whose run gives the
+same value and log.
