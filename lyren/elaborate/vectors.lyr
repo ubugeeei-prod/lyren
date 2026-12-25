@@ -135,13 +135,65 @@ let finish_member :=
 
 // An element stays in the vector past the call that put it there. One that may
 // hold a loan would need the region of the vector, and a vector in a vector that
-// of its provider, so both are unsupported.
+// of its provider, so both are unsupported. What a type parameter stands for is a
+// question for whoever uses the function.
 let keeps_element :=
   | (e : bytes) (element at : u32) : u32 -> match true with
-    | _ when elaborate_failed e             -> 0
-    | _ when opposite (loan_free e element) -> unsupported e missing_region at
-    | _ when opposite (free_of e element a_vector) -> unsupported e missing_region at
-    | _                                            -> 0
+    | _ when elaborate_failed e            -> 0
+    | _ when free_of e element an_outsider -> 0
+    | _                                    -> unsupported e missing_region at
+
+// The first word of a question about elements, which is no type.
+let asks_elements := 4294967295
+
+// The type of a use of a generic function may name a vector of what a parameter stands
+// for, or f a, where f may be vector. Only the end of the declaration around tells
+// them, see answer_types.
+let ask_elements :=
+  | (e : bytes) (used at : u32) : u32 ->
+    match elements_known e used true free_levels free_types with
+      | 0 -> add_question e asks_elements used at
+      | _ -> 0
+
+let answer_elements :=
+  | (e : bytes) (used at : u32) : passage ->
+    match elements_known e used false free_levels free_types with
+      | 0 -> (
+        let _ := unsupported e missing_region at;
+        may_cross
+      )
+      | _ -> may_cross
+
+// What is left of the budget after a type that asks nothing, or zero. With asking set,
+// a vector asks, and so does f a. Otherwise only a vector whose elements have no
+// place in it does. Elements that nothing told are none.
+let elements_known :=
+  | (e : bytes) (ty : u32) (asking : bool) (depth budget : u32) : u32 -> (
+    let t       := resolve e ty;
+    let kind    := type_kind e t;
+    let left    := budget - 1;
+    let element := resolve e (type_first e t);
+    match kind with
+      | _ when budget < 2 -> 0
+      | _ when depth = 0  -> 0
+      | _ when t = 0      -> left
+      | 30 when asking    -> 0
+      | 48 when asking    -> 0
+      | 11 when asking    -> match type_second e t with
+        | 0 -> left
+        | _ -> 0
+      | 11 -> left
+      | 30 when type_kind e element = type_meta -> left
+      | 30 -> match free_of e element an_outsider with
+        | true  -> left
+        | false -> 0
+      | _ when opposite (holds_part kind) -> left
+      | _ when holds_second kind          -> (
+        let rest := elements_known e element asking (depth - 1) left;
+        elements_known e (type_second e t) asking depth rest
+      )
+      | _ -> elements_known e element asking (depth - 1) left
+  )
 
 // The region of a vector is that of its provider, and push moves its element into
 // the vector, as cell.set moves one into a cell, see writes.lyr. A push that the
