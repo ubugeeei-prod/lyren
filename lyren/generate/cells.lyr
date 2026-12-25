@@ -20,9 +20,16 @@ let drop_action :=
 
 // The values that a call may be lent.
 let lendable :=
-  | (ty : u32) : bool -> match is_cell ty with
-    | true  -> true
-    | false -> is_array ty
+  | (ty : u32) : bool -> match true with
+    | _ when is_cell ty  -> true
+    | _ when is_array ty -> true
+    | _                  -> in_slot ty
+
+// The loan of a cell or an array, which no function gives back.
+let stays_lent :=
+  | (ty : u32) : bool -> match is_loan ty with
+    | true  -> opposite (in_slot (lent_inside ty))
+    | false -> false
 
 // A cell owns a word, a bool, a string, a sum or a box, but no cell.
 let lower_cell :=
@@ -113,9 +120,9 @@ let write_cell :=
       | true  -> push_unwind g unwind_cell cell at
       | false -> 0;
     match true with
-      | _ when generation_failed g         -> (0, 0)
-      | _ when opposite (is_loan lent)     -> mistyped g b target
-      | _ when is_array (lent_inside lent) -> mistyped g b target
+      | _ when generation_failed g     -> (0, 0)
+      | _ when opposite (is_loan lent) -> mistyped g b target
+      | _ when opposite (is_cell (lent_inside lent)) -> mistyped g b target
       | _ -> (
         let _ := replace_contents g b target contents cell (lent_contents lent) at;
         let _ := match made with
@@ -171,29 +178,46 @@ let waiting_action :=
       | _ when opposite (owned found) -> 0
       | _ when opposite lent          -> drop_action found
       | _ when is_array found         -> unwind_block_lent
-      | _ when opposite (owned (cell_inside found)) -> unwind_lent
-      | _ when owned_waiting g (top - count) top    -> lacking g lacking_expression at
-      | _                                           -> unwind_lent
+      | _ when silent found           -> unwind_lent
+      | _ when owned_waiting g (top - count) top -> lacking g lacking_expression at
+      | _ when is_cell found -> unwind_lent
+      | _                    -> unwind_slot_lent
   )
+
+// A cell whose drop nothing shows, since it owns no other value.
+let silent :=
+  | (found : u32) : bool -> match is_cell found with
+    | true  -> opposite (owned (cell_inside found))
+    | false -> false
 
 let owned_waiting :=
   | (g : bytes) (floor entry : u32) : bool -> match floor < entry with
     | false -> false
     | true  -> match unwind_action g entry with
-      | 0 -> owned_waiting g floor (entry - 1)
-      | 7 -> owned_waiting g floor (entry - 1)
-      | 8 -> owned_waiting g floor (entry - 1)
-      | 9 -> owned_waiting g floor (entry - 1)
-      | _ -> true
+      | 0  -> owned_waiting g floor (entry - 1)
+      | 7  -> owned_waiting g floor (entry - 1)
+      | 8  -> owned_waiting g floor (entry - 1)
+      | 9  -> owned_waiting g floor (entry - 1)
+      | 10 -> owned_waiting g floor (entry - 1)
+      | _  -> true
 
 // Whether an entry from entry down to floor is such a cell or array.
 let lends_made :=
   | (g : bytes) (floor entry : u32) : bool -> match floor < entry with
     | false -> false
     | true  -> match unwind_action g entry with
-      | 7 -> true
-      | 9 -> true
-      | _ -> lends_made g floor (entry - 1)
+      | 7  -> true
+      | 9  -> true
+      | 10 -> true
+      | _  -> lends_made g floor (entry - 1)
+
+// A call that gives a loan back may lend no value made for it, which would be gone.
+let keeps_owner :=
+  | (g : bytes) (ty floor entry at : u32) : u32 -> match is_loan ty with
+    | false -> 0
+    | true  -> match lends_made g floor entry with
+      | true  -> lacking g lacking_expression at
+      | false -> 0
 
 // The type that an argument has for its input: a cell or an array lent to a loan of
 // it passes as that loan. An exclusive loan passes as a shared one.
@@ -204,7 +228,7 @@ let passed_type :=
       | _ when opposite (is_exclusive expected) -> match lendable found with
         | true  -> loan_type found
         | false -> shared_type found
-      | _ when is_array found -> exclusive_type found
+      | _ when lendable found -> exclusive_type found
       | _                     -> found
 
 // Whether every local that the arguments from argument on lend to the
@@ -240,9 +264,10 @@ let keep_lent :=
     )
     | true  -> (
       let drop := match unwind_action g (entry + 1) with
-        | 7 -> unwind_cell
-        | 9 -> unwind_block
-        | _ -> 0;
+        | 7  -> unwind_cell
+        | 9  -> unwind_block
+        | 10 -> unwind_drop
+        | _  -> 0;
       let record := unwind_record (base + kept + 1);
       match drop with
         | 0 -> keep_lent g base (entry + 1) top kept
