@@ -64,7 +64,7 @@ evaluator where it says *eval* and the code generator where it says *gen*.
 | Name | What is missing | Observed | Issue |
 | --- | --- | --- | --- |
 | `base` | Generic functions of several clauses without a pattern. In generated code also options and sums of anything but a `u32`, and a type parameter that no input shows. | `unsupported generic`, gen `unsupported instance` | [#239](https://github.com/ubugeeei-prod/lyren/issues/239) |
-| `parameters` | Declared types with two or more parameters, as `map k v` | `unsupported generic` | [#10](https://github.com/ubugeeei-prod/lyren/issues/10) |
+| `parameters` | Records with type parameters in generated code. Sums with two or more, as `map k v`, run. | gen `unsupported expression` | [#10](https://github.com/ubugeeei-prod/lyren/issues/10) |
 | `closures` | Functions that hold an owner or a loan, and a place that two functions reach, in generated code | checker and eval run them, gen `unsupported input` and `unsupported expression` | [#232](https://github.com/ubugeeei-prod/lyren/issues/232) |
 | `dictionaries` | Generic records whose fields are operations, as an order or an equality for `a` | `unsupported binder` | [#72](https://github.com/ubugeeei-prod/lyren/issues/72) |
 | `failure` | Failures of several types in one computation, as `fail oom, fail closed`. Results, `fail` and `?` in generated code. | `unsupported effects`, gen `unsupported name` | [#11](https://github.com/ubugeeei-prod/lyren/issues/11) |
@@ -145,11 +145,11 @@ A function on a type of numbers belongs into the module of that type, as
 | `deque` | Go `container/ring` | Library: [word ring](collections/README.md#fixed-storage) | `storage`, `views` | alloc for growth | medium |
 | `heap` | Go `container/heap` | None | `storage`, `dictionaries` | alloc for growth | small |
 | `list` | `insque` of `search.h`, Go `container/list` | Next dialect: [`build`, `fold`, `look`, `map`, `sort` and fourteen more](next/list.md) | `storage`, `destructors` | alloc | medium |
-| `tree` | `tsearch` of `search.h`, C++ `std::set` and `std::map` | Next dialect: [`insert`, `remove`, `find`, `pop` and seven more](next/tree.md) | `storage`, `destructors` | alloc | medium |
+| `tree` | `tsearch` of `search.h`, C++ `std::set` and `std::map` | Next dialect: [`insert`, `remove`, `find`, `pop` and eight more](next/tree.md) | `storage`, `destructors` | alloc | medium |
 | `non_empty` | Haskell `Data.List.NonEmpty` | Next dialect: [`group`, `least`, `merge` and five more](next/non_empty.md) | `storage`, `destructors` | alloc | small |
 | `queue` | `STAILQ` of BSD `sys/queue.h`, Haskell `Data.Sequence` | Next dialect: [`push`, `pop`, `peek` and five more](next/queue.md) | `storage`, `destructors` | alloc | small |
-| `map` | `hsearch` and `tsearch` of `search.h`, Go `maps` | Library: [sorted and hashed word maps](collections/README.md#ordered-maps-and-sets) | `parameters`, `dictionaries`, `storage`, `views` | alloc for growth | large |
-| `set` | none, Go uses maps | Library: [sorted word set](collections/README.md#ordered-maps-and-sets) | as `map` | alloc for growth | small |
+| `map` | `hsearch` and `tsearch` of `search.h`, Go `maps` | Next dialect: [`insert`, `remove`, `get` and four more](next/map.md), in the order of the keys. Library: [sorted and hashed word maps](collections/README.md#ordered-maps-and-sets) | `parameters`, `dictionaries`, `storage`, `views` | alloc for growth | large |
+| `set` | none, Go uses maps | Next dialect: [`insert`, `remove`, `contains` and three more](next/map.md). Library: [sorted word set](collections/README.md#ordered-maps-and-sets) | as `map` | alloc for growth | small |
 | `hash` | Go `hash`, `hash/fnv`, `hash/maphash` | Library: [a word hash](collections/README.md#ordered-maps-and-sets), [FNV-1a](checksum/README.md). Next dialect: [texts, numbers and parts](next/hash.md) | `integers`, `dictionaries`, `storage` | none | medium |
 | `intern` | Go `unique` | None | `storage`, `views` | alloc, state | small |
 

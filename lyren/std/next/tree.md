@@ -53,6 +53,7 @@ value ()
 | `empty ()` | A tree without items |
 | `t \|> insert order x` | `t` with `x`, which replaces an item that the order finds equal |
 | `t \|> remove wanted` | `t` without the wanted item, or `t` as it is |
+| `t \|> take wanted` | `taken (x, rest)` with the wanted item, or `absent t` |
 | `has wanted t` | Whether the wanted item is there |
 | `find wanted t` | A loan of the wanted item, or `none` |
 | `pop t` | `first (x, rest)` with the first item in the order, or `nobody` |
@@ -67,7 +68,7 @@ value ()
 - One tree has one order. A tree does not know which function that is, so a program that
   inserts by two orders gets a tree that finds some of its items and not others. Every
   item stays in it, and nothing stops the program.
-- `insert`, `remove`, `pop`, `union` and the lists use the tree up, and an item is never
+- `insert`, `remove`, `take`, `pop`, `union` and the lists use the tree up, and an item is never
   copied. `has`, `find`, `size` and `look` take a loan.
 - Make trees with these functions. The constructors are there for a match, and a tree
   that a program writes with them has to keep its sides in balance and in order.
@@ -86,6 +87,9 @@ a tree without balance. The [transcript](../../../tests/next/tree/transcript.txt
 these and the others beside them, and shows the type error for an order where `remove`
 wants [a place](../../../tests/next/tree/unplaced.lyr).
 
-There is no walk over a part of the order yet. A native program has trees of `u32`
-alone so far and no `find`. The reference evaluator runs all functions with items of
-any type, and stops at trees of more than a few items, the depth of its calls.
+There is no walk over a part of the order yet. A native program has trees of any item,
+as [maps](map.md) use them, if something tells the type of an empty tree before a
+pipeline goes on. So `tree.insert order x (tree.empty ())` runs, and
+`tree.empty () |> tree.insert order x` is unsupported unless the stage is a function
+with a written type. The reference evaluator runs both, and stops at trees of more than
+a few items, the depth of its calls.

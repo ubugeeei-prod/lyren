@@ -38,9 +38,25 @@ let {public} insert :
 // Drop the wanted item. Without one the tree stays as it is.
 let {public} remove :
   (ref a -> ordering / e) -> tree a -> tree a / e, alloc, fail oom :=
+  | wanted t -> match take wanted t with
+    | absent rest     -> rest
+    | taken (_, rest) -> rest
+
+// What take finds: the wanted item and the tree without it, or the tree as it was.
+let {public} found :=
+  | a -> (
+    | absent (tree a)
+    | taken  (a, tree a)
+  )
+
+// Take the wanted item out and give it back.
+let {public} take :
+  (ref a -> ordering / e) -> tree a -> found a / e, alloc, fail oom :=
   | wanted t -> (
     let h := height t;
-    bare (without wanted t h)
+    match without wanted t h with
+      | kept (deep (rest, _))      -> absent rest
+      | gone (x, (deep (rest, _))) -> taken (x, rest)
   )
 
 // What pop finds: nobody, or the first item in the order and the tree without it.
@@ -189,28 +205,44 @@ let added_behind :
   | order x _ _ y              -> joined (deep (tip, 0)) y (deep (item (x, tip), 1))
 
 let without :
-  (ref a -> ordering / e) -> tree a -> u32 -> measured a / e, alloc, fail oom :=
+  (ref a -> ordering / e) -> tree a -> u32 -> removal a / e, alloc, fail oom :=
   | wanted (item (y, sides)) h -> (
     match wanted y with
-      | equal   -> glued sides h
+      | equal   -> gone (y, glued sides h)
       | less    -> without_before wanted sides h y
       | greater -> without_behind wanted sides h y
   )
-  | _ t h -> deep (t, h)
+  | _ t h -> kept (deep (t, h))
+
+// A tree in which nobody was wanted, or the wanted item and what is left.
+let removal :=
+  | a -> (
+    | kept (measured a)
+    | gone (a, measured a)
+  )
 
 let without_before :
-  (ref a -> ordering / e) -> tree a -> u32 -> a -> measured a / e, alloc, fail oom :=
-  | wanted (left  (l, r)) h y -> joined (without wanted l (h - 1)) y (deep (r, h - 2))
-  | wanted (even  (l, r)) h y -> joined (without wanted l (h - 1)) y (deep (r, h - 1))
-  | wanted (right (l, r)) h y -> joined (without wanted l (h - 2)) y (deep (r, h - 1))
-  | _ t h y -> deep (item (y, t), h)
+  (ref a -> ordering / e) -> tree a -> u32 -> a -> removal a / e, alloc, fail oom :=
+  | wanted (left  (l, r)) h y -> lower (without wanted l (h - 1)) y (deep (r, h - 2))
+  | wanted (even  (l, r)) h y -> lower (without wanted l (h - 1)) y (deep (r, h - 1))
+  | wanted (right (l, r)) h y -> lower (without wanted l (h - 2)) y (deep (r, h - 1))
+  | _ t h y -> kept (deep (item (y, t), h))
 
 let without_behind :
-  (ref a -> ordering / e) -> tree a -> u32 -> a -> measured a / e, alloc, fail oom :=
-  | wanted (left  (l, r)) h y -> joined (deep (l, h - 1)) y (without wanted r (h - 2))
-  | wanted (even  (l, r)) h y -> joined (deep (l, h - 1)) y (without wanted r (h - 1))
-  | wanted (right (l, r)) h y -> joined (deep (l, h - 2)) y (without wanted r (h - 1))
-  | _ t h y -> deep (item (y, t), h)
+  (ref a -> ordering / e) -> tree a -> u32 -> a -> removal a / e, alloc, fail oom :=
+  | wanted (left  (l, r)) h y -> upper (deep (l, h - 1)) y (without wanted r (h - 2))
+  | wanted (even  (l, r)) h y -> upper (deep (l, h - 1)) y (without wanted r (h - 1))
+  | wanted (right (l, r)) h y -> upper (deep (l, h - 2)) y (without wanted r (h - 1))
+  | _ t h y -> kept (deep (item (y, t), h))
+
+// One side of y after a removal, and the other side, in one tree again.
+let lower : removal a -> a -> measured a -> removal a / alloc, fail oom :=
+  | (kept l) y r      -> kept (joined l y r)
+  | (gone (x, l)) y r -> gone (x, joined l y r)
+
+let upper : measured a -> a -> removal a -> removal a / alloc, fail oom :=
+  | l y (kept r)      -> kept (joined l y r)
+  | l y (gone (x, r)) -> gone (x, joined l y r)
 
 // The two sides of an item that is gone. The first item of the second takes its place.
 let glued : tree a -> u32 -> measured a / alloc, fail oom :=
