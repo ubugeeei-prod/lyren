@@ -59,7 +59,8 @@ files. The second starts with the first six of them.
 9. [candidates.lyr](candidates.lyr) selects a candidate of an overload set
    by the head of its input.
 10. [literals.lyr](literals.lyr) decides which numerals a scalar type holds.
-11. [scope.lyr](scope.lyr) finds declarations and locals.
+11. [scope.lyr](scope.lyr) keeps the stack of locals and finds locals and
+    declarations.
 12. [flow.lyr](flow.lyr) joins what became of each name where the paths of
     match arms, `∧`, `∨` and failures meet.
 13. [loan_types.lyr](loan_types.lyr) reads from the type of a callee which
