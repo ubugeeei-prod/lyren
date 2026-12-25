@@ -25,10 +25,12 @@ an integer of 8, 16, 32 or 64 bits, `f32`, `f64`, a raw pointer or a record
 of these under `layout c`. A lone unit input states no parameters
 and a unit result no value. A `bool`, an option, a `fin`, any other number
 type, a packed record and a type parameter, also below a pointer, have no
-place, a type error at the subject. A loan, a slice, a text, a box, a
-function and a nominal wrapper would cross through a lowering that the
-checker does not know, so they are unsupported. So are a pointer to a text,
-a slice or a function, which may not be thin, a plain record, whose fields
+place, a type error at the subject. An input `slice t`, `ref (slice t)` or
+`mut (slice t)` crosses as a pointer and a length, so `t` needs a place instead.
+Any other loan, a slice elsewhere, a text, a box, a function and a nominal
+wrapper would cross through a lowering that the checker does not know, so they
+are unsupported. So are a pointer to a text, a slice or a function, which may
+not be thin, a plain record, whose fields
 [chapter 24](../.x/spec/24-layout.md#explicit-layouts) leaves in an open order
 unless an interface contract places them, a record under an alignment,
 as for the [fields of layout c](README.md#explicit-layouts), a fast type,
@@ -48,7 +50,8 @@ them is `ptr_mut`, so that is unsupported.
 
 The checker checks no layout or requested offset.
 [ABI.LINK](../.x/tests/abi/link/fields.lyr) shows each rule, also for
-[records and pointers](../.x/tests/abi/link/types.lyr), and its
+[records and pointers](../.x/tests/abi/link/types.lyr) and
+[slices](../.x/tests/abi/link/spans.lyr), and its
 [gaps](../.x/tests/abi/link/gaps.lyr) keep what is unsupported.
 
 ## Calls
