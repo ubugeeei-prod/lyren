@@ -380,10 +380,10 @@ value. Status 1 means it failed and already dropped what it held.
   `expression` and no type error. The same holds for `str` and `string` once a
   parameter took `string`, since the text may be a literal, which the checker
   lends as a `str`. In `ref a` the letter stands for what a copied loan lends, so
-  `ref a -> ref a -> bool` takes a function of two `ref point`. A loan of a
-  cell, an array or another owner gives no parameter its type: the
-  type of a loan holds no region here, so two loans that the checker tells
-  apart in `(x : a) (y : a)` would pass as one type.
+  `ref a -> ref a -> bool` takes a function of two `ref point`. A loan of a cell, an
+  array or another owner gives no parameter its type: it holds no region here, so two
+  that the checker tells apart in `(x : a) (y : a)` would pass as one type. For
+  `mut a` the [place](pointers.lyr) that the argument names tells what `a` is.
   A call that needs a further instance of a function while one of its
   instances is still being typed, as `grow (leaf n) (n - 1)` inside
   `grow : a -> u32 -> u32`, is unsupported recursion at that call: its types

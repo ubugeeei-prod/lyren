@@ -158,6 +158,8 @@ rejects for ownership, and crated_escape, which is unsupported `region` there.
 | exchanged_failing | An arena refuses the third box. What the place holds at that time drops. | `r-3 r!1 r-2`, then `fail oom` |
 | exchanged_held | Function values replace, lend and take the local around them. | `heap-1 heap-2`, then `value 814` |
 | exchanged_rounds | 5,000 places in turn, where the table has room for 1,024 records. | `value 5000` |
+| exchanged_letters | Functions with a type parameter for the contents exchange options of boxes, elements and fields of elements. | `heap-1 heap-2`, then `value (7, 7, 0, 4563, 142)` |
+| exchanged_elements | The same for an element of a vector and one of an array in a record. | `slots+[1] slots-[1]`, then `value (4, 9, 2, 8, 3)` |
 | exchanged_field | The option is a field of a record. | unsupported expression |
 
 The checker accepts all but exchanged_field, unsupported `region` there. The evaluator
