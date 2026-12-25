@@ -166,11 +166,13 @@ that comes in with it.
   one may keep any loan that comes in with the call, also under a declared type:
   `keep c (| () -> size h)` is unsupported for
   `keep : ref (cell (() -> u32)) -> (() -> u32) -> () / state`.
-- The caller of `| (k : () -> u32) -> cell.set c k` does not see `c`. Such a store
-  is unsupported in a unit that also calls, with the loan of a place of its own, a
+- The caller of `| (k : () -> u32) -> cell.set c k` does not see `c`, whether that is
+  a cell or a loan of one. A function that gives `| () -> cell.set c (| () -> size x)`
+  in a pair does not show that its input `x` goes into `c` later. Such a store is
+  unsupported in a unit that also calls, with the loan of a place of its own, a
   function that may be this clause value or run it. That is any call with the
   effect `state` whose callee is no declared function or takes a function that
-  writes.
+  writes, and any whose result holds a function or a future.
 - A function that waits for the rest of its inputs has no type that tells of
   such a store. So `cell.set c` is unsupported for a cell with room for a loan.
 
