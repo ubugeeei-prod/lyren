@@ -79,9 +79,10 @@ join these files in this order.
     operators, with whole numbers of any size. [fused.lyr](fused.lyr) runs
     `fma` for every format in the same way.
 21. [lanes.lyr](lanes.lyr) runs [vectors and masks](operators.md#lanes).
-22. [arrays.lyr](arrays.lyr) makes arrays and reads their elements, and
-    [array_copies.lyr](array_copies.lyr) copies them, unless they are the loans of
-    [array_loans.lyr](array_loans.lyr).
+22. [arrays.lyr](arrays.lyr) makes arrays and reads their elements,
+    [array_copies.lyr](array_copies.lyr) copies them,
+    [stored_arrays.lyr](stored_arrays.lyr) keeps `stack.array` in a sparse
+    16-way trie, unless they are the loans of [array_loans.lyr](array_loans.lyr).
 23. [slices.lyr](slices.lyr) makes the slices `xs[a..b]` and runs `slice.get`.
 24. [locals.lyr](locals.lyr) runs sequences, binds their locals and drops
     them when they end. An application runs there too, since the input
@@ -239,10 +240,10 @@ their owner, so each of them sees the write. A number that shows no scalar takes
 that of the element before it, and without one the run ends as unsupported.
 
 The array of `stack.array u8 16` starts with a length and no records. The first
-read or write of an element adds a record with its index, which starts as the
-default of the type and which a read of the array or of a slice of it finds, so
-4,096 elements cost only those reached. A read or a write passes the records of the
-elements that were reached later, and each is a step.
+read or write of an element allocates the 16-element leaf and branch path along a
+sparse 16-way trie ([stored_arrays.lyr](stored_arrays.lyr)), starting each
+element as the default of its type, so large arrays pay only for reached chunks
+and reach any element in at most one step per branch level.
 
 An array copies if its elements do ([chapter 21](../.x/spec/21-resources.md#copying)).
 Only a place that `let xs := mut e;` made or that a `mut` input lends is ever written. So

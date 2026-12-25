@@ -18,7 +18,8 @@ name for `slice u8`.
 
 A range past the length or one that runs backwards is a type error. Any other one
 needs a proof that `b` is at most the length and `a` at most `b`. The bounds may have
-any integer type, as an index may.
+any integer type, as an index may, and hex numerals ([slice_bounds.lyr](slice_bounds.lyr))
+and computed whole-numeral bounds (defaulting to exact `int`) work as bounds too.
 
 `xs[i..i + 4]`, where `i` is a name and `4` a numeral, is a `slice t 4`. Its ends are 4
 apart, since the proof of `i` at most `i + 4` shows that the sum does not wrap.

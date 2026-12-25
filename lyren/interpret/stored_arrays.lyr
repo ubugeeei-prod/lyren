@@ -1,0 +1,175 @@
+// Sparse storage for stack.array t n: a 16-way trie over element indices so
+// large arrays pay only for reached chunks while reaching any element in O(1)
+// hops. A storage record holds the root pointer first, the element scalar
+// width second and the root stride third (1 for up to 16 elements, 16 for up
+// to 256, and so on up to 16^7).
+
+let storage_span :=
+  | (count : u32) : u32 -> match count with
+    | 0 -> 1
+    | _ -> span_for (count - 1) 1
+
+let span_for :=
+  | (limit span : u32) : u32 -> match limit < 16 with
+    | true  -> span
+    | false -> span_for (limit / 16) (span * 16)
+
+// The element record at index wanted, creating its path and default zero value
+// on first access.
+let stored_place :=
+  | (v : bytes) (storage wanted at : u32) : u32 -> (
+    let row := reach_slot v (storage + 4) wanted (value_third v storage) at;
+    match true with
+      | _ when run_halted v          -> 0
+      | _ when value_first v row = 0 -> (
+        let zero := new_value v value_u32 0 (value_second v storage) 0 at;
+        let _    := match run_halted v with
+          | true  -> 0
+          | false -> store_word v (row + 4) zero;
+        row
+      )
+      | _                            -> row
+  )
+
+let reach_slot :=
+  | (v : bytes) (slot wanted span at : u32) : u32 -> match span with
+    | 1 -> (
+      let leaf := ensure_leaf v slot at;
+      match run_halted v with
+        | true  -> 0
+        | false -> leaf + wanted * 16
+    )
+    | _ -> (
+      let _      := take_steps v 1;
+      let branch := ensure_branch v slot at;
+      match run_halted v with
+        | true  -> 0
+        | false -> reach_slot v (branch + (wanted / span) * 4)
+          (wanted % span) (span / 16) at
+    )
+
+let ensure_leaf :=
+  | (v : bytes) (slot at : u32) : u32 -> (
+    let node := load_word v slot;
+    match node with
+      | 0 -> (
+        let made := new_leaf v at;
+        let _    := match run_halted v with
+          | true  -> 0
+          | false -> store_word v slot made;
+        made
+      )
+      | _ -> node
+  )
+
+let ensure_branch :=
+  | (v : bytes) (slot at : u32) : u32 -> (
+    let node := load_word v slot;
+    match node with
+      | 0 -> (
+        let made := new_branch v at;
+        let _    := match run_halted v with
+          | true  -> 0
+          | false -> store_word v slot made;
+        made
+      )
+      | _ -> node
+  )
+
+// Four value slots hold 16 child word pointers, initialized to zero.
+let new_branch :=
+  | (v : bytes) (at : u32) : u32 -> (
+    let base := load_word v 12;
+    let _    := reserve_zeros v 4 at;
+    match run_halted v with
+      | true  -> 0
+      | false -> base
+  )
+
+let reserve_zeros :=
+  | (v : bytes) (count at : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ when run_halted v -> 0
+    | _ -> (
+      let _ := new_value v 0 0 0 0 at;
+      reserve_zeros v (count - 1) at
+    )
+
+// Sixteen value_element slots hold one leaf chunk of elements.
+let new_leaf :=
+  | (v : bytes) (at : u32) : u32 -> (
+    let base := load_word v 12;
+    let _    := reserve_leaf v 16 at;
+    match run_halted v with
+      | true  -> 0
+      | false -> base
+  )
+
+let reserve_leaf :=
+  | (v : bytes) (count at : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ when run_halted v -> 0
+    | _ -> (
+      let _ := new_value v value_element 0 0 0 at;
+      reserve_leaf v (count - 1) at
+    )
+
+// Copy the sparse storage of a stack.array, cloning only reached chunks.
+let copied_storage :=
+  | (v : bytes) (storage at : u32) : u32 -> (
+    let span := value_third v storage;
+    let root := copied_trie v (value_first v storage) span at;
+    new_value v value_element root (value_second v storage) span at
+  )
+
+let copied_trie :=
+  | (v : bytes) (node span at : u32) : u32 -> match true with
+    | _ when node = 0     -> 0
+    | _ when run_halted v -> 0
+    | _ when span = 1     -> copied_leaf v node at
+    | _ -> (
+      let copy := new_branch v at;
+      let _    := copied_children v node copy (span / 16) 0 at;
+      copy
+    )
+
+let copied_children :=
+  | (v : bytes) (node copy next i at : u32) : u32 -> match true with
+    | _ when i = 16       -> 0
+    | _ when run_halted v -> 0
+    | _ -> (
+      let child := load_word v (node + i * 4);
+      let _     := match child with
+        | 0 -> 0
+        | _ -> (
+          let made := copied_trie v child next at;
+          match run_halted v with
+            | true  -> 0
+            | false -> store_word v (copy + i * 4) made
+        );
+      copied_children v node copy next (i + 1) at
+    )
+
+let copied_leaf :=
+  | (v : bytes) (node at : u32) : u32 -> (
+    let copy := new_leaf v at;
+    let _    := copied_leaf_slots v node copy 0 at;
+    copy
+  )
+
+let copied_leaf_slots :=
+  | (v : bytes) (node copy i at : u32) : u32 -> match true with
+    | _ when i = 16       -> 0
+    | _ when run_halted v -> 0
+    | _ -> (
+      let row := node + i * 16;
+      let _   := match value_first v row with
+        | 0 -> 0
+        | _ -> (
+          let held := copied_element v row at;
+          match run_halted v with
+            | true  -> 0
+            | false -> store_word v (copy + i * 16 + 4) held
+        );
+      copied_leaf_slots v node copy (i + 1) at
+    )
