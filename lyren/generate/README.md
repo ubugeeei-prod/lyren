@@ -44,7 +44,7 @@ output and a verdict. These files follow.
 | [lyren/syntax/text.lyr](../syntax/text.lyr) and [fragments.lyr](../syntax/fragments.lyr) decode a literal's fragments. | [emit.lyr](emit.lyr) writes the output, a text as an S0 literal, and counts frame words. |
 | [literals.lyr](literals.lyr) decodes the literals of texts and of `bytes`. | |
 | [sums.lyr](sums.lyr) reads the [sums](sums.md), their constructors and fields and finds those that copy. | |
-| [collect.lyr](collect.lyr) collects names, reads providers, writes the table and is the filter. | |
+| [reach.lyr](reach.lyr) finds the declarations that `main` needs, and [collect.lyr](collect.lyr) collects their names, reads providers, writes the table and is the filter. | |
 | | [expressions.lyr](expressions.lyr) lowers names, literals, groups and sequences, and emits the steps that can fail. |
 | | [values.lyr](values.lyr) puts the words of a value in a row and hands on those that a step has no room for. |
 | | [tuples.lyr](tuples.lyr) lowers `(e, f)` and an arm that takes every value of a product, and writes the helper that prints one. |
@@ -531,7 +531,7 @@ where a program names it, since no call of foreign code is lowered yet.
 
 | Limit | Bound |
 | --- | --- |
-| 1 | 256 declarations, constructors included, in 256 name buckets |
+| 1 | 256 declarations that `main` names, itself or through others, constructors included, in 256 name buckets |
 | 2 | 128 locals in scope |
 | 3 | 256 unwind entries |
 | 4 | 800,000 steps |
@@ -587,11 +587,11 @@ Fifteen declared providers fit, and a sixteenth reaches limit 9 at its
 capacity. A function is typed on its first call, within its caller, unless a
 chain of calls is longer than four. Then the functions are typed from the last
 callee up. Only a cycle has no last one, so its fifth function reaches limit
-10 at its name. The program leaves out each function that `main` never
-reaches, once it is typed like the others. The collect filter counts every
-literal of the tree that decodes, run or not, before any program is written, so
-limit 12 is its verdict: 256 texts of 64 bytes fit, and a 257th text or a
-16,385th byte reaches it at that literal.
+10 at its name. The collect filter leaves out what `main` does not name, itself or
+through others, unless the unit has no `main`, see [reach.lyr](reach.lyr). So a module
+costs a program what it uses of it. The filter counts every literal of the rest that
+decodes, run or not, before any program is written, so limit 12 is its verdict: 256
+texts of 64 bytes fit, and a 257th text or a 16,385th byte reaches it at that literal.
 
 A decision takes a level of depth for each place that it tests one inside
 another, and one variable however deep it is. Limit 7 counts those places
