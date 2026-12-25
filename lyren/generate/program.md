@@ -54,11 +54,12 @@ An arena counts every request and gets no slot back, as
 test. The heap serves as long as a slot is left and fails with `oom` then.
 
 The machine takes 15 MiB, the most that a program may ask for, and touches
-only what it uses. It holds 262,144 slots, 262,144 built texts with 6 MiB of
-bytes, 2 MiB of [arrays](arrays.md), of [handlers](../elaborate/handlers.md#in-native-code) and of
-fields that do not fit in a slot, 65,536
-cells and 256 providers. A full table is a limit, but a heap without slots is `oom`,
-which an `attempt` handles.
+only what it uses. It holds 262,144 slots, 262,144 built texts, 65,536
+cells and 256 providers. 8 MiB serve the bytes of the texts from one end and from the
+other the blocks of [arrays](arrays.md), of [vectors](vectors.md#runtime), of
+[handlers](../elaborate/handlers.md#in-native-code) and of fields that do not fit in a
+slot. So each of the two may take what the other leaves. A full table is a limit, but a
+heap without slots is `oom`, which an `attempt` handles.
 
 Two limits of B0 stay whatever the memory. The
 [frames of all calls](../.x/spec/s0/nested-calls.md) share 64,512 bytes, so about
@@ -77,7 +78,8 @@ billion instructions, after which the program says `Out of fuel` and has status
 the [operations of the host](../elaborate/host.md). What it reads goes straight behind
 the built texts, and the text or the bytes that the program gets are a record of it.
 What it writes is written from there without a copy, so `cat` moves each byte once.
-Nothing gives this room back: a program that reads more than 6 MiB in all ends with
+Nothing gives this room back: a program that reads more than 8 MiB in all, less what its
+arrays take, ends with
 `Not completed: the text space is full`. The system reads a path and the words of a
 command from bytes of their own, for which 400,000 bytes are left. Each call takes
 the length of its path and 16 bytes from them, `take_facts` 144 more and `take_link`
