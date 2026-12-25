@@ -238,6 +238,56 @@ let align_code :=
     | _ when n % 2 = 1 -> 0
     | _                -> align_code (n / 2) (code + 1)
 
+let low_bytes :=
+  | (word length : u32) : u32 -> match length with
+    | 0 -> 0
+    | 1 -> word % 256
+    | 2 -> word % 65536
+    | 3 -> word % 16777216
+    | _ -> word
+
+// Compare the text of a node with a word of up to eight bytes given as two
+// packed words, never with a string literal, which would allocate on every call.
+let text_is :=
+  | (b : bytes) (node length first second : u32) : bool -> (
+    let start  := syntax_source_base + node_start b node;
+    let actual := node_end b node - node_start b node;
+    let head   := low_bytes (load_word b start) length;
+    match true with
+      | _ when opposite (actual = length) -> false
+      | _ when opposite (head = first)    -> false
+      | _ when length < 5                 -> true
+      | _ -> low_bytes (load_word b (start + 4)) (length - 4) = second
+  )
+
+// The effects io and fs.read, which chapters 10 and 21 name for the host. The
+// place of an effect gives them this meaning by their text, whatever a
+// declaration or an import makes of io, fs and read. So a selection from an
+// imported module fs, which lyren/elaborate/link.lyr turns into one name, is
+// the effect too.
+let host_effect := (
+  | host_io
+  | host_fs_read
+  | host_none
+)
+
+let host_effect_of :=
+  | (b : bytes) (node : u32) : host_effect -> match node_kind b node with
+    | 1 when text_is b node 2 (packed 105 111 0 0) 0 -> host_io
+    | 1 when text_is b node 7 (packed 102 115 46 114) (packed 101 97 100 0) ->
+      host_fs_read
+    | 26 -> selected_host_effect b (first_child b node)
+    | _  -> host_none
+
+let selected_host_effect :=
+  | (b : bytes) (family : u32) : host_effect -> (
+    let member := next_sibling b family;
+    match true with
+      | _ when opposite (text_is b family 2 (packed 102 115 0 0) 0)    -> host_none
+      | _ when opposite (text_is b member 4 (packed 114 101 97 100) 0) -> host_none
+      | _                                                              -> host_fs_read
+  )
+
 let syntax_complete :=
   | (b : bytes) : bool -> repairs b = 0
 

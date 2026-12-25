@@ -195,28 +195,14 @@ let sibling_of :=
     | 0 -> 0
     | _ -> next_sibling b node
 
-let low_bytes :=
-  | (word length : u32) : u32 -> match length with
-    | 0 -> 0
-    | 1 -> word % 256
-    | 2 -> word % 65536
-    | 3 -> word % 16777216
-    | _ -> word
-
-// Compare a name with a word of up to eight bytes given as two packed
-// words, never with a string literal, which would allocate on every call.
+// Whether a name spells a word of up to eight bytes, itself or as the name that
+// an import lets it stand for, see text_is in lyren/elaborate/tree.lyr.
 let spelled :=
   | (b : bytes) (node length first second : u32) : bool -> (
-    let name   := denoted_name b node;
-    let start  := syntax_source_base + node_start b name;
-    let actual := node_end b name - node_start b name;
-    let head   := low_bytes (load_word b start) length;
-    match true with
-      | _ when opposite (node_kind b name = tree_name) -> false
-      | _ when opposite (actual = length)              -> false
-      | _ when opposite (head = first)                 -> false
-      | _ when length < 5 -> true
-      | _                 -> low_bytes (load_word b (start + 4)) (length - 4) = second
+    let name := denoted_name b node;
+    match node_kind b name = tree_name with
+      | true  -> text_is b name length first second
+      | false -> false
   )
 
 let wildcard_name :=
@@ -354,17 +340,6 @@ let log_word :=
 let diverge_word :=
   | (b : bytes) (node : u32) : bool ->
     spelled b node 7 (packed 100 105 118 101) (packed 114 103 101 0)
-
-// io and fs.read, which chapters 10 and 21 name for the host.
-let host_effect :=
-  | (b : bytes) (node : u32) : bool -> (
-    let family := first_child b node;
-    match node_kind b node with
-      | 1 -> spelled b node 2 (packed 105 111 0 0) 0
-      | _ when opposite (node_kind b node = tree_select)            -> false
-      | _ when opposite (spelled b family 2 (packed 102 115 0 0) 0) -> false
-      | _ -> spelled b (next_sibling b family) 4 (packed 114 101 97 100) 0
-  )
 
 // The S0 operator for div, mod, quot and rem of two words, or zero for any other
 // name. Unsigned operands give the same pair either way, that of / and %.
@@ -630,8 +605,10 @@ let known_effects :=
         | _ when diverge_word b name      -> known_effects g b next
         | _ when prelude_code b name = word_async -> known_effects g b next
         | _ when free_letter g b name             -> known_effects g b next
-        | _ when host_effect b name               -> known_effects g b next
-        | _                                       -> false
+        | _ -> match host_effect_of b name with
+          | host_io      -> known_effects g b next
+          | host_fs_read -> known_effects g b next
+          | host_none    -> false
     )
 
 // A written type where () may stand for unit, as in a signature.
