@@ -1,0 +1,130 @@
+// The error of an attempt around failures of several types, chapter 21, such as
+// (a | (b | c)). The checker decided the order, see lyren/elaborate/captures.lyr, and
+// request E of the settling filter gives where each such attempt starts and the type of
+// its error. told.lyr keeps those rows behind the types of uses, with a zero in place
+// of the name of a parameter.
+//
+// The machine notes which failure it kept, see failure_code. So the words of the sum
+// follow from that code: a tag for each step to the alternative and then the words of
+// the value.
+
+// Read the rows up to a zero, which is the end of the input.
+let load_captures :=
+  | (g b : bytes) : bool -> (
+    let row  := told_words g;
+    let from := read_image_word 0;
+    match from with
+      | 0 -> read 0 = 4294967295
+      | _ -> (
+        let read_all := match keep_told g from 0 0 with
+          | true  -> load_part g b 64
+          | false -> false;
+        match read_all with
+          | false -> false
+          | true  -> (
+            let _ := store_word g (told_place (row + 2)) (told_words g);
+            load_captures g b
+          )
+      )
+  )
+
+// The type of the error of the attempt that starts at from, or zero if it catches no
+// failures of several types. The search starts at row i.
+let captured_error :=
+  | (g b : bytes) (from i at : u32) : u32 -> match i < told_words g with
+    | false -> 0
+    | true  -> (
+      let next := told_at g (i + 2);
+      match true with
+        | _ when opposite (told_at g i = from) -> captured_error g b from next at
+        | _ when 0 < told_at g (i + 1) -> captured_error g b from next at
+        | _ when told_known g b (i + 3) next -> (
+          let (ty, _) := told_type g b (i + 3) at;
+          ty
+        )
+        | _ -> lacking g lacking_handler at
+    )
+
+// How many types a sum has. No type in it is a sum itself.
+let captured_count :=
+  | (g : bytes) (ty : u32) : u32 -> match is_either g ty with
+    | false -> 1
+    | true  -> 1 + captured_count g (part_type g ty 1)
+
+let captured_at :=
+  | (g : bytes) (ty index : u32) : u32 -> match is_either g ty with
+    | false -> ty
+    | true  -> match index with
+      | 0 -> part_type g ty 0
+      | _ -> captured_at g (part_type g ty 1) (index - 1)
+
+let holds_capture :=
+  | (g : bytes) (ty wanted : u32) : bool -> match is_either g ty with
+    | false -> ty = wanted
+    | true  -> match part_type g ty 0 = wanted with
+      | true  -> true
+      | false -> holds_capture g (part_type g ty 1) wanted
+
+// The set of the types in a sum that a value has.
+let captured_values :=
+  | (g : bytes) (ty found index : u32) : u32 -> (
+    let own  := captured_at g ty index;
+    let more := match index = captured_count g ty with
+      | true  -> found
+      | false -> match fixed_failure own with
+        | true  -> found
+        | false -> with_failure g found own;
+    match index = captured_count g ty with
+      | true  -> found
+      | false -> captured_values g ty more (index + 1)
+  )
+
+// Whether a sum has a place for all that the program can raise in the attempt. A
+// division is noted whatever the program knows of its divisor, so without a place for
+// it the checker has proved that no divisor is zero.
+let captures_raised :=
+  | (g : bytes) (ty raised reasons index : u32) : bool ->
+    match index < raised_count g raised with
+      | false -> captures_reasons g ty reasons type_oom
+      | true  -> match holds_capture g ty (raised_at g raised index) with
+        | true  -> captures_raised g ty raised reasons (index + 1)
+        | false -> false
+
+let captures_reasons :=
+  | (g : bytes) (ty reasons fixed : u32) : bool -> match fixed - type_oom < 5 with
+    | false -> true
+    | true  -> (
+      let noted := reasons / fixed_reason fixed % 2;
+      let known := match true with
+        | _ when noted = 0                 -> true
+        | _ when fixed = type_zero_divisor -> true
+        | _                                -> holds_capture g ty fixed;
+      match known with
+        | true  -> captures_reasons g ty reasons (fixed + 1)
+        | false -> false
+    )
+
+// One word of the sum, by the code of the failure that the machine kept.
+let emit_captured_word :=
+  | (g : bytes) (ty word index : u32) : u32 -> (
+    let last := index + 1 = captured_count g ty;
+    let own  := captured_at g ty index;
+    let tags := match last with
+      | true  -> index
+      | false -> index + 1;
+    let _ := match index with
+      | 0 -> emit_text g "(match word_at m 52 with"
+      | _ -> 0;
+    let _ := emit_text g " | ";
+    let _ := match last with
+      | true  -> emit_byte    g 95
+      | false -> emit_decimal g (failure_code own);
+    let _ := emit_text g " -> ";
+    let _ := match word with
+      | _ when word < index -> emit_byte g 49
+      | _ when word < tags  -> emit_byte g 48
+      | _                   -> emit_kept_word g (word - tags) (words_of own);
+    match last with
+      | true  -> emit_byte g 41
+      | false -> emit_captured_word g ty word (index + 1)
+  )

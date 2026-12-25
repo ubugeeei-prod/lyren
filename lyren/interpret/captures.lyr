@@ -1,0 +1,116 @@
+// The error of an attempt around failures of several types is a sum of them, such as
+// inr (inl x), whose order the checker decided, see lyren/elaborate/captures.lyr. It
+// hands over where each such attempt starts and the type of its error. A record holds
+// the place, the list of the types and the next record, and one of a list the class and
+// the head of a type, as type_class gives them, and the next one.
+let first_capture :=
+  | (v : bytes) : u32 -> value_first v (shared_value shared_captures)
+
+// Read the attempts up to a zero.
+let read_captures :=
+  | (b v : bytes) : bool -> (
+    let place := read_image_word 0;
+    match place with
+      | 0 -> true
+      | _ -> (
+        let (known, types) := read_capture b v 64;
+        let next := first_capture v;
+        let made := new_value v value_answers place types next place;
+        let _    := store_word v (shared_value shared_captures + 4) made;
+        match known with
+          | true  -> read_captures b v
+          | false -> false
+      )
+  )
+
+// The types of a sum that nests as deep as left, or a type alone.
+let read_capture :=
+  | (b v : bytes) (left : u32) : (bool, u32) -> (
+    let kind  := read_image_word 0;
+    let own   := read_image_word 0;
+    let parts := read_image_word 0;
+    match true with
+      | _ when left = 0 -> (false, 0)
+      | _ when kind = 6 -> (
+        let (known, first)  := read_capture b v 1;
+        let (others, rest) := match known with
+          | true  -> read_capture b v (left - 1)
+          | false -> (false, 0);
+        let _ := match others with
+          | true  -> store_word v (first + 12) rest
+          | false -> 0;
+        (others, first)
+      )
+      | _ when 0 < parts -> (false, 0)
+      | _ -> (
+        let (class, head) := captured_class b v kind own;
+        (0 < class, new_value v value_answers class head 0 0)
+      )
+  )
+
+let captured_class :=
+  | (b v : bytes) (kind own : u32) : (u32, u32) -> match kind with
+    | 1 -> (
+      let word := formed_word own;
+      (word_class word, word)
+    )
+    | 3 -> captured_nominal b v own 0
+    | 4 when own = 1 -> (value_bool, 0)
+    | 4 when own = 3 -> (value_string, 0)
+    | 8 when own < 6 -> (word_class (84 + own), 0)
+    | _              -> (0, 0)
+
+let captured_nominal :=
+  | (b v : bytes) (name i : u32) : (u32, u32) -> match true with
+    | _ when i = run_declaration_count v -> (0, 0)
+    | _ when opposite (run_declaration_name v i = name) ->
+      captured_nominal b v name (i + 1)
+    | _ when declares_nominal b v i      -> (value_nominal, i + 1)
+    | _                                  -> (value_sum, i + 1)
+
+// The error for a failure that the attempt at this place took: the failure itself or
+// its place in the sum. A number whose type nothing told has none.
+let captured_error :=
+  | (b v : bytes) (failure at : u32) : u32 -> (
+    let types := captures_at v (first_capture v) at;
+    match types with
+      | 0 -> failure
+      | _ -> injected_failure b v types failure at
+  )
+
+let captures_at :=
+  | (v : bytes) (record at : u32) : u32 -> match true with
+    | _ when record = 0                -> 0
+    | _ when value_first v record = at -> value_second v record
+    | _                                -> captures_at v (value_third v record) at
+
+let injected_failure :=
+  | (b v : bytes) (types failure at : u32) : u32 -> (
+    let rest := value_third v types;
+    match captures_type b v types failure with
+      | cannot_tell    -> run_fail v outcome_unsupported lacking_expression at
+      | takes_failure  -> match rest with
+        | 0 -> failure
+        | _ -> made_result v word_inl failure at
+      | passes_failure -> match rest with
+        | 0 -> run_fail v outcome_unsupported lacking_expression at
+        | _ -> (
+          let inner := injected_failure b v rest failure at;
+          match inner with
+            | 0 -> 0
+            | _ -> made_result v word_inr inner at
+        )
+  )
+
+let captures_type :=
+  | (b v : bytes) (record failure : u32) : selection -> (
+    let class := value_first v record;
+    let head  := value_second v record;
+    match class with
+      | _ when opposite (class = value_class v failure) -> passes_failure
+      | 2 when unsettled_number v failure -> cannot_tell
+      | 2  -> same_scalar head (value_second v failure)
+      | 5  -> same_declared b v head (value_first v failure + 1)
+      | 22 -> same_declared b v head (sum_of b v (value_first v failure) 0)
+      | _  -> takes_failure
+  )

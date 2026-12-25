@@ -80,8 +80,10 @@ let main :=
   is `err bounds` then. So the count of a shift fails with `invalid_shift` and a
   conversion with `out_of_range`.
 - Any other sum in a slot asks for none, see [sums](sums.md).
-- Failures of two types in one `attempt` that is kept are unsupported `handler`, since
-  its result would need a [sum](../elaborate/results.md#sums-without-a-name) of them.
+- Around [failures of several types](../elaborate/results.md#several-failures) `e` is a
+  sum, whose order the checker hands over, see [captures.lyr](captures.lyr). The machine
+  noted which failure it kept, so one comparison with each type but the last chooses the
+  tags, and the words of the payload follow them.
 - Any other division counts as a failure, even where the program excluded a divisor of
   zero. Beside a failure with a value it is left out, since the checker keeps no
   attempt that can fail in both ways.

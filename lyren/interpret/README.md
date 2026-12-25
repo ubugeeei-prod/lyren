@@ -54,7 +54,9 @@ join these files in this order.
     [updates.lyr](updates.lyr) writes [places](#places-that-change), whose contents
     [exchanges.lyr](exchanges.lyr) replaces and swaps.
 11. [handlers.lyr](handlers.lyr) finds the handler of a scope `with h (e)` and
-    runs `with attempt (e)`.
+    runs `with attempt (e)`, whose sum of [several
+    failures](../elaborate/results.md#several-failures) [captures.lyr](captures.lyr)
+    makes.
 12. [requests.lyr](requests.lyr) runs the [operations of a program and their
     handlers](../elaborate/handlers.md), and [settled.lyr](settled.lyr) what a clause
     does after the rest.
@@ -408,7 +410,10 @@ run goes on after the scope. Where a sequence discards the result, the
 scope gives the payload itself, which the discard drops in the running
 frame, as dropping `ok v` or `err x` drops `v` or `x`. `alloc p` selects
 the provider of [boxes](storage.md), and another handler is unsupported 1.
-EFF.FAIL.121 to 127 trace kept results.
+EFF.FAIL.121 to 127 trace kept results. Around [failures of several
+types](../elaborate/results.md#several-failures) the checker says in which order the
+types stand in the sum. The evaluator finds the payload among them by its head, as
+below, and wraps it in `inl` and `inr`. EFF.FAIL.292 to 300 trace those.
 
 `with (attempt t) (e)` does so for a payload of type `t`. Any other failure goes on
 to the next handler. The evaluator keeps no types and reads the head of `t` off the

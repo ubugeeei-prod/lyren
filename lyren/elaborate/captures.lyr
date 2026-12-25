@@ -1,0 +1,139 @@
+// The error of an attempt around failures of several types, chapter 21: the sum
+// (a | (b | c)) of them in the order of their interfaces and not in that of the source,
+// so another order of the requests gives the same type. The other tools read the order
+// from answers.lyr and do not find it again.
+//
+// The head of a type comes first. The types of the prelude come in the order of their
+// names, where uint and int take their width after the name. The types that one module
+// declares come in the order of their names, too. How the name of a prelude type or of
+// one in another module compares with those, no chapter tells, and neither does it for
+// a type that holds others. An attempt around such failures has no type here.
+let capture_order := (
+  | sorts_first
+  | sorts_later
+  | sorts_alike
+  | sorts_undecided
+)
+
+// What a type compares by: where it is from, its place there and the width of a number.
+// A numeral that nothing gave a type has none.
+let capture_declared := 1
+
+let capture_prelude  := 2
+
+let capture_key :=
+  | (e : bytes) (t : u32) : (u32, u32, u32) -> match type_kind e t with
+    | _ when t = default_word () -> (0, 0, 0)
+    | 1  -> (capture_prelude, 1, 0)
+    | 3  -> (capture_prelude, 7, 0)
+    | 6  -> (capture_declared, declaration_name e (type_first e t), 0)
+    | 43 when type_first e t = 0 ->
+      (capture_declared, declaration_name e (type_second e t), 0)
+    | 65 -> (capture_prelude, failure_place (type_first e t), 0)
+    | _  -> (
+      let form := integer_form e t;
+      match form with
+        | 0 -> (0, 0, 0)
+        | _ when form < integer_signed      -> (capture_prelude, 8, form)
+        | _ when form < integer_exact       -> (capture_prelude, 3, form)
+        | _                                 -> (0, 0, 0)
+    )
+
+// The names are bool, bounds, int, invalid_shift, oom, out_of_range, string, uint and
+// zero_divisor.
+let failure_place :=
+  | (which : u32) : u32 -> match which with
+    | 1 -> 5
+    | 2 -> 9
+    | 3 -> 2
+    | 4 -> 4
+    | _ -> 6
+
+let order_captures :=
+  | (b e : bytes) (left right : u32) : capture_order -> (
+    let (place, name, width)   := capture_key e (resolve e left);
+    let (other, second, wider) := capture_key e (resolve e right);
+    match true with
+      | _ when place = 0                -> sorts_undecided
+      | _ when opposite (place = other) -> sorts_undecided
+      | _ when place = capture_declared -> order_names b name second
+      | _ when name = second            -> order_numbers width wider
+      | _                               -> order_numbers name second
+  )
+
+let order_numbers :=
+  | (left right : u32) : capture_order -> match true with
+    | _ when left < right -> sorts_first
+    | _ when right < left -> sorts_later
+    | _                   -> sorts_alike
+
+let order_names :=
+  | (b : bytes) (left right : u32) : capture_order -> match true with
+    | _ when same_global b left right -> sorts_alike
+    | _ when opposite (name_module b left = name_module b right) -> sorts_undecided
+    | _ -> order_bytes b (node_start b left) (node_end b left)
+      (node_start b right) (node_end b right)
+
+// A name with another byte than those of ASCII would need its normal form first.
+let order_bytes :=
+  | (b : bytes) (left stop right end : u32) : capture_order -> match true with
+    | _ when left = stop -> sorts_first
+    | _ when right = end -> sorts_later
+    | _ -> (
+      let own   := source_byte b left;
+      let other := source_byte b right;
+      match true with
+        | _ when 127 < own   -> sorts_undecided
+        | _ when 127 < other -> sorts_undecided
+        | _ when own = other -> order_bytes b (left + 1) stop (right + 1) end
+        | _                  -> order_numbers own other
+    )
+
+// The sum of these payloads and those of made, a type or a sum, or zero where the order
+// is not decided. No payload is a sum itself, since those have no key.
+let captured_sum :=
+  | (b e : bytes) (payloads made at : u32) : u32 -> match payloads with
+    | 0 -> made
+    | _ -> (
+      let joined := with_capture b e (payload_at e payloads) made at;
+      match joined with
+        | 0 -> 0
+        | _ -> captured_sum b e (more_payloads e payloads) joined at
+    )
+
+let with_capture :=
+  | (b e : bytes) (payload made at : u32) : u32 -> (
+    let split := is_either e made;
+    let first := match split with
+      | true  -> type_first e made
+      | false -> made;
+    match order_captures b e payload first with
+      | sorts_undecided -> 0
+      | sorts_alike     -> made
+      | sorts_first     -> new_type e type_result payload made either_mark at
+      | sorts_later     -> match split with
+        | false -> new_type e type_result made payload either_mark at
+        | true  -> (
+          let rest := with_capture b e payload (type_second e made) at;
+          match rest with
+            | 0 -> 0
+            | _ -> new_type e type_result first rest either_mark at
+        )
+  )
+
+// The type of what an attempt at this place catches of several failures, for the other
+// tools too, or an unknown.
+let several_caught :=
+  | (b e : bytes) (payloads at : u32) : u32 -> (
+    let first := resolve e (payload_at e payloads);
+    let (place, _, _) := capture_key e first;
+    let made := match place with
+      | 0 -> 0
+      | _ -> captured_sum b e (more_payloads e payloads) first at;
+    match made with
+      | 0 -> fresh_meta e at
+      | _ -> (
+        let _ := defer b e (captures_failures at) made;
+        made
+      )
+  )
