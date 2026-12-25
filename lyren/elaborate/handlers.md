@@ -26,7 +26,7 @@ unit gets wrong.
 | `with h (body)` for a function `h` | Yes | Yes |
 | An operation that comes back, `ask : () -> u32 / ask` | Yes | Yes |
 | A clause that ends with `k`, with inputs of the handler as its state | Yes | Yes |
-| An operation that never comes back, `stop : u32 -> a / stop` | Yes | No |
+| An operation that never comes back, `stop : u32 -> a / stop` | Yes | Yes |
 | A clause that works on after `k` or stores it | No | No |
 | An entry with parameters, `get s` | No | No |
 | An operation with `async` | No | No |
@@ -46,6 +46,11 @@ unit gets wrong.
   value of the computation if the handler has such inputs. A generic handler has all of
   its arguments where it is written, as in `with (give 21) (e)`, but not in
   `let h := give 21;`.
+- With an operation that never comes back, the computation gives plain data in native
+  code, and what the handler holds then takes at most 14 words with the request. Such
+  an operation has all inputs where it is used, so it is no function value. A generic
+  handler needs a computation that can come to an end: in
+  `with caught (put 1; stop 9)` nothing tells the generator what `a` is.
 - The evaluator nests 31 evaluations, see its [limits](../interpret/README.md#limits-and-cost), and a
   handler by clauses takes six of them. So four of them stand around a request, and
   below one a function that adds up what it requests calls itself 7 times instead of
@@ -87,7 +92,7 @@ such operations the error is a result again, whose `ok` stands for the first of 
 | The entry of an operation in a row, and the letters beside it | [requests.lyr](requests.lyr) |
 | The types and the row of `ANSWERS` and of `with h (body)` | [scoped.lyr](scoped.lyr) |
 | `\| n -> (\| c -> e)` as `\| n c -> e` for a handler that a clause gives | `join_answers` in [handlers.lyr](handlers.lyr) |
-| Both words at run time | [requests.lyr](../interpret/requests.lyr) of the evaluator and [requests.lyr](../generate/requests.lyr) of the generator |
+| Both words at run time | [requests.lyr](../interpret/requests.lyr) of the evaluator, [requests.lyr](../generate/requests.lyr) and [leaving.lyr](../generate/leaving.lyr) of the generator |
 
 An entry of a row is the number of the declaration, see `first_operation` in
 [masks.lyr](masks.lyr). `ANSWERS` checks `c ()` as a computation of its own, takes the
@@ -132,3 +137,20 @@ link, too, and what a clause gives for the rest replaces them. A clause takes me
 the provider around its handler, which the link names. So a request costs a walk over
 the links between it and its handler and two calls, and it allocates nothing.
 The handler gives its block back at the end, also after a failure.
+
+A request that never comes back leaves as a failure does, with the status 1:
+
+```text
+let request_0 :=
+  | (m : bytes) (top link v1 : u32) : (u32, u32) -> match link_call m link with
+    | 1 -> request_left m link (0 + keep m 0 v1)
+    | _ -> request_0 m top (block_word m link 0) v1
+```
+
+So each step on the way drops what the computation holds, the newest first, and closes
+the links and arenas inside. `request_left` keeps the words of the error that `ANSWERS`
+gives and names the link of the handler. Behind the computation of a handler, `left_past`
+compares that link with its own and goes on to leave if it is another one. An `attempt`
+does the same with `left_on`, but only where the generator knows that a request may come
+by. It keeps these operations in the set of
+[what a function may fail with](../generate/raised.lyr).
