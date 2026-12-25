@@ -1,0 +1,71 @@
+// env.std.non_empty: a list that has a first item for sure. So it has a least item too,
+// and its items merge into one without a start.
+//
+// of_list is the one place that asks whether there is an item, and no function behind
+// it has to say none. group makes such lists of the neighbours that an order finds
+// equal, so a sorted list falls apart into its groups.
+//
+// The items move in and out and are never copied. head and size look through a loan. A
+// new list is new storage, so map, group and to_list allocate and can fail there.
+let env.std.cmp.(equal, greater, ordering)
+let env.std.list
+let env.std.list.(cons, nil)
+
+let {public} non_empty :=
+  | a -> (
+    | starts (a, list.list a)
+  )
+
+let {public} of_list : list.list a -> option (non_empty a) :=
+  | nil            -> none
+  | (cons (x, xs)) -> some (starts (x, xs))
+
+let {public} to_list : non_empty a -> list.list a / alloc, fail oom :=
+  | (starts (x, xs)) -> cons (x, xs)
+
+let {public} head : ref (non_empty a) -> ref a :=
+  | (starts (x, _)) -> x
+
+let {public} size : ref (non_empty a) -> u32 :=
+  | (starts (_, xs)) -> 1 + list.size xs
+
+let {public} map : (a -> b / e) -> non_empty a -> non_empty b / e, alloc, fail oom :=
+  | f (starts (x, xs)) -> (
+    let first := f x;
+    starts (first, list.map f xs)
+  )
+
+// Merge the first two items, then what came of them and the third, and so on.
+let {public} merge : (a -> a -> a / e) -> non_empty a -> a / e :=
+  | f (starts (x, xs)) -> list.fold f x xs
+
+// The item that comes first in the order, and of equal ones the earliest.
+let {public} least : (ref a -> ref a -> ordering / e) -> non_empty a -> a / e :=
+  | order (starts (x, xs)) -> least_of order x xs
+
+let least_of : (ref a -> ref a -> ordering / e) -> a -> list.list a -> a / e :=
+  | _ best nil -> best
+  | order best (cons (x, later)) -> match order best x with
+    | greater -> least_of order x    later
+    | _       -> least_of order best later
+
+// The neighbours that the order finds equal, each group as a list of its own. An item is
+// asked against the first one of its group.
+let {public} group :
+  (ref a -> ref a -> ordering / e) -> list.list a ->
+    list.list (non_empty a) / e, alloc, fail oom :=
+  | _ nil                -> nil
+  | order (cons (x, xs)) -> grouped order xs x nil nil
+
+let grouped :
+  (ref a -> ref a -> ordering / e) -> list.list a -> a -> list.list a ->
+    list.list (non_empty a) -> list.list (non_empty a) / e, alloc, fail oom :=
+  | _ nil first latest done -> list.reverse (cons (ended first latest, done))
+  | order (cons (x, later)) first latest done -> match order first x with
+    | equal -> grouped order later first (cons (x, latest)) done
+    | _     -> grouped order later x nil (cons (ended first latest, done))
+
+let ended : a -> list.list a -> non_empty a / alloc, fail oom :=
+  | first latest -> starts (first, list.reverse latest)
+
+let env.module := env.std.non_empty

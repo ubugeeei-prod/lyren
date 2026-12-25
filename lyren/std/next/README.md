@@ -13,6 +13,7 @@ header of its module, and a program imports it by that path.
 | [container.lyr](container.lyr) | `env.std.container` |
 | [host.lyr](host.lyr) | `env.std.host`, see [the host](host.md) |
 | [list.lyr](list.lyr) | `env.std.list`, see [lists](list.md) |
+| [non_empty.lyr](non_empty.lyr) | `env.std.non_empty`, see [lists that have an item](non_empty.md) |
 | [queue.lyr](queue.lyr) | `env.std.queue`, see [queues](queue.md) |
 | [num.lyr](num.lyr) | `env.std.num` |
 | [num/u8.lyr](num/u8.lyr) and its neighbors | `env.std.num.u8` to `u64` and `env.std.num.i8` to `i64` |

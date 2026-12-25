@@ -47,6 +47,7 @@ value "voters: Leo Eve Mio"
 | `build n f` | The items `f 0`, `f 1` and so on up to `f (n - 1)` |
 | `fold step start xs` | `start` with each item taken in by `step`, the first item first |
 | `look step start xs` | The same with a loan of each item, and the list stays |
+| `each act xs` | Runs `act` on a loan of each item |
 | `size xs` | The number of items |
 | `any test xs`, `all test xs` | Whether some item passes, and whether none fails |
 | `at n xs` | A loan of the item behind the first `n`, or `none` |
@@ -60,8 +61,8 @@ value "voters: Leo Eve Mio"
 | `xs \|> zip ys` | Each item of `xs` beside the one of `ys` at its place, as far as both go |
 | `sort order xs` | The items from the first in the order to the last |
 
-- `look`, `size`, `any`, `all` and `at` take a loan, so the list stays with its owner,
-  and what `at` lends keeps the list in its place as long as it is used.
+- `look`, `each`, `size`, `any`, `all` and `at` take a loan, so the list stays with its
+  owner, and what `at` lends keeps the list in its place as long as it is used.
 - Each other function uses its list up and gives a new one, so an item is in one list at
   a time and is never copied. What the result does not hold is dropped. A
   program that needs a list twice builds it twice.
@@ -75,7 +76,7 @@ value "voters: Leo Eve Mio"
 
 A new list takes one slot for each item, and `map`, `filter`, `take`, `append`, `zip`
 and `build` build it twice, since the last item is found last. `fold`, `find`, `drop`
-and the five that look take none. For `n` items `sort` makes at most `n` comparisons for
+and the six that look take none. For `n` items `sort` makes at most `n` comparisons for
 each digit that `n` has in base two, and two slots for each comparison. Only `sort`
 calls itself before its last step, as often as `n` has digits.
 
