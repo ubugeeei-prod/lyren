@@ -78,8 +78,10 @@ stands for the records of its part, see [lent_parts.lyr](lent_parts.lyr). A part
 or a block, as the tail in `cons (_, (xs : mut list))`, has no record. Its place is
 `inner_base` plus the word of the machine where it lies, and `cell_read` and `cell_set`
 tell the two apart in a program that has such places. So a write goes to the part itself
-and nothing is copied back. Unsupported is such a name for a part that is an array, a
-vector, a slice, a function or a cell.
+and nothing is copied back. An array is a block that stays where it is, so a name for one
+is the word of the part, as the exclusive loan `f p.xs` is, and needs no place. The same
+holds for a vector in a unit that writes no local. Unsupported is such a name for a part
+that is a slice or a function.
 
 ## Places
 

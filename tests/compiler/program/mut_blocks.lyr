@@ -1,0 +1,96 @@
+// A name with a type mut t in a pattern stands for an array or a vector behind the
+// loan.
+let slots := arena 64
+
+let row := (first : array u32 3, count : u32, boxes : vector (box u32))
+
+let shift : mut (array u32 3) -> u32 -> () / state :=
+  | xs n -> (xs := [xs[1], xs[2], n];)
+
+// Two parts of one record. The box that a write replaces and the one that a pop takes
+// go back, so 16 MiB hold all rounds.
+let turn : mut row -> u32 -> () / state, alloc, fail oom, fail bounds, diverge :=
+  | _ 0 -> ()
+  | r n -> (
+    turn_parts r n;
+    turn r (n - 1)
+  )
+
+let turn_parts : mut row -> u32 -> () / state, alloc, fail oom, fail bounds :=
+  | r n -> (
+    turn_first r n;
+    turn_boxes r n
+  )
+
+let turn_first : mut row -> u32 -> () / state :=
+  | (first := (a : mut (array u32 3)), count := _, boxes := _) n -> (
+    a[0] := n;
+    shift a (a[0] + 1)
+  )
+
+let turn_boxes : mut row -> u32 -> () / state, alloc, fail oom, fail bounds :=
+  | (first := _, count := _, boxes := (v : mut (vector (box u32)))) n -> (
+    vector.push (box n) v;
+    vector.push (box 7) v;
+    v[0] := box (n + 5);
+    let _ := vector.pop v;
+    let _ := vector.pop v;
+    ()
+  )
+
+let shape := (
+  | dot
+  | line (u32, vector u64)
+  | both (option (array u8 2), result (array (array u32 2) 2) u32)
+)
+
+let change : mut shape -> u32 / state, alloc, fail bounds :=
+  | line (n, (v : mut (vector u64))) -> (
+    vector.push 4294967297 v;
+    v[0] := v[0] + 1;
+    n
+  )
+  | both (some (a : mut (array u8 2)), ok (b : mut (array (array u32 2) 2))) -> (
+    a[1] := 255;
+    b[1] := b[0];
+    b[0][1] := 9;
+    2
+  )
+  | _ -> 0
+
+let line_of : ref shape -> (u32, u64) / fail bounds :=
+  | line (_, v) -> (vector.len v, v[0])
+  | _           -> (0, 0)
+
+let both_of : ref shape -> (u8, u8, u32, u32, u32, u32) :=
+  | both (some a, ok b) -> (a[0], a[1], b[0][0], b[0][1], b[1][0], b[1][1])
+  | _                   -> (0, 0, 0, 0, 0, 0)
+
+// The push before the failure stays.
+let late : mut (u32, vector u32) -> u32 -> () / state, alloc, fail bounds :=
+  | (n, (v : mut (vector u32))) i -> (
+    vector.push n v;
+    v[i] := 1;
+  )
+
+// The last three rounds leave 3 + 1, 2 + 1 and 1 + 1.
+let rounds : () -> (u32, u32, u32, u32) / state, alloc, fail oom, fail bounds,
+    diverge :=
+  | () -> (
+    let none_yet := vector.empty_in slots ();
+    let r := mut (row (first := [0, 0, 0], count := 6, boxes := none_yet));
+    turn r 100000;
+    match r with
+      | (first := a, count := n, boxes := v) -> (a[0], a[1], a[2], n + vector.len v)
+  )
+
+let main :=
+  | () -> (
+    let l := mut (line (5, vector.empty_in slots ()));
+    let b := mut (both (some [1, 2], ok [[3, 4], [5, 6]]));
+    let marks := (change l, change l, change b);
+    let p : (u32, vector u32) := mut (8, vector.empty_in slots ());
+    let ends := (with attempt (late p 0), with attempt (late p 9));
+    match p with
+      | (_, v) -> (marks, line_of l, both_of b, ends, vector.len v, rounds ())
+  )

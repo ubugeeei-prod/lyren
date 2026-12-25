@@ -28,6 +28,7 @@ An output of 4,096 bytes or more shows its length.
 | [mut_results](mut_results.lyr) | Writes through a `mut` loan that a function gives back: of a field, a record in a record, one of two inputs, and through functions as values. |
 | [lent_results](lent_results.lyr) | Uses of the `mut` loan that a function gives back: a field of it, its value for a `ref` input, a type letter in between, and elements of arrays, also from a search. |
 | [mut_parts](mut_parts.lyr) | 100,000 rounds that write parts which a pattern names with a type `mut t`: in a record, an option, a box and a list, whose old owners serve again. |
+| [mut_blocks](mut_blocks.lyr) | Writes, pushes and pops through a name with a type `mut t` for an array or a vector, in a record, a tuple, an option, a result and a sum. In 100,000 rounds the old boxes serve again. |
 | [passed_loans](passed_loans.lyr) | Writes through a second name for a `mut` input: from an arm, in a function value, in a recursion, of an element and of a record. |
 | [lent](lent.lyr) | 100,000 loans of an element of a [vector](../../../lyren/generate/vectors.md), each of which ends with its call. |
 | [output](output.lyr) | An output that is longer than the buffer. |
