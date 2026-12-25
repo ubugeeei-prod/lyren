@@ -71,8 +71,7 @@ of its function, which [chapter
 it leaves. It is an `array t n`, so slices, loans and moves follow the rules
 above. Each element starts as the default of `t`. So far `t` is an integer type of a
 fixed width, whose default is 0. After `let buf := mut (stack.array t n);` a write
-`buf[i] := e;` may name an element, and a read of one that nothing wrote gives 0. A
-[native program](../generate/arrays.md#storage) still stops there. Any other place
-for the call is unsupported, as in `f (stack.array u8 4)`, and so is a length
-that no build knows. A local or a declaration named `stack` hides the word.
+`buf[i] := e;` may name an element, and a read of one that nothing wrote gives 0.
+Any other place for the call is unsupported, as in `f (stack.array u8 4)`, and so
+is a length that no build knows. A local or a declaration named `stack` hides the word.
 [TYP.ARRAY](../.x/tests/types/arrays/storage.lyr) shows each case.

@@ -40,7 +40,6 @@ Its status says how it ended, as that of `lyren exec --next` does:
 | 1 | `An argument is not text` | asked for an argument that is no UTF-8 |
 | 1 | `Broken rule: use of a cell that is not live` | broke a rule of the machine, which only a mistake of the generator does |
 | 3 | `Not completed: the text space is full` | reached a limit |
-| 3 | `Not completed: an element was read that nothing wrote` | read an unset element of [`stack.array`](arrays.md#storage) |
 
 Output waits in 64 KiB. Each log entry sends it out, so a program that stops
 later has shown its entries, and so does its end.
