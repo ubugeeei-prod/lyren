@@ -181,8 +181,10 @@ elements into the block that the array already has, see
   old one, as for any owner in a [place](owners.md#places). `mem.replace p.xs e` and
   `mem.swap p.xs q.xs` change the records too, and no element moves. A `mut` input gets
   the block that the record names at the call.
-- **A field behind a loan.** `p.xs` for a lent `p` copies the block where a value is asked,
-  and stays a loan where one is expected or an index reads it. `expect_lent` notes which.
+- **A field read by value.** `p.xs`, or a record `p.r` with an array in it, copies the
+  blocks, whether `p` is a local, a place or a loan. `field_value` in
+  [records.lyr](records.lyr) decides that for every such read. It copies unless a loan is
+  expected or a field or an index reads on, which `expect_lent` notes.
 - **Elements of a field.** `p.xs[i] := e;` checks `i` first, since the type has the
   length, and runs `e`. Then it reads the record, as `e` may have given the field or all
   of `p` another block. `p.g[i][j] := e;` does the same with the place of the inner array,
