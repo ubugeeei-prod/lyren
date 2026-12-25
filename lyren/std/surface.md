@@ -125,7 +125,7 @@ evaluator where it says *eval* and the code generator where it says *gen*.
 | `num.decimal` | the decimal types of `float.h` and `math.h` | Tool: [fixed decimal numerals](../../tests/compiler/syntax/numerals.md#decimals) | `integers` | none, or fail | medium |
 | `num.big` | Go `math/big` | None | `exact`, `storage` | alloc | large |
 | `num.complex` | `complex.h`, Go `math/cmplx` | None | `floats`, `dictionaries` | none | medium |
-| `math` | `math.h`, `tgmath.h`, Go `math` | Next dialect: [roots, powers, logarithms and hyperbolic functions](next/math.md) of an `f64`, the angles are missing | `floats` | none | large |
+| `math` | `math.h`, `tgmath.h`, Go `math` | Next dialect: [roots, powers, logarithms, hyperbolic functions and angles](next/math.md) of an `f64` | `floats` | none | large |
 | `random` | `rand` and `drand48` of `stdlib.h`, Go `math/rand`, `math/rand/v2` | Library: [one test generator](random/README.md#deterministic-generators) | `integers`, `storage`, `dictionaries` | none for a seeded state | medium |
 | `random.entropy` | `getentropy` of `unistd.h`, Go `crypto/rand` | Library: [the protocol, no live source](random/README.md#secure-entropy) | `services`, `storage` | random | small |
 | `uuid` | Go `uuid` | None | `services`, `storage` | random, clock | small |

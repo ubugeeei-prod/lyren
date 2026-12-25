@@ -17,7 +17,8 @@ header of its module, and a program imports it by that path.
 | [cmp.lyr](cmp.lyr) | `env.std.cmp` |
 | [num/bits.lyr](num/bits.lyr) and three neighbors | `env.std.num.bits`, `bits8`, `bits16` and `bits64` |
 | [num/float.lyr](num/float.lyr) | `env.std.num.float` |
-| [math.lyr](math.lyr) and [num/wide.lyr](num/wide.lyr) | `env.std.math` and `env.std.num.wide`, see [mathematics](math.md) |
+| [math.lyr](math.lyr) and [math/angle.lyr](math/angle.lyr) | `env.std.math` and `env.std.math.angle`, see [mathematics](math.md) |
+| [num/wide.lyr](num/wide.lyr) | `env.std.num.wide`, see [pairs](math.md#pairs) |
 | [hash.lyr](hash.lyr) | `env.std.hash`, see [hashes](hash.md) |
 
 Name the file of a module before the program that uses it, and before a module
