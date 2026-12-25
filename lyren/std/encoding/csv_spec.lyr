@@ -1,0 +1,152 @@
+let env.package.cmp.(same)
+let env.package.encoding.csv
+let env.package.num.digits
+let env.package.text.copy
+
+let is :=
+  | (wanted text : bytes) : u32 -> match same wanted text with
+    | true  -> 1
+    | false -> 0
+
+// The cells of each row with / between them and ; behind them, or the index and
+// the reason that is wrong.
+let shown :=
+  | (between : csv.separator) (text : bytes) : bytes ->
+    match csv.parse between text with
+      | csv.rows rows -> show_rows "" rows
+      | csv.wrong (at := at, flaw := flaw) -> show_flaw at flaw
+
+let show_rows :=
+  | (done : bytes) (rows : [[bytes]]) : bytes -> match rows with
+    | [] -> done
+    | [cells, ..rest] ->
+      show_rows (copy.concat [done, copy.join "/" cells, ";"]) rest
+
+let show_flaw :=
+  | (at : u32) (flaw : csv.flaw) : bytes ->
+    let name := match flaw with
+      | csv.lone_quote       -> " lone"
+      | csv.open_quote       -> " open"
+      | csv.text_after_quote -> " after"
+      | csv.uneven_row       -> " uneven"
+    copy.append (digits.decimal at) name
+
+let commas := shown csv.comma
+
+// The rows of a text with next alone, which does not compare their widths.
+let each :=
+  | (text : bytes) (at : u32) (done : bytes) : bytes ->
+    match csv.next csv.comma text at with
+      | csv.ended -> done
+      | csv.fails (at    := place, flaw  := flaw)  -> show_flaw place flaw
+      | csv.row   (cells := cells, after := after) ->
+        each text after (copy.concat [done, copy.join "/" cells, ";"])
+
+let row_end :=
+  | (text : bytes) (at : u32) : u32 -> match csv.next csv.comma text at with
+    | csv.row (after := next, ..) -> next
+    | csv.ended   -> 9999
+    | csv.fails _ -> 9999
+
+let field :=
+  | (name : bytes) (cells : [bytes]) : bytes ->
+    match csv.under name ["item", "count", "item"] cells with
+      | csv.holds text -> text
+      | csv.absent     -> "absent"
+
+// Whether the reader gives the rows back from what the writer made of them.
+let comes_back :=
+  | (between : csv.separator) (rows : [[bytes]]) : u32 ->
+    csv.encode between rows |> shown between |> is (show_rows "" rows)
+
+let odd := [
+  ["", "a\"b", "\"\""],
+  ["a,b;c\td|e", "\r", "\n"],
+  [" a ", "\r\n", "\xef\xbb\xbf"],
+  ["\xef\xbb\xbfa", "\x00", "\xff"],
+]
+
+let standard := "aaa/bbb/ccc;zzz/yyy/xxx;"
+
+let spaces   := "a b,c;d\r\n,\r\n"
+
+let quoted   := "\"a,b\",\"\"\"\",\"c\nd\"\r\n"
+
+let parted   := "a,b\r\n\"c;d\"\r\n"
+
+env.test (
+  let env.test.(expect, to_be);
+
+  // The seven rules in section 2 of RFC 4180.
+  | it "reads the examples of the standard"
+    | expect (commas "aaa,bbb,ccc\r\nzzz,yyy,xxx\r\n" |> is standard) to_be 1
+    | expect (commas "aaa,bbb,ccc\r\nzzz,yyy,xxx"     |> is standard) to_be 1
+    | expect (commas "\"aaa\",\"bbb\",\"ccc\"\r\nzzz,yyy,xxx" |> is standard) to_be 1
+    | expect (commas "\"aaa\",\"b\r\nbb\",\"ccc\"" |> is "aaa/b\r\nbb/ccc;") to_be 1
+    | expect (commas "\"aaa\",\"b\"\"bb\",\"ccc\"" |> is "aaa/b\"bb/ccc;")   to_be 1
+
+  // These and the wrong texts are from the tests of encoding/csv of Go.
+  | it "keeps spaces, lone returns and empty cells"
+    | expect (commas " a,  b,   c\n"  |> is " a/  b/   c;") to_be 1
+    | expect (commas "a,b\rc,d\r\n"   |> is "a/b\rc/d;")    to_be 1
+    | expect (commas "field\r\r\nx\r" |> is "field\r;x\r;") to_be 1
+    | expect (commas "a,b,c,"         |> is "a/b/c/;")      to_be 1
+    | expect (commas "a,b,\nc,d,e"    |> is "a/b/;c/d/e;")  to_be 1
+    | expect (commas "\"\"\"\"\"\"\"\"" |> is "\"\"\";") to_be 1
+    | expect (commas "\"\n\n\"" |> is "\n\n;") to_be 1
+
+  | it "takes no empty line and no mark of UTF-8 for a row"
+    | expect (commas "" |> is "") to_be 1
+    | expect (commas "\r\n\n\r\n"        |> is "")         to_be 1
+    | expect (commas "a,b\n\nd,e\n\n"    |> is "a/b;d/e;") to_be 1
+    | expect (commas "\xef\xbb\xbf\na,b" |> is "a/b;")     to_be 1
+    | expect (commas "\xef\xbb\xbf\"a\",b" |> is "a/b;") to_be 1
+    | expect (commas "\"\"\na" |> is ";a;") to_be 1
+
+  | it "parts cells at one separator alone"
+    | expect (shown csv.semicolon "a;b,c\td|e" |> is "a/b,c\td|e;") to_be 1
+    | expect (shown csv.tab       "a;b,c\td|e" |> is "a;b,c/d|e;")  to_be 1
+    | expect (shown csv.bar       "a;b,c\td|e" |> is "a;b,c\td/e;") to_be 1
+
+  | it "says where a text is wrong"
+    | expect (commas "a\"\"b,c"         |> is "1 lone")  to_be 1
+    | expect (commas "a \"word\",\"b\"" |> is "2 lone")  to_be 1
+    | expect (commas "\"a \"word\",b"   |> is "4 after") to_be 1
+    | expect (commas "\"field\"\r\r"    |> is "7 after") to_be 1
+    | expect (commas "\"field\"\r"      |> is "7 after") to_be 1
+    | expect (commas "x,\"\"\"\"\"\"\"" |> is "2 open")  to_be 1
+    | expect (commas "a,\"b\nc\nd,e"    |> is "2 open")  to_be 1
+    | expect (commas "a,\""         |> is "2 open")   to_be 1
+    | expect (commas "a,b,c\n\nd,e" |> is "7 uneven") to_be 1
+    | expect (commas "a\nb,c"       |> is "2 uneven") to_be 1
+
+  | it "reads rows of any width one by one"
+    | expect (each "a,b,c\nd\n\ne,f" 0 "" |> is "a/b/c;d;e/f;") to_be 1
+    | expect (each "a\nb,\"" 0 "" |> is "4 open") to_be 1
+    | expect (row_end "a,b\r\nc" 0) to_be 5
+    | expect (row_end "a,b\n\nc" 0) to_be 4
+    | expect (row_end "a,b"      0) to_be 3
+    | expect (each "a\nb" 4 "" |> is "") to_be 1
+    | expect (each "a\nb" 9 "" |> is "") to_be 1
+
+  | it "finds the cell under a name"
+    | expect (field "count" ["tea", "3", "x"] |> is "3")      to_be 1
+    | expect (field "item"  ["tea", "3", "x"] |> is "tea")    to_be 1
+    | expect (field "price" ["tea", "3", "x"] |> is "absent") to_be 1
+    | expect (field "count" ["tea"] |> is "absent") to_be 1
+
+  | it "writes quotes only where the reader needs them"
+    | expect (csv.encode csv.comma [["a b", "c;d"], ["", ""]] |> is spaces) to_be 1
+    | expect (csv.encode csv.comma [["a,b", "\"", "c\nd"]] |> is quoted) to_be 1
+    | expect (csv.encode csv.semicolon [["a,b"], ["c;d"]] |> is parted) to_be 1
+    | expect (csv.encode csv.comma [[""], [], ["a"]] |> is "\"\"\r\na\r\n") to_be 1
+    | expect (csv.encode csv.comma [] |> is "") to_be 1
+
+  | it "reads back every row that it writes"
+    | expect (comes_back csv.comma     odd) to_be 1
+    | expect (comes_back csv.semicolon odd) to_be 1
+    | expect (comes_back csv.tab       odd) to_be 1
+    | expect (comes_back csv.bar       odd) to_be 1
+    | expect (comes_back csv.comma [["\xef\xbb\xbfa"]]) to_be 1
+    | expect (comes_back csv.comma [[""], ["\xef\xbb\xbf"], ["\r"]]) to_be 1
+)
