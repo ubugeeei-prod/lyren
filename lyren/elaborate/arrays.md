@@ -69,11 +69,10 @@ an arena, `xs[a..b] := e`, `xs[0][1] := e`, `r.xs[0] := e`, `x := e`, and
 of its function, which [chapter
 21](../.x/spec/21-resources.md#placement-and-costs) bounds and which no loan of
 it leaves. It is an `array t n`, so slices, loans and moves follow the rules
-above. No chapter says what the elements hold at first, so `t` is an integer
-type of a fixed width, for which every content is a value. After
-`let buf := mut (stack.array t n);` a write `buf[i] := e;` may name an element.
-A read of one that nothing wrote is accepted, and the
-[evaluator](../interpret/README.md) ends there as unsupported. Any other place
+above. Each element starts as the default of `t`. So far `t` is an integer type of a
+fixed width, whose default is 0. After `let buf := mut (stack.array t n);` a write
+`buf[i] := e;` may name an element, and a read of one that nothing wrote gives 0. A
+[native program](../generate/arrays.md#storage) still stops there. Any other place
 for the call is unsupported, as in `f (stack.array u8 4)`, and so is a length
 that no build knows. A local or a declaration named `stack` hides the word.
 [TYP.ARRAY](../.x/tests/types/arrays/storage.lyr) shows each case.
