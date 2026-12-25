@@ -161,9 +161,11 @@ let carry :=
 - **By the type.** A number, a `bool` and a type stay what they are. A function takes
   its input back to the start of the line, and its result moves to the end. A pair moves
   component by component, and a constructor of a sum with parameters input by input.
-- **What stays.** `carry` is accepted, but its proof stays, because an equality has no
-  rule yet. So does a value of an assumed type, an element of a family with an index and
-  an element of a sum with parameters that is no constructor. Such a term prints as `(transport {| i -> a} x)`, which no program can write.
+  A path moves point by point, and there it is a [composition](#composition).
+- **What stays.** `carry` is accepted, but its proof stays, because r is assumed. So
+  does a value of an assumed type, an element of a family with an index and an element
+  of a sum with parameters that is no constructor. Such a term prints as
+  `(transport {| i -> a} x)`, which no program can write.
 - **Constant lines.** A line that is one assumed type at every point still keeps the
   transport. Only `refl` is known to be constant. So `| i -> x` and `refl` are two paths
   for conversion. [A program](../examples/dependent/constant.lyr) proves that they are
@@ -174,6 +176,38 @@ let carry :=
   types, x must have the type at the start, and on each cell of the face the line must
   not change. The cases for [transport](../../.x/tests/evidence/paths/transport.lyr) and
   the [damaged evidence](../../../tests/compiler/evidence/mutations.md) test this.
+
+## Composition
+
+A path has ends, so its points alone do not say how it moves. The ends move as well,
+and they close a box with the point as its base. That gives one path after the other,
+[with its points](../examples/dependent/compose.lyr).
+
+```lyren
+let along :=
+  | {a : type 0} {x y : a} (p : x = y) : x = y -> (| i -> p i)
+
+let join :=
+  | {a : type 0} {x y : a} (p : x = y) {z : a} (q : y = z) : x = z ->
+    elim (| (w : a) (r : y = w) -> x = w) (along p) (along q)
+```
+
+- **Points.** An assumed path has no points that the checker knows, so its transport
+  stays. `along p` has them, and `join p q` is a path by its points then.
+- **By the type.** Chapter 12 has [the rules](../../.x/spec/12-kernel.md#composition).
+  Functions, pairs, constructors and paths are composed part by part, and numbers do not
+  change.
+- **What stays.** Over an assumed type the box prints as
+  `(compose {| i -> f -> u, g -> v} x)`, with x as the base and the sides u and v on the
+  faces f and g. No program can write that either. So `join p (| i -> y)` is not p by
+  conversion, and [the kernel says so](../examples/dependent/reject/compose.lyr).
+- **Size.** A pair whose second type names the first component moves over the places of
+  that one. Where such pairs hold paths between paths again, the normal form multiplies
+  with each level and can end in E39.
+- **Implementation.** [composition.lyr](composition.lyr) computes for the checker and the
+  kernel, next to transport.lyr. The [cases](../../.x/tests/evidence/paths/composition.lyr)
+  and the [damaged evidence](../../../tests/compiler/evidence/mutations.md) test each rule
+  and each premise of the kernel.
 
 ## Limits
 

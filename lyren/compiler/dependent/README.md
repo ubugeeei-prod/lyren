@@ -37,8 +37,9 @@ from a later one, and all share the same arena. Other packages can import the
    rechecks arguments and results of transparent calls in their lexical scopes.
    It shares substitution and conversion with the checker. Before it come
    [arithmetic.lyr](arithmetic.lyr), which has its rules for numbers with their normal
-   forms, and [transport.lyr](transport.lyr), which
-   [moves values](paths.md#transport) along lines of types.
+   forms, [composition.lyr](composition.lyr), which [closes boxes](paths.md#composition),
+   and [transport.lyr](transport.lyr), which [moves values](paths.md#transport) along
+   lines of types.
    Those for paths and for declared sums are in the next two files,
    [kernel_paths.lyr](kernel_paths.lyr) and [kernel_sums.lyr](kernel_sums.lyr).
 6. [uses.lyr](uses.lyr) counts the uses of each input. [numbers.lyr](numbers.lyr)

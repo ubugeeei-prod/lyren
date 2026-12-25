@@ -96,8 +96,9 @@ equations from tactics, compiler optimizations or ownership evidence.
   elimination rules. Do not assume uniqueness of identity proofs.
 
 The [dependent checker](../../compiler/dependent/) has dimensions, as
-[paths by points](#paths-by-points), and [transport](#transport) for the induction
-along them. It has no systems or composition yet.
+[paths by points](#paths-by-points), with [transport](#transport) and
+[composition](#composition) for the induction along them. It has no Glue and no
+constructor that ends in a path yet.
 [Its plan](../../compiler/dependent/cubical.md) says in which order they come and
 what the kernel checks. [A library](../../compiler/dependent/faces.md#systems) already
 computes with the systems of this section.
@@ -211,9 +212,9 @@ tr {| i -> (y : b i, c i y)} [f] (x, z)
   constant where that part has no length, and there they are y and x.
 - **Sums.** A constructor of a sum with parameters moves input by input, like a pair of
   them. Its result is the same constructor at the parameters at 1.
-- **What stays.** The term is neutral over a variable or another neutral type, over a
-  path type or an order, and for an element of a sum with parameters that is no
-  constructor. It is so for each element of a family with an index, since an input that
+- **What stays.** The term is neutral over a variable or another neutral type, over an
+  order, for a path that is assumed and for an element of a sum with parameters that is
+  no constructor. It is so for each element of a family with an index, since an input that
   moves can change the index. A pair that is a variable moves by its projections.
 - **Conversion.** A transport that stays converts to one with the same face, a line
   that has the same types and an equal x. It does not convert to x, even if the line is
@@ -224,8 +225,59 @@ tr {| i -> (y : b i, c i y)} [f] (x, z)
   asks for each cell of a face whether the point at i converts to the point at 0, with
   the endpoints of the cell in place of its dimensions.
 
-The next steps of the [plan](../../compiler/dependent/cubical.md) give path types
-their rule. A transport along `ua` stays outside this fragment until then.
+A transport along `ua` stays outside this fragment until the
+[plan](../../compiler/dependent/cubical.md) comes to Glue.
+
+## Composition
+
+A composition closes a box in one type. Its base is x, and each side u is a point for
+every i on a face f, which starts at x. No program writes one. It comes from the
+transport of a path, whose ends move as well. This is the stage contract of the
+[dependent checker](../../compiler/dependent/paths.md#composition):
+
+```text
+comp a [f -> u, g -> v] x : a    for x : a, with u : a at every i where f holds,
+                                 v : a where g does, u at 0 = x, v at 0 = x,
+                                 and u = v where both hold
+
+tr {| i -> path {| j -> a i j} (l i) (r i)} [f] p
+  = | j -> box {| i -> a i j} [f] [f -> p j, j = 0 -> l i, j = 1 -> r i] (p j)
+box {| i -> a i} [f] [g -> u] x
+  = comp (a 1) [g -> tr {| k -> a (i ∨ k)} [f ∨ i = 1] u] (tr {| i -> a i} [f] x)
+```
+
+A path moves so if it is `refl` or given by its points. The result is constant where f
+holds and p was constant. For `[f -> u]` in place of all sides, and `b y` and `c x` for
+the types behind an input:
+
+```text
+comp a [f -> u] x                    = u at 1    where f holds
+comp (∀ (y : b) -> c y) [f -> u] g   = | y -> comp (c y) [f -> u y] (g y)
+comp (y : b, c y) [f -> u] p
+  = (to 1, box {| i -> c (to i)} [f -> u.1] p.1)
+to i                                 = comp b [f -> u.0 at (i ∧ k), i = 0 -> p.0] p.0
+comp (path {| j -> a j} l r) [f -> u] p
+  = | j -> comp (a j) [f -> u j, j = 0 -> l, j = 1 -> r] (p j)
+```
+
+- **Paths.** The last rule needs p and each u to be `refl` or given by points. The
+  result is constant where f holds and u at 1 is constant.
+- **Numbers.** Over `nat`, `u32` and `bool` the result is x if each side is x at every
+  i. A proof of an order is x.
+- **Sums.** Over a sum without an index, equal constructors in x and in all sides are
+  composed input by input, like a pair of the inputs.
+- **What stays.** Any other composition is neutral. So is one in a universe, and one
+  without a side that holds. In particular `comp a [] x` does not convert to x over a
+  type that is assumed.
+- **Conversion.** Two compositions that stay convert if their types, their bases and
+  their sides do, in the same order and on the same faces.
+- **Kernel.** It checks a side on each cell of its face. There it puts the endpoints
+  of the cell in place of the dimensions, in the side, in a, in x and in the types of
+  all variables in scope. The side has to be a point of a and to start at x. Two sides
+  have to agree on each cell that both have.
+
+With it a proof can go [over two paths](../../compiler/examples/dependent/compose.lyr)
+one after the other.
 
 ## Dependent pairs
 

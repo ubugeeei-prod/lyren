@@ -1,8 +1,8 @@
-# Plan for composition, higher sums and univalence
+# Plan for higher sums and univalence
 
-The [checker](README.md) has dimensions,
-[paths by points](paths.md#points-of-a-path) and [transport](paths.md#transport), which
-were steps 1 and 2 of this plan. This page says which rules come next, in which order
+The [checker](README.md) has dimensions, [paths by points](paths.md#points-of-a-path),
+[transport](paths.md#transport) and [composition](paths.md#composition), which were the
+first steps of this plan. This page says which rules come next, in which order
 and what the kernel has to check.
 Each step moves its part into [chapter 12](../../.x/spec/12-kernel.md#cubical-core)
 and [paths.md](paths.md). The rules are those of
@@ -39,58 +39,29 @@ a program writes is false.
   [does not convert to it](../../.x/spec/12-kernel.md#paths-by-points). `elim` alone
   [proves that both are equal](../examples/dependent/constant.lyr).
 
-## Transport and composition
+## What computes today
 
-Two operations compute, as in section 3.4 of Coquand et al. Composition along a
-line of types is a term made of both, as in their lemma 5.
+Transport and composition are two operations, as in section 3.4 of Coquand et al. The
+composition along a line of types is a term made of both, as in their lemma 5.
+[Chapter 12](../../.x/spec/12-kernel.md#transport) has the rules for each type. These
+stay until a later step or for good:
 
-- `tr a f x` moves `x : a 0` to `a 1`. The line a must be constant on the face
-  f, and there the result is x.
-- `comp a [f -> u] x` closes a box in one type a. The base x agrees with the
-  side u at 0 on the face f, and there the result is u at 1.
+- An element of a family with an index does not move or compose, because an input that
+  moves can change the index of its constructor.
+- A box in a universe stays until step 5. It is not its base, even if no side holds or
+  all sides are constant. With Glue the box is a type of its own there.
+- A box over an assumed type stays for good, and so does one without a side. Only the
+  numbers have a rule for sides that do not change, because each path in them is
+  constant.
 
-The induction of CCHM is one transport with the face of the proof. The checker has
-that, and it needed no system. The table shows what each former of today gets. `back i`
-is y moved from `b 1` to `b i`, and `on i` is `x.0` moved from `b 0` to `b i`. The rules
-for `tr` are in, but for the row of paths.
-
-| Type | `tr` of x with the face f | `comp` of x with sides u |
-| --- | --- | --- |
-| Any, where f is true or a side holds | x | The side at 1 |
-| `u32`, `bool`, `nat` | x | The literal or constructor that x and all sides share |
-| `∀ (y : b i) -> c i y` | `\| y -> tr (c i (back i)) f (x (back 0))` | Input by input |
-| `(y : b i, c i y)` | `(tr b f x.0, tr (c i (on i)) f x.1)` | The first component, then the second over its path |
-| Declared sum | Constructor by constructor, each input along its own type | The same, if x and all sides have one constructor |
-| Family with an index | Stays | Stays |
-| `l i = r i` | In step 3, if x is `refl` or `\| i -> t`: a `comp` with the sides l at 0 and r at 1. It is constant where f holds and x was | Two more sides for the ends. It is constant where a side holds whose end is constant |
-| `type u` | x | x without sides. Otherwise it stays until step 5 |
-| A variable or another neutral type | Stays | Stays |
-
-A family stays because an input that moves can change the index of its
-constructor. An induction along `refl` does not reach this table, so today's
-programs keep their results.
-
-## What suite 56 already has
-
-| Library | Use |
-| --- | --- |
-| `both` and `uncovered` of `faces` | The faces of a system. The checker has the rest of that file |
-| `independent` of `systems` | A face must not mention the dimension that its record binds |
-| `side`, `extent_of`, `side_on`, `next_overlap`, `open_box` and `composed` of `systems` | Step 3, as they are. A value is the record of a term |
-
-Everything about types is new. The libraries only say where two values must
-agree, and the kernel compares them.
+[Suite 56](../../../tests/compiler/faces/README.md) has a library for systems of values.
+The checker does not use it, since a side of a term is compared by conversion on each
+cell and not by its record.
 
 ## What the kernel checks
 
-It derives the type of each record from its parts, as it does now. i is fresh in
-each row.
-
-| Record | Premises | Type |
-| --- | --- | --- |
-| `\| i -> t` with the face f | `t : a i`. f does not mention i. On each cell of f, t converts to t at 0, so its type does not change either | `path {a} (t 0) (t 1)` |
-| `tr a f x` | `a i` is a type and `x : a 0`. f does not mention i. On each cell of f, `a i` converts to `a 0` | `a 1` |
-| `comp a [f -> u] x` | `x : a`. No face mentions i. On each cell of f, `u : a` and u at 0 converts to x. Two sides agree where they meet | a |
+It derives the type of each record from its parts, as it does now. For paths, transports
+and boxes chapter 12 says which premises it asks.
 
 - **Cells.** To check something on a cell, the kernel puts the endpoints of the
   cell in place of its dimensions, in the term, its type and the scope. The null
@@ -101,16 +72,16 @@ each row.
 - **Shared code.** Reductions and conversion stay in `substitution.lyr`, which
   the kernel shares with the checker.
 
-The kernel has 820 lines of its own and shares 1,330 with the checker.
-[The trusted base](trusted.md) says what a fault there proves. Step 2 added 60 lines to
-the kernel and 145 to the shared ones, where this plan said 40 and 130. For the others
+The kernel has 890 lines of its own and shares 1,620 with the checker.
+[The trusted base](trusted.md) says what a fault there proves. Transport added 60 lines
+to the kernel and 145 to the shared ones, and composition 70 and 290. For the others
 it is an estimate:
 
-| Step | Library that becomes trusted | Kernel | Shared lines |
-| --- | --- | --- | --- |
-| 3 | `systems.lyr`, 80 lines | 140 | 120 |
-| 4 | | 40 | 30 |
-| 5 | | 100 | 200 |
+| Step | Kernel | Shared lines |
+| --- | --- | --- |
+| 3 | 80 | 60 |
+| 4 | 40 | 30 |
+| 5 | 100 | 200 |
 
 Glue adds equivalences, a face for all i and the six-part composition of section 6.2.
 It gets files of its own, so that a reader can see which laws depend on it. Univalence
@@ -189,7 +160,7 @@ h            : ... -> path {| j -> path {| i -> p (flat j i)} k l} m n
 
 | Step | Accepted | Rejected |
 | --- | --- | --- |
-| 3. Composition, circle | `loop` after `loop`, a map that turns the circle | A missing `loop`, a loop with another base, two sides that disagree |
+| 3. Circle, suspension | `loop` after `loop`, a map that turns the circle | A missing `loop`, a loop with another base |
 | 4. Truncation, quotient | Maps into a type whose elements are all equal | A map that tells two related elements apart |
 | 5. Glue | `not` as a path from `bool` to `bool` that takes `true` to `false` | A path from a map that is no equivalence |
 

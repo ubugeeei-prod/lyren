@@ -53,8 +53,9 @@ tools=$(dirname "$(cat .work/boot-path)")/workspace-tools
 b=.x/bench/specialization
 d=lyren/compiler/dependent
 cat "$b"/{case,generate}.lyr > "$w/generate.lyr"
-bash .x/join.sh "$d"/{arena,syntax,terms,faces,substitution,transport,kernel}.lyr \
-  "$d"/{kernel_paths,kernel_sums,uses,paths,pairs,sums,groups,check}.lyr \
+bash .x/join.sh "$d"/{arena,syntax,terms,faces,substitution,arithmetic}.lyr \
+  "$d"/{composition,transport,kernel,kernel_paths,kernel_sums,uses,numbers}.lyr \
+  "$d"/{paths,modules,pairs,sums,groups,check}.lyr \
   "$d"/{declarations,facts,specialize}.lyr \
   "$d/tests/function_entry.lyr" > "$w/pass.lyr"
 ```

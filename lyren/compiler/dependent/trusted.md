@@ -25,9 +25,9 @@ That the records say what the source says is the word of the elaborator alone.
 ## Code that both halves use
 
 One fault here deceives both halves at once, so this is where a mistake costs most. It
-is about 1,330 of the 2,150 lines that the kernel runs, without comments and blank lines.
+is about 1,620 of the 2,510 lines that the kernel runs, without comments and blank lines.
 Normal forms of numbers and the orders of proofs have 230 of them, and
-[transport.lyr](transport.lyr) has 95.
+[composition.lyr](composition.lyr) and [transport.lyr](transport.lyr) have 335.
 For each row a copy of the checker got the fault, and accepted the statement.
 
 | Part | A fault | Both halves accept |
@@ -39,6 +39,7 @@ For each row a copy of the checker got the fault, and accepted the statement.
 | Lines of types, terms.lyr | `carrier_at` always takes the start | An end of another type for a path |
 | Conversion, [substitution.lyr](substitution.lyr) | Two calls always agree | `f 1 = f 2` |
 | | Two points of a path always agree | A loop is its own reverse |
+| | `same_sides` always agrees, for two [boxes](paths.md#composition) | `join p q = join p r` |
 | | Two products always agree | `m * n = m * m` |
 | | `same_input` skips the usage | An erased input for one that is used |
 | Normal forms, [arithmetic.lyr](arithmetic.lyr) | `at_most` lets a smaller numeral pass | `5 ≤ 3` |
@@ -66,7 +67,7 @@ conformance case already notice the fault.
 
 ## Code of the kernel alone
 
-The other 820 lines, in kernel.lyr, [kernel_paths.lyr](kernel_paths.lyr),
+The other 890 lines, in kernel.lyr, [kernel_paths.lyr](kernel_paths.lyr),
 kernel_sums.lyr and arithmetic.lyr. The elaborator has the same rules in code of its own. So a fault here
 lets damaged records pass, but no source.
 
@@ -76,6 +77,7 @@ lets damaged records pass, but no source.
 | `verify_entry`, `verify_typed`, `verify_value` | Is the recorded type a type, and does the value have it? |
 | `call_scope`, `verify_input`, `replay_reduction` | Do function, argument and result of a call match in the scope of the call? |
 | `derive_step` and the rules below it | Which type has the term? There is one rule for each kind of term. |
+| `verify_side`, `verify_overlap`, `scope_on` | Is each side of a box a point of its type that starts at the base, and do two sides agree, on each cell and in its scope? |
 | `extend_scope`, `assumption`, `verify_cells` | Is each variable, level and dimension in scope, and each key there once? |
 | `verify_chain`, `derive_step` | Has an opaque definition its type, and was it verified before the term that uses it? |
 | `derive_number`, `derive_order` | Are all parts of a sum, a product and an order numbers? |
