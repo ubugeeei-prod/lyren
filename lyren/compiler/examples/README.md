@@ -31,6 +31,7 @@ lyren check --next lyren/compiler/examples/next/reject/tasks.lyr
 | [functions](next/functions.lyr) | Functions for every type, functions as values and a pipeline | |
 | [failures](next/failures.lyr) | A failure in the type of a function, and `attempt` | [A failure that the type leaves out](next/reject/failures.lyr) |
 | [owners](next/owners.lyr) | A record that is lent twice and then handed over | [A record that is used after it moved](next/reject/owners.lyr) |
+| [frames](next/frames.lyr) | A length read from bytes that the caller lends | [A second byte that nothing proves](next/reject/frames.lyr) |
 | [arrays](next/arrays.lyr) | An index that a guard or a mask proves | [An index that nothing proves](next/reject/arrays.lyr) |
 | [tasks](next/tasks.lyr) | Two tasks in a scope | [A task that would outlive its scope](next/reject/tasks.lyr) |
 | [tables](next/tables.lyr) | A table that the compiler computes | |
@@ -39,7 +40,7 @@ lyren check --next lyren/compiler/examples/next/reject/tasks.lyr
 `lyren build --next FILE` makes a native program. It takes
 [steps](next/steps.lyr), [functions](next/functions.lyr),
 [failures](next/failures.lyr), [owners](next/owners.lyr),
-[arrays](next/arrays.lyr) and [tasks](next/tasks.lyr) today and says for the
+[frames](next/frames.lyr), [arrays](next/arrays.lyr) and [tasks](next/tasks.lyr) today and says for the
 others what it does not compile yet. The [transcript](next/transcript.txt) holds each command with its exact
 output. [Everyday programs](../../.x/tests/evaluation/programs/) show what the
 dialect still lacks.
