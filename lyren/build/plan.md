@@ -25,7 +25,8 @@ lyren/compiler/backends/native/compile_entry.lyr
 ```
 
 The planner resolves edges before walking the requested subgraph.
-Dependencies appear before their consumers in declaration order.
+Dependencies appear before their consumers in declaration order. The linker
+puts the files of a unit in the [order of their imports](packages.md#modules).
 A shared target appears once. A library can be planned independently.
 Only libraries can be imported. The walk looks for cycles before any edge
 kind is checked, so a cycle through a binary is reported as a cycle (E4).

@@ -84,7 +84,8 @@ missing, repeated or misplaced child.
 of another one. Two libraries and the program each have a function `step`,
 and a library names an input like a function of the program. The program,
 the library and the suite must work. A program is built with each variant of a
-module, and one that has both must stop with `E59`. Then each edit that leaves an
+module, and one that has both must stop with `E59`. The image of the program must
+stay the same if its `deps` have another order. Then each edit that leaves an
 import or a scope without its module or name must stop the build with `E26` at
 that place. Two functions written in blocks can each have a step of one name,
 and a step with the name of a later function must stop the build with `E17` at
@@ -157,8 +158,10 @@ in the directory of its sources. Each line `$ ARGS` runs `lyren ARGS`, and
 its stdout, stderr and exit status must be the lines that follow. The
 [lanes](../../../tests/lanes/transcript.txt) of `lyren test` and the
 [examples](../../compiler/examples/README.md) of the next dialect and of the
-dependent checker have a transcript too. An empty transcript fails. The driver
-of [check.lyr](check.lyr) replays all four after its own checks, on Linux in CI
+dependent checker have a transcript too. An empty transcript fails. The
+[driver](../../../.x/cli_tests.lyr) of [check.lyr](check.lyr) also profiles the suite
+of [modules](modules/.config.lyr), where each function must keep its file and line.
+Then it replays all four transcripts, on Linux in CI
 and [by hand](../../../tests/compiler/darwin/README.md#workspace-commands) on a
 Mac. typed.lyr reads its transcript with the same functions.
 

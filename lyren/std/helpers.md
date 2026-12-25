@@ -47,8 +47,8 @@ of `lyren/build/native/host.lyr`, and `under`, `append`, `cat` and `slice` of
 
 1. Import by name at the top of each file, as `let env.std.text.scan`. In
    the `.config.lyr` of the tool, name each module with `external` and list it
-   in the `deps` of the target, in the order of the imports. Both `lyren build`
-   and [join.sh](../../.x/join.sh) then join the unit in the same order, and a
+   in the `deps` of the target, in any order. Both `lyren build` and
+   [join.sh](../../.x/join.sh) join the unit in the order of the imports, and a
    [replay](../.x/tests/build/README.md#observations) checks that their images
    are equal. A script that runs with `lyren exec` and the rule of a lint task
    need no target, since lyren [follows their

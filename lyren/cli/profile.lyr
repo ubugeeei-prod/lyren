@@ -96,21 +96,37 @@ let profile_label :=
     let data  := sources b first planned (literal "T");
     let (input, rows, module) := match get (b, first) with
       | 0 -> (
-        let row  := first + 1;
-        let unit := link_units (tool "interfaces") data dir b row;
-        (unit, row, module_line unit)
+        let row   := first + 1;
+        let unit  := link_units (tool "interfaces") data dir b row;
+        let order := inspection "interfaces" "O" (slice data 1 (length data));
+        let fd    := io_result (host_memfd "rows\x00");
+        let rows  := ordered_rows b row (buffer order) 0 fd;
+        (unit, buffer rows, module_line unit)
       )
-      | _ -> (data, first, 1);
+      | _ -> (data, buffer (slice plan first (length plan)), 1);
 
     // The linker closes each file but the last with a header when the files
     // are modules. Only then does the suite's module start after line 1.
     let added := match module with
       | 1 -> 1
       | _ -> 2;
-    let files := alloc (8 * line_feeds b rows (size b) 0);
-    let _     := list_files dir b rows files 0 added;
+    let files := alloc (8 * line_feeds rows 0 (size rows) 0);
+    let _     := list_files dir rows 0 files 0 added;
     profiled_suite target input files 1 module
   )
+
+// Write the rows of the plan from row on to fd, in the order in which the linker
+// joins the files. Each line of order has the number of a row and a tab.
+let ordered_rows :=
+  | (b : bytes) (row : u32) (order : bytes) (i fd : u32) : u32 ->
+    match get (order, i) with
+      | 0 -> read_fd fd
+      | _ -> (
+        let end  := line_end order i;
+        let next := node_row b row order i (end - i);
+        let _    := write_all fd b next (line_end b next + 1 - next);
+        ordered_rows b row order (end + 1) fd
+      )
 
 // The linker ends its output with the number of this line, a tab before it
 // and an LF after it.
@@ -135,8 +151,8 @@ let plans_suite :=
     | _  -> false
 
 // Entry k of files is a path from the workspace root and how many lines the
-// file takes in the input, from the plan's rows in the same order. These
-// are its LFs and those that the linker added.
+// file takes in the input, from rows in the same order. These are its LFs and
+// those that the linker added.
 let list_files :=
   | (dir : u32) (b : bytes) (row : u32) (files : bytes) (at added : u32) : u32 ->
     match get (b, row) with
