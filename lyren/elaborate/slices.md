@@ -67,3 +67,6 @@ Each of these is unsupported.
   until user views exist, and a slice where a result states a `ref` of one.
 - A range of a field, of a text or of an array without a name, `length`,
   `slice.at`, `slice.split_at` and a write through a slice.
+- A slice that a call puts into a cell which it is only lent, as `cell.set c
+  ys[0..2]`, see [open parts](loans.md#open-parts). The evaluator runs no cell
+  that holds a slice.
