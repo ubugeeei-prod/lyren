@@ -151,6 +151,8 @@ Each case changes one thing next to a row or another case.
 | [call_budget](cases/call_budget.lyr) | call_values | 533,332 calls end with `limit 6` while native fuel is left, instead of stopping without a line. |
 | [capture_budget](cases/capture_budget.lyr) | call_budget | Placing ten owned captures by their first uses in a long body, a hundred times, spends the steps: `limit 6` where the clause value starts, with no owner left half moved. |
 | [query_budget](cases/query_budget.lyr) | call_budget | 4,096 queries of a nested record end with `limit 6`, since a query takes a step for each step of its walk. |
+| [walk_budget](cases/walk_budget.lyr) | call_budget | Passing a tree of 127 nodes on in each of 100,000 turns ends with `limit 6`. The walks of the tree took no steps before and spent the native fuel. |
+| [walk_within](cases/walk_within.lyr) | walk_budget | 1,000 such turns give their value. |
 | [capture_view](cases/capture_view.lyr) | capture_resource | A clause that names a view of a handle keeps it, since nothing can consume a loan, and the owner's frame drops the handle once. |
 | [capture_dangling](cases/capture_dangling.lyr) | capture_view | A returned clause keeps its view after the owner dropped the handle, and calling it reads the dropped handle: `invalid 5`. The checker reports it unsupported, since its type shows no loan. |
 | [view_subject](cases/view_subject.lyr) | capture_view | A captured view as a match subject gives a loan, and the match drops nothing. |

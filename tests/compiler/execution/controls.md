@@ -53,6 +53,9 @@ Each of these changes made the replay fail when its cases were added.
   values were shared.
 - Keeping 200,000 steps with shared values. Case call_budget then spends
   the native fuel, and the evaluator's filter exits 1 with no line.
+- Taking no steps for the pairs that a walk of a whole value passes, in
+  `bears_resource` or in `holds_future`. Case walk_budget then spends the native
+  fuel.
 - Stopping the placement of owned captures without ending the run, as
   #1160 did. Case capture_budget then leaves owners half moved, and
   the run ends `invalid 3` at the end of the program instead of `limit 6`.
