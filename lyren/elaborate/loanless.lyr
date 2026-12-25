@@ -1,0 +1,90 @@
+// Which type parameters hold no loan. A handler by clauses keeps inputs from one request
+// to the next, and a request may put what it brings in their place. So nothing there may
+// be a loan. For
+//
+//   let keep : s -> (() -> a / (get s, put s, e)) -> (a, s) / e
+//
+// that is up to whoever uses keep. As for a copy, see copied.lyr, the parameter s gets a
+// note, each use hands it to its unknown, and what that stands for has to keep to it. A
+// function may hold a loan in what it captured, so it does not go there either.
+let note_free := 8
+
+// Whether loan_free gives notes to the parameters and unknowns that it meets.
+let free_walk := 33952
+
+// Whether a value of this type holds no loan if its type parameters get notes. They do.
+let asks_free :=
+  | (e : bytes) (ty : u32) : bool -> (
+    let around := load_word e free_walk;
+    let _      := store_word e free_walk 1;
+    let free   := loan_free e ty;
+    let _      := store_word e free_walk around;
+    free
+  )
+
+// Whether a parameter or an unknown holds no loan here.
+let letter_free :=
+  | (e : bytes) (t : u32) : bool -> match true with
+    | _ when has_note e t note_free        -> true
+    | _ when load_word e free_walk = 0     -> false
+    | _ when has_note e t note_hidden      -> false
+    | _ when opposite (elaborate_step e 0) -> false
+    | _ -> (
+      let _ := add_note e t note_free;
+      match type_kind e t = type_meta with
+        | true  -> true
+        | false -> follow_free e (load_word e copy_links) t
+    )
+
+// What free_within has left after a letter. A vector is no loan, so the note says
+// nothing about one.
+let free_letter :=
+  | (e : bytes) (t : u32) (what : sought) (left : u32) : u32 -> (
+    let free := match letter_free e t with
+      | true  -> left
+      | false -> 0;
+    match what with
+      | a_vector       -> 0
+      | any_loan       -> free
+      | a_function     -> free
+      | a_future       -> free
+      | a_later_future -> free
+      | a_store        -> free
+      | a_link         -> free
+      | an_outsider    -> free
+  )
+
+let follow_free :=
+  | (e : bytes) (link parameter : u32) : bool -> match true with
+    | _ when link = 0 -> true
+    | _ when opposite (elaborate_step e 0) -> false
+    | _ -> (
+      let kept := match type_first e link = parameter with
+        | true  -> asks_free e (type_effects e link)
+        | false -> true;
+      match kept with
+        | true  -> follow_free e (type_second e link) parameter
+        | false -> 0 < unsupported e missing_region nowhere
+    )
+
+// Whether an unknown may stand for this type, which takes over its notes.
+let keeps_free :=
+  | (e : bytes) (unknown ty : u32) : bool -> match has_note e unknown note_free with
+    | true  -> asks_free e ty
+    | false -> true
+
+// Whether this type may not stand for an unknown because of its notes. Each question may
+// give notes itself, so nobody asks one twice.
+let refuses_notes :=
+  | (e : bytes) (noted ty : u32) : bool -> (
+    let _ := hand_notes e noted ty nowhere;
+    elaborate_failed e
+  )
+
+// Hand the notes of a parameter or an unknown to what stands for it. The first one that
+// this type does not keep to is an error at the place.
+let hand_notes :=
+  | (e : bytes) (noted ty at : u32) : u32 -> match true with
+    | _ when opposite (keeps_copied e noted ty) -> refuse_copy e ty at
+    | _ when opposite (keeps_free e noted ty)   -> unsupported e missing_region at
+    | _                                         -> 0

@@ -460,3 +460,156 @@ let copies_an_owner := (
     message := "both uses y twice, and a box u32 moves.",
   ),
 )
+
+// The state of keep may have any type that holds no loan. A text is one.
+let texts_of_any_state := (
+  id := "EFF.HANDLE.142",
+  source := raw """
+    let put : s -> () / put s
+
+    let keep : s -> (() -> a / (put s, e)) -> (a, s) / e :=
+      | _ (put t k) -> k t ()
+      | s x         -> (x, s)
+
+    let main : () -> (u32, string) :=
+      | () -> with (keep "abc") (
+        put "kept";
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(3, \"kept\")", native := pass),
+)
+
+// outer hands its state on, so it asks the same of its type.
+let state_behind_a_function := (
+  id := "EFF.HANDLE.143",
+  source := raw """
+    let put : s -> () / put s
+
+    let keep : s -> (() -> a / (put s, e)) -> (a, s) / e :=
+      | _ (put t k) -> k t ()
+      | s x         -> (x, s)
+
+    let outer : s -> (() -> a / (put s, e)) -> (a, s) / e :=
+      | s c -> with (keep s) (c ())
+
+    let main : () -> (u32, u32) :=
+      | () -> with (outer 5) (
+        put 7;
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(3, 7)", native := pass),
+)
+
+// The first request tells what the option of the state holds.
+let state_known_later := (
+  id := "EFF.HANDLE.144",
+  source := raw """
+    let put : s -> () / put s
+
+    let keep : s -> (() -> a / (put s, e)) -> (a, s) / e :=
+      | _ (put t k) -> k t ()
+      | s x         -> (x, s)
+
+    let main : () -> (u32, option u32) :=
+      | () -> with (keep none) (
+        put (some 4);
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(3, some 4)", native := pass),
+)
+
+// give keeps its state and answers with it, so the state has to copy.
+let answers_with_an_owner := (
+  id := "EFF.HANDLE.145",
+  source := raw """
+    let ask : () -> s / ask s
+
+    let give : s -> (() -> a / (ask s, e)) -> a / e :=
+      | s (ask () k) -> k s s
+      | _ x          -> x
+
+    let main : () -> u32 / alloc, fail oom :=
+      | () -> with (give (box (u32 4))) (
+        let b := ask ();
+        1
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := copied_owner,
+    at := (line := 8, text := "(box (u32 4))"),
+    message := "give uses s twice, and a box u32 moves.",
+  ),
+)
+
+// The state is still there where an operation never comes back.
+let state_of_an_exit := (
+  id := "EFF.HANDLE.146",
+  source := raw """
+    let get : () -> s / get s
+
+    let stop : c -> a / stop c
+
+    let keep : s -> (() -> a / (get s, stop c, e)) -> (result a c, s) / e :=
+      | s (get () k)     -> k s s
+      | s (stop cause _) -> (err cause, s)
+      | s x              -> (ok  x,     s)
+
+    let main : () -> (result u32 u8, u32) :=
+      | () -> with (keep 6) (
+        let n : u32 := get ();
+        stop (u8 9);
+        n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(err 9, 6)", native := pass),
+)
+
+// Each handler has a state of a type of its own, and put finds the inner one.
+let two_states := (
+  id := "EFF.HANDLE.147",
+  source := raw """
+    let get : () -> s / get s
+
+    let put : s -> () / put s
+
+    let keep : s -> (() -> a / (get s, put s, e)) -> (a, s) / e :=
+      | s (get () k) -> k s s
+      | _ (put t k)  -> k t ()
+      | s x          -> (x, s)
+
+    let main : () -> (((), u8), u32) :=
+      | () -> with (keep 5) (with (keep (u8 1)) (put (u8 7)))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(((), 7), 5)", native := pass),
+)

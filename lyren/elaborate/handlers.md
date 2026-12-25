@@ -45,7 +45,11 @@ unit gets wrong.
   type has room for a loan, and neither does the clause of an operation that answers with
   such a type name anything around it. `lending_name` in [settled.lyr](settled.lyr) looks
   for these names. Send a `string` instead.
-- The inputs that a handler keeps hold no loan.
+- The inputs that a handler keeps hold no loan and no function. One may have the type of
+  a parameter, as `s` in `keep : s -> (() -> a / (get s, put s, e)) -> (a, s) / e`. Then
+  each use of `keep` puts a type there that holds none, or it is unsupported `region` at
+  its place. [loanless.lyr](loanless.lyr) notes that as the checker notes
+  [copies](declarations.md#copies-of-a-type-parameter), which `k s s` asks for, too.
 - A value that must be consumed is no input of a handler by clauses.
 - What a clause requests is known. A callback that may do anything, as one with the row
   `e2`, could fail there.
@@ -167,8 +171,7 @@ What a parameter becomes has to cross to a handler, which is known at the end of
 unit. `check_parameters` looks at each record then. A parameter of a declaration may
 stand in one if the type of a declaration shows it in an entry. Each use has a record
 of its own then. If a generic function answers the entry itself, no use tells what the
-parameter is, so `| x -> with caught (stop x)` is `unsupported` for an `x : t`. So is a
-handler that keeps a value of such a type, as the `keep : s -> ...` of the chapter.
+parameter is, so `| x -> with caught (stop x)` is `unsupported` for an `x : t`.
 
 A native program has a function for each type that an operation is used at, as for any
 generic function. The `()` of `get ()` does not tell the type, so the checker does: `E`
