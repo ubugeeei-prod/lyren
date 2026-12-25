@@ -40,3 +40,20 @@ and it checks no layout or requested offset.
 [ABI.LINK](../.x/tests/abi/link/fields.lyr) shows each rule, also for
 [records and pointers](../.x/tests/abi/link/types.lyr), and its
 [gaps](../.x/tests/abi/link/gaps.lyr) keep what is unsupported.
+
+## Calls
+
+The language has no form for a function without a body, so the subject of an
+import has one here, which says nothing about the foreign symbol. A call of
+the subject would run the symbol. The [evaluator](../interpret/README.md#outcomes)
+and the [generator](../generate/README.md) run no foreign code, so each stops
+with `unsupported` where a program names the subject, also behind an alias or
+in an argument, and never runs the body instead. An export changes nothing,
+and neither does an import that a program only declares. `import_subject` of
+[tree.lyr](tree.lyr) finds the subject for both.
+
+A subject whose signature names `unsafe` leaves the assumptions about the
+foreign code to its caller, as `ptr.read` does. The caller names the effect
+or takes the obligation with `with unsafe (e)`, however the function reaches
+the call, see [ABI.CALL](../.x/tests/abi/calls/unsafe.lyr). Nothing asks a
+subject to name it yet.

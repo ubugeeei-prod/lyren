@@ -369,6 +369,11 @@ Each case changes one thing next to a row or another case.
 | [stage_storage](cases/stage_storage.lyr) | stage_kept | A recursive constructor allocates, and no chapter says that a build may: `unsupported effects`. |
 | [stage_index](cases/stage_index.lyr) | stage_kept | An index that must be evaluated is `unsupported type`, since the checker runs nothing. |
 | [stage_argument](cases/stage_argument.lyr) | stage_kept | In `square comptime 7` the word is an argument of `square`: `unsupported type` at it, and never `square (comptime 7)`. |
+| [foreign_call](cases/foreign_call.lyr) | foreign_export | An [import](../../../lyren/elaborate/bindings.md#calls) binds `twice`, so its body is not what a call runs: `unsupported 2`, where the run gave 6. |
+| [foreign_export](cases/foreign_export.lyr) | foreign_call | An export leaves `twice` as it is, which gives 6. |
+| [foreign_value](cases/foreign_value.lyr) | foreign_call | The function goes through an alias, a generic function and an option: `unsupported 2`. |
+| [foreign_unused](cases/foreign_unused.lyr) | foreign_call | A unit may declare an import that its run never reaches. |
+| [foreign_main](cases/foreign_main.lyr) | foreign_unused | An imported `main` has no body to run: `unsupported 4`. |
 
 ## Controls
 
