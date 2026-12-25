@@ -2,13 +2,13 @@
 
 [Wire v1](README.md) · [Processors](../arch/README.md)
 
-A processor with registers of 32 bits has no place for an `i64`. `//coda:narrow` writes a
+A processor with registers of 32 bits has no place for an `i64`. `//coda/graph:narrow` writes a
 module again without any: each `i64` becomes two `i32`, the low half and then the high
 half, wherever it stands. That is the only rule for wide words, so what comes behind needs
 no case for them.
 
 ```sh
-lyr build //coda:narrow --profile release
+lyr build //coda/graph:narrow --profile release
 "$P/narrow" < module.json > narrow.json
 ```
 

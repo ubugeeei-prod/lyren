@@ -7,13 +7,13 @@ interpreter of Coda, go through its passes and become a
 [program for a processor](../arch/README.md), and C0 stays as it is.
 
 ```sh
-lyr build //coda:lift --profile release
-lyr build //coda:evaluate --profile release
-lyr build //coda:verify --profile dev
+lyr build //coda/lift:lift --profile release
+lyr build //coda/graph:evaluate --profile release
+lyr build //coda/graph:verify --profile dev
 P=.work/release/coda
-"$P/lift" < .work/dev/coda/verify.b0 > "$P/verify.json"
-{ echo '600000/1000000000 main'; cat "$P/verify.json" coda/examples/sum.json; } \
-  | "$P/evaluate"
+"$P+lift/lift" < .work/dev/coda+graph/verify.b0 > verify.json
+{ echo '600000/1000000000 main'; cat verify.json coda/examples/sum.json; } \
+  | "$P+graph/evaluate"
 ```
 
 This runs the verifier in the interpreter, on an example. It prints `return`,

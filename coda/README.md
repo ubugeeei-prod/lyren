@@ -16,6 +16,26 @@ nor a compiler to be useful.
 | [Execution](.x/spec/semantics.md) | What a module does, and what a pass must preserve |
 | [Optimizations](optimizations.md) | What exists, what is missing and in which order it comes |
 
+## Packages
+
+Each directory is a [package](../lyren/std/build/README.md#nested-packages) with a
+`.config.lyr` of its own. After a change the build makes only the tools again that contain
+the changed file, and reads only the configuration that changed.
+
+| Package | Depends on | Programs |
+| --- | --- | --- |
+| `coda/graph` | Nothing | `verify`, `evaluate`, `compile`, `compile_wasi`, `optimize`, `narrow` |
+| `coda/lift` | `graph` | `lift` |
+| `coda/machine`, `coda/machine/flagless` | `graph` | |
+| `coda/system`, with one package for each system | `graph`, `machine` | |
+| `coda/arch`, with one package for each processor | `graph`, `machine`, `system` | |
+| `coda/targets` | All of them | One for each [target](targets/README.md), `exports` and `spots` |
+
+`machine` and `system` import modules of the processor, and `machine` some of the system.
+These have the same names in each package of `arch` and `system`, and the program in
+`targets` chooses [one of them](../lyren/build/packages.md#modules). In every file
+`env.package` is `coda`.
+
 ## Try it
 
 Build the tools with the [workspace driver](../lyren/build/) from the root of
@@ -23,9 +43,9 @@ the repository. These programs are for Linux x86-64.
 
 ```sh
 for tool in verify evaluate compile optimize; do
-  lyr build "//coda:$tool" --profile release
+  lyr build "//coda/graph:$tool" --profile release
 done
-P=.work/release/coda
+P=.work/release/coda+graph
 "$P/verify" < coda/examples/sum.json
 { echo '100 sum 5'; cat coda/examples/sum.json; } | "$P/evaluate"
 "$P/compile" < coda/examples/sum.json > "$P/sum.wasm"
@@ -40,9 +60,9 @@ On a Mac with Apple silicon, build a B0 image and lower it with the tools of
 `./x boot`. This works for each target of Coda.
 
 ```sh
-lyr build //coda:evaluate --profile dev
+lyr build //coda/graph:evaluate --profile dev
 tools=$(dirname "$(cat .work/boot-path)")/workspace-tools
-P=.work/dev/coda
+P=.work/dev/coda+graph
 "$tools/darwin_arm64" < "$P/evaluate.b0" > "$P/evaluate.o"
 cc "$P/evaluate.o" -o "$P/evaluate"
 { echo '100 sum 5'; cat coda/examples/sum.json; } | "$P/evaluate"

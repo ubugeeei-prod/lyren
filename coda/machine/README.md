@@ -68,12 +68,12 @@ it and compares what the witness says.
 
 ## Print the spots
 
-[spots_main.lyr](spots_main.lyr) prints one line for each function. The
+[spots_main.lyr](../targets/spots_main.lyr) prints one line for each function. The
 [first page](../README.md#try-it) shows how to build the tools of Coda.
 
 ```sh
-lyr build //coda:spots --profile release
-P=.work/release/coda
+lyr build //coda/targets:spots --profile release
+P=.work/release/coda+targets
 "$P/spots" < coda/examples/sum.json
 ```
 
@@ -182,7 +182,6 @@ of the program. The last two also import its
 | [wishes.lyr](wishes.lyr) | Which values need a spot, live across a call or save a move |
 | [spots.lyr](spots.lyr) | The choice |
 | [witness.lyr](witness.lyr) | The check |
-| [spots_main.lyr](spots_main.lyr) | The program that prints the spots |
 | [sizes.lyr](sizes.lyr) | How much of the stack a function needs |
 | [jumps.lyr](jumps.lyr) | Branches to blocks and functions that may have no address yet |
 | [nearby.lyr](nearby.lyr) | Which branches forward can be short |
@@ -200,4 +199,3 @@ of the program. The last two also import its
 | [budget.lyr](budget.lyr) | The units of a program, and the line for one that has spent them |
 | [texts.lyr](texts.lyr) | Bytes between the code |
 | [whole.lyr](whole.lyr) | All code of a program |
-| [program_main.lyr](program_main.lyr) | The program that lowers a module to a program |

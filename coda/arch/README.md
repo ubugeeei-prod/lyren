@@ -135,7 +135,7 @@ someone has to read the source.
 
 1. Write `encoder` with a line for each function in a table of words or bytes from
    an assembler, see [the suite](../../tests/compiler/coda/machine/README.md#instructions).
-2. Add `bank`, `forms` and `branches`. Then `//coda:spots` with these files shows
+2. Add `bank`, `forms` and `branches`. Then `//coda/targets:spots` with these files shows
    and checks the choice of registers.
 3. Add the modules of the second table, and those for the
    [shared lowerer](#with-the-shared-lowerer) if it fits. For Linux the module `linux` has the numbers
@@ -143,7 +143,7 @@ someone has to read the source.
    compares each address and each frame, `faults` has nothing to do.
 4. [Add the target](../targets/README.md#add-a-target). Its list has one file of the
    processor and one of the system in front of
-   [program_main.lyr](../machine/program_main.lyr).
+   [program_main.lyr](../targets/program_main.lyr).
 5. Read in the source of the system what a call [changes](#what-the-system-may-change), and
    add a row to that table.
 6. Give the target a [suite](../../tests/compiler/coda/linux/README.md) that runs the

@@ -158,8 +158,8 @@ The verifier is silent for a valid module. Any other gets one line on
 standard output, then a trap.
 
 ```sh
-lyr build //coda:verify --profile release
-P=.work/release/coda
+lyr build //coda/graph:verify --profile release
+P=.work/release/coda+graph
 "$P/verify" < coda/examples/sum.json
 ```
 
@@ -351,7 +351,7 @@ A WebAssembly engine has its own limit for the depth of calls and for
 memory size. Where the interpreter says `inconclusive room`, an engine
 traps or stops at another depth.
 
-[wasi_main.lyr](wasi_main.lyr) (`//coda:compile_wasi`) compiles a module
+[wasi_main.lyr](wasi_main.lyr) (`//coda/graph:compile_wasi`) compiles a module
 with an exported `main : () -> ()` to a standalone WASI Preview 1 command
 module. It exports `_start` (calling `main`), `memory` and the module's
 exports, imports `wasi_snapshot_preview1.fd_read` and `fd_write` only when
@@ -601,17 +601,17 @@ room: a pass can make it three times as large at most.
 ## Files
 
 Each file is a [module](../../lyren/build/packages.md#modules) of the package
-and imports others by name. The six that end in `_main` are the programs. The
-[configuration](../.config.lyr) of the package lists them all.
+`coda` and imports others by name. The six that end in `_main` are the programs. The
+[configuration](.config.lyr) lists them all.
 
 | Program | Target |
 | --- | --- |
-| [check_main.lyr](check_main.lyr) | `//coda:verify` |
-| [run_main.lyr](run_main.lyr) | `//coda:evaluate` |
-| [compile_main.lyr](compile_main.lyr) | `//coda:compile` |
-| [wasi_main.lyr](wasi_main.lyr) | `//coda:compile_wasi` |
-| [optimize_main.lyr](optimize_main.lyr) | `//coda:optimize` runs passes and checks each new function |
-| [halves_main.lyr](halves_main.lyr) | `//coda:narrow` writes a module [without words of 64 bits](halves.md) |
+| [check_main.lyr](check_main.lyr) | `//coda/graph:verify` |
+| [run_main.lyr](run_main.lyr) | `//coda/graph:evaluate` |
+| [compile_main.lyr](compile_main.lyr) | `//coda/graph:compile` |
+| [wasi_main.lyr](wasi_main.lyr) | `//coda/graph:compile_wasi` |
+| [optimize_main.lyr](optimize_main.lyr) | `//coda/graph:optimize` runs passes and checks each new function |
+| [halves_main.lyr](halves_main.lyr) | `//coda/graph:narrow` writes a module [without words of 64 bits](halves.md) |
 
 | File | Contents |
 | --- | --- |

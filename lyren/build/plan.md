@@ -71,7 +71,7 @@ Each row adds tab-separated fields to the path of a unit:
 | --- | --- |
 | `4` | The place of the unit in this plan, counted from 1 |
 | `2` | Its package, named by the place of the first unit of that package |
-| `^arch` | A [directory of variants](packages.md#modules) that the package names, below the outermost package |
+| `^arch` | A [directory of variants](packages.md#modules) that the package or one around it names, below the outermost package |
 | `value=answer` | A public name and the function that it stands for |
 | `@1` | A dependency by its place, which is always an earlier one |
 | `%app:main.lyr` | The outermost package and the path below it |
@@ -116,7 +116,7 @@ product can consume a generated file yet.
 | E2 | Missing member or target |
 | E3 | Duplicate member name or target within a package |
 | E4 | Cycle reachable from the requested target |
-| E5 | Non-library dependency or unsupported library build protocol or profile |
+| E5 | Non-library dependency, unsupported library build protocol or profile, or a directory of variants in another one |
 | E6 | Unknown profile or output format |
 | E7 | Member or source path enters a development scope |
 | E8 | The requested target is a generator |

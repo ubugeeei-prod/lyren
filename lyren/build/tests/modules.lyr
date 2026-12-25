@@ -10,6 +10,7 @@ let main :=
     let _      := build_cases driver work;
     let _      := variant_cases driver work;
     let _      := directory_cases driver work;
+    let _      := package_cases driver work;
     let _      := join_cases (copy_fixture work "modules" "module joins");
     let _      := order_cases driver work;
     let _      := refusal_cases driver (copy_fixture work "modules" "module names") 0;
@@ -68,9 +69,33 @@ let directory_cases :=
     let other := "Second file of one module, besides system/darwin/letter.lyr";
     let _ := with_letter driver dir "darwin_letter, common" (append_text twice other);
 
-    let _     := edit dir "app/.config.lyr" "  variants := [\"system\"],\n" "";
+    let _     := edit dir "app/.config.lyr" "[\"system\", " "[";
     let print := "app/system/linux/print.lyr:1:24  error[E26]";
     refuses driver dir "\tbuild\t//app:greet_linux" print
+  )
+
+// The variants can be packages of their own. Their files lie in the directory that the
+// package around them names, so all rules stay the same.
+let package_cases :=
+  | (driver work : u32) : u32 -> (
+    let dir    := copy_fixture work "modules" "module packages";
+    let _      := prints driver dir "\ttest\t//app:hail_linux"         "l";
+    let _      := prints driver dir "\ttest\t//app:hail_darwin"        "d";
+    let _      := prints driver dir "\tcheck\tapp/host/darwin/cry.lyr" "";
+    let config := "app/host/darwin/.config.lyr";
+    let _      := edit dir config "(lib," "(external, lib,";
+    let _      := edit dir config "lib (name := \"voice\")"
+      "external (package := \"app/host/linux\", name := \"voice\")";
+    let _      := edit dir config "[voice, " "[";
+    let mixed  := "app/host/darwin/cry.lyr:1:1  error[E66] ";
+    let first  := "Not the variant of host/linux/voice.lyr";
+    let reason := append_text mixed first;
+    let _      := refuses driver dir "\tbuild\t//app:hail_darwin" reason;
+
+    let text := "package (packages := [\"linux\", \"darwin\"]";
+    let more := append_text text ", variants := [\"linux\"]";
+    let _    := edit dir "app/host/.config.lyr" text more;
+    refuses driver dir "\tbuild\t//app:hail_linux" "E5"
   )
 
 // Build the program for Darwin with other files for the module letter.
@@ -92,10 +117,14 @@ let join_cases :=
     let (text, _) := answered (literal "/bin/bash") dir (join_of one) 0;
     let module := "let env.module := env.deps.app.system.letter\n";
     let _      := append_text "letter := 100\n\n" module |> reports text;
-    let mixed  := append_text "app/system/linux/letter.lyr\t" one |> join_of;
-    let _      := refuses (literal "/bin/bash") dir mixed "are of two variants\n";
-    let own    := append_text "app/system/darwin/letter.lyr\t" one;
-    let twice  := append_text "app/system/letter.lyr\t" own |> join_of;
+    let own    := join_of "app/host/darwin/cry.lyr\tapp/hail.lyr";
+    let (inner, _) := answered (literal "/bin/bash") dir own 0;
+    let voice := "voice := 100\n\nlet env.module := env.deps.app.host.voice\n";
+    let _     := reports inner voice;
+    let mixed := append_text "app/system/linux/letter.lyr\t" one |> join_of;
+    let _     := refuses (literal "/bin/bash") dir mixed "are of two variants\n";
+    let both  := append_text "app/system/darwin/letter.lyr\t" one;
+    let twice := append_text "app/system/letter.lyr\t" both |> join_of;
     refuses (literal "/bin/bash") dir twice "are one module\n"
   )
 

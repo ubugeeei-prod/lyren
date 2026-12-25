@@ -69,16 +69,16 @@ moving x29 to the stack pointer.
 and a symbol for each export behind it. A linker for macOS 13 or later takes
 it, and a C program can call the exports.
 
-[lower_main.lyr](lower_main.lyr) is the program that reads a module and writes
-the file. Its target is `//coda:lower`. On a Mac with Apple silicon, build it
+[exports_main.lyr](../../targets/exports_main.lyr) is the program that reads a module and writes
+the file. Its target is `//coda/targets:exports`. On a Mac with Apple silicon, build it
 with the tools of `./x boot`:
 
 ```sh
-lyr build //coda:lower --profile dev
+lyr build //coda/targets:exports --profile dev
 tools=$(dirname "$(cat .work/boot-path)")/workspace-tools
-P=.work/dev/coda
-"$tools/darwin_arm64" < "$P/lower.b0" > "$P/lower.o"
-cc "$P/lower.o" -o "$P/lower"
+P=.work/dev/coda+targets
+"$tools/darwin_arm64" < "$P/exports.b0" > "$P/exports.o"
+cc "$P/exports.o" -o "$P/exports"
 ```
 
 Then lower a module and call it.
@@ -108,8 +108,8 @@ for it. The file is written last, so a refused module leaves no part of one.
 
 ## Programs
 
-[program_main.lyr](../../machine/program_main.lyr) makes a program of a module that has one
-export, `main` without inputs and results. Its target is `//coda:aarch64_macos`. Build
+[program_main.lyr](../../targets/program_main.lyr) makes a program of a module that has one
+export, `main` without inputs and results. Its target is `//coda/targets:aarch64_macos`. Build
 it like the tool above, then turn an [example](../../examples/reverse.json) into a
 program that writes its input backwards.
 
@@ -119,7 +119,7 @@ cc "$P/reverse.o" -o "$P/reverse"
 printf 'hello, world' | "$P/reverse"
 ```
 
-The answers of the tool are those of `//coda:lower`, with two differences.
+The answers of the tool are those of `//coda/targets:exports`, with two differences.
 `unsupported exports` means that `main` is not the only export or has an input
 or a result. The work for a module can be up to 1,150,000.
 
@@ -133,10 +133,10 @@ to `darwin_arm64` if any step refuses the image, matching
 
 ### For Linux
 
-`//coda:aarch64_linux` writes a program that needs no linker and no library:
+`//coda/targets:aarch64_linux` writes a program that needs no linker and no library:
 
 ```sh
-lyr build //coda:aarch64_linux --profile dev
+lyr build //coda/targets:aarch64_linux --profile dev
 "$P/aarch64_linux" < coda/examples/reverse.json > "$P/reverse"
 chmod +x "$P/reverse"
 ```
@@ -182,7 +182,7 @@ before the boot of a Mac made any tool with Coda.
 C0 made images of five tools. The [lifter](../../lift/README.md) read them, the
 [passes](../../graph/README.md#optimize-a-module) `ranges share inputs line inline
 ranges share inputs line uncalled dead` changed the modules, and
-`//coda:aarch64_macos` lowered them. These programs keep all units, the room and every
+`//coda/targets:aarch64_macos` lowered them. These programs keep all units, the room and every
 check that `ranges` cannot decide. The other programs come from the same images
 over the [lowerer of today](../../../lyren/compiler/backends/native/darwin_arm64.md).
 The table has millions of instructions and cycles, from 15 runs.
@@ -202,7 +202,7 @@ formatter 178.
 
 The object files have a fifth of the size: 98,074 bytes instead of 479,648 for
 C0. The way to them takes longer. For C0 the lifter needs 0.11 s, the passes
-0.66 s and `//coda:aarch64_macos` 0.19 s, where the lowerer of today needs 0.03 s.
+0.66 s and `//coda/targets:aarch64_macos` 0.19 s, where the lowerer of today needs 0.03 s.
 
 Both kinds were compared on more inputs. The output, the status and the line for
 the user agreed each time.
@@ -265,12 +265,7 @@ the first and the third did so as well.
 
 ## Files
 
-[lower.files](lower.files) and [spots.files](spots.files) list the units of two programs
-for tools that join the files. The third one is
-[aarch64_macos.files](../../targets/aarch64_macos.files). The programs
-that end in `_main` ask for 7 MiB, and the one for whole programs for 15, since the
-instructions of a native tool
-[grow with its memory](../../../lyren/.x/spec/s0/README.md).
+The programs for this processor are in [targets](../../targets/README.md#programs).
 
 | File | Contents |
 | --- | --- |
@@ -288,4 +283,3 @@ instructions of a native tool
 | [macos.lyr](macos.lyr) | What an object file for macOS says about the processor |
 | [entry.lyr](entry.lyr) | The entries of exported functions and the ways out |
 | [exports.lyr](exports.lyr) | All code of a module for C |
-| [lower_main.lyr](lower_main.lyr) | The program that lowers a module to functions for C |

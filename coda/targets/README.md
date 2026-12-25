@@ -28,15 +28,26 @@ Not every tool of Lyren fits yet. In December 2026 `next_generate` and `lsp_chec
 processor.
 
 A list has one file of the processor, one of the system and the main file. The
-others follow [by import](../../lyren/build/packages.md#modules). `//coda:NAME` is the
-program that reads a module and writes the code for the target NAME.
+others follow [by import](../../lyren/build/packages.md#modules).
+
+## Programs
+
+| Main file | Target of the build | The program |
+| --- | --- | --- |
+| [program_main.lyr](program_main.lyr) | `//coda/targets:NAME` | Reads a module and writes a program for the target NAME |
+| [exports_main.lyr](exports_main.lyr) | `//coda/targets:exports` | Writes [functions for C](../arch/aarch64/README.md#object-file) on aarch64 |
+| [spots_main.lyr](spots_main.lyr) | `//coda/targets:spots` | [Prints](../machine/README.md#print-the-spots) where the values of a function live |
+
+The one for whole programs asks for 15 MiB and the others for 7, since the instructions
+of a native tool [grow with its memory](../../lyren/.x/spec/s0/README.md). The files
+that end in `.files` list the units for tools that join the files without the build tool.
 
 ## Add a target
 
 1. Write what is missing of the [processor](../arch/README.md#add-a-processor) or of
    the [system](../system/README.md).
 2. Add the name to the table, a list here, a row above and a program to the
-   [configuration](../.config.lyr).
+   [configuration](.config.lyr).
 3. When the toolchain builds itself there, add a backend to
    [std.build](../../lyren/std/build/README.md#backends).
 

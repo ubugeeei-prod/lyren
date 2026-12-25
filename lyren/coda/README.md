@@ -132,6 +132,6 @@ it is refused. `lower_expr` takes a value and asks `coda_hands_on`. Only a loan 
 `lower_lent`, which reads an address without a second owner.
 
 [Suite 75](../../tests/compiler/coda/next/replay.lyr) verifies lowered modules
-with `//coda:verify`, evaluates them with `//coda:evaluate`, cross-checks them
+with `//coda/graph:verify`, evaluates them with `//coda/graph:evaluate`, cross-checks them
 against the Lyren reference evaluator, compiles them to WebAssembly and Linux
 x86-64, optimizes them, and checks the `semantics_shift` negative control.

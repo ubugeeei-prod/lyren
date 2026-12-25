@@ -59,7 +59,7 @@ at any address.
 
 ## Programs
 
-`//coda:ppc64le_linux` reads a module and writes a program that needs no linker and no
+`//coda/targets:ppc64le_linux` reads a module and writes a program that needs no linker and no
 library. Build and start it [as for riscv64](../riscv64/README.md#programs), with
 `qemu-ppc64le-static`. There is no measurement of this target, since an emulator says
 nothing about speed.

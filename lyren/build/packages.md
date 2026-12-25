@@ -105,8 +105,11 @@ belongs to none. A name alone never makes a variant. A build takes all files
 below `system` from one variant, so `system/linux/say.lyr` finds the other
 modules of `system/linux` under `env.package.system`. If the libraries of a
 target bring files of two variants, the build stops with `error[E66]` at the
-second one and names the first. One directory of variants cannot lie in another
-one. Nothing checks yet that all variants offer the same names. Only a program
+second one and names the first. A variant can also be a [nested
+package](../std/build/README.md#nested-packages), as those of
+[coda/arch](../../coda/.config.lyr) are. The package around it names the directory, and
+the rules stay the same. One directory of variants cannot lie in another
+one, whichever package names it: that is `error[E5]`. Nothing checks yet that all variants offer the same names. Only a program
 that uses a missing one stops.
 
 A reserved word or the name of a built-in function cannot name a module, so C0
