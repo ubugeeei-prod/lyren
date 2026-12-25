@@ -1,0 +1,253 @@
+// Where a sign ) is missing, as far as the unit tells: a call ends behind the last input
+// that its function takes, and the unit may say how many these are. The tree is all that
+// is known here, since the checker never sees a unit with an open group. unclosed.lyr
+// writes the message around it.
+
+// The call that shows where a sign is missing and how many inputs its function takes: the
+// call that a group starts with, if it has all of them and perhaps more. If it has as
+// many, a call in its last input may have too many, and then that one lacks the sign.
+let telling_call :=
+  | (out b : bytes) (group : u32) : (u32, u32) -> (
+    let call := match node_with b group tree_group 40 with
+      | true  -> first_child b group
+      | false -> 0;
+    let takes := inputs_taken out b call;
+    let given := inputs_given b call;
+    let (inner, inner_takes) := match true with
+      | _ when takes = 0     -> (0, 0)
+      | _ when takes < given -> (0, 0)
+      | _                    -> crowded_call out b call 4;
+    match true with
+      | _ when takes = 0     -> (0, 0)
+      | _ when given < takes -> (0, 0)
+      | _ when 0 < inner     -> (inner, inner_takes)
+      | _                    -> (call, takes)
+  )
+
+// The first call with too many inputs on the way from the last input of a call to the
+// last input of that one, up to so many steps. A group on this way that lacks its sign too
+// has a row of its own.
+let crowded_call :=
+  | (out b : bytes) (call steps : u32) : (u32, u32) -> (
+    let last := last_part b (first_child b call) 0;
+    let next := first_child b last;
+    match true with
+      | _ when steps = 0 -> (0, 0)
+      | _ when opposite (node_with b last tree_group 40) -> (0, 0)
+      | _ when lacks_close b last 0 next                 -> (0, 0)
+      | _ -> (
+        let takes := inputs_taken out b next;
+        let given := inputs_given b next;
+        match true with
+          | _ when takes = 0     -> (0, 0)
+          | _ when takes < given -> (next, takes)
+          | _                    -> crowded_call out b next (steps - 1)
+      )
+  )
+
+let inputs_given :=
+  | (b : bytes) (call : u32) : u32 -> match node_kind b call = tree_apply with
+    | false -> 0
+    | true  -> inputs_from b (next_sibling b (first_child b call)) 0
+
+// How many inputs stand from a node on. One in braces is implicit.
+let inputs_from :=
+  | (b : bytes) (node n : u32) : u32 -> match node with
+    | 0 -> n
+    | _ when node_with b node tree_group 123 -> inputs_from b (next_sibling b node) n
+    | _ -> inputs_from b (next_sibling b node) (n + 1)
+
+// How many inputs the function of a call takes, or zero if the unit does not tell: it has
+// to declare the name once, and nothing else may have the name.
+let inputs_taken :=
+  | (out b : bytes) (call : u32) : u32 -> (
+    let name  := called_name b call;
+    let found := match true with
+      | _ when name = 0                -> 0
+      | _ when opposite (may_look out) -> 0
+      | _                              -> declared b name;
+    match found with
+      | 0 -> 0
+      | _ -> inputs_declared b (next_sibling b (first_child b found))
+  )
+
+// Each look reads the whole tree up to twice, and a tool has only so many steps. So a
+// unit has this many looks, and a call behind them counts as one of an unknown function.
+let look_limit := 12
+
+// Rows leave the places of open groups free, so the first one counts the looks.
+let may_look :=
+  | (out : bytes) : bool -> (
+    let looks := load_word out editor_groups;
+    let _     := store_word out editor_groups (looks + 1);
+    looks < look_limit
+  )
+
+let called_name :=
+  | (b : bytes) (call : u32) : u32 -> (
+    let head := first_child b call;
+    match true with
+      | _ when call = 0 -> 0
+      | _ when opposite (node_kind b call = tree_apply) -> 0
+      | _ when opposite (node_kind b head = tree_name)  -> 0
+      | _                                               -> head
+  )
+
+// The declaration of a name, or zero if there are two or a pattern binds the name.
+let declared :=
+  | (b : bytes) (name : u32) : u32 ->
+    only_declaration b name syntax_node_base (load_word b 20 - 19) 0
+
+// The same among the records from a node up to stop, with one found before that node.
+let only_declaration :=
+  | (b : bytes) (name node stop found : u32) : u32 -> match node < stop with
+    | false -> found
+    | true  -> (
+      let next := node + 20;
+      let kind := node_kind b node;
+      let here := match kind with
+        | 18 -> same_text b name (first_child b node)
+        | 14 -> has_name b name (first_child b node)
+        | _  -> false;
+      match true with
+        | _ when opposite here -> only_declaration b name next stop found
+        | _ when kind = 14     -> 0
+        | _ when 0 < found     -> 0
+        | _                    -> only_declaration b name next stop node
+    )
+
+let same_text :=
+  | (b : bytes) (left right : u32) : bool -> (
+    let from := node_start b left;
+    let at   := node_start b right;
+    let long := node_end b left - from;
+    match node_end b right - at = long with
+      | true  -> same_source b from at long 0
+      | false -> false
+  )
+
+let has_name :=
+  | (b : bytes) (name node : u32) : bool -> match node with
+    | 0 -> false
+    | _ -> (
+      let here := match node_kind b node = tree_name with
+        | true  -> same_text b name node
+        | false -> has_name b name (first_child b node);
+      match here with
+        | true  -> true
+        | false -> has_name b name (next_sibling b node)
+    )
+
+// The inputs that a type writes, or those of the first clause if that one has a result.
+let inputs_declared :=
+  | (b : bytes) (part : u32) : u32 -> (
+    let inputs := first_child b (first_child b part);
+    let result := next_sibling b inputs;
+    match node_kind b part with
+      | 19 -> inputs_typed b (first_child b part) 0
+      | 12 -> match writes_result b result with
+        | true  ->
+          inputs_typed b (first_child b result) (inputs_from b (first_child b inputs) 0)
+        | false -> 0
+      | _  -> 0
+  )
+
+// The inputs of a type and n more, or zero if its result may be a function, which would
+// take inputs of its own.
+let inputs_typed :=
+  | (b : bytes) (ty n : u32) : u32 -> (
+    let left := first_child b ty;
+    match true with
+      | _ when node_with b ty tree_group 40          -> inputs_typed b left n
+      | _ when node_with b ty tree_infix infix_slash -> inputs_typed b left n
+      | _ when may_be_function b ty -> 0
+      | _ when opposite (node_with b ty tree_infix infix_arrow) -> n
+      | _ when node_with b left tree_group 123 ->
+        inputs_typed b (next_sibling b left) n
+      | _ -> inputs_typed b (next_sibling b left) (n + 1)
+  )
+
+// An effect row stands behind the slash.
+let infix_slash := 47
+
+let infix_arrow := 10
+
+// Whether a type is a parameter or the unit's name for a function or for another name.
+let may_be_function :=
+  | (b : bytes) (ty : u32) : bool -> match node_kind b ty = tree_name with
+    | false -> false
+    | true  -> match parameter_letter b ty with
+      | true  -> true
+      | false -> match declared b ty with
+        | 0 -> false
+        | _ -> names_function b (next_sibling b (first_child b (declared b ty)))
+
+let names_function :=
+  | (b : bytes) (value : u32) : bool -> match node_kind b value with
+    | 1 -> true
+    | 6 -> node_detail b value = infix_arrow
+    | 8 -> names_function b (first_child b value)
+    | _ -> false
+
+// As in: Since times takes 2 inputs, write (times 2 3)
+let put_call :=
+  | (out b : bytes) (call takes : u32) (close : bytes) : u32 -> (
+    let head  := first_child b call;
+    let start := node_start b call;
+    let end   := inputs_end b (next_sibling b head) takes;
+    let _     := put_text out "Since " 0;
+    let _     := put_source out b start (node_end b head);
+    let _     := put_text out " takes " 0;
+    let _     := put_decimal out takes;
+    let _     := match takes with
+      | 1 -> put_text out " input"  0
+      | _ -> put_text out " inputs" 0;
+    let shown := match lacks_part b head with
+      | true  -> false
+      | false -> plain_source b start end 48;
+    match shown with
+      | true  -> (
+        let _ := put_text out ", write (" 0;
+        let _ := put_source out b start end;
+        put_byte out 41
+      )
+      | false -> (
+        let _ := put_text out ", write " 0;
+        let _ := put_text out close 0;
+        match takes with
+          | 1 -> put_text out " behind it" 0
+          | _ -> put_text out " behind the last of them" 0
+      )
+  )
+
+// Whether an error or a missing part stands in a node or behind it in the same call.
+let lacks_part :=
+  | (b : bytes) (node : u32) : bool -> match true with
+    | _ when node = 0             -> false
+    | _ when node_kind b node = 4 -> true
+    | _ when node_kind b node = 5 -> true
+    | _ when lacks_part b (first_child b node) -> true
+    | _                                        -> lacks_part b (next_sibling b node)
+
+// Where so many inputs from a node on end.
+let inputs_end :=
+  | (b : bytes) (node count : u32) : u32 -> match count with
+    | _ when node_with b node tree_group 123 ->
+      inputs_end b (next_sibling b node) count
+    | _ when count = 1 -> node_end b node
+    | _                -> inputs_end b (next_sibling b node) (count - 1)
+
+// Whether a message can show the source up to stop: it is short, stays on its line and has
+// nothing that JSON escapes.
+let plain_source :=
+  | (b : bytes) (i stop room : u32) : bool -> match i with
+    | _ when i = stop -> true
+    | _ when room = 0 -> false
+    | _ -> (
+      let c := source_byte b i;
+      match true with
+        | _ when c < 32 -> false
+        | _ when c = 34 -> false
+        | _ when c = 92 -> false
+        | _             -> plain_source b (i + 1) stop (room - 1)
+    )

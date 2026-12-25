@@ -208,7 +208,12 @@ A text shows numbers and texts, and this is a function, u32 -> u32. An input may
 `lyr check` shows the same items with the same codes, as errors or
 warnings. Only a missing `)`, `]` or `}` reads differently there, since a line of it
 shows one place alone. It stands at the sign that nothing closes, as
-`This ( has no ) that closes it. Write ) behind the last thing that it should hold`.
+`This ( has no ) that closes it. Since times takes 2 inputs, write (times 2 3)`.
+[inputs.lyr](inputs.lyr) counts these inputs in the tree, as no checker sees a unit with
+an open group. It says so only of a name that the unit declares once and binds nowhere
+else, whose result cannot be a function, and only for the first 12 calls that it looks
+up in a unit, since each look reads the whole tree. Every other row ends with
+`Write ) where it should end`.
 If the `)` stands in a string that never ends, as in `f ("a)`, only the error of the
 string is shown. The command also asks the [group filter](../elaborate/README.md#recursive-groups),
 whose N31 for `let {package} n := 3` is `Not checked yet: unsupported visibility`. At
