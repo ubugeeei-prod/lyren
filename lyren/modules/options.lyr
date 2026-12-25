@@ -1,0 +1,160 @@
+// Options and results. A sum of S0 is a type of one module, but any two modules agree
+// on a tuple. So an option is a tuple of a bool, which is true for some, and the
+// payload, and a result one of a bool, which is true for ok, and both payloads. The
+// payload that a value does not have is a value of its type that nobody reads.
+let say_option_type :=
+  | (b e o : bytes) (t at : u32) : u32 -> (
+    let _ := say o "(bool, ";
+    let _ := say_type b e o (type_first e t) at;
+    put_byte o 41
+  )
+
+let say_result_type :=
+  | (b e o : bytes) (t at : u32) : u32 -> (
+    let _ := say o "(bool, ";
+    let _ := say_type b e o (type_first e t) at;
+    let _ := say o ", ";
+    let _ := say_type b e o (type_second e t) at;
+    put_byte o 41
+  )
+
+let say_none :=
+  | (b e o : bytes) (node at : u32) : u32 -> (
+    let t := node_type b e node;
+    match type_kind e t = type_option with
+      | false -> unsupported e missing_type_form at
+      | true  -> (
+        let _ := say o "(false, ";
+        let _ := say_filler b e o (type_first e t) 16 at;
+        put_byte o 41
+      )
+  )
+
+// Some value of a type. One deeper than depth stops the writer.
+let say_filler :=
+  | (b e o : bytes) (ty depth at : u32) : u32 -> (
+    let t := below_loans e ty;
+    match type_kind e t with
+      | _ when depth = 0 -> unsupported e missing_type_form at
+      | 1                -> say o "false"
+      | 4                -> say o "()"
+      | 6                -> say_new_filler b e o t (depth - 1) at
+      | 7  -> (
+        let _ := say o "(false, ";
+        let _ := say_filler b e o (type_first e t) (depth - 1) at;
+        put_byte o 41
+      )
+      | 33 -> (
+        let _ := say o "(false, ";
+        let _ := say_filler b e o (type_first e t) (depth - 1) at;
+        let _ := say o ", ";
+        let _ := say_filler b e o (type_second e t) (depth - 1) at;
+        put_byte o 41
+      )
+      | 43 -> say_sum_filler b e o t (depth - 1) at
+      | 44 -> (
+        let _ := put_byte o 40;
+        let _ := say_part_fillers b e o t (depth - 1) at;
+        put_byte o 41
+      )
+      | _ when is_word e t   -> put_byte o 48
+      | _ when of_octets e t -> say o "(alloc 0)"
+      | _                    -> unsupported e missing_type_form at
+  )
+
+let say_new_filler :=
+  | (b e o : bytes) (t depth at : u32) : u32 -> (
+    let _ := put_byte o 40;
+    let _ := say_named b e o (declaration_name e (type_first e t)) at;
+    let _ := put_byte o 32;
+    let _ := match fields_of e t with
+      | 0 -> say_filler b e o (type_second e t) depth at
+      | _ -> (
+        let _ := put_byte o 40;
+        let _ := say_field_fillers b e o (fields_of e t) depth at;
+        put_byte o 41
+      );
+    put_byte o 41
+  )
+
+let say_field_fillers :=
+  | (b e o : bytes) (field depth at : u32) : u32 -> (
+    let _ := say_label b o (label_of b e field);
+    let _ := say o " := ";
+    let _ := say_filler b e o (field_type e field) depth at;
+    match next_field e field with
+      | 0 -> 0
+      | _ -> (
+        let _ := say o ", ";
+        say_field_fillers b e o (next_field e field) depth at
+      )
+  )
+
+// The first constructor without a payload, or else the first one.
+let say_sum_filler :=
+  | (b e o : bytes) (t depth at : u32) : u32 -> (
+    let first   := first_constructor e (type_second e t);
+    let bare    := bare_constructor e t first at;
+    let payload := payload_type e bare t at;
+    let name    := declaration_name e bare;
+    match payload with
+      | _ when 0 < type_first e t -> unsupported e missing_type_form at
+      | 0 -> say_named b e o name at
+      | _ -> (
+        let _ := put_byte o 40;
+        let _ := say_named b e o name at;
+        let _ := put_byte o 32;
+        let _ := say_filler b e o payload depth at;
+        put_byte o 41
+      )
+  )
+
+let bare_constructor :=
+  | (e : bytes) (t constructor at : u32) : u32 -> (
+    let later := later_constructor e (type_second e t) constructor;
+    match payload_type e constructor t at with
+      | 0                -> constructor
+      | _ when later = 0 -> first_constructor e (type_second e t)
+      | _                -> bare_constructor e t later at
+  )
+
+let say_part_fillers :=
+  | (b e o : bytes) (t depth at : u32) : u32 -> (
+    let _ := say_filler b e o (type_first e t) depth at;
+    match type_second e t with
+      | 0 -> 0
+      | _ -> (
+        let _ := say o ", ";
+        say_part_fillers b e o (type_second e t) depth at
+      )
+  )
+
+let say_some :=
+  | (b e o : bytes) (argument : u32) : u32 -> (
+    let _ := say o "(true, ";
+    let _ := say_expression b e o argument;
+    put_byte o 41
+  )
+
+// ok e and err e, where the word is that of ok or err.
+let say_result :=
+  | (b e o : bytes) (node word argument at : u32) : u32 -> (
+    let t := node_type b e node;
+    match type_kind e t = type_result with
+      | false -> unsupported e missing_type_form at
+      | true  -> match word = word_ok with
+        | true  -> (
+          let _ := say o "(true, ";
+          let _ := say_expression b e o argument;
+          let _ := say o ", ";
+          let _ := say_filler b e o (type_second e t) 16 at;
+          put_byte o 41
+        )
+        | false -> (
+          let _ := say o "(false, ";
+          let _ := say_filler b e o (type_first e t) 16 at;
+          let _ := say o ", ";
+          let _ := say_expression b e o argument;
+          put_byte o 41
+        )
+    )

@@ -1,0 +1,410 @@
+// Patterns. S0 takes a product or a new type apart in a let and tells apart the
+// constructors of one sum in a match. A pattern of the next dialect does all of this at
+// any depth, so one that can fail is written twice: as a test, which is a bool, and
+// behind it as the bindings of its names. Every part that a test or a binding opens has
+// a name of its own, it_at and the number of its pattern.
+
+// What the parts of an opened pattern need a name for.
+let naming := (
+  | for_tests
+  | for_names
+)
+
+// A pattern that matches every value.
+let say_pattern :=
+  | (b e o : bytes) (pattern at : u32) : u32 -> match plain_pattern b e pattern with
+    | true  -> say_layer b e o pattern for_names at
+    | false -> (
+      let (head, _) := pattern_parts b pattern;
+      unsupported e missing_pattern (node_start b head)
+    )
+
+// Whether a pattern matches every value of its type: a name, _, (), or a product or a
+// new type of these.
+let plain_pattern :=
+  | (b e : bytes) (pattern : u32) : bool -> (
+    let (head, held) := pattern_parts b pattern;
+    match node_kind b head with
+      | 8               -> unit_group b head
+      | 21              -> true
+      | 9               -> tested_from b e (first_child b head) = 0
+      | 1 when held = 0 -> takes_all b e head
+      | 1 when opens_new b e head -> plain_pattern b e held
+      | _                         -> false
+  )
+
+// The first element of a tuple pattern from one on that can fail, or zero.
+let tested_from :=
+  | (b e : bytes) (element : u32) : u32 -> match element with
+    | 0 -> 0
+    | _ when plain_pattern b e (part_pattern b element) ->
+      tested_from b e (next_sibling b element)
+    | _                                                 -> element
+
+// The pattern of an element, which has a label in the pattern of a record.
+let part_pattern :=
+  | (b : bytes) (element : u32) : u32 -> match node_kind b element with
+    | 25 -> next_sibling b (first_child b element)
+    | _  -> element
+
+// Whether a name in front of a pattern is that of a new type.
+let opens_new :=
+  | (b e : bytes) (head : u32) : bool -> match declared_as b e head with
+    | 0 -> false
+    | _ -> declaration_kind e (declared_as b e head - 1) = 1
+
+// One level of a pattern. What stands below it has a name if the test or the names
+// need it.
+let say_layer :=
+  | (b e o : bytes) (pattern : u32) (mode : naming) (at : u32) : u32 -> (
+    let (head, held) := pattern_parts b pattern;
+    match node_kind b head with
+      // The pattern of the fields writes the name of a record.
+      | 1 when names_record b e head held -> say_layer b e o held mode at
+      | 1 when 0 < held -> (
+        let _ := say_named b e o (declaration_name e (declared_as b e head - 1)) at;
+        let _ := put_byte o 32;
+        say_slot b e o held mode at
+      )
+      | 1 when wildcard b head -> put_byte o 95
+      | 1  -> (
+        let _ := introduce b e o head;
+        say_named b e o head at
+      )
+      | 8  -> say o "()"
+      | 9  -> say_tuple_layer b e o head mode at
+      // x @ 1, where how often the body uses x says nothing to S0.
+      | 21 -> (
+        let _ := introduce b e o (first_child b head);
+        say_named b e o (first_child b head) at
+      )
+      | _  -> unsupported e missing_pattern (node_start b head)
+  )
+
+let names_record :=
+  | (b e : bytes) (head held : u32) : bool -> match held with
+    | 0 -> false
+    | _ -> 0 < fields_of e (node_type b e head)
+
+let say_slot :=
+  | (b e o : bytes) (pattern : u32) (mode : naming) (at : u32) : u32 -> (
+    let plain := plain_pattern b e pattern;
+    let used  := match mode with
+      | for_tests -> opposite plain
+      | for_names -> has_names b e pattern;
+    match used with
+      | false -> put_byte o 95
+      | true  -> match plain with
+        | true  -> say_layer b e o pattern mode at
+        | false -> (
+          let _ := set_name o pattern made_name;
+          say_named b e o pattern at
+        )
+  )
+
+let has_names :=
+  | (b e : bytes) (pattern : u32) : bool -> (
+    let (head, held) := pattern_parts b pattern;
+    match node_kind b head with
+      | 9               -> 0 < naming_from b e (first_child b head)
+      | 1 when held = 0 -> binds_name b e head
+      | 1               -> has_names b e held
+      | _               -> false
+  )
+
+let naming_from :=
+  | (b e : bytes) (element : u32) : u32 -> match element with
+    | 0 -> 0
+    | _ when has_names b e (part_pattern b element) -> element
+    | _ -> naming_from b e (next_sibling b element)
+
+let say_tuple_layer :=
+  | (b e o : bytes) (tuple : u32) (mode : naming) (at : u32) : u32 -> (
+    let first := first_child b tuple;
+    let t     := node_type b e tuple;
+    let _     := match node_kind b first with
+      | 25 when 0 < fields_of e t -> (
+        let _ := say_named b e o (declaration_name e (type_first e t)) at;
+        put_byte o 32
+      )
+      | 25 -> unsupported e missing_pattern (node_start b tuple)
+      | _ when next_sibling b first = 0 ->
+        unsupported e missing_pattern (node_start b tuple)
+      | _                               -> 0;
+    let _ := put_byte o 40;
+    let _ := say_slots b e o first mode at;
+    put_byte o 41
+  )
+
+let say_slots :=
+  | (b e o : bytes) (element : u32) (mode : naming) (at : u32) : u32 -> (
+    let _ := match node_kind b element with
+      | 25 -> (
+        let _ := say_label b o (first_child b element);
+        say o " := "
+      )
+      | _  -> 0;
+    let _ := say_slot b e o (part_pattern b element) mode at;
+    match next_sibling b element with
+      | 0 -> 0
+      | _ -> (
+        let _ := say o ", ";
+        say_slots b e o (next_sibling b element) mode at
+      )
+  )
+
+// The test of a pattern that can fail. The node value has the name of what it matches.
+let say_test :=
+  | (b e o : bytes) (pattern value at : u32) : u32 -> (
+    let (head, held) := pattern_parts b pattern;
+    let from := node_start b head;
+    match prelude_code b e head with
+      | 1  -> say_flag_test b e o head held value true  at
+      | 2  -> say_flag_test b e o head held value false at
+      | 3  -> say_named b e o value at
+      | 4  -> (
+        let _ := say o "(match ";
+        let _ := say_named b e o value at;
+        say o " with | true -> false | false -> true)"
+      )
+      | 69 -> say_flag_test b e o head held value true  at
+      | 70 -> say_flag_test b e o head held value false at
+      | 0 when numeral_node b head -> match is_word e (node_type b e head) with
+        | false -> unsupported e missing_pattern from
+        | true  -> (
+          let _ := say_named b e o value at;
+          let _ := say o " = ";
+          say_numeral b e o head at
+        )
+      | 0 when node_kind b head = tree_tuple -> say_layer_test b e o pattern value at
+      | 0 when opens_new b e head            -> say_layer_test b e o pattern value at
+      | 0 when 0 < declared_as b e head      -> say_choice_test b e o head held value at
+      | _                                    -> unsupported e missing_pattern from
+  )
+
+// Options and results are a bool and their payloads. wanted is the bool of the pattern.
+let say_flag_test :=
+  | (b e o : bytes) (head held value : u32) (wanted : bool) (at : u32) : u32 -> (
+    let _ := say o "(let ";
+    let _ := say_flagged b e o head held for_tests at;
+    let _ := say o " := ";
+    let _ := say_named b e o value at;
+    let _ := say o "; match ";
+    let _ := say_made o "some" head;
+    let _ := say o " with | true -> ";
+    match wanted with
+      | true  -> (
+        let _ := say_held_test b e o held at;
+        say o " | false -> false)"
+      )
+      | false -> (
+        let _ := say o "false | false -> ";
+        let _ := say_held_test b e o held at;
+        put_byte o 41
+      )
+  )
+
+// (some_at4, it_at6) for some p, and the same with a place for each payload of a result.
+let say_flagged :=
+  | (b e o : bytes) (head held : u32) (mode : naming) (at : u32) : u32 -> (
+    let _ := put_byte o 40;
+    let _ := match mode with
+      | for_tests -> say_made o "some" head
+      | for_names -> put_byte o 95;
+    let _ := say o ", ";
+    let _ := match prelude_code b e head with
+      | 2  -> put_byte o 95
+      | 70 -> (
+        let _ := say o "_, ";
+        say_slot b e o held mode at
+      )
+      | 69 -> (
+        let _ := say_slot b e o held mode at;
+        say o ", _"
+      )
+      | _  -> say_slot b e o held mode at;
+    put_byte o 41
+  )
+
+// The test of a payload that a test has given a name, if it needs one.
+let say_held_test :=
+  | (b e o : bytes) (held at : u32) : u32 -> match held with
+    | 0 -> say o "true"
+    | _ when plain_pattern b e held -> say o "true"
+    | _                             -> say_test b e o held held at
+
+let say_layer_test :=
+  | (b e o : bytes) (pattern value at : u32) : u32 -> (
+    let (head, held) := pattern_parts b pattern;
+    let _ := say o "(let ";
+    let _ := say_layer b e o pattern for_tests at;
+    let _ := say o " := ";
+    let _ := say_named b e o value at;
+    let _ := say o "; ";
+    let _ := match node_kind b head with
+      | 9 -> say_part_tests b e o (tested_from b e (first_child b head)) at
+      | _ -> say_held_test b e o held at;
+    put_byte o 41
+  )
+
+let say_part_tests :=
+  | (b e o : bytes) (element at : u32) : u32 -> (
+    let own   := part_pattern b element;
+    let later := tested_from b e (next_sibling b element);
+    match later with
+      | 0 -> say_test b e o own own at
+      | _ -> (
+        let _ := say o "(match ";
+        let _ := say_test b e o own own at;
+        let _ := say o " with | true -> ";
+        let _ := say_part_tests b e o later at;
+        say o " | false -> false)"
+      )
+  )
+
+let say_choice_test :=
+  | (b e o : bytes) (head held value at : u32) : u32 -> (
+    let t     := node_type b e head;
+    let index := declared_as b e head - 1;
+    let _     := match type_kind e t = type_sum with
+      | true  -> 0
+      | false -> unsupported e missing_pattern (node_start b head);
+    let _ := say o "(match ";
+    let _ := say_named b e o value at;
+    let _ := say o " with";
+    let _ := match elaborate_failed e with
+      | true  -> 0
+      | false -> (
+        let first := first_constructor e (type_second e t);
+        say_choice_tests b e o t first index held at
+      );
+    put_byte o 41
+  )
+
+let say_choice_tests :=
+  | (b e o : bytes) (t constructor index held at : u32) : u32 -> (
+    let own     := constructor = index;
+    let payload := payload_type e constructor t at;
+    let _       := say o " | ";
+    let _       := say_named b e o (declaration_name e constructor) at;
+    let _       := match payload with
+      | 0 -> 0
+      | _ -> (
+        let _ := put_byte o 32;
+        match own with
+          | true  -> say_slot b e o held for_tests at
+          | false -> put_byte o 95
+      );
+    let _ := say o " -> ";
+    let _ := match own with
+      | true  -> say_held_test b e o held at
+      | false -> say o "false";
+    match later_constructor e (type_second e t) constructor with
+      | 0 -> 0
+      | _ -> (
+        let later := later_constructor e (type_second e t) constructor;
+        say_choice_tests b e o t later index held at
+      )
+  )
+
+// Bind the names of a pattern that matches the value of a name. A name that takes the
+// whole value is one more name for it.
+let say_opens :=
+  | (b e o : bytes) (pattern value at : u32) : u32 -> (
+    let (head, held) := pattern_parts b pattern;
+    let whole := match held with
+      | 0 -> binds_name b e head
+      | _ -> false;
+    match has_names b e pattern with
+      | false -> 0
+      | true  -> match whole with
+        | true  -> introduce_as b e o head value
+        | false -> (
+          let _ := say o "let ";
+          let _ := match prelude_code b e head with
+            | 0 when opens_choice b e head -> (
+              let _ := say_slot b e o held for_names at;
+              let _ := say o " := ";
+              say_payload_of b e o head value at
+            )
+            | 0 -> (
+              let _ := say_layer b e o pattern for_names at;
+              let _ := say o " := ";
+              say_named b e o value at
+            )
+            | _ -> (
+              let _ := say_flagged b e o head held for_names at;
+              let _ := say o " := ";
+              say_named b e o value at
+            );
+          let _ := say o "; ";
+          match node_kind b head with
+            | 9 -> say_part_opens b e o (first_child b head) at
+            | _ -> say_nested_opens b e o held at
+        )
+  )
+
+let opens_choice :=
+  | (b e : bytes) (head : u32) : bool -> match declared_as b e head with
+    | 0 -> false
+    | _ -> opposite (opens_new b e head)
+
+// What a constructor holds. The pattern has matched, so no other arm runs.
+let say_payload_of :=
+  | (b e o : bytes) (head value at : u32) : u32 -> (
+    let t     := node_type b e head;
+    let index := declared_as b e head - 1;
+    let ty    := payload_type e index t at;
+    let _     := say o "(match ";
+    let _     := say_named b e o value at;
+    let _     := say o " with";
+    let _     := match type_kind e t = type_sum with
+      | false -> unsupported e missing_pattern (node_start b head)
+      | true  -> (
+        let first := first_constructor e (type_second e t);
+        say_payload_arms b e o t first index head ty at
+      );
+    put_byte o 41
+  )
+
+let say_payload_arms :=
+  | (b e o : bytes) (t constructor index head ty at : u32) : u32 -> (
+    let own := constructor = index;
+    let _   := say o " | ";
+    let _   := say_named b e o (declaration_name e constructor) at;
+    let _   := match own with
+      | true  -> (
+        let _ := put_byte o 32;
+        let _ := say_made o "some" head;
+        let _ := say o " -> ";
+        say_made o "some" head
+      )
+      | false -> (
+        let _ := match payload_type e constructor t at with
+          | 0 -> 0
+          | _ -> say o " _";
+        let _ := say o " -> ";
+        say_filler b e o ty 16 at
+      );
+    match later_constructor e (type_second e t) constructor with
+      | 0 -> 0
+      | _ -> (
+        let later := later_constructor e (type_second e t) constructor;
+        say_payload_arms b e o t later index head ty at
+      )
+  )
+
+let say_part_opens :=
+  | (b e o : bytes) (element at : u32) : u32 -> match element with
+    | 0 -> 0
+    | _ -> (
+      let _ := say_nested_opens b e o (part_pattern b element) at;
+      say_part_opens b e o (next_sibling b element) at
+    )
+
+// The level above has bound the names of a pattern that cannot fail.
+let say_nested_opens :=
+  | (b e o : bytes) (pattern at : u32) : u32 -> match pattern with
+    | 0 -> 0
+    | _ when plain_pattern b e pattern -> 0
+    | _                                -> say_opens b e o pattern pattern at
