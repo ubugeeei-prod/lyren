@@ -22,17 +22,21 @@ The subject must name a function that the unit declares. A value that is no
 function is a type error, and a constructor or a clause value is
 unsupported. Every input and the result must have a place in a C signature:
 an integer of 8, 16, 32 or 64 bits, `f32`, `f64`, a raw pointer or a record
-of these. A lone unit input states no parameters and a unit result no value.
-A `bool`, an option, a `fin`, any other number type and a type parameter
-have no place, a type error at the subject. A loan, a slice, a text, a box,
-a function and a nominal wrapper would cross through a lowering that the
-checker does not know, so they are unsupported, as are 64-bit integers and
-floats on the board, which
+of these, plain or under `layout c`. A lone unit input states no parameters
+and a unit result no value. A `bool`, an option, a `fin`, any other number
+type, a packed record and a type parameter, also below a pointer, have no
+place, a type error at the subject. A loan, a slice, a text, a box, a
+function and a nominal wrapper would cross through a lowering that the
+checker does not know, so they are unsupported. So are a pointer to a text,
+a slice or a function, which may not be thin, a record under an alignment,
+as for the [fields of layout c](README.md#explicit-layouts), and 64-bit
+integers and floats on the board, which
 [chapter 36](../.x/spec/36-freestanding.md#board-contract) leaves open. A
 subject that may fail or suspend is an effect error, since neither crosses
 an infallible boundary.
 
 The checker does not compare an import with an export of the same symbol,
 and it checks no layout or requested offset.
-[ABI.LINK](../.x/tests/abi/link/fields.lyr) shows each rule, and its
+[ABI.LINK](../.x/tests/abi/link/fields.lyr) shows each rule, also for
+[records and pointers](../.x/tests/abi/link/types.lyr), and its
 [gaps](../.x/tests/abi/link/gaps.lyr) keep what is unsupported.
