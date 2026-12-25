@@ -18,6 +18,97 @@
 // when no argument does.
 let loan_forms := 6
 
+// What the programs lend: a handle, whose owned use moves it, or a u32,
+// whose owned use copies it.
+let lent_place := (
+  | noncopyable
+  | copyable
+)
+
+let loan_matrix :=
+  | (dir buffer : bytes) : bytes -> (
+    let handles   := place_matrix dir buffer noncopyable;
+    let copies    := place_matrix dir buffer copyable;
+    let reborrows := reborrow_matrix dir buffer;
+    let declared  := declared_matrix dir buffer;
+    let (matched, rejected) := check_arms dir buffer 0 0 0;
+    let counted := append_bytes (digits matched) " programs with a match, ";
+    let arms    := append_bytes ", and " counted;
+    let broken  := append_bytes (digits rejected) " of them rejected";
+    let both    := append_bytes handles   (append_bytes ", " copies);
+    let lent    := append_bytes reborrows (append_bytes ", " declared);
+    let places  := append_bytes both      (append_bytes ", " lent);
+    let all     := append_bytes places    (append_bytes arms broken);
+    append_bytes all ", agree with the model\n"
+  )
+
+// Check every program of one or two arguments for one place and report
+// how many there were and how many of them the model rejects. Every state
+// that a call can reach is reached after one argument, so three arguments
+// add little but time to a native job that runs close to its limit.
+let place_matrix :=
+  | (dir buffer : bytes) (lent : lent_place) : bytes -> (
+    let one      := check_loans dir buffer lent 0 1;
+    let programs := one + check_loans dir buffer lent 0 2;
+    let rejected := loan_breaks lent 0 1 0 + loan_breaks lent 0 2 0;
+    let counted  := append_bytes (digits     programs) " programs lending a ";
+    let named    := append_bytes (place_type lent)     ", ";
+    let agreed   := append_bytes (digits     rejected) " of them rejected";
+    append_bytes counted (append_bytes named agreed)
+  )
+
+// Check each program in a child, so its texts and buffers stay out of
+// this arena, which never frees.
+let check_loans :=
+  | (dir buffer : bytes) (lent : lent_place) (index count : u32) : u32 ->
+    match index with
+      | _ when index = power loan_forms count -> index
+      | _ -> (
+        let pid := checked (host_fork 0) "loan fork";
+        let _   := match pid with
+          | 0 -> (
+            let _ := check_loan dir buffer lent index count (place_type lent);
+            process_exit 0
+          )
+          | _ -> expect_exit pid 0 "loan program";
+        check_loans dir buffer lent (index + 1) count
+      )
+
+let power :=
+  | (base exponent : u32) : u32 -> match exponent with
+    | 0 -> 1
+    | _ -> base * power base (exponent - 1)
+
+// Check one program of count arguments in which h has the type held.
+let check_loan :=
+  | (dir buffer : bytes) (lent : lent_place)
+    (index count : u32) (held : bytes) : u32 -> (
+    let broken := first_break lent index count 0 0;
+    let (text, place) := loan_program lent index count broken held;
+    check_text dir buffer text (loan_expected broken place)
+  )
+
+// The first argument, counting from one, whose h breaks a rule, or zero.
+let first_break :=
+  | (lent : lent_place) (index count i state : u32) : u32 -> match i with
+    | _ when i = count -> 0
+    | _ -> (
+      let form := form_at index count i;
+      let next := match lent with
+        | noncopyable -> loan_step state form
+        | copyable    -> copy_step state form;
+      match next with
+        | 4 -> i + 1
+        | _ -> first_break lent index count (i + 1) next
+    )
+
+// The form of argument i, the first one most significant in index.
+let form_at :=
+  | (index count i : u32) : u32 -> (
+    let later := count - 1 - i;
+    index / power loan_forms later % loan_forms
+  )
+
 // What a handle holds before an argument: 0 nothing, 1 a shared loan of
 // the call, 2 its exclusive loan, 3 a move. Return the state after the
 // argument, or 4 when its h breaks a rule.
@@ -58,105 +149,6 @@ let copy_step :=
       | _ -> 4
     | _ -> state
 
-let power :=
-  | (base exponent : u32) : u32 -> match exponent with
-    | 0 -> 1
-    | _ -> base * power base (exponent - 1)
-
-// The form of argument i, the first one most significant in index.
-let form_at :=
-  | (index count i : u32) : u32 -> (
-    let later := count - 1 - i;
-    index / power loan_forms later % loan_forms
-  )
-
-// The first argument, counting from one, whose h breaks a rule, or zero.
-let first_break :=
-  | (lent : lent_place) (index count i state : u32) : u32 -> match i with
-    | _ when i = count -> 0
-    | _ -> (
-      let form := form_at index count i;
-      let next := match lent with
-        | noncopyable -> loan_step state form
-        | copyable    -> copy_step state form;
-      match next with
-        | 4 -> i + 1
-        | _ -> first_break lent index count (i + 1) next
-    )
-
-// What the programs lend: a handle, whose owned use moves it, or a u32,
-// whose owned use copies it.
-let lent_place := (
-  | noncopyable
-  | copyable
-)
-
-let place_type :=
-  | (lent : lent_place) : bytes -> match lent with
-    | noncopyable -> "handle"
-    | copyable    -> "u32"
-
-let form_type :=
-  | (lent : lent_place) (form : u32) : bytes -> match form with
-    | 0 -> append_bytes "ref " (place_type lent)
-    | 1 -> append_bytes "mut " (place_type lent)
-    | 2 -> place_type lent
-    | _ -> "u32"
-
-let form_argument :=
-  | (lent : lent_place) (form : u32) : bytes -> match form with
-    | 3 -> "(peek h)"
-    | 4 -> "(bump h)"
-    | 5 -> match lent with
-      | noncopyable -> "(close h)"
-      | copyable    -> "(take h)"
-    | _ -> "h"
-
-// Where h starts inside an argument.
-let form_place :=
-  | (lent : lent_place) (form : u32) : u32 -> match form with
-    | 3 -> 6
-    | 4 -> 6
-    | 5 -> match lent with
-      | noncopyable -> 7
-      | copyable    -> 6
-    | _ -> 0
-
-// One helper of the program, as in let peek := | (x : ref handle) ...
-let loan_helper :=
-  | (name input body : bytes) : bytes -> (
-    let head := append_bytes "let " (append_bytes name " :=\n  | (x : ");
-    let tail := append_bytes ") : u32 -> " (append_bytes body "\n\n");
-    append_bytes head (append_bytes input tail)
-  )
-
-let loan_prelude :=
-  | (lent : lent_place) : bytes -> (
-    let place := place_type lent;
-    let (declared, taking) := match lent with
-      | noncopyable -> ("let handle := new u32\n\n", "close")
-      | copyable    -> ("", "take");
-    let peek    := loan_helper "peek" (append_bytes "ref " place) "1";
-    let bump    := loan_helper "bump" (append_bytes "mut " place) "2";
-    let taken   := loan_helper taking place "3";
-    let helpers := append_bytes peek (append_bytes bump taken);
-    append_bytes declared (append_bytes helpers "let call :=\n  |")
-  )
-
-// The inputs of call, as in (a : ref handle) (b : u32).
-let loan_inputs :=
-  | (lent : lent_place) (index count i : u32) (text : bytes) : bytes -> match i with
-    | _ when i = count -> text
-    | _ -> (
-      let name := match i with
-        | 0 -> " (a : "
-        | 1 -> " (b : "
-        | _ -> " (c : ";
-      let ty    := form_type lent (form_at index count i);
-      let input := append_bytes name (append_bytes ty ")");
-      loan_inputs lent index count (i + 1) (append_bytes text input)
-    )
-
 // The program's text and the offset of the h that argument number broken
 // passes, or zero when broken is zero. held is the type of h.
 let loan_program :=
@@ -176,6 +168,53 @@ let loan_program :=
     (append_bytes text (append_bytes ending "\n"), place)
   )
 
+// The inputs of call, as in (a : ref handle) (b : u32).
+let loan_inputs :=
+  | (lent : lent_place) (index count i : u32) (text : bytes) : bytes -> match i with
+    | _ when i = count -> text
+    | _ -> (
+      let name := match i with
+        | 0 -> " (a : "
+        | 1 -> " (b : "
+        | _ -> " (c : ";
+      let ty    := form_type lent (form_at index count i);
+      let input := append_bytes name (append_bytes ty ")");
+      loan_inputs lent index count (i + 1) (append_bytes text input)
+    )
+
+let form_type :=
+  | (lent : lent_place) (form : u32) : bytes -> match form with
+    | 0 -> append_bytes "ref " (place_type lent)
+    | 1 -> append_bytes "mut " (place_type lent)
+    | 2 -> place_type lent
+    | _ -> "u32"
+
+let place_type :=
+  | (lent : lent_place) : bytes -> match lent with
+    | noncopyable -> "handle"
+    | copyable    -> "u32"
+
+let loan_prelude :=
+  | (lent : lent_place) : bytes -> (
+    let place := place_type lent;
+    let (declared, taking) := match lent with
+      | noncopyable -> ("let handle := new u32\n\n", "close")
+      | copyable    -> ("", "take");
+    let peek    := loan_helper "peek" (append_bytes "ref " place) "1";
+    let bump    := loan_helper "bump" (append_bytes "mut " place) "2";
+    let taken   := loan_helper taking place "3";
+    let helpers := append_bytes peek (append_bytes bump taken);
+    append_bytes declared (append_bytes helpers "let call :=\n  |")
+  )
+
+// One helper of the program, as in let peek := | (x : ref handle) ...
+let loan_helper :=
+  | (name input body : bytes) : bytes -> (
+    let head := append_bytes "let " (append_bytes name " :=\n  | (x : ");
+    let tail := append_bytes ") : u32 -> " (append_bytes body "\n\n");
+    append_bytes head (append_bytes input tail)
+  )
+
 // The arguments from i on, each after a space.
 let loan_arguments :=
   | (lent : lent_place) (index count i : u32) (text : bytes) : bytes -> match i with
@@ -184,6 +223,15 @@ let loan_arguments :=
       let passed := append_bytes " " (form_argument lent (form_at index count i));
       loan_arguments lent index count (i + 1) (append_bytes text passed)
     )
+
+let form_argument :=
+  | (lent : lent_place) (form : u32) : bytes -> match form with
+    | 3 -> "(peek h)"
+    | 4 -> "(bump h)"
+    | 5 -> match lent with
+      | noncopyable -> "(close h)"
+      | copyable    -> "(take h)"
+    | _ -> "h"
 
 // Where the h of argument number broken starts, when argument i follows
 // the text that ends at start.
@@ -198,20 +246,15 @@ let broken_place :=
       )
   )
 
-// What the checker must print for a program.
-let loan_expected :=
-  | (broken place : u32) : bytes -> match broken with
-    | 0 -> "accepted\n"
-    | _ -> append_bytes "rejected ownership@" (append_bytes (digits place) "\n")
-
-// Check one program of count arguments in which h has the type held.
-let check_loan :=
-  | (dir buffer : bytes) (lent : lent_place)
-    (index count : u32) (held : bytes) : u32 -> (
-    let broken := first_break lent index count 0 0;
-    let (text, place) := loan_program lent index count broken held;
-    check_text dir buffer text (loan_expected broken place)
-  )
+// Where h starts inside an argument.
+let form_place :=
+  | (lent : lent_place) (form : u32) : u32 -> match form with
+    | 3 -> 6
+    | 4 -> 6
+    | 5 -> match lent with
+      | noncopyable -> 7
+      | copyable    -> 6
+    | _ -> 0
 
 // Parse and check a program. A disagreement with the model stops the
 // suite with the program, the model's verdict and the checker's.
@@ -236,22 +279,11 @@ let check_text :=
       )
   )
 
-// Check each program in a child, so its texts and buffers stay out of
-// this arena, which never frees.
-let check_loans :=
-  | (dir buffer : bytes) (lent : lent_place) (index count : u32) : u32 ->
-    match index with
-      | _ when index = power loan_forms count -> index
-      | _ -> (
-        let pid := checked (host_fork 0) "loan fork";
-        let _   := match pid with
-          | 0 -> (
-            let _ := check_loan dir buffer lent index count (place_type lent);
-            process_exit 0
-          )
-          | _ -> expect_exit pid 0 "loan program";
-        check_loans dir buffer lent (index + 1) count
-      )
+// What the checker must print for a program.
+let loan_expected :=
+  | (broken place : u32) : bytes -> match broken with
+    | 0 -> "accepted\n"
+    | _ -> append_bytes "rejected ownership@" (append_bytes (digits place) "\n")
 
 // How many programs of count arguments from index on the model rejects.
 let loan_breaks :=
@@ -261,29 +293,15 @@ let loan_breaks :=
       | 0 -> loan_breaks lent (index + 1) count rejected
       | _ -> loan_breaks lent (index + 1) count (rejected + 1)
 
-// Check every program of one or two arguments for one place and report
-// how many there were and how many of them the model rejects. Every state
-// that a call can reach is reached after one argument, so three arguments
-// add little but time to a native job that runs close to its limit.
-let place_matrix :=
-  | (dir buffer : bytes) (lent : lent_place) : bytes -> (
-    let one      := check_loans dir buffer lent 0 1;
-    let programs := one + check_loans dir buffer lent 0 2;
-    let rejected := loan_breaks lent 0 1 0 + loan_breaks lent 0 2 0;
-    let counted  := append_bytes (digits     programs) " programs lending a ";
-    let named    := append_bytes (place_type lent)     ", ";
-    let agreed   := append_bytes (digits     rejected) " of them rejected";
-    append_bytes counted (append_bytes named agreed)
+let reborrow_matrix :=
+  | (dir buffer : bytes) : bytes -> (
+    let (one, one_rejected) := check_reborrows dir buffer 0 1 0 0;
+    let (two, two_rejected) := check_reborrows dir buffer 0 2 0 0;
+    let rejected := one_rejected + two_rejected;
+    let counted  := append_bytes (digits (one + two)) " programs reborrowing a ";
+    let agreed   := append_bytes (digits rejected) " of them rejected";
+    append_bytes counted (append_bytes "mut handle, " agreed)
   )
-
-// Whether every argument from i on only lends h: forms 0, 1, 3 and 4.
-let lends_only :=
-  | (index count i : u32) : bool -> match i with
-    | _ when i = count -> true
-    | _ -> match form_at index count i with
-      | 2 -> false
-      | 5 -> false
-      | _ -> lends_only index count (i + 1)
 
 // Programs in which h is itself an exclusive loan, (h : mut handle), and
 // every argument lends it. A ref input reborrows it for reading and a mut
@@ -309,15 +327,46 @@ let check_reborrows :=
       )
       | _ -> check_reborrows dir buffer (index + 1) count programs rejected
 
-let reborrow_matrix :=
+// Whether every argument from i on only lends h: forms 0, 1, 3 and 4.
+let lends_only :=
+  | (index count i : u32) : bool -> match i with
+    | _ when i = count -> true
+    | _ -> match form_at index count i with
+      | 2 -> false
+      | 5 -> false
+      | _ -> lends_only index count (i + 1)
+
+let declared_matrix :=
   | (dir buffer : bytes) : bytes -> (
-    let (one, one_rejected) := check_reborrows dir buffer 0 1 0 0;
-    let (two, two_rejected) := check_reborrows dir buffer 0 2 0 0;
+    let (one, one_rejected) := check_declared dir buffer 0 1 0 0;
+    let (two, two_rejected) := check_declared dir buffer 0 2 0 0;
     let rejected := one_rejected + two_rejected;
-    let counted  := append_bytes (digits (one + two)) " programs reborrowing a ";
+    let counted  := append_bytes (digits (one + two)) " programs lending a declared ";
     let agreed   := append_bytes (digits rejected) " of them rejected";
-    append_bytes counted (append_bytes "mut handle, " agreed)
+    append_bytes counted (append_bytes "handle, " agreed)
   )
+
+// Every program of count arguments from index on, each in a child. Return
+// how many there were and how many of them the model rejects.
+let check_declared :=
+  | (dir buffer : bytes) (index count programs rejected : u32) : (u32, u32) ->
+    match index with
+      | _ when index = power loan_forms count -> (programs, rejected)
+      | _ -> (
+        let broken := declared_break index count 0;
+        let pid    := checked (host_fork 0) "declared fork";
+        let _      := match pid with
+          | 0 -> (
+            let (text, place) := declared_program index count broken;
+            let _ := check_text dir buffer text (loan_expected broken place);
+            process_exit 0
+          )
+          | _ -> expect_exit pid 0 "declared program";
+        let added := match broken with
+          | 0 -> 0
+          | _ -> 1;
+        check_declared dir buffer (index + 1) count (programs + 1) (rejected + added)
+      )
 
 // A declared handle, which every use shares, may only be read: h for a ref
 // input and (peek h) pass, and every other form breaks the rule. Nothing
@@ -345,38 +394,6 @@ let declared_program :=
     (append_bytes text "\n\nlet main :=\n  | () -> probe ()\n", place)
   )
 
-// Every program of count arguments from index on, each in a child. Return
-// how many there were and how many of them the model rejects.
-let check_declared :=
-  | (dir buffer : bytes) (index count programs rejected : u32) : (u32, u32) ->
-    match index with
-      | _ when index = power loan_forms count -> (programs, rejected)
-      | _ -> (
-        let broken := declared_break index count 0;
-        let pid    := checked (host_fork 0) "declared fork";
-        let _      := match pid with
-          | 0 -> (
-            let (text, place) := declared_program index count broken;
-            let _ := check_text dir buffer text (loan_expected broken place);
-            process_exit 0
-          )
-          | _ -> expect_exit pid 0 "declared program";
-        let added := match broken with
-          | 0 -> 0
-          | _ -> 1;
-        check_declared dir buffer (index + 1) count (programs + 1) (rejected + added)
-      )
-
-let declared_matrix :=
-  | (dir buffer : bytes) : bytes -> (
-    let (one, one_rejected) := check_declared dir buffer 0 1 0 0;
-    let (two, two_rejected) := check_declared dir buffer 0 2 0 0;
-    let rejected := one_rejected + two_rejected;
-    let counted  := append_bytes (digits (one + two)) " programs lending a declared ";
-    let agreed   := append_bytes (digits rejected) " of them rejected";
-    append_bytes counted (append_bytes "handle, " agreed)
-  )
-
 // Arguments that are matches on a Boolean flag, each arm 0, peek h or
 // close h, as in (match flag with | true -> peek h | false -> 0). The arms
 // are alternatives: each starts from what h held before the match, and h
@@ -385,87 +402,42 @@ let declared_matrix :=
 // which at least one is a match.
 let arm_forms := 15
 
-let match_opening :=
-  | (_ : u32) : bytes -> "(match flag with | true -> "
-
-let match_between :=
-  | (_ : u32) : bytes -> " | false -> "
-
-let arm_text :=
-  | (arm : u32) : bytes -> match arm with
-    | 0 -> "0"
-    | 1 -> "peek h"
-    | _ -> "close h"
-
-// Where h starts in an arm.
-let arm_place :=
-  | (arm : u32) : u32 -> match arm with
-    | 2 -> 6
-    | _ -> 5
-
-let arm_step :=
-  | (state arm : u32) : u32 -> match arm with
-    | 0 -> state
-    | 1 -> loan_step state 3
-    | _ -> loan_step state 5
-
-// What h holds after a match whose arms are code / 3 and code % 3, or 4
-// when an arm breaks a rule.
-let match_step :=
-  | (state code : u32) : u32 -> (
-    let first  := arm_step state (code / 3);
-    let second := arm_step state (code % 3);
+// Every program of one or two arguments with a match among them, from
+// index on. index / 16 is the first form, and index % 16 the second, or
+// none at 15. Return how many there were and how many the model rejects.
+let check_arms :=
+  | (dir buffer : bytes) (index programs rejected : u32) : (u32, u32) -> (
+    let first  := index / (arm_forms + 1);
+    let second := index % (arm_forms + 1);
+    let count  := match second with
+      | _ when second = arm_forms -> 1
+      | _                         -> 2;
+    let has_match := match first with
+      | _ when loan_forms - 1 < first -> true
+      | _ when count = 1              -> false
+      | _                             -> loan_forms - 1 < second;
     match first with
-      | 4                 -> 4
-      | _ when second = 4 -> 4
-      | 3                 -> 3
-      | _ when second = 3 -> 3
-      | _                 -> state
+      | _ when first = arm_forms -> (programs, rejected)
+      | _ when has_match -> (
+        let _      := check_arm dir buffer count first second;
+        let broken := match arm_break count first second with
+          | 0 -> 0
+          | _ -> 1;
+        check_arms dir buffer (index + 1) (programs + 1) (rejected + broken)
+      )
+      | _                -> check_arms dir buffer (index + 1) programs rejected
   )
 
-let arm_form_step :=
-  | (state form : u32) : u32 -> match form with
-    | _ when form < loan_forms -> loan_step state form
-    | _                        -> match_step state (form - loan_forms)
-
-let arm_type :=
-  | (form : u32) : bytes -> match form with
-    | _ when form < loan_forms -> form_type noncopyable form
-    | _                        -> "u32"
-
-let arm_argument :=
-  | (form : u32) : bytes -> match form with
-    | _ when form < loan_forms -> form_argument noncopyable form
-    | _ -> (
-      let code    := form - loan_forms;
-      let first   := append_bytes (match_opening 0) (arm_text (code / 3));
-      let closing := append_bytes (arm_text (code % 3)) ")";
-      append_bytes first (append_bytes (match_between 0) closing)
-    )
-
-// Where the h that breaks a rule starts in an argument, from what h held
-// before it. In a match the first arm that breaks one decides.
-let arm_break_place :=
-  | (state form : u32) : u32 -> match form with
-    | _ when form < loan_forms -> form_place noncopyable form
-    | _ -> (
-      let code    := form - loan_forms;
-      let opening := size (match_opening 0);
-      let skipped := size (arm_text (code / 3)) + size (match_between 0);
-      match arm_step state (code / 3) with
-        | 4 -> opening + arm_place (code / 3)
-        | _ -> opening + skipped + arm_place (code % 3)
-    )
-
-// Which of the arguments first breaks a rule, counting from one, or zero.
-let arm_break :=
-  | (count first second : u32) : u32 -> (
-    let state := arm_form_step 0 first;
-    match state with
-      | 4                -> 1
-      | _ when count = 1 -> 0
-      | _ when arm_form_step state second = 4 -> 2
-      | _                                     -> 0
+let check_arm :=
+  | (dir buffer : bytes) (count first second : u32) : u32 -> (
+    let pid := checked (host_fork 0) "match fork";
+    match pid with
+      | 0 -> (
+        let (text, expected) := arm_program count first second;
+        let _ := check_text dir buffer text expected;
+        process_exit 0
+      )
+      | _ -> expect_exit pid 0 "match program"
   )
 
 // A program of one or two arguments in these forms and what the checker
@@ -497,57 +469,85 @@ let arm_program :=
     (text, expected)
   )
 
-let check_arm :=
-  | (dir buffer : bytes) (count first second : u32) : u32 -> (
-    let pid := checked (host_fork 0) "match fork";
-    match pid with
-      | 0 -> (
-        let (text, expected) := arm_program count first second;
-        let _ := check_text dir buffer text expected;
-        process_exit 0
-      )
-      | _ -> expect_exit pid 0 "match program"
+let arm_type :=
+  | (form : u32) : bytes -> match form with
+    | _ when form < loan_forms -> form_type noncopyable form
+    | _                        -> "u32"
+
+let arm_argument :=
+  | (form : u32) : bytes -> match form with
+    | _ when form < loan_forms -> form_argument noncopyable form
+    | _ -> (
+      let code    := form - loan_forms;
+      let first   := append_bytes (match_opening 0) (arm_text (code / 3));
+      let closing := append_bytes (arm_text (code % 3)) ")";
+      append_bytes first (append_bytes (match_between 0) closing)
+    )
+
+let match_opening :=
+  | (_ : u32) : bytes -> "(match flag with | true -> "
+
+let match_between :=
+  | (_ : u32) : bytes -> " | false -> "
+
+let arm_text :=
+  | (arm : u32) : bytes -> match arm with
+    | 0 -> "0"
+    | 1 -> "peek h"
+    | _ -> "close h"
+
+// Which of the arguments first breaks a rule, counting from one, or zero.
+let arm_break :=
+  | (count first second : u32) : u32 -> (
+    let state := arm_form_step 0 first;
+    match state with
+      | 4                -> 1
+      | _ when count = 1 -> 0
+      | _ when arm_form_step state second = 4 -> 2
+      | _                                     -> 0
   )
 
-// Every program of one or two arguments with a match among them, from
-// index on. index / 16 is the first form, and index % 16 the second, or
-// none at 15. Return how many there were and how many the model rejects.
-let check_arms :=
-  | (dir buffer : bytes) (index programs rejected : u32) : (u32, u32) -> (
-    let first  := index / (arm_forms + 1);
-    let second := index % (arm_forms + 1);
-    let count  := match second with
-      | _ when second = arm_forms -> 1
-      | _                         -> 2;
-    let has_match := match first with
-      | _ when loan_forms - 1 < first -> true
-      | _ when count = 1              -> false
-      | _                             -> loan_forms - 1 < second;
+let arm_form_step :=
+  | (state form : u32) : u32 -> match form with
+    | _ when form < loan_forms -> loan_step state form
+    | _                        -> match_step state (form - loan_forms)
+
+// What h holds after a match whose arms are code / 3 and code % 3, or 4
+// when an arm breaks a rule.
+let match_step :=
+  | (state code : u32) : u32 -> (
+    let first  := arm_step state (code / 3);
+    let second := arm_step state (code % 3);
     match first with
-      | _ when first = arm_forms -> (programs, rejected)
-      | _ when has_match -> (
-        let _      := check_arm dir buffer count first second;
-        let broken := match arm_break count first second with
-          | 0 -> 0
-          | _ -> 1;
-        check_arms dir buffer (index + 1) (programs + 1) (rejected + broken)
-      )
-      | _                -> check_arms dir buffer (index + 1) programs rejected
+      | 4                 -> 4
+      | _ when second = 4 -> 4
+      | 3                 -> 3
+      | _ when second = 3 -> 3
+      | _                 -> state
   )
 
-let loan_matrix :=
-  | (dir buffer : bytes) : bytes -> (
-    let handles   := place_matrix dir buffer noncopyable;
-    let copies    := place_matrix dir buffer copyable;
-    let reborrows := reborrow_matrix dir buffer;
-    let declared  := declared_matrix dir buffer;
-    let (matched, rejected) := check_arms dir buffer 0 0 0;
-    let counted := append_bytes (digits matched) " programs with a match, ";
-    let arms    := append_bytes ", and " counted;
-    let broken  := append_bytes (digits rejected) " of them rejected";
-    let both    := append_bytes handles   (append_bytes ", " copies);
-    let lent    := append_bytes reborrows (append_bytes ", " declared);
-    let places  := append_bytes both      (append_bytes ", " lent);
-    let all     := append_bytes places    (append_bytes arms broken);
-    append_bytes all ", agree with the model\n"
-  )
+let arm_step :=
+  | (state arm : u32) : u32 -> match arm with
+    | 0 -> state
+    | 1 -> loan_step state 3
+    | _ -> loan_step state 5
+
+// Where the h that breaks a rule starts in an argument, from what h held
+// before it. In a match the first arm that breaks one decides.
+let arm_break_place :=
+  | (state form : u32) : u32 -> match form with
+    | _ when form < loan_forms -> form_place noncopyable form
+    | _ -> (
+      let code    := form - loan_forms;
+      let opening := size (match_opening 0);
+      let skipped := size (arm_text (code / 3)) + size (match_between 0);
+      match arm_step state (code / 3) with
+        | 4 -> opening + arm_place (code / 3)
+        | _ -> opening + skipped + arm_place (code % 3)
+    )
+
+// Where h starts in an arm.
+let arm_place :=
+  | (arm : u32) : u32 -> match arm with
+    | 2 -> 6
+    | _ -> 5

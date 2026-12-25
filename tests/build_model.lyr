@@ -30,6 +30,15 @@ let rows :=
       rows doc base end (json.after doc row)
     )
 
+// One of the two builds. It has the options of the package, those of the
+// scenario and the edit of them. The first build has no edit, so it takes the
+// options of the scenario twice. Both builds share the pairs of handles and
+// the events, and the events of this one start with the first one.
+let round := new (json.document, u32, u32, u32, bytes, bytes, u32)
+
+// The last name of the list, publish, is no stage.
+let stages : u32 := 16
+
 let scenario :=
   | (doc : json.document) (base row : u32) : u32 -> (
     let pairs  := alloc 2052;
@@ -57,33 +66,11 @@ let needed :=
       | json.found value -> value
       | json.missing     -> write 256
 
-let ensure :=
-  | (true  : bool) : u32 -> 0
-  | (false : bool) : u32 -> write 256
-
-// One of the two builds. It has the options of the package, those of the
-// scenario and the edit of them. The first build has no edit, so it takes the
-// options of the scenario twice. Both builds share the pairs of handles and
-// the events, and the events of this one start with the first one.
-let round := new (json.document, u32, u32, u32, bytes, bytes, u32)
-
-let doc_of :=
-  | (round (doc, _, _, _, _, _, _) : round) : json.document -> doc
-
-// The last name of the list, publish, is no stage.
-let stages : u32 := 16
-
 // What becomes of the image of a build. An invalid proof withholds it.
 let product := (
   | published
   | withheld
 )
-
-// How a scenario spells the product under the name publish.
-let label :=
-  | (made : product) : bytes -> match made with
-    | published -> "true"
-    | withheld  -> "false"
 
 // The build asks each stage for a result. Every option and every result has a
 // handle, a value of the text or the number of a pair of handles. Two equal
@@ -107,101 +94,6 @@ let build :=
         published
       )
   )
-
-let image :=
-  | (this : round) (dep expanded : u32) : u32 -> (
-    let api      := options ["api", "borrow", "effect"] this |> stage "api" this;
-    let constant := option "const" this;
-    let raw      := option "body"  this;
-    let args     := joined this [expanded, api, raw, constant];
-    let checked  := joined this [expanded, api, constant, normalized this raw];
-    let body     := query "check" this args checked;
-    let rules    := options ["instances", "rule", "theorem"] this;
-    let _        := joined this [api, dep, rules] |> stage "import" this;
-    let layout   := options ["target", "abi", "layout", "api"] this
-      |> stage "layout" this;
-    let mode     := option "profile" this;
-    let machine  := options ["backend", "cpu", "profile"] this |> pair this layout;
-    let selected := match mode with
-      | _ when json.is "dev" (doc_of this) mode -> 0
-      | _                                       -> inlined this mode body layout;
-    let object := pair this machine body |> stage "emit" this;
-    let client := joined this [machine, api, constant, selected]
-      |> stage "client" this;
-    let linked := joined this [machine, object, client] |> stage "link" this;
-    let _      := joined this [option "debug" this, option "source" this, linked]
-      |> stage "debug" this;
-    linked
-  )
-
-// The body if callers depend on it because it can go inline, or else 0.
-let inlined :=
-  | (this : round) (mode body layout : u32) : u32 -> (
-    let inline := option "inline" this;
-    let _      := joined this [mode, body, inline, layout] |> stage "plan" this;
-    match mode with
-      | _ when json.is_true (doc_of this) inline -> body
-      | _ when json.is "full" (doc_of this) mode -> body
-      | _                                        -> 0
-  )
-
-// Two bodies that mean the same have the handle of the option identity.
-let normalized :=
-  | (this : round) (body : u32) : u32 -> match body with
-    | _ when json.is "add 0" (doc_of this) body    -> option "identity" this
-    | _ when json.is "identity" (doc_of this) body -> option "identity" this
-    | _                                            -> body
-
-// An edit that says what was there before keeps the handle.
-let option :=
-  | (name : bytes) (round (doc, base, old, edit, _, _, _) : round) : u32 -> (
-    let before := match json.member name doc old with
-      | json.found value -> value
-      | json.missing     -> needed name doc base;
-    match json.member name doc edit with
-      | json.missing     -> before
-      | json.found value -> match value with
-        | _ when json.is_same doc before value -> before
-        | _                                    -> value
-  )
-
-let options :=
-  | (names : [bytes]) (this : round) : u32 -> match names with
-    | [] -> 0
-    | [name, ..rest] -> match rest with
-      | []       -> option name this
-      | [_, .._] -> options rest this |> pair this (option name this)
-
-let joined :=
-  | (this : round) (handles : [u32]) : u32 -> match handles with
-    | [] -> 0
-    | [first, ..rest] -> match rest with
-      | []       -> first
-      | [_, .._] -> joined this rest |> pair this first
-
-// The handle of a pair. Equal pairs have the same one. The table starts with
-// how many it holds.
-let pair :=
-  | (round (_, _, _, _, pairs, _, _) : round) (a b : u32) : u32 ->
-    pair_from pairs a b (words.load pairs 0) 0 + first_pair
-
-// The row of a value is below this number.
-let first_pair : u32 := 1048576
-
-let pair_from :=
-  | (pairs : bytes) (a b count i : u32) : u32 -> match i with
-    | _ when i = count -> (
-      let _ := words.store pairs (count + 1) 0;
-      let _ := words.store pairs a (i * 2 + 1) |> words.store pairs b;
-      i
-    )
-    | _ when holds_pair pairs a b (i * 2 + 1) -> i
-    | _                                       -> pair_from pairs a b count (i + 1)
-
-let holds_pair :=
-  | (pairs : bytes) (a b at : u32) : bool -> match words.load pairs at with
-    | _ when words.load pairs at = a -> words.load pairs (at + 1) = b
-    | _                              -> false
 
 // The result of most stages changes with everything that they read.
 let stage :=
@@ -233,6 +125,114 @@ let position_from :=
     | _ when json.is name doc item -> i
     | _ -> json.after doc item |> position_from name doc end (i + 1)
 
+// An edit that says what was there before keeps the handle.
+let option :=
+  | (name : bytes) (round (doc, base, old, edit, _, _, _) : round) : u32 -> (
+    let before := match json.member name doc old with
+      | json.found value -> value
+      | json.missing     -> needed name doc base;
+    match json.member name doc edit with
+      | json.missing     -> before
+      | json.found value -> match value with
+        | _ when json.is_same doc before value -> before
+        | _                                    -> value
+  )
+
+// The row of a value is below this number.
+let first_pair : u32 := 1048576
+
+// The handle of a pair. Equal pairs have the same one. The table starts with
+// how many it holds.
+let pair :=
+  | (round (_, _, _, _, pairs, _, _) : round) (a b : u32) : u32 ->
+    pair_from pairs a b (words.load pairs 0) 0 + first_pair
+
+let pair_from :=
+  | (pairs : bytes) (a b count i : u32) : u32 -> match i with
+    | _ when i = count -> (
+      let _ := words.store pairs (count + 1) 0;
+      let _ := words.store pairs a (i * 2 + 1) |> words.store pairs b;
+      i
+    )
+    | _ when holds_pair pairs a b (i * 2 + 1) -> i
+    | _                                       -> pair_from pairs a b count (i + 1)
+
+let holds_pair :=
+  | (pairs : bytes) (a b at : u32) : bool -> match words.load pairs at with
+    | _ when words.load pairs at = a -> words.load pairs (at + 1) = b
+    | _                              -> false
+
+let options :=
+  | (names : [bytes]) (this : round) : u32 -> match names with
+    | [] -> 0
+    | [name, ..rest] -> match rest with
+      | []       -> option name this
+      | [_, .._] -> options rest this |> pair this (option name this)
+
+let doc_of :=
+  | (round (doc, _, _, _, _, _, _) : round) : json.document -> doc
+
+let image :=
+  | (this : round) (dep expanded : u32) : u32 -> (
+    let api      := options ["api", "borrow", "effect"] this |> stage "api" this;
+    let constant := option "const" this;
+    let raw      := option "body"  this;
+    let args     := joined this [expanded, api, raw, constant];
+    let checked  := joined this [expanded, api, constant, normalized this raw];
+    let body     := query "check" this args checked;
+    let rules    := options ["instances", "rule", "theorem"] this;
+    let _        := joined this [api, dep, rules] |> stage "import" this;
+    let layout   := options ["target", "abi", "layout", "api"] this
+      |> stage "layout" this;
+    let mode     := option "profile" this;
+    let machine  := options ["backend", "cpu", "profile"] this |> pair this layout;
+    let selected := match mode with
+      | _ when json.is "dev" (doc_of this) mode -> 0
+      | _                                       -> inlined this mode body layout;
+    let object := pair this machine body |> stage "emit" this;
+    let client := joined this [machine, api, constant, selected]
+      |> stage "client" this;
+    let linked := joined this [machine, object, client] |> stage "link" this;
+    let _      := joined this [option "debug" this, option "source" this, linked]
+      |> stage "debug" this;
+    linked
+  )
+
+let joined :=
+  | (this : round) (handles : [u32]) : u32 -> match handles with
+    | [] -> 0
+    | [first, ..rest] -> match rest with
+      | []       -> first
+      | [_, .._] -> joined this rest |> pair this first
+
+// Two bodies that mean the same have the handle of the option identity.
+let normalized :=
+  | (this : round) (body : u32) : u32 -> match body with
+    | _ when json.is "add 0" (doc_of this) body    -> option "identity" this
+    | _ when json.is "identity" (doc_of this) body -> option "identity" this
+    | _                                            -> body
+
+// The body if callers depend on it because it can go inline, or else 0.
+let inlined :=
+  | (this : round) (mode body layout : u32) : u32 -> (
+    let inline := option "inline" this;
+    let _      := joined this [mode, body, inline, layout] |> stage "plan" this;
+    match mode with
+      | _ when json.is_true (doc_of this) inline -> body
+      | _ when json.is "full" (doc_of this) mode -> body
+      | _                                        -> 0
+  )
+
+let ensure :=
+  | (true  : bool) : u32 -> 0
+  | (false : bool) : u32 -> write 256
+
+// How a scenario spells the product under the name publish.
+let label :=
+  | (made : product) : bytes -> match made with
+    | published -> "true"
+    | withheld  -> "false"
+
 // Play the events of both builds with a cache for some of them, and print the
 // letter of each stage that the second build runs. The answer is a region
 // with 1 for these stages. The cache has how many events it holds, and then
@@ -256,6 +256,11 @@ let play :=
       play events cache ran limit (event + 1)
     )
 
+let place := (
+  | in_slot u32
+  | nowhere
+)
+
 // Answer an event with an earlier one that has the same key, or run the stage.
 // The earlier one must have the same result.
 let access :=
@@ -275,22 +280,17 @@ let access :=
       )
   )
 
-let key_of :=
-  | (events : bytes) (event : u32) : u32 -> words.load events (event * 2)
-
-let result_of :=
-  | (events : bytes) (event : u32) : u32 -> words.load events (event * 2 + 1)
-
-let place := (
-  | in_slot u32
-  | nowhere
-)
-
 let place_of :=
   | (events cache : bytes) (held event at : u32) : place -> match at with
     | _ when held < at -> nowhere
     | _ when key_of events event = key_of events (words.load cache at) -> in_slot at
     | _ -> place_of events cache held event (at + 1)
+
+let key_of :=
+  | (events : bytes) (event : u32) : u32 -> words.load events (event * 2)
+
+let result_of :=
+  | (events : bytes) (event : u32) : u32 -> words.load events (event * 2 + 1)
 
 // The first build fills the cache. Only the second one reports its stages.
 let run_stage :=

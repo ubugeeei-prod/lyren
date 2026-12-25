@@ -1,31 +1,23 @@
 // The value programs of the placement replay, which replay.lyr runs last.
-let value_source :=
-  | (name extension : bytes) : bytes ->
-    append_bytes (append_bytes "tests/compiler/placement/values/" name) extension
 
-// The library module that a value program imports, or nothing.
-let value_library :=
-  | (name : bytes) : bytes -> match size name with
-    | 12 when equal_prefix name "library_bits" 12     -> "lyren/std/next/num/bits.lyr"
-    | 14 when equal_prefix name "library_option" 14   -> "lyren/std/next/option.lyr"
-    | 16 when equal_prefix name "library_function" 16 -> "lyren/std/next/function.lyr"
-    | _                                               -> ""
-
-// The unit of a value program: its file, after the module that it imports,
-// which ends with its own header. .x/join.sh would add the S0 module of the
-// same import.
-let value_unit :=
-  | (dir buffer name : bytes) : bytes -> (
-    let program := value_source name ".lyr";
-    let library := value_library name;
-    match size library with
-      | 0 -> program
-      | _ -> (
-        let unit := append_bytes dir "placement-row-library.lyr";
-        let _    := append_files buffer unit library program;
-        unit
-      )
-  )
+// Each name of values.txt runs in a child, as each row does.
+let replay_values :=
+  | (dir generator buffer names : bytes) (fd i : u32) : u32 -> match i with
+    | _ when i < size names -> (
+      let stop := line_stop names i;
+      let pid  := checked (host_fork 0) "value fork";
+      let _    := match pid with
+        | 0 -> (
+          let name    := span_bytes names i stop;
+          let outcome := value_row dir generator buffer name;
+          let line    := append_bytes (append_bytes "values/" name) outcome;
+          let _       := write_part fd line 0 (size line);
+          process_exit 0
+        )
+        | _ -> expect_exit pid 0 "value program";
+      replay_values dir generator buffer names fd (stop + 1)
+    )
+    | _                     -> 0
 
 // A value program is a whole unit, generated for request V, so its program
 // prints main's value after the outcome. That output must be its .out file
@@ -47,21 +39,30 @@ let value_row :=
       )
   )
 
-// Each name of values.txt runs in a child, as each row does.
-let replay_values :=
-  | (dir generator buffer names : bytes) (fd i : u32) : u32 -> match i with
-    | _ when i < size names -> (
-      let stop := line_stop names i;
-      let pid  := checked (host_fork 0) "value fork";
-      let _    := match pid with
-        | 0 -> (
-          let name    := span_bytes names i stop;
-          let outcome := value_row dir generator buffer name;
-          let line    := append_bytes (append_bytes "values/" name) outcome;
-          let _       := write_part fd line 0 (size line);
-          process_exit 0
-        )
-        | _ -> expect_exit pid 0 "value program";
-      replay_values dir generator buffer names fd (stop + 1)
-    )
-    | _                     -> 0
+// The unit of a value program: its file, after the module that it imports,
+// which ends with its own header. .x/join.sh would add the S0 module of the
+// same import.
+let value_unit :=
+  | (dir buffer name : bytes) : bytes -> (
+    let program := value_source name ".lyr";
+    let library := value_library name;
+    match size library with
+      | 0 -> program
+      | _ -> (
+        let unit := append_bytes dir "placement-row-library.lyr";
+        let _    := append_files buffer unit library program;
+        unit
+      )
+  )
+
+let value_source :=
+  | (name extension : bytes) : bytes ->
+    append_bytes (append_bytes "tests/compiler/placement/values/" name) extension
+
+// The library module that a value program imports, or nothing.
+let value_library :=
+  | (name : bytes) : bytes -> match size name with
+    | 12 when equal_prefix name "library_bits" 12     -> "lyren/std/next/num/bits.lyr"
+    | 14 when equal_prefix name "library_option" 14   -> "lyren/std/next/option.lyr"
+    | 16 when equal_prefix name "library_function" 16 -> "lyren/std/next/function.lyr"
+    | _                                               -> ""
