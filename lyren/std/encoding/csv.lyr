@@ -1,0 +1,320 @@
+// Tables of texts in one text, as RFC 4180 defines them. A row stands on a line,
+// a separator parts its cells, and a cell with quotes around it can hold a
+// separator, a line break or two quotes for one. A cell is a new text, and
+// nothing else is kept from the text of the table. Reading is strict: a quote in
+// the wrong place is an error with its index and never a guess. Every cell is a
+// text, so numbers and dates are left to the program, and nothing here guesses
+// the separator of a file.
+let env.package.cmp.(same)
+let env.package.text.copy
+let env.package.text.find
+let env.package.text.list
+let env.package.text.scan
+
+let {public} separator := (
+  | comma
+  | semicolon
+  | tab
+  | bar
+)
+
+let {public} flaw := (
+  | lone_quote
+  | open_quote
+  | text_after_quote
+  | uneven_row
+)
+
+let {public} explain :=
+  | (what : flaw) : bytes -> match what with
+    | lone_quote       -> "a quote in a cell without quotes around it"
+    | open_quote       -> "a quote that no other one closes"
+    | text_after_quote -> "text between a closing quote and the next cell"
+    | uneven_row       -> "another number of cells than in the first row"
+
+let {public} reading := (
+  | rows  [[bytes]]
+  | wrong (at : u32, flaw : flaw)
+)
+
+let {public} step := (
+  | row   (cells : [bytes], after : u32)
+  | ended
+  | fails (at : u32, flaw : flaw)
+)
+
+// All rows of a table. Each has as many cells as the first one, which often holds
+// the names of the columns. For a text whose rows differ there is next.
+let {public} parse :=
+  | (between : separator) (text : bytes) : reading -> read_from between text 0 []
+
+let read_from :=
+  | (between : separator) (text : bytes) (at : u32) (done : [[bytes]]) : reading ->
+    match next between text at with
+      | ended -> rows (rows_ahead done [])
+      | fails (at := place, flaw := what)    -> wrong (at := place, flaw := what)
+      | row (cells := cells, after := after) -> match is_as_wide cells done with
+        | true  -> read_from between text after [cells, ..done]
+        | false -> wrong (at := row_start text at, flaw := uneven_row)
+
+let rows_ahead :=
+  | (done later : [[bytes]]) : [[bytes]] -> match done with
+    | []             -> later
+    | [last, ..rest] -> rows_ahead rest [last, ..later]
+
+let is_as_wide :=
+  | (cells : [bytes]) (done : [[bytes]]) : bool -> match done with
+    | []            -> true
+    | [before, .._] -> list.length before = list.length cells
+
+// The row that starts at an index, with the index of the next one. A line ends
+// at LF or CR LF, and the last one needs no end. A line without anything in it is
+// no row, and neither is the mark that some programs put at the start of UTF-8.
+let {public} next :=
+  | (between : separator) (text : bytes) (at : u32) : step ->
+    let start := row_start text at
+    match start with
+      | _ when start < size text -> cells_from between text start []
+      | _                        -> ended
+
+let row_start :=
+  | (text : bytes) (at : u32) : u32 -> match at with
+    | 0 -> match find.is_at byte_order_mark text 0 with
+      | true  -> past_empty_lines text 3
+      | false -> past_empty_lines text 0
+    | _ -> past_empty_lines text at
+
+let byte_order_mark : bytes := "\xef\xbb\xbf"
+
+let past_empty_lines :=
+  | (text : bytes) (at : u32) : u32 -> match break_at text at with
+    | breaks after -> past_empty_lines text after
+    | goes_on      -> at
+
+let line_break := (
+  | breaks u32
+  | goes_on
+)
+
+let break_at :=
+  | (text : bytes) (at : u32) : line_break -> match byte_at text at with
+    | 10 -> breaks (at + 1)
+    | 13 -> match byte_at text (at + 1) with
+      | 10 -> breaks (at + 2)
+      | _  -> goes_on
+    | _  -> goes_on
+
+// A byte of the text, or 256 behind its end.
+let byte_at :=
+  | (text : bytes) (at : u32) : u32 -> match at with
+    | _ when at < size text -> get (text, at)
+    | _                     -> 256
+
+let cells_from :=
+  | (between : separator) (text : bytes) (at : u32) (done : [bytes]) : step ->
+    match cell_at between text at with
+      | broken (at := place, flaw := what)   -> fails (at := place, flaw := what)
+      | whole (value := value, stop := stop) ->
+        let cells := [value, ..done]
+        match break_at text stop with
+          | breaks after -> row (cells := list.reversed cells, after := after)
+          | goes_on -> match stop with
+            | _ when stop < size text -> cells_from between text (stop + 1) cells
+            | _ -> row (cells := list.reversed cells, after := stop)
+
+// A cell with the index behind it, where a separator, a line break or the end of
+// the text stands.
+let piece := (
+  | whole  (value : bytes, stop : u32)
+  | broken (at : u32, flaw : flaw)
+)
+
+let cell_at :=
+  | (between : separator) (text : bytes) (at : u32) : piece ->
+    match byte_at text at with
+      | 34 -> quoted_cell between text at
+      | _  -> bare_cell between text at
+
+let bare_cell :=
+  | (between : separator) (text : bytes) (at : u32) : piece ->
+    let stop := scan.until_any 10 34 (byte_of between) text at
+    match byte_at text stop with
+      | 34 -> broken (at := stop, flaw := lone_quote)
+      | 10 -> before_return text at stop |> cell_of text at
+      | _  -> cell_of text at stop
+
+let cell_of :=
+  | (text : bytes) (start stop : u32) : piece ->
+    whole (value := copy.slice start stop text, stop := stop)
+
+let byte_of :=
+  | (between : separator) : u32 -> match between with
+    | comma     -> 44
+    | semicolon -> 59
+    | tab       -> 9
+    | bar       -> 124
+
+// The end of a cell in front of a line feed, which can have a return with it.
+let before_return :=
+  | (text : bytes) (start stop : u32) : u32 -> match stop with
+    | _ when stop = start -> stop
+    | _ -> match get (text, stop - 1) with
+      | 13 -> stop - 1
+      | _  -> stop
+
+let quoted_cell :=
+  | (between : separator) (text : bytes) (at : u32) : piece ->
+    match closing_from text (at + 1) with
+      | nowhere    -> broken (at := at, flaw := open_quote)
+      | stands end -> match is_end between text (end + 1) with
+        | false -> broken (at := end + 1, flaw := text_after_quote)
+        | true  ->
+          let value := copy.slice (at + 1) end text |> copy.replace "\"\"" "\""
+          whole (value := value, stop := end + 1)
+
+let closing := (
+  | stands u32
+  | nowhere
+)
+
+// The quote that closes a cell. Two of them mean one inside of the cell.
+let closing_from :=
+  | (text : bytes) (at : u32) : closing ->
+    let end := scan.until 34 text at
+    match end with
+      | _ when end = size text -> nowhere
+      | _ -> match byte_at text (end + 1) with
+        | 34 -> closing_from text (end + 2)
+        | _  -> stands end
+
+let is_end :=
+  | (between : separator) (text : bytes) (at : u32) : bool ->
+    match break_at text at with
+      | breaks _ -> true
+      | goes_on  -> match byte_at text at with
+        | 256 -> true
+        | _   -> get (text, at) = byte_of between
+
+// The cell of a row under a name in the row of names, for the first column that
+// has this name. A row can be shorter than the names if next has read it.
+let {public} content := (
+  | holds bytes
+  | absent
+)
+
+let {public} under :=
+  | (name : bytes) (names cells : [bytes]) : content -> match names with
+    | [] -> absent
+    | [first, ..others] -> match cells with
+      | [] -> absent
+      | [cell, ..rest] -> match same first name with
+        | true  -> holds cell
+        | false -> under name others rest
+
+// The text of a table. Each row ends with CR LF, as the RFC wants it. Quotes stand
+// around a cell only where the reader needs them, so parse gives the same rows
+// back. A row without any cell has no text, and nothing is written for it.
+let {public} encode :=
+  | (between : separator) (table : [[bytes]]) : bytes ->
+    let region := width_of between table 0 |> alloc
+    let _      := put_rows region between table 0
+    region
+
+let width_of :=
+  | (between : separator) (table : [[bytes]]) (sum : u32) : u32 -> match table with
+    | []              -> sum
+    | [cells, ..rest] -> sum + row_width between cells |> width_of between rest
+
+let row_width :=
+  | (between : separator) (cells : [bytes]) : u32 -> match cells with
+    | []             -> 0
+    | [cell, ..rest] -> cells_width between rest (first_width between cell rest + 2)
+
+let cells_width :=
+  | (between : separator) (cells : [bytes]) (sum : u32) : u32 -> match cells with
+    | [] -> sum
+    | [cell, ..rest] ->
+      cells_width between rest (sum + 1 + cell_width (form_of between cell) cell)
+
+let first_width :=
+  | (between : separator) (cell : bytes) (rest : [bytes]) : u32 ->
+    cell_width (first_form between cell rest) cell
+
+let look := (
+  | bare
+  | in_quotes
+)
+
+// An empty cell alone in its row would leave an empty line, which is no row.
+let first_form :=
+  | (between : separator) (cell : bytes) (rest : [bytes]) : look -> match rest with
+    | [_, .._] -> form_of between cell
+    | [] -> match size cell with
+      | 0 -> in_quotes
+      | _ -> form_of between cell
+
+let form_of :=
+  | (between : separator) (cell : bytes) : look ->
+    let special := scan.until_any 13 34 (byte_of between) cell 0
+    match true with
+      | _ when special < size cell               -> in_quotes
+      | _ when scan.until 10 cell 0 < size cell  -> in_quotes
+      | _ when find.is_at byte_order_mark cell 0 -> in_quotes
+      | _                                        -> bare
+
+let cell_width :=
+  | (shape : look) (cell : bytes) : u32 -> match shape with
+    | bare      -> size cell
+    | in_quotes -> size cell + 2 + quotes_in cell 0 0
+
+let quotes_in :=
+  | (cell : bytes) (at sum : u32) : u32 ->
+    let place := scan.until 34 cell at
+    match place with
+      | _ when place = size cell -> sum
+      | _                        -> quotes_in cell (place + 1) (sum + 1)
+
+let put_rows :=
+  | (region : bytes) (between : separator) (table : [[bytes]]) (at : u32) : u32 ->
+    match table with
+      | [] -> at
+      | [cells, ..rest] ->
+        put_row region between cells at |> put_rows region between rest
+
+let put_row :=
+  | (region : bytes) (between : separator) (cells : [bytes]) (at : u32) : u32 ->
+    match cells with
+      | [] -> at
+      | [cell, ..rest] -> put_cell region (first_form between cell rest) cell at
+        |> put_cells region between rest
+
+let put_cells :=
+  | (region : bytes) (between : separator) (cells : [bytes]) (at : u32) : u32 ->
+    match cells with
+      | [] ->
+        let _ := put (region, at, 13)
+        let _ := put (region, at + 1, 10)
+        at + 2
+      | [cell, ..rest] ->
+        let _ := put (region, at, byte_of between)
+        put_cell region (form_of between cell) cell (at + 1)
+          |> put_cells region between rest
+
+let put_cell :=
+  | (region : bytes) (shape : look) (cell : bytes) (at : u32) : u32 -> match shape with
+    | bare -> copy.into region cell at
+    | in_quotes ->
+      let _ := put (region, at, 34)
+      put_quoted region cell 0 (at + 1)
+
+// The rest of a cell, with each quote twice, and the closing one.
+let put_quoted :=
+  | (region cell : bytes) (from at : u32) : u32 ->
+    let place := scan.until 34 cell from
+    let after := copy.part_into region cell from place at
+    let _     := put (region, after, 34)
+    match place with
+      | _ when place = size cell -> after + 1
+      | _ ->
+        let _ := put (region, after + 1, 34)
+        put_quoted region cell (place + 1) (after + 2)

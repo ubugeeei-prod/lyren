@@ -57,6 +57,70 @@ form there. [quote.lyr](quote.lyr) has the quotes and escapes of Lyren sources,
 | `html.encode text`, `html.encode_value text` | The text for the content of an element, or for an attribute in double quotes |
 | `html.entity code` | What stands for one character, such as `&lt;` |
 
+## Tables
+
+[csv.lyr](csv.lyr) reads and writes the comma-separated values of RFC 4180.
+Spreadsheets and databases export such files. This program prints a column of
+one, says where another one is wrong and writes a third:
+
+```lyren
+let env.std.encoding.csv
+
+let env.std.io.print
+
+let env.std.text.lines
+
+let orders := "item,count,note\r\ntea,3,\"green, 100 g\"\r\ncups,12,\r\n"
+
+let report :=
+  | (text : bytes) : u32 -> match csv.parse csv.comma text with
+    | csv.wrong (at := at, flaw := flaw) ->
+      let lines.place (line := line, ..) := lines.place_of text at
+      let _ := print.text "line "
+      let _ := print.decimal (line + 1)
+      let _ := print.text ": "
+      csv.explain flaw |> print.line
+    | csv.rows table -> match table with
+      | []               -> print.line "no rows"
+      | [names, ..items] -> print_notes names items
+
+let print_notes :=
+  | (names : [bytes]) (items : [[bytes]]) : u32 -> match items with
+    | [] -> 0
+    | [cells, ..rest] ->
+      let _ := match csv.under "note" names cells with
+        | csv.holds note -> print.line note
+        | csv.absent     -> 0
+      print_notes names rest
+
+let main :=
+  | (_ : u32) ->
+    let _ := report orders
+    let _ := report "item,count\ntea,3\"\n"
+    csv.encode csv.semicolon [["a;b", "3 \""], ["c", ""]] |> print.text
+```
+
+```text
+green, 100 g
+
+line 2: a quote in a cell without quotes around it
+"a;b";"3 """
+c;
+```
+
+| Function | Answer |
+| --- | --- |
+| `parse separator text` | `rows table` with a list of cells for each row, or `wrong (at := ..., flaw := ...)`. `explain flaw` says in a few words what is wrong. |
+| `next separator text at` | One row with the index after it, `ended` or `fails (at := ..., flaw := ...)`, for a text whose rows have different widths |
+| `under name names cells` | `holds cell` for the cell below a name, or `absent` |
+| `encode separator table` | The text, with quotes only where a cell needs them |
+
+A separator is `comma`, `semicolon`, `tab` or `bar`. A line ends at CR LF or
+LF, `encode` writes CR LF, and `parse` gives back what `encode` has written. Spaces belong
+to their cell. A line without anything in it is no row, so a row of one empty
+cell has quotes. A cell that starts with `=` is a formula to a spreadsheet,
+and `encode` writes it as it is.
+
 ## JSON
 
 [json.lyr](json/json.lyr) reads a text as RFC 8259 defines it. It goes over

@@ -223,7 +223,7 @@ evaluator where it says *eval* and the code generator where it says *gen*.
 | `encoding.hex` | Go `encoding/hex` | Library: [bytes as digits](encoding/README.md#texts) | `integers`, `storage` | none | small |
 | `encoding.base64` | `a64l` of `stdlib.h`, Go `encoding/base64`, `encoding/base32`, `encoding/ascii85` | Library: [RFC 4648](encoding/README.md#texts), without Base32 and Ascii85 | `integers`, `storage` | none | small |
 | `encoding.json` | Go `encoding/json`, `encoding/json/jsontext`, `encoding/json/v2` | Library: [values and strings of a text](encoding/README.md#json) | `views`, `storage`. Typed values also need `comptime`. | alloc | large |
-| `encoding.csv` | Go `encoding/csv` | None | `views`, `text.scan` module | none | small |
+| `encoding.csv` | Go `encoding/csv` | Library: [tables of RFC 4180](encoding/README.md#tables) | `views`, `text.scan` module | none | small |
 | `encoding.xml` | Go `encoding/xml` | None | `views`, `storage` | alloc | large |
 | `encoding.html` | Go `html` | Library: [entities](encoding/README.md#texts-inside-of-other-texts), written only, and [escaped static pages](doc/README.md) | `storage` | none | small |
 | `encoding.html.template` | Go `html/template` | None | `text.template` module | caller's | large |
