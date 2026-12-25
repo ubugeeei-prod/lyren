@@ -1,0 +1,441 @@
+// EFF.TASK - chapter 21, Sharing and asynchronous work: what may cross from a scope
+// to its tasks and back.
+
+// A task may change a cell that it makes.
+let own_cell := (
+  id := "EFF.TASK.024",
+  source := raw """
+    let main :=
+      | () -> with scope (
+        let job := fork (
+          future (
+            let total := cell (u32 1);
+            cell.set total 2;
+            u32 3
+          )
+        );
+        job.await
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "3",
+    native := pass,
+  ),
+)
+
+let shared_cell := (
+  id := "EFF.TASK.025",
+  source := raw """
+    let main :=
+      | () -> (
+        let total := cell (u32 1);
+        with scope (
+          let job := fork (
+            future (
+              cell.set total 2;
+              u32 3
+            )
+          );
+          cell.set total 5;
+          job.await
+        )
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := missing_sync,
+    at := (line := 7, text := "total"),
+    message := "The scope and the task would change one cell at once.",
+  ),
+)
+
+let named_future := (
+  id := "EFF.TASK.026",
+  source := raw """
+    let main :=
+      | () -> (
+        let total := cell (u32 1);
+        let later := future (
+          cell.set total 2;
+          u32 3
+        );
+        with scope (
+          let job := fork later;
+          job.await
+        )
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := missing_sync,
+    at := (line := 5, text := "total"),
+    message := "The future keeps the loan of the cell, wherever fork takes it.",
+  ),
+)
+
+// Nobody forks these futures, so they run one after the other in the scope that
+// makes them.
+let plain_futures := (
+  id := "EFF.TASK.027",
+  source := raw """
+    let main :=
+      | () -> (
+        let total := cell (u32 1);
+        (
+          join (
+            future (
+              cell.set total 2;
+              u32 3
+            ),
+            future (
+              cell.set total 3;
+              u32 4
+            )
+          )
+        ).await
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(3, 4)",
+    native := pending,
+  ),
+)
+
+// A cell may move into a task, which then has it alone.
+let moved_cell := (
+  id := "EFF.TASK.028",
+  source := raw """
+    let main :=
+      | () -> (
+        let total := cell (u32 1);
+        with scope (
+          let job := fork (
+            future (
+              let own := total;
+              cell.set own 2;
+              u32 3
+            )
+          );
+          job.await
+        )
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pending,
+    value := "3",
+    native := pending,
+  ),
+)
+
+let lent_cell := (
+  id := "EFF.TASK.029",
+  source := raw """
+    let ask : ref {r} (cell u32) -> u32 / async, state r :=
+      | total -> with scope (
+        let job := fork (
+          future (
+            cell.set total 2;
+            u32 3
+          )
+        );
+        job.await
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := missing_sync,
+    at := (line := 5, text := "total"),
+    message := "A loan of a cell crosses no more than the cell does.",
+  ),
+)
+
+// An exclusive loan crosses, since nobody else has the array meanwhile.
+let lent_array := (
+  id := "EFF.TASK.030",
+  source := raw """
+    let fill : mut {r} (array u32 2) -> () / state r :=
+      | xs -> (
+        xs[0] := 7;
+      )
+
+    let ask : mut {r} (array u32 2) -> u32 / async, state r :=
+      | xs -> with scope (
+        let job := fork (
+          future (
+            fill xs;
+            u32 3
+          )
+        );
+        job.await
+      )
+
+    let main :=
+      | () -> (
+        let xs : array u32 2 := mut [1, 2];
+        let _ := ask xs;
+        xs[0]
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "7",
+    native := pending,
+  ),
+)
+
+let inner_function := (
+  id := "EFF.TASK.031",
+  source := raw """
+    let main :=
+      | () -> (
+        let total := cell (u32 1);
+        with scope (
+          let job := fork (
+            future (
+              let put :=
+                | () -> cell.set total 2;
+              put ();
+              u32 3
+            )
+          );
+          job.await
+        )
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := missing_sync,
+    at := (line := 8, text := "total"),
+    message := "A function inside the task takes the cell along.",
+  ),
+)
+
+let outer_function := (
+  id := "EFF.TASK.032",
+  source := raw """
+    let main :=
+      | () -> (
+        let total := cell (u32 1);
+        let put   :=
+          | (n : u32) -> cell.set total n;
+        with scope (
+          let job := fork (
+            future (
+              put 2;
+              u32 3
+            )
+          );
+          job.await
+        )
+      )
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := missing_sync,
+    at := (line := 9, text := "put"),
+    message := "So does one that was made outside.",
+  ),
+)
+
+let callback := (
+  id := "EFF.TASK.033",
+  source := raw """
+    let ask : (u32 -> u32 / e) -> u32 / async, e :=
+      | f -> with scope (
+        let job := fork (future (f 3));
+        job.await
+      )
+
+    let main :=
+      | () -> (
+        let total := cell (u32 1);
+        ask (
+          | n -> (
+            cell.set total n;
+            n
+          )
+        )
+      )
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := missing_sync,
+    at := (line := 10, text := "ask"),
+    message := "ask runs in a task what it gets, and this function changes a cell.",
+  ),
+)
+
+// A value of any type crosses if its type lets it.
+let given_value := (
+  id := "EFF.TASK.034",
+  source := raw """
+    let run : a -> a / async :=
+      | x -> with scope (
+        let job := fork (future x);
+        job.await
+      )
+
+    let main :=
+      | () -> run (u32 3)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "3",
+    native := pass,
+  ),
+)
+
+let given_loan := (
+  id := "EFF.TASK.035",
+  source := raw """
+    let run : a -> a / async :=
+      | x -> with scope (
+        let job := fork (future x);
+        job.await
+      )
+
+    let put : ref (cell u32) -> u32 / async :=
+      | total -> (
+        let same := run total;
+        u32 3
+      )
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := missing_sync,
+    at := (line := 9, text := "run"),
+    message := "A loan of a cell is such a value too, and it does not cross.",
+  ),
+)
+
+// The task copies the size and has nothing of the cell beside it.
+let copied_field := (
+  id := "EFF.TASK.036",
+  source := raw """
+    let shelf := (
+      size  : u32,
+      count : cell u32
+    )
+
+    let main :=
+      | () -> (
+        let s := shelf (size := 3, count := cell (u32 1));
+        with scope (
+          let job := fork (future (s.size + 1));
+          job.await
+        )
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pending,
+    value := "4",
+    native := pending,
+  ),
+)
+
+let shared_record := (
+  id := "EFF.TASK.037",
+  source := raw """
+    let shelf := (
+      size  : u32,
+      count : cell u32
+    )
+
+    let look : ref shelf -> u32 :=
+      | s -> s.size
+
+    let main :=
+      | () -> (
+        let s := shelf (size := 3, count := cell (u32 1));
+        with scope (
+          let job := fork (future (look s));
+          job.await
+        )
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := missing_sync,
+    at := (line := 13, text := "s"),
+    message := "A record with a cell is shared like the cell.",
+  ),
+)
+
+// Two tasks may read one list at once.
+let shared_list := (
+  id := "EFF.TASK.038",
+  source := raw """
+    let list := (
+      | nil
+      | cons (u32, list)
+    )
+
+    let look : ref list -> u32 :=
+      | _ -> 1
+
+    let main :=
+      | () -> (
+        let xs := cons (1, nil);
+        with scope (
+          let one := fork (future (look xs));
+          let _   := fork (future (look xs));
+          one.await
+        )
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "1",
+    native := pending,
+  ),
+)

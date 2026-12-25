@@ -84,7 +84,7 @@ effects still have to do, and counts them.
 | RUN.PTR | [Addresses and access authority](../spec/23-provenance.md), [raw access model](../spec/18-interfaces.md#raw-access-model) | [Pointers](evaluation/units/pointers.lyr) |
 | EFF.STATE | [Effects and handlers](../spec/21-resources.md#effects-and-handlers) | [Regions](effects/state/regions.lyr) |
 | EFF.STAGE | [Stages](../spec/09-types.md#stages) | [Values](effects/staging/values.lyr), [phases](effects/staging/phases.lyr), legacy [comptime](effects/staging/comptime.lyr), [quotation](effects/staging/quotation.lyr), [conversion](effects/staging/conversion.lyr), [initialization](effects/staging/initialization.lyr) |
-| EFF.TASK | [Sharing and asynchronous work](../spec/21-resources.md#sharing-and-asynchronous-work), [commitment](../spec/29-concurrency.md#commitment), [scope arbitration](../spec/29-concurrency.md#scope-arbitration) | [Forks](effects/tasks/forks.lyr), legacy [tasks](effects/tasks/tasks.lyr) |
+| EFF.TASK | [Sharing and asynchronous work](../spec/21-resources.md#sharing-and-asynchronous-work), [commitment](../spec/29-concurrency.md#commitment), [scope arbitration](../spec/29-concurrency.md#scope-arbitration) | [Forks](effects/tasks/forks.lyr), [what they share](effects/tasks/sharing.lyr), legacy [tasks](effects/tasks/tasks.lyr) |
 | EFF.HANDLE | [Effects and handlers](../spec/21-resources.md#effects-and-handlers), [handler values](../spec/28-computation.md#handler-values) | [Values](effects/handlers/values.lyr), legacy [operations](effects/handlers/operations.lyr), [resumption](effects/handlers/resumption.lyr) |
 | TYP.CONV | [Propositions and equality](../spec/09-types.md#propositions-and-equality), [binding visibility](../spec/18-interfaces.md#binding-visibility), [effects and handlers](../spec/21-resources.md#effects-and-handlers) | Legacy [conversion](types/conversion/conversion.lyr) |
 | TYP.LAYOUT | [Validity, layout and optimization 1](../spec/24-layout.md), [places, bits and raw memory](../spec/21-resources.md#places-bits-and-raw-memory), [draft 0.15, 8.11](../book/language-design.html) | [Packed](types/layout/packed.lyr), [queries](types/layout/queries.lyr), [their bounds](types/layout/bounds.lyr), [C and aligned](types/layout/forms.lyr), [their fields](types/layout/fields.lyr), [nested forms](types/layout/nesting.lyr), [packed places](types/layout/places.lyr), [declared words](types/layout/names.lyr) |
@@ -371,7 +371,8 @@ fails shows its exit status, never a verdict.
   it leaves is `ownership` at the payload, so `escaping_loan` is
   ownership, as EFF.FAIL.073 observes. A write to a place that `mut` did not
   bind is `ownership` at the write, so `immutable_place` is ownership, as
-  TYP.ARRAY.092 observes. A box that leaves the scope of its
+  TYP.ARRAY.092 observes. A cell that a task would share is `ownership` at its
+  name in the future, so `missing_sync` is ownership, as EFF.TASK.025 observes. A box that leaves the scope of its
   arena and a task that leaves its scope are `region` at that scope, as
   MEM.ALLOC.025 and EFF.TASK.011 observe. A field of an external binding that
   chapter 35 does not admit is `type` at its value, so `abi_symbol`,

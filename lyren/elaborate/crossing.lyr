@@ -1,0 +1,387 @@
+// What may cross to a task, by the table of chapter 21. Whoever runs a task may
+// run it beside the scope, so a cell that both of them reach is no place for
+// either. A task may own a cell, which moves into it or is made there.
+//
+// The type of a future does not say what the future retains. So retain notes each
+// name that a body captures and that may not cross, and the second word of the type
+// holds the answer: the offset of the name times four and one of the numbers below.
+// Without an answer the effects tell, since nobody looks into a cell without state.
+//
+// A callback and a value of a type parameter may hold anything. Whether they cross
+// is for the caller of the function to answer, see ask_crossing.
+
+// No name stands in the way, one is shared that no task may share, or the type of
+// one does not tell.
+let captures_cross  := 3
+
+let captures_stay   := 1
+
+let captures_untold := 2
+
+let passage := (
+  | may_cross
+  | never_crosses
+  | not_told
+)
+
+// Whether a task gets a value for itself, by a move, a copy or an exclusive loan,
+// or shares its place.
+let arrival := (
+  | for_itself
+  | with_others
+)
+
+// The table of the captures: how many futures are being checked around the
+// computation, how many rows there are, and for each the name, counted from one,
+// times four, plus the answer, and the offset.
+let crossing_open  := 151904
+
+let crossing_count := 151908
+
+let crossing_rows  := 151912
+
+let crossing_limit := 32
+
+// The table of the questions to callers: how many there are, and for each the type
+// that was used, the type of this use and the offset.
+let asked_count := 152168
+
+let asked_rows  := 152172
+
+let asked_limit := 64
+
+// A body that a future retains begins. Give the rows so far.
+let open_crossing :=
+  | (e : bytes) : u32 -> (
+    let _ := store_word e crossing_open (load_word e crossing_open + 1);
+    load_word e crossing_count
+  )
+
+// The body ends that captured the names below the floor. Its rows stay for a future
+// around it, which captures the names below its own floor too.
+let close_crossing :=
+  | (e : bytes) (since floor : u32) : u32 -> (
+    let around := load_word e crossing_open - 1;
+    let answer := captures_answer e since floor captures_cross;
+    let _      := store_word e crossing_open around;
+    let _      := match around with
+      | 0 -> store_word e crossing_count since
+      | _ -> 0;
+    answer
+  )
+
+// The first name that stays says more than one whose type does not tell.
+let captures_answer :=
+  | (e : bytes) (i floor found : u32) : u32 ->
+    match i < load_word e crossing_count with
+      | false -> found
+      | true  -> (
+        let row    := load_word e (crossing_rows + i * 8);
+        let answer := load_word e (crossing_rows + i * 8 + 4) * 4 + row % 4;
+        match row % 4 with
+          | _ when floor < row / 4 -> captures_answer e (i + 1) floor found
+          | 1 -> answer
+          | _ when found = captures_cross -> captures_answer e (i + 1) floor answer
+          | _                             -> captures_answer e (i + 1) floor found
+      )
+
+// A body that runs later captures a name.
+let note_crossing :=
+  | (e : bytes) (index how at : u32) : u32 -> match load_word e crossing_open with
+    | 0 -> 0
+    | _ -> (
+      let arrives := match how = use_shared with
+        | true  -> with_others
+        | false -> for_itself;
+      match passage_of e (binding_type e index) arrives 0 passage_levels with
+        | may_cross     -> 0
+        | never_crosses -> add_crossing e index captures_stay   at
+        | not_told      -> add_crossing e index captures_untold at
+    )
+
+// Without room for a row the last one stands for the names of all bodies.
+let add_crossing :=
+  | (e : bytes) (index answer at : u32) : u32 -> (
+    let made := load_word e crossing_count;
+    let (row, name) := match made < crossing_limit with
+      | true  -> (made, index + 1)
+      | false -> (crossing_limit - 1, 0);
+    let place := crossing_rows + row * 8;
+    let _     := store_word e place (name * 4 + answer);
+    let _     := store_word e (place + 4) at;
+    store_word e crossing_count (row + 1)
+  )
+
+// The last use of a name only read a part of it that copies, see read_part. It
+// captures that part and leaves the place of the whole.
+let forget_crossing :=
+  | (e : bytes) (name : u32) : u32 -> (
+    let made := load_word e crossing_count;
+    let last := crossing_rows + made * 8 - 8;
+    match made with
+      | 0 -> 0
+      | _ when load_word e last / 4 = name -> store_word e crossing_count (made - 1)
+      | _                                  -> 0
+  )
+
+// How deep the walk looks into parts, fields and payloads.
+let passage_levels := 12
+
+// Whether a value of this type crosses in this way. inside is the sum whose
+// payloads are being read, counted from one, or zero.
+let passage_of :=
+  | (e : bytes) (ty : u32) (how : arrival) (inside depth : u32) : passage -> (
+    let t     := resolve e ty;
+    let first := type_first e t;
+    match type_kind e t with
+      | _ when depth = 0 -> not_told
+      | _ when opposite (elaborate_step e 0) -> not_told
+      | 15 -> match how with
+        | with_others -> never_crosses
+        | for_itself  -> passage_of e first for_itself inside (depth - 1)
+      | 8  -> passage_of e first with_others inside (depth - 1)
+      | 6  -> passage_of e (type_second e t) how inside (depth - 1)
+      | 16 -> fields_passage e first how inside depth may_cross
+      | 10 -> function_passage e t (type_second e t) depth
+      | 14 -> function_passage e t first depth
+      | 43 -> (
+        let part := match first with
+          | 0 -> may_cross
+          | _ -> passage_of e first how inside (depth - 1);
+        match type_second e t + 1 = inside with
+          | true  -> part
+          | false -> worse part (declared_passage e (type_second e t) how depth)
+      )
+      | 48 -> may_cross
+      | 51 -> not_told
+      | 57 -> passage_of e first how inside (depth - 1)
+      | _ when holds_second (type_kind e t) -> worse
+        (passage_of e first how inside (depth - 1))
+        (passage_of e (type_second e t) how inside (depth - 1))
+      | _ when holds_part (type_kind e t)   -> passage_of e first how inside (depth - 1)
+      | _                                   -> may_cross
+  )
+
+let worse :=
+  | (left right : passage) : passage -> match left with
+    | may_cross     -> right
+    | never_crosses -> never_crosses
+    | not_told -> match right with
+      | never_crosses -> never_crosses
+      | may_cross     -> not_told
+      | not_told      -> not_told
+
+// What a function or a future retains shows in its effects. What it gives may be a
+// loan of a cell that it retains.
+let function_passage :=
+  | (e : bytes) (t result depth : u32) : passage ->
+    match row_has (type_effects e t) effect_state with
+      | true  -> not_told
+      | false -> match passage_of e result for_itself 0 (depth - 1) with
+        | may_cross     -> may_cross
+        | never_crosses -> not_told
+        | not_told      -> not_told
+
+let fields_passage :=
+  | (e : bytes) (field : u32) (how : arrival) (inside depth : u32) (found : passage)
+    : passage -> match field with
+      | 0 -> found
+      | _ -> (
+        let part := passage_of e (field_type e field) how inside (depth - 1);
+        fields_passage e (next_field e field) how inside depth (worse found part)
+      )
+
+// The payloads of a sum or the fields of a record as declared. A parameter in them
+// stands for the argument, which is read apart.
+let declared_passage :=
+  | (e : bytes) (index : u32) (how : arrival) (depth : u32) : passage ->
+    match family_record e index with
+      | true  ->
+        fields_passage e (declared_first e index) how (index + 1) depth may_cross
+      | false ->
+        payloads_passage e index (first_constructor e index) how depth may_cross
+
+let payloads_passage :=
+  | (e : bytes) (index constructor : u32) (how : arrival) (depth : u32)
+    (found : passage) : passage -> (
+    let ty   := declaration_type e constructor;
+    let part := match type_kind e ty with
+      | _ when opposite (declaration_state e constructor = 2) -> not_told
+      | 10 -> passage_of e (type_first e ty) how (index + 1) (depth - 1)
+      | _  -> may_cross;
+    let all  := worse found part;
+    let next := later_constructor e index constructor;
+    match next with
+      | 0 -> all
+      | _ -> payloads_passage e index next how depth all
+  )
+
+// Whether the source writes future e here.
+let retains :=
+  | (b e : bytes) (argument : u32) : bool -> (
+    let call := unwrapped b argument;
+    match node_kind b call = tree_apply with
+      | true  -> making_word b e (first_child b call) = word_future
+      | false -> false
+  )
+
+// fork takes a future. direct tells that the source writes future e there, whose
+// captures are all known. The type of any other future may come from another one,
+// as in two arms.
+let check_crossing :=
+  | (e : bytes) (future : u32) (direct : bool) (at : u32) : u32 -> (
+    let answer := type_second e future;
+    let named  := match direct with
+      | true  -> answer = captures_cross
+      | false -> false;
+    let _ := match answer % 4 with
+      | 1            -> reject_rule e rule_ownership (answer / 4)
+      | 2            -> unsupported e missing_sync (answer / 4)
+      | _ when named -> 0
+      | _ when row_has (type_effects e future) effect_state ->
+        unsupported e missing_sync at
+      | _                                                   -> 0;
+    match passage_of e (type_first e future) for_itself 0 passage_levels with
+      | may_cross     -> 0
+      | never_crosses -> reject_rule e rule_ownership at
+      | not_told      -> unsupported e missing_sync at
+  )
+
+// A function that waits may give a task what a letter or a type parameter of its
+// type stands for. So each use of it asks that this may cross. The end of a call
+// has the answer for a letter, see answer_letters, and the end of the declaration
+// around for a type.
+let ask_crossing :=
+  | (e : bytes) (ty used at : u32) : u32 -> (
+    let latent := waiting_effects e used;
+    let _      := match true with
+      | _ when ty = used  -> 0
+      | _ when latent = 0 -> 0
+      | _ -> (
+        let _ := ask_letters e (names_of latent) at;
+        add_question e ty used at
+      );
+    used
+  )
+
+// The effects of a function that waits once it has all its inputs or some of them,
+// or zero.
+let waiting_effects :=
+  | (e : bytes) (ty : u32) : u32 -> (
+    let t := resolve e ty;
+    match type_kind e t with
+      | 57 -> waiting_effects e (type_first e t)
+      | 10 when row_has (type_effects e t) effect_async -> type_effects e t
+      | 10 when elaborate_step e 0 -> waiting_effects e (type_second e t)
+      | _                          -> 0
+  )
+
+let ask_letters :=
+  | (e : bytes) (names at : u32) : u32 -> match names with
+    | 0 -> 0
+    | _ -> (
+      let name := first_name e names;
+      let _    := match is_row name with
+        | true  -> add_question e 0 name at
+        | false -> 0;
+      ask_letters e (later_names e names) at
+    )
+
+let add_question :=
+  | (e : bytes) (declared used at : u32) : u32 -> (
+    let made := load_word e asked_count;
+    let row  := asked_rows + made * 12;
+    match made < asked_limit with
+      | false -> unsupported e missing_sync at
+      | true  -> (
+        let _ := store_word e asked_count (made + 1);
+        let _ := store_word e row declared;
+        let _ := store_word e (row + 4) used;
+        store_word e (row + 8) at
+      )
+  )
+
+// A call ends, and the rows of its solutions from i on go. A letter that somebody
+// asked about may not stand for state, and what it stands for is asked about too.
+let answer_letters :=
+  | (e : bytes) (i : u32) : u32 -> match true with
+    | _ when load_word e asked_count = 0 -> 0
+    | _ when load_word e 60 < i + 8      -> 0
+    | _ -> (
+      let at := letter_question e (load_word e i) 0;
+      let _  := match at with
+        | 0 -> 0
+        | _ -> answer_letter e (load_word e (i + 4)) (at - 1);
+      answer_letters e (i + 8)
+    )
+
+let answer_letter :=
+  | (e : bytes) (word at : u32) : u32 -> match row_has word effect_state with
+    | true  -> unsupported e missing_sync at
+    | false -> ask_letters e (names_of word) at
+
+// Where a letter was asked about, counted from one, or zero.
+let letter_question :=
+  | (e : bytes) (letter i : u32) : u32 -> match i < load_word e asked_count with
+    | false -> 0
+    | true  -> (
+      let row := asked_rows + i * 12;
+      match load_word e row with
+        | 0 when load_word e (row + 4) = letter -> load_word e (row + 8) + 1
+        | _                                     -> letter_question e letter (i + 1)
+    )
+
+// The check of a declaration begins, perhaps inside a body of its user. Its end
+// answers what it asked.
+let start_crossings :=
+  | (e : bytes) : (u32, u32) -> (
+    let around := load_word e crossing_open;
+    let _      := store_word e crossing_open 0;
+    (around, load_word e asked_count)
+  )
+
+let end_crossings :=
+  | (e : bytes) (before : (u32, u32)) : u32 -> (
+    let (around, asked) := before;
+    let _ := answer_types e asked;
+    let _ := store_word e asked_count asked;
+    store_word e crossing_open around
+  )
+
+let answer_types :=
+  | (e : bytes) (i : u32) : u32 -> match i < load_word e asked_count with
+    | false -> 0
+    | true  -> (
+      let row      := asked_rows + i * 12;
+      let declared := load_word e row;
+      let given    := match declared with
+        | 0 -> may_cross
+        | _ -> given_passage e declared (load_word e (row + 4)) passage_levels;
+      let _ := match given with
+        | may_cross     -> 0
+        | never_crosses -> unsupported e missing_sync (load_word e (row + 8))
+        | not_told      -> unsupported e missing_sync (load_word e (row + 8));
+      answer_types e (i + 1)
+    )
+
+// What a use gives for the type parameters of a type.
+let given_passage :=
+  | (e : bytes) (declared used depth : u32) : passage -> (
+    let ty   := resolve e declared;
+    let t    := resolve e used;
+    let kind := type_kind e ty;
+    match kind with
+      | _ when ty = t    -> may_cross
+      | _ when depth = 0 -> not_told
+      | _ when opposite (elaborate_step e 0) -> not_told
+      | 42 -> passage_of e t with_others 0 passage_levels
+      | _ when opposite (kind = type_kind e t) -> may_cross
+      | _ when opposite (holds_part kind)      -> may_cross
+      | _ -> (
+        let first := given_passage e (type_first e ty) (type_first e t) (depth - 1);
+        match holds_second kind with
+          | false -> first
+          | true  -> worse first
+            (given_passage e (type_second e ty) (type_second e t) (depth - 1))
+      )
+  )

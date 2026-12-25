@@ -351,6 +351,17 @@ have the rules for [guards and patterns](guards.md) and for
   forks. A task keeps the [loans](loans.md#functions-and-futures) of its future
   up to its await. One that nobody awaits may run after the names of `e` are
   gone, see [tasks that nobody awaits](loans.md#tasks-that-nobody-awaits).
+
+  A task may not share a cell with anybody, see
+  [chapter 21](../.x/spec/21-resources.md#sharing-and-asynchronous-work). That is
+  an `ownership` error at the name of the cell in the future, or of a record, a
+  sum or a loan that leads to one. The task may own a cell and borrow anything
+  else, also exclusively. A function or a future whose effects have `state` may
+  retain a cell, and its type does not say which. So `fork` of what uses one is
+  `unsupported sync` at its name. A function with `async` in its row may give a
+  task what its letters and type parameters stand for. So a call is `unsupported
+  sync` if a letter stands for `state` there or a parameter for a type that does
+  not cross.
 - **Cells.** A cell owns its contents and never copies. `cell.set`
   needs only a shared loan, yet it replaces the contents, so it adds
   `state`: shared access does not make interior mutation pure, see
