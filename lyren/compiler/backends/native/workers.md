@@ -1,6 +1,6 @@
 # Worker threads
 
-An LRP5 program runs scoped workers, each on a thread of the operating system.
+An LRP5 or LRPD program runs scoped workers, each on a thread of the operating system.
 These rules hold on macOS and on Linux x86-64.
 [One fixture](../../../../tests/compiler/workers/) checks them on both systems.
 The four imports are in [thread_process.lyr](thread_process.lyr). The module
@@ -41,6 +41,10 @@ let start_job :=
   to 2. Its argv is empty. Descriptors are shared by the process, so a worker
   should close only those it opened. `host_lock` locks an open file, so threads
   that use one descriptor share its lock.
+- An LRPD program has the calls of LRPC too, and a worker may use them for descriptors of
+  its own, but not `host_ring`, which gives EPERM: a place of the rings has one word, too
+  short for the copy. To wait for a worker beside other work, let it write to a pipe as
+  its last step and wait for the other end. The join takes no time then.
 - A file takes the lowest free number, and a worker cannot use 0 to 2. So before
   the program starts, `/dev/null` takes each of the three that is closed. Read
   and Write still fail there, and a program that this one starts finds the

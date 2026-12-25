@@ -167,4 +167,5 @@ becomes LRP8, and
 [poll_process.lyr](../../compiler/backends/native/poll_process.lyr) makes that LRP9.
 [queue_process.lyr](../../compiler/backends/native/queue_process.lyr) makes it LRPA,
 and [ring_process.lyr](../../compiler/backends/native/ring_process.lyr) makes that LRPB.
-[socket_process.lyr](../../compiler/backends/native/socket_process.lyr) turns LRPB into LRPC.
+[socket_process.lyr](../../compiler/backends/native/socket_process.lyr) turns LRPB into LRPC,
+and [thread_process.lyr](../../compiler/backends/native/thread_process.lyr) LRPC into LRPD.

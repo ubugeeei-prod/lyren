@@ -1,4 +1,4 @@
-# Calls for files, folders, signals, waits and sockets
+# Calls for files, folders, signals, waits, sockets and threads
 
 Suite 71 checks the [calls](../../../lyren/compiler/backends/native/file_process.lyr) that
 an LRP7 program has for files, folders and links.
@@ -33,6 +33,11 @@ system without them, or a Linux before 6.5, says `no rings`, and the suite passe
 [sockets](../../../lyren/compiler/backends/native/socket_process.lyr) that LRPC adds, both
 ends of one connection over the address 127.0.0.1. The errors of the two systems have other
 numbers, and the program writes those of Linux.
+
+[threads.lyr](threads.lyr) runs two [workers](../../../lyren/compiler/backends/native/workers.md)
+in an LRPD program, which has all these calls. Each worker asks for a file, a socket and a
+wait of its own, and tells through a pipe that it is about to end. The program waits for
+both pipes and joins the worker that is first.
 
 An LRP6 program has the same calls without those for reports. The
 [file module](../../../lyren/std/next/fs.md) of the next dialect runs on it.

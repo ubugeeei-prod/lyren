@@ -248,6 +248,7 @@ separate from these process tests.
 | LRPA | 36 | LRP9 and `queue_process.lyr` |
 | LRPB | 37 | LRPA and `ring_process.lyr` |
 | LRPC | 38 | LRPB and `socket_process.lyr` |
+| LRPD | 42 | LRPC and all of `thread_process.lyr` |
 
 [darwin_host.lyr](../compiler/backends/native/darwin_host.lyr) emits the extra
 routines before B0 layout and records each libSystem call for relocation.
@@ -339,7 +340,7 @@ same. It turns an address into the form that macOS has, sets by hand what Linux 
 
 ### Worker threads
 
-LRP5 runs [scoped workers](../compiler/backends/native/workers.md) by the same
+LRP5 and LRPD run [scoped workers](../compiler/backends/native/workers.md) by the same
 rules as on Linux. A worker is a POSIX thread here, and its routines are in
 [darwin_threads.lyr](../compiler/backends/native/darwin_threads.lyr).
 
