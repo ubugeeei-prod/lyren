@@ -67,12 +67,12 @@ start with `lyren/syntax/arena.lyr`, [tree.lyr](tree.lyr) and the first six of t
    [rows.lyr](rows.lyr) compares and joins sets that name variables, regions and
    payloads, and solves the variables of one. [captures.lyr](captures.lyr) makes the
    sum of several failures.
-7. [unify.lyr](unify.lyr) copies and unifies types.
-   [function_regions.lyr](function_regions.lyr) tells whether a function lends what
-   the type that it meets says.
-   [region_calls.lyr](region_calls.lyr) gives the result of a call the region of what
-   it was passed, also of what a function with some of its arguments holds already, and
-   takes from a clause without a written result the regions that it cannot promise.
+7. [unify.lyr](unify.lyr) copies and unifies types, in the [walks](walks.lyr) that meet
+   a shared part once. [function_regions.lyr](function_regions.lyr) tells whether a
+   function lends what the type that it meets says. [region_calls.lyr](region_calls.lyr)
+   gives the result of a call the region of what it was passed, or of what a function
+   with some of its arguments holds, and takes from a clause without a written result the
+   regions that it cannot promise. [region_names.lyr](region_names.lyr) finds the names.
 8. [numerals.lyr](numerals.lyr) solves the type of a numeral from what uses
    it, and gives it the default last.
 9. [candidates.lyr](candidates.lyr) selects a candidate of an overload set

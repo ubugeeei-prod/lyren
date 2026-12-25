@@ -60,6 +60,10 @@ Where such a function meets a type that would forget this, the check stops as
 `unsupported region`: a field or a callback of type `ref {z} t -> ref {z} t`, and two
 functions in one `match` or for one type letter that hold loans of different regions.
 
+Generic calls share the parts of a type, so `grow (grow (pick y))` may name `s` more often
+than any program writes it. Each region is decided once for a call, and a shared part is
+changed once. So a long chain of such calls costs little more than a short one.
+
 A clause without a written result promises its callers only the regions that it takes
 itself. In `let give := | (y : ref t) -> last y` the result is a loan of the region of
 `last`, which says nothing about `y`. So its type is `ref t -> ref t`, and the result
