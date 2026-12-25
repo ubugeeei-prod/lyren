@@ -65,7 +65,8 @@ value (2, 2, 7, 11)
   out of the buffer and puts them back after the call, also after one that fails, as for
   an [array](arrays.md). So does `f xs[i].y`. An element with owners has a block of its
   own, and the words come from there and return there, so the owners stay with the
-  element. The checker keeps the buffer and the length as they are until then.
+  element. The checker keeps the buffer and the length as they are until then. `xs` may
+  be a field here, and in a write and an exchange.
   [lent_elements.lyr](lent_elements.lyr) does it.
 - **Exchanges.** `mem.swap v[i] v[j]` and `mem.replace v[i] e` check each index against
   the length and then read and write the words in the buffer, as for an array. An element
