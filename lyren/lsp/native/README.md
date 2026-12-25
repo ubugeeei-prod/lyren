@@ -34,7 +34,7 @@ in the order of its README.
 | `check` | [C0 sources](../../bootstrap/c0/core/), `compiler/check_entry.lyr` |
 | `types` | [C0 sources](../../bootstrap/c0/core/), `compiler/types.lyr` |
 | `configure` | [C0 sources](../../bootstrap/c0/core/), `compiler/build/root.lyr` |
-| `lint` | `lint/lint.lyr` and the modules of `std` that it imports |
+| `lint` | `compiler/steps.lyr`, `lint/lint.lyr` and the modules of `std` that they import |
 | `fmt` | `fmt/table.lyr`, `fmt/labels.lyr`, `fmt/lines.lyr`, `fmt/align.lyr`, `fmt/gaps.lyr`, `fmt/imports.lyr`, `compiler/steps.lyr`, `fmt/fmt.lyr` and the modules of `std` that they import |
 
 [checker]: ../../compiler/dependent/README.md#checker-source-order
