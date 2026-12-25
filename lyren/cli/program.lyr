@@ -196,18 +196,18 @@ let joined_runtime :=
 
 let native_unit :=
   | (files source : u32) : (u32, product_state) -> (
-    let (image, known, line) := accepted_unit files source;
-    let plain  := valued_image files image known line;
-    let object := match has_stages line with
+    let unit   := accepted_unit files source (native_aim 0);
+    let object := match staged unit with
       | true  -> 0
-      | false -> coda_program image;
+      | false -> coda_program unit;
     match object with
       | 0 -> (
+        let plain := valued_image files unit;
         let table := generated files "next_collect" "" plain;
-        let input := cat plain table (solved image known);
+        let input := cat plain table (solution unit);
         let text  := generated files "next_generate" "P" input;
-        let unit  := assembled "bind" (append (joined_runtime text) text);
-        (assembled "link" unit, made)
+        let bound := assembled "bind" (append (joined_runtime text) text);
+        (assembled "link" bound, made)
       )
       | _ -> (object, made_through_coda)
   )
@@ -218,14 +218,22 @@ let native_unit :=
 // also takes each unit with comptime: next_coda lowers none, and the checker would have
 // to mark the literals of valued_image, which can leave out their scalar.
 let coda_program :=
-  | (image : u32) : u32 -> match record_byte (native_selector 0) 0 with
-    | 69 -> coda_target "x64_linux"     image
-    | 77 -> coda_target "aarch64_macos" image
+  | (unit : accepted) : u32 -> match record_byte (native_selector 0) 0 with
+    | 69 -> coda_target "x64_linux"     unit
+    | 77 -> coda_target "aarch64_macos" unit
     | _  -> 0
 
+// Only the direct pipeline reads the marks.
+let native_aim :=
+  | (_ : u32) : unit_aim -> match record_byte (native_selector 0) 0 with
+    | 69 -> for_program
+    | 77 -> for_program
+    | _  -> for_value
+
 let coda_target :=
-  | (target : bytes) (image : u32) : u32 -> (
-    let marked := coda_ask "lsp_check" "M" image;
+  | (target : bytes) (unit : accepted) : u32 -> (
+    let accepted (image, _, _, marks) := unit;
+    let marked := coda_answer "lsp_check" (end_of marks);
     let module := match marked with
       | 0 -> 0
       | _ -> coda_ask "next_coda" "P" (append marked image);
@@ -238,7 +246,11 @@ let coda_target :=
   )
 
 let coda_ask :=
-  | (unit request : bytes) (input : u32) : u32 -> match ask unit request input with
+  | (unit request : bytes) (input : u32) : u32 ->
+    ask unit request input |> coda_answer unit
+
+let coda_answer :=
+  | (unit : bytes) (end : filter_end) : u32 -> match end with
     | finished output -> output
     | stopped verdict -> coda_refusal unit verdict
 
@@ -273,14 +285,17 @@ let all_coda :=
 // image again with each value as a literal. Every value exists by now, so one
 // that K refuses has no literal, as a function has none.
 let valued_image :=
-  | (files image known line : u32) : u32 -> match line with
-    | _ when has_stages line -> (
-      let answer := ran image known "K" (literal "");
+  | (files : u32) (unit : accepted) : u32 -> match staged unit with
+    | true  -> (
+      let answer := ran unit "K" (literal "");
       match answer with
         | _ when starts answer "LTI4" -> answer
         | _ -> explain files (unwritten_row (stop_rows answer))
     )
-    | _                      -> image
+    | false -> (
+      let accepted (image, _, _, _) := unit;
+      image
+    )
 
 // The row of the evaluator for such a value is N35 at its expression.
 let unwritten_row :=

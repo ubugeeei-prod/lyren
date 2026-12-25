@@ -49,9 +49,9 @@ type.lyr:4:7  error[N30] Rejected by the type check
   |       ^
 ```
 
-The [parse filter](../elaborate/), the
-[group filter](../elaborate/recursion.md) and the checker read the
-unit in turn, and the first finding ends the command. A broken source
+The [parse filter](../elaborate/) reads the unit first, and then the
+[group filter](../elaborate/recursion.md) and the checker read its tree at
+the same time. The first finding in this order ends the command. A broken source
 shows each of its syntax errors. `lyren exec` then runs `main` in the
 [reference evaluator](../interpret/) without compiling it. Each entry of
 `log` takes a line, spelled as in a literal, and the last line is main's
@@ -122,8 +122,9 @@ Mach-O object linked with the active SDK on Apple silicon) without passing
 through S0 or B0. The report of such a build ends with `through Coda`. If one of
 these filters refuses the unit with a line such as `unsupported type@12` or
 `limit steps@0`, the [S0 generator](../generate/README.md) compiles it, and so it does
-each unit with `comptime`. A filter that ends in any other way has an error, and the
-build stops with `The direct compiler failed in next_coda`.
+each unit with `comptime`. What each of the two ways reads is ready by then, since
+[its tools](../cli/next.lyr) run beside the checks. A filter that ends in any other way
+has an error, and the build stops with `The direct compiler failed in next_coda`.
 The program prints what `lyren exec` prints and needs nothing of Lyren
 to run:
 

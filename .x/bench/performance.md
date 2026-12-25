@@ -132,18 +132,25 @@ Each row is the median of three runs again.
 
 ## Commands for the full dialect · 2026-12-25
 
-The same machine as above. A unit of seven files and 43 KB goes through every filter in
-turn. Each row is the middle one of three medians of 50 runs, and the revisions took
-turns. The first revision is from before this work, and the last row starts at the
-first commit of [leaves.lyr](../../lyren/elaborate/leaves.lyr).
+The same machine as above. A unit of seven files and 43 KB goes through every filter,
+with the text of eight colors as its output. Each number is the middle one of three
+medians of 40 runs in milliseconds, each run has a new directory, and the revisions
+took turns. The first one is from before this work.
 
-| Revision | `lyren check` (ms) | `lyren exec` (ms) |
-| --- | ---: | ---: |
-| `b5a15f33f` | 44.8 | 67.9 |
-| `326a01cdd` | 18.4 | 30.9 |
-| Names from a table, images by words, literals off the flags | 16.4 | 26.3 |
+| Revision | `lyren check` | `lyren exec` | `lyren build` |
+| --- | ---: | ---: | ---: |
+| `b5a15f33f` | 38.9 | 59.1 | 100.6 |
+| `cfb2b2bf6`, with filters that Coda compiled | 16.7 | 25.4 | 40.7 |
+| `d8f88d9d3`, with names from a table and images by words | 14.5 | 21.6 | 37.7 |
+| The next one, where [independent filters](../../lyren/cli/next.lyr) run at once | 11.9 | 17.6 | 28.4 |
 
-These are the instructions of the filters on that unit, in millions:
+The last step needs a second processor. On one processor `lyren build` does the check for
+`next_coda` also for a unit that turns out to have an error.
+
+A first version of this table had a unit with sixteen colors. The evaluator of
+`b5a15f33f` stopped at a limit there, so its time for `lyren exec` was too short.
+
+These are the instructions of the filters on the unit with sixteen colors, in millions:
 
 | Filter | `326a01cdd` | With the [lowerer](../../coda/arch/x64/README.md) of the last row | The last row |
 | --- | ---: | ---: | ---: |

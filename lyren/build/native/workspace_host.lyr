@@ -129,6 +129,28 @@ let run_image :=
       )
   )
 
+// A packaged tool that runs beside lyren: its process and the descriptor of what it
+// writes.
+let tool_run := new (u32, u32)
+
+let no_run :=
+  | (_ : u32) : tool_run -> tool_run (0, 0)
+
+// Start a packaged tool on a request and a text behind it. Others can start before it
+// ends, and each needs one finish_tool.
+let start_tool :=
+  | (unit request : bytes) (text : u32) : tool_run -> (
+    let path := sibling_path (literal unit);
+    let _    := trace_tool path;
+    let src  := io_result (host_memfd "input\x00");
+    let _    := write_all src request 0 (size request);
+    let _    := emit_data src text;
+    let _    := position_fd src 0;
+    let run  := start_streams (buffer path) src 2;
+    let _    := io_result (host_close src);
+    run
+  )
+
 // The executable of a cached identity, or nothing for a generated image.
 let image_path :=
   | (h i : u32) : u32 -> (
@@ -216,12 +238,22 @@ let filter_on :=
   | (args : bytes) (src : u32) : u32 -> filter_streams args src 2
 
 let filter_streams :=
-  | (args : bytes) (src err : u32) : u32 -> (
+  | (args : bytes) (src err : u32) : u32 -> start_streams args src err |> finish_tool
+
+// What a tool wrote, with the top bit set if it failed.
+let finish_tool :=
+  | (tool_run (pid, dst) : tool_run) : u32 -> match pid with
+    | 0 -> 0
+    | _ -> filter_reply pid dst
+
+let start_streams :=
+  | (args : bytes) (src err : u32) : tool_run -> (
     let dst := io_result (host_memfd "output\x00");
     let pid := io_result (host_fork  0);
-    match pid with
+    let _   := match pid with
       | 0 -> exec_filter args src dst err
-      | _ -> filter_reply pid dst
+      | _ -> 0;
+    tool_run (pid, dst)
   )
 
 // A filter receives exactly the supplied input. The child inherits no
