@@ -4,6 +4,8 @@
 //   i  the image of a unit from arms.lyr: write it with a memory for its arms
 //   h  the output of its run: write a line h N for each arm N that the run took
 //   o  the output of its run: write the program's own bytes
+//   n  the image of a unit from arms.lyr: write it with a count of its arms at the end
+//   l  a number, LF and such an image: write it with an end after so many arms
 //
 // C0 compiles suite_arm n to n and the two records Const arm_mark and Mul, in a
 // function of its own or wherever it copies that. They become a Call of the routine
@@ -12,7 +14,8 @@
 // than before, and the routine keeps a byte for each arm above what the program knows.
 // A program that has 15 MiB already gets 16 KiB less instead. The routine writes an arm
 // once, when the run takes it for the first time. So the output of a suite that stops
-// with a trap still has all arms up to there.
+// with a trap still has all arms up to there. For n and l the routine of steps.lyr
+// stands behind the program instead, and nothing escapes.
 let env.memory := 4
 
 let env.package.inspect.words
@@ -20,6 +23,8 @@ let env.package.inspect.words
 let env.package.inspect.say
 
 let env.package.inspect.codes
+
+let env.package.inspect.steps
 
 // The factor of suite_arm in arms.lyr.
 let arm_mark     := 3052874387
@@ -31,6 +36,8 @@ let end_of_input := 4294967295
 // The records of the runtime of C0, and the bytes for the arms that codes.lyr can name.
 let runtime_records := 246
 
+let last_record     := 244
+
 let arm_limit       := 16384
 
 // What a run writes: the arms and the program's own bytes.
@@ -39,20 +46,48 @@ let part := (
   | arm_rows
 )
 
+// What the probes do: keep the arms, or count them and stop at a limit.
+let probe := (
+  | kept_arms
+  | counted_arms u32
+)
+
 let main :=
   | (_ : u32) -> match read 0 with
-    | 105 -> (
-      let image   := alloc image_limit;
-      let records := records_of image (read_image image 0);
-      let _       := write_bytes 76 66 48;
-      let _       := write (more_memory (get (image, 3)));
-      let _       := write_program image records 0;
-      let _       := write_escape records 0;
-      write_visit (records + codes.escape_records) (table_of image) 0
-    )
+    | 105 -> instrument kept_arms
+    | 110 -> instrument (counted_arms 65535)
+    | 108 -> instrument (counted_arms (read_number 0))
     | 104 -> split_run arm_rows
     | 111 -> split_run own_bytes
     | _   -> say.refuse_at "malformed request@" 0
+
+let instrument :=
+  | (probes : probe) : u32 -> (
+    let image   := alloc image_limit;
+    let records := records_of image (read_image image 0);
+    let table   := table_of image;
+    let _       := write_bytes 76 66 48;
+    let _       := write (more_memory (get (image, 3)));
+    let _       := write_program image records probes 0;
+    match probes with
+      | kept_arms -> (
+        let _ := write_escape records 0;
+        write_visit (records + codes.escape_records) table 0
+      )
+      | counted_arms limit -> (
+        let _ := write_steps records table limit 0;
+        write_end table 0
+      )
+  )
+
+let read_number :=
+  | (n : u32) : u32 -> (
+    let x := read 0;
+    match x with
+      | 10                 -> n
+      | _ when x - 48 < 10 -> read_number (n * 10 + x - 48)
+      | _                  -> say.refuse "malformed limit"
+  )
 
 let read_image :=
   | (image : bytes) (i : u32) : u32 -> (
@@ -108,21 +143,38 @@ let write_bytes :=
 
 // The records from i on. The routines follow the last one.
 let write_program :=
-  | (image : bytes) (records i : u32) : u32 -> match i with
+  | (image : bytes) (records : u32) (probes : probe) (i : u32) : u32 -> match i with
     | _ when i = records -> 0
     | _ when is_visit image records i -> (
-      let _ := write_record 14 (records + codes.escape_records);
+      let _ := write_record 14 (records + before_visit probes);
       let _ := write_record 12 (i + 2);
-      write_program image records (i + 2)
+      write_program image records probes (i + 2)
     )
     | _ -> (
       let op := opcode_of image i;
       let _  := match op with
-        | 19 -> write_record 14 records
-        | 1  -> write_record 1  (constant_of image i)
-        | _  -> write_record op (operand_of  image i);
-      write_program image records (i + 1)
+        | 1  -> write_record 1 (constant_of image i)
+        | 19 -> write_byte records probes
+        | _ when i = last_record -> write_last image records probes
+        | _                      -> write_record op (operand_of image i);
+      write_program image records probes (i + 1)
     )
+
+let before_visit :=
+  | (probes : probe) : u32 -> match probes with
+    | kept_arms      -> codes.escape_records
+    | counted_arms _ -> 0
+
+let write_byte :=
+  | (records : u32) (probes : probe) : u32 -> match probes with
+    | kept_arms      -> write_record 14 records
+    | counted_arms _ -> write_record 19 0
+
+// The runtime of C0 calls main, drops its result and halts.
+let write_last :=
+  | (image : bytes) (records : u32) (probes : probe) : u32 -> match probes with
+    | kept_arms      -> write_record (opcode_of image last_record) 0
+    | counted_arms _ -> write_record 12 (records + steps.step_records)
 
 let write_record :=
   | (op operand : u32) : u32 -> (
@@ -169,6 +221,24 @@ let write_visit :=
       let (op, operand) := codes.visit_record base table i;
       let _ := write_record op operand;
       write_visit base table (i + 1)
+    )
+
+let write_steps :=
+  | (base table limit i : u32) : u32 -> match i < steps.step_records with
+    | false -> 0
+    | true  -> (
+      let (op, operand) := steps.step_record base table limit i;
+      let _ := write_record op operand;
+      write_steps base table limit (i + 1)
+    )
+
+let write_end :=
+  | (table i : u32) : u32 -> match i < steps.end_records with
+    | false -> 0
+    | true  -> (
+      let (op, operand) := steps.end_record table i;
+      let _ := write_record op operand;
+      write_end table (i + 1)
     )
 
 // Every byte of a run belongs to exactly one code, see codes.lyr.

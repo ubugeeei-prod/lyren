@@ -1,0 +1,427 @@
+// Choose the changes that a mutation test tries, and report what became of them.
+// Standard input holds a request byte, then the results so far and a line with a dot.
+// A result has the place, the function and the change, each before a tab or LF:
+//
+//   K, T, S, R or U, a space, PATH:LINE:COLUMN, NAME, CHANGE
+//
+// A suite noticed the change K, or the run had no end T, or all suites passed S. C0
+// refused the change R, or no suite takes the arm that has it U.
+//
+// Request c reads the record of a suite behind that, as coverage.lyr has it, and then
+// the changes of its unit from mutants.lyr. It writes those that lie in a file that
+// counts and that no suite noticed yet: x FROM TO TEXT, a tab and the three fields of
+// the result, or the result U if the suite does not take the arm. Request r writes the
+// report.
+let env.memory := 15
+
+let env.package.inspect.words
+
+let env.package.inspect.say
+
+let env.package.inspect.hits
+
+let end_of_input := 4294967295
+
+// The facts of the suite come first. Then an entry for each change, 16 bytes: where the
+// text of its result starts behind the letter, how long that is, the letter and the
+// file. The slots find an entry by its text.
+let entries     := 7307328
+
+let entry_bytes := 16
+
+let entry_limit := 65536
+
+let slots       := 8355904
+
+let slot_count  := 131072
+
+let texts       := 8880192
+
+let text_limit  := 5242880
+
+let new_text    := 14123080
+
+let own_bytes   := 14123144
+
+// How many entries there are and where the next text goes.
+let at_entries := 14123072
+
+let at_text    := 14123076
+
+let killed     := 75
+
+let endless    := 84
+
+let survived   := 83
+
+let rejected   := 82
+
+let untaken    := 85
+
+let main :=
+  | (_ : u32) -> (
+    let request := read 0;
+    let b       := alloc own_bytes;
+    let _       := read_results b;
+    match request with
+      | 99  -> choose b (hits.read_records b)
+      | 114 -> report b
+      | _   -> say.refuse_at "malformed request@" 0
+  )
+
+let read_results :=
+  | (b : bytes) : u32 -> (
+    let letter := read 0;
+    match letter with
+      | 46 -> read 0
+      | _ when 255 < letter -> malformed 0
+      | _ -> (
+        let _     := read 0;
+        let start := words.load b at_text;
+        let _     := read_until b 10;
+        let entry := entry_of b start;
+        let _     := keep_result b entry letter;
+        read_results b
+      )
+  )
+
+let malformed :=
+  | (_ : u32) : u32 -> say.refuse "malformed changes"
+
+// Add the input up to the byte end to the open text.
+let read_until :=
+  | (b : bytes) (end : u32) : u32 -> (
+    let x := read 0;
+    match x with
+      | _ when x = end -> 0
+      | _ when 255 < x -> malformed 0
+      | _ -> (
+        let _ := add_byte b x;
+        read_until b end
+      )
+  )
+
+let add_byte :=
+  | (b : bytes) (x : u32) : u32 -> (
+    let at := words.load b at_text;
+    let _  := match at < text_limit with
+      | true  -> put (b, texts + at, x)
+      | false -> say.refuse "too many changes";
+    words.store b at_text (at + 1)
+  )
+
+// The entry with the text from start on, which a new one keeps.
+let entry_of :=
+  | (b : bytes) (start : u32) : u32 -> (
+    let n    := words.load b at_text - start;
+    let slot := slot_of b start n (text_hash b (texts + start) n 0);
+    match words.load b slot with
+      | 0 -> new_entry b slot start n
+      | _ -> (
+        let _ := words.store b at_text start;
+        words.load b slot - 1
+      )
+  )
+
+let text_hash :=
+  | (b : bytes) (at n h : u32) : u32 -> match n with
+    | 0 -> h % slot_count
+    | _ -> text_hash b (at + 1) (n - 1) ((h * 31 + get (b, at)) % 16777213)
+
+let slot_of :=
+  | (b : bytes) (start n k : u32) : u32 -> (
+    let slot := slots + k * 4;
+    match words.load b slot with
+      | 0 -> slot
+      | _ when has_text b (words.load b slot - 1) start n -> slot
+      | _ -> slot_of b start n ((k + 1) % slot_count)
+  )
+
+let has_text :=
+  | (b : bytes) (entry start n : u32) : bool -> match entry_field b entry 4 = n with
+    | false -> false
+    | true  -> same_text b (texts + entry_field b entry 0) (texts + start) n
+
+let entry_field :=
+  | (b : bytes) (entry part : u32) : u32 ->
+    words.load b (entries + entry * entry_bytes + part)
+
+let same_text :=
+  | (b : bytes) (x y n : u32) : bool -> match n with
+    | 0 -> true
+    | _ when get (b, x) = get (b, y) -> same_text b (x + 1) (y + 1) (n - 1)
+    | _                              -> false
+
+let new_entry :=
+  | (b : bytes) (slot start n : u32) : u32 -> (
+    let entry := words.load b at_entries;
+    let _     := match entry < entry_limit with
+      | true  -> 0
+      | false -> say.refuse "too many changes";
+    let _ := words.store b at_entries (entry + 1);
+    let _ := words.store b slot (entry + 1);
+    let _ := set_entry b entry 0 start;
+    let _ := set_entry b entry 4 n;
+    entry
+  )
+
+let set_entry :=
+  | (b : bytes) (entry part value : u32) : u32 ->
+    words.store b (entries + entry * entry_bytes + part) value
+
+// One suite that notices a change is enough, and one that takes its arm says more than
+// one that does not.
+let keep_result :=
+  | (b : bytes) (entry letter : u32) : u32 ->
+    match rank_of (entry_field b entry 8) < rank_of letter with
+      | true  -> set_entry b entry 8 letter
+      | false -> 0
+
+let rank_of :=
+  | (letter : u32) : u32 -> match letter with
+    | 0 -> 0
+    | _ when letter = untaken  -> 1
+    | _ when letter = survived -> 2
+    | _                        -> 3
+
+// The changes behind the record. The x of the first one is read.
+let choose :=
+  | (b : bytes) (next : u32) : u32 -> match next with
+    | 120 -> (
+      let _ := read 0;
+      let (file, line, column) := hits.read_place b;
+      let arm   := hits.read_number b 0;
+      let part  := hits.read_number b 0;
+      let from  := hits.read_number b 0;
+      let to    := hits.read_number b 0;
+      let end   := read_new_text b new_text;
+      let start := words.load b at_text;
+      let _     := add_place b file line column;
+      let _     := add_name b (hits.function_of b arm);
+      let _     := read_until b 10;
+      let _     := match hits.file_field b file hits.file_shown with
+        | 0 -> words.store b at_text start
+        | _ -> (
+          let entry := entry_of b start;
+          match hits.is_reached b arm part with
+            | true  -> write_change b entry from to end
+            | false -> write_untaken b entry
+        );
+      choose b (read 0)
+    )
+    | _ when next = end_of_input -> 0
+    | _                          -> malformed 0
+
+// What takes the place of the bytes, up to a tab. It is short.
+let read_new_text :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let x := read 0;
+    match x with
+      | 9 -> i
+      | _ when own_bytes < i + 2 -> malformed 0
+      | _ when 255 < x           -> malformed 0
+      | _ -> (
+        let _ := put (b, i, x);
+        read_new_text b (i + 1)
+      )
+  )
+
+let add_place :=
+  | (b : bytes) (file line column : u32) : u32 -> (
+    let at := hits.texts + hits.file_field b file hits.file_text;
+    let _  := add_part b at (at + hits.file_field b file hits.file_size);
+    let _  := add_byte   b 58;
+    let _  := add_number b line;
+    let _  := add_byte   b 58;
+    let _  := add_number b column;
+    add_byte b 9
+  )
+
+let add_part :=
+  | (b : bytes) (i stop : u32) : u32 -> match stop - i with
+    | 0 -> 0
+    | _ -> (
+      let _ := add_byte b (get (b, i));
+      add_part b (i + 1) stop
+    )
+
+let add_number :=
+  | (b : bytes) (n : u32) : u32 -> (
+    let _ := match n / 10 with
+      | 0 -> 0
+      | _ -> add_number b (n / 10);
+    add_byte b (48 + n % 10)
+  )
+
+let add_name :=
+  | (b : bytes) (function : u32) : u32 -> (
+    let at := hits.texts + hits.function_field b function hits.function_text;
+    let _  := add_part b at (at + hits.function_field b function hits.function_size);
+    add_byte b 9
+  )
+
+let write_change :=
+  | (b : bytes) (entry from to end : u32) : u32 ->
+    match rank_of (entry_field b entry 8) with
+      | 3 -> 0
+      | _ -> (
+        let _ := say.text   "x ";
+        let _ := say.number from;
+        let _ := write 32;
+        let _ := say.number to;
+        let _ := write 32;
+        let _ := say.span b new_text end;
+        let _ := write 9;
+        write_text b entry
+      )
+
+let write_text :=
+  | (b : bytes) (entry : u32) : u32 -> (
+    let at := texts + entry_field b entry 0;
+    let _  := say.span b at (at + entry_field b entry 4);
+    write 10
+  )
+
+let write_untaken :=
+  | (b : bytes) (entry : u32) : u32 -> match entry_field b entry 8 with
+    | 0 -> (
+      let _ := write untaken;
+      let _ := write 32;
+      write_text b entry
+    )
+    | _ -> 0
+
+// The files in their order, each with the changes that survived, and then the sums.
+let report :=
+  | (b : bytes) : u32 -> (
+    let _ := find_files b 0;
+    let _ := hits.sort_files b 1;
+    let _ := write_survived b 0;
+    let (noticed, all) := write_files b 0 0 0;
+    let _ := write_count "endless "  (count_letter b endless  0 0);
+    let _ := write_count "survived " (count_letter b survived 0 0);
+    let _ := write_count "untaken "  (count_letter b untaken  0 0);
+    let _ := write_count "rejected " (count_letter b rejected 0 0);
+    let _ := write_part "mutants " noticed all;
+    let _ := match all with
+      | 0 -> 0
+      | _ -> (
+        let _ := say.text " (";
+        let _ := say.number (noticed * 100 / all);
+        say.text "%)"
+      );
+    write 10
+  )
+
+let find_files :=
+  | (b : bytes) (entry : u32) : u32 -> match entry < words.load b at_entries with
+    | false -> 0
+    | true  -> (
+      let at   := texts + entry_field b entry 0;
+      let end  := path_end b (path_end b (byte_from b at 9));
+      let file := hits.file_named b at (end - at);
+      let _    := set_entry b entry 12 file;
+      find_files b (entry + 1)
+    )
+
+// The colon in front of i.
+let path_end :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i - 1) with
+    | 58 -> i - 1
+    | _  -> path_end b (i - 1)
+
+let byte_from :=
+  | (b : bytes) (i x : u32) : u32 -> match get (b, i) = x with
+    | true  -> i
+    | false -> byte_from b (i + 1) x
+
+let write_survived :=
+  | (b : bytes) (k : u32) : u32 -> match k < words.load b hits.at_files with
+    | false -> 0
+    | true  -> (
+      let _ := write_survived_in b (hits.file_field b k hits.file_order) 0;
+      write_survived b (k + 1)
+    )
+
+let write_survived_in :=
+  | (b : bytes) (file entry : u32) : u32 -> match entry < words.load b at_entries with
+    | false -> 0
+    | true  -> (
+      let _ := match entry_field b entry 8 with
+        | _ when entry_field b entry 12 < file    -> 0
+        | _ when file < entry_field b entry 12    -> 0
+        | _ when entry_field b entry 8 = survived -> write_one b entry
+        | _                                       -> 0;
+      write_survived_in b file (entry + 1)
+    )
+
+let write_one :=
+  | (b : bytes) (entry : u32) : u32 -> (
+    let at     := texts + entry_field b entry 0;
+    let stop   := at + entry_field b entry 4;
+    let name   := byte_from b at 9;
+    let change := byte_from b (name + 1) 9;
+    let _      := say.text "survived ";
+    let _      := say.span b (name + 1) change;
+    let _      := write 32;
+    let _      := say.span b at name;
+    let _      := write 32;
+    let _      := say.span b (change + 1) stop;
+    write 10
+  )
+
+let write_files :=
+  | (b : bytes) (k noticed all : u32) : (u32, u32) ->
+    match k < words.load b hits.at_files with
+      | false -> (noticed, all)
+      | true  -> (
+        let file := hits.file_field b k hits.file_order;
+        let (n, m) := count_noticed b file 0 0 0;
+        let _ := write_part "file " n m;
+        let _ := write 32;
+        let _ := hits.write_path b file;
+        let _ := write 10;
+        write_files b (k + 1) (noticed + n) (all + m)
+      )
+
+// How many changes of the file a suite noticed, of all that C0 takes.
+let count_noticed :=
+  | (b : bytes) (file entry n all : u32) : (u32, u32) ->
+    match entry < words.load b at_entries with
+      | false -> (n, all)
+      | true  -> match entry_field b entry 12 = file with
+        | false -> count_noticed b file (entry + 1) n all
+        | true  -> match entry_field b entry 8 with
+          | _ when entry_field b entry 8 = killed   ->
+            count_noticed b file (entry + 1) (n + 1) (all + 1)
+          | _ when entry_field b entry 8 = endless  ->
+            count_noticed b file (entry + 1) (n + 1) (all + 1)
+          | _ when entry_field b entry 8 = rejected ->
+            count_noticed b file (entry + 1) n all
+          | _ ->
+            count_noticed b file (entry + 1) n (all + 1)
+
+let count_letter :=
+  | (b : bytes) (letter entry n : u32) : u32 ->
+    match entry < words.load b at_entries with
+      | false -> n
+      | true  -> match entry_field b entry 8 = letter with
+        | true  -> count_letter b letter (entry + 1) (n + 1)
+        | false -> count_letter b letter (entry + 1) n
+
+let write_count :=
+  | (name : bytes) (n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ -> (
+      let _ := say.text   name;
+      let _ := say.number n;
+      write 10
+    )
+
+let write_part :=
+  | (name : bytes) (n all : u32) : u32 -> (
+    let _ := say.text   name;
+    let _ := say.number n;
+    let _ := say.text   " of ";
+    say.number all
+  )

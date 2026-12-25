@@ -1,0 +1,100 @@
+# Mutation tests
+
+[Tests](README.md)
+
+`lyr test --mutate TARGET...` finds out what [suites in S0](README.md) notice. It changes
+the code under test in one place, runs the suites and takes the change back, for one place
+after the other. A change that every suite passes *survived*: either no case looks at what
+that place gives, or the change makes no difference. [Branch coverage](coverage.md) shows
+what the suites run, and this shows what they check. Take
+[the package store](../../tests/coverage/store/):
+
+```text
+$ lyr test --mutate //store:spec //store:more //store/inner:spec
+== //store:spec
+ok keeps an even width
+1 passed
+== //store:more
+ok takes the lower bound
+1 passed
+== //store/inner:spec
+ok names an odd number
+1 passed
+survived clamp store/table.lyr:16:16 < becomes <=
+survived clamp store/table.lyr:17:14 condition becomes false
+survived clamp store/table.lyr:17:19 < becomes <=
+file 3 of 3 store/inner/parity.lyr
+file 3 of 8 store/table.lyr
+survived 3
+untaken 2
+mutants 6 of 11 (54%)
+targets: 3 passed
+```
+
+The second survivor shows a gap: no suite asks `clamp` for a number above the upper bound.
+The other two make no difference, since a number at a bound is that bound.
+
+Each suite has to pass as it is. Then the report covers all targets of the command: a
+change counts as noticed when one suite notices it. The exit status is that of the suites
+without a change, so a survivor is no failure.
+
+## The report
+
+- `survived NAME FILE:LINE:COLUMN CHANGE` names a change that no suite noticed, by the
+  function and the place where the changed text starts. The rows of a file are together.
+- `file N of M PATH` counts the changes in a file that a suite noticed. The
+  [files that count](coverage.md#which-files-count) are those of the coverage.
+- `endless N` counts changes with which a run came to no end. They are noticed.
+- `untaken N` counts changes in branches that no suite takes. They count as not noticed,
+  but have no row, since `--coverage` names their branches.
+- `rejected N` counts changes that do not compile. They are left out of the other numbers.
+- `mutants N of M` has the sums of the files.
+
+A survivor is a question, not an error. Read the place, and then add a case that fails
+with the change, or leave it if the change makes no difference. In
+[cmp.lyr](../std/cmp/cmp.lyr) `larger` takes the second of two words if the first is less.
+It gives the same with `<=`, so that change survives any suite.
+
+## What it changes
+
+| Place | Change |
+| --- | --- |
+| `a + b`, `a - b` | the other sign |
+| `a * b`, `a / b` | the other sign |
+| `a % b` | `a / b` |
+| `a < b` | `a <= b` |
+| `a = b` | `a < b` |
+| a number, also in a pattern | the next one |
+| `true`, `false` | the other one, apart from patterns and `match true` |
+| a condition after `when` or of a match on `true` and `false` | `true` and `false` |
+| `let _ := step` | nothing happens |
+
+[changes.lyr](../../tests/coverage/changes.lyr) has each of them. A row says
+`1 becomes 2`, `< becomes <=`, `condition becomes true` or `step left out`.
+
+## How it works
+
+[mutants.lyr](../compiler/inspect/mutants.lyr) lists the changes of the
+[expanded suite](README.md#expansion) by the tokens and arms that it already finds for
+the coverage, and [mutation.lyr](../compiler/inspect/mutation.lyr) chooses those that are
+worth a run: they lie in a file that counts, in an arm that this suite takes, and no
+earlier suite noticed them. The driver puts each into the unit, compiles that with C0 and
+runs it. `--jobs N` says how many of these runs go on at once, and does not change the
+report.
+
+- A run ends at the first expectation that fails.
+- Each arm that a run takes is counted. A run is endless when it takes more than twice as
+  many as the suite without a change, and a million on top.
+
+A change costs a compilation and a run of the suite. `//std/cmp:spec` with its 65 changes
+takes a quarter of a second. All 46 suites of this repository with 19,472 changes take 3
+minutes and 40 seconds on four processors, most of it for the long suites of `std/regex`
+and `std/text/unicode`.
+
+## Limits
+
+- The limits of the [coverage](coverage.md#limits) hold here too.
+- Texts, and constants outside of functions, are not changed.
+- A suite that writes or reads does so for each change. S0 suites have no other effects.
+- Under `LYREN_TEST_CASE` only the chosen cases run.
+- A command takes at most 65,536 changes.

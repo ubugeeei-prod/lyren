@@ -1,0 +1,147 @@
+// lyr test --mutate changes the code under test in one place after the other and runs
+// the suites again. A change that no suite notices shows what the tests leave open. The
+// filters are those of lyren/compiler/inspect: arms lists the changes of the expanded
+// suite, cover counts the arms of a run and stops one without an end, and mutation
+// chooses the changes that are worth a run and writes the report. The files that count
+// are those of coverage.lyr.
+
+// common is the file for the results of all suites and the number of lanes. A suite
+// alone has 0 there and shows its report at once.
+let mutated_suite :=
+  | (path input : u32) (files : bytes) (first module : u32) (common : (u32, u32))
+    : u32 -> (
+    let unit     := suite_unit path input;
+    let expanded := literal "<expanded suite>";
+    let _        := c0_unit expanded unit;
+    let guarded  := inspection "arms" "s" unit;
+    let image    := c0_unit expanded guarded;
+    let cases    := chosen_cases 0;
+    let outcome  := run_image (inspection "cover" "i" image) cases;
+    let run      := outcome % 2147483648;
+    let _        := out (whole_lines (inspection "cover" "o" run));
+    let _        := match end_of outcome with
+      | finished _ -> 0
+      | stopped _  -> fail "A suite has to pass before --mutate changes the code.";
+    let record  := suite_record unit files first module run;
+    let changes := cat (literal ".\n") record (inspection "arms" "m" unit);
+    let (fd, lanes) := common;
+    let known := match fd with
+      | 0 -> literal ""
+      | _ -> copy_fd fd;
+    let offered := inspection "mutation" "c" (append known changes);
+    let trial   := changed_suite (failing_early guarded, run_limit image cases, cases);
+    let results := try_changes trial offered lanes;
+    match fd with
+      | 0 -> show_changes results
+      | _ -> write_all fd (buffer results) 0 (length results)
+  )
+
+let show_changes :=
+  | (results : u32) : u32 ->
+    out (inspection "mutation" "r" (append results (literal ".\n")))
+
+// The first wrong expectation ends the run of a changed suite, which keeps its length.
+let failing_early :=
+  | (guarded : u32) : u32 -> (
+    let b      := buffer guarded;
+    let needle := bytes "put (suite_run, 12, 1)";
+    let at     := text_place b needle 0;
+    let trap   := literal "write 256             ";
+    cat (slice guarded 0 at) trap (slice guarded (at + size needle) (length guarded))
+  )
+
+let text_place :=
+  | (b needle : bytes) (i : u32) : u32 -> match i with
+    | _ when size b < i + size needle -> fail "The suite runtime has another form."
+    | _ when equal_chunk b i needle 0 (size needle) -> i
+    | _                                             -> text_place b needle (i + 1)
+
+// Twice what the suite takes as it is and 16, in units of 65,536 arms. A run for the
+// count ends with the two high bytes of it, and the limit has no more than those.
+let run_limit :=
+  | (image cases : u32) : u32 -> (
+    let run := run_image (inspection "cover" "n" image) cases % 2147483648;
+    let end := length run;
+    let low := record_byte run (end - 2);
+    chunk ((low + 256 * record_byte run (end - 1)) * 2 + 16, 65535)
+  )
+
+// Run the suite once for each row of offered that starts with x and give all rows as
+// results in their order.
+let try_changes :=
+  | (trial : changed_suite) (offered lanes : u32) : u32 -> (
+    let rows    := buffer offered;
+    let targets := alloc (line_feeds rows 0 (size rows) 0 * 4);
+    let count   := list_changes offered rows targets 0 0;
+    let plans   := alloc (count * 4);
+    let (results, _) := run_lanes (mutants trial) targets plans count lanes;
+    let fd := io_result (host_memfd "changes\x00");
+    let _  := write_results rows results fd 0 0;
+    read_fd fd
+  )
+
+let list_changes :=
+  | (offered : u32) (rows targets : bytes) (i count : u32) : u32 ->
+    match get (rows, i) with
+      | 0   -> count
+      | 120 -> (
+        let end := line_end rows i;
+        let _   := store_word targets (count * 4) (slice offered i end);
+        list_changes offered rows targets (end + 1) (count + 1)
+      )
+      | _   -> list_changes offered rows targets (line_end rows i + 1) count
+
+// A row is a result already or gets the letter that the run of its change left.
+let write_results :=
+  | (rows results : bytes) (fd i count : u32) : u32 -> match get (rows, i) with
+    | 0   -> 0
+    | 120 -> (
+      let end    := line_end rows i;
+      let change := stop rows i + 1;
+      let ending := load_word results (count * result_size + 4);
+      let _      := write_all fd (buffer (append ending (literal " "))) 0 2;
+      let _      := write_all fd rows change (end + 1 - change);
+      write_results rows results fd (end + 1) (count + 1)
+    )
+    | _   -> (
+      let end := line_end rows i;
+      let _   := write_all fd rows i (end + 1 - i);
+      write_results rows results fd (end + 1) count
+    )
+
+// What becomes of one change: x FROM TO TEXT, a tab and its name. The letter goes to
+// the output of its lane.
+let try_change :=
+  | (changed_suite (guarded, limit, cases) : changed_suite) (row : u32) : u32 -> (
+    let b := buffer row;
+    let (from, second) := number_at b 2 0;
+    let (to, third) := number_at b (second + 1) 0;
+    let other := slice row (third + 1) (stop b 0);
+    let unit  := cat (slice guarded 0 from) other (slice guarded to (length guarded));
+    match end_of (run_image (tool "c0_wide") unit) with
+      | stopped _ -> out (literal "R")
+      | finished image -> (
+        let head    := append (digits limit) (lf 0);
+        let bounded := inspection "cover" "l" (append head image);
+        match end_of (run_image bounded cases) with
+          | finished _  -> out (literal   "S")
+          | stopped run -> out (reason_of run)
+      )
+  )
+
+// 255 and 0 say that the run came to its limit.
+let reason_of :=
+  | (run : u32) : u32 -> match length run with
+    | 0 -> literal "K"
+    | 1 -> literal "K"
+    | _ -> (
+      let end := length run;
+      match record_byte run (end - 2) - record_byte run (end - 1) with
+        | 255 -> literal "T"
+        | _   -> literal "K"
+    )
+
+let number_at :=
+  | (b : bytes) (i n : u32) : (u32, u32) -> match get (b, i) - 48 with
+    | _ when get (b, i) - 48 < 10 -> number_at b (i + 1) (n * 10 + get (b, i) - 48)
+    | _                           -> (n, i)

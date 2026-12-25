@@ -14,9 +14,10 @@ for the images C0 emits, one declared function at a time.
 | [sizes.lyr](sizes.lyr) | roots, a sidecar and an image | the ranges each root retains, counted once |
 | [profile.lyr](profile.lyr) | a request, a sidecar and its image | the image with entry traces or its sidecar |
 | [report.lyr](report.lyr) | a request, that sidecar, its image and a run's output | each subject's entries out of all, or the program's own output |
-| [arms.lyr](arms.lyr) | a request and an S0 unit | the unit with a probe in each case of a match and each clause, or the table of these arms |
-| [cover.lyr](cover.lyr) | a request, then an image with probes or a run's output | the image that writes each arm it takes, those arms, or the program's own output |
+| [arms.lyr](arms.lyr) | a request and an S0 unit | the unit with a probe in each case of a match and each clause, the table of these arms, or a list of changes |
+| [cover.lyr](cover.lyr) | a request, then an image with probes or a run's output | the image that writes each arm it takes, those arms, the program's own output, or the image that counts its arms |
 | [coverage.lyr](coverage.lyr) | a request and a record for each run | the report of [`lyr test --coverage`](../../test/coverage.md) or its facts in the format of lcov |
+| [mutation.lyr](mutation.lyr) | a request, results so far and the record of a run with a list of changes | the changes that need a run, or the report of [`lyr test --mutate`](../../test/mutation.md) |
 | [session.lyr](session.lyr) | the program's input; arguments name the tools, a source and an output file | the profile of one run and its exit status |
 
 The image itself comes from C0 or the pass, and the sidecar never
@@ -515,6 +516,35 @@ earlier.
 file, line and column. [tests/coverage](../../../tests/coverage/) replays all three through
 `lyr test`.
 
+## Changes of the code
+
+`arms` answers request `m` with a line for each change that a
+[mutation test](../../test/mutation.md) can make. These are all for the unit above:
+
+```text
+x 1 30 0 0 150 156 true     condition becomes true
+x 1 30 0 0 150 156 false     condition becomes false
+x 1 32 0 0 152 153 < 1 +     < becomes <=
+x 1 34 0 0 154 155 10    9 becomes 10
+x 3 16 2 0 242 243 10    9 becomes 10
+```
+
+The numbers are line, column and arm, then 1 if the change stands in the pattern or the
+condition of the arm and 0 if in its body. Then come the first byte that it replaces and
+the one behind the last, both counted in the answer to request `s`, and the new text. A
+tab stands before the last field, which is for the report. [mutants.lyr](mutants.lyr) has
+the rules.
+
+A change can make a loop endless. `cover` answers request `n` with an image that counts
+the arms it takes and ends its output with two bytes, the number of times 65,536 went into
+them, low byte first. For request `l` a line with a number stands before the image. The
+result is an image that stops when it has taken that many times 65,536 arms, and the bytes
+255 and 0 are then its last ones. [steps.lyr](steps.lyr) has the routine.
+
+`mutation` takes request `c` with the results so far, a line with a dot, the record of
+the suite and its changes, and writes those that need a run. Request `r` takes all results
+and writes the report. The head of [mutation.lyr](mutation.lyr) has both formats.
+
 ## Bounded traces
 
 [trace.lyr](trace.lyr) records events into storage the caller provides,
@@ -580,9 +610,10 @@ files after the modules go behind `--`.
 | `size` | the reader, `functions` | `sizes.lyr` |
 | `profile` | the reader, `functions emit codes` | `profile.lyr` |
 | `report` | the reader, `memory functions codes` | `report.lyr` |
-| `arms` | | `arms.lyr`, the C0 core |
-| `cover` | `words say codes` | `cover.lyr` |
+| `arms` | | `arms.lyr`, `mutants.lyr`, the C0 core |
+| `cover` | `words say codes steps` | `cover.lyr` |
 | `coverage` | `words say hits lcov` | `coverage.lyr` |
+| `mutation` | `words say hits` | `mutation.lyr` |
 | `session` | | `process.lyr`, `host_process.lyr`, `lyren/build/native/host.lyr`, `session.lyr`, bound and linked |
 
 [Suite 42](../../../tests/compiler/inspection/) builds all of them and

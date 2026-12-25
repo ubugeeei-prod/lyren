@@ -1,0 +1,321 @@
+// lyr test [--profile|--coverage [--lcov FILE]|--mutate] TARGET... [--jobs N]
+// [--frozen] [--dialect full|s0]. A target is a suite file, a label or a development
+// scope. One target runs in this process and writes as it goes. Several run in lanes
+// (lanes.lyr), at most N at once, and the output of each is written whole, in the order
+// of the arguments. Under --profile each suite also shows how often it entered its
+// functions (profile.lyr). Under --coverage one report shows what all suites together
+// took (coverage.lyr), and under --mutate which changes of the code none of them
+// noticed (mutation.lyr).
+let test_command :=
+  | (_ : u32) : u32 -> (
+    let words := alloc (argc 0 * 4);
+    let start := test_request (words, 0, from_machine, unlocked, plain_runs);
+    let test_request (targets, count, lanes, lock, runs) := read_request 2 start;
+    let _ := ensure (0 < count) test_usage;
+    let _ := ensure (lcov_fits runs) test_usage;
+    let (source, planned) := scope_of targets count lock;
+    let common := shared_runs runs count lanes;
+    let mode   := test_mode (source, planned, common, files_dialect 2);
+    let plans  := plan_targets mode targets count;
+    let _      := match count with
+      | 1 -> run_target mode (load_word targets 0) (load_word plans 0)
+      | _ -> test_lanes mode targets plans count (lanes_of common lanes count);
+
+    // Only a passed test changes the cache.
+    commit planned
+  )
+
+let test_usage : bytes := (
+  "Expected lyr test [--profile|--coverage [--lcov FILE]|--mutate] TARGET... [--jobs N] [--frozen] [--dialect full|s0]."
+)
+
+let test_word := (
+  | jobs_flag
+  | frozen_flag
+  | profile_flag
+  | coverage_flag
+  | lcov_flag
+  | mutate_flag
+  | dialect_flag
+  | other_flag
+  | target_word
+  | last_word
+)
+
+let word_of :=
+  | (h : u32) : test_word -> match h with
+    | 0 -> last_word
+    | _ when length h = 0           -> other_flag
+    | _ when matches h "--jobs"     -> jobs_flag
+    | _ when matches h "--frozen"   -> frozen_flag
+    | _ when matches h "--profile"  -> profile_flag
+    | _ when matches h "--coverage" -> coverage_flag
+    | _ when matches h "--lcov"     -> lcov_flag
+    | _ when matches h "--mutate"   -> mutate_flag
+    | _ when matches h "--dialect"  -> dialect_flag
+    | _ when starts h "-"           -> other_flag
+    | _                             -> target_word
+
+let lock_choice := (
+  | unlocked
+  | locked
+)
+
+// Runs that suites report together have the file for that, or 0 for one suite alone.
+// Those that try changes also have the number of lanes.
+let run_choice := (
+  | plain_runs
+  | profiled_runs
+  | covered_runs u32
+  | mutated_runs (u32, u32)
+)
+
+// The handles of the targets, a word each, and how many there are.
+let test_request := new (bytes, u32, lane_choice, lock_choice, run_choice)
+
+let read_request :=
+  | (i : u32) (request : test_request) : test_request -> (
+    let word := option i;
+    let test_request (targets, count, lanes, lock, runs) := request;
+    match word_of word with
+      | last_word     -> request
+      | jobs_flag     -> (
+        let given := lanes_given (lane_count (option (i + 1)));
+        let next  := test_request (targets, count, given, lock, runs);
+        read_request (i + 2) next
+      )
+      | frozen_flag   -> (
+        let next := test_request (targets, count, lanes, locked, runs);
+        read_request (i + 1) next
+      )
+
+      // lyr build takes --profile NAME after its label. Only before every
+      // target does the word mean a count here, so that order still fails.
+      | profile_flag  -> (
+        let wanted := only_runs runs count profiled_runs;
+        let next   := test_request (targets, count, lanes, lock, wanted);
+        read_request (i + 1) next
+      )
+      | coverage_flag -> (
+        let wanted := only_runs runs count (covered_runs 0);
+        let next   := test_request (targets, count, lanes, lock, wanted);
+        read_request (i + 1) next
+      )
+      | mutate_flag   -> (
+        let wanted := only_runs runs count (mutated_runs (0, 0));
+        let next   := test_request (targets, count, lanes, lock, wanted);
+        read_request (i + 1) next
+      )
+      // lcov_place reads the name of the file.
+      | lcov_flag     -> read_request (i + 2) request
+      | dialect_flag  -> (
+        // files_dialect keeps it, since it would not fit in the answer with the rest.
+        let (_, behind) := dialect_option i;
+        read_request behind request
+      )
+      | other_flag    -> (
+        let _ := fail test_usage;
+        request
+      )
+      | target_word   -> (
+        let total := add_target targets count word 0;
+        let next  := test_request (targets, total, lanes, lock, runs);
+        read_request (i + 1) next
+      )
+  )
+
+let only_runs :=
+  | (runs : run_choice) (count : u32) (wanted : run_choice) : run_choice -> (
+    let first := match runs with
+      | plain_runs     -> count = 0
+      | profiled_runs  -> false
+      | covered_runs _ -> false
+      | mutated_runs _ -> false;
+    let _ := ensure first test_usage;
+    wanted
+  )
+
+// What several suites report together goes to one file.
+let shared_runs :=
+  | (runs : run_choice) (count : u32) (lanes : lane_choice) : run_choice -> (
+    let common := match count with
+      | 1 -> 0
+      | _ -> io_result (host_memfd "results\x00");
+    match runs with
+      | plain_runs     -> plain_runs
+      | profiled_runs  -> profiled_runs
+      | covered_runs _ -> covered_runs common
+      | mutated_runs _ -> mutated_runs (common, lanes_for lanes most_lanes)
+  )
+
+// A suite whose changes are tried has the lanes for itself.
+let lanes_of :=
+  | (runs : run_choice) (lanes : lane_choice) (count : u32) : u32 -> match runs with
+    | plain_runs     -> lanes_for lanes count
+    | profiled_runs  -> lanes_for lanes count
+    | covered_runs _ -> lanes_for lanes count
+    | mutated_runs _ -> 1
+
+// The dialect of the files among the targets, from argument i on.
+let files_dialect :=
+  | (i : u32) : dialect_choice -> match option i with
+    | 0 -> by_place
+    | _ -> (
+      let (named, behind) := dialect_option i;
+      match behind - i with
+        | 0 -> files_dialect (i + 1)
+        | _ -> named
+    )
+
+// A target listed twice runs once, since two lanes would write one product.
+let add_target :=
+  | (targets : bytes) (count word i : u32) : u32 -> match count - i with
+    | 0 -> (
+      let _ := store_word targets (i * 4) word;
+      count + 1
+    )
+    | _ when same (load_word targets (i * 4)) word -> count
+    | _ ->
+      add_target targets count word (i + 1)
+
+// The source of the root, which only a label needs, and what the targets are
+// planned with.
+let scope_of :=
+  | (targets : bytes) (count : u32) (lock : lock_choice) : (u32, planning) ->
+    match lock with
+      | unlocked -> match widest targets count development_scope with
+        | labeled           -> open_workspace 0
+        | suite_file        -> (0, open_root (current_path 0))
+        | development_scope -> (0, open_root 0)
+      | locked   -> (
+        let (source, planned) := open_workspace 0;
+        let planning (dir := dir, graph := graph, ..) := planned;
+        let _ := verify_packages dir graph;
+        (source, planned)
+      )
+
+// A label needs the whole workspace and a file the rows of its root. A
+// development scope reads its own configuration and nothing else.
+let target_kind := (
+  | labeled
+  | suite_file
+  | development_scope
+)
+
+let kind_of :=
+  | (target : u32) : target_kind -> match target with
+    | _ when is (basename target) ".x" -> development_scope
+    | _ when label target              -> labeled
+    | _                                -> suite_file
+
+// The kind of the target that needs the most.
+let widest :=
+  | (targets : bytes) (count : u32) (kind : target_kind) : target_kind ->
+    match count with
+      | 0 -> kind
+      | _ -> match kind_of (load_word targets (count * 4 - 4)) with
+        | labeled           -> labeled
+        | suite_file        -> widest targets (count - 1) suite_file
+        | development_scope -> widest targets (count - 1) kind
+
+// What every target of a request shares: what scope_of returns, and how they run.
+let test_mode := new (u32, planning, run_choice, dialect_choice)
+
+// Plan every target before one runs, so an unknown label stops all.
+let plan_targets :=
+  | (mode : test_mode) (targets : bytes) (count : u32) : bytes -> (
+    let test_mode (_, planned, _, _) := mode;
+    let requests := target_requests targets (alloc (count * 4)) 0;
+    target_plans mode targets requests (plans_ahead planned requests) 0
+  )
+
+let target_requests :=
+  | (targets requests : bytes) (i : u32) : bytes -> match size requests - i with
+    | 0 -> requests
+    | _ -> (
+      let target  := load_word targets i;
+      let request := match kind_of target with
+        | labeled           -> label_request target
+        | suite_file        -> 0
+        | development_scope -> 0;
+      let _ := store_word requests i request;
+      target_requests targets requests (i + 4)
+    )
+
+let target_plans :=
+  | (mode : test_mode) (targets requests plans : bytes) (i : u32) : bytes ->
+    match size requests - i with
+      | 0 -> plans
+      | _ -> (
+        let test_mode (_, planned, runs, dialect) := mode;
+        let target := load_word targets i;
+        let plan   := match kind_of target with
+          | development_scope -> 0
+          | labeled    ->
+            target_plan planned to_test (load_word requests i) (load_word plans i)
+
+          // Only a run of a suite file in a file of its own has a plan.
+          | suite_file -> match runs with
+            | plain_runs     -> suite_plan dialect planned target
+            | profiled_runs  -> 0
+            | covered_runs _ -> 0
+            | mutated_runs _ -> 0;
+        let _ := store_word plans i plan;
+        target_plans mode targets requests plans (i + 4)
+      )
+
+let run_target :=
+  | (test_mode (source, planned, runs, dialect) : test_mode) (target plan : u32)
+    : u32 -> (
+    let planning (dir := dir, ..) := planned;
+    match kind_of target with
+      | development_scope -> development target
+      | labeled    -> match runs with
+        | plain_runs     -> test planned source plan target
+        | profiled_runs  -> inspect_label runs planned plan target
+        | covered_runs _ -> inspect_label runs planned plan target
+        | mutated_runs _ -> inspect_label runs planned plan target
+      | suite_file -> match runs with
+        | plain_runs     -> suite dialect dir target plan
+        | profiled_runs  -> inspect_file runs dialect target
+        | covered_runs _ -> inspect_file runs dialect target
+        | mutated_runs _ -> inspect_file runs dialect target
+  )
+
+let test_lanes :=
+  | (mode : test_mode) (targets plans : bytes) (count lanes : u32) : u32 -> (
+    let _ := chosen_cases 0;
+    let (results, _) := run_lanes (tests mode) targets plans count lanes;
+    let test_mode (_, _, runs, _) := mode;
+    let _ := match runs with
+      | plain_runs                -> 0
+      | profiled_runs             -> 0
+      | covered_runs records      -> show_coverage (read_fd records)
+      | mutated_runs (records, _) -> show_changes  (read_fd records);
+    let bad := show_failed targets results count 0;
+    let _   := show_total count bad;
+    match bad with
+      | 0 -> 0
+      | _ -> process_exit 1
+  )
+
+// Name each failed target again and return how many there are.
+let show_failed :=
+  | (targets results : bytes) (count i : u32) : u32 -> match count - i with
+    | 0 -> 0
+    | _ -> match load_word results (i * result_size) with
+      | 1 -> show_failed targets results count (i + 1)
+      | _ -> (
+        let target := load_word targets (i * 4);
+        let _      := out (cat (literal "FAIL ") target (lf 0));
+        1 + show_failed targets results count (i + 1)
+      )
+
+let show_total :=
+  | (count bad : u32) : u32 -> (
+    let good := append (digits (count - bad)) (literal " passed");
+    let tail := match bad with
+      | 0 -> lf 0
+      | _ -> cat (literal ", ") (digits bad) (literal " failed\n");
+    out (cat (literal "targets: ") good tail)
+  )

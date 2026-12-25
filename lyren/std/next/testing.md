@@ -67,7 +67,7 @@ ones, [none.lyr](../../../tests/next/testing/none.lyr) has no case, and
 
 ## Not yet
 
-- `LYREN_TEST_CASE`, `--profile` and `--coverage`, which `lyr test` has for
+- `LYREN_TEST_CASE`, `--profile`, `--coverage` and `--mutate`, which `lyr test` has for
   [suites in S0](../../test/README.md), are errors for a suite of this module.
 - About 30 cases fit in one function of a native program, see its
   [limits](../../generate/limits.md). Put more into functions of their own, which `suite`

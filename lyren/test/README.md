@@ -169,6 +169,13 @@ took, one report for all targets, and `--lcov FILE` writes the same for other to
 [branch coverage](coverage.md). The [transcript](../../tests/coverage/transcript.txt) shows
 its reports.
 
+## Mutation tests
+
+`lyr test --mutate TARGET...` changes the code under test in one place after the other,
+runs the suites for each change and lists the changes that none of them noticed. Such a
+place has a branch that is taken and a result that no case looks at. See
+[mutation tests](mutation.md).
+
 ## Expansion
 
 Compile what `bash .x/join.sh lyren/test/suite.lyr` prints and feed the

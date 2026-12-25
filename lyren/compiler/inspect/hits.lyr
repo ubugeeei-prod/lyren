@@ -51,9 +51,9 @@ let files               := 163904
 
 let file_limit          := 4096
 
-let file_text           := 0
+let {public} file_text  := 0
 
-let file_size           := 4
+let {public} file_size  := 4
 
 let {public} file_shown := 8
 
@@ -131,7 +131,8 @@ let {public} function_field :=
 let {public} arm_field :=
   | (b : bytes) (i part : u32) : u32 -> field b arms i arm_bytes part
 
-// A line starts with the first byte of its word.
+// A line starts with the first byte of its word. The end is 4294967295, or 120 at the x
+// of the changes that follow the record of a suite, see mutation.lyr.
 let {public} read_records :=
   | (b : bytes) : u32 -> (
     let x := read 0;
@@ -142,11 +143,15 @@ let {public} read_records :=
         | 32 -> read_function b
         | _  -> read_file     b
       | 109 -> read_map b
+
+      // The places of the changes start with the first file again.
+      | 120 -> words.store b at_own_file 0
       | _ when x = end_of_input -> 0
       | _                       -> malformed 0;
-    match x = end_of_input with
-      | true  -> 0
-      | false -> read_records b
+    match x with
+      | 120 -> 120
+      | _ when x = end_of_input -> end_of_input
+      | _                       -> read_records b
   )
 
 let malformed :=
@@ -166,7 +171,7 @@ let read_map :=
     clear_lists b 0
   )
 
-let read_number :=
+let {public} read_number :=
   | (b : bytes) (n : u32) : u32 -> (
     let x := read 0;
     match x - 48 < 10 with
@@ -264,6 +269,25 @@ let text_order := (
   | more_text
 )
 
+// The file whose path is n bytes of b at at.
+let {public} file_named :=
+  | (b : bytes) (at n : u32) : u32 -> (
+    let end := texts + words.load b at_text;
+    let _   := match words.load b at_text + n < text_limit with
+      | true  -> 0
+      | false -> say.refuse "coverage limit";
+    let _ := copy_text b at end n;
+    find_file b n 0
+  )
+
+let copy_text :=
+  | (b : bytes) (from to n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ -> (
+      let _ := put (b, to, get (b, from));
+      copy_text b (from + 1) (to + 1) (n - 1)
+    )
+
 // Compare the text of n bytes at at with the path of a file.
 let compare_path :=
   | (b : bytes) (at n file : u32) : text_order ->
@@ -302,7 +326,7 @@ let read_function :=
   )
 
 // Read a line and a column. Places come in the order of the suite, so its files do too.
-let read_place :=
+let {public} read_place :=
   | (b : bytes) : (u32, u32, u32) -> (
     let line   := own_line b (read_number b 0);
     let column := read_number b 0;
@@ -422,6 +446,33 @@ let read_hit :=
       | 0 -> set_function b (arm_field b i arm_function) function_called 1
       | _ -> 0
   )
+
+// The function of an arm of the suite.
+let {public} function_of :=
+  | (b : bytes) (own : u32) : u32 -> arm_field b (known_arm b own) arm_function
+
+let known_arm :=
+  | (b : bytes) (own : u32) : u32 -> match own < words.load b at_own_arms with
+    | true  -> words.load b (own_arms + own * 4)
+    | false -> malformed 0
+
+// Whether the run comes by an arm of the suite. It gets to the pattern and the
+// condition of one, part 1, if it takes that arm or a later one of its list.
+let {public} is_reached :=
+  | (b : bytes) (own part : u32) : bool -> (
+    let i := known_arm b own;
+    match part with
+      | 0 -> arm_field b i arm_taken = 1
+      | _ -> is_taken_from b i (arm_field b i arm_first) (arm_field b i arm_function)
+  )
+
+let is_taken_from :=
+  | (b : bytes) (i first function : u32) : bool -> match i with
+    | _ when i = words.load b at_arms              -> false
+    | _ when function < arm_field b i arm_function -> false
+    | _ when 2 * arm_field b i arm_first + arm_field b i arm_taken = 2 * first + 1 ->
+      true
+    | _ -> is_taken_from b (i + 1) first function
 
 // Put the files from place k on into the order of their paths.
 let {public} sort_files :=

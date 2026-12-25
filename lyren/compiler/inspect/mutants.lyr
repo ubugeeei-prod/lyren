@@ -1,0 +1,298 @@
+// List the changes that a mutation test tries in an S0 unit. This file belongs to the
+// tool arms, which reads the unit and walks through its arms. Each change replaces a
+// part of the unit with probes that request s writes:
+//
+//   x LINE COLUMN ARM PART FROM TO TEXT, a tab, what it is
+//
+// The place is that of the token which changes. ARM is the arm that has it. PART is 0
+// in the body and 1 in front of the arrow, where the run comes by if it takes that arm
+// or a later one of its list. The bytes FROM up to TO become TEXT.
+//
+// | Source | Change |
+// | --- | --- |
+// | a + b, a - b, a * b, a / b, a % b | -, +, /, *, / |
+// | a < b | a < 1 + b, which is <= |
+// | a = b | a < b |
+// | a number | the next one |
+// | true and false, but in a pattern or behind match | the other one |
+// | a condition behind when, or of a match on true and false | true and false |
+// | let _ := e, a step for its effect alone | let _ := 0 |
+
+// The marks behind the stack of the walk have two words for each token: where request s
+// writes it, and four times the arm with it and the part: 0 the body, 1 a pattern and 2
+// a condition behind when. The arm is one more than its number, so 0 is outside of all.
+let walk_marks := 16448
+
+let mark_bytes :=
+  | (b : bytes) (request : u32) : u32 -> match request with
+    | 109 -> (rows_end b token_rows - token_rows) / 12 * 8 + 8
+    | _   -> 0
+
+let rows_end :=
+  | (b : bytes) (p : u32) : u32 -> match word b p with
+    | 0 -> p
+    | _ -> rows_end b (p + 12)
+
+// The mark of a name stands in front of the modules that lead to it.
+let mark_token :=
+  | (w source : bytes) (at p : u32) : u32 -> match word w walk_request with
+    | 109 -> (
+      let place := word w walk_written;
+      let _     := save w (mark_of p) (place - path_before source at);
+      save w (mark_of p + 4) (part_here w)
+    )
+    | _   -> 0
+
+let path_before :=
+  | (source : bytes) (at : u32) : u32 -> match at with
+    | 0 -> 0
+    | _ -> match get (source, at - 1) with
+      | 46 -> at - path_start source (at - 1)
+      | _  -> 0
+
+let path_start :=
+  | (source : bytes) (i : u32) : u32 -> match i with
+    | 0 -> 0
+    | _ -> match get (source, i - 1) with
+      | 46 -> path_start source (i - 1)
+      | _ when letter (get (source, i - 1)) < 37 -> path_start source (i - 1)
+      | _                                        -> i
+
+let mark_of :=
+  | (p : u32) : u32 -> walk_marks + (p - token_rows) / 12 * 8
+
+let part_here :=
+  | (w : bytes) : u32 -> match word w walk_name with
+    | 0 -> 0
+    | _ -> match word w walk_bar with
+      | 0 -> arm_around w (word w walk_open) * 4
+      | _ -> word w walk_arms * 4 + 5 + word w walk_when
+
+// A literal takes memory every time, so the changes share these: becomes, true, false,
+// condition and what a step gets.
+let change_words := new (bytes, bytes, bytes, bytes, bytes)
+
+let list_changes :=
+  | (b w source : bytes) (p : u32) : u32 -> (
+    let left_out := "0\tstep left out\n";
+    let said     := change_words (" becomes ", "true", "false", "condition", left_out);
+    changes_from (walked (b, w, source)) said p
+  )
+
+// The unit with its rows, the state of the walk and the source.
+let walked := new (bytes, bytes, bytes)
+
+let changes_from :=
+  | (unit : walked) (said : change_words) (p : u32) : u32 -> (
+    let walked (b, w, _) := unit;
+    let mark := word w (mark_of p + 4);
+    match word b p with
+      | 0 -> 0
+      | _ -> (
+        let _ := match mark < 4 with
+          | true  -> 0
+          | false -> change_token unit said p (mark % 4);
+        changes_from unit said (p + 12)
+      )
+  )
+
+let change_token :=
+  | (unit : walked) (said : change_words) (p part : u32) : u32 -> (
+    let walked (b, _, _) := unit;
+    match word b p with
+      | 1   -> change_number unit said p (word b (p + 4))
+      | 37  -> change_sign unit said p 47
+      | 42  -> change_sign unit said p 47
+      | 43  -> change_sign unit said p 45
+      | 45  -> change_sign unit said p 43
+      | 47  -> change_sign unit said p 42
+      | 60  -> allow_equal unit said p
+      | 61  -> change_sign unit said p 60
+      | 128 -> leave_step_out unit said p
+      | 129 -> change_match unit said p (sign_ahead b (p + 12) 0 130)
+      | 134 when is_free b p part -> change_truth unit said p false
+      | 135 when is_free b p part -> change_truth unit said p true
+      | 147 -> change_condition unit said p (sign_ahead b (p + 12) 0 137)
+      | _   -> 0
+  )
+
+let change_number :=
+  | (unit : walked) (said : change_words) (p n : u32) : u32 -> (
+    let other := match n with
+      | 4294967295 -> n - 1
+      | _          -> n + 1;
+    let _ := change_from unit p p (p + 12);
+    let _ := print_num other;
+    let _ := write 9;
+    let _ := print_num n;
+    let change_words (becomes, _, _, _, _) := said;
+    let _ := whole becomes;
+    let _ := print_num other;
+    write 10
+  )
+
+let whole :=
+  | (text : bytes) : u32 -> flush (text, 0, size text)
+
+let change_sign :=
+  | (unit : walked) (said : change_words) (p sign : u32) : u32 -> (
+    let walked (b, _, _) := unit;
+    let _ := change_from unit p p (p + 12);
+    let _ := write sign;
+    let _ := write 9;
+    let _ := write (word b p);
+    let change_words (becomes, _, _, _, _) := said;
+    let _ := whole becomes;
+    let _ := write sign;
+    write 10
+  )
+
+// The sum binds tighter than the comparison.
+let allow_equal :=
+  | (unit : walked) (said : change_words) (p : u32) : u32 -> (
+    let _ := change_from unit p p (p + 12);
+    let _ := write 60;
+    let _ := write 32;
+    let _ := write 49;
+    let _ := write 32;
+    let _ := write 43;
+    let _ := write 32;
+    let _ := write 9;
+    let _ := write 60;
+    let change_words (becomes, _, _, _, _) := said;
+    let _ := whole becomes;
+    let _ := write 60;
+    let _ := write 61;
+    write 10
+  )
+
+// Whether a truth value can change alone. A pattern has to fit the other one, and a
+// match on true chooses by conditions only.
+let is_free :=
+  | (b : bytes) (p part : u32) : bool -> match part with
+    | 1 -> false
+    | _ -> match word b (p - 12) with
+      | 129 -> false
+      | _   -> true
+
+let change_truth :=
+  | (unit : walked) (said : change_words) (p : u32) (other : bool) : u32 -> (
+    let change_words (becomes, _, _, _, _) := said;
+    let _ := change_from unit p p (p + 12);
+    let _ := truth said other;
+    let _ := write 9;
+    let _ := match other with
+      | true  -> truth said false
+      | false -> truth said true;
+    let _ := whole becomes;
+    let _ := truth said other;
+    write 10
+  )
+
+let truth :=
+  | (change_words (_, yes, no, _, _) : change_words) (value : bool) : u32 ->
+    match value with
+      | true  -> whole yes
+      | false -> whole no
+
+// The step at the let of p, if it is one for its effect alone.
+let leave_step_out :=
+  | (unit : walked) (said : change_words) (p : u32) : u32 -> (
+    let walked (b, _, _) := unit;
+    let end := sign_ahead b (p + 36) 0 59;
+    match word b (p + 12) with
+      | 136 when 0 < end -> match end = p + 48 with
+        | true  -> 0
+        | false -> (
+          let _ := change_from unit p (p + 36) end;
+          let change_words (_, _, _, _, left_out) := said;
+          whole left_out
+        )
+      | _                -> 0
+  )
+
+// The token of a kind at the depth of p, or 0 if the parentheses around p end before.
+let sign_ahead :=
+  | (b : bytes) (p depth kind : u32) : u32 -> match word b p with
+    | 0                 -> 0
+    | 40                -> sign_ahead b (p + 12) (depth + 1) kind
+    | 91                -> sign_ahead b (p + 12) (depth + 1) kind
+    | 41 when depth = 0 -> 0
+    | 41                -> sign_ahead b (p + 12) (depth - 1) kind
+    | 93 when depth = 0 -> 0
+    | 93                -> sign_ahead b (p + 12) (depth - 1) kind
+    | _ when 0 < depth  -> sign_ahead b (p + 12) depth kind
+    | _ when word b p = kind -> p
+    | _                      -> sign_ahead b (p + 12) 0 kind
+
+// A match on true and false has them as its patterns.
+let change_match :=
+  | (unit : walked) (said : change_words) (p end : u32) : u32 -> (
+    let walked (b, _, _) := unit;
+    match end with
+      | 0 -> 0
+      | _ -> match word b (end + 24) with
+        | 134 -> change_condition unit said p end
+        | 135 -> change_condition unit said p end
+        | _   -> 0
+  )
+
+// The condition stands between p and end. One that is true or false already stays.
+let change_condition :=
+  | (unit : walked) (said : change_words) (p end : u32) : u32 -> (
+    let walked (b, _, _) := unit;
+    let first := match end = p + 24 with
+      | true  -> word b (p + 12)
+      | false -> 0;
+    match first with
+      | _ when end = 0 -> 0
+      | 134            -> 0
+      | 135            -> 0
+      | _ -> (
+        let _ := set_condition unit said p end true;
+        set_condition unit said p end false
+      )
+  )
+
+let set_condition :=
+  | (unit : walked) (said : change_words) (p end : u32) (value : bool) : u32 -> (
+    let change_words (becomes, _, _, condition, _) := said;
+    let _ := change_from unit (p + 12) (p + 12) end;
+    let _ := truth said value;
+    let _ := write 32;
+    let _ := write 9;
+    let _ := whole condition;
+    let _ := whole becomes;
+    let _ := truth said value;
+    write 10
+  )
+
+// The row up to its text. The change has the place of the token at, and the tokens from
+// first up to end make room.
+let change_from :=
+  | (unit : walked) (at first end : u32) : u32 -> (
+    let walked (b, w, source) := unit;
+    let mark := word w (mark_of at + 4);
+    let _    := write 120;
+    let _    := place_behind w source (word b (at + 8));
+    let _    := number_behind (mark / 4 - 1);
+    let _    := match mark % 4 with
+      | 0 -> number_behind 0
+      | _ -> number_behind 1;
+    let _ := number_behind (word w (mark_of first));
+    let _ := number_behind (place_end unit first end);
+    write 32
+  )
+
+// A change of one token leaves what stands between it and the next.
+let place_end :=
+  | (unit : walked) (first end : u32) : u32 -> (
+    let walked (b, w, source) := unit;
+    match end = first + 12 with
+      | false -> word w (mark_of end)
+      | true  -> (
+        let at   := word b (first + 8);
+        let last := text_end source at (word b first);
+        word w (mark_of first) + path_before source at + last - at
+      )
+  )

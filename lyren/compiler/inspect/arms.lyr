@@ -2,7 +2,7 @@
 // arm is a clause of a function or a case of a match. Standard input holds a request
 // byte and the unit. Request s writes the unit with a probe in front of each arm's
 // body, a call of suite_arm with the number of the arm. Request t writes a table of the
-// arms.
+// arms, and request m the changes for a mutation test, see mutants.lyr.
 //
 // The unit follows the lexer of C0, which draws the parentheses and semicolons of
 // blocks. So each token stands in its explicit place here, and the bars alone tell
@@ -61,14 +61,21 @@ let walk_line       := 48
 
 let walk_line_start := 52
 
-let walk_stack      := 64
+// For mutants.lyr, how many bytes request s would have written, and whether a condition
+// has begun behind the bar.
+let walk_written := 56
 
-let stack_limit     := 1024
+let walk_when    := 60
+
+let walk_stack   := 64
+
+let stack_limit  := 1024
 
 let main :=
   | (_ : u32) -> (
     let request := read 0;
     let _       := match request with
+      | 109 -> 0
       | 115 -> 0
       | 116 -> 0
       | _   -> reject 1 0;
@@ -80,12 +87,14 @@ let main :=
     let _      := mark_modules b token_rows 0 (get (b, at_headers));
     let _      := link_modules b;
     let _      := count_sums b token_rows 0;
-    let w      := alloc (walk_stack + stack_limit * 16);
+    let w      := alloc (walk_marks + mark_bytes b request);
     let _      := save w walk_request request;
     let _      := save w walk_end     start;
     let _      := prelude b w source start;
     let _      := walk_tokens b w source token_rows 0;
-    0
+    match request with
+      | 109 -> list_changes b w source token_rows
+      | _   -> 0
   )
 
 // The lexer needs no place behind the first word of the image. It writes the bytes of a
@@ -124,12 +133,20 @@ let say :=
 let say_part :=
   | (w text : bytes) (from to : u32) : u32 -> match word w walk_request with
     | 115 -> flush (text, from, to)
-    | _   -> 0
+    | _   -> count_written w (to - from)
+
+let count_written :=
+  | (w : bytes) (n : u32) : u32 -> save w walk_written (word w walk_written + n)
 
 let say_number :=
   | (w : bytes) (n : u32) : u32 -> match word w walk_request with
     | 115 -> print_num n
-    | _   -> 0
+    | _   -> count_written w (digits_of n)
+
+let digits_of :=
+  | (n : u32) : u32 -> match n < 10 with
+    | true  -> 1
+    | false -> 1 + digits_of (n / 10)
 
 // depth counts the parentheses and brackets that are open in front of the token.
 let walk_tokens :=
@@ -153,6 +170,7 @@ let walk_tokens :=
       | 44  -> leave_arms w depth
       | 59  -> leave_arms w depth
       | 124 -> open_bar b w p depth
+      | 147 -> save w walk_when 1
       | _   -> 0;
     let _ := copy_token b w source p;
     match kind with
@@ -269,12 +287,16 @@ let copy_token :=
     let at   := word b (p + 8);
     let _    := match kind with
       | 0 -> 0
-      | _ when is_drawn b source p kind at -> say_sign w kind
+      | _ when is_drawn b source p kind at -> (
+        let _ := mark_token w source 0 p;
+        say_sign w kind
+      )
       | _ -> (
         let end := text_end source at kind;
         let _   := match word w walk_joins with
           | 0 -> say_part w source (word w walk_end) at
           | _ -> say_behind w source at;
+        let _ := mark_token w source at p;
         let _ := say_part w source at end;
         save w walk_end end
       );
@@ -316,7 +338,9 @@ let say_sign :=
         | _  -> 0;
       write kind
     )
-    | _   -> 0
+    | _   -> match kind with
+      | 40 -> count_written w 2
+      | _  -> count_written w 1
 
 // The token behind -> or := goes on in its line, and so does the one behind a
 // parenthesis that a block has there.
@@ -424,6 +448,7 @@ let open_bar :=
     let _    := save w (top + 12) left;
     let _    := save w walk_list (word w (top + 4));
     let _    := save w walk_depth depth;
+    let _    := save w walk_when  0;
     save w walk_bar (word b (p + 8) + 1)
   )
 
@@ -512,8 +537,7 @@ let say_probe :=
 
 let row_of_arm :=
   | (b w source : bytes) : u32 -> match word w walk_request with
-    | 115 -> 0
-    | _   -> (
+    | 116 -> (
       let _ := row_of_function b w source (word w walk_name);
       let _ := write 97;
       let _ := place_behind w source (word w walk_bar - 1);
@@ -521,6 +545,7 @@ let row_of_arm :=
       let _ := number_behind (arm_around w (word w walk_open));
       write 10
     )
+    | _   -> 0
 
 // The line and the column of a place. Each place is behind the one before it.
 let place_behind :=
