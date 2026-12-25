@@ -1,12 +1,13 @@
-// RUN.UNIT - 30, Integrated mode, and 02, Grouping and evaluation and
-// Labels: an option of a record, matched by a record pattern nested under
-// some. The pattern binds each field of the payload, so total adds them,
-// and none takes the other arm. The point comes from map_point, as in
-// maps.lyr, so the value of a partial application reaches the match through
-// the option. The generator lowers no record yet, so the native runs stay
-// pending.
+// RUN.UNIT - 30, Integrated mode, and 02, Grouping and evaluation and Labels:
+// records whose fields copy, which the evaluator and a generated program give
+// alike, and an option of a record, matched by a record pattern nested under
+// some. The pattern binds each field of the payload, so total adds them, and
+// none takes the other arm. The generator reads an option of a word alone, so
+// the native runs of those stay pending.
 
-// shift 10 gives point (x 11, y 12), so total gives 11 + 12.
+// The point comes from map_point, as in maps.lyr, so the value of a partial
+// application reaches the match through the option. shift 10 gives
+// point (x 11, y 12), so total gives 11 + 12.
 let mapped_total := (
   id := "RUN.UNIT.030",
   source := raw """
@@ -114,4 +115,172 @@ let missing_none := (
     at := (line := 7, text := "match"),
     message := "No arm matches none.",
   ),
+)
+
+// A record shows its name and its labels, also as a field and as the part of a tuple.
+let fields_shown := (
+  id := "RUN.UNIT.096",
+  source := raw """
+    let user  := (name : string, age : u8, seen : option u32)
+
+    let visit := (who : user, at : u64)
+
+    let main :=
+      | () -> (
+        visit (
+          who := user (name := "Ann", age := 41, seen := some 3),
+          at  := 5000000000,
+        ),
+        u32 1,
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(visit (who user (name \"Ann\", age 41, seen some 3), at 5000000000), 1)",
+    native := pass,
+  ),
+)
+
+// The explicit values run first, in their order. Then each omitted field runs its
+// initializer.
+let omitted_after_given := (
+  id := "RUN.UNIT.097",
+  source := raw """
+    let say :=
+      | (word : string) (n : u32) -> (
+        log word;
+        n
+      )
+
+    let size := (
+      width  : u32 := say "width" 2,
+      height : u32,
+      depth  : u32 := say "depth" 7,
+    )
+
+    let main :=
+      | () -> (
+        let first := size (height := say "height" 3,);
+        log "then";
+        let second := size (width := say "given" 1, height := first.depth);
+        first.width * 100 + second.depth
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    trace := ("height", "width", "depth", "then", "given", "depth"),
+    native := pass,
+  ),
+)
+
+// An initializer sees the fields before it and no local around the construction.
+let initializer_scope := (
+  id := "RUN.UNIT.098",
+  source := raw """
+    let range := (low : u32 := 3, high : u32 := low + 1)
+
+    let main :=
+      | () -> (
+        let low  := u32 70;
+        let high := u32 90;
+        let kept := range ();
+        let next := range (low := high,);
+        (low, kept.high, next.high)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(70, 4, 91)", native := pass),
+)
+
+// A record that a function borrows stays where it is, and one that it takes is gone.
+let record_lent := (
+  id := "RUN.UNIT.099",
+  source := raw """
+    let point := (x : u32, y : u32)
+
+    let norm :=
+      | (p : ref point) -> p.x * p.x + p.y * p.y
+
+    let shift :=
+      | (k : u32) (p : point) -> point (x := p.x + k, y := p.y)
+
+    let main :=
+      | () -> (
+        let start := point (x := 3, y := 4);
+        let near  := norm start;
+        let moved := start |> shift 2 |> shift 1;
+        near + norm moved + moved.x
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "83", native := pass),
+)
+
+// Clauses take two records apart by their labels, and a guard reads both.
+let records_apart := (
+  id := "RUN.UNIT.100",
+  source := raw """
+    let span := (from : u32, to : u32)
+
+    let meets : span -> span -> u32 :=
+      | (from := a, to := b) (from := c, to := d) when b < c -> c - b
+      | (from := a, to := b) (from := c, to := d) when d < a -> a - d
+      | _ _ -> 0
+
+    let main :=
+      | () -> (
+        meets (span (from := 1, to := 4)) (span (from := 9, to := 12)),
+        meets (span (from := 8, to := 9)) (span (from := 2, to := 5)),
+        meets (span (from := 1, to := 6)) (span (from := 5, to := 7)),
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(5, 3, 0)", native := pass),
+)
+
+// A record is what a type parameter stands for, and a function value holds one.
+let generic_records := (
+  id := "RUN.UNIT.101",
+  source := raw """
+    let point := (x : u32, y : u32)
+
+    let swap : (a, b) -> (b, a) :=
+      | (x, y) -> (y, x)
+
+    let main :=
+      | () -> (
+        let step := u32 5;
+        let add  := | (p : point) -> p.x + p.y + step;
+        match swap (point (x := 1, y := 2), true) with
+          | (ready, p) -> (ready, add p)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(true, 8)", native := pass),
 )

@@ -385,6 +385,10 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | tuple_long | A tuple of 16 words. | unsupported expression at `1` |
 | tuple_owner | A part that is a slot. | unsupported expression at `held 1` |
 | tuple_float | A tuple of an `f64`, an `f32` and an order, whose numerals take the types of the parts. | `value ((0x1.999999999999ap-4, false), -0, 0x1.99999ap-4)` |
+| record_tail | 100,000 calls that pass a record on. | `value counter (steps 0, total 200001)` |
+| record_scope | Initializers with calls, beside locals that have the names of the fields. | `log next` four times, then `value ((3, 71, 72), (3, 4, 5))` |
+| record_long | A record of 16 words. | unsupported field at the declaration's `(` |
+| record_owner | A field that is a box. | unsupported name at `box u32` |
 | tail_steps | 100,000 calls that end a sequence, a match inside an arm or both. | `value 50000` |
 | tail_typed | The literals at the end of a function lend their texts to its `str`, and those of a match that a binding names stay strings. | `log one more` and four more entries, then `value "more"` |
 | tail_owned | A leaf that the arm still holds goes after the call that ends the arm. | `heap+3 heap+2 heap+1 heap-1 heap-2 heap-3`, then `value 5` |
@@ -553,7 +557,10 @@ and 7 for future_choice, owner and join, reaches limit 7 at future_tail and
 leaves future_open unsupported.
 
 It accepts tuple_tail, tuple_long and tuple_owner. The evaluator reaches limit 7
-at the first and gives the 16 numbers of the second and 3 for the third.
+at the first and gives the 16 numbers of the second and 3 for the third. It
+accepts the four of records too. The evaluator reaches limit 7 at record_tail,
+gives the value and logs of record_scope, 8 for record_long and
+`holder (name "a", held box 3)` for record_owner.
 
 The checker accepts tail_steps and tail_typed. The run of tail_typed gives the
 same value and logs, and that of tail_steps reaches limit 7. The checker leaves

@@ -31,7 +31,7 @@ writes the program. Both units start with the same files:
 [arena.lyr](arena.lyr), which holds the registers, tables, limits and
 verdicts, [declarations.lyr](declarations.lyr), which finds names and
 reads written types, literals and the prelude's words,
-[products.lyr](products.lyr), which keeps the types of a product's parts,
+[products.lyr](products.lyr), which keeps the types of tuples and records,
 [letters.lyr](letters.lyr), which reads what a type parameter stands for and
 the names of number types, and [report.lyr](report.lyr), which writes the output and a verdict. These
 files follow in this order, one LF between files.
@@ -42,7 +42,8 @@ files follow in this order, one LF between files.
 | [collect.lyr](collect.lyr) collects names, reads sums, constructors, their fields and providers, decodes the literals, writes the table and is the filter. | |
 | | [expressions.lyr](expressions.lyr) lowers names, literals, groups and sequences, and emits the steps that can fail. |
 | | [values.lyr](values.lyr) puts the words of a value in a row and hands on those that a step has no room for. |
-| | [tuples.lyr](tuples.lyr) lowers `(e, f)` and an arm that takes every value of one, and writes the helper that prints one. |
+| | [tuples.lyr](tuples.lyr) lowers `(e, f)` and an arm that takes every value of a product, and writes the helper that prints one. |
+| | [records.lyr](records.lyr) constructs a record and reads its fields. |
 | | [applications.lyr](applications.lyr) lowers constructors, options, calls and integer types. |
 | | [handlers.lyr](handlers.lyr) lowers handler values, scopes, bindings with a handler and `alloc.in`, installs and restores providers and discards results. |
 | | [functions.lyr](functions.lyr) loads the table, types and emits functions and the entry, and provides `generate_unit`. |
@@ -224,15 +225,15 @@ let main :=
   )
 ```
 
-The program prints `heap 0`, `success` and `value 5`. A value is
-reported as the evaluator prints it, an integer in decimal, a bool as `true`
-or `false`, unit as `()`,
-text between quotes, as `value "hello Lyren"` for RUN.UNIT.002, an
-option of a word as its constructor applies, `none` or `some 3`, and a
-tuple as its parts between parentheses, `(74, (true, ()))` or `(3,)`, but
-only after a success. A value of another type has no report yet, so `V`
-leaves such a `result` unsupported. Requests `G`, `H` and `A` print no
-value, and the programs they give are the same as before `V` existed.
+The program prints `heap 0`, `success` and `value 5`. A value is reported as the
+evaluator prints it, an integer in decimal, a bool as `true` or `false`, unit as
+`()`, text between quotes, as `value "hello Lyren"` for RUN.UNIT.002, an option
+of a word as its constructor applies, `none` or `some 3`, a tuple as its parts
+between parentheses, `(74, (true, ()))` or `(3,)`, and a record with its name
+and labels, `point (x 3, y 4)`, but only after a success. A value of another
+type has no report yet, so `V` leaves such a `result` unsupported. Requests `G`,
+`H` and `A` print no value, and the programs they give are the same as before
+`V` existed.
 
 The evaluator's [panic-free fallback](../.x/tests/execution/interpret/panic_free_fallback.lyr)
 matches an option of a word, and its `payload none` reports `value 0`
@@ -268,7 +269,8 @@ describes for options.
 | `let same := \| (x : a) : a -> x` | A generic function, written once for each set of types that calls use it at. |
 | `let apply := \| (f : a -> b) (x : a) : b -> f x` | A function that takes one, written once for each function that calls pass it. |
 | `let r := arena 3` | A preallocated counting provider with three slots. |
-| `let header := (magic : u32, flags : u8,)`, `let port := new u16`, `let wire := layout packed header` | A type that a layout query may name. No value of it is lowered yet. |
+| `let header := (magic : u32, flags : u8 := 0)` | A record, whose fields hold what a part of a tuple may. |
+| `let port := new u16`, `let wire := layout packed header` | A type that a layout query may name. No value of it is lowered yet. |
 | `let main := \| () -> body` | The entry, a function of no input or of the unit input. |
 
 Any of these may have a [module](../elaborate/modules.md) of its
@@ -282,23 +284,24 @@ take no argument, so `str u32` is unsupported, as the checker reads it. An
 option, a `u64`, an `i64` and an `f64` take two words, unit none and any other input
 one, and each input starts within the first 14 words of a function.
 
-The parts of a tuple type, `(t, u)` or `(t,)`, are numbers, `bool`, `()`,
-`str`, `string`, `option u32` and tuples of these, in at most 15 words. An input
-may name the parts: `((x, y) : (u32, bool))` and `(x : u32, y : bool)` write
-their types, and `(x, y)` has those of the signature.
+The parts of a tuple type, `(t, u)` or `(t,)`, and the fields of a record, as
+`let point := (x : u32, y : u32)`, are numbers, `bool`, `()`, `str`, `string`,
+`option u32` and tuples and records of these, in at most 15 words. An input may
+name the parts: `((x, y) : (u32, bool))` and `(x : u32, y : bool)` write their
+types, and `(x, y)` or `(x := a, y := b)` has those of the signature. A loan
+`ref t` of a type that copies, as a word or a record is, takes a copy.
 
-A letter that no declaration names, as `a` in `(x : a)`, is a type
-parameter in the inputs, the result and the signature of a function with
-one clause. It stands for a number type, `bool`, `str`, `string`, unit,
-`provider`, an option of a word, a tuple, a sum, a box or a cell, as the
-argument tells, and `option a` takes `u32` alone, as every option does. The
-parts of a tuple may name several, as in `(a, b) -> (b, a)`. `cell a` needs
-an `a` that an earlier argument gave its type, as in
-`(x : a) (c : ref {r} (cell a))`. See [instances](lowering.md) for how a call
-chooses. Each instance is typed at its own types, and a generic function that
-nothing calls is not typed at all. So a body that holds at one type only, as
-the one of `let inc := | (x : a) : a -> true` at `inc false`, passes here, and
-only the checker rejects it.
+A letter that no declaration names, as `a` in `(x : a)`, is a type parameter in
+the inputs, the result and the signature of a function with one clause. It
+stands for a number type, `bool`, `str`, `string`, unit, `provider`, an option
+of a word, a tuple, a record, a sum, a box or a cell, as the argument tells, and
+`option a` takes `u32` alone, as every option does. The parts of a tuple may
+name several, as in `(a, b) -> (b, a)`. `cell a` needs an `a` that an earlier
+argument gave its type, as in `(x : a) (c : ref {r} (cell a))`. See
+[instances](lowering.md) for how a call chooses. Each instance is typed at its
+own types, and a generic function that nothing calls is not typed at all. So a
+body that holds at one type only, as the one of `let inc := | (x : a) : a ->
+true` at `inc false`, passes here, and only the checker rejects it.
 
 An input whose type is an arrow, as `(f : u32 -> u32)`, takes a function value:
 the name of a function, a clause in parentheses, as `(| (x : u32) -> x + k)`, or
@@ -387,15 +390,14 @@ let mirror :=
     | node (l, r) -> node (mirror r, mirror l)
 ```
 
-A sum that no local holds, such as `find 3` in
-`match find 3 with | some x -> leaf x | none -> leaf 0`, is matched the
-same way. A match on an option of a word takes `some` with a numeral, a
-name or `_` for the payload, `none` and a final `_` or name. A match on a
-bool takes `true`, `false` and a final `_` or name, and one on a tuple a
-pattern for each part, as `(0, (_, some n))`, a name or `_`. Any arm of these
-may have a guard. A constructor of another type is a type error in any of them
-and in a match on a word. Arms are tried in order, so several may name one
-constructor:
+A sum that no local holds, such as `find 3` in `match find 3 with | some x ->
+leaf x | none -> leaf 0`, is matched the same way. A match on an option of a
+word takes `some` with a numeral, a name or `_` for the payload, `none` and a
+final `_` or name. A match on a bool takes `true`, `false` and a final `_` or
+name, and one on a tuple or a record a pattern for each part, as `(0, (_, some
+n))` or `(x := a, y := _)`, a name or `_`. Any arm of these may have a guard. A
+constructor of another type is a type error in any of them and in a match on a
+word. Arms are tried in order, so several may name one constructor:
 
 ```lyren
 let last :=
@@ -405,7 +407,7 @@ let last :=
     | nil            -> 0
 ```
 
-The arms of a bool, an option, a tuple and a sum must cover every value, or
+The arms of a bool, an option, a product and a sum must cover every value, or
 the match is rejected for coverage where the checker rejects it: `leaf 0`
 leaves `leaf 1` over, and `cons (x, nil)` a list of two. A guarded arm
 covers nothing. A local that has a constructor's name hides the constructor
@@ -479,7 +481,7 @@ where a program names it, since no call of foreign code is lowered yet.
 | 11 | 16 local providers per function |
 | 12 | 64 decoded text literals with 4,096 bytes of text |
 | 13 | 256 arms of a match on a bool, an option or a sum, whose patterns look at 128 places |
-| 14 | 64 instances and calls choosing one, with 8 type parameters and functions each, 128 kinds of function values and 2,048 words for the types of tuples |
+| 14 | 64 instances and calls choosing one, with 8 type parameters and functions each, 128 kinds of function values and 2,048 words for the types of tuples and records |
 
 B0 code has 255 native frames. A level of depth takes at most six and a
 nested typing about eight, so the depth and nesting limits keep the
@@ -553,22 +555,22 @@ recursively for drops and the final check.
 
 ## Not yet
 
-Other handlers, naming a handler's input as in `let x := with h;`,
-a written type of a local provider, as in `let p : provider := arena 3;`,
-inputs of handler type, a value of a record, of `new t` or of `layout t`,
-a declaration that only names a type, as `let word := u16`, results kept or
-returned, several clauses without a pattern, what [function values](lowering.md)
-lack, a tuple with a part that is owned, a provider or a function, one of more
-than 15 words and one in an option, a field or a box, `join`, `race`, `fork` and
-the handler `scope`, which make and run futures
-beside others, a constructor or a prelude word as a function, other instantiations of
-a sum's type parameter, an instance chosen by the type around a call, as
-`greet (same "Lyren")` for a `str` input, a type parameter that stands for a
-loan, `cell a` before an argument gives `a` its type, guarded arms of a sum,
-`decide`, an equality of anything but integers and bools or as a value, an
-arm that moves an owned value from outside the match, reading a handle field
-through a loan without consuming the value, a division of integers other than
-`u32`,
+Other handlers, naming a handler's input as in `let x := with h;`, a written
+type of a local provider, as in `let p : provider := arena 3;`, inputs of
+handler type, a value of `new t` or of `layout t`, a declaration that only names
+a type, as `let word := u16`, results kept or returned, several clauses without
+a pattern, what [function values](lowering.md) lack, a tuple or a record with a
+part that is owned, a provider or a function, one of more than 15 words and one
+in an option, a sum or a box, a field whose type only its initializer tells,
+`join`, `race`, `fork` and the handler `scope`, which make and run futures
+beside others, a constructor or a prelude word as a function, other
+instantiations of a sum's type parameter, an instance chosen by the type around
+a call, as `greet (same "Lyren")` for a `str` input, a type parameter that
+stands for a loan, `cell a` before an argument gives `a` its type, guarded arms
+of a sum, `decide`, an equality of anything but integers and bools or as a
+value, an arm that moves an owned value from outside the match, reading a handle
+field through a loan without consuming the value, a division of integers other
+than `u32`,
 `==` and `!=`, since [chapter 10](../.x/spec/10-elaboration.md#binding-update-and-equality)
 gives this dialect no default `==`, a chain such as `a < b < c`, an order
 on anything but numbers and the other operators, `/` of integers,
@@ -579,12 +581,12 @@ reading a cell, for which no chapter names an operation yet, a function
 that gives a loan of a cell back, a cell in a cell or in a field, new
 contents of a cell that reach a provider which its first ones do not, a
 piped write `e |> cell.set c` to a `c` that is no name, a guard that calls
-a function with a cell of its own, a loan of anything but a cell, explicit
+a function with a cell of its own, a loan of a sum or a box, explicit
 region annotations, a direct initializer that names its
 destination, pinning, cancellation and direct arrays are missing, and so
 are options of anything but a `u32`, as `some (some 3)` and
 `some (u8 3)`, which the checker accepts, a report of a value other than an
-number, a bool, unit, text, an option of a word or a tuple of these,
+number, a bool, unit, text, an option of a word or a product of these,
 the other prelude words that the checker reads, as `u128`, an integer in hex
 or with a point or an exponent, a field of `bool`, `str`, `string` or an
 integer type beside `u32`, a box of one, a match or a sequence checked

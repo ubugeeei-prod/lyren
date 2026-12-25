@@ -24,14 +24,16 @@ let pattern_parts :=
       | _                  -> (head, payload)
   )
 
-// A pattern without its parentheses and the type that (p : t) writes, which the
-// checker compared with the value's.
+// A pattern without its parentheses, the type that (p : t) writes, which the
+// checker compared with the value's, and the label of a field, as in (x := p, y := q).
 let bare_pattern :=
   | (b : bytes) (pattern : u32) : u32 -> (
     let inner := unwrapped b pattern;
-    match node_kind b inner = tree_ascription with
-      | true  -> bare_pattern b (first_child b inner)
-      | false -> inner
+    match node_kind b inner with
+      | _ when inner = 0 -> 0
+      | 11               -> bare_pattern b (first_child b inner)
+      | 25               -> bare_pattern b (next_sibling b (first_child b inner))
+      | _                -> inner
   )
 
 // The patterns of the fields: a parenthesized pair gives two, and any
@@ -135,7 +137,8 @@ let check_pattern :=
       | _ -> check_parts g b ty 0 part root
   )
 
-// A product takes a pattern for each of its parts, from part on, the number index.
+// A product takes a pattern for each of its parts, from part on, the number index,
+// and a record one under each label in the order of its declaration.
 let check_parts :=
   | (g b : bytes) (ty index part root : u32) : u32 -> (
     let more := index < part_count g ty;
@@ -145,11 +148,18 @@ let check_parts :=
         | true  -> refuse g violated_type (node_start b root)
         | false -> 0
       | _ when opposite more -> refuse g violated_type (node_start b part)
+      | _ when opposite (names_part g b ty index part) ->
+        lacking g lacking_expression (node_start b part)
       | _ -> (
         let _ := check_pattern g b (part_type g ty index) part root;
         check_parts g b ty (index + 1) (next_sibling b part) root
       )
   )
+
+let names_part :=
+  | (g b : bytes) (ty index part : u32) : bool -> match first_field g b ty with
+    | 0 -> opposite (node_kind b part = tree_assignment)
+    | _ -> sets_field b (input_after b (first_field g b ty) index) part
 
 let check_plain :=
   | (g b : bytes) (ty pattern root : u32) : u32 -> (
@@ -237,18 +247,21 @@ let check_binder :=
   )
 
 // Whether node, a node after it or one inside them is the name of head and
-// stands before it.
+// stands before it. A label binds nothing.
 let named_before :=
   | (b : bytes) (node head : u32) : bool -> (
     let same := match node_kind b node = tree_name with
       | false -> false
       | true  -> same_spelling b node head;
+    let inside := match node_kind b node = tree_assignment with
+      | true  -> next_sibling b (child_of b node)
+      | false -> child_of b node;
     match true with
       | _ when node = 0 -> false
       | _ when opposite (node_start b node < node_start b head) -> false
       | _ when same -> true
-      | _ when named_before b (child_of b node) head -> true
-      | _ -> named_before b (sibling_of b node) head
+      | _ when named_before b inside head -> true
+      | _                                 -> named_before b (sibling_of b node) head
   )
 
 // Check every arm's pattern, then that the arms cover the subject and that

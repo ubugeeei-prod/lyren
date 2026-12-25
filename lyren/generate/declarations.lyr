@@ -10,8 +10,8 @@ let kind_function    := 3
 
 let kind_provider    := 4
 
-// A record, a nominal type or an explicit layout. No value of one is lowered
-// yet, so its declaration generates nothing and a query may name it.
+// A nominal type or an explicit layout. No value of one is lowered yet, so its
+// declaration generates nothing and a query may name it.
 let kind_layout := 5
 
 // A generic function, which only its instances run, see instances.lyr.
@@ -20,6 +20,9 @@ let kind_template := 6
 // One whose signature holds what the generator does not read yet, such as a
 // product. A unit may declare it, and what names it is unsupported.
 let kind_unread := 7
+
+// A record, whose type is read when something needs it, see record_type.
+let kind_record := 8
 
 // Types are words: u32, a provider, a sum's type parameter, a handler,
 // unit, an option of a word, text, a sum given by its declaration index,
@@ -511,16 +514,12 @@ let value_type :=
     let makes_cell := match of_words with
       | true  -> cell_word b head
       | false -> false;
-    let lent := lent_node g b head argument;
+    let lent := lent_node b head argument;
     match true with
       | _ when 0 < arrow_of b node   -> type_arrow_base + arrow_of b node
       | _ when 0 < first_part b node -> product_type g b node feature
       | _ when opposite (node_kind b head = tree_name) -> lacking g feature at
-      | _ when 0 < declared -> match declared_kind g (declared - 1) = kind_sum with
-        | false -> lacking g feature at
-        | true  -> match word_argument g b argument with
-          | true  -> sum_type (declared - 1)
-          | false -> lacking g lacking_instance at
+      | _ when 0 < declared -> declared_type g b (declared - 1) argument feature at
       | _ when 0 < prelude  -> match argument with
         | 0 -> prelude
         | _ -> lacking g feature at
@@ -533,7 +532,7 @@ let value_type :=
         | _ when opposite of_words -> lacking g feature at
         | _ when value_type g b argument feature = type_word -> type_option
         | _                                                  -> lacking g feature at
-      | _ when 0 < lent                -> loan_type (value_type g b lent feature)
+      | _ when 0 < lent                -> lent_type g b lent feature at
       | _ when makes_cell              -> written_cell g b argument feature
       | _ when parameter_letter b head -> letter_type g b head at
       | _ when some_word b head        -> refuse g violated_scope at
@@ -541,34 +540,21 @@ let value_type :=
       | _                              -> out_of_scope g b head
   )
 
+// The type that a declaration of the unit names. Only a sum takes an argument.
+let declared_type :=
+  | (g b : bytes) (index argument feature at : u32) : u32 -> (
+    let kind := declared_kind g index;
+    match true with
+      | _ when kind = kind_sum -> match word_argument g b argument with
+        | true  -> sum_type index
+        | false -> lacking g lacking_instance at
+      | _ when 0 < argument    -> lacking g feature at
+      | _ when kind = kind_record -> record_type g b index
+      | _                         -> lacking g feature at
+  )
+
 let cell_word :=
   | (b : bytes) (node : u32) : bool -> spelled b node 4 (packed 99 101 108 108) 0
-
-// cell t, unless a declaration hides the prelude's cell.
-let cell_applied :=
-  | (g b : bytes) (node : u32) : bool -> match node_kind b node = tree_apply with
-    | false -> false
-    | true  -> match find_declared g b (first_child b node) with
-      | 0 -> cell_word b (first_child b node)
-      | _ -> false
-
-// The cell that ref (cell t) or ref {r} (cell t) lends, or zero. The region
-// has no meaning here: the checker compares the regions of loans.
-let lent_node :=
-  | (g b : bytes) (head argument : u32) : u32 -> (
-    let target := match true with
-      | _ when argument = 0 -> 0
-      | _ when node_with b argument tree_group 123 -> next_sibling b argument
-      | _                                          -> argument;
-    let inner := child_of b target;
-    match true with
-      | _ when opposite (spelled b head 3 (packed 114 101 102 0) 0) -> 0
-      | _ when 0 < sibling_of b target  -> 0
-      | _ when inner = 0                -> 0
-      | _ when 0 < next_sibling b inner -> 0
-      | _ when cell_applied g b inner   -> inner
-      | _                               -> 0
-  )
 
 let written_cell :=
   | (g b : bytes) (argument feature : u32) : u32 -> (
