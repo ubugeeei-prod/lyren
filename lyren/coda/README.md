@@ -21,7 +21,10 @@ function of `()` returning a supported value type, renames the user's `main`
 internally, emits only `"main"` (`() -> ()`) as the module's export, and wraps
 it with Wire v1 `write` actions and decimal-printing helpers so the compiled
 binary prints the exact `value <result>\n` format of `lyren exec --next`. Any
-missing or non-unit entry refuses with `unsupported entry@<offset>`.
+missing or non-unit entry refuses with `unsupported entry@<offset>`. A `main`
+that may fail refuses with `unsupported effects@<offset>`: a failure is a trap
+here, and the program would end without the `main failed with zero_divisor` of the
+evaluator.
 
 Any construct outside the supported fragment exits with status 1 and prints one
 refusal line (`unsupported <reason>@<offset>`) with no partial JSON on stdout.
@@ -52,7 +55,7 @@ refusal line (`unsupported <reason>@<offset>`) with no partial JSON on stdout.
 | Direct calls, pipelines (`\|>`), tail calls | `call` and `tail` (preserving constant stack for self and mutual recursion) |
 | Explicit integer conversions (`u8 x`, `i64 y`, ...) | `wrap`, `extend_u`, `extend_s` or identity |
 | Multi-module units | Earlier closed modules lower as mangled internal helpers in one Wire v1 module; only the final module exports `{public}` and `main` |
-| Effects | Pure, `log`, `diverge`, `fail zero_divisor`, `fail invalid_shift` |
+| Effects | Pure, `log`, `diverge`, `fail zero_divisor`, `fail invalid_shift` (a trap, so not for `main` in Program mode) |
 
 All `{public}` declarations (and `main` if declared) of the final module are exported.
 Exported names must satisfy the Wire v1 name rule `^[a-z][a-z_0-9]{0,95}$`. Private

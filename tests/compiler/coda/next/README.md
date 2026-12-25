@@ -16,7 +16,8 @@ Suite 75 tests [`next_coda`](../../../../lyren/coda/README.md) end-to-end.
    `next_coda` Program mode (`P`), `//coda:verify`, `//coda:optimize` (`all`),
    `//coda:verify`, and `//coda:x64_linux`, executes natively, and compares
    exact stdout against the Lyren reference evaluator. Missing or non-unit
-   `main` entries are verified to refuse with `unsupported entry@<offset>`.
+   `main` entries are verified to refuse with `unsupported entry@<offset>`, and a
+   `main` that may fail with `unsupported effects@<offset>`.
 5. Every module in [refusals.txt](refusals.txt) is accepted by `lsp_settle` and
    refused cleanly by `next_coda` with exit 1 and the expected verdict and
    source offset.
