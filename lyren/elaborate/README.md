@@ -162,8 +162,9 @@ image `LTC1`, which [settle.lyr](settle.lyr) describes. The settling filter
 reads the checked image, then the tree image. Its request `C` prints
 `accepted` or the verdict and its source offset. Its request `T` prints the
 same line and, after `accepted`, the type of the declaration `target`, as
-in `accepted : u8 -> u8`. A type that holds an effect, a region, a type
-parameter or anything else without a faithful spelling, see
+in `accepted : u8 -> u8 / fail u16`. A type that holds a region, a type
+parameter, two effects without an order or anything else without a faithful
+spelling, see
 [spelling.lyr](spelling.lyr), leaves `accepted` alone, so a line never
 shows part of a type. Its request `E` writes,
 for a unit that `C` accepts, what the reference evaluator reads after the

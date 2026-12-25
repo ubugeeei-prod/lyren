@@ -3,10 +3,9 @@
 // spelling goes to a buffer from byte one on, and each step takes the place
 // where it starts and returns the place after it. Zero stands for a type
 // that has no spelling here, so a part that is missing leaves none for the
-// whole: an effect, whose fail and alloc name more than a mask keeps, a
-// region, a type parameter, an unknown type, an overload set, a layout, a
-// bound of fin and a length of an array or a slice. An effect binder that no
-// arrow uses is not in the type.
+// whole: some effects, see spell_effects, a region, a type parameter, an
+// unknown type, an overload set, a layout, a bound of fin and a length of an
+// array or a slice. An effect binder that no arrow uses is not in the type.
 let spelling_size := 512
 
 let spell_byte :=
@@ -92,9 +91,7 @@ let spell_type :=
       let t := resolve e ty;
       ascend e (match type_kind e t with
         | 6  -> spell_name b e out i (type_first e t)
-        | 10 -> match type_effects e t with
-          | 0 -> spell_arrow b e out i t (0 < place)
-          | _ -> 0
+        | 10 -> spell_arrow b e out i t (0 < place)
         | 43 -> (
           let nested := match type_first e t with
             | 0 -> false
@@ -125,13 +122,68 @@ let spell_number :=
     spell_byte out tens (48 + n % 10)
   )
 
+// The effects after a result that is an arrow itself would be those of that
+// arrow, so it takes parentheses before them.
 let spell_arrow :=
   | (b e out : bytes) (i t : u32) (nested : bool) : u32 -> (
+    let word   := type_effects e t;
+    let result := match word with
+      | 0 -> place_whole
+      | _ -> place_input;
     let open  := spell_paren out i 40 nested;
     let input := spell_type b e out open (type_first e t) place_input;
     let arrow := spell_text out input " -> " 0;
-    let last  := spell_type b e out arrow (type_second e t) place_whole;
-    spell_paren out last 41 nested
+    let last  := spell_type b e out arrow (type_second e t) result;
+    spell_paren out (spell_effects b e out last word) 41 nested
+  )
+
+// The word of a mask with one effect, or empty text for none and for several.
+// state names a region and alloc what it allocates from, so neither has one.
+let effect_word_of :=
+  | (mask : u32) : bytes -> match mask with
+    | 1    -> "log"
+    | 4    -> "async"
+    | 16   -> "diverge"
+    | 32   -> "random"
+    | 128  -> "unsafe"
+    | 512  -> "io"
+    | 1024 -> "fs.read"
+    | 2048 -> "sync"
+    | _    -> ""
+
+// A slash and the effects of an arrow, or nothing for a pure one. Chapter 21
+// writes a failure last, as in fs.read, alloc, fail oom. It gives no order to
+// the other effects, so a row with two of them has no spelling, and neither
+// has a failure whose payload is not one type.
+let spell_effects :=
+  | (b e out : bytes) (i word : u32) : u32 -> (
+    let mask    := effect_bits word;
+    let failing := mask_has mask effect_fail;
+    let others  := match failing with
+      | true  -> mask - effect_fail
+      | false -> mask;
+    let named := effect_word_of others;
+    let slash := spell_text out i " / " 0;
+    match true with
+      | _ when word = 0 -> i
+      | _ when size named = 0 -> match others with
+        | 0 -> spell_failure b e out slash word
+        | _ -> 0
+      | _ when failing -> (
+        let first := spell_text out (spell_text out slash named 0) ", " 0;
+        spell_failure b e out first word
+      )
+      | _ when 0 < effect_variable word -> 0
+      | _                               -> spell_text out slash named 0
+  )
+
+// fail and the type of its payload, or no spelling where the word names none.
+let spell_failure :=
+  | (b e out : bytes) (i word : u32) : u32 -> (
+    let payload := payload_of word;
+    match payload with
+      | 0 -> 0
+      | _ -> spell_part b e out (spell_text out i "fail" 0) payload
   )
 
 // The components of a product stand in its parentheses, where a comma follows
