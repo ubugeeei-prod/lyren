@@ -11,6 +11,7 @@ is one suite for each target.
 | 74 | [aarch64_linux](aarch64_linux.lyr) | [Table](aarch64_linux.wrong.txt) | In the job `processors`, with QEMU |
 | 76 | [riscv64_linux](riscv64_linux.lyr) | [Table](riscv64_linux.wrong.txt) | In the job `processors`, with QEMU |
 | 77 | [loongarch64_linux](loongarch64_linux.lyr) | [Table](loongarch64_linux.wrong.txt) | In the job `processors`, with QEMU |
+| 78 | [s390x_linux](s390x_linux.lyr) | [Table](s390x_linux.wrong.txt) | In the job `processors`, with QEMU |
 
 The file of a target also says what starts a program. For another processor that is
 QEMU from the package `qemu-user-static` of Debian or Ubuntu, with the program as its
@@ -33,7 +34,8 @@ early, fill the stack, and use all pages. Those with the module
 a tail call that would trap or go on. The module [filled](../graph/modules/filled.json)
 fills the buffer of the output more than once, and
 [copied](../graph/modules/copied.json) that of the input. The line has `A times 300000`
-for a long input or output of one byte. Another program writes to a pipe that nobody reads.
+for a long input or output of one byte. The module [edges](../graph/modules/edges.json)
+writes a word and reads its bytes, and divides the smallest numbers by -1. Another program writes to a pipe that nobody reads.
 
 ```text
 NAME | MODULE | REQUEST | END

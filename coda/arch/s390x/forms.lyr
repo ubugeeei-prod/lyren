@@ -1,0 +1,246 @@
+// What an instruction of s390x can do with a literal in itself. The number has 32 bits for
+// most operations, and one for 64 bits takes it with its sign. A switch right behind a
+// comparison can use the condition code. Then the literal or the result of the comparison
+// needs no spot.
+let env.package.graph.cells
+
+let env.package.graph.words
+
+let env.package.graph.code
+
+let env.package.machine.constants
+
+// What an instruction does to a value with the number that it holds: add, multiply, shift,
+// keep so many of the lowest bits, work on the lower half, or compare with a sign or
+// without one. `clears` also makes the upper half zero.
+let {public} form := (
+  | absent
+  | plus         u32
+  | product      u32
+  | left         u32
+  | right        u32
+  | signed_right u32
+  | lowest       u32
+  | clears       u32
+  | both         u32
+  | either       u32
+  | flips        u32
+  | against      u32
+  | above_zero   u32
+)
+
+// The form of an operation whose operand at a place is a literal.
+let {public} of :=
+  | (b : bytes) (at place : u32) : form -> (
+    let v := cells.load b place;
+    match place - at with
+      | 4 when constants.is_known b v -> of_second b at v
+      | 2 when constants.is_known b v -> of_first  b at v
+      | _                             -> absent
+  )
+
+let of_second :=
+  | (b : bytes) (at v : u32) : form -> (
+    let op := code.operation b at |> words.arithmetic_of;
+    match op with
+      | words.add   -> with_operands b op v
+      | words.sub   -> signed b v |> difference b v
+      | words.mul   -> with_operands b op v
+      | words.div_u -> constants.exponent b v |> divided
+      | words.rem_u -> constants.exponent b v |> kept
+      | words.div_s -> absent
+      | words.rem_s -> absent
+      | words.and   -> with_operands b op v
+      | words.or    -> with_operands b op v
+      | words.xor   -> with_operands b op v
+      | words.shl   -> left (constants.count b at v)
+      | words.shr_u -> right (constants.count b at v)
+      | words.shr_s -> signed_right (constants.count b at v)
+      | words.eq    -> with_operands b op v
+      | words.ne    -> with_operands b op v
+      | words.lt_u  -> with_operands b op v
+      | words.lt_s  -> with_operands b op v
+  )
+
+// The operands change sides, so a comparison also has to turn around.
+let of_first :=
+  | (b : bytes) (at v : u32) : form -> (
+    let op := code.operation b at |> words.arithmetic_of;
+    match op with
+      | words.add   -> with_operands b op v
+      | words.sub   -> absent
+      | words.mul   -> with_operands b op v
+      | words.div_u -> absent
+      | words.rem_u -> absent
+      | words.div_s -> absent
+      | words.rem_s -> absent
+      | words.and   -> with_operands b op v
+      | words.or    -> with_operands b op v
+      | words.xor   -> with_operands b op v
+      | words.shl   -> absent
+      | words.shr_u -> absent
+      | words.shr_s -> absent
+      | words.eq    -> with_operands b op v
+      | words.ne    -> with_operands b op v
+      | words.lt_u  -> with_operands b op v
+      | words.lt_s  -> with_operands b op v
+  )
+
+// These take a literal on either side.
+let with_operands :=
+  | (b : bytes) (op : words.arithmetic) (v : u32) : form -> match op with
+    | words.add   -> signed b v |> sum
+    | words.mul   -> constants.exponent b v |> times (signed b v)
+    | words.and   -> constants.ones b v |> masked b v
+    | words.or    -> unsigned b v |> joined
+    | words.xor   -> unsigned b v |> flipped
+    | words.eq    -> compared b v
+    | words.ne    -> compared b v
+    | words.lt_u  -> unsigned b v |> compared_unsigned
+    | words.lt_s  -> signed b v |> compared_signed
+    | words.sub   -> absent
+    | words.div_u -> absent
+    | words.rem_u -> absent
+    | words.div_s -> absent
+    | words.rem_s -> absent
+    | words.shl   -> absent
+    | words.shr_u -> absent
+    | words.shr_s -> absent
+
+// The operand of an operation that its instruction can hold.
+let {public} operand := (
+  | neither
+  | first
+  | second
+)
+
+let {public} held :=
+  | (b : bytes) (at : u32) : operand -> match at with
+    | _ when of b at (at + 4) |> exists -> second
+    | _ when of b at (at + 2) |> exists -> first
+    | _                                 -> neither
+
+// Any other operand needs a register, also if it is a literal.
+let {public} writes_literals := false
+
+let exists :=
+  | (it : form) : bool -> match it with
+    | absent         -> false
+    | plus _         -> true
+    | product _      -> true
+    | left _         -> true
+    | right _        -> true
+    | signed_right _ -> true
+    | lowest _       -> true
+    | clears _       -> true
+    | both _         -> true
+    | either _       -> true
+    | flips _        -> true
+    | against _      -> true
+    | above_zero _   -> true
+
+// A literal as 32 bits, if the instruction makes the right number of them.
+let number := (
+  | fits u32
+  | far
+)
+
+let signed :=
+  | (b : bytes) (v : u32) : number -> (
+    let low := constants.low b v;
+    match constants.type b v with
+      | 0 -> fits low
+      | _ when constants.high b v = 0 - low / 2147483648 -> fits low
+      | _                                                -> far
+  )
+
+let unsigned :=
+  | (b : bytes) (v : u32) : number -> match constants.high b v with
+    | 0 -> constants.low b v |> fits
+    | _ -> far
+
+let sum :=
+  | (it : number) : form -> match it with
+    | fits n -> plus n
+    | far    -> absent
+
+// The opposite of 2^31 has no sign that fits, and an i32 needs none.
+let difference :=
+  | (b : bytes) (v : u32) (it : number) : form -> match it with
+    | far    -> absent
+    | fits n -> match n with
+      | 2147483648 -> match constants.type b v with
+        | 0 -> plus n
+        | _ -> absent
+      | _          -> plus (0 - n)
+
+let times :=
+  | (it : number) (n : constants.bits) : form -> match n with
+    | constants.exactly k -> left k
+    | constants.other     -> match it with
+      | fits k -> product k
+      | far    -> absent
+
+let divided :=
+  | (n : constants.bits) : form -> match n with
+    | constants.other     -> absent
+    | constants.exactly k -> right k
+
+// No instruction keeps zero bits, so a remainder of 1 stays a division.
+let kept :=
+  | (n : constants.bits) : form -> match n with
+    | constants.other     -> absent
+    | constants.exactly k -> match k with
+      | 0 -> absent
+      | _ -> lowest k
+
+// An instruction with 32 bits leaves the upper half as it is. That is right for an i32 and
+// for a literal that has only ones there.
+let masked :=
+  | (b : bytes) (v : u32) (n : constants.bits) : form -> match n with
+    | constants.exactly _ -> kept n
+    | constants.other     -> match constants.high b v with
+      | _ when constants.type b v = 0 -> both (constants.low b v)
+      | 0          -> clears (constants.low b v)
+      | 4294967295 -> both (constants.low b v)
+      | _          -> absent
+
+let joined :=
+  | (it : number) : form -> match it with
+    | fits n -> either n
+    | far    -> absent
+
+let flipped :=
+  | (it : number) : form -> match it with
+    | fits n -> flips n
+    | far    -> absent
+
+let compared :=
+  | (b : bytes) (v : u32) : form -> match signed b v with
+    | fits n -> against n
+    | far    -> unsigned b v |> compared_unsigned
+
+let compared_signed :=
+  | (it : number) : form -> match it with
+    | fits n -> against n
+    | far    -> absent
+
+let compared_unsigned :=
+  | (it : number) : form -> match it with
+    | fits n -> above_zero n
+    | far    -> absent
+
+// What a switch looks at: the condition code of a comparison right in front of it, or the
+// value of its operand.
+let {public} subject := (
+  | flags
+  | value
+)
+
+let {public} subject_of :=
+  | (b : bytes) (at : u32) : subject -> (
+    let from := cells.load b (at + 2) |> constants.definition b;
+    match at - from with
+      | 6 when code.operation b from - words.first_comparison < 4 -> flags
+      | _                                                         -> value
+  )

@@ -1,0 +1,292 @@
+// Instructions of s390x as bytes. One has two, four or six of them, and the first byte of
+// a number is its upper one. Each function here writes one instruction, takes the place
+// where it goes and returns the place after it.
+//
+// `type` is 0 for 32 bits and 1 for 64. An instruction for 32 bits leaves the upper half
+// of its register alone. A `far` place in memory is a register and a distance below 2^19
+// in either direction. Register 0 is no part of an address there.
+let env.package.graph.places
+
+let env.package.graph.words
+
+let env.package.graph.text
+
+let half :=
+  | (b : bytes) (n to : u32) : u32 -> match to with
+    | _ when to < places.other_stop - 1 -> (
+      let _ := put (b, to, n / 256 % 256);
+      let _ := put (b, to + 1, n % 256);
+      to + 2
+    )
+    | _                                 -> text.stop "unsupported size"
+
+let {public} word :=
+  | (b : bytes) (n to : u32) : u32 -> half b (n / 65536) to |> half b n
+
+// The formats have names from the manual. RR and RRE have two registers.
+let rr :=
+  | (b : bytes) (op x y to : u32) : u32 -> half b (256 * op + 16 * x + y) to
+
+let rre :=
+  | (b : bytes) (op x y to : u32) : u32 -> word b (65536 * op + 16 * x + y) to
+
+// The result is in a register of its own.
+let rrf :=
+  | (b : bytes) (op d x y to : u32) : u32 ->
+    word b (65536 * op + 4096 * y + 16 * d + x) to
+
+// A number of 16 bits, and one of 32.
+let ri :=
+  | (b : bytes) (op x n to : u32) : u32 ->
+    word b (2801795072 + 1048576 * x + 65536 * op + n % 65536) to
+
+let ril :=
+  | (b : bytes) (group op x n to : u32) : u32 ->
+    half b (256 * group + 16 * x + op) to |> word b n
+
+// A register or two, and a far place.
+let far :=
+  | (b : bytes) (group op x index base distance to : u32) : u32 -> (
+    let low  := 268435456 * base + 65536 * (distance % 4096);
+    let high := distance / 4096 % 256;
+    half b (256 * group + 16 * x + index) to |> word b (low + 256 * high + op)
+  )
+
+let rxy :=
+  | (b : bytes) (op x base index distance to : u32) : u32 ->
+    far b 227 op x index base distance to
+
+let rsy :=
+  | (b : bytes) (op x y base distance to : u32) : u32 ->
+    far b 235 op x y base distance to
+
+// The two forms of an instruction, for 32 bits and for 64.
+let either :=
+  | (type narrow wide : u32) : u32 -> match type with
+    | 0 -> narrow
+    | _ -> wide
+
+// An operation whose result has a register of its own: a sum, a difference, or one on
+// the bits.
+let {public} operation :=
+  | (b : bytes) (op : words.arithmetic) (type d x y to : u32) : u32 ->
+    rrf b (code_of op type) d x y to
+
+// Shift x by the register y and a number together. The processor takes the lowest six
+// bits of the sum, for 32 bits too. Register 0 is no register here but the number 0.
+let {public} shift :=
+  | (b : bytes) (op : words.arithmetic) (type d x y n to : u32) : u32 ->
+    rsy b (code_of op type) d x y n to
+
+let code_of :=
+  | (op : words.arithmetic) (type : u32) : u32 -> match op with
+    | words.add   -> either type 47608 47592
+    | words.sub   -> either type 47609 47593
+    | words.and   -> either type 47604 47588
+    | words.or    -> either type 47606 47590
+    | words.xor   -> either type 47607 47591
+    | words.shl   -> either type 223   13
+    | words.shr_u -> either type 222   12
+    | words.shr_s -> either type 220   10
+    | words.mul   -> 0
+    | words.div_u -> 0
+    | words.rem_u -> 0
+    | words.div_s -> 0
+    | words.rem_s -> 0
+    | words.eq    -> 0
+    | words.ne    -> 0
+    | words.lt_u  -> 0
+    | words.lt_s  -> 0
+
+// d takes part in these, and its old value is gone.
+let {public} multiply :=
+  | (b : bytes) (type d y to : u32) : u32 -> rre b (either type 45650 47372) d y to
+
+let {public} negate :=
+  | (b : bytes) (d x to : u32) : u32 -> rre b 47363 d x to
+
+// Divide r0 and r1 together by y. The quotient goes to r1 and the remainder to r0. For
+// 32 bits these are the lower halves.
+let {public} divide :=
+  | (b : bytes) (type y to : u32) : u32 -> rre b (either type 47511 47495) 0 y to
+
+// The same with a divisor in memory.
+let {public} divide_by :=
+  | (b : bytes) (type base distance to : u32) : u32 ->
+    rxy b (either type 151 135) 0 base 0 distance to
+
+// Divide the 64 bits of r1 with their sign by the lower half of y or by all of it. The
+// processor faults if the quotient does not fit.
+let {public} divide_signed :=
+  | (b : bytes) (type y to : u32) : u32 -> rre b (either type 47389 47373) 0 y to
+
+let {public} divide_signed_by :=
+  | (b : bytes) (type base distance to : u32) : u32 ->
+    rxy b (either type 29 13) 0 base 0 distance to
+
+// Bits of a register that are a number without a sign, all others zero.
+let {public} lowest :=
+  | (b : bytes) (d x count to : u32) : u32 ->
+    half b (60416 + 16 * d + x) to
+      |> word b (16777216 * (64 - count) + 12517376 + 89)
+
+let {public} move :=
+  | (b : bytes) (d x to : u32) : u32 -> match d with
+    | _ when d = x -> to
+    | _            -> rre b 47364 d x to
+
+let {public} lower_half :=
+  | (b : bytes) (d x to : u32) : u32 -> rre b 47382 d x to
+
+let {public} with_sign :=
+  | (b : bytes) (d x to : u32) : u32 -> rre b 47380 d x to
+
+// The instructions with a number of 32 bits. One for 64 bits takes it with its sign.
+let {public} add_long :=
+  | (b : bytes) (type d n to : u32) : u32 -> ril b 194 (either type 9 8) d n to
+
+let {public} multiply_long :=
+  | (b : bytes) (type d n to : u32) : u32 -> ril b 194 (either type 1 0) d n to
+
+// Take a number without a sign away. The condition `less` says that it was too much.
+let {public} take_long :=
+  | (b : bytes) (type d n to : u32) : u32 -> ril b 194 (either type 5 4) d n to
+
+// These change the lower half only.
+let {public} and_low :=
+  | (b : bytes) (d n to : u32) : u32 -> ril b 192 11 d n to
+
+let {public} or_low :=
+  | (b : bytes) (d n to : u32) : u32 -> ril b 192 13 d n to
+
+let {public} xor_low :=
+  | (b : bytes) (d n to : u32) : u32 -> ril b 192 7 d n to
+
+// The instructions with a number of 16 bits and its sign.
+let {public} add_short :=
+  | (b : bytes) (type d n to : u32) : u32 -> ri b (either type 10 11) d n to
+
+let {public} multiply_short :=
+  | (b : bytes) (type d n to : u32) : u32 -> ri b (either type 12 13) d n to
+
+let {public} sum_short :=
+  | (b : bytes) (type d x n to : u32) : u32 ->
+    half b (60416 + 16 * d + x) to
+      |> word b (65536 * (n % 65536) + either type 216 217)
+
+// Whether 16 bits hold a number with its sign.
+let {public} is_short :=
+  | (n : u32) : bool -> n + 32768 < 65536
+
+// Add a number with a sign.
+let {public} add_number :=
+  | (b : bytes) (type d x n to : u32) : u32 -> match is_short n with
+    | false -> move b d x to |> add_long b type d n
+    | true  -> match d with
+      | _ when d = x -> add_short b type d n to
+      | _            -> sum_short b type d x n to
+
+// A literal: its lower half and its upper one.
+let {public} literal :=
+  | (b : bytes) (d low high to : u32) : u32 -> match high with
+    | 0 when low < 32768 -> ri b 9 d low to
+    | 0 -> ril b 192 15 d low to
+    | 4294967295 when 4294934527 < low -> ri b 9 d low to
+    | 4294967295 when 2147483647 < low -> ril b 192 1 d low to
+    | _ -> (
+      let next := ril b 192 14 d high to;
+      match low with
+        | 0 -> next
+        | _ -> ril b 192 9 d low next
+    )
+
+// Memory. A word of the program has its lowest byte first, as in the module, and the
+// words that the lowerer keeps for itself have the order of the processor.
+let {public} load :=
+  | (b : bytes) (d base distance to : u32) : u32 -> rxy b 4 d base 0 distance to
+
+let {public} store :=
+  | (b : bytes) (x base distance to : u32) : u32 -> rxy b 36 x base 0 distance to
+
+let {public} load_many :=
+  | (b : bytes) (first last base distance to : u32) : u32 ->
+    rsy b 4 first last base distance to
+
+let {public} store_many :=
+  | (b : bytes) (first last base distance to : u32) : u32 ->
+    rsy b 36 first last base distance to
+
+let {public} load_byte :=
+  | (b : bytes) (d base index distance to : u32) : u32 ->
+    rxy b 144 d base index distance to
+
+let {public} store_byte :=
+  | (b : bytes) (x base index distance to : u32) : u32 ->
+    rxy b 114 x base index distance to
+
+let {public} load_turned :=
+  | (b : bytes) (d base index distance to : u32) : u32 ->
+    rxy b 30 d base index distance to
+
+let {public} store_turned :=
+  | (b : bytes) (x base index distance to : u32) : u32 ->
+    rxy b 62 x base index distance to
+
+// Comparisons leave their answer in the condition code. The first form has a sign and the
+// other one has none.
+let {public} compare :=
+  | (b : bytes) (type x y to : u32) : u32 -> match type with
+    | 0 -> rr b 25 x y to
+    | _ -> rre b 47392 x y to
+
+let {public} compare_unsigned :=
+  | (b : bytes) (type x y to : u32) : u32 -> match type with
+    | 0 -> rr b 21 x y to
+    | _ -> rre b 47393 x y to
+
+let {public} compare_number :=
+  | (b : bytes) (type x n to : u32) : u32 -> match is_short n with
+    | true  -> ri b (either type 14 15) x n to
+    | false -> ril b 194 (either type 13 12) x n to
+
+let {public} compare_number_unsigned :=
+  | (b : bytes) (type x n to : u32) : u32 -> ril b 194 (either type 15 14) x n to
+
+let {public} compare_memory :=
+  | (b : bytes) (x base distance to : u32) : u32 -> rxy b 33 x base 0 distance to
+
+let {public} test :=
+  | (b : bytes) (type x to : u32) : u32 -> match type with
+    | 0 -> rr b 18 x x to
+    | _ -> rre b 47362 x x to
+
+// A condition is a set of answers: 8 for equal, 4 for less and 2 for more.
+let {public} equal     := 8
+
+let {public} different := 6
+
+let {public} less      := 4
+
+let {public} more      := 2
+
+let {public} at_most   := 12
+
+let {public} not_less  := 10
+
+// Put 1 into d if a condition holds. Or else d stays.
+let {public} one_if :=
+  | (b : bytes) (d condition to : u32) : u32 ->
+    half b (60416 + 16 * d + condition) to |> word b 65602
+
+// A branch without its distance, which has the last four bytes.
+let {public} jump_if :=
+  | (b : bytes) (condition to : u32) : u32 -> half b (49156 + 16 * condition) to
+
+let {public} call :=
+  | (b : bytes) (to : u32) : u32 -> half b 49381 to
+
+let {public} return :=
+  | (b : bytes) (to : u32) : u32 -> rr b 7 15 14 to
+
+let {public} system_call :=
+  | (b : bytes) (to : u32) : u32 -> rr b 10 0 0 to

@@ -1,0 +1,114 @@
+// What Linux has to know about s390x: facts for its file, the numbers of its calls, and
+// the steps with which a program starts and ends. The files of coda/system/linux put them
+// together.
+let env.package.graph.words
+
+let env.package.arch.bank
+
+let env.package.arch.encoder
+
+let env.package.arch.branches
+
+let env.package.arch.steps
+
+let env.package.arch.layout
+
+let env.package.arch.streams
+
+let env.package.system.order
+
+// The processor and its flags in the header of the file, the size of a page, and which byte
+// of a number is the first one.
+let {public} machine      := 22
+
+let {public} flags        := 0
+
+let {public} page_size    := 4096
+
+let {public} first_byte   := order.highest
+
+let {public} read_some    := 3
+
+let {public} write_some   := 4
+
+let {public} write_parts  := 146
+
+let {public} exit         := 248
+
+let {public} second_stack := 186
+
+let {public} on_signal    := 174
+
+// The register for the number of a call. The answer comes back in r2.
+let {public} chosen := 1
+
+let {public} input_of :=
+  | (k : u32) : u32 -> 2 + k
+
+let {public} input :=
+  | (b : bytes) (k n to : u32) : u32 -> encoder.literal b (input_of k) n 0 to
+
+// Three registers that no call of the system changes.
+let {public} kept_of :=
+  | (k : u32) : u32 -> 8 + k
+
+let {public} move :=
+  | (b : bytes) (d x to : u32) : u32 -> encoder.move b d x to
+
+// The numbers of a program are close to its memory.
+let {public} load :=
+  | (b : bytes) (d address to : u32) : u32 ->
+    encoder.load b d bank.memory (address - layout.memory) to
+
+let {public} store_number :=
+  | (b : bytes) (n address to : u32) : u32 ->
+    encoder.literal b bank.other n 0 to |> store b bank.other address
+
+let store :=
+  | (b : bytes) (x address to : u32) : u32 ->
+    encoder.store b x bank.memory (address - layout.memory) to
+
+// Branch if a register is zero. The target comes later, for the four bytes in front of the
+// place that this returns.
+let {public} wait_if_zero :=
+  | (b : bytes) (x to : u32) : u32 -> branches.wait b (branches.jump_if_zero 1 x) 0 to
+
+// The system starts a program with the count of its arguments on the stack and the place of
+// the first one behind it. Keep that, and take the own stack. r13 stays as it is from here
+// on.
+let {public} begin :=
+  | (b : bytes) (to : u32) : u32 ->
+    encoder.literal b bank.memory layout.memory 0 to
+      |> encoder.load b bank.other bank.stack 8
+      |> store b bank.other layout.own_name
+      |> encoder.literal b bank.stack layout.entry 0
+      |> encoder.literal b bank.spare layout.low_stack 0
+      |> encoder.store b bank.spare bank.memory steps.limit
+      |> streams.begin b
+
+// The second input is the place of a text that ends with a zero. Make it the place behind
+// the last slash, and leave the length of the rest in r4.
+let {public} last_part :=
+  | (b : bytes) (to : u32) : u32 -> (
+    let again := encoder.move b 4 3 to;
+    let over  := encoder.load_byte b 5 4 0 0 again
+      |> encoder.add_number b 1 4 4 1
+      |> encoder.compare_number b 0 5 47
+      |> branches.wait b (branches.jump_if encoder.different) 0;
+    let next := encoder.move b 3 4 over;
+    let _    := branches.aim b (over - 4) next;
+    branches.back b (branches.jump_if_zero 0 5 |> branches.unless) again next
+      |> encoder.add_number b 1 4 4 (0 - 1)
+      |> encoder.operation b words.sub 1 4 4 3
+  )
+
+// Put two parts of a line on the stack for the system: what last_part found, and a text with
+// its length. The second input gets their place.
+let {public} two_parts :=
+  | (b : bytes) (line length to : u32) : u32 ->
+    encoder.add_number b 1 bank.stack bank.stack (0 - 32) to
+      |> encoder.store b 3 bank.stack 0
+      |> encoder.store b 4 bank.stack 8
+      |> encoder.store b line bank.stack 16
+      |> encoder.store b length bank.stack 24
+      |> encoder.move b 3 bank.stack

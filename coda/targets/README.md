@@ -11,6 +11,7 @@ build tool. Here is what each one can do.
 | `aarch64_linux` | Programs only | A static program | [List](aarch64_linux.files) |
 | `loongarch64_linux` | Programs only | A static program | [List](loongarch64_linux.files) |
 | `riscv64_linux` | Programs only | A static program | [List](riscv64_linux.files) |
+| `s390x_linux` | Programs only | A static program | [List](s390x_linux.files) |
 | `x64_linux` | Supported | A static program | [List](x64_linux.files) |
 
 *Supported* means that Lyren builds its own tools there, and that these build them again

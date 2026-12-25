@@ -9,6 +9,7 @@ together are a [target](../targets/README.md).
 | [aarch64](aarch64/README.md) | aarch64, as in Apple silicon | [macOS](../system/README.md#macos), [Linux](../system/README.md#linux) | Programs, and for macOS functions that C can call |
 | [loongarch64](loongarch64/README.md) | loongarch64, as in desktops and servers | [Linux](../system/README.md#linux) | Programs |
 | [riscv64](riscv64/README.md) | riscv64, the base rv64im | [Linux](../system/README.md#linux) | Programs |
+| [s390x](s390x/README.md) | s390x, z13 or later | [Linux](../system/README.md#linux) | Programs |
 | [x64](x64/README.md) | x86-64 | [Linux](../system/README.md#linux) | Programs |
 
 Files of the same name are [variants](../../lyren/build/packages.md#modules) of one
@@ -93,12 +94,13 @@ and these modules write the instructions. For a processor
 Every processor keeps [what a module means](../.x/spec/semantics.md). Where the processors
 differ from it, the lowerer writes a test or another instruction.
 
-| Case | Meaning | aarch64 | riscv64, loongarch64 | x86-64 |
-| --- | --- | --- | --- | --- |
-| Division by zero | A trap | A test in front, since the result would be zero | A test in front, since the result would be some number | A test in front |
-| The smallest number divided by -1 | The smallest number again, and the remainder 0 | The instruction does that | The instruction does that | Not divided, since the processor would fault |
-| A shift by the width or more | The count modulo the width | The instruction does that | The instruction does that | The instruction does that |
-| An access outside of the memory | A trap | A comparison in front | A comparison in front | No page is there, and a handler makes the fault a trap |
+| Case | Meaning | aarch64 | riscv64, loongarch64 | s390x | x86-64 |
+| --- | --- | --- | --- | --- | --- |
+| Division by zero | A trap | A test in front, since the result would be zero | A test in front, since the result would be some number | A test in front, since the processor would fault | A test in front |
+| The smallest number divided by -1 | The smallest number again, and the remainder 0 | The instruction does that | The instruction does that | Not divided, since the processor would fault. An i32 has 64 bits for the division, so that fits | Not divided, since the processor would fault |
+| A shift by the width or more | The count modulo the width | The instruction does that | The instruction does that | The instruction does that for 64 bits. For 32 the count loses a bit first | The instruction does that |
+| An access outside of the memory | A trap | A comparison in front | A comparison in front | A comparison in front | No page is there, and a handler makes the fault a trap |
+| A word in the memory | Its lowest byte first | As the processor has it | As the processor has it | The access turns the bytes around | As the processor has it |
 
 ## Add a processor
 
