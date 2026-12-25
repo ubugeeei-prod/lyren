@@ -72,7 +72,9 @@ once after a success, and no slot may be live after a failure. A fault
 prints its reason and traps. The final teardown runs no drops, so it
 prints no events. Then the machine prints `heap` with the number of heap
 grants, and `success`, `fail oom`, after a division by zero `fail zero_divisor`, after an
-index past the end `fail bounds`, or `fail` with the value that `main` fails with.
+index past the end `fail bounds`, after a shift by the width or more
+`fail invalid_shift`, after a conversion of a number that does not fit
+`fail out_of_range`, or `fail` with the value that `main` fails with.
 
 A local provider takes the next free number when it opens. When it
 closes, none of the slots it granted may still be live, and a later

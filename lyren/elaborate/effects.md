@@ -183,11 +183,13 @@ in a guard or in the value of a declaration, which have no effects, and in the f
 with which a [handler](handlers.md) answers a request, which may not fail.
 
 The prover answers only when all types are known, so a row that the body gives cannot
-wait for it. Where no row is written, an index gets a check if it is an input or a name
-of an arm and nothing in scope speaks of its value: `| (i : u32) -> xs[i]` has `fail
-bounds` in its row, and `with attempt (xs[i])` catches it. Any other place there without
-a proof is unsupported, and so is one beside a value that has to be used.
+wait for it. Where no row is written, an index, the count of a shift or a number to
+convert gets a check if it is an input or a name of an arm and nothing in scope speaks
+of its value: `| (i : u32) -> xs[i]` has `fail bounds` in its row, and
+`with attempt (xs[i])` catches it. `| (n : u32) -> u8 n` has `fail out_of_range`. Any
+other place there without a proof is unsupported, and so is one beside a value that has
+to be used.
 
-The evaluator and the generator check an index and a divisor. A count and a conversion
-that the row lets fail are unsupported until they do. RUN.PROG shows the
-[checks](../.x/tests/evaluation/programs/checks.lyr).
+An index fails with `bounds`, a divisor with `zero_divisor`, a count with
+`invalid_shift` and a conversion with `out_of_range`. RUN.PROG shows the
+[checks](../.x/tests/evaluation/programs/checks.lyr) in the evaluator and the program.

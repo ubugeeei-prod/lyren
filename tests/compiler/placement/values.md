@@ -98,7 +98,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | bit_model | `&`, `\|`, `^`, `~`, a shift each way and a mask of low bits, on 0, 2^31 and 2^32 - 1 and on eleven random pairs. | the lines that Python's integers give |
 | bit_widths | The same operators, a mask and a `\|` with a numeral in hex and both shifts at `u8`, `i8`, `u16`, `i16` and `i32`, at the ends of each and on drawn pairs. | the lines that Python's integers give |
 | bit_wide | The same at `u64` and `i64`: shifts within a half, by one and past one, and masks of which a half is zero, all ones or neither. | the lines that Python's integers give |
-| bit_dynamic | A count that is no numeral, which needs a check that may fail. | unsupported expression at `n` |
+| bit_dynamic | `x << n` where nothing bounds `n`, so the program checks it. | `value 4` |
 | bit_width | `u32 1 << 32`. | rejected type at `32` |
 | bit_truth | `true & false`, which no chapter gives. | unsupported expression at `true` |
 | bit_right | `u32 1 & true`. | rejected type at `true` |

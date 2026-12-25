@@ -1,5 +1,6 @@
-// RUN.PROG - 30, Operation preconditions: an index or a divisor that nothing proves is
-// checked when the program runs, if the row of effects allows the failure.
+// RUN.PROG - 30, Operation preconditions: an index, a divisor, the count of a shift or
+// a number to convert that nothing proves is checked when the program runs, if the row
+// of effects allows the failure.
 
 // Without a result annotation the row comes from the body.
 let inferred := (
@@ -229,5 +230,309 @@ let refuted_under_row := (
     rule := type_mismatch,
     at := (line := 4, text := "xs[i]"),
     message := "No index that comes there is in the array, and a row hides no error.",
+  ),
+)
+
+// A count is checked in all its words.
+let counts_and_widths := (
+  id := "RUN.PROG.363",
+  source := raw """
+    let up : u32 -> u32 -> u32 / fail invalid_shift :=
+      | x n -> x << n
+
+    let down : u64 -> u64 -> u64 / fail invalid_shift :=
+      | x n -> x >> n
+
+    let main :=
+      | () -> (
+        (with attempt (up 1 31), with attempt (up 1 32)),
+        (with attempt (down 256 4), with attempt (down 256 4294967296)),
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "((ok 2147483648, err invalid_shift), (ok 16, err invalid_shift))",
+    native := pass,
+  ),
+)
+
+// Both ends of a type are in it, and the next number is not.
+let narrowed_unsigned := (
+  id := "RUN.PROG.364",
+  source := raw """
+    let octet : u32 -> u8 / fail out_of_range :=
+      | n -> u8 n
+
+    let long : u64 -> u8 / fail out_of_range :=
+      | n -> u8 n
+
+    let main :=
+      | () -> (
+        (with attempt (octet 255), with attempt (octet 256)),
+        (with attempt (long 255), with attempt (long 4294967296)),
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "((ok 255, err out_of_range), (ok 255, err out_of_range))",
+    native := pass,
+  ),
+)
+
+let narrowed_signed := (
+  id := "RUN.PROG.365",
+  source := raw """
+    let octet : i64 -> i8 / fail out_of_range :=
+      | n -> i8 n
+
+    let main :=
+      | () -> (
+        with attempt (octet 127),
+        with attempt (octet (-4294967296)),
+        with attempt (octet (-128)),
+        with attempt (octet (-129)),
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(ok 127, err out_of_range, ok -128, err out_of_range)",
+    native := pass,
+  ),
+)
+
+// A type without a sign holds nothing below zero, however wide it is.
+let changed_sign := (
+  id := "RUN.PROG.366",
+  source := raw """
+    let plain : i32 -> u32 / fail out_of_range :=
+      | n -> u32 n
+
+    let wider : i32 -> u64 / fail out_of_range :=
+      | n -> u64 n
+
+    let main :=
+      | () -> (
+        (with attempt (plain 7), with attempt (plain (-1))),
+        (with attempt (wider 7), with attempt (wider (-1))),
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "((ok 7, err out_of_range), (ok 7, err out_of_range))",
+    native := pass,
+  ),
+)
+
+// Without a result annotation the row comes from the body, as for an index.
+let inferred_checks := (
+  id := "RUN.PROG.367",
+  source := raw """
+    let small :=
+      | (n : u32) -> u8 n
+
+    let up :=
+      | (n : u32) -> (u32 1) << n
+
+    let main :=
+      | () -> (with attempt (small 256), with attempt (up 32), with attempt (up 5))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(err out_of_range, err invalid_shift, ok 32)",
+    native := pass,
+  ),
+)
+
+// Each attempt takes the failure that it names, and the other one goes on.
+let chosen_failure := (
+  id := "RUN.PROG.368",
+  source := raw """
+    let packed : u32 -> u32 -> u8 / fail invalid_shift, fail out_of_range :=
+      | x n -> u8 (x << n)
+
+    let ranged : u32 -> u32 -> result u8 out_of_range / fail invalid_shift :=
+      | x n -> with (attempt out_of_range) (packed x n)
+
+    let shown : u32 -> u32 -> u32 :=
+      | x n -> match with attempt (ranged x n) with
+        | ok (ok k)  -> u32 k
+        | ok (err _) -> 1000
+        | err _      -> 2000
+
+    let main :=
+      | () -> (shown 2 6, shown 2 7, shown 2 32)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(128, 1000, 2000)",
+    native := pass,
+  ),
+)
+
+// The list is still there when a check fails, and it goes away with the call.
+let dropped_at_a_check := (
+  id := "RUN.PROG.369",
+  source := raw """
+    let list := (
+      | nil
+      | cons (u32, list)
+    )
+
+    let total : list -> u32 :=
+      | nil          -> 0
+      | cons (x, xs) -> x + total xs
+
+    let keep : u32 -> list -> u32 / fail out_of_range :=
+      | n xs -> (
+        let b := u8 n;
+        total xs + u32 b
+      )
+
+    let caught : u32 -> list -> u32 :=
+      | n xs -> match with attempt (keep n xs) with
+        | ok k  -> k
+        | err _ -> 1000
+
+    let main :=
+      | () -> (caught 8 (cons (5, nil)), caught 256 (cons (5, nil)))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(13, 1000)",
+    native := pass,
+  ),
+)
+
+let wrong_failure := (
+  id := "RUN.PROG.370",
+  source := raw """
+    let moved : u32 -> u32 -> u32 / fail out_of_range :=
+      | x n -> x << n
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 2, text := "x << n"),
+    message := "The failure of a shift is invalid_shift.",
+  ),
+)
+
+// Another function that calls it has the failure in its row too.
+let unnamed_failure := (
+  id := "RUN.PROG.371",
+  source := raw """
+    let small : u32 -> u8 / fail out_of_range :=
+      | n -> u8 n
+
+    let both : u32 -> u8 :=
+      | n -> small n
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 4, text := "both : u32 -> u8"),
+    message := "The row of small names out_of_range, and that of both names nothing.",
+  ),
+)
+
+let refuted_count := (
+  id := "RUN.PROG.372",
+  source := raw """
+    let past : u32 -> u32 -> u32 / fail invalid_shift :=
+      | x n when 31 < n -> x << n
+      | x _             -> x
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 2, text := "x << n"),
+    message := "Every count that comes there is past the width. A row hides no error.",
+  ),
+)
+
+let signed_count := (
+  id := "RUN.PROG.373",
+  source := raw """
+    let up : u8 -> i32 -> u8 / fail invalid_shift :=
+      | x n -> x << n
+
+    let main :=
+      | () -> (
+        with attempt (up 255 7),
+        with attempt (up 255 8),
+        with attempt (up 255 (-1)),
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(ok 128, err invalid_shift, err invalid_shift)",
+    native := pass,
+  ),
+)
+
+let half_of_the_numbers := (
+  id := "RUN.PROG.374",
+  source := raw """
+    let signed : u32 -> i32 / fail out_of_range :=
+      | n -> i32 n
+
+    let main :=
+      | () -> (with attempt (signed 2147483647), with attempt (signed 2147483648))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(ok 2147483647, err out_of_range)",
+    native := pass,
   ),
 )

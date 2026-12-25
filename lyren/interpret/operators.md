@@ -71,8 +71,8 @@ words of each, which hold its two's complement, so `i16 (-3) & 255` is
 `~(i8 5)` is -6. `a << n` drops the bits that leave the width, so
 `u8 255 << 1` is 254 and `i8 64 << 1` is -128, and `a >> n` of an unsigned
 number brings in zeros. The width of a shift comes from `a` alone. A
-count that is not below it and `>>` of a signed number, which the checker
-never accepts, are unsupported 1. The
+count that is not below it raises `invalid_shift`, and `>>` of a signed number,
+which the checker never accepts, is unsupported 1. The
 [RUN.NUM bits](../.x/tests/evaluation/numbers/bits.lyr) pin these runs, and
 [bits_widths](../../tests/compiler/execution/cases/bits_widths.lyr)
 compares each width with Python's integers.
@@ -81,9 +81,8 @@ compares each width with Python's integers.
 
 `u32 x` of a number of another type makes a new number, so `x` keeps its
 own type. Its words stay as they are, since they hold the value extended
-past its width. The checker accepts a conversion only when the
-destination holds the value, and one that does not is unsupported 1,
-never cut to the width. The
+past its width. A number that the destination does not hold raises
+`out_of_range` and is never cut to the width. The
 [RUN.NUM conversions](../.x/tests/evaluation/numbers/conversions.lyr) pin
 these runs, and
 [wide_conversions](../../tests/compiler/execution/cases/wide_conversions.lyr)
