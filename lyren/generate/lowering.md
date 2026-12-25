@@ -84,29 +84,33 @@ value. Status 1 means it failed and already dropped what it held.
   back. An `i32` fills the word. Adding 2147483648 to both operands of a
   signed comparison puts the negative numbers below the others for S0's
   unsigned `<`: `match v1 + 2147483648 < v2 + 2147483648 with`.
-- **Wide integers.** S0 has no word of 64 bits and gets none, so a `u64` or
-  an `i64` is two words, the low and the high half of its bits, in two
+- **Wide integers.** S0 has no word of 64 bits and gets none, so a `u64` or an
+  `i64` is two words, the low and the high half of its bits, in two
   consecutive variables as an option is. It takes two parameters where it is
-  an input and two words of a call. An option uses the status and the value
-  of a group for its two words, but a wide value has no word that is free to
-  mean a failure, and C0 functions here return a pair. So a group gives
-  `(0, wide_keep m v1 v2)`, the status and the low half, and `wide_keep`
-  leaves the high half in a word of the machine. The code after the step
-  reads it first: `let (v3, v4) := lr_f m v1 v2;`, the failure arm, then
-  `let v5 := wide_high m;`. Drops at the end of a group come before
-  `wide_keep` and nothing runs between it and `wide_high`, so one word is
-  enough, a failure stays `(1, 0)`, and a tail call passes its callee's pair
-  on untouched. The value of a match whose arms made variables is copied, so
-  that its halves are neighbors: `let v9 := v4;`.
-  `wide_sum` and `wide_difference` carry and borrow between the halves, and
-  `wide_product` multiplies the low halves in parts of 16 bits and adds the
-  low words of both mixed products to the high half. `wide_below` compares
-  the high halves and then the low ones, and `signed_below` moves the high
-  ones by 2147483648 first. S0 matches one word, so a wide subject first
+  an input and two words of a call, and it leaves a group as other values of
+  several words do. `wide_sum` and `wide_difference` carry and borrow between
+  the halves, and `wide_product` multiplies the low halves in parts of 16 bits
+  and adds the low words of both mixed products to the high half. `wide_below`
+  compares the high halves and then the low ones, and `signed_below` moves the
+  high ones by 2147483648 first. S0 matches one word, so a wide subject first
   becomes the number of its arm, as a subject beside guards does:
   `let v3 := match true with | _ when wide_same v1 v2 7 0 -> 0 | _ -> 1;`.
-  Places of one word hold no wide value: the payload of an option, a field
-  and a box stay unsupported.
+  Places of one word hold no wide value: the payload of an option, a field and
+  a box stay unsupported.
+- **Values of several words.** An option uses the status and the value of a
+  group for its two words. A wide integer and a function value that holds more
+  have no word that is free to mean a failure, and the type of a group is not
+  known yet where its first failure arm is written. So every group gives a
+  pair, and a value leaves it as `(0, keep m 0 v2 v1)`, the status and the
+  first word. `keep` writes the other one into the machine, and there is one
+  more `keep` around it for each further word. The code after the step reads
+  them first: `let (v3, v4) := lr_f m v1 v2;`, the failure arm, then
+  `let v5 := kept m 0;`, or `let (v5, v6) := (kept m 0, kept m 1);` for a
+  value of three words. Drops at the end of a group come before `keep` and
+  nothing runs between it and `kept`, so one place in the machine is enough, a
+  failure stays `(1, 0)`, and a tail call passes its callee's pair on
+  untouched. The value of a match whose arms made variables is copied, so that
+  its words are neighbors: `let v9 := v4;`.
 - **Numerals.** A numeral has the type it is checked against, and its sign
   counts before the range, as chapter 14 asks: `i8 (-128)` is a value,
   while `i8 128`, `u8 256` and `u8 (-1)` are type errors. A written result,
@@ -257,9 +261,7 @@ value. Status 1 means it failed and already dropped what it held.
 - **Held values.** A function value holds at most 8 values in 15 words:
   integers, bools, texts, unit, options and functions, all of which copy. One
   that would hold a sum, a box, a cell, a provider or a handler is unsupported
-  `input`, since an owner would need its drop on every path without a call. A
-  function leaves a match, a scope or a function through its one value, so one
-  of more than one word is unsupported `expression` there.
+  `input`, since an owner would need its drop on every path without a call.
 - **Arrows.** A function meets an arrow where one is written: at an input, a
   result or a binding. It is typed there, whether anything calls it or not, and
   the two tell each other what their type parameters stand for. In
@@ -289,9 +291,8 @@ value. Status 1 means it failed and already dropped what it held.
   of `future (box 1)` comes from the provider around the await. Nothing suspends
   here: the call runs to its end, as in the evaluator, and an await that ends a
   body is a tail call. What a function value may not do holds for a future too:
-  one that names an owner is unsupported `input`, and one that holds two words and
-  leaves a function, or two of them in the arms of a match, unsupported
-  `expression`.
+  one that names an owner is unsupported `input`, and two of them in the arms of
+  a match are unsupported `expression`.
 - **Recursion.** A call of a function whose typing is still running, its
   own or that of a function it calls, needs the callee's result type
   written, in its clause or its signature. Without one the call is

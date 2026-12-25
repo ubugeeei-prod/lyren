@@ -322,7 +322,8 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | closure_owner | A clause that names an owned tree. | unsupported input at `t` |
 | closure_provider | A clause that names a handler. | unsupported input at `h` |
 | closure_choice | A match whose arms give two functions. | unsupported expression at the second |
-| closure_wide | A function returns a clause that holds two words. | unsupported expression at the clause |
+| closure_wide | A function returns a clause that holds two words. | `value 19` |
+| closure_spread | A match gives a function that holds four values, a scope a clause and five tail calls another. | `r+3 r-3`, `log three` twice, then `value 5000000001` |
 | closure_attempt | `attempt` around a function value. | unsupported handler at `with` |
 | closure_growth | A function that passes itself a new clause around the last. | unsupported recursion at `grow` |
 | closure_lent | A literal for a `b` that is a `str` in the function beside it. | `value "hey!"` |
@@ -349,7 +350,8 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | future_failure | A failed request inside a future drops the caller's box. | `r+5 heap+6 r!7 heap-6 r-5`, then `value 7` |
 | future_tail | 100,000 awaits that end their bodies. | `value 100000` |
 | future_module | A declaration named `future`. | `value 4` |
-| future_wide | A function returns a future that holds two words. | unsupported expression at `future` |
+| future_wide | A function returns a future that holds two words. | `value 3` |
+| future_spread | A function returns one that holds nine words. | `log 140`, then `value 5000000000` |
 | future_choice | A match whose arms give two futures. | unsupported expression at the second |
 | future_owner | A future that names an owned tree. | unsupported input at `t` |
 | future_join | `join` of two futures. | unsupported name at `join` |
@@ -498,13 +500,13 @@ and closure_attempt for their handlers and closure_word at the same offset, and
 it rejects closure_input for type at its `3`. The evaluator gives the same value
 and logs for the others that pass but closure_widths, where it leaves an
 addition beside a type parameter unsupported. It also gives values for
-closure_owner, choice, wide, constructor, prelude, unread, provider, inner,
+closure_owner, choice, constructor, prelude, unread, provider, inner,
 swapped, instance and guessed, whose verdicts are the generator's own.
 
 The checker accepts every future program but future_failure, whose handler it
-leaves unsupported. The evaluator gives the same values and logs. It gives 3, 6,
-1 and 7 for future_wide, choice, owner and join, reaches limit 7 at future_tail
-and leaves future_open unsupported.
+leaves unsupported. The evaluator gives the same values and logs. It gives 6, 1
+and 7 for future_choice, owner and join, reaches limit 7 at future_tail and
+leaves future_open unsupported.
 
 The checker accepts tail_steps and tail_typed. The run of tail_typed gives the
 same value and logs, and that of tail_steps reaches limit 7. The checker leaves
