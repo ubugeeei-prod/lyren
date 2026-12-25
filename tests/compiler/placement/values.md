@@ -269,7 +269,8 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | float_sum | `f64 0.1 + 0.2`. | `value 0x1.3333333333334p-2` |
 | float_arithmetic | `+`, `-` and `*` at `f32` and `f64`: ties, numbers just above one, carries, subnormal numbers, zeros and overflow, as bits. | logs one `y` for each |
 | float_invalid | `inf - inf` and `inf * 0` give one NaN, which no order holds for. | logs ` nnnn` and ` ny` twice, then `value nan` |
-| float_quotient | `f64 1 / 3`. | unsupported expression at `f64` |
+| float_quotient | `/` at `f32` and `f64`: thirds, a remainder far below, subnormal numbers, a tie, a zero divisor and overflow, as bits. | logs ` yyyyyy` twice |
+| float_whole_quotient | `u32 4 / 2`, since `div` divides integers. | unsupported expression at `u32` |
 | float_bounded | `div (f32 3) 2`, which takes integers. | unsupported expression at `div` |
 | cell_region | A write through a loan of region `r`, as EFF.STATE.001. | `value 7` |
 | cell_second | Two loans, as EFF.STATE.003. | `value 9` |
@@ -503,11 +504,10 @@ name_exact unsupported and rejects name_member and name_value at the same
 offsets.
 
 It accepts float_rounded, float_order, float_least, float_whole, float_infinity,
-float_passed, float_sum, float_arithmetic and float_invalid, whose runs give the
-same values, and float_guess and float_quotient, whose runs give `true` and
-`0x1.5555555555555p-2`. It rejects
-float_mixed and float_wider at the same offsets, and leaves float_pattern and
-float_bounded unsupported.
+float_passed, float_sum, float_arithmetic, float_invalid and float_quotient, whose
+runs give the same values, and float_guess, whose run gives `true`. It rejects
+float_mixed and float_wider at the same offsets and float_whole_quotient, and
+leaves float_pattern and float_bounded unsupported.
 
 The checker accepts cell_region, cell_second, cell_give, cell_contents,
 cell_unmade and cell_piped, whose runs give the same values and log, and

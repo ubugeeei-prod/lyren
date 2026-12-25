@@ -465,3 +465,99 @@ let f64_multiplied :=
     let (under, upper)    := wide_sum half half_up rest_up 0;
     f64_rounded sign (field + least - 5118) (jammed (jammed under rest) lost) upper
   )
+
+// The quotient of two finite numbers above zero, a word of it at a time. Both
+// significands have 24 bits, so a remainder leaves room for eight bits more.
+// The quotient gets its highest bit at 30 or 29, and the last remainder says
+// whether anything lies below.
+let f32_quotient :=
+  | (x y : u32) : u32 -> (
+    let sign  := float_sign x + float_sign y;
+    let left  := f32_rank (float_magnitude x);
+    let right := f32_rank (float_magnitude y);
+    match true with
+      | _ when left = rank_nan  -> 2143289344
+      | _ when right = rank_nan -> 2143289344
+      | _ when left < right     -> sign
+      | _ when right < left     -> sign + 2139095040
+      | _ -> match left with
+        | 1 -> f32_divided sign (float_magnitude x) (float_magnitude y)
+        | _ -> 2143289344
+  )
+
+let f32_divided :=
+  | (sign x y : u32) : u32 -> (
+    let (field, first)  := f32_significand x;
+    let (other, second) := f32_significand y;
+    let divisor := second / 256;
+    let rest    := first % divisor;
+    let next    := rest * 256 % divisor;
+    let last    := next * 256 % divisor;
+    let whole   := (first / divisor * 256 + rest * 256 / divisor) * 256;
+    let word    := (whole + next * 256 / divisor) * 64 + last * 64 / divisor;
+    f32_rounded sign (field + 4224 - other) (jammed word (last * 64 % divisor))
+  )
+
+let f64_quotient :=
+  | (low high other other_high : u32) : (u32, u32) -> (
+    let sign  := float_sign high + float_sign other_high;
+    let left  := f64_rank low   (float_magnitude high);
+    let right := f64_rank other (float_magnitude other_high);
+    match true with
+      | _ when left = rank_nan  -> (0, 2146959360)
+      | _ when right = rank_nan -> (0, 2146959360)
+      | _ when left < right     -> (0, sign)
+      | _ when right < left     -> (0, sign + 2146435072)
+      | _ -> match left with
+        | 1 -> f64_divided sign (low, high) (other, other_high)
+        | _ -> (0, 2146959360)
+  )
+
+// Both significands have 53 bits here. The first bit of the quotient is
+// whether the first one is not below the second, and 55 more follow, eleven at
+// a time, so the highest of them all is bit 63 or 62.
+let f64_divided :=
+  | (sign : u32) (first second : (u32, u32)) : (u32, u32) -> (
+    let (left, last)     := first;
+    let (right, other)   := second;
+    let (field, a, b)    := f64_significand left  (float_magnitude last);
+    let (least, c, d)    := f64_significand right (float_magnitude other);
+    let (low, high)      := (a / 2048 + b % 2048 * 2097152, b / 2048);
+    let (under, upper)   := (c / 2048 + d % 2048 * 2097152, d / 2048);
+    let (digits, top)    := match wide_below low high under upper with
+      | true  -> f64_digits (low, high) (under, upper) (0, 0) 5
+      | false -> (
+        let rest := wide_difference low high under upper;
+        f64_digits rest (under, upper) (1, 0) 5
+      );
+    f64_rounded sign (field + 5119 - least) digits top
+  )
+
+// Divide the rest by a significand of 53 bits, above it, for eleven more bits
+// of the quotient each time. The high words alone give those bits or one less,
+// because the divisor's has 21 bits.
+let f64_digits :=
+  | (rest divisor quotient : (u32, u32)) (count : u32) : (u32, u32) -> (
+    let (low, high)    := rest;
+    let (digits, top)  := quotient;
+    match count with
+      | 0 -> (
+        let word := jammed (jammed (digits * 256) low) high;
+        (word, top * 256 + digits / 16777216)
+      )
+      | _ -> (
+        let (under, upper) := divisor;
+        let (next, more)   := (low * 2048, high * 2048 + low / 2097152);
+        let guess := more / (upper + 1);
+        let (part, carry)  := word_product under guess;
+        let (left, last)   := wide_difference next more part (upper * guess + carry);
+        let up   := top * 2048 + digits / 2097152;
+        let word := digits * 2048 + guess;
+        match wide_below left last under upper with
+          | true  -> f64_digits (left, last) divisor (word, up) (count - 1)
+          | false -> (
+            let less := wide_difference left last under upper;
+            f64_digits less divisor (word + 1, up) (count - 1)
+          )
+      )
+  )

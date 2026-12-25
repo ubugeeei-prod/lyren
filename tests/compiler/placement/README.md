@@ -339,6 +339,8 @@ Each of these changes made the replay fail when it was tried.
 - `jammed` gives its word as it is: float_arithmetic logs ` yyynyy` first.
 - `f64_multiplied` forgets the lowest word: the last line of float_arithmetic
   starts with `n`.
+- `f64_digits` adds both words of the last remainder instead of looking at each:
+  the last line of float_quotient is ` ynyyyy`, because they add up to 2^32.
 - A numeral that nothing types is rejected where a `u32` does not hold it:
   wide_word is rejected for type.
 - A result of a box is taken for a box, as before: attempt_box drops its

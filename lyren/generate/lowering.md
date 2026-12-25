@@ -138,14 +138,17 @@ value. Status 1 means it failed and already dropped what it held.
   the operators. Each opens the exponents and the significands, computes with
   more bits below than a format keeps and rounds once. A bit lost under those
   sets the lowest one, so a tie still differs from what lies above it. The
-  exponent counts from 4096, since S0 has no negative number.
+  exponent counts from 4096, since S0 has no negative number. A quotient comes
+  eight bits at a time at `f32` and eleven at `f64`, as many as fit above a
+  remainder in one word and in two, and the last remainder counts as a bit lost.
   A numeral counts the work on its digits, a step for each eight bytes of the
   long integers. One of 2,000 digits fits, and one of 4,000 reaches limit 4. An
   order of two `f32`s takes about 1,060 B0 instructions and one of two `f64`s
   3,040. A sum or a difference takes about 5,900 and 11,500, and a product 6,700
-  and 17,600, where `wide_product` of two `u64`s takes 2,000. A program with one
-  of them at `f64` has about 1,050 more, and one that prints an `f64` 740 more
-  than one that prints a `u64`.
+  and 17,600, where `wide_product` of two `u64`s takes 2,000. A quotient takes
+  6,900 and 34,500. A program with one sum or product at `f64` has about 1,050
+  more, one with a quotient 1,310, and one that prints an `f64` 740 more than one
+  that prints a `u64`.
 - **Numerals.** A numeral has the type it is checked against, and its sign
   counts before the range, as chapter 14 asks: `i8 (-128)` is a value,
   while `i8 128`, `u8 256` and `u8 (-1)` are type errors. A written result,
