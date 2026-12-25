@@ -53,6 +53,7 @@ output and a verdict. These files follow.
 | | [values.lyr](values.lyr) puts the words of a value in a row and hands on those that a step has no room for. |
 | | [tuples.lyr](tuples.lyr) lowers `(e, f)` and an arm that takes every value of a product, and writes the helper that prints one. [owners.lyr](owners.lyr) drops and takes apart those that [own something](owners.md). |
 | | [records.lyr](records.lyr) constructs a record and reads its fields. |
+| | [sealed.lyr](sealed.lyr) makes the constructor clauses of `new t with` a function and calls it. |
 | | [options.lyr](options.lyr) lowers `some e` and `none`, finds the type of a `none` and prints an option or a result. |
 | | [results.lyr](results.lyr) lowers `ok e` and `err e` of a [result](results.md). [holders.lyr](holders.lyr) drops and takes apart [options and results with owners](holders.md). |
 | | [variants.lyr](variants.lyr) lowers and prints a constructor of a sum that copies. |
@@ -566,7 +567,8 @@ the bounds and what the generated operations cost.
 What the [handlers](../elaborate/handlers.md) of a program do not take, naming a
 handler's input as in `let x := with h;`, a written type of a
 local provider, as in `let p : provider := arena 3;`, inputs of handler type, a value
-of `layout t`, a type with constructor clauses, as in `new u8 with | (n : u8) -> n`,
+of `layout t`, constructor clauses that take values of several types, as in
+`new u32 with | (n : u8) -> 1 | (n : u32) -> n`,
 several clauses without a pattern, what [function values](lowering.md) and
 [their places](stored.md#not-yet) lack, what [products with owners](owners.md#not-yet)
 lack, a field whose type only its initializer tells,
