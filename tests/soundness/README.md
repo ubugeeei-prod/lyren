@@ -177,6 +177,8 @@ attack now, and without them the checker accepts it:
 | `check_raised` in [raises.lyr](../../lyren/elaborate/raises.lyr) | `unnamed_failure_leaves_arena` |
 | `handled_scope` in [effects.lyr](../../lyren/elaborate/effects.lyr), for a task | `task_left_by_attempt` |
 | `raises_own` in [function_regions.lyr](../../lyren/elaborate/function_regions.lyr) | `letter_lends_dropped` and the others with `letter_lends` |
+| `hand_notes` in [loanless.lyr](../../lyren/elaborate/loanless.lyr), for a type that is copied, kept or sent | `copied_box`, `state_any_loan`, `own_entry_owner` and the others with these names |
+| `letter_sent` in [sent.lyr](../../lyren/elaborate/sent.lyr), for a parameter whose note nobody sees | `own_entry_local`, `own_entry_polymorphic` |
 
 A new refusal needs a program that meets it. Take the refusal out once. If no test
 fails, the attack is missing.

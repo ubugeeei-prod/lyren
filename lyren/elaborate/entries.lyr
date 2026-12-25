@@ -27,25 +27,26 @@ let written_entry :=
         | 0 -> name_effects plain
         | _ -> (
           let types := entry_types b e first 0 0;
-          let _     := note_letters e types;
+          let _     := note_letters e plain types;
           name_effects (new_entry e plain types at)
         )
   )
 
-// Note the type parameters in the types of an entry, see named_by_entry.
+// Note the type parameters in the types of an entry, see sent.lyr. plain is the
+// operation, or zero if only the generator needs to know their types.
 let note_letters :=
-  | (e : bytes) (ty : u32) : u32 -> (
+  | (e : bytes) (plain ty : u32) : u32 -> (
     let t    := resolve e ty;
     let kind := type_kind e t;
     match true with
       | _ when t = 0                 -> 0
-      | _ when kind = type_parameter -> add_note e t note_own
+      | _ when kind = type_parameter -> send_letter e plain t
       | _ when opposite (holds_part kind) -> 0
       | _ when opposite (branch e 0)      -> 0
       | _ -> (
-        let _ := ascend e (note_letters e (type_first e t));
+        let _ := ascend e (note_letters e plain (type_first e t));
         match holds_second kind with
-          | true  -> note_letters e (type_second e t)
+          | true  -> note_letters e plain (type_second e t)
           | false -> 0
       )
   )
@@ -274,13 +275,9 @@ let asked_type :=
   )
 
 // Which type parameters may stand for what crosses to a handler, see crosses: none,
-// those of the entries in a row, or those that a declaration shows in an entry of its
-// type. Whoever uses such a declaration gives an entry of its own, and check_parameters
-// looks at that one. An entry that a generic function answers itself is in no type, so
-// nobody would look at what its parameter becomes.
-let crossing_row    := 33936
-
-let shown_parameter := most_word
+// those of the entries in a row, those with a note, or any that takes the note, see
+// sent.lyr.
+let crossing_row := 33936
 
 let crosses_with :=
   | (e : bytes) (row ty : u32) : bool -> (
@@ -294,7 +291,10 @@ let crosses_with :=
 let entry_parameter :=
   | (e : bytes) (names parameter : u32) : bool -> match names with
     | 0 -> false
-    | _ when names = shown_parameter -> shows e elaborate_type_base parameter
+    | _ when names = sent_letters  -> letter_sent e parameter
+    | _ when names = noted_letters -> match has_note e parameter note_hidden with
+      | true  -> false
+      | false -> has_note e parameter note_sent
     | _ -> (
       let name := first_name e names;
       let held := match is_applied name with
@@ -307,26 +307,20 @@ let entry_parameter :=
 
 // Whether an operation may take an input of this type, for a row with its entry. The
 // locals of the computation have ended when the handler gets what an operation that
-// never comes back took, so nothing in that may be a loan. A parameter alone is judged
-// where it becomes a type.
+// never comes back took, so nothing in that may be a loan.
 let goes_along :=
   | (e : bytes) (plain row ty : u32) : bool -> match crosses_with e row ty with
     | false -> false
     | true  -> match is_lost plain with
       | false -> true
-      | true  -> match type_kind e (resolve e ty) with
-        | 42 -> true
-        | _  -> loan_free e ty
+      | true  -> loan_free e ty
 
 // At the end of the unit all is known that an entry got for its parameters. Each has to
 // be a type whose values cross to a handler and back.
 let check_parameters :=
   | (e : bytes) : u32 -> match elaborate_failed e with
     | true  -> 0
-    | false -> (
-      let _ := show_declarations e 0 (number_walk e);
-      check_entries e elaborate_type_base
-    )
+    | false -> check_entries e elaborate_type_base
 
 let check_entries :=
   | (e : bytes) (t : u32) : u32 -> match t < load_word e 12 with
@@ -336,7 +330,7 @@ let check_entries :=
       | _ when parameters_go e (type_second e t) (type_first e t) ->
         check_entries e (t + 16)
       | _ ->
-        unsupported e missing_effect_set (type_effects e t % shown_entry - 1)
+        unsupported e missing_effect_set (type_effects e t - 1)
 
 // An entry holds the only parameter or the product of several. A product that the
 // source writes looks the same, and there each part goes along, too.
@@ -345,74 +339,8 @@ let parameters_go :=
     let t := resolve e types;
     match type_kind e t with
       | _ when t = 0 -> true
-      | 44 -> match goes_along e plain shown_parameter (type_first e t) with
+      | 44 -> match goes_along e plain noted_letters (type_first e t) with
         | true  -> parameters_go e plain (type_second e t)
         | false -> false
-      | _  -> goes_along e plain shown_parameter t
+      | _  -> goes_along e plain noted_letters t
   )
-
-// The third word of an entry has this bit if the type of a declaration has the entry.
-let shown_entry := 2147483648
-
-// A constructor has the number of its sum in the place of its type until it is checked.
-let show_declarations :=
-  | (e : bytes) (index walk : u32) : u32 -> match index < declaration_count e with
-    | false -> 0
-    | true  -> (
-      let _ := match declaration_state e index < 2 with
-        | true  -> 0
-        | false -> show_type e (declaration_type e index) walk;
-      show_declarations e (index + 1) walk
-    )
-
-// Mark the entries in the rows of a type, as holds finds its parts.
-let show_type :=
-  | (e : bytes) (ty walk : u32) : u32 -> (
-    let t    := resolve e ty;
-    let kind := type_kind e t;
-    let part := match true with
-      | _ when t = 0           -> 0
-      | _ when waits e t       -> type_second e t
-      | _ when holds_part kind -> type_first  e t
-      | _                      -> 0;
-    match true with
-      | _ when part = 0      -> 0
-      | _ when seen e t walk -> 0
-      | _ when opposite (elaborate_step e 0) -> 0
-      | _ -> (
-        let _ := show_names e (names_of (latent_effects e t));
-        let _ := match branch e 0 with
-          | false -> 0
-          | true  -> ascend e (show_type e part walk);
-        match holds_second kind with
-          | true  -> show_type e (type_second e t) walk
-          | false -> 0
-      )
-  )
-
-let show_names :=
-  | (e : bytes) (names : u32) : u32 -> match names with
-    | 0 -> 0
-    | _ -> (
-      let name  := first_name e names;
-      let entry := match is_applied name with
-        | true  -> applied_record name
-        | false -> 0;
-      let _ := match entry with
-        | 0 -> 0
-        | _ -> (
-          let at := type_effects e entry % shown_entry;
-          store_word e (entry + 12) (at + shown_entry)
-        );
-      show_names e (later_names e names)
-    )
-
-// Whether an entry from this record on that some declaration shows holds the parameter.
-let shows :=
-  | (e : bytes) (t parameter : u32) : bool -> match t < load_word e 12 with
-    | false -> false
-    | true  -> match true with
-      | _ when opposite (type_kind e t = type_entry) -> shows e (t + 16) parameter
-      | _ when type_effects e t < shown_entry        -> shows e (t + 16) parameter
-      | _ when holds e (type_first e t) parameter    -> true
-      | _                                            -> shows e (t + 16) parameter

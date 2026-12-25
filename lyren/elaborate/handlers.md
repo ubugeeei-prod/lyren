@@ -167,11 +167,24 @@ The evaluator finds the handler of a request by the operation alone. So `get u32
 them beside the other. Both are `unsupported`. They may stand in rows that are apart, as
 in [EFF.HANDLE.127](../.x/tests/effects/handlers/entries.lyr).
 
-What a parameter becomes has to cross to a handler, which is known at the end of the
-unit. `check_parameters` looks at each record then. A parameter of a declaration may
-stand in one if the type of a declaration shows it in an entry. Each use has a record
-of its own then. If a generic function answers the entry itself, no use tells what the
-parameter is, so `| x -> with caught (stop x)` is `unsupported` for an `x : t`.
+What a parameter becomes has to cross to a handler. So the parameter `s` of a signature
+that writes `get s` gets a note, and each use hands it to what stands for `s`, as with
+[copies](declarations.md#copies-of-a-type-parameter). A generic function may answer the
+entry itself then, although its type does not show it:
+
+```lyren
+let both : t -> (t, t) :=
+  | v -> (
+    let (r, _) := with (keep v) (get (), get ());
+    r
+  )
+```
+
+`both` takes a number or a text of its own. A box is unsupported `effects` where somebody
+gives it to `both`, see [sent.lyr](sent.lyr). If the operation never comes back, the type
+holds no loan either. No use sees the note of a parameter that belongs to a local
+function, so an entry with one is unsupported. `check_parameters` looks at each record
+once more at the end of the unit, when all types are known.
 
 A native program has a function for each type that an operation is used at, as for any
 generic function. The `()` of `get ()` does not tell the type, so the checker does: `E`

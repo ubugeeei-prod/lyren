@@ -53,7 +53,7 @@ start with `lyren/syntax/arena.lyr`, [tree.lyr](tree.lyr) and the first six of t
    [record_families.lyr](record_families.lyr) the records among them.
    [copies.lyr](copies.lyr) tells which values copy, and [copied.lyr](copied.lyr)
    which type parameters a function copies. [loanless.lyr](loanless.lyr) tells
-   which ones hold no loan.
+   which ones hold no loan, and [sent.lyr](sent.lyr) which ones go to a handler.
    [lengths.lyr](lengths.lyr) reads the index of an array or a `fin`: a number,
    or an input `n` of a declaration, and [carriers.lyr](carriers.lyr) the type that a
    refinement selects from.
