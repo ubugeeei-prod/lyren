@@ -406,33 +406,43 @@ let fits_loan :=
     | _                              -> false
 
 // Whether an input that names a region of the signature, as g in g : ref {r} t -> u32
-// does, gets a place that no loan of this region leads to. One of this computation ends
-// with it, and nothing notes the loan of a place that another region of a caller lends.
-// The types tell for an argument that is a loan itself.
+// does, gets something that no loan of this region protects. Nothing notes a loan that
+// another region of a caller lends, and a place of this computation ends with it. For
+// two loans of one kind fits_region compares. An exclusive loan that is read here holds
+// for its own region, unless another value has it, which may end before. A slice has
+// the region of what it shows. Anything else is a place, also one that holds a loan.
 let strays :=
   | (b e : bytes) (loan lent argument : u32) : bool -> (
     let region := type_second e loan;
-    match type_kind e lent with
-      | 8  -> false
-      | 9  -> false
-      | 28 -> false
+    let kind   := type_kind   e lent;
+    let inner  := type_kind e (resolve e (type_first e loan));
+    let node   := lent_node b e argument;
+    match true with
       | _ when opposite (region_bound e region) -> false
-      | _ -> opposite (lies_behind b e (lent_node b e argument) lent region)
+      | _ when kind = type_kind e loan          -> false
+      | _ when selects_range b node -> opposite (lies_behind b e node region)
+      | _ when kind = 28            -> opposite (type_effects e lent = region)
+      | _ when kind = inner         -> opposite (lies_behind b e node region)
+      | _ when opposite (kind = 9)  -> opposite (lies_behind b e node region)
+      | _ when projects b node      -> true
+      | _                           -> opposite (type_second e lent = region)
   )
 
 // Whether the last loan on the way to a place has this region. An exclusive one that
 // lies in another value only holds as long as that, whose loan the walk does not see.
 let lies_behind :=
-  | (b e : bytes) (node ty region : u32) : bool -> match type_kind e ty with
-    | 8 -> type_second e ty = region
-    | 9 when projects b node -> false
-    | 9  -> type_second  e ty = region
-    | 28 -> type_effects e ty = region
+  | (b e : bytes) (node region : u32) : bool -> match true with
     | _ when opposite (projects b node)    -> false
     | _ when opposite (elaborate_step e 0) -> false
     | _ -> (
-      let receiver := lent_node b e (first_child b node);
-      lies_behind b e receiver (selected_type b e receiver) region
+      let holder := lent_node b e (first_child b node);
+      let ty     := selected_type b e holder;
+      match type_kind e ty with
+        | 8 -> type_second e ty = region
+        | 9 when projects b holder -> false
+        | 9  -> type_second  e ty = region
+        | 28 -> type_effects e ty = region
+        | _  -> lies_behind b e holder region
     )
 
 // Whether an exclusive input gets a slice that is lent for reading, as each is
