@@ -1,11 +1,15 @@
 // Lower a module that the verifier has accepted. The code comes into the
-// second space for code: the ways out, then every function, and at last an
-// entry for each export.
+// second space for code: the ways out, then every function, and at last the
+// entries.
 let env.package.graph.places
 
 let env.package.graph.cells
 
+let env.package.graph.text
+
 let env.package.graph.names
+
+let env.package.graph.code
 
 let env.package.graph.check
 
@@ -15,14 +19,42 @@ let env.package.machine.lower
 
 let env.package.machine.entry
 
+let env.package.machine.start
+
 // Return the place after the code. names.values has the place of each
-// export's entry, counted in instructions.
+// export's entry, counted in instructions. Here C can call each export.
 let {public} module :=
   | (b : bytes) : u32 -> (
     let _    := jumps.begin b;
     let stop := entry.exits b places.other_code |> functions b places.code;
     entries b 0 (cells.load b places.export_count) stop
   )
+
+// The system starts a program, which is the only export of its module.
+let {public} program :=
+  | (b : bytes) : u32 -> (
+    let f    := only_main b;
+    let _    := jumps.begin b;
+    let stop := start.exits b places.other_code |> functions b places.code;
+    let _    := note b f stop;
+    start.main b f stop
+  )
+
+let only_main :=
+  | (b : bytes) : u32 -> (
+    let f       := names.exported b 0;
+    let inputs  := names.code b f |> code.inputs  b |> cells.load b;
+    let results := names.code b f |> code.results b |> cells.load b;
+    match inputs + results with
+      | 0 when names.is_called b f "main" -> match cells.load b places.export_count with
+        | 1 -> f
+        | _ -> text.stop "unsupported exports"
+      | _                                 -> text.stop "unsupported exports"
+  )
+
+let note :=
+  | (b : bytes) (f at : u32) : u32 ->
+    (at - places.other_code) / 4 |> names.set_values b f
 
 // The check fills the tables of one function, so it runs again before each
 // is lowered.
@@ -39,6 +71,6 @@ let entries :=
     | _ when k = count -> to
     | _ -> (
       let f := names.exported b k;
-      let _ := (to - places.other_code) / 4 |> names.set_values b f;
+      let _ := note b f to;
       entry.function b f to |> entries b (k + 1) count
     )

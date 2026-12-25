@@ -1,6 +1,6 @@
 # Suites of Coda
 
-Five suites hold [Coda](../../../coda/README.md) to its rules. Each reads tables
+Six suites hold [Coda](../../../coda/README.md) to its rules. Each reads tables
 with one case in a line, so most new cases need no code.
 
 | Suite | Program | What it compares |
@@ -10,11 +10,14 @@ with one case in a line, so most new cases need no code.
 | 52 | [graph/passes.lyr](graph/passes.lyr) | Modules before and after the passes |
 | 55 | [machine/replay.lyr](machine/replay.lyr) | The registers, instructions, object files and runs of the lowerer for arm64 |
 | 62 | [lift/replay.lyr](lift/replay.lyr) | Programs of C0 as images and as the modules that the lifter makes of them |
+| 64 | [machine/programs.lyr](machine/programs.lyr) | Whole programs on a model of arm64 and macOS, and the same modules in the interpreter |
 
 The pages of the [graph](graph/README.md), the [machine](machine/README.md) and
-the [lifter](lift/README.md) describe their tables. A name in a table is unique, and a failure prints it.
-[suite.lyr](suite.lyr) has what the suites share. It builds a tool from its last
-file, because [join.sh](../../../.x/join.sh) adds the modules that it imports.
+the [lifter](lift/README.md) describe their tables. A name in a table is unique,
+and a failure prints it. [suite.lyr](suite.lyr) has what the suites share. It
+builds a tool from its last file, because [join.sh](../../../.x/join.sh) adds the
+modules that it imports. [outcomes.lyr](outcomes.lyr) compares how two forms of
+one program end.
 
 The [scenarios](../../../coda/.x/tests/semantics.jsonl) of the
 [execution rules](../../../coda/.x/spec/semantics.md) each have a line with

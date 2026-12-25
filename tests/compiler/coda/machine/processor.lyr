@@ -1,7 +1,7 @@
 // A model of arm64 for the instructions that the lowerer writes. It takes a
 // word apart as the manual of the processor does and shares nothing with the
-// encoder. It stops at any other word, and at a load or store outside of the
-// inputs, the results and the stack.
+// encoder. It stops at any other word, and at a load or store where the code
+// has nothing to look for.
 let env.deps.coda.graph.places
 
 let env.deps.coda.graph.cells
@@ -10,138 +10,43 @@ let env.deps.coda.graph.text
 
 let env.deps.coda.graph.number
 
-// The state in one region: 32 registers of eight bytes, of which the last
-// is the stack pointer, the type and the operands of the last comparison,
-// the inputs, the results and the stack.
-let compared         := 256
+let env.package.compiler.coda.machine.state
 
-let {public} inputs  := 1024
+let env.package.compiler.coda.machine.memory
 
-let {public} results := 2048
+// The number of a `brk`, its place and the steps that are left.
+let {public} pause := new (u32, u32, u32)
 
-let floor            := 4096
-
-let top              := 270336
-
-let stack            := 31
-
-let register :=
-  | (n : u32) : u32 -> 8 * n
-
-// Every place starts with a number that no program expects. The caller
-// stands at an address that no instruction has.
-let mark    := 2779096485
-
-let outside := 4294967292
-
-let {public} fresh :=
-  | (_ : u32) : bytes -> (
-    let m := alloc (top + 64);
-    let _ := fill m 0 (top / 4);
-    let _ := cells.store4 m compared 2;
-    let _ := set m 0     inputs  0;
-    let _ := set m 1     results 0;
-    let _ := set m 30    outside 0;
-    let _ := set m stack top     0;
-    m
-  )
-
-let fill :=
-  | (m : bytes) (k stop : u32) : u32 -> match k with
-    | _ when k = stop -> 0
-    | _ -> (
-      let _ := cells.store4 m (4 * k) (mark + k);
-      fill m (k + 1) stop
-    )
-
-let {public} end := (
+let {public} end   := (
   | answered u32
   | exhausted
+  | asked    pause
 )
 
-// Run from this place in the code until the caller has its answer in w0.
+// Run from this place in the code until the caller has its answer in w0, or
+// until the code asks for something that it does not have itself.
 let {public} run :=
   | (b m : bytes) (at stop left : u32) : end -> match at with
     | 4294967292 -> (
-      let _ := restored m 18;
+      let _ := state.restored m 18;
       answered (cells.load4 m 0)
     )
     | _ -> match left with
       | 0 -> exhausted
       | _ -> (
-        let next := fetch b at stop |> step m at;
-        run b m next stop (left - 1)
+        let w := fetch b at stop;
+        match w - break with
+          | _ when w - break < 256 -> pause (w - break, at, left) |> asked
+          | _                      -> run b m (step m at w) stop (left - 1)
       )
+
+// `brk #0`. The number has its lowest bit in bit 5.
+let break := 3558866944
 
 let fetch :=
   | (b : bytes) (at stop : u32) : u32 -> match at with
     | _ when at - places.other_code < stop - places.other_code -> cells.load4 b at
     | _ -> text.stop "a branch leaves the code"
-
-// The caller gets back x18 to x29 and its stack.
-let restored :=
-  | (m : bytes) (n : u32) : u32 -> match n with
-    | 30 -> expect (cells.load4 m (register stack)) top
-    | _  -> (
-      let _ := expect (cells.load4 m (register n)) (mark + 2 * n);
-      let _ := expect (cells.load4 m (register n + 4)) (mark + 2 * n + 1);
-      restored m (n + 1)
-    )
-
-let expect :=
-  | (found wanted : u32) : u32 -> match found with
-    | _ when found = wanted -> 0
-    | _                     -> text.stop "a register was not restored"
-
-// Every field that these instructions leave alone is checked, so a wrong
-// word is not taken for a similar one.
-let unknown :=
-  | (_ : u32) : u32 -> text.stop "unknown instruction"
-
-let need :=
-  | (found wanted : u32) : u32 -> match found with
-    | _ when found = wanted -> 0
-    | _                     -> unknown found
-
-// So many bits of a word from this one on.
-let field :=
-  | (w low count : u32) : u32 -> w / number.power low % number.power count
-
-let type_of :=
-  | (w : u32) : u32 -> w / 2147483648
-
-// The registers that a word names: the target, and the operands n and m.
-let target :=
-  | (w : u32) : u32 -> w % 32
-
-let first :=
-  | (w : u32) : u32 -> w / 32 % 32
-
-let second :=
-  | (w : u32) : u32 -> w / 65536 % 32
-
-// Register 31 is the stack pointer for these two.
-let load_any :=
-  | (m : bytes) (type n : u32) : (u32, u32) -> match type with
-    | 0 -> (cells.load4 m (register n), 0)
-    | _ -> (cells.load4 m (register n), cells.load4 m (register n + 4))
-
-let set :=
-  | (m : bytes) (n low high : u32) : u32 -> (
-    let _ := cells.store4 m (register n) low;
-    cells.store4 m (register n + 4) high
-  )
-
-// For most instructions it is a zero.
-let value :=
-  | (m : bytes) (type n : u32) : (u32, u32) -> match n with
-    | 31 -> (0, 0)
-    | _  -> load_any m type n
-
-let give :=
-  | (m : bytes) (n low high : u32) : u32 -> match n with
-    | 31 -> 0
-    | _  -> set m n low high
 
 // Return the place of the next instruction.
 let step :=
@@ -152,21 +57,32 @@ let step :=
     | 11 -> branch m w at
     | 5  -> on_registers m w at
     | 13 -> on_registers m w at
-    | 4  -> memory m w at
-    | 6  -> memory m w at
-    | 12 -> memory m w at
-    | 14 -> memory m w at
-    | _  -> unknown w
+    | 4  -> memory.step m w at
+    | 6  -> memory.step m w at
+    | 12 -> memory.step m w at
+    | 14 -> memory.step m w at
+    | _  -> state.unknown w
 
 let on_number :=
   | (m : bytes) (w at : u32) : u32 -> (
     let _ := match w / 8388608 % 8 with
+      | 0 -> near_place m w at
+      | 1 -> near_place m w at
       | 2 -> with_number m w
       | 4 -> mask m w
       | 5 -> literal m w
       | 6 -> shifted m w
-      | _ -> unknown w;
+      | _ -> state.unknown w;
     at + 4
+  )
+
+// `adr` gives the address of a place in the code. Its lowest two bits stand
+// apart from the others.
+let near_place :=
+  | (m : bytes) (w at : u32) : u32 -> (
+    let _   := state.need (state.field w 29 3) 0;
+    let far := distance (state.field w 5 19) 524288;
+    state.give m (state.target w) (at + far) 0
   )
 
 // The operations that Wire v1 and the processor share, as number.lyr counts
@@ -206,80 +122,86 @@ let compute :=
   )
 
 // `add` or `sub` with a number, which counts pages if bit 22 is set. The
-// target can be the stack pointer. The form with flags only compares.
+// target can be the stack pointer, but not in the form with flags.
 let with_number :=
   | (m : bytes) (w : u32) : u32 -> (
-    let type   := type_of w;
+    let type   := state.type_of w;
     let amount := match w / 4194304 % 2 with
-      | 0 -> field w 10 12
-      | _ -> field w 10 12 * 4096;
-    let (al, ah) := load_any m type (first w);
-    match field w 29 2 with
+      | 0 -> state.field w 10 12
+      | _ -> state.field w 10 12 * 4096;
+    let (al, ah) := state.load_any m type (state.first w);
+    match state.field w 29 2 with
       | 0 -> (
         let (low, high) := compute add type al ah amount 0;
-        set m (target w) low high
+        state.set m (state.target w) low high
       )
       | 2 -> (
         let (low, high) := compute sub type al ah amount 0;
-        set m (target w) low high
+        state.set m (state.target w) low high
       )
       | 3 -> compare m w al ah amount 0
-      | _ -> unknown w
+      | _ -> state.unknown w
   )
 
+// Compare the operands and also take their difference.
 let compare :=
   | (m : bytes) (w al ah bl bh : u32) : u32 -> (
-    let _ := need (target w) 31;
-    let _ := type_of w |> cells.store4 m compared;
-    let _ := cells.store4 m (compared + 4)  al;
-    let _ := cells.store4 m (compared + 8)  ah;
-    let _ := cells.store4 m (compared + 12) bl;
-    cells.store4 m (compared + 16) bh
+    let type := state.type_of w;
+    let (low, high) := compute sub type al ah bl bh;
+    let _ := state.give m (state.target w) low high;
+    let _ := cells.store4 m state.compared type;
+    let _ := cells.store4 m (state.compared + 4)  al;
+    let _ := cells.store4 m (state.compared + 8)  ah;
+    let _ := cells.store4 m (state.compared + 12) bl;
+    cells.store4 m (state.compared + 16) bh
   )
 
 // `and` with a number whose lowest bits are ones and the others zero.
 let mask :=
   | (m : bytes) (w : u32) : u32 -> (
-    let type := type_of w;
-    let _    := need (field w 29 2) 0;
-    let _    := need (field w 22 1) type;
-    let _    := need (field w 16 6) 0;
-    let ones := field w 10 6 + 1;
-    let (al, ah) := value m type (first w);
+    let type := state.type_of w;
+    let _    := state.need (state.field w 29 2) 0;
+    let _    := state.need (state.field w 22 1) type;
+    let _    := state.need (state.field w 16 6) 0;
+    let ones := state.field w 10 6 + 1;
+    let (al, ah) := state.value m type (state.first w);
     let (bl, bh) := match ones / 32 with
       | 0               -> (number.power ones - 1, 0)
       | 1 when type = 1 -> (4294967295, number.power (ones - 32) - 1)
-      | _               -> (unknown w, 0);
+      | _               -> (state.unknown w, 0);
     let (low, high) := compute and type al ah bl bh;
-    give m (target w) low high
+    state.give m (state.target w) low high
   )
 
 // A literal is written in quarters. `movz` clears the others, `movn` sets
 // them and takes the opposite bits, and `movk` keeps them.
 let literal :=
   | (m : bytes) (w : u32) : u32 -> (
-    let type    := type_of w;
+    let type    := state.type_of w;
     let quarter := w / 2097152 % 4;
-    let _       := need (quarter / 2 * (1 - type)) 0;
+    let _       := state.need (quarter / 2 * (1 - type)) 0;
     let n       := w / 32 % 65536;
     let (low, high) := match quarter with
       | 0 -> (n, 0)
       | 1 -> (65536 * n, 0)
       | 2 -> (0, n)
       | _ -> (0, 65536 * n);
-    match field w 29 2 with
-      | 0 -> give m (target w) (4294967295 - low) (type * (4294967295 - high))
-      | 2 -> give m (target w) low high
+    match state.field w 29 2 with
+      | 0 -> (
+        let upper := type * (4294967295 - high);
+        state.give m (state.target w) (4294967295 - low) upper
+      )
+      | 2 -> state.give m (state.target w) low high
       | 3 -> replace m w quarter n
-      | _ -> unknown w
+      | _ -> state.unknown w
   )
 
 let replace :=
   | (m : bytes) (w quarter n : u32) : u32 -> (
-    let (low, high) := value m (type_of w) (target w);
+    let (low, high) := state.value m (state.type_of w) (state.target w);
     match quarter / 2 with
-      | 0 -> give m (target w) (with_half low quarter n) high
-      | _ -> give m (target w) low (with_half high (quarter - 2) n)
+      | 0 -> state.give m (state.target w) (with_half low quarter n) high
+      | _ -> state.give m (state.target w) low (with_half high (quarter - 2) n)
   )
 
 let with_half :=
@@ -292,24 +214,24 @@ let with_half :=
 // the same.
 let shifted :=
   | (m : bytes) (w : u32) : u32 -> (
-    let type := type_of w;
+    let type := state.type_of w;
     let last := 32 * type + 31;
-    let r    := field w 16 6;
-    let s    := field w 10 6;
-    let _    := need (field w 22 1) type;
-    let _    := need (r / (last + 1) + s / (last + 1)) 0;
+    let r    := state.field w 16 6;
+    let s    := state.field w 10 6;
+    let _    := state.need (state.field w 22 1) type;
+    let _    := state.need (r / (last + 1) + s / (last + 1)) 0;
     let up   := last - s;
     let down := match s with
       | _ when s < r -> r - s - 1
       | _            -> up + r;
-    let way := match field w 29 2 with
+    let way := match state.field w 29 2 with
       | 0 -> shr_s
       | 2 -> shr_u
-      | _ -> unknown w;
-    let (al, ah)    := value m type (first w);
+      | _ -> state.unknown w;
+    let (al, ah)    := state.value m type (state.first w);
     let (bl, bh)    := compute shl type al ah up 0;
     let (low, high) := compute way type bl bh down 0;
-    give m (target w) low high
+    state.give m (state.target w) low high
   )
 
 let on_registers :=
@@ -320,102 +242,102 @@ let on_registers :=
       | 26 -> match w / 2097152 % 8 with
         | 4 -> select m w
         | 6 -> two_sources m w
-        | _ -> unknown w
+        | _ -> state.unknown w
       | 27 -> products m w
-      | _  -> unknown w;
+      | _  -> state.unknown w;
     at + 4
   )
 
 let bitwise :=
   | (m : bytes) (w : u32) : u32 -> (
-    let _  := need (field w 21 3 + field w 10 6) 0;
-    let op := match field w 29 2 with
+    let _  := state.need (state.field w 21 3 + state.field w 10 6) 0;
+    let op := match state.field w 29 2 with
       | 0 -> and
       | 1 -> or
       | 2 -> xor
-      | _ -> unknown w;
+      | _ -> state.unknown w;
     on_both m w op
   )
 
 let on_both :=
   | (m : bytes) (w op : u32) : u32 -> (
-    let type := type_of w;
-    let (al, ah) := value m type (first  w);
-    let (bl, bh) := value m type (second w);
+    let type := state.type_of w;
+    let (al, ah) := state.value m type (state.first  w);
+    let (bl, bh) := state.value m type (state.second w);
     let (low, high) := compute op type al ah bl bh;
-    give m (target w) low high
+    state.give m (state.target w) low high
   )
 
 // Only a comparison takes the stack pointer, in the form that could also
 // change the width of the second operand.
 let sums :=
   | (m : bytes) (w : u32) : u32 -> (
-    let type := type_of w;
-    let (bl, bh) := value m type (second w);
-    match field w 21 3 with
+    let type := state.type_of w;
+    let (bl, bh) := state.value m type (state.second w);
+    match state.field w 21 3 with
       | 0 -> (
-        let _ := need (field w 10 6) 0;
-        match field w 29 2 with
+        let _ := state.need (state.field w 10 6) 0;
+        match state.field w 29 2 with
           | 0 -> on_both m w add
           | 2 -> on_both m w sub
           | 3 -> (
-            let (al, ah) := value m type (first w);
+            let (al, ah) := state.value m type (state.first w);
             compare m w al ah bl bh
           )
-          | _ -> unknown w
+          | _ -> state.unknown w
       )
       | 1 -> (
-        let _ := need (field w 10 6) 24;
-        let _ := need (field w 29 3) 7;
-        let (al, ah) := load_any m type (first w);
+        let _ := state.need (state.field w 10 6) 24;
+        let _ := state.need (state.field w 29 3) 7;
+        let (al, ah) := state.load_any m type (state.first w);
         compare m w al ah bl bh
       )
-      | _ -> unknown w
+      | _ -> state.unknown w
   )
 
 // A division by zero gives zero, and so does number.lyr behind its trap.
 let two_sources :=
   | (m : bytes) (w : u32) : u32 -> (
-    let _  := need (field w 29 2) 0;
-    let op := match field w 10 6 with
+    let _  := state.need (state.field w 29 2) 0;
+    let op := match state.field w 10 6 with
       | 2  -> div_u
       | 3  -> div_s
       | 8  -> shl
       | 9  -> shr_u
       | 10 -> shr_s
-      | _  -> unknown w;
+      | _  -> state.unknown w;
     on_both m w op
   )
 
 // `madd` and `msub`.
 let products :=
   | (m : bytes) (w : u32) : u32 -> (
-    let type := type_of w;
-    let _    := need (field w 29 2 + field w 21 3) 0;
-    let (al, ah)    := value m type (first  w);
-    let (bl, bh)    := value m type (second w);
-    let (cl, ch)    := value m type (field w 10 5);
+    let type := state.type_of w;
+    let _    := state.need (state.field w 29 2 + state.field w 21 3) 0;
+    let (al, ah)    := state.value m type (state.first  w);
+    let (bl, bh)    := state.value m type (state.second w);
+    let (cl, ch)    := state.value m type (state.field w 10 5);
     let (pl, ph) := compute mul type al ah bl bh;
     let op := match w / 32768 % 2 with
       | 0 -> add
       | _ -> sub;
     let (low, high) := compute op type cl ch pl ph;
-    give m (target w) low high
+    state.give m (state.target w) low high
   )
 
 // `csinc` takes the first operand, or the second one plus 1.
 let select :=
   | (m : bytes) (w : u32) : u32 -> (
-    let type := type_of w;
-    let _    := need (field w 29 2) 0;
-    let _    := need (field w 10 2) 1;
-    let (al, ah) := value m type (first  w);
-    let (bl, bh) := value m type (second w);
+    let type := state.type_of w;
+    let _    := state.need (state.field w 29 2) 0;
+    let _    := state.need (state.field w 10 2) 1;
+    let (al, ah) := state.value m type (state.first  w);
+    let (bl, bh) := state.value m type (state.second w);
     match w with
-      | _ when holds m (field w 12 4) -> give m (target w) al ah
+      | _ when holds m (state.field w 12 4) -> state.give m (state.target w) al ah
       | _ -> (
         let (low, high) := compute add type bl bh 1 0;
-        give m (target w) low high
+        state.give m (state.target w) low high
       )
   )
 
@@ -429,7 +351,7 @@ let holds :=
       | 4 -> inverted m lt_u
       | 5 -> 1 - relation m lt_s
       | 6 -> inverted m lt_s
-      | _ -> unknown condition;
+      | _ -> state.unknown condition;
     answer = 1 - condition % 2
   )
 
@@ -450,13 +372,13 @@ let inverted :=
 
 let operand :=
   | (m : bytes) (part : u32) : (u32, u32) ->
-    (cells.load4 m (compared + part), cells.load4 m (compared + part + 4))
+    (cells.load4 m (state.compared + part), cells.load4 m (state.compared + part + 4))
 
 let relate :=
   | (m : bytes) (op al ah bl bh : u32) : u32 -> (
-    let type := cells.load4 m compared;
+    let type := cells.load4 m state.compared;
     match type with
-      | 2 -> text.stop "nothing was compared"
+      | 2 -> text.stop "nothing was state.compared"
       | _ -> (
         let (answer, _) := compute op type al ah bl bh;
         answer
@@ -466,7 +388,7 @@ let relate :=
 let branch :=
   | (m : bytes) (w at : u32) : u32 -> match w / 16777216 with
     | 84  -> (
-      let _ := need (w / 16 % 2) 0;
+      let _ := state.need (w / 16 % 2) 0;
       near w at (holds m (w % 16))
     )
     | 52  -> near w at (filled m w = 0)
@@ -477,26 +399,24 @@ let branch :=
     | _   -> match w / 67108864 with
       | 5  -> at + distance (w % 67108864) 67108864
       | 37 -> (
-        let _ := set m 30 (at + 4) 0;
+        let _ := state.set m 30 (at + 4) 0;
         at + distance (w % 67108864) 67108864
       )
-      | _  -> unknown w
+      | _  -> state.unknown w
 
 let near :=
   | (w at : u32) (goes : bool) : u32 -> match at with
     | _ when goes -> at + distance (w / 32 % 524288) 524288
     | _           -> at + 4
 
-// A field of a branch counts instructions, and its upper half is negative.
+// A field of a branch counts instructions.
 let distance :=
-  | (n range : u32) : u32 -> match n with
-    | _ when n < range / 2 -> 4 * n
-    | _                    -> 4 * (n - range)
+  | (n range : u32) : u32 -> 4 * state.signed n range
 
 // How many halves of the register are not zero.
 let filled :=
   | (m : bytes) (w : u32) : u32 -> (
-    let (low, high) := value m (type_of w) (target w);
+    let (low, high) := state.value m (state.type_of w) (state.target w);
     not_zero low + not_zero high
   )
 
@@ -507,96 +427,10 @@ let not_zero :=
 
 let back :=
   | (m : bytes) (w : u32) : u32 -> (
-    let _ := need w (3596550144 + 32 * first w);
-    let (low, high) := value m 1 (first w);
+    let _ := state.need w (3596550144 + 32 * state.first w);
+    let (low, high) := state.value m 1 (state.first w);
     match high with
       | 0 -> low
       | _ -> text.stop "a branch leaves the code"
   )
 
-let direction := (
-  | loading
-  | storing
-)
-
-let memory :=
-  | (m : bytes) (w at : u32) : u32 -> (
-    let n     := first w;
-    let count := w / 1024 % 4096;
-    let base  := load_base m n;
-    let far   := base + 2 * distance (w / 32768 % 128) 128;
-    let _     := match w / 4194304 with
-      | 996 -> (
-        let (low, high) := value m 1 (target w);
-        keep m (base + 8 * count) low high
-      )
-      | 997 -> fetch_into m (target w) 1 (base + 8 * count)
-      | 741 -> fetch_into m (target w) 0 (base + 4 * count)
-      | 676 -> two m w storing far
-      | 677 -> two m w loading far
-      | 678 -> (
-        let _ := set m n far 0;
-        two m w storing far
-      )
-      | 675 -> (
-        let _ := two m w loading base;
-        set m n far 0
-      )
-      | _   -> unknown w;
-    at + 4
-  )
-
-let load_base :=
-  | (m : bytes) (n : u32) : u32 -> (
-    let (low, high) := load_any m 1 n;
-    let _ := need high 0;
-    low
-  )
-
-let fetch_into :=
-  | (m : bytes) (n type address : u32) : u32 -> (
-    let _    := reach m address loading;
-    let high := match type with
-      | 0 -> 0
-      | _ -> cells.load4 m (address + 4);
-    give m n (cells.load4 m address) high
-  )
-
-let keep :=
-  | (m : bytes) (address low high : u32) : u32 -> (
-    let _ := reach m address storing;
-    let _ := cells.store4 m address low;
-    cells.store4 m (address + 4) high
-  )
-
-let two :=
-  | (m : bytes) (w : u32) (way : direction) (address : u32) : u32 -> (
-    let other := field w 10 5;
-    match way with
-      | loading -> (
-        let _ := fetch_into m (target w) 1 address;
-        fetch_into m other 1 (address + 8)
-      )
-      | storing -> (
-        let (al, ah) := value m 1 (target w);
-        let (bl, bh) := value m 1 other;
-        let _ := keep m address al ah;
-        keep m (address + 8) bl bh
-      )
-  )
-
-// A load reads an input, a store writes a result, and both can use the
-// stack above its pointer, which has to stay a multiple of 16.
-let reach :=
-  | (m : bytes) (address : u32) (way : direction) : u32 -> (
-    let pointer := cells.load4 m (register stack);
-    let room    := match way with
-      | loading -> inputs
-      | storing -> results;
-    match address with
-      | _ when 0 < pointer % 16 + address % 8 -> text.stop "an address is not aligned"
-      | _ when address - room < 128           -> 0
-      | _ when top - floor < pointer - floor  -> text.stop "the stack is too deep"
-      | _ when address - pointer < top - pointer -> 0
-      | _ -> text.stop "an address is out of reach"
-  )

@@ -1,0 +1,141 @@
+// What the model of the processor knows, in one region: 32 registers of eight
+// bytes, of which the last is the stack pointer, the type and the operands of
+// the last comparison, the inputs, the results and the stack of the caller.
+// Behind them a program can have a heap.
+let env.deps.coda.graph.cells
+
+let env.deps.coda.graph.text
+
+let env.deps.coda.graph.number
+
+let {public} compared := 256
+
+let {public} inputs   := 1024
+
+let {public} results  := 2048
+
+let {public} floor    := 4096
+
+let {public} top      := 270336
+
+let {public} heap     := 1048576
+
+// The size of the heap, or 0 if there is none. Then what the stack pointer was
+// when the program asked for it.
+let {public} heap_size  := 288
+
+let {public} caller_end := 292
+
+let {public} stack      := 31
+
+let {public} register :=
+  | (n : u32) : u32 -> 8 * n
+
+// Every place starts with a number that no program expects. The caller
+// stands at an address that no instruction has.
+let mark             := 2779096485
+
+let {public} outside := 4294967292
+
+// The region has so many bytes behind the stack.
+let {public} fresh :=
+  | (more : u32) : bytes -> (
+    let m := alloc (top + 64 + more);
+    let _ := fill m 0 (top / 4);
+    let _ := cells.store4 m compared  2;
+    let _ := cells.store4 m heap_size 0;
+    let _ := set m 0     inputs  0;
+    let _ := set m 1     results 0;
+    let _ := set m 30    outside 0;
+    let _ := set m stack top     0;
+    m
+  )
+
+let fill :=
+  | (m : bytes) (k stop : u32) : u32 -> match k with
+    | _ when k = stop -> 0
+    | _ -> (
+      let _ := cells.store4 m (4 * k) (mark + k);
+      fill m (k + 1) stop
+    )
+
+// Forget what a register or the last comparison had, as after a call of a
+// function that may change them.
+let {public} spoil :=
+  | (m : bytes) (n stop : u32) : u32 -> match n with
+    | _ when n = stop -> cells.store4 m compared 2
+    | _ -> (
+      let _ := set m n (mark - n) mark;
+      spoil m (n + 1) stop
+    )
+
+// The caller gets back x18 to x29 and its stack.
+let {public} restored :=
+  | (m : bytes) (n : u32) : u32 -> match n with
+    | 30 -> expect (cells.load4 m (register stack)) top
+    | _  -> (
+      let _ := expect (cells.load4 m (register n)) (mark + 2 * n);
+      let _ := expect (cells.load4 m (register n + 4)) (mark + 2 * n + 1);
+      restored m (n + 1)
+    )
+
+let expect :=
+  | (found wanted : u32) : u32 -> match found with
+    | _ when found = wanted -> 0
+    | _                     -> text.stop "a register was not restored"
+
+// Every field that these instructions leave alone is checked, so a wrong
+// word is not taken for a similar one.
+let {public} unknown :=
+  | (_ : u32) : u32 -> text.stop "unknown instruction"
+
+let {public} need :=
+  | (found wanted : u32) : u32 -> match found with
+    | _ when found = wanted -> 0
+    | _                     -> unknown found
+
+// So many bits of a word from this one on.
+let {public} field :=
+  | (w low count : u32) : u32 -> w / number.power low % number.power count
+
+let {public} type_of :=
+  | (w : u32) : u32 -> w / 2147483648
+
+// The registers that a word names: the target, and the operands n and m.
+let {public} target :=
+  | (w : u32) : u32 -> w % 32
+
+let {public} first :=
+  | (w : u32) : u32 -> w / 32 % 32
+
+let {public} second :=
+  | (w : u32) : u32 -> w / 65536 % 32
+
+// A field that counts from 0 up, and in its upper half from below 0.
+let {public} signed :=
+  | (n range : u32) : u32 -> match n with
+    | _ when n < range / 2 -> n
+    | _                    -> n - range
+
+// Register 31 is the stack pointer for these two.
+let {public} load_any :=
+  | (m : bytes) (type n : u32) : (u32, u32) -> match type with
+    | 0 -> (cells.load4 m (register n), 0)
+    | _ -> (cells.load4 m (register n), cells.load4 m (register n + 4))
+
+let {public} set :=
+  | (m : bytes) (n low high : u32) : u32 -> (
+    let _ := cells.store4 m (register n) low;
+    cells.store4 m (register n + 4) high
+  )
+
+// For most instructions it is a zero.
+let {public} value :=
+  | (m : bytes) (type n : u32) : (u32, u32) -> match n with
+    | 31 -> (0, 0)
+    | _  -> load_any m type n
+
+let {public} give :=
+  | (m : bytes) (n low high : u32) : u32 -> match n with
+    | 31 -> 0
+    | _  -> set m n low high
