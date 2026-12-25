@@ -89,9 +89,9 @@ from checked terms through `next_coda`, `optimize`, and the host target
 Mach-O object linked with the active SDK on Apple silicon) without passing
 through S0 or B0. The report of such a build ends with `through Coda`. If one of
 these filters refuses the unit with a line such as `unsupported type@12` or
-`limit steps@0`, the [S0 generator](../generate/README.md) compiles it. A filter that
-ends in any other way has an error, and the build stops with
-`The direct compiler failed in next_coda`.
+`limit steps@0`, the [S0 generator](../generate/README.md) compiles it, and so it does
+each unit with `comptime`. A filter that ends in any other way has an error, and the
+build stops with `The direct compiler failed in next_coda`.
 The program prints what `lyren exec --next` prints and needs nothing of Lyren
 to run:
 
