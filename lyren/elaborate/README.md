@@ -90,30 +90,31 @@ files. The second starts with the first six of them.
 30. [forms.lyr](forms.lyr) reads the type that a tree denotes.
 31. [kinds.lyr](kinds.lyr) binds the type parameters that braces name.
 32. [arguments.lyr](arguments.lyr) reads the type arguments that braces write.
-33. [declarations.lyr](declarations.lyr) checks clauses and declarations
+33. [binders.lyr](binders.lyr) binds the inputs of a clause.
+34. [declarations.lyr](declarations.lyr) checks clauses and declarations
     and provides `elaborate_unit`.
-34. [records.lyr](records.lyr) checks record declarations with field
+35. [records.lyr](records.lyr) checks record declarations with field
     initializers, the construction of records by label, the projection
     of their fields and the unit operation that a `default` call runs.
-35. [sums.lyr](sums.lyr) checks declared sums, their constructors and what
+36. [sums.lyr](sums.lyr) checks declared sums, their constructors and what
     may copy.
-36. [variants.lyr](variants.lyr) checks the patterns on a sum.
-37. [results.lyr](results.lyr) checks the type `result t e`, its constructors
+37. [variants.lyr](variants.lyr) checks the patterns on a sum.
+38. [results.lyr](results.lyr) checks the type `result t e`, its constructors
     `ok` and `err` and the patterns on them.
-38. [products.lyr](products.lyr) checks products, their types and the
+39. [products.lyr](products.lyr) checks products, their types and the
     patterns that take one apart.
-39. [futures.lyr](futures.lyr) checks `join` and `race` over a product of
+40. [futures.lyr](futures.lyr) checks `join` and `race` over a product of
     futures.
-40. [tasks.lyr](tasks.lyr) checks `with scope (e)` and `fork f` in it.
-41. [atomics.lyr](atomics.lyr) checks atomic cells and the orders of operations.
-42. [vectors.lyr](vectors.lyr) checks the operations on a
+41. [tasks.lyr](tasks.lyr) checks `with scope (e)` and `fork f` in it.
+42. [atomics.lyr](atomics.lyr) checks atomic cells and the orders of operations.
+43. [vectors.lyr](vectors.lyr) checks the operations on a
     [vector](vectors.md) and what an element may hold.
-43. [regions.lyr](regions.lyr), [storage.lyr](storage.lyr),
+44. [regions.lyr](regions.lyr), [storage.lyr](storage.lyr),
     [writes.lyr](writes.lyr), [arenas.lyr](arenas.lyr), [owners.lyr](owners.lyr)
     and [raises.lyr](raises.lyr), in this order, reject a box or a vector that
     outlives its [arena](regions.md). The last one also checks `.await`.
-44. [constants.lyr](constants.lyr) checks `comptime e` and the index of a type.
-45. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
+45. [constants.lyr](constants.lyr) checks `comptime e` and the index of a type.
+46. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
     writes the checked image.
 
 The settling filter goes on after masks.lyr with these files.
