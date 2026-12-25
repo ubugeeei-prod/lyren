@@ -6,7 +6,7 @@ What stops the [checker](README.md) with a limit, and what a check costs.
 | --- | --- |
 | `declarations` | 1,024 in 1,024 name buckets |
 | `bindings` | 512 in scope, and 512 distinct numerals in a match |
-| `types` | 4,096 records of 16 bytes. A use of a function copies the parts of its type that name a type parameter or an effect variable |
+| `types` | 16,384 records of 16 bytes. A use of a function copies the parts of its type that name a type parameter or an effect variable |
 | `steps` | 400,000 in each filter. A step through a [layout](layouts.md#layout-queries) takes eight of them |
 | `depth` | room for 24 more calls in a filter, and 48 levels of a type or a parameter summary |
 | `snapshots` | 4,096 bytes of moved states for match arms |
@@ -83,8 +83,8 @@ at most eight constants, and one further away is `unsupported expression`. A
 walk through 118 of them trapped without a verdict, and since each step
 searches a name, many divisions by a long chain ran out of native fuel.
 
-The arena takes 143,648 bytes beside the syntax arena, and that of the
-settling filter 218,240. On Apple silicon a 54,776-byte unit of 400
+The arena takes 432,512 bytes beside the syntax arena, and that of the
+settling filter 682,380. On Apple silicon a 54,776-byte unit of 400
 functions, each matching an option with a guarded arm, took 0.48 s of user
 time to read, parse and check in one process. Parsing alone took 0.30 s.
 Before declaration names were hashed, the same unit ran out of native fuel
