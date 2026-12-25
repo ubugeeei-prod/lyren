@@ -1,14 +1,18 @@
-// Read one mode byte followed by the command. Unknown commands have no output.
-let emit :=
-  | (s : bytes) (i : u32) : u32 -> match i = size s with
-    | true  -> 0
-    | false -> (
-      let sent := write (get (s, i));
-      emit s (i + 1)
-    )
+let topic := (
+  | unknown
+  | entry (bytes, bytes, bytes)
+)
 
-let text :=
-  | (s : bytes) -> emit s 0
+let main :=
+  | (_ : u32) -> (
+    let ai  := read 0 = 49;
+    let cmd := alloc 32;
+    let n   := collect cmd 0;
+    match n with
+      | 0 when ai -> command_list 0
+      | 0         -> help 0
+      | _         -> usage ai (lookup cmd n)
+  )
 
 let collect :=
   | (b : bytes) (i : u32) : u32 -> (
@@ -22,16 +26,24 @@ let collect :=
       )
   )
 
-let equal :=
-  | (a b : bytes) (i : u32) : bool -> match true with
-    | _ when i = size b              -> true
-    | _ when get (a, i) = get (b, i) -> equal a b (i + 1)
-    | _                              -> false
+let command_list :=
+  | (_ : u32) : u32 -> (
+    let _ := text "{\"lyren\":[";
+    let _ := quoted_names command_names "\"";
+    text "]}\n"
+  )
 
-let is :=
-  | (cmd : bytes) (n : u32) (s : bytes) -> match n = size s with
-    | true  -> equal cmd s 0
-    | false -> false
+let text :=
+  | (s : bytes) : u32 -> emit s 0
+
+// Read one mode byte followed by the command. Unknown commands have no output.
+let emit :=
+  | (s : bytes) (i : u32) : u32 -> match i = size s with
+    | true  -> 0
+    | false -> (
+      let sent := write (get (s, i));
+      emit s (i + 1)
+    )
 
 // Quote each name after the bytes that separate it from what is written.
 let quoted_names :=
@@ -44,14 +56,18 @@ let quoted_names :=
       quoted_names rest ",\""
     )
 
-let command_list :=
-  | (_ : u32) : u32 -> (
-    let _ := text "{\"lyren\":[";
-    let _ := quoted_names command_names "\"";
-    text "]}\n"
+let help :=
+  | (i : u32) : u32 -> (
+    let part := overview i;
+    match size part with
+      | 0 -> 0
+      | _ -> (
+        let sent := text part;
+        help (i + 1)
+      )
   )
 
-let overview :=
+let overview : u32 -> bytes :=
   | 0  -> "Lyren   /   lyren [--ai] [--linked] [--cache SIZE] <command>\n\nStart\n"
   | 1  -> "  new [NAME]      Choose a project or use --template app|minimal\n"
   | 2  -> "  init [NAME]     Add a project here without replacing files\n"
@@ -94,27 +110,29 @@ let overview :=
   | 39 -> "\nTry   lyren run check --dry-run\n"
   | _  -> ""
 
-let help :=
-  | (i : u32) : u32 -> (
-    let part := overview i;
-    match size part with
-      | 0 -> 0
-      | _ -> (
-        let sent := text part;
-        help (i + 1)
-      )
+let usage :=
+  | (ai : bool) (item : topic) : u32 -> match item with
+    | unknown -> 0
+    | entry (syntax, summary, rest) -> (
+      let (prefix, separator, ending) := delimiters ai;
+      let title       := field prefix    syntax;
+      let description := field separator summary;
+      let detail      := text rest;
+      text ending
+    )
+
+let delimiters : bool -> (bytes, bytes, bytes) :=
+  | true  -> ("{\"usage\":\"lyren ", "\",\"description\":\"", "\"}\n")
+  | false -> ("Usage: lyren ", "\n", "\n")
+
+let field :=
+  | (label value : bytes) : u32 -> (
+    let prefix := text label;
+    text value
   )
 
-let topic := (
-  | unknown
-  | entry (bytes, bytes, bytes)
-)
-
-let brief :=
-  | (syntax summary : bytes) -> entry (syntax, summary, "")
-
 let lookup :=
-  | (cmd : bytes) (n : u32) -> match true with
+  | (cmd : bytes) (n : u32) : topic -> match true with
     | _ when is cmd n "check"   -> entry (
       "check [--dependent] FILE | lyren check --next FILE...",
       "Check S0 with imports, explicit universes, dependent functions or .config.lyr. ",
@@ -194,34 +212,16 @@ let lookup :=
     )
     | _                       -> unknown
 
-let delimiters :=
-  | true  -> ("{\"usage\":\"lyren ", "\",\"description\":\"", "\"}\n")
-  | false -> ("Usage: lyren ", "\n", "\n")
+let is :=
+  | (cmd : bytes) (n : u32) (s : bytes) : bool -> match n = size s with
+    | true  -> equal cmd s 0
+    | false -> false
 
-let field :=
-  | (label value : bytes) -> (
-    let prefix := text label;
-    text value
-  )
+let equal :=
+  | (a b : bytes) (i : u32) : bool -> match true with
+    | _ when i = size b              -> true
+    | _ when get (a, i) = get (b, i) -> equal a b (i + 1)
+    | _                              -> false
 
-let usage :=
-  | (ai : bool) (item : topic) -> match item with
-    | unknown -> 0
-    | entry (syntax, summary, rest) -> (
-      let (prefix, separator, ending) := delimiters ai;
-      let title       := field prefix    syntax;
-      let description := field separator summary;
-      let detail      := text rest;
-      text ending
-    )
-
-let main :=
-  | (_ : u32) -> (
-    let ai  := read 0 = 49;
-    let cmd := alloc 32;
-    let n   := collect cmd 0;
-    match n with
-      | 0 when ai -> command_list 0
-      | 0         -> help 0
-      | _         -> usage ai (lookup cmd n)
-  )
+let brief :=
+  | (syntax summary : bytes) : topic -> entry (syntax, summary, "")
