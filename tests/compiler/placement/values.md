@@ -432,6 +432,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | option_letters | A type parameter that stands for a payload or for an option. | `value (some (some 2), (true, 3, 3), (some true, some 3))` |
 | option_guessed | A first arm `none` whose type only the second arm tells. | unsupported expression at `true` |
 | option_unread | `match none with` and a pattern `some true`. | unsupported expression at `true` |
+| option_opened | The same for the `x` of `some x`, which a match compares with `true`. | unsupported expression at `true` |
 | option_array | `some [1, 2]`. | unsupported instance at the `[` |
 | option_wider | An option of 15 words, so 16 with its tag. | unsupported instance at the payload |
 | marks_full | 48 types of `none` and 48 of arrays and their numerals, as many as the table takes. | `value 20` |

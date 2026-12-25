@@ -19,6 +19,7 @@ and the evaluator say of them.
 | future_owner | A future that names an owned tree. | unsupported input at `t` |
 | future_join | `join` of two futures. | `value 7` |
 | future_open | A numeral whose type only the await tells. | unsupported expression at `(future 255).await` |
+| future_options | The same in the options of an array, whose elements are a `fin`. | unsupported expression at `(future [some 1, some 2]).await` |
 | task_order | Tasks that an await runs, and one that the end of the scope does. | `log start`, `log forked`, `log a`, `log b`, `log body`, `log c`, then `value 34` |
 | task_held | Tasks that hold a number and a text, one with a scope of its own, and an inner scope that awaits a task of the outer one. | `value (71, ("k", 5))` |
 | task_failed | A task that fails, so the next one never starts. | `log body`, `log a`, `log b`, then `value err 7` |
