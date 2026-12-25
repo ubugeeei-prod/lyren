@@ -1,15 +1,17 @@
-// The steps with which a program starts and ends on a processor without flags, and the
-// numbers of the calls. The module `linux` of such a processor passes them on, and
-// start.lyr puts them together.
+// The steps with which a program starts and ends, for processors whose instructions hold
+// the lower part of an address. The module `linux` of such a processor passes them on, and
+// start.lyr puts them together. The numbers of the calls are here too.
 let env.package.arch.bank
 
 let env.package.arch.encoder
 
 let env.package.arch.branches
 
-let env.package.machine.flagless.frame
+let env.package.arch.decide
 
-let env.package.machine.flagless.streams
+let env.package.machine.frame
+
+let env.package.machine.streams
 
 let env.package.machine.registers
 
@@ -60,7 +62,10 @@ let store :=
 // Branch if a register is zero. The target comes later, for the four bytes in front
 // of the place that this returns.
 let {public} wait_if_zero :=
-  | (b : bytes) (x to : u32) : u32 -> branches.wait b (branches.jump_if_zero 1 x) 0 to
+  | (b : bytes) (x to : u32) : u32 -> (
+    let (w, next) := decide.zero b 1 x to;
+    branches.wait b w 0 next
+  )
 
 // The system starts a program with the count of its arguments on the stack and the
 // place of the first one behind it. Keep that, and take the own stack. The frame of the
@@ -80,16 +85,17 @@ let {public} begin :=
 // behind the last slash, and leave the length of the rest in the third one.
 let {public} last_part :=
   | (b : bytes) (to : u32) : u32 -> (
-    let start := input_of 1;
-    let at    := input_of 2;
-    let x     := input_of 3;
-    let again := encoder.move b at start to |> encoder.literal b bank.spare 47 0;
-    let over  := encoder.load_byte b x at 0 again
-      |> encoder.add_number b 1 at at 1
-      |> branches.wait b (branches.jump_if branches.different x bank.spare) 0;
+    let start  := input_of 1;
+    let at     := input_of 2;
+    let x      := input_of 3;
+    let again  := encoder.move b at start to |> encoder.literal b bank.spare 47 0;
+    let looked := encoder.load_byte b x at 0 again |> encoder.add_number b 1 at at 1;
+    let (slash, there) := decide.equal b x bank.spare looked;
+    let over := branches.wait b (branches.unless slash) 0 there;
     let next := encoder.move b start at over;
     let _    := branches.aim b (over - 4) next;
-    branches.back b (branches.jump_if branches.different x bank.zero) again next
+    let (ended, last) := decide.zero b 1 x next;
+    branches.back b (branches.unless ended) again last
       |> encoder.add_number b 1 at at (0 - 1)
       |> encoder.take b 1 at at start
   )

@@ -17,7 +17,11 @@ let env.package.arch.branches
 
 let env.package.machine.jumps
 
-let env.package.machine.flagless.frame
+let env.package.arch.steps
+
+let env.package.arch.decide
+
+let env.package.machine.frame
 
 let env.package.system.calls
 
@@ -30,11 +34,11 @@ let second := bank.input + 1
 
 let third  := bank.input + 2
 
-// How far below the memory each buffer starts, as the n of an `upper`. The one for the
-// input stands right behind the one for the output.
-let input_start  := 1048568
+// How far each buffer starts from the memory, which is behind both. The one for the input
+// stands right behind the one for the output.
+let input_start  := 0 - 32768
 
-let output_start := 1048564
+let output_start := 0 - 49152
 
 // Two words for each stream, counted from the memory: the place of its next byte and the
 // end. Both are 0 once the input has ended.
@@ -46,10 +50,17 @@ let output_next := 0 - 16
 
 let output_end  := 0 - 8
 
-// The start of a buffer in a register.
+// The start of a buffer in a register. An instruction may not hold all of the distance, so
+// the upper part comes first.
 let start_of :=
-  | (b : bytes) (d buffer to : u32) : u32 ->
-    encoder.upper b d buffer to |> encoder.add b 1 d d bank.memory
+  | (b : bytes) (d distance to : u32) : u32 -> (
+    let upper := encoder.upper_of distance;
+    let next  := encoder.upper b d upper to |> encoder.add b 1 d d bank.memory;
+    let rest  := distance - encoder.upper_size * upper;
+    match rest with
+      | 0 -> next
+      | _ -> encoder.add_number b 1 d d rest next
+  )
 
 let get_word :=
   | (b : bytes) (d place to : u32) : u32 -> encoder.load b d bank.memory place to
@@ -81,7 +92,7 @@ let flush :=
     let again := start_of b second output_start start;
     get_word b third output_next again
       |> encoder.take b 1 third third second
-      |> branches.back b (branches.jump_if_zero 1 third) done
+      |> back_if_zero b third done
       |> calls.choose b calls.write_some
       |> encoder.literal b first 1 0
       |> calls.enter b calls.write_some
@@ -90,11 +101,24 @@ let flush :=
       |> branches.back b branches.jump again
   )
 
+let back_if_zero :=
+  | (b : bytes) (x target to : u32) : u32 -> (
+    let (w, next) := decide.zero b 1 x to;
+    branches.back b w target next
+  )
+
+// Both free registers have the same number.
+let back_if_equal :=
+  | (b : bytes) (target to : u32) : u32 -> (
+    let (w, next) := decide.equal b bank.spare bank.other to;
+    branches.back b w target next
+  )
+
 // An answer of zero or less ends the program.
 let refused :=
   | (b : bytes) (x to : u32) : u32 -> (
-    let w := branches.jump_if branches.less bank.zero x |> branches.unless;
-    jumps.to_known b w tables.broken to
+    let (w, next) := decide.not_positive b x to;
+    jumps.to_known b w tables.broken next
   )
 
 // Bring the next byte, or -1 once the input has ended. Whoever reads may have asked for
@@ -102,11 +126,11 @@ let refused :=
 let input :=
   | (b : bytes) (ended : u32) : u32 -> (
     let last := encoder.literal b byte 4294967295 4294967295 ended |> encoder.return b;
-    let more := put_word b bank.zero input_next last
-      |> put_word b bank.zero input_end
+    let more := steps.clear b bank.memory input_next last
+      |> steps.clear b bank.memory input_end
       |> aside b frame.restoring
       |> branches.back b branches.jump ended;
-    let start := branches.back b (branches.jump_if_zero 1 bank.other) ended more
+    let start := back_if_zero b bank.other ended more
       |> aside b frame.saving
       |> jumps.to_known b branches.call tables.flush
       |> calls.choose b calls.read_some
@@ -114,7 +138,7 @@ let input :=
       |> start_of b second input_start
       |> encoder.literal b third room 0
       |> calls.enter b calls.read_some
-      |> branches.back b (branches.jump_if_zero 1 first) last
+      |> back_if_zero b first last
       |> refused b first
       |> start_of b bank.spare input_start
       |> put_word b bank.spare input_next
@@ -122,10 +146,9 @@ let input :=
       |> put_word b bank.other input_end
       |> aside b frame.restoring;
     let _ := cells.store4 b tables.input start;
-    let w := branches.jump_if branches.equal bank.spare bank.other;
     get_word b bank.spare input_next start
       |> get_word b bank.other input_end
-      |> branches.back b w more
+      |> back_if_equal b more
       |> encoder.load_byte b byte bank.spare 0
       |> encoder.add_number b 1 bank.spare bank.spare 1
       |> put_word b bank.spare input_next
@@ -141,13 +164,12 @@ let output :=
       |> aside b frame.restoring
       |> encoder.return b;
     let _ := cells.store4 b tables.output start;
-    let w := branches.jump_if branches.equal bank.spare bank.other;
     get_word b bank.spare output_next start
       |> get_word b bank.other output_end
       |> encoder.store_byte b byte bank.spare 0
       |> encoder.add_number b 1 bank.spare bank.spare 1
       |> put_word b bank.spare output_next
-      |> branches.back b w full
+      |> back_if_equal b full
       |> encoder.return b
   )
 
@@ -158,9 +180,11 @@ let aside :=
     match way with
       | frame.saving    ->
         encoder.add_number b 1 bank.stack bank.stack (0 - height) to
+          |> steps.take_return b
           |> each b way bank.lost 0
       | frame.restoring ->
         each b way bank.lost 0 to
+          |> steps.give_return b
           |> encoder.add_number b 1 bank.stack bank.stack height
   )
 

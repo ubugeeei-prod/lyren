@@ -21,7 +21,7 @@ and without vectors. These processors load and store a word at
 | r0, r1, r3 | Zero, the return address and the stack |
 | r21 | Reserved |
 
-A call of the system may change r12 to r20. So [streams.lyr](../../machine/flagless/streams.lyr)
+A call of the system may change r12 to r20. So [streams.lyr](../../machine/streams.lyr)
 saves the values among them, which the list `lost` in [bank.lyr](bank.lyr) names. QEMU
 changes none of these registers, so no test here can notice one that is missing in the
 list.

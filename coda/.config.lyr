@@ -165,6 +165,10 @@ let aarch64_branches := part "aarch64_branches" "arch/aarch64/branches.lyr" [
   aarch64_encoder,
 ]
 
+let aarch64_decide := part "aarch64_decide" "arch/aarch64/decide.lyr" [
+  aarch64_branches,
+]
+
 let aarch64_steps := part "aarch64_steps" "arch/aarch64/steps.lyr" [
   aarch64_bank, constants, aarch64_encoder,
 ]
@@ -176,7 +180,7 @@ let aarch64_frame := part "aarch64_frame" "arch/aarch64/frame.lyr" [
 ]
 
 let aarch64_operations := part "aarch64_operations" "arch/aarch64/operations.lyr" [
-  aarch64_bank, aarch64_forms, aarch64_branches,
+  aarch64_bank, aarch64_forms, aarch64_decide,
 ]
 
 let aarch64_access := part "aarch64_access" "arch/aarch64/access.lyr" [
@@ -282,15 +286,27 @@ let linux_aarch64  := part "linux_aarch64" "arch/aarch64/linux.lyr" [
   aarch64_layout, aarch64_streams, aarch64_faults, linux_order,
 ]
 
+// What several processors share, but not all of them: branches with a short reach, frames,
+// streams, and the steps for Linux.
+let kinds       := part "kinds" "machine/kinds.lyr" []
+
+let links       := part "links" "machine/links.lyr" [text, places, kinds]
+
+let frame       := part "frame" "machine/frame.lyr" [registers, sizes, jumps]
+
+let streams     := part "streams" "machine/streams.lyr" [frame]
+
+let linux_steps := part "linux_steps" "system/linux/steps.lyr" [linux_regions, streams]
+
 // The processors without flags have a few files of their own. The others pass on the
 // names of the shared ones.
-let kinds      := shared "kinds" []
+let numbers    := shared "kinds"  []
 
-let links      := shared "links" [text, places, kinds]
+let decide     := shared "decide" []
 
 let steps      := shared "steps" [constants]
 
-let forms      := shared "forms"      [constants, kinds]
+let forms      := shared "forms"      [constants, numbers]
 
 let operations := shared "operations" [steps,     forms]
 
@@ -298,29 +314,22 @@ let inside     := shared "bounds"     [widths,    jumps]
 
 let charged    := shared "charges"    [jumps,     steps]
 
-let frame      := shared "frame" [registers, sizes, jumps]
-
-let streams    := shared "streams" [frame]
-
 let shared :=
   | (leaf : bytes) (deps : [target]) : target -> own "machine/" "flagless" leaf deps
-
-let linux_flagless := part "linux_flagless" "system/linux/flagless.lyr" [
-  linux_regions, streams,
-]
 
 // The libraries of one of these processors, and the program for its target.
 let flagless :=
   | (name target_name : bytes) : [target] -> (
     let bank      := own "arch/" name "bank" [];
-    let writer    := own "arch/" name "encoder" [words, text, kinds];
+    let writer    := own "arch/" name "encoder" [words, text, numbers];
     let distances := own "arch/" name "distances" [kinds];
     let branches  := own "arch/" name "branches" [writer, distances, links];
+    let choose    := own "arch/" name "decide"   [bank,   branches,  decide];
     let move      := own "arch/" name "steps"    [bank,   writer,    steps];
     let form      := own "arch/" name "forms" [forms];
-    let space     := own "arch/" name "frame"      [branches, move,     frame];
-    let computing := own "arch/" name "operations" [form,     space,    operations];
-    let access    := own "arch/" name "access"     [bring,    branches, inside];
+    let space     := own "arch/" name "frame"      [choose, move,     frame];
+    let computing := own "arch/" name "operations" [form,   space,    operations];
+    let access    := own "arch/" name "access"     [bring,  branches, inside];
     let charge    := own "arch/" name "charges" [branches, charged];
     let stream    := own "arch/" name "streams" [space,    streams];
     let uses      := [lowering, computing, access, charge, stream];
@@ -328,10 +337,10 @@ let flagless :=
     let layout    := own "arch/" name "layout" [linux_regions];
     let faults    := own "arch/" name "faults" [];
     let facts     := append (append "arch/" name) "/linux.lyr";
-    let on_linux  := [layout, faults, stream, linux_flagless, linux_order];
+    let on_linux  := [layout, faults, stream, linux_steps, linux_order];
     let system    := part (append "linux_" name) facts on_linux;
-    let first     := [bank, writer, distances, branches, move, form, space, computing];
-    let last      := [access, charge, stream, lower, layout, faults, system];
+    let first     := [bank, writer, distances, branches, choose, move, form, space];
+    let last      := [computing, access, charge, stream, lower, layout, faults, system];
     let program   := for_linux target_name lower system;
     both first (both last [program])
   )
@@ -406,20 +415,21 @@ let s390x := (
   let writer   := own "arch/" "s390x" "encoder" [places, words, text];
   let branches := own "arch/" "s390x" "branches" [cells, writer];
   let move     := own "arch/" "s390x" "steps" [tables, constants, bank, writer];
-  let form     := own "arch/" "s390x" "forms" [constants];
+  let choose   := own "arch/" "s390x" "decide" [branches];
+  let form     := own "arch/" "s390x" "forms"  [constants];
   let space    := own "arch/" "s390x" "frame" [registers, sizes, jumps, branches, move];
-  let computing := own "arch/" "s390x" "operations" [form, branches, move];
+  let computing := own "arch/" "s390x" "operations" [form, choose, move];
   let access    := own "arch/" "s390x" "access" [widths, bring, jumps, bank, branches];
   let charge    := own "arch/" "s390x" "charges" [jumps, bank, branches];
   let layout    := own "arch/" "s390x" "layout" [linux_regions];
-  let stream    := own "arch/" "s390x" "streams" [space, layout];
+  let stream    := own "arch/" "s390x" "streams" [choose, space, layout];
   let faults    := own "arch/" "s390x" "faults" [];
   let uses      := [lowering, computing, access, charge, stream];
   let lower     := own "arch/" "s390x" "lower" uses;
   let on_linux  := [layout, faults, stream, linux_order];
   let system    := part "linux_s390x" "arch/s390x/linux.lyr" on_linux;
-  let first     := [bank, writer, branches, move, form, space, computing, access];
-  let last      := [charge, layout, stream, faults, lower, system];
+  let first     := [bank, writer, branches, choose, move, form, space, computing];
+  let last      := [access, charge, layout, stream, faults, lower, system];
   both first (both last [for_linux "s390x_linux" lower system])
 )
 
@@ -436,10 +446,10 @@ let {public} project := package (
     sizes, jumps, order, main_of, budget, texts, whole,
     widths, bring, moves, nearby, compute, actions, lowering,
     aarch64_encoder, aarch64_bank, aarch64_lower, aarch64_exports, aarch64_branches,
-    aarch64_steps, aarch64_forms, aarch64_frame, aarch64_operations, aarch64_access,
-    aarch64_charges, aarch64_streams, aarch64_entry, macos_aarch64,
-    kinds, links, steps, forms, operations, inside, charged, frame, streams,
-    linux_flagless,
+    aarch64_decide, aarch64_steps, aarch64_forms, aarch64_frame, aarch64_operations,
+    aarch64_access, aarch64_charges, aarch64_streams, aarch64_entry, macos_aarch64,
+    kinds, links, frame, streams, linux_steps,
+    numbers, decide, steps, forms, operations, inside, charged,
     x64_encoder, x64_branches, x64_bank, x64_forms, x64_layout, x64_debts, x64_rooms,
     x64_frame, x64_values, x64_zeros, x64_moves, x64_compute, x64_actions, x64_streams,
     x64_lower, x64_faults, linux_x64, aarch64_faults, aarch64_layout, linux_aarch64,
