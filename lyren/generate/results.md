@@ -23,9 +23,10 @@ let main :=
 
 - `t` and `e` are of a type that copies and that a program prints: a number, a
   `fin`, `bool`, `()`, `str`, `string` or an option, a result, a tuple, a record or a
-  [sum that copies](sums.md) of these. `e` may be `never`. A result that holds an
-  owner, as a list, a box, an array or a cell, or a function is unsupported.
-- A result copies too, and it requests no slot. It takes one word for its tag, 0
+  [sum that copies](sums.md) of these. `e` may be `never`. One that holds an
+  owner, as a list, a box, an array or a cell, has [a page of its own](holders.md).
+  One that holds a function is unsupported.
+- Any other result copies too, and it requests no slot. It takes one word for its tag, 0
   for `ok` and 1 for `err`, and as many as the longer of its two sides takes, 15 in
   all at most. The words that the shorter side leaves over are zero.
 - Its type has a record in the table of [products.lyr](products.lyr), so equal types
@@ -85,7 +86,7 @@ let main :=
 
 ## What is missing
 
-Results that own a part, a kept attempt whose body gives an owned value or a loan,
+A `fail` or `x?` that raises an owner, a kept attempt whose body gives a loan,
 a bare `fail` in a row, an initializer of a field that raises, and a kept attempt
 around a call of the function that it is in where no row tells the type. A kept attempt
 right around a division counts its divisor as one that may be zero, also where the

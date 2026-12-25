@@ -54,7 +54,7 @@ output and a verdict. These files follow.
 | | [tuples.lyr](tuples.lyr) lowers `(e, f)` and an arm that takes every value of a product, and writes the helper that prints one. [owners.lyr](owners.lyr) drops and takes apart those that [own something](owners.md). |
 | | [records.lyr](records.lyr) constructs a record and reads its fields. |
 | | [options.lyr](options.lyr) lowers `some e` and `none`, finds the type of a `none` and prints an option or a result. |
-| | [results.lyr](results.lyr) lowers `ok e` and `err e` of a [result](results.md). |
+| | [results.lyr](results.lyr) lowers `ok e` and `err e` of a [result](results.md). [holders.lyr](holders.lyr) drops and takes apart [options and results with owners](holders.md). |
 | | [variants.lyr](variants.lyr) lowers and prints a constructor of a sum that copies. |
 | | [constructors.lyr](constructors.lyr) finds the instance of a sum that a constructor belongs to. |
 | | [failures.lyr](failures.lyr) lowers `fail e`, `x?` and the result of an attempt. [raised.lyr](raised.lyr) tracks the types that a function raises and passes on those that `attempt e` leaves. |
@@ -558,9 +558,9 @@ that reach a provider which its first ones do not, a piped write `e |> cell.set 
 a `c` that is no name, a guard that calls a function with a cell of its own, a letter
 that a loan of an owner would give its type, a pointer to an owner, explicit region
 annotations, a direct initializer that names its destination, pinning, cancellation
-and what [arrays](arrays.md), [vectors](vectors.md#not-yet) and [results](results.md#what-is-missing) lack are
-missing, and so are a [long block](parts.md) as a value that moves an owner from outside,
-an option of an array or of another value that is owned, a `none` whose type only a later arm or argument tells, a report of a value other than a
+and what [arrays](arrays.md), [vectors](vectors.md#not-yet), [results](results.md#what-is-missing) and
+[owners in them](holders.md#not-yet) lack are missing, and so are a [long block](parts.md) as a value that moves an owner from outside,
+a `none` whose type only a later arm or argument tells, a report of a value other than a
 number, a bool, unit, text or an option, a result, a product, an array or a sum of
 these, the other prelude words that the checker reads, as `nat`, an integer with a
 point or an exponent, a box of `()`, a `u128`, a product or an option but `option u32`, a

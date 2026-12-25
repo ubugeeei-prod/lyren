@@ -1,0 +1,463 @@
+// EFF.FAIL - 21, Typed failure composition, and usage and lifetime: the ok value of an
+// attempt may own storage. The result then moves as its owner does. After a failure it
+// holds no owner, since what the body held was dropped on the way out. The native
+// program ends with an error where a slot is left or dropped twice.
+
+// The arm for ok takes the list. The third call of build false fails while two slots
+// wait.
+let taken := (
+  id := "EFF.FAIL.266",
+  source := raw """
+    let list := (
+      | nil
+      | cons (u32, list)
+    )
+
+    let build : bool -> u32 -> list / alloc, fail oom, fail u8 :=
+      | good 0 -> (match good with
+        | true  -> nil
+        | false -> fail (u8 9))
+      | good n -> cons (n, build good (n - 1))
+
+    let total : ref list -> u32 :=
+      | nil            -> 0
+      | cons (x, rest) -> x + total rest
+
+    let one : bool -> u32 / alloc, fail oom :=
+      | good -> match with (attempt u8) (build good 2) with
+        | ok xs -> total xs
+        | err n -> u32 n
+
+    let main :=
+      | () -> (one true, one false)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(3, 9)",
+    native := pass,
+  ),
+)
+
+// An arm that names no owner leaves the box, and nobody reads the last result.
+let left := (
+  id := "EFF.FAIL.267",
+  source := raw """
+    let make : u32 -> box u32 / alloc, fail oom, fail string :=
+      | 0 -> fail "zero"
+      | n -> box n
+
+    let one : u32 -> u32 / alloc, fail oom :=
+      | n -> (
+        let got    := with (attempt string) (make n);
+        let unread := with (attempt string) (make n);
+        match got with
+          | ok _  -> 1
+          | err _ -> 2
+      )
+
+    let main :=
+      | () -> (one 4, one 0)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(1, 2)",
+    native := pass,
+  ),
+)
+
+// work holds a box and a list when it fails, and outer holds a box. The u8 is caught
+// and the u32 goes on to main. Each frame drops its box once on each of the three ways.
+let alive := (
+  id := "EFF.FAIL.268",
+  source := raw """
+    let list := (
+      | nil
+      | cons (u32, list)
+    )
+
+    let build : bool -> u32 -> list / alloc, fail oom, fail u8 :=
+      | good 0 -> (match good with
+        | true  -> nil
+        | false -> fail (u8 9))
+      | good n -> cons (n, build good (n - 1))
+
+    let total : ref list -> u32 :=
+      | nil            -> 0
+      | cons (x, rest) -> x + total rest
+
+    let work : u32 -> list / alloc, fail oom, fail u8, fail u32 :=
+      | n -> (
+        let mine := box n;
+        let xs   := build true 2;
+        let _    := match n with
+          | 1 -> fail (u32 6)
+          | 2 -> fail (u8 7)
+          | _ -> 0;
+        xs
+      )
+
+    let outer : u32 -> u32 / alloc, fail oom, fail u32 :=
+      | n -> (
+        let kept := box n;
+        match with (attempt u8) (work n) with
+          | ok xs -> total xs
+          | err c -> u32 c
+      )
+
+    let main :=
+      | () -> (
+        with (attempt u32) (outer 0),
+        with (attempt u32) (outer 1),
+        with (attempt u32) (outer 2)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(ok 3, err 6, ok 7)",
+    drops := ("work", "outer", "work", "outer", "work", "outer"),
+    native := pass,
+  ),
+)
+
+// The row of outer has no u32, which its attempt does not choose.
+let unnamed := (
+  id := "EFF.FAIL.269",
+  source := raw """
+    let work : u32 -> box u32 / alloc, fail oom, fail u8, fail u32 :=
+      | 0 -> fail (u8 1)
+      | 1 -> fail (u32 2)
+      | n -> box n
+
+    let outer : u32 -> u32 / alloc, fail oom :=
+      | n -> match with (attempt u8) (work n) with
+        | ok _  -> 0
+        | err c -> u32 c
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := unhandled_failure,
+    at := (line := 6, text := ": u32 -> u32"),
+    message := "outer leaves the u32 of work out.",
+  ),
+)
+
+// A result with a list is what a function gives and takes, by a name or from an arm.
+let passed := (
+  id := "EFF.FAIL.270",
+  source := raw """
+    let list := (
+      | nil
+      | cons (u32, list)
+    )
+
+    let build : bool -> u32 -> list / alloc, fail oom, fail u8 :=
+      | good 0 -> (match good with
+        | true  -> nil
+        | false -> fail (u8 9))
+      | good n -> cons (n, build good (n - 1))
+
+    let total : ref list -> u32 :=
+      | nil            -> 0
+      | cons (x, rest) -> x + total rest
+
+    let pick : bool -> result list u8 / alloc, fail oom :=
+      | first -> (
+        let a := with (attempt u8) (build true 2);
+        let b := with (attempt u8) (build false 2);
+        match first with
+          | true  -> a
+          | false -> b
+      )
+
+    let read : result list u8 -> u32 :=
+      | ok xs -> total xs
+      | err n -> u32 n
+
+    let main :=
+      | () -> (
+        let got := pick true;
+        (read got, read (pick false))
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(3, 9)",
+    native := pass,
+  ),
+)
+
+// got? takes the list out of the result or raises the u8 once more, and the box goes
+// either way.
+let raised_again := (
+  id := "EFF.FAIL.271",
+  source := raw """
+    let list := (
+      | nil
+      | cons (u32, list)
+    )
+
+    let build : bool -> u32 -> list / alloc, fail oom, fail u8 :=
+      | good 0 -> (match good with
+        | true  -> nil
+        | false -> fail (u8 9))
+      | good n -> cons (n, build good (n - 1))
+
+    let total : ref list -> u32 :=
+      | nil            -> 0
+      | cons (x, rest) -> x + total rest
+
+    let one : bool -> u32 / alloc, fail oom, fail u8 :=
+      | good -> (
+        let got  := with (attempt u8) (build good 2);
+        let mine := box (u32 1);
+        let xs   := got?;
+        total xs
+      )
+
+    let main :=
+      | () -> (with (attempt u8) (one true), with (attempt u8) (one false))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(ok 3, err 9)",
+    drops := ("one", "one"),
+    native := pass,
+  ),
+)
+
+// A pattern may look into the list that ok carries and take its rest.
+let looked_into := (
+  id := "EFF.FAIL.272",
+  source := raw """
+    let list := (
+      | nil
+      | cons (u32, list)
+    )
+
+    let build : bool -> u32 -> list / alloc, fail oom, fail u8 :=
+      | good 0 -> (match good with
+        | true  -> nil
+        | false -> fail (u8 9))
+      | good n -> cons (n, build good (n - 1))
+
+    let total : ref list -> u32 :=
+      | nil            -> 0
+      | cons (x, rest) -> x + total rest
+
+    let one : bool -> u32 -> u32 / alloc, fail oom :=
+      | good n -> match with (attempt u8) (build good n) with
+        | ok nil              -> 50
+        | ok (cons (x, rest)) -> x * 10 + total rest
+        | err 9               -> 7
+        | err n               -> u32 n
+
+    let main :=
+      | () -> (one true 0, one true 3, one false 1)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(50, 33, 7)",
+    native := pass,
+  ),
+)
+
+// ok and err make such a result without an attempt.
+let written := (
+  id := "EFF.FAIL.273",
+  source := raw """
+    let list := (
+      | nil
+      | cons (u32, list)
+    )
+
+    let build : bool -> u32 -> list / alloc, fail oom, fail u8 :=
+      | good 0 -> (match good with
+        | true  -> nil
+        | false -> fail (u8 9))
+      | good n -> cons (n, build good (n - 1))
+
+    let total : ref list -> u32 :=
+      | nil            -> 0
+      | cons (x, rest) -> x + total rest
+
+    let make : u32 -> result list string / alloc, fail oom :=
+      | 0 -> err "none"
+      | n -> ok (cons (n, nil))
+
+    let size : result list string -> u32 :=
+      | ok xs -> total xs
+      | err _ -> 77
+
+    let main :=
+      | () -> (size (make 3), size (make 0))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(3, 77)",
+    native := pass,
+  ),
+)
+
+// An array and a vector are owners too.
+let in_a_row := (
+  id := "EFF.FAIL.274",
+  source := raw """
+    let row : bool -> array u32 3 / fail u8 :=
+      | true  -> [1, 2, 3]
+      | false -> fail (u8 5)
+
+    let ends : bool -> u32 :=
+      | good -> match with (attempt u8) (row good) with
+        | ok xs -> xs[0] + xs[2]
+        | err n -> u32 n
+
+    let grow : bool -> u32 / alloc, fail oom :=
+      | good -> (
+        let r   := arena 64;
+        let got := with (attempt u8) (
+          let xs : vector u32 := mut (vector.empty_in r ());
+          vector.push 7 xs;
+          let _ := match good with
+            | true  -> 0
+            | false -> fail (u8 3);
+          xs
+        );
+        match got with
+          | ok xs -> vector.len xs
+          | err n -> u32 n
+      )
+
+    let main :=
+      | () -> (ends true, ends false, grow true, grow false)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(4, 5, 1, 3)",
+    drops := ("grow", "grow"),
+    native := pass,
+  ),
+)
+
+// The arena has two slots. The third cons finds none, and the two go back.
+let no_room := (
+  id := "EFF.FAIL.275",
+  source := raw """
+    let list := (
+      | nil
+      | cons (u32, list)
+    )
+
+    let build : bool -> u32 -> list / alloc, fail oom, fail u8 :=
+      | good 0 -> (match good with
+        | true  -> nil
+        | false -> fail (u8 9))
+      | good n -> cons (n, build good (n - 1))
+
+    let total : ref list -> u32 :=
+      | nil            -> 0
+      | cons (x, rest) -> x + total rest
+
+    let sum_in : u32 -> u32 / alloc, fail u8 :=
+      | n -> (
+        let a := arena 2;
+        match with (attempt oom) (with (alloc a) (build true n)) with
+          | ok xs -> total xs
+          | err _ -> 100
+      )
+
+    let main :=
+      | () -> (with attempt (sum_in 1), with attempt (sum_in 3))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(ok 1, ok 100)",
+    native := pass,
+  ),
+)
+
+// The first match takes the list out of the result.
+let used_twice := (
+  id := "EFF.FAIL.276",
+  source := raw """
+    let list := (
+      | nil
+      | cons (u32, list)
+    )
+
+    let build : bool -> u32 -> list / alloc, fail oom, fail u8 :=
+      | good 0 -> (match good with
+        | true  -> nil
+        | false -> fail (u8 9))
+      | good n -> cons (n, build good (n - 1))
+
+    let total : ref list -> u32 :=
+      | nil            -> 0
+      | cons (x, rest) -> x + total rest
+
+    let main :=
+      | () -> (
+        let got := with (attempt u8) (build true 2);
+        let a := match got with
+          | ok xs -> total xs
+          | err _ -> 0;
+        match got with
+          | ok xs -> total xs + a
+          | err _ -> 0
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 22, text := "got with"),
+    message := "The list moved out of got in the first match.",
+  ),
+)

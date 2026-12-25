@@ -16,6 +16,7 @@ let emit_owners :=
     | false -> (
       let part := part_type g ty index;
       let _    := match true with
+        | _ when is_holder part   -> emit_whole g word (words_of part)
         | _ when holds_owner part -> emit_owners g part 0 word
         | _ when owned part -> (
           let _ := emit_byte g 32;
@@ -32,22 +33,23 @@ let count_owners :=
     | false -> owners_of g (part_type g ty index) + count_owners g ty (index + 1)
 
 let owners_of :=
-  | (g : bytes) (ty : u32) : u32 -> match holds_owner ty with
-    | true  -> count_owners g ty 0
-    | false -> owned_count ty
+  | (g : bytes) (ty : u32) : u32 -> match true with
+    | _ when is_holder ty   -> words_of ty
+    | _ when holds_owner ty -> count_owners g ty 0
+    | _                     -> owned_count ty
 
 // Whether the words are those of a loan that a clause holds, see borrowed_type.
 let lends_parts :=
-  | (g : bytes) (ty : u32) : bool -> match is_product ty with
+  | (g : bytes) (ty : u32) : bool -> match in_line ty with
     | false -> false
     | true  -> match holds_owner ty with
       | true  -> false
-      | false -> 0 < count_owners g ty 0
+      | false -> 0 < places_of g (ty + owner_mark)
 
 // The call that drops what a product owns. One owner goes as it does alone, and more of
 // them take a helper, so that each entry of the unwind stack is one call.
 let emit_product_drop :=
-  | (g : bytes) (ty word : u32) : u32 -> match count_owners g ty 0 with
+  | (g : bytes) (ty word : u32) : u32 -> match owners_of g ty with
     | 1 -> (
       let (part, first) := sole_owner g ty 0 word;
       emit_undoing g (drop_action part) first
@@ -55,7 +57,9 @@ let emit_product_drop :=
     | _ -> (
       let _ := call_helper g helper_drop (dropped_form ty);
       let _ := emit_text g " m";
-      emit_owners g ty 0 word
+      match is_holder ty with
+        | true  -> emit_whole g word (words_of ty)
+        | false -> emit_owners g ty 0 word
     )
 
 // The type of the one owner in the parts from index on, and its variable.
@@ -77,20 +81,25 @@ let dropped_form :=
     | false -> product_place ty
 
 let dropped_type :=
-  | (form : u32) : u32 -> match form < 65536 with
-    | true  -> type_product_base + form * 32
-    | false -> type_function_base + (form - 65536) * 16
+  | (g : bytes) (form : u32) : u32 -> match form < 65536 with
+    | true  -> placed_type g form
+    | false -> type_function_base + owned_function_step + (form - 65536) * 16
 
 // The helper takes the owners in their order and drops them from the last to the first.
 let emit_dropper :=
   | (g : bytes) (form : u32) : u32 -> (
-    let ty    := dropped_type form;
-    let count := count_owners g ty 0;
+    let ty    := dropped_type g form;
+    let count := owners_of g ty;
     let _     := emit_text g "m : bytes) (";
     let _     := emit_letters g " " 118 count 0;
-    let _     := emit_text g " : u32) : u32 -> (";
-    let _     := emit_drops g ty 0 0;
-    emit_text g "\n    0\n  )\n"
+    let _     := emit_text g " : u32) : u32 -> ";
+    match is_holder ty with
+      | true  -> emit_cases g ty
+      | false -> (
+        let _ := emit_byte g 40;
+        let _ := emit_drops g ty 0 0;
+        emit_text g "\n    0\n  )\n"
+      )
   )
 
 let emit_drops :=
@@ -100,13 +109,17 @@ let emit_drops :=
       let part := part_type g ty index;
       let _    := emit_drops g ty (index + 1) (number + owners_of g part);
       match true with
+        | _ when is_holder part        -> emit_part_drop g part number
         | _ when holds_owner part      -> emit_drops g part 0 number
         | _ when opposite (owned part) -> 0
-        | _ -> (
-          let _ := emit_text g "\n    ";
-          emit_action g (drop_action part) number
-        )
+        | _                            -> emit_part_drop g part number
     )
+
+let emit_part_drop :=
+  | (g : bytes) (part number : u32) : u32 -> (
+    let _ := emit_text g "\n    ";
+    emit_action g (drop_action part) number
+  )
 
 // Take apart a value that a pattern owns from here on.
 let bind_product :=
@@ -125,9 +138,20 @@ let hold_rest :=
       | _ when generation_failed g -> 0
       | _ when opposite (owned ty) -> 0
       | _ when 0 < part            -> hold_parts g b part ty 0 operand
-      | _ when opposite (wildcard_name b name) -> 0
-      | _ -> push_unwind g (drop_action ty) operand at
+      | _ when is_holder ty -> match names_value g b pattern with
+        | true  -> hold_carried g b pattern ty operand
+        | false -> hold_unnamed g b name    ty operand
+      | _ when in_slot ty   -> match opens_whole g b ty pattern with
+        | true  -> push_unwind g (drop_action ty) operand at
+        | false -> hold_unnamed g b name ty operand
+      | _                   -> hold_unnamed g b name ty operand
   )
+
+// Without a name the value waits for the end of the arm.
+let hold_unnamed :=
+  | (g b : bytes) (name ty operand : u32) : u32 -> match wildcard_name b name with
+    | false -> 0
+    | true  -> push_unwind g (drop_action ty) operand (node_start b name)
 
 let hold_parts :=
   | (g b : bytes) (part ty index operand : u32) : u32 -> match part with
@@ -155,6 +179,9 @@ let name_owned :=
       | _ when generation_failed g  -> 0
       | _ when opposite (owned ty)  -> bind_copies g b pattern ty operand
       | _ when 0 < part             -> name_parts g b part ty 0 operand
+      | _ when names_value g b pattern -> match is_holder ty with
+        | true  -> name_carried g b pattern ty operand
+        | false -> name_opened  g b pattern ty operand
       | _ when wildcard_name b name -> 0
       | _ when opposite named       -> lacking g lacking_expression at
       | _ -> push_local g name ty operand (push_unwind g (drop_action ty) operand at) at
@@ -183,6 +210,9 @@ let show_product :=
       | _ when generation_failed g  -> 0
       | _ when opposite (owned ty)  -> bind_copies g b pattern ty operand
       | _ when 0 < part             -> show_parts g b part ty 0 operand
+      | _ when names_value g b pattern -> match is_holder ty with
+        | true  -> show_carried g b pattern ty operand
+        | false -> bind_place g b pattern ty operand (place_at g 0 0)
       | _ when wildcard_name b name -> 0
       | _ when opposite named       -> lacking g lacking_expression at
       | _ when holds_owner ty -> push_local g name ty operand (local_storage + 1) at

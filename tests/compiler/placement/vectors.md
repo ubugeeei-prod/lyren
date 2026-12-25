@@ -21,10 +21,10 @@ say of them. The expected events and values come from the rules of
 | vector_cells | Two vectors of 600 cells, each written 600 times. | `r-[1024]`, `value 1200` |
 | vector_popped | A pop of records of four words and of an element that is `none` itself. A push takes the free slot again. | `value (some (entry (key 4294967299, name "c")), 1, some none, none)` |
 | vector_dropped | 2,200 cells and a box that a discarded pop drops at once, and pops of an empty vector. | `heap-2`, `log popped`, `heap-1`, `value 10` |
-| vector_kept | A local for the box that a pop gives. | unsupported expression at `vector.pop` |
+| vector_kept | A local for the box that a pop gives, which finds none. | `value 0` |
 | vector_viewed | The lengths of views of an empty vector, before and after a push, and of pairs. The replay has no answers of the checker, so RUN.STORE.056 to 060 read elements. | `value (0, 2, 3, 1)` |
 | vector_seen | A view of boxes. | unsupported expression at `vector.view` |
-| vector_given | A match reads the push of an owned element. | unsupported expression at `vector.push` |
+| vector_given | A match reads the push of an owned element. | `heap-1 r-[1]`, then `value 0` |
 | vector_letters | Generic functions make, take, fill, shorten and measure a `vector a`, at a `u64`, a pair and a box. | `r-[4]`, `r-[2]`, `heap-4`, `heap-3`, `r-[2]`, `value ((some 4294967299, 3, 31), 2)` |
 | vector_guessed | The literal of the first argument is a `string`, and the vector holds `str`. | unsupported instance at `xs` |
 | vector_counted | The general `len` of a vector that its argument makes, which goes behind the count, and of one that a local keeps. | `r-[1]`, `r-[2]` for the first before the second begins, `value (2, 2, 6, 0, 3)` |

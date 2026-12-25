@@ -1,0 +1,32 @@
+# Programs of options and results with owners
+
+The [value programs](values.md) of what the generator's guide says about [options and
+results with owners](../../../lyren/generate/holders.md), and what the checker and the
+evaluator say of them.
+
+| Program | Shows | Observed |
+| --- | --- | --- |
+| owned_option | A box under `some` is taken out, left by a wildcard, moved and never touched. | Each of the four boxes once, then `value 23` |
+| owned_result | Both sides hold a list, one of them in a tuple. | `value (101, 4)` |
+| owned_order | Names drop before what has none, and a tuple from its last part. | `heap-3 heap-1 heap-2`, `heap-5 heap-4` and `heap-8 heap-7` |
+| owned_passed | Generic and recursive functions take and give options of lists. | Seven slots, each once, then `value (1, 3, 12)` |
+| owned_refused | An arena refuses a slot while a call holds two options. | `s!6 s-5 s-4`, then `value (ok 3, err oom)` |
+| owned_attempt | An attempt keeps an option of two boxes, and one that fails halfway drops the first box. | `r-1 r-2`, `r!4 r-3`, then `value (1, 3)` |
+| owned_question | `x?` gives the list of `ok`, and a raised `err` drops the list beside it. | `value (err 7, ok 64)` |
+| owned_popped | Pops of lists: one is read, two stay in their locals, and one finds none. | `value (3, 0, 0)` |
+| owned_pushed | A refused push gives the list back to a match and to a local. | `r![2]` twice, then `value (2, 1)` |
+| owned_kinds | An option holds a vector or a cell. | `r-[1]`, `heap-6 heap-7 heap-5`, then `value (1, 2)` |
+| owned_record | A record has an option of a box as a field. | `heap-4`, then `value 3` |
+| owned_region | The option outlives the arena of its box. | rejected region at the arena |
+| owned_field | A sum that holds itself has a field of such a type. | unsupported field at the type |
+| owned_lent | A loan of such an option. | unsupported name at `ref` |
+| owned_guard | An arm for such an option has a guard, which looks at the pair and moves nothing. | `heap-5` once, then `value 3` |
+| owned_shown | main gives such an option. | unsupported result at `main` |
+| owned_raised | `x?` where `err` carries a box. | unsupported expression |
+| owned_captured | A function value takes such an option, and drops it when it ends. | `heap+4 heap-4`, then `value 3` |
+| owned_state | A handler has an option and a result as inputs when its computation fails. | `heap-3 heap-2 heap-1`, then `value err 7` |
+
+The checker accepts all but two. It leaves owned_region unsupported `region` and
+owned_raised unsupported `effects`. Where a program passes the evaluator gives the same
+value, except that it runs neither owned_captured nor owned_state. It runs owned_field,
+owned_lent, owned_raised and owned_shown too: 1, 2, `err (box 7)` and `some (box 5)`.

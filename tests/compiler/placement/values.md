@@ -382,7 +382,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | closure_effects | Signatures whose effect parameter stands for what a callback does. | `log 3`, `log 4`, `log 7`, `log 8`, then `value 59` |
 | tuple_tail | 100,000 calls that pass a tuple on. | `value 200001` |
 | tuple_long | A tuple of 16 words. | unsupported expression at `1` |
-| tuple_owner | A pattern opens a part that is a slot. | unsupported expression at `held` |
+| tuple_owner | A pattern opens a part that is a slot. | `heap+1 heap-1`, then `value 3` |
 | tuple_float | A tuple of an `f64`, an `f32` and an order, whose numerals take the types of the parts. | `value ((0x1.999999999999ap-4, false), -0, 0x1.99999ap-4)` |
 | unit_value | Values of the unit: a call, an octet, and a tuple with a literal that has a hole, which a local of the same name hides. | `log at most 6`, then `value (253, 6, 2)` |
 | unit_other | Names for `u32`, for a record and for a function, where an input has the name of the record. | `value (6, 9)` |
@@ -439,7 +439,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | option_guessed | A first arm `none` whose type only the second arm tells. | unsupported expression at `true` |
 | option_unread | `match none with` and a pattern `some true`. | unsupported expression at `true` |
 | option_opened | The same for the `x` of `some x`, which a match compares with `true`. | unsupported expression at `true` |
-| option_array | `some [1, 2]`. | unsupported instance at the `[` |
+| option_array | `main` gives `some [1, 2]`. | unsupported result at `main` |
 | option_wider | An option of 15 words, so 16 with its tag. | unsupported instance at the payload |
 | marks_full | 48 types of `none` and 48 of arrays and their numerals, as many as the table takes. | `value 20` |
 | marks_past | One type of `none` more. | limit 15 at the last `none` |
@@ -652,5 +652,6 @@ The programs of [functions that call each other](cycles.md), of
 [wide integers](integers.md), of [writes](writes.md), of [storage](storage.md), of
 [vectors](vectors.md), of [futures and tasks](futures.md), of [pointers](pointers.md), of
 [sums that copy](variants.md), of [sums with type parameters](applied.md), of
-[functions in places](stored.md), of [long runs of bindings](runs.md), of [polymorphic inputs](polymorphic.md) and of
+[functions in places](stored.md), of [long runs of bindings](runs.md), of [polymorphic inputs](polymorphic.md), of
+[options and results with owners](owned.md) and of
 [lent owners](loans.md) stand on pages of their own.
