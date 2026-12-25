@@ -355,9 +355,8 @@ no instance is made of one yet.
 Every constructor has no payload, one field or a parenthesized pair of
 them, as in `( | nil | cons (a, list a) )`. A field is the type
 parameter, a declared sum, applied or not, or what a part of a tuple may
-be, as in `( | dot point | named string | bits (bool, u8) )`. The fields
-of a constructor take two words together at most. A field of the
-parameter holds one word, so the parameter is instantiated at `u32`
+be, as in `( | dot point | named string | bits (bool, u8) )`. A field of
+the parameter holds one word, so the parameter is instantiated at `u32`
 only, and a written type such as `tree bool` is unsupported.
 
 An expression is an integer literal, a text literal, ordinary, multiline or
@@ -612,8 +611,7 @@ an option of an array, of a sum or of another value that is owned, a `none`
 whose type only a later arm or argument tells, a report of a value other than a
 number, a bool, unit, text or an option, a product or an array of these, the
 other prelude words that the checker reads, as `u128`, an integer in hex or with
-a point or an exponent, fields of more than two words in one constructor, a box of
-anything but a `u32`, a sum or a box, a match or a sequence checked against `str`, a hole
+a point or an exponent, a box of anything but a `u32`, a sum or a box, a match or a sequence checked against `str`, a hole
 of another type than an integer or a text, as a bool, and freeing a built text.
 Recursion through a function without a written result type is unsupported, as is
 an effect other than `log`, `state`, `async`, `diverge`, `io`, `fs.read` and a

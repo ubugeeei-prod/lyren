@@ -21,7 +21,7 @@ that serves the next request. The heap is provider zero. A request on a
 provider without capacity fails and never falls back to the heap. Each
 grant, failed request and payload cleanup prints one event: the
 provider's name, `+`, `!` or `-`, then `N` for a payload that holds a
-handle or its first word otherwise. A log entry is an event too, `log`
+handle or a block, or its first word otherwise. A log entry is an event too, `log`
 and its text, in order with the others, so `(log "start"; note 4)`
 prints `log start`, then the callee's `log note`. The evaluator's
 request `L` lists the same entries, as in `logs start,note`. A log entry
@@ -42,14 +42,15 @@ builds two texts a turn, so 128 turns fit and a 129th stops with
 1,024 records, and its drop gives the record back. One cell more at the same
 time is a fault: `fault: cell space full`.
 [Arrays](arrays.md#runtime) have a space of their own, too.
-Dropping a node reports it, then drops its fields right to left. A
+Dropping a node reports it, gives back the blocks of its fields and drops
+the fields right to left. A
 constructor without a payload stores
 nothing: its value is an immediate tag from `tag_immediate`, above every
 slot's handle, which no provider grants and whose drop prints nothing.
 A match reads a value's tag with `slot_tag` and its fields with
 `slot_word`, and reading a slot that is not live is a fault. A match
-that took a node's fields frees the node with `slot_free`, which prints
-nothing.
+that took a node's fields frees the node with `slot_free`, which gives back
+its blocks and prints nothing.
 
 Slots are never reused, so the machine checks ownership as it runs. A
 request fills a fresh slot exactly once, and dropping a slot that is not

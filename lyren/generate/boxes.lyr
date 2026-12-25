@@ -69,3 +69,39 @@ let lower_box_init :=
           (box_type ty, handle)
         )
     )
+
+// The operand of a field in the slot. Where the fields do not fit, one of several
+// words moves into a block, which waits on the unwind stack until the slot has it.
+let stage_field :=
+  | (g b : bytes) (operand ty : u32) (fits : bool) (at : u32) : u32 -> (
+    let words := payload_words ty;
+    match true with
+      | _ when fits      -> operand
+      | _ when words < 2 -> operand
+      | _ -> (
+        let block := new_block g words at;
+        let _     := put_field g b block operand 0 words;
+        let _     := push_unwind g unwind_block block at;
+        block
+      )
+  )
+
+let put_field :=
+  | (g b : bytes) (block operand index words : u32) : u32 -> match index = words with
+    | true  -> emit_byte g 59
+    | false -> (
+      let _ := put_word g b block index (operand + index);
+      put_field g b block operand (index + 1) words
+    )
+
+// Write the words from index to words of a field, or zeros for one that is not there.
+let emit_payload :=
+  | (g b : bytes) (operand index words : u32) : u32 -> match index = words with
+    | true  -> 0
+    | false -> (
+      let _ := emit_byte g 32;
+      let _ := match operand with
+        | 0 -> emit_byte g 48
+        | _ -> emit_operand g b (operand + index);
+      emit_payload g b operand (index + 1) words
+    )

@@ -9,9 +9,11 @@ value. Status 1 means it failed and already dropped what it held.
 - **Order.** Evaluate a constructor's fields once, left to right, then
   request one slot from the selected provider and move the fields into
   it. A slot has two payload words, which the fields take one after the
-  other, so nothing larger is staged. A constructor without a payload
-  requests no slot: its value is an immediate tag, as chapter 25 permits,
-  so `cons (1, nil)` costs one slot and `nil` alone none, even under
+  other. Where they need more, a field of several words goes into a block
+  of its own first, as the elements of an [array](arrays.md) do, and its
+  payload word names the block. A constructor without a payload requests
+  no slot: its value is an immediate tag, as chapter 25 permits, so
+  `cons (1, nil)` costs one slot and `nil` alone none, even under
   `no_alloc`.
 - **Unwinding.** An owned field, an owned local and an installed
   provider each push an entry. A request or a call that fails opens a
