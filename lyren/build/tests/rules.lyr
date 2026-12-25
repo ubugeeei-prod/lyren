@@ -1,29 +1,6 @@
 // The rule task of the build requests: a lint task whose rule is a program
 // of the repository. requests.lyr runs these checks after its own.
 
-// List the lint task tabs with this rule first in the root.
-let declare_rule :=
-  | (dir : u32) (rule : bytes) -> (
-    let root  := under dir ".config.lyr";
-    let named := replace (file root) "(b0, member" "(b0, lint_rule, member";
-    let tabs  := "tasks    := [task (name := \"tabs\", action := lint_rule \"RULE\"), ";
-    let task  := replace (literal tabs) "RULE" rule;
-    save root (replace named "tasks    := [" (record_text task))
-  )
-
-let install_rule :=
-  | (dir source : u32) -> (
-    let _ := system_call "/bin/mkdir\t-p\t" (under dir ".x/lint");
-    save (under dir ".x/lint/tabs.lyr") source
-  )
-
-let tab_rule :=
-  | (_ : u32) -> file (literal "lyren/build/tests/rules/tabs.lyr")
-
-let run_tabs :=
-  | (driver dir : u32) (expected : u32) : u32 ->
-    checked_status (dir, lyren_request driver dir "\trun\ttabs", expected)
-
 // A lint task with a rule runs that repository program in place of the
 // built-in linter. The copy is no checkout, so the rule reads the inputs of
 // that linter. It reports its own code, title and hint. A dry run prints the
@@ -50,6 +27,29 @@ let lint_rule :=
     checked_status (dir, lyren_request driver dir "\tlint", 0)
   )
 
+let install_rule :=
+  | (dir source : u32) : u32 -> (
+    let _ := system_call "/bin/mkdir\t-p\t" (under dir ".x/lint");
+    save (under dir ".x/lint/tabs.lyr") source
+  )
+
+let tab_rule :=
+  | (_ : u32) : u32 -> file (literal "lyren/build/tests/rules/tabs.lyr")
+
+// List the lint task tabs with this rule first in the root.
+let declare_rule :=
+  | (dir : u32) (rule : bytes) : u32 -> (
+    let root  := under dir ".config.lyr";
+    let named := replace (file root) "(b0, member" "(b0, lint_rule, member";
+    let tabs  := "tasks    := [task (name := \"tabs\", action := lint_rule \"RULE\"), ";
+    let task  := replace (literal tabs) "RULE" rule;
+    save root (replace named "tasks    := [" (record_text task))
+  )
+
+let run_tabs :=
+  | (driver dir : u32) (expected : u32) : u32 ->
+    checked_status (dir, lyren_request driver dir "\trun\ttabs", expected)
+
 // A source that nobody can read stops every command with the same words, which name
 // the target that has it. The inputs of the built-in linter share the buffer of their
 // paths, so a source that names the directory of its package must not pass as the
@@ -71,6 +71,12 @@ let unread_inputs :=
     unread_library driver (under work "unread package")
   )
 
+let refuses :=
+  | (driver dir : u32) (request reason : bytes) : u32 -> (
+    let found := checked_status (dir, lyren_request driver dir request, 1);
+    expect_text found reason
+  )
+
 // A package without a workspace is its own member. Its program depends on a library
 // whose source is gone.
 let unread_library :=
@@ -84,24 +90,49 @@ let unread_library :=
     refuses driver dir "\tbuild\t//package:facade" reason
   )
 
-let refuses :=
-  | (driver dir : u32) (request reason : bytes) : u32 -> (
-    let found := checked_status (dir, lyren_request driver dir request, 1);
-    expect_text found reason
+// Keys cover the rule program, so an edited rule checks every unchanged
+// file again. A failed run keeps the stamp, and restoring the rule
+// restores the same keys. The built-in lint task keeps its own stamp. The
+// lock file has tabs and stays untracked.
+let rule_cache :=
+  | (driver work : u32) : u32 -> (
+    let dir  := fixture_copy work "rule cache";
+    let rule := tab_rule 0;
+    let _    := install_rule dir rule;
+    let _    := declare_rule dir ".x/lint/tabs.lyr";
+    let _    := git dir "init\t-q";
+    let _    := git dir "add\t.\t:!lyren.lock";
+    let _    := run_tabs driver dir 0;
+    let keys := rule_stamp dir;
+    let _    := expect_keys dir keys;
+    let _    := install_rule dir (replace rule "| 9 " "| 32");
+    let _    := expect_text (run_tabs driver dir 1) "warning[L20]";
+    let _    := ensure (same (rule_stamp dir) keys) "A failed rule changed its keys.\n";
+    let _    := install_rule dir rule;
+    let _    := run_tabs driver dir 0;
+    let _ := ensure (same (rule_stamp dir) keys) "Restoring the rule changed keys.\n";
+    let _ := changed_loader work dir keys;
+    let _ := checked_status (dir, lyren_request driver dir "\tlint", 0);
+    let builtin := host_open (0, 0, buffer (under dir ".work/lint.key"));
+    ensure (builtin = 4294967294) "A direct lint wrote a stamp.\n"
   )
+
+let git :=
+  | (dir : u32) (args : bytes) : u32 ->
+    must_run (append (literal "/usr/bin/git\t") (literal args)) 0 dir
+
+let rule_stamp :=
+  | (dir : u32) : u32 -> file (stamp_path dir)
 
 // The rule's stamp is named after its path. The rule leaves nothing else on
 // disk, because its program runs from memory.
 let stamp_path :=
-  | (dir : u32) -> (
+  | (dir : u32) : u32 -> (
     let rows  := must_run (literal "/usr/bin/find\t.work\t-name\tlint.*") 0 dir;
     let found := length rows;
     let _     := ensure (0 < found) "Missing rule stamp.\n";
     join dir (slice rows 0 (found - 1))
   )
-
-let rule_stamp :=
-  | (dir : u32) -> file (stamp_path dir)
 
 // A stamp has 16 bytes for its rule and for each tracked file, and so has this
 // list.
@@ -133,33 +164,6 @@ let changed_loader :=
           | true  -> fail "Another loader kept the keys of a rule.\n"
           | false -> 0
       )
-  )
-
-// Keys cover the rule program, so an edited rule checks every unchanged
-// file again. A failed run keeps the stamp, and restoring the rule
-// restores the same keys. The built-in lint task keeps its own stamp. The
-// lock file has tabs and stays untracked.
-let rule_cache :=
-  | (driver work : u32) : u32 -> (
-    let dir  := fixture_copy work "rule cache";
-    let rule := tab_rule 0;
-    let _    := install_rule dir rule;
-    let _    := declare_rule dir ".x/lint/tabs.lyr";
-    let _    := git dir "init\t-q";
-    let _    := git dir "add\t.\t:!lyren.lock";
-    let _    := run_tabs driver dir 0;
-    let keys := rule_stamp dir;
-    let _    := expect_keys dir keys;
-    let _    := install_rule dir (replace rule "| 9 " "| 32");
-    let _    := expect_text (run_tabs driver dir 1) "warning[L20]";
-    let _    := ensure (same (rule_stamp dir) keys) "A failed rule changed its keys.\n";
-    let _    := install_rule dir rule;
-    let _    := run_tabs driver dir 0;
-    let _ := ensure (same (rule_stamp dir) keys) "Restoring the rule changed keys.\n";
-    let _ := changed_loader work dir keys;
-    let _ := checked_status (dir, lyren_request driver dir "\tlint", 0);
-    let builtin := host_open (0, 0, buffer (under dir ".work/lint.key"));
-    ensure (builtin = 4294967294) "A direct lint wrote a stamp.\n"
   )
 
 // A rule must be declared inside .x, exist, compile and write a valid
@@ -208,15 +212,6 @@ let suite_error :=
     expect_text json "\"code\":\"T1\",\"path\":\"suite.lyr\",\"line\":2,\"column\":1"
   )
 
-let line_feeds :=
-  | (b : bytes) (i : u32) : bytes -> match i = size b with
-    | true  -> b
-    | false -> (
-      let _ := put (b, i, 10);
-
-      line_feeds b (i + 1)
-    )
-
 // lyren itself sets no line limit. A new project's 667-line source passes
 // its built-in lint task. The checkout's line rule, declared as a lint
 // task in its place, reports the first excess line with its own title and hint.
@@ -243,21 +238,14 @@ let line_rule :=
     checked_status (dir, lyren_request driver dir "\tlint", 0)
   )
 
-let git :=
-  | (dir : u32) (args : bytes) : u32 ->
-    must_run (append (literal "/usr/bin/git\t") (literal args)) 0 dir
+let line_feeds :=
+  | (b : bytes) (i : u32) : bytes -> match i = size b with
+    | true  -> b
+    | false -> (
+      let _ := put (b, i, 10);
 
-let blank_lines :=
-  | (n : u32) : u32 -> literal (line_feeds (alloc n) 0)
-
-let one_finding :=
-  | (found : u32) (place : bytes) : u32 -> (
-    let _     := expect_text found place;
-    let b     := buffer found;
-    let first := offset b "warning[" 0;
-    let other := offset b "warning[" (first + 1);
-    ensure (other = size b) "Another file has a finding too.\n"
-  )
+      line_feeds b (i + 1)
+    )
 
 // In a checkout a rule reads the text files that Git tracks. All files here
 // but one have too many lines for the checkout's line rule. It must find only
@@ -284,6 +272,18 @@ let tracked_rule :=
     let _    := save note fits;
     let _    := run_tabs driver dir 0;
     changed_files driver dir (long, fits)
+  )
+
+let blank_lines :=
+  | (n : u32) : u32 -> literal (line_feeds (alloc n) 0)
+
+let one_finding :=
+  | (found : u32) (place : bytes) : u32 -> (
+    let _     := expect_text found place;
+    let b     := buffer found;
+    let first := offset b "warning[" 0;
+    let other := offset b "warning[" (first + 1);
+    ensure (other = size b) "Another file has a finding too.\n"
   )
 
 // A clean task leaves a key of each file. A file that differs from its object
@@ -322,49 +322,6 @@ let object_key :=
     git dir "update-index\t--no-assume-unchanged\tshort.md"
   )
 
-// Forty files whose keys end the stamp, since their names end the list.
-let save_notes :=
-  | (dir text i : u32) : u32 -> match i with
-    | 50 -> 0
-    | _  -> (
-      let _ := save (join (under dir "zz") (digits i)) text;
-      save_notes dir text (i + 1)
-    )
-
-let note_names :=
-  | (names i : u32) : u32 -> match i with
-    | 50 -> names
-    | _  -> note_names (cat names (literal "\tzz/") (digits i)) (i + 1)
-
-let count_text :=
-  | (b text : bytes) (i : u32) : u32 -> (
-    let next := offset b text i;
-    match next = size b with
-      | true  -> 0
-      | false -> 1 + count_text b text (next + 1)
-  )
-
-let expect_count :=
-  | (found : u32) (text : bytes) (n : u32) : u32 -> (
-    let count := count_text (buffer found) text 0;
-    match count = n with
-      | true  -> 0
-      | false -> (
-        let _ := log found;
-        let _ := log (cat (digits count) (literal " times: ") (literal text));
-        fail "\nUnexpected number of these.\n"
-      )
-  )
-
-let four_notes :=
-  | (found : u32) : u32 -> (
-    let _ := expect_text found "zz/20:1:1";
-    let _ := expect_text found "zz/21:1:1";
-    let _ := expect_text found "zz/22:1:1";
-    let _ := expect_text found "zz/23:1:1";
-    expect_count found "warning[" 4
-  )
-
 // The keys of a stamp follow the list of the files. All notes have a finding,
 // but Git takes them for unchanged, so a task reports only those whose key it
 // does not find. Other keys stand for files that are gone or have changed.
@@ -401,6 +358,49 @@ let moved_keys :=
     let _     := four_notes (run_tabs driver dir 1);
     let _     := save stamp (append head later);
     four_notes (run_tabs driver dir 1)
+  )
+
+// Forty files whose keys end the stamp, since their names end the list.
+let save_notes :=
+  | (dir text i : u32) : u32 -> match i with
+    | 50 -> 0
+    | _  -> (
+      let _ := save (join (under dir "zz") (digits i)) text;
+      save_notes dir text (i + 1)
+    )
+
+let note_names :=
+  | (names i : u32) : u32 -> match i with
+    | 50 -> names
+    | _  -> note_names (cat names (literal "\tzz/") (digits i)) (i + 1)
+
+let four_notes :=
+  | (found : u32) : u32 -> (
+    let _ := expect_text found "zz/20:1:1";
+    let _ := expect_text found "zz/21:1:1";
+    let _ := expect_text found "zz/22:1:1";
+    let _ := expect_text found "zz/23:1:1";
+    expect_count found "warning[" 4
+  )
+
+let expect_count :=
+  | (found : u32) (text : bytes) (n : u32) : u32 -> (
+    let count := count_text (buffer found) text 0;
+    match count = n with
+      | true  -> 0
+      | false -> (
+        let _ := log found;
+        let _ := log (cat (digits count) (literal " times: ") (literal text));
+        fail "\nUnexpected number of these.\n"
+      )
+  )
+
+let count_text :=
+  | (b text : bytes) (i : u32) : u32 -> (
+    let next := offset b text i;
+    match next = size b with
+      | true  -> 0
+      | false -> 1 + count_text b text (next + 1)
   )
 
 // Files go to the processes in groups of at most a mebibyte. All of their
@@ -447,25 +447,6 @@ let grouped_rule :=
     ensure (same (checked_status (dir, both, 1)) note) "Changed groups in one lane.\n"
   )
 
-// Eight hundred files, zz/aaa to zz/bet, of n lines each.
-let small_files :=
-  | (dir n : u32) : u32 -> (
-    let lines := under dir "zz/lines";
-    let _     := save lines (blank_lines (800 * n));
-    let count := append (digits n) (literal "\t-a\t3\t");
-    let names := cat lines (literal "\t") (under dir "zz/");
-    let _     := system_call "/usr/bin/split\t-l\t" (append count names);
-    system_call "/bin/rm\t" lines
-  )
-
-let expect_order :=
-  | (found : u32) (one other : bytes) : u32 -> (
-    let b     := buffer found;
-    let first := offset b one   0;
-    let next  := offset b other first;
-    ensure (next < size b) "Missing finding, or another order of the files.\n"
-  )
-
 // Git's list of these files takes two windows, and two texts are longer than the
 // window of a group. One of them is binary with its zero byte at the end. Each
 // file is checked and leaves a key, but for one that has changed, which Git lists
@@ -508,23 +489,24 @@ let many_files :=
     expect_order lost "Lint failed on " "zz/aqr"
   )
 
-let long_sources :=
-  | (dir text i : u32) : u32 -> match i with
-    | 8 -> 0
-    | _ -> (
-      let path := append (digits i) (literal ".lyr");
-      let _    := save (join (under dir "app") path) text;
-      long_sources dir text (i + 1)
-    )
+// Eight hundred files, zz/aaa to zz/bet, of n lines each.
+let small_files :=
+  | (dir n : u32) : u32 -> (
+    let lines := under dir "zz/lines";
+    let _     := save lines (blank_lines (800 * n));
+    let count := append (digits n) (literal "\t-a\t3\t");
+    let names := cat lines (literal "\t") (under dir "zz/");
+    let _     := system_call "/usr/bin/split\t-l\t" (append count names);
+    system_call "/bin/rm\t" lines
+  )
 
-let long_targets :=
-  | (rows i : u32) : u32 -> match i with
-    | 8 -> rows
-    | _ -> (
-      let head := cat rows (literal ", binary (name := \"long") (digits i);
-      let rest := cat (literal "\", source := \"") (digits i) (literal ".lyr\")");
-      long_targets (append head rest) (i + 1)
-    )
+let expect_order :=
+  | (found : u32) (one other : bytes) : u32 -> (
+    let b     := buffer found;
+    let first := offset b one   0;
+    let next  := offset b other first;
+    ensure (next < size b) "Missing finding, or another order of the files.\n"
+  )
 
 // The built-in linter gets up to 256 KiB of sources in one run, and these take two.
 // A source ends at its first zero byte. That byte spoils the answer for the
@@ -546,3 +528,21 @@ let input_groups :=
     let _     := expect_count other "warning[L4]" 7;
     expect_order other "app/2.lyr:2:1" "app/3.lyr:59980:1"
   )
+
+let long_targets :=
+  | (rows i : u32) : u32 -> match i with
+    | 8 -> rows
+    | _ -> (
+      let head := cat rows (literal ", binary (name := \"long") (digits i);
+      let rest := cat (literal "\", source := \"") (digits i) (literal ".lyr\")");
+      long_targets (append head rest) (i + 1)
+    )
+
+let long_sources :=
+  | (dir text i : u32) : u32 -> match i with
+    | 8 -> 0
+    | _ -> (
+      let path := append (digits i) (literal ".lyr");
+      let _    := save (join (under dir "app") path) text;
+      long_sources dir text (i + 1)
+    )

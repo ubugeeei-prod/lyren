@@ -1,30 +1,59 @@
 // Compare complete images against a hand-written S0 entry. Failed builds
 // must leave both the last good program and its cache stamp untouched.
-let executable_diagnostic :=
-  | (dir cmd : u32) -> (
-    let status := capture_in cmd 0 dir;
-    let _      := ensure (status = 1) "Expected rejection.\n";
-    let _      := ensure (length (stream 1) = 0) "Failed command leaked output.\n";
-    buffer (stream 2)
+
+let main :=
+  | (_ : u32) -> (
+    let _             := initialize_driver 0;
+    let driver        := under (arg 1) "lyren";
+    let orders        := "110011010111111011111000011000100001100011001";
+    let _             := profile_model driver "orders.lyr"    orders;
+    let _             := profile_model driver "niches.lyr"    "12121";
+    let _             := profile_model driver "authority.lyr" "100001111";
+    let rules         := "100000010000000000000000000000000010002";
+    let _             := profile_model driver "judgments.lyr"  rules;
+    let _             := profile_model driver "resolution.lyr" "0000012103440144";
+    let compatibility := "1111111100001011012112222012222";
+    let _             := profile_model driver "compatibility.lyr" compatibility;
+    let dir           := arg 2;
+    let create        := append driver (literal "\t--ai\tnew\tchecked");
+    let _             := must_run create 0 dir;
+    let root          := under dir "checked";
+    let _             := executable_clauses root driver;
+    let _             := clause_calls root driver;
+    let _ := equivalent_images root driver "linux_x64" ".work/linux_x64/app/main";
+    let _ := equivalent_images root driver "wasm1"     ".work/wasm1/app/main.wasm";
+    let _ := equivalent_images root driver "b0"        ".work/b0/app/main.b0";
+    let _ := failed_builds root driver;
+    let _ := release_bounds root driver;
+    let _ := shift_failure root driver;
+    let _ := strict_prefix root driver;
+    let _ := arena_peaks root driver;
+    let _ := container_replay root driver;
+    let _ := traversal_programs root driver;
+    let _ := adapter_programs root driver;
+    let _ := storage_programs root driver;
+    let _ := imported_program driver "operations/" "region";
+    let _ := cost_queries root driver;
+    out (literal "Checked executable builds passed.\n")
   )
 
-let contains_field :=
-  | (b key : bytes) (i j : u32) : bool -> match true with
-    | _ when j = size key          -> true
-    | _ when size b < i + size key -> false
-    | _ when get (b, i + j) = get (key, j) -> contains_field b key i (j + 1)
-    | _                                    -> contains_field b key (i + 1) 0
-
-let require_field :=
-  | (data text : bytes) -> match contains_field data text 0 0 with
-    | true  -> 0
-    | false -> (
-      let _ := log (literal data);
-      fail "Missing diagnostic field.\n"
-    )
+// These finite models exercise S0 execution. They do not establish the
+// layout or atomic behavior of code emitted for a particular target.
+let profile_model :=
+  | (driver : u32) (name expected : bytes) : u32 -> (
+    let prefix := append driver (literal "\texec\tlyren/.x/tests/");
+    let cmd    := append prefix (literal name);
+    let actual := must_run cmd 0 0;
+    match same actual (literal expected) with
+      | true  -> 0
+      | false -> (
+        let _ := log (literal name);
+        fail " emitted unexpected model output.\n"
+      )
+  )
 
 let executable_clauses :=
-  | (root driver : u32) -> (
+  | (root driver : u32) : u32 -> (
     let path  := under root "clauses.lyr";
     let check := append driver (literal "\t--ai\tcheck\tclauses.lyr");
     let exec  := append driver (literal "\t--ai\texec\tclauses.lyr");
@@ -49,18 +78,31 @@ let executable_clauses :=
     ensure (is (must_run exec 0 root) "B") "Lost S0 write in overload.\n"
   )
 
-let check_and_run :=
-  | (root driver source : u32) -> (
-    let _      := save (under root "calls.lyr") source;
-    let check  := append driver (literal "\t--ai\tcheck\tcalls.lyr");
-    let _      := must_run check 0 root;
-    let exec   := append driver (literal "\t--ai\texec\tcalls.lyr");
-    let result := must_run exec 0 root;
-    ensure (length result = 0) "Unexpected call output.\n"
+let executable_diagnostic :=
+  | (dir cmd : u32) : bytes -> (
+    let status := capture_in cmd 0 dir;
+    let _      := ensure (status = 1) "Expected rejection.\n";
+    let _      := ensure (length (stream 1) = 0) "Failed command leaked output.\n";
+    buffer (stream 2)
   )
 
+let require_field :=
+  | (data text : bytes) : u32 -> match contains_field data text 0 0 with
+    | true  -> 0
+    | false -> (
+      let _ := log (literal data);
+      fail "Missing diagnostic field.\n"
+    )
+
+let contains_field :=
+  | (b key : bytes) (i j : u32) : bool -> match true with
+    | _ when j = size key          -> true
+    | _ when size b < i + size key -> false
+    | _ when get (b, i + j) = get (key, j) -> contains_field b key i (j + 1)
+    | _                                    -> contains_field b key (i + 1) 0
+
 let clause_calls :=
-  | (root driver : u32) -> (
+  | (root driver : u32) : u32 -> (
     let head  := literal "let f :=\n  | (n : u32) -> ";
     let tail  := literal "\n  | (b : bool) -> 1\n\nlet main := | (x : u32) -> f 0\n";
     let later := literal "\nlet next := | (n : u32) : u32 -> n\n";
@@ -100,11 +142,18 @@ let clause_calls :=
     require_field missing "\"offset\":26,"
   )
 
-let scalar_program :=
-  | (name : bytes) -> file (under (literal "tests/dependent/specialize") name)
+let check_and_run :=
+  | (root driver source : u32) : u32 -> (
+    let _      := save (under root "calls.lyr") source;
+    let check  := append driver (literal "\t--ai\tcheck\tcalls.lyr");
+    let _      := must_run check 0 root;
+    let exec   := append driver (literal "\t--ai\texec\tcalls.lyr");
+    let result := must_run exec 0 root;
+    ensure (length result = 0) "Unexpected call output.\n"
+  )
 
 let equivalent_images :=
-  | (root driver : u32) (profile artifact : bytes) -> (
+  | (root driver : u32) (profile artifact : bytes) : u32 -> (
     let source   := under root "app/main.lyr";
     let output   := under root artifact;
     let args     := literal "\t--ai\tbuild\t//app:main\t--profile\t";
@@ -122,6 +171,9 @@ let equivalent_images :=
     ensure (same (file output) expected) "Wrong overload selected.\n"
   )
 
+let scalar_program :=
+  | (name : bytes) : u32 -> file (under (literal "tests/dependent/specialize") name)
+
 let build_image :=
   | (cmd root : u32) : u32 -> (
     let status := capture_in cmd 0 root;
@@ -131,7 +183,7 @@ let build_image :=
   )
 
 let failed_builds :=
-  | (root driver : u32) -> (
+  | (root driver : u32) : u32 -> (
     let source   := under root "app/main.lyr";
     let output   := under root ".work/b0/app/main.b0";
     let key      := append output (literal ".key");
@@ -160,20 +212,21 @@ let failed_builds :=
     ensure (same (file key) stamp) "Failure changed the key.\n"
   )
 
-// These finite models exercise S0 execution. They do not establish the
-// layout or atomic behavior of code emitted for a particular target.
-let profile_model :=
-  | (driver : u32) (name expected : bytes) -> (
-    let prefix := append driver (literal "\texec\tlyren/.x/tests/");
-    let cmd    := append prefix (literal name);
-    let actual := must_run cmd 0 0;
-    match same actual (literal expected) with
-      | true  -> 0
-      | false -> (
-        let _ := log (literal name);
-        fail " emitted unexpected model output.\n"
-      )
+// execution_release: the release product keeps the bounds check. Index 2
+// lands on the sentinel and EOF reads index 4294967295. Each must trap
+// after the first write and before the read.
+let release_bounds :=
+  | (root driver : u32) : u32 -> (
+    let fixture := "lyren/.x/tests/execution/release.lyr";
+    let program := release_product root driver fixture;
+    let _       := expect_run root program (literal "\x01") 0 "AB";
+    let _       := expect_run root program (literal "\x02") 1 "A";
+    expect_run root program (literal "") 1 "A"
   )
+
+let release_product :=
+  | (root driver : u32) (fixture : bytes) : u32 ->
+    release_unit root driver (file (literal fixture))
 
 // Scenario programs from lyren/.x/tests run as the project's app, built
 // with the profile a user ships.
@@ -185,14 +238,10 @@ let release_unit :=
     under root ".work/release/app/main"
   )
 
-let release_product :=
-  | (root driver : u32) (fixture : bytes) : u32 ->
-    release_unit root driver (file (literal fixture))
-
 // Run the product once with the given stdin. A trap exits with 1 and no
 // diagnostic. A fault would report 255 through capture_in instead.
 let expect_run :=
-  | (root program stdin : u32) (code : u32) (expected : bytes) -> (
+  | (root program stdin : u32) (code : u32) (expected : bytes) : u32 -> (
     let input  := under root "stdin";
     let _      := save input stdin;
     let status := capture_in program input root;
@@ -206,23 +255,11 @@ let expect_run :=
       )
   )
 
-// execution_release: the release product keeps the bounds check. Index 2
-// lands on the sentinel and EOF reads index 4294967295. Each must trap
-// after the first write and before the read.
-let release_bounds :=
-  | (root driver : u32) -> (
-    let fixture := "lyren/.x/tests/execution/release.lyr";
-    let program := release_product root driver fixture;
-    let _       := expect_run root program (literal "\x01") 0 "AB";
-    let _       := expect_run root program (literal "\x02") 1 "A";
-    expect_run root program (literal "") 1 "A"
-  )
-
 // execution_shift: the count reaches checked_shl from stdin at run time.
 // The declared failure returns as data, so counts 32 and 4294967295 print
 // I and exit 0 where count 31 prints 2147483648.
 let shift_failure :=
-  | (root driver : u32) -> (
+  | (root driver : u32) : u32 -> (
     let library := file (literal "lyren/std/num/arithmetic.lyr");
     let fixture := file (literal "lyren/.x/tests/execution/shift.lyr");
     let program := release_unit root driver (cat library (lf 0) fixture);
@@ -234,10 +271,19 @@ let shift_failure :=
 // computation_strict: binding the prefix prints A and B once. Each call
 // then prints the retained A and B before its own argument.
 let strict_prefix :=
-  | (root driver : u32) -> (
+  | (root driver : u32) : u32 -> (
     let fixture := "lyren/.x/tests/computation/strict.lyr";
     let program := release_product root driver fixture;
     expect_run root program (literal "") 0 "ABABCABD"
+  )
+
+// cost_retained, cost_move and cost_callback. A moved region must count
+// once, and eight one-byte requests must reserve eight bytes.
+let arena_peaks :=
+  | (root driver : u32) : u32 -> (
+    let _ := arena_peak root driver "lyren/.x/tests/cost/retained.lyr" 80;
+    let _ := arena_peak root driver "lyren/.x/tests/cost/moved.lyr"    80;
+    arena_peak root driver "lyren/.x/tests/cost/callback.lyr" 8
   )
 
 // Measure a cost row on C0's arena, which holds 983040 bytes when main
@@ -245,20 +291,30 @@ let strict_prefix :=
 // reserves before it prints P and runs the scenario. Leaving exactly the
 // peak must print PY. One byte less must trap inside the scenario.
 let arena_peak :=
-  | (root driver : u32) (fixture : bytes) (peak : u32) -> (
+  | (root driver : u32) (fixture : bytes) (peak : u32) : u32 -> (
     let program := release_product root driver fixture;
     let room    := 983040 - peak;
     let _       := expect_run root program (digits room) 0 "PY";
     expect_run root program (digits (room + 1)) 1 "P"
   )
 
-// cost_retained, cost_move and cost_callback. A moved region must count
-// once, and eight one-byte requests must reserve eight bytes.
-let arena_peaks :=
-  | (root driver : u32) -> (
-    let _ := arena_peak root driver "lyren/.x/tests/cost/retained.lyr" 80;
-    let _ := arena_peak root driver "lyren/.x/tests/cost/moved.lyr"    80;
-    arena_peak root driver "lyren/.x/tests/cost/callback.lyr" 8
+// containers.jsonl: the replay looks up digests of the target descriptor
+// it builds and of each interface it frames. This table spells the
+// profile's descriptor independently and hashes the stand-in payload I.
+// The replay must print replay.out, so every row agrees.
+let container_replay :=
+  | (root driver : u32) : u32 -> (
+    let library    := file (literal "lyren/std/artifact/container.lyr");
+    let tests      := literal "lyren/.x/tests/containers";
+    let fixture    := file (append tests (literal "/replay.lyr"));
+    let program    := release_unit root driver (cat library (lf 0) fixture);
+    let tool       := digest_tool 0;
+    let descriptor := literal "x86_64-linux-none\nsysv64\nlittle\n64\n\n";
+    let table      :=
+      append (digest_entry tool descriptor) (digest_entry tool (literal "I"));
+    let rows     := file (literal "lyren/.x/tests/containers.jsonl");
+    let expected := append tests (literal "/replay.out");
+    expect_file root program (cat table (lf 0) rows) expected
   )
 
 // The host's SHA-256 tool reads stdin and prints 64 lowercase digits
@@ -282,7 +338,7 @@ let digest_entry :=
 // Run the product once with the given stdin. Require status 0, an empty
 // stderr and exactly the bytes of the file at expected.
 let expect_file :=
-  | (root program stdin expected : u32) -> (
+  | (root program stdin expected : u32) : u32 -> (
     let input  := under root "stdin";
     let _      := save input stdin;
     let status := capture_in program input root;
@@ -300,71 +356,11 @@ let expect_output :=
       fail "Unexpected scenario output.\n"
     )
 
-// containers.jsonl: the replay looks up digests of the target descriptor
-// it builds and of each interface it frames. This table spells the
-// profile's descriptor independently and hashes the stand-in payload I.
-// The replay must print replay.out, so every row agrees.
-let container_replay :=
-  | (root driver : u32) -> (
-    let library    := file (literal "lyren/std/artifact/container.lyr");
-    let tests      := literal "lyren/.x/tests/containers";
-    let fixture    := file (append tests (literal "/replay.lyr"));
-    let program    := release_unit root driver (cat library (lf 0) fixture);
-    let tool       := digest_tool 0;
-    let descriptor := literal "x86_64-linux-none\nsysv64\nlittle\n64\n\n";
-    let table      :=
-      append (digest_entry tool descriptor) (digest_entry tool (literal "I"));
-    let rows     := file (literal "lyren/.x/tests/containers.jsonl");
-    let expected := append tests (literal "/replay.out");
-    expect_file root program (cat table (lf 0) rows) expected
-  )
-
-// A scenario program base.lyr joined after the library it exercises. It
-// must print the base.out file beside it.
-let scenario_program :=
-  | (root driver library base stdin : u32) -> (
-    let fixture := file (append base (literal ".lyr"));
-    let program := release_unit root driver (cat library (lf 0) fixture);
-    expect_file root program stdin (append base (literal ".out"))
-  )
-
-let scenario_base :=
-  | (tests name : bytes) : u32 ->
-    cat (literal "lyren/.x/tests/") (literal tests) (literal name)
-
-// A scenario program that reads nothing.
-let library_program :=
-  | (root driver library : u32) (tests name : bytes) ->
-    scenario_program root driver library (scenario_base tests name) (literal "")
-
-// A scenario program that reads the .in file beside it on stdin.
-let input_program :=
-  | (root driver library : u32) (tests name : bytes) -> (
-    let base  := scenario_base tests name;
-    let stdin := file (append base (literal ".in"));
-    scenario_program root driver library base stdin
-  )
-
-// Every program of the services and operations rows follows
-// arithmetic.lyr, the traversal library and services/io.lyr.
-let traversal_library :=
-  | (_ : u32) : u32 -> (
-    let arithmetic := file (literal "lyren/std/num/arithmetic.lyr");
-    let forms      := file (literal "lyren/std/iter/stages.lyr");
-    let stateful   := file (literal "lyren/std/iter/stateful.lyr");
-    let core       := file (literal "lyren/std/iter/traversal.lyr");
-    let sinks      := file (literal "lyren/std/iter/sinks.lyr");
-    let io         := file (literal "lyren/.x/tests/services/io.lyr");
-    let stages     := cat forms (lf 0) (cat stateful (lf 0) core);
-    let first      := cat arithmetic (lf 0) stages;
-    cat first (lf 0) (cat sinks (lf 0) io)
-  )
-
 // The rows of the traversals themselves over the library alone. C0 reads
 // each let of a body one nesting level deeper and stops at 48, so the
 // rows that join more files of the library come in adapter_programs.
 let traversal_programs :=
-  | (root driver : u32) -> (
+  | (root driver : u32) : u32 -> (
     let library := traversal_library 0;
     let _       := library_program root driver library "services/"   "span";
     let _       := library_program root driver library "services/"   "sink";
@@ -382,13 +378,46 @@ let traversal_programs :=
     library_program root driver library "operations/" "chain"
   )
 
+// Every program of the services and operations rows follows
+// arithmetic.lyr, the traversal library and services/io.lyr.
+let traversal_library :=
+  | (_ : u32) : u32 -> (
+    let arithmetic := file (literal "lyren/std/num/arithmetic.lyr");
+    let forms      := file (literal "lyren/std/iter/stages.lyr");
+    let stateful   := file (literal "lyren/std/iter/stateful.lyr");
+    let core       := file (literal "lyren/std/iter/traversal.lyr");
+    let sinks      := file (literal "lyren/std/iter/sinks.lyr");
+    let io         := file (literal "lyren/.x/tests/services/io.lyr");
+    let stages     := cat forms (lf 0) (cat stateful (lf 0) core);
+    let first      := cat arithmetic (lf 0) stages;
+    cat first (lf 0) (cat sinks (lf 0) io)
+  )
+
+// A scenario program that reads nothing.
+let library_program :=
+  | (root driver library : u32) (tests name : bytes) : u32 ->
+    scenario_program root driver library (scenario_base tests name) (literal "")
+
+// A scenario program base.lyr joined after the library it exercises. It
+// must print the base.out file beside it.
+let scenario_program :=
+  | (root driver library base stdin : u32) : u32 -> (
+    let fixture := file (append base (literal ".lyr"));
+    let program := release_unit root driver (cat library (lf 0) fixture);
+    expect_file root program stdin (append base (literal ".out"))
+  )
+
+let scenario_base :=
+  | (tests name : bytes) : u32 ->
+    cat (literal "lyren/.x/tests/") (literal tests) (literal name)
+
 // The rows of the adapters, after the files that define them. The
 // rposition program joins rposition.lyr after exact.lyr and ends.lyr, the
 // chars program the checked text of utf8.lyr and text.lyr, the hint
 // program zip.lyr, exact.lyr, peek.lyr, enumerate.lyr and hint.lyr after that
 // text, and the ends program ends.lyr.
 let adapter_programs :=
-  | (root driver : u32) -> (
+  | (root driver : u32) : u32 -> (
     let library       := traversal_library 0;
     let std           := literal "lyren/std/iter/";
     let zip_library   := cat library (lf 0) (file (append std (literal "zip.lyr")));
@@ -435,7 +464,7 @@ let adapter_programs :=
 // generators after the same prefix. The transfer programs also join their
 // providers, and random.lyr, so that io.lyr and random.lyr stay joinable.
 let storage_programs :=
-  | (root driver : u32) -> (
+  | (root driver : u32) : u32 -> (
     let library         := traversal_library 0;
     let storage         := file (literal "lyren/std/collections/storage.lyr");
     let helpers         := file (literal "lyren/.x/tests/operations/storage_io.lyr");
@@ -475,6 +504,14 @@ let storage_programs :=
     library_program root driver random_library "services/" "sample"
   )
 
+// A scenario program that reads the .in file beside it on stdin.
+let input_program :=
+  | (root driver library : u32) (tests name : bytes) : u32 -> (
+    let base  := scenario_base tests name;
+    let stdin := file (append base (literal ".in"));
+    scenario_program root driver library base stdin
+  )
+
 // A scenario program that imports what it uses. lyren exec finds these files
 // from the place of the program, so it runs in the repository.
 let imported_program :=
@@ -485,33 +522,10 @@ let imported_program :=
     expect_output output (append base (literal ".out"))
   )
 
-// The cost query is the C0 core followed by lyren/compiler/cost.lyr, the
-// unit that //compiler:cost builds. It reads one source on stdin.
-let cost_query :=
-  | (root driver : u32) : u32 -> (
-    let compiler := system_call "cat\t" (core_inputs 0);
-    let tool     := file (literal "lyren/compiler/cost.lyr");
-    release_unit root driver (cat compiler (lf 0) tool)
-  )
-
-// Require one row of the query's output, everything after the offset.
-let cost_row :=
-  | (root query : u32) (fixture row : bytes) -> (
-    let input := under root "stdin";
-    let _     := save input (file (literal fixture));
-    let rows  := must_run query input root;
-    match contains_field (buffer rows) row 0 0 with
-      | true  -> 0
-      | false -> (
-        let _ := log rows;
-        fail "Missing cost row.\n"
-      )
-  )
-
 // computation_row and computation_count, then static bounds for the
 // measured cost rows and for the cases beside them.
 let cost_queries :=
-  | (root driver : u32) -> (
+  | (root driver : u32) : u32 -> (
     let query    := cost_query root driver;
     let effects  := "lyren/.x/tests/computation/rows.lyr";
     let _        := cost_row root query effects "\tanswer\t{write}\t0\t0\n";
@@ -530,38 +544,25 @@ let cost_queries :=
     cost_row root query bounds "\tcountdown\t{}\t0\t0\n"
   )
 
-let main :=
-  | (_ : u32) -> (
-    let _             := initialize_driver 0;
-    let driver        := under (arg 1) "lyren";
-    let orders        := "110011010111111011111000011000100001100011001";
-    let _             := profile_model driver "orders.lyr"    orders;
-    let _             := profile_model driver "niches.lyr"    "12121";
-    let _             := profile_model driver "authority.lyr" "100001111";
-    let rules         := "100000010000000000000000000000000010002";
-    let _             := profile_model driver "judgments.lyr"  rules;
-    let _             := profile_model driver "resolution.lyr" "0000012103440144";
-    let compatibility := "1111111100001011012112222012222";
-    let _             := profile_model driver "compatibility.lyr" compatibility;
-    let dir           := arg 2;
-    let create        := append driver (literal "\t--ai\tnew\tchecked");
-    let _             := must_run create 0 dir;
-    let root          := under dir "checked";
-    let _             := executable_clauses root driver;
-    let _             := clause_calls root driver;
-    let _ := equivalent_images root driver "linux_x64" ".work/linux_x64/app/main";
-    let _ := equivalent_images root driver "wasm1"     ".work/wasm1/app/main.wasm";
-    let _ := equivalent_images root driver "b0"        ".work/b0/app/main.b0";
-    let _ := failed_builds root driver;
-    let _ := release_bounds root driver;
-    let _ := shift_failure root driver;
-    let _ := strict_prefix root driver;
-    let _ := arena_peaks root driver;
-    let _ := container_replay root driver;
-    let _ := traversal_programs root driver;
-    let _ := adapter_programs root driver;
-    let _ := storage_programs root driver;
-    let _ := imported_program driver "operations/" "region";
-    let _ := cost_queries root driver;
-    out (literal "Checked executable builds passed.\n")
+// The cost query is the C0 core followed by lyren/compiler/cost.lyr, the
+// unit that //compiler:cost builds. It reads one source on stdin.
+let cost_query :=
+  | (root driver : u32) : u32 -> (
+    let compiler := system_call "cat\t" (core_inputs 0);
+    let tool     := file (literal "lyren/compiler/cost.lyr");
+    release_unit root driver (cat compiler (lf 0) tool)
+  )
+
+// Require one row of the query's output, everything after the offset.
+let cost_row :=
+  | (root query : u32) (fixture row : bytes) : u32 -> (
+    let input := under root "stdin";
+    let _     := save input (file (literal fixture));
+    let rows  := must_run query input root;
+    match contains_field (buffer rows) row 0 0 with
+      | true  -> 0
+      | false -> (
+        let _ := log rows;
+        fail "Missing cost row.\n"
+      )
   )

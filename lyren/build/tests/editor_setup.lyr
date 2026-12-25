@@ -1,6 +1,26 @@
 // lyren editor setup creates, keeps and refuses files in fresh homes. This
 // file follows editor.lyr, whose helpers it shares, and runs these cases.
 
+let main :=
+  | (_ : u32) -> (
+    let _     := initialize_driver 0;
+    let tools := arg 1;
+    let work  := arg 2;
+    let lyren := under tools "lyren";
+    let _     := editor_fresh_home lyren (under work "editor-empty");
+    let home  := under work "editor-home";
+    let _     := system_call "mkdir\t" home;
+    let _     := editor_install lyren tools home;
+    let _     := editor_ownership lyren home;
+    let _     := editor_helix lyren tools home;
+    let _     := editor_emacs lyren tools home (under work "editor-emacs");
+    let other := under work "editor-xdg";
+    let _     := system_call "mkdir\t" other;
+    let _     := editor_environment lyren other;
+    let _     := editor_project lyren work (under work "editor-empty");
+    out (literal "Native lyren editor setup tests passed.\n")
+  )
+
 // No editor directory exists yet. Listing works, setup has nothing to do
 // and neither command writes anything. Usage errors change nothing too.
 let editor_fresh_home :=
@@ -90,67 +110,6 @@ let editor_ownership :=
     editor_absent detect "A link still let setup write a file.\n"
   )
 
-// HOME is required and must be absolute. XDG directories apply when they
-// are absolute and are ignored otherwise, as the specification says.
-let editor_environment :=
-  | (lyren home : u32) : u32 -> (
-    let unset     := editor_error "lyren: HOME is not set.\n";
-    let path_only := literal "PATH=/usr/bin:/bin\t";
-    let _         := editor_expect (editor_run lyren path_only "" 0, 1, 0, unset);
-    let relative  := literal "HOME=home\tPATH=/usr/bin:/bin\t";
-    let required  := literal "lyren: HOME must be an absolute path ";
-    let absolute  := append required (literal "without control bytes.\n");
-    let _         := editor_expect (editor_run lyren relative "" 0, 1, 0, absolute);
-    let data      := under home "data";
-    let xdg  := cat (literal "XDG_DATA_HOME=") data (literal "\tXDG_CONFIG_HOME=cfg\t");
-    let env  := append xdg (editor_env home);
-    let nvim := under data "nvim/site/pack/lyren/start/lyren";
-    let rows := editor_neovim_rows "create     " nvim;
-    let dry  := append rows (editor_error "Dry run. No files changed.\n");
-    let preview := editor_run lyren env "\tsetup\t--dry-run\tneovim" 0;
-    editor_expect (preview, 0, dry, 0)
-  )
-
-// lyren editor never reads the project. A broken configuration in the working
-// directory changes nothing, and --ai is refused rather than ignored.
-let editor_project :=
-  | (lyren work home : u32) : u32 -> (
-    let project := under work "editor-project";
-    let _       := system_call "mkdir\t" project;
-    let _       := save (under project ".config.lyr") (literal "let broken :=\n");
-    let env     := editor_env home;
-    let empty   := editor_listing "nnnnnnnnnn";
-    let _       := editor_expect (editor_run lyren env "" project, 0, empty, 0);
-    let ai      := cat (literal "-i\t") env (append lyren (literal "\t--ai\teditor"));
-    let status  := capture_in ai 0 0;
-    let _       := stream 1;
-    let refused := editor_error "lyren: lyren editor has no JSON output. Omit --ai.\n";
-    let _       := ensure (status = 1) "lyren --ai editor did not fail.\n";
-    ensure (same (stream 2) refused) "lyren --ai editor printed the wrong message.\n"
-  )
-
-// The block setup keeps in languages.toml, naming the packaged lyren.
-let editor_helix_block :=
-  | (lyren : u32) : u32 -> (
-    let begin    := literal "# >>> lyren editor setup >>>\n";
-    let owner    := literal "# Written by lyren editor setup, ";
-    let note     := literal "which replaces this block on each run.\n";
-    let name     := literal "[[language]]\nname = \"lyren\"\n";
-    let language := append name (literal "scope = \"source.lyren\"\n");
-    let files    := literal "file-types = [\"lyr\"]\nroots = [\".config.lyr\"]\n";
-    let indent   := literal "indent = { tab-width = 2, unit = \"  \" }\n";
-    let comments := append (literal "comment-token = \"//\"\n") indent;
-
-    let list    := literal "language-servers = [\"lyren\"]\n\n";
-    let servers := append list (literal "[language-server.lyren]\n");
-    let command := cat
-      (literal "command = \"") lyren (literal "\"\nargs = [\"lsp\"]\n");
-    let finish := literal "# <<< lyren editor setup <<<\n";
-    let head   := cat begin owner (append note language);
-    let body   := cat files comments servers;
-    cat head body (append command finish)
-  )
-
 // Setup appends its block to a user's languages.toml after a blank line,
 // completing a last line without LF, and keeps every byte around it. It
 // replaces an outdated block in place. A block without its end or a user's
@@ -199,30 +158,26 @@ let editor_helix :=
     editor_file_is path inline "Setup extended an inline server table.\n"
   )
 
-let editor_emacs_block :=
-  | (mode : u32) : u32 -> (
-    let begin  := literal ";; >>> lyren editor setup >>>\n";
-    let owner  := literal ";; Written by lyren editor setup, ";
-    let note   := literal "which replaces this block on each run.\n";
-    let load   := cat (literal "(load \"") mode (literal "\" nil t)\n");
-    let finish := literal ";; <<< lyren editor setup <<<\n";
-    cat (cat begin owner note) load finish
-  )
+// The block setup keeps in languages.toml, naming the packaged lyren.
+let editor_helix_block :=
+  | (lyren : u32) : u32 -> (
+    let begin    := literal "# >>> lyren editor setup >>>\n";
+    let owner    := literal "# Written by lyren editor setup, ";
+    let note     := literal "which replaces this block on each run.\n";
+    let name     := literal "[[language]]\nname = \"lyren\"\n";
+    let language := append name (literal "scope = \"source.lyren\"\n");
+    let files    := literal "file-types = [\"lyr\"]\nroots = [\".config.lyr\"]\n";
+    let indent   := literal "indent = { tab-width = 2, unit = \"  \" }\n";
+    let comments := append (literal "comment-token = \"//\"\n") indent;
 
-// The mode file starts with the ownership line and the lexical-binding
-// cookie, and Eglot starts the packaged lyren.
-let editor_emacs_mode :=
-  | (mode lyren : u32) : u32 -> (
-    let contents := optional mode;
-    let owner    := literal ";; Written by lyren editor setup, ";
-    let note     := literal "which replaces it on each run.";
-    let first    := cat owner note (literal "  -*- lexical-binding: t; -*-\n");
-    let header   := match length first < length contents + 1 with
-      | true  -> same (slice contents 0 (length first)) first
-      | false -> false;
-    let _      := ensure header "Wrong Emacs mode header.\n";
-    let server := cat (literal "'(lyren-mode \"") lyren (literal "\" \"lsp\")))");
-    ensure (editor_contains contents server) "Emacs mode lacks lyren lsp.\n"
+    let list    := literal "language-servers = [\"lyren\"]\n\n";
+    let servers := append list (literal "[language-server.lyren]\n");
+    let command := cat
+      (literal "command = \"") lyren (literal "\"\nargs = [\"lsp\"]\n");
+    let finish := literal "# <<< lyren editor setup <<<\n";
+    let head   := cat begin owner (append note language);
+    let body   := cat files comments servers;
+    cat head body (append command finish)
   )
 
 // A legacy ~/.emacs stays the init file and ~/.emacs.d holds the mode.
@@ -259,22 +214,67 @@ let editor_emacs :=
     editor_file_is xdg_init block "Wrong XDG Emacs init.\n"
   )
 
-let main :=
-  | (_ : u32) -> (
-    let _     := initialize_driver 0;
-    let tools := arg 1;
-    let work  := arg 2;
-    let lyren := under tools "lyren";
-    let _     := editor_fresh_home lyren (under work "editor-empty");
-    let home  := under work "editor-home";
-    let _     := system_call "mkdir\t" home;
-    let _     := editor_install lyren tools home;
-    let _     := editor_ownership lyren home;
-    let _     := editor_helix lyren tools home;
-    let _     := editor_emacs lyren tools home (under work "editor-emacs");
-    let other := under work "editor-xdg";
-    let _     := system_call "mkdir\t" other;
-    let _     := editor_environment lyren other;
-    let _     := editor_project lyren work (under work "editor-empty");
-    out (literal "Native lyren editor setup tests passed.\n")
+let editor_emacs_block :=
+  | (mode : u32) : u32 -> (
+    let begin  := literal ";; >>> lyren editor setup >>>\n";
+    let owner  := literal ";; Written by lyren editor setup, ";
+    let note   := literal "which replaces this block on each run.\n";
+    let load   := cat (literal "(load \"") mode (literal "\" nil t)\n");
+    let finish := literal ";; <<< lyren editor setup <<<\n";
+    cat (cat begin owner note) load finish
+  )
+
+// The mode file starts with the ownership line and the lexical-binding
+// cookie, and Eglot starts the packaged lyren.
+let editor_emacs_mode :=
+  | (mode lyren : u32) : u32 -> (
+    let contents := optional mode;
+    let owner    := literal ";; Written by lyren editor setup, ";
+    let note     := literal "which replaces it on each run.";
+    let first    := cat owner note (literal "  -*- lexical-binding: t; -*-\n");
+    let header   := match length first < length contents + 1 with
+      | true  -> same (slice contents 0 (length first)) first
+      | false -> false;
+    let _      := ensure header "Wrong Emacs mode header.\n";
+    let server := cat (literal "'(lyren-mode \"") lyren (literal "\" \"lsp\")))");
+    ensure (editor_contains contents server) "Emacs mode lacks lyren lsp.\n"
+  )
+
+// HOME is required and must be absolute. XDG directories apply when they
+// are absolute and are ignored otherwise, as the specification says.
+let editor_environment :=
+  | (lyren home : u32) : u32 -> (
+    let unset     := editor_error "lyren: HOME is not set.\n";
+    let path_only := literal "PATH=/usr/bin:/bin\t";
+    let _         := editor_expect (editor_run lyren path_only "" 0, 1, 0, unset);
+    let relative  := literal "HOME=home\tPATH=/usr/bin:/bin\t";
+    let required  := literal "lyren: HOME must be an absolute path ";
+    let absolute  := append required (literal "without control bytes.\n");
+    let _         := editor_expect (editor_run lyren relative "" 0, 1, 0, absolute);
+    let data      := under home "data";
+    let xdg  := cat (literal "XDG_DATA_HOME=") data (literal "\tXDG_CONFIG_HOME=cfg\t");
+    let env  := append xdg (editor_env home);
+    let nvim := under data "nvim/site/pack/lyren/start/lyren";
+    let rows := editor_neovim_rows "create     " nvim;
+    let dry  := append rows (editor_error "Dry run. No files changed.\n");
+    let preview := editor_run lyren env "\tsetup\t--dry-run\tneovim" 0;
+    editor_expect (preview, 0, dry, 0)
+  )
+
+// lyren editor never reads the project. A broken configuration in the working
+// directory changes nothing, and --ai is refused rather than ignored.
+let editor_project :=
+  | (lyren work home : u32) : u32 -> (
+    let project := under work "editor-project";
+    let _       := system_call "mkdir\t" project;
+    let _       := save (under project ".config.lyr") (literal "let broken :=\n");
+    let env     := editor_env home;
+    let empty   := editor_listing "nnnnnnnnnn";
+    let _       := editor_expect (editor_run lyren env "" project, 0, empty, 0);
+    let ai      := cat (literal "-i\t") env (append lyren (literal "\t--ai\teditor"));
+    let status  := capture_in ai 0 0;
+    let _       := stream 1;
+    let refused := editor_error "lyren: lyren editor has no JSON output. Omit --ai.\n";
+    let _       := ensure (status = 1) "lyren --ai editor did not fail.\n";
+    ensure (same (stream 2) refused) "lyren --ai editor printed the wrong message.\n"
   )

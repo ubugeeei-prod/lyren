@@ -1,165 +1,25 @@
 // The oracle is fixed output. Neither a second driver nor an interpreter
 // participates. The first invocation always uses the human display mode.
-let check_result :=
-  | (dir cmd expected : u32) -> (
-    let code := capture_in cmd 0 dir;
-    let _    := ensure (code = expected) "Unexpected checker exit status.\n";
-    let _    := ensure (length (stream 1) = 0) "Unexpected checker stdout.\n";
-    stream 2
-  )
 
-let reports :=
-  | (dir driver args status : u32) -> (
-    let human := check_result dir (append driver args) status;
-    let json  := check_result dir (cat driver (literal "\t--ai") args) status;
-    append human json
-  )
-
-let check_input :=
-  | (dir driver : u32) (name : bytes) (source expected : u32) -> (
-    let path   := literal name;
-    let _      := save (join dir path) source;
-    let args   := append (literal "\tcheck\t") path;
-    let status := match expected with
-      | 0 -> 0
-      | _ -> 1;
-    let actual := reports dir driver args status;
-    match same actual expected with
-      | true  -> 0
-      | false -> (
-        let _ := log (append path (lf 0));
-        let _ := log actual;
-        fail "Unexpected checker diagnostics.\n"
-      )
-  )
-
-let check_case :=
-  | (dir driver : u32) (name source : bytes) (expected : u32) ->
-    check_input dir driver name (literal source) expected
-
-let expected_report :=
-  | (name : bytes) -> file (append (literal "lyren/build/tests/check/") (literal name))
-
-// Keep trailing spaces visible in the two sanitised source excerpts.
-let byte_report :=
-  | (filename : bytes) (excerpt : u32) -> (
-    let path     := literal filename;
-    let title    := literal ":1:1  error[E2] Invalid source byte\n  | ";
-    let snippet  := cat path title excerpt;
-    let hint     := literal "\n  | ^\n  = help: Use ASCII source without NUL bytes.\n";
-    let prefix   := literal "{\"severity\":\"error\",\"code\":\"E2\",\"path\":\"";
-    let location := literal "\",\"line\":1,\"column\":1,\"offset\":0,";
-    let message  := literal "\"message\":\"Invalid source byte\"}\n";
-    let json     := append (cat prefix path location) message;
-    cat snippet hint json
-  )
-
-let blank_excerpt :=
-  | (_ : u32) -> (
-    let spaces := literal "                ";
-    let block  := cat spaces spaces spaces;
-    cat block block block
-  )
-
-let broken_package :=
-  | (dir driver : u32) (reason : bytes) -> (
-    let env    := cat (literal "/usr/bin/env\t-i\tPATH=") dir (literal "\t");
-    let args   := cat env driver (literal "\t--ai\tcheck\tok.lyr");
-    let detail := buffer (check_result dir args 1);
-    let prefix := "{\"severity\":\"error\",\"code\":\"CLI\"";
-    let _      := ensure (starts detail 0 prefix 0) "Expected a CLI error.\n";
-    ensure (contains detail 0 reason) "Wrong package error.\n"
-  )
-
-let frame_digits :=
-  | (n : u32) : u32 -> (
-    let prefix := match n < 10 with
-      | true  -> 0
-      | false -> frame_digits (n / 10);
-    let digit := alloc 1;
-    let _     := put (digit, 0, 48 + n % 10);
-    append prefix (literal digit)
-  )
-
-let frames :=
-  | (input : u32, data : bytes, i : u32) : u32 -> match i = length input with
-    | true  -> 0
-    | false -> (
-      let end    := line_end data i;
-      let prefix := literal "Content-Length: ";
-      let header := cat prefix (frame_digits (end - i)) (literal "\r\n\r\n");
-      let body   := slice input i end;
-      cat header body (frames (input, data, end + 1))
-    )
-
-let require_reply :=
-  | (data text : bytes) -> match contains data 0 text with
-    | true  -> 0
-    | false -> (
-      let _ := log (literal text);
-      fail " missing in editor reply.\n"
-    )
-
-let editor_checks :=
+let check_tests :=
   | (dir driver : u32) -> (
-    let requests := expected_report "editor.jsonl";
-    let input    := join dir (literal "editor.in");
-    let _        := save input (frames (requests, buffer requests, 0));
-    let cmd      := append driver (literal "\tlsp");
-    let _        := ensure (capture_in cmd input dir = 0) "Editor failed.\n";
-    let data     := buffer (stream 1);
-    let _        := require_reply data "\"version\":1,\"diagnostics\":[]";
-    let _        := require_reply data "\"value\":\"result : u32\"";
-    let _        := require_reply data "\"code\":\"E37\"";
-    let _        := require_reply data "Expected u32, found bool.";
-    let _        := require_reply data "\"id\":2,\"result\":null";
-    require_reply data "\"version\":3,\"diagnostics\":[]"
-  )
-
-let dialect_errors :=
-  | (dir driver : u32) -> (
-    let types    := append driver (literal "\ttypes\tbad-proof.lyr");
-    let actual   := check_result dir types 1;
-    let expected := expected_report "proof.txt";
-    let ai       := append driver (literal "\t--ai\ttypes\tbad-proof.lyr");
-    let json     := check_result dir ai 1;
-    let _        := ensure (same (append actual json) expected) "Wrong types detail.\n";
-    let proof    := literal "let id := | (a : type 0) (x : a) -> x\n\n";
-    let entry    := literal "let main := | (_ : u32) -> write 65";
-    let source   := cat proof (literal "let n := id u32 true\n\n") entry;
-    check_input dir driver "mixed.lyr" source (expected_report "mixed.txt")
-  )
-
-let clause_file :=
-  | (dir driver : u32) (path fact : bytes) -> (
-    let source := file (literal path);
-    let _      := check_input dir driver "clauses.lyr" source 0;
-    let args   := append driver (literal "\t--ai\ttypes\tclauses.lyr");
-    let rows   := command dir args;
-    ensure (contains (buffer rows) 0 fact) "Missing S0 clause fact.\n"
-  )
-
-let clause_checks :=
-  | (dir driver : u32) -> (
-    let checked  := "tests/compiler/clauses/checked.lyr";
-    let _        := clause_file dir driver checked "108\tconvert\tbool -> u32\n";
-    let dispatch := "tests/compiler/clauses/dispatch.lyr";
-    let _        := clause_file dir driver dispatch "258\tvalue\tbytes\n";
-
-    // The report's messages change, and with them the offset of digit.
-    let report := "lyren/compiler/clauses/report.lyr";
-    let _      := clause_file dir driver report "\tdigit\tu32 -> u32\n";
-
-    let overlap := literal "let f := | (x : u32) -> x | (b : u32) -> b";
-    let _       := save (join dir (literal "overlap.lyr")) overlap;
-    let cmd     := append driver (literal "\t--ai\ttypes\toverlap.lyr");
-    let error   := buffer (check_result dir cmd 1);
-    let _       := ensure (contains error 0 "\"code\":\"E40\"") "Expected E40.\n";
-    ensure (contains error 0 "\"offset\":26,") "Wrong overlap offset.\n"
+    let _ := dialect_checks dir driver;
+    let _ := evidence_checks dir driver;
+    let _ := clause_checks dir driver;
+    let _ := suite_checks dir driver;
+    let _ := dialect_errors dir driver;
+    let _ := editor_checks dir driver;
+    let _ := source_checks dir driver;
+    let _ := profile_checks dir driver;
+    let _ := unread_sources dir driver;
+    let _ := laid_out_files dir driver;
+    let _ := program_checks dir driver;
+    let _ := shared_program dir driver;
+    packaged_checks dir driver
   )
 
 let dialect_checks :=
-  | (dir driver : u32) -> (
+  | (dir driver : u32) : u32 -> (
     let signature := literal "let id : forall (a : type 0) -> a -> a := ";
     let proof     := append signature (literal "| (t : type 0) (x : t) : t -> x");
     let _         := check_input dir driver "proof.lyr" proof 0;
@@ -186,8 +46,120 @@ let dialect_checks :=
     ensure (same actual want) "Wrong forced dialect diagnostic.\n"
   )
 
+let check_input :=
+  | (dir driver : u32) (name : bytes) (source expected : u32) : u32 -> (
+    let path   := literal name;
+    let _      := save (join dir path) source;
+    let args   := append (literal "\tcheck\t") path;
+    let status := match expected with
+      | 0 -> 0
+      | _ -> 1;
+    let actual := reports dir driver args status;
+    match same actual expected with
+      | true  -> 0
+      | false -> (
+        let _ := log (append path (lf 0));
+        let _ := log actual;
+        fail "Unexpected checker diagnostics.\n"
+      )
+  )
+
+let reports :=
+  | (dir driver args status : u32) : u32 -> (
+    let human := check_result dir (append driver args) status;
+    let json  := check_result dir (cat driver (literal "\t--ai") args) status;
+    append human json
+  )
+
+let check_result :=
+  | (dir cmd expected : u32) : u32 -> (
+    let code := capture_in cmd 0 dir;
+    let _    := ensure (code = expected) "Unexpected checker exit status.\n";
+    let _    := ensure (length (stream 1) = 0) "Unexpected checker stdout.\n";
+    stream 2
+  )
+
+let expected_report :=
+  | (name : bytes) : u32 ->
+    file (append (literal "lyren/build/tests/check/") (literal name))
+
+let check_case :=
+  | (dir driver : u32) (name source : bytes) (expected : u32) : u32 ->
+    check_input dir driver name (literal source) expected
+
+let evidence_checks :=
+  | (dir driver : u32) : u32 -> (
+    let _ := evidence_case dir driver "evidence.lyr" 0;
+    let _ := evidence_case dir driver "rank_two.lyr" 0;
+    let _ := evidence_case dir driver "reject/monomorphic.lyr"    1;
+    let _ := evidence_case dir driver "reject/constructor.lyr"    1;
+    let _ := evidence_case dir driver "reject/universe.lyr"       1;
+    let _ := evidence_case dir driver "reject/alias_split.lyr"    1;
+    let _ := evidence_case dir driver "reject/opaque_index.lyr"   1;
+    let _ := evidence_case dir driver "reject/unknown_domain.lyr" 1;
+    let _ := evidence_case dir driver "usage.lyr" 0;
+    let _ := evidence_case dir driver "reject/usage.lyr" 1;
+    evidence_case dir driver "reject/unused_arm.lyr" 1
+  )
+
+// Require a completed check in both display modes. Wording and spans may vary.
+let evidence_case :=
+  | (dir driver : u32) (name : bytes) (status : u32) : u32 -> (
+    let path   := join (literal "tests/dependent") (literal name);
+    let _      := save (join dir (literal "evidence.lyr")) (file path);
+    let args   := literal "\tcheck\t--dependent\tevidence.lyr";
+    let human  := check_result dir (append driver args) status;
+    let json   := check_result dir (cat driver (literal "\t--ai") args) status;
+    let output := append human json;
+    match status with
+      | 0 -> ensure (length output = 0) "Unexpected error.\n"
+      | _ -> (
+        let _ := ensure (0 < length human) "Missing rejection.\n";
+        ensure (0 < length json) "Missing JSON rejection.\n"
+      )
+  )
+
+let clause_checks :=
+  | (dir driver : u32) : u32 -> (
+    let checked  := "tests/compiler/clauses/checked.lyr";
+    let _        := clause_file dir driver checked "108\tconvert\tbool -> u32\n";
+    let dispatch := "tests/compiler/clauses/dispatch.lyr";
+    let _        := clause_file dir driver dispatch "258\tvalue\tbytes\n";
+
+    // The report's messages change, and with them the offset of digit.
+    let report := "lyren/compiler/clauses/report.lyr";
+    let _      := clause_file dir driver report "\tdigit\tu32 -> u32\n";
+
+    let overlap := literal "let f := | (x : u32) -> x | (b : u32) -> b";
+    let _       := save (join dir (literal "overlap.lyr")) overlap;
+    let cmd     := append driver (literal "\t--ai\ttypes\toverlap.lyr");
+    let error   := buffer (check_result dir cmd 1);
+    let _       := ensure (contains error 0 "\"code\":\"E40\"") "Expected E40.\n";
+    ensure (contains error 0 "\"offset\":26,") "Wrong overlap offset.\n"
+  )
+
+let clause_file :=
+  | (dir driver : u32) (path fact : bytes) : u32 -> (
+    let source := file (literal path);
+    let _      := check_input dir driver "clauses.lyr" source 0;
+    let args   := append driver (literal "\t--ai\ttypes\tclauses.lyr");
+    let rows   := command dir args;
+    ensure (contains (buffer rows) 0 fact) "Missing S0 clause fact.\n"
+  )
+
+let suite_checks :=
+  | (dir driver : u32) : u32 -> (
+    let name  := literal "suite.lyr";
+    let suite := join dir name;
+    let _     := save suite (literal "env.test (\n");
+    let _     := suite_error dir driver name;
+    let _     := suite_error dir driver suite;
+    let _     := suite_failure dir driver;
+    large_suites dir driver
+  )
+
 let suite_error :=
-  | (dir driver suite : u32) -> (
+  | (dir driver suite : u32) : u32 -> (
     let args     := cat driver (literal "\t--ai\ttest\t") suite;
     let actual   := check_result dir args 1;
     let prefix   := literal "{\"severity\":\"error\",\"code\":\"T1\",\"path\":\"";
@@ -197,35 +169,8 @@ let suite_error :=
     ensure (same actual expected) "Wrong suite error.\n"
   )
 
-// Outside a workspace a file suite runs in B0. A failed suite prints its
-// whole report on stdout in both output modes, then lyren exits 1 with a
-// short error on stderr.
-let suite_run :=
-  | (dir args report status : u32) -> (
-    let code := capture_in args 0 dir;
-    let _    := ensure (code = status) "Unexpected suite exit status.\n";
-    let _    := ensure (same (stream 1) report) "Wrong suite report.\n";
-    stream 2
-  )
-
-let failed_suite :=
-  | (dir args report : u32) -> suite_run dir args report 1
-
-// LYREN_TEST_CASE runs the cases whose titles contain it. A filtered case
-// reports nothing, and a filter that selects no case fails.
-let selected_cases :=
-  | (dir driver args : u32) -> (
-    let selected := literal "/usr/bin/env\tLYREN_TEST_CASE=good\t";
-    let good     := literal "ok good sum\n1 passed, 1 filtered out\n";
-    let _        := suite_run dir (cat selected driver args) good 0;
-    let other    := literal "/usr/bin/env\tLYREN_TEST_CASE=missing\t";
-    let none     := literal "0 passed, 2 filtered out\n";
-    let error    := failed_suite dir (cat other driver args) none;
-    ensure (same error (literal "lyren: Test failed.\n")) "Wrong suite error.\n"
-  )
-
 let suite_failure :=
-  | (dir driver : u32) -> (
+  | (dir driver : u32) : u32 -> (
     let name    := literal "failing.lyr";
     let header  := literal "env.test (\n  let env.test.(expect, to_be);\n\n";
     let first   := literal "  | it \"bad sum\"\n    | expect 4 to_be 5\n\n";
@@ -243,15 +188,31 @@ let suite_failure :=
     selected_cases dir driver args
   )
 
-let suite_checks :=
-  | (dir driver : u32) -> (
-    let name  := literal "suite.lyr";
-    let suite := join dir name;
-    let _     := save suite (literal "env.test (\n");
-    let _     := suite_error dir driver name;
-    let _     := suite_error dir driver suite;
-    let _     := suite_failure dir driver;
-    large_suites dir driver
+let failed_suite :=
+  | (dir args report : u32) : u32 -> suite_run dir args report 1
+
+// Outside a workspace a file suite runs in B0. A failed suite prints its
+// whole report on stdout in both output modes, then lyren exits 1 with a
+// short error on stderr.
+let suite_run :=
+  | (dir args report status : u32) : u32 -> (
+    let code := capture_in args 0 dir;
+    let _    := ensure (code = status) "Unexpected suite exit status.\n";
+    let _    := ensure (same (stream 1) report) "Wrong suite report.\n";
+    stream 2
+  )
+
+// LYREN_TEST_CASE runs the cases whose titles contain it. A filtered case
+// reports nothing, and a filter that selects no case fails.
+let selected_cases :=
+  | (dir driver args : u32) : u32 -> (
+    let selected := literal "/usr/bin/env\tLYREN_TEST_CASE=good\t";
+    let good     := literal "ok good sum\n1 passed, 1 filtered out\n";
+    let _        := suite_run dir (cat selected driver args) good 0;
+    let other    := literal "/usr/bin/env\tLYREN_TEST_CASE=missing\t";
+    let none     := literal "0 passed, 2 filtered out\n";
+    let error    := failed_suite dir (cat other driver args) none;
+    ensure (same error (literal "lyren: Test failed.\n")) "Wrong suite error.\n"
   )
 
 // The first of these suites is larger than plain C0 reads. The comments of the
@@ -285,8 +246,67 @@ let large_suite :=
     ensure (contains counted 0 (buffer place)) "Wrong place in a large suite.\n"
   )
 
+let dialect_errors :=
+  | (dir driver : u32) : u32 -> (
+    let types    := append driver (literal "\ttypes\tbad-proof.lyr");
+    let actual   := check_result dir types 1;
+    let expected := expected_report "proof.txt";
+    let ai       := append driver (literal "\t--ai\ttypes\tbad-proof.lyr");
+    let json     := check_result dir ai 1;
+    let _        := ensure (same (append actual json) expected) "Wrong types detail.\n";
+    let proof    := literal "let id := | (a : type 0) (x : a) -> x\n\n";
+    let entry    := literal "let main := | (_ : u32) -> write 65";
+    let source   := cat proof (literal "let n := id u32 true\n\n") entry;
+    check_input dir driver "mixed.lyr" source (expected_report "mixed.txt")
+  )
+
+let editor_checks :=
+  | (dir driver : u32) : u32 -> (
+    let requests := expected_report "editor.jsonl";
+    let input    := join dir (literal "editor.in");
+    let _        := save input (frames (requests, buffer requests, 0));
+    let cmd      := append driver (literal "\tlsp");
+    let _        := ensure (capture_in cmd input dir = 0) "Editor failed.\n";
+    let data     := buffer (stream 1);
+    let _        := require_reply data "\"version\":1,\"diagnostics\":[]";
+    let _        := require_reply data "\"value\":\"result : u32\"";
+    let _        := require_reply data "\"code\":\"E37\"";
+    let _        := require_reply data "Expected u32, found bool.";
+    let _        := require_reply data "\"id\":2,\"result\":null";
+    require_reply data "\"version\":3,\"diagnostics\":[]"
+  )
+
+let frames :=
+  | (input : u32, data : bytes, i : u32) : u32 -> match i = length input with
+    | true  -> 0
+    | false -> (
+      let end    := line_end data i;
+      let prefix := literal "Content-Length: ";
+      let header := cat prefix (frame_digits (end - i)) (literal "\r\n\r\n");
+      let body   := slice input i end;
+      cat header body (frames (input, data, end + 1))
+    )
+
+let frame_digits :=
+  | (n : u32) : u32 -> (
+    let prefix := match n < 10 with
+      | true  -> 0
+      | false -> frame_digits (n / 10);
+    let digit := alloc 1;
+    let _     := put (digit, 0, 48 + n % 10);
+    append prefix (literal digit)
+  )
+
+let require_reply :=
+  | (data text : bytes) : u32 -> match contains data 0 text with
+    | true  -> 0
+    | false -> (
+      let _ := log (literal text);
+      fail " missing in editor reply.\n"
+    )
+
 let source_checks :=
-  | (dir driver : u32) -> (
+  | (dir driver : u32) : u32 -> (
     let ok       := "let main : u32 -> u32 := | _ -> write 256";
     let _        := check_case dir driver "ok.lyr" ok 0;
     let fragment := "let id : u32 -> u32 := | x -> x";
@@ -309,97 +329,36 @@ let source_checks :=
     check_case dir driver ".config.lyr" "let bad = nope" module
   )
 
-// A broken package must never fall back to the project or PATH. Copy only
-// the helpers that diagnostics, configurations and dependent checks need.
-let copy_helper :=
-  | (src dir : u32) (name : bytes) (mode : u32) -> (
-    let source := append src (literal name);
-    save_mode (join dir (literal name)) (file source) mode
+// Keep trailing spaces visible in the two sanitised source excerpts.
+let byte_report :=
+  | (filename : bytes) (excerpt : u32) : u32 -> (
+    let path     := literal filename;
+    let title    := literal ":1:1  error[E2] Invalid source byte\n  | ";
+    let snippet  := cat path title excerpt;
+    let hint     := literal "\n  | ^\n  = help: Use ASCII source without NUL bytes.\n";
+    let prefix   := literal "{\"severity\":\"error\",\"code\":\"E2\",\"path\":\"";
+    let location := literal "\",\"line\":1,\"column\":1,\"offset\":0,";
+    let message  := literal "\"message\":\"Invalid source byte\"}\n";
+    let json     := append (cat prefix path location) message;
+    cat snippet hint json
   )
 
-let checker_fixture :=
-  | (src dir : u32) -> (
-    let _ := command 0 (append (literal "/bin/mkdir\t-m\t700\t") dir);
-    let _ := copy_helper src dir "lyren"         448;
-    let _ := copy_helper src dir "lyren-tools"   448;
-    let _ := copy_helper src dir "lyren-sys"     448;
-    let _ := copy_helper src dir "configure"     448;
-    let _ := copy_helper src dir "configure.lyr" 384;
-    let _ := copy_helper src dir "diagnostics"   448;
-    let _ := copy_helper src dir "diagnostics.id" 384;
-    let _ := copy_helper src dir "specialize"     448;
-    let _ := copy_helper src dir "specialize.id"  384;
-    join dir (literal "lyren")
+let blank_excerpt :=
+  | (_ : u32) : u32 -> (
+    let spaces := literal "                ";
+    let block  := cat spaces spaces spaces;
+    cat block block block
   )
 
-// A tool that a trap ends gives no reason, so lyren names the source.
-let stopped_tool :=
-  | (dir copy : u32) -> (
-    let tool  := join dir (literal "broken/specialize");
-    let _     := command dir (literal "/bin/mv\tbroken/specialize\tbroken/kept");
-    let _     := save_mode tool (literal "#!/bin/sh\nexit 1\n") 448;
-    let error := check_result dir (append copy (literal "\tcheck\tproof.lyr")) 1;
-    let line  := "lyren: The tool stopped early on proof.lyr.\n";
-    let _     := ensure (is error line) "Stopped tool not reported.\n";
-    command dir (literal "/bin/mv\tbroken/kept\tbroken/specialize")
-  )
-
-let packaged_checks :=
-  | (dir driver : u32) -> (
-    let real     := command 0 (append (literal "/usr/bin/readlink\t-fn\t") driver);
-    let src      := parent_path real;
-    let broken   := join dir (literal "broken");
-    let copy     := checker_fixture src broken;
-    let _        := copy_helper src dir "lyren-check" 448;
-    let _        := broken_package dir copy "Missing or untrusted";
-    let config   := reports dir copy (literal "\tcheck\t.config.lyr") 1;
-    let expected := expected_report "module.txt";
-    let _        := ensure (same config expected) "The module required a checker.\n";
-    let proof    := reports dir copy (literal "\tcheck\tproof.lyr") 0;
-    let _        := ensure (length proof = 0) "Proof required a checker.\n";
-    let _        := stopped_tool dir copy;
-    let path     := join broken (literal "lyren-check");
-    let _ := command dir (literal "/bin/ln\t-s\t../lyren-check\tbroken/lyren-check");
-    let _ := broken_package dir copy "Missing or untrusted";
-    let _ := command dir (literal "/bin/mv\tbroken/lyren-check\tbroken/alias");
-    let _ := save_mode path (file driver) 448;
-    let _ := broken_package dir copy "does not match";
-    let _ := command dir (literal "/bin/chmod\t770\tbroken/lyren-check");
-    let _ := broken_package dir copy "Missing or untrusted";
-    let _ := command dir (literal "/bin/chmod\t770\tbroken");
-    broken_package dir copy "Untrusted lyren package directory"
-  )
-
-// Require a completed check in both display modes. Wording and spans may vary.
-let evidence_case :=
-  | (dir driver : u32) (name : bytes) (status : u32) -> (
-    let path   := join (literal "tests/dependent") (literal name);
-    let _      := save (join dir (literal "evidence.lyr")) (file path);
-    let args   := literal "\tcheck\t--dependent\tevidence.lyr";
-    let human  := check_result dir (append driver args) status;
-    let json   := check_result dir (cat driver (literal "\t--ai") args) status;
-    let output := append human json;
-    match status with
-      | 0 -> ensure (length output = 0) "Unexpected error.\n"
-      | _ -> (
-        let _ := ensure (0 < length human) "Missing rejection.\n";
-        ensure (0 < length json) "Missing JSON rejection.\n"
-      )
-  )
-
-let evidence_checks :=
-  | (dir driver : u32) -> (
-    let _ := evidence_case dir driver "evidence.lyr" 0;
-    let _ := evidence_case dir driver "rank_two.lyr" 0;
-    let _ := evidence_case dir driver "reject/monomorphic.lyr"    1;
-    let _ := evidence_case dir driver "reject/constructor.lyr"    1;
-    let _ := evidence_case dir driver "reject/universe.lyr"       1;
-    let _ := evidence_case dir driver "reject/alias_split.lyr"    1;
-    let _ := evidence_case dir driver "reject/opaque_index.lyr"   1;
-    let _ := evidence_case dir driver "reject/unknown_domain.lyr" 1;
-    let _ := evidence_case dir driver "usage.lyr" 0;
-    let _ := evidence_case dir driver "reject/usage.lyr" 1;
-    evidence_case dir driver "reject/unused_arm.lyr" 1
+let profile_checks :=
+  | (dir driver : u32) : u32 -> (
+    let calls   := literal "hot 177 of 179 fib\nhot 1 of 179 count_down\n";
+    let counted := append calls (literal "hot 1 of 179 main\nrun completed\n");
+    let _       := profile_case dir driver "fib.lyr" "55\n" counted;
+    let trapped := literal "hot 1 of 2 divide\nhot 1 of 2 main\nrun trapped\n";
+    let _       := profile_case dir driver "trap.lyr" "A" trapped;
+    let _       := imported_profile dir driver;
+    refused_profile dir driver
   )
 
 // lyren profile ends its table with the functions entered most often and how
@@ -419,17 +378,6 @@ let profile_case :=
     let _      := ensure (same actual ending) "Wrong function counts.\n";
     let output := file (join dir (literal "counted.out"));
     ensure (is output own) "Wrong output of a profiled run.\n"
-  )
-
-let profile_checks :=
-  | (dir driver : u32) : u32 -> (
-    let calls   := literal "hot 177 of 179 fib\nhot 1 of 179 count_down\n";
-    let counted := append calls (literal "hot 1 of 179 main\nrun completed\n");
-    let _       := profile_case dir driver "fib.lyr" "55\n" counted;
-    let trapped := literal "hot 1 of 2 divide\nhot 1 of 2 main\nrun trapped\n";
-    let _       := profile_case dir driver "trap.lyr" "A" trapped;
-    let _       := imported_profile dir driver;
-    refused_profile dir driver
   )
 
 // A program is counted with the functions that it imports. Its files belong to
@@ -470,18 +418,6 @@ let refused_profile :=
     ensure (is (stream 2) reason) "Wrong refusal of a profile.\n"
   )
 
-// Every command that reads a source names one that it cannot read. A
-// directory opens like a file and fails later.
-let unread_source :=
-  | (dir driver : u32) (name : bytes) : u32 -> (
-    let args    := cat driver (literal "\t") (literal name);
-    let absent  := check_result dir (append args (literal "\tabsent.lyr")) 1;
-    let missing := "lyren: Missing source file absent.lyr\n";
-    let _       := ensure (is absent missing) "Missing source not named.\n";
-    let folder  := check_result dir (append args (literal "\t.")) 1;
-    ensure (is folder "lyren: Cannot read source file .\n") "Directory not named.\n"
-  )
-
 let unread_sources :=
   | (dir driver : u32) : u32 -> (
     let _ := unread_source dir driver "check";
@@ -496,6 +432,18 @@ let unread_sources :=
     let _ := unread_source dir driver "fmt";
     let _ := unread_source dir driver "fmt\t--check";
     unread_source dir driver "docs"
+  )
+
+// Every command that reads a source names one that it cannot read. A
+// directory opens like a file and fails later.
+let unread_source :=
+  | (dir driver : u32) (name : bytes) : u32 -> (
+    let args    := cat driver (literal "\t") (literal name);
+    let absent  := check_result dir (append args (literal "\tabsent.lyr")) 1;
+    let missing := "lyren: Missing source file absent.lyr\n";
+    let _       := ensure (is absent missing) "Missing source not named.\n";
+    let folder  := check_result dir (append args (literal "\t.")) 1;
+    ensure (is folder "lyren: Cannot read source file .\n") "Directory not named.\n"
   )
 
 // --check names the files that --write changes, and only those.
@@ -513,6 +461,14 @@ let laid_out_files :=
     let _     := ensure (same (file apart) ready) "--write kept a layout.\n";
     let _     := lays_out dir (cat cmd (literal "--check") both) 0 "";
     stopped_layout dir cmd ready
+  )
+
+let lays_out :=
+  | (dir cmd code : u32) (want : bytes) : u32 -> (
+    let ended := capture_in cmd 0 dir;
+    let _     := ensure (ended = code) "Unexpected status of fmt.\n";
+    let _     := ensure (length (stream 2) = 0) "Unexpected stderr of fmt.\n";
+    ensure (is (stream 1) want) "fmt named the wrong files.\n"
   )
 
 // The files are laid out in groups. One that is missing ends the command after
@@ -537,12 +493,35 @@ let stopped_layout :=
     ensure (same (file last) source) "--write went past a missing file.\n"
   )
 
-let lays_out :=
-  | (dir cmd code : u32) (want : bytes) : u32 -> (
-    let ended := capture_in cmd 0 dir;
-    let _     := ensure (ended = code) "Unexpected status of fmt.\n";
-    let _     := ensure (length (stream 2) = 0) "Unexpected stderr of fmt.\n";
-    ensure (is (stream 1) want) "fmt named the wrong files.\n"
+// A unit that has not changed keeps its program, and so does one that comes
+// back. A program that is not the one that the last build wrote is made again.
+let program_checks :=
+  | (dir driver : u32) : u32 -> (
+    let unit   := join dir (literal "total.lyr");
+    let source := file (literal "tests/next/total.lyr");
+    let _      := save unit source;
+    let place  := ".work/next/total";
+    let first  := "adds up to 42\nvalue 42\n";
+    let _      := program_report dir driver "total.lyr" "   Built  " place;
+    let _      := program_prints dir place first;
+    let _      := spared_source dir driver source;
+    let _      := empty_source dir driver;
+    let unkept := literal "\tbuild\t--next\ttotal.lyr\t--out\t/dev/null";
+    let _      := check_result dir (append driver unkept) 0;
+    let chosen := "total.lyr\t--out\tadder";
+    let _      := program_report dir driver chosen "  Reused  " "adder";
+    let _      := program_prints dir "adder" first;
+    let _      := save unit (literal "let main :=\n  | () -> 7\n");
+    let _      := program_report dir driver "total.lyr" "   Built  " place;
+    let _      := program_prints dir place   "value 7\n";
+    let _      := program_prints dir "adder" first;
+    let _      := save unit source;
+    let _      := program_report dir driver "total.lyr" "  Reused  " place;
+    let _      := program_prints dir place first;
+    let damage := "for key in .work/next/.cache/*.key; do echo no > ${key%.key}; done";
+    let _      := command dir (append (literal "/bin/sh\t-c\t") (literal damage));
+    let _      := program_report dir driver chosen "   Built  " "adder";
+    program_prints dir "adder" first
   )
 
 // The report of lyren build --next names the program and its size, which
@@ -586,37 +565,6 @@ let empty_source :=
     ensure (is (slice report 0 (size row)) row) "Wrong report of an empty source.\n"
   )
 
-// A unit that has not changed keeps its program, and so does one that comes
-// back. A program that is not the one that the last build wrote is made again.
-let program_checks :=
-  | (dir driver : u32) : u32 -> (
-    let unit   := join dir (literal "total.lyr");
-    let source := file (literal "tests/next/total.lyr");
-    let _      := save unit source;
-    let place  := ".work/next/total";
-    let first  := "adds up to 42\nvalue 42\n";
-    let _      := program_report dir driver "total.lyr" "   Built  " place;
-    let _      := program_prints dir place first;
-    let _      := spared_source dir driver source;
-    let _      := empty_source dir driver;
-    let unkept := literal "\tbuild\t--next\ttotal.lyr\t--out\t/dev/null";
-    let _      := check_result dir (append driver unkept) 0;
-    let chosen := "total.lyr\t--out\tadder";
-    let _      := program_report dir driver chosen "  Reused  " "adder";
-    let _      := program_prints dir "adder" first;
-    let _      := save unit (literal "let main :=\n  | () -> 7\n");
-    let _      := program_report dir driver "total.lyr" "   Built  " place;
-    let _      := program_prints dir place   "value 7\n";
-    let _      := program_prints dir "adder" first;
-    let _      := save unit source;
-    let _      := program_report dir driver "total.lyr" "  Reused  " place;
-    let _      := program_prints dir place first;
-    let damage := "for key in .work/next/.cache/*.key; do echo no > ${key%.key}; done";
-    let _      := command dir (append (literal "/bin/sh\t-c\t") (literal damage));
-    let _      := program_report dir driver chosen "   Built  " "adder";
-    program_prints dir "adder" first
-  )
-
 // Commands that want one new program at the same time all get it. Each writes to
 // a file of its own, because command reads a file in memory, and Linux lets two
 // processes that share one overwrite each other's lines.
@@ -635,19 +583,73 @@ let shared_program :=
     ensure (is shown wanted) "Two commands disturbed each other.\n"
   )
 
-let check_tests :=
-  | (dir driver : u32) -> (
-    let _ := dialect_checks dir driver;
-    let _ := evidence_checks dir driver;
-    let _ := clause_checks dir driver;
-    let _ := suite_checks dir driver;
-    let _ := dialect_errors dir driver;
-    let _ := editor_checks dir driver;
-    let _ := source_checks dir driver;
-    let _ := profile_checks dir driver;
-    let _ := unread_sources dir driver;
-    let _ := laid_out_files dir driver;
-    let _ := program_checks dir driver;
-    let _ := shared_program dir driver;
-    packaged_checks dir driver
+let packaged_checks :=
+  | (dir driver : u32) : u32 -> (
+    let real     := command 0 (append (literal "/usr/bin/readlink\t-fn\t") driver);
+    let src      := parent_path real;
+    let broken   := join dir (literal "broken");
+    let copy     := checker_fixture src broken;
+    let _        := copy_helper src dir "lyren-check" 448;
+    let _        := broken_package dir copy "Missing or untrusted";
+    let config   := reports dir copy (literal "\tcheck\t.config.lyr") 1;
+    let expected := expected_report "module.txt";
+    let _        := ensure (same config expected) "The module required a checker.\n";
+    let proof    := reports dir copy (literal "\tcheck\tproof.lyr") 0;
+    let _        := ensure (length proof = 0) "Proof required a checker.\n";
+    let _        := stopped_tool dir copy;
+    let path     := join broken (literal "lyren-check");
+    let _ := command dir (literal "/bin/ln\t-s\t../lyren-check\tbroken/lyren-check");
+    let _ := broken_package dir copy "Missing or untrusted";
+    let _ := command dir (literal "/bin/mv\tbroken/lyren-check\tbroken/alias");
+    let _ := save_mode path (file driver) 448;
+    let _ := broken_package dir copy "does not match";
+    let _ := command dir (literal "/bin/chmod\t770\tbroken/lyren-check");
+    let _ := broken_package dir copy "Missing or untrusted";
+    let _ := command dir (literal "/bin/chmod\t770\tbroken");
+    broken_package dir copy "Untrusted lyren package directory"
+  )
+
+let checker_fixture :=
+  | (src dir : u32) : u32 -> (
+    let _ := command 0 (append (literal "/bin/mkdir\t-m\t700\t") dir);
+    let _ := copy_helper src dir "lyren"         448;
+    let _ := copy_helper src dir "lyren-tools"   448;
+    let _ := copy_helper src dir "lyren-sys"     448;
+    let _ := copy_helper src dir "configure"     448;
+    let _ := copy_helper src dir "configure.lyr" 384;
+    let _ := copy_helper src dir "diagnostics"   448;
+    let _ := copy_helper src dir "diagnostics.id" 384;
+    let _ := copy_helper src dir "specialize"     448;
+    let _ := copy_helper src dir "specialize.id"  384;
+    join dir (literal "lyren")
+  )
+
+// A broken package must never fall back to the project or PATH. Copy only
+// the helpers that diagnostics, configurations and dependent checks need.
+let copy_helper :=
+  | (src dir : u32) (name : bytes) (mode : u32) : u32 -> (
+    let source := append src (literal name);
+    save_mode (join dir (literal name)) (file source) mode
+  )
+
+let broken_package :=
+  | (dir driver : u32) (reason : bytes) : u32 -> (
+    let env    := cat (literal "/usr/bin/env\t-i\tPATH=") dir (literal "\t");
+    let args   := cat env driver (literal "\t--ai\tcheck\tok.lyr");
+    let detail := buffer (check_result dir args 1);
+    let prefix := "{\"severity\":\"error\",\"code\":\"CLI\"";
+    let _      := ensure (starts detail 0 prefix 0) "Expected a CLI error.\n";
+    ensure (contains detail 0 reason) "Wrong package error.\n"
+  )
+
+// A tool that a trap ends gives no reason, so lyren names the source.
+let stopped_tool :=
+  | (dir copy : u32) : u32 -> (
+    let tool  := join dir (literal "broken/specialize");
+    let _     := command dir (literal "/bin/mv\tbroken/specialize\tbroken/kept");
+    let _     := save_mode tool (literal "#!/bin/sh\nexit 1\n") 448;
+    let error := check_result dir (append copy (literal "\tcheck\tproof.lyr")) 1;
+    let line  := "lyren: The tool stopped early on proof.lyr.\n";
+    let _     := ensure (is error line) "Stopped tool not reported.\n";
+    command dir (literal "/bin/mv\tbroken/kept\tbroken/specialize")
   )

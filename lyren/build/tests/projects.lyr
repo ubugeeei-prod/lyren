@@ -3,128 +3,15 @@
 // Answers that lyren new reads from stdin select the same template as the
 // matching options.
 
-// Run lyren with the tab-led arguments in dir. Stdin comes from the file at
-// answers, or is empty when answers is 0. Return the exit status, stdout
-// and stderr, read before another command replaces them.
-let lyren_session :=
-  | (driver dir answers : u32) (args : bytes) : (u32, u32, u32) -> (
-    let status  := capture_in (append driver (literal args)) answers dir;
-    let printed := stream 1;
-    (status, printed, stream 2)
-  )
-
-// Return the first offset of s in b from i on, or size b when absent.
-let text_offset :=
-  | (b s : bytes) (i : u32) : u32 -> match true with
-    | _ when size b < i + size s          -> size b
-    | _ when equal_chunk b i s 0 (size s) -> i
-    | _                                   -> text_offset b s (i + 1)
-
-let shows :=
-  | (h : u32) (s : bytes) -> (
-    let b := buffer h;
-    match text_offset b s 0 < size b with
-      | true  -> 0
-      | false -> (
-        let _ := log h;
-        let _ := log (cat (literal "Expected: ") (literal s) (lf 0));
-        fail "Unexpected lyren output.\n"
-      )
-  )
-
-// Expect lyren to exit with status and to print stdout exactly. Return stderr.
-let lyren_result :=
-  | ((status, data, err) : (u32, u32, u32)) (expected : u32)
-    (printed : bytes) : u32 -> (
-    let _ := match status = expected with
-      | true  -> 0
-      | false -> (
-        let _ := log err;
-        fail "Unexpected lyren status.\n"
-      );
-    let _ := match is data printed with
-      | true  -> 0
-      | false -> (
-        let _ := log data;
-        fail "Unexpected lyren stdout.\n"
-      );
-    err
-  )
-
-let absent :=
-  | (path : u32) (message : bytes) -> ensure (optional path = 0) message
-
-let fresh_dir :=
-  | (work : u32) (leaf : bytes) : u32 -> (
-    let dir := under work leaf;
-    let _   := system_call "mkdir\t" dir;
-    dir
-  )
-
-// lyren prints the project directory, and its check task lints, builds and
-// passes the generated suite.
-let project_created :=
-  | (driver dir : u32) (args : bytes) (project : u32) : u32 -> (
-    let made   := must_run (append driver (literal args)) 0 dir;
-    let _      := ensure (same made (append project (lf 0))) "Wrong project path.\n";
-    let check  := lyren_session driver project 0 "\trun\tcheck";
-    let _      := lyren_result check 0 "ok adds two numbers\n1 passed\n";
-    let ignore := file (under project ".gitignore");
-    ensure (is ignore ".work/\n") "Missing build directory exclusion.\n"
-  )
-
-// A native program and a file suite that each ask for memory at their top and
-// use more than one MiB of it.
-let larger_project :=
-  | (driver project : u32) : u32 -> (
-    let header  := literal "let env.memory := 4\n\n";
-    let program := "let main :=\n  | (_ : u32) : u32 -> write (";
-    let table   := literal "put (alloc 2000000, 1999999, 65))";
-    let source  := cat (literal program) table (lf 0);
-    let _       := save (under project "app/main.lyr") (append header source);
-    let test    := "env.test (\n  let env.test.(expect, to_be);\n\n";
-    let title   := literal "  | it \"has room for a table\"\n    | expect (";
-    let open    := cat header (literal test) title;
-    let suite   := cat open table (literal " to_be 65\n)\n");
-    let _       := save (under project "tests/example.lyr") suite;
-    let check   := lyren_session driver project 0 "\trun\tcheck";
-    let _       := lyren_result check 0 "ok has room for a table\n1 passed\n";
-    lyren_result (lyren_session driver project 0 "\ttest\t//app:main") 0 "A"
-  )
-
-// Both projects must answer args with status 0 and the same stdout.
-let same_output :=
-  | (driver app small : u32) (args : bytes) : u32 -> (
-    let (status, expected, _) := lyren_session driver app 0 args;
-    let (typed_status, printed, err) := lyren_session driver small 0 args;
-    let _ := match status + typed_status with
-      | 0 -> 0
-      | _ -> (
-        let _ := log err;
-        fail "A template failed to plan.\n"
-      );
-    match same expected printed with
-      | true  -> printed
-      | false -> (
-        let _ := log (cat expected (literal "---\n") printed);
-        fail "The templates plan check differently.\n"
-      )
-  )
-
-// lyren checks the root and the app module of the minimal template without
-// running them. lyren tasks lists the root's tasks in its order, and the
-// check task explains and plans exactly like the app template's.
-let typed_minimal :=
-  | (driver app small : u32) -> (
-    let listed := lyren_session driver small 0 "\ttasks";
-    let _      := lyren_result listed 0 "check\nlint\nbuild\ntest\n";
-    let _      := same_output driver app small "\trun\tcheck\t--explain";
-    let _      := same_output driver app small "\trun\tcheck\t--dry-run";
-    let root   := lyren_session driver small 0 "\tcheck\t.config.lyr";
-    let _ := ensure (length (lyren_result root 0 "") = 0) "The root check spoke.\n";
-    let member := lyren_session driver small 0 "\tcheck\tapp/.config.lyr";
-    let _ := ensure (length (lyren_result member 0 "") = 0) "The app check spoke.\n";
-    lyren_result (lyren_session driver small 0 "\ttest\t//app:main") 0 "Hello, small!\n"
+let main :=
+  | (_ : u32) -> (
+    let _      := initialize_driver 0;
+    let driver := under (arg 1) "lyren";
+    let work   := arg 2;
+    let _      := option_cases driver work;
+    let _      := prompt_cases driver work;
+    let _      := refused_answers driver work;
+    out (literal "Project creation checks passed.\n")
   )
 
 // Both templates, a native test of the app, and every rejection before a
@@ -132,7 +19,7 @@ let typed_minimal :=
 // project, an invalid name, extra lyren init arguments and a conflicting
 // README in the directory that lyren init fills.
 let option_cases :=
-  | (driver work : u32) -> (
+  | (driver work : u32) : u32 -> (
     let dir     := fresh_dir work "scaffold tests";
     let project := under dir "first-app";
     let _       := project_created driver dir "\tnew\tfirst-app" project;
@@ -164,30 +51,136 @@ let option_cases :=
     absent (under dir ".config.lyr") "Created a partial project.\n"
   )
 
-// Run lyren new in a fresh directory with these answers on stdin.
-let answered :=
-  | (driver work : u32) (leaf : bytes) (answers : u32) : (u32, u32, u32) -> (
-    let dir   := fresh_dir work leaf;
-    let input := under dir "answers";
-    let _     := save input answers;
-    lyren_session driver dir input "\tnew"
+let fresh_dir :=
+  | (work : u32) (leaf : bytes) : u32 -> (
+    let dir := under work leaf;
+    let _   := system_call "mkdir\t" dir;
+    dir
   )
 
-// The root that lyren writes for these arguments in a fresh
-// directory.
-let template_root :=
-  | (driver work : u32) (leaf : bytes) (args : bytes) : u32 -> (
-    let dir := fresh_dir work leaf;
-    let _   := must_run (append driver (literal args)) 0 dir;
-    file (under dir "demo/.config.lyr")
+// lyren prints the project directory, and its check task lints, builds and
+// passes the generated suite.
+let project_created :=
+  | (driver dir : u32) (args : bytes) (project : u32) : u32 -> (
+    let made   := must_run (append driver (literal args)) 0 dir;
+    let _      := ensure (same made (append project (lf 0))) "Wrong project path.\n";
+    let check  := lyren_session driver project 0 "\trun\tcheck";
+    let _      := lyren_result check 0 "ok adds two numbers\n1 passed\n";
+    let ignore := file (under project ".gitignore");
+    ensure (is ignore ".work/\n") "Missing build directory exclusion.\n"
   )
+
+// Run lyren with the tab-led arguments in dir. Stdin comes from the file at
+// answers, or is empty when answers is 0. Return the exit status, stdout
+// and stderr, read before another command replaces them.
+let lyren_session :=
+  | (driver dir answers : u32) (args : bytes) : (u32, u32, u32) -> (
+    let status  := capture_in (append driver (literal args)) answers dir;
+    let printed := stream 1;
+    (status, printed, stream 2)
+  )
+
+// Expect lyren to exit with status and to print stdout exactly. Return stderr.
+let lyren_result :=
+  | ((status, data, err) : (u32, u32, u32)) (expected : u32)
+    (printed : bytes) : u32 -> (
+    let _ := match status = expected with
+      | true  -> 0
+      | false -> (
+        let _ := log err;
+        fail "Unexpected lyren status.\n"
+      );
+    let _ := match is data printed with
+      | true  -> 0
+      | false -> (
+        let _ := log data;
+        fail "Unexpected lyren stdout.\n"
+      );
+    err
+  )
+
+// A native program and a file suite that each ask for memory at their top and
+// use more than one MiB of it.
+let larger_project :=
+  | (driver project : u32) : u32 -> (
+    let header  := literal "let env.memory := 4\n\n";
+    let program := "let main :=\n  | (_ : u32) : u32 -> write (";
+    let table   := literal "put (alloc 2000000, 1999999, 65))";
+    let source  := cat (literal program) table (lf 0);
+    let _       := save (under project "app/main.lyr") (append header source);
+    let test    := "env.test (\n  let env.test.(expect, to_be);\n\n";
+    let title   := literal "  | it \"has room for a table\"\n    | expect (";
+    let open    := cat header (literal test) title;
+    let suite   := cat open table (literal " to_be 65\n)\n");
+    let _       := save (under project "tests/example.lyr") suite;
+    let check   := lyren_session driver project 0 "\trun\tcheck";
+    let _       := lyren_result check 0 "ok has room for a table\n1 passed\n";
+    lyren_result (lyren_session driver project 0 "\ttest\t//app:main") 0 "A"
+  )
+
+// lyren checks the root and the app module of the minimal template without
+// running them. lyren tasks lists the root's tasks in its order, and the
+// check task explains and plans exactly like the app template's.
+let typed_minimal :=
+  | (driver app small : u32) : u32 -> (
+    let listed := lyren_session driver small 0 "\ttasks";
+    let _      := lyren_result listed 0 "check\nlint\nbuild\ntest\n";
+    let _      := same_output driver app small "\trun\tcheck\t--explain";
+    let _      := same_output driver app small "\trun\tcheck\t--dry-run";
+    let root   := lyren_session driver small 0 "\tcheck\t.config.lyr";
+    let _ := ensure (length (lyren_result root 0 "") = 0) "The root check spoke.\n";
+    let member := lyren_session driver small 0 "\tcheck\tapp/.config.lyr";
+    let _ := ensure (length (lyren_result member 0 "") = 0) "The app check spoke.\n";
+    lyren_result (lyren_session driver small 0 "\ttest\t//app:main") 0 "Hello, small!\n"
+  )
+
+// Both projects must answer args with status 0 and the same stdout.
+let same_output :=
+  | (driver app small : u32) (args : bytes) : u32 -> (
+    let (status, expected, _) := lyren_session driver app 0 args;
+    let (typed_status, printed, err) := lyren_session driver small 0 args;
+    let _ := match status + typed_status with
+      | 0 -> 0
+      | _ -> (
+        let _ := log err;
+        fail "A template failed to plan.\n"
+      );
+    match same expected printed with
+      | true  -> printed
+      | false -> (
+        let _ := log (cat expected (literal "---\n") printed);
+        fail "The templates plan check differently.\n"
+      )
+  )
+
+let shows :=
+  | (h : u32) (s : bytes) : u32 -> (
+    let b := buffer h;
+    match text_offset b s 0 < size b with
+      | true  -> 0
+      | false -> (
+        let _ := log h;
+        let _ := log (cat (literal "Expected: ") (literal s) (lf 0));
+        fail "Unexpected lyren output.\n"
+      )
+  )
+
+// Return the first offset of s in b from i on, or size b when absent.
+let text_offset :=
+  | (b s : bytes) (i : u32) : u32 -> match true with
+    | _ when size b < i + size s          -> size b
+    | _ when equal_chunk b i s 0 (size s) -> i
+    | _                                   -> text_offset b s (i + 1)
+
+let absent :=
+  | (path : u32) (message : bytes) : u32 -> ensure (optional path = 0) message
 
 // Without a name lyren new asks for one and for the template on stderr and
 // reads each answer through LF. The answers demo and minimal write the
 // same root .config.lyr as lyren new demo --template minimal. An empty template
 // answer selects app.
 let prompt_cases :=
-  | (driver work : u32) -> (
+  | (driver work : u32) : u32 -> (
     let answers := literal "demo\nminimal\n";
     let (status, made, err) := answered driver work "asked" answers;
     let project   := under work "asked/demo";
@@ -207,10 +200,38 @@ let prompt_cases :=
     ensure (same app reference) "An empty answer did not select app.\n"
   )
 
+// Run lyren new in a fresh directory with these answers on stdin.
+let answered :=
+  | (driver work : u32) (leaf : bytes) (answers : u32) : (u32, u32, u32) -> (
+    let dir   := fresh_dir work leaf;
+    let input := under dir "answers";
+    let _     := save input answers;
+    lyren_session driver dir input "\tnew"
+  )
+
+// The root that lyren writes for these arguments in a fresh
+// directory.
+let template_root :=
+  | (driver work : u32) (leaf : bytes) (args : bytes) : u32 -> (
+    let dir := fresh_dir work leaf;
+    let _   := must_run (append driver (literal args)) 0 dir;
+    file (under dir "demo/.config.lyr")
+  )
+
+let refused_answers :=
+  | (driver work : u32) : u32 -> (
+    let _ := refused driver work "closed"  (literal "")   "Project creation cancelled.";
+    let _ := refused driver work "unnamed" (literal "\n") "Expected a project name.";
+    let unknown  := literal "demo\nother\n";
+    let _        := refused driver work "unknown" unknown "Expected app or minimal.";
+    let overlong := append (literal (long_answer (alloc 65) 0)) (literal "\n");
+    refused driver work "overlong" overlong "Answer too long."
+  )
+
 // A closed stdin, an empty name, an unknown template and an overlong
 // answer each stop lyren new before it creates the project directory.
 let refused :=
-  | (driver work : u32) (leaf : bytes) (answers : u32) (reason : bytes) -> (
+  | (driver work : u32) (leaf : bytes) (answers : u32) (reason : bytes) : u32 -> (
     let session := answered driver work leaf answers;
     let _       := shows (lyren_result session 1 "") reason;
     absent (join (under work leaf) (literal "demo")) "Created demo.\n"
@@ -224,24 +245,3 @@ let long_answer :=
       let _ := put (b, i, 100);
       long_answer b (i + 1)
     )
-
-let refused_answers :=
-  | (driver work : u32) -> (
-    let _ := refused driver work "closed"  (literal "")   "Project creation cancelled.";
-    let _ := refused driver work "unnamed" (literal "\n") "Expected a project name.";
-    let unknown  := literal "demo\nother\n";
-    let _        := refused driver work "unknown" unknown "Expected app or minimal.";
-    let overlong := append (literal (long_answer (alloc 65) 0)) (literal "\n");
-    refused driver work "overlong" overlong "Answer too long."
-  )
-
-let main :=
-  | (_ : u32) -> (
-    let _      := initialize_driver 0;
-    let driver := under (arg 1) "lyren";
-    let work   := arg 2;
-    let _      := option_cases driver work;
-    let _      := prompt_cases driver work;
-    let _      := refused_answers driver work;
-    out (literal "Project creation checks passed.\n")
-  )

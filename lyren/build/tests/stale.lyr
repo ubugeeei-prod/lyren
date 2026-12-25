@@ -16,6 +16,47 @@ let main :=
       | _ -> checks 0
   )
 
+// Link one target. Go on once as many linkers have come as there are jobs, stay
+// for a moment and fail if more than that are here at the same time.
+let meet :=
+  | (jobs : u32) : u32 -> (
+    let _    := mark "come";
+    let _    := wait_for jobs 600;
+    let _    := nap "0.3";
+    let come := length (file (literal "come"));
+    let left := length (file (literal "left"));
+    let _    := ensure (come < left + jobs + 1) "Too many targets at once.\n";
+    let code := capture_fd (literal "./lower") 0 0;
+    let _    := ensure (code = 0) "Native lowering failed.\n";
+    let _    := out (stream 1);
+    mark "left"
+  )
+
+let mark :=
+  | (leaf : bytes) : u32 -> system_call "/bin/sh\t-c\tprintf x >> " (literal leaf)
+
+let wait_for :=
+  | (jobs tries : u32) : u32 -> match length (file (literal "come")) < jobs with
+    | false -> 0
+    | true  -> (
+      let _ := ensure (0 < tries) "Too few targets at once.\n";
+      let _ := nap "0.1";
+      wait_for jobs (tries - 1)
+    )
+
+let nap :=
+  | (seconds : bytes) : u32 -> system_call "/bin/sleep\t" (literal seconds)
+
+// Nothing else links while an exec step runs, and nothing it waits for has yet
+// to link.
+let alone :=
+  | (_ : u32) : u32 -> (
+    let come := length (file (literal "come"));
+    let left := length (file (literal "left"));
+    let _    := ensure (come = 2) "A step ran before those it waits for.\n";
+    ensure (left = 2) "A step ran beside a program.\n"
+  )
+
 let checks :=
   | (_ : u32) : u32 -> (
     let driver := under (arg 1) "lyren";
@@ -34,15 +75,14 @@ let checks :=
     out (literal "Stale build checks passed.\n")
   )
 
-// Give a target an old product of so many megabytes and a key that does not
-// match it.
-let spoil :=
-  | (dir : u32) (product megabytes : bytes) : u32 -> (
-    let path := under (under dir ".work/dev/many") product;
-    let _    := save (append path (literal ".key")) (literal "stale");
-    let copy := "/bin/dd\tif=/dev/zero\tbs=1000000\tstatus=none\tcount=";
-    let args := append (literal copy) (literal megabytes);
-    must_run (cat args (literal "\tof=") path) 0 0
+// A wrong label among others is reported as if it came alone, and before any
+// target is built.
+let unknown_case :=
+  | (driver dir : u32) : u32 -> (
+    let args   := "\ttest\t//many:first\t//many:none\t//many:second";
+    let report := report_of args driver dir 1;
+    let _      := after report "lyren: E2\n" 0;
+    lacks report "Built" 0
   )
 
 // Run lyren and return what it reports.
@@ -63,16 +103,6 @@ let answer_to :=
     buffer err
   )
 
-// Build every target.
-let built := report_of "\tbuild"
-
-// The first offset of text in b from i on, or size b without one.
-let text_at :=
-  | (b text : bytes) (i : u32) : u32 -> match i with
-    | _ when size b < i + size text             -> size b
-    | _ when equal_chunk b i text 0 (size text) -> i
-    | _                                         -> text_at b text (i + 1)
-
 // Expect text after offset i and return the offset after it.
 let after :=
   | (b text : bytes) (i : u32) : u32 -> (
@@ -87,6 +117,13 @@ let after :=
     at + size text
   )
 
+// The first offset of text in b from i on, or size b without one.
+let text_at :=
+  | (b text : bytes) (i : u32) : u32 -> match i with
+    | _ when size b < i + size text             -> size b
+    | _ when equal_chunk b i text 0 (size text) -> i
+    | _                                         -> text_at b text (i + 1)
+
 let lacks :=
   | (b text : bytes) (i : u32) : u32 -> match text_at b text i = size b with
     | true  -> 0
@@ -95,15 +132,8 @@ let lacks :=
       fail "Unexpected report of a target.\n"
     )
 
-// A wrong label among others is reported as if it came alone, and before any
-// target is built.
-let unknown_case :=
-  | (driver dir : u32) : u32 -> (
-    let args   := "\ttest\t//many:first\t//many:none\t//many:second";
-    let report := report_of args driver dir 1;
-    let _      := after report "lyren: E2\n" 0;
-    lacks report "Built" 0
-  )
+// Build every target.
+let built := report_of "\tbuild"
 
 // Three products of 16 megabytes take more fuel than one process has.
 // All are built in graph order, and the next build reuses them.
@@ -119,6 +149,17 @@ let stale_case :=
     let reused := built driver dir 0;
     let _      := after reused "many/third.b0 " 0;
     lacks reused "Built" 0
+  )
+
+// Give a target an old product of so many megabytes and a key that does not
+// match it.
+let spoil :=
+  | (dir : u32) (product megabytes : bytes) : u32 -> (
+    let path := under (under dir ".work/dev/many") product;
+    let _    := save (append path (literal ".key")) (literal "stale");
+    let copy := "/bin/dd\tif=/dev/zero\tbs=1000000\tstatus=none\tcount=";
+    let args := append (literal copy) (literal megabytes);
+    must_run (cat args (literal "\tof=") path) 0 0
   )
 
 // An error of the second target is reported once and ends the build. With one
@@ -227,24 +268,6 @@ let lanes_case :=
     lacks wrong "Built" 0
   )
 
-// The steps of a task run in lanes too, and the report has them in the order of
-// the plan. Once the linkers of the first two steps have left, `alone` runs.
-let steps_case :=
-  | (driver dir : u32) : u32 -> (
-    let one   := run_with "\trun\tall\t--jobs\t" 1 driver dir;
-    let first := after one "many/first "  (after one "Run  first"  0);
-    let next  := after one "many/second " (after one "Run  second" first);
-    let third := after one "many/third "  (after one "Run  third"  next);
-    let _     := after one "Run  all" third;
-    let _     := expect_same one (run_with "\trun\tall\t--jobs\t" 2 driver dir);
-    let _     := expect_same one (run_with "\trun\tall\t--jobs\t" 3 driver dir);
-    let apart := run_with "\trun\tapart\t--jobs\t" 2 driver dir;
-    let _     := after apart "Run  third" (after apart "Run  alone" 0);
-    let wrong := report_of "\trun\tall\t--jobs\t65" driver dir 1;
-    let _     := after wrong "Expected --jobs N with N from 1 to 64." 0;
-    lacks wrong "Run  " 0
-  )
-
 // The files of the linker have one byte for each job, for each linker that
 // came and for each that left.
 let run_with :=
@@ -264,43 +287,20 @@ let expect_same :=
       fail "The number of lanes changed the report.\n"
     )
 
-// Nothing else links while an exec step runs, and nothing it waits for has yet
-// to link.
-let alone :=
-  | (_ : u32) : u32 -> (
-    let come := length (file (literal "come"));
-    let left := length (file (literal "left"));
-    let _    := ensure (come = 2) "A step ran before those it waits for.\n";
-    ensure (left = 2) "A step ran beside a program.\n"
+// The steps of a task run in lanes too, and the report has them in the order of
+// the plan. Once the linkers of the first two steps have left, `alone` runs.
+let steps_case :=
+  | (driver dir : u32) : u32 -> (
+    let one   := run_with "\trun\tall\t--jobs\t" 1 driver dir;
+    let first := after one "many/first "  (after one "Run  first"  0);
+    let next  := after one "many/second " (after one "Run  second" first);
+    let third := after one "many/third "  (after one "Run  third"  next);
+    let _     := after one "Run  all" third;
+    let _     := expect_same one (run_with "\trun\tall\t--jobs\t" 2 driver dir);
+    let _     := expect_same one (run_with "\trun\tall\t--jobs\t" 3 driver dir);
+    let apart := run_with "\trun\tapart\t--jobs\t" 2 driver dir;
+    let _     := after apart "Run  third" (after apart "Run  alone" 0);
+    let wrong := report_of "\trun\tall\t--jobs\t65" driver dir 1;
+    let _     := after wrong "Expected --jobs N with N from 1 to 64." 0;
+    lacks wrong "Run  " 0
   )
-
-// Link one target. Go on once as many linkers have come as there are jobs, stay
-// for a moment and fail if more than that are here at the same time.
-let meet :=
-  | (jobs : u32) : u32 -> (
-    let _    := mark "come";
-    let _    := wait_for jobs 600;
-    let _    := nap "0.3";
-    let come := length (file (literal "come"));
-    let left := length (file (literal "left"));
-    let _    := ensure (come < left + jobs + 1) "Too many targets at once.\n";
-    let code := capture_fd (literal "./lower") 0 0;
-    let _    := ensure (code = 0) "Native lowering failed.\n";
-    let _    := out (stream 1);
-    mark "left"
-  )
-
-let mark :=
-  | (leaf : bytes) : u32 -> system_call "/bin/sh\t-c\tprintf x >> " (literal leaf)
-
-let nap :=
-  | (seconds : bytes) : u32 -> system_call "/bin/sleep\t" (literal seconds)
-
-let wait_for :=
-  | (jobs tries : u32) : u32 -> match length (file (literal "come")) < jobs with
-    | false -> 0
-    | true  -> (
-      let _ := ensure (0 < tries) "Too few targets at once.\n";
-      let _ := nap "0.1";
-      wait_for jobs (tries - 1)
-    )

@@ -3,77 +3,23 @@
 // a workspace with more tasks, members' tasks or component profiles. A
 // rejected root must stop before any action and create no .work.
 
-let typed_copy :=
-  | (work : u32) (name : bytes) (root : bytes) : u32 -> (
-    let dir    := under work name;
-    let _      := system_call "/bin/cp\t-R\tlyren/build/tests/packages\t" dir;
-    let source := file (append (literal "lyren/build/tests/typed/") (literal root));
-    let _      := save (under dir ".config.lyr") source;
-    dir
-  )
-
-// Run lyren with the tab-led arguments in dir. Return the exit status, stdout
-// and stderr, read before another command replaces them.
-let typed_session :=
-  | (driver dir : u32) (args : bytes) : (u32, u32, u32) -> (
-    let status  := capture_in (append driver (literal args)) 0 dir;
-    let printed := stream 1;
-    (status, printed, stream 2)
-  )
-
-let text_at :=
-  | (b s : bytes) (i : u32) : u32 -> match true with
-    | _ when size b < i + size s          -> size b
-    | _ when equal_chunk b i s 0 (size s) -> i
-    | _                                   -> text_at b s (i + 1)
-
-let reports :=
-  | (h : u32) (s : bytes) -> (
-    let b := buffer h;
-    match text_at b s 0 < size b with
-      | true  -> 0
-      | false -> (
-        let _ := log h;
-        let _ := log (cat (literal "Expected: ") (literal s) (lf 0));
-        fail "Unexpected typed workspace output.\n"
-      )
-  )
-
-// Return stdout of a request that must succeed.
-let printed_by :=
-  | (driver dir : u32) (args : bytes) : u32 -> (
-    let (status, printed, err) := typed_session driver dir args;
-    match status with
-      | 0 -> printed
-      | _ -> (
-        let _ := log err;
-        fail "A typed root's request failed.\n"
-      )
-  )
-
-let prints :=
-  | (driver dir : u32) (args : bytes) (expected : bytes) -> (
-    let printed := printed_by driver dir args;
-    match is printed expected with
-      | true  -> 0
-      | false -> (
-        let _ := log printed;
-        fail "Unexpected output of a typed root.\n"
-      )
-  )
-
-let refuses :=
-  | (driver dir : u32) (args : bytes) (code : bytes) -> (
-    let (status, _, err) := typed_session driver dir args;
-    let _ := ensure (status = 1) "A typed root answered an invalid request.\n";
-    reports err code
-  )
-
-let present :=
-  | (dir : u32) (leaf : bytes) -> (
-    let fd := host_open (0, 0, buffer (under dir leaf));
-    let _  := ensure (fd < 2147483648) "A typed root did not build.\n";
-    host_close fd
+let main :=
+  | (_ : u32) -> (
+    let _      := initialize_driver 0;
+    let driver := under (arg 1) "lyren";
+    let work   := arg 2;
+    let typed  := described driver work;
+    let _      := warm_root driver typed;
+    let _      := changed_runner typed work;
+    let _      := rejections driver work;
+    let _      := member_tasks driver work;
+    let _      := planned_first driver work;
+    let _      := root_wait driver work;
+    let _      := member_rejections driver work;
+    let _      := typed_pins       driver work;
+    let _      := typed_components driver work;
+    let _      := typed_features   driver work;
+    out (literal "Typed workspace checks passed.\n")
   )
 
 // lyren tasks, --explain, --dry-run and lyren plan print what the root describes.
@@ -81,7 +27,7 @@ let present :=
 // kind then runs: lint, build, the test that prints A and an argument
 // vector whose fields keep their spaces and emptiness.
 let described :=
-  | (driver work : u32) -> (
+  | (driver work : u32) : u32 -> (
     let dir    := typed_copy work "typed root" "root.lyr";
     let want   := file (literal "lyren/build/tests/typed/transcript.txt");
     let actual := transcribe driver dir want (buffer want) 0;
@@ -101,21 +47,52 @@ let described :=
     dir
   )
 
-// Date every file under .work back to 2000 and leave a sentinel from 2001
-// in dir. A cache entry, plan or product written later is newer.
-let typed_backdate :=
-  | (dir : u32) -> (
-    let files := literal "/usr/bin/find\t.work\t-type\tf\t-exec\t";
-    let old   := literal "/usr/bin/touch\t-t\t200001010000\t{}\t+";
-    let _     := must_run (append files old) 0 dir;
-    must_run (literal "/usr/bin/touch\t-t\t200101010000\tsentinel") 0 dir
+let typed_copy :=
+  | (work : u32) (name : bytes) (root : bytes) : u32 -> (
+    let dir    := under work name;
+    let _      := system_call "/bin/cp\t-R\tlyren/build/tests/packages\t" dir;
+    let source := file (append (literal "lyren/build/tests/typed/") (literal root));
+    let _      := save (under dir ".config.lyr") source;
+    dir
+  )
+
+let prints :=
+  | (driver dir : u32) (args : bytes) (expected : bytes) : u32 -> (
+    let printed := printed_by driver dir args;
+    match is printed expected with
+      | true  -> 0
+      | false -> (
+        let _ := log printed;
+        fail "Unexpected output of a typed root.\n"
+      )
+  )
+
+// Return stdout of a request that must succeed.
+let printed_by :=
+  | (driver dir : u32) (args : bytes) : u32 -> (
+    let (status, printed, err) := typed_session driver dir args;
+    match status with
+      | 0 -> printed
+      | _ -> (
+        let _ := log err;
+        fail "A typed root's request failed.\n"
+      )
+  )
+
+// Run lyren with the tab-led arguments in dir. Return the exit status, stdout
+// and stderr, read before another command replaces them.
+let typed_session :=
+  | (driver dir : u32) (args : bytes) : (u32, u32, u32) -> (
+    let status  := capture_in (append driver (literal args)) 0 dir;
+    let printed := stream 1;
+    (status, printed, stream 2)
   )
 
 // A warm build takes the root's rows from .work/.config/root.key without
 // evaluating the module again and rewrites nothing. Editing the module
 // evaluates it again and stages new rows.
 let warm_root :=
-  | (driver typed : u32) -> (
+  | (driver typed : u32) : u32 -> (
     let build := "\tbuild\t//app:run";
 
     let (first, _, _) := typed_session driver typed build;
@@ -136,20 +113,39 @@ let warm_root :=
     reports restaged ".work/.config/root.key"
   )
 
-// Build again and list the files that the build wrote below .work.
-let rewritten :=
-  | (driver typed : u32) : u32 -> (
-    let _ := typed_backdate typed;
-    let (status, _, _) := typed_session driver typed "\tbuild\t//app:run";
-    let _ := ensure (status = 0) "The typed root did not build again.\n";
-    must_run (literal "/usr/bin/find\t.work\t-type\tf\t-newer\tsentinel") 0 typed
+// Date every file under .work back to 2000 and leave a sentinel from 2001
+// in dir. A cache entry, plan or product written later is newer.
+let typed_backdate :=
+  | (dir : u32) : u32 -> (
+    let files := literal "/usr/bin/find\t.work\t-type\tf\t-exec\t";
+    let old   := literal "/usr/bin/touch\t-t\t200001010000\t{}\t+";
+    let _     := must_run (append files old) 0 dir;
+    must_run (literal "/usr/bin/touch\t-t\t200101010000\tsentinel") 0 dir
   )
+
+let reports :=
+  | (h : u32) (s : bytes) : u32 -> (
+    let b := buffer h;
+    match text_at b s 0 < size b with
+      | true  -> 0
+      | false -> (
+        let _ := log h;
+        let _ := log (cat (literal "Expected: ") (literal s) (lf 0));
+        fail "Unexpected typed workspace output.\n"
+      )
+  )
+
+let text_at :=
+  | (b s : bytes) (i : u32) : u32 -> match true with
+    | _ when size b < i + size s          -> size b
+    | _ when equal_chunk b i s 0 (size s) -> i
+    | _                                   -> text_at b s (i + 1)
 
 // The rows also depend on what lowers and starts the program of the root.
 // Only a Darwin package has the loader. A Linux host starts what filter emits.
 // Another suite may use the package at the same time, so change a copy.
 let changed_runner :=
-  | (typed work : u32) -> (
+  | (typed work : u32) : u32 -> (
     let tools  := under work "package";
     let _      := system_call "/bin/cp\t-R\t" (cat (arg 1) (literal "\t") tools);
     let driver := under tools "lyren";
@@ -162,38 +158,13 @@ let changed_runner :=
     reports (rewritten driver typed) ".work/.config/root.key"
   )
 
-// Replace the first occurrence of old in h, which must exist.
-let replaced :=
-  | (h : u32) (old new : bytes) : u32 -> (
-    let at   := text_at (buffer h) old 0;
-    let _    := ensure (at < length h) "Missing fixture text.\n";
-    let rest := slice h (at + size old) (length h);
-    cat (slice h 0 at) (literal new) rest
-  )
-
-// A rejected root stops lyren tasks with its code before .work exists.
-let rejected_root :=
-  | (driver work : u32) (name : bytes) (source : u32) (code : bytes) -> (
-    let dir := typed_copy work name "root.lyr";
-    let _   := save (under dir ".config.lyr") source;
-    let (status, _, err) := typed_session driver dir "\t--ai\ttasks";
-    let _    := ensure (status = 1) "A rejected root did not fail.\n";
-    let _    := reports err code;
-    let made := host_open (0, 0, buffer (under dir ".work"));
-    ensure (made = 4294967294) "A rejected root created .work.\n"
-  )
-
-let typed_root :=
-  | (_ : u32) : u32 -> file (literal "lyren/build/tests/typed/root.lyr")
-
-let edited :=
-  | (old new : bytes) : u32 -> replaced (typed_root 0) old new
-
-// An edit that uses a name which the fixture does not imports it as well.
-let importing :=
-  | (names : bytes) (source : u32) : u32 -> (
-    let head := cat (literal "let env.std.build.(") (literal names) (literal ")\n\n");
-    append head source
+// Build again and list the files that the build wrote below .work.
+let rewritten :=
+  | (driver typed : u32) : u32 -> (
+    let _ := typed_backdate typed;
+    let (status, _, _) := typed_session driver typed "\tbuild\t//app:run";
+    let _ := ensure (status = 0) "The typed root did not build again.\n";
+    must_run (literal "/usr/bin/find\t.work\t-type\tf\t-newer\tsentinel") 0 typed
   )
 
 // Every task that another names, and every profile of a build, must be
@@ -201,7 +172,7 @@ let importing :=
 // in .x and programs have names (C5). One exported root (C12, C13) must
 // not reach stream I/O (C14).
 let rejections :=
-  | (driver work : u32) -> (
+  | (driver work : u32) : u32 -> (
     let listed   := "    ..steps\n";
     let unlisted := edited listed "";
     let _     := rejected_root driver work "unlisted task" unlisted "\"code\":\"C8\"";
@@ -230,11 +201,45 @@ let rejections :=
     rejected_root driver work "stream write" loud "\"code\":\"C14\""
   )
 
+let edited :=
+  | (old new : bytes) : u32 -> replaced (typed_root 0) old new
+
+// Replace the first occurrence of old in h, which must exist.
+let replaced :=
+  | (h : u32) (old new : bytes) : u32 -> (
+    let at   := text_at (buffer h) old 0;
+    let _    := ensure (at < length h) "Missing fixture text.\n";
+    let rest := slice h (at + size old) (length h);
+    cat (slice h 0 at) (literal new) rest
+  )
+
+let typed_root :=
+  | (_ : u32) : u32 -> file (literal "lyren/build/tests/typed/root.lyr")
+
+// A rejected root stops lyren tasks with its code before .work exists.
+let rejected_root :=
+  | (driver work : u32) (name : bytes) (source : u32) (code : bytes) : u32 -> (
+    let dir := typed_copy work name "root.lyr";
+    let _   := save (under dir ".config.lyr") source;
+    let (status, _, err) := typed_session driver dir "\t--ai\ttasks";
+    let _    := ensure (status = 1) "A rejected root did not fail.\n";
+    let _    := reports err code;
+    let made := host_open (0, 0, buffer (under dir ".work"));
+    ensure (made = 4294967294) "A rejected root created .work.\n"
+  )
+
+// An edit that uses a name which the fixture does not imports it as well.
+let importing :=
+  | (names : bytes) (source : u32) : u32 -> (
+    let head := cat (literal "let env.std.build.(") (literal names) (literal ")\n\n");
+    append head source
+  )
+
 // Members own the tasks listed with them, named MEMBER#TASK after the
 // root's tasks. app#check waits for app#build. -r selects a name in every
 // member that lists it, in member order, as one plan.
 let member_tasks :=
-  | (driver work : u32) -> (
+  | (driver work : u32) : u32 -> (
     let dir   := typed_copy work "member tasks" "members.lyr";
     let names := "lint\nci\napp#build\napp#check\nshared#build\n";
     let _     := prints driver dir "\ttasks" names;
@@ -276,17 +281,25 @@ let member_tasks :=
     refuses driver dir "\trun\t-r" "Expected lyren run -r NAME."
   )
 
-let members_edited :=
-  | (old new : bytes) : u32 -> (
-    let source := file (literal "lyren/build/tests/typed/members.lyr");
-    replaced source old new
+let present :=
+  | (dir : u32) (leaf : bytes) : u32 -> (
+    let fd := host_open (0, 0, buffer (under dir leaf));
+    let _  := ensure (fd < 2147483648) "A typed root did not build.\n";
+    host_close fd
+  )
+
+let refuses :=
+  | (driver dir : u32) (args : bytes) (code : bytes) : u32 -> (
+    let (status, _, err) := typed_session driver dir args;
+    let _ := ensure (status = 1) "A typed root answered an invalid request.\n";
+    reports err code
   )
 
 // lyren run -r plans every selected task before the first runs. When the
 // last member's build names a missing target, the command fails before
 // the first member's build, so no .work appears.
 let planned_first :=
-  | (driver work : u32) -> (
+  | (driver work : u32) : u32 -> (
     let dir     := typed_copy work "invalid member plan" "members.lyr";
     let missing := members_edited "//shared:facade" "//shared:missing";
 
@@ -296,10 +309,16 @@ let planned_first :=
     ensure (made = 4294967294) "lyren run -r ran a step of an invalid plan.\n"
   )
 
+let members_edited :=
+  | (old new : bytes) : u32 -> (
+    let source := file (literal "lyren/build/tests/typed/members.lyr");
+    replaced source old new
+  )
+
 // A member's task can wait for the root's: shared's build then runs after
 // lint, which its after row names in the root's scope.
 let root_wait :=
-  | (driver work : u32) -> (
+  | (driver work : u32) : u32 -> (
     let dir        := typed_copy work "root wait" "members.lyr";
     let alone      := "action := build_facade)";
     let after_lint := "action := build_facade, after := [lint_all])";
@@ -313,7 +332,7 @@ let root_wait :=
 // nowhere nor in two members (C8). A member lists each name once (C6), and
 // its builds use listed profiles (C8).
 let member_rejections :=
-  | (driver work : u32) -> (
+  | (driver work : u32) : u32 -> (
     let unlisted := "[task (name := \"x\"), app_check,";
     let nowhere  := members_edited "[lint_all, app_check," unlisted;
     let _        := rejected_root driver work "unlisted wait" nowhere "\"code\":\"C8\"";
@@ -328,21 +347,12 @@ let member_rejections :=
     rejected_root driver work "member profile" profiles "\"code\":\"C8\""
   )
 
-// The typed root with one pinned tool. It pins none itself.
-let pinned_root :=
-  | (name version : bytes) : u32 -> (
-    let row    := "  tools    := [tool (name := \"NAME\", version := \"VERSION\")],\n";
-    let placed := importing "tool" (edited "  profiles :=" "PINS  profiles :=");
-    let pinned := replaced placed "PINS" row;
-    replaced (replaced pinned "NAME" name) "VERSION" version
-  )
-
 // The bare lyren of a task runs the driver that runs the task. lyren
 // toolchain shows the root's path and pins, here none. A missing pin stops a
 // build before .work exists. A pin has an exact version (C5) and is listed
 // once (C6).
 let typed_pins :=
-  | (driver work : u32) -> (
+  | (driver work : u32) : u32 -> (
     let dir    := typed_copy work "typed pins" "root.lyr";
     let root   := under dir ".config.lyr";
     let printf := "[\"printf\", \"[%s]\", \"two words\", \"\"]";
@@ -366,17 +376,20 @@ let typed_pins :=
     rejected_root driver work "invalid pin" range "\"code\":\"C5\""
   )
 
-let stand_in :=
-  | (dir : u32) (leaf : bytes) (fixture : bytes) : u32 -> (
-    let source := append (literal "lyren/build/tests/typed/") (literal fixture);
-    save (under dir leaf) (file source)
+// The typed root with one pinned tool. It pins none itself.
+let pinned_root :=
+  | (name version : bytes) : u32 -> (
+    let row    := "  tools    := [tool (name := \"NAME\", version := \"VERSION\")],\n";
+    let placed := importing "tool" (edited "  profiles :=" "PINS  profiles :=");
+    let pinned := replaced placed "PINS" row;
+    replaced (replaced pinned "NAME" name) "VERSION" version
   )
 
 // A wasip2 profile builds a core module and passes it through the root's
 // adapt_wasip2 and component_wit tasks. When no task has the adapter's
 // name, the build stops with a hint.
 let typed_components :=
-  | (driver work : u32) -> (
+  | (driver work : u32) : u32 -> (
     let dir     := typed_copy work "typed components" "components.lyr";
     let _       := stand_in dir "adapt.lyr" "adapter.lyr";
     let _       := stand_in dir "wit.lyr"   "inspector.lyr";
@@ -397,10 +410,10 @@ let typed_components :=
     refuses driver dir request "List a run task named adapt_wasip2"
   )
 
-let components_edited :=
-  | (old new : bytes) : u32 -> (
-    let source := file (literal "lyren/build/tests/typed/components.lyr");
-    replaced source old new
+let stand_in :=
+  | (dir : u32) (leaf : bytes) (fixture : bytes) : u32 -> (
+    let source := append (literal "lyren/build/tests/typed/") (literal fixture);
+    save (under dir leaf) (file source)
   )
 
 // The scalar profile forbids simd and threads. Its build ends with the
@@ -409,7 +422,7 @@ let components_edited :=
 // decided twice (C6) and a conflict with a forbidden proposal (C5) stop the
 // root before .work.
 let typed_features :=
-  | (driver work : u32) -> (
+  | (driver work : u32) : u32 -> (
     let dir     := typed_copy work "typed features" "components.lyr";
     let request := "\tbuild\t//app:run\t--profile\tscalar";
     let (status, _, err) := typed_session driver dir request;
@@ -435,21 +448,8 @@ let typed_features :=
     rejected_root driver work "conflicting proposal" imported "\"code\":\"C5\""
   )
 
-let main :=
-  | (_ : u32) -> (
-    let _      := initialize_driver 0;
-    let driver := under (arg 1) "lyren";
-    let work   := arg 2;
-    let typed  := described driver work;
-    let _      := warm_root driver typed;
-    let _      := changed_runner typed work;
-    let _      := rejections driver work;
-    let _      := member_tasks driver work;
-    let _      := planned_first driver work;
-    let _      := root_wait driver work;
-    let _      := member_rejections driver work;
-    let _      := typed_pins       driver work;
-    let _      := typed_components driver work;
-    let _      := typed_features   driver work;
-    out (literal "Typed workspace checks passed.\n")
+let components_edited :=
+  | (old new : bytes) : u32 -> (
+    let source := file (literal "lyren/build/tests/typed/components.lyr");
+    replaced source old new
   )
