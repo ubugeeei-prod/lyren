@@ -46,7 +46,7 @@ once it comes.
 | A loan lives in a static of the thread | #17954, #45704, #49682, #165290 | Absent. Such a loan must not outlive its thread, nor cross a suspension |
 | Two ways to borrow part of a pattern, by `ref pin` and explicit projections | #157011, #157615, #157634 | Absent. Pinning would need its own rule for each projection |
 
-| A call keeps a loan in what another argument lends | `add_reborrow_constraint` and the variance of `&mut` in [the borrow checker](https://github.com/rust-lang/rust/tree/main/compiler/rustc_borrowck) | The type shows it for a loan. For a function it does not, and that was a hole: `function_stored_in_lent_cell`, `_by_writer`, `_by_option`, `_by_runner`, `_later`, `_by_future`, `loan_stored_by_writer`. Nothing reads a function out of a cell yet. Before `cell.replace` does, a function that an attempt scope made and stored needs a rule, too |
+| A call keeps a loan in what another argument lends | `add_reborrow_constraint` and the variance of `&mut` in [the borrow checker](https://github.com/rust-lang/rust/tree/main/compiler/rustc_borrowck) | The type shows it for a loan. For a function it does not, and that was a hole: `function_stored_in_lent_cell`, `_by_writer`, `_by_option`, `_by_runner`, `_later`, `_by_future`, `loan_stored_by_writer`. No cell gives a function or a loan back, under no name of its type: `function_read_by_parameter`, `_by_constructor`, `function_kept_from_attempt`, `failure_kept_from_attempt` |
 | Which accesses meet which loans | `check_access_for_conflict` and `place_components_conflict` | 504 programs with each loan of a record against each use, 396 with futures and tasks, 449 with ranges of an array. No loan was missed. A slice of a slice keeps the loan of the first one, which refuses more than it has to |
 
 ## Moves, failure and drops
@@ -56,6 +56,8 @@ once it comes.
 | A part is moved twice | #41126, #44834, #66502 | Refused: `part_moved_twice` |
 | A constant is moved out or lent exclusively | #38520, #49955 | Refused: `constant_moved`, `constant_lent`. Before [ownership.lyr](../../../lyren/elaborate/ownership.lyr) asked `use_declared`, a divisor could change: `declared_divisor_lent` |
 | A failure after a move drops a value twice or never | #42903, #47949 | Each failure drops what is still owned: `moved_before_failure` |
+| An owner moves on some paths only, and a flag decides at the end whether to drop it | `elaborate_drop` in [the passes over MIR](https://github.com/rust-lang/rust/tree/main/compiler/rustc_mir_transform) | 3231 random programs that move handles through pairs, options, records and single arms, with failures: each was dropped once, with the right value in both engines. 169 that use a moved one were refused |
+| A place gives its owner back for a new one, and the new one does not come | RUSTSEC-2021-0005 and the group of double drops | `replace_fails_in_argument`, `replace_around_request`, `replace_in_doubled_body`. 1113 random programs with cells of boxes ran in native code, and each box was released once |
 | A failure carries a loan out | #47470 | Unsupported: `failure_carries_loan` |
 | A handler gives a loan of its body, or runs twice | #46557, #105084, #152463 | `handled_body_gives_loan`, `handler_runs_twice`, `continuation_twice` |
 | A future outlives what it borrows | #47516, #144155 | Refused: `future_outlives_owner`, and `future_ends_first` is accepted |
@@ -110,6 +112,12 @@ once it comes.
 | A value is built in the place that it is computed from | #111005, #120613, #141313, #162997 | The value is complete before it is written, also if it fails halfway: `element_from_itself`, `element_written_in_value`, `element_half_written` |
 | Two floats are taken for one because they are equal | #128243 | `zero_keeps_its_sign` |
 | Equal loads are joined across a write, or a dead local is used | #78192, #119366, #130853, #143491, #155884 | A matter of the passes of Coda, which have their own checks |
+
+## Variance
+
+| Mechanism | There | Here |
+| --- | --- | --- |
+| A type is converted inside a place that may be written, or against the direction of a function | `rustc_hir_analysis/src/variance`, #25860, #134407 | 840 conversions of effects, failures and regions in 22 contexts and 48 pairs of them: only the one that the context allows is accepted. A declared type compares its parameters both ways, so there is no variance to compute |
 
 ## Order of evaluation
 
