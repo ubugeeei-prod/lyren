@@ -5,10 +5,11 @@
 // of a unit, constructors included, shares one scope, so a clause can name
 // a later declaration.
 //
-// The table holds the bytes "LTD2", the numbers of declarations and of
+// The table holds the bytes "LTD3", the numbers of declarations and of
 // declared providers as words, the declaration records, the name buckets,
-// the numbers of texts and of their bytes as words, the text records and
-// the text bytes, as they lie in the generator's arena. A recovered tree
+// the numbers of texts and of their bytes as words, the text records, the text
+// bytes, the number of words of the product types that fields have and
+// those words, as they lie in the generator's arena. A recovered tree
 // or one without declarations gives an empty table, so the generator
 // reports it.
 
@@ -136,9 +137,9 @@ let sum_parameter :=
       | _                                    -> lacking g lacking_field at
   )
 
-// A field names the sum's parameter or a written type other than a
-// provider, an option, a bool, text or an integer beside u32. A field of the
-// parameter holds one word, so the parameter is instantiated at u32 only.
+// A field names the sum's parameter, a sum, a box or a type of plain values, which
+// takes one of the slot's two payload words or both. A field of the parameter holds
+// one word, so the parameter is instantiated at u32 only.
 let field_type :=
   | (g b : bytes) (parameter node : u32) : u32 -> (
     let is_parameter := match parameter with
@@ -146,10 +147,10 @@ let field_type :=
       | _ -> same_spelling b node parameter;
     let ty := match is_parameter with
       | true  -> type_parameter
-      | false -> value_type g b node lacking_field;
+      | false -> value_type g b (unwrapped b node) lacking_field;
     let held := match true with
       | _ when ty = type_parameter -> true
-      | _ when ty = type_word      -> true
+      | _ when printable ty        -> 0 < words_of ty
       | _                          -> in_slot ty;
     match held with
       | true  -> ty
@@ -157,7 +158,8 @@ let field_type :=
   )
 
 // A payload is one field type, or a parenthesized pair of them. Return
-// both field types, zero for an absent second field.
+// both field types, zero for an absent second field. Plain values are one field that is
+// a product.
 let payload_fields :=
   | (g b : bytes) (parameter payload : u32) : (u32, u32) -> (
     let inner  := child_of b payload;
@@ -171,14 +173,27 @@ let payload_fields :=
       | _ when opposite pair -> (field_type g b parameter payload, 0)
       | _ when second = 0    -> failed_pair (lacking g lacking_field at)
       | _ when next_sibling b second = 0 -> (
-        let left := field_type g b parameter first;
-        (left, field_type g b parameter second)
+        let left  := field_type g b parameter first;
+        let right := field_type g b parameter second;
+        let plain := match printable left with
+          | true  -> printable right
+          | false -> false;
+        match true with
+          | _ when generation_failed g -> (0, 0)
+          | _ when plain               -> (field_type g b parameter payload, 0)
+          | _                          -> (left, right)
       )
-      | _                                -> failed_pair (lacking g lacking_field at)
+      | _                                -> (field_type g b parameter payload, 0)
   )
 
+// The bits of the second field stand above those of the words of the first.
 let layout_of :=
-  | (first second : u32) : u32 -> field_bits first + field_bits second * 4
+  | (first second : u32) : u32 -> match payload_words first with
+    | 1 -> field_bits first + field_bits second * 4
+    | _ -> field_bits first + field_bits second * 16
+
+// The payload words of a slot.
+let payload_limit := 2
 
 // A constructor carries one field, a parenthesized pair of them or no
 // payload. One without a payload has no fields and layout zero, and its
@@ -196,6 +211,10 @@ let declare_constructor :=
         let (first, second) := match payload with
           | 0 -> (0, 0)
           | _ -> payload_fields g b parameter payload;
+        let words := payload_words first + payload_words second;
+        let _     := match payload_limit < words with
+          | true  -> lacking g lacking_field (node_start b payload)
+          | false -> 0;
         let meaning := tag + layout_of first second * 256 + sum * 65536;
         match generation_failed g with
           | true  -> 0
@@ -585,7 +604,7 @@ let write_table :=
   | (g : bytes) : u32 -> (
     let records := declaration_record (declared_count g);
     let texts   := generate_text_base + load_word g 116 * 12;
-    let _       := write_text "LTD2";
+    let _       := write_text "LTD3";
     let _       := write_word (declared_count g);
     let _       := write_word (load_word g 56);
     let _       := write_range g generate_declaration_base records;
@@ -593,7 +612,10 @@ let write_table :=
     let _       := write_word (load_word g 116);
     let _       := write_word (load_word g 120);
     let _       := write_range g generate_text_base texts;
-    write_range g generate_text_bytes (generate_text_bytes + load_word g 120)
+    let _ := write_range g generate_text_bytes (generate_text_bytes + load_word g 120);
+    let types := load_word g generate_product_base;
+    let _     := write_word types;
+    write_range g (product_word 0) (product_word types)
   )
 
 let main :=

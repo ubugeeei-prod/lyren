@@ -76,11 +76,11 @@ output and a verdict. These files follow in this order, one LF between files.
 Drop comments and needless blanks from both units with
 [bind_input.lyr](../build/native/bind_input.lyr) as the workspace builder
 does. The collect filter reads an image on
-standard input and writes the table: the bytes `LTD2`, the numbers of
+standard input and writes the table: the bytes `LTD3`, the numbers of
 declarations and of declared providers as words, the declaration
 records, the name buckets, the numbers of texts and of their bytes as
-words, the text records and the text bytes, as they lie in the
-generator's arena. A recovered tree or one without declarations gives an
+words, the text records, the text bytes and the product types of the
+constructors' fields, as they lie in the generator's arena. A recovered tree or one without declarations gives an
 empty table, so the generator reports it. The generator reads a request byte,
 the image and the table, and prints the program. What request `E` of the
 [settling filter](../elaborate/settle.lyr) wrote for the same unit may follow
@@ -354,7 +354,9 @@ no instance is made of one yet.
 
 Every constructor has no payload, one field or a parenthesized pair of
 them, as in `( | nil | cons (a, list a) )`. A field is the type
-parameter, `u32` or a declared sum, applied or not. A field of the
+parameter, a declared sum, applied or not, or what a part of a tuple may
+be, as in `( | dot point | named string | bits (bool, u8) )`. The fields
+of a constructor take two words together at most. A field of the
 parameter holds one word, so the parameter is instantiated at `u32`
 only, and a written type such as `tree bool` is unsupported.
 
@@ -397,9 +399,10 @@ in `match k with | 0 -> leaf 7 | n -> leaf n`. A match on a local of a
 declared sum reads it through a shared loan, as in
 `match t with | leaf x -> leaf x | node (_, _) -> leaf 0`: each arm
 names a constructor of the sum with a pattern for each field, or is a
-final `_` or name. A word field's pattern is a `u32` numeral, a name or
-`_`, and a handle field's one a pattern of its sum, a name or `_`, to any
-depth, in parentheses or not. A word field's name binds a copy. A handle's
+final `_` or name. The pattern of a field is what its type takes, to any
+depth, in parentheses or not: a numeral of one word, `some n`, a pattern for
+each part of a tuple or a record, a constructor of its sum, a name or `_`. The
+name of a field without a handle binds a copy of its words. A handle's
 name takes the field, or the whole sum for a final name, so the match
 consumes its subject, as `mirror` does:
 
@@ -584,7 +587,7 @@ type of a local provider, as in `let p : provider := arena 3;`, inputs of
 handler type, a value of `layout t`, results kept or returned, several clauses
 without a pattern, what [function values](lowering.md) lack, a tuple or a record
 with a part that is owned, a provider or a function, one of more than 15 words
-and one in a sum or a box, a field whose type only its initializer
+and one in a box, a field whose type only its initializer
 tells, `join`, `race`, `fork` and the handler `scope`, which make and run
 futures beside others, a constructor or a prelude word as a function, other
 instantiations of a sum's type parameter, an instance chosen by the type around
@@ -597,7 +600,7 @@ than `u32`, `==` and `!=`, since
 [chapter 10](../.x/spec/10-elaboration.md#binding-update-and-equality) gives
 this dialect no default `==`, a chain such as `a < b < c`, an order on anything
 but numbers and the other operators, `/` of integers, `float 16` and
-`float 128`, a floating number in a hole, an option or a field, `checked.add`
+`float 128`, a floating number in a hole, `checked.add`
 and its siblings on another integer than a `u32`, reading a cell, for which no
 chapter names an operation yet, a function that gives a loan of a cell back, a
 cell in a cell or in a field, new contents of a cell that reach a provider which
@@ -609,8 +612,8 @@ an option of an array, of a sum or of another value that is owned, a `none`
 whose type only a later arm or argument tells, a report of a value other than a
 number, a bool, unit, text or an option, a product or an array of these, the
 other prelude words that the checker reads, as `u128`, an integer in hex or with
-a point or an exponent, a field of `bool`, `str`, `string` or an integer type
-beside `u32`, a box of one, a match or a sequence checked against `str`, a hole
+a point or an exponent, fields of more than two words in one constructor, a box of
+anything but a `u32`, a sum or a box, a match or a sequence checked against `str`, a hole
 of another type than an integer or a text, as a bool, and freeing a built text.
 Recursion through a function without a written result type is unsupported, as is
 an effect other than `log`, `state`, `async`, `diverge`, `io`, `fs.read` and a

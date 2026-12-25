@@ -81,7 +81,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | bool_unequal | `!=`, likewise. | unsupported expression at `u32` |
 | bool_chain | `1 < 2 < 3`, a chain. | unsupported expression at `u32` |
 | bool_option | `some true`. | `value some true` |
-| bool_field | A constructor's field of type `bool`. | unsupported field at `bool` |
+| bool_field | A constructor's field of type `bool`. | `value 3` |
 | typed_word | `let b : u32 := a - 1;`, a bool and a discarded value of written types. | `value 28` |
 | typed_text | Locals of `str`, `string`, unit and `option u32`. The literal lends its text to the `str`. | `log hi Lyren`, then `value 4` |
 | typed_mismatch | `let b : bool := 3;`. | rejected type at `3` |
@@ -142,7 +142,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | int_cover | One arm of an `i8`. | rejected coverage at `3` |
 | int_option | `some (u8 3)`. | `value some 3` |
 | int_hex | `u8 0xff`. | unsupported expression at `0xff` |
-| int_field | A constructor's field of type `u8`. | unsupported field at `u8` |
+| int_field | A constructor's field of type `u8`. | `value 3` |
 | int_bits | `u8 5 & 1`: bits are read at `u32` alone. | unsupported expression at `u8` |
 | int_not | `~(i16 5)`. | unsupported expression at `i16` |
 | int_shift | `u8 5 << 1`. | unsupported expression at `u8` |
@@ -165,7 +165,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | wide_option | `some (u64 3)`, whose payload takes two words. | `value some 3` |
 | wide_box | `box (i64 3)`. | unsupported expression at `box` |
 | wide_more | `u128 3`. | unsupported name at `u128` |
-| wide_field | A constructor's field of type `u64`. | unsupported field at `u64` |
+| wide_field | A constructor's field of type `u64`. | `value 3` |
 | wide_bits | `u64 5 & 1`. | unsupported expression at `u64` |
 | wide_word | `u64 1 + n` after `let n := 4294967296;`. | unsupported expression at the numeral |
 | wide_payload | The payload `4294967296` of a field `u32`. | rejected type at the numeral |
@@ -442,6 +442,9 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | option_wider | An option of 15 words, so 16 with its tag. | unsupported instance at the payload |
 | marks_full | 48 types of `none` and 48 of arrays and their numerals, as many as the table takes. | `value 20` |
 | marks_past | One type of `none` more. | limit 15 at the last `none` |
+| fields_plain | Constructors that hold integers, a bool, a type of its own, an option and a record. | `value ((9, 4, 7), (6, 8, 12), 5000000000)` |
+| fields_tested | Patterns that look into such fields, and a name for a whole pair. | `value (((3, 4), (5, 5)), (1, 8, 3), (1, 3))` |
+| fields_beyond | A field of three words. | unsupported field at `u64` |
 | clauses_guarded | Clauses that only guards tell apart, with several, owned, generic and captured inputs. | `value ((true, false, false), (2, 8, 5), (ticket 1, ticket 12), 4, (true, false))` |
 | nominal_opened | Patterns that open types of their own around numerals, a text, a tuple and a record. | `value ((10, 9), ("none", "Ada"), (2, 7), 56)` |
 
@@ -628,6 +631,7 @@ and whose verdicts are the generator's own. It rejects array_outside, length,
 element, mixed and word at the same offsets and leaves the others
 unsupported.
 
-It accepts the programs of options and marks, nominal_opened and clauses_guarded,
-whose runs give the same values, and also option_guessed, option_array,
-option_wider and marks_past, whose verdicts are the generator's own.
+It accepts the programs of options, marks and fields, nominal_opened and
+clauses_guarded, whose runs give the same values, and also option_guessed,
+option_array, option_wider, marks_past and fields_beyond, whose verdicts are the
+generator's own.
