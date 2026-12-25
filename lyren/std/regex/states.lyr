@@ -1,0 +1,274 @@
+// The states of a search, made when a text first leads to them. A state is a list
+// of terms with the neighbor of its place on the side that the search comes from.
+// It has a row with a cell for each letter. So a step that some search has made
+// before is one look into a table, however long the expression is.
+//
+// Some expressions have more states than any room could hold: one for (a|b)*a(a|b){20}
+// has a million. So the table has a fixed size. A table that is full is emptied, and
+// if that did not pay, the search goes on without one, as walk.lyr does it alone.
+let env.package.encoding.little
+
+let env.package.regex.letters
+
+let env.package.regex.walk
+
+// The table lies in the region of the terms too. These places say where its parts
+// are and what a search needs to know about it.
+let {super} rows     := 1184
+
+let {super} free_row := 1188
+
+let {super} lists    := 1192
+
+let {super} top      := 1196
+
+let {super} buckets  := 1200
+
+let {super} chains   := 1204
+
+let {super} stride   := 1208
+
+let {super} spare    := 1212
+
+let {super} since    := 1216
+
+let {super} waiting  := 1220
+
+let {super} cleared  := 1224
+
+let {super} starts   := 1228
+
+// The numbers of the ways to search. Four times this and the neighbor are the key
+// of a state.
+let {super} first_onward := 0
+
+let {super} every_onward := 1
+
+let {super} every_back   := 2
+
+// A cell has the place of the next row, or 0 if nobody has come this way yet. A match
+// that ends in front of the letter adds `ended`. What needs a closer look adds
+// `special`: a state without terms, and the end of the work with the table. So one
+// comparison tells the ordinary cells from all others.
+let {super} ended    := 1073741824
+
+let {super} special  := 2147483648
+
+let {super} dead     := 2147483648
+
+let {super} no_table := 2147483652
+
+// In front of the cells a row has the next row of its chain, its key, and the
+// length and the place of its list.
+let row_head := 16
+
+// How large a table is. The usual one has room for some states of each place of the
+// expression, and it is never larger than 64 KiB, whatever the expression says and
+// however long a text is. An expression with so many places that eight states do not
+// fit there has none. The smallest one has room for two states. It is there for
+// the tests, which want to see a table that is too small.
+let {super} capacity := (
+  | usual
+  | smallest
+  | nothing
+)
+
+let {super} bytes_for :=
+  | (wanted : capacity) (count length : u32) : u32 ->
+    let row   := row_bytes count + 4
+    let state := row + 4 * length
+    let some  := (4 * length + 32) * (row + 4 * shorter length 16)
+    match wanted with
+      | nothing  -> 0
+      | smallest -> 2 * state
+      | usual    -> match state with
+        | _ when 8192 < state     -> 0
+        | _ when some < 8 * state -> 8 * state
+        | _                       -> shorter some 65536
+
+let row_bytes :=
+  | (count : u32) : u32 -> row_head + 4 * (count + 2)
+
+let shorter :=
+  | (one other : u32) : u32 -> match one with
+    | _ when one < other -> one
+    | _                  -> other
+
+// Make the part of the region from one place to another one ready as a table.
+let {super} ready_for :=
+  | (from stop : u32) (room : bytes) : bytes ->
+    let row    := get4 (room, letters.count) |> row_bytes
+    let number := (stop - from) / (2 * row)
+    let _      := little.store room from   buckets
+    let _      := little.store room number chains
+    let _      := little.store room row    stride
+    let _      := little.store room (from + 4 * number) rows
+    let _      := little.store room stop top
+    let _      := empty room
+    room
+
+let empty :=
+  | (room : bytes) : u32 ->
+    let from := get4 (room, buckets)
+    let _    := clear room from (from + 4 * get4 (room, chains))
+    let _    := clear room starts (starts + 48)
+    let _    := little.store room (get4 (room, rows)) free_row
+    let _    := little.store room (get4 (room, top))  lists
+    little.store room (get4 (room, cleared) + 1) cleared
+
+let clear :=
+  | (room : bytes) (from stop : u32) : u32 -> match from with
+    | _ when from = stop -> 0
+    | _                  -> clear room (little.store room 0 from) stop
+
+// The state in which a search starts. Its only term is the one of the way to search.
+let {super} start :=
+  | (room : bytes) (way neighbor term at : u32) : u32 ->
+    let key  := 4 * way + neighbor
+    let made := get4 (room, starts + 4 * key)
+    let _    := little.store room at since
+    match made with
+      | 0 ->
+        let _   := little.store room term (get4 (room, spare))
+        let new := first_state room key at
+        let _   := little.store room new (starts + 4 * key)
+        new
+      | _ -> made
+
+// If the table was full, it is empty now, and the state has room.
+let first_state :=
+  | (room : bytes) (key at : u32) : u32 ->
+    let made := state_of room key 1 at
+    match made with
+      | 2147483652 -> state_of room key 1 at
+      | _          -> made
+
+// Follow ordinary cells through a text, as far as they go. The answer is the row
+// in front of a character that needs a closer look, and the index of it.
+let {super} run :=
+  | (room text : bytes) (row at : u32) : (u32, u32) -> match at with
+    | _ when at = size text -> (row, at)
+    | _ ->
+      let next := get4 (room, row + get4 (room, letters.map + 4 * get (text, at)))
+      match next with
+        | _ when next - 1 < ended - 1 -> run room text next (at + 1)
+        | _                           -> (row, at)
+
+// The same backwards, not further than a floor.
+let {super} run_back :=
+  | (room text : bytes) (row floor at : u32) : (u32, u32) -> match at with
+    | _ when at = floor -> (row, at)
+    | _ ->
+      let next := get4 (room, row + get4 (room, letters.map + 4 * get (text, at - 1)))
+      match next with
+        | _ when next - 1 < ended - 1 -> run_back room text next floor (at - 1)
+        | _                           -> (row, at)
+
+// The cell of a letter in a row. Make it if nobody has come this way yet.
+let {super} next_cell :=
+  | (room : bytes) (row letter at : u32) : u32 ->
+    let cell := get4 (room, row + 4 * letter)
+    match cell with
+      | 0 -> made_cell room row letter at
+      | _ -> cell
+
+let made_cell :=
+  | (room : bytes) (row letter at : u32) : u32 ->
+    let key   := get4 (room, row - 12)
+    let other := letters.neighbor room letter
+    let _     := see room key other
+    let list  := get4 (room, row - 4)
+    let made := walk.step room 0 letter list (get4 (room, row - 8)) (get4 (room, spare))
+    let now  := get4 (room, cleared)
+    let flag := match get4 (room, walk.accepted) with
+      | 0 -> 0
+      | _ -> ended
+    let cell := flag + state_of room (key / 4 * 4 + other) made at
+    let _    := match get4 (room, cleared) with
+      | _ when get4 (room, cleared) = now -> little.store room cell (row + 4 * letter)
+      | _                                 -> 0
+    cell
+
+// Tell a walk what stands on both sides. A search backwards comes from the right.
+let see :=
+  | (room : bytes) (key other : u32) : u32 -> match key / 4 with
+    | 2 -> little.store room other walk.before |> little.store room (key % 4)
+    | _ -> little.store room (key % 4) walk.before |> little.store room other
+
+// The state with the first terms of the spare list.
+let state_of :=
+  | (room : bytes) (key count at : u32) : u32 -> match count with
+    | 0 -> dead
+    | _ ->
+      let list  := get4 (room, spare)
+      let hash  := hash_of room list (list + 4 * count) key * 2654435761
+      let chain := get4 (room, buckets) + hash / 256 % get4 (room, chains) * 4
+      match find_state room list key count (get4 (room, chain)) with
+        | 0 -> new_state room chain key count at
+        | _ -> find_state room list key count (get4 (room, chain))
+
+let hash_of :=
+  | (room : bytes) (from stop hash : u32) : u32 -> match from with
+    | _ when from = stop -> hash
+    | _                  -> hash_of room (from + 4) stop (hash * 31 + get4 (room, from))
+
+let find_state :=
+  | (room : bytes) (list key count row : u32) : u32 -> match row with
+    | 0 -> 0
+    | _ -> match is_state room list key count row with
+      | true  -> row
+      | false -> find_state room list key count (get4 (room, row - 16))
+
+let is_state :=
+  | (room : bytes) (list key count row : u32) : bool -> match key with
+    | _ when get4 (room, row - 12) = key -> match count with
+      | _ when get4 (room, row - 8) = count ->
+        are_same room list (list + 4 * count) (get4 (room, row - 4))
+      | _                                   -> false
+    | _                                  -> false
+
+let are_same :=
+  | (room : bytes) (from stop other : u32) : bool -> match from with
+    | _ when from = stop -> true
+    | _ when get4 (room, from) = get4 (room, other) ->
+      are_same room (from + 4) stop (other + 4)
+    | _                                             -> false
+
+// Rows grow up from below and their lists grow down from above.
+let new_state :=
+  | (room : bytes) (chain key count at : u32) : u32 ->
+    let place := get4 (room, free_row)
+    let next  := place + get4 (room, stride)
+    let list  := get4 (room, lists) - 4 * count
+    match list with
+      | _ when list < next -> emptied room key count at
+      | _ ->
+        let _   := little.store room next free_row
+        let _   := little.store room list lists
+        let row := little.store room (get4 (room, chain)) place
+          |> little.store room key
+          |> little.store room count
+          |> little.store room list
+        let _ := little.store room row chain
+        let _ := clear room row next
+        let _ := walk.copy_words room (get4 (room, spare)) count list
+        row
+
+// Empty the table and go on with it if it has paid. A row costs about as much as
+// four characters without a table, so it has to serve for that many.
+let emptied :=
+  | (room : bytes) (key count at : u32) : u32 ->
+    let used := (get4 (room, free_row) - get4 (room, rows)) / get4 (room, stride)
+    let gone := distance at (get4 (room, since))
+    let _    := empty room
+    let _    := little.store room at since
+    match gone with
+      | _ when gone < 4 * used ->
+        let _ := little.store room count waiting
+        no_table
+      | _                      -> state_of room key count at
+
+let distance :=
+  | (one other : u32) : u32 -> match one with
+    | _ when one < other -> other - one
+    | _                  -> one - other

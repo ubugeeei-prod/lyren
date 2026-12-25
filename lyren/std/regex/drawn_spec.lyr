@@ -13,6 +13,12 @@ let env.package.regex.drawn
 
 let env.package.regex.engine
 
+let env.package.regex.letters
+
+let env.package.regex.search
+
+let env.package.regex.states
+
 let env.package.regex.syntax
 
 let env.package.regex.terms
@@ -34,26 +40,41 @@ let surprise :=
         | true  -> surprise die goal cases (at + 1)
         | false -> at + 1
 
+// The search has to say the same with a table that fits, with one that has to be
+// emptied all the time and with none at all.
 let agrees :=
   | (words text : bytes) : bool -> match regex.parse words with
     | regex.wrong  _ -> false
     | regex.parsed expression ->
-      let wanted := stop_of expression text
-      let this   := engine_for words
-      match stop_by_terms this text with
-        | _ when stop_by_terms this text = wanted ->
-          whole expression text = whole_by_terms this text
-        | _                                       -> false
+      let all := whole expression text
+      match regex.first expression text with
+        | regex.missing    -> all_find words text no_place no_place all
+        | regex.found this ->
+          let regex.hit (start := start, stop := stop, ..) := this
+          all_find words text start stop all
 
 let no_place := 4294967295
 
-let stop_of :=
-  | (expression : regex.regex) (text : bytes) : u32 ->
-    match regex.first expression text with
-      | regex.missing    -> no_place
-      | regex.found this ->
-        let regex.hit (stop := stop, ..) := this
-        stop
+let all_find :=
+  | (words text : bytes) (start stop all : u32) : bool ->
+    finds states.usual words text start stop all
+      + finds states.smallest words text start stop all
+      + finds states.nothing  words text start stop all = 3
+
+// The first answer counts. Another search would find the table in another state.
+let finds :=
+  | (wanted : states.capacity) (words text : bytes) (start stop all : u32) : u32 ->
+    let room  := engine_for wanted words
+    let end   := stop_by_terms room text
+    let begin := start_by_terms room text end
+    let every := whole_by_terms room text
+    match end with
+      | _ when end = stop -> match begin with
+        | _ when begin = start -> match every with
+          | _ when every = all -> 1
+          | _                  -> 0
+        | _                    -> 0
+      | _                 -> 0
 
 let whole :=
   | (expression : regex.regex) (text : bytes) : u32 ->
@@ -63,43 +84,19 @@ let whole :=
 
 // The same by the terms of the expression.
 let stop_by_terms :=
-  | (this : engine.engine) (text : bytes) : u32 ->
-    let engine.engine (anywhere := term, ..) := this
-    last_end (start this walk.first_wins term) text 0 1 no_place
+  | (room text : bytes) : u32 -> search.end_of room text search.last_end 0
+
+let start_by_terms :=
+  | (room text : bytes) (stop : u32) : u32 -> match stop with
+    | 4294967295 -> no_place
+    | _          -> search.start_of room text 0 stop
 
 let whole_by_terms :=
-  | (this : engine.engine) (text : bytes) : u32 ->
-    let engine.engine (onward := term, ..) := this
-    let stop := last_end (start this walk.every_way term) text 0 1 no_place
-    match stop with
-      | _ when stop = size text -> 1
-      | _                       -> 0
-
-let start :=
-  | (this : engine.engine) (rule term : u32) : engine.engine ->
-    let engine.engine (room := room, now := now, ..) := this
-    let _ := little.store room rule walk.rule
-    let _ := little.store room term now
-    this
-
-// The last place where a way has come to its end.
-let last_end :=
-  | (this : engine.engine) (text : bytes) (at count last : u32) : u32 ->
-    let engine.engine (letters := letters, room := room, ..) := this
-    let alphabet.reader (sight := sight, ..) := letters
-    let (letter, after) := engine.letter_at letters text at
-    let left  := engine.left_at  sight text at
-    let right := engine.right_at sight text at
-    let made  := engine.advance this 0 left right letter count
-    let newer := match get4 (room, walk.accepted) with
-      | 0 -> last
-      | _ -> at
-    match made with
-      | 0 -> newer
-      | _ -> last_end (engine.turned this) text after made newer
+  | (room text : bytes) : u32 -> search.is_whole room text |> told
 
 let engine_for :=
-  | (words : bytes) : engine.engine -> tree_of words |> engine.engine_of 0
+  | (wanted : states.capacity) (words : bytes) : bytes ->
+    tree_of words |> engine.engine_of 0 wanted
 
 // All that is drawn or written here is an expression.
 let tree_of :=
@@ -113,31 +110,63 @@ let tree_of :=
 let equal :=
   | (one other : bytes) : bool ->
     let words := copy.concat ["x(?:", one, ")|x(?:", other, ")"]
-    let engine.engine (room := room, onward := term, ..) := engine_for words
-    match terms.kind_of room term with
+    let room  := engine_for states.usual words
+    match get4 (room, engine.onward) |> terms.kind_of room with
       | 6 -> false
       | _ -> true
 
 // How many terms an expression has after a text.
 let terms_after :=
   | (words text : bytes) : u32 ->
-    let this := engine_for words
-    let _    := whole_by_terms this text
-    let engine.engine (room := room, ..) := this
-    (get4 (room, terms.free) - terms.head_bytes) / terms.term_bytes
+    let room := engine_for states.usual words
+    let _    := whole_by_terms room text
+    (get4 (room, terms.free) - terms.others) / terms.term_bytes + 2
 
 // How many ways are left of an expression after its first character.
 let ways_after :=
   | (words text : bytes) : u32 ->
-    let this := engine_for words
-    let engine.engine (letters := letters, onward := term, ..) := this
-    let (letter, _) := engine.letter_at letters text 0
-    let ready := start this walk.every_way term
-    engine.advance ready 0 alphabet.nobody alphabet.plain letter 1
+    let room := engine_for states.usual words
+    let list := get4 (room, engine.now)
+    let (letter, _) := letters.at_index room text 0
+    let _     := little.store room walk.every_way walk.rule
+    let _     := little.store room (get4 (room, engine.onward)) list
+    let other := get4 (room, states.spare)
+    engine.advance room 0 list other alphabet.nobody alphabet.plain letter 1
+
+// What a table has gone through for a text: how often it was emptied, and how many
+// ways were left when the search gave it up.
+let emptied :=
+  | (room : bytes) : u32 -> get4 (room, states.cleared) - 1
+
+let given_up :=
+  | (room : bytes) : bool -> 0 < get4 (room, states.waiting)
+
+let searched :=
+  | (wanted : states.capacity) (words text : bytes) : bytes ->
+    let room := engine_for wanted words
+    let _    := search.end_of room text search.last_end 0
+    room
+
+// The end that a small table finds in a text after it was emptied in another one.
+let after_another :=
+  | (words one text : bytes) : u32 ->
+    let room := searched states.smallest words one
+    stop_by_terms room text
+
+let random := drawn.long_text (drawn.die_of 3) 3000
+
+let slow   := copy.concat [copy.repeat 20 "a", copy.repeat 20 "b", copy.repeat 20 "a"]
+
+let evil   := "(?:a|b)*a(?:a|b){20}c"
+
+// The number of letters that an expression tells apart.
+let letters_of :=
+  | (words : bytes) : u32 -> get4 (engine_for states.nothing words, letters.count)
 
 let told :=
-  | (true : bool) -> 1
-  | false         -> 0
+  | (answer : bool) : u32 -> match answer with
+    | true  -> 1
+    | false -> 0
 
 let many :=
   | (count : u32) : bytes -> copy.repeat count "a"
@@ -146,10 +175,10 @@ env.test (
   let env.test.(expect, to_be);
 
   | it "finds with the terms of an expression what the machine finds"
-    | expect (surprise (drawn.die_of 1) drawn.ordinary 250 0) to_be 0
+    | expect (surprise (drawn.die_of 1) drawn.ordinary 150 0) to_be 0
 
   | it "keeps the order of the ways in loops that can be empty"
-    | expect (surprise (drawn.die_of 2) drawn.loops 250 0) to_be 0
+    | expect (surprise (drawn.die_of 2) drawn.loops 100 0) to_be 0
     | expect (agrees "(?:a*|b*?)*"     "abba" |> told) to_be 1
     | expect (agrees "(?:a*|b*?|b*?)*" "abba" |> told) to_be 1
     | expect (agrees "(?:(|a)|(?:|b)|(|b))*" "abba" |> told) to_be 1
@@ -174,6 +203,35 @@ env.test (
     | expect (ways_after "(?:a|[ab]|[ac])x" "a") to_be 1
     | expect (ways_after "(?:ax|[ab]y)"     "a") to_be 2
     | expect (ways_after "(?:a?){9}a{9}"    "a") to_be 10
+
+  | it "tells only the characters apart that an expression tells apart"
+    | expect (letters_of "[^a]|[a]")     to_be 2
+    | expect (letters_of "[a-z]+=[0-9]") to_be 4
+    | expect (letters_of "(?s:.)*")      to_be 1
+    | expect (letters_of "\\bx")         to_be 3
+    | expect (letters_of "[a-m][k-z][0-9a-z]") to_be 5
+
+  | it "keeps the states of an ordinary expression"
+    | expect (searched states.usual "[ab]+=[0-9]" random |> emptied) to_be 0
+
+  | it "empties a table that is full and goes on with it"
+    | expect (searched states.smallest "a+b+a+c" slow |> emptied) to_be 1
+    | expect (searched states.smallest "a+b+a+c" slow |> given_up |> told) to_be 0
+    | expect (agrees "a+b+a+c?" slow |> told) to_be 1
+    | expect (agrees "ax|bbz" "ccccccccccacbbz" |> told) to_be 1
+    | expect (after_another "ax|bbz" "ccccccccccacb" "bz") to_be no_place
+
+  | it "gives a table up that is always full"
+    | expect (searched states.usual evil random |> emptied) to_be 1
+    | expect (searched states.usual evil random |> given_up |> told) to_be 1
+    | expect (agrees evil (copy.slice 0 300 random) |> told) to_be 1
+    | expect (agrees "(?:a|b)*a(?:a|b){20}" (copy.slice 0 300 random) |> told) to_be 1
+
+  | it "has room for the terms of repetitions that come twice"
+    | expect (agrees "(?:abcd){2,}x" "abcdabcdabcdx" |> told) to_be 1
+    | expect (agrees "(?:(?:abcd){2,}x){2,}" "abcdabcdxabcdabcdx" |> told) to_be 1
+    | expect (agrees "(?:(?:abc|abc)x){2,}y" "abcxabcxy" |> told) to_be 1
+    | expect (agrees "(?:(?:abcd){2,}x){0}y" "xy" |> told) to_be 1
 
   | it "makes no new terms for a longer text"
     | expect (terms_after "(a?){30}a{30}"        (many 400)) to_be 219

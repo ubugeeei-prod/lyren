@@ -1,11 +1,16 @@
-// All that a search with an expression needs: its letters, and a region with its
-// terms, the rows of its sets and two lists of terms. The region is as large as the
-// tree of the expression says, so no search ever asks for more.
+// An engine is all that a search with an expression needs, in one region: its
+// letters, its terms, the rows of its sets, two lists of terms and a table of
+// states. The region is as large as the tree of the expression says, so no search ever
+// asks for more.
 let env.package.encoding.little
 
 let env.package.regex.alphabet
 
 let env.package.regex.build
+
+let env.package.regex.letters
+
+let env.package.regex.states
 
 let env.package.regex.terms
 
@@ -13,47 +18,61 @@ let env.package.regex.tree
 
 let env.package.regex.walk
 
-let env.package.text.characters
-
 let env.package.text.copy
 
 // The terms for a match that starts at a place, for one that starts there or
-// later and for one read backwards, and the places of the two lists.
-let {super} engine := new (
-  letters  : alphabet.reader,
-  room     : bytes,
-  onward   : u32,
-  anywhere : u32,
-  back     : u32,
-  now      : u32,
-  later    : u32,
+// later and for one read backwards, and the place of the first list. The second
+// one is the spare list of the states.
+let {super} onward   := 1276
+
+let {super} anywhere := 1280
+
+let {super} back     := 1284
+
+let {super} now      := 1288
+
+// Make the engine of a tree with a table of some size. Each way of a search can carry
+// some words with it.
+let {super} engine_of :=
+  | (load : u32) (wanted : states.capacity) (top : tree.tree) : bytes ->
+    let tree.tree (extent := measure, ..) := top
+    let sets  := alphabet.alphabet_of top
+    let parts := layout_of load wanted measure sets
+    let layout (rows := rows, ..) := parts
+    let room  := room_of load measure sets parts
+    let ahead := build.term_of sets rows room build.onward top
+    let _     := little.store room ahead onward
+    let _     := little.store room (build.anywhere sets rows room ahead) anywhere
+    let _     := little.store room (build.term_of sets rows room build.back top) back
+    room
+
+// Where the parts of a region start behind the terms, and how long a list can be.
+let layout := new (
+  lists   : u32,
+  draft   : u32,
+  letters : u32,
+  states  : u32,
+  rows    : u32,
+  length  : u32,
 )
 
-// Make the engine of a tree. Each way of a search can carry some words with it.
-let {super} engine_of :=
-  | (load : u32) (tree.tree (shape := item, extent := measure) : tree.tree) : engine ->
-    let top   := tree.tree (shape := item, extent := measure)
-    let known := alphabet.alphabet_of top
-    let alphabet.alphabet (letters := letters, rows := rows, ..) := known
-    let many  := terms_in measure
-    let most  := list_terms measure
-    let width := most * (4 + 4 * load)
-    let lists := terms.bytes_for many
-    let sets  := lists + 2 * width + 8 * load
-    let room  := alloc (sets + size rows)
-      |> terms.ready_for many
-      |> with_places (lists + 2 * width) load most
-    let _      := copy.into room rows sets
-    let onward := build.term_of known sets room build.onward top
-    let back   := build.term_of known sets room build.back   top
-    engine (
-      letters  := letters,
-      room     := room,
-      onward   := onward,
-      anywhere := build.anywhere known sets room onward,
-      back     := back,
-      now      := lists,
-      later    := lists + width,
+let layout_of :=
+  | (load : u32) (wanted : states.capacity) (measure : tree.extent)
+      (alphabet.alphabet (letters := known, ..) : alphabet.alphabet) : layout ->
+    let alphabet.reader (count := count, ..) := known
+    let tree.extent (stops := stops, ..) := measure
+    let length := stops + 2
+    let lists  := terms_in measure |> terms.bytes_for
+    let draft  := lists + 2 * length * (4 + 4 * load)
+    let start  := draft + 8 * load
+    let middle := start + letters.bytes_for known
+    layout (
+      lists   := lists,
+      draft   := draft,
+      letters := start,
+      states  := middle,
+      rows    := middle + states.bytes_for wanted count length,
+      length  := length,
     )
 
 // Both ways have terms of their own. Two are always there, and three look for a
@@ -64,66 +83,32 @@ let {super} terms_in :=
       : u32 ->
     5 + 2 * (row + fixed + spread)
 
-// A list can have a term behind each set, and those that it starts with.
-let list_terms :=
-  | (tree.extent (stops := stops, ..) : tree.extent) : u32 -> stops + 2
+let room_of :=
+  | (load : u32) (measure : tree.extent)
+      (alphabet.alphabet (letters := known, rows := sets, ..) : alphabet.alphabet)
+      (layout (lists := lists, draft := draft, letters := start, states := middle,
+        rows := stop, length := length) : layout) : bytes ->
+    let room := alloc (stop + size sets)
+      |> terms.ready_for (terms_in measure)
+      |> letters.put_in known start
+    let other := lists + (draft - lists) / 2
+    let _     := little.store room length walk.most
+    let _     := little.store room draft  walk.draft
+    let _     := little.store room (draft + 4 * load) walk.best
+    let _     := little.store room lists now
+    let _     := little.store room other states.spare
+    let _     := copy.into room sets stop
+    match stop with
+      | _ when stop = middle -> room
+      | _                    -> states.ready_for middle stop room
 
-let with_places :=
-  | (at load most : u32) (room : bytes) : bytes ->
-    let _ := little.store room most walk.most
-    let _ := little.store room at   walk.draft
-    let _ := little.store room (at + 4 * load) walk.best
-    room
-
-// The lists change their places after each character.
-let {super} turned :=
-  | (engine (letters := letters, room := room, onward := onward,
-      anywhere := anywhere, back := back, now := now, later := later) : engine)
-      : engine ->
-    engine (
-      letters  := letters,
-      room     := room,
-      onward   := onward,
-      anywhere := anywhere,
-      back     := back,
-      now      := later,
-      later    := now,
-    )
-
-// The neighbor of a place in front of it and behind it.
-let {super} left_at :=
-  | (sight : alphabet.sight) (text : bytes) (at : u32) : u32 -> match at with
-    | 0 -> outside sight
-    | _ -> alphabet.neighbor_of sight (get (text, at - 1))
-
-let {super} right_at :=
-  | (sight : alphabet.sight) (text : bytes) (at : u32) : u32 -> match at with
-    | _ when at = size text -> outside sight
-    | _                     -> alphabet.neighbor_of sight (get (text, at))
-
-let outside :=
-  | (alphabet.sight (outside := number, ..) : alphabet.sight) : u32 -> number
-
-// Let all ways of the first list read a letter between two neighbors. The answer is
-// the length of the later list. What a list has room for is all that an expression
+// Let all ways of a list read a letter between two neighbors. The answer is the
+// length of the other list. What a list has room for is all that an expression
 // can ask for, and a mistake about that stops the program here.
 let {super} advance :=
-  | (engine (room := room, now := now, later := later, ..) : engine)
-      (load left right letter count : u32) : u32 ->
+  | (room : bytes) (load list later left right letter count : u32) : u32 ->
     let _    := little.store room left walk.before |> little.store room right
-    let made := walk.step room load letter now count later
+    let made := walk.step room load letter list count later
     match made with
       | _ when get4 (room, walk.most) < made -> get (room, size room)
       | _                                    -> made
-
-// The letter of the character at an index, and the index behind it. The end of the
-// text has a letter that no set has.
-let {super} letter_at :=
-  | (letters : alphabet.reader) (text : bytes) (at : u32) : (u32, u32) ->
-    match at with
-      | _ when at = size text ->
-        let alphabet.reader (count := count, ..) := letters
-        (count, at)
-      | _ ->
-        let (code, after) := characters.decode text at
-        (alphabet.letter_of letters code, after)
