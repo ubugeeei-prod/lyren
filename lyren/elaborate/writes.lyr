@@ -1,5 +1,4 @@
-// Writes, calls and matches that may let a box outlive its arena, see
-// regions.lyr.
+// Calls and writes that may let a box outlive its arena, see regions.lyr.
 
 // How the place that an expression names lasts beside an arena that ends at
 // the given binding. A local bound later is dropped first, unless it is a
@@ -15,32 +14,47 @@ let lasting :=
     let place := projected_place b e (unwrapped b node);
     let found := find_local b e place;
     match true with
-      | _ when found = 0   -> lasts_unknown
-      | _ when found < end -> lasts_longer
+      | _ when found = 0             -> lasts_unknown
+      | _ when owner_end found < end -> lasts_longer
       | _ when type_kind e (resolve e (binding_type e (found - 1))) - 8 < 2 ->
         lasts_unknown
       | _ -> lasts_shorter
   )
 
-// A call that is being checked, and a local with a written type, keep the
-// meeting of types and the callee of what is around them, and have none of their
-// own yet.
+// A call that is being checked keeps what is around it: what that brings, the word
+// of its head, its callee and the effects that it has run. It has none yet.
 let open_call :=
-  | (e : bytes) : (u32, u32, u32, u32) -> (
-    let taker  := load_word e region_taker;
-    let taken  := load_word e region_taken;
+  | (e : bytes) : (u32, u32, u32, u32, u32) -> (
+    let (word, region) := open_given e;
+    let held   := load_word e region_held;
     let callee := load_word e region_callee;
     let ran    := load_word e region_ran;
-    let _      := restore_call e (0, 0, 0, 0);
-    (taker, taken, callee, ran)
+    let _      := restore_call e 0 0 0;
+    (word, region, held, callee, ran)
+  )
+
+let close_call :=
+  | (e : bytes) (around : (u32, u32, u32, u32, u32)) : u32 -> (
+    let (word, region, held, callee, ran) := around;
+    let _ := close_given e (word, region);
+    restore_call e held callee ran
   )
 
 let restore_call :=
-  | (e : bytes) (around : (u32, u32, u32, u32)) : u32 -> (
-    let (taker, taken, callee, ran) := around;
-    let _ := set_taken e taker taken;
+  | (e : bytes) (held callee ran : u32) : u32 -> (
+    let _ := store_word e region_held   held;
     let _ := store_word e region_callee callee;
     store_word e region_ran ran
+  )
+
+// What the head of a call holds counts apart from what the arguments bring.
+let hold_head :=
+  | (b e : bytes) (head : u32) : u32 -> (
+    let around := open_given e;
+    let callee := synth b e head use_shared;
+    let _      := store_word e region_held (load_word e region_given);
+    let _      := close_given e around;
+    callee
   )
 
 // An arrow runs its effects as the call passes it. A write to a place of this
@@ -63,86 +77,61 @@ let run_arrow :=
 let call_requests :=
   | (e : bytes) (effect : u32) : bool -> may_have (load_word e region_ran) effect
 
-// The function that a call applies, or unit for a word of the prelude, which
-// stores nothing and requests at most a box.
-let callee_type :=
-  | (b e : bytes) (head : u32) : u32 -> (
-    let callee := load_word e region_callee;
-    let place  := projected_place b e head;
-    let given  := match node_kind b place = tree_name with
-      | false -> 1
-      | true  -> find_local b e place + find_declaration b e place;
-    match true with
-      | _ when callee = 0 -> prim type_unit
-      | _ when given = 0  -> prim type_unit
-      | _                 -> resolve e callee
-  )
+// What a call applies: a word of the prelude or a constructor, which run no code of
+// the unit, a function of the top level, which captured nothing, or any other
+// value.
+let callee_form := (
+  | applies_word
+  | applies_constructor
+  | applies_function
+  | applies_value
+)
 
-// Whether a call moves storage in.
-let takes_storage :=
-  | (b e : bytes) (callee argument : u32) : bool -> (
-    let f := resolve e callee;
+let called_form :=
+  | (b e : bytes) (head : u32) : callee_form -> (
+    let place    := projected_place b e (unwrapped b head);
+    let declared := find_declaration b e place;
     match true with
-      | _ when argument = 0 -> false
-      | _ when opposite (type_kind e f = type_arrow) -> false
-      | _ when moves_storage e (type_first e f)      -> true
-      | _ -> takes_storage b e (type_second e f) (next_sibling b argument)
-  )
-
-let moves_storage :=
-  | (e : bytes) (ty : u32) : bool -> (
-    let domain := resolve e ty;
-    match type_kind e domain - type_ref < 2 with
-      | true  -> false
-      | false -> opposite (storage_free e domain)
+      | _ when opposite (node_kind b place = tree_name) -> applies_value
+      | _ when 0 < find_local b e place                 -> applies_value
+      | _ when declared = 0 -> applies_word
+      | _ -> match declaration_kind e (declared - 1) with
+        | 1 when constructing_type e (declaration_type e (declared - 1)) = 0 ->
+          applies_constructor
+        | 7 -> applies_constructor
+        | _ -> applies_function
   )
 
 // Whether a call lends a cell that may outlast an arena ending at the given
-// binding.
+// binding. A function or a future in an argument may have captured any.
 let lends_cell :=
   | (b e : bytes) (callee argument end : u32) : bool -> (
-    let f     := resolve e callee;
-    let lends := match true with
-      | _ when argument = 0 -> false
-      | _ when opposite (type_kind e f = type_arrow)      -> false
-      | _ when opposite (reaches_cell e (type_first e f)) -> false
-      | _ -> opposite (lasting b e argument end = lasts_shorter);
+    let f      := resolve e callee;
+    let domain := type_first e f;
     match true with
-      | _ when lends        -> true
       | _ when argument = 0 -> false
       | _ when opposite (type_kind e f = type_arrow) -> false
-      | _ -> lends_cell b e (type_second e f) (next_sibling b argument) end
+      | _ when opposite (reaches_cell e domain) ->
+        lends_cell b e (type_second e f) (next_sibling b argument) end
+      | _ when can_run e domain -> true
+      | _ when lasting b e argument end = lasts_shorter ->
+        lends_cell b e (type_second e f) (next_sibling b argument) end
+      | _                                               -> true
   )
 
-// Whether the callee takes over a provider that no name keeps, as the one
-// of build (arena 1), whose arena ends with the call at the latest.
-let gives_arena :=
-  | (b e : bytes) (callee argument : u32) : bool -> (
-    let f     := resolve e callee;
-    let known := type_kind e f = type_arrow;
-    let next  := next_sibling b argument;
-    match true with
-      | _ when argument = 0   -> false
-      | _ when opposite known -> match provider_origin b e argument with
-        | 1 -> true
-        | _ -> gives_arena b e f next
-      | _ when type_kind e (held_storage e (type_first e f)) = type_provider ->
-        match provider_origin b e argument with
-          | 0 -> gives_arena b e (type_second e f) next
-          | _ -> true
-      | _ -> gives_arena b e (type_second e f) next
-  )
-
-// The argument for the input of the given type, or zero.
-let argument_for :=
-  | (b e : bytes) (callee argument domain : u32) : u32 -> (
+// The cells that a call may have stored in keep the arena from here on.
+let mark_cells :=
+  | (b e : bytes) (callee argument word : u32) : u32 -> (
     let f := resolve e callee;
     match true with
       | _ when argument = 0 -> 0
-      | _ when domain = 0   -> 0
       | _ when opposite (type_kind e f = type_arrow) -> 0
-      | _ when resolve e (type_first e f) = domain   -> argument
-      | _ -> argument_for b e (type_second e f) (next_sibling b argument) domain
+      | _ -> (
+        let _ := match reaches_cell e (type_first e f) with
+          | true  -> mark_place b e argument word
+          | false -> 0;
+        mark_cells b e (type_second e f) (next_sibling b argument) word
+      )
   )
 
 // cell.set, the one operation of this fragment that stores.
@@ -156,52 +145,23 @@ let sets_cell :=
         | _  -> false
     )
 
-// The contents of the cell that an expression names, or zero.
-let named_contents :=
-  | (b e : bytes) (node : u32) : u32 -> (
-    let t    := local_type b e node;
-    let held := match type_kind e t - 8 < 2 with
-      | true  -> resolve e (type_first e t)
-      | false -> t;
-    match type_kind e held = type_cell with
-      | true  -> resolve e (type_first e held)
-      | false -> 0
-  )
-
-// A write moves a box into a cell, which may outlast the box's arena. A value
-// of unknown region counts only where a scope of a local arena requested
-// storage before the write.
+// A write moves a value into a cell, which may outlast the arena that the value
+// keeps. The word that the target brings is one that it outlasts already.
 let check_write :=
   | (b e : bytes) (target : u32) : u32 -> (
-    let value    := next_sibling b target;
-    let contents := named_contents b e target;
-    let held     := held_storage e contents;
-    let here     := match held with
-      | 0 -> storing_region e
-      | _ -> current_region e;
-    let taken := match held with
-      | 0 -> 0
-      | _ when held = load_word e region_taker -> load_word e region_taken
-      | _                                      -> 0;
-    let region := match taken with
-      | 0 -> here
-      | _ when taken < elaborate_type_base ->
-        new_type e type_reachable taken (node_start b target) 0 0
-      | _                                  -> taken;
-    let end   := type_first e region;
-    let lasts := match 0 < end with
-      | true  -> lasting b e target end
-      | false -> lasts_shorter;
+    let word   := load_word e region_given;
+    let region := load_word e region_from;
+    let end    := ending_now e word;
+    let lasts  := match end with
+      | 0 -> lasts_shorter
+      | _ -> lasting b e target end;
     match true with
-      | _ when value = 0             -> 0
-      | _ when lasts = lasts_shorter -> 0
-      | _ when 0 < taken -> match lasts = lasts_longer with
-        | true  -> check_kept b e target region
-        | false -> unsupported_region e region
-      | _ when idle_region e region     -> 0
-      | _ when storage_free e contents  -> 0
-      | _ when older_name b e value end -> 0
-      | _                               -> unsupported_region e region
+      | _ when next_sibling b target = 0 -> 0
+      | _ when lasts = lasts_shorter     -> mark_place b e target word
+      | _ when opposite (serves_until e region end) ->
+        unsupported e missing_region (node_start b target)
+      | _ when lasts = lasts_unknown -> unsupported_region e region
+      | _                            -> check_kept b e target region
   )
 
 // The box escapes with the older cell that takes it, unless the cell may give
@@ -210,14 +170,6 @@ let check_kept :=
   | (b e : bytes) (target region : u32) : u32 -> match used_again b e target with
     | true  -> unsupported_region e region
     | false -> escape_at e region (type_second e region)
-
-// Whether a value is a local that is older than the arena. An await runs the
-// requests of its future now, so it is no such value.
-let older_name :=
-  | (b e : bytes) (value end : u32) : bool ->
-    match node_kind b (unwrapped b value) = tree_name with
-      | true  -> lasting b e value end = lasts_longer
-      | false -> false
 
 // Whether a cell may give up what a write puts into it before the scope of the
 // cell ends: another use may move the cell or write again, after the write or
@@ -270,164 +222,201 @@ let captured_before :=
       | _ -> captured_before b e (node - 20) name within
   )
 
-// A call may store what a local arena served in a cell that the call is lent
-// or that a local function captured.
+// The arena of the scope around a call that requests storage from it.
+let served_word :=
+  | (e : bytes) : u32 -> match call_requests e effect_alloc with
+    | true  -> region_word e (current_region e)
+    | false -> 0
+
+// A call may store what it is given or what the scope around serves in a cell that
+// it is lent or that a function captured. borrowed is what its head holds, unless
+// the check of its body has seen that.
 let check_stored :=
-  | (b e : bytes) (head callee : u32) : u32 -> (
-    let region   := storing_region e;
+  | (b e : bytes) (head callee now borrowed : u32) : u32 -> (
     let argument := next_sibling b head;
-    let captures := may_capture b e head;
+    let word     := join_arenas now borrowed;
+    let at       := stored_at e (node_start b head) word;
+    let captured := match called_form b e head with
+      | applies_word        -> 0
+      | applies_constructor -> 0
+      | applies_function    -> 0
+      | applies_value       -> now;
     match true with
-      | _ when region = 0           -> 0
-      | _ when idle_region e region -> 0
+      | _ when word = 0 -> 0
       | _ when opposite (call_requests e effect_state) -> 0
-      | _ when takes_storage b e callee argument    ->
-        check_reached b e callee argument captures region
-      | _ when opposite (region = current_region e) -> 0
-      | _ when call_requests e effect_alloc ->
-        check_reached b e callee argument captures region
-      | _                                   -> 0
+      | _ when 0 < captured -> unsupported e missing_region at
+      | _ when lends_cell b e callee argument (ending_now e word) ->
+        unsupported e missing_region at
+      | _ -> mark_cells b e callee argument word
   )
 
-// Whether a callee may have captured a cell. A declared function has not, and
-// neither has a word of the prelude.
-let may_capture :=
-  | (b e : bytes) (head : u32) : bool -> (
-    let place := projected_place b e (unwrapped b head);
-    match node_kind b place = tree_name with
-      | true  -> 0 < find_local b e place
-      | false -> true
+// The scope that serves an arena, or else the call that is given it.
+let stored_at :=
+  | (e : bytes) (at word : u32) : u32 -> (
+    let region := current_region e;
+    let own    := region_end e region;
+    match true with
+      | _ when own = 0 -> at
+      | _ when opposite (own = ending_now e word) -> at
+      | _                                         -> type_second e region
   )
 
-let check_reached :=
-  | (b e : bytes) (callee argument : u32) (captures : bool) (region : u32) : u32 ->
-    match captures with
-      | true  -> unsupported_region e region
-      | false -> match lends_cell b e callee argument (type_first e region) with
-        | true  -> unsupported_region e region
-        | false -> 0
+// Whether a call has fewer arguments than the clause of its head has inputs, so
+// that it runs nothing and its result keeps them. A result that is no function
+// shows a full call, and so may one whose head is no function declared by
+// clauses.
+let applies_part :=
+  | (b e : bytes) (head ty : u32) : bool -> (
+    let declared := match find_local b e head with
+      | 0 -> find_declaration b e head
+      | _ -> 0;
+    let value := match declared with
+      | 0 -> 0
+      | _ -> declaration_value e (declared - 1);
+    match true with
+      | _ when value = 0 -> false
+      | _ when opposite (type_kind e (resolve e ty) = type_arrow) -> false
+      | _ when opposite (node_kind b value = tree_clauses)        -> false
+      | _ -> (
+        let patterns := first_child b (first_child b value);
+        inputs_remain b (first_child b patterns) (next_sibling b head)
+      )
+  )
 
-// The input that takes an arena over ends it where the call returns. The box
-// that the callee requests from that input then escapes. What else the call
-// may give or store of it has no region to compare.
+let inputs_remain :=
+  | (b : bytes) (pattern argument : u32) : bool -> (
+    let input := explicit_from b pattern;
+    match true with
+      | _ when input = 0    -> false
+      | _ when argument = 0 -> true
+      | _ -> inputs_remain b (next_sibling b input) (next_sibling b argument)
+  )
+
+// A call takes over an arena that no name holds. No chapter says whether it ends
+// with that call when the result may keep it. A box that the callee requests from
+// the input that takes arena n escapes.
 let check_given :=
-  | (b e : bytes) (head callee ty : u32) : u32 -> (
+  | (b e : bytes) (head ty word : u32) : u32 -> (
+    let kept := match true with
+      | _ when opposite (mask_has word arena_new) -> false
+      | _ when applies_part b e head ty           -> false
+      | _ when call_requests e effect_alloc       -> can_keep e ty
+      | _                                         -> can_hold e ty;
+    let region := held_region e ty;
+    let known  := mask_has (region_word e region) arena_new;
+    match true with
+      | _ when opposite kept -> 0
+      | _ when known         -> escape_at e region (node_start b head)
+      | _                    -> unsupported e missing_region (node_start b head)
+  )
+
+// The result of a call may keep what its arguments, its head and the scope around
+// brought, unless its type tells which input serves it. What a clause value
+// captured shows in its type already.
+let call_result :=
+  | (b e : bytes) (head ty : u32) : u32 -> (
     let argument := next_sibling b head;
     let at       := node_start b head;
-    let stores   := match call_requests e effect_state with
-      | true  -> match may_capture b e head with
-        | true  -> true
-        | false -> lends_cell b e callee argument unresolved_variable
-      | false -> false;
-    match true with
-      | _ when opposite (call_requests e effect_alloc) -> ty
-      | _ when stores            -> unsupported e missing_region at
-      | _ when storage_free e ty -> ty
-      | _                        -> unsupported e missing_region at
+    let callee   := resolve e (load_word e region_callee);
+    let given    := load_word e region_given;
+    let held     := load_word e region_held;
+    let borrowed := match mask_has held arena_loose with
+      | true  -> held
+      | false -> 0;
+    let now := join_arenas given (served_word e);
+    let all := match returns_input b e callee argument with
+      | true  -> joins_arena (join_arenas given borrowed)
+      | false -> joins_arena (loosened (join_arenas now borrowed));
+    let _    := check_stored b e head callee now borrowed;
+    let _    := check_failing e (load_word e region_ran) (join_arenas now held) at;
+    let made := placed b e callee argument ty all at;
+    let _    := check_given b e head made (join_arenas given held);
+    made
   )
 
-// A callee that is given the arena of a local may request its result there.
-let reach_given :=
-  | (b e : bytes) (callee argument ty at : u32) : u32 -> (
-    let end := given_end b e callee argument 0;
-    match true with
-      | _ when end = 0 -> ty
-      | _ when call_requests e effect_alloc ->
-        reach_region e ty (new_type e type_region end at 0 0)
-      | _                                   -> ty
+// Whether the result has the type of an input for every such type, so that the
+// call can give nothing but a value that it was given.
+let returns_input :=
+  | (b e : bytes) (callee argument : u32) : bool -> (
+    let result := left_result b e callee argument;
+    match type_kind e result = type_meta with
+      | false -> false
+      | true  -> takes_type b e callee argument result
   )
 
-// Where the arena ends that ends first of those that locals give a call.
-let given_end :=
-  | (b e : bytes) (callee argument end : u32) : u32 -> (
-    let f     := resolve e callee;
-    let given := newer end (arena_end e (local_type b e argument));
+// The result after these arguments, as the arrow has it.
+let left_result :=
+  | (b e : bytes) (callee argument : u32) : u32 -> (
+    let f := resolve e callee;
     match true with
-      | _ when argument = 0 -> end
-      | _ when opposite (type_kind e f = type_arrow) -> end
-      | _ -> given_end b e (type_second e f) (next_sibling b argument) given
+      | _ when argument = 0 -> callee
+      | _ when opposite (type_kind e f = type_arrow) -> 0
+      | _ -> left_result b e (type_second e f) (next_sibling b argument)
   )
 
-// The result of a call whose callee requests it from one of its inputs has
-// the region of the argument for that input.
-let check_result_region :=
-  | (b e : bytes) (head callee ty : u32) : u32 -> (
-    let argument := next_sibling b head;
-    let region   := box_region e ty;
-    let domain   := match region with
-      | 0 -> 0
-      | _ -> type_effects e region;
-    let source := argument_for b e callee argument domain;
-    let given  := local_type b e source;
-    let at     := node_start b head;
-    let kind   := type_kind e region;
-    let origin := match source with
-      | 0 -> provider_unknown
-      | _ -> provider_origin b e source;
+let takes_type :=
+  | (b e : bytes) (callee argument ty : u32) : bool -> (
+    let f := resolve e callee;
     match true with
-      | _ when origin = provider_arena         -> escape_at e region at
-      | _ when gives_arena b e callee argument -> check_given b e head callee ty
-      | _ when source = 0 -> reach_given b e callee argument ty at
-      | _ when type_kind e given = type_provider -> (
-        let moved := new_type e kind (type_first e given) at given 0;
-        reach_region e (with_region e ty moved) moved
-      )
-      | _                                        -> with_region e ty 0
-  )
-
-// Check where the storage that a call handles may go. The meeting around it
-// returns, joined by that of the call's own result, as some (box 1) fixes the
-// type of its box.
-let leave_call :=
-  | (b e : bytes) (head result : u32) (around : (u32, u32, u32, u32)) : u32 -> (
-    let argument := next_sibling b head;
-    let ty       := match load_word e region_seen with
-      | 0 -> result
-      | _ -> enclose_region e (place_call b e head argument result);
-    let met    := load_word e region_taker;
-    let region := load_word e region_taken;
-    let _      := restore_call e around;
-    let _      := match met with
-      | 0 -> 0
-      | _ when met = held_storage e ty -> meet_region e met region
-      | _                              -> 0;
-    ty
+      | _ when argument = 0 -> false
+      | _ when opposite (type_kind e f = type_arrow) -> false
+      | _ when type_first e f = ty -> true
+      | _ -> takes_type b e (type_second e f) (next_sibling b argument) ty
   )
 
 let place_call :=
-  | (b e : bytes) (head argument ty : u32) : u32 ->
+  | (b e : bytes) (head ty : u32) : u32 -> (
+    let given  := load_word e region_given;
+    let making := making_word b e head;
+    let at     := node_start b head;
     match true with
-      | _ when elaborate_failed e               -> ty
-      | _ when prelude_head b e head word_arena -> mark_arena b e ty
-      | _ when prelude_head b e head word_alloc -> mark_handler b e argument ty
-      | _ when sets_cell b e head -> (
-        let _ := check_write b e argument;
+      | _ when prelude_head b e head word_alloc -> mark_handler e ty
+      | _ when prelude_head b e head word_fail  -> (
+        let _ := check_failure e at;
         ty
       )
-      | _ -> (
-        let callee := callee_type b e head;
-        let _      := check_stored b e head callee;
-        check_result_region b e head callee ty
+      | _ when sets_cell b e head   -> (
+        let _ := check_write b e (next_sibling b head);
+        ty
       )
-
-// Awaiting a future runs its requests and writes where the await stands.
-let check_awaited :=
-  | (e : bytes) (word : u32) : u32 -> (
-    let region := current_region e;
-    match true with
-      | _ when region = 0              -> 0
-      | _ when type_first e region = 0 -> 0
-      | _ when opposite (may_have word effect_alloc) -> 0
-      | _ when may_have word effect_state            -> unsupported_region e region
-      | _                                            -> 0
+      | _ when making = word_future -> ty
+      | _ when making = word_fork   -> check_forked b e ty given at
+      | _ when 0 < making -> marked b e ty (loosened given) at
+      | _ when prelude_head b e head word_box -> box_result b e ty at
+      | _ -> match called_form b e head with
+        | applies_word        -> build_result b e ty at
+        | applies_constructor -> build_result b e ty at
+        | applies_function    -> call_result b e head ty
+        | applies_value       -> call_result b e head ty
   )
 
-// No chapter says when an arena ends that only the name of a match arm
-// holds, so what the arms may give of its storage is unsupported.
-let check_matched :=
-  | (b e : bytes) (node subject result : u32) : u32 -> match true with
-    | _ when elaborate_failed e -> 0
-    | _ when opposite (arena_end e subject = binding_count e + 1) -> 0
-    | _ when opposite (may_have (body_effects e) effect_alloc)    -> 0
-    | _ when storage_free e result -> 0
-    | _                            -> unsupported e missing_region (node_start b node)
+// A constructor keeps what it is given, and a box or a payload lies where the scope
+// around serves it.
+let build_result :=
+  | (b e : bytes) (ty at : u32) : u32 ->
+    marked b e ty (join_arenas (load_word e region_given) (served_word e)) at
+
+// box x puts what x keeps into storage that the scope around serves.
+let box_result :=
+  | (b e : bytes) (ty at : u32) : u32 -> (
+    let t := resolve e ty;
+    match type_kind e t = type_box with
+      | false -> build_result b e ty at
+      | true  -> (
+        let held := marked b e (type_first e t) (load_word e region_given) at;
+        rebuilt e t type_box held (type_second e t) at
+      )
+  )
+
+// Check where the storage that a call handles may go, and bring its result to what
+// is around it.
+let leave_call :=
+  | (b e : bytes) (head result : u32) (around : (u32, u32, u32, u32, u32)) : u32 -> (
+    let _  := count_failure b e head;
+    let ty := match load_word e region_seen with
+      | 0 -> result
+      | _ when elaborate_failed e -> result
+      | _                         -> place_call b e head result;
+    let _ := close_call e around;
+    bring_type e ty
+  )

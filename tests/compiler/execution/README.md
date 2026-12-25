@@ -348,7 +348,7 @@ Each case changes one thing next to a row or another case.
 | [box_match_escape](cases/box_match_escape.lyr) | box_escape | The subject of a match owns its arena, so the box that the arm gives away outlives it: `invalid 5` at the arm. |
 | [box_arm_escape](cases/box_arm_escape.lyr) | box_escape | An arm of a match makes the arena that `build`'s input then owns: `invalid 5`. |
 | [box_result_escape](cases/box_result_escape.lyr) | box_arm_escape | A call makes that arena: `invalid 5`. |
-| [box_scope_escape](cases/box_scope_escape.lyr) | box_escape_cell | The scope's handler makes the arena at the end of a sequence, and the scope still owns it: `invalid 5` where the scope starts. The checker accepts it. |
+| [box_scope_escape](cases/box_scope_escape.lyr) | box_escape_cell | The scope's handler makes the arena at the end of a sequence, and the scope still owns it: `invalid 5` where the scope starts. The checker rejects the scope. |
 | [box_clause_escape](cases/box_clause_escape.lyr) | box_escape | The input of a constructor clause owns its arena, so the constructed value holds a box that outlives it: `invalid 5`. |
 | [box_letter_escape](cases/box_letter_escape.lyr) | box_escape_cell | A letter stands for the effects of a callback, so the scope may serve the box that it gives: `invalid 5`. |
 | [box_letter_store](cases/box_letter_store.lyr) | box_letter_escape | The callback captured the cell and stores the box there itself: `invalid 5`. |
