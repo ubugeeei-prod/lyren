@@ -67,6 +67,9 @@ value (2, 2, 7, 11)
   is dropped after the expression that lends it. `ref (vector t)` and `mut (vector t)`
   are one word, and only the checker tells whether a loan still lives while the vector
   changes, or whether an element outlives its arena.
+- **Generic functions.** The argument for `vector a`, `ref (vector a)` or
+  `mut (vector a)` tells what `a` is, as one for `box a` does, and each `a` has its own
+  [instance](lowering.md).
 
 ## Runtime
 
@@ -98,7 +101,8 @@ local provider is a fault while a vector that it serves lives, see
 - An element of a record that owns a box or a cell, as such a record is unsupported
   anywhere, see RUN.STORE.034 to 036.
 - `main` cannot give a vector.
-- A generic function takes no `vector a`.
+- A generic function takes no vector whose elements nothing told before the call, as
+  `count (vector.empty_in r ())`.
 - What the checker does not read: `reserve`, `try_push`, `fixed`,
   `spare`, `write`, `put`, `finish` and `collect_in`.
 

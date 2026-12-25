@@ -71,6 +71,10 @@ let main :=
   One that may hold a loan, a function, a future, a provider or another vector,
   also in a record, a sum or a cell, is unsupported, since the type of the
   vector has no place for its region.
+- **Generic functions.** A type parameter may be such an element, so
+  `add : a -> mut (vector a) -> ()` may push its `a`. Each use of a function whose type
+  names a `vector a`, or an `f a` where `f` may be `vector`, asks what `a` is once the
+  declaration around it is checked. A loan or a vector is unsupported there.
 
 ## Proofs about a length
 
