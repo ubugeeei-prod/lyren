@@ -42,8 +42,9 @@ a local of the body, as `n` in `(| () -> (let n := size h; n + 1))`,
 unless its name is the owner's, a declaration's or `cell`. It stops at
 any other pattern inside the body, which could bind the callee, and at a
 fifth nested expression that has parts, parentheses aside, so that it
-stays within B0's native frames at the depth limit. A use of a name finds the newest
-binding of that name, so a binding that a newer one hides, as the arm's
+stays within B0's native frames at the depth limit. Where it stops, an
+owner whose name the body never spells still stays with its place.
+A use of a name finds the newest binding of that name, so a binding that a newer one hides, as the arm's
 binder `h` in `match n with | h -> ...` hides an input `h`, is never
 named by the body and stays with its place, whatever the body does with
 its namesake. An input that every clause of the clause value binds
