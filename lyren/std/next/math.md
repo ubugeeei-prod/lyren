@@ -130,6 +130,7 @@ value (0x1p-54, 0x1p-55, (0x1.5555555555555p-2, 0x1.5555555555555p-56))
 | Function | Answer |
 | --- | --- |
 | `sum x y`, `product x y` | The exact sum and product of two `f64`, after Knuth and Dekker |
+| `of_u64 n` | A whole number, exactly |
 | `plus y x`, `less y x`, `times y x`, `over y x` | `x + y`, `x - y`, `x * y` and `x / y` of pairs |
 | `by c x` | `x` times a power of two |
 | `root x` | The square root of a pair that is not below zero |

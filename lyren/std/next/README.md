@@ -23,6 +23,7 @@ header of its module, and a program imports it by that path.
 | [math.lyr](math.lyr) and [math/angle.lyr](math/angle.lyr) | `env.std.math` and `env.std.math.angle`, see [mathematics](math.md) |
 | [num/rational.lyr](num/rational.lyr) | `env.std.num.rational`, see [exact numbers](exact.md) |
 | [num/wide.lyr](num/wide.lyr) | `env.std.num.wide`, see [pairs](math.md#pairs) |
+| [stats.lyr](stats.lyr) | `env.std.stats`, see [statistics](stats.md) |
 | [hash.lyr](hash.lyr) | `env.std.hash`, see [hashes](hash.md) |
 | [time/calendar.lyr](time/calendar.lyr) | `env.std.time.calendar`, see [dates and times](time.md) |
 | [random.lyr](random.lyr) | `env.std.random`, see [random numbers](random.md) |
