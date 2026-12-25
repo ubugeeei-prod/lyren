@@ -3,6 +3,7 @@
 //
 //   ANSWERS (c ()) s f g    runs c () and answers its requests with f and g
 //   REQUEST x               asks for the operation whose name hangs below the word
+//   LOST x                  the same for an operation that never comes back
 //
 // Three records that stand in a row keep what a handler needs while c () runs. The first
 // one holds the name of its first operation, the functions, and the handler around it.
@@ -11,6 +12,12 @@
 // declaration that runs there. A request looks for the nearest handler that names its
 // operation. Its function runs outside of that handler, so it sees what is around it.
 let value_answers := 50
+
+// A request that never comes back leaves as a failure does, past every attempt, up to
+// its handler: the product of the inputs that the handler held and those of the
+// request, the first record of the handler and the number of the operation among those
+// of the handler that never come back.
+let value_left := 51
 
 // The word of such a call, or zero.
 let asking_word :=
@@ -27,7 +34,7 @@ let evaluate_asking :=
     let at   := node_start b node;
     match asking_word b node with
       | 240 -> request_answer b v word at
-      | 241 -> lacking v lacking_call at
+      | 241 -> leave_request b v word at
       | _   -> answer_requests b v word at
   )
 
@@ -50,12 +57,58 @@ let answer_requests :=
         let value := evaluate b v run take_consume;
         let _     := store_word v run_handlers outer;
         let left  := value_first v (frame + 16);
-        match left with
-          | _ when run_halted v -> drop_inputs v left at
-          | 0 -> value
-          | _ -> product_behind v left value at
+        match true with
+          | _ when left_to v frame -> taken_request b v (first_child b word) at
+          | _ when run_halted v    -> drop_inputs v left at
+          | _ -> (
+            let whole := match left with
+              | 0 -> value
+              | _ -> product_behind v left value at;
+            match lost_among b (first_child b word) 0 with
+              | 0 -> whole
+              | _ -> made_result v word_ok whole at
+          )
       )
   )
+
+// How many of the operations from name on never come back.
+let lost_among :=
+  | (b : bytes) (name count : u32) : u32 -> match name with
+    | 0 -> count
+    | _ when word_code b name = word_lost ->
+      lost_among b (next_sibling b name) (count + 1)
+    | _                                   -> lost_among b (next_sibling b name) count
+
+// Whether what leaves is a request for the handler at frame, and nothing went wrong on
+// its way.
+let left_to :=
+  | (v : bytes) (frame : u32) : bool -> (
+    let left := raised v;
+    match true with
+      | _ when run_failed v -> false
+      | _ when left = 0     -> false
+      | _ when opposite (value_kind v left = value_left) -> false
+      | _                                                -> value_second v left = frame
+  )
+
+// What the handler gives for such a request. err holds it. With several operations
+// that never come back, ok in it stands for the first one, see handlers.lyr.
+let taken_request :=
+  | (b v : bytes) (names at : u32) : u32 -> (
+    let left   := raised v;
+    let number := value_third v left;
+    let whole  := value_first v left;
+    let _      := resume v;
+    let inner  := match number + 1 = lost_among b names 0 with
+      | true  -> whole
+      | false -> made_result v word_ok whole at;
+    wrapped_error v inner (number + 1) at
+  )
+
+let wrapped_error :=
+  | (v : bytes) (value count at : u32) : u32 -> match count with
+    | 0 -> value
+    | _ -> wrapped_error v (made_result v word_err value at) (count - 1) at
 
 // Bind the inputs of the handler without a name, which owns them, and return the first
 // set of clauses behind them.
@@ -81,11 +134,13 @@ let taken_inputs :=
       chain
     )
 
-// The functions in the order of their operations.
+// The functions in the order of their operations. One that never comes back has none.
 let answering_functions :=
   | (b v : bytes) (name set : u32) : u32 -> match name with
     | 0 -> 0
     | _ when run_halted v -> 0
+    | _ when word_code b name = word_lost ->
+      answering_functions b v (next_sibling b name) set
     | _ -> (
       let made  := evaluate b v set take_consume;
       let later := answering_functions b v (next_sibling b name) (next_sibling b set);
@@ -141,8 +196,71 @@ let find_function :=
 let function_of :=
   | (b v : bytes) (name own made : u32) : u32 -> match own with
     | 0 -> 0
+    | _ when word_code b own = word_lost ->
+      function_of b v name (next_sibling b own) made
     | _ when same_global b name own -> value_first v made
     | _ -> function_of b v name (next_sibling b own) (value_second v made)
+
+// The nearest handler from frame on that answers such an operation, and its number.
+let find_lost :=
+  | (b v : bytes) (name frame : u32) : (u32, u32) -> match frame with
+    | 0 -> (0, 0)
+    | _ -> (
+      let _      := take_steps v 1;
+      let number := number_of_lost b name (value_first v frame) 0;
+      match number with
+        | 0 -> find_lost b v name (value_third v frame)
+        | _ -> (frame, number - 1)
+    )
+
+// The number, counted from one, or zero.
+let number_of_lost :=
+  | (b : bytes) (name own count : u32) : u32 -> match own with
+    | 0 -> 0
+    | _ when opposite (word_code b own = word_lost) ->
+      number_of_lost b name (next_sibling b own) count
+    | _ when same_global b name own -> count + 1
+    | _ -> number_of_lost b name (next_sibling b own) (count + 1)
+
+// What the computation still holds drops on the way to the handler, whose clause runs
+// after that.
+let leave_request :=
+  | (b v : bytes) (word at : u32) : u32 -> (
+    let base  := run_binding_count v;
+    let _     := component_values b v (next_sibling b word);
+    let given := taken_inputs v base at;
+    let (frame, number) := find_lost b v (first_child b word)
+      (load_word v run_handlers);
+    match true with
+      | _ when run_halted v -> 0
+      | _ when frame = 0    -> lacking v lacking_call at
+      | _ -> (
+        let held  := value_first v (frame + 16);
+        let _     := store_word v (frame + 20) 0;
+        let whole := product_of v (inputs_before v held given) at;
+        raise v (new_value v value_left whole frame number at) at
+      )
+  )
+
+let product_of :=
+  | (v : bytes) (chain at : u32) : u32 -> match value_second v chain with
+    | 0 -> value_first v chain
+    | _ -> (
+      let last  := chain_end v chain;
+      let value := value_first v last;
+      let _     := cut_chain v chain last;
+      product_behind v chain value at
+    )
+
+let chain_end :=
+  | (v : bytes) (chain : u32) : u32 -> match value_second v chain with
+    | 0 -> chain
+    | _ -> chain_end v (value_second v chain)
+
+let cut_chain :=
+  | (v : bytes) (chain last : u32) : u32 -> match value_second v chain = last with
+    | true  -> store_word v (chain + 8) 0
+    | false -> cut_chain v (value_second v chain) last
 
 // The function takes the inputs of the handler and then those of the request.
 let request_answer :=
