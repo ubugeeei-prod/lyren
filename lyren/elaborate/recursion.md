@@ -52,7 +52,7 @@ so this unit does not carry them. Joined, it takes 189,600 bytes and
    their loops.
 6. [facts.lyr](facts.lyr) walks the arms of a match and keeps what the path to a
    call proves of the numbers that a function takes, [counted.lyr](counted.lyr)
-   reads `slice.len xs` and `str.len s` there, and
+   reads `slice.len xs`, `str.len s` and `len xs` there, and
    [steps.lyr](steps.lyr) decides which arguments bring one closer to a bound.
 
 The walk over the names also checks the phases of

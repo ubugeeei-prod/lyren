@@ -93,7 +93,8 @@ join these files in this order.
     gives it. [pauses.lyr](pauses.lyr) leaves a task that gives its
     [turn](ownership.md#turns-of-tasks) and goes on with it later.
 31. [atomics.lyr](atomics.lyr) runs the operations on atomic cells.
-32. [vectors.lyr](vectors.lyr) runs [growable vectors](storage.md#vectors).
+32. [vectors.lyr](vectors.lyr) runs [growable vectors](storage.md#vectors), and
+    [general.lyr](general.lyr) the general `len`.
 33. [stages.lyr](stages.lyr) evaluates the `comptime` expressions before
     `main` and writes their values into a tree, see
     [values at build time](stages.md).
@@ -235,7 +236,8 @@ record, or as the result of `main`, is unsupported.
 
 `bytes` are a slice whose octets the run [decodes](texts.md) when it first needs
 them. `slice.len xs`, `xs[i]`, `xs[a..b]` and `slice.get` read them like the elements
-of an array.
+of an array. [general.lyr](general.lyr) runs the
+[general `len`](../elaborate/slices.md#general-length), which the value chooses.
 
 `slice.get i xs` runs `i` and then `xs`, and never fails: an index past the
 slice gives `none`. Its option holds the element itself and no loan of it, which

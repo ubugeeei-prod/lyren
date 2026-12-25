@@ -27,6 +27,7 @@ say of them. The expected events and values come from the rules of
 | vector_given | A match reads the push of an owned element. | unsupported expression at `vector.push` |
 | vector_letters | Generic functions make, take, fill, shorten and measure a `vector a`, at a `u64`, a pair and a box. | `r-[4]`, `r-[2]`, `heap-4`, `heap-3`, `r-[2]`, `value ((some 4294967299, 3, 31), 2)` |
 | vector_guessed | The literal of the first argument is a `string`, and the vector holds `str`. | unsupported instance at `xs` |
+| vector_counted | The general `len` of a vector that its argument makes, which goes behind the count, and of one that a local keeps. | `r-[1]`, `r-[2]` for the first before the second begins, `value (2, 2, 6, 0, 3)` |
 | vector_field | A record with a vector, which goes with it. | `value 1` |
 | box_wide | Boxes of a `u64`, a bool, a `u8` and an `option u32`, which a slot holds in its two words. Each event shows the first one. | `r+2`, `r+1`, `r+7`, `r+2`, `r-2`, `r-7`, `r-1`, `r-2` |
 

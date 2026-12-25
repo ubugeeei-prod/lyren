@@ -446,8 +446,9 @@ have the rules for [guards and patterns](guards.md) and for
   and a shared input reborrows an exclusive slice for reading. The index is
   still `u32`, the default integer type. Chapter 43 asks for the target index
   type, which [layout queries](layouts.md#layout-queries) give. `slice.at` and
-  `slice.split_at` are missing. A local or declaration named `slice` hides the
-  word.
+  `slice.split_at` are missing. The [general `len`](slices.md#general-length) counts
+  a slice and any other value that has a length. A local or declaration named `slice`
+  hides the word.
 - **Storage.** `box t` and `vector t` own what they hold and never copy, so
   a second consuming use of a place is an ownership error. `box e` and
   `box.init e` give a box of the payload's type and add the `alloc` and

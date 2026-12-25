@@ -42,6 +42,9 @@ header of its module, and a program imports it by that path.
 | [random/items.lyr](random/items.lyr) | `env.std.random.items`, see [items of a list](random.md#items-of-a-list) |
 | [color.lyr](color.lyr) | `env.std.color`, see [colors](color.md) |
 
+`let env.std.sized.(len)` needs no file, since the stages have the
+[general `len`](../../elaborate/slices.md#general-length).
+
 Name the file of a module before the program that uses it, and before a module
 that imports it, as `option` before `result`:
 

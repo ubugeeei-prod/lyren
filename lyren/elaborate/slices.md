@@ -45,6 +45,31 @@ needs a name in the function. [TYP.SLICE](../.x/tests/types/slice/lengths.lyr) r
 what is proved, and the [judgment
 replay](../../tests/compiler/judgments/adjacent.md) has what is not.
 
+## General length
+
+After `let env.std.sized.(len)`, `len xs` and `xs |> len` count what any value with a
+length holds, as [chapter 18](../.x/spec/18-interfaces.md#one-operation-one-name) says:
+
+| Type of `xs` | `len xs` |
+| --- | --- |
+| `slice t`, `bytes` | that of `slice.len` |
+| `array t n` | `n` |
+| `vector t` | that of `vector.len` |
+| `str`, `string` | its bytes, as `str.len` counts them |
+
+- `len` has the type `ref t -> u32`. The type that `t` gets from the argument chooses, and
+  the call keeps nothing of it. A number, a `bool` and `()` are a type error.
+- A guard `i < len xs` proves `xs[i]`, and a loop whose `i` grows up to `len xs` ends, as
+  with `slice.len`.
+- The import gives the name its meaning, see [modules](modules.md). Without it `len` is
+  an unknown name, and a unit may declare its own. A local called `len` hides it.
+- `slice.len` and the other paths need no import and stay as they are.
+
+[general.lyr](general.lyr) checks the call, and [LIB.LEN](../.x/tests/library/len.lyr)
+shows each rule. Not yet: `len` as a value, as in `map len`, a type of a program and what
+a type parameter stands for, whose dictionary waits for
+[#72](https://github.com/ubugeeei-prod/lyren/issues/72), and the module `sized` itself.
+
 ## Loans of elements
 
 A slice keeps its elements borrowed as long as something that holds it is used,

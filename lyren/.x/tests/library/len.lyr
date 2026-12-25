@@ -1,0 +1,363 @@
+// LIB.LEN - 18, One operation, one name, and 43, Storage, text and services: len of
+// env.std.sized counts what any type with a length holds, and the type of its argument
+// chooses the implementation. What the checker knows of slice.len it knows of len.
+
+// The type of the argument says what counts: the elements of an array and of a part of
+// it, and the bytes of a text and of octets.
+let each_type := (
+  id := "LIB.LEN.001",
+  source := raw """
+    let env.std.sized.(len)
+
+    let main :=
+      | () -> (
+        let xs : array u32 3 := [7, 8, 9];
+        (len xs, len xs[0..2], len "abcd", len (bytes "ab"))
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(3, 2, 4, 2)", native := pass),
+)
+
+// A vector has the length that it has now.
+let counted_vector := (
+  id := "LIB.LEN.002",
+  source := raw """
+    let env.std.sized.(len)
+
+    let r := arena 8
+
+    let main :=
+      | () -> with (alloc r) (
+        let xs     := mut (vector.empty_in r ());
+        let before := len xs;
+        let _      := vector.push (u32 4) xs;
+        let _      := vector.push (u32 5) xs;
+        before * 10 + len xs
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "2", native := pass),
+)
+
+// The example of chapter 18. The guard proves the part, whose length counts at the end
+// of a pipeline.
+let chapter := (
+  id := "LIB.LEN.003",
+  source := raw """
+    let env.std.sized.(len)
+
+    let payload : ref (slice u8) -> u32 :=
+      | xs when 2 ≤ len xs -> xs[2..len xs] |> len
+      | _                  -> 0
+
+    let main :=
+      | () -> (payload (bytes "hello"), payload (bytes "a"))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(3, 0)", native := pass),
+)
+
+// A guard i < len xs proves xs[i] of a slice, so no row names bounds.
+let guarded_slice := (
+  id := "LIB.LEN.004",
+  source := raw """
+    let env.std.sized.(len)
+
+    let at : slice u32 -> u32 -> u32 :=
+      | xs i when i < len xs -> xs[i]
+      | _  _                 -> 0
+
+    let main :=
+      | () -> (
+        let xs : array u32 3 := [4, 5, 6];
+        (at xs[0..3] 2, at xs[0..2] 2)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(6, 0)", native := pass),
+)
+
+// The same through a loan of an array, whose length its type states.
+let guarded_array := (
+  id := "LIB.LEN.005",
+  source := raw """
+    let env.std.sized.(len)
+
+    let at : ref (array u32 3) -> u32 -> u32 :=
+      | xs i when i < len xs -> xs[i]
+      | _  _                 -> 0
+
+    let main :=
+      | () -> (
+        let xs : array u32 3 := [4, 5, 6];
+        (at xs 2, at xs 3)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(6, 0)", native := pass),
+)
+
+// The length of another slice proves nothing of this one.
+let other_guard := (
+  id := "LIB.LEN.006",
+  source := raw """
+    let env.std.sized.(len)
+
+    let at : slice u32 -> slice u32 -> u32 -> u32 :=
+      | xs ys i when i < len ys -> xs[i]
+      | _  _  _                 -> 0
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := unhandled_failure,
+    at := (line := 4, text := "xs[i]"),
+    message := "Nothing proves the index, and the row has no bounds.",
+  ),
+)
+
+// i comes closer to len xs in each call, so the loop ends.
+let bounded_loop := (
+  id := "LIB.LEN.007",
+  source := raw """
+    let env.std.sized.(len)
+
+    let sum : slice u32 -> u32 -> u32 -> u32 :=
+      | xs i n when i < len xs -> sum xs (i + 1) (n + xs[i])
+      | _  _ n                 -> n
+
+    let main :=
+      | () -> (
+        let xs : array u32 4 := [1, 2, 3, 4];
+        sum xs[0..4] 0 0
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "10", native := pass),
+)
+
+// An import may give it another name.
+let renamed_len := (
+  id := "LIB.LEN.008",
+  source := raw """
+    let env.std.sized.(count := len)
+
+    let main :=
+      | () -> count "abc"
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "3", native := pass),
+)
+
+// A module may give it to others.
+let passed_on := (
+  id := "LIB.LEN.009",
+  source := raw """
+    let {public} env.std.sized.(len)
+
+    let {public} twice : str -> u32 :=
+      | s -> len s * 2
+
+    let env.module := env.demo.texts
+
+    let env.demo.texts.(len, twice)
+
+    let main :=
+      | () -> len "abc" + twice "abc"
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "9", native := pass),
+)
+
+// A module of the unit with that path gives its own names.
+let own_module := (
+  id := "LIB.LEN.010",
+  source := raw """
+    let {public} len : u32 -> u32 :=
+      | n -> n + 1
+
+    let env.module := env.std.sized
+
+    let env.std.sized.(len)
+
+    let main :=
+      | () -> len 4
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "5", native := pass),
+)
+
+// Without the import the name means nothing.
+let not_imported := (
+  id := "LIB.LEN.011",
+  source := raw """
+    let main :=
+      | () -> len "abc"
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := unbound_name,
+    at := (line := 2, text := "len"),
+    message := "No declaration or import gives len.",
+  ),
+)
+
+// So a unit may declare a len of its own.
+let own_len := (
+  id := "LIB.LEN.012",
+  source := raw """
+    let len : u32 -> u32 :=
+      | n -> n + 1
+
+    let main :=
+      | () -> len 4
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "5", native := pass),
+)
+
+// It cannot do both.
+let declared_twice := (
+  id := "LIB.LEN.013",
+  source := raw """
+    let env.std.sized.(len)
+
+    let len : u32 -> u32 :=
+      | n -> n + 1
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := duplicate_name,
+    at := (line := 3, text := "len"),
+    message := "The import already has len.",
+  ),
+)
+
+// An input and a local of that name hide it.
+let local_len := (
+  id := "LIB.LEN.014",
+  source := raw """
+    let env.std.sized.(len)
+
+    let after : u32 -> u32 :=
+      | len -> len + 1
+
+    let main :=
+      | () -> (
+        let len := after 4;
+        len
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "5", native := pass),
+)
+
+// A number has no length.
+let number := (
+  id := "LIB.LEN.015",
+  source := raw """
+    let env.std.sized.(len)
+
+    let main :=
+      | () -> len (u32 4)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 4, text := "(u32 4)"),
+    message := "len takes a value that has a length, and this is a u32.",
+  ),
+)
+
+// The result is an index, and no number changes its type silently.
+let other_result := (
+  id := "LIB.LEN.016",
+  source := raw """
+    let env.std.sized.(len)
+
+    let main :=
+      | () -> (
+        let n : u64 := len "abc";
+        n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 5, text := "len"),
+    message := "len gives an index, and a u64 is expected.",
+  ),
+)
+
+// What a parameter stands for needs a dictionary that the caller brings.
+let parameter := (
+  id := "LIB.LEN.017",
+  source := raw """
+    let env.std.sized.(len)
+
+    let measure : ref a -> u32 :=
+      | x -> len x
+
+    let main :=
+      | () -> measure "abc"
+    """,
+  check := (
+    status := pending,
+    verdict := accept,
+    observation := "the length 3 through a dictionary that the call of measure finds",
+  ),
+)
