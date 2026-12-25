@@ -20,7 +20,9 @@ Most texts are only printed, so the run keeps a literal and its holes and decode
 nothing. `str.len`, `str.get` and `str.slice` need the bytes. The first of them on a
 value decodes it with the same [fragments.lyr](../syntax/fragments.lyr) and keeps the
 bytes at the end of the trace, and the value says from then on where they are.
-`string.view` gives the value itself. A part of a text is a value of its own over the
+`string.view` gives the value itself. `str.bytes` and `str.from_utf8` give a value over
+the same bytes, and the second one reads each of them first, with the
+[scanner](../generate/runtime_utf8.lyr) that native programs have. A part of a text is a value of its own over the
 same bytes, so no read copies any, and a text that starts with a hole goes on behind
 the text in that hole if nothing was written since:
 

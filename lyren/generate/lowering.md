@@ -325,11 +325,11 @@ value. Status 1 means it failed and already dropped what it held.
   the octets that it names, also those that are no UTF-8. The collect filter
   marks the literal, since `\xff` in a text is not allowed. `say_bytes` prints
   every octet but a printable ASCII character as `\xHH`, as the evaluator does.
-- **Reading a text.** `str.len`, `str.get` and `str.slice` call `text_length`,
-  `text_byte` and `text_part` of [runtime.lyr](runtime.lyr), which find the record of
-  the text and give a word, an option or a result. A part is one more record over the
-  same bytes, so a text stays one word and no byte moves. `string.view` is the word
-  that it takes. The offsets run before the text, and after it if a pipeline gives it.
+- **Reading a text.** `str.len`, `str.get`, `str.slice`, `str.bytes` and `str.from_utf8`
+  call `text_length`, `text_byte`, `text_part`, `text_span` and `text_checked` of
+  [runtime.lyr](runtime.lyr), which find the record of the text. A part is one more record
+  over the same bytes, so a text stays one word and no byte moves. `string.view` is the
+  word that it takes. The offsets run before the text, and after it if a pipeline gives it.
 - **Comparing texts.** An order calls `text_order`, which gives 0, 1 or 2, and an
   equality calls `text_same`, which first compares the words and the lengths. A
   literal beside a `str` lends its text on either side.
