@@ -124,7 +124,7 @@ that names a scope, then a second scope:
 
 The runner checks the summary line, `handlers: 10 rows, 1 recovered`.
 
-[scopes.lyr](scopes.lyr) reads eighteen neighbors of the rows with the
+[scopes.lyr](scopes.lyr) reads 21 neighbors of the rows with the
 same check, without the layout, in a process of its own, and
 [aligned.lyr](aligned.lyr) pins the layouts of the complete ones: the
 chapter's `let x := with f a;` and
@@ -137,7 +137,9 @@ and the callback bindings: `each xs with` and two clauses, the
 constructors of `new u8 with | () -> 3 | (n : u8) -> n`, a match subject
 that `with` still ends, `(let _ := with alloc r; sample ())`, and
 `new u8 with` and `(let x := with; x)`, which keep a missing arms and a
-missing value. The runner checks `scopes: 18 handler neighbors`.
+missing value. Three read the word `opaque` after `:=`: before clauses, before a
+number, and before a bar without an arrow, which is no operator there. The runner
+checks `scopes: 21 handler neighbors`.
 
 ## Sources
 
@@ -184,7 +186,7 @@ its line, nested and in a pipeline, and four break one: two clauses, a match
 in its body, a comment and braces. It prints no tree: each layout must also keep its
 source's tree, as [laid.lyr](laid.lyr) checks, and a copy of the layout that
 glues a name to the next token fails `table` with `tree changed`. The runner
-checks `aligned: 46 layouts at a fixed point`.
+checks `aligned: 47 layouts at a fixed point`.
 
 [fixtures.lyr](fixtures.lyr) reads the 11 next-dialect fixtures at the top of
 [tests/dependent](../../dependent/) in a third process. Each must parse
