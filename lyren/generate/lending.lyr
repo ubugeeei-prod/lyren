@@ -43,6 +43,67 @@ let passed_within :=
     | _ when same_spelling b node name -> true
     | _ -> passed_within g b name start stop (node + 20)
 
+// Whether a use of a local by value copies an array that its clause borrowed. A clause
+// that writes the array has to keep the loan.
+let copies_lent :=
+  | (g b : bytes) (ty index : u32) : bool -> match local_borrowed g index with
+    | false -> false
+    | true  -> match is_array (unlent ty) with
+      | false -> false
+      | true  -> match held_code g b (load_word g 92 - 1) with
+        | 0 -> false
+        | _ -> (
+          let clause := held_code g b (load_word g 92 - 1);
+          let start  := node_start b clause;
+          let stop   := node_end b clause;
+          changes_items g b (local_name g index) start stop syntax_node_base
+        )
+
+// Whether something between the offsets start and stop, from node on, writes the array
+// name or an element of it, or lends one to be written.
+let changes_items :=
+  | (g b : bytes) (name start stop node : u32) : bool -> match true with
+    | _ when opposite (node < load_word b 20) -> false
+    | _ when node_start b node < start -> changes_items g b name start stop (node + 20)
+    | _ when stop < node_end b node    -> changes_items g b name start stop (node + 20)
+    | _ when changes_here g b name start stop node -> true
+    | _ -> changes_items g b name start stop (node + 20)
+
+// What an element, or a path into one, belongs to: xs in xs[i].n.
+let items_owner :=
+  | (b : bytes) (node : u32) : u32 -> (
+    let place := path_start b node;
+    match node_kind b place = tree_index with
+      | true  -> items_owner b (first_child b place)
+      | false -> place
+  )
+
+let changes_here :=
+  | (g b : bytes) (name start stop node : u32) : bool -> (
+    let first := first_child b node;
+    match true with
+      | _ when node_with b node tree_assignment role_update ->
+        same_spelling b (items_owner b first) name
+      | _ when node_kind b node = tree_apply ->
+        lends_item g b name start stop first (next_sibling b first) 0
+      | _                                    -> false
+  )
+
+let lends_item :=
+  | (g b : bytes) (name start stop head argument i : u32) : bool -> match argument with
+    | 0 -> false
+    | _ -> (
+      let own := match same_spelling b (items_owner b argument) name with
+        | false -> reads_place
+        | true  -> callee_use g b head start stop i;
+      match own with
+        | shares_place -> true
+        | reads_place  ->
+          lends_item g b name start stop head (next_sibling b argument) (i + 1)
+        | unclear_use  ->
+          lends_item g b name start stop head (next_sibling b argument) (i + 1)
+    )
+
 let stays_unwritten :=
   | (g b : bytes) (clause name : u32) : bool ->
     match assigned b name (node_end b clause) (size b) syntax_node_base with
@@ -106,7 +167,8 @@ let callee_use :=
   )
 
 // Whether some node between the offsets has the spelling of a head without being one,
-// as the name of a let does. Then the head may mean that.
+// as the name of a let does. Then the head may mean that. The head of another call is
+// no such node.
 let bound_near :=
   | (b : bytes) (head start stop node : u32) : bool -> match true with
     | _ when opposite (node < load_word b 20) -> false
@@ -115,8 +177,11 @@ let bound_near :=
       bound_near b head start stop (node + 20)
     | _ when node_start b node < start -> bound_near b head start stop (node + 20)
     | _ when stop < node_end b node    -> bound_near b head start stop (node + 20)
-    | _ when same_spelling b node head -> true
-    | _                                -> bound_near b head start stop (node + 20)
+    | _ when opposite (same_spelling b node head) ->
+      bound_near b head start stop (node + 20)
+    | _ when heads_call b node syntax_node_base ->
+      bound_near b head start stop (node + 20)
+    | _ -> true
 
 let held_use :=
   | (g b : bytes) (ty i : u32) : call_use -> match is_function ty with
