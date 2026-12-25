@@ -1,0 +1,162 @@
+// env.std.size: how many bytes 64 MiB are, how many MiB a number of bytes makes, and the
+// texts of both.
+//
+// A size is a u64 that counts bytes, as the length of a file does. The names keep the
+// two families apart: a kilobyte is 1,000 bytes and a kibibyte 1,024, as the standard
+// IEC 80000-13 has it. No function rounds. One that has a rest gives it, and show takes
+// a smaller unit instead. Sizes of 2^64 bytes and more are not in here, nor are bits,
+// zettabytes and what lies above them.
+
+let {public} unit := (
+  | bytes
+  | kilobytes
+  | megabytes
+  | gigabytes
+  | terabytes
+  | petabytes
+  | exabytes
+  | kibibytes
+  | mebibytes
+  | gibibytes
+  | tebibytes
+  | pebibytes
+  | exbibytes
+)
+
+// The bytes of so many of a unit, or none from 2^64 on.
+let {public} of : unit -> u64 -> option u64 :=
+  | each count -> checked.mul count (length each)
+
+let length : unit -> u64 :=
+  | each -> match each with
+    | bytes     -> 1
+    | kilobytes -> 1000
+    | megabytes -> 1000000
+    | gigabytes -> 1000000000
+    | terabytes -> 1000000000000
+    | petabytes -> 1000000000000000
+    | exabytes  -> 1000000000000000000
+    | kibibytes -> 1024
+    | mebibytes -> 1048576
+    | gibibytes -> 1073741824
+    | tebibytes -> 1099511627776
+    | pebibytes -> 1125899906842624
+    | exbibytes -> 1152921504606846976
+
+// How many whole units a size has, and the bytes that are left.
+let {public} parts : unit -> u64 -> (u64, u64) :=
+  | each size -> divided size (length each)
+
+// No unit has 0 bytes. All bytes would be left of one that had.
+let divided : u64 -> u64 -> (u64, u64) :=
+  | size long -> match long with
+    | 0 -> (0, size)
+    | n -> (div size n, mod size n)
+
+// The two families of units: steps of 1,000 and steps of 1,024.
+let {public} family := (
+  | decimal
+  | binary
+)
+
+// The text of a size in the largest unit of a family that leaves no rest, such as 64 MiB
+// for 67108864 and 1025 B for one byte more than a KiB.
+let {public} show : family -> u64 -> string :=
+  | units size -> match units with
+    | decimal -> in_thousands size
+    | binary  -> in_1024 size
+
+let in_thousands : u64 -> string :=
+  | size -> match size with
+    | 0 -> "0 B"
+    | n when mod n 1000000000000000000 = 0 -> "${div n 1000000000000000000} EB"
+    | n when mod n 1000000000000000    = 0 -> "${div n 1000000000000000} PB"
+    | n when mod n 1000000000000       = 0 -> "${div n 1000000000000} TB"
+    | n when mod n 1000000000 = 0          -> "${div n 1000000000} GB"
+    | n when mod n 1000000    = 0          -> "${div n 1000000} MB"
+    | n when mod n 1000       = 0          -> "${div n 1000} kB"
+    | n -> "${n} B"
+
+let in_1024 : u64 -> string :=
+  | size -> match size with
+    | 0 -> "0 B"
+    | n when mod n 1152921504606846976 = 0 -> "${div n 1152921504606846976} EiB"
+    | n when mod n 1125899906842624    = 0 -> "${div n 1125899906842624} PiB"
+    | n when mod n 1099511627776       = 0 -> "${div n 1099511627776} TiB"
+    | n when mod n 1073741824 = 0          -> "${div n 1073741824} GiB"
+    | n when mod n 1048576    = 0          -> "${div n 1048576} MiB"
+    | n when mod n 1024       = 0          -> "${div n 1024} KiB"
+    | n -> "${n} B"
+
+// Why a text is no size: no number starts it or nothing follows the number, what follows
+// it and one space is the name of no unit, or it has 2^64 bytes or more.
+let {public} problem := (
+  | malformed
+  | unknown_unit
+  | too_large
+)
+
+// The bytes in a text such as 64 MiB, 1500 B or 2GB. Capital letters count, since kB, KB
+// and Kb mean other things to other people. Only the first one is a unit here.
+let {public} read : str -> result u64 problem :=
+  | s -> match number (str.len s) 0 0 s with
+    | (0, _)    -> err malformed
+    | (_, none) -> err too_large
+    | (at, some count) -> match behind at s with
+      | none      -> err malformed
+      | some name -> counted count (named name)
+
+let counted : u64 -> option unit -> result u64 problem :=
+  | count found -> match found with
+    | none -> err unknown_unit
+    | some each -> match of each count with
+      | some size -> ok size
+      | none      -> err too_large
+
+// The place behind the digits at the start of a text, and their number unless it passes
+// the type. 48 is a 0 and 57 a 9.
+let number : u32 -> u32 -> u64 -> str -> (u32, option u64) :=
+  | 0 at sum _    -> (at, some sum)
+  | left at sum s -> match str.get at s with
+    | some c when (48 ≤ c) ∧ (c ≤ 57) -> (
+      match grown sum (u64 c - 48) with
+        | some more -> number (left - 1) (at + 1) more s
+        | none      -> (at + 1, none)
+    )
+    | _                               -> (at, some sum)
+
+let grown : u64 -> u64 -> option u64 :=
+  | sum digit -> match checked.mul sum 10 with
+    | some tens -> checked.add tens digit
+    | none      -> none
+
+// The text behind a number and one space, or none if nothing follows. 32 is a space.
+let behind : u32 -> str -> option str :=
+  | at s -> match str.get at s with
+    | none    -> none
+    | some 32 -> rest (at + 1) s
+    | some _  -> rest at s
+
+let rest : u32 -> str -> option str :=
+  | at s -> match str.slice at (str.len s) s with
+    | ok t when at < str.len s -> some t
+    | _                        -> none
+
+let named : str -> option unit :=
+  | s -> match s with
+    | n when n = "B"   -> some bytes
+    | n when n = "kB"  -> some kilobytes
+    | n when n = "MB"  -> some megabytes
+    | n when n = "GB"  -> some gigabytes
+    | n when n = "TB"  -> some terabytes
+    | n when n = "PB"  -> some petabytes
+    | n when n = "EB"  -> some exabytes
+    | n when n = "KiB" -> some kibibytes
+    | n when n = "MiB" -> some mebibytes
+    | n when n = "GiB" -> some gibibytes
+    | n when n = "TiB" -> some tebibytes
+    | n when n = "PiB" -> some pebibytes
+    | n when n = "EiB" -> some exbibytes
+    | _                -> none
+
+let env.module := env.std.size
