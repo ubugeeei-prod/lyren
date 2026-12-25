@@ -22,7 +22,8 @@ let main :=
     let _      := in_child dir "tools" built;
     let pure_n := lower_programs dir (load (next_file "programs.txt"))        0 0;
     let mem_n  := lower_programs dir (load (next_file "memory_programs.txt")) 0 pure_n;
-    let progs  := lower_programs dir (load (next_file "array_programs.txt"))  0 mem_n;
+    let arr_n  := lower_programs dir (load (next_file "array_programs.txt"))  0 mem_n;
+    let progs  := lower_programs dir (load (next_file "string_programs.txt")) 0 arr_n;
     let _     := report progs " next-dialect programs verified and matched evaluator\n";
     let cases := every_line dir (next_file "cases.txt") checked_case;
     let _     := report cases " runs agreed across evaluate, optimize and wasm\n";
@@ -247,6 +248,8 @@ let run_native_checks :=
     let mem_hdr  := "{\"version\":1,\"memory\":16,";
     let _        := require (equal_prefix (load (prog_json dir "arith")) pure_hdr 24)
       "pure module must omit memory field";
+    let _ := require (equal_prefix (load (prog_json dir "logging")) pure_hdr 24)
+      "plain literal log module must omit memory field";
     let _ := require (equal_prefix (load (prog_json dir "cells")) mem_hdr 25)
       "cells module must emit memory field";
     let _ := require (equal_prefix (load (prog_json dir "boxes")) mem_hdr 25)
@@ -285,12 +288,18 @@ let run_native_array_checks :=
       "vectors module must emit memory field";
     let _ := require (equal_prefix (load (prog_json dir "vec_elems")) mem_hdr 25)
       "vec_elems module must emit memory field";
-    let _ := native_one dir "arrays"    "20000 main";
-    let _ := native_one dir "arrays"    "500 arr_at_dyn 3";
-    let _ := native_one dir "slices"    "20000 main";
-    let _ := native_one dir "vectors"   "50000 main";
-    let _ := native_one dir "vec_elems" "50000 main";
-    native_one dir "vectors" "1000 vec_at_oob 2"
+    let _ := require (equal_prefix (load (prog_json dir "str_basics")) mem_hdr 25)
+      "str_basics module must emit memory field";
+    let _ := native_one dir "arrays"         "20000 main";
+    let _ := native_one dir "arrays"         "500 arr_at_dyn 3";
+    let _ := native_one dir "slices"         "20000 main";
+    let _ := native_one dir "vectors"        "50000 main";
+    let _ := native_one dir "vec_elems"      "50000 main";
+    let _ := native_one dir "vectors"        "1000 vec_at_oob 2";
+    let _ := native_one dir "str_basics"     "20000 main";
+    let _ := native_one dir "str_interp"     "100000 main";
+    let _ := native_one dir "str_containers" "50000 main";
+    native_one dir "str_log" "20000 main"
   )
 
 let native_one :=
@@ -399,11 +408,12 @@ let run_entry_refusals :=
     let _       := expect_entry_refusal dir "arg_main" arg_main "unsupported entry@4\n";
     let fn_main := "let main : () -> (u32 -> u32) :=\n  | () -> (| x -> x)\n";
     let _       := expect_entry_refusal dir "fn_main" fn_main "unsupported entry@4\n";
-    let str_main := "let main : () -> string :=\n  | () -> \"hi\"\n";
-    let _ := expect_entry_refusal dir "str_main" str_main "unsupported entry@4\n";
+    let cell_main := "let main : () -> cell u32 :=\n  | () -> cell (u32 1)\n";
+    let _ := expect_entry_refusal dir "cell_main" cell_main "unsupported entry@4\n";
     let _ := failing_main dir "zero_divisor"  "div 7 n";
     let _ := failing_main dir "invalid_shift" "n << (n + 32)";
-    kept_cell dir
+    let _ := kept_cell dir;
+    kept_str dir
   )
 
 // Library mode takes a cell, see cells in memory_programs.txt. Its memory never frees
@@ -415,6 +425,15 @@ let kept_cell :=
     let at     := append_bytes (digits (size head)) "\n";
     let want   := append_bytes "unsupported memory@" at;
     expect_entry_refusal dir "kept_cell" source want
+  )
+
+let kept_str :=
+  | (dir : bytes) : u32 -> (
+    let head   := "let main : () -> string :=\n  | () -> ";
+    let source := append_bytes head "\"hi\"\n";
+    let at     := append_bytes (digits (size head)) "\n";
+    let want   := append_bytes "unsupported memory@" at;
+    expect_entry_refusal dir "kept_str" source want
   )
 
 // The evaluator says `main failed with zero_divisor`, and a trap would say nothing.

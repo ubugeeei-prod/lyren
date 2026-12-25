@@ -21,9 +21,11 @@ let coda_can_print :=
 let coda_can_print_in :=
   | (e : bytes) (t at : u32) : bool -> match type_kind e t with
     | 1  -> true
+    | 3  -> true
     | 4  -> true
     | 6  -> coda_can_print_nominal e t at
     | 7  -> coda_can_print e (type_first e t) at
+    | 18 -> true
     | 33 -> match coda_can_print e (type_first e t) at with
       | true  -> coda_can_print e (type_second e t) at
       | false -> false
@@ -76,74 +78,6 @@ let coda_can_print_tuple :=
     | _ when type_second e t = 0 -> true
     | _                          -> coda_can_print e (type_second e t) at
 
-// Bitmask of printing helpers needed for `ty`:
-//   1 = rt_bool, 2 = rt_u32, 4 = rt_i32, 8 = rt_u64, 16 = rt_i64.
-let coda_result_helpers :=
-  | (e : bytes) (ty mask at : u32) : u32 -> (
-    let t := resolve e ty;
-    match type_kind e t with
-      | 1  -> coda_add_bit mask 1
-      | 4  -> mask
-      | 6  -> coda_nominal_helpers e t mask at
-      | 7  -> coda_result_helpers e (type_first e t) mask at
-      | 33 -> (
-        let m1 := coda_result_helpers e (type_first e t) mask at;
-        coda_result_helpers e (type_second e t) m1 at
-      )
-      | 43 -> coda_sum_helpers e t mask at
-      | 44 -> (
-        let m1 := coda_result_helpers e (type_first e t) mask at;
-        match type_second e t with
-          | 0 -> m1
-          | _ -> coda_result_helpers e (type_second e t) m1 at
-      )
-      | _  -> coda_int_helper_bits e t mask
-  )
-
-let coda_nominal_helpers :=
-  | (e : bytes) (t mask at : u32) : u32 -> (
-    let fields := fields_of e t;
-    match fields with
-      | 0 -> coda_result_helpers e (type_second e t) mask at
-      | _ -> coda_fields_helpers e fields mask at
-  )
-
-let coda_sum_helpers :=
-  | (e : bytes) (t mask at : u32) : u32 -> (
-    let index := type_second e t;
-    match family_record e index with
-      | true  -> coda_fields_helpers e (fields_of e t) mask at
-      | false -> coda_ctors_helpers e t (first_constructor e index) mask at
-  )
-
-let coda_fields_helpers :=
-  | (e : bytes) (field mask at : u32) : u32 -> match field with
-    | 0 -> mask
-    | _ -> (
-      let m1 := coda_result_helpers e (field_type e field) mask at;
-      coda_fields_helpers e (next_field e field) m1 at
-    )
-
-let coda_ctors_helpers :=
-  | (e : bytes) (t ctor mask at : u32) : u32 -> match ctor with
-    | 0 -> mask
-    | _ -> (
-      let payload := coda_ctor_payload e ctor t at;
-      let m1      := match payload with
-        | 0 -> mask
-        | _ -> coda_result_helpers e payload mask at;
-      coda_ctors_helpers e t (later_constructor e (type_second e t) ctor) m1 at
-    )
-
-let coda_int_helper_bits :=
-  | (e : bytes) (t mask : u32) : u32 -> match coda_is_wide e t with
-    | false -> match coda_int_signed e t with
-      | false -> coda_add_bit mask 2
-      | true  -> coda_add_bit (coda_add_bit mask 2) 4
-    | true  -> match coda_int_signed e t with
-      | false -> coda_add_bit mask 8
-      | true  -> coda_add_bit (coda_add_bit mask 8) 16
-
 let coda_add_bit :=
   | (mask bit : u32) : u32 -> match mask / bit % 2 with
     | 0 -> mask + bit
@@ -164,14 +98,22 @@ let coda_emit_print_val :=
           let _ := emit_rt_call e f 1 word at;
           word + 1
         )
+        | 3  -> (
+          let _ := emit_rt_call e f 7 word at;
+          word + 1
+        )
         | 4  -> (
           let _ := coda_print_write_text e f "()" 0 at;
           word
         )
         | 6  -> coda_emit_print_nominal b e f t word parens at
         | 7  -> coda_emit_print_option  b e f t word parens at
-        | 33 -> coda_emit_print_result  b e f t word parens at
-        | 43 -> coda_emit_print_sum     b e f t word parens at
+        | 18 -> (
+          let _ := emit_rt_call e f 7 word at;
+          word + 1
+        )
+        | 33 -> coda_emit_print_result b e f t word parens at
+        | 43 -> coda_emit_print_sum    b e f t word parens at
         | 44 -> (
           let _  := coda_write_byte e f 40 at;
           let w1 := coda_emit_print_parts b e f t word true at;
@@ -429,10 +371,14 @@ let coda_int_rt_id :=
       | true  -> 5
 
 let emit_rt_call :=
-  | (e f : bytes) (rt_id vid at : u32) : u32 -> ir_emit e f op_rt_call rt_id vid 0 0 at
+  | (e f : bytes) (rt_id vid at : u32) : u32 -> (
+    let vl := ir_vlist_push e f vid at;
+    emit_rt_call_n e f rt_id vl 1 0 at
+  )
 
 let ir_print_main_func :=
   | (b e o f : bytes) : u32 -> (
+    let _ := out_note_func o f;
     let _ := ir_number_func f;
     let _ := out_say o ",{\"name\":\"main\",\"results\":[],\"blocks\":[";
     let _ := ir_print_blocks b e o f 0 (load_word f ir_emit_count_off);
@@ -441,8 +387,19 @@ let ir_print_main_func :=
 
 let ir_rt_name :=
   | (id : u32) : bytes -> match id with
-    | 1 -> "rt_bool"
-    | 2 -> "rt_u32"
-    | 3 -> "rt_i32"
-    | 4 -> "rt_u64"
-    | _ -> "rt_i64"
+    | 1  -> "rt_bool"
+    | 2  -> "rt_u32"
+    | 3  -> "rt_i32"
+    | 4  -> "rt_u64"
+    | 5  -> "rt_i64"
+    | 6  -> "rt_str_spelled"
+    | 7  -> "rt_str_print"
+    | 8  -> "rt_str_log"
+    | 9  -> "rt_str_cmp"
+    | 10 -> "rt_str_alloc"
+    | 11 -> "rt_str_copy"
+    | 12 -> "rt_str_u32"
+    | 13 -> "rt_str_i32"
+    | 14 -> "rt_str_u64"
+    | 15 -> "rt_str_i64"
+    | _  -> "rt_str_bool"
