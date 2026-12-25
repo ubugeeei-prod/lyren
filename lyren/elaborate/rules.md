@@ -659,6 +659,6 @@ scope, whether plain or by pattern: 250 patterns of two names pass every stage, 
 end with `limit bindings`.
 
 Not yet: the pattern `()`, a pattern that binds a name twice, `box p`, a pattern after
-`:= with h`, and one at the top of a unit, which the parser refuses. The generator has
-no tuple with a box, a cell or a sum that owns a slot yet, see its
-[gaps](../generate/README.md#not-yet), so only the evaluator takes such a pair apart.
+`:= with h`, and one at the top of a unit, which the parser refuses. The generator takes
+[products that own something](../generate/owners.md) apart too, within its
+[gaps](../generate/README.md#not-yet).
