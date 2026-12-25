@@ -106,6 +106,20 @@ holes and timeouts in the denominator. Track invalid proofs rejected
 separately. Extend this small set to cover [dependent and cubical rules](../../lyren/.x/spec/09-types.md),
 including path endpoints, transport and higher faces.
 
+## Linux boot · 2026-12-25
+
+A virtual machine with four processors and Linux 6.18. Each row is the median of three
+runs of `./x boot`, and the runs of both revisions took turns.
+
+| Revision | Wall (s) | User (s) | System (s) |
+| --- | ---: | ---: | ---: |
+| `3c8cea74a` | 17.1 | 19.7 | 11.8 |
+| The next one, with [`filter` in the first stage](../first_stage.sh) | 6.2 | 11.7 | 2.5 |
+
+The first programs of a boot make a system call for each byte. They made C0, the
+lowerer, the binder and the linker before, and now only the lowerer with buffers. The
+packages of both revisions are the same, byte for byte.
+
 ## Linux measurements · 2026-12-21
 
 Blacksmith Linux x86-64, four vCPUs. Each column links to a separate

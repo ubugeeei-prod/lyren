@@ -37,6 +37,8 @@ tools with the freshly built backend. The seed does not know the
 [routines](../../c0/core/calling-convention.md#runtime) that C0 writes today, so its
 programs differ from those of the backend, which reproduces itself from its second
 generation on. The [digests](linux.sha256) pin the seed and the compiler's image.
+`./x boot` gets to a faster lowerer sooner, see
+[first_stage.sh](../../../../.x/first_stage.sh).
 
 ```bash
 set -e
