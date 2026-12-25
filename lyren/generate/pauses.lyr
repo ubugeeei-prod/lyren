@@ -47,8 +47,9 @@
 //   676  for each match and attempt around the step its status and its value, or zeros
 //        for a match that gives its function the value
 //   1204 1 once a join or a race has children that pause, see joins.lyr
-//   1208 1 once a function waits for a time, see loops.lyr
-let generate_pause_size := 1212
+//   1208 1 once a function submits a request, 1212 once one starts a program and 1216
+//        once one reads a file, see loops.lyr
+let generate_pause_size := 1220
 
 // What is known of the pauses of a function: it may give the status 3, its scopes keep
 // their tasks in the machine, one of its calls or itself has such a scope, it is the
@@ -171,34 +172,47 @@ let spread_pause :=
   )
 
 // give_turn, for which nobody holds a frame, or a call that submits a request, which is
-// one: pass_time or run_command.
+// one: pass_time, run_command, take_file or take_text.
 let turn_kind := (
   | waits_turn
   | waits_time
   | waits_command
+  | waits_file
+  | waits_text
 )
 
 let submitted_by : turn_kind -> bytes :=
   | waits_turn    -> ""
   | waits_time    -> "(3, loop_submit m"
   | waits_command -> "(3, loop_command m"
+  | waits_file    -> "(3, loop_file m 2"
+  | waits_text    -> "(3, loop_file m 3"
 
 let register_wait :=
   | (g : bytes) (kind : turn_kind) : u32 -> match kind with
     | waits_turn    -> 0
-    | waits_time    -> match waits_for_times g with
-      | true  -> 0
-      | false -> set_pause_register g loops_register 1
-    | waits_command -> (
-      let _ := store_word g generate_asks 1;
-      set_pause_register g loops_register 2
-    )
+    | waits_time    -> note_loop g loops_register
+    | waits_command -> note_asked g commands_register
+    | waits_file    -> note_asked g files_register
+    | waits_text    -> note_asked g files_register
+
+let note_asked :=
+  | (g : bytes) (register : u32) : u32 -> (
+    let _ := store_word g generate_asks 1;
+    let _ := note_loop g loops_register;
+    note_loop g register
+  )
+
+let note_loop :=
+  | (g : bytes) (register : u32) : u32 -> set_pause_register g register 1
 
 let answer_after :=
   | (g : bytes) (kind : turn_kind) (at : u32) : u32 -> match kind with
     | waits_turn    -> type_unit
     | waits_time    -> type_unit
     | waits_command -> answer_type g op_run_command at
+    | waits_file    -> answer_type g op_take_file at
+    | waits_text    -> answer_type g op_take_text at
 
 let lower_turn :=
   | (g b : bytes) (argument : u32) (kind : turn_kind) (at : u32) : (u32, u32) -> (
@@ -208,7 +222,9 @@ let lower_turn :=
     let count := match kind with
       | waits_turn    -> 0
       | waits_time    -> lower_inputs g b argument 0
-      | waits_command -> lower_inputs g b argument 0;
+      | waits_command -> lower_inputs g b argument 0
+      | waits_file    -> lower_inputs g b argument 0
+      | waits_text    -> lower_inputs g b argument 0;
     let last  := unwind_count g;
     let index := load_word g 92 - 1;
     let _     := note_effect g;
@@ -236,6 +252,8 @@ let lower_turn :=
       | waits_turn    -> (type_unit, 0)
       | waits_time    -> (type_unit, 0)
       | waits_command -> landed_value g ty status value direct at
+      | waits_file    -> landed_value g ty status value direct at
+      | waits_text    -> landed_value g ty status value direct at
   )
 
 // A call that may pause gives its pair on as it is only where that pair is the

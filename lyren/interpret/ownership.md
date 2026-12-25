@@ -206,7 +206,7 @@ can go on, and once every task waits it moves to the next deadline, as
 and its order is the same each time. [loops.lyr](loops.lyr) keeps the requests. Tasks
 that give their turns without an end keep the clock where it is.
 
-A `run_command` with `async` in its row takes the answer of the recorded run and then
+A `run_command`, `take_file` or `take_text` with `async` in its row takes the answer of the recorded run and then
 pauses as `pass_time 0 0` does, see [EFF.HOST.051](../.x/tests/effects/host/waits.lyr).
 
 ### Turns of children

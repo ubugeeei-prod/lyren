@@ -165,4 +165,5 @@ the clock and LRP7 if it has all of
 [signal_process.lyr](../../compiler/backends/native/signal_process.lyr) as well, LRP7
 becomes LRP8, and
 [poll_process.lyr](../../compiler/backends/native/poll_process.lyr) makes that LRP9.
-[queue_process.lyr](../../compiler/backends/native/queue_process.lyr) makes it LRPA.
+[queue_process.lyr](../../compiler/backends/native/queue_process.lyr) makes it LRPA,
+and [ring_process.lyr](../../compiler/backends/native/ring_process.lyr) makes that LRPB.

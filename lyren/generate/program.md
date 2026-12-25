@@ -23,10 +23,10 @@ has it, the program prints no value. The entry ends with
 `machine_exit m outcome result` then, and the status is the one that `main` says.
 
 Join [program.lyr](program.lyr), [program_host.lyr](program_host.lyr),
-[program_loop.lyr](program_loop.lyr),
+[program_loop.lyr](program_loop.lyr), [program_ring.lyr](program_ring.lyr),
 [program_files.lyr](program_files.lyr), `process.lyr`, `host_process.lyr`,
-`report_process.lyr`, `file_process.lyr`, `signal_process.lyr`, `poll_process.lyr` and
-`queue_process.lyr` of the [native backends](../compiler/backends/native/), runtime.lyr,
+`report_process.lyr`, `file_process.lyr`, `signal_process.lyr`, `poll_process.lyr`,
+`queue_process.lyr` and `ring_process.lyr` of the [native backends](../compiler/backends/native/), runtime.lyr,
 runtime_integers.lyr, runtime_quotients.lyr, runtime_elements.lyr, runtime_vectors.lyr,
 runtime_utf8.lyr,
 the files of [floats.files](floats.files) if the first

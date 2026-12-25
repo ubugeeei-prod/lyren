@@ -246,6 +246,7 @@ separate from these process tests.
 | LRP8 | 34 | LRP7 and `signal_process.lyr` |
 | LRP9 | 35 | LRP8 and `poll_process.lyr` |
 | LRPA | 36 | LRP9 and `queue_process.lyr` |
+| LRPB | 37 | LRPA and `ring_process.lyr` |
 
 [darwin_host.lyr](../compiler/backends/native/darwin_host.lyr) emits the extra
 routines before B0 layout and records each libSystem call for relocation.
@@ -322,6 +323,10 @@ LRPA adds `host_queue` of
 [queue_process.lyr](../compiler/backends/native/queue_process.lyr), which keeps the
 descriptors between two waits. It is epoll on Linux. Here each request answers ENOSYS,
 78, and the program goes on with `host_poll`.
+
+LRPB adds `host_ring` of
+[ring_process.lyr](../compiler/backends/native/ring_process.lyr), the rings of io_uring
+on Linux. Here each request answers ENOSYS too, and the program reads its files itself.
 
 ### Worker threads
 

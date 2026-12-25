@@ -45,10 +45,13 @@ at its colon, as [EFF.HOST.002](../.x/tests/effects/host/operations.lyr) shows.
 | `give_turn` | `() -> () / async` | The other tasks of the scope run before the caller goes on, see [turns](../interpret/ownership.md#turns-of-tasks) |
 | `pass_time` | `u32 -> u32 -> () / async` | The caller goes on once so many seconds and nanoseconds have passed, and the other tasks run until then, see [times](../generate/turns.md#tasks-that-wait-for-the-host) |
 | `run_command` | `u32 -> u32 -> string -> result (u32, string) u32 / async, process` | The same as above, and the other tasks run until the program ends, see [programs](../generate/turns.md#programs-beside-the-tasks) |
+| `take_file` | `string -> result bytes u32 / async, fs.read` | The same as above, and the other tasks run until the file is read, see [files](../generate/turns.md#files-beside-the-tasks) |
+| `take_text` | `string -> result string u32 / async, fs.read` | The same for the text of a file |
 
 - An `err` holds the number that the system gives the error.
 - The name chooses the operation, in whatever module it stands. The declaration
-  must have the type and the effect of the table, one of the two for `run_command`. So
+  must have the type and the effect of the table, one of the two for
+  `run_command`, `take_file` and `take_text`. So
   a program may declare an operation itself, but it cannot say that reading a file does something less.
 - `run_program` gets its words in one text, the path first, each with a NUL behind
   it, and the number of the words. If the text holds another number of them, a word
@@ -63,9 +66,9 @@ at its colon, as [EFF.HOST.002](../.x/tests/effects/host/operations.lyr) shows.
 [host.lyr](host.lyr) refuses a `main` whose row has `unsafe`, see
 [EFF.HOST.011](../.x/tests/effects/host/operations.lyr).
 
-A clause for `run_command` answers it with and without `async`, as
-[EFF.HOST.052](../.x/tests/effects/host/waits.lyr) shows. A recorded run has both as
-`run_command`, the ones with `async` in the order in which the tasks start them.
+A clause for `run_command`, `take_file` or `take_text` answers it with and without
+`async`, as [EFF.HOST.052](../.x/tests/effects/host/waits.lyr) shows. A recorded run has
+both by the same name, the ones with `async` in the order in which the tasks start them.
 
 The scheduler of the program answers `give_turn` and `pass_time`. So `pass_time` names
 `async` and not `clock`, which a handler could then no longer answer as a whole, and no

@@ -1,0 +1,136 @@
+// Ask for host_ring, read a pipe and a file through it and write a line for each answer.
+// LRPB needs all calls before it, so this unit declares one of each.
+let env.memory := 1
+
+let env.deps.compiler.backends.native.file_process.(host_folder)
+let env.deps.compiler.backends.native.host_process.(host_pipe, host_write)
+let env.deps.compiler.backends.native.poll_process.(host_poll)
+let env.deps.compiler.backends.native.queue_process.(host_queue)
+let env.deps.compiler.backends.native.report_process.(host_monotonic)
+let env.deps.compiler.backends.native.ring_process.(host_ring)
+let env.deps.compiler.backends.native.signal_process.(host_signal)
+let env.package.compiler.native.checks.(digits, show)
+
+let page := 4096
+
+// Where params has the offsets of the rings.
+let entry_tail := 44
+
+let entry_mask := 48
+
+let entry_order := 64
+
+let answer_head := 80
+
+let answer_tail := 84
+
+let answer_list := 100
+
+let main :=
+  | (_ : u32) : u32 -> (
+    let room   := alloc (3 * page);
+    let start  := host_ring (0, 0, 0, room);
+    let params := alloc 120;
+    let _      := save params 8 20480;
+    let left   := (page - start % page) % page;
+    let _      := save params 112 (start + left);
+    let _      := save params 72 (start + left + page);
+    let ring   := host_ring (1, 4, 0, params);
+    match ring < 4294963200 with
+      | true  -> with_rings ring params room left
+      | false -> no_rings (0 - ring)
+  )
+
+// macOS has none, 78. Linux can be without them, 38, or keep a program from them, 1.
+let no_rings :=
+  | (cause : u32) : u32 -> match cause with
+    | 78 -> show "no rings\n"
+    | 38 -> show "no rings\n"
+    | 1  -> show "no rings\n"
+    | _  -> line "no rings" cause
+
+let with_rings :=
+  | (ring : u32) (params room : bytes) (left : u32) : u32 -> (
+    let (from, to) := host_pipe 0;
+    let into := alloc 8;
+    let _ := line "nothing asked" (host_ring (2, ring, 0, ""));
+    let _ := enter_read params room left from into 7;
+    let _ := line "asked"     (host_ring (2, ring, 1, ""));
+    let _ := line "answers"   (answers params room left);
+    let _ := line "not ready" (host_poll (10, watched ring));
+    let _ := line "written"   (host_write (to, 0, 5, "hello"));
+    let _ := line "ready"     (host_poll (4294967295, watched ring));
+    let _ := line "take"      (host_ring (2, ring, 0, ""));
+    let _ := take_answer params room left;
+    let _ := line "letter" (get (into, 4));
+    let _ := enter_read params room left 99 into 8;
+    let _ := line "asked" (host_ring (2, ring, 1, ""));
+    let _ := take_answer params room left;
+    line "no such ring" (0 - host_ring (2, 99, 0, ""))
+  )
+
+// Ask to read into a place. The mark comes back with the answer. The rings start at left
+// and the entries a page behind them.
+let enter_read :=
+  | (params room : bytes) (left file : u32) (into : bytes) (mark : u32) : u32 -> (
+    let tail  := left + word params entry_tail;
+    let place := word room tail;
+    let slot  := place % (word room (left + word params entry_mask) + 1);
+    let at    := left + page + slot * 64;
+    let _     := save room at 22;
+    let _     := save room (at + 4) file;
+    let _     := save room (at + 8) 4294967295;
+    let _     := save room (at + 12) 4294967295;
+    let _     := save room (at + 16) (host_ring (0, 0, 0, into));
+    let _     := save room (at + 24) (size into);
+    let _     := save room (at + 32) mark;
+    let _     := save room (left + word params entry_order + slot * 4) slot;
+    save room tail (place + 1)
+  )
+
+let answers :=
+  | (params room : bytes) (left : u32) : u32 -> (
+    let tail := word room (left + word params answer_tail);
+    tail - word room (left + word params answer_head)
+  )
+
+let take_answer :=
+  | (params room : bytes) (left : u32) : u32 -> (
+    let head := left + word params answer_head;
+    let at   := left + word params answer_list + word room head % 8 * 16;
+    let _    := line "answers" (answers params room left);
+    let _    := line "mark" (word room at);
+    let _    := line "result" (word room (at + 8));
+    save room head (word room head + 1)
+  )
+
+let watched :=
+  | (file : u32) : bytes -> (
+    let record := alloc 8;
+    let _ := save record 0 file;
+    let _ := save record 4 1;
+    record
+  )
+
+let word :=
+  | (b : bytes) (at : u32) : u32 -> (
+    let low  := get (b, at) + get (b, at + 1) * 256;
+    let high := get (b, at + 2) + get (b, at + 3) * 256;
+    low + high * 65536
+  )
+
+let save :=
+  | (b : bytes) (at n : u32) : u32 -> (
+    let _ := put (b, at, n % 256);
+    let _ := put (b, at + 1, n / 256 % 256);
+    let _ := put (b, at + 2, n / 65536 % 256);
+    put (b, at + 3, n / 16777216)
+  )
+
+let line :=
+  | (name : bytes) (answer : u32) : u32 -> (
+    let _ := show name;
+    let _ := show ": ";
+    let _ := show (digits answer);
+    show "\n"
+  )

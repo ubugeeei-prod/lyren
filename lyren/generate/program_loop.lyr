@@ -9,8 +9,8 @@
 //
 // The words of the loop follow the texts: the first request, the seconds and the
 // nanoseconds of the last reading of the clock, the number of the round and whether it
-// moved anything on. The last two belong to the driver: the queue and the number of
-// descriptors for which requests wait.
+// moved anything on. The others belong to the driver: the queue, the number of requests
+// that wait and those of the rings, see program_ring.lyr.
 let loop_queue := machine_loop_base + 20
 
 let loop_waits := machine_loop_base + 24
@@ -84,6 +84,8 @@ let driver_finish :=
     let file  := block_word m request 8;
     match block_word m request 5 with
       | 0 -> (0, 0, 0)
+      | 2 -> finish_file m request
+      | 3 -> finish_file m request
       | _ when child = 0 -> (1, file, 0)
       | _ -> (
         let length := match file with
@@ -105,6 +107,8 @@ let driver_cancel :=
     let child := block_word m request 7;
     match block_word m request 5 with
       | 0 -> 0
+      | 2 -> cancel_file m request
+      | 3 -> cancel_file m request
       | _ when child = 0 -> 0
       | _ -> (
         let _ := close_pipe (block_word m request 8) 0;
@@ -117,26 +121,36 @@ let driver_cancel :=
 // The request waits until file can be read.
 let begin_wait :=
   | (m : bytes) (request file : u32) : u32 -> (
-    let _ := block_put m request 6 (file + 1);
-    let _ := set_word m loop_waits (word_at m loop_waits + 1);
+    let _     := block_put m request 6 (file + 1);
+    let _     := set_word m loop_waits (word_at m loop_waits + 1);
+    let queue := queue_of m;
+    match queue with
+      | 1 -> 0
+      | _ -> match watch queue file request with
+        | 0 -> 0
+        | _ -> (
+          let _ := host_close (queue - 2);
+          set_word m loop_queue uses_poll
+        )
+  )
+
+// The word of the queue. The first request makes it.
+let queue_of :=
+  | (m : bytes) : u32 -> (
     let _ := match word_at m loop_queue with
       | 0 -> set_word m loop_queue (made_queue (host_queue (0, 0, 0, "")))
       | _ -> 0;
-    let queue := word_at m loop_queue;
-    match queue with
-      | 1 -> 0
-      | _ -> (
-        let record := waiting_records 2;
-        let _      := set_word record 0 1;
-        let _      := set_word record 4 request;
-        let _      := set_word record 8 0;
-        match host_queue (1, queue - 2, file, record) with
-          | 0 -> 0
-          | _ -> (
-            let _ := host_close (queue - 2);
-            set_word m loop_queue uses_poll
-          )
-      )
+    word_at m loop_queue
+  )
+
+// The mark is the request, or zero for the rings.
+let watch :=
+  | (queue file mark : u32) : u32 -> (
+    let record := waiting_records 2;
+    let _      := set_word record 0 1;
+    let _      := set_word record 4 mark;
+    let _      := set_word record 8 0;
+    host_queue (1, queue - 2, file, record)
   )
 
 let made_queue :=
@@ -185,7 +199,7 @@ let driver_wait :=
       )
   )
 
-// The number of requests that go on, or zero. Without a request it is a sleep.
+// How many descriptors have an answer, or zero. Without a request it is a sleep.
 let ask_system :=
   | (m : bytes) (count left : u32) : u32 -> (
     let queue := word_at m loop_queue;
@@ -217,20 +231,29 @@ let end_marked :=
     | _ -> (
       let request := word_at records (count * 12 - 8);
       let _       := end_marked m records (count - 1);
-      end_wait m request
+      match request with
+        | 0 -> take_answers m
+        | _ -> end_wait m request
     )
 
+// The rings have the last record.
 let ask_poll :=
   | (m : bytes) (count left : u32) : u32 -> (
-    let records := waiting_records count;
+    let records := waiting_records (count + 1);
+    let last    := size records - 8;
     let _       := enter_waiting m records (word_at m machine_loop_base) 0;
+    let _       := set_word records last (ring_file m);
+    let _       := set_word records (last + 4) 1;
     let ready   := host_poll (left, records);
-    match ready - 1 < count with
-      | true  -> (
+    match host_failed ready with
+      | true  -> 0
+      | false -> (
+        let _ := match word_at records (last + 4) / 65536 with
+          | 0 -> 0
+          | _ -> take_answers m;
         let _ := note_ready m records (word_at m machine_loop_base) 0;
         ready
       )
-      | false -> 0
   )
 
 let note_time :=
@@ -254,8 +277,9 @@ let milliseconds :=
     | true  -> seconds * 1000 + (nanos + 999999) / 1000000 - 1000
     | false -> 1000000000
 
-// Room for the records of a wait, at least count of eight octets. The room only grows, and each time to
-// twice its size, so all of it takes less than twice as much as the last.
+// Room for the records of a wait, at least count of eight octets. The room only grows,
+// and each time to twice its size, so all of it takes less than twice as much as the
+// last.
 let waiting_records :=
   | (count : u32) : bytes -> (
     let held := host_scratch "";
@@ -283,6 +307,7 @@ let enter_waiting :=
         | _ -> block_word m request 4;
       match waits with
         | 0 when 0 < request -> enter_waiting m records next at
+        | 4294967295         -> enter_waiting m records next at
         | _ -> (
           let _ := set_word records at (waits - 1);
           let _ := set_word records (at + 4) 1;
@@ -298,7 +323,8 @@ let note_ready :=
       let waits := block_word m request 6;
       let next  := block_word m request 4;
       match waits with
-        | 0 -> note_ready m records next at
+        | 0          -> note_ready m records next at
+        | 4294967295 -> note_ready m records next at
         | _ -> (
           let _ := match word_at records (at + 4) / 65536 with
             | 0 -> 0
