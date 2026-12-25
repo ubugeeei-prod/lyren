@@ -255,7 +255,7 @@ line such as `spent 40` if the module has spent any units.
 | `trap` | 0 | The run ended in a trap |
 | `exhausted` | 0 | The budget had fewer units left than the module wanted to spend |
 | `inconclusive fuel` | 0 | No unit of fuel was left, or the run took more [steps](#run-a-module) than this tool can do |
-| `inconclusive room` | 0 | The frames filled the 342,304 bytes for them, or the module has more than 40,000 blocks or more than 48 pages of memory |
+| `inconclusive room` | 0 | The frames filled the 342,304 bytes for them, or the module has more than 40,000 blocks or more than 224 pages of memory |
 | `P...`, `G...`, `unsupported size` | 1 | The [refusal](#refusals) of the module. Offsets count from its start |
 | `malformed request` | 1 | The line does not have the form above |
 | `unknown export` | 1 | The module does not export the name |
@@ -264,10 +264,10 @@ line such as `spent 40` if the module has spent any units.
 A frame has 16 bytes and 8 for each value of its function. A tail call
 reuses the frame, so it can repeat without end.
 
-This tool asks for six MiB, and so it has six times the budget of a tool with
-one. It counts what its own work costs in steps and stops with `inconclusive
-fuel` before that budget is spent. A run has 1,300,000 steps less two for each
-unit of [work](#refusals) for the module.
+This tool asks for 15 MiB, and so it has 15 times the budget of a tool with one
+and takes modules of up to 225,000 units of [work](#refusals). It counts what its
+own work costs in steps and stops with `inconclusive fuel` before that budget is
+spent. A run has 3,000,000 steps less two for each unit of work for the module.
 
 | Transition | Steps |
 | --- | --- |
