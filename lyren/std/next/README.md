@@ -553,7 +553,8 @@ value (14, 1, 1, 14)
 Python's integers give the lines of their [programs](../../../tests/next/bits/). One
 more tries six laws on every `u16`.
 
-All these modules, `i8` to `i64` and `f64` also give the [bytes of a number](bytes.md).
+All these modules, `i8` to `i64` and `f64` also give the [bytes of a number](bytes.md)
+and [read one from a text](parse.md#the-numbers-of-a-type).
 
 ## Floating numbers
 
@@ -573,7 +574,7 @@ let main :=
     2.5 |> f64.to_i64,
     sum |> f64.to_f32
   )
-$ lyren exec --next lyren/std/next/num/f64.lyr sum.lyr
+$ lyren exec --next lyren/std/next/num.lyr lyren/std/next/num/f64.lyr sum.lyr
 value (some (0x1.4p+0, 3), true, none, 0x1.333334p-2)
 ```
 
