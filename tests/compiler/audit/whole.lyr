@@ -1,0 +1,86 @@
+// The filters of lyren check with a mistake in Tono. Both programs index an array. The
+// guard of the first one allows one element too many.
+let env.deps.compiler.backends.native.host_process.(host_fork)
+let env.deps.compiler.backends.native.process.(process_exit)
+let env.deps.driver.native.host.(append_bytes)
+let env.package.compiler.audit.changes.(changed, concat, line_at, starts_with, text_of)
+let env.package.compiler.native.checker.(next_filter, trimmed_tool)
+let env.package.compiler.native.checks.(checked, expect_exit, fail, save)
+let env.package.compiler.native.run.(compile, run)
+
+let {super} check_filters :=
+  | (dir : bytes) : u32 -> (
+    let pid := checked (host_fork 0) "filters fork";
+    match pid with
+      | 0 -> (
+        let _ := filters dir;
+        process_exit 0
+      )
+      | _ -> (
+        let _ := expect_exit pid 0 "the filters of the audit";
+        let _ := expect_line dir "audit-settle" outside "rejected ";
+        let _ := expect_line dir "audit-settle" inside  "accepted";
+        let _ := expect_line dir "audit-faulty" outside "internal proof@";
+        expect_line dir "audit-faulty" inside "accepted"
+      )
+  )
+
+// The settling filter comes twice. In the second one Tono reads < as <=.
+let filters :=
+  | (dir : bytes) : u32 -> (
+    let trim   := compile dir "lyren/build/native/bind_input.lyr" "audit-trim";
+    let parse  := next_filter dir "audit-parse-full.lyr"  "elaborate/parse";
+    let check  := next_filter dir "audit-check-full.lyr"  "elaborate/check";
+    let settle := next_filter dir "audit-settle-full.lyr" "elaborate/settle";
+    let old    := "| 6 -> add_monomial arena r 0 1 1";
+    let new    := "| 6 -> add_monomial arena r 0 1 0";
+    let faulty := append_bytes dir "audit-faulty-full.lyr";
+    let _      := save faulty (changed (text_of settle) "tono/bounds.lyr" old new);
+    let _      := trimmed_tool dir trim parse  "audit-parse";
+    let _      := trimmed_tool dir trim check  "audit-check";
+    let _      := trimmed_tool dir trim settle "audit-settle";
+    trimmed_tool dir trim faulty "audit-faulty"
+  )
+
+let outside : [bytes] := [
+  "let xs : array u32 4 := [0, 1, 2, 3]\n",
+  "\n",
+  "let at :=\n",
+  "  | (i : u8) : u32 -> match u32 0 with\n",
+  "    | _ when i <= 4 -> xs[i]\n",
+  "    | _             -> 0\n",
+  "\n",
+  "let main : () -> u32 := | () -> at 4\n",
+]
+
+let inside : [bytes] := [
+  "let xs : array u32 4 := [0, 1, 2, 3]\n",
+  "\n",
+  "let at :=\n",
+  "  | (i : u8) : u32 -> match u32 0 with\n",
+  "    | _ when i <= 3 -> xs[i]\n",
+  "    | _             -> 0\n",
+  "\n",
+  "let main : () -> u32 := | () -> at 3\n",
+]
+
+// The verdict of a program from a settling filter has to start with these words.
+let expect_line :=
+  | (dir settle : bytes) (program : [bytes]) (wanted : bytes) : u32 -> (
+    let parsed := filtered dir "audit-parse" "I" [concat program];
+    let image  := filtered dir "audit-check" "C" [parsed];
+    let said   := line_at (filtered dir settle "C" [image, parsed]) 0;
+    match starts_with said wanted with
+      | true  -> 0
+      | false -> fail (concat [settle, " says ", said, " and not ", wanted])
+  )
+
+// Give a filter its request and what stands behind it.
+let filtered :=
+  | (dir name request : bytes) (parts : [bytes]) : bytes -> (
+    let input  := append_bytes dir "audit-asked";
+    let output := append_bytes dir "audit-said";
+    let _      := save input (append_bytes request (concat parts));
+    let _      := run dir (append_bytes dir name) input output 0;
+    text_of output
+  )

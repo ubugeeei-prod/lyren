@@ -78,6 +78,8 @@ tools, exact output and native bootstrap fixed points on Linux x86-64.
 [bootstrap/c0](bootstrap/c0/) preserves the early hand-translated images.
 [Places](compiler/places/) refuses two constants of a filter that name the same byte of
 its state.
+[Audit](compiler/audit/) makes mistakes in Tono and in the second replay of its proofs
+and shows that the other one notices each.
 The [Wasm](compiler/wasm/) and [partial application](compiler/curry/) suites use the same native process host.
 The [LLVM replay](compiler/llvm/) shares the native process bindings.
 

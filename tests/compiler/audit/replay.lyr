@@ -1,0 +1,248 @@
+// Suite 73 makes mistakes in the search of Tono and in both replays on purpose, one at
+// a time, and asks for each session who takes the proof. No mistake may bring both
+// replays to take a wrong proof, and somebody has to notice each. The README here says
+// more.
+let env.memory := 15
+
+let env.deps.compiler.backends.native.host_process.(host_fork)
+let env.deps.compiler.backends.native.process.(argc, process_exit, select_output)
+let env.deps.driver.native.host.(append_bytes, arg, no_args, spawn)
+let env.package.compiler.audit.changes.(changed, concat, line_at, same_text)
+let env.package.compiler.audit.changes.(lines_of, starts_with, text_of)
+let env.package.compiler.audit.faults.(search_faults, second_faults, tono_faults)
+let env.package.compiler.audit.sessions.(sessions)
+let env.package.compiler.audit.frames.(frames_of)
+let env.package.compiler.audit.whole
+let env.package.compiler.native.checks.(checked, digits, expect_exit, path_arg)
+let env.package.compiler.native.checks.(fail, require, save, show)
+let env.package.compiler.native.run.(build, run)
+let env.package.compiler.native.units.(join_unit)
+
+// The workers share the mistakes.
+let workers_most := 4
+
+// Who has to notice a mistake.
+let witness := (
+  | by_first
+  | by_second
+  | by_search
+)
+
+// Who takes a proof, from the digits of an answer.
+let takers := (
+  | both_take
+  | first_takes
+  | second_takes
+  | nobody_takes
+)
+
+let main :=
+  | (_ : u32) : u32 -> (
+    let _     := select_output 2;
+    let _     := require (argc 0 = 3) "usage: audit LOWER0 DIR";
+    let dir   := append_bytes (path_arg 2) "/";
+    let _     := prepare dir;
+    let _     := work_from dir 0;
+    let count := count_of (faults 0) 0;
+    let wrong := show_lines dir count 0 0;
+    let _     := whole.check_filters dir;
+    let _     := show (concat [digits count, " mistakes, ", digits wrong, " wrong\n"]);
+    require (wrong = 0) "the two replays do not guard each other"
+  )
+
+// The pair without a mistake has to give the answers of the table. A child does that
+// and everything else that reads a whole unit, so that its buffers stay out of this
+// arena.
+let prepare :=
+  | (dir : bytes) : u32 -> (
+    let _   := join_unit "lyren/audit/tests/pair.lyr" (unit_of dir);
+    let _   := save (append_bytes dir "audit-frames") (frames_of sessions);
+    let pid := checked (host_fork 0) "audit fork";
+    match pid with
+      | 0 -> (
+        let said := answers dir dir (text_of (unit_of dir));
+        let _    := expect_answers sessions said 0;
+        process_exit 0
+      )
+      | _ -> expect_exit pid 0 "the pair without a mistake"
+  )
+
+let unit_of :=
+  | (dir : bytes) : bytes -> append_bytes dir "audit-unit"
+
+// Build the pair from a text in the directory part and run it on all sessions.
+let answers :=
+  | (dir part text : bytes) : bytes -> (
+    let unit  := append_bytes part "pair.lyr";
+    let image := append_bytes part "program.b0";
+    let exe   := append_bytes part "pair";
+    let said  := append_bytes part "said";
+    let _     := save unit text;
+    let _     := run part (append_bytes dir "c0-wide") unit image 0;
+    let _     := build part (append_bytes dir "compact") image exe;
+    let _     := run part exe (append_bytes dir "audit-frames") said 0;
+    lines_of said
+  )
+
+let expect_answers :=
+  | (rows : [(bytes, bytes, [bytes])]) (said : bytes) (at : u32) : u32 ->
+    match rows with
+      | [] -> 0
+      | [(name, wanted, _), ..rest] -> (
+        let line := line_at said at;
+        let _    := match same_text line wanted with
+          | true  -> 0
+          | false -> fail (concat [name, ": wanted ", wanted, " but got ", line]);
+        expect_answers rest said (at + size line + 1)
+      )
+
+// Start the workers from w on, then wait for them.
+let work_from :=
+  | (dir : bytes) (w : u32) : u32 -> match w with
+    | _ when w = workers_most -> 0
+    | _ -> (
+      let part := concat [dir, "audit-part-", digits w, "/"];
+      let make := arg ("/bin/mkdir", arg ("-p", arg (part, no_args)));
+      let said := append_bytes dir "audit-stderr";
+      let _    := expect_exit (spawn make "/dev/null" said said false) 0 part;
+      let pid  := checked (host_fork 0) "worker fork";
+      match pid with
+        | 0 -> (
+          let _ := work_through dir part (faults 0) w 0;
+          process_exit 0
+        )
+        | _ -> (
+          let _ := work_from dir (w + 1);
+          expect_exit pid 0 "audit worker"
+        )
+    )
+
+// Judge the mistake behind skip others and then every one in steps of the workers. n is
+// the number of the first row.
+let work_through :=
+  | (dir part : bytes) (rows : [(bytes, bytes, [bytes], [bytes], witness)])
+    (skip n : u32) : u32 -> match rows with
+    | [] -> 0
+    | [(name, path, old, new, who), ..rest] -> match skip with
+      | 0 -> (
+        let pid := checked (host_fork 0) "mistake fork";
+        let _   := match pid with
+          | 0 -> (
+            let text := changed (text_of (unit_of dir)) path (concat old) (concat new);
+            let seen := tallied sessions (answers dir part text) (alloc 16) 0;
+            let line := append_bytes (judged seen who) name;
+            let _    := save (line_of dir n) (append_bytes line (counts seen));
+            process_exit 0
+          )
+          | _ -> expect_exit pid 0 name;
+        work_through dir part rest (workers_most - 1) (n + 1)
+      )
+      | _ -> work_through dir part rest (skip - 1) (n + 1)
+
+// What the wrong program did, in four words: how often both replays took a wrong proof,
+// only the first one did, only the second one did, and how many proofs were lost.
+let holes  := 0
+
+let firsts := 4
+
+let others := 8
+
+let losses := 12
+
+let tallied :=
+  | (rows : [(bytes, bytes, [bytes])]) (said seen : bytes) (at : u32) : bytes ->
+    match rows with
+      | [] -> seen
+      | [(_, wanted, _), ..rest] -> (
+        let line := line_at said at;
+        let _    := match same_text wanted "00" with
+          | true  -> count_loss  seen (taker line)
+          | false -> count_wrong seen (taker line);
+        tallied rest said seen (at + size line + 1)
+      )
+
+let count_loss :=
+  | (seen : bytes) (who : takers) : u32 -> match who with
+    | both_take    -> 0
+    | first_takes  -> count_one seen losses
+    | second_takes -> count_one seen losses
+    | nobody_takes -> count_one seen losses
+
+let count_one :=
+  | (seen : bytes) (at : u32) : u32 -> put4 (seen, at, get4 (seen, at) + 1)
+
+let taker :=
+  | (line : bytes) : takers -> match size line with
+    | 2 -> match get (line, 0) with
+      | 48 -> match get (line, 1) with
+        | 48 -> both_take
+        | _  -> first_takes
+      | _  -> match get (line, 1) with
+        | 48 -> second_takes
+        | _  -> nobody_takes
+    | _ -> nobody_takes
+
+let count_wrong :=
+  | (seen : bytes) (who : takers) : u32 -> match who with
+    | both_take    -> count_one seen holes
+    | first_takes  -> count_one seen firsts
+    | second_takes -> count_one seen others
+    | nobody_takes -> 0
+
+let judged :=
+  | (seen : bytes) (who : witness) : bytes -> match get4 (seen, holes) with
+    | 0 -> match who with
+      | by_second -> enough (get4 (seen, firsts))
+      | by_first  -> enough (get4 (seen, others))
+      | by_search -> enough (get4 (seen, losses))
+    | _ -> "HOLE "
+
+let enough :=
+  | (n : u32) : bytes -> match n with
+    | 0 -> "UNNOTICED "
+    | _ -> ""
+
+let line_of :=
+  | (dir : bytes) (n : u32) : bytes -> concat [dir, "audit-line-", digits n]
+
+let counts :=
+  | (seen : bytes) : bytes -> (
+    let first  := concat [": Tono takes ", digits (get4 (seen, firsts)), " alone, "];
+    let second := concat ["the second replay ", digits (get4 (seen, others)), ", "];
+    concat [first, second, digits (get4 (seen, losses)), " proofs lost\n"]
+  )
+
+let faults :=
+  | (_ : u32) : [(bytes, bytes, [bytes], [bytes], witness)] -> (
+    let second := noticed_by by_first second_faults [];
+    let search := noticed_by by_search search_faults second;
+    noticed_by by_second tono_faults search
+  )
+
+let noticed_by :=
+  | (who : witness) (rows : [(bytes, bytes, [bytes], [bytes])])
+    (more : [(bytes, bytes, [bytes], [bytes], witness)])
+    : [(bytes, bytes, [bytes], [bytes], witness)] -> match rows with
+    | [] -> more
+    | [(name, path, old, new), ..rest] ->
+      [(name, path, old, new, who), ..noticed_by who rest more]
+
+let count_of :=
+  | (rows : [(bytes, bytes, [bytes], [bytes], witness)]) (n : u32) : u32 ->
+    match rows with
+      | []          -> n
+      | [_, ..rest] -> count_of rest (n + 1)
+
+// Show the line of each mistake and give how many are wrong.
+let show_lines :=
+  | (dir : bytes) (count n wrong : u32) : u32 -> match count - n with
+    | 0 -> wrong
+    | _ -> (
+      let line := lines_of (line_of dir n);
+      let _    := show line;
+      let more := match true with
+        | _ when starts_with line "HOLE "      -> 1
+        | _ when starts_with line "UNNOTICED " -> 1
+        | _                                    -> 0;
+      show_lines dir count (n + 1) (wrong + more)
+    )
