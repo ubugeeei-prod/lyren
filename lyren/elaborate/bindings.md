@@ -35,8 +35,15 @@ integers and floats on the board, which
 subject that may fail or suspend is an effect error, since neither crosses
 an infallible boundary.
 
-The checker does not compare an import with an export of the same symbol,
-and it checks no layout or requested offset.
+An import and an export of one symbol for one target must have the same
+signature, a type error at the later symbol otherwise. Names do not count,
+so two records agree when their fields do in order. The number of inputs
+counts, and so do the width and the sign of an integer. No chapter says
+whether two pointers agree when what they point to differs, or when one of
+them is `ptr_mut`, so that is unsupported.
+[ABI.LINK](../.x/tests/abi/link/pairs.lyr) shows these too.
+
+The checker checks no layout or requested offset.
 [ABI.LINK](../.x/tests/abi/link/fields.lyr) shows each rule, also for
 [records and pointers](../.x/tests/abi/link/types.lyr), and its
 [gaps](../.x/tests/abi/link/gaps.lyr) keep what is unsupported.
