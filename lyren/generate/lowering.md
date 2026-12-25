@@ -224,8 +224,12 @@ value. Status 1 means it failed and already dropped what it held.
   two bits: digits `a` and `b` have the product 0, 1, 2, 3, 4, 6 or 9,
   and `177 % (a * b + 1) % 4` is the digit of `a & b` for each. `a | b` is
   `a + b - word_and a b`, and `a ^ b` takes the shared bits off twice.
-  See their [cost](README.md#limits-and-cost). A count of 32 or more is a type
-  error, as in the checker. A count that is no numeral is unsupported: it
+  See their [cost](README.md#limits-and-cost). A smaller type wraps `<<` as it
+  does a product, `~a` of a `u8` is `255 - a`, and the copies of a sign join like
+  other bits. A `u64` and an `i64` join their halves one by one, so
+  `a & 0x7ff0000000000000` is `(0, word_and v2 2146435072)`, and `a >> 7` is
+  `(v1 / 128 + v2 * 33554432, v2 / 128)`. A count of the width or more is a type
+  error, as in the checker. `>>` of a signed number is unsupported there and here. A count that is no numeral is unsupported: it
   needs the check of
   [chapter 30](../.x/spec/30-execution.md#operation-preconditions), whose
   failure this generator does not raise yet.

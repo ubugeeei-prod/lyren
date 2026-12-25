@@ -63,7 +63,7 @@ output and a verdict. These files follow in this order, one LF between files.
 | | [patterns.lyr](patterns.lyr) checks the patterns of a bool, an option, a result, a product or a sum and binds an arm's names. |
 | | [decisions.lyr](decisions.lyr) decides between arms that look inside a payload. |
 | | [comparisons.lyr](comparisons.lyr) lowers `<`, `>`, `<=` and `>=` of integers, `&&`, `\|\|` and `!`, `decide_bool` of an equality and the guards of match arms. |
-| | [bits.lyr](bits.lyr) lowers `&`, `\|`, `^`, `~`, `<<` and `>>` of words and writes the helpers they call. |
+| | [bits.lyr](bits.lyr) lowers `&`, `\|`, `^`, `~`, `<<` and `>>` of integers and writes the helpers they call. |
 | | [integers.lyr](integers.lyr) gives a numeral the type it is checked against and lowers what integers beside `u32` need. |
 | | [conversions.lyr](conversions.lyr) lowers an integer type applied to a number, as the checker proved it. |
 | | [wide.lyr](wide.lyr) lowers what a `u64` and an `i64` need, whose values are two words. |
@@ -398,7 +398,8 @@ chapter 14 asks, so `0 - 1` is 4294967295 and `i8 100 + 100` is -56,
 and `rem a b` of two `u32`s, whose `b` is no numeral 0, a
 [layout query](../elaborate/README.md#layout-queries) as `mem.size_of t`,
 which is a `u64` numeral in the program, `a & b`, `(a | b)`, `a ^ b` and
-`~a` of `u32`s, `a << 3` and `a >> 3` by a numeral below 32,
+`~a` of two integers of one type, `a << 3` and, where they have no sign, `a >> 3`
+by a numeral below the width,
 `a < b`, `a > b`, `a <= b` and `a >= b` of two numbers of one type,
 `ieee.equal a b` and `bits.equal a b` of two `f32`s or two `f64`s,
 `bits.u32 x`, `bits.u64 x`, `bits.f32 n` and `bits.f64 n`, `true`,
@@ -637,7 +638,7 @@ cancellation and what [arrays](arrays.md) and
 an array, of a sum or of another value that is owned, a `none` whose type only
 a later arm or argument tells, a report of a value other than a number, a bool,
 unit, text or an option, a result, a product or an array of these, the other
-prelude words that the checker reads, as `u128`, an integer in hex or with a
+prelude words that the checker reads, as `u128`, an integer with a
 point or an exponent, a box
 of anything but a `u32`, a sum or a box, a match or a sequence checked against
 `str`, a hole of another type than an integer or a text, as a bool, and freeing
