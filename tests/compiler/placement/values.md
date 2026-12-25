@@ -470,5 +470,5 @@ and closure_attempt for their handlers and closure_word at the same offset, and
 it rejects closure_input for type at its `3`. The evaluator gives the same value
 and logs for the others that pass but closure_widths, where it leaves an
 addition beside a type parameter unsupported. It also gives values for
-closure_owner, choice, wide, constructor, prelude, unread, inner, swapped,
-instance and guessed, whose verdicts are the generator's own.
+closure_owner, choice, wide, constructor, prelude, unread, provider, inner,
+swapped, instance and guessed, whose verdicts are the generator's own.
