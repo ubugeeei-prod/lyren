@@ -134,6 +134,12 @@ value. Status 1 means it failed and already dropped what it held.
   runs where its field is omitted and sees the fields before it alone. The checker
   has proved who owns the record and that nothing changes it while it is lent, so a
   record of plain fields has no drop and `ref point` takes a copy of the words.
+- **Names of the unit.** `let word := u32` and `let start := next` name what the
+  other name does, so they add nothing. A use of `let limit : u32 := next 5` is
+  the lowered `next 5`, where no local and no type parameter around the use is in
+  scope. The checker allows it no effect, so nobody can tell that it runs at each
+  use. A value that uses another one twice doubles the work and the text: a chain
+  of five such values reaches limit 6.
 - **Floating numbers.** S0 has none, so the program computes on the bits of
   IEEE 754. An `f32` is a word and an `f64` is two, which pass, return and land
   as the halves of a `u64` do. The generator rounds the exact value of a

@@ -386,6 +386,9 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | tuple_long | A tuple of 16 words. | unsupported expression at `1` |
 | tuple_owner | A part that is a slot. | unsupported expression at `held 1` |
 | tuple_float | A tuple of an `f64`, an `f32` and an order, whose numerals take the types of the parts. | `value ((0x1.999999999999ap-4, false), -0, 0x1.99999ap-4)` |
+| unit_value | Values of the unit: a call, an octet, and a tuple with a literal that has a hole, which a local of the same name hides. | `log at most 6`, then `value (253, 6, 2)` |
+| unit_other | Names for `u32`, for a record and for a function, where an input has the name of the record. | `value (6, 9)` |
+| unit_doubled | Five values, each twice the one before, so `main` computes 63 of them. | limit 6 at `b` |
 | record_tail | 100,000 calls that pass a record on. | `value counter (steps 0, total 200001)` |
 | record_scope | Initializers with calls, beside locals that have the names of the fields. | `log next` four times, then `value ((3, 71, 72), (3, 4, 5))` |
 | record_long | A record of 16 words. | unsupported field at the declaration's `(` |
