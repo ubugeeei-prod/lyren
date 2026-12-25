@@ -283,8 +283,8 @@ let main : () -> u32 :=
 4. The clauses cover all final values, and all inputs of each operation that they name.
 5. The rest runs at most once, since it owns what the computation holds. A second use of
    `k` is a use after a move.
-6. A clause for a plain operation keeps the promise of its declaration: each path ends
-   with `k`. It may neither drop the rest nor leave through a failure or another
+6. A clause for a plain operation keeps the promise of its declaration: each path uses
+   `k`. It may neither drop the rest nor leave before `k` through a failure or another
    operation that never comes back. Handle those within the clause, or keep them in the
    state.
 7. A clause for an operation that never comes back writes `_` for the rest. What the
@@ -294,6 +294,27 @@ let main : () -> u32 :=
    callback whose letter may hold an entry that the handler answers: the request would
    meet a handler that its caller cannot see. Name the entry in the row of the
    callback.
+9. `k` gives the final value of the handler, and what a clause does with it runs after
+   the rest and outside the handler. So the requests are answered in their order, and
+   the work behind them runs in the opposite one, the newest first. It runs if the rest
+   gives a value, also one from a clause of this handler for an operation that never
+   comes back. If the rest leaves the handler, the work never runs. What it holds is
+   then destroyed, the newest first, so a value that must be consumed cannot wait in
+   it. An owner of the clause that the work does not name is destroyed before the rest
+   goes on.
+
+A sum that counts the requests shows rule 9. Here `main` is `3 + 1 + 1`, and with
+`k n * 10 + n` in the place of `k n + 1` it is `(3 * 10 + 2) * 10 + 1`:
+
+```lyren
+let ask : u32 -> u32 / ask
+
+let give : (() -> u32 / (ask, e)) -> u32 / e :=
+  | (ask n k) -> k n + 1
+  | x         -> x
+
+let main : () -> u32 := | () -> with give (ask 1 + ask 2)
+```
 
 The row of `with h (body)` is what evaluating `h` requests, what the body requests and
 `h` does not answer, and what the clauses of `h` request.

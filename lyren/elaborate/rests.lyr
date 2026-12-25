@@ -1,5 +1,6 @@
 // The rest of a handled computation, chapter 28. A clause that answers an operation
-// that comes back ends with the rest k on every path, so nothing has to run after k.
+// that comes back uses the rest k on every path. Where it ends with k, nothing has to
+// run after it. afters.lyr has the paths that go on, which it brings into that form.
 // The function that handlers.lyr makes of the clause gives what the last call of k
 // says, the inputs for the rest and the answer: k s v becomes (s, v), and k v without
 // an input becomes v. In v |> k s the answer runs first, so that becomes
@@ -8,8 +9,8 @@
 //
 // where the span of x is that of the pipeline, which no name has. Every other use of k
 // is wrong or not supported here. A path without k drops the rest, though its
-// operation comes back. Two calls on one path run it twice. Work after k and a k that
-// is stored or that a function holds need a rest that is a value, which no stage has.
+// operation comes back. Two calls on one path run it twice. A k that is stored or that
+// a function holds needs a rest that is a value, which no stage has.
 
 // Where the value of an expression comes from.
 let value_place := (
@@ -42,29 +43,6 @@ let calls_rest :=
       | _ when opposite (node_count b args 0 = inputs + 1) -> false
       | _                                                  -> rest_uses b args rest = 0
   )
-
-// How many ends of an expression call the rest, and the first one that does not, or
-// zero.
-let count_ends :=
-  | (b : bytes) (node rest inputs : u32) : (u32, u32) ->
-    match value_place_of b node with
-      | one_part part -> count_ends b part rest inputs
-      | each_arm arm  -> count_arms b arm rest inputs 0 0
-      | itself -> match calls_rest b node rest inputs with
-        | true  -> (1, 0)
-        | false -> (0, node)
-
-let count_arms :=
-  | (b : bytes) (arm rest inputs calls other : u32) : (u32, u32) -> match arm with
-    | 0 -> (calls, other)
-    | _ -> (
-      let body := last_sibling b (first_child b arm);
-      let (more, lost) := count_ends b body rest inputs;
-      let first := match other with
-        | 0 -> lost
-        | _ -> other;
-      count_arms b (next_sibling b arm) rest inputs (calls + more) first
-    )
 
 // How often a node, its later siblings and the nodes below them name the rest.
 let rest_uses :=
@@ -134,31 +112,31 @@ let settle_rest :=
   | (b : bytes) (clause rest inputs : u32) : u32 -> (
     let patterns := first_child b clause;
     let body     := last_sibling b patterns;
-    let (calls, other) := count_ends b body rest inputs;
-    let uses := rest_uses b patterns rest;
+    let (word, at) := wrong_end b body rest inputs;
     match true with
       | _ when opposite (node_kind b rest = tree_name) ->
         spoil b word_unfollowed (node_start b rest)
-      | _ when other + uses - calls = 0   -> answer_ends b body inputs
       | _ when 1 < sure_calls b body rest ->
         spoil b word_repeated (place_of_use b patterns rest 1)
-      | _ when uses = calls -> spoil b word_unkept     (node_start b other)
-      | _ when 0 < other    -> spoil b word_unfollowed (node_start b other)
-      | _                   -> spoil b word_unfollowed (place_of_use b patterns rest 0)
+      | _ when 0 < word -> spoil b word at
+      | _               -> answer_ends b body rest inputs
   )
 
 let answer_ends :=
-  | (b : bytes) (node inputs : u32) : u32 -> match value_place_of b node with
-    | one_part part -> answer_ends b part inputs
-    | each_arm arm  -> answer_arms b arm  inputs
-    | itself        -> answer_end  b node inputs
+  | (b : bytes) (node rest inputs : u32) : u32 ->
+    match place_of_rest b node rest inputs with
+      | no_call       -> 0
+      | own_call      -> answer_end b node inputs
+      | in_part part  -> answer_ends b part rest inputs
+      | in_arms arm   -> answer_arms b arm  rest inputs
+      | going_on part -> set_aside b node part rest inputs
 
 let answer_arms :=
-  | (b : bytes) (arm inputs : u32) : u32 -> match arm with
+  | (b : bytes) (arm rest inputs : u32) : u32 -> match arm with
     | 0 -> 0
     | _ -> (
-      let _ := answer_ends b (last_sibling b (first_child b arm)) inputs;
-      answer_arms b (next_sibling b arm) inputs
+      let _ := answer_ends b (last_sibling b (first_child b arm)) rest inputs;
+      answer_arms b (next_sibling b arm) rest inputs
     )
 
 // The call of the rest becomes parentheses around the answer or a product. The node

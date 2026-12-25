@@ -1,0 +1,295 @@
+// Work after the rest of a handled computation, chapter 28. In
+//
+//   | (ask n k) -> k (n + 1) + n
+//
+// the sum waits for the value that the rest gives, so the clause does not end with k.
+// The parse filter makes a function of what waits:
+//
+//   | n -> LATER (n + 1) (| r -> r + n)
+//
+// LATER gives its first argument and sets the function aside. SETTLED (e) stands around
+// the match that handlers.lyr makes. It takes the value of e through the functions that
+// the answers of this handler set aside, the newest first. That is the order in which
+// the calls of k would come back. If e fails or leaves, they are dropped in this order.
+//
+// r has the span of the call of the rest, which no name has. What the clause computes
+// before k stays where it is, so nothing but plain names may stand before k in the
+// expression that waits. A k in the arm of a match there, below a handler or in a
+// function would need a rest that is a value, which no stage has.
+
+// Where the rest stands in an expression: nowhere, the expression is its call, it is
+// in the part or in the arms that give the value, or more work follows it. That work
+// starts with a node, which is an element of a sequence or the expression.
+let rest_place := (
+  | no_call
+  | own_call
+  | in_part  u32
+  | in_arms  u32
+  | going_on u32
+)
+
+let place_of_rest :=
+  | (b : bytes) (node rest inputs : u32) : rest_place -> (
+    let first := first_child b node;
+    let part  := using_part b first rest;
+    match node_kind b node with
+      | _ when calls_rest b node rest inputs -> own_call
+      | 1 when alike b node rest             -> going_on node
+      | _ when part = 0 -> no_call
+      | 8 when input_place b node = node -> going_on node
+      | 8 -> in_part first
+      | 10 when part = first            -> going_on node
+      | 10 when protects b first part   -> going_on node
+      | 10 when node_detail  b node = 1 -> going_on part
+      | 10 when next_sibling b part = 0 -> in_part part
+      | 10 -> going_on part
+      | 17 when part = first -> going_on node
+      | 17 -> in_arms (first_child b part)
+      | _  -> going_on node
+  )
+
+// Whether let _ := with attempt; stands in a sequence before a part of it. The rest
+// would run under that attempt, and what fails there belongs to a handler outside.
+let protects :=
+  | (b : bytes) (element part : u32) : bool -> match element = part with
+    | true  -> false
+    | false -> match node_kind b element with
+      | 22 when node_detail b element = 7 -> (
+        let handler := input_place b (next_sibling b (first_child b element));
+        match node_fact b handler = 50 with
+          | true  -> protects b (next_sibling b element) part
+          | false -> true
+      )
+      | _                                 -> protects b (next_sibling b element) part
+
+// The first of a node and its later siblings that uses the rest, or zero.
+let using_part :=
+  | (b : bytes) (node rest : u32) : u32 -> match node with
+    | 0 -> 0
+    | _ when uses_rest b node rest -> node
+    | _                            -> using_part b (next_sibling b node) rest
+
+let uses_rest :=
+  | (b : bytes) (node rest : u32) : bool -> match node_kind b node with
+    | 1 -> alike b node rest
+    | _ -> 0 < rest_uses b (first_child b node) rest
+
+// What is wrong with the use of the rest in an expression, a word of handlers.lyr or
+// zero, and where.
+let wrong_end :=
+  | (b : bytes) (node rest inputs : u32) : (u32, u32) ->
+    match place_of_rest b node rest inputs with
+      | no_call      -> (word_unkept, node_start b node)
+      | own_call     -> (0, 0)
+      | in_part part -> wrong_end b part rest inputs
+      | in_arms arm  -> wrong_arm b arm  rest inputs
+      | going_on part -> match waits_once b node part rest inputs with
+        | true  -> (0, 0)
+        | false -> (word_unfollowed, place_of_use b part rest 0)
+
+let wrong_arm :=
+  | (b : bytes) (arm rest inputs : u32) : (u32, u32) -> match arm with
+    | 0 -> (0, 0)
+    | _ -> (
+      let body := last_sibling b (first_child b arm);
+      let (word, at) := wrong_end b body rest inputs;
+      match word with
+        | 0 -> wrong_arm b (next_sibling b arm) rest inputs
+        | _ -> (word, at)
+    )
+
+let waits_once :=
+  | (b : bytes) (node part rest inputs : u32) : bool -> match rest_uses b part rest with
+    | 1 -> comes_first b part rest inputs
+    | _ -> false
+
+// Whether the call of the rest is the first thing that an expression computes, on each
+// path through it.
+let comes_first :=
+  | (b : bytes) (node rest inputs : u32) : bool -> (
+    let first := first_child b node;
+    match node_kind b node with
+      | _ when calls_rest b node rest inputs  -> true
+      | 6 when node_detail b node = token_or  -> comes_first b first rest inputs
+      | 6 when node_detail b node = token_and -> comes_first b first rest inputs
+      | 6 -> first_of b first rest inputs
+      | 7 when node_detail b node = call_piped -> (
+        let piped := last_sibling b first;
+        match uses_rest b piped rest with
+          | true  -> comes_first b piped rest inputs
+          | false -> false
+      )
+      | 7 when delays b first -> false
+      | 7 -> first_of b first rest inputs
+      | 8 when input_place b node = node -> false
+      | 8  -> comes_first b first rest inputs
+      | 9  -> first_of b first rest inputs
+      | 10 -> comes_first b first rest inputs
+      | 17 -> comes_first b first rest inputs
+      | 22 when node_detail b node = 0   ->
+        comes_first b (last_sibling b first) rest inputs
+      | 27 when node_detail b node = 33  -> comes_first b first rest inputs
+      | 27 when node_detail b node = 126 -> comes_first b first rest inputs
+      | 26 -> comes_first b first rest inputs
+      | _  -> false
+  )
+
+// Whether the call of a word may run its argument later or not at all. ok, err, some
+// and box do not.
+let delays :=
+  | (b : bytes) (head : u32) : bool -> match node_kind b head with
+    | 1 -> match node_fact b head with
+      | 0 -> false
+      | _ when node_fact b head = word_ok  -> false
+      | _ when node_fact b head = word_err -> false
+      | _                                  -> true
+    | _ -> false
+
+let first_of :=
+  | (b : bytes) (part rest inputs : u32) : bool -> match true with
+    | _ when part = 0              -> false
+    | _ when uses_rest b part rest -> comes_first b part rest inputs
+    | _ when plain b part          -> first_of b (next_sibling b part) rest inputs
+    | _                            -> false
+
+// Whether it is the same to read a node before and after the rest: a name, a member of
+// one, or a number.
+let plain :=
+  | (b : bytes) (node : u32) : bool -> match node_kind b node with
+    | 1  -> true
+    | 2  -> true
+    | 26 -> plain b (first_child b node)
+    | _  -> false
+
+// Set the work aside that starts with part, which is the node or an element of it.
+let set_aside :=
+  | (b : bytes) (node part rest inputs : u32) : u32 -> (
+    let start := node_start b part;
+    let end   := node_end   b node;
+    let moved := match part = node with
+      | true  -> copy_node b node
+      | false -> later_elements b node part;
+    let call     := rest_call b moved rest inputs;
+    let name     := new_node b tree_name 1 (node_start b call) (node_end b call);
+    let value    := copy_node b call;
+    let _        := answer_end b value inputs;
+    let _        := name_call b call;
+    let patterns := new_node b tree_patterns 0 start start;
+    let clause   := new_node b tree_clause   0 start end;
+    let set      := new_node b tree_clauses  0 start end;
+    let word     := new_word b word_later start;
+    let _        := hold b patterns name;
+    let _        := store_word b (patterns + 16) (parenthesized b moved);
+    let _        := hold b clause patterns;
+    let _        := hold b set    clause;
+    let _        := store_word b (value + 16) set;
+    let _        := store_word b (word  + 16) value;
+    let _        := store_word b part 0;
+    let _        := put (b, part, tree_apply);
+    let _        := store_word b (part + 8)  end;
+    let _        := store_word b (part + 16) 0;
+    let _        := store_word b answer_waits 1;
+    hold b part word
+  )
+
+// A sequence of the elements from part on. The one that they leave ends before them.
+let later_elements :=
+  | (b : bytes) (node part : u32) : u32 -> (
+    let detail := node_detail b node;
+    let first  := copy_node b part;
+    let made   := new_node b tree_sequence detail (node_start b part) (node_end b node);
+    let _      := store_word b (first + 16) (next_sibling b part);
+    let _      := put (b, node + 1, 0);
+    hold b made first
+  )
+
+// A sequence stands in parentheses, also as the body of a function.
+let parenthesized :=
+  | (b : bytes) (node : u32) : u32 -> match node_kind b node = tree_sequence with
+    | false -> node
+    | true  ->
+      hold b (new_node b tree_group 40 (node_start b node) (node_end b node)) node
+
+// The call of the rest in an expression that has one.
+let rest_call :=
+  | (b : bytes) (node rest inputs : u32) : u32 -> match true with
+    | _ when node = 0 -> 0
+    | _ when calls_rest b node rest inputs -> node
+    | _ -> rest_call b (using_part b (first_child b node) rest) rest inputs
+
+let name_call :=
+  | (b : bytes) (call : u32) : u32 -> (
+    let _ := store_word b call 0;
+    let _ := put (b, call, tree_name);
+    let _ := put (b, call + 1, 1);
+    store_word b (call + 12) 0
+  )
+
+// The match of a handler with a clause that goes on.
+let settled_match :=
+  | (b : bytes) (chosen : u32) : u32 -> (
+    let start := node_start b chosen;
+    let end   := node_end   b chosen;
+    let word  := new_word b word_settled start;
+    let group := new_node b tree_group 40 start end;
+    let made  := new_node b tree_apply 0  start end;
+    let _     := hold b group chosen;
+    let _     := store_word b (word + 16) group;
+    hold b made word
+  )
+
+// What waits takes the value of the handler and gives one: a function of type R -> R,
+// where ty is the type of the handler and R what it gives behind the computation.
+let type_waiting :=
+  | (b : bytes) (clause ty inputs : u32) : u32 -> match clause with
+    | 0 -> 0
+    | _ -> (
+      let given := given_type b ty (inputs + 1);
+      let _     := type_end b (last_sibling b (first_child b clause)) given;
+      type_waiting b (next_sibling b clause) ty inputs
+    )
+
+let type_end :=
+  | (b : bytes) (node given : u32) : u32 -> match value_place_of b node with
+    | one_part part -> type_end  b part given
+    | each_arm arm  -> type_ends b arm  given
+    | itself -> match waiting_set b node with
+      | 0 -> 0
+      | _ -> (
+        let set    := waiting_set b node;
+        let domain := copy_node b given;
+        let start  := node_start b given;
+        let taken  := new_node b tree_infix 10 start (node_end b given);
+        let _      := store_word b (domain + 16) (copy_node b given);
+        let _      := hold b taken domain;
+        let _      := join_clauses b set taken;
+        type_clauses b (first_child b set) taken
+      )
+
+let type_ends :=
+  | (b : bytes) (arm given : u32) : u32 -> match arm with
+    | 0 -> 0
+    | _ -> (
+      let _ := type_end b (last_sibling b (first_child b arm)) given;
+      type_ends b (next_sibling b arm) given
+    )
+
+// The function that LATER sets aside, or zero for another node.
+let waiting_set :=
+  | (b : bytes) (node : u32) : u32 -> (
+    let word := first_child b node;
+    match node_kind b node with
+      | 7 when node_fact b word = word_later -> next_sibling b (next_sibling b word)
+      | _                                    -> 0
+  )
+
+// What a function gives after some inputs, without its row.
+let given_type :=
+  | (b : bytes) (ty inputs : u32) : u32 -> match inputs with
+    | 0 -> match node_kind b ty with
+      | 6 when node_detail b ty = 47 -> first_child b ty
+      | _                            -> ty
+    | _ -> (
+      let arrow := explicit_arrow b ty;
+      given_type b (next_sibling b (first_child b arrow)) (inputs - 1)
+    )

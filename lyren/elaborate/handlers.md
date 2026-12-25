@@ -26,8 +26,9 @@ unit gets wrong.
 | `with h (body)` for a function `h` | Yes | Yes |
 | An operation that comes back, `ask : () -> u32 / ask` | Yes | Yes |
 | A clause that ends with `k`, with inputs of the handler as its state | Yes | Yes |
+| A clause that works on after `k`, as `k n + 1` | Yes | Yes |
 | An operation that never comes back, `stop : u32 -> a / stop` | Yes | Yes |
-| A clause that works on after `k` or stores it | No | No |
+| A clause that stores `k` or hands it on | No | No |
 | An entry with parameters, `get s` | No | No |
 | An operation with `async` | No | No |
 | `let _ := with h;` for any handler but `defer e` | Yes | Yes |
@@ -41,6 +42,12 @@ unit gets wrong.
 - A value that must be consumed is no input of a handler by clauses.
 - What a clause requests is known. A callback that may do anything, as one with the row
   `e2`, could fail there.
+- Before `k` in the expression that goes on after it stand only names, their members and
+  numbers, so `n + k n` works and `f n + k n` does not. Write `let m := f n;` first.
+  Nor does work follow a `k` below another handler, in a function or in an arm of a
+  `match` whose value goes on.
+- The work after `k` cannot fail and lends no local of its clause. In native code it
+  holds no owner that a provider serves, and the handler gives plain data.
 - A handler by clauses has a signature, which says what the last column is.
 - In native code the inputs that a handler keeps are plain data, too, and so is the
   value of the computation if the handler has such inputs. A generic handler has all of
@@ -52,14 +59,14 @@ unit gets wrong.
   handler needs a computation that can come to an end: in
   `with caught (put 1; stop 9)` nothing tells the generator what `a` is.
 - The evaluator nests 31 evaluations, see its [limits](../interpret/README.md#limits-and-cost), and a
-  handler by clauses takes six of them. So four of them stand around a request, and
-  below one a function that adds up what it requests calls itself 7 times instead of
-  10. A deeper run ends with `limit 7`. Requests one after another take no room.
+  handler by clauses takes six of them, or eight with work after `k`. So four of them
+  stand around a request, or three with such work, and below one a function that adds up
+  what it requests calls itself 7 times instead of 10. A deeper run ends with `limit 7`. Requests one after another take no room.
 
 ## How it works
 
-The parse filter leaves two words that no source can spell, so every filter behind it
-knows two primitives and no handler:
+The parse filter leaves words that no source can spell, so every filter behind it knows
+two primitives and no handler:
 
 ```text
 let ask : () -> u32 / ask :=
@@ -78,6 +85,15 @@ let caught : (() -> a / (stop, e)) -> result a u32 / e :=
     | ok x      -> ok x
 ```
 
+Work after `k` becomes a function of the value that the rest gives. `LATER` sets it aside
+and gives the answer, and `SETTLED` takes the value of the handler through all of them,
+the newest first:
+
+```text
+let give : (() -> u32 / (ask, e)) -> u32 / e :=
+  | c -> SETTLED (match ANSWERS (c ()) (| n -> LATER n (| r -> r + 1)) with | x -> x)
+```
+
 With an operation that never comes back, `ANSWERS` gives a result: `err` of what the
 handler held and what was requested, or `ok` of what it gives without one. With several
 such operations the error is a result again, whose `ok` stands for the first of them.
@@ -88,11 +104,13 @@ such operations the error is a result again, whose `ok` stands for the first of 
 | `let _ := with h; rest` as `with h (rest)`, and `with h (body)` as `h (\| () -> body)`, but for `attempt`, `unsafe`, `scope` and `alloc p` | [bodies.lyr](bodies.lyr) |
 | `ANSWERS` and one function for each operation | [handlers.lyr](handlers.lyr) |
 | `k s v` as the end of a function becomes `(s, v)`. A `k` that is lost, stored or used twice leaves a mark | [rests.lyr](rests.lyr) |
+| `LATER` and `SETTLED` for the work after `k` | [afters.lyr](afters.lyr) |
 | A request in an arm of `match` or in an earlier column | [misplaced.lyr](misplaced.lyr) |
 | The entry of an operation in a row, and the letters beside it | [requests.lyr](requests.lyr) |
 | The types and the row of `ANSWERS` and of `with h (body)` | [scoped.lyr](scoped.lyr) |
+| Those of `LATER` and `SETTLED` | [settled.lyr](settled.lyr) |
 | `\| n -> (\| c -> e)` as `\| n c -> e` for a handler that a clause gives | `join_answers` in [handlers.lyr](handlers.lyr) |
-| Both words at run time | [requests.lyr](../interpret/requests.lyr) of the evaluator, [requests.lyr](../generate/requests.lyr) and [leaving.lyr](../generate/leaving.lyr) of the generator |
+| The words at run time | [requests.lyr](../interpret/requests.lyr) and [settled.lyr](../interpret/settled.lyr) of the evaluator, [requests.lyr](../generate/requests.lyr), [leaving.lyr](../generate/leaving.lyr) and [settled.lyr](../generate/settled.lyr) of the generator |
 
 An entry of a row is the number of the declaration, see `first_operation` in
 [masks.lyr](masks.lyr). `ANSWERS` checks `c ()` as a computation of its own, takes the
@@ -154,3 +172,10 @@ compares that link with its own and goes on to leave if it is another one. An `a
 does the same with `left_on`, but only where the generator knows that a request may come
 by. It keeps these operations in the set of
 [what a function may fail with](../generate/raised.lyr).
+
+`SETTLED` opens a link that answers nothing, around that of the handler. So a clause runs
+with word 36 at this link, and `LATER` puts a block on its list: the function by its
+number and the words that it holds. Each type of a handler with such work has a function
+`settle_N` that takes a value through a list, a block after the other. If the rest
+leaves, the list is dropped with its link. Such a request costs one block more until the
+handler ends, so a handler that only counts does better with an input as its state.

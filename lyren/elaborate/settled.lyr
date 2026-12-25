@@ -1,0 +1,88 @@
+// The work after the rest of a handled computation, chapter 28, which afters.lyr has
+// made a function of. SETTLED (e) gives what e gives, and LATER x f in the clauses of
+// the handler in e gives x and sets f aside, to run on that value. So f is of type
+// R -> R if e is of type R, and its effects are those of the clause.
+//
+// f runs once unless the rest leaves by a failure or by an operation that never comes
+// back, and then it is dropped. So it may take an owner along, but no value with a
+// duty, and it may hold no loan, since the names of the clause have ended when it runs.
+
+// The type of the innermost SETTLED around the computation being checked, or zero.
+let settled_type := 153980
+
+let synth_settling :=
+  | (b e : bytes) (node expected : u32) : u32 ->
+    match word_code b (first_child b node) with
+      | 242 -> synth_answers b e node
+      | 248 -> synth_later   b e node
+      | _   -> synth_settled b e node expected
+
+// Whether a call is of one of these three words.
+let settles :=
+  | (b : bytes) (head : u32) : bool -> match word_code b head with
+    | 242 -> true
+    | 248 -> true
+    | 249 -> true
+    | _   -> false
+
+let synth_settled :=
+  | (b e : bytes) (node expected : u32) : u32 -> (
+    let body   := next_sibling b (first_child b node);
+    let around := load_word e settled_type;
+    let given  := match expected with
+      | 0 -> fresh_meta e (node_start b node)
+      | _ -> expected;
+    let _      := store_word e settled_type given;
+    let agreed := check_against b e body given use_consume;
+    let _      := store_word e settled_type around;
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when agreed             -> given
+      | _                         -> reject_rule e rule_type (node_start b node)
+  )
+
+let synth_later :=
+  | (b e : bytes) (node : u32) : u32 -> (
+    let value := next_sibling b (first_child b node);
+    let set   := next_sibling b value;
+    let at    := node_start b set;
+    let given := load_word e settled_type;
+    let ty    := synth b e value use_consume;
+    let base  := loan_count e;
+    let owing := duties_kept e 0 0;
+    let found := match given with
+      | 0 -> unsupported e missing_expression at
+      | _ -> waiting_type b e set given;
+    let runs    := runs_of e found;
+    let effects := type_effects e found;
+    match true with
+      | _ when elaborate_failed e              -> 0
+      | _ when base < loan_count e             -> unsupported e missing_expression at
+      | _ when duties_kept e 0 0 < owing       -> unsupported e missing_expression at
+      | _ when opposite (runs % runs_once = 0) -> unsupported e missing_expression at
+      | _ when may_leave e effects             -> unsupported e missing_effect_set at
+      | _ when tells e (names_of effects) 0    -> unsupported e missing_effect_set at
+      | _ -> (
+        let _ := add_effect_word e effects;
+        ty
+      )
+  )
+
+let waiting_type :=
+  | (b e : bytes) (set given : u32) : u32 -> (
+    let at     := node_start b set;
+    let wanted := new_type e type_arrow given given 0 at;
+    let found  := closure_against b e set wanted |> mark_type e set |> resolve e;
+    match true with
+      | _ when elaborate_failed e        -> 0
+      | _ when same_shape e wanted found -> found
+      | _                                -> reject_rule e rule_type at
+  )
+
+// How many names from i on have a duty still.
+let duties_kept :=
+  | (e : bytes) (i count : u32) : u32 -> match i < binding_count e with
+    | false -> count
+    | true  -> match keeps_duty e i with
+      | true  -> duties_kept e (i + 1) (count + 1)
+      | false -> duties_kept e (i + 1) count
