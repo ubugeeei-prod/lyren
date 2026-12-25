@@ -58,6 +58,7 @@ let main :=
 | `group number hit text`, `named name regex hit text` | `maybe.found text` for what a group has found, or `maybe.missing` if it took no part. Group 0 is the match. [text.maybe](../text/README.md#texts-that-can-be-missing) has both. |
 | `replace regex pieces text` | The text with some pieces in place of each match: `plain text` or `copied number` for a group |
 | `split regex text` | The parts of the text between the matches |
+| `put_in pieces hits text`, `between hits text` | What `replace` and `split` do, for matches that a program has already |
 | `escape text` | The expression that matches this text alone |
 
 A `hit` has the index where the match starts, the one behind it and the same for
@@ -84,6 +85,79 @@ reads some more, which `parse` refuses here: numbers of base 8, `\p{Greek}`,
 `[[:^alpha:]]`, `[[:word:]]`, `(?U)` and `\Q` to `\E`, for which there is `escape`. The
 `(?i)` of Go also knows the two cases of `é`, and this one does not.
 
+## Looks and references
+
+[backtrack.lyr](backtrack.lyr) is the module `env.std.regex.backtrack`. It has another
+engine, which tries one way after the other and goes back where a way ends. It takes all
+the forms above and these:
+
+| Form | Matches |
+| --- | --- |
+| `(?=x)`, `(?!x)` | The place in front of an `x`, any other place |
+| `(?<=x)`, `(?<!x)` | The place behind an `x`, any other place. `x` can have any length. |
+| `\1`, `\k<name>` | What this group has found, once more. The group has to end in front of it. If the group took no part, nothing matches. |
+
+The time for a text has no bound here that a program could rely on: `(a|a)*b` takes twice
+the time for each `a` more. So a program says how many steps a search can have, and one
+that has none left answers so. That is never the answer that there is no match. No
+function of `env.std.regex` goes over to this engine by itself: who wants it writes its
+name.
+
+```lyren
+let env.std.io.print
+
+let env.std.regex
+
+let env.std.regex.backtrack
+
+let text := "it was the the best of of times"
+
+let show :=
+  | (words : bytes) : u32 -> match backtrack.parse words with
+    | backtrack.wrong (at := at, flaw := what) ->
+      let _ := print.decimal at
+      let _ := print.text    ": "
+      regex.explain what |> print.line
+    | backtrack.parsed twice -> match backtrack.all 100000 twice text with
+      | backtrack.too_few_steps -> print.line "this takes too long"
+      | backtrack.hits found    ->
+        regex.put_in [regex.copied 1] found text |> print.line
+
+let main :=
+  | (_ : u32) ->
+    let _ := show "\\b(\\w+) \\1\\b"
+    show "\\b(\\w+) \\2\\b"
+```
+
+```text
+it was the best of times
+8: no group that ends before this has this number or name
+```
+
+| Function | Answer |
+| --- | --- |
+| `parse text` | `parsed expression`, or `wrong (at := ..., flaw := ...)` |
+| `first steps expression text`, `next steps expression text at`, `whole steps expression text` | `found hit`, `missing` or `no_steps_left` |
+| `all steps expression text` | `hits [hit]`, or `too_few_steps` if the steps do not do for all of them |
+| `named name expression hit text` | What the group with this name has found |
+
+A `hit` is the one of `env.std.regex`, so `group`, `put_in` and `between` take it. On the
+forms that both engines take they find the same matches and groups.
+[back_spec.lyr](back_spec.lyr) compares them on drawn expressions.
+
+A step is one instruction of the expression, or one byte that a reference compares. A
+search keeps what it has to come back to, which is at most sixteen bytes for a step and
+stays far below that as a rule. Four rules say what else could differ from one library to
+the next:
+
+- A look finds its body once. The search does not come back into it for another match.
+- The groups in `(?=x)` and `(?<=x)` keep what they have found. Those in `(?!x)` and
+  `(?<!x)` never take part.
+- `(?<=x)` tries the nearest start first. That decides what its groups find, and Perl and
+  Node can find something else there.
+- A way that comes to the same instruction again without a character ends. That is how
+  `(a*)*` stops.
+
 ## Time and room
 
 The search asks what is left of the expression behind each character. This is its
@@ -92,9 +166,10 @@ search from left to right would try them. Such a list is a state, and a table ke
 steps between states. So a character costs a look into the table where the step is
 known, and one walk over the terms where it is not. If an expression leads to ever new
 states, the table is given up and each character costs a walk. The time for a character
-is the length of the expression at most, so `(a*)*b` cannot stop a program. That is why
-there are no references back to a group (`\1`) and no looks ahead (`(?=x)`): `parse`
-refuses them.
+is the length of the expression at most, so `(a*)*b` cannot stop a program. No such
+search is known for references back to a group (`\1`), and this one has no looks ahead
+(`(?=x)`). `parse` refuses both and names [the module that takes
+them](#looks-and-references).
 
 The first pass goes forward and finds the end of the match, and the second one goes
 back to its start. The groups come from a third pass over the match alone. If the
@@ -127,4 +202,5 @@ allocates only its answer, and two threads need an expression each.
 | [opening.lyr](opening.lyr) | The plain word that every match starts with |
 | [search.lyr](search.lyr) | The end, the start and the groups of a match |
 | [sweep.lyr](sweep.lyr) | All matches that are left in one pass |
-| [code.lyr](code.lyr), [machine.lyr](machine.lyr) | The engine before this one. No search uses it, and [drawn_spec.lyr](drawn_spec.lyr) compares the two on expressions and texts that [drawn.lyr](drawn.lyr) draws. |
+| [backtrack.lyr](backtrack.lyr), [tries.lyr](tries.lyr), [code.lyr](code.lyr) | The engine for looks and references, and the instructions that it runs |
+| [machine.lyr](machine.lyr) | An older engine for the same instructions. No search uses it, and [drawn_spec.lyr](drawn_spec.lyr) compares it on expressions and texts that [drawn.lyr](drawn.lyr) draws. |

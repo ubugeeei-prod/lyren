@@ -1,9 +1,9 @@
 // Regular expressions. A program reads an expression once and searches any
 // number of texts with it. The time for a text grows with its length times that of the
 // expression and no faster, also for all matches, so no text can stop a program. That
-// is why nothing here refers back to what a group has found or looks ahead. Of the
-// matches that start first, the one wins that a search from left to right would
-// try first, as in Perl, Go and Python.
+// is why nothing here refers back to what a group has found or looks around: only
+// env.std.regex.backtrack does. Of the matches that start first, the one wins that a
+// search from left to right would try first, as in Perl, Go and Python.
 //
 // An expression owns the room that its searches need and remembers there what they
 // have learned. Each match that a search answers with is new. Two threads cannot share
@@ -23,9 +23,9 @@ let env.package.regex.syntax
 let env.package.regex.tree
 
 let {public} env.package.regex.tree.(
-  explain, flaw, lone_close, lone_escape, name_twice, nothing_to_repeat, open_class,
-  open_group, too_large, unknown_class, unknown_escape, unknown_group, wrong_count,
-  wrong_range,
+  explain, flaw, lone_close, lone_escape, name_twice, nothing_to_repeat, only_by_trying,
+  open_class, open_group, too_large, unknown_class, unknown_escape, unknown_group,
+  unknown_reference, wrong_count, wrong_range,
 )
 
 let env.package.text.ascii
@@ -55,16 +55,17 @@ let {public} reading := (
 )
 
 let {public} parse :=
-  | (text : bytes) : reading -> match syntax.parse text with
+  | (text : bytes) : reading -> match syntax.parse tree.regular text with
     | tree.wrong  problem -> wrong problem
     | tree.parsed pattern -> compiled pattern
 
 let compiled :=
   | (pattern : tree.pattern) : reading ->
-    let tree.pattern (tree := top, groups := groups, names := names) := pattern
+    let tree.pattern (tree := top, groups := groups, names := names, ..) := pattern
     match engine.engine_of states.usual pattern with
-      | engine.too_large  -> wrong (at := 0, flaw := too_large)
-      | engine.ready room ->
+      | engine.too_large   -> wrong (at := 0, flaw := too_large)
+      | engine.not_regular -> wrong (at := 0, flaw := only_by_trying)
+      | engine.ready room  ->
         let word := opening.word_of top
         let made := engine.with_word word room
         parsed (regex (engine := made, word := word, groups := groups, names := names))
@@ -191,7 +192,7 @@ let hit_of :=
       | places_only -> hit (start := start, stop := stop, groups := [])
 
 // Where the next match can start. Behind an empty one that is the next character.
-let behind :=
+let {super} behind :=
   | (text : bytes) (start stop : u32) : u32 -> match start with
     | _ when start < stop -> stop
     | _                   -> character_after text stop
@@ -225,7 +226,7 @@ let with_spans :=
         let hits := [hit_of expression text wanted start stop, ..done]
         with_spans expression text wanted hits rest
 
-let hits_ahead :=
+let {super} hits_ahead :=
   | (hits later : [hit]) : [hit] -> match hits with
     | []            -> later
     | [one, ..rest] -> hits_ahead rest [one, ..later]
@@ -267,7 +268,7 @@ let {public} piece := (
 let {public} replace :=
   | (expression : regex) (pieces : [piece]) (text : bytes) : bytes ->
     let hits := asked_by pieces |> matches expression text
-    replaced hits pieces text 0 [] |> reversed |> copy.concat
+    put_in pieces hits text
 
 let asked_by :=
   | (pieces : [piece]) : asked -> match pieces with
@@ -277,6 +278,11 @@ let asked_by :=
       | copied number -> match number with
         | 0 -> asked_by rest
         | _ -> with_groups
+
+// The same for matches that a program has already, from left to right.
+let {public} put_in :=
+  | (pieces : [piece]) (hits : [hit]) (text : bytes) : bytes ->
+    replaced hits pieces text 0 [] |> reversed |> copy.concat
 
 let replaced :=
   | (hits : [hit]) (pieces : [piece]) (text : bytes) (at : u32) (done : [bytes])
@@ -302,7 +308,11 @@ let filled :=
 // end of the text parts nothing.
 let {public} split :=
   | (expression : regex) (text : bytes) : [bytes] ->
-    split_at (matches expression text places_only) text 0 [] |> reversed
+    between (matches expression text places_only) text
+
+// The same for matches that a program has already, from left to right.
+let {public} between :=
+  | (hits : [hit]) (text : bytes) : [bytes] -> split_at hits text 0 [] |> reversed
 
 let split_at :=
   | (hits : [hit]) (text : bytes) (at : u32) (done : [bytes]) : [bytes] ->

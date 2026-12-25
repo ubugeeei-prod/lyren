@@ -1,0 +1,260 @@
+// What a search finds that tries one way after the other. The rows come from Perl 5.34,
+// which looks around and refers back in the same way.
+let env.memory := 15
+
+let env.package.cmp.(same)
+
+let env.package.num.digits
+
+let env.package.regex
+
+let env.package.regex.backtrack
+
+let env.package.regex.drawn
+
+let env.package.text.copy
+
+let env.package.text.maybe
+
+// An expression, a text and its matches: the place of each match and of each group,
+// with _ for a group that took no part.
+let row := new (bytes, bytes, bytes)
+
+// The number of the first row that goes otherwise, or 0.
+let surprise :=
+  | (rows : [row]) (at : u32) : u32 -> match rows with
+    | [] -> 0
+    | [row (expression, text, wanted), ..rest] ->
+      match found_in enough expression text |> same wanted with
+        | true  -> surprise rest (at + 1)
+        | false -> at
+
+let enough := 10000
+
+let found_in :=
+  | (steps : u32) (words text : bytes) : bytes -> match backtrack.parse words with
+    | backtrack.wrong  _ -> "wrong"
+    | backtrack.parsed expression -> match backtrack.all steps expression text with
+      | backtrack.too_few_steps -> "too few steps"
+      | backtrack.hits all      -> show_hits "" all
+
+let show_hits :=
+  | (done : bytes) (hits : [regex.hit]) : bytes -> match hits with
+    | [] -> done
+    | [regex.hit (start := start, stop := stop, groups := groups), ..rest] ->
+      let all  := regex.taken (start := start, stop := stop)
+      let line := show_parts done [all, ..groups]
+      show_hits (copy.append line ";") rest
+
+let show_parts :=
+  | (done : bytes) (parts : [regex.part]) : bytes -> match parts with
+    | [] -> done
+    | [part, ..rest] ->
+      let piece := match part with
+        | regex.absent -> "_ "
+        | regex.taken (start := start, stop := stop) ->
+          copy.concat [digits.decimal start, "-", digits.decimal stop, " "]
+      show_parts (copy.append done piece) rest
+
+let looks := [
+  row ("a(?=b)", "aab", "1-2 ;"),
+  row ("a(?!b)", "abaa", "2-3 ;3-4 ;"),
+  row ("(?<=a)b", "bab", "2-3 ;"),
+  row ("(?<!a)b", "bab", "0-1 ;"),
+  row ("(?=(a+))a", "baaa", "1-2 1-4 ;2-3 2-4 ;3-4 3-4 ;"),
+  row ("(?=(a+))(a|b)*?\\1b", "aab", "0-3 0-2 _ ;"),
+  row ("(?<=(a|b)c)x", "acxbcx", "2-3 0-1 ;5-6 3-4 ;"),
+  row ("(?<=a{1,3})b", "aaab", "3-4 ;"),
+  row ("(?<!^|,)b", "b,bab", "4-5 ;"),
+  row ("(?=.*c)(?!.*bb)[abc]+", "abbc", "2-4 ;"),
+  row ("(?:(?=a)a|(?<=a)b)+", "aabba", "0-3 ;4-5 ;"),
+  row ("(?<=(?<!a)b)c", "abcbc", "4-5 ;"),
+  row ("(?<=\xc3\xa9)b", "\xc3\xa9b", "2-3 ;"),
+  row ("(?=a(?=b)b)a", "ab", "0-1 ;"),
+  row ("(?<=(?=(a|ab))ab)c", "abc", "2-3 0-1 ;"),
+]
+
+// A look finds its body once. The search never comes back into it, but it does come
+// back to what was tried before the look, and as if the look had never been.
+let comings_back := [
+  row ("(?=(a+))a*b\\1", "baaabac", "3-6 3-4 ;"),
+  row ("a*(?=(?:b|a))ab", "aab",     "0-3 ;"),
+  row ("(?:(?=(a))ab|ac)", "ac",     "0-2 _ ;"),
+  row ("(a)??(a)??(?=(?:b|)*)\\1b", "aab", "0-3 0-1 _ ;"),
+]
+
+// The body of a negative look has no match, so its groups take no part, as in Node.
+// Perl and Python keep here what such a group found on a way that failed.
+let negative := [
+  row ("(?!(a)b)a",  "abac", "2-3 _ ;"),
+  row ("(?<!(a)b)c", "aabc", ""),
+  row ("(?<!(a)b)c", "aac",  "2-3 _ ;"),
+]
+
+let references := [
+  row ("(a)\\1", "aA", ""),
+  row ("(a|b)\\1", "abbaa", "1-3 1-2 ;3-5 3-4 ;"),
+  row ("(a*)b\\1", "aabaaa", "0-5 0-2 ;"),
+  row ("(a)|b\\1", "ba", "1-2 1-2 ;"),
+  row ("(?:(a|b)\\1)+", "aabba", "0-4 2-3 ;"),
+  row ("(?i)(a)\\1", "aAb", "0-2 0-1 ;"),
+  row ("(a)(?i)\\1", "aAAa", "0-2 0-1 ;"),
+  row ("(a)(b)?\\2", "ab", ""),
+  row ("((a)b)\\2\\1", "abaab", "0-5 0-2 0-1 ;"),
+  row ("(\\w)(\\w)\\2\\1", "xabbay", "1-5 1-2 2-3 ;"),
+]
+
+// The number of drawn cases that are not decided in time, and 1000 times that of the
+// first one in which the two engines find other matches.
+let undecided_of :=
+  | (die : bytes) (goal : drawn.aim) (cases : u32) : u32 ->
+    let (other, undecided) := other_matches die goal cases 0 0
+    1000 * other + undecided
+
+// The number of the first drawn case in which the two engines find other matches, or 0.
+// A case that is not decided in time counts for the second number.
+let other_matches :=
+  | (die : bytes) (goal : drawn.aim) (cases at undecided : u32) : (u32, u32) ->
+    match at with
+      | _ when at = cases -> (0, undecided)
+      | _ ->
+        let words := drawn.expression die goal
+        let text  := drawn.text die goal
+        let mine  := found_in enough words text
+        match same (found_by_table words text) mine with
+          | true  -> other_matches die goal cases (at + 1) undecided
+          | false -> match same "too few steps" mine with
+            | true  -> other_matches die goal cases (at + 1) (undecided + 1)
+            | false -> (at + 1, undecided)
+
+let found_by_table :=
+  | (words text : bytes) : bytes -> match regex.parse words with
+    | regex.wrong  _          -> "wrong"
+    | regex.parsed expression -> regex.all expression text |> show_hits ""
+
+// What a search with so many steps answers: 0 for a match, 1 for none and 2 if no step
+// is left.
+let ends :=
+  | (steps : u32) (words text : bytes) : u32 -> match backtrack.parse words with
+    | backtrack.wrong  _ -> 9999
+    | backtrack.parsed expression ->
+      backtrack.first steps expression text |> outcome_number
+
+let outcome_number :=
+  | (this : backtrack.outcome) : u32 -> match this with
+    | backtrack.found _       -> 0
+    | backtrack.missing       -> 1
+    | backtrack.no_steps_left -> 2
+
+// All matches, after a search that had too few steps has stopped somewhere on its way.
+let after_a_stop :=
+  | (steps : u32) (words text : bytes) : bytes -> match backtrack.parse words with
+    | backtrack.wrong  _ -> "wrong"
+    | backtrack.parsed expression ->
+      let _ := backtrack.first steps expression text
+      match backtrack.all enough expression text with
+        | backtrack.too_few_steps -> "too few steps"
+        | backtrack.hits all      -> show_hits "" all
+
+// How many bytes stay if all matches go.
+let left_without :=
+  | (words text : bytes) : u32 -> match backtrack.parse words with
+    | backtrack.wrong  _ -> 9999
+    | backtrack.parsed expression ->
+      match backtrack.all 10000000 expression text with
+        | backtrack.too_few_steps -> 9999
+        | backtrack.hits all      -> regex.put_in [] all text |> size
+
+let whole :=
+  | (words text : bytes) : bytes -> match backtrack.parse words with
+    | backtrack.wrong  _ -> "wrong"
+    | backtrack.parsed expression ->
+      match backtrack.whole enough expression text with
+        | backtrack.missing       -> "missing"
+        | backtrack.no_steps_left -> "too few steps"
+        | backtrack.found this    -> show_hits "" [this]
+
+// The place where an expression is wrong and why, or 9999.
+let refusal :=
+  | (words : bytes) : u32 -> match backtrack.parse words with
+    | backtrack.parsed _ -> 9999
+    | backtrack.wrong (at := at, flaw := what) -> match what with
+      | regex.unknown_reference -> 100 + at
+      | regex.too_large         -> 200 + at
+      | regex.open_group        -> 300 + at
+      | regex.unknown_group     -> 400 + at
+      | regex.unknown_escape    -> 500 + at
+      | regex.lone_close        -> 9000
+      | regex.name_twice        -> 9000
+      | regex.open_class        -> 9000
+      | regex.unknown_class     -> 9000
+      | regex.wrong_range       -> 9000
+      | regex.lone_escape       -> 9000
+      | regex.nothing_to_repeat -> 9000
+      | regex.wrong_count       -> 9000
+      | regex.only_by_trying    -> 9000
+
+// What the group with a name has found, from an index on.
+let named :=
+  | (name words text : bytes) (at : u32) : bytes -> match backtrack.parse words with
+    | backtrack.wrong  _ -> "wrong"
+    | backtrack.parsed expression ->
+      match backtrack.next enough expression text at with
+        | backtrack.missing       -> "missing"
+        | backtrack.no_steps_left -> "too few steps"
+        | backtrack.found this ->
+          backtrack.named name expression this text |> maybe.or_value "none"
+
+let is :=
+  | (wanted text : bytes) : u32 -> match same wanted text with
+    | true  -> 1
+    | false -> 0
+
+env.test (
+  let env.test.(expect, to_be);
+
+  | it "looks ahead and back"
+    | expect (surprise looks        1) to_be 0
+    | expect (surprise negative     1) to_be 0
+    | expect (surprise comings_back 1) to_be 0
+
+  | it "wants again what a group has found"
+    | expect (surprise references 1) to_be 0
+    | expect (named "x" "(?<x>a|b)-\\k<x>" "a-b-b" 0 |> is "b") to_be 1
+    | expect (named "x" "(?<x>.)\\k<x>"    "aabb"  1 |> is "b") to_be 1
+
+  | it "finds what the engine with a table finds"
+    | expect (undecided_of (drawn.die_of 6) drawn.ordinary 200) to_be 0
+    | expect (undecided_of (drawn.die_of 7) drawn.loops    100) to_be 0
+
+  | it "says that no step is left, and never that there is no match"
+    | expect (ends 100000 "(a|a)*b" (copy.repeat 40 "a")) to_be 2
+    | expect (ends 100000 "(a|a)*b" (copy.repeat 5  "a")) to_be 1
+    | expect (ends 0 "" "") to_be 2
+    | expect (ends 500  "(a{100})\\1{10}" (copy.repeat 1100 "a")) to_be 2
+    | expect (ends 2000 "(a{100})\\1{10}" (copy.repeat 1100 "a")) to_be 0
+    | expect (found_in 60 "a" (copy.repeat 40 "a") |> is "too few steps") to_be 1
+
+  | it "leaves nothing behind when it has no step left"
+    | expect (after_a_stop 20 "(?=(a*)*b)a|a(c)" "aac" |> is "1-3 _ 2-3 ;") to_be 1
+    | expect (after_a_stop 40 "(?=(a*)*b)a|a(c)" "aac" |> is "1-3 _ 2-3 ;") to_be 1
+
+  | it "takes the room of its longest search for all of them"
+    | expect (left_without "[ab]*c|a" (copy.repeat 1000 "a")) to_be 0
+
+  | it "finds a match that is the whole text"
+    | expect (whole "a|ab"    "ab" |> is "0-2 ;")   to_be 1
+    | expect (whole "b"       "ab" |> is "missing") to_be 1
+    | expect (whole "(?<=a)b" "b"  |> is "missing") to_be 1
+    | expect (whole "(a|a)*b" (copy.repeat 40 "a") |> is "too few steps") to_be 1
+
+  | it "says where an expression is wrong"
+    | expect (refusal "\\1(a)")  to_be 100
+    | expect (refusal "(a\\1)")  to_be 102
+    | expect (refusal "(a)\\2")  to_be 103
+    | expect (refusal "a\\k<x>") to_be 101
+    | expect (refusal "a\\k")    to_be 501
+    | expect (refusal "a(?=b")   to_be 301
+    | expect (refusal "a(?<b")   to_be 401
+    | expect (refusal "((a{1000}){1000}){1000}") to_be 200
+)

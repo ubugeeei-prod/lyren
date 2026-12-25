@@ -1,0 +1,455 @@
+// A search that tries one way after the other. It goes the first way as far as it
+// leads, and then back to the last place where there was another one. So it can look
+// around and can want again what a group has found, which no search in linear time can.
+// The price is that some expressions have more ways than anybody can wait for. That
+// is why each search has a number of steps, and none left is an answer of its own.
+//
+// What a way has changed stands on a pile. Going back takes it from there.
+let env.package.encoding.little
+
+let env.package.regex.code
+
+let env.package.regex.letters
+
+let env.package.regex.opening
+
+let env.package.regex.tree.(tree)
+
+let env.package.text.ascii
+
+let env.package.text.characters
+
+let env.package.text.copy
+
+let env.package.text.find
+
+// The code of an expression, the word that all matches start with, the room for a
+// search, and the pile, which a long search replaces by a larger one.
+let {super} engine := new (
+  code    : bytes,
+  word    : bytes,
+  room    : bytes,
+  pile    : bytes,
+  slots   : u32,
+  circles : code.circles,
+)
+
+let {super} outcome := (
+  | found
+  | missing
+  | no_steps_left
+)
+
+// How a search has ended, and its pile. The next search goes on with that one, so many
+// searches together make no more piles than the longest of them.
+let {super} ending := new (outcome : outcome, pile : bytes)
+
+let {super} with_pile :=
+  | (larger : bytes) (this : engine) : engine ->
+    let engine (
+      code    := instructions,
+      word    := word,
+      room    := room,
+      slots   := slots,
+      circles := round,
+      ..
+    ) := this
+    engine (
+      code    := instructions,
+      word    := word,
+      room    := room,
+      pile    := larger,
+      slots   := slots,
+      circles := round,
+    )
+
+// Where a match has to stop.
+let {super} aim := (
+  | anywhere
+  | at_the_end
+)
+
+// The room has the number of steps that are left, the place of the look that the
+// search is in, and the aim. Behind these come the slots of the way that the search
+// tries, those of the last match, and a mark for each word of the code. The mark says
+// where in the text this way has been at that instruction. A way that comes there again
+// without a character goes round in a circle, so it ends. An expression that has no
+// circles needs no marks.
+let steps  := 0
+
+let within := 4
+
+let goal   := 8
+
+let first  := 12
+
+let {super} engine_of :=
+  | (top : tree) (groups : u32) (instructions : bytes) : engine ->
+    let slots := 2 * groups + 2
+    let round := code.circles_in [top]
+    let marks := match round with
+      | code.none        -> 0
+      | code.some_circle -> size instructions
+    let room := alloc (first + 8 * slots + marks)
+    let _    := no_places room slots first
+    engine (
+      code    := instructions,
+      word    := opening.word_of top,
+      room    := room,
+      pile    := alloc 256,
+      slots   := slots,
+      circles := round,
+    )
+
+let no_places :=
+  | (room : bytes) (count at : u32) : u32 -> match count with
+    | 0 -> at
+    | _ -> little.store room no_place at |> no_places room (count - 1)
+
+let {super} no_place := 4294967295
+
+// Say how many steps the next searches have together. A step is an instruction, or a
+// byte that is compared with what a group has found.
+let {super} with_steps :=
+  | (limit : u32) (engine (room := room, ..) : engine) : u32 ->
+    little.store room limit steps
+
+// Where a slot of the last match points to.
+let {super} place_of :=
+  | (engine (room := room, slots := slots, ..) : engine) (slot : u32) : u32 ->
+    get4 (room, first + 4 * (slots + slot))
+
+// Search from an index on. If there is a match, place_of has it.
+let {super} search :=
+  | (wanted : aim) (this : engine) (text : bytes) (at : u32) : ending ->
+    let engine (room := room, pile := pile, ..) := this
+    let number := match wanted with
+      | anywhere   -> 0
+      | at_the_end -> 1
+    let _ := little.store room number goal
+    match at with
+      | _ when size text < at -> ending (outcome := missing, pile := pile)
+      | _ -> match wanted with
+        | anywhere   -> begin this text pile at
+        | at_the_end -> run_from this text pile at
+
+let begin :=
+  | (this : engine) (text pile : bytes) (at : u32) : ending ->
+    let engine (word := word, ..) := this
+    match size word with
+      | 0 -> run_from this text pile at
+      | _ -> match find.next word text at with
+        | find.found place -> run_from this text pile place
+        | find.missing     -> ending (outcome := missing, pile := pile)
+
+let run_from :=
+  | (this : engine) (text pile : bytes) (start : u32) : ending ->
+    let engine (room := room, ..) := this
+    let _ := little.store room start first
+    run this text pile 0 start 0
+
+let run :=
+  | (this : engine) (text pile : bytes) (place at top : u32) : ending ->
+    let engine (code := instructions, room := room, ..) := this
+    let left := get4 (room, steps)
+    match left with
+      | 0 ->
+        let _ := undo this pile top 0
+        ending (outcome := no_steps_left, pile := pile)
+      | _ ->
+        let _    := little.store room (left - 1) steps
+        let what := code.word_at instructions place
+        match what with
+          | 0               -> finish this text pile at top
+          | 15              -> end_look this text pile at top
+          | _ when what < 5 -> accept this text pile place at top
+          | _               -> stay this text pile what place at top
+
+// One of the instructions that take a character.
+let accept :=
+  | (this : engine) (text pile : bytes) (place at top : u32) : ending ->
+    let engine (code := instructions, ..) := this
+    match at with
+      | _ when at = size text -> back this text pile top
+      | _ ->
+        let (character, after) := characters.decode text at
+        match code.passage_of instructions place character with
+          | code.passes next -> run this text pile next after top
+          | code.accepts     -> back this text pile top
+          | code.stuck       -> back this text pile top
+
+// The way has come to the end of the expression.
+let finish :=
+  | (this : engine) (text pile : bytes) (at top : u32) : ending ->
+    let engine (room := room, slots := slots, ..) := this
+    match get4 (room, goal) with
+      | 1 when at < size text -> back this text pile top
+      | _ ->
+        let _ := little.store room at (first + 4)
+        let _ := copy.part_into room room first (first + 4 * slots) (first + 4 * slots)
+        let _ := undo this pile top 0
+        ending (outcome := found, pile := pile)
+
+// One of the instructions that take no character. A way that has been here since the
+// last one goes round in a circle.
+let stay :=
+  | (this : engine) (text pile : bytes) (what place at top : u32) : ending ->
+    let engine (circles := round, ..) := this
+    match round with
+      | code.none        -> go_on this text pile what place at top
+      | code.some_circle -> marked this text pile what place at top
+
+let marked :=
+  | (this : engine) (text pile : bytes) (what place at top : u32) : ending ->
+    let engine (room := room, ..) := this
+    let mark := mark_of this place
+    let seen := get4 (room, mark)
+    match seen with
+      | _ when seen = at + 1 -> back this text pile top
+      | _ ->
+        let wide := push pile (4 * place + 2) seen top
+        let _    := little.store room (at + 1) mark
+        go_on this text wide what place at (top + 8)
+
+let mark_of :=
+  | (engine (slots := slots, ..) : engine) (place : u32) : u32 ->
+    first + 8 * slots + 4 * place
+
+// Put two words on the pile. If it is full, a new one has twice the room.
+let push :=
+  | (pile : bytes) (kind value top : u32) : bytes ->
+    let wide := match size pile with
+      | _ when size pile < top + 8 -> alloc (2 * size pile) |> with_copy pile
+      | _                          -> pile
+    let _ := little.store wide kind top |> little.store wide value
+    wide
+
+let with_copy :=
+  | (old new : bytes) : bytes ->
+    let _ := copy.into new old 0
+    new
+
+let go_on :=
+  | (this : engine) (text pile : bytes) (what place at top : u32) : ending ->
+    let engine (code := instructions, ..) := this
+    let next := code.word_at instructions (place + 1)
+    match what with
+      | 5  -> save this text pile next place at top
+      | 6  ->
+        let second := place + code.word_at instructions (place + 2)
+        let wide   := push pile (4 * second) at top
+        run this text wide (place + next) at (top + 8)
+      | 7  -> run this text pile (place + next) at top
+      | 14 -> look this text pile place at at top
+      | 16 -> again this text pile what next place at top
+      | 17 -> again this text pile what next place at top
+      | _  -> match is_edge what text at with
+        | true  -> run this text pile (place + 1) at top
+        | false -> back this text pile top
+
+let save :=
+  | (this : engine) (text pile : bytes) (slot place at top : u32) : ending ->
+    let engine (room := room, ..) := this
+    let there := first + 4 * slot
+    let wide  := push pile (4 * slot + 1) (get4 (room, there)) top
+    let _     := little.store room at there
+    run this text wide (place + 2) at (top + 8)
+
+let is_edge :=
+  | (what : u32) (text : bytes) (at : u32) : bool -> match what with
+    | 8  -> at = 0
+    | 9  -> at = size text
+    | 10 -> match at with
+      | 0 -> true
+      | _ -> get (text, at - 1) = 10
+    | 11 -> match at with
+      | _ when at = size text -> true
+      | _                     -> get (text, at) = 10
+    | 12 -> word_sides text at = 1
+    | _  -> match word_sides text at with
+      | 1 -> false
+      | _ -> true
+
+// On how many sides of a place a letter of a word stands.
+let word_sides :=
+  | (text : bytes) (at : u32) : u32 -> word_before text at + word_behind text at
+
+let word_before :=
+  | (text : bytes) (at : u32) : u32 -> match at with
+    | 0 -> 0
+    | _ -> get (text, at - 1) |> letter_of_word
+
+let word_behind :=
+  | (text : bytes) (at : u32) : u32 -> match at with
+    | _ when at = size text -> 0
+    | _                     -> get (text, at) |> letter_of_word
+
+let letter_of_word :=
+  | (byte : u32) : u32 -> match ascii.name byte with
+    | true  -> 1
+    | false -> 0
+
+// The same bytes again that a group has found, or letters below 128 in the other case.
+let again :=
+  | (this : engine) (text pile : bytes) (what number place at top : u32) : ending ->
+    let engine (room := room, ..) := this
+    let start := get4 (room, first + 8 * number)
+    let stop  := get4 (room, first + 8 * number + 4)
+    let after := at + stop - start
+    match start with
+      | 4294967295               -> back this text pile top
+      | _ when size text < after -> back this text pile top
+      | _ ->
+        let _ := spend room (stop - start)
+        match comes_again text what start stop at with
+          | true  -> run this text pile (place + 2) after top
+          | false -> back this text pile top
+
+let comes_again :=
+  | (text : bytes) (what start stop at : u32) : bool -> match start with
+    | _ when start = stop -> true
+    | _ ->
+      let one   := get (text, start) |> byte_for what
+      let other := get (text, at)    |> byte_for what
+      match one with
+        | _ when one = other -> comes_again text what (start + 1) stop (at + 1)
+        | _                  -> false
+
+let byte_for :=
+  | (what byte : u32) : u32 -> match what with
+    | 16 -> byte
+    | _  -> ascii.to_lower byte
+
+let spend :=
+  | (room : bytes) (count : u32) : u32 ->
+    let left := get4 (room, steps)
+    match left with
+      | _ when left < count -> little.store room 0 steps
+      | _                   -> little.store room (left - count) steps
+
+// Look for the body of a look from an index on. On the pile stand this index and the
+// look around this one, and then the instruction and the place where the look is.
+let look :=
+  | (this : engine) (text pile : bytes) (place from at top : u32) : ending ->
+    let engine (room := room, ..) := this
+    let wide := push pile from (get4 (room, within)) top
+    let more := push wide (4 * place + 3) at (top + 8)
+    let _    := little.store room (top + 16) within
+    run this text more (place + 3) from (top + 16)
+
+// The body has a match. For a look back it has to end where the look is. A look finds
+// one match of its body and never comes back for another one. So the other ways of
+// the body leave the pile, and only what its groups have found stays there.
+let end_look :=
+  | (this : engine) (text pile : bytes) (at top : u32) : ending ->
+    let engine (code := instructions, room := room, ..) := this
+    let floor  := get4 (room, within)
+    let place  := get4 (pile, floor - 8) / 4
+    let origin := get4 (pile, floor - 4)
+    match code.word_at instructions (place + 1) with
+      | 0 -> leave this text pile place origin floor top
+      | 2 when at = origin -> leave this text pile place origin floor top
+      | 1 -> refute this text pile floor top
+      | 3 when at = origin -> refute this text pile floor top
+      | _                  -> back this text pile top
+
+let leave :=
+  | (this : engine) (text pile : bytes) (place at floor top : u32) : ending ->
+    let engine (code := instructions, room := room, ..) := this
+    let _    := little.store room (get4 (pile, floor - 12)) within
+    let _    := undo_marks this pile top floor
+    let rest := keep_slots pile floor top (floor - 16)
+    run this text pile (place + code.word_at instructions (place + 2)) at rest
+
+let refute :=
+  | (this : engine) (text pile : bytes) (floor top : u32) : ending ->
+    let engine (room := room, ..) := this
+    let _ := little.store room (get4 (pile, floor - 12)) within
+    let _ := undo this pile top floor
+    back this text pile (floor - 16)
+
+let undo_marks :=
+  | (this : engine) (pile : bytes) (top floor : u32) : u32 -> match top with
+    | _ when top = floor -> 0
+    | _ ->
+      let kind := get4 (pile, top - 8)
+      let _    := match kind % 4 with
+        | 2 -> put_back this pile top
+        | _ -> 0
+      undo_marks this pile (top - 8) floor
+
+let keep_slots :=
+  | (pile : bytes) (from stop to : u32) : u32 -> match from with
+    | _ when from = stop -> to
+    | _ -> match get4 (pile, from) % 4 with
+      | 1 ->
+        let _ := little.store pile (get4 (pile, from)) to
+          |> little.store pile (get4 (pile, from + 4))
+        keep_slots pile (from + 8) stop (to + 8)
+      | _ -> keep_slots pile (from + 8) stop to
+
+// Take everything down to a floor from the pile and make it as it was before.
+let undo :=
+  | (this : engine) (pile : bytes) (top floor : u32) : u32 -> match top with
+    | _ when top = floor -> 0
+    | _ ->
+      let _ := put_back this pile top
+      undo this pile (top - 8) floor
+
+// The highest thing on the pile is what a slot or a mark was before, or nothing that
+// the room knows of.
+let put_back :=
+  | (this : engine) (pile : bytes) (top : u32) : u32 ->
+    let engine (room := room, ..) := this
+    let kind  := get4 (pile, top - 8)
+    let value := get4 (pile, top - 4)
+    match kind % 4 with
+      | 1 -> little.store room value (first + kind - 1)
+      | 2 -> little.store room value (mark_of this (kind / 4))
+      | _ -> 0
+
+// This way leads nowhere. Go on with the second way of the last fork.
+let back :=
+  | (this : engine) (text pile : bytes) (top : u32) : ending -> match top with
+    | 0 -> next_start this text pile
+    | _ ->
+      let kind  := get4 (pile, top - 8)
+      let value := get4 (pile, top - 4)
+      match kind % 4 with
+        | 0 -> run this text pile (kind / 4) value (top - 8)
+        | 3 -> no_body this text pile (kind / 4) value top
+        | _ ->
+          let _ := put_back this pile top
+          back this text pile (top - 8)
+
+let next_start :=
+  | (this : engine) (text pile : bytes) : ending ->
+    let engine (room := room, ..) := this
+    let start := get4 (room, first)
+    match get4 (room, goal) with
+      | 1 -> ending (outcome := missing, pile := pile)
+      | _ -> match start with
+        | _ when start = size text -> ending (outcome := missing, pile := pile)
+        | _ ->
+          let (_, after) := characters.decode text start
+          begin this text pile after
+
+// The body of a look has no match from its index on. A look back tries the character
+// before that one next, as far as the text goes.
+let no_body :=
+  | (this : engine) (text pile : bytes) (place at top : u32) : ending ->
+    let engine (code := instructions, room := room, ..) := this
+    let from := get4 (pile, top - 16)
+    let kind := code.word_at instructions (place + 1)
+    match kind / 2 * from with
+      | 0 ->
+        let _ := little.store room (get4 (pile, top - 12)) within
+        match kind % 2 with
+          | 0 -> back this text pile (top - 16)
+          | _ ->
+            let after := place + code.word_at instructions (place + 2)
+            run this text pile after at (top - 16)
+      | _ ->
+        let before := letters.character_before text from
+        let _      := little.store pile before (top - 16)
+        run this text pile (place + 3) before top

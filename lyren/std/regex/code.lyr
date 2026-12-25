@@ -5,9 +5,10 @@
 let env.package.encoding.little
 
 let env.package.regex.tree.(
-  appetite, between, captured, choice, edge, endless, extent, greedy, lazy, line_end,
-  line_start, most, no_word_edge, one, repeated, sequence, shape, text_end, text_start,
-  tree, up_to, word_edge,
+  again, any_case, appetite, backward, between, captured, choice, edge, endless, exact,
+  extent, forward, greedy, lazy, line_end, line_start, looks, most, no_match,
+  no_word_edge, one, repeated, sequence, shape, some_match, text_end, text_start, tree,
+  trial, tried, up_to, word_edge,
 )
 
 let env.package.text.characters
@@ -22,10 +23,61 @@ let task := (
   | choice_end  (start : u32, others : [tree], exits : [u32])
   | last_choice [u32]
   | repeat_end (start : u32, body : tree, least : u32, most : most, appetite : appetite)
+  | look_end   u32
 )
 
+let {super} coding := (
+  | written bytes
+  | too_long
+)
+
+// Repeated bodies are copied, so a short text can ask for more code than there is room.
+let most_words := 40000
+
+// The code of a tree. The first time nothing is written, which tells how long it is.
+let {super} code_of :=
+  | (top : tree) : coding ->
+    let count := emit (alloc 0) top
+    match count with
+      | _ when most_words < count -> too_long
+      | _ ->
+        let code := alloc (4 * count)
+        let _    := emit code top
+        written code
+
+// Whether a search can come to an instruction again without a character. That needs a
+// repetition without an end whose body can be empty.
+let {super} circles := (
+  | none
+  | some_circle
+)
+
+let {super} circles_in :=
+  | (trees : [tree]) : circles -> match trees with
+    | [] -> none
+    | [tree (shape := item, ..), ..rest] -> match item with
+      | one _          -> circles_in rest
+      | between _      -> circles_in rest
+      | sequence items -> circles_in (turned items rest)
+      | choice items   -> circles_in (turned items rest)
+      | captured (body := body, ..) -> circles_in [body, ..rest]
+      | repeated (body := body, most := highest, ..) -> match highest with
+        | up_to _ -> circles_in [body, ..rest]
+        | endless -> circles_of body rest
+      | tried what -> match what with
+        | again _ -> circles_in rest
+        | looks (body := body, ..) -> circles_in [body, ..rest]
+
+let circles_of :=
+  | (body : tree) (rest : [tree]) : circles ->
+    let tree (extent := extent (shortest := shortest, ..), ..) := body
+    match shortest with
+      | 0 -> some_circle
+      | _ -> circles_in [body, ..rest]
+
 // Write a tree into some code from a word on, and an end behind it. The answer is
-// the number of words. A search that comes to the end has found a match.
+// the number of words, or some number that is too large. A search that comes to the end
+// has found a match.
 let {super} emit :=
   | (code : bytes) (top : tree) : u32 ->
     write_tasks code [tree_next top] 0 |> put_word code 0
@@ -33,9 +85,11 @@ let {super} emit :=
 let write_tasks :=
   | (code : bytes) (tasks : [task]) (at : u32) : u32 -> match tasks with
     | [] -> at
-    | [first, ..rest] ->
-      let (more, after) := write_task code first rest at
-      write_tasks code more after
+    | [first, ..rest] -> match at with
+      | _ when most_words < at -> at
+      | _ ->
+        let (more, after) := write_task code first rest at
+        write_tasks code more after
 
 let write_task :=
   | (code : bytes) (next : task) (rest : [task]) (at : u32) : ([task], u32) ->
@@ -54,6 +108,10 @@ let write_task :=
         let after := match highest with
           | endless          -> end_endless code body hunger least start at
           | up_to times_most -> end_counted code hunger least times_most start at
+        (rest, after)
+      | look_end start ->
+        let after := put_word code 15 at
+        let _     := put_word code (after - start) (start + 2)
         (rest, after)
 
 let write_shape :=
@@ -74,6 +132,24 @@ let write_shape :=
           appetite := hunger,
         )
         (repeat_tasks body highest ending rest, at + fork_before least)
+      | tried what -> write_trial code what rest at
+
+// The code of a look says how to look and where the search goes on behind it. Then
+// the code of its body comes, and an end of its own.
+let write_trial :=
+  | (code : bytes) (what : trial) (rest : [task]) (at : u32) : ([task], u32) ->
+    match what with
+      | again (number := number, letters := letters) -> match letters with
+        | exact    -> (rest, put_two code 16 number at)
+        | any_case -> (rest, put_two code 17 number at)
+      | looks (side := turn, wanted := answer, body := body) ->
+        let from := match turn with
+          | forward  -> 0
+          | backward -> 2
+        let kind := match answer with
+          | some_match -> from
+          | no_match   -> from + 1
+        ([tree_next body, look_end at, ..rest], put_two code 14 kind at + 1)
 
 let repeat_tasks :=
   | (body : tree) (highest : most) (ending : task) (rest : [task]) : [task] ->
@@ -114,7 +190,9 @@ let choose :=
 
 let put_word :=
   | (code : bytes) (word at : u32) : u32 ->
-    let _ := little.store code word (4 * at)
+    let _ := match size code with
+      | 0 -> 0
+      | _ -> little.store code word (4 * at)
     at + 1
 
 let put_two :=
@@ -180,8 +258,11 @@ let end_endless :=
 let copy_body :=
   | (code : bytes) (from words count at : u32) : u32 -> match count with
     | 0 -> at
+    | _ when most_words < at -> at
     | _ ->
-      let _ := copy.part_into code code (4 * from) (4 * (from + words)) (4 * at)
+      let _ := match size code with
+        | 0 -> 0
+        | _ -> copy.part_into code code (4 * from) (4 * (from + words)) (4 * at)
       copy_body code from words (count - 1) (at + words)
 
 // The body as often as it has to come, and then as often as it may, each time
