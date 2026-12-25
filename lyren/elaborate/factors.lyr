@@ -1,0 +1,158 @@
+// Nonlinear index products (n * n, n * m), path types and named nat binders.
+// Both the checker and the settling filter read this file.
+
+// A product of two non-closed indices: left, right and zero.
+let type_factor := 72
+
+// path x y: equality of two indices, left and right.
+let type_path := 73
+
+// For each local binding, the rigid sort_index parameter record that stands for
+// its immutable nat value in types, or zero. Lies in the free arena gap behind
+// allowed.lyr (41204..99456).
+let elaborate_index_locals := 41216
+
+// Bit in letter_byte of an index unknown once braces supplied it explicitly.
+let note_given := 8
+
+let local_index_record :=
+  | (e : bytes) (index : u32) : u32 -> (
+    let row := elaborate_index_locals + index * 8;
+    match load_word e row = load_word e (binding_row index) with
+      | true  -> load_word e (row + 4)
+      | false -> 0
+  )
+
+let set_local_index :=
+  | (e : bytes) (index param : u32) : u32 -> (
+    let row := elaborate_index_locals + index * 8;
+    let _   := store_word e row (load_word e (binding_row index));
+    store_word e (row + 4) param
+  )
+
+// The sort_index parameter bound by a named nat domain (k : nat), or zero for
+// an unnamed nat or any other type.
+let dependent_nat_param :=
+  | (e : bytes) (ty : u32) : u32 -> (
+    let t := resolve e ty;
+    match type_kind e t = type_integer with
+      | false -> 0
+      | true  -> match type_first e t = integer_exact with
+        | true  -> type_effects e t
+        | false -> 0
+  )
+
+let new_named_nat :=
+  | (e : bytes) (param at : u32) : u32 -> (
+    let made := new_scalar e type_integer integer_exact at;
+    let _    := match made with
+      | 0 -> 0
+      | _ -> store_word e (made + 12) param;
+    made
+  )
+
+let is_factor :=
+  | (e : bytes) (index : u32) : bool -> match closed_index index with
+    | true  -> false
+    | false -> type_kind e (index_record index) = type_factor
+
+let factor_left :=
+  | (e : bytes) (index : u32) : u32 -> type_first e (index_record index)
+
+let factor_right :=
+  | (e : bytes) (index : u32) : u32 -> type_second e (index_record index)
+
+// The product of two indices. A closed factor scales the other linearly; two
+// open indices keep a canonical factor record.
+let product_index :=
+  | (e : bytes) (left right : u32) : u32 -> match true with
+    | _ when closed_index left  -> scaled_index e right left
+    | _ when closed_index right -> scaled_index e left  right
+    | _ when right < left       -> make_factor e right left
+    | _                         -> make_factor e left  right
+
+let make_factor :=
+  | (e : bytes) (first second : u32) : u32 -> (
+    let made := new_type e type_factor first second 0 nowhere;
+    match made with
+      | 0 -> 0
+      | _ -> record_index made
+  )
+
+let same_factor :=
+  | (e : bytes) (left right : u32) : bool -> match true with
+    | _ when opposite (is_factor e left)  -> false
+    | _ when opposite (is_factor e right) -> false
+    | _ when opposite (branch e nowhere)  -> false
+    | _ -> (
+      let a := factor_left  e left;
+      let b := factor_right e left;
+      let c := factor_left  e right;
+      let d := factor_right e right;
+      let same := match same_index e a c with
+        | true  -> same_index e b d
+        | false -> match same_index e a d with
+          | true  -> same_index e b c
+          | false -> false;
+      let _ := ascend e 0;
+      same
+    )
+
+// Exact floor square root of a 32-bit unsigned integer, in [0, 65535].
+let integer_sqrt :=
+  | (n : u32) : u32 -> sqrt_search n 0 65535
+
+let sqrt_search :=
+  | (n low high : u32) : u32 -> match low < high with
+    | false -> low
+    | true  -> (
+      let mid := low + (high - low + 1) / 2;
+      match n < mid * mid with
+        | true  -> sqrt_search n low (mid - 1)
+        | false -> sqrt_search n mid high
+    )
+
+// Whether a type mentions the sort_index parameter record param in any index.
+let type_uses_param :=
+  | (e : bytes) (ty param : u32) : bool -> (
+    let t := resolve e ty;
+    match true with
+      | _ when t = 0                       -> false
+      | _ when opposite (branch e nowhere) -> false
+      | _ -> (
+        let found := type_body_uses_param e t (type_kind e t) param;
+        let _     := ascend e 0;
+        found
+      )
+  )
+
+let type_body_uses_param :=
+  | (e : bytes) (t kind param : u32) : bool -> match kind with
+    | 36 -> index_uses_param e (settled_index e (type_first e t)) param
+    | 46 -> match index_uses_param e (settled_index e (type_second e t)) param with
+      | true  -> true
+      | false -> type_uses_param e (type_first e t) param
+    | 73 -> match index_uses_param e (settled_index e (type_first e t)) param with
+      | true  -> true
+      | false -> index_uses_param e (settled_index e (type_second e t)) param
+    | 57 -> type_uses_param e (type_second e t) param
+    | _ when opposite (holds_part kind)               -> false
+    | _ when type_uses_param e (type_first e t) param -> true
+    | _ when holds_second kind -> type_uses_param e (type_second e t) param
+    | _ -> false
+
+// Whether an index references the sort_index parameter record param.
+let index_uses_param :=
+  | (e : bytes) (index param : u32) : bool -> match true with
+    | _ when closed_index index -> false
+    | _ when is_factor e index  ->
+      match index_uses_param e (factor_left e index) param with
+        | true  -> true
+        | false -> index_uses_param e (factor_right e index) param
+    | _ -> (
+      let (record, _, rest) := index_term e index;
+      match true with
+        | _ when record = 0     -> false
+        | _ when record = param -> true
+        | _                     -> index_uses_param e rest param
+    )

@@ -3,8 +3,13 @@
 // comes first, and pairs.lyr after this file compares the two types.
 
 // The claim with each function type that the source names, such as
-// let shape := {n @ 0 : nat} -> array u8 (2 * n) -> array u8 n, in parentheses.
+// let shape := {n @ 0 : nat} -> array u8 (2 * n) -> array u8 n, in parentheses,
+// and parenthesized affine index expressions normalized to canonical form.
 let unfolded_claim :=
+  | (source claimed : bytes) (i : u32) : bytes ->
+    normalize_indices (expand_aliases source claimed i) 0
+
+let expand_aliases :=
   | (source claimed : bytes) (i : u32) : bytes -> match i with
     | _ when i = size claimed -> ""
     | _ -> (
@@ -14,7 +19,158 @@ let unfolded_claim :=
       let text  := match size named with
         | 0 -> word
         | _ -> check_join "(" (check_join named ")");
-      check_join text (unfolded_claim source claimed end)
+      check_join text (expand_aliases source claimed end)
+    )
+
+// Normalize parenthesized index expressions such as (16), (k + k) and
+// (2 + k + k) to the canonical spelling 16, (2 * k) and (2 * k + 2).
+let normalize_indices :=
+  | (text : bytes) (i : u32) : bytes -> match i with
+    | _ when i = size text -> ""
+    | _ -> (
+      let open := next_open text i;
+      let head := slice_text text i open;
+      match open with
+        | _ when open = size text -> head
+        | _ -> (
+          let close := matching_close text (open + 1);
+          let norm  := match close with
+            | 0 -> ""
+            | _ -> normalized_index text (open + 1) close;
+          let rest  := match size norm with
+            | 0 -> check_join "(" (normalize_indices text (open + 1))
+            | _ -> check_join norm (normalize_indices text (close + 1));
+          check_join head rest
+        )
+    )
+
+let next_open :=
+  | (text : bytes) (i : u32) : u32 -> match true with
+    | _ when i = size text      -> i
+    | _ when get (text, i) = 40 -> i
+    | _                         -> next_open text (i + 1)
+
+let matching_close :=
+  | (text : bytes) (i : u32) : u32 -> match true with
+    | _ when i = size text      -> 0
+    | _ when get (text, i) = 40 -> 0
+    | _ when get (text, i) = 41 -> i
+    | _                         -> matching_close text (i + 1)
+
+let normalized_index :=
+  | (text : bytes) (s e : u32) : bytes -> match true with
+    | _ when s = e              -> ""
+    | _ when all_digits text s e -> slice_text text s e
+    | _ -> sum_terms text s e "" 0 0 0
+
+let sum_terms :=
+  | (text : bytes) (s e : u32) (var : bytes) (coeff constant parts : u32) : bytes -> (
+    let sep  := find_plus text s e;
+    let end  := match sep with
+      | 0 -> e
+      | _ -> sep;
+    let (ok, name, c, k) := parse_term text s end;
+    let (good, next_var, next_c, next_k) := add_term ok var coeff constant name c k;
+    match true with
+      | _ when good = 0 -> ""
+      | _ when sep = 0  -> match parts with
+        | 0 -> ""
+        | _ -> spell_affine next_var next_c next_k
+      | _ -> sum_terms text (sep + 3) e next_var next_c next_k (parts + 1)
+  )
+
+let find_plus :=
+  | (text : bytes) (i e : u32) : u32 -> match true with
+    | _ when e < i + 3                     -> 0
+    | _ when occurs_at text " + " i 0      -> i
+    | _                                    -> find_plus text (i + 1) e
+
+let parse_term :=
+  | (text : bytes) (s e : u32) : (u32, bytes, u32, u32) -> match true with
+    | _ when s = e               -> (0, "", 0, 0)
+    | _ when all_digits text s e -> (1, "", 0, read_decimal text s e 0)
+    | _ when simple_name text s e -> (1, slice_text text s e, 1, 0)
+    | _ -> (
+      let mul := find_times text s e;
+      match true with
+        | _ when mul = 0                        -> (0, "", 0, 0)
+        | _ when all_digits text s mul ->
+          match simple_name text (mul + 3) e with
+            | true  ->
+              (1, slice_text text (mul + 3) e, read_decimal text s mul 0, 0)
+            | false -> (0, "", 0, 0)
+        | _ -> (0, "", 0, 0)
+    )
+
+let add_term :=
+  | (ok : u32) (var : bytes) (coeff constant : u32) (name : bytes) (c k : u32)
+    : (u32, bytes, u32, u32) -> match true with
+    | _ when ok = 0         -> (0, "", 0, 0)
+    | _ when size name = 0  -> (1, var, coeff, constant + k)
+    | _ when size var = 0   -> (1, name, coeff + c, constant + k)
+    | _ when check_same var name 0 -> (1, var, coeff + c, constant + k)
+    | _                     -> (0, "", 0, 0)
+
+let spell_affine :=
+  | (var : bytes) (coeff constant : u32) : bytes -> match true with
+    | _ when coeff = 0 -> write_decimal constant
+    | _ when both (coeff = 1) (constant = 0) -> var
+    | _ -> (
+      let term := match coeff with
+        | 1 -> var
+        | _ -> check_join (write_decimal coeff) (check_join " * " var);
+      let body := match constant with
+        | 0 -> term
+        | _ -> check_join term (check_join " + " (write_decimal constant));
+      check_join "(" (check_join body ")")
+    )
+
+let write_decimal :=
+  | (n : u32) : bytes -> (
+    let digit := slice_text "0123456789" (n % 10) (n % 10 + 1);
+    match n < 10 with
+      | true  -> digit
+      | false -> check_join (write_decimal (n / 10)) digit
+  )
+
+let find_times :=
+  | (text : bytes) (i e : u32) : u32 -> match true with
+    | _ when e < i + 3                -> 0
+    | _ when occurs_at text " * " i 0 -> i
+    | _                               -> find_times text (i + 1) e
+
+let all_digits :=
+  | (text : bytes) (i e : u32) : bool -> match true with
+    | _ when i = e                   -> false
+    | _ when get (text, i) - 48 < 10 -> match i + 1 = e with
+      | true  -> true
+      | false -> all_digits text (i + 1) e
+    | _                              -> false
+
+let read_decimal :=
+  | (text : bytes) (i e n : u32) : u32 -> match i = e with
+    | true  -> n
+    | false -> read_decimal text (i + 1) e (10 * n + (get (text, i) - 48))
+
+let simple_name :=
+  | (text : bytes) (s e : u32) : bool -> match true with
+    | _ when s = e -> false
+    | _ -> match name_head (get (text, s)) with
+      | true  -> name_tail text (s + 1) e
+      | false -> false
+
+let name_head :=
+  | (c : u32) : bool ->
+    either (c = 95) (either (c - 97 < 26) (c - 65 < 26))
+
+let name_tail :=
+  | (text : bytes) (i e : u32) : bool -> match true with
+    | _ when i = e -> true
+    | _ -> (
+      let c := get (text, i);
+      match either (name_head c) (c - 48 < 10) with
+        | true  -> name_tail text (i + 1) e
+        | false -> false
     )
 
 // The end of the word at i, or the place after a byte that no name holds.
@@ -109,3 +265,16 @@ let word_alone :=
       | _ when get (source, stop) = 41 -> stop + 1
       | _                              -> 0
   )
+
+// Where (name : nat) -> ends from j in claimed, or zero.
+let named_nat_end :=
+  | (claimed : bytes) (j : u32) : u32 -> match size claimed < j + 11 with
+    | true  -> 0
+    | false -> match get (claimed, j) with
+      | 40 -> (
+        let end := name_stop claimed (j + 1);
+        match both (j + 1 < end) (occurs_at claimed " : nat) -> " end 0) with
+          | true  -> end + 11
+          | false -> 0
+      )
+      | _  -> 0

@@ -368,42 +368,42 @@ fails shows its exit status, never a verdict.
   `constructor_argument` is type, as INF.KIND.024 observes. An array of another
   length than an earlier argument has and a numeral from the bound of its `fin` on
   are `type` at it, so `endpoint_mismatch` and `out_of_range` are type, as
-  RUN.PROG.210 and 212 observe. An argument that
-  proposes another constructor than an earlier one, or none at all, is `type`
-  at it, so `constructor_conflict` and `missing_constructor` are type, as
-  INF.KIND.021 and 017 observe, and a name in braces that the function does
-  not bind is an `input_mismatch` at that name, as INF.KIND.031 observes. A
-  use of a place that an earlier use moved is `ownership` at that use, so
-  `use_after_move` is ownership, as INF.PROJ.020 and
-  TYP.MATCH.019 observe, and so are `moved_input`, where the pipeline moved
-  the place, as INF.PIPE.011 observes, and `moved_future`, where a scope took
-  the future, as EFF.BATCH.263 and 264 observe, and a loan that overlaps an
-  exclusive loan of the same call, so `overlapping_loans` is ownership, as
-  INF.PROJ.025 observes. A linear value that a path leaves is `ownership` where
-  it is left, so `unused_linear`, `linear_discard` and `linear_exit` are
-  ownership, as MEM.OWN.095, EFF.FAIL.062 and EFF.FAIL.063 observe. A failure payload that keeps a loan of the frame
-  it leaves is `ownership` at the payload, so `escaping_loan` is ownership, as
-  EFF.FAIL.073 observes. A write to a place that `mut` did not bind is `ownership` at
-  the write, so `immutable_place` is ownership, as TYP.ARRAY.092 observes, and one
-  through a shared loan is `type` there, so `shared_place` is type, as RUN.PROG.131
-  observes. A read of a cell whose contents do not copy is `ownership` at the call, so
-  `missing_copy` is ownership, as RUN.PROG.113 observes. An owner that a function would
-  copy is `copy` at the argument, so `copied_owner` is copy, as MEM.OWN.118 observes. A
-  cell that a task would share is `ownership` at its name in the future, so
-  `missing_sync` is ownership, as EFF.TASK.025 observes. A box that leaves the scope of
-  its arena and a task that leaves its scope are `region` at that scope, as
+  RUN.PROG.210 and 212 observe; `inconsistent_index`, `blocked_index`, `index_mismatch`
+  and `unstable_index` are type (INF.INDEX.006/031, TYP.INDEX.002/003). An argument that
+  none at all, is `type` at it, so `constructor_conflict` and `missing_constructor` are
+  type, as INF.KIND.021 and 017 observe, and a name in braces that the function does not
+  bind is an `input_mismatch` at that name, as INF.KIND.031 observes. A use of a place
+  that an earlier use moved is `ownership` at that use, so `use_after_move` is ownership,
+  as INF.PROJ.020 and TYP.MATCH.019 observe, and so are `moved_input`, where the pipeline
+  moved the place, as INF.PIPE.011 observes, and `moved_future`, where a scope took the
+  future, as EFF.BATCH.263 and 264 observe, and a loan that overlaps an exclusive loan of
+  the same call, so `overlapping_loans` is ownership, as INF.PROJ.025 observes. A linear
+  value that a path leaves is `ownership` where it is left, so `unused_linear`,
+  `linear_discard` and `linear_exit` are ownership, as MEM.OWN.095, EFF.FAIL.062 and
+  EFF.FAIL.063 observe. A failure payload that keeps a loan of the frame it leaves is
+  `ownership` at the payload, so `escaping_loan` is ownership, as EFF.FAIL.073 observes. A
+  write to a place that `mut` did not bind is `ownership` at the write, so
+  `immutable_place` is ownership, as TYP.ARRAY.092 observes, and one through a shared
+  loan is `type` there, so `shared_place` is type, as RUN.PROG.131 observes. A read of a
+  cell whose contents do not copy is `ownership` at the call, so `missing_copy` is
+  ownership, as RUN.PROG.113 observes. An owner that a function would copy is `copy` at
+  the argument, so `copied_owner` is copy, as MEM.OWN.118 observes. A cell that a task
+  would share is `ownership` at its name in the future, so `missing_sync` is ownership,
+  as EFF.TASK.025 observes. A box that leaves the scope of its arena and a task that
+  leaves its scope are `region` at that scope, as
   MEM.ALLOC.025 and EFF.TASK.011 observe. A field of an external binding that chapter 35
   does not admit is `type` at its value, so `abi_symbol`, `abi_direction`, `abi_target`,
   `abi_convention`, `abi_failure`, `abi_subject` and `abi_signature` are type, and
-  `abi_duplicate` is type at the second symbol, as ABI.LINK.006 and 015 to 021 observe.
-  A use that leaves more than one candidate of an overload set is `ambiguous`, so
-  `ambiguous_input` is ambiguous, as TYP.TERM.007 observes. A match whose arms leave a
-  value of its subject uncovered is `coverage` at the match, so `missing_case` is
-  coverage, as RUN.UNIT.009 observes. A clause that only names what an earlier one took
-  is `coverage` at its bar, so `unreached_clause` is coverage, as TYP.CLAUSE.022
-  observes. A use at run time of `x @ 0`, a second use of `x @ 1` and a path without one
-  are `usage`, so `erased_use`, `repeated_linear` and `missing_use` are usage, as
-  TYP.ERASE.026 and TYP.USAGE.021 and 023 observe. An effect that a signature does not
+  `abi_duplicate` is type at the second symbol, as ABI.LINK.006 and 015 to 021 observe. A
+  use that leaves more than one candidate of an overload set is `ambiguous`, so
+  `ambiguous_input` is ambiguous, as TYP.TERM.007 observes, and so is `ambiguous_index`,
+  as INF.INDEX.017 observes. A match whose arms leave a value of its subject uncovered is
+  `coverage` at the match, so `missing_case` is coverage, as RUN.UNIT.009 observes. A
+  clause that only names what an earlier one took is `coverage` at its bar, so
+  `unreached_clause` is coverage, as TYP.CLAUSE.022 observes. Uses at run time of
+  `x @ 0`, a second use of `x @ 1`, a missing use and a computed retained index are
+  `usage`: `erased_use`, `repeated_linear`, `missing_use` and `retained_index`, as
+  TYP.ERASE.026, TYP.USAGE.021, 023 and INF.INDEX.034 observe. An effect that a signature does not
   admit is `effect` at the signature, as EFF.STATE.002 observes, and so is
   `unhandled_failure`, as EFF.FAIL.132 observes. A guard that states an equality with no
   decision procedure is `decision` at the equality, so `undecidable_guard` is decision,
