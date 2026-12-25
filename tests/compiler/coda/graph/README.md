@@ -30,6 +30,7 @@ hold.
 | [moves](modules/moves.json) | An edge that swaps two values, recursion, and division |
 | [basics](modules/basics.json) | One operation in each function, and a call |
 | [late](modules/late.json) | A function with 17 inputs behind the one that calls it |
+| [costly](modules/costly.json) | Endless loops of transitions that take long |
 | [names](modules/names.json) | Two names with the same place in the table of names |
 | [literals](modules/literals.json) | The numbers on both sides of each length that WebAssembly has for a literal |
 | [memory](modules/memory.json) | Loads and stores on both sides of the end of the memory |

@@ -96,16 +96,74 @@ let enter :=
 
 let {public} first_input := value stack 0
 
-// Run function n, whose inputs stand in the first frame.
+// A tool can do only so much work, and a transition that takes long counts for
+// several there. The fuel of a request counts each one once. These are the
+// transitions that the tool could do beyond the fuel.
+let reserve := 960
+
+// Run function n, whose inputs stand in the first frame. The tool can do
+// `most` cheap transitions.
 let {public} function :=
-  | (b : bytes) (n fuel : u32) : outcome -> match enter b n stack with
+  | (b : bytes) (n most request : u32) : outcome -> match enter b n stack with
     | places.fits -> (
+      let fuel := least request most;
+      let _    := cells.store4 b reserve (most - fuel);
       let list := names.code b n |> code.inputs b;
       let row  := rows + 6 * names.mark b n;
       let _    := cells.store4 b stack 0;
       step b fuel stack (cells.load4 b row) (cells.load b list)
     )
     | places.overflows -> out_of_room
+
+let least :=
+  | (a c : u32) : u32 -> match a with
+    | _ when a < c -> a
+    | _            -> c
+
+// Take one unit of fuel for a transition that counts for so many more. They
+// come out of the reserve, and out of the fuel when nothing is left there.
+let pay :=
+  | (b : bytes) (fuel more : u32) : u32 -> match more with
+    | 0 -> fuel - 1
+    | _ -> (
+      let left := cells.load4 b reserve;
+      match left with
+        | _ when left < more -> (
+          let _ := cells.store4 b reserve 0;
+          without (more - left) (fuel - 1)
+        )
+        | _ -> (
+          let _ := cells.store4 b reserve (left - more);
+          fuel - 1
+        )
+    )
+
+let without :=
+  | (debt fuel : u32) : u32 -> match fuel with
+    | _ when fuel < debt -> 0
+    | _                  -> fuel - debt
+
+// How many more transitions an operation counts for. Those that go through the
+// bits of their operands take long.
+let extra :=
+  | (op type : u32) : u32 -> match words.arithmetic_of op with
+    | words.add   -> 0
+    | words.sub   -> 0
+    | words.mul   -> 0
+    | words.div_u -> 8 * type
+    | words.rem_u -> 8 * type
+    | words.div_s -> 8 * type
+    | words.rem_s -> 8 * type
+    | words.and   -> 1 + type
+    | words.or    -> 1 + type
+    | words.xor   -> 1 + type
+    | words.shl   -> 0
+    | words.shr_u -> 0
+    | words.shr_s -> 0
+    | words.eq    -> 0
+    | words.ne    -> 0
+    | words.lt_u  -> 0
+    | words.lt_s  -> 0
 
 // One transition. at is the instruction and next the value that it
 // defines.
@@ -137,7 +195,7 @@ let step :=
               let to := value frame next;
               let _  := cells.store4 b to low;
               let _  := cells.store4 b (to + 4) high;
-              step b (fuel - 1) frame (at + 6) (next + 1)
+              step b (extra op type |> pay b fuel) frame (at + 6) (next + 1)
             )
         )
         | words.single   -> (
@@ -153,12 +211,13 @@ let step :=
           let new := cells.load4 b (frame + 12);
           match enter b n new with
             | places.fits -> (
-              let _   := operands b frame (at + 4) (value new 0);
-              let _   := cells.store4 b new frame;
-              let _   := cells.store4 b (new + 4) (code.after_list b (at + 4));
-              let _   := cells.store b (new + 8) next;
-              let row := rows + 6 * names.mark b n;
-              step b (fuel - 1) new (cells.load4 b row) (cells.load b (at + 4))
+              let _     := operands b frame (at + 4) (value new 0);
+              let _     := cells.store4 b new frame;
+              let _     := cells.store4 b (new + 4) (code.after_list b (at + 4));
+              let _     := cells.store b (new + 8) next;
+              let row   := rows + 6 * names.mark b n;
+              let count := cells.load b (at + 4);
+              step b (half count |> pay b fuel) new (cells.load4 b row) count
             )
             | places.overflows -> out_of_room
         )
@@ -175,10 +234,10 @@ let step :=
           | state.exhausted -> exhausted
           | state.crowded   -> trapped
         | words.formless -> (
-          let (end, to, start, first) := ending b frame op at;
+          let (end, to, start, first, more) := ending b frame op at;
           match to with
             | 0 -> end
-            | _ -> step b (fuel - 1) to start first
+            | _ -> step b (pay b fuel more) to start first
         )
     )
 
@@ -201,35 +260,43 @@ let define :=
       next + 1
     )
 
-// Take the ending of a block. Return the frame in which the run goes on,
-// with its next instruction and the value that this one defines. A frame of
-// 0 means that the run is over, and only then the outcome counts.
+// A call copies each value once and an edge twice. Two copies count for a
+// transition.
+let half :=
+  | (count : u32) : u32 -> (count + 1) / 2
+
+// Take the ending of a block. Return the frame in which the run goes on, with
+// its next instruction, the value that this one defines, and how many more
+// transitions the ending counts for. A frame of 0 means that the run is over,
+// and only then the outcome counts.
 let ending :=
-  | (b : bytes) (frame op at : u32) : (outcome, u32, u32, u32) ->
+  | (b : bytes) (frame op at : u32) : (outcome, u32, u32, u32, u32) ->
     match words.ending_of op with
       | words.return  -> (
         let caller := cells.load4 b frame;
         match caller with
           | 0 -> (
             let _ := operands b frame (at + 2) spare;
-            (returned, 0, 0, 0)
+            (returned, 0, 0, 0, 0)
           )
           | _ -> (
             let first := cells.load b (frame + 8);
             let _     := value caller first |> operands b frame (at + 2);
-            let last  := first + cells.load b (at + 2);
-            (returned, caller, cells.load4 b (frame + 4), last)
+            let count := cells.load  b (at    + 2);
+            let start := cells.load4 b (frame + 4);
+            (returned, caller, start, first + count, half count)
           )
       )
       | words.jump    -> (
-        let (start, last) := follow b frame (at + 2);
-        (returned, frame, start, last)
+        let (start, last, count) := follow b frame (at + 2);
+        (returned, frame, start, last, count)
       )
       | words.switch  -> (
-        let key  := cells.load b (at + 2) |> value frame |> cells.load4 b;
-        let edge := cells.load b (at + 4) |> choose b key (at + 6);
-        let (start, last) := follow b frame edge;
-        (returned, frame, start, last)
+        let key   := cells.load b (at + 2) |> value frame |> cells.load4 b;
+        let cases := cells.load b (at + 4);
+        let (edge, left)         := choose b key (at + 6) cases;
+        let (start, last, count) := follow b frame edge;
+        (returned, frame, start, last, count + (cases - left + 3) / 5)
       )
       | words.tail    -> (
         let n := cells.load b (at + 2);
@@ -239,12 +306,12 @@ let ending :=
             let count := cells.load b (at + 4);
             let _     := cells.copy b spare (spare + 8 * count) (value frame 0);
             let row   := rows + 6 * names.mark b n;
-            (returned, frame, cells.load4 b row, count)
+            (returned, frame, cells.load4 b row, count, count)
           )
-          | places.overflows -> (out_of_room, 0, 0, 0)
+          | places.overflows -> (out_of_room, 0, 0, 0, 0)
       )
-      | words.trap    -> (trapped, 0, 0, 0)
-      | words.endless -> (trapped, 0, 0, 0)
+      | words.trap    -> (trapped, 0, 0, 0, 0)
+      | words.endless -> (trapped, 0, 0, 0, 0)
 
 // Copy the values that a list names to a place outside of the frame.
 let operands :=
@@ -263,19 +330,20 @@ let operands_from :=
 
 // Take an edge. All its operands are read before an input of the target is
 // written, since the target may be the block itself. Return its first
-// instruction and the value that this one defines.
+// instruction, the value that this one defines and the number of operands.
 let follow :=
-  | (b : bytes) (frame edge : u32) : (u32, u32) -> (
+  | (b : bytes) (frame edge : u32) : (u32, u32, u32) -> (
     let row   := rows + 6 * (cells.load b (frame + 10) + cells.load b edge);
     let first := cells.load b (row  + 4);
     let count := cells.load b (edge + 2);
     let _     := operands b frame (edge + 2) spare;
     let _     := value frame first |> cells.copy b spare (spare + 8 * count);
-    (cells.load4 b row, first + count)
+    (cells.load4 b row, first + count, count)
   )
 
+// Return the edge for a key and the number of cases that nobody looked at.
 let choose :=
-  | (b : bytes) (key at left : u32) : u32 -> match left with
-    | 0 -> at
-    | _ when cells.load4 b at = key -> at + 4
+  | (b : bytes) (key at left : u32) : (u32, u32) -> match left with
+    | 0 -> (at, 0)
+    | _ when cells.load4 b at = key -> (at + 4, left)
     | _ -> choose b key (code.after_edge b (at + 4)) (left - 1)

@@ -14,10 +14,18 @@ let env.package.graph.flow
 
 let env.package.graph.stand
 
+// How often the pass may still compare two instructions that are not equal. Each
+// value brings some, so the whole effort is in proportion to the function, even
+// if all values have one hash.
+let patience    := stand.rest + 1004
+
+let for_a_value := 3
+
 // Return how many values got another one.
 let {public} function :=
   | (b : bytes) (reached : u32) : u32 -> (
     let _ := forget b 0;
+    let _ := cells.store4 b patience 0;
     blocks b reached 0 0
   )
 
@@ -66,7 +74,12 @@ let instructions :=
     )
 
 let literal_hash :=
-  | (b : bytes) (at : u32) : u32 -> cells.load4 b (at + 2) * 31
+  | (b : bytes) (at : u32) : u32 -> (
+    let high := match code.type b at with
+      | 0 -> 0
+      | _ -> cells.load4 b (at + 6);
+    cells.load4 b (at + 2) * 31 + high * 37
+  )
 
 let pair_hash :=
   | (b : bytes) (at : u32) : u32 -> (
@@ -103,6 +116,7 @@ let is_commutative :=
 // Look for an earlier value, or else put this one into its list.
 let value :=
   | (b : bytes) (n at v hash : u32) : u32 -> (
+    let _     := cells.load4 b patience + for_a_value |> cells.store4 b patience;
     let place := cells.load b at * 7 + hash |> slot;
     let first := cells.load b place |> above b n;
     let found := earlier b at first;
@@ -127,11 +141,20 @@ let above :=
     | _ when flow.dominates b (cells.load b (places.homes + 2 * next - 2)) n -> next
     | _ -> cells.load b (stand.spare + 2 * next - 2) |> above b n
 
+// Without patience an equal value may stay.
 let earlier :=
   | (b : bytes) (at next : u32) : u32 -> match next with
     | 0 -> 0
     | _ when stand.definition b (next - 1) |> is_equal b at -> next
-    | _ -> cells.load b (stand.spare + 2 * next - 2) |> earlier b at
+    | _ -> (
+      let left := cells.load4 b patience;
+      match left with
+        | 0 -> 0
+        | _ -> (
+          let _ := cells.store4 b patience (left - 1);
+          cells.load b (stand.spare + 2 * next - 2) |> earlier b at
+        )
+    )
 
 let is_equal :=
   | (b : bytes) (at there : u32) : bool -> match at with
