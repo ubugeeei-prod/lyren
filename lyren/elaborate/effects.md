@@ -27,6 +27,14 @@ What the [checker](README.md) asks of effect rows, handlers and failures.
   [EFF.ROW](../.x/tests/effects/rows/several.lyr) and
   [EFF.FAIL](../.x/tests/effects/failure/several.lyr) show rows of several entries,
   and [named rows](../.x/tests/effects/rows/named.lyr) the brackets and the names.
+- **Failures of the language.** The five names of
+  [chapter 30](../.x/spec/30-execution.md#operation-preconditions) are types that
+  copy: `oom`, `zero_divisor`, `bounds`, `invalid_shift` and `out_of_range`.
+  `box x`, `box.init` and the constructors of a recursive sum request `alloc, fail
+  oom`, a division whose divisor may be zero requests `fail zero_divisor` and the
+  index of a vector `fail bounds`. The name of such a type as a value is unsupported
+  `type`, so only the operations raise it. `err e` gives a value to pass on.
+  [EFF.FAIL](../.x/tests/effects/failure/named.lyr) shows them.
 - **Effect variables.** A variable is rigid in the clause that binds it, and
   an [effect parameter](declarations.md) in its whole declaration.
   Each use of a function has variables of its own, as
