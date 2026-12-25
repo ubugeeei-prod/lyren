@@ -73,7 +73,7 @@ let infer_record :=
     match true with
       | _ when whole               -> (ty, count)
       | _ when generation_failed g -> (ty, 0)
-      | _                          -> (ty, finish_fields g b ty given entry count)
+      | _                          -> (ty, finish_fields g b ty given entry)
   )
 
 // How the value of a field waits until all are there: each word in an entry of its own,
@@ -190,17 +190,19 @@ let explicit_value :=
   | (b : bytes) (given : u32) : u32 -> next_sibling b (first_child b given)
 
 // The explicit values run first and wait, one entry each. Then every field becomes
-// a local under its label, and the initializers see no other local.
+// a local under its label, and the initializers see no other local. What an initializer
+// makes waits behind them, so a failure drops it first.
 let filled_fields :=
   | (g b : bytes) (ty given : u32) : u32 -> (
     let first := first_field g b ty;
     let entry := unwind_count g + 1;
-    finish_fields g b ty given entry (run_given g b ty 0 first given 0)
+    let _     := run_given g b ty 0 first given 0;
+    finish_fields g b ty given entry
   )
 
-// The count explicit values wait from entry on.
+// The explicit values wait from entry on.
 let finish_fields :=
-  | (g b : bytes) (ty given entry count : u32) : u32 -> (
+  | (g b : bytes) (ty given entry : u32) : u32 -> (
     let first := first_field g b ty;
     let mark  := local_count g;
     let floor := local_floor g;
@@ -208,7 +210,7 @@ let finish_fields :=
     let row   := enter_row g (applied_row g (record_owner g ty - 1));
     let _     := name_fields g b ty 0 first given entry;
     let _     := enter_row g row;
-    let _     := pop_unwind g count;
+    let _     := pop_unwind g (unwind_count g + 1 - entry);
     let words := push_locals g b mark (local_count g) 0;
     let _     := store_word g 20 mark;
     let _     := store_word g 24 floor;
@@ -253,12 +255,16 @@ let name_fields :=
 
 let omitted_operand :=
   | (g b : bytes) (field own : u32) : u32 -> (
-    let filled := match node_kind b field = tree_assignment with
-      | true  -> opposite (owned own)
-      | false -> false;
-    match filled with
-      | true  -> field_operand g b (next_sibling b (first_child b field)) own
-      | false -> lacking g lacking_expression (node_start b field)
+    let at := node_start b field;
+    match node_kind b field = tree_assignment with
+      | false -> lacking g lacking_expression at
+      | true  -> (
+        let operand := field_operand g b (next_sibling b (first_child b field)) own;
+        let _ := match owned own with
+          | true  -> push_unwind g (held_action own) operand at
+          | false -> 0;
+        operand
+      )
   )
 
 let field_operand :=

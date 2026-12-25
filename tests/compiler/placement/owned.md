@@ -53,3 +53,20 @@ A sum that does not name itself asks for no slot, so these traces show the boxes
 The checker accepts these but owning_kinds and owning_cell, whose cell in a field is an
 unsupported `type` there, and owning_region, unsupported `region`. The evaluator gives the
 same values.
+
+## Fields with a default
+
+A field that a construction omits takes the value of its initializer. Chapter 07 runs
+the explicit values first, and a failure drops what is there in the reverse order.
+
+| Program | Shows | Observed |
+| --- | --- | --- |
+| filled_owner | Two fields own a box by their defaults, and one record gives one of them itself. | `heap+7 heap+4 heap+9 heap+5`, then `heap-5 heap-9 heap-4 heap-7` and `value 43` |
+| filled_failing | The last default fails after an explicit box and one of a default. | `heap+1 heap+7 a+8 a!9 a-8 heap-7 heap-1`, then `value 5` |
+| filled_lent | A default lends the field before it. | `value 236` |
+| filled_all | `all ()` and `all (b := 6,)` leave the boxes to the defaults. | Each of the four boxes once, then `value 56` |
+| filled_generic | A record with a type parameter has a box by default. | `heap+5 heap-5`, then `value 6` |
+| filled_region | The default makes its box in an arena that the record leaves. | rejected region at the arena |
+
+The checker accepts these but filled_region, unsupported `region`. The evaluator gives
+the same values.
