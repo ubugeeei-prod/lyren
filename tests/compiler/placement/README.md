@@ -166,7 +166,7 @@ gap passes as one of these rejections.
 | nil_no_alloc | no_alloc | `nil` requests nothing, so `no_alloc` accepts it. |
 | nil_payload | payload | A constructor without a payload takes none: rejected type at the argument. |
 | thirteen_scopes | handlers/nested | Thirteen nested scopes around a leaf fit one generated function: `r+1`. |
-| fourteen_scopes | handlers/nested | A fourteenth reaches limit 5, the depth of an expression, and no program is printed. |
+| fourteen_scopes | handlers/nested | A fourteenth reaches limit 7, the levels of a function, and no program is printed. |
 | match_arm | reserve | `box.init` of a match reserves the box, then only the selected arm builds: `r+N r+1`. |
 | match_first | direct | A numeral arm selects its value: `r+7`. |
 | match_name | direct | A final name binds the subject's value for its arm: `r+5`. |
