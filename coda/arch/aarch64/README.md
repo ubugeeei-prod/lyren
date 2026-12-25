@@ -155,8 +155,9 @@ it is a part of the file, and it has 64 KiB more for the frame that x29 stands o
 
 [access.lyr](access.lyr) compares each address with the size of the memory
 before it loads or stores. A word adds 3 to the address first, in 64 bits, so
-the sum cannot start again at zero. An address that is a literal is compared
-when the code is written. A `check` right behind its comparison only needs the
+the sum cannot start again at zero. The instruction holds the size of up to 255
+pages. For a larger memory the size is in x17, less 3 for a word. An address that
+is a literal is compared when the code is written. A `check` right behind its comparison only needs the
 flags.
 
 [streams.lyr](streams.lyr) has a routine that takes one byte of the input and
