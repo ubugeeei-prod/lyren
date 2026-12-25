@@ -31,9 +31,16 @@ let part_1 :=
 - **Arms and other sequences.** Behind them the function goes on, so their part is
   written behind it, and its status and value come back. Each such part takes a level
   of depth. A part of an arm that moves an owner from outside takes it like the arm.
+- **The last element.** It ends its function, so it stays there. Only if the names or the
+  levels do not suffice is the unit lowered again with parts that begin early, a last
+  element included. That costs the program some calls without a frame, and a program that
+  fits without it keeps its code. See `run_again` in [taken.lyr](taken.lyr).
 - **More than eight drops** in one place are one sum of calls, which takes one name.
 
 ## What still ends with a limit
+
+A single expression has to fit a function: each step in it that can fail opens a group for
+the rest, so eight reads as `xs[i + 1]` in one sum fit. Bind some of them first.
 
 True nesting keeps its limits: groups, calls and matches inside one another end with
 [limit](limits.md) 5 or 7, and more live words than
