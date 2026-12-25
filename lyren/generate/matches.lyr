@@ -41,6 +41,7 @@ let match_value :=
     let shaped := match true with
       | _ when ty = type_bool -> true
       | _ when is_option ty   -> true
+      | _ when is_outcome ty  -> true
       | _ when is_product ty  -> true
       | _                     -> sum_kind ty;
     let decided := match true with
@@ -323,20 +324,27 @@ let select_arm :=
 let lower_arms :=
   | (g b : bytes) (subject operand clause value checked agreed number : u32) : u32 ->
     match clause with
-      | 0 -> agreed
+      | 0 -> match agreed with
+        | 0 -> type_never
+        | _ -> agreed
       | _ -> (
         let body  := arm_body b clause;
         let _     := expect g b body agreed;
         let found := lower_arm g b subject operand clause value number;
         let at    := node_start b body;
         let next  := sibling_of b clause;
-        let ty    := match is_arrow checked with
-          | true  -> checked_type g b body found checked
-          | false -> found;
+        let ty    := match true with
+          | _ when found = type_never          -> found
+          | _ when opposite (is_arrow checked) -> found
+          | _                                  -> checked_type g b body found checked;
         let expected := match true with
+          | _ when ty = type_never -> agreed
           | _ when agreed = 0      -> ty
           | _ when is_arrow agreed -> ty
           | _                      -> agreed;
+        let after := match number with
+          | 0 -> 0
+          | _ -> number + 1;
         let unseen := match checked = 0 with
           | false -> false
           | true  -> match expected = type_string with
@@ -346,13 +354,10 @@ let lower_arms :=
           | _ when generation_failed g -> 0
           | _ when is_result ty        -> lacking g lacking_handler    at
           | _ when unseen              -> lacking g lacking_expression at
+          | _ when ty = type_never ->
+            lower_arms g b subject operand next value checked agreed after
           | _ when checked_type g b body ty expected = 0 -> 0
-          | _ -> (
-            let after := match number with
-              | 0 -> 0
-              | _ -> number + 1;
-            lower_arms g b subject operand next value checked expected after
-          )
+          | _ -> lower_arms g b subject operand next value checked expected after
       )
 
 // One arm runs in a group whose floor is the unwind stack as the match
@@ -411,7 +416,7 @@ let lower_arm :=
 let emit_pattern :=
   | (g b : bytes) (clause : u32) : u32 -> (
     let (head, _) := pattern_parts b (child_of b clause);
-    let (ty, value) := pattern_head g b head;
+    let (ty, value) := pattern_head g b (child_of b clause);
     match true with
       | _ when sibling_of b clause = 0 -> emit_byte g 95
       | _ when numeral_node b head     -> emit_operand g b head

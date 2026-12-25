@@ -1,0 +1,433 @@
+// Failures that carry a value. fail e and x? keep the words of the value in the
+// machine, see values.lyr, and give the status 1. Nothing on the way out keeps other
+// words, so the attempt that takes the failure finds them there.
+//
+// A result of attempt needs the type of the value. The registers at
+// generate_failure_base say what the code around a step raised so far, a function or
+// the body of an attempt:
+//
+//   0    the type of the values, zero without one or failure_mixed for two types
+//   4    1 when a refused slot may fail it, 2 when another failure without a value
+//        may, or 3 for both
+//   8    the type that a written row or the type of the result asks of a value
+//   12   the node whose value a sequence discards
+//   16   1 once the program has an expression that gives no value
+//   20   the first two for each declaration, with 4 as the two bits above the type
+let failure_mixed := 1073741823
+
+let failure_record :=
+  | (index : u32) : u32 -> generate_failure_base + 20 + index * 4
+
+let raised_type :=
+  | (g : bytes) : u32 -> load_word g generate_failure_base
+
+let note_raised :=
+  | (g : bytes) (ty : u32) : u32 -> match raised_type g with
+    | _ when ty = 0 -> 0
+    | 0             -> store_word g generate_failure_base ty
+    | _ when raised_type g = ty -> 0
+    | _                         -> store_word g generate_failure_base failure_mixed
+
+// A slot request at offset at. Without a provider that the function
+// installed itself, the provider its caller selected serves it.
+let note_request :=
+  | (g : bytes) (at : u32) : u32 -> (
+    let _ := note_effect  g;
+    let _ := note_refusal g;
+    let _ := note_first g 72 at;
+    match load_word g 68 with
+      | 0 -> note_first g 76 at
+      | _ -> 0
+  )
+
+// A call reaches the requests of its callee, as recorded in the callee's
+// two field words, and what its state says of its effects.
+let note_call :=
+  | (g : bytes) (index at : u32) : u32 -> (
+    let _ := match declared_state g index with
+      | 2 -> 0
+      | _ -> note_effect g;
+    let _ := match declared_field g index 1 with
+      | 0 -> 0
+      | _ -> note_first g 72 at;
+    let _ := note_callee g index;
+    match declared_field g index 2 with
+      | 0 -> 0
+      | _ -> match load_word g 68 with
+        | 0 -> note_first g 76 at
+        | _ -> 0
+  )
+
+// What a function fails with, as a call of it meets that.
+let note_callee :=
+  | (g : bytes) (index : u32) : u32 -> (
+    let record := load_word g (failure_record index);
+    let _      := note_raised g (record % 1073741824);
+    match record / 1073741824 with
+      | 0 -> 0
+      | 1 -> note_refusal g
+      | _ -> note_untyped g 2
+  )
+
+// A slot request that no provider of the function itself serves. One of its own
+// may be full, which the checker counts as a failure without a type.
+let note_refusal :=
+  | (g : bytes) : u32 -> match load_word g 68 with
+    | 0 -> note_untyped g 1
+    | _ -> note_untyped g 2
+
+let note_untyped :=
+  | (g : bytes) (flag : u32) : u32 -> (
+    let register := generate_failure_base + 4;
+    let noted    := load_word g register;
+    match noted / flag % 2 with
+      | 0 -> store_word g register (noted + flag)
+      | _ -> 0
+  )
+
+let note_never :=
+  | (g : bytes) : u32 -> store_word g generate_never_seen 1
+
+let asked_failure :=
+  | (g : bytes) : u32 -> load_word g (generate_failure_base + 8)
+
+let discarded_node :=
+  | (g : bytes) : u32 -> load_word g (generate_failure_base + 12)
+
+// The next node whose value a sequence discards, or zero. Return the one so far.
+let discard_next :=
+  | (g : bytes) (node : u32) : u32 -> (
+    let outer := discarded_node g;
+    let _     := store_word g (generate_failure_base + 12) node;
+    outer
+  )
+
+// Start the registers of a function or of an attempt whose failure has the type asked,
+// or zero. Return what leave_failures needs to go back.
+let enter_failures :=
+  | (g : bytes) (asked : u32) : (u32, u32, u32, u32) -> (
+    let noted := raised_type g;
+    let flags := load_word g (generate_failure_base + 4);
+    let outer := asked_failure g;
+    let node  := discarded_node g;
+    let _     := store_word g generate_failure_base 0;
+    let _     := store_word g (generate_failure_base + 4) 0;
+    let _     := ask_failure g asked;
+    let _     := discard_next g 0;
+    (noted, flags, outer, node)
+  )
+
+let leave_failures :=
+  | (g : bytes) (noted flags outer node : u32) : u32 -> (
+    let _ := store_word g generate_failure_base noted;
+    let _ := store_word g (generate_failure_base + 4) flags;
+    let _ := ask_failure g outer;
+    discard_next g node
+  )
+
+let ask_failure :=
+  | (g : bytes) (ty : u32) : u32 -> store_word g (generate_failure_base + 8) ty
+
+// What a function raises, from its body or from the row that it writes.
+let record_failures :=
+  | (g : bytes) (index : u32) : u32 -> (
+    let flags := load_word g (generate_failure_base + 4);
+    store_word g (failure_record index) (raised_type g + flags * 1073741824)
+  )
+
+// A function whose body gives no value has the result that it writes.
+let never_result :=
+  | (written : u32) : u32 -> match written with
+    | 0 -> type_never
+    | _ -> written
+
+// The type of a value in the row that a clause or its signature writes, as in
+// u32 / fail string, or zero. The function fails with it whatever its body does.
+let written_failure :=
+  | (g b : bytes) (slot : u32) : u32 -> (
+    let result := child_of b slot;
+    let effect := match node_with b result tree_infix 47 with
+      | true  -> sibling_of b (first_child b result)
+      | false -> 0;
+    let first := match node_kind b effect = tree_effects with
+      | true  -> first_child b effect
+      | false -> effect;
+    let carried := failing_effect b first;
+    let ty      := match carried with
+      | 0 -> 0
+      | _ -> written_type g b (unwrapped b carried) lacking_input;
+    let _ := match generation_failed g with
+      | true  -> 0
+      | false -> note_raised g ty;
+    ty
+  )
+
+let failing_effect :=
+  | (b : bytes) (effect : u32) : u32 -> (
+    let head := match node_kind b effect = tree_apply with
+      | true  -> first_child b effect
+      | false -> 0;
+    match true with
+      | _ when effect = 0 -> 0
+      | _ when prelude_code b head = word_fail -> sibling_of b head
+      | _ -> failing_effect b (next_sibling b effect)
+  )
+
+// fail e gives no value, whatever is expected there.
+let lower_fail :=
+  | (g b : bytes) (argument at : u32) : (u32, u32) -> (
+    let asked := asked_failure g;
+    let _     := match asked with
+      | 0 -> note_guess g b argument
+      | _ -> expect g b argument asked;
+    let (found, words) := lower_onto g b argument;
+    let ty := match true with
+      | _ when generation_failed g        -> 0
+      | _ when opposite (printable found) -> lacking g lacking_expression at
+      | _ when 14 < words                 -> lacking g lacking_expression at
+      | _ when 0 < asked -> checked_type g b argument found asked
+      | _                -> found;
+    match ty with
+      | 0 -> (0, 0)
+      | _ -> (
+        let entry  := unwind_count g - words;
+        let direct := match load_word g 100 = argument with
+          | true  -> live_entries g entry 0 = 0
+          | false -> false;
+        let (status, _) := match direct with
+          | false -> begin_step g at
+          | true  -> (
+            let _ := emit_line g 0;
+            (0, 0)
+          );
+        let _ := emit_text g "value_failed m ";
+        let _ := emit_raised g b (entry + 1) words 0;
+        let _ := pop_unwind g words;
+        let _ := note_raised g ty;
+        let _ := note_effect g;
+        let _ := note_never  g;
+        let _ := close_step g direct status at;
+        (type_never, 0)
+      )
+  )
+
+// The words that wait from entry on go to the machine, in parentheses.
+let emit_raised :=
+  | (g b : bytes) (entry count i : u32) : u32 -> match i = count with
+    | true  -> emit_byte g 48
+    | false -> (
+      let _ := emit_text    g "(keep m ";
+      let _ := emit_decimal g i;
+      let _ := emit_byte    g 32;
+      let _ := emit_operand g b (unwind_operand g (entry + i));
+      let _ := emit_byte g 32;
+      let _ := emit_raised g b entry count (i + 1);
+      emit_byte g 41
+    )
+
+// x? gives what ok carries and raises what err carries. An x that is known to be no
+// result is a type error.
+let propagate :=
+  | (g b : bytes) (node : u32) : (u32, u32) -> (
+    let at := node_start b node;
+    let (ty, operand) := lower g b (first_child b node);
+    match true with
+      | _ when generation_failed g -> (0, 0)
+      | _ when is_outcome ty       -> given_or_raised g b ty operand at
+      | _ when printable ty        -> mistyped g b (first_child b node)
+      | _                          -> not_lowered g at
+  )
+
+let given_or_raised :=
+  | (g b : bytes) (ty operand at : u32) : (u32, u32) -> (
+    let cause := part_type g ty 1;
+    let _     := match cause = type_never with
+      | true  -> 0
+      | false -> raise_error g b cause operand at;
+    let value := part_type g ty 0;
+    match words_of value with
+      | 0 -> (value, 0)
+      | _ -> (value, operand + 1)
+  )
+
+let raise_error :=
+  | (g b : bytes) (cause operand at : u32) : u32 -> (
+    let words := words_of cause;
+    let asked := asked_failure g;
+    let fits  := match asked with
+      | 0 -> true
+      | _ -> asked = cause;
+    let _ := match fits with
+      | true  -> note_raised g cause
+      | false -> lacking g lacking_expression at;
+    let _ := note_effect g;
+    let _ := note_never  g;
+    let (status, _) := begin_step g at;
+    let _ := emit_text g "match ";
+    let _ := emit_operand g b operand;
+    let _ := emit_text g " with | 0 -> (0, 0) | _ -> value_failed m ";
+    let _ := push_words g cause (operand + 1) 0 0 at;
+    let _ := emit_raised g b (unwind_count g - words + 1) words 0;
+    let _ := pop_unwind g words;
+    end_step g status at
+  )
+
+// Whether an expression is the handler attempt, by its name or that of a local.
+let handles_failure :=
+  | (g b : bytes) (handler : u32) : bool -> (
+    let named := unwrapped b handler;
+    match find_local g b named with
+      | 0 -> match attempt_word b named with
+        | true  -> find_declared g b named = 0
+        | false -> false
+      | _ -> local_type g (find_local g b named - 1) = type_attempt
+  )
+
+// The type that a result takes goes to the scope of attempt, whose body has the type
+// that ok carries.
+let expect_kept :=
+  | (g b : bytes) (scope ty : u32) : u32 -> match is_outcome ty with
+    | false -> 0
+    | true  -> (
+      let _ := put (b, scope + 2, type_mark g ty (node_start b scope));
+      part_type g ty 0
+    )
+
+// A sequence ends with its value, or with that of an attempt that protects its rest.
+let expect_last :=
+  | (g b : bytes) (element ty : u32) : u32 -> (
+    let rest    := next_sibling b element;
+    let handler := match node_with b element tree_binding binding_with with
+      | true  -> next_sibling b (first_child b element)
+      | false -> 0;
+    let takes := match handler with
+      | 0 -> false
+      | _ -> handles_failure g b handler;
+    match true with
+      | _ when rest = 0 -> expect g b element ty
+      | _ when takes    -> expect_last g b rest (expect_kept g b element ty)
+      | _               -> expect_last g b rest ty
+  )
+
+// The result of an attempt that nothing discards. It stands in variables of its own:
+// what the body gave under a status of 0, and else the value that the machine kept.
+// The status and the first word of the body are in the variables from status on.
+let keep_result :=
+  | (g : bytes) (ty status given raised flags at : u32) : (u32, u32) -> (
+    let whole := match given with
+      | 0 -> outcome_kept g ty raised at
+      | _ -> given;
+    let value := match generation_failed g with
+      | true  -> 0
+      | false -> part_type g whole 0;
+    let cause := match value with
+      | 0 -> 0
+      | _ -> part_type g whole 1;
+    let known := match raised with
+      | 0 -> true
+      | _ -> raised = cause;
+    let meets := match ty = type_never with
+      | true  -> known
+      | false -> match ty = value with
+        | true  -> known
+        | false -> false;
+    match true with
+      | _ when generation_failed g -> (0, 0)
+      | _ when opposite meets      -> not_lowered g at
+      | _ when 1 < flags           -> failed_pair (lacking g lacking_handler at)
+      | _ -> (
+        let _ := match flags with
+          | 0 -> 0
+          | _ -> pass_refusal g status at;
+        (whole, result_words g value cause (words_of whole) status at)
+      )
+  )
+
+// Without anything around it, a result carries what the body gives or raises.
+let outcome_kept :=
+  | (g : bytes) (ty raised at : u32) : u32 -> (
+    let cause := match raised with
+      | 0 -> type_never
+      | _ -> raised;
+    match true with
+      | _ when ty = type_never         -> lacking g lacking_handler at
+      | _ when raised = failure_mixed  -> lacking g lacking_handler at
+      | _ when opposite (printable ty) -> lacking g lacking_handler at
+      | _                              -> outcome_type g ty cause lacking_handler at
+  )
+
+// A refused slot fails what is around the attempt too, since no result carries it.
+let pass_refusal :=
+  | (g : bytes) (failed at : u32) : u32 -> (
+    let _ := note_refusal g;
+    let _ := note_effect  g;
+    let (status, _) := begin_step g at;
+    let _ := emit_text     g "refused_again m ";
+    let _ := emit_variable g failed;
+    end_step g status at
+  )
+
+let result_words :=
+  | (g : bytes) (value cause words status at : u32) : u32 -> (
+    let tagged := value = type_option;
+    let first  := load_word g 36 + 1;
+    let direct := match words with
+      | 1 -> opposite tagged
+      | 2 -> match words_of cause with
+        | 0 -> opposite tagged
+        | _ -> false
+      | _ -> false;
+    match direct with
+      | true  -> status
+      | false -> (
+        let _ := emit_result_word g value cause words status 0 at;
+        first
+      )
+  )
+
+let emit_result_word :=
+  | (g : bytes) (value cause words status i at : u32) : u32 -> match i = words with
+    | true  -> 0
+    | false -> (
+      let _ := emit_binding g (fresh_variable g at);
+      let _ := emit_text     g "match ";
+      let _ := emit_variable g status;
+      let _ := emit_text     g " with | 1 -> ";
+      let _ := match i with
+        | 0 -> emit_byte g 49
+        | _ -> emit_kept_word g (i - 1) (words_of cause);
+      let _ := emit_text g " | _ -> ";
+      let _ := match i with
+        | 0 -> emit_byte g 48
+        | _ -> emit_given_word g value status (i - 1);
+      let _ := emit_byte g 59;
+      emit_result_word g value cause words status (i + 1) at
+    )
+
+let emit_kept_word :=
+  | (g : bytes) (index count : u32) : u32 -> match index < count with
+    | false -> emit_byte g 48
+    | true  -> (
+      let _ := emit_text g "kept m ";
+      emit_decimal g index
+    )
+
+let emit_given_word :=
+  | (g : bytes) (value status index : u32) : u32 -> match index < words_of value with
+    | false -> emit_byte g 48
+    | true  -> match index with
+      | _ when value = type_option -> emit_variable g (status + index)
+      | 0 -> emit_variable g (status + 1)
+      | _ -> emit_kept_word g (index - 1) index
+
+// The value that main fails with prints as one that main gives does. The machine
+// kept all of its words, so they count from one.
+let emit_failure_report :=
+  | (g b : bytes) (ty : u32) : u32 -> (
+    let _ := emit_text g "\nlet report_failure :=\n  | (m : bytes) (outcome";
+    let _ := emit_text g " : u32) : u32 -> match raised_value m outcome with";
+    let _ := emit_text g "\n    | 0 -> 0\n    | _ -> (";
+    let _ := emit_text g "\n      let _ := failure_starts m;\n      let _ := say m \"";
+    let _ := say_value g b ty 1;
+    emit_text g "\";\n      failure_ends m\n    )\n"
+  )

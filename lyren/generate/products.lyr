@@ -28,7 +28,7 @@ let option_owner     := 65535
 let is_option :=
   | (ty : u32) : bool -> match true with
     | _ when ty = type_option -> true
-    | _ -> ty - type_option_base < type_result_base - type_option_base
+    | _ -> ty - type_option_base < type_outcome_base - type_option_base
 
 let option_payload :=
   | (g : bytes) (ty : u32) : u32 -> match ty = type_option with
@@ -48,6 +48,33 @@ let option_type :=
         | true  -> 0
         | false -> ty + type_option_base - type_product_base + 1
     )
+
+// result t e, which holds what its tag tells: a t or an e. A value has room for the
+// larger one behind the tag. Its entry has the owner outcome_owner and both types, of
+// which one may be never. The code of the prelude word result is taken by handlers.
+let type_outcome_base := 939524096
+
+let outcome_owner     := 65534
+
+let is_outcome :=
+  | (ty : u32) : bool -> ty - type_outcome_base < type_result_base - type_outcome_base
+
+let outcome_type :=
+  | (g : bytes) (value cause feature at : u32) : u32 -> (
+    let _     := keep_part g value feature at;
+    let _     := keep_part g cause feature at;
+    let place := entry_kept g outcome_owner 2 at;
+    let words := 1 + larger_of (words_of value) (words_of cause);
+    match true with
+      | _ when generation_failed g -> 0
+      | _ when 15 < words          -> lacking g feature at
+      | _                          -> type_outcome_base + place * 32 + words
+  )
+
+let larger_of :=
+  | (first second : u32) : u32 -> match first < second with
+    | true  -> second
+    | false -> first
 
 let part_count :=
   | (g : bytes) (ty : u32) : u32 -> load_word g (product_entry ty)
@@ -75,25 +102,29 @@ let is_nominal :=
 
 let product_entry :=
   | (ty : u32) : u32 -> (
-    let span := type_option_base - type_product_base;
+    let span := type_outcome_base - type_option_base;
     product_word ((ty - type_product_base) % span / 32)
   )
+
+// The values that lie in a row of variables, whose type tells how many.
+let in_line :=
+  | (ty : u32) : bool -> ty - type_product_base < type_result_base - type_product_base
 
 let product_word :=
   | (place : u32) : u32 -> generate_product_base + 8 + place * 4
 
 // What a product or an array may hold and a program prints: a number, a fin, a bool,
-// unit, text, an option or a product of these. They copy and reach no
+// unit, text, an option, a result or a product of these. They copy and reach no
 // provider, so a function value may hold them too.
 let printable :=
   | (ty : u32) : bool -> match true with
-    | _ when number_type ty -> true
-    | _ when is_fin ty      -> true
-    | _ when ty = type_bool -> true
-    | _ when is_option ty   -> true
-    | _ when is_text ty     -> true
-    | _ when is_product ty  -> true
-    | _                     -> ty = type_unit
+    | _ when number_type ty   -> true
+    | _ when is_fin ty        -> true
+    | _ when ty = type_bool   -> true
+    | _ when ty = type_option -> true
+    | _ when is_text ty       -> true
+    | _ when in_line ty       -> true
+    | _                       -> ty = type_unit
 
 // The first part of a product that is written as a value, a type or a pattern, or
 // zero for any other node.
@@ -218,7 +249,7 @@ let part_written :=
     let linked := node_fact b part = name_linked;
     match true with
       | _ when kind = tree_ascription      -> next_sibling b first
-      | _ when opposite (kind = tree_name) -> part
+      | _ when opposite (kind = tree_name) -> unwrapped b part
       | _ when first = 0 -> part
       | _ when linked    -> part
       | _                -> first
@@ -245,9 +276,10 @@ let keep_part :=
   | (g : bytes) (ty feature at : u32) : u32 -> (
     let waiting := load_word g (generate_product_base + 4) + 1;
     let place   := generate_product_words - waiting;
-    let _       := match printable ty with
-      | true  -> 0
-      | false -> lacking g feature at;
+    let _       := match true with
+      | _ when printable ty    -> 0
+      | _ when ty = type_never -> 0
+      | _                      -> lacking g feature at;
     match place < load_word g generate_product_base with
       | true  -> exceeded g exceeded_instances at
       | false -> (
@@ -261,6 +293,18 @@ let keep_part :=
 // kept.
 let close_product :=
   | (g : bytes) (owner count feature at : u32) : u32 -> (
+    let place := entry_kept g owner count at;
+    let words := match generation_failed g with
+      | true  -> 0
+      | false -> words_between g (place + 2) (place + 2 + count) 0;
+    match true with
+      | _ when generation_failed g -> 0
+      | _ when 15 < words          -> lacking g feature at
+      | _                          -> type_product_base + place * 32 + words
+  )
+
+let entry_kept :=
+  | (g : bytes) (owner count at : u32) : u32 -> (
     let used    := load_word g generate_product_base;
     let waiting := load_word g (generate_product_base + 4) - count;
     let _       := store_word g (generate_product_base + 4) waiting;
@@ -270,13 +314,10 @@ let close_product :=
       | _ when generate_product_words - waiting < end + count ->
         exceeded g exceeded_instances at
       | _ -> (
-        let _     := store_word g (product_word used) count;
-        let _     := store_word g (product_word (used + 1)) owner;
-        let words := take_parts g (used + 2) waiting count 0;
-        let place := keep_entry g end;
-        match 15 < words with
-          | true  -> lacking g feature at
-          | false -> type_product_base + place * 32 + words
+        let _ := store_word g (product_word used) count;
+        let _ := store_word g (product_word (used + 1)) owner;
+        let _ := take_parts g (used + 2) waiting count;
+        keep_entry g end
       )
   )
 
@@ -293,14 +334,14 @@ let keep_entry :=
     place
   )
 
-// Write the types in the order of the parts. Return how many words they take.
+// Write the types in the order of the parts.
 let take_parts :=
-  | (g : bytes) (to waiting count words : u32) : u32 -> match count with
-    | 0 -> words
+  | (g : bytes) (to waiting count : u32) : u32 -> match count with
+    | 0 -> 0
     | _ -> (
       let ty := load_word g (product_word (generate_product_words - waiting - 1));
       let _  := store_word g (product_word to) ty;
-      take_parts g (to + 1) (waiting + 1) (count - 1) (words + words_of ty)
+      take_parts g (to + 1) (waiting + 1) (count - 1)
     )
 
 // The draft equals itself, so the search ends there.

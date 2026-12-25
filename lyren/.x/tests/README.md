@@ -439,7 +439,7 @@ generator's runtime, the native lowerer links it, and it runs on no input.
 Its lines, joined by spaces, are the fourth line, as in
 `native heap 0 success value 3, native pass` for RUN.UNIT.001. A unit
 that the collect filter or the generator refuses shows its verdict, as
-`native unsupported name at 3:16` at the `fail` of RUN.UNIT.010. A
+`native unsupported expression at 8:12` at the `fail` of EFF.FAIL.151. A
 program that C0 rejects shows `compile`, the code and the byte of the
 runtime and program where C0 stopped, as in `compile E17 at byte 15873`,
 so the remaining units still run. A program that fails shows its exit
@@ -453,11 +453,11 @@ status.
   rejected compile, a failed or a trapped program, `fail oom`, another
   value, other entries or any other event before `heap` never earn a
   pass.
-- The generator reports a number in decimal, unit as `()`, an option as its
-  constructor applies, text between quotes, and a tuple and an array of these as
-  they are written, and refuses any other value. It runs a text literal,
-  decoded, rendered and spelled as the evaluator decodes, renders and spells
-  it, with holes of an integer or a text, as in
+- The generator reports a number in decimal, unit as `()`, an option and a
+  result as their constructor applies, text between quotes, and a tuple and an
+  array of these as they are written, and refuses any other value. It runs a text
+  literal, decoded, rendered and spelled as the evaluator decodes, renders and
+  spells it, with holes of an integer or a text, as in
   `native heap 0 success value "hello Lyren", native pass` for
   RUN.UNIT.002. Integers of at most 64 bits run, as the `u8` hole of
   RUN.UNIT.020 and the `u64` of RUN.NUM.648, and wider ones stay
@@ -560,8 +560,8 @@ cat lyren/syntax/arena.lyr "$e/tree.lyr" \
   "$work/trim" | "$work/c0" | "$seed" > "$work/collect"
 cat "$g/memory.lyr" lyren/syntax/arena.lyr "$e/tree.lyr" \
   "$g"/{arena,names,declarations,products,composed,letters,report}.lyr \
-  "$g"/{emit,expressions,values,tuples,records,applications}.lyr \
-  "$g"/{handlers,functions}.lyr \
+  "$g"/{emit,expressions,values,tuples,records,options,results,failures}.lyr \
+  "$g"/{applications,handlers,functions,entry}.lyr \
   "$g"/{recursion,instances,closures,arrows,futures,regions,boxes}.lyr \
   "$g"/{matches,patterns,decisions,comparisons,bits,integers,conversions}.lyr \
   "$g"/{wide,division,overflow,cells,arrays,evidence,queries,floats}.lyr \

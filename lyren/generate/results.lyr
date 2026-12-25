@@ -1,0 +1,72 @@
+// Values of result t e, whose types are in products.lyr. A value is a tag, 0 for ok
+// and 1 for err, and the words of what it carries, then zeros up to the words of the
+// larger of t and e. ok e and err e tell one of both types only, so what surrounds
+// them gives the whole one, which expect_result writes into their node.
+
+// The tag of ok e or err e and that e, or two zeros for any other expression.
+let carried_value :=
+  | (g b : bytes) (node : u32) : (u32, u32) -> (
+    let inner := unwrapped b node;
+    let head  := match node_kind b inner = tree_apply with
+      | true  -> first_child b inner
+      | false -> 0;
+    let argument := sibling_of b head;
+    let tag      := prelude_code b head - word_ok;
+    match true with
+      | _ when opposite (tag < 2)         -> (0, 0)
+      | _ when 0 < find_local g b head    -> (0, 0)
+      | _ when 0 < find_declared g b head -> (0, 0)
+      | _ when 0 < sibling_of b argument  -> (0, 0)
+      | _                                 -> (tag, argument)
+  )
+
+let lower_result :=
+  | (g b : bytes) (node : u32) : (u32, u32) -> (
+    let (tag, argument) := carried_value g b node;
+    let (ty, words) := result_onto g b node tag argument;
+    match generation_failed g with
+      | true  -> (0, 0)
+      | false -> (ty, gather_words g b words (node_start b node))
+  )
+
+// The words wait on the unwind stack, as lower_onto leaves them.
+let result_onto :=
+  | (g b : bytes) (node tag argument : u32) : (u32, u32) -> (
+    let at := node_start b node;
+    let ty := match argument with
+      | 0 -> 0
+      | _ -> marked_type g b (unwrapped b node);
+    match ty with
+      | 0 -> not_lowered g at
+      | _ -> (
+        let _    := push_unwind g 0 (constant_operand tag) at;
+        let part := part_type g ty tag;
+        let (found, words) := lower_onto g b argument;
+        let fits := match generation_failed g with
+          | true  -> 0
+          | false -> checked_type g b argument found part;
+        match fits with
+          | 0 -> (0, 0)
+          | _ -> (ty, 1 + words + push_zeros g (words_of ty - 1 - words) 0 at)
+      )
+  )
+
+// What an ok or an err carries has the type that the result gives it.
+let expect_result :=
+  | (g b : bytes) (node ty : u32) : u32 -> (
+    let (tag, argument) := carried_value g b node;
+    let inner := unwrapped b node;
+    match argument with
+      | 0 -> 0
+      | _ -> (
+        let _ := put (b, inner + 2, type_mark g ty (node_start b inner));
+        expect g b argument (part_type g ty tag)
+      )
+  )
+
+// The number of cases of a result: one where the other would carry a never.
+let result_cases :=
+  | (g : bytes) (ty : u32) : u32 -> match true with
+    | _ when part_type g ty 0 = type_never -> 1
+    | _ when part_type g ty 1 = type_never -> 1
+    | _                                    -> 2
