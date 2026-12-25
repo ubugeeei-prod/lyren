@@ -26,6 +26,7 @@ order the moves and close the branches. They ask a processor three questions.
 | Module | Names | Answer |
 | --- | --- | --- |
 | `bank` | `last_free` | Spots 1 to this one are registers that a call may change |
+| | `word` | How many bytes a register has, and so a word of the frame |
 | | `passing` | How many inputs, results and operands of a call have a register. They have spots 1, 2 and so on |
 | | `first_kept`, `last_kept` | The spots of the registers that a function has to restore. None is above 32 |
 | | `register_of` | The number of the register behind a spot |
