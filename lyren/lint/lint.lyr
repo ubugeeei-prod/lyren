@@ -408,11 +408,103 @@ let check_bar :=
       | 40 -> match clauses_at b (i + 1) 0 (i + longest_clause) several with
         | alone   -> 0
         | several -> warn 3 line col
-      | _  -> warn 3 line col
+      | _  -> match bar_after b first i after_value with
+        | after_value -> match read_after b (i + 1) with
+          | pattern -> warn 3 line col
+          | operand -> 0
+        | after_case  -> warn 3 line col
+  )
+
+// What stands before a bar on its line. The bar of an operator follows a value, as
+// in high << 8 | low. After a constructor or behind with it begins the next case.
+let bar_before := (
+  | after_value
+  | after_case
+)
+
+let bar_after :=
+  | (b : bytes) (i bar : u32) (found : bar_before) : bar_before -> (
+    let next := get (b, i + 1);
+    match get (b, i) with
+      | _ when bar < i + 1 -> match behind_with b bar with
+        | true  -> after_case
+        | false -> found
+      | 34 -> bar_after b (quoted b (i + 1) 34) bar found
+      | 39 -> bar_after b (quoted b (i + 1) 39) bar found
+      | 40 -> (
+        let end := past_group b (i + 1) bar;
+        match end < bar with
+          | true  -> bar_after b end bar found
+          | false -> bar_after b (i + 1) bar after_value
+      )
+      | 45 when next = 62  -> bar_after b (i + 2) bar after_value
+      | 124 when next = 62 -> bar_after b (i + 2) bar found
+      | 124 -> match opens_case b i with
+        | true  -> bar_after b (i + 1) bar after_case
+        | false -> bar_after b (i + 1) bar found
+      | _   -> bar_after b (i + 1) bar found
+  )
+
+// The byte behind the parenthesis that closes, or stop if it lies behind that.
+let past_group :=
+  | (b : bytes) (i stop : u32) : u32 -> match get (b, i) with
+    | _ when stop < i + 1 -> stop
+    | 34 -> past_group b (quoted     b (i + 1) 34)   stop
+    | 39 -> past_group b (quoted     b (i + 1) 39)   stop
+    | 40 -> past_group b (past_group b (i + 1) stop) stop
+    | 41 -> i + 1
+    | _  -> past_group b (i + 1) stop
+
+// A bar that no value stands before on its line.
+let opens_case :=
+  | (b : bytes) (bar : u32) : bool -> match get (b, before_blanks b bar) with
+    | 10 -> true
+    | 40 -> true
+    | 61 -> true
+    | _  -> behind_with b bar
+
+let behind_with :=
+  | (b : bytes) (bar : u32) : bool -> (
+    let last := before_blanks b bar;
+    match last with
+      | _ when last < 4 -> false
+      | _ when ascii.name (get (b, last - 4)) -> false
+      | _                                     -> little.load b (last - 3) = with_word
+  )
+
+let with_word := 1752459639
+
+let before_blanks :=
+  | (b : bytes) (i : u32) : u32 -> match i with
+    | 0 -> 0
+    | _ when get (b, i - 1) = 32 -> before_blanks b (i - 1)
+    | _                          -> i - 1
+
+// An arrow before the next bar makes the text behind this one a pattern.
+let after_bar := (
+  | pattern
+  | operand
+)
+
+let read_after :=
+  | (b : bytes) (i : u32) : after_bar -> (
+    let next := get (b, i + 1);
+    match get (b, i) with
+      | 0                 -> operand
+      | 10                -> operand
+      | 41                -> operand
+      | 45 when next = 62 -> pattern
+      | 47 when next = 47 -> operand
+      | 124 when next = 62 -> read_after b (i + 2)
+      | 124                -> operand
+      | 34                 -> read_after b (quoted b (i + 1) 34)
+      | 39                 -> read_after b (quoted b (i + 1) 39)
+      | 40                 -> read_after b (past_group b (i + 1) (i + longest_clause))
+      | _                  -> read_after b (i + 1)
   )
 
 // What a parenthesis holds behind its first bar. A clause alone that ends on
-// its line is a function as a value, as in map (| x -> x + 1). A second bar, a
+// its line is a function as a value, as in map (| x -> x + 1). A second clause, a
 // constructor without an arrow and a clause that goes on below are none.
 let clauses := (
   | alone
@@ -441,7 +533,9 @@ let clauses_at :=
       | 124 when depth = 0 -> match get (b, i + 1) with
         | 62  -> clauses_at b (i + 2) depth stop found
         | 124 -> clauses_at b (i + 2) depth stop found
-        | _   -> several
+        | _   -> match read_after b (i + 1) with
+          | pattern -> several
+          | operand -> clauses_at b (i + 1) depth stop found
       | _                  -> clauses_at b (i + 1) depth stop found
   )
 

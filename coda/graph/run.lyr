@@ -26,17 +26,6 @@ let {public} outcome := (
   | out_of_room
 )
 
-// Six bytes for each block of the module: the place of its first
-// instruction and the number of its first value.
-let rows     := places.other_code
-
-let row_room := 40000
-
-// The operands of an edge or of a tail call, and the results at the end.
-let {public} spare := places.types
-
-let stack          := places.types + 1024
-
 // A frame starts with sixteen bytes and has eight for each value.
 //
 //   0  the frame of the caller, or 0
@@ -61,8 +50,8 @@ let link_from :=
       let next  := check.function b at;
       let count := code.blocks b at |> cells.load b;
       let name  := cells.load b at;
-      match row_room with
-        | _ when row_room < first + count -> places.overflows
+      match state.row_room with
+        | _ when state.row_room < first + count -> places.overflows
         | _ -> (
           let _ := names.set_mark b name first;
           let _ := cells.load b places.value_count |> names.set_values b name;
@@ -75,7 +64,7 @@ let note :=
   | (b : bytes) (n count first : u32) : u32 -> match n with
     | _ when n = count -> 0
     | _ -> (
-      let row := rows + 6 * (first + n);
+      let row := state.rows + 6 * (first + n);
       let _   := flow.start b n |> code.after_list b |> cells.store4 b row;
       let _   := flow.first_value b n |> cells.store b (row + 4);
       note b (n + 1) count first
@@ -86,7 +75,7 @@ let enter :=
   | (b : bytes) (n frame : u32) : places.space -> (
     let end := names.values b n |> value frame;
     match end with
-      | _ when places.extent < end -> places.overflows
+      | _ when state.memory < end -> places.overflows
       | _ -> (
         let _ := names.mark b n |> cells.store b (frame + 10);
         let _ := cells.store4 b (frame + 12) end;
@@ -94,7 +83,7 @@ let enter :=
       )
   )
 
-let {public} first_input := value stack 0
+let {public} first_input := value state.stack 0
 
 // A tool can do only so much work, and a transition that takes long counts for
 // several there. The fuel of a request counts each one once. These are the
@@ -104,14 +93,14 @@ let reserve := 960
 // Run function n, whose inputs stand in the first frame. The tool can do
 // `most` cheap transitions.
 let {public} function :=
-  | (b : bytes) (n most request : u32) : outcome -> match enter b n stack with
+  | (b : bytes) (n most request : u32) : outcome -> match enter b n state.stack with
     | places.fits -> (
       let fuel := least request most;
       let _    := cells.store4 b reserve (most - fuel);
       let list := names.code b n |> code.inputs b;
-      let row  := rows + 6 * names.mark b n;
-      let _    := cells.store4 b stack 0;
-      step b fuel stack (cells.load4 b row) (cells.load b list)
+      let row  := state.rows + 6 * names.mark b n;
+      let _    := cells.store4 b state.stack 0;
+      step b fuel state.stack (cells.load4 b row) (cells.load b list)
     )
     | places.overflows -> out_of_room
 
@@ -215,7 +204,7 @@ let step :=
               let _     := cells.store4 b new frame;
               let _     := cells.store4 b (new + 4) (code.after_list b (at + 4));
               let _     := cells.store b (new + 8) next;
-              let row   := rows + 6 * names.mark b n;
+              let row   := state.rows + 6 * names.mark b n;
               let count := cells.load b (at + 4);
               step b (half count |> pay b fuel) new (cells.load4 b row) count
             )
@@ -276,7 +265,7 @@ let ending :=
         let caller := cells.load4 b frame;
         match caller with
           | 0 -> (
-            let _ := operands b frame (at + 2) spare;
+            let _ := operands b frame (at + 2) state.spare;
             (returned, 0, 0, 0, 0)
           )
           | _ -> (
@@ -300,12 +289,12 @@ let ending :=
       )
       | words.tail    -> (
         let n := cells.load b (at + 2);
-        let _ := operands b frame (at + 4) spare;
+        let _ := operands b frame (at + 4) state.spare;
         match enter b n frame with
           | places.fits -> (
             let count := cells.load b (at + 4);
-            let _     := cells.copy b spare (spare + 8 * count) (value frame 0);
-            let row   := rows + 6 * names.mark b n;
+            let _ := cells.copy b state.spare (state.spare + 8 * count) (value frame 0);
+            let row := state.rows + 6 * names.mark b n;
             (returned, frame, cells.load4 b row, count, count)
           )
           | places.overflows -> (out_of_room, 0, 0, 0, 0)
@@ -333,11 +322,11 @@ let operands_from :=
 // instruction, the value that this one defines and the number of operands.
 let follow :=
   | (b : bytes) (frame edge : u32) : (u32, u32, u32) -> (
-    let row   := rows + 6 * (cells.load b (frame + 10) + cells.load b edge);
+    let row   := state.rows + 6 * (cells.load b (frame + 10) + cells.load b edge);
     let first := cells.load b (row  + 4);
     let count := cells.load b (edge + 2);
-    let _     := operands b frame (edge + 2) spare;
-    let _     := value frame first |> cells.copy b spare (spare + 8 * count);
+    let _     := operands b frame (edge + 2) state.spare;
+    let _ := value frame first |> cells.copy b state.spare (state.spare + 8 * count);
     (cells.load4 b row, first + count, count)
   )
 
