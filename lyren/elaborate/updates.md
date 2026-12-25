@@ -31,6 +31,10 @@ error, and one of any other name an ownership error.
   `p.y`. The same holds for `f p.y` where `f` takes a `mut` input. Such a field may be
   whatever a write may replace. In a path so deep that the checker cannot tell the
   fields apart, 18 records of two fields for example, both are unsupported.
+- `f xs[i]` for a `mut` input lends one element of an array that the local `xs` is or
+  lends exclusively. Two numerals that differ name two elements, and any other index may
+  name each of them. An element behind a field or another index, a field of an element
+  and an element of a vector are unsupported there.
 - Unsupported are a value that does not copy, whose old value would be dropped, one that
   holds a loan or lies in an arena, a whole array, a write in a function or a future
   that captured the place, one through a loan in a field, and `(x, y) := e`.
