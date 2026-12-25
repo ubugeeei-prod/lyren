@@ -90,7 +90,8 @@ run time.
 
 The ranges in all states together never overlap. `alloc` and `slot` give new bytes,
 `split` divides and `merge` refuses an overlap. So two grants are also the proof that
-two pointers do not reach the same bytes. No certificate is needed.
+two pointers do not reach the same bytes. No certificate is needed. The one exception
+is `r` in the inputs of a [call](#6-lending-to-a-call), where nobody can write.
 
 ### Linear values
 
@@ -104,11 +105,10 @@ A second `free` uses an `own` twice, and a forgotten one never uses it. So both 
 refused, and a leak is an error too. `free` also needs the grants for all bytes of the
 object. Therefore no part can still be in the hands of someone else.
 
-`free` takes the pointer besides, since an `own` is nothing at run time. In the inputs
-and results of a function an `own` says to which pointer it belongs and how many bytes
-the object has, as in `["own",[0,1]]`. Such an object always comes from `alloc`. The
-`own` of a `slot` never leaves its function, and a block gets an `own` of one kind from
-all of its edges.
+`free` takes the pointer besides, since an `own` is nothing at run time. In a list of
+types an `own` names its pointer, its size and [what ends it](types.md#31-grants-in-a-type).
+`free` ends only objects of `alloc` and `slot`. The `own` of a `slot` never leaves its
+function, but its bytes can be lent.
 
 Instructions on one chain of states run in the order of the chain. A function without a
 `state` input cannot touch owned memory.
@@ -117,7 +117,7 @@ Instructions on one chain of states run in the order of the chain. A function wi
 {"version":1,"exports":["cell"],"functions":[
   {"name":"cell","results":["i32","i32","state"],"blocks":[
     {"args":["i32","state"],"body":[["const","i64",8,0]],"end":["alloc",2,8,1,[1],[2]]},
-    {"args":["ptr","own","state"],"body":[["const","i32",0],["store_at","i32",4,3,0,5],["load_at","i32",4,3,7],["free",3,4,9]],"end":["return",6,8,10]},
+    {"args":[["ptr",8],"own","state"],"body":[["const","i32",0],["store_at","i32",4,3,0,5],["load_at","i32",4,3,7],["free",3,4,9]],"end":["return",6,8,10]},
     {"args":["state"],"body":[["const","i32",1],["const","i32",0]],"end":["return",12,13,11]}
   ]}
 ]}
@@ -135,18 +135,38 @@ the module is refused.
 | Claim | Proof |
 | --- | --- |
 | The object lives | Its `own` has not been used by `free` on this path |
-| The range is inside of the object and granted | A constant offset in a constant size, or a comparison on a dominating edge |
+| The range is inside of the object and granted | The [rules below](#how-a-bound-is-shown) |
 | The bytes have values, for a read | The mode says so after the writes on every path |
 | The address is aligned | The alignment of the object and that of the offset. An access that may be unaligned says 1 |
 
-- A bound is two comparisons without a sum that can wrap: the offset is at most the
-  size, and the width is at most the size minus the offset. For a single byte this is
-  `offset < size`.
 - A range of 0 bytes may begin at the end of an object. The object still has to live.
 - `copy_at` needs values in all bytes that it reads, also in the padding between fields.
   A producer writes the padding first or copies the fields.
 - Every pattern of bits is a value of each access type. A tag or a `bool` with an
   impossible number is a matter of the `switch` that reads it.
+
+### How a bound is shown
+
+These rules are all that the verifier has. They need no search, so two tools give the
+same answer.
+
+| Step | Rule |
+| --- | --- |
+| Sums | It writes a word as c + k₁·v₁ + k₂·v₂ and so on, with literals c and k. `const`, `add`, `sub`, `extend_u`, and `mul` and `shl` by a constant give such a sum, but only if it can show that the exact number fits the width. Every other word is an unknown v of its own. A pointer is an object and a sum |
+| Facts | They have the form x ≤ y + c, for two unknowns or one and 0. A relation between k·x and k·y is divided by k, rounded to the safe side |
+| Where facts come from | The width of an `i32`. An edge of a `switch` on `lt_u`, `eq` or `ne`. A grant that the function, the block or a call received: `from` ≤ `to` ≤ 2^63 − 1. The first edge of `alloc`: the size is at most 2^63 − 1 |
+| Chains | x ≤ y + a and y ≤ z + b give x ≤ z + a + b. The smallest number counts |
+| A question A ≤ B | It takes B − A, pairs terms of opposite sign and equal k, and puts the best fact in place of each pair. What is left is compared with 0 |
+| Ranges | Two ranges of one mode that touch become one, and an empty one disappears. An access, a `split` or a call may reach over several ranges that touch, if the mode of each is enough |
+| Alignment | The greatest common divisor of the alignment of the pointer and all numbers in the sum |
+
+At a block with several edges the facts are those at the end of the block that dominates
+it, and what its listed grants say. No bound is found by watching a loop. The producer
+writes the range that holds at the loop head into the block input.
+
+An example: i < n gives i ≤ n − 1. An element of 8 bytes at i · 8 ends at 8i + 8, and
+8n − (8i + 8) is at least 0. So one comparison is enough for elements of every size. The
+product cannot wrap, because the grant says that 8n is at most 2^63 − 1.
 
 Lyren asks for the comparison at `xs[i]` anyway, and its other edge is `fail bounds`.
 Lyren can have a proof that the verifier cannot repeat. Then the comparison stays, and
@@ -162,7 +182,7 @@ violation. If it finds one in a module that the verifier accepts, the verifier i
 | --- | --- |
 | `split s p n` | The first state gets the bytes from p to p + n, the second all others. The range has to be granted |
 | `merge s t` | The union. The states do not have to come from one `split` |
-| Several edges to one block | All edges have to bring the same grants |
+| Several edges to one block | All edges have to bring what the block lists. If it lists nothing, all bring the same, and it speaks only of values that are visible in the block |
 
 The two states of a `split` have no order between them. They can be used in turn or by
 two threads. Observable events keep their order also then.
@@ -175,39 +195,87 @@ written bytes and the other has not. A producer does the same on both edges, for
 instance with `fill_at`. The rule is strict because a dropped grant could never come
 back, and then nobody could end the object.
 
-## 6. States at a boundary
-
-A function is checked without its callers. So a `state` in its inputs or results lists
-the grants, as in `["state",[0,1,"rw"]]`. The [notation](types.md#31-grants-in-a-type)
-names the pointer and the length by their places in the same list.
-
-| Where | A plain `"state"` means |
-| --- | --- |
-| Input or result of a function | No grants. It still orders effects |
-| Input of another block | What its edges bring, if they name the same values. If the names differ, the input lists the grants |
-
-- A caller passes exactly the grants of the list. It keeps the others with `split`. The
-  callee cannot reach those, so the caller knows that their bytes stay the same.
-- A foreign function is declared in the import list in the same way. Its `state` is all
-  that it may touch. Nobody checks this, so the declaration is reviewed. If it is wrong,
-  the guarantees end at that call.
-- `alloc` stays where the source has it, since the provider of the storage can observe a
-  request.
-
-This function returns byte i of a slice, or the tag 1 for `fail bounds`.
+A loop lists the grants of its head. This function fills an array with zeros. At the head
+the first i elements have values and the others do not.
 
 ```json
-{"version":1,"exports":["get"],"functions":[
-  {"name":"get","results":["i32","i32","ptr","i64",["state",[2,3,"r"]]],"blocks":[
-    {"args":["ptr","i64",["state",[0,1,"r"]],"i64"],"body":[["lt_u",3,1]],"end":["switch",4,[[0,1,2]],[2,2]]},
-    {"args":["state"],"body":[["const","i32",1],["const","i32",0]],"end":["return",6,7,0,1,5]},
-    {"args":["state"],"body":[["offset",0,3],["load_at","i8",1,9,8],["const","i32",0]],"end":["return",12,10,0,1,11]}
+{"version":1,"exports":["zeros"],"functions":[
+  {"name":"zeros","results":[["state",[["in",0],0,["at",["in",1],8],"rw"]]],"blocks":[
+    {"args":[["ptr",8],"i64",["state",[0,0,["at",1,8],"w"]]],"body":[["const","i64",0,0]],"end":["jump",[1,3,2]]},
+    {"args":["i64",["state",[["val",0],0,["at",0,8],"rw"],[["val",0],["at",0,8],["at",["val",1],8],"w"]]],"body":[["lt_u",4,1]],"end":["switch",6,[[0,3]],[2]]},
+    {"args":[],"body":[["const","i64",8,0],["mul",4,7],["offset",0,8],["store_at","i64",8,9,3,5],["const","i64",1,0],["add",4,11]],"end":["jump",[1,12,10]]},
+    {"args":[],"body":[],"end":["return",5]}
   ]}
 ]}
 ```
 
-The edge to block 2 is the proof of the bound. The pointer and the length come back
-because the grant in the results needs them in its own list.
+## 6. Lending to a call
+
+A function is checked without its callers. So the `state` in its inputs lists what the
+function needs, and the one in its results lists what it gives back. The
+[notation](types.md#31-grants-in-a-type) names pointers and lengths by their places.
+
+The caller may pass a `state` that holds more. The rest stays with the caller, and the
+callee cannot reach it. State result k brings the rest of state input k back, together
+with the listed grants. If there is no such result, nothing may be left.
+
+| The function lists | The caller needs | After the call the caller has |
+| --- | --- | --- |
+| `rw` | `rw` | What the results list |
+| `w` | `w` or `rw` | What the results list |
+| `r` that comes back whole | `r` or `rw` | What it had before, so `rw` stays `rw` |
+| `r` that does not come back, or only in part | `r` or `rw` | What the results list, as `r` |
+
+- Two `r` ranges in one list may overlap. So one text can be both inputs of a
+  comparison. Then both have to come back. An `rw` or `w` range overlaps no other one.
+- A tail call is checked like a call with a return behind it. So it cannot lose the grants
+  of a `slot`, and what is left over goes to the caller of the function.
+- A function returns exactly the grants of its results. It cannot keep one for itself.
+- `alloc` stays where the source has it, since the provider of the storage can observe a
+  request.
+
+This program puts an `i64` into a box, reads it through a loan and ends the box.
+
+```json
+{"version":1,"exports":["use"],"functions":[
+  {"name":"box","results":["or",[["ptr",8],["own",0,8,"alloc"],["state",[0,0,8,"rw"]]],["state"]],"blocks":[
+    {"args":["i64","state"],"body":[["const","i64",8,0]],"end":["alloc",2,8,1,[1],[2]]},
+    {"args":[["ptr",8],"own","state"],"body":[["store_at","i64",8,3,0,5]],"end":["return_as",0,3,4,6]},
+    {"args":["state"],"body":[],"end":["return_as",1,7]}
+  ]},
+  {"name":"get","results":["i64",["state",[["in",0],0,8,"r"]]],"blocks":[
+    {"args":[["ptr",8],["state",[0,0,8,"r"]]],"body":[["load_at","i64",8,0,1]],"end":["return",2,3]}
+  ]},
+  {"name":"use","results":["i64","state"],"blocks":[
+    {"args":["state"],"body":[["const","i64",7,0]],"end":["invoke","box",[1,0],[1],[2]]},
+    {"args":[["ptr",8],"own","state"],"body":[["call","get",2,4],["free",2,3,6]],"end":["return",5,7]},
+    {"args":["state"],"body":[["const","i64",0,0]],"end":["return",9,8]}
+  ]}
+]}
+```
+
+`box` has two [outcomes](instructions.md#outcomes), and only the first one has an object.
+`get` asks for `r`, and `use` still has `rw` afterwards. So `free` finds the whole
+object.
+
+### A loan as a result
+
+A function that returns a part of its input returns two numbers, not a new pointer. Its
+grants cut the input at these numbers. Here are the results of a function that finds a
+word in a text of `["in",1]` bytes:
+
+```json
+["i64","i64",["state",
+  [["in",0],0,["at",0,1],"r"],
+  [["in",0],["at",0,1],["at",1,1],"r"],
+  [["in",0],["at",1,1],["at",["in",1],1],"r"]]]
+```
+
+The caller learns from the list that start ≤ end ≤ length. The three ranges together are
+the whole input, so the caller has its old right back. It can read at `offset p start` as
+soon as it has compared start with end.
+
+A function that picks one of two inputs returns them as two outcomes.
 
 ### Facts for passes
 
@@ -217,6 +285,8 @@ because the grant in the results needs them in its own list.
 | Use an earlier load again | The same bytes and type, and no write to them between the two on the chain |
 | Drop a `load_at` that nobody reads | Always. It cannot trap |
 | Drop a store | The bytes are written again or their object ends before anything reads them |
+| Move an access past a call | The call does not list its bytes, or lists them as `r`, gives them back, and the access reads |
+| Keep a loaded word over a call | The same. No byte changes that the call does not list as `rw` or `w` |
 | Widen a store to neighbouring bytes | Never without a grant for them |
 | Drop an atomic or volatile access or a fence | Never because its result is unused |
 
@@ -376,17 +446,12 @@ Bounds on work, allocations or bytes are no part of a module. A build can
 
 ## 12. Open points
 
-[Types](types.md#9-open-points) lists the gaps in the notation of grants: constant
-lengths, the shared mode, grants in results and live tokens at `["trap"]`.
-
 | Question | State |
 | --- | --- |
-| `r` from `rw` | No form lends bytes for reading and returns `rw` afterwards. Edges and calls have to agree exactly |
-| Two readers at once | `split` divides bytes, so two threads cannot read the same ones. The same gap as for [shared grants](instructions.md#12-open-points) |
-| Objects of foreign functions | An `own` in a list means `alloc`. An object that a foreign function made has to go back to a foreign function, and no type says so yet |
+| Two threads that read the same bytes | A call can lend them twice, but `thread` passes one word and no `state`. The same gap as for [shared grants](instructions.md#12-open-points) |
 | A `slot` in a loop | It must not be made again while the object of the turn before lives |
-| Alignment in a list | A grant does not say it. So a callee can only prove 1 |
-| Comparisons that prove a bound | The exact forms are not listed. Suggested: (1) a < b and b ≤ c give a < c, over all dominating comparisons. (2) a + k ≤ n for a literal k if the sum does not wrap. (3) i < n gives i · s + s ≤ n · s if n · s does not wrap. (4) A block input keeps a bound that holds for its first value and after each turn |
+| Bounds that these rules do not show | A product of two unknowns, such as row · width + column, and an index behind `rem_u` or `and`. The comparison stays, or a [certificate](optimization.md#7-decisions-that-are-needed) replaces it |
+| Order of inputs that point into one object | The callee takes two pointers for two objects. It cannot join neighbouring ranges of them. The caller can |
 | Protocols and mappings | They have no JSON form. It is also open where the direction, the order and the care for the cache of a device are written |
 
 [graph]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/graph/README.md

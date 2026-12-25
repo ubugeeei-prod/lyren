@@ -99,6 +99,7 @@ There is no frame pointer. The state of a program needs up to four registers mor
 | Inputs that are words, `ptr` or `fn` | `rdi` `rsi` `rdx` `rcx` `r8` `r9` `r10` in this order |
 | Inputs that are floats | `xmm0` to `xmm7`, counted on their own |
 | Results | `rax` `rdx`, and `xmm0` `xmm1` for floats |
+| Outcomes | The number of the outcome in `rax`, as a first result. Then the results of that outcome. All outcomes use the same places |
 | All further inputs and results | [Shared words][calls] in the frame of the entry, as on arm64 |
 
 - An `i32` in a register has zeros above it. Each instruction with a 32-bit result does
@@ -256,7 +257,7 @@ address space from starting again at 0.
 | Form | x86-64 | Registers |
 | --- | --- | --- |
 | `slot` | `lea d, [rsp + k]` | |
-| `free` | Nothing for a `slot`. For `alloc` a call of the import that releases | As a foreign call |
+| `free` | Nothing for a `slot`, also if the `own` came through a block. For `alloc` a call of the import that releases | As a foreign call |
 | `offset` | `add`, or part of the address of the access behind it | |
 | `address`, `split`, `merge` | A move at most | |
 | `load_at` | `movzx` for `i8` `i16`, `mov`, `movss` `movsd` | |
@@ -306,7 +307,9 @@ library would not know the thread. There C starts it and calls an export.
 | `call` | Moves, then `call` with a distance of 32 bits |
 | `ref` | `lea d, [rip + f]` |
 | `call_ref` | `call r` |
-| `return` | Moves, frame down, `ret` |
+| `return`, `return_as` | Moves, frame down, `ret`. `return_as` also puts its number into `rax` |
+| `invoke`, `invoke_ref` | As `call` and `call_ref`. Then a `switch` on `rax`, and on each edge the moves from the places of the results |
+| `invoke` of an import with `choose` | The foreign call, `test` of its result, one branch. No number is made |
 | `tail`, `tail_ref` | Moves, frame down, then `jmp f` or `jmp r11` |
 | `jump` | Moves, then `jmp` if the block does not follow. A block that jumps to itself stays an endless loop |
 | `switch` | `cmp` and `je` for each case, a tree of comparisons, or a table in `.rodata` behind one comparison with its size |

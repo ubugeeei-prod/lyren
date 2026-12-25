@@ -81,7 +81,7 @@ with the functions.
 | --- | --- |
 | `name` | A name as in main |
 | `from` | Where the code is, see below |
-| `args`, `results` | The types at the boundary. At most one result |
+| `args`, `results` | The types at the boundary. At most one result besides `own` and `state` |
 | `reach` | `"args"`: of the memory it touches only the ranges in `args`, and it calls no export. `"all"`: anything |
 
 Nobody can check `reach` and the types. They are a reviewed assumption, like every
@@ -107,7 +107,7 @@ one import takes the range, the other one an `i64` of 0.
 | `"s8"` `"s16"`, `"u8"` `"u16"` | `i32`, the low bits | The number, extended by its sign or by zeros. A result is extended before Coda sees it |
 | `"i32"` `"i64"` `"f32"` `"f64"` | The same | The same |
 | `["flat",mode,length]` | `i32`, an address | The address of that byte for the machine, or the offset in Wasm |
-| `"hidden"` | `i32` | Nothing. It only serves as a length |
+| `"hidden"`, `["hidden","i64"]` | `i32`, `i64` | Nothing. It only serves as a length |
 
 - `mode` is `"r"` if foreign code reads the range and `"rw"` if it may write it.
 - `length` is a literal number of bytes, or `["arg",k,s]`: the input at place k, without
@@ -142,13 +142,47 @@ An element of `exports` is a name as on main, or a declaration for C.
 
 The types are those of the table above without `flat` and `hidden`, and each fits the
 type of the function. Symbols are distinct. C passes a pointer as an `i64`. Reading what
-it points to is work for [owned memory](#7-open-points).
+it points to needs [owned memory](#34-owned-memory-at-the-boundary).
 
 ### 3.3 What a pass may assume
 
 A call of an import is an action. It keeps its place among the actions, calls and traps,
 and it is never dropped or shared. With `"args"` a load of a byte outside of the ranges
 gives the same before and after the call. With `"all"` nothing is known afterwards.
+
+### 3.4 Owned memory at the boundary
+
+Step F2 adds these types to both tables. They give Lyren the bytes of C in place, and
+they give C the bytes of an owned object.
+
+| Type | Foreign code gets |
+| --- | --- |
+| `"ptr"`, `["ptr",align]` | The address |
+| `["own",p,size,by]`, `"state"` with its [grants](types.md#31-grants-in-a-type) | Nothing |
+
+- The grants are all that the call may touch of owned memory. A range that it gives back
+  is not touched after the call. `reach` speaks about flat memory and exports.
+- An object that C made has the name of an import as its `by`. A call of that import
+  takes the `own` and all grants, and ends the object. `free` refuses it.
+- That C keeps to all this is an assumption, like the rest of the declaration. In an
+  export it is an assumption about the caller.
+- An export for C has no [outcomes](instructions.md#outcomes).
+
+An import can have two outcomes. The field `choose` says which value of the C result
+leads to the first one: `"zero"`, `"not_zero"` or `"not_negative"`. The C result stands
+first in each outcome, or is left out. A `ptr` is possible only in the first outcome of
+`"not_zero"`. So a null pointer never becomes a `ptr`.
+
+```json
+[{"name":"take","from":["c","malloc"],"args":["i64","state"],"choose":"not_zero","reach":"args",
+  "results":["or",[["ptr",16],["own",0,["at",["in",0],1],"give"],["state",[0,0,["at",["in",0],1],"w"]]],["state"]]},
+ {"name":"give","from":["c","free"],"args":["ptr",["hidden","i64"],["own",0,["at",1,1],"give"],["state",[0,0,["at",1,1],"w"]]],"results":["state"],"reach":"args"},
+ {"name":"read","from":["c","read"],"args":["i32","ptr","i64",["state",[1,0,["at",2,1],"w"]]],"choose":"not_negative","reach":"args",
+  "results":["or",["i64",["state",[["in",1],0,["at",0,1],"rw"],[["in",1],["at",0,1],["at",["in",2],1],"w"]]],["i64",["state",[["in",1],0,["at",["in",2],1],"w"]]]]}]
+```
+
+After a successful `read` the first bytes have values, as many as C says, and the others
+have none. `give` asks for the mode `w`, so it takes bytes with and without values.
 
 ## 4. Threads
 
@@ -223,7 +257,7 @@ filter. Lyren's `io.read` returns its failure, so it uses an import.
 | A second function or import of one name | P5 |
 | An unknown `from`, type at the boundary, mode or `reach` | P8 |
 | An export or a `ref` that names an import | P5 |
-| More than one result, `flat` or `hidden` as a result | New reason |
+| More than one result besides `own` and `state`, `flat` or `hidden` as a result | New reason |
 | A length that names no input, or one that is no `i32`, `i64` or `"hidden"` | New reason |
 | A system call with more than six inputs or a float, or with another result than one `i64` | New reason |
 | `flat` in a module without `memory` | G7 |
@@ -238,7 +272,8 @@ The interpreter runs an import by a model that the request names. Without one th
 
 | Question | State |
 | --- | --- |
-| Memory of C that Lyren reads or writes in place | Needs `ptr`, so step F2. `copy_in` and `copy_out` move bytes between the two memories |
+| The end of a loan from C | An import can grant `r` for bytes of C, for instance `strlen` for those that it counted. A grant ends only in a call that takes it, so C needs a function for that, even an empty one |
+| An address that C writes into memory, such as in `getaddrinfo` | It is a word, and no word becomes a `ptr`. A small C function returns it as its result |
 | Function pointers from and to C | No form yet. See the [gaps](overview.md#10-what-is-missing-for-all-of-lyren) |
 | Pointers to flat memory inside of a structure, such as `iovec` | A form that gives the address for the machine would make a value depend on the image. Suggested: calls without such structures, `pwrite` for `writev` |
 | Read-only data | Wanted for boards, which keep it in flash |

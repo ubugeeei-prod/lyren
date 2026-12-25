@@ -2,7 +2,7 @@
 
 [Contents](README.md) · [Overview](overview.md) · [Instructions](instructions.md)
 
-Status: proposed. This page says what each decision means now, after ADR-069 to ADR-080.
+Status: proposed. This page says what each decision means now, after ADR-069 to ADR-082.
 It replaces chapter 35 and the index in chapter 36.
 
 An accepted decision binds this proposal only. It takes effect in the project after
@@ -270,22 +270,13 @@ permission in the operands and needs no analysis of aliases.
 Rejected: attributes such as `readonly` on functions. Nobody checks them, and they do
 not order two accesses inside one function.
 
-### ADR-014
-
-**Different edges may pass the same state.** Proposed.
-
-Only one edge is taken, so this is one use for each path, and nothing is copied. A path
-may not lose the state either.
-Rejected: a split before each branch. A branch creates no second user, so there would be
-nothing to prove.
-
 ### ADR-015
 
 **A join and a merge follow different rules, and neither creates a grant.** Proposed.
 
-At a join of edges each edge brings exactly the grants that the block input names.
-`merge` gives the union of two states without an overlap. The old rule took the
-intersection at a join. Now edges that disagree are refused.
+Different edges may pass the same state, since only one is taken. Each edge brings
+exactly the grants that the block lists. `merge` gives the union of two states without
+an overlap. The old rule took the intersection at a join.
 Rejected: a union at a join. A path would get the right to write that it never had.
 
 ### ADR-016
@@ -324,9 +315,7 @@ different views of the same bytes would need casts.
 **Only a function that uses owned memory has a `state` in its signature.** Proposed.
 
 A function without one touches no owned object. It may still use flat memory and trap.
-What a call may touch is written as the [grants of its `state`](memory.md). The old rule
-wanted the state first among the inputs and last among the results. Now its place is
-free, since a grant names its neighbours in the list.
+A signature may have several, at any place. ADR-081 says what they list.
 Rejected: a state for every function. Pure functions would look as if they used memory.
 
 ### ADR-032
@@ -355,8 +344,8 @@ become a wrong access that nobody finds.
 
 **A grant covers a range of bytes in one object.** Proposed.
 
-It says whether these bytes may be read or written and whether they have values: `r`,
-`w` or `rw`. A shared grant allows atomic access and nothing else. The duty to free is
+It has a start and an end, and says whether these bytes may be read or written and
+whether they have values: `r`, `w` or `rw`. A shared grant allows atomic access and nothing else. The duty to free is
 not a grant but a value of type `own`, and `free` needs both that value and all grants
 of the object.
 Rejected: grants for whole objects. Two halves of an array could not go to two threads.
@@ -370,6 +359,23 @@ supply a bound. Data without a proof goes to flat memory, which checks its own b
 The reference interpreter still tracks objects, but only as a test of the verifier.
 Lyren excludes tables and tags at run time by default.
 Rejected: trust the checker of Lyren. A false claim would be undefined behavior.
+
+### ADR-081
+
+**A call lends the grants that its signature lists, and keeps the rest.** Proposed.
+
+A result names an input, so the caller has its own pointer and rights back. `r` ranges
+may overlap for the length of a call. Bounds follow from fixed rules without a search.
+Rejected: a `split` and `merge` around each call, and lifetimes in types. The first
+cannot lend `r` from `rw`, and the second repeats the checker of Lyren.
+
+### ADR-082
+
+**A function may have several lists of results.** Proposed.
+
+`return_as` picks one and `invoke` has an edge for each. So no edge brings an object that
+does not exist. Rejected: an `own` that may be absent. Each use would need a proof that
+it is there, which the edge gives for nothing.
 
 ## Atomic and device access
 
@@ -642,7 +648,6 @@ Points about the forms of tokens are in [types](types.md) and [memory](memory.md
 | Which passes follow, and in which order? (ADR-044) | The [plan](optimization.md) needs passes for checks, loops and vectors. Each one needs a contract and a check first |
 | May a profile be an input? (ADR-043) | No, until that decision changes. Then the profile has to be part of the cache key |
 | Do limits on allocations or work need a field? (ADR-034) | The old text had seven fields for each function. The new forms have none |
-| How many `state` values may one signature have? (ADR-025) | The old text allowed one. The new forms set no number |
 | What does the IR section of a container hold? (ADR-046) | JSON or a later binary form. Nobody has decided |
 
 [graph]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/graph/README.md

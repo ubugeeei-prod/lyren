@@ -192,9 +192,11 @@ one instruction the verifier asks in this order:
 6. The rule of the form itself: the whole object for `free`, no overlap for
    `merge`, a declared mapping and width for volatile access.
 
-A fact comes from a literal, from an earlier instruction, or from a comparison on a
-dominating edge. At a block with several edges only facts of all edges hold, and
-their grants have to agree. A fact that the analysis does not find counts as missing.
+At a call, an edge or a return it takes the list of types from left to right. For each
+grant it asks for the order of `from` and `to` first and then for the bytes.
+
+The facts and the way to a bound are in [memory](memory.md#how-a-bound-is-shown). What
+they do not show counts as missing.
 
 The analysis goes through blocks and instructions in a fixed order, with a fixed
 bound on its work. Where the bound ends it, the claim is missing. It never depends on a
@@ -412,7 +414,7 @@ of main. Those for forms that main does not have are what its rules suggest.
 | V806 | Too many instructions | P9 for cells, G9 for values |
 | V407, V409 to V411 | Operand without a visible definition | G1 |
 | V413, V415, V416, V502, V508, V509, V513, V515, V602 | Wrong type | G2 |
-| V412, V512 | Wrong number at an edge or a call | G3 |
+| V412, V512 | Wrong number at an edge or a call, also of outcomes | G3 |
 | V419 | Wrong return | G3 for the number, G2 for a type |
 | V600, V601 | A missing `state`, or one too many | P1 in a form of fixed length, else G3 |
 | V402, V406 | Edge to block 0 or to no block | G4 |
@@ -427,13 +429,13 @@ codes from upstream.
 | Old codes | Reason |
 | --- | --- |
 | V603 to V605, V614 | A linear value is used twice, or on some path never. A second `free` is such a case |
-| V606 | States overlap at a `merge`, or the edges of a block bring other grants |
+| V606 | States overlap at a `merge` or in the list of a call, an edge or a return brings other grants, or a range has no order |
 | V308, V608 | Not proved to be aligned, or the alignment is no power of two |
 | V610 | Not proved to read bytes with values |
 | V611 | Not proved to be inside of the object |
 | V612 | Not granted by the state |
 | V613 | Not proved that the object lives |
-| V615 | `free` without the whole object, or with another pointer |
+| V615 | `free` without the whole object, with another pointer, or for an object of an import |
 | V618 | Volatile access outside of a mapping, or of another width |
 | V317, V619 to V621 | An order, type or operation that atomics do not have |
 

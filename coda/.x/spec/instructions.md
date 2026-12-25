@@ -16,7 +16,7 @@ upstream answers P8.
 1. An operand is the number of an earlier value that dominates its use.
 2. The table gives all inputs. Another type is G2. Another number of them is P1, and G3
    for the inputs of a function or a block.
-3. Each input has exactly one outcome: the results, or a trap where the table names
+3. Each input has exactly one answer: the results, or a trap where the table names
    one. A trap comes before any effect of its instruction.
 4. All integers are words without a sign. The suffix `_u` or `_s` says how an
    operation reads them.
@@ -71,12 +71,29 @@ target chooses.
 
 | Form | Result | Meaning | Refused | In |
 | --- | --- | --- | --- | --- |
-| `["call","f",a...]` | Results of f | Calls a function of the module or of the import list | Unknown name P5 | main |
+| `["call","f",a...]` | Results of f | Calls a function of the module or of the import list | Unknown name P5, a function with outcomes G3 | main |
 | `["ref","f"]` | `["fn",[in],[out]]` | A reference to f, never null | Unknown name P5 | P2 |
 | `["call_ref",r,a...]` | Results of the type | Calls it | r is no reference G2 | P2 |
 
 A reference comes only from `ref`, so its signature is always right and the call
 adds no trap of its own. Nothing turns a word into a reference.
+
+A call can [lend a part](memory.md#6-lending-to-a-call) of its `state`.
+
+### Outcomes
+
+A function can end in several ways with other results. Its `results` are then
+`["or",[type...],[type...]...]`, with two outcomes at least. They count from 0.
+
+- Every return of it is a `return_as`, which names the outcome.
+- A call of it is the ending [`invoke`](#8-endings). It has one edge for each outcome.
+  The edge gives its own operands first and then the results of this outcome, like
+  `alloc`.
+- `tail` to it needs the same outcomes in the same order.
+
+So `box x` returns a pointer and its `own`, or only the `state` for `fail oom`. No edge
+has to bring an object that does not exist. Failures without an object can stay a tag
+among the results.
 
 ## 5. Flat memory and other actions
 
@@ -135,11 +152,12 @@ proved is refused, and data without a proof lives in flat memory.
 
 `W` is `i8`, `i16`, `i32`, `i64`, `f32`, `f64` or `ptr`. `size` and `align` are
 literals, and `align` is a power of two. The `own` of a `slot` stays in its function.
+`free` refuses an object that an import has to end.
 `alloc` can fail and is therefore an [ending](#8-endings).
 
 For each access the verifier shows that the object lives, that the range is
-granted, that a read finds values and that the address is aligned. A bound is a
-constant or a comparison on a dominating edge.
+granted, that a read finds values and that the address is aligned. The rules for a
+bound are in [memory](memory.md#how-a-bound-is-shown).
 
 ## 7. Atomic, volatile and device access
 
@@ -173,11 +191,14 @@ constant or a comparison on a dominating edge.
 | Form | Meaning | Refused | In |
 | --- | --- | --- | --- |
 | `["return",a...]` | Leaves with the results | | main |
+| `["return_as",k,a...]` | Leaves with outcome k | No such outcome, or a function without outcomes, G3 | F2 |
 | `["jump",[block,a...]]` | Continues there. All operands are read before an input is set | No such block, or block 0, G4 | main |
 | `["switch",a,[[n,block,a...]...],[block,a...]]` | The edge whose n is the `i32` a, else the last | Cases do not ascend G5 | main |
 | `["tail","f",a...]` | Calls f in the same frame, always | Other results G6 | main |
 | `["tail_ref",r,a...]` | The same through a reference | Other results G6 | P2 |
-| `["alloc",n,align,s,[ok,a...],[none,a...]]` | Asks for n bytes. The first edge adds `ptr`, `own`, `state` behind its operands, the second `state`. An object of 0 bytes is allowed | | F2 |
+| `["alloc",n,align,s,[ok,a...],[none,a...]]` | Asks for n bytes. The first edge adds `ptr`, `own`, `state` behind its operands, the second `state`. An object of 0 bytes is allowed. A request above 2^63 − 1 bytes takes the second edge | | F2 |
+| `["invoke","f",[a...],[block,a...]...]` | Calls f and continues at the edge of its [outcome](#outcomes) | Another number of edges, or f has no outcomes, G3 | F2 |
+| `["invoke_ref",r,[a...],[block,a...]...]` | The same through a reference | The same | F2 |
 | `["trap"]` | Stops the run | | main |
 
 A branch is a `switch` with one case. Different edges are different paths, so
@@ -192,18 +213,21 @@ old registry.
 | Reason | Old code |
 | --- | --- |
 | A linear value is used twice, or on some path never | V603, V604, V605 |
-| Two states at a `merge` overlap, or edges bring other grants than the block says | V606 |
+| Two states at a `merge` overlap, or an edge or a return brings other grants than the list says | V606 |
+| A range in a list is not proved to have `from` ≤ `to` ≤ 2^63 − 1 | V606 |
+| Two ranges that a call lists overlap, and one of them is `rw` or `w` | V606 |
 | The access is not proved to be: aligned, | V608 |
 | on bytes with values, | V610 |
 | inside its object, | V611 |
-| granted by the state, | V612 |
+| granted by the state, also for a range that a call lists, | V612 |
 | to a living object | V613 |
-| `free` without the whole object, or with a pointer that is not the one of its `own` | V615 |
+| `free` without the whole object, with a pointer that is not the one of its `own`, or for an object of an import | V615 |
 | The `own` of a `slot` leaves its function | |
 | Volatile access outside of a declared mapping, or of another width | V618 |
 | An order, type or operation that section 7 does not list | V619, V620, V621 |
 
-A second `free` needs no reason of its own, since `own` is linear.
+A place in a list that is no pointer or no word is G2, and one that does not exist or is
+not allowed there is G1. A second `free` needs no reason of its own, since `own` is linear.
 
 ## 10. What has no instruction
 
@@ -267,7 +291,7 @@ Instructions 102 to 229 of the old registry belong to
 | `thread_*`, `blocking_point`, `channel_*`, `tls_get` `tls_set` | Foreign calls, and library code with atomics |
 | `future_*` `task_*`, `wake`, `suspend`, `cancel_checkpoint` | State machines |
 | `handler_*`, `perform`, `resume`, `abort` | Direct calls, references, state machines |
-| `fail`, `try` | A tag in the results and a `switch` |
+| `fail`, `try` | A tag in the results and a `switch`, or an outcome |
 | `region_*` | `split` and `merge` |
 | `feature_test` | A foreign call and a `switch` |
 | `v_*`, `mask_*` | Later: vectors |
@@ -309,7 +333,7 @@ The other old codes have no place any more.
 | Constants and globals as owned objects | No form yet. They live in flat memory |
 | A pointer that is stored in memory | [Three ways](memory.md#9-pointers-in-memory) |
 | References in memory | `W` has no `fn`. A closure inside of a data structure keeps a number, and a `switch` picks the function |
-| A sum of which one alternative owns an object | Every edge to a block has to bring the `own`, and nothing makes one without an object. The paths stay apart, or the data lives in flat memory |
+| A sum that stays a value and of which one alternative owns an object | Outcomes help only at a call. As a block input it needs one block for each alternative. In memory it waits for [shapes](memory.md#9-pointers-in-memory) |
 
 [graph]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/graph/README.md#instructions
 [refusals]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/graph/README.md#refusals

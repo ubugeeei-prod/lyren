@@ -158,6 +158,8 @@ all bits.
 | `call` | `call`. An import has a number like a function |
 | `ref` | `i32.const` with the index in the table |
 | `call_ref` | `call_indirect` with the type of the reference |
+| `return_as` | The number of the outcome as an `i32`, then the results. The type of the function has the number first, then of each Wasm type as many places as the outcome with the most needs. Unused places get 0 |
+| `invoke`, `invoke_ref` | The call, then `br_table` on the number |
 | `tail` | `return_call`, as in main |
 | `tail_ref` | `return_call_indirect` |
 

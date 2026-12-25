@@ -61,7 +61,7 @@ keeps its facts. An instruction that moves above the block of a fact loses it.
 | Fact | Arrives as | What is still missing |
 | --- | --- | --- |
 | F1 Reuse of owned storage | `own` and the whole grant of an object that was not freed. New fields are written with `store_at`, so reuse has no form of its own | A pass that turns `free` and `alloc` into reuse waits for Q9 and Q13. The producer can write reuse itself, under the same two questions |
-| F2 Independent memory | Grants. A loan becomes a `split`, its end a `merge` | Pointers that were loaded from memory have no grant ([open](memory.md)). Data in flat memory has no such fact |
+| F2 Independent memory | Grants. A loan to a call is a grant in its signature. A loan inside of a function becomes a `split`, its end a `merge` | Pointers that were loaded from memory have no grant ([open](memory.md)). Data in flat memory has no such fact |
 | F3 Erased evidence | Before Coda | The front end shows that erasing kept the meaning ([ADR-063](decisions.md#adr-063)) |
 | F4 Index in range | A comparison of index and length on a dominating edge | Certificates for `i < n` |
 | F5 Range of a number | Constants, comparisons and masks | Ranges of inputs, results, loops and `i64`. Lemmas for products |
@@ -187,6 +187,7 @@ exists in main today, and its rows can start now with weaker conditions.
 | M7, M21 | Bytes that are written again or freed before a read. The grants at a join and in the results have to stay the same | Every path reaches a second store to the same bytes. Between the two stands no other action, call or trap and no loop that may run forever |
 | M8, S14 | The wide access covers exactly the bytes of its parts, all with values, and its alignment is proved | Exactly the same bytes. `load32` needs no alignment |
 | M9 | A `copy_at` goes if nobody uses the address of the copy, and neither the source nor the copy is written or freed while the other one is still read | The same for `copy`, if its two ranges are proved to be inside |
+| M6, M7, M9 across a call | The bytes are not in the list of the call, or as `r`. Then a call counts like a load of its `r` ranges | – |
 | M10 | The caller passes `ptr` and a grant of mode `w` | – |
 | M11 | Two slots of one frame whose lives do not overlap. Also F1, inside one provider (Q13) | – |
 | M12 | A destructor or a `free` that a program can see keeps its place | – |
@@ -243,6 +244,7 @@ the module would be refused.
 | I4, I5 | Summaries | The function is not exported and no `ref` names it. Every call changes with it |
 | I7 | – | Exports, functions named by `ref`, and those registered with foreign code stay |
 | I8 | A reference cannot be compared or turned into a word | Equal bodies and types. Exports and functions that foreign code receives stay apart |
+| I1 for `invoke` | – | Each `return_as` k of the body becomes a jump to edge k. The object that both sides share never crosses a join |
 | I10 | `call_ref` on the result of `ref` | On every path the reference is a `ref` to the same function. The type is always right, so the direct call is equal |
 | I16 | The interpreter | Literal inputs, no action, a fixed amount of fuel that is part of the build key. If it ends in a trap or without an answer, the call stays (Q14) |
 | I15 | – | Constant data has no form yet |
@@ -357,7 +359,7 @@ Main lists the texts behind each question and four places where the texts disagr
 | Names of passes | Main has nine short words, the old text eleven other names and nine candidates. Section 4 uses main's where they exist |
 | When a pass is worth it | No text has a formula or a threshold for the benefit of inlining, unrolling, a table or a larger slot. [Verification](verification.md#6-duties-of-each-pass) has only upper limits. Each contract under decision A has to bring one |
 | Fields of a summary | Ranges and constants of inputs and results, "this result is that input" and whether a pointer escapes are missing in section 3. Without them checks return in every callee |
-| Calls with a `state` | Section 3 lets no such call go or be shared, also if it only reads |
+| Calls with a `state` | Section 3 lets no such call go or be shared. If its list has only `r` and all of it comes back, an equal earlier call would do. That needs a rule for the `state` that goes past it |
 | Tail construction | Lyren's rule [R045][l38] asks for lists built without extra allocations. The hole that is filled later needs a pointer in memory, so it works in flat memory only |
 | `room` behind `enter` | `room` after `enter n` is the earlier `room` less n. No rule says so, so an inlined callee compares again |
 | Workloads | Names, inputs, commands, the spread and a limit for growth are not fixed, and none is written in the next dialect |

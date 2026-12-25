@@ -74,14 +74,14 @@ The first design had 30 features. Lyren needs five of them
 | Products and tuples | One value for each field. In memory a layout with fixed offsets |
 | Sums, `option`, `result` | A tag and the words of the largest alternative, or the compact code of the [layout](types.md). A match is a `switch` |
 | `unit`, `never` | No value. A block that no path leaves by a return |
-| `fail e` and `with attempt` | A result list that starts with a tag. The caller branches on it. Several failure types are cases of one tag |
+| `fail e` and `with attempt` | A result list that starts with a tag. The caller branches on it. Several failure types are cases of one tag. If a result owns an object, each case is an [outcome](instructions.md#outcomes) |
 | Slices and strings | A pointer and a length |
 | Closures | A function reference and the captured values. A closure that is known at the call needs neither |
 | Dictionaries and type parameters | Specialized. What stays open is a record of function references |
 | Handlers | A direct call where the handler is known. Else a function reference, or a state machine if the rest of the computation is captured |
 | `async` and futures | A state machine whose storage the caller owns |
 | Threads, channels, locks, `tls` | [`thread`, `wait` and `wake`](host.md#4-threads), and library code with atomics on flat memory |
-| Loans, regions, proofs, usage | Nothing at run time. Loans and owners become [tokens](memory.md) |
+| Loans, regions, proofs, usage | Nothing at run time. Owners become [tokens](memory.md), and a loan is a grant that [comes back from a call](memory.md#6-lending-to-a-call) |
 | Destructors | Calls on every path that leaves the scope, in the order of [chapter 26][l26] |
 | Distinct types with one layout | The same words. Coda has no nominal types, so a boundary that must keep them apart needs a wrapper |
 
@@ -157,7 +157,7 @@ track.
 | | M4. Wasm with memory and actions | The compiler no longer answers `unsupported instruction` |
 | **Format** | F0. Flat memory with [data, all widths, `copy`, imports](host.md), arguments and status | A program reads a file, sorts its lines and writes them. A C program calls a library twice, and the second call sees what the first one stored |
 | | F1. `f32` and `f64` in reader, verifier and interpreter | The numeric cases of Lyren |
-| | F2. `slot`, `alloc`, accesses, `split`, `merge` | Each claim of the verifier has a module that is refused without it. The interpreter tracks objects and never contradicts the verifier |
+| | F2. `slot`, `alloc`, accesses, `split`, `merge`, lending to calls, outcomes | Each claim of the verifier has a module that is refused without it. The interpreter tracks objects and never contradicts the verifier |
 | | F3. Atomics and threads on flat memory, which need F0 only. Then those on owned memory, `share` and volatile, which need F2 | The scenarios of Lyren's [memory model][l22] |
 | | F4. Shapes for pointers in memory, if the experiment succeeds | A tree and a reversed list verify |
 | **After these** | Passes that use tokens, certificates, vectors, further targets | The [optimization plan](optimization.md) and its measurements |
@@ -214,21 +214,20 @@ is refused.
 ## 10. What is missing for all of Lyren
 
 The forms are not sufficient yet. With [flat memory, imports and threads](host.md) a
-program can hold all of its data, open files, call C and run threads. These things are
-left. The first two concern owned memory only, so flat memory is a way around them.
+program can hold all of its data, open files, call C and run threads. With step F2 it can
+own objects, lend them to calls and return them. These things are left.
 
 | # | What cannot be written | Why | Suggestion |
 | --- | --- | --- | --- |
-| 1 | An owned object that is lent to a call and used or freed afterwards. A `slot` cannot go to any call | A grant in a result cannot name an input, so the caller gets rights for another pointer | A result may name an input. For a call, `r` may come from `rw`, and `r` ranges may overlap |
-| 2 | An owned object as the result of `box x` with `fail oom`, or of `pop` | A function has one list of results, and an `own` cannot be absent | Several lists of results. A call then ends its block with one edge for each, as `alloc` does |
-| 3 | A function pointer from or to C, so also `release` of a foreign buffer | The type `fn` has no convention | A convention in the type |
-| 4 | Bytes of C that Lyren reads in place | An `i64` from C gives no access. `ptr` does, but see 1 | Row 1, and grants in an import |
-| 5 | A function in a data structure without a `switch` over all candidates | No access has the type `fn` | A number of a reference, and a checked way back |
-| 6 | Units that are compiled apart | An import never has the internal convention, and two units choose the same flat addresses | That convention inside of one build, and flat data with a movable base |
-| 7 | An index into owned memory that Lyren has proved, without a comparison. Lyren [demands that][l30p] | Only comparisons are evidence | Certificates (decision C). A length that is needed for the proof is kept |
-| 8 | An owned array that is filled in a loop, without filling it before | At a loop head a grant cannot say "the first i have values, the rest not" | A start in a grant, beside pointer and length |
-| 9 | A thread that gets a `state`, and two threads with a grant for the same bytes | `thread` passes a word, and `split` divides by bytes | A shared grant that can be copied and is counted back |
-| 10 | In owned memory: an empty vector without a request, two providers of storage, a leak that Lyren permits. An alignment above 16 on arm64 | No form | One small form or rule for each |
+| 1 | A function pointer from or to C, so also `release` of a foreign buffer that C chooses | The type `fn` has no convention | A convention in the type |
+| 2 | A function in a data structure without a `switch` over all candidates | No access has the type `fn` | A number of a reference, and a checked way back |
+| 3 | Units that are compiled apart | An import never has the internal convention, and two units choose the same flat addresses | That convention inside of one build, and flat data with a movable base |
+| 4 | An index into owned memory that Lyren has proved and the [rules for bounds](memory.md#how-a-bound-is-shown) do not show, without a comparison. Lyren [demands that][l30p] | A module carries no proof | Certificates (decision C). A length that is needed for the proof is kept |
+| 5 | A thread that gets a `state`, and two threads with a grant for the same bytes | `thread` passes a word | A thread that takes a list of grants as a call does, and gives them back at its join |
+| 6 | An owned object in a tree, a list or a sum that stays a value | A `state` is never stored | [Shapes](memory.md#9-pointers-in-memory), step F4 |
+| 7 | In owned memory: an empty vector without a request, two providers of storage, a leak that Lyren permits. An alignment above 16 on arm64 | No form | One small form or rule for each |
+
+Flat memory is a way around 4 to 7, except for the alignment.
 
 `["mul_high_u",a,b]` for 64 bits is no gap in what can be written, but wide integers and
 `checked.mul` cost a dozen words without it. The other direction: Lyren never needs
@@ -244,7 +243,6 @@ reader and verifier.
 | --- | --- |
 | Do the new forms need another version number? | An old reader refuses them already. Upstream decides |
 | May a trap report its reason? (Q4) | Yes, as a diagnostic that no program can read |
-| Are lengths in a grant values, constants or both? | Both. A slice needs the value |
 | Shapes, certificates or flat memory for trees? | Flat memory now, shapes after an experiment |
 
 [graph]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/graph/README.md

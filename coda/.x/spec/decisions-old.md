@@ -13,6 +13,7 @@ class. The [later features](later.md) have what is left of their designs.
 | <a id="adr-007"></a>ADR-007 | The type set is closed, without vectors, `f128` and other widths | Superseded by ADR-064, then by ADR-075. Needed are words, floats, `ptr`, `own`, `state` and function references |
 | <a id="adr-009"></a>ADR-009 | An enum is a tag with a payload, without niche layouts | Superseded by ADR-064. Lowered: a sum is a tag and words, or a compact code that the producer chooses |
 | <a id="adr-013"></a>ADR-013 | A linear certificate proves that two ranges do not overlap | Feature `cert`, lowered. `split` needs none, see ADR-016 |
+| <a id="adr-014"></a>ADR-014 | Different edges may pass the same state | Part of [ADR-015](decisions.md#adr-015) now |
 | <a id="adr-019"></a>ADR-019 | A trace event is an instruction with a number | Not used. `write` or a foreign call does it |
 | <a id="adr-024"></a>ADR-024 | A function declares its effects, divided into state effects and control effects | Superseded by ADR-069 and ADR-075. A module has no effect list. See ADR-025 |
 | <a id="adr-029"></a>ADR-029 | There are no exceptions, and a trap is final | Superseded by ADR-064. Both parts hold again: `exceptions` is not used, and ADR-011 has the rule for traps |

@@ -50,8 +50,8 @@ a function that calls it can. How a target passes the values is written in
 [machine](machine.md#52-conventions-at-a-c-boundary) and [wasm](wasm.md). An import
 whose code comes at run time is [dynamic linking](later.md).
 
-With step F2 a boundary can also have `ptr`, `own` and `state`. What the call may touch
-of owned memory is then written as the grants of its `state`.
+With step F2 a boundary can also have `ptr`, `own` and `state`, see
+[owned memory at the boundary](host.md#34-owned-memory-at-the-boundary).
 
 ### 2.2 Device mappings
 
@@ -87,14 +87,14 @@ These declarations of the old chapters have no field.
 | `"i32"`, `"i64"` | All words of 32 or 64 bits, without a sign | No | The word | main |
 | `"f32"`, `"f64"` | All bit patterns of binary32 and binary64, every NaN included | No | The float | F1 |
 | `["fn",[in...],[out...]]` | References to functions with these inputs and results. Never null | No | A code address | P2 |
-| `"ptr"` | An address and the object that it came from | No | The address, 64 bits on a 64-bit target | F2 |
-| `"own"` | The duty to end one object | Yes | Nothing | F2 |
-| `["own",[p,n]]` | The same, for the object of the pointer at place p with as many bytes as the word at place n says | Yes | Nothing | F2 |
-| `"state"` | A set of grants that the type does not list | Yes | Nothing | F2 |
-| `["state",[p,n,mode]...]` | A set of grants for the objects named | Yes | Nothing | F2 |
+| `"ptr"`, `["ptr",align]` | An address and the object that it came from. The address is a multiple of `align`, which is 1 if it is not written | No | The address, 64 bits on a 64-bit target | F2 |
+| `"own"`, `["own",p,size,by]` | The duty to end one object | Yes | Nothing | F2 |
+| `"state"`, `["state",grant...]` | A set of grants | Yes | Nothing | F2 |
 
 - Each type can stand in every list of types: inputs and results of functions, inputs of
   blocks and the two lists of `fn`. A list can be empty.
+- In place of one list of results a function, an import or a `fn` can have several
+  [outcomes](instructions.md#outcomes): `["or",[type...],[type...]...]`.
 - `const` makes only words and floats. A reference comes from `ref`, a pointer and its
   `own` from `alloc` or `slot`. A `state` comes from the caller or from an instruction
   that returns one.
@@ -109,22 +109,39 @@ These declarations of the old chapters have no field.
 
 ### 3.1 Grants in a type
 
-In the inputs and results of a function, a `state` without a list grants nothing and
-still orders effects. As an input of another block it holds what the edges bring. A
-listed grant has three parts. An `own` in the inputs or results of a function always has
-its list, with the first two of them.
+A grant in a type is `[p,from,to,mode]`. It speaks about the bytes from `p` + `from` up
+to `p` + `to`, without the last one.
 
-| Part | Meaning |
+| Part | Is |
 | --- | --- |
-| `p` | The place of the pointer. It counts from 0 in the same list of inputs or results |
-| `n` | The place of the word that says for how many bytes |
+| `p` | The place of a pointer |
+| `from`, `to` | Amounts of bytes. A literal from 0 to 2147483647, or `["at",place,s]`: the word at that place, without a sign, times the literal s. The product is exact, and s is at least 1 |
 | `mode` | `"r"` to read, `"rw"` to read and write, both on bytes with values. `"w"` to write bytes that have no value yet |
 
-These inputs are a pointer, a length and the right to read and write that many bytes:
+| Place | Is | Allowed in |
+| --- | --- | --- |
+| `k` | Number k of the same list, from 0 on | Every list |
+| `["in",k]` | Input k of the function | Its results |
+| `["val",v]` | Value v of the function, which has to be visible in the block without being its input | Inputs of a block other than 0 |
+
+These inputs are a pointer to words of 8 bytes, their number, and the right to read and
+write all of them. The result gives the right back for the pointer that came in:
 
 ```json
-["ptr","i64",["state",[0,1,"rw"]]]
+{"args":[["ptr",8],"i64",["state",[0,0,["at",1,8],"rw"]]],
+ "results":[["state",[["in",0],0,["at",["in",1],8],"rw"]]]}
 ```
+
+An `own` has `p` and `size` with the same meaning. The object begins at `p` and has
+`size` bytes. `by` says what ends it: `"alloc"` stands for `free`, and the name of an
+import for a call of that import. Inputs of blocks also know `"slot"`.
+
+- Whoever passes a value of such a type has to show what the type says: `from` is at
+  most `to`, `to` is at most 2^63 − 1, and the address is aligned. Whoever receives it
+  knows these things without a comparison.
+- In a function type an `own` always has its three parts. A `state` without a list
+  names no grants. As an input of another block a plain `own` or `state` is what the
+  edges bring.
 
 What a grant permits and how it changes is written in [memory](memory.md).
 
@@ -280,8 +297,8 @@ A value of type `own` or `state` is linear. Each path uses it exactly once.
 | And in a loop? | A token from outside the loop has to go in as an input of the loop, since a second turn would use it again |
 | And in a block that no path reaches? | The same rule holds |
 
-What must agree when several edges bring a `state` is written in
-[verification](verification.md).
+A path that ends in `trap` owes no use. Nothing runs behind it. What several edges have
+to bring is written in [memory](memory.md#5-splitting-merging-and-joins).
 
 ## 6. Limits
 
@@ -362,11 +379,8 @@ then has to
 | How the verifier learns the width of `ptr` | An access to a `ptr` has 4 or 8 bytes, but a module names no target |
 | Function references in memory | No access has the type `fn`. A closure in a data structure has to keep a number, and a `switch` picks the function |
 | `ref` of an import | Refused. The type `fn` has no convention. A function of the module that only calls the import does the same |
-| A grant in a result for an object of the caller | Places count within one list, so a result cannot name an input. A function that only borrows has to return the pointer and the length once more, and nothing in its type says that they are the ones that went in |
-| Constant length and shared mode in a grant | A constant length is wanted beside a place, and `share` makes grants that `r`, `rw` and `w` do not describe. Neither has a notation |
-| A path that ends in `trap` | `trap` takes no operands, and an edge for an impossible case leads there with live tokens. Suggestion: such a path owes no use, as in the old rule for paths that do not continue |
-| A sum of which only one alternative owns an object | Every edge to a block has to bring an `own`, and nothing makes one without an object. Keep the paths apart, or use flat memory |
-| A pointer that may be absent, as one word | No null exists. Until then a tag stands beside the pointer |
+| Shared mode in a grant | `share` makes grants that `r`, `rw` and `w` do not describe, and they have no notation |
+| A pointer that may be absent, as one word | No null exists. Until then a tag stands beside the pointer. For a result two [outcomes](instructions.md#outcomes) do it |
 | Where resource bounds are written | Beside the module. Its form belongs to the artifact |
 
 [graph]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/graph/README.md
