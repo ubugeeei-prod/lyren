@@ -56,16 +56,35 @@ The checker checks no layout or requested offset.
 [slices](../.x/tests/abi/link/spans.lyr), and its
 [gaps](../.x/tests/abi/link/gaps.lyr) keep what is unsupported.
 
+## Foreign functions
+
+`let ly_add : u32 -> u32 -> u32 := foreign (symbol := "ly_add", ...)` declares a
+[function of another language](../.x/spec/35-abi.md#foreign-functions). It takes the
+fields `symbol`, `target`, `convention` and `failure` in that order, by the rules
+above, and binds its symbol as an import does. So a second one of the same symbol and
+target is a type error, and an export of that symbol must lower to the same
+signature.
+
+The signature is all that is known of the function. Without one the body is a type
+error, and so is a signature of no function. The inputs and the result need a place
+in a C signature. A signature with a raw pointer among its inputs, also in a field of
+a `layout c` record, must name `unsafe`, an effect error at the signature otherwise.
+Anywhere but as the whole body of a declaration `foreign` names nothing, a scope
+error, unless the unit declares that name itself.
+
+[ABI.CALL](../.x/tests/abi/calls/foreign.lyr) shows each rule. A match with a
+`foreign` body in an arm is unsupported, since no chapter spells the target that it
+would match.
+
 ## Calls
 
-The language has no form for a function without a body, so the subject of an
-import has one here, which says nothing about the foreign symbol. A call of
-the subject would run the symbol. The [evaluator](../interpret/README.md#outcomes)
+The subject of an import has a body here, which says nothing about the foreign
+symbol. A call of the subject would run the symbol, as one of a `foreign` body does. The [evaluator](../interpret/README.md#outcomes)
 and the [generator](../generate/README.md) run no foreign code, so each stops
 with `unsupported` where a program names the subject, also behind an alias or
 in an argument, and never runs the body instead. An export changes nothing,
-and neither does an import that a program only declares. `import_subject` of
-[tree.lyr](tree.lyr) finds the subject for both.
+and neither does an import that a program only declares. `import_subject` and
+`foreign_argument` of [tree.lyr](tree.lyr) find both forms for the two.
 
 A subject whose signature names `unsafe` leaves the assumptions about the
 foreign code to its caller, as `ptr.read` does. The caller names the effect
