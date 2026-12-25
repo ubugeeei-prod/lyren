@@ -33,7 +33,10 @@ let format_mode := (
 let format_files :=
   | (formatter : bytes) (mode : format_mode) (first : u32) : u32 -> (
     let _     := ensure (0 < option first) format_usage;
-    let moved := format_from formatter mode first 0;
+    let past  := past_files first;
+    let moved := match past - first with
+      | 1 -> format_one (tool formatter) mode first
+      | _ -> format_lanes (tool formatter) mode first past;
     match mode with
       | rewrites -> 0
       | compares -> match moved with
@@ -41,23 +44,113 @@ let format_files :=
         | _ -> process_exit 1
   )
 
-// The files from argument i on, and how many of them have another layout.
-let format_from :=
-  | (formatter : bytes) (mode : format_mode) (i moved : u32) : u32 -> (
-    let path := option i;
-    match path with
+let past_files :=
+  | (i : u32) : u32 -> match option i with
+    | 0 -> i
+    | _ -> past_files (i + 1)
+
+// A single file needs no lane.
+let format_one :=
+  | (image : u32) (mode : format_mode) (i : u32) : u32 -> (
+    let fd   := io_result (host_memfd "rows\x00");
+    let _    := lay_out_group image fd i (i + 1);
+    let rows := read_fd fd;
+    settle_rows mode rows (length rows) 0 0
+  )
+
+// The files are laid out in lanes, a few of them at a time, and nothing is
+// written before all lanes have ended. So no lane reads a file while it changes,
+// also if the file has two names here.
+let format_lanes :=
+  | (image : u32) (mode : format_mode) (first past : u32) : u32 -> (
+    let count := (past - first + group_files - 1) / group_files;
+    let (firsts, ends)   := format_groups first past count;
+    let lanes := lanes_for from_machine count;
+    let (results, shown) := run_lanes (layouts image) firsts ends count lanes;
+    let moved := settle_groups mode results shown 0 0;
+    match shown with
+      | _ when shown = count -> moved
+      | _                    -> stopped_group mode results shown
+  )
+
+let group_files := 8
+
+// The first argument of each group and the one behind its last.
+let format_groups :=
+  | (first past count : u32) : (bytes, bytes) -> (
+    let firsts := alloc (count * 4);
+    let ends   := alloc (count * 4);
+    let _      := set_groups firsts ends past first 0;
+    (firsts, ends)
+  )
+
+let set_groups :=
+  | (firsts ends : bytes) (past i at : u32) : u32 -> match size firsts - at with
+    | 0 -> i
+    | _ -> (
+      let end := chunk (i + group_files, past);
+      let _   := store_word firsts at i;
+      let _   := store_word ends   at end;
+      set_groups firsts ends past end (at + 4)
+    )
+
+// A lane writes a row for each of its files with another layout: the argument
+// that names the file, as a word, and the layout as a record.
+let lay_out_group :=
+  | (image fd i end : u32) : u32 -> match end - i with
+    | 0 -> 0
+    | _ -> (
+      let path   := option i;
+      let source := source_file path;
+      let laid   := invoke_image image source path 0;
+      let _      := match same source laid with
+        | true  -> 0
+        | false -> (
+          let words := alloc 8;
+          let _     := store_word words 0 i;
+          let _     := store_word words 4 (length laid);
+          let _     := write_all fd words 0 8;
+          emit_data fd laid
+        );
+      lay_out_group image fd (i + 1) end
+    )
+
+// Take the rows of the groups from i on, and count them.
+let settle_groups :=
+  | (mode : format_mode) (results : bytes) (count i moved : u32) : u32 ->
+    match count - i with
       | 0 -> moved
       | _ -> (
-        let source := source_file path;
-        let laid   := invoke_image (tool formatter) source path 0;
-        match same source laid with
-          | true  -> format_from formatter mode (i + 1) moved
-          | false -> (
-            let _ := out (append path (lf 0));
-            let _ := match mode with
-              | rewrites -> write_file path laid
-              | compares -> 0;
-            format_from formatter mode (i + 1) (moved + 1)
-          )
+        let rows := load_word results (i * result_size + 4);
+        let more := settle_rows mode rows (length rows) 0 0;
+        settle_groups mode results count (i + 1) (moved + more)
       )
+
+// Rows are in the records themselves, where a handle is the place of a length.
+// So the one of a layout needs no copy, and the argument reads like a length.
+let settle_rows :=
+  | (mode : format_mode) (rows end at moved : u32) : u32 -> match end - at with
+    | 0 -> moved
+    | _ -> (
+      let row  := rows + 4 + at;
+      let path := option (length row);
+      let laid := row + 4;
+      let _    := out (append path (lf 0));
+      let _    := match mode with
+        | rewrites -> write_file path laid
+        | compares -> 0;
+      settle_rows mode rows end (at + 8 + length laid) (moved + 1)
+    )
+
+// The files before the one that ended its group are done as well.
+let stopped_group :=
+  | (mode : format_mode) (results : bytes) (i : u32) : u32 -> (
+    let at := i * result_size;
+    let _  := match ending_of (load_word results at) with
+      | target_failed   -> settle_groups mode results (i + 1) i 0
+      | target_killed _ -> 0
+      | target_passed   -> 0
+      | still_running   -> 0;
+    let _ := log (load_word results (at + 8));
+    process_exit 1
   )
