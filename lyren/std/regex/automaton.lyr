@@ -1,0 +1,334 @@
+// From an automaton to an engine. A state becomes a term for each of the two ways to
+// read a text, and what the automaton does with a character becomes a choice of sets.
+// So the search, the table and the pass for all matches work with it as they do with
+// the terms of an expression. An automaton knows no better way, so the longest match
+// is the one that comes first, and there are no groups.
+let env.package.cmp.(same)
+
+let env.package.collections.words
+
+let env.package.regex.alphabet
+
+let env.package.regex.engine
+
+let env.package.regex.letters
+
+let env.package.regex.states.(usual)
+
+let env.package.regex.terms
+
+let env.package.regex.together
+
+let env.package.regex.tree
+
+let env.package.regex.walk
+
+let env.package.text.copy
+
+let {super} engine_of :=
+  | (this : together.graph) : engine.making ->
+    let alive := living this
+    let together.graph (states := count, ..) := this
+    let all := steps_of this alive 0 0 (nothing_found this)
+    let found (steps := steps, number := number, ..) := all
+    let measure := tree.extent (
+      stops    := count,
+      shortest := 0,
+      made     := 2 * number + 3 * count + 20,
+      alone    := 0,
+      marks    := 0,
+    )
+    match engine.too_many_terms measure with
+      | true  -> engine.too_large
+      | false -> filled this measure all |> engine.ready
+
+// The states that a match can still come from. The rest would only keep a search from
+// ending early.
+let living :=
+  | (this : together.graph) : bytes ->
+    let together.graph (states := count, ..) := this
+    let alive := alloc (count + 1)
+    let _     := wake this alive count 0
+    alive
+
+// Go over the states from the last to the first one, again and again until nothing
+// changes.
+let wake :=
+  | (this : together.graph) (alive : bytes) (state news : u32) : u32 ->
+    let together.graph (states := count, ..) := this
+    match state with
+      | 0 -> match news with
+        | 0 -> 0
+        | _ -> wake this alive count 0
+      | _ -> match get (alive, state - 1) with
+        | 0 ->
+          let mine := lives this alive (state - 1) 0
+          let _    := put (alive, state - 1, mine)
+          wake this alive (state - 1) (news + mine)
+        | _ -> wake this alive (state - 1) news
+
+let lives :=
+  | (this : together.graph) (alive : bytes) (state letter : u32) : u32 ->
+    match letter with
+      | _ when letter = width_of this -> 0
+      | _ ->
+        let cell := cell_of this state letter
+        match cell with
+          | 0 -> lives this alive state (letter + 1)
+          | _ when together.ends - 1 < cell -> 1
+          | _ -> match get (alive, cell - 1) with
+            | 0 -> lives this alive state (letter + 1)
+            | _ -> 1
+
+let width_of :=
+  | (together.graph (letters := alphabet.reader (count := count, ..), ..)
+      : together.graph) : u32 -> count + 1
+
+let cell_of :=
+  | (this : together.graph) (state letter : u32) : u32 ->
+    let together.graph (cells := cells, ..) := this
+    words.load cells (state * width_of this + letter)
+
+// From one state to another one with the letters of a set. The number of a set is that
+// of its only letter, or the number of the letters and that of its row.
+let step := new (from : u32, set : u32, to : u32)
+
+// The rows stand with the last one first. The first of all has every letter.
+let found := new (steps : [step], number : u32, rows : [bytes], row_count : u32)
+
+let nothing_found :=
+  | (this : together.graph) : found ->
+    let width := width_of this
+    let all   := full_row (alloc width) (width - 1)
+    found (steps := [], number := 0, rows := [all], row_count := 1)
+
+let full_row :=
+  | (row : bytes) (count : u32) : bytes -> match count with
+    | 0 -> row
+    | _ ->
+      let _ := put (row, count - 1, 1)
+      full_row row (count - 1)
+
+let steps_of :=
+  | (this : together.graph) (alive : bytes) (state letter : u32) (now : found)
+      : found ->
+    let together.graph (states := count, ..) := this
+    match state with
+      | _ when state = count          -> now
+      | _ when letter = width_of this -> steps_of this alive (state + 1) 0 now
+      | _ ->
+        let next := next_of this alive state letter
+        match next with
+          | 0 -> steps_of this alive state (letter + 1) now
+          | _ -> match comes_before this alive state next letter with
+            | true  -> steps_of this alive state (letter + 1) now
+            | false ->
+              with_step this alive state next letter now
+                |> steps_of this alive state (letter + 1)
+
+// The next state and one more, or 0 if no match can come from there.
+let next_of :=
+  | (this : together.graph) (alive : bytes) (state letter : u32) : u32 ->
+    let next := cell_of this state letter % together.ends
+    match next with
+      | 0 -> 0
+      | _ -> match get (alive, next - 1) with
+        | 0 -> 0
+        | _ -> next
+
+let comes_before :=
+  | (this : together.graph) (alive : bytes) (state next letter : u32) : bool ->
+    match letter with
+      | 0 -> false
+      | _ -> match next_of this alive state (letter - 1) with
+        | _ when next_of this alive state (letter - 1) = next -> true
+        | _ -> comes_before this alive state next (letter - 1)
+
+let with_step :=
+  | (this : together.graph) (alive : bytes) (state next letter : u32) (now : found)
+      : found ->
+    let found (steps := steps, number := number, rows := rows, row_count := count) :=
+      now
+    let width := width_of this
+    let row   := alloc width
+    let some  := fill_row this alive state next letter row 0
+    let known := row_number rows row count
+    let set   := match some with
+      | 1 -> letter
+      | _ -> match known with
+        | 0 -> width - 1 + count
+        | _ -> width + known - 2
+    let more := [step (from := state, set := set, to := next - 1), ..steps]
+    let sum  := number + 1
+    // One letter needs no row.
+    let place := match some with
+      | 1 -> 1
+      | _ -> known
+    match place with
+      | 0 ->
+        let all := [row, ..rows]
+        found (steps := more, number := sum, rows := all, row_count := count + 1)
+      | _ -> found (steps := more, number := sum, rows := rows, row_count := count)
+
+let fill_row :=
+  | (this : together.graph) (alive : bytes) (state next letter : u32) (row : bytes)
+      (some : u32) : u32 ->
+    match letter with
+      | _ when letter = width_of this -> some
+      | _ -> match next_of this alive state letter with
+        | _ when next_of this alive state letter = next ->
+          let _ := put (row, letter, 1)
+          fill_row this alive state next (letter + 1) row (some + 1)
+        | _ -> fill_row this alive state next (letter + 1) row some
+
+// The number of a row and one more, or 0 if it is new.
+let row_number :=
+  | (rows : [bytes]) (row : bytes) (count : u32) : u32 -> match rows with
+    | [] -> 0
+    | [first, ..rest] -> match same first row with
+      | true  -> count
+      | false -> row_number rest row (count - 1)
+
+let filled :=
+  | (this : together.graph) (measure : tree.extent) (now : found) : bytes ->
+    let found (steps := steps, ..) := now
+    let (room, place) := engine.empty_for 0 usual measure (sets_of this now)
+    wired this room place steps
+
+let sets_of :=
+  | (this : together.graph) (now : found) : alphabet.alphabet ->
+    let together.graph (letters := reader, ..) := this
+    let found (rows := rows, row_count := count, ..) := now
+    let width := width_of this
+    let all   := alloc (count * width)
+    let _     := put_rows all rows (count * width) width
+    alphabet.alphabet (letters := reader, rows := all, hashes := "")
+
+let wired :=
+  | (this : together.graph) (room : bytes) (place : u32) (steps : [step]) : bytes ->
+    let together.graph (states := count, starts := starts, ..) := this
+    let front := alloc (4 * count + 4)
+    let rear  := alloc (4 * count + 4)
+    let last  := width_of this - 1
+    let _     := put_ends this room front count
+    let _     := put_starts room rear starts
+    let _     := put_steps room last place front rear count steps
+    let ahead := onward_from room starts terms.nothing
+    let back  := back_from this room count 0 terms.nothing
+    let _     := tie room front 0     count 0
+    let _     := tie room rear  count count 0
+    let any   := set_term room last place last terms.done
+    engine.with_ways room 0 any ahead back
+
+let put_rows :=
+  | (all : bytes) (rows : [bytes]) (stop width : u32) : u32 -> match rows with
+    | [] -> 0
+    | [first, ..rest] ->
+      let _ := copy.into all first (stop - width)
+      put_rows all rest (stop - width) width
+
+let set_term :=
+  | (room : bytes) (count place set next : u32) : u32 -> match set with
+    | _ when set < count -> terms.in_front room terms.is_letter set 0 next
+    | _ ->
+      let row := place + (set - count) * (count + 1)
+      terms.in_front room terms.is_set row 0 next
+
+let tie :=
+  | (room choices : bytes) (from count state : u32) : u32 -> match state with
+    | _ when state = count -> 0
+    | _ ->
+      let term := from + state |> term_of_state room
+      let _    := terms.follow room (words.load choices state) term
+      tie room choices from count (state + 1)
+
+// A state goes around, so its term has to exist before what follows it is known. It
+// is an edge that is everywhere, with a number of its own, and `tie` says at the end
+// what follows. The terms for the way back have the numbers behind the others.
+let term_of_state :=
+  | (room : bytes) (number : u32) : u32 ->
+    terms.term_of room terms.is_edge (walk.of_bits + 255) (number + 1) terms.done
+
+// The choice of a state for the way onward begins with the end of a match, as what
+// comes in front of it later is better. For the way back a match ends where it starts.
+let put_ends :=
+  | (this : together.graph) (room choices : bytes) (state : u32) : u32 ->
+    match state with
+      | 0 -> 0
+      | _ ->
+        let bits := ends_of this room (state - 1) 0 0
+        let term := match bits with
+          | 0 -> terms.nothing
+          | _ -> walk.of_bits + 15 + 16 * bits |> edge_term room terms.done
+        let _ := words.store choices term (state - 1)
+        put_ends this room choices (state - 1)
+
+let edge_term :=
+  | (room : bytes) (next edge : u32) : u32 ->
+    terms.in_front room terms.is_edge edge 0 next
+
+// The neighbors in front of which a match can end in a state.
+let ends_of :=
+  | (this : together.graph) (room : bytes) (state letter bits : u32) : u32 ->
+    match letter with
+      | _ when letter = width_of this -> bits
+      | _ -> match cell_of this state letter / together.ends with
+        | 0 -> ends_of this room state (letter + 1) bits
+        | _ ->
+          let bit := letters.neighbor room letter |> walk.two_to
+          let sum := match bits / bit % 2 with
+            | 0 -> bits + bit
+            | _ -> bits
+          ends_of this room state (letter + 1) sum
+
+let put_starts :=
+  | (room choices : bytes) (starts : [(u32, u32)]) : u32 -> match starts with
+    | [] -> 0
+    | [(kind, state), ..rest] ->
+      let edge := walk.of_bits + walk.two_to kind + 240
+      let term := edge_term room terms.done edge
+      let more := words.load choices state |> or_else room term
+      let _    := words.store choices more state
+      put_starts room choices rest
+
+// A choice between a term and what was there before, which can be nothing or nothing
+// yet.
+let or_else :=
+  | (room : bytes) (better other : u32) : u32 -> match other with
+    | 0  -> better
+    | 64 -> better
+    | _  -> terms.term_of room terms.is_either better other terms.done
+
+let put_steps :=
+  | (room : bytes) (count place : u32) (front rear : bytes) (states : u32)
+      (steps : [step]) : u32 ->
+    match steps with
+      | [] -> 0
+      | [step (from := from, set := set, to := to), ..rest] ->
+        let ahead := term_of_state room to |> set_term room count place set
+        let back  := term_of_state room (states + from) |> set_term room count place set
+        let _ := words.store front (words.load front from |> or_else room ahead) from
+        let _ := words.store rear  (words.load rear  to   |> or_else room back)  to
+        put_steps room count place front rear states rest
+
+let onward_from :=
+  | (room : bytes) (starts : [(u32, u32)]) (choice : u32) : u32 ->
+    match starts with
+      | [] -> choice
+      | [(kind, state), ..rest] ->
+        let edge := walk.of_bits + walk.two_to kind + 240
+        let term := edge_term room (term_of_state room state) edge
+        or_else room term choice |> onward_from room rest
+
+let back_from :=
+  | (this : together.graph) (room : bytes) (count state choice : u32) : u32 ->
+    match state with
+      | _ when state = count -> choice
+      | _ ->
+        let bits := ends_of this room state 0 0
+        match bits with
+          | 0 -> back_from this room count (state + 1) choice
+          | _ ->
+            let next := term_of_state room (count + state)
+            let term := walk.of_bits + 15 + 16 * bits |> edge_term room next
+            or_else room term choice |> back_from this room count (state + 1)
