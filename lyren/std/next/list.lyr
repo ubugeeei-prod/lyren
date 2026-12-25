@@ -1,0 +1,165 @@
+// env.std.list: values in a row, of which the first one is at hand. A list is the
+// sum that a program would write for itself, so a match takes it apart.
+//
+// Each function takes its list last and uses it up, so a pipeline reads in the order in
+// which it runs. An item that the result does not hold is dropped, and those that it
+// holds move and are never copied. A test and an order look at items through loans.
+//
+// A new list is new storage, one slot for each item, so these functions allocate and
+// can fail there. fold, find and drop ask for none. No call grows the stack with the
+// length of a list. Counting the items or reading one of them while the list stays with
+// its owner is not here, since no pattern opens a list behind a loan yet.
+let env.std.cmp.(greater, ordering)
+
+let {public} list :=
+  | a -> (
+    | nil
+    | cons (a, list a)
+  )
+
+// The items f 0, f 1 and so on up to f (n - 1).
+let {public} build : u32 -> (u32 -> a / e) -> list a / e, alloc, fail :=
+  | n f -> reverse (built n f 0 nil)
+
+let built : u32 -> (u32 -> a / e) -> u32 -> list a -> list a / e, alloc, fail :=
+  | n f i done when i < n -> built n f (i + 1) (cons (f i, done))
+  | _ _ _ done            -> done
+
+// Take the items in one after another, the first one first. Every other function that
+// reads a whole list could be this one.
+let {public} fold : (b -> a -> b / e) -> b -> list a -> b / e :=
+  | _ so_far nil -> so_far
+  | step so_far (cons (x, later)) -> fold step (step so_far x) later
+
+let {public} map : (a -> b / e) -> list a -> list b / e, alloc, fail :=
+  | f xs -> reverse (mapped f nil xs)
+
+let mapped : (a -> b / e) -> list b -> list a -> list b / e, alloc, fail :=
+  | _ done nil               -> done
+  | f done (cons (x, later)) -> mapped f (cons (f x, done)) later
+
+// The items that pass the test, in their order.
+let {public} filter : (ref a -> bool / e) -> list a -> list a / e, alloc, fail :=
+  | test xs -> reverse (kept test nil xs)
+
+let kept : (ref a -> bool / e) -> list a -> list a -> list a / e, alloc, fail :=
+  | _ done nil -> done
+  | test done (cons (x, later)) -> match test x with
+    | true  -> kept test (cons (x, done)) later
+    | false -> kept test done later
+
+// The first item that passes the test. No later one is tested.
+let {public} find : (ref a -> bool / e) -> list a -> option a / e :=
+  | _ nil -> none
+  | test (cons (x, later)) -> match test x with
+    | true  -> some x
+    | false -> find test later
+
+// The first n items, or all of a list that is shorter.
+let {public} take : u32 -> list a -> list a / alloc, fail :=
+  | n xs -> reverse (taken nil xs n)
+
+let taken : list a -> list a -> u32 -> list a / alloc, fail :=
+  | done nil _ -> done
+  | done (cons (x, later)) n -> match n with
+    | 0 -> done
+    | _ -> taken (cons (x, done)) later (n - 1)
+
+// What take n leaves, so take n xs and drop n xs hold every item once.
+let {public} drop : u32 -> list a -> list a :=
+  | n xs -> match n with
+    | 0 -> xs
+    | _ -> dropped (n - 1) xs
+
+let dropped : u32 -> list a -> list a :=
+  | _ nil               -> nil
+  | n (cons (_, later)) -> drop n later
+
+// The items of a list and then the later ones, as in xs |> append ys.
+let {public} append : list a -> list a -> list a / alloc, fail :=
+  | later xs -> onto later (reverse xs)
+
+let {public} reverse : list a -> list a / alloc, fail :=
+  | xs -> onto nil xs
+
+// The items of a list, the last one first, before those of done.
+let onto : list a -> list a -> list a / alloc, fail :=
+  | done nil               -> done
+  | done (cons (x, later)) -> onto (cons (x, done)) later
+
+// The items of each list, one list after another.
+let {public} flatten : list (list a) -> list a / alloc, fail :=
+  | xs -> reverse (flattened nil xs)
+
+let flattened : list a -> list (list a) -> list a / alloc, fail :=
+  | done nil                -> done
+  | done (cons (xs, later)) -> flattened (onto done xs) later
+
+// Each item beside the one at its place in ys, as far as both lists go.
+let {public} zip : list b -> list a -> list (a, b) / alloc, fail :=
+  | ys xs -> reverse (zipped nil ys xs)
+
+let zipped : list (a, b) -> list b -> list a -> list (a, b) / alloc, fail :=
+  | done (cons (y, ys)) (cons (x, xs)) -> zipped (cons ((x, y), done)) ys xs
+  | done _ _ -> done
+
+// The items from the first in an order to the last. Items that the order finds equal
+// keep their places among themselves. A list of n items takes at most n times the
+// number of digits of n in base two comparisons, whatever its order was.
+let {public} sort :
+  (ref a -> ref a -> ordering / e) -> list a -> list a / e, alloc, fail :=
+  | order xs -> joined order nil (sorted order none_yet xs)
+
+let sorted :
+  (ref a -> ref a -> ordering / e) -> runs a -> list a -> runs a / e, alloc, fail :=
+  | _ done nil -> done
+  | order done (cons (x, later)) ->
+    sorted order (add_run order (cons (x, nil)) done) later
+
+// Sorted runs of 1, 2, 4 and so on items, of which some are missing, like the digits of
+// a number in base two. Each run holds earlier items than the ones before it.
+let runs :=
+  | a -> (
+    | none_yet
+    | missing (runs a)
+    | run     (list a, runs a)
+  )
+
+// Count one run up: two runs of one length make one of the next.
+let add_run :
+  (ref a -> ref a -> ordering / e) -> list a -> runs a -> runs a / e, alloc, fail :=
+  | _ xs none_yet        -> run (xs, none_yet)
+  | _ xs (missing later) -> run (xs, later)
+  | order xs (run (first, later)) ->
+    missing (add_run order (merge order first xs) later)
+
+let joined :
+  (ref a -> ref a -> ordering / e) -> list a -> runs a -> list a / e, alloc, fail :=
+  | _ xs none_yet                 -> xs
+  | order xs (missing later)      -> joined order xs later
+  | order xs (run (first, later)) -> joined order (merge order first xs) later
+
+// Two sorted lists as one. Of two equal items the one of xs comes first.
+let merge :
+  (ref a -> ref a -> ordering / e) -> list a -> list a -> list a / e, alloc, fail :=
+  | _ nil ys -> ys
+  | order (cons (x, xs)) ys -> match ys with
+    | nil          -> cons (x, xs)
+    | cons (y, ys) -> merged order xs ys x y nil
+
+// The first items x and y stand apart from the rest of both lists. What is merged so
+// far is in done, the last item first.
+let merged :
+  (ref a -> ref a -> ordering / e) -> list a -> list a -> a -> a -> list a ->
+    list a / e, alloc, fail :=
+  | order xs ys x y done -> match order x y with
+    | greater -> (
+      match ys with
+        | nil             -> onto (cons (x, xs)) (cons (y, done))
+        | cons (next, ys) -> merged order xs ys x next (cons (y, done))
+    )
+    | _ -> match xs with
+      | nil             -> onto (cons (y, ys)) (cons (x, done))
+      | cons (next, xs) -> merged order xs ys next y (cons (x, done))
+
+let env.module := env.std.list
