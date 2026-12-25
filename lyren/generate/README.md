@@ -75,6 +75,7 @@ output and a verdict. These files follow in this order, one LF between files.
 | | [division.lyr](division.lyr) lowers `div`, `mod`, `quot` and `rem` of integers. |
 | | [overflow.lyr](overflow.lyr) lowers `checked.add`, `overflowing.add` and `saturating.add` of integers and the same forms of `sub` and `mul`. |
 | | [cells.lyr](cells.lyr) lowers `cell e`, `cell.set` and the loans of a cell, and writes the helpers they call. |
+| | [host.lyr](host.lyr) calls the [operations of the host](../elaborate/host.md) and finds the `exit` of a `main`. |
 | | [pointers.lyr](pointers.lyr) lowers the members of `ptr` and keeps the locals that they write. |
 | | [arrays.lyr](arrays.lyr) lowers `[x, y]` and `xs[i]` and writes the helper that prints an [array](arrays.md). |
 | | [slices.lyr](slices.lyr) lowers `xs[a..b]`. |

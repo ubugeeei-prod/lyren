@@ -115,7 +115,8 @@ declaration, and so is `let x : u32 / io`, since a value requests nothing.
 The host knows its operations by their names. A unit that declares one of them
 must give it the type and the row that it has. So no declaration hides what a
 call does: reading a file has `fs.read`, and a type that says `log` instead is
-an effect error at the declaration.
+an effect error at the declaration. The [program entry](30-execution.md#program-entry)
+says which requests may reach the host.
 
 ## Handler values
 

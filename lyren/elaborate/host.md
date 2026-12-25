@@ -29,6 +29,21 @@ at its colon, as [EFF.HOST.002](../.x/tests/effects/host/operations.lyr) shows.
 - Any other name without a value is `unsupported effects`. An operation of the unit
   needs a handler, and no form of a handler is checked yet.
 
+## Where they run
+
+A [native program](../generate/program.md) asks the system. The
+[evaluator](../interpret/) has no answers yet, so it stops at the operation with
+`unsupported`, and so does the generated program of a test.
+
+| | In a native program |
+| --- | --- |
+| An argument that is no UTF-8 | The program ends with status 1 and `An argument is not text`, since a `string` holds text |
+| The input | Comes in pieces of at most 64 KiB |
+| A path with a NUL | `err 22`, without asking the system, which would open the file of the part before it |
+| A stream other than 1 and 2 | `err 9` |
+| Order | An entry of `log` is written out before an operation writes |
+| Room | All texts and bytes that a program builds or reads share 6 MiB, and it says that the text space is full after that |
+
 ## How it works
 
 [operations.lyr](operations.lyr) of the parse filter gives such a declaration the
@@ -44,5 +59,10 @@ operation, as the code of `log` is 12. [host.lyr](host.lyr) gives that word its 
 the ordinary rules compare it with the signature. A declaration is an ordinary
 function then: a program names it, passes it and calls it with a part of its inputs.
 
+In a native program such a call is one of `host_argument`, `host_input`, `host_file`
+and `host_give` of [program_host.lyr](../generate/program_host.lyr), see
+[host.lyr](../generate/host.lyr) of the generator.
+
 To add an operation, give it a name in `install_operations`, a code in
-`asked_operation` of [tree.lyr](tree.lyr) and a type in `operation_type`.
+`asked_operation` of [tree.lyr](tree.lyr), a type in `operation_type` and a function
+of the runtime in `operation_function`.
