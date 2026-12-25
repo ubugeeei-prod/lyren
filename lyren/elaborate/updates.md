@@ -42,7 +42,9 @@ error, and one of any other name an ownership error.
 - `xs[i].y := e;` writes a field of an element, where `f xs[i].y` could take it. The index
   runs before `e`, as in `xs[i] := e;`. In a vector the field is lent until the write is
   done, so `e` may read `xs` and may not push to it, take an element out or write the
-  same field.
+  same field. `e` may exchange elements and parts of them, also the same field, as in
+  `xs[i].y := mem.replace xs[i].y e;`, since that changes no length and moves no element.
+  An exchange of `xs` itself, and one in a function value, is an ownership error there.
 - The old value of an owner drops once, after `e` has run, so a failure of `e` leaves it
   in place. The new one moves in. It may not lie in an arena that ends before the place,
   also where a callee writes it, as for [`mem.replace`](#replacing-and-swapping).
