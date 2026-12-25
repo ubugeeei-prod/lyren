@@ -460,6 +460,8 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | open_owned | A list for such an input, which the function might borrow. | unsupported instance at the argument |
 | open_guessed | A numeral for one whose body asks for a `u8`. | unsupported expression at `u8` |
 | open_held | A binding of such a clause. | unsupported instance at `add` |
+| alias_behind | Names of a type and a value that stand behind their uses. | `value 6` |
+| refined_alone | A [refinement](../../../lyren/elaborate/refinements.md) without the answer of the checker, which this replay does not ask. | unsupported declaration at `positive` |
 
 The checker rejects unit_word, word_unit and option_word for type,
 option_cover and option_twice for coverage and unknown_call for scope at

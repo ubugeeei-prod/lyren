@@ -21,6 +21,7 @@ An output of 4,096 bytes or more shows its length.
 | [arena](arena.lyr) | A request that an arena refuses, with the entry before it. |
 | [full](full.lyr) | A heap without a slot left, which fails with the same word. |
 | [divide](divide.lyr) | A zero divisor after a refused request that was handled. |
+| [refined](refined.lyr) | Divisors of [refined types](../../../lyren/elaborate/refinements.md), whose generated program has no test for zero. That of divide has one. |
 | [fitting](fitting.lyr) | Conversions that the checker proved, whose evidence the generator reads. |
 | [floats](floats.lyr) | Floating numbers, whose program joins their runtime. |
 | [nested](nested.lyr) | The last call that has room, with the longest chain of the runtime below it, and one call more. |
@@ -44,6 +45,7 @@ events show what happened to each slot.
 
 Each of these changes makes the suite fail:
 
+- A division that does not read what the checker proved: refined tests its divisors.
 - A drop that forgets the slot: reuse prints `main failed with oom`.
 - A slot from the list that drops nothing: reuse prints the same.
 - A slot from the list that keeps its block: blocks says that the array space is full.
