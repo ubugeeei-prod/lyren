@@ -107,8 +107,9 @@ can import from them.
 a directory with a configuration belongs to no plan, and some files have none beside
 them. Files in the full dialect find what they import in their package, beside them and
 in the library, and never a file in S0. An import counts at each place that its line can
-have in the eight bytes that the driver reads at once. `lyr build` and `lyr test` make a program of
-a target there and keep it until one of its files changes. The same files are read again after the root names a dialect, with
+have in the eight bytes that the driver reads at once. `env.package` leads to the package of the file that says it. `lyr build` and
+`lyr test` make a program of a target there and keep it until one of its files changes,
+and `lyr test` runs a suite of each dialect in one command. The same files are read again after the root names a dialect, with
 `--dialect`, with a mistake in a configuration and outside of every workspace.
 
 [join.lyr](join.lyr) joins [one file](join/comments.in) with

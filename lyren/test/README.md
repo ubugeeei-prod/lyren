@@ -1,5 +1,9 @@
 # Tests
 
+This page is about suites in [S0](../.x/spec/s0/README.md). A file in the
+[full dialect](../build/next.md#tests) is a suite with
+[env.std.testing](../std/next/testing.md), and `lyr test` takes files of both.
+
 [example-suite.lyr](../../tests/example-suite.lyr) shows a complete suite.
 Put ordinary S0 helpers before one env.test block. Keep the explicit
 comparison import immediately after the opening line. Start each case
@@ -46,9 +50,8 @@ reads. A label suite names its source relative to its package, as in
 `spec.lyr:295:7` for `//std:spec`, and counts lines within that file even
 though its libraries come first in the unit. After a failure the program
 traps once the totals are out. lyr passes the report through to stdout
-unchanged and exits with status 1. On stderr it adds `lyr: Test failed.`
-for a B0 suite, or the program path and its exit status for a native
-one.
+unchanged and exits with status 1. On stderr it adds `lyr: Test failed.`, or
+the path of the program and its exit status for a native label.
 
 ## Several targets
 

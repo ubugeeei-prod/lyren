@@ -2,7 +2,8 @@
 
 [Library modules of the next dialect](README.md)
 
-A test is a program. `suite` runs its cases, reports each on a line and gives the
+A test is a program that `lyr test FILE` compiles and runs. `suite` runs its cases,
+reports each on a line and gives the
 [status](../../.x/spec/30-execution.md#program-entry) of the program, so a wrong case is
 a failed command. No word of the language belongs to it: `expect` and `it` are functions
 that ask with an [operation](../../.x/spec/28-computation.md#operations-of-a-program),
@@ -31,7 +32,7 @@ let main := | () -> with suite (
     expect "${steps 27}" "111"
   )
 )
-$ lyr exec --native steps.lyr
+$ lyr test steps.lyr
 ok one is there already
 ok goes up before it comes down
 2 passed
@@ -66,8 +67,10 @@ ones, [none.lyr](../../../tests/next/testing/none.lyr) has no case, and
 
 ## Not yet
 
-- `lyr test` runs suites in S0, see [tests](../../test/README.md). A suite of this module
-  runs with `lyr exec`, or with `--native`, which alone gives the status to the shell.
+- `LYREN_TEST_CASE` and `--profile`, which `lyr test` has for
+  [suites in S0](../../test/README.md), are errors for a suite of this module.
+- `lyr exec` runs a suite without compiling it, but only `lyr test` and
+  `lyr exec --native` give its status to the shell.
 - About 30 cases fit in one function of a native program, see its
   [limits](../../generate/limits.md). Put more into functions of their own, which `suite`
   calls one after the other.
