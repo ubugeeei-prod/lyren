@@ -444,7 +444,7 @@ let index_vector :=
       | _ when element = 0                        -> not_lowered g at
       | _ when lent_away copies (is_vector found) -> not_lowered g at
       | _ when in_block element -> (
-        let block := check_place g b (vector_reader g element) vector word at;
+        let block := check_place g b element vector word at;
         let words := words_of element;
         let first := begin_words g words at;
         let _     := read_crate  g block words 0;
@@ -453,8 +453,8 @@ let index_vector :=
       )
       | _ -> (
         let value := match width with
-          | 1 -> check_place g b (vector_reader g element) vector word at
-          | _ -> check_place g b "vector_index m " vector word at;
+          | 1 -> check_place g b element vector word at
+          | _ -> check_place g b 0 vector word at;
         let words := match width with
           | 0 -> 0
           | 1 -> value
@@ -468,19 +468,6 @@ let index_vector :=
           | true  -> (element, sole_element g element words at)
           | false -> (loan_type element, words)
       )
-  )
-
-let vector_reader :=
-  | (g : bytes) (element : u32) : bytes -> (
-    let signed := signed_element element;
-    match packed_bytes g element with
-      | 0 -> "vector_get m "
-      | 1 -> match signed with
-        | true  -> "vector_octet_signed m "
-        | false -> "vector_octet m "
-      | _ -> match signed with
-        | true  -> "vector_half_signed m "
-        | false -> "vector_half m "
   )
 
 let lent_away :=
@@ -511,33 +498,6 @@ let emit_sole :=
       let _ := emit_decimal g (sole_word g element i);
       emit_sole g element count (i + 1)
     )
-
-let read_vector :=
-  | (g b : bytes) (vector place width i : u32) : u32 -> match i = width with
-    | true  -> (
-      let _ := end_list g width;
-      emit_byte g 59
-    )
-    | false -> (
-      let _ := emit_comma g width i;
-      let _ := emit_text  g "vector_word m ";
-      let _ := emit_place g b vector 0 place width i;
-      read_vector g b vector place width (i + 1)
-    )
-
-// The step that checks an index and fails with bounds.
-let check_place :=
-  | (g b check : bytes) (vector word at : u32) : u32 -> (
-    let _ := note_effect g;
-    let _ := note_reason g reason_bounds;
-    let (status, value) := begin_step g at;
-    let _ := emit_text     g check;
-    let _ := emit_variable g vector;
-    let _ := emit_byte     g 32;
-    let _ := emit_operand  g b word;
-    let _ := end_step g status at;
-    value
-  )
 
 // The index as one word. A number of more words that does not fit in one is past every
 // length, and so is the word of a negative one.
@@ -587,7 +547,7 @@ let write_vector :=
       | false -> lower_place_word g b operand index;
     let place := match generation_failed g with
       | true  -> 0
-      | false -> check_place g b "vector_index m " vector word at;
+      | false -> check_place g b 0 vector word at;
     let written := sibling_of b (first_child b node);
     let _       := expect g b written element;
     let (ty, value) := match generation_failed g with
@@ -620,13 +580,7 @@ let store_element :=
       | false -> match packed_bytes g element with
         | 0 -> store_words g b vector place width value 0
         | _ -> (
-          let _ := emit_writing g element;
-          let _ := emit_text    g "(vector_buffer m ";
-          let _ := emit_operand g b vector;
-          let _ := emit_text    g ") (";
-          let _ := emit_operand g b place;
-          let _ := emit_text    g ") ";
-          let _ := emit_operand g b value;
+          let _ := emit_stored g b element (of_vector vector) 0 place 1 0 value;
           emit_byte g 59
         )
       | true  -> (
@@ -645,9 +599,14 @@ let store_words :=
       let _ := match i with
         | 0 -> 0
         | _ -> emit_on_line g 2 "+ ";
-      let _ := emit_text  g "vector_set m ";
-      let _ := emit_place g b vector 0 place width i;
-      let _ := emit_byte  g 32;
-      let _ := emit_operand g b (value + i);
+      let _ := match reads_in_place g with
+        | true  ->
+          emit_stored g b type_word (of_vector vector) 0 place width i (value + i)
+        | false -> (
+          let _ := emit_text g "vector_set m ";
+          let _ := emit_place g b vector 0 place width i;
+          let _ := emit_byte g 32;
+          emit_operand g b (value + i)
+        );
       store_words g b vector place width value (i + 1)
     )

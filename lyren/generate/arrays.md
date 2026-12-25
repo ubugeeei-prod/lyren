@@ -88,8 +88,9 @@ let main :=
 
 - **Value.** A slice is three words, the block of the array, the place of its first
   element and its length, so `middle` is `let (v4, v5, v6) := (v1, 1, 3 - 1);` and
-  `s[1]` reads `block_word m v1 (v2 + 1)`. Making one copies no element. It passes and returns as
-  other values of two words do, and it copies. `ref (slice t n)` is the same value.
+  `s[1]` [reads](#loads-and-stores) the element with the place `v2 + 1` of the block
+  `v1`. Making one copies no element. It passes and returns as other values of three
+  words do, and it copies. `ref (slice t n)` is the same value.
 - **Lifetime.** A slice owns nothing, so no drop goes with it. The checker proves that
   its array neither moves nor ends while something uses the slice, and the generator
   relies on that. In a test the machine finds a use that comes too late.
@@ -135,8 +136,8 @@ let main :=
 
 `main` gives 78. [writes.lyr](writes.lyr) lowers the write.
 
-- **Order.** `i` runs, then `e`, and the write comes last, as one `let _ := block_put`
-  for all words of the element. `i` is proved or checked as that of a read, before `e`
+- **Order.** `i` runs, then `e`, and the write comes last, as one `let _ :=` for
+  all words of the element. `i` is proved or checked as that of a read, before `e`
   runs. Elements copy, so the old one needs no drop.
 - **Places.** `xs` is a local that `let xs := mut e;` bound to an array, or an
   exclusive loan. The first is marked in its local's record. A write
@@ -192,18 +193,42 @@ takes one or two bytes of its block, also in a slice, a table, `stack.array` and
 [vector](vectors.md). Any other element takes the words of its value.
 
 - **One form.** A place and a length count elements whatever they take, so slices, loans
-  and proofs of an index know nothing of this. Only the load and the store differ:
-  `xs[i]` is `octet_word m v1 (v2 + 1)` where it is `block_word` for a `u32`. A block
-  takes whole words. [elements.lyr](elements.lyr) decides, and
+  and proofs of an index know nothing of this. Only [the load and the
+  store](#loads-and-stores) differ. A block takes whole words.
+  [elements.lyr](elements.lyr) decides, and
   [runtime_elements.lyr](runtime_elements.lyr) has the operations.
-- **Signs.** The word of a negative number repeats its sign, so `octet_signed` and
-  `half_signed` restore it.
-- **Cost.** 100,000 `u8` take 100,000 bytes, where they took 400,000. In a loop over a
-  slice each turn takes 1,480 steps of the fuel for a `u8`, 2,690 for a `u16` and 2,490
-  for a `u32`.
+- **Signs.** The word of a negative number repeats its sign, so a load restores it.
+- **Cost.** 100,000 `u8` take 100,000 bytes, where they took 400,000. A loop that adds
+  the elements of a slice, a guard on its index included, takes 1,441 steps of the fuel
+  for each `u8`, 1,618 for a `u16` and 1,614 for a `u32`.
 - **Not yet.** A tuple, a record, an option and a sum take a word for each part and tag,
   a `fin` of 65,537 to 16,777,216 codes a whole word and a `fin 1` a byte.
   The [chapter](../.x/spec/24-layout.md) wants [less](#bytes-of-an-element).
+
+### Loads and stores
+
+In the program of a user a load is one expression without a call. For the block `v1`
+and the place `v3` it is one of these, and a signed number has its sign put back behind
+the load:
+
+| Bytes | Load | Store of `v5` |
+| ---: | --- | --- |
+| 4 | `get4 (m, word_spot (v3) v1)` | `put4 (m, word_spot (v3) v1, v5)` |
+| 1 | `get (m, octet_spot (v3) v1)` | `put (m, octet_spot (v3) v1, v5 % 256)` |
+| 2 | `get4 (m, half_spot (v3) v1) % 65536` | A `put` for each byte |
+
+- **Spots.** `word_spot`, `octet_spot` and `half_spot` of [program.lyr](program.lyr)
+  only add and multiply. They take the place first, since C0
+  [copies a function to its calls][copies] if that reads its inputs in their order and
+  keeps none in a slot. In a program for Linux on x86-64
+  the check of the address takes [three instructions](../compiler/backends/native/README.md#compact-linux-programs).
+- **Last levels.** C0 reads expressions up to a depth of 48, and a load in place nests up
+  to two levels deeper than a call. From 40 levels on a function calls `block_word`,
+  `octet_word` and the like, see `reads_in_place`.
+- **Tests.** The program of a test calls these functions everywhere. There they look for
+  blocks that are gone and places past the end.
+
+[copies]: ../bootstrap/c0/core/calling-convention.md#copies-of-small-functions
 
 ### Bytes of an element
 
@@ -249,7 +274,7 @@ So is the literal that the evaluator writes for a [value at build
 time](../interpret/stages.md). [tables.lyr](tables.lyr) finds these.
 
 - **Once.** The program fills its tables before `main` runs, a line for eight words, and
-  `primes[3]` is `block_word m 32 (3)`, one load. An array of the unit with any other
+  `primes[3]` is `get4 (m, word_spot (3) 32)`, one load. An array of the unit with any other
   element is still made where its name stands.
 - **Functions.** An element is the [number of the function](stored.md#value). A clause of
   a unit's value has no local around it, so it holds nothing. A record gives each field

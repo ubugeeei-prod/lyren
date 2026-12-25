@@ -292,3 +292,28 @@ shortest of 15 runs or more, and the revisions took turns.
 Tono asks the library for sets of slots. Its three measured questions take 1, 2 and 5
 percent fewer instructions than before. In the evaluator of `lyr exec` the same sum
 made no difference that a clock could see, so its loop stays.
+
+## Elements of arrays and vectors · 2026-12-25
+
+The machine of the boots on Linux above. A program from the generator [loads and stores
+an element](../../lyren/generate/arrays.md#loads-and-stores) in place, where it called a
+function of its runtime. Each program makes 2,000,000 rounds with one element and a step
+of a generator of pseudo-random numbers, which takes 8.6 ms and 120.0 M instructions
+without the element. Times are the shortest of 40 runs, and both revisions took turns.
+
+| One element of each round | Before (ms) | After (ms) | Instructions before | After |
+| --- | ---: | ---: | ---: | ---: |
+| `u8` of a constant table | 21.4 | 9.5 | 320.0 M | 146.0 M |
+| `u16` of a constant table | 22.5 | 11.6 | 334.0 M | 160.0 M |
+| `u32` of a constant table | 15.6 | 9.9 | 248.0 M | 154.0 M |
+| `u32` of a `ref (array u32 8)` | 16.3 | 10.5 | 262.0 M | 172.0 M |
+| `u8` of a slice | 22.6 | 11.8 | 354.0 M | 186.0 M |
+| `u32` of a slice | 17.4 | 12.3 | 282.0 M | 188.0 M |
+| `u8` of a vector, with the check of its index | 49.1 | 14.4 | 790.0 M | 292.0 M |
+| `u32` of a vector, with the check of its index | 49.0 | 15.9 | 726.0 M | 300.0 M |
+| A write of a `u8` to an array | 25.3 | 10.0 | 330.0 M | 156.0 M |
+| A write of a `u32` to an array | 16.7 | 10.7 | 254.0 M | 154.0 M |
+
+984 programs of the tests that go through the generator take 38.7 MB together where they
+took 39.0 MB. Each of them behaves as before. A program that reads vectors of six types
+grew by 6 percent. Nothing changed for `lyr exec`, and Coda has loads of its own.

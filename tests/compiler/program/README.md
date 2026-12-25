@@ -48,6 +48,9 @@ An output of 4,096 bytes or more shows its length.
 | [packed](packed.lyr) | A vector of 2,097,152 octets, whose view is read as `bytes` ten times. |
 | [shared](shared.lyr) | A vector and texts that grow towards each other in one space, and a text that has no room. |
 | [bits](bits.lyr) | Sums of `&`, `\|` and `^` of 100,000 drawn pairs of 32 bits and of 50,000 pairs of 64 bits. Python's integers gave them. The [linker](../../../lyren/compiler/backends/native/README.md#compact-linux-programs) has to know the function that joins bits. |
+| [placed](placed.lyr) | Elements of one, two, four and nine bytes, with and without a sign, in a table, an array and a slice. [Each load and store](../../../lyren/generate/arrays.md#loads-and-stores) stands in place, and the elements beside a store stay. |
+| [placed_vectors](placed_vectors.lyr) | The same in a vector, whose index at the length or past it fails with `bounds`. |
+| [levels](levels.lyr) | Loads and stores so deep in a function that only a call has room. |
 
 The checker accepts all of them. The
 [placement replay](../placement/README.md#value-programs) and the
@@ -59,6 +62,12 @@ Each of these changes makes the suite fail:
 - A division that does not read what the checker proved: refined tests its divisors.
 - A generator or a C0 that writes the digits of `word_and` in another way: the linker
   does not know the function that joins bits. Teach it the new one.
+- A load that forgets the sign, a store that keeps the upper bits of its word or puts a
+  half in one byte, a wrong place of the first word of a block or a check that takes the
+  length for an index: placed or placed_vectors print another number.
+- Loads in place at every level, or up to two levels later: C0 refuses levels, whose
+  program nests too deep.
+- Calls for all elements: placed calls `octet_signed`.
 - A drop that forgets the slot: reuse prints `main failed with oom`.
 - A slot from the list that drops nothing: reuse prints the same.
 - A slot from the list that keeps its block: blocks says that the array space is full.

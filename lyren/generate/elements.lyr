@@ -47,6 +47,164 @@ let emit_writing :=
     | 1 -> emit_text g "octet_put m "
     | _ -> emit_text g "half_put m "
 
+// What holds the elements: a block, or the vector that keeps them in one.
+let holder := (
+  | of_block  u32
+  | of_vector u32
+)
+
+let emit_holder :=
+  | (g b : bytes) (whole : holder) : u32 -> match whole with
+    | of_block block   -> emit_operand g b block
+    | of_vector vector -> (
+      let _ := emit_text g "(vector_buffer m ";
+      let _ := emit_operand g b vector;
+      emit_byte g 41
+    )
+
+// Whether this line reads and writes elements in place, without a call. The program of
+// a user does. That of a test calls the functions that look for broken rules. A load in
+// place nests up to two levels deeper than its call, so the last levels of a function
+// have calls, too.
+let reads_in_place :=
+  | (g : bytes) : bool -> match load_word g generate_call_rooms with
+    | 0 -> false
+    | _ -> levels_taken g + 3 < generate_level_limit
+
+// Read word i of an element of width words, whose place emit_spot writes. The upper
+// bits of a word repeat the sign of a signed number.
+let emit_loaded :=
+  | (g b : bytes) (ty : u32) (whole : holder) (start place width i : u32) : u32 ->
+    match reads_in_place g with
+      | false -> (
+        let _ := emit_reading g ty;
+        let _ := emit_holder g b whole;
+        let _ := emit_byte g 32;
+        emit_spot g b start place width i
+      )
+      | true  -> (
+        let (before, after) := loading g ty;
+        let _ := emit_text g before;
+        let _ := emit_spot g b start place width i;
+        let _ := emit_byte g 32;
+        let _ := emit_holder g b whole;
+        emit_text g after
+      )
+
+// What stands before the place in a load, and what stands behind the block.
+let loading :=
+  | (g : bytes) (ty : u32) : (bytes, bytes) -> match packed_bytes g ty with
+    | 0 -> ("get4 (m, word_spot ", ")")
+    | 1 -> match signed_element ty with
+      | true  -> ("(get (m, octet_spot ", ") + 128) % 256 - 128")
+      | false -> ("get (m, octet_spot ", ")")
+    | _ -> match signed_element ty with
+      | true  -> ("(get4 (m, half_spot ", ") + 32768) % 65536 - 32768")
+      | false -> ("get4 (m, half_spot ", ") % 65536")
+
+// Behind the operand of a store of one byte.
+let low_byte := " % 256)"
+
+// Store an operand as word i of an element.
+let emit_stored :=
+  | (g b : bytes) (ty : u32) (whole : holder) (start place width i value : u32) : u32 ->
+    match reads_in_place g with
+      | false -> (
+        let _ := emit_writing g ty;
+        let _ := emit_holder g b whole;
+        let _ := emit_byte g 32;
+        let _ := emit_spot g b start place width i;
+        let _ := emit_byte g 32;
+        emit_operand g b value
+      )
+      | true  -> match packed_bytes g ty with
+        | 0 -> put_at g b "put4 (m, word_spot " whole start place width i value ")"
+        | 1 -> put_at g b "put (m, octet_spot " whole start place width i value low_byte
+        | _ -> (
+          let low   := "put (m, half_spot ";
+          let high  := " + put (m, 1 + half_spot ";
+          let upper := " / 256 % 256)";
+          let _     := put_at g b low whole start place width i value low_byte;
+          put_at g b high whole start place width i value upper
+        )
+
+let put_at :=
+  | (g b before : bytes) (whole : holder) (start place width i value : u32)
+    (after : bytes) : u32 -> (
+    let _ := emit_text g before;
+    let _ := emit_spot g b start place width i;
+    let _ := emit_byte g 32;
+    let _ := emit_holder g b whole;
+    let _ := emit_text g ", ";
+    let _ := emit_operand g b value;
+    emit_text g after
+  )
+
+// The step that checks an index and fails with bounds. It gives the element of one word
+// there or, if element is zero, the index.
+let check_place :=
+  | (g b : bytes) (element vector word at : u32) : u32 -> (
+    let _ := note_effect g;
+    let _ := note_reason g reason_bounds;
+    let (status, value) := begin_step g at;
+    let _ := match reads_in_place g with
+      | true  -> emit_checked g b element vector word
+      | false -> (
+        let _ := emit_text g (vector_reader g element);
+        let _ := emit_variable g vector;
+        let _ := emit_byte     g 32;
+        emit_operand g b word
+      );
+    let _ := end_step g status at;
+    value
+  )
+
+let emit_checked :=
+  | (g b : bytes) (element vector word : u32) : u32 -> (
+    let _ := emit_text g "match ";
+    let _ := emit_operand g b word;
+    let _ := emit_text     g " < vector_length m ";
+    let _ := emit_variable g vector;
+    let _ := emit_text     g " with";
+    let _ := emit_on_line g 2 "| false -> bounds_failed m";
+    let _ := emit_on_line g 2 "| true  -> (0, ";
+    let _ := match element with
+      | 0 -> emit_operand g b word
+      | _ -> emit_loaded g b element (of_vector vector) 0 word 1 0;
+    emit_byte g 41
+  )
+
+let vector_reader :=
+  | (g : bytes) (element : u32) : bytes -> (
+    let signed := signed_element element;
+    match packed_bytes g element with
+      | _ when element = 0 -> "vector_index m "
+      | 0 -> "vector_get m "
+      | 1 -> match signed with
+        | true  -> "vector_octet_signed m "
+        | false -> "vector_octet m "
+      | _ -> match signed with
+        | true  -> "vector_half_signed m "
+        | false -> "vector_half m "
+  )
+
+let read_vector :=
+  | (g b : bytes) (vector place width i : u32) : u32 -> match i = width with
+    | true  -> (
+      let _ := end_list g width;
+      emit_byte g 59
+    )
+    | false -> (
+      let _ := emit_comma g width i;
+      let _ := match reads_in_place g with
+        | true  -> emit_loaded g b type_word (of_vector vector) 0 place width i
+        | false -> (
+          let _ := emit_text g "vector_word m ";
+          emit_place g b vector 0 place width i
+        );
+      read_vector g b vector place width (i + 1)
+    )
+
 // The call that makes a block for elements of so many words.
 let emit_block :=
   | (g : bytes) (ty words : u32) : u32 -> match packed_bytes g ty with

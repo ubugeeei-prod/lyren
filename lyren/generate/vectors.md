@@ -49,6 +49,9 @@ value (2, 2, 7, 11)
 - **Reading.** `xs[i]` copies an element that copies and lends any other one where it
   stands. The program compares i with the length and fails with `bounds`, which
   `with attempt (xs[i])` gives as `err bounds`. An index may be of any integer type.
+  The step is `match v3 < vector_length m v1 with | false -> bounds_failed m | true ->
+  (0, e)`, where e [loads](arrays.md#loads-and-stores) an element of one word at once.
+  At the last levels of a function and in a test one call does all of this.
   The loan of a tuple, a record, an option or a result with owners is a copy of the
   words in its block, see [their loans](owners.md#loans).
 - **Taking.** `vector.pop xs`, in [pops.lyr](pops.lyr), gives the last element as an
