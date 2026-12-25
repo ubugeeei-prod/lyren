@@ -79,7 +79,7 @@ A port and a connection are numbers, which the system gives. A program should us
 | `drop_peer` | `u32 -> result () u32 / net` | Closes a listener or a connection. Any other descriptor stays open and is an error |
 | `take_peer` | `u32 -> result u32 u32 / async, net` | The next caller of a listener |
 | `call_peer` | `string -> u32 -> result u32 u32 / async, net` | A connection to an address and a port |
-| `hear_peer` | `u32 -> u32 -> result bytes u32 / async, net` | The next bytes, at most as many as the second input says and at most 65,536. None mean that the other end sends no more |
+| `hear_peer` | `u32 -> u32 -> result bytes u32 / async, net` | The next bytes, at most as many as the second input says and at most 65,536. None mean that the other end sends no more. Who wants 0 has none at once |
 | `tell_peer` | `u32 -> bytes -> result u32 u32 / async, net` | How many of the bytes the system took. 0 means that there was no room and now there is |
 
 An address has the form `127.0.0.1`. Another text is `err 22`, and so is a port above
