@@ -310,7 +310,7 @@ Since a witness stops at a move under a pending loan, no witness here
 reads a dropped resource through a view any more. Using a view without
 asking whether its resource lives, and not looking inside a cell or an
 option for it, now fail
-[suite 47](../execution/README.md#controls) instead, at partial_dangling,
+[suite 47](../execution/controls.md) instead, at partial_dangling,
 partial_option and partial_cell. Before, they let moved_while_lent,
 cell_while_lent and option_while_lent run to completion here.
 
