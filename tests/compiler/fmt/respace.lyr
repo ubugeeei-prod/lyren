@@ -10,6 +10,19 @@
 // library.
 // The output is written as it is made, so the lexer's arena is the only
 // buffer.
+
+let main :=
+  | (_ : u32) -> (
+    let mode   := read 0;
+    let b      := alloc syntax_arena_size;
+    let length := respace_read b 0;
+    let _      := syntax_reset b length;
+    let _      := lex_tokens b 0 length;
+    match mode with
+      | _ when syntax_failed b -> write 256
+      | _                      -> respace_tokens b mode 0 0 0
+  )
+
 let respace_limit := 24576
 
 let respace_read :=
@@ -24,27 +37,6 @@ let respace_read :=
       )
   )
 
-let respace_text :=
-  | (text : bytes) (i : u32) : u32 -> match size text - i with
-    | 0 -> 0
-    | _ -> (
-      let _ := write (get (text, i));
-      respace_text text (i + 1)
-    )
-
-let respace_span :=
-  | (b : bytes) (i end : u32) : u32 -> match end - i with
-    | 0 -> 0
-    | _ -> (
-      let _ := write (source_byte b i);
-      respace_span b (i + 1) end
-    )
-
-let respace_with :=
-  | (110 : u32) : bytes -> "\n"
-  | (114 : u32) : bytes -> "\r\n"
-  | (_   : u32) : bytes -> "\n// | x -> y\n"
-
 // A gap holds only whitespace and line comments, so a slash in it starts a
 // comment, which runs to its line break.
 let gap_text := (
@@ -52,32 +44,40 @@ let gap_text := (
   | remark
 )
 
-// Write the gap from i to end with each space outside a comment replaced.
-let respace_gap :=
-  | (b replacement : bytes) (i end : u32) (inside : gap_text) : u32 ->
-    match end - i with
+// Write the gap before each token, then the token's own bytes. The line of the
+// token before starts behind indent spaces.
+let respace_tokens :=
+  | (b : bytes) (mode i previous indent : u32) : u32 -> (
+    let start := token_start b i;
+    let _     := match mode with
+      | 98  -> respace_break b i previous indent
+      | 109 -> respace_span b previous start
+      | 116 -> respace_tabs b previous start
+      | _   -> respace_gap b (respace_with mode) previous start spaces;
+    match token_kind b i with
       | 0 -> 0
       | _ -> (
-        let c := source_byte b i;
-        let _ := match inside with
-          | remark -> write c
-          | spaces -> match c with
-            | 32 -> respace_text replacement 0
-            | _  -> write c;
-        let next := match c with
-          | 10 -> spaces
-          | 47 -> remark
-          | _  -> inside;
-        respace_gap b replacement (i + 1) end next
+        let end := token_end b i;
+        let _   := respace_span b start end;
+        let _   := respace_name b mode  i;
+        respace_tokens b mode (i + 1) end (respace_indent b previous start indent)
       )
+  )
 
-// Only spaces indent a line of a block, so for t the gap keeps what follows
-// its first line break.
-let respace_tabs :=
-  | (b : bytes) (i end : u32) : u32 -> (
-    let feed := lex_line_end b i end;
-    let _    := respace_gap b "\t" i feed spaces;
-    respace_span b feed end
+// For b a gap of one space before token i becomes a line break, and the new
+// line starts one column right of the old one, which stands no further left
+// than its step.
+let respace_break :=
+  | (b : bytes) (i gap indent : u32) : u32 -> (
+    let end := token_start b i;
+    match end - gap with
+      | 1 when respace_goes_on b i -> match source_byte b gap with
+        | 32 -> (
+          let _ := write 10;
+          respace_spaces (indent + 1)
+        )
+        | _  -> respace_span b gap end
+      | _                          -> respace_span b gap end
   )
 
 // Whether token i goes on in a step after a line break. Behind an arrow or a
@@ -100,31 +100,54 @@ let respace_spaces :=
       respace_spaces (count - 1)
     )
 
-// For b a gap of one space before token i becomes a line break, and the new
-// line starts one column right of the old one, which stands no further left
-// than its step.
-let respace_break :=
-  | (b : bytes) (i gap indent : u32) : u32 -> (
-    let end := token_start b i;
-    match end - gap with
-      | 1 when respace_goes_on b i -> match source_byte b gap with
-        | 32 -> (
-          let _ := write 10;
-          respace_spaces (indent + 1)
-        )
-        | _  -> respace_span b gap end
-      | _                          -> respace_span b gap end
+let respace_span :=
+  | (b : bytes) (i end : u32) : u32 -> match end - i with
+    | 0 -> 0
+    | _ -> (
+      let _ := write (source_byte b i);
+      respace_span b (i + 1) end
+    )
+
+// Only spaces indent a line of a block, so for t the gap keeps what follows
+// its first line break.
+let respace_tabs :=
+  | (b : bytes) (i end : u32) : u32 -> (
+    let feed := lex_line_end b i end;
+    let _    := respace_gap b "\t" i feed spaces;
+    respace_span b feed end
   )
 
-// The spaces in front of the line of the token at end. The gap before it may
-// start that line.
-let respace_indent :=
-  | (b : bytes) (i end indent : u32) : u32 -> (
-    let next := lex_line_end b i end + 1;
-    match next with
-      | _ when next < end + 1 -> respace_indent b next end (end - next)
-      | _                     -> indent
-  )
+// Write the gap from i to end with each space outside a comment replaced.
+let respace_gap :=
+  | (b replacement : bytes) (i end : u32) (inside : gap_text) : u32 ->
+    match end - i with
+      | 0 -> 0
+      | _ -> (
+        let c := source_byte b i;
+        let _ := match inside with
+          | remark -> write c
+          | spaces -> match c with
+            | 32 -> respace_text replacement 0
+            | _  -> write c;
+        let next := match c with
+          | 10 -> spaces
+          | 47 -> remark
+          | _  -> inside;
+        respace_gap b replacement (i + 1) end next
+      )
+
+let respace_text :=
+  | (text : bytes) (i : u32) : u32 -> match size text - i with
+    | 0 -> 0
+    | _ -> (
+      let _ := write (get (text, i));
+      respace_text text (i + 1)
+    )
+
+let respace_with :=
+  | (110 : u32) : bytes -> "\n"
+  | (114 : u32) : bytes -> "\r\n"
+  | (_   : u32) : bytes -> "\n// | x -> y\n"
 
 // For m every name gains _renamed and every gap keeps its bytes, so the
 // layout must keep the association of longer operands. Keywords, numbers
@@ -134,34 +157,12 @@ let respace_name :=
     | 109 when token_kind b i = token_name -> respace_text "_renamed" 0
     | _                                    -> 0
 
-// Write the gap before each token, then the token's own bytes. The line of the
-// token before starts behind indent spaces.
-let respace_tokens :=
-  | (b : bytes) (mode i previous indent : u32) : u32 -> (
-    let start := token_start b i;
-    let _     := match mode with
-      | 98  -> respace_break b i previous indent
-      | 109 -> respace_span b previous start
-      | 116 -> respace_tabs b previous start
-      | _   -> respace_gap b (respace_with mode) previous start spaces;
-    match token_kind b i with
-      | 0 -> 0
-      | _ -> (
-        let end := token_end b i;
-        let _   := respace_span b start end;
-        let _   := respace_name b mode  i;
-        respace_tokens b mode (i + 1) end (respace_indent b previous start indent)
-      )
-  )
-
-let main :=
-  | (_ : u32) -> (
-    let mode   := read 0;
-    let b      := alloc syntax_arena_size;
-    let length := respace_read b 0;
-    let _      := syntax_reset b length;
-    let _      := lex_tokens b 0 length;
-    match mode with
-      | _ when syntax_failed b -> write 256
-      | _                      -> respace_tokens b mode 0 0 0
+// The spaces in front of the line of the token at end. The gap before it may
+// start that line.
+let respace_indent :=
+  | (b : bytes) (i end indent : u32) : u32 -> (
+    let next := lex_line_end b i end + 1;
+    match next with
+      | _ when next < end + 1 -> respace_indent b next end (end - next)
+      | _                     -> indent
   )

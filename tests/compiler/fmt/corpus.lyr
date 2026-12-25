@@ -2,6 +2,8 @@
 // the verdict of the checker for one of them, and the tally. variants.lyr
 // and runner.lyr go through it, each in processes of its own.
 
+let corpus_skipped := 69
+
 // Representative sources: the acceptance programs, the specification
 // fragments, the next-dialect test cases, the formatter's own sources and
 // the sources of its tests and fixtures, whatever their dialect. Every
@@ -19,20 +21,6 @@ let corpus_list :=
     let cases   := literal "tests/compiler/*/cases/*.lyr\ttests/dependent/*.lyr";
     let suites  := append (append tools clauses) inputs;
     must_run (cat (append git specs) suites cases) 0 0
-  )
-
-// A second lyren fmt --next must print the first result unchanged. The copy
-// is a scratch file of variants.lyr.
-let fmt_again :=
-  | (lyren path once : u32) (copy : fmt_scratch) : u32 -> (
-    let fmt_scratch (copied, _) := copy;
-    let _ := fmt_store copy once;
-    match path with
-      | _ when same (fmt_next lyren copied) once -> 0
-      | _ -> (
-        let _ := log (append path (lf 0));
-        fail "A second lyren fmt --next changed the layout.\n"
-      )
   )
 
 // Every source goes through lyren fmt --next twice, and the second pass must
@@ -54,10 +42,33 @@ let corpus_file :=
       )
   )
 
+// A second lyren fmt --next must print the first result unchanged. The copy
+// is a scratch file of variants.lyr.
+let fmt_again :=
+  | (lyren path once : u32) (copy : fmt_scratch) : u32 -> (
+    let fmt_scratch (copied, _) := copy;
+    let _ := fmt_store copy once;
+    match path with
+      | _ when same (fmt_next lyren copied) once -> 0
+      | _ -> (
+        let _ := log (append path (lf 0));
+        fail "A second lyren fmt --next changed the layout.\n"
+      )
+  )
+
 let corpus_stop :=
   | (list : bytes) (i : u32) : u32 -> match get (list, i) with
     | 0 -> i
     | _ -> corpus_stop list (i + 1)
+
+// The runner's arena is never freed, and each source fills it with its
+// text, its layouts and the checker's input, so a forked child judges each
+// source and exits with 64 plus its verdict's slot, or with 69 for a source
+// that it skipped. No failure exits that way: fail exits with 1, and a
+// command that cannot start with 127. The parent keeps only the list of
+// paths and the tally, however many sources there are.
+let corpus_exit :=
+  | (verdict : u32) : u32 -> process_exit (64 + corpus_slot verdict)
 
 // The tally's slot for the checker's verdict, large when the checker never
 // read the source, or refused when lyren fmt --next stopped at a limit.
@@ -69,17 +80,6 @@ let corpus_slot :=
     | _ when is verdict "large\n"     -> 3
     | _ when is verdict "refused\n"   -> 4
     | _ -> fail "The checker printed an unknown verdict.\n"
-
-// The runner's arena is never freed, and each source fills it with its
-// text, its layouts and the checker's input, so a forked child judges each
-// source and exits with 64 plus its verdict's slot, or with 69 for a source
-// that it skipped. No failure exits that way: fail exits with 1, and a
-// command that cannot start with 127. The parent keeps only the list of
-// paths and the tally, however many sources there are.
-let corpus_exit :=
-  | (verdict : u32) : u32 -> process_exit (64 + corpus_slot verdict)
-
-let corpus_skipped := 69
 
 // Wait for the child that judged a source and count its verdict. A child
 // that failed has already explained itself on stderr.
