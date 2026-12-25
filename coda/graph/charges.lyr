@@ -1,0 +1,93 @@
+// Join charges of one kind in a block, if their sum is at most 2147483647.
+//
+// - Two `spend` charges join at the first if no call, nothing that can trap,
+//   and no action other than `leave` and `room` stands between them.
+// - Two `enter` charges join at the first if no call, nothing that can trap,
+//   and no action stands between them.
+// - Two `leave` charges join at the first if no call, no `enter` and no
+//   `room` stands between them.
+let env.package.graph.cells
+
+let env.package.graph.words
+
+let env.package.graph.code
+
+let env.package.graph.flow
+
+let env.package.graph.stand
+
+let env.package.graph.dead
+
+// The largest sum that a charge may hold.
+let most := 2147483647
+
+// Return how many charges were joined into an earlier one.
+let {public} function :=
+  | (b : bytes) (reached : u32) : u32 -> blocks b reached 0 0
+
+let blocks :=
+  | (b : bytes) (reached k found : u32) : u32 -> match k with
+    | _ when k = reached -> found
+    | _ -> (
+      let n    := flow.nth b reached k;
+      let list := flow.start b n;
+      let more := instructions b (code.after_list b list) (flow.ending b n)
+        0 0 0 0 0 0 0;
+      blocks b reached (k + 1) (found + more)
+    )
+
+// Scan a block, keeping the latest open `spend`, `enter` and `leave`
+// (their place or 0, and their accumulated amount).
+let instructions :=
+  | (b : bytes) (at last sa sn ea en la ln found : u32) : u32 -> match at with
+    | _ when at = last -> found
+    | _ -> (
+      let next := code.after b at;
+      match code.form b at with
+        | words.literal  -> instructions b next last sa sn ea en la ln found
+        | words.single   -> instructions b next last sa sn ea en la ln found
+        | words.pair     -> match dead.may_trap b at with
+          | false -> instructions b next last sa sn ea en la ln found
+          | true  -> instructions b next last 0  0  0  0  la ln found
+        | words.calling  -> instructions b next last 0 0 0 0 0 0 found
+        | words.acting   -> match code.operation b at |> words.action_of with
+          | words.room_left -> instructions b next last sa sn 0 0 0  0  found
+          | words.load8     -> instructions b next last 0  0  0 0 la ln found
+          | words.load32    -> instructions b next last 0  0  0 0 la ln found
+          | words.input     -> instructions b next last 0  0  0 0 la ln found
+          | words.check     -> instructions b next last 0  0  0 0 la ln found
+          | words.output    -> instructions b next last 0  0  0 0 la ln found
+          | words.store8    -> instructions b next last 0  0  0 0 la ln found
+          | words.store32   -> instructions b next last 0  0  0 0 la ln found
+        | words.charging -> (
+          let n := cells.load4 b (at + 2);
+          match code.operation b at |> words.charge_of with
+            | words.spend -> (
+              let (new_at, new_n, joined) := join b sa sn at n;
+              instructions b next last new_at new_n 0 0 la ln (found + joined)
+            )
+            | words.enter -> (
+              let (new_at, new_n, joined) := join b ea en at n;
+              instructions b next last 0 0 new_at new_n 0 0 (found + joined)
+            )
+            | words.leave -> (
+              let (new_at, new_n, joined) := join b la ln at n;
+              instructions b next last sa sn 0 0 new_at new_n (found + joined)
+            )
+        )
+        | words.formless -> instructions b next last 0 0 0 0 0 0 found
+    )
+
+// Join the charge at `at` (of amount `n`) into an open charge at `open`
+// (of amount `had`), if one is open and their sum fits within `most`.
+// Return the new open charge (place and amount) and whether a join happened.
+let join :=
+  | (b : bytes) (open had at n : u32) : (u32, u32, u32) -> match open with
+    | 0 -> (at, n, 0)
+    | _ when most - had < n -> (at, n, 0)
+    | _ -> (
+      let total := had + n;
+      let _     := stand.set_charge b open total;
+      let _     := stand.drop_charge b at;
+      (open, total, 1)
+    )

@@ -139,6 +139,7 @@ NAME | MODULE | EDIT | REQUEST | ANSWER
 | [repeated](modules/repeated.json), [repeated_shared](modules/repeated_shared.json) | Equal values below each other are shared. Those of two sides, of another type and of calls are not |
 | [carried](modules/carried.json), [carried_dropped](modules/carried_dropped.json) | Inputs of a loop that never change go. Two that swap stay |
 | [chain](modules/chain.json), [chain_straight](modules/chain_straight.json) | Blocks join, two empty ones go, and an endless empty loop stays |
+| [joined](modules/joined.json), [joined_less](modules/joined_less.json) | `spend`, `enter` and `leave` charges join across allowed instructions and stop at each forbidden barrier and at the 2147483647 sum boundary |
 | [series_loop](modules/series_loop.json), [series_dropped](modules/series_dropped.json) | A loop made from a tail call loses the three inputs that no turn changes |
 | [unused](modules/unused.json), [unused_gone](modules/unused_gone.json) | An input that only feeds itself goes. A division that may trap stays, and so does an unused call to endless recursion, the scenario `semantics_dead` |
 | [hash](modules/hash.json), [hash_joined](modules/hash_joined.json) | A loop over helper functions. After two rounds of `inline` nothing calls the helpers |

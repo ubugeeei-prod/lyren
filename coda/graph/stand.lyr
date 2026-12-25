@@ -45,7 +45,8 @@ let literal_room := 7900
 
 let base         := 32768
 
-// One byte for each cell of the function: whether a check that starts there goes.
+// One byte for each cell of the function: whether a check that starts there goes,
+// or what becomes of a charge that starts there (0 stays, 1 goes, 2 new amount).
 // The code of a function that a pass changes has at most 65,536 cells.
 let settled := literals + 8 * literal_room
 
@@ -236,6 +237,33 @@ let {public} settle :=
 let {public} is_settled :=
   | (b : bytes) (at : u32) : bool -> get (b, settled_at b at) = 1
 
+// What becomes of a charge at a place: it stays, goes, or takes a new amount.
+// New amounts live at places.extent (four bytes for each cell of the function,
+// inside ranges.extent), which no other pass uses while charges runs.
+let {public} charge_state := (
+  | charge_stays
+  | charge_gone
+  | charge_changed u32
+)
+
+let charge_at :=
+  | (b : bytes) (at : u32) : u32 -> places.extent + 2 * (at - cells.load4 b start)
+
+let {public} drop_charge :=
+  | (b : bytes) (at : u32) : u32 -> put (b, settled_at b at, 1)
+
+let {public} set_charge :=
+  | (b : bytes) (at amount : u32) : u32 -> (
+    let _ := put (b, settled_at b at, 2);
+    cells.store4 b (charge_at b at) amount
+  )
+
+let {public} charge_of :=
+  | (b : bytes) (at : u32) : charge_state -> match get (b, settled_at b at) with
+    | 0 -> charge_stays
+    | 1 -> charge_gone
+    | _ -> cells.load4 b (charge_at b at) |> charge_changed
+
 let define :=
   | (b : bytes) (index v stop : u32) : u32 -> match v with
     | _ when v = stop -> 0
@@ -260,7 +288,7 @@ let instructions :=
         | words.single   -> 0
         | words.calling  -> 0
         | words.acting   -> put (b, settled_at b at, 0)
-        | words.charging -> 0
+        | words.charging -> put (b, settled_at b at, 0)
         | words.formless -> 0;
       instructions b (code.after b at) stop next
     )
