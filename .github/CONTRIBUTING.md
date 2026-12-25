@@ -75,6 +75,7 @@ Check every commit on the branch. A compliant PR title alone is insufficient.
 The [checks](workflows/check.yml) run once for each push to a pull request and
 once for each push to main. In a pull request they test the merge of the branch
 with main, so a change on main that breaks the branch shows up before landing.
+A new push cancels the run of the push before it. Runs on main always finish.
 
 GitHub cannot make that merge while the two conflict. A pull request with a
 conflict therefore gets no run at all, and its page may still show the results
