@@ -1,9 +1,9 @@
-// The key prefix of a module, the directory and the cache folder stay
+// What all rows depend on, the directory and the cache folder stay
 // constant for the walk. The slot prefix length is zero when the cache
 // folder is rejected, so every member lookup misses and nothing is
 // published. The last field is the stream that collects the members nested
 // in those of this round.
-let member_inputs := new ((u32, u32), u32, u32, u32, u32)
+let member_inputs := new (bytes, u32, u32, u32, u32)
 
 // A task may have changed the workspace. Check the directory again
 // before creating it once. Validate each cache slot at publication time.
@@ -103,56 +103,50 @@ let starts_at :=
 // The rows of a root and the entry to stage after a miss.
 let root_rows :=
   | (dir path source : u32) : (u32, u32) -> (
-    let prefix := module_prefix 0;
+    let shared := rows_input 0;
     let slot   := relative_path dir (root_slot 0);
-    let kept   := kept_rows prefix slot path source (alloc 0);
+    let kept   := kept_rows shared slot path source (alloc 0);
     match kept with
       | 0 -> (
         let rows := evaluated path source (module_request (literal "package"));
-        (rows, stamped prefix path source rows)
+        (rows, stamped shared path source rows)
       )
       | _ -> (kept, 0)
   )
 
-// Evaluated rows also depend on the front end, the prelude, the host in the
-// request and on what lowers and starts the program. The key of a module
-// starts with them.
-let module_prefix :=
-  | (_ : u32) : (u32, u32) -> (
-    let prelude := file (sibling_path (literal "configure.lyr"));
-    let checked := cache_key (tool "configure") prelude (request_arch 0);
-    hash_field (runner_key 0) (hash_start checked)
+// Evaluated rows also depend on lyren, the front end, the prelude, the host in the
+// request and on what lowers and starts the program. Each slot starts with them.
+let rows_input :=
+  | (_ : u32) : u32 -> (
+    let runner := runner_tools 0;
+    let front  := [tool "configure", tool "configure.lyr", request_arch 0, ..runner];
+    with_fields 0 (own_tools front)
   )
 
 // Member slots are named by identifiers, so this one cannot collide.
 let root_slot :=
   | (_ : u32) : u32 -> literal ".work/.config/root.key"
 
-// The rows that a slot keeps for this exact input under the prefix, or zero.
+// The rows that a slot keeps for this very input, or zero. The slot has the input
+// itself, since anybody can write two sources with one digest. The stamp at its start
+// only finds a damaged slot. A workspace without pins may have no rows.
 let kept_rows :=
-  | (prefix : (u32, u32)) (slot path source : u32) (window : bytes) : u32 -> (
-    let key := key_bytes prefix path source;
+  | (shared slot path source : u32) (window : bytes) : u32 -> (
     let old := match slot with
       | 0 -> 0
-      | _ -> read_slot (path_bytes slot window) (16 + 65535);
-    cached_rows old key (size key) (length old)
+      | _ -> read_slot (path_bytes slot window) (4 * 1048576);
+    let at := fields_end old 16 [shared, path, source] + 4;
+    match at with
+      | 4 -> 0
+      | _ when length old < at         -> 0
+      | _ when 65535 < length old - at -> 0
+      | _ -> (
+        let rows := slice old at (length old);
+        match same old (stamped shared path source rows) with
+          | true  -> rows
+          | false -> 0
+      )
   )
-
-// Compare directly at the start of the cached payload. No record for
-// either key or the stored prefix is needed on a hit. A workspace
-// without pins stores only its stamp, so the payload may be empty.
-let cached_rows :=
-  | (old : u32) (key : bytes) (start n : u32) : u32 -> match n with
-    | _ when n < start         -> 0
-    | _ when 65535 < n - start -> 0
-    | _ -> (
-      let rows  := slice old start n;
-      let stamp := key_bytes (hash_start key) rows 0;
-      let _     := position_fd (data_fd 0) (old + 4);
-      match old with
-        | _ when equal_literal stamp 0 -> rows
-        | _                            -> 0
-    )
 
 // The tool helper checks a module and compiles it. Its root then runs on
 // the request and prints the package rows. A rejection is located in the
@@ -266,10 +260,9 @@ let module_request :=
   )
 
 let stamped :=
-  | (prefix : (u32, u32)) (path source rows : u32) : u32 -> (
-    let key   := key_bytes prefix path source;
-    let stamp := key_bytes (hash_start key) rows 0;
-    append (literal stamp) rows
+  | (shared path source rows : u32) : u32 -> (
+    let slot := with_fields 0 [shared, path, source, rows];
+    append (cache_key slot 0 0) slot
   )
 
 // Every row is a nonempty line, so the first rows of a root end at an empty
@@ -289,7 +282,7 @@ let rows_end :=
 // export a workspace as well, whose rows would add members. The stamped rows wait
 // for publication.
 let evaluated_member :=
-  | (member_inputs (prefix, _, folder, _, nested) : member_inputs) (b queue : bytes)
+  | (member_inputs (shared, _, folder, _, nested) : member_inputs) (b queue : bytes)
     (at rows graph : u32) (pending : bytes) : u32 -> (
     let first := load_word queue at;
     let path  := load_word queue (at + 4);
@@ -301,7 +294,7 @@ let evaluated_member :=
         fatal 0 0 (append path message)
       );
     let slot := append folder (flat (column b first));
-    let _    := stage pending slot (stamped prefix path data rows);
+    let _    := stage pending slot (stamped (literal shared) path data rows);
     add_rows graph nested (buffer rows) 0 b first
   )
 
@@ -383,10 +376,10 @@ let workspace_graph :=
     let slot      := alloc 4096;
     let folder    := literal ".work/.config/";
     let cached    := slot_prefix dir slot;
-    let inputs    := member_inputs (module_prefix 0, dir, folder, cached, 0);
+    let inputs    := member_inputs (buffer (rows_input 0), dir, folder, cached, 0);
     let file_name := alloc 32768;
     let source    := alloc 32769;
-    let entry     := alloc 65552;
+    let entry     := alloc 196608;
     let key       := alloc 16;
     let leaf      := "/.config.lyr";
     let queue     := alloc (4 + 256 * 12);
@@ -429,8 +422,8 @@ let package_rounds :=
 // Each round of packages has its own stream of members.
 let with_nested :=
   | (nested : u32) (inputs : member_inputs) : member_inputs -> (
-    let member_inputs (prefix, dir, folder, cached, _) := inputs;
-    member_inputs (prefix, dir, folder, cached, nested)
+    let member_inputs (shared, dir, folder, cached, _) := inputs;
+    member_inputs (shared, dir, folder, cached, nested)
   )
 
 // Append each package once, in declaration order.
@@ -522,17 +515,13 @@ let rejected_member :=
 let read_member :=
   | (inputs : member_inputs) (buffers : member_buffers) (b : bytes)
     (first graph : u32) (pending : bytes) (member fd n : u32) : u32 -> (
-    let member_inputs (prefix, _, _, cached, nested) := inputs;
+    let member_inputs (shared, _, _, cached, nested) := inputs;
     let member_buffers (leaf, file_name, source, slot, entry, _, queue) := buffers;
     let sn := read_open fd source;
     let en := slot_entry b first cached slot entry;
-    match en with
-      | _ when entry_matches buffers prefix n sn en -> (
-        let _ := flush_modules inputs queue b graph pending;
-        let _ := put (entry, en, 0);
-        add_rows graph nested entry 16 b first
-      )
-      | _ -> (
+    let at := entry_rows buffers shared n sn en;
+    match at with
+      | 0 -> (
         let path := append member (literal leaf);
         let data := read_fd (io_result (host_open (133120, 0, file_name)));
         let _    := match data with
@@ -540,6 +529,11 @@ let read_member :=
             flush_modules inputs queue b graph pending
           | _                                              -> 0;
         queue_miss queue first path data
+      )
+      | _ -> (
+        let _ := flush_modules inputs queue b graph pending;
+        let _ := put (entry, en, 0);
+        add_rows graph nested entry at b first
       )
   )
 
@@ -580,22 +574,41 @@ let slot_entry :=
       | _                      -> 0
   )
 
-// Recompute both keys over memory exactly as the record path does. An
-// entry holds a 16-byte stamp followed by at least one byte of rows. A
-// full buffer means an oversized or unreadable file, which never matches.
-let entry_matches :=
+// Where the rows of an entry start, or zero if it is not for this very input. It
+// compares over memory what kept_rows compares over records. The buffer still holds
+// longer entries behind en, so the length of the rows has to end there. Rows have at
+// least one byte. A full buffer means an oversized or unreadable file, which never
+// matches.
+let entry_rows :=
   | (member_buffers (_, file_name, source, _, entry, key, _) : member_buffers)
-    (prefix : (u32, u32)) (n sn en : u32) : bool -> match sn with
-    | _ when sn = size source -> false
-    | _ when en < 17          -> false
-    | _ when en = size entry  -> false
+    (shared : bytes) (n sn en : u32) : u32 -> match sn with
+    | _ when sn = size source -> 0
+    | _ when en = size entry  -> 0
     | _ -> (
-      let input := hash_bytes file_name 0 n prefix;
-      let _     := write_key (key, hash_bytes source 0 sn input);
-      let rows  := hash_bytes entry 16 en (hash_bytes key 0 16 (1, 1));
-      let _     := write_key (key, hash_length (0, rows));
-      equal_chunk key 0 entry 0 16
+      let path_at   := same_end entry 16 shared (size shared);
+      let source_at := same_end entry path_at   file_name n;
+      let at        := same_end entry source_at source    sn;
+      match at with
+        | 0 -> 0
+        | _ when en < at + 5 -> 0
+        | _ when load_word entry at = en - at - 4 -> (
+          let sum := hash_bytes entry 16 en (1, 1);
+          let _   := write_key (key, hash_length (0, hash_length (0, sum)));
+          match equal_chunk key 0 entry 0 16 with
+            | true  -> at + 4
+            | false -> 0
+        )
+        | _                                       -> 0
     )
+
+// Where the field at i ends if it has the first n bytes of b, or zero.
+let same_end :=
+  | (entry : bytes) (i : u32) (b : bytes) (n : u32) : u32 -> match i with
+    | 0 -> 0
+    | _ when load_word entry i = n -> match equal_words entry (i + 4) b 0 n with
+      | true  -> i + 4 + n
+      | false -> 0
+    | _                            -> 0
 
 // A queue starts with how many members it has. Each has three words: its offset
 // in the member rows, its path and its source.
