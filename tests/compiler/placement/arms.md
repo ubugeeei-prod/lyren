@@ -13,9 +13,16 @@ goes, so the lines of a run show the order.
 | given_own | What the pattern of an arm names goes before what the match gave the arm. | `heap-1 heap-2 heap-9` for the first call, then `value (3, 9, 7)` |
 | given_built | A loop hands a list from turn to turn, and its last arm gives it back. | `heap+N` six times, then `value 321` |
 | given_box | An arm that names the box of a value takes it, and gives it back or ends with it. | Each box once, `heap-5 heap-9 heap-4`, then `value 3` |
-| given_kept | One arm of a match in the middle of a function moves a tree, and the other would keep it for what follows. | unsupported expression at `a` |
-| given_inner | A match gives its arm the value, but that arm ends before the function does. | unsupported expression at `b` |
-| given_newer | Both arms move a tree that is older than one that stays. A failure in an arm would drop them in the wrong order. | unsupported expression at `a` |
+| given_kept | One arm of a match in the middle of a function moves a tree, and the other keeps it for what follows. | `heap-2` once, then `value 3` |
+| given_inner | A match gives its arm the value, and that arm ends before the function does. | `heap-2` once, then `value 7` |
+| given_newer | Both arms move a tree that is older than one that stays. | `heap-2 heap-3`, then `value 5` |
+| given_failed | One arm fails after its move, one before it, and a third is followed by a step that fails. | Each box once on every way, `heap-2 heap-1` where both were left, then `value (err oom, err oom, err oom, ok 5)` |
+| given_again | Two matches, each of which moves one of two boxes in one arm. | `heap-2 heap-1`, `heap-1 heap-2`, `heap-2 heap-1`, then `value (5, 2, 5)` |
+| given_around | The arms run beside a box that waits for a call and in an arm that took another. | `heap-5 heap-2 heap-1` where an arm fails, then `value (ok 8, err oom, ok 11)` |
+| given_array | An array that one arm moves and another writes first, and a record with a box. | `value ((4, 4), (12, 12), (3, 3))` |
+| given_turns | Three tasks that pause in an arm and after it, while a box may be gone. | `heap-3 heap-2`, `heap-23 heap-22 heap-21`, `heap-13 heap-11`, then `value (1, 12, 5)` |
+| given_long | A function goes on in parts while a box may be gone. | `heap-3 heap-2` and `heap-3 heap-2 heap-1`, then `value (1, 41)` |
+| given_part | The match stands in such a part, and the box is older than the part. | limit 7 at `let` |
 
 Two more look at a value through a loan, and their arms take nothing:
 
@@ -28,5 +35,5 @@ The rows given_early, given_late and given_none of the
 [adjacent cases](README.md#adjacent-cases) let a request fail before the move, after it
 and in an arm without one.
 
-The checker accepts them all, and the evaluator gives the same values, with 3 for
-given_kept, 7 for given_inner and 5 for given_newer.
+The checker accepts them all, and the evaluator gives the same values, with (3, 43) for
+given_part.

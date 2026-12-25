@@ -1,0 +1,257 @@
+// Values that one arm of a match moves and another one keeps, where the code around
+// goes on after the match. By chapter 26 such a value drops at the end of its own scope
+// on the paths that kept it, so the program has to know which arm ran.
+//
+// As in given.lyr, each arm owns the value from its start on, and drops it if a step in
+// the arm fails. An arm that comes to its end hands back what it still holds: it leaves
+// a word for each such value in the last ones of what the machine keeps for a group,
+// one if the arm kept the value and zero if not. After the match an entry on the unwind
+// stack stands for the value again. Its action is that of the value plus
+// unwind_perhaps, and its operand names that word, with the words of the value in the
+// variables after it.
+//
+// Register 12 of given.lyr is hands_back then, and the fourth word of a row is one of
+// the last three of these.
+let unwind_perhaps := 2147483648
+
+let hands_back     := 2
+
+let kept_by_all    := 0
+
+let moved_by_every := 1
+
+let moved_by_some  := 2
+
+// What an arm that moves such a value adds to the count of the arms that move it, so
+// that the count is never the one of all the arms.
+let perhaps_moved := 65536
+
+let may_be_gone :=
+  | (action : u32) : bool -> unwind_perhaps - 1 < action
+
+let handing :=
+  | (g : bytes) : bool -> given_word g 12 = hands_back
+
+// The local of an entry that no local has: the subject of a match around, an argument
+// that waits, or a value that an earlier match may have moved. The arms take it as it
+// is.
+let no_local := 65535
+
+// The arms take what they move and all that is newer, so a failure in one of them
+// drops the values in their order.
+let hand_rows :=
+  | (g : bytes) (from at : u32) : bool -> (
+    let arms   := given_word g 20;
+    let oldest := oldest_given g from (unwind_count g);
+    let _      := give_locals g 0 oldest at;
+    let _      := give_entries g oldest at;
+    let ready  := match oldest < load_word g generate_attempt % 65536 + 1 with
+      | true  -> false
+      | false -> given_word g 0 - from < kept_word_limit + 1;
+    match ready with
+      | false -> false
+      | true  -> (
+        let _ := sort_rows g from arms;
+        let _ := set_given g 12 hands_back;
+        true
+      )
+  )
+
+let give_entries :=
+  | (g : bytes) (entry at : u32) : u32 -> match unwind_count g < entry with
+    | true  -> 0
+    | false -> (
+      let action := unwind_action g entry;
+      let _      := match true with
+        | _ when action = 0 -> 0
+        | _ when entry_given g entry (given_word g 0) -> 0
+        | _ -> push_given g no_local entry action at;
+      give_entries g (entry + 1) at
+    )
+
+// The row of an entry plus one among those below stop, or zero.
+let entry_row :=
+  | (g : bytes) (entry stop : u32) : u32 -> match given_word g 4 < stop with
+    | false -> 0
+    | true  -> match row_word g (stop - 1) 4 % local_changes = entry with
+      | true  -> stop
+      | false -> entry_row g entry (stop - 1)
+
+// An arm starts with the values from entry up to the last one around it.
+let hold_rows :=
+  | (g : bytes) (entry last at : u32) : u32 -> match last < entry with
+    | true  -> 0
+    | false -> (
+      let found := entry_row g entry (given_word g 0);
+      let _     := match found with
+        | 0 -> 0
+        | _ -> hold_row g (found - 1) (unwind_operand g entry) at;
+      hold_rows g (entry + 1) last at
+    )
+
+let hold_row :=
+  | (g : bytes) (row operand at : u32) : u32 -> (
+    let entry := push_unwind g (row_word g row 8) operand at;
+    let marks := row_word g row 4 / local_changes * local_changes;
+    set_owner g row (entry + marks)
+  )
+
+// Say in the record of a row's local, if it has one, which entry holds its value.
+let set_owner :=
+  | (g : bytes) (row last : u32) : u32 -> (
+    let local := row_word g row 0;
+    match local = no_local with
+      | true  -> 0
+      | false -> store_word g (local_record local + 12) last
+  )
+
+// How many words of a value the machine keeps beside the first one, see runtime.lyr.
+let kept_word_limit := 39
+
+let sort_rows :=
+  | (g : bytes) (row arms : u32) : u32 -> match row < given_word g 0 with
+    | false -> 0
+    | true  -> (
+      let moved := row_word g row 12;
+      let kind  := match true with
+        | _ when moved = 0    -> kept_by_all
+        | _ when moved = arms -> moved_by_every
+        | _                   -> moved_by_some;
+      let _ := set_row g row 12 kind;
+      sort_rows g (row + 1) arms
+    )
+
+// An arm that hands something back does so after its last step, so no step gives the
+// arm its status and value, and no part of the function ends it.
+let last_of_arm :=
+  | (g b : bytes) (body : u32) : u32 -> match handing g with
+    | true  -> 0
+    | false -> last_step b body
+
+let mark_arm :=
+  | (g b : bytes) (body : u32) : u32 -> match handing g with
+    | true  -> set_part g 0 0
+    | false -> mark_tail g b body 2
+
+// Drop what an arm still holds at its end, but for what it hands back.
+let drop_arm :=
+  | (g : bytes) (ty at : u32) : u32 -> (
+    let floor := unwind_floor g;
+    match handing g with
+      | false -> drop_down g (unwind_count g) floor at
+      | true  -> (
+        let count := given_word g 0 - given_word g 4;
+        let _     := drop_down g (unwind_count g) (floor + count) at;
+        match ty = type_never with
+          | true  -> 0
+          | false -> (
+            let oldest := oldest_given g (given_word g 4) floor;
+            hand_back g ty oldest floor (floor + 1) at
+          )
+      )
+  )
+
+// An arm holds the values of the rows in the entries from held on, in the order of the
+// entries from entry up to last that they have around it.
+let hand_back :=
+  | (g : bytes) (ty entry last held at : u32) : u32 -> match last < entry with
+    | true  -> 0
+    | false -> (
+      let found := entry_row g entry (given_word g 0);
+      match found with
+        | 0 -> hand_back g ty (entry + 1) last held at
+        | _ -> (
+          let row := found - 1;
+          let _   := match row_word g row 12 = moved_by_some with
+            | false -> 0
+            | true  -> say_kept g ty row held at;
+          hand_back g ty (entry + 1) last (held + 1) at
+        )
+    )
+
+let say_kept :=
+  | (g : bytes) (ty row entry at : u32) : u32 -> (
+    let place  := kept_place g row;
+    let action := unwind_action g entry;
+    match place < further_words ty with
+      | true  -> lacking g lacking_expression at
+      | false -> (
+        let _ := reserve_wildcard g at;
+        let _ := emit_on_line g 0 "let _ := keep m ";
+        let _ := emit_decimal g place;
+        let _ := emit_byte    g 32;
+        let _ := match true with
+          | _ when action = 0         -> emit_byte g 48
+          | _ when may_be_gone action -> emit_variable g (unwind_operand g entry)
+          | _                         -> emit_byte g 49;
+        emit_byte g 59
+      )
+  )
+
+let kept_place :=
+  | (g : bytes) (row : u32) : u32 -> kept_word_limit - 1 - (row - given_word g 4)
+
+// After the match the code around holds the values again.
+let take_back :=
+  | (g : bytes) (row at : u32) : u32 -> match row < given_word g 0 with
+    | false -> 0
+    | true  -> (
+      let local := row_word g row 0;
+      let last  := row_word g row 4;
+      let place := unwind_record (last % local_changes);
+      let _     := match row_word g row 12 with
+        | 0 -> (
+          let _ := store_word g place (row_word g row 8);
+          set_owner g row last
+        )
+        | 1 -> 0
+        | _ -> (
+          let action := row_word g row 8;
+          let first  := read_kept g row (local_operand g local) action at;
+          let _      := store_word g place (action + unwind_perhaps);
+          let oldest := 65536 - last % local_changes;
+          let _      := set_given g 24 (larger (given_word g 24) oldest);
+          store_word g (place + 4) first
+        );
+      take_back g (row + 1) at
+    )
+
+let read_kept :=
+  | (g : bytes) (row operand action at : u32) : u32 -> (
+    let count := dropped_words action;
+    let first := begin_words g (count + 1) at;
+    let _     := emit_text g "(kept m ";
+    let _     := emit_decimal g (kept_place g row);
+    let _     := name_words g operand count;
+    let _     := emit_text g ");";
+    first
+  )
+
+let name_words :=
+  | (g : bytes) (operand count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let _ := emit_text     g ", ";
+      let _ := emit_variable g operand;
+      name_words g (operand + 1) (count - 1)
+    )
+
+// The drop of such a value, which gives a word like any other.
+let emit_perhaps :=
+  | (g : bytes) (action operand : u32) : u32 -> (
+    let _ := emit_text     g "(match ";
+    let _ := emit_variable g operand;
+    let _ := emit_text     g " with | 0 -> 0 | _ -> ";
+    let _ := emit_undoing g (action - unwind_perhaps) (operand + 1);
+    emit_byte g 41
+  )
+
+// Whether a match since before left a value for one of its arms only that is as old as
+// entry. The words that say so belong to the part that is being lowered, so the code
+// around that part has no use for them. Before is what the register was.
+let left_since :=
+  | (g : bytes) (entry before : u32) : bool -> (
+    let newest := given_word g 24;
+    let _      := set_given g 24 (larger before newest);
+    65535 - entry < newest
+  )

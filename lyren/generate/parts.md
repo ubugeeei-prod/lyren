@@ -46,6 +46,7 @@ True nesting keeps its limits: groups, calls and matches inside one another end 
 [limit](limits.md) 5 or 7, and more live words than
 a function holds with limit 6. Two forms of long blocks end with limit 7 too: one that
 is the value of a binding and moves an owner from outside, since nobody would drop the
-owner if the part failed before, and one whose value is what a handler returned.
+owner if the part failed before, and one whose value is what a handler returned. An arm
+that may leave an owner for the code after the match counts as the first form.
 
 The [programs](../../tests/compiler/placement/runs.md) show these.

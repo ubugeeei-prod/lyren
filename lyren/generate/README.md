@@ -75,6 +75,7 @@ output and a verdict. These files follow.
 | | [boxes.lyr](boxes.lyr) lowers `box e` and the direct initializer `box.init e`. |
 | | [matches.lyr](matches.lyr) lowers matches on an integer, a text, a bool, an option, a result, a product or a sum, read in place or consumed, one group per arm. |
 | | [given.lyr](given.lyr) gives the arms of a match what one of them moves from outside. |
+| | [perhaps.lyr](perhaps.lyr) keeps what one arm moves and another one leaves for the code after the match. |
 | | [taken.lyr](taken.lyr) finds the owners that clauses take and lowers the unit again. |
 | | [moves.lyr](moves.lyr) tells where an array moves and copies it anywhere else. |
 | | [patterns.lyr](patterns.lyr) checks the patterns of a bool, an option, a result, a product or a sum and binds an arm's names. |
@@ -585,8 +586,7 @@ what [tasks and joins](lowering.md) lack, a constructor or a prelude word as a
 function, a parameter of a sum or a record that only a later argument or a later use
 tells, a type parameter that stands for a loan, `cell a` before an argument gives `a`
 its type, `decide`, an equality of anything but integers and bools or as a
-value, an arm that moves an owned value from outside the match where another arm keeps
-it for what follows, `>>` of a signed integer, `==` and `!=`, since [chapter
+value, an attempt that moves an owned value from outside, `>>` of a signed integer, `==` and `!=`, since [chapter
 10](../.x/spec/10-elaboration.md#binding-update-and-equality) gives this dialect no
 default `==`, a chain such as `a < b < c`, an order on anything but numbers and the
 other operators, `/` of integers, `float 16` and `float 128`, a floating number in a

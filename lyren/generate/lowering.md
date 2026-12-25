@@ -646,7 +646,7 @@ value. Status 1 means it failed and already dropped what it held.
   all its arms: each owns it from its start on and drops at its end what it
   did not move. A first pass over the arms finds what they move, and the
   second one writes them, see [given.lyr](given.lyr). A value goes at the end
-  of its own scope, so this is read where that is the end of the arm too, in a
-  match that gives its function the value, whose arms take all that the function
-  still holds, and where each arm moves the value itself. Any other move out of
-  an arm is unsupported.
+  of its own scope. Where that is not the end of the arm, and one arm moves the value
+  while another keeps it, the kept one goes on behind the match with a word that
+  says which arm ran, and its drop asks that word, see [perhaps.lyr](perhaps.lyr).
+  A move out of an attempt is unsupported.
