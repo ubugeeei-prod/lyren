@@ -95,6 +95,7 @@ value ("2026-02-28", "no date")
 | `days_between a b` | How many days `b` comes after `a` |
 | `age_on today birth` | Whole years, or `none` before the birth |
 | `span (first, last)` | Days in a row, both ends included |
+| `fold step before s` | What `step` makes of the days of a span, one after another, as in `s \|> fold add 0` |
 | `length s`, `holds d s`, `shared s t` | How many days, whether one is among them, and the days of both spans |
 
 - **The 31st.** `add_months` asks what becomes of a day that the month does not
@@ -129,7 +130,8 @@ same place in another cycle of 400 years.
 [days.lyr](../../../tests/next/time/days.lyr) asks about leap days, weeks that belong
 to another year and both ends of the type, [steps.lyr](../../../tests/next/time/steps.lyr)
 about months, ages and distances, and [spans.lyr](../../../tests/next/time/spans.lyr)
-about days in a row. [unread.lyr](../../../tests/next/time/unread.lyr) holds texts that
+about days in a row. [folds.lyr](../../../tests/next/time/folds.lyr) counts the working
+days of some spans. [unread.lyr](../../../tests/next/time/unread.lyr) holds texts that
 are no date. [walk.lyr](../../../tests/next/time/walk.lyr) goes through 400 years in
 steps of 17 days and compares one number for all of them. The
 [transcript](../../../tests/next/time/transcript.txt) runs them as native programs, and
@@ -142,6 +144,4 @@ Then it shows the error for a number in the place of a date.
   the difference of two answers of [`now`](host.md) is a number of nanoseconds. Nothing
   asks the system which instant it is yet.
 - **Time zones.** Nothing knows the offset of a city.
-- **Every day of a span.** There is no `fold` over the days, since a native program
-  cannot take a function together with a type parameter yet.
 - **Names of days and months.** They belong to a language and come with one.
