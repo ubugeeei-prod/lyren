@@ -415,7 +415,7 @@ A program of C0 needs fewer of them. The line `all` stands for `some` with these
 
 ```text
 ranges halt share inputs line inline given fold ranges share inputs line embed ranges
-line uncalled dead
+line uncalled dead charges
 ```
 
 `./x boot` and [`lyren build`](../arch/x64/README.md#programs-of-lyren-build) use it.
@@ -462,7 +462,7 @@ all passes fit. Else it is the request for the passes that are left, with the
 module behind it, and goes into the tool once more:
 
 ```text
-some line inline given fold ranges share inputs line embed ranges line uncalled dead
+some line inline given fold ranges share inputs line embed ranges line uncalled dead charges
 {"version":1,"exports":["main"],"functions":[
 ...
 ```
