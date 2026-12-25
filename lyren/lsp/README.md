@@ -25,8 +25,20 @@ a root sits in the module. Ordinary source uses the
 [same grammar selection as the CLI](../compiler/dependent/#selecting-a-grammar).
 Standalone S0 env.test files are linted only. The server never executes
 tasks, tests, user programs or [repository lint rules](../lint/README.md).
-Whole-document formatting returns edits without writing files. A client
-can also choose [next-dialect sources](#next-dialect-sources).
+Whole-document formatting returns edits without writing files. A source in the
+[full dialect](#sources-in-the-full-dialect) has tools of its own.
+
+The server decides for each document as [`lyren check`](../build/next.md#dialects)
+does: the first `.config.lyr` around the file that names a dialect counts, a workspace
+that names none has S0 sources, and a file outside of every workspace is in the full
+dialect. It never infers the dialect from a text. A document without a file, such as
+`untitled:1`, counts as one in the directory in which the editor started the server.
+The server asks [the driver](../cli/editor.lyr) when a document opens and keeps the
+answer. When the client saves a `.config.lyr`, the next request of each document asks
+again. If a configuration is wrong, the document shows that error alone, at its first
+`let`. A client that sets `dialect` to `"full"` or `"s0"` in its
+`initializationOptions` chooses for all of its documents, as `--dialect` does on the
+command line, and any other value leaves the session uninitialized with InvalidParams.
 
 `textDocument/hover` runs the [type query](../compiler/) on the latest
 accepted snapshot for the requested URI. Clients that list Markdown first
@@ -129,14 +141,7 @@ and the place, as in `base/base.lyr:5:28  error[E19] Unknown identifier`. Hover,
 definition and the other requests know the names that the buffer itself declares.
 For an imported name they answer `null`.
 
-## Next-dialect sources
-
-A client that sets `dialect` to `"next"` in its `initializationOptions`
-edits [next-dialect](../syntax/) sources in that session. The server
-never infers the dialect from a source. Without the option it keeps the
-grammar selection above, and any other value leaves the session
-uninitialized with InvalidParams. A `.config.lyr` file keeps the
-configuration checks above.
+## Sources in the full dialect
 
 The [syntax library](../syntax/) parses each snapshot. Every missing
 node, unexpected token and invalid token of a recovered tree is an error
@@ -257,8 +262,8 @@ reorders text, as the formatter never writes one.
 
 The same tree, even a recovered one, answers `textDocument/documentSymbol`,
 `textDocument/foldingRange`, `textDocument/selectionRange` and
-`textDocument/codeAction`, which only a next-dialect session offers. Each top-level declaration is a
-symbol over its whole span that selects its name, after a scope such as
+`textDocument/codeAction`. For a source in S0 they answer `null`. Each top-level
+declaration is a symbol over its whole span that selects its name, after a scope such as
 `{public}`. Its kind reads the syntax alone: clauses make a Function,
 `new` a Struct, a group of constructors an Enum, a selection such as
 `let env.std.default.(default)` a Module, and any other value a
@@ -277,7 +282,7 @@ there a position in the name selects the call first. A request names at most
 64 positions, each inside the text and off a surrogate pair, or it fails with
 InvalidParams. A parse limit or a configuration gives `null`.
 
-`textDocument/codeAction` offers quick fixes in a next-dialect session.
+`textDocument/codeAction` offers quick fixes.
 For each missing node inside the requested range whose token has one
 spelling, a fix inserts it at the node's position: `->` after a header,
 the `)`, `]` or `}` of a group, `:=` after a name, the comma of a one-field
@@ -328,8 +333,8 @@ framing of `common.lyr` and `response.lyr`.
   `packet.lyr` reads what the host sends, `message.lyr` looks into a message
   and writes the replies that need no tool, `position.lyr` finds a line and a
   column in a text, `snapshots.lyr` applies the edits of a document and
-  `next.lyr` routes the requests of a next-dialect session. `docs.lyr` reads the `///` block above a declaration
-  as text and `hints.lyr` keeps the rows of lets without a type. The older
+  `next.lyr` routes the requests of a source in the full dialect. `docs.lyr` reads the
+  `///` block above a declaration as text and `hints.lyr` keeps the rows of lets without a type. The older
   reader in [json.lyr](json.lyr) is for the conformance corpus and the book.
 * The renderer is [render.lyr](render.lyr) over the [checker sources][checker],
   for diagnostics and the rows of dependent hover. The [CLI filter][checker] links the same
@@ -360,9 +365,10 @@ Phase 255 asks for a parse-error response.
 Empty replies require no action. Replies starting with 0, 1 or 2 set
 the lifecycle state and carry a response. Initialize may instead start
 its reply with 16 plus the session flags: 1 for Markdown hover, 2 for
-inlay hints, 4 for next-dialect sources and 8 for related information
-in diagnostics. The host keeps that state
+inlay hints, 8 for related information in diagnostics and 16 for a client
+that chose the dialect, with 4 for the full one. The host keeps that state
 across replies that start with 1 and passes it back as the state byte.
+Without flag 16 it sets flag 4 itself for each replay, as the document needs it.
 Operations 3 and 4 exit after
 or before shutdown. Operations 6–8 carry new snapshots and select the S0,
 configuration or dependent checker respectively. For operation 7 the host
@@ -402,6 +408,7 @@ describes. The five next-dialect filters lie beside
 `lsp_server`, and only the child that runs one builds its path, so the
 long-lived host allocates no path per request.
 Operation 9 drops the snapshot.
+Operation 22 follows a saved configuration and drops what the host knows about dialects.
 Operation 10 requests formatting and carries a JSON-encoded request ID.
 Operation 17 does the same for a next-dialect source, which `fmt_next`
 lays out, and the router replies to both alike.

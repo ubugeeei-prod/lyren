@@ -409,7 +409,7 @@ parsed
 - A line at the column of no step gives its first token the kind
   `token_lost`, which reads as an error node, and so does a tab in front of a
   line of a block. The editor reports it as
-  [N17](../lsp/README.md#next-dialect-sources).
+  [N17](../lsp/README.md#sources-in-the-full-dialect).
 - A bar, a `|>` and the first token of a body that stand too far left stay what
   they are, and the body opens its block as usual. An error node holds the
   clause, the operand or the body that stands there, so nothing else of the
@@ -634,7 +634,7 @@ related ones. [lyren fmt](../fmt/README.md#next-dialect) does both: it
 [breaks the lines](../fmt/README.md#line-width) that pass 88 columns between
 `syntax_lay_out` and `syntax_write`, and [aligns](../fmt/README.md#alignment) the
 text that they give.
-[The editor](../lsp/README.md#next-dialect-sources) reports syntax errors from
+[The editor](../lsp/README.md#sources-in-the-full-dialect) reports syntax errors from
 these trees. The [next-dialect checker](../elaborate/) checks complete trees
 of declarations. The checker and the evaluator read brackets and an index for
 [arrays](../elaborate/arrays.md) alone, and neither a chain nor a spread. The

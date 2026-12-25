@@ -27,6 +27,9 @@ that names a dialect:
 3. A file outside of every workspace is in the full dialect, and a workspace that says
    nothing has S0 sources.
 
+The [language server](../lsp/README.md) takes the same steps for each document that an
+editor opens.
+
 A directory needs no place in the plan of the workspace for this: only its
 `.config.lyr` counts. That file itself is always S0. Several files on the command line
 are one unit, and the last one chooses. Each lookup is kept in `.work/.config`, so
@@ -103,7 +106,7 @@ record has no literal there yet, so it is N38 at its `comptime`.
 | 2 | not supported yet by the checker, the evaluator or the generator | N31, N35, N38 |
 | 3 | a limit of the parser, the checker, the evaluator or the generator | N21 to N28, N32, N36, N39 |
 
-N1 to N33 are the [codes of the editor](../lsp/README.md#next-dialect-sources),
+N1 to N33 are the [codes of the editor](../lsp/README.md#sources-in-the-full-dialect),
 the evaluator gives [N34 to N37](../interpret/README.md#reports-for-lyren) and
 the generator N38 and N39.
 [transcript.txt](../../tests/next/transcript.txt) records each kind.

@@ -32,12 +32,15 @@ let next_on_text :=
 let diagnostics :=
   | (op uri slot snapshot : u32) (server label : bytes) (tools : analyzers) -> (
     let analyzers (_, config, lint, _, _, prefix, _, _) := tools;
-    let (mode, error) := match op with
-      | 7  -> (7, configuration_error label prefix snapshot config)
-      | 15 -> (15, next_items   server label slot snapshot)
-      | 18 -> (18, next_items   server label slot snapshot)
-      | 20 -> (6,  import_error server label uri  snapshot)
-      | _  -> check_snapshot op label snapshot tools;
+    let told := current_dialect 0;
+    let (mode, error) := match names_dialect told with
+      | false -> (6, told)
+      | true  -> match op with
+        | 7  -> (7, configuration_error label prefix snapshot config)
+        | 15 -> (15, next_items   server label slot snapshot)
+        | 18 -> (18, next_items   server label slot snapshot)
+        | 20 -> (6,  import_error server label uri  snapshot)
+        | _  -> check_snapshot op label snapshot tools;
     let warnings := required (analyze_source lint label snapshot);
     let fd       := io_result (host_memfd label);
     let _        := send_byte fd mode;
@@ -210,10 +213,51 @@ let next_answer :=
 let import_error :=
   | (server label : bytes) (uri snapshot : u32) : u32 ->
     match ask_driver server label driver_check_tool uri snapshot with
-      | accepted _ -> 0
-      | rejected result -> match length result with
-        | 0 -> diagnostic "lyren lsp check stopped early" result
-        | _ -> diagnostic (alloc 0) result
+      | accepted _      -> 0
+      | rejected result -> driver_error "lyren lsp check stopped early" result
+
+let driver_error :=
+  | (early : bytes) (result : u32) : u32 -> match length result with
+    | 0 -> diagnostic early result
+    | _ -> diagnostic (alloc 0) result
+
+// The dialect of the document that a request names: what its slot keeps or what the
+// driver says, which reads the configurations around the file. A client that chose a
+// dialect has set the flags already. If a configuration is wrong, the document shows
+// that error and nothing else, and its next request asks again.
+let settle_dialect :=
+  | (state uri slot doc : u32) (server label : bytes) : u32 -> (
+    let kept := dialect_in_slot slot doc;
+    let told := match state with
+      | _ when 31 < state         -> 0
+      | _ when kept = 0           -> driver_dialect server label uri
+      | _ when names_dialect kept -> kept
+      | _                         -> driver_dialect server label uri;
+    let _ := note_dialect slot doc told;
+    match is told "full" with
+      | false -> state
+      | true  -> match state with
+        | 1 -> 20
+        | _ -> state + 4
+  )
+
+let driver_dialect :=
+  | (server label : bytes) (uri : u32) : u32 -> (
+    let src := io_result (host_memfd label);
+    let _   := packet src uri;
+    match invoke_next server label driver_dialect_tool src with
+      | accepted word   -> word
+      | rejected result -> driver_error "lyren lsp dialect stopped early" result
+  )
+
+// No record stands for the choice of the client. Any other text than the two names
+// says what is wrong.
+let names_dialect :=
+  | (told : u32) : bool -> match told with
+    | 0 -> true
+    | _ -> match is told "full" with
+      | true  -> true
+      | false -> is told "s0"
 
 // The driver reads the URI and the text. The text of a snapshot follows its
 // length and version words.
