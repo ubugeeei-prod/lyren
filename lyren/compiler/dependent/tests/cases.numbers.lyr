@@ -1,0 +1,155 @@
+// Changes to the evidence of numbers: of a sum, of the proof of an order and of an
+// induction over nat. Start from an accepted program so a parser or elaborator error
+// cannot satisfy a negative test. This variant needs none of the other files.
+let env.package.dependent.arena.(first, node, second, store32, third)
+let env.package.dependent.arithmetic.(nat, numeral)
+let env.package.dependent.substitution.(apply)
+let env.package.dependent.terms.(level, universe)
+let env.package.dependent.tests.mutations.(copy_specimen, last_binder)
+
+let {super} copy_case :=
+  | (b : bytes) (id : u32) -> (
+    let (signature, body) := program id;
+    copy_specimen b body (copy_specimen b signature 0 0) 0
+  )
+
+let program :=
+  | (id : u32) : (bytes, bytes) -> match id with
+    | _ when id < 12 -> (
+      "let main := | (m n : nat) ",
+      ": 2 * m + n + 3 = n + 3 + 2 * m -> refl"
+    )
+    | _ when id < 18 -> ("let main := | (n : nat) ", ": n <= n + 2 -> refl")
+    | _ when id < 21 -> (
+      "let main := | (p : nat -> type 0) (z : p 0) (n : nat) ",
+      "(s : forall (k : nat) -> p k -> p (k + 1)) : p n -> elim p z s n"
+    )
+    | _ -> (
+      "let main := | (n : nat) : nat -> elim (| (k : nat) -> nat) 0 ",
+      "(| (k r : nat) -> r + 2) n"
+    )
+
+let {super} tamper :=
+  | (b : bytes) (id entry : u32) -> (
+    let value := last_binder b (first  b entry);
+    let claim := last_binder b (second b entry);
+    match true with
+      | _ when id < 3  -> changed_sum b id (third b claim)
+      | _ when id < 12 -> equal_ends b id value claim
+      | _ when id < 18 -> changed_order  b id value claim
+      | _ when id < 21 -> changed_result b id value claim
+      | _              -> changed_induction b id value
+  )
+
+// The right end of the claim counts m or the empty product once more.
+let changed_sum :=
+  | (b : bytes) (id claim : u32) : u32 -> (
+    let double := third b (third b claim);
+    match id with
+      | 0 -> 0
+      | 1 -> store32 b (double + 12) (numeral b 3)
+      | _ -> store32 b (double + 16) (numeral b 4)
+  )
+
+// Both ends are one record, so only its own rule can refuse it. In case 9 they are two
+// numerals whose numbers name no limb. In cases 10 and 11 a sum lists m twice.
+let equal_ends :=
+  | (b : bytes) (id value claim : u32) : u32 -> (
+    let m     := second b (third b claim) |> first b;
+    let zero  := numeral b 0;
+    let one   := numeral b 1;
+    let truth := node b 7  0 0 0   0;
+    let once  := node b 68 0 m one one;
+    let twice := node b 68 0 m one once;
+    match id with
+      | 3  -> both_ends b value claim (node b 68 0 m m zero)
+      | 4  -> both_ends b value claim (node b 68 0 m (node b 2 0 1 0 0) zero)
+      | 5  -> both_ends b value claim (node b 68 0 truth one   zero)
+      | 6  -> both_ends b value claim (node b 68 0 m     one   truth)
+      | 7  -> both_ends b value claim (node b 69 0 m     truth 0)
+      | 8  -> both_ends b value claim (node b 69 0 truth m     0)
+      | 9  -> (
+        let _ := both_ends b value claim (numeral b 4000000000);
+        store32 b (third b claim + 16) (numeral b 4000000020)
+      )
+      | 10 -> both_ends b value claim twice
+      | _  -> (
+        let _ := both_ends b value claim twice;
+        store32 b (third b claim + 16) once
+      )
+  )
+
+// refl from a number to itself.
+let both_ends :=
+  | (b : bytes) (value claim end : u32) : u32 -> (
+    let carrier := nat b;
+    let _       := store32 b (value + 16) (node b 36 0 0 end 0);
+    store32 b (claim + 16) (node b 36 0 carrier end end)
+  )
+
+let changed_order :=
+  | (b : bytes) (id value claim : u32) : u32 -> (
+    let order := third b claim;
+    let n     := first b order;
+    let more  := second b order;
+    let back  := node b 70 0 more n 0;
+    let truth := node b 7  0 0    0 0;
+    match id with
+      | 12 -> 0
+      // Turn both the claim and its proof around, then the claim alone.
+      | 13 -> proved b value claim back
+      | 14 -> store32 b (claim + 16) back
+      | 15 -> proved b value claim (node b 70 0 (numeral b 0) truth 0)
+      | 16 -> (
+        let _ := store32 b (value + 16) (node b 70 0 truth (numeral b 0) 0);
+        store32 b (claim + 16) (universe b (level b 0 0))
+      )
+      // A type whose two fields are empty in place of the order.
+      | _  -> proved b value claim (nat b)
+  )
+
+let proved :=
+  | (b : bytes) (value claim order : u32) : u32 -> (
+    let _ := store32 b (value + 16) (node b 72 0 order 0 0);
+    store32 b (claim + 16) order
+  )
+
+// Exchange the two methods, or claim the result of the next number. The changed
+// induction is a new record, since the one of the source is also the result of a call.
+let changed_result :=
+  | (b : bytes) (id value claim : u32) : u32 -> (
+    let term    := third b value;
+    let motive  := first b term;
+    let methods := second b term;
+    let n       := third b term;
+    let turned  := node b 53 0 (second b methods) (first b methods) 0;
+    let more    := node b 68 0 n (numeral b 1) (numeral b 1);
+    match id with
+      | 18 -> 0
+      | 19 -> store32 b (value + 16) (node b 71 0 motive turned n)
+      | _  -> store32 b (claim + 16) (apply b motive more)
+  )
+
+// The motive gives nat for each number, so the claim holds for all methods and numbers
+// of the right types. An induction that could compute is still true.
+let changed_induction :=
+  | (b : bytes) (id value : u32) : u32 -> (
+    let term    := third b value;
+    let motive  := first b term;
+    let methods := second b term;
+    let n       := third b term;
+    let zero    := first b methods;
+    let step    := second b methods;
+    let truth   := node b 7 0 0 0 0;
+    let words   := node b 12 0 (node b 1 0 0 0 0) (node b 5 0 0 0 0) (nat b);
+    let (p, m, x) := match id with
+      | 22 -> (motive, methods, numeral b 3)
+      | 23 -> (motive, methods, truth)
+      | 24 -> (motive, node b 53 0 truth step   0, n)
+      | 25 -> (motive, node b 53 0 zero  motive 0, n)
+      | 26 -> (motive, node b 14 0 zero  step   0, n)
+      | _  -> (words, methods, n);
+    match id with
+      | 21 -> 0
+      | _  -> store32 b (value + 16) (node b 71 0 p m x)
+  )
