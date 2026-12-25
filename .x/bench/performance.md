@@ -37,6 +37,39 @@ Timing includes compilation and VM execution.
 After these rows, `du -sk .work` reported 104 KiB allocated. File lengths
 totaled 94,210 bytes (compiler 53,984, suite 40,194, two 16-byte keys).
 
+## Mac boot, check and build · 2026-12-25
+
+macOS 26.4.1 on an Apple M5 Pro with 15 cores, checkout `fbd8d36983`, linked with
+mold 3.1.0. Other work kept the load between 26 and 31. Each row is the median of
+three runs in a fresh clone, or of five for the second check.
+
+| Command | State | Wall (s) | User + system (s) |
+| --- | --- | ---: | ---: |
+| `./x boot` | `LYREN_BOOT_REBUILD=1` | 12.6 | 6.5 + 5.4 |
+| `./x boot` | nothing changed | 1.4 | 0.6 + 0.3 |
+| `./x check` | no results in `.work` | 2.9 | 7.4 + 3.8 |
+| `./x check` | nothing changed | 1.5 | 2.8 + 0.8 |
+| `./x build --jobs 1` | no binaries in `.work` | 5.8 | 3.2 + 1.3 |
+| `./x build --jobs 4` | no binaries in `.work` | 2.0 | 3.3 + 1.3 |
+| `./x build --jobs 8` | no binaries in `.work` | 1.1 | 3.3 + 1.4 |
+| `./x build --jobs 8` | nothing changed | 0.3 | 0.2 + 0.5 |
+
+A check runs its suites again even if nothing changed. Four Unicode suites of the
+standard library take 2.1 of the 2.8 seconds: `std#clusters`, `std#cases`,
+`std#unicode` and `std#normal`.
+
+These changes made the difference, measured on the same machine. The load differs
+from row to row and from the table above, so compare only within a row.
+
+| Change | Measured | Before (s) | After (s) | Load |
+| --- | --- | ---: | ---: | ---: |
+| #1934 | cold boot | 264.7 and 359.6 | 117.5 and 66.4 | not noted |
+| #2144 | cold boot, 8 jobs instead of 1 | 32.2 and 34.3 | 19.7 and 22.2 | 98–103 |
+| #2211 | cold and warm check | 25.99 and 3.52 | 5.27 and 0.61 | 87–91 |
+| #2380 | cold and warm check | 5.38 and 0.67 | 3.01 and 0.54 | 73–84 |
+| #2441 | cold and warm check | 3.11 and 0.53 | 2.48 and 0.46 | 60–64 |
+| #2466 | warm check | 0.49 | 0.43 | 95–100 |
+
 ## Blacksmith reports
 
 The [Linux x86-64 run for this revision](https://github.com/ubugeeei-prod/lyren/actions/runs/50754338030)
