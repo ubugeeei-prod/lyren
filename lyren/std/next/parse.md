@@ -66,3 +66,50 @@ Here `"n"` is the text of the hole `${n}`. The [programs](../../../tests/next/pa
 these laws on a thousand numbers from all over `u64` and `i64`. Python's `int` gives the
 lines of their [transcript](../../../tests/next/parse/transcript.txt), which has both
 sides of each bound.
+
+## The numbers of a type
+
+`u8.parse` to `u64.parse`, `i8.parse` to `i64.parse` and `f64.parse` read any number of
+their type, as [chapter 15](../../.x/spec/15-numeric.md#one-module-for-each-type) lists
+them. The problems are the same type, `problem` of `env.std.num`, which `env.std.parse`
+gives on. The chapter names neither the problems nor the spellings, so these are choices
+of the library.
+
+```text
+$ cat scale.lyr
+let env.std.num.f64
+let env.std.num.i8
+let env.std.parse
+
+let main :=
+  | () -> (
+    match i8.parse "-129" with
+      | ok n     -> log "${n}"
+      | err what -> log "-129 ${parse.message what}";
+    f64.parse "2.5e-3"
+  )
+$ cd lyren/std/next
+$ lyren exec --next num.lyr num/i8.lyr num/f64.lyr parse.lyr scale.lyr
+-129 is too small
+value ok 0x1.47ae147ae147bp-9
+```
+
+- The integers have the spelling of `natural` and `whole` above: digits alone, and for a
+  type with a sign also `-` or `+` in front.
+- An `f64` has an optional sign, digits, an optional point with digits on both sides and
+  an optional exponent, as `1e23`, `1E+23` or `2.5e-3`. `.5`, `5.`, `nan`, `inf` and
+  hexadecimal numbers are refused.
+- `f64.parse` gives the nearest number, and the even one of two that are as near. It
+  reads as many digits as the text has and rounds once. A number past the greatest one is
+  infinite, and one too close to zero is a zero, both with their sign, as the literal
+  `1e999` is. So `f64.parse` never says `outside`.
+- A number with up to 18 digits and a power of ten from -27 to 27 behind them takes one
+  division. Any other one takes several passes over its digits.
+
+The programs try both ends of the types
+[without](../../../tests/next/parse/parse_unsigned.lyr) and
+[with a sign](../../../tests/next/parse/parse_signed.lyr), the
+[edges of f64](../../../tests/next/parse/parse_f64.lyr) and two
+[ties](../../../tests/next/parse/parse_ties.lyr) that need more than 300 and 700 digits.
+The evaluator stops at its limit on steps in the last one, so the
+[transcript](../../../tests/next/parse/transcript.txt) runs it natively.

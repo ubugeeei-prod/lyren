@@ -1,12 +1,14 @@
 // env.std.num.f64: what an f64 is made of. It tells the classes of numbers and
 // their signs apart, takes a number to its digits and its power of two and back,
 // steps to the next number up or down and counts the steps between two numbers. It
-// also goes to and from an i64 and an f32.
+// also goes to and from an i64, an f32, its bytes and a text.
 //
 // Nothing here owns, allocates or fails. What has no answer gives none: a zero has
 // no leading digit, and 2.5 is no i64. No function rounds more than once, to
 // nearest with ties to even. The functions of numbers, as floor and sqrt, are in
 // env.std.math.
+
+let env.std.num.(problem, stray, unfinished)
 
 // What a number is. A subnormal one lies so close to zero that it has fewer than
 // 53 bits.
@@ -216,5 +218,367 @@ let first_high : u64 -> array u8 8 :=
     u8 (w >> 56), u8 (w >> 48 & 255), u8 (w >> 40 & 255), u8 (w >> 32 & 255),
     u8 (w >> 24 & 255), u8 (w >> 16 & 255), u8 (w >> 8 & 255), u8 (w & 255)
   ]
+
+// The number that a text says, or what is wrong with the text: decimal digits with an
+// optional sign in front, then a point with digits on both sides and an exponent as e-9
+// or E+9 if the text has them. nan, inf, .5, 5. and hexadecimal digits are refused.
+//
+// The answer is the nearest number, and the even one of two that are as near, whatever
+// the length of the text is. Past the greatest number that is an infinite one, as for
+// the literal 1e999, and near zero a zero, both with the sign of the text. So a problem
+// is never outside.
+let {public} parse : str -> result f64 problem :=
+  | text -> match byte 0 text with
+    | 45 -> below_zero (unsigned 1 text)
+    | 43 -> unsigned 1 text
+    | _  -> unsigned 0 text
+
+let below_zero : result f64 problem -> result f64 problem :=
+  | (ok x) -> ok (signed minus x)
+  | found  -> found
+
+let unsigned : u32 -> str -> result f64 problem :=
+  | at text -> (
+    let point := past_digits at text;
+    match byte point text with
+      | _ when point = at -> missing at text
+      | 46 -> (
+        let stop := past_digits (point + 1) text;
+        match stop with
+          | _ when stop = point + 1 -> missing stop text
+          | _ -> powered at stop (i64 (stop - point) - 1) text
+      )
+      | _ -> powered at point 0 text
+  )
+
+// The digits lie from at to stop, and as many of them as places behind the point.
+let powered : u32 -> u32 -> i64 -> str -> result f64 problem :=
+  | at stop places text -> match byte stop text with
+    | _ when stop = str.len text -> ok (made at stop (0 - places) text)
+    | 69  -> raised_by at stop places text
+    | 101 -> raised_by at stop places text
+    | _ -> err (stray stop)
+
+let raised_by : u32 -> u32 -> i64 -> str -> result f64 problem :=
+  | at stop places text -> match byte (stop + 1) text with
+    | 45 -> exponent (-1) (stop + 2) at stop places text
+    | 43 -> exponent 1    (stop + 2) at stop places text
+    | _  -> exponent 1    (stop + 1) at stop places text
+
+let exponent : i64 -> u32 -> u32 -> u32 -> i64 -> str -> result f64 problem :=
+  | side from at stop places text -> match past_digits from text with
+    | done when done = from         -> missing from text
+    | done when done = str.len text ->
+      ok (made at stop (side * power_of from done 0 text - places) text)
+    | done -> err (stray done)
+
+// An exponent. One that is larger than the length of every text stays as it is, since
+// no digits can make up for it.
+let power_of : u32 -> u32 -> i64 -> str -> i64 :=
+  | at stop n text -> match at with
+    | _ when stop ≤ at        -> n
+    | _ when 1000000000000 < n -> n
+    | _ -> power_of (at + 1) stop (n * 10 + i64 (byte at text & 15)) text
+
+let missing : u32 -> str -> result f64 problem :=
+  | at text when at < str.len text -> err (stray at)
+  | _ _                            -> err unfinished
+
+// The first offset from at on without a digit, and the byte there, which is no digit
+// at the end of the text either.
+let past_digits : u32 -> str -> u32 :=
+  | at text -> match byte at text with
+    | _ when str.len text ≤ at -> at
+    | c when c - 48 < 10       -> past_digits (at + 1) text
+    | _                        -> at
+
+let byte : u32 -> str -> u8 :=
+  | at text -> match str.get at text with
+    | some c -> c
+    | none   -> 0
+
+// The digits from at to stop times 10^power. Up to 18 of them stay below 2^63, and so
+// does 5^27. With more digits or a power further from 0 long numbers take over.
+let made : u32 -> u32 -> i64 -> str -> f64 :=
+  | at stop power text -> (
+    let first := past_zeros at stop text;
+    let count := digits_from first stop 0 text;
+    let size  := i64 count + power;
+    match count with
+      | 0 -> 0
+      | _ when 310 < size  -> 1e999
+      | _ when size < -323 -> 0
+      | _ when count ≤ 18 ∧ -28 < power ∧ power < 28 ->
+        short (word_from first stop 0 text) (i32 (power + 28 & 63) - 28)
+      | _ when count ≤ 800 -> long first stop count power false text
+      | _ -> (
+        let cut := after 800 first stop text;
+        let odd := past_zeros cut stop text < stop;
+        long first cut 800 (size - 800) odd text
+      )
+  )
+
+// The first offset with a digit that is not 0, or stop.
+let past_zeros : u32 -> u32 -> str -> u32 :=
+  | at stop text -> match byte at text with
+    | _ when stop ≤ at    -> stop
+    | c when c - 49 < 9   -> at
+    | _                   -> past_zeros (at + 1) stop text
+
+// How many digits lie before stop. The point is none.
+let digits_from : u32 -> u32 -> u32 -> str -> u32 :=
+  | at stop n text -> match byte at text with
+    | _ when stop ≤ at -> n
+    | 46               -> digits_from (at + 1) stop n text
+    | _                -> digits_from (at + 1) stop (n + 1) text
+
+// The offset behind the next n digits, which end before stop.
+let after : u32 -> u32 -> u32 -> str -> u32 :=
+  | n at stop text -> match byte at text with
+    | _ when stop ≤ at -> stop
+    | _ when n = 0     -> at
+    | 46               -> after n (at + 1) stop text
+    | _                -> after (n - 1) (at + 1) stop text
+
+let word_from : u32 -> u32 -> u64 -> str -> u64 :=
+  | at stop w text -> match byte at text with
+    | _ when stop ≤ at -> w
+    | 46               -> word_from (at + 1) stop w text
+    | c                -> word_from (at + 1) stop (w * 10 + u64 (c & 15)) text
+
+// The number w below 2^63 times 10^power, for a power from -27 to 27.
+let short : u64 -> i32 -> f64 :=
+  | w power -> match power with
+    | _ when power < 0 -> (
+      let five := fives (u32 (0 - power & 31));
+      let up   := 63 - width (u128 w);
+      let down := 64 - width (u128 five);
+      let (q, rest) := divided (moved w up) 0 (moved five down);
+      rounded q (0 < rest) (power + down - up - 64)
+    )
+    | _ -> (
+      let whole := u128 w * u128 (fives (u32 (power & 31)));
+      let over  := greatest 0 (width whole - 64);
+      shortened_by (u32 (over & 127)) whole (power + over)
+    )
+
+// The number whole * 2^e without its lowest bits, of which there are by.
+let shortened_by : u32 -> u128 -> i32 -> f64 :=
+  | by whole e -> (
+    let q := whole >> (by & 127);
+    rounded (low q) (q << (by & 127) < whole) e
+  )
+
+// w * 2^by for a by from 0 to 63.
+let moved : u64 -> i32 -> u64 :=
+  | w by -> times_two (u32 (by & 63)) w
+
+let times_two : u32 -> u64 -> u64 :=
+  | by w -> w << (by & 63)
+
+let fives : u32 -> u64 :=
+  | n -> fives_from 1 n
+
+let fives_from : u64 -> u32 -> u64 :=
+  | made 0 -> made
+  | made n -> fives_from (made * 5) (n - 1)
+
+let low : u128 -> u64 :=
+  | n -> u64 (n & 0xffffffffffffffff)
+
+// How many bits a number needs, for a number that is not 0.
+let width : u128 -> i32 :=
+  | n -> width_from 1 64 n
+
+let width_from : i32 -> u32 -> u128 -> i32 :=
+  | known by n -> match n >> (by & 127) with
+    | _ when by = 0 -> known
+    | 0             -> width_from known (by >> 1) n
+    | high          -> width_from (known + i32 (by & 127)) (by >> 1) high
+
+// The number high * 2^64 + next divided by d, and the rest. high is below d, and the
+// highest bit of d is 1.
+let divided : u64 -> u64 -> u64 -> (u64, u64) :=
+  | high next d -> divided_bits 64 (u128 high) next 0 (u128 d)
+
+let divided_bits : u32 -> u128 -> u64 -> u64 -> u128 -> (u64, u64) :=
+  | n r next q d -> match n with
+    | 0 -> (q, low r)
+    | _ -> match (r << 1) + u128 (next >> 63) with
+      | m when m < d -> divided_bits (n - 1) m       (next << 1) (q << 1)     d
+      | m            -> divided_bits (n - 1) (m - d) (next << 1) (q << 1 | 1) d
+
+// The number q * 2^e, or a little more than that but less than (q + 1) * 2^e if the
+// rest is true, rounded once. With a rest q has 62 bits or more, so that one bit below
+// all others can stand for the rest.
+let rounded : u64 -> bool -> i32 -> f64 :=
+  | q rest e -> (
+    let size := width (u128 q);
+    match e + size - 1 with
+      | top when 1023 < top -> 1e999
+      | top -> (
+        let drop := greatest (size - 53) (-1074 - e);
+        let base := u64 (greatest 0 (top + 1022) & 2047) << 52;
+        bits.f64 (base + fraction q rest drop)
+      )
+  )
+
+// The number q without its lowest bits, of which there are drop. For a drop below 0 it
+// gets as many zeros.
+let fraction : u64 -> bool -> i32 -> u64 :=
+  | q rest drop -> match drop with
+    | _ when 64 < drop -> 0
+    | _ when drop ≤ 0  -> moved q (0 - drop)
+    | _                -> nearest (u32 (drop & 127) + 1) ((u128 q << 1) + one_if rest)
+
+// The number n without its lowest bits, of which there are by, rounded to the nearest
+// one and to the even one of two.
+let nearest : u32 -> u128 -> u64 :=
+  | by n -> (
+    let half := u128 1 << (by - 1 & 127);
+    let even := n >> (by & 127) & 1;
+    low (n + half - 1 + even >> (by & 127))
+  )
+
+let one_if : bool -> u128 :=
+  | true  -> 1
+  | false -> 0
+
+// Long numbers have 44 words, the lowest one first. 800 digits need 2,658 bits and
+// 5^1123, the greatest power here, 2,608. No number halfway between two neighbors has
+// more than 767 digits, so of a longer text only matters whether a digit after 800
+// others is not 0, which odd says.
+let long : u32 -> u32 -> u32 -> i64 -> bool -> str -> f64 :=
+  | at stop count tens odd text -> (
+    let up   := up_to 1023 tens;
+    let down := up_to 1123 (0 - tens);
+    let n    := words (count * 10 + up * 7) (down * 7);
+    let a    := by_fives up n (filled at stop 0 1 n (zeros ()) text);
+    let b    := by_fives down n (times (zeros ()) 0 1 0 n);
+    let wide := width_of a n;
+    let deep := width_of b n;
+    let room := i32 (n & 63) * 64;
+    let a    := raised a (u32 (room - 1 - wide & 4095)) n;
+    let b    := raised b (u32 (room - deep & 4095)) n;
+    let (guess, _) := divided (word a (n - 1)) (word a (n - 2)) (word b (n - 1));
+    let (q, rest)  := settled 2 a b guess n;
+    rounded q (either rest odd) (i32 (up & 1023) - i32 (down & 2047) + wide - deep - 63)
+  )
+
+// The number itself between 0 and an end, and the end for a greater one.
+let up_to : u32 -> i64 -> u32 :=
+  | end n -> match n with
+    | _ when n < 0        -> 0
+    | _ when i64 end < n  -> end
+    | _                   -> u32 (n & 4095)
+
+// The words for the longer one of two numbers, with one more for a carry. A digit takes
+// less than 10 thirds of a bit, and a factor 5 less than 7.
+let words : u32 -> u32 -> u32 :=
+  | thirds others when thirds < others -> div others 192 + 2
+  | thirds _                           -> div thirds 192 + 2
+
+let either : bool -> bool -> bool :=
+  | true _  -> true
+  | false x -> x
+
+let zeros : () -> array u64 44 :=
+  | () -> [
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+  ]
+
+let word : ref (array u64 44) -> u32 -> u64 :=
+  | a i -> match i with
+    | _ when i < 44 -> a[i]
+    | _             -> 0
+
+// The digits from at to stop behind those that a has. w holds the ones that a still
+// lacks, up to 19, and m is 10 to their number.
+let filled :
+  u32 -> u32 -> u64 -> u64 -> u32 -> array u64 44 -> str -> array u64 44 :=
+  | at stop w m n a text -> match byte at text with
+    | _ when stop ≤ at               -> times a m w 0 n
+    | 46                             -> filled (at + 1) stop w m n a text
+    | c when m = 10000000000000000000 ->
+      filled (at + 1) stop (u64 (c & 15)) 10 n (times a m w 0 n) text
+    | c -> filled (at + 1) stop (w * 10 + u64 (c & 15)) (m * 10) n a text
+
+let by_fives : u32 -> u32 -> array u64 44 -> array u64 44 :=
+  | k n a -> match k with
+    | 0             -> a
+    | _ when k < 27 -> times a (fives k) 0 0 n
+    | _             -> by_fives (k - 27) n (times a (fives 27) 0 0 n)
+
+// a * k + carry in the words from i up to n.
+let times : array u64 44 -> u64 -> u64 -> u32 -> u32 -> array u64 44 :=
+  | a k carry i n -> match i with
+    | _ when i < n ∧ i < 44 -> (
+      let t := u128 a[i] * u128 k + u128 carry;
+      let b := mut a;
+      b[i] := low t;
+      times b k (low (t >> 64)) (i + 1) n
+    )
+    | _ -> a
+
+// The bits up to the highest 1 of the first i words.
+let width_of : ref (array u64 44) -> u32 -> i32 :=
+  | a i -> match i with
+    | 0 -> 0
+    | _ -> match word a (i - 1) with
+      | 0 -> width_of a (i - 1)
+      | w -> i32 (i - 1 & 63) * 64 + width (u128 w)
+
+// The first i words of a * 2^by, from the highest one down, so that each word is read
+// before it changes.
+let raised : array u64 44 -> u32 -> u32 -> array u64 44 :=
+  | a by i -> match i with
+    | _ when 0 < i ∧ i ≤ 44 -> (
+      let from := i - 1 - (by >> 6);
+      let two  := (u128 (word a from) << 64) + u128 (word a (from - 1));
+      let b    := mut a;
+      b[i - 1] := low (two << (by & 63) >> 64);
+      raised b by (i - 1)
+    )
+    | _ -> a
+
+// a * 2^64 divided by b, and whether there is a rest. The guess from the highest words
+// is at most 2 above the quotient, since the highest bit of b is 1.
+let settled :
+  u32 -> ref (array u64 44) -> ref (array u64 44) -> u64 -> u32 ->
+    (u64, bool) :=
+  | tries a b guess n -> (
+    let taken := product b guess 0 0 (n + 1) (zeros ());
+    match beside taken a (n + 1) with
+      | higher when 0 < tries -> settled (tries - 1) a b (guess - 1) n
+      | level                 -> (guess, false)
+      | _                     -> (guess, true)
+  )
+
+let product :
+  ref (array u64 44) -> u64 -> u64 -> u32 -> u32 -> array u64 44 -> array u64 44 :=
+  | b k carry i n made -> match i with
+    | _ when i < n ∧ i < 44 -> (
+      let t    := u128 b[i] * u128 k + u128 carry;
+      let more := mut made;
+      more[i] := low t;
+      product b k (low (t >> 64)) (i + 1) n more
+    )
+    | _ -> made
+
+let side := (
+  | higher
+  | level
+  | lower
+)
+
+// Where the first i words of t lie as seen from a * 2^64.
+let beside : ref (array u64 44) -> ref (array u64 44) -> u32 -> side :=
+  | t a i -> match i with
+    | 0 -> level
+    | _ -> match (word t (i - 1), word a (i - 2)) with
+      | (x, y) when x < y -> lower
+      | (x, y) when y < x -> higher
+      | _                 -> beside t a (i - 1)
 
 let env.module := env.std.num.f64
