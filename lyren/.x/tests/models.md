@@ -132,9 +132,9 @@ required cleanup completes. It does not execute tasks or establish
 progress, synchronization or compiler support.
 
 [Shape](effects/batch/shapes.lyr) and [composition](effects/batch/composition.lyr)
-cases separately track typing, evaluation and ownership. The
-[scheduler model](#scheduler-model) covers events arriving in different
-batches, including late cancellation. Keep the batch shards split by
+cases track typing and ownership, and [results](effects/batch/results.lyr) the
+values. The [scheduler model](#scheduler-model) covers events arriving in
+different batches, including late cancellation. Keep the batch shards split by
 cleanup outcome so observation replay fits the bootstrap arena.
 
 ## Scheduler model
