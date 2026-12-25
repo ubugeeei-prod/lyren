@@ -465,7 +465,7 @@ a local of a declared sum or on a loan of one reads it through a shared loan, as
 `match t with | leaf x -> leaf x | node (_, _) -> leaf 0`: each arm
 names a constructor of the sum with a pattern for each field, or is a
 final `_` or name. The pattern of a field is what its type takes, to any
-depth, in parentheses or not: a numeral of one word, `some n`, a pattern for
+depth, in parentheses or not: a numeral, `some n`, a pattern for
 each part of a tuple or a record, a constructor of its sum, a name or `_`. The
 name of a field without a handle binds a copy of its words. A handle's
 name takes the field, or the whole sum for a final name, so the match

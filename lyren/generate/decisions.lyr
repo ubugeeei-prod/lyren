@@ -77,7 +77,7 @@ let excluded :=
       let record := fact_record fact;
       let place  := decision_word g record;
       let _      := spend_steps g (place_depth g place * 8);
-      let (ty, head) := pattern_head g b (pattern_at g b clause place);
+      let (ty, head) := head_at g b clause place;
       let found := match decision_word g (record + 4) with
         | 1 -> head = decision_word g (record + 8)
         | _ -> false;
@@ -100,6 +100,23 @@ let pattern_at :=
       | _ when upper = 0 -> 0
       | _ when above = 0 -> pattern_of_word    g b upper (decision_word g 4)     word
       | _                -> pattern_of_payload g b upper (place_type    g above) word
+  )
+
+// The type and the head of the pattern that an arm has at a place. A numeral of more
+// than one word has a place for each of them, where the head is that word.
+let head_at :=
+  | (g b : bytes) (clause place : u32) : (u32, u32) -> (
+    let pattern := pattern_at g b clause place;
+    let word    := place_type g place - wide_place;
+    let (head, _) := pattern_parts b pattern;
+    let numeral   := numeral_node b head;
+    match true with
+      | _ when opposite numeral                        -> pattern_head g b pattern
+      | _ when opposite (word < generate_number_words) -> pattern_head g b pattern
+      | _ -> (
+        let _ := read_number g b head;
+        (type_word, number_word_at g word)
+      )
   )
 
 // The pattern for a payload word of the constructor that a pattern for a value of type
@@ -134,6 +151,7 @@ let pattern_of_word :=
     match word with
       | _ when is_product ty -> part_of_word g b (pattern_tuple g b pattern) ty 0 word
       | 0 -> pattern
+      | _ when wide_type ty  -> pattern
       | _ when payload = 0   -> 0
       | _ when is_option ty  ->
         pattern_of_word g b payload (option_payload g ty) (word - 1)
@@ -197,6 +215,9 @@ let place_above :=
 let place_word :=
   | (g : bytes) (place : u32) : u32 -> load_word g (place_record place + 4)
 
+// The type of a place where the word i of a longer number lies is wide_place + i.
+let wide_place := 4294967280
+
 let place_type :=
   | (g : bytes) (place : u32) : u32 -> load_word g (place_record place + 8)
 
@@ -229,6 +250,7 @@ let open_place :=
       | _ when is_product ty ->
         open_part g b (pattern_tuple g b pattern) ty 0 above word
       | _ when place = 0     -> 0
+      | _ when wide_type ty  -> open_word g above word (words_of ty) 0
       | _ when unsettled g place 0     -> (
         let _ := set_decision g 1660 ty;
         let _ := store_word g (place_record place + 8) ty;
@@ -251,6 +273,21 @@ let open_place :=
       )
       | _                   -> 0
   )
+
+// The same for the words of a number from the word i on.
+let open_word :=
+  | (g : bytes) (above word count i : u32) : u32 -> match i < count with
+    | false -> 0
+    | true  -> (
+      let place := place_at g above (word + i);
+      match place with
+        | 0 -> 0
+        | _ when unsettled g place 0 -> (
+          let _ := store_word g (place_record place + 8) (wide_place + i);
+          place
+        )
+        | _ -> open_word g above word count (i + 1)
+    )
 
 let open_part :=
   | (g b : bytes) (part ty index above word : u32) : u32 -> match part with
@@ -291,7 +328,7 @@ let branch :=
   | (g b : bytes) (clause index place : u32) : u32 -> (
     let floor := decision_word g 16;
     let base  := decision_word g 8;
-    let (ty, _) := pattern_head g b (pattern_at g b clause place);
+    let (ty, _) := head_at g b clause place;
     let _ := emit_inner g 40;
     let _ := emit_head  g b base place;
     let _ := branch_cases g b clause index place (heads_of g ty) floor 0 0;
@@ -336,7 +373,7 @@ let heads_of :=
 // number, where a case's own search starts.
 let branch_cases :=
   | (g b : bytes) (clause index place all floor rest number : u32) : u32 -> (
-    let (ty, head) := pattern_head g b (pattern_at g b clause place);
+    let (ty, head) := head_at g b clause place;
     let next  := sibling_of b clause;
     let top   := decision_word g 16;
     let whole := match all with
@@ -435,7 +472,7 @@ let emit_shape :=
     let place := open_place g b (child_of b clause) (decision_word g 4) 0 0;
     let (ty, head) := match place with
       | 0 -> (0, 0)
-      | _ -> pattern_head g b (pattern_at g b clause place);
+      | _ -> head_at g b clause place;
     match true with
       | _ when generation_failed g -> 0
       | _ when place = 0           -> emit_byte g 49
