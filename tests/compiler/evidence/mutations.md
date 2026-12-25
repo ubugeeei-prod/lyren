@@ -1,0 +1,378 @@
+# Rechecking closed evidence
+
+The [kernel](../../../lyren/compiler/dependent/kernel.lyr) has to refuse a proof
+that is damaged after the checker accepted it. These are the cases of
+[suite 20](README.md) for that.
+
+[The kernel probe](../../../lyren/compiler/dependent/tests/mutations.lyr)
+takes a single raw byte. Compile the core followed by the probe's cases and the
+probe. The module `cases` has four variants:
+[cases.kernel.lyr](../../../lyren/compiler/dependent/tests/cases.kernel.lyr)
+imports `pairs.lyr` and has the bytes below 122,
+[cases.sums.lyr](../../../lyren/compiler/dependent/tests/cases.sums.lyr)
+imports `sums.lyr`, `groups.lyr` and `functions.lyr` for the others,
+[cases.records.lyr](../../../lyren/compiler/dependent/tests/cases.records.lyr)
+has the evidence that no source leads to and
+[cases.paths.lyr](../../../lyren/compiler/dependent/tests/cases.paths.lyr) that of
+paths. First the source must elaborate and pass
+[the rechecker](../../../lyren/compiler/dependent/kernel.lyr). Then the probe
+can change the resulting graph before checking it again. Each rejection hides all
+occurrences and every run must restore the original arena cursor.
+
+| Byte | Evidence | Exit and stdout |
+| --- | --- | --- |
+| 0–2 | Identity, two symbolic levels, indexed witness | 0, K |
+| 3–4 | Free variable or reused binder identity | 1, E38@4 and LF |
+| 5–6 | Wrong result index or wrong argument | 1, E38@4 and LF |
+| 7–9 | Bad second arm, escaped level, wrong universe | 1, E38@4 and LF |
+| 10–11 | Syntax node or cyclic binder | 1, E38@4 and LF |
+| 12 | Application with itself as head | 1, E39@37 and LF |
+| 13 | Substitution exposes a type family redex | 0, K |
+| 14 | Application reused outside the scope of its head | 1, E38@39 and LF |
+| 15 | Recheck 512 unused six-parameter functions twice | 0, K |
+| 16 | Both main and a later unused declaration are invalid | 1, E38@4 and LF |
+| 17 | Only the unused declaration is invalid | 1, E38@18 and LF |
+| 18–19 | Ignored argument has the wrong type or a free level | 1, E38@4 and LF |
+| 20 | Ignored argument has a locally bound type | 0, K |
+| 21 | Free variable in place of the ignored parameter | 1, E38@4 and LF |
+| 22 | Wrong input after specializing the domain to u32 | 1, E38@4 and LF |
+| 23 | Level argument refers to an enclosing binder | 0, K |
+| 24 | Invalid input in a later unused declaration | 1, E38@18 and LF |
+| 25 | Recheck 5,800 calls with a constant u32 result type | 0, K |
+| 26 | Change the argument of identity from zero to one | 1, E38@4 and LF |
+| 27 | Change an intermediate result discarded by its caller | 1, E38@4 and LF |
+| 28 | Partially apply two level binders | 0, K |
+| 29 | Replace a constant function by identity | 1, E38@4 and LF |
+| 30 | Substitute a function into the head of an application | 0, K |
+| 31 | Lose a level variable before applying its binder to zero | 1, E38@4 and LF |
+| 32 | Select the wrong remaining parameter | 1, E38@4 and LF |
+| 33 | Reuse a binder identity under a pending substitution | 0, K |
+| 34 | Replace both fields of the second arm with the first | 1, E38@4 and LF |
+| 35–36 | Move the split before or after the first difference | 1, E38@4 and LF |
+| 37–38 | Rename type and level binders in common prefixes | 0, K |
+| 39 | Supply the largest u32 as the split index | 1, E38@4 and LF |
+| 40 | Recheck 320 overloads with five common inputs | 0, K |
+| 41 | Record a discarded number as a boolean | 1, E38@4 and LF |
+| 42 | Record a partially applied level schema as a number | 1, E38@4 and LF |
+| 43 | Return a witness of a locally bound family at zero | 0, K |
+| 44 | Change only the recorded result index to one | 1, E38@4 and LF |
+| 45 | Put a boolean value in a function domain | 1, E38@4 and LF |
+| 46 | Use the bound number as the result type | 1, E38@4 and LF |
+| 47 | A signature of depth 40 disagrees with the number | 1, E38@4 and LF |
+| 48 | One more binder exhausts the depth budget | 1, E39@13 and LF |
+| 49 | The function type `u32 -> type 0` inhabits `type 1` | 0, K |
+| 50 | Claim that same function type inhabits `type 0` | 1, E38@4 and LF |
+| 51 | Replace the lambda's parameter by the literal zero | 1, E38@4 and LF |
+| 52–53 | Reuse an enclosing value or level identity | 1, E38@4 and LF |
+| 54 | Shadow a name with a distinct identity | 0, K |
+| 55 | Use a parsed name as the level parameter | 1, E38@4 and LF |
+| 56 | Apply a constant function to zero | 0, K |
+| 57–58 | Change zero to a boolean or a free variable | 1, E38@4 and LF |
+| 59 | Apply a function on `type (u + 1)` to `type u` | 0, K |
+| 60 | Use `type 0` before specializing `u` to zero | 1, E38@4 and LF |
+| 61 | Give the second call to the same lambda a boolean | 1, E38@30 and LF |
+| 62 | Hide a mistyped result by sharing the next call's entry | 1, E38@30 and LF |
+| 63 | Assign the inner result to the outer call | 1, E38@30 and LF |
+| 64 | Keep distinct entries for two identical results | 0, K |
+| 65 | Hide the only call as an ordinary substitution | 1, E38@0 and LF |
+| 66 | Hide a call inside an unused declaration | 1, E38@0 and LF |
+| 67 | Hide a call before another declaration | 1, E38@0 and LF |
+| 68 | Clear the result link and hide the call | 1, E38@0 and LF |
+| 69–70 | Change a global to a local, without and with a call | 1, E38@0 and LF |
+| 71 | Change a call into a declaration | 1, E38@0 and LF |
+| 72 | Clear the registration of a nested call | 1, E38@0 and LF |
+| 73 | Clear the registration of a global | 1, E38@0 and LF |
+| 74 | Append a call with no enclosing declaration | 1, E38@0 and LF |
+| 75 | Recheck 4,294,967,295 with a full arena | 0, K |
+| 76 | Raise that number to 4,294,967,296 | 1, E38@4 and LF |
+| 77–78 | Recheck each boolean literal with a full arena | 0, K |
+| 79 | Replace true with the successor syntax tag | 1, E38@4 and LF |
+| 80 | Recheck 4,294,967,296 at `nat` | 0, K |
+| 81 | Remove the `nat` mark from `7` declared as `nat` | 1, E38@4 and LF |
+| 82 | Mark the `u32` result of a function as `nat` | 1, E38@4 and LF |
+| 83 | Form `path x y` in `type 0` for two nats | 0, K |
+| 84 | Claim that this path type lives in `type 1` | 1, E38@4 and LF |
+| 85–86 | End it in a boolean or give it the carrier `u32` | 1, E38@4 and LF |
+| 87 | Start it at a free variable | 1, E38@4 and LF |
+| 88 | Return an assumed path from x to y | 0, K |
+| 89 | Return `refl` at x in its place | 1, E38@4 and LF |
+| 90 | Check `refl` at `path x x` | 0, K |
+| 91 | Give that `refl` the carrier `u32` | 1, E38@4 and LF |
+| 92 | Claim that `refl` is a nat | 1, E38@4 and LF |
+| 93 | Carry a witness of `f x` along a path to `f y` | 0, K |
+| 94–96 | Start the motive's paths elsewhere, return a number or ignore the path | 1, E38@4 and LF |
+| 97 | Replace the witness by a nat | 1, E38@4 and LF |
+| 98–99 | Replace the path by a nat or by `refl` at x | 1, E38@4 and LF |
+| 100 | Claim that the result still inhabits `f x` | 1, E38@4 and LF |
+| 101 | Carry `type 0` in the family that is always `type 1` | 0, K |
+| 102 | Carry `type 1` in its place | 1, E38@4 and LF |
+| 103 | An induction along `refl` reduces to `true` | 0, K |
+| 104–106 | Change its discarded path, method or motive | 1, E38@32 and LF |
+| 107 | Pair x with a witness of `f x` | 0, K |
+| 108–110 | Pair it with y, with the witness or the witness with x | 1, E38@4 and LF |
+| 111 | Give the pair the type `(z : nat, f x)` instead of `(z : nat, f z)` | 1, E38@4 and LF |
+| 112 | Return `p.1` at `f p.0` | 0, K |
+| 113–114 | Return `p.0` there or claim `f 0` | 1, E38@4 and LF |
+| 115 | Project from the number `p.0` | 1, E38@4 and LF |
+| 116 | Drop the label from the declared result of `p` | 1, E38@4 and LF |
+| 117 | Hide a well-typed projection in a discarded function | 0, K |
+| 118 | Give its pair a fiber that is a type only at the first component | 1, E38@4 and LF |
+| 119 | Project the number from `(3, true)` | 0, K |
+| 120–121 | Change the component that a projection drops | 1, E38@37 and LF |
+| 122 | Induction over an assumed element of a declared sum | 0, K |
+| 123–125 | Swap its two methods, drop the last or repeat one | 1, E38@49 and LF |
+| 126–128 | Change its motive, its element or the declared result | 1, E38@49 and LF |
+| 129 | Give it a constant motive with a method and result for that | 0, K |
+| 130 | Let that motive take a number instead of the sum | 1, E38@49 and LF |
+| 131 | A sum whose second constructor holds the sum and a number | 0, K |
+| 132 | Change that payload to `main -> nat` | 1, E38@4 and LF |
+| 133 | Change it to `nat -> main` | 0, K |
+| 134–135 | Change it to `type 0` or to the number 3 | 1, E38@4 and LF |
+| 136–137 | Drop all constructors or the universe of the sum | 1, E38@4 and LF |
+| 138 | Clear the sum's obligation byte | 1, E38@0 and LF |
+| 139 | Let the second constructor name another type as its sum | 1, E38@4 and LF |
+| 140 | A constructor as a value | 0, K |
+| 141 | Replace it by one that its sum does not list | 1, E38@33 and LF |
+| 142 | Vectors, a family with the parameter a and a number as index | 0, K |
+| 143 | Let `nil` take its parameter from `type 1` | 1, E38@46 and LF |
+| 144–145 | Let `nil` build `main num zero` or `num` | 1, E38@46 and LF |
+| 146 | Count no parameters, so the element type is an index | 1, E38@46 and LF |
+| 147 | Let `cons` hold a vector with another parameter | 1, E38@46 and LF |
+| 148 | Let it hold `main a n -> num` | 1, E38@46 and LF |
+| 149 | Let it hold `num -> main a n` | 0, K |
+| 150 | Let it hold `type 0` | 1, E38@46 and LF |
+| 151 | A family in `type 1` whose index is a type of `type 0` | 0, K |
+| 152 | Lower that family to `type 0` | 1, E38@4 and LF |
+| 153 | Take the parameter of a family from a sum declared after it | 1, E38@4 and LF |
+| 154 | A constructor with an implicit element of its own family | 0, K |
+| 155 | Give its result an index that is stuck and mentions the family | 1, E38@41 and LF |
+| 156 | Induction over a vector of any length | 0, K |
+| 157 | Let its motive take vectors of length zero only | 1, E38@163 and LF |
+| 158 | Apply a family to a level that its type does not mention | 0, K |
+| 159 | Replace this level by one that nothing binds | 1, E38@60 and LF |
+| 160 | A family over a level as a value | 0, K |
+| 161 | A constructor as a value | 0, K |
+| 162 | Replace it by one whose sum is a pair type that holds it | 1, E38@33 and LF |
+| 163 | Declare no family, but keep one whose parameter inhabits 0 | 1, E38@4 and LF |
+| 164 | Declare no constructor, but keep one whose parameter is a level | 1, E38@4 and LF |
+| 165 | Replace the value of case 161 by one that its sum does not list, but mark it like those | 1, E38@33 and LF |
+| 166 | Two sums over a number that need each other | 0, K |
+| 167 | Let the first take a function from the second | 1, E38@30 and LF |
+| 168 | Let it take the second at the number 3 | 1, E38@30 and LF |
+| 169 | Count no parameters in the second | 1, E38@93 and LF |
+| 170 | List the constructors of the second, younger sum first | 1, E38@30 and LF |
+| 171 | List one of a sum that is not in the group as well | 1, E38@30 and LF |
+| 172 | A sum and a family over numbers that need each other | 0, K |
+| 173 | Take the index of the family from the other sum | 1, E38@63 and LF |
+| 174 | Induction over two sums with a motive for each | 0, K |
+| 175–176 | Drop its last method or swap the sums of its motives | 1, E38@131 and LF |
+| 177 | Induction over the same sums with one motive | 0, K |
+| 178 | Give it a method for a constructor of the other sum | 1, E38@131 and LF |
+| 179 | A method that needs a proof about an older sum, as an input | 0, K |
+| 180 | Use it in an induction with a motive for the older sum | 1, E38@131 and LF |
+| 181 | A sum that holds a sequence of its own elements | 0, K |
+| 182 | Let it hold `main -> main` | 1, E38@4 and LF |
+| 183 | Let it hold `(nat -> main) -> main` | 1, E38@4 and LF |
+| 184 | Let it hold `nat -> main -> nat` | 1, E38@4 and LF |
+| 185 | Induction with a hypothesis for each element of the sequence | 0, K |
+| 186 | Give the method one about the whole element instead | 1, E38@56 and LF |
+| 187 | A call that computes an induction at a sequence | 0, K |
+| 188 | Take its result at the first element for all of them | 1, E38@156 and LF |
+| 189 | Three sums in a ring next to a type that needs most of the arena | 0, K |
+
+Cases 84–87, 89, 91 and 92 build new path nodes, since the retained result
+of the call `path x y` shares the original one. Without the kernel's check
+of a left endpoint case 87 gives K, and without that of a right one case 85.
+Cases 94 to 102 build a new induction for the same reason. Without the
+check of the motive case 94 gives K, and without that of the method cases
+97 and 102. In cases 104 to 106 the result `true` hides the change, which
+the retained call still holds.
+
+[pairs.lyr](../../../lyren/compiler/dependent/tests/pairs.lyr) holds the changes 107 to 121. Without the check that the
+pair's type is well formed case 118 gives K, without that of the first
+component case 121 and without that of the second 108, 110 and 120.
+Without labels in conversion case 116 does.
+
+[sums.lyr](../../../lyren/compiler/dependent/tests/sums.lyr) holds the changes 122 to 141. Case 130 gives K without
+the check of the motive's type, case 123 without that of a method and case
+125 without that of their number. Case 141 does if the mark of a listed
+constructor is not required. Without the check of the payload's universe, of
+strict positivity, of a constructor's sum or of an empty list, cases 134,
+132, 139 and 136 fail only at a later declaration.
+
+[groups.lyr](../../../lyren/compiler/dependent/tests/groups.lyr) holds the changes 166 to 180. Case 167 gives K if a
+sum of the group counts as older, 168 without the check of its parameters,
+169 without that of their number, 170 without that of the order, 171 without
+that of the constructor's group and 173 without the search in the family's
+type. Case 178 does without the check of the number of methods. Case 180 does
+if a motive may be about any sum, and would then prove what case 179 assumes.
+Case 189 changes nothing. Its last type leaves little of the arena, and only if
+substitution can leave old terms alone. The walk over the records must not turn
+that off for the steps (62) in which the elaborator found the ring.
+
+[functions.lyr](../../../lyren/compiler/dependent/tests/functions.lyr) holds the changes 181 to 188. Without the check
+of a function's input cases 182 to 184 give K, and without that of its result
+case 184. Case 186 does without the check of a method's type and case 188
+without the comparison of a call with its result, whose type is right.
+
+[cases.sums.lyr](../../../lyren/compiler/dependent/tests/cases.sums.lyr) holds the changes 142 to 165. Each case that fails
+gives K without one check: 144, 145, 147 and 148 without that of the
+places of the sum, 150 and 152 without those of the universe of an input and
+of an index, 153 without the search for the sum in its own family, 155
+without that in an index, 157 without that of the motive, 159 without that
+of a level argument, 162 without the mark of a listed constructor, 163
+without that of the family's type, 164 without that of the kind of a
+parameter and 165 if a mark from before the check counts.
+Without the comparison of the parameters case 143 fails only at the
+declaration of `nil`. Several checks refuse case 146.
+
+A filter of its own holds [evidence that no source leads to](../../../lyren/compiler/dependent/tests/cases.records.lyr), so
+that a fault of the elaborator could not pass either. Each run must exit 1 with
+E38 at the position that [replay.lyr](replay.lyr) lists and LF.
+
+| Byte | Evidence |
+| --- | --- |
+| 0 | Prove `q 0` from `p k` by a term that is older than its key |
+| 1 | Declare a sum of type `∀ (a : type 0) -> a` in the group of another |
+| 2 | Declare one whose type is a pair of that type and `type 0` |
+| 3 | State `type 5294967295 : type 1000000000` with a limb above a billion |
+| 4 | Hide the limb of a `u32` |
+| 5 | State `5 : u32` for a numeral that bears the mark of a `nat` |
+| 6 | Mark a numeral with a hidden `nat` |
+| 7 | Give a binder a usage that lies in the source text |
+| 8 | Prove `∀ (a : type 0) -> a` with a hidden sum of that type |
+| 9–11 | Hide the entry of `main`, the argument of a call or the type of a constructor |
+| 12–13 | Hide the entry of a local at a call or an argument in a type |
+| 14–16 | Take a limb for the entry of `main`, of an overload or of a local at a call |
+| 17–18 | Take the sum of case 8 or the limb of case 4 from above the end of the records |
+| 19 | Apply a lambda in a value that should be normal |
+| 20 | Give a numeral the type of an overload |
+| 21–22 | Let both arms of an overload take a `u32`, and give one result or two |
+| 23 | Put 4,294,967,296 into `p 5`, where p takes a `u32` |
+| 24–25 | Leave the binder of u or of v out of `type (max u v)` |
+| 26 | Take a numeral for the 1 of `type (max 1 v)` |
+| 27 | Let a level schema bind a `nat` |
+| 28–29 | Give such a schema a function of a `nat` or no function at all |
+| 30 | Let a call apply the type of a function |
+
+Case 0 starts from a rule `p k -> q k` for each k and a proof of `p k` for one k.
+It makes a new key for k and stores it in the older application `p k`.
+Substitution leaves a term alone that is older than the key it replaces, so the
+rule at 0 would still ask for `p k`. The kernel turns this shortcut off when it
+finds a term with a newer part. Without that the case gives K.
+
+The sums of cases 1 and 2 have no constructor of their own. Both cases give K if
+only the constructors of a sum have its family checked, and case 2 if a pair
+type can take a parameter.
+
+The kernel finds each declaration, sum and call by a walk over all records. A
+hidden record starts inside of another one, so the walk does not come to it and
+no rule would check a hidden sum. That is why each reference has to name a
+record below the end. The walk looks at them, so most of these cases fail before
+the first declaration, at offset 0. A limb counts modulo a billion. Otherwise the
+sum of two could wrap around, which case 3 needs for its small type. A rule that
+takes a value and its type from a record asks whether it is an entry. Each case
+from 3 on gives K without the one check that it is for.
+
+Another filter holds the
+[evidence of paths](../../../lyren/compiler/dependent/tests/cases.paths.lyr). Its
+first cases are about a path from f to the clause `| (n : nat) -> f n`.
+
+| Byte | Evidence | Exit and stdout |
+| --- | --- | --- |
+| 0 | The path as it is | 0, K |
+| 1 | Let the clause call another variable g | 1, E38@4 and LF |
+| 2 | Let it call f at 0 | 1, E38@4 and LF |
+| 3 | Let it take a `u32` | 1, E38@4 and LF |
+
+Case 1 gives K if a clause converts to every function, case 2 if both are
+compared at 0 instead of a fresh input and case 3 without the check of the
+declared type, since conversion does not look at the domain of the clause.
+
+The others are about [paths by points](../../../lyren/.x/spec/12-kernel.md#paths-by-points)
+and lines of types. Each accepted case stands before the changes to it.
+
+| Byte | Evidence | Exit and stdout |
+| --- | --- | --- |
+| 4 | The path `\| i -> p i` from x to y along a path p | 0, K |
+| 5 | Let the point `p i` keep the ends y and x, and claim a path from y to x | 1, E38@4 and LF |
+| 6 | Let it keep the clause `\| (z : x) -> ends z` in place of its ends, and claim the path that this gives | 1, E38@0 and LF |
+| 7 | Let the path claim to be constant | 1, E38@4 and LF |
+| 8 | Compare the dimension of the point with a third end | 1, E38@0 and LF |
+| 9–10 | Put a link in place of the first atom or the first cell of the dimension | 1, E38@0 and LF |
+| 11–12 | Let another atom or another cell follow that is a link | 1, E38@0 and LF |
+| 13 | Let a cell name an atom that is younger than it | 1, E38@0 and LF |
+| 14 | A call that discards the point `p i` | 0, K |
+| 15 | Let nothing bind the dimension of that point | 1, E38@4 and LF |
+| 16 | The type `path {\| i -> w i} x y` of the paths over a line w from a to b | 0, K |
+| 17–18 | Let both ends be y, or both x | 1, E38@4 and LF |
+| 19 | The same type over a line w from `type 0` to `type 0` | 0, K |
+| 20 | Claim that it is in `type 0` and not in `type 1` | 1, E38@4 and LF |
+| 21 | Give back a path from x to x over a line w | 0, K |
+| 22 | Give refl for it | 1, E38@4 and LF |
+| 23 | Induction along a path from x to x in one type | 0, K |
+| 24 | Follow the path over the line w with it | 1, E38@4 and LF |
+| 25 | The diagonal `\| i -> s i i` of a square s, a path from x to z | 0, K |
+| 26 | Let its left end `p i` keep a wrong left end, and claim a path from there | 1, E38@4 and LF |
+
+A dimension is a list of cells, each a list of atoms, as in
+[faces.md](../../../lyren/compiler/dependent/faces.md). The first walk over the
+records checks the kind of each part, and that it is older than the record that names
+it. Otherwise a list could lead back into itself.
+
+A point keeps the two ends of its path, since a substitution for the dimension takes
+one of them. The kernel compares them with the ends in the type of the path, which
+case 5 is for. In case 6 a clause converts to the ends by eta, although its first two
+fields are z and x. So the walk asks for real ends. Case 26 gives K if conversion
+compares two points by their paths and dimensions alone and not by their ends.
+
+The path of case 7 is x at both ends and p in between. Only transport will use such a
+claim, so the kernel accepts none yet. A kernel that put each line in `type 0` would
+refuse case 19. Every other rejected case gives K without the check that it is for.
+
+The kernel checks both arms before comparing their signatures. It opens
+the right prefix under the left binder identities, including named levels.
+The recorded split must distinguish `u32` from `bool`. The normal signatures
+alone cannot distinguish a declared input from a function in a result.
+The elaborator still checks the declared arities.
+
+Case 40 keeps all 320 overloads live. Renaming both prefixes to fresh
+variables would cost two extra records per shared input, or 64,000
+bytes across the unit. That would exceed the arena before rechecking.
+
+The rechecker reconstructs types from binder identities and domains. It
+shares the arena representation, natural numbers, substitution and
+conversion with the elaborator. It discards previous application caches
+and checks the signature separately before comparing it with the derived
+type. Cases 18–24 all reduce the call to `true`. They exercise argument
+checks that cannot be recovered from that result alone. The kernel checks
+the supplied context and argument against the retained lambda domain.
+It then repeats substitution and compares the result by conversion.
+Case 31 needs a fresh symbolic level during comparison. Replacing that
+level with zero would make the changed function appear correct.
+
+Cases 41–44 keep both the argument and the normal value intact. The
+kernel must validate the recorded result type in the call's own scope
+and compare it with the type derived from that value.
+
+Checking that a function type is well formed requires a domain and
+a codomain that each inhabit a universe. Check the codomain under
+the new binder. When the function type is itself a value, the kernel
+also needs the maximum of those two universe levels. Cases 49 and 50
+exercise that distinction.
+
+In cases 56–58 the supplied function ignores its argument and returns
+`true`. After substitution the normal result hides both mutations.
+In case 60 the two levels coincide only after substitution. Checking the
+open body catches each error while the parameter is still symbolic.
+
+Cases 65–74 change the records used to discover obligations. Each
+declaration, declared sum or reducing call reserves a second byte beside
+its tag. The kernel checks their agreement while rebuilding the list. It
+cannot detect coordinated changes that erase both bytes. It has no declaration
+at hand then, so the diagnostic uses offset zero.
+
+The input is a graph of records in memory, whose references and numbers the
+kernel checks. It takes the end of the records from the header. This check does
+not validate serialized bytes, prove that every source call was recorded, or
+check effects or ownership.

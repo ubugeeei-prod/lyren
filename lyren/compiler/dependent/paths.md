@@ -100,7 +100,7 @@ with the key of its dimension and the point, and a dimension term is a list as i
 [faces.md](faces.md#terms-and-faces). The cases for
 [points](../../.x/tests/evidence/paths/points.lyr) and
 [lines](../../.x/tests/evidence/paths/lines.lyr) pin what the checker accepts. The
-[damaged evidence](../../../tests/compiler/evidence/README.md#rechecking-closed-evidence)
+[damaged evidence](../../../tests/compiler/evidence/mutations.md)
 breaks each premise of the kernel once.
 
 ## Path induction
@@ -139,7 +139,7 @@ The kernel's rule has three premises: the path has a path type, the motive
 has the type above for that carrier and start, and the method inhabits
 `p x refl`. Every use passes through a transparent call, so the kernel also
 checks an induction that has already reduced, with its path still a
-variable. The [mutations](../../../tests/compiler/evidence/README.md#rechecking-closed-evidence)
+variable. The [mutations](../../../tests/compiler/evidence/mutations.md)
 93 to 106 break each premise. The [cases](../../.x/tests/evidence/paths/induction.lyr)
 pin what the checker accepts.
 

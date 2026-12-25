@@ -41,6 +41,6 @@ let witness :=
 
 A projection is the transparent call of `| (q : (x : a, b x)) -> q.0` or
 `q.1`. The kernel therefore checks the component that the result drops, by
-the rule that covers every call. [The mutations](../../../tests/compiler/evidence/README.md#rechecking-closed-evidence)
+the rule that covers every call. [The mutations](../../../tests/compiler/evidence/mutations.md)
 107 to 121 break each premise. The [cases](../../.x/tests/evidence/pairs/dependent.lyr)
 pin what the checker accepts.
