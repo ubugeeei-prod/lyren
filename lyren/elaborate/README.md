@@ -173,9 +173,10 @@ files of the filter are in one module with it. [asking.lyr](asking.lyr) asks for
 proofs of a unit and gives it the verdict `internal` if they are in doubt.
 [declared.lyr](declared.lyr) reads the name of a constant for it.
 [measured.lyr](measured.lyr) follows the lengths of slices, vectors and texts,
-[sized.lyr](sized.lyr) that of a vector which may change, and
-[predicates.lyr](predicates.lyr) says what a refinement tells of a value. After
-masks.lyr come these.
+[sized.lyr](sized.lyr) that of a vector which may change,
+[matched.lyr](matched.lyr) says what an arm knows, and
+[predicates.lyr](predicates.lyr) what a refinement tells of a value. After masks.lyr
+come these.
 
 1. [scope.lyr](scope.lyr), the eleventh file above, finds the declaration that a
    name in a layout query refers to.
