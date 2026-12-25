@@ -54,7 +54,7 @@ target can span the full section. Call saves the address after B on the
 B0 return stack, and Return branches to the popped address. A trap follows
 the last block, including when returning from a final Call.
 
-The first 308 bytes of code contain the entry, exit and I/O routines and
+The first 332 bytes of code contain the entry, exit and I/O routines and
 the report of exhausted fuel.
 Only the seven BL instructions calling libSystem have external
 `ARM64_RELOC_BRANCH26` relocations. The object contains no B0 stream or
@@ -73,8 +73,8 @@ dispatch loop. The backend needs no external code generator.
 * Read and Write use single-byte file descriptor operations. EOF pushes
   0xffffffff. SIGPIPE is ignored so a broken pipe takes the I/O trap.
 * Halt returns 0. Traps return 1. Only exhausted fuel has a diagnostic, one
-  line on stderr such as `demo: Out of fuel` with the name of the process
-  from `getprogname`. x22 holds the fuel, and only a failed charge makes it
+  line on stderr such as `demo: Out of fuel after 5 billion steps` with the
+  name of the process from `getprogname`. x22 holds the fuel, and only a failed charge makes it
   negative. Earlier writes remain observable. The native program takes its
   own stdin at execution.
 

@@ -31,7 +31,8 @@ calls.
 ### Exhausted fuel
 
 A native program that has spent its budget writes one line to stderr, such
-as `demo: Out of fuel`, and exits 1. The name is the last part of `argv[0]`.
+as `demo: Out of fuel after 5 billion steps`, and exits 1. The name is the
+last part of `argv[0]`, and the limit follows from the memory of the program.
 Other traps print nothing. On Linux r8 holds the fuel, and only a failed
 charge makes it negative. `code_report` in
 [linux_segments.lyr](linux_segments.lyr) checks that after every trap and

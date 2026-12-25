@@ -83,8 +83,8 @@ in graph order, so N never changes it.
 
 The first target in that order that fails ends the build with status 1. No
 other target starts after a failure, but lyren waits for those that are being
-built. After a trap, such as `lyren: Out of fuel`, lyren adds
-`Stopped while building //PKG:ID`.
+built. After a trap, such as `lyren: Out of fuel after 20 billion steps`, lyren
+adds `Stopped while building //PKG:ID`.
 
 A mistake in the text of a module is an ordinary compiler diagnostic at its
 place, and so are C12 to C14. The values are checked when the module runs,
@@ -569,7 +569,7 @@ expanded suite. Host failures without a source location carry the CLI code. Thei
 message names a source that lyren cannot read or that a tool stopped on. If a
 target has the source, its label follows, as in
 `Missing source file app/core.lyr of //app:core`. A tool without fuel first writes
-a plain line such as `fmt: Out of fuel`.
+a plain line with its limit, such as `fmt: Out of fuel after 5 billion steps`.
 
 Build the renderer in this order.
 

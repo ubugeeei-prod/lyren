@@ -232,7 +232,7 @@ Open, read and write retry EINTR. Flush handles short writes, runs on
 descriptor changes, Halt, traps and explicit exits, and reports failures
 with status 3. SIGPIPE is ignored. Reporting an I/O error on stderr is
 best effort. A process without fuel exits 1 after a line such as
-`lyren: Out of fuel` on stderr. Other traps print nothing. Keep the
+`lyren: Out of fuel after 20 billion steps` on stderr. Other traps print nothing. Keep the
 [plain checks](../compiler/backends/native/darwin_arm64.md#focused-checks)
 separate from these process tests.
 

@@ -16,7 +16,7 @@ can exit 0 as well. [Below](#teams) are the checks of the module for workers.
 | `reuse` | A spawn takes the lowest free handle |
 | `fail` | Status 1 after a trap, 7 and 4,294,901,767 after `process_exit`, each without a result, while another worker goes on |
 | `stream` | Status 3 after a Read and after a Write, each with `lyren: IO error` on stderr |
-| `spent` | Status 1 after the last fuel, with `workers1: Out of fuel` on stderr, while another worker goes on |
+| `spent` | Status 1 after the last fuel, with `workers1: Out of fuel after 5 billion steps` on stderr, while another worker goes on |
 | `budget` | A worker can spend more than half of a budget after its caller has done so |
 | `join` | EINVAL for a second join and for the handles 0, 2, 17 and 4,294,967,295 |
 | `refuse` | EPERM for thirteen requests of a worker and for `host_finish` in the caller. A worker has no arguments |
