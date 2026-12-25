@@ -27,7 +27,8 @@
 // follow are cut out. The input w is 1 when the scope failed. Then the innermost call
 // fails without a value, so each function undoes what it holds, and no attempt goes on.
 //
-// The registers and tables start at generate_pause_base:
+// The registers and tables lie behind the arena of both filters, so they start at
+// generate_arena_size:
 //
 //   0    the point that the function goes on from, or zero in its first program
 //   4    how many points it had so far
@@ -45,10 +46,6 @@
 //        the output has none, since the point lies in it
 //   676  for each match and attempt around the step its status and its value, or zeros
 //        for a match that gives its function the value
-//
-// They lie behind the arena of both filters, see generate_arena_size.
-let generate_pause_base := 428908
-
 let generate_pause_size := 1204
 
 // What is known of the pauses of a function: it may give the status 3, its scopes keep
@@ -66,21 +63,21 @@ let pause_started := 16
 
 // How a call is marked for recursion.lyr: in a scope, where the scope serves a pause,
 // or outside.
-let called_outside := 2
+let called_outside    := 2
 
-let called_within  := 4
+let called_within     := 4
 
 let pause_point_limit := 63
 
 let pause_register :=
-  | (g : bytes) (register : u32) : u32 -> load_word g (generate_pause_base + register)
+  | (g : bytes) (register : u32) : u32 -> load_word g (generate_arena_size + register)
 
 let set_pause_register :=
   | (g : bytes) (register value : u32) : u32 ->
-    store_word g (generate_pause_base + register) value
+    store_word g (generate_arena_size + register) value
 
 let pause_flags :=
-  | (g : bytes) (index : u32) : u32 -> get (g, generate_pause_base + 36 + index)
+  | (g : bytes) (index : u32) : u32 -> get (g, generate_arena_size + 36 + index)
 
 let has_flag :=
   | (flags flag : u32) : bool -> flags / flag % 2 = 1
@@ -90,21 +87,21 @@ let add_flag :=
     match has_flag (pause_flags g index) flag with
       | true  -> 0
       | false -> (
-        let _ := put (g, generate_pause_base + 36 + index, pause_flags g index + flag);
+        let _ := put (g, generate_arena_size + 36 + index, pause_flags g index + flag);
         1
       )
 
 let point_count :=
-  | (index : u32) : u32 -> generate_pause_base + 292 + index
+  | (index : u32) : u32 -> generate_arena_size + 292 + index
 
 let bound_mark :=
-  | (number : u32) : u32 -> generate_pause_base + 548 + number
+  | (number : u32) : u32 -> generate_arena_size + 548 + number
 
 let absent_mark :=
-  | (group : u32) : u32 -> generate_pause_base + 612 + group
+  | (group : u32) : u32 -> generate_arena_size + 612 + group
 
 let wrapper_record :=
-  | (i : u32) : u32 -> generate_pause_base + 676 + i * 8
+  | (i : u32) : u32 -> generate_arena_size + 676 + i * 8
 
 // Whether a call of a function may give the status 3. That is known once all functions
 // have their types.
@@ -186,7 +183,7 @@ let lower_turn :=
     let paused := opposite (generation_quiet g);
     let (status, value) := open_step g direct at;
     let _ := open_turns g paused;
-    let _ := emit_text  g "(3, 0)";
+    let _ := emit_text g "(3, 0)";
     let _ := meet_pause g b paused direct status value at;
     let _ := close_step g direct status at;
     (type_unit, 0)
@@ -224,7 +221,7 @@ let meet_pause :=
           | true  -> 0
           | false -> meet_point g b status value at
         | _ -> (
-          let _ := emit_text     g "; tasks_turn m ";
+          let _ := emit_text g "; tasks_turn m ";
           let _ := emit_variable g (pause_register g 28);
           emit_text g " s v)"
         )
@@ -239,10 +236,10 @@ let meet_point :=
     let _     := unbind g status;
     let _     := unbind g value;
     let _     := match true with
-      | _ when pause_point_limit < point -> exceeded g exceeded_arms at
+      | _ when pause_point_limit < point           -> exceeded g exceeded_arms at
       | _ when generate_variable_limit < value + 3 -> exceeded g exceeded_variables at
-      | _ when holds_place g (unwind_count g) -> lacking g lacking_expression at
-      | _ -> 0;
+      | _ when holds_place g (unwind_count g)      -> lacking g lacking_expression at
+      | _                                          -> 0;
     let _ := match pause_register g 0 = point with
       | false -> 0
       | true  -> go_on g b status value;
@@ -270,7 +267,7 @@ let go_on :=
     let _     := open_resumed g b index (pause_register g 0);
     let _     := absent_groups g 1;
     let _     := open_wrappers g 0 1 0;
-    let _     := emit_on_line  g 0 "let (";
+    let _     := emit_on_line g 0 "let (";
     let _     := emit_variable g status;
     let _     := emit_text     g ", ";
     let _     := emit_variable g value;
@@ -309,9 +306,9 @@ let load_kept :=
     let _     := match count with
       | 0 -> 0
       | _ -> (
-        let _ := emit_on_line    g 0 "let ";
+        let _ := emit_on_line g 0 "let ";
         let _ := emit_kept_names g count last first 0;
-        let _ := emit_text       g " := ";
+        let _ := emit_text g " := ";
         let _ := emit_kept_words g count i 0;
         emit_byte g 59
       );
@@ -333,8 +330,8 @@ let emit_kept_words :=
   | (g : bytes) (count from i : u32) : u32 -> match i = count with
     | true  -> end_list g count
     | false -> (
-      let _ := emit_comma   g count i;
-      let _ := emit_text    g "block_word m f ";
+      let _ := emit_comma g count i;
+      let _ := emit_text g "block_word m f ";
       let _ := emit_decimal g (from + i + 2);
       emit_kept_words g count from (i + 1)
     )
@@ -361,11 +358,11 @@ let open_wrappers :=
         )
         | _ -> (
           let next := load_kept g first (status - 1) word;
-          let _ := emit_on_line  g 0 "let (";
-          let _ := emit_variable g status;
-          let _ := emit_text     g ", ";
-          let _ := emit_variable g (load_word g (wrapper_record i + 4));
-          let _ := emit_text g ") := (";
+          let _    := emit_on_line g 0 "let (";
+          let _    := emit_variable g status;
+          let _    := emit_text     g ", ";
+          let _    := emit_variable g (load_word g (wrapper_record i + 4));
+          let _    := emit_text g ") := (";
           open_wrappers g (i + 1) (status + 1) next
         )
     )
@@ -431,7 +428,7 @@ let emit_pause_arm :=
       | 0 -> 0
       | 1 -> save_frame g status
       | _ -> (
-        let _ := emit_on_line  g 2 "| 3 -> (3, ";
+        let _ := emit_on_line g 2 "| 3 -> (3, ";
         let _ := emit_variable g (status + 1);
         emit_byte g 41
       )
@@ -447,9 +444,9 @@ let save_frame :=
     let _     := emit_decimal g count;
     let _     := emit_byte    g 32;
     let _     := emit_decimal g (index * 64 + pause_register g 4);
-    let _     := emit_byte    g 32;
+    let _     := emit_byte g 32;
     let _     := emit_variable g (status + 1);
-    let _     := emit_byte    g 59;
+    let _     := emit_byte g 59;
     let _     := match count with
       | 0 -> 0
       | _ -> (
@@ -464,15 +461,15 @@ let save_frame :=
 
 let emit_saved :=
   | (g : bytes) (last number i : u32) : u32 -> match true with
-    | _ when last < number                  -> 0
+    | _ when last < number -> 0
     | _ when get (g, bound_mark number) = 0 -> emit_saved g last (number + 1) i
     | _ -> (
       let _ := match i with
         | 0 -> 0
         | _ -> emit_text g " + ";
-      let _ := emit_text    g "block_put m p ";
+      let _ := emit_text g "block_put m p ";
       let _ := emit_decimal g (i + 2);
-      let _ := emit_byte    g 32;
+      let _ := emit_byte     g 32;
       let _ := emit_variable g number;
       emit_saved g last (number + 1) (i + 1)
     )
@@ -482,14 +479,14 @@ let check_attempt :=
   | (g : bytes) (status at : u32) : u32 -> match pause_register g 24 with
     | 0 -> 0
     | 3 -> (
-      let _ := emit_on_line  g 0 "match pause_status ";
-      let _ := emit_variable g status;
-      let _ := emit_text     g " w with";
+      let _ := emit_on_line g 0 "match pause_status ";
+      let _ := emit_variable    g status;
+      let _ := emit_text        g " w with";
       let _ := emit_failure_arm g at;
       open_rest g status at
     )
     | _ -> (
-      let _ := emit_on_line  g 0 "match ";
+      let _ := emit_on_line g 0 "match ";
       let _ := emit_variable g status;
       let _ := emit_text     g " with";
       open_rest g status at
@@ -523,7 +520,7 @@ let begin_pauses :=
   | (g : bytes) (inputs : u32) : u32 -> match generation_quiet g with
     | true  -> 0
     | false -> (
-      let _ := clear_registers g (generate_pause_base + 4) (generate_pause_base + 16);
+      let _ := clear_registers g (generate_arena_size + 4) (generate_arena_size + 16);
       let _ := clear_registers g (bound_mark 0) (wrapper_record 0);
       let _ := set_pause_register g 24 0;
       bind_first g 1 inputs

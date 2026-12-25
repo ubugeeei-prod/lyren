@@ -34,6 +34,7 @@ and the evaluator say of them.
 | turn_provider | Each task keeps the provider that it installed over a pause. | `low+1 heap+5 log a low-1 heap+6 heap-6 heap-5`, then `value 3` |
 | turn_refused | A request that fails after a pause ends the other task at its own. | `low+1 heap+5 log a low!7 low-1 heap-5`, then `fail oom` |
 | turn_operand | A pause while an operand waits. | `log a`, `log b`, `log c`, then `value (5, 2)` |
+| turn_table | Tasks that read a constant table between pauses. | `value 97152` |
 | turn_arena | A pause while a local provider is open. | unsupported expression at `give_turn` |
 | turn_race | A child of a race that pauses. | unsupported expression at `race` |
 | turn_nested | A task with a scope whose task pauses. | unsupported expression at `fork` |
@@ -57,5 +58,5 @@ generator's own. It rejects task_outlives at the same offset and leaves task_alo
 unsupported.
 
 It accepts every turn program. It gives the same values and logs for turn_arms,
-turn_words and turn_scopes. An attempt, a provider and an operand around a pause are
+turn_words, turn_scopes and turn_table. An attempt, a provider and an operand around a pause are
 unsupported there, and so are turn_arena, turn_race and turn_nested.
