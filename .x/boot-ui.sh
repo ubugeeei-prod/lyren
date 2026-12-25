@@ -47,7 +47,7 @@ boot_line() {
 }
 
 boot_console() {
-    local status summary moving=yes
+    local status summary ring moving=yes
     if [[ ${LYREN_MOTION-} == reduced ]]; then moving=; fi
     title 'boot, macOS arm64'
     string 'macOS SDK' 'Compiler' 'Native toolchain' 'Workspace tools' 'Self-check'
@@ -66,5 +66,7 @@ The full log is $log." ''
     spell "$SECONDS"
     summary="Ready in $spelled. ./x lists the tasks."
     if ((linked && reused)); then summary="$summary $reused tools were cached."; fi
-    finale "$summary$removed" "${linked#0}"
+    # A lyre on the screen plays to its end. Plain strings ring after real work.
+    if ((linked)); then ring=yes; else ring=$lyre; fi
+    finale "$summary$removed" "$ring"
 }

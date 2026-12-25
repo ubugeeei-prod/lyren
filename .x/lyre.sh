@@ -4,6 +4,7 @@
 # strings again if the painter stops or is late.
 
 lyre= painter= coming= late=0 strung=0 told=() panel=() heard=0 rows=14 left=44
+frames=0
 
 # The painter as one unit, in the order that C0 reads it.
 lyre_unit() {
@@ -58,7 +59,7 @@ lyre_start() {
 # Let the painter take over once it is ready.
 lyre_enter() {
     if [[ -e $coming ]]; then return; fi
-    coming= lyre=$painter late=0
+    coming= lyre=$painter late=0 frames=0
     if ! lyre_fits; then lyre_stop; return; fi
     lyre_room
     play_start
@@ -69,6 +70,31 @@ lyre_try() {
     if [[ -z $painter ]] && lyre_fits && lyre_unit | cmp -s - .work/lyre.lyr; then
         lyre_start
     fi
+}
+
+# End the music before the picture stops: let the lines finish their turn into
+# the lyre, run a hand over all strings, let them ring and lay the hand on them.
+# After 24 frames under the hand no string swings by half a dot. The first words
+# of the summary stand in the picture at once. The work is done, so a command
+# that was typed meanwhile does not wait, and Ctrl-C skips the rest.
+lyre_fade() {
+    local i=0 swept=$((2 * strung)) rung cut=
+    # A short run gets a short ending.
+    rung=$((swept + (SECONDS > 5 ? 10 : 0))) below=${1%%.*}
+    trap 'cut=yes' INT
+    while [[ -n $lyre && -z $cut && ${typed-} != *$'\n'* ]] && ((i < rung + 24)); do
+        if ((frames >= 24)); then
+            if ((i < swept && i % 2 == 0)); then
+                strums="${strums}p $((i / 2)) 24 40"$'\n'
+            elif ((i == rung)); then
+                strums="${strums}h 18"$'\n'
+            fi
+            i=$((i + 1))
+        fi
+        draw
+        idle
+    done
+    trap - INT
 }
 
 # Paint a last frame at rest and leave the cursor below the picture. Fail if
@@ -103,7 +129,7 @@ lyre_frame() {
     # Bash 3.2 keeps what a closed pipe did not take and would print it later.
     if ! printf '%s\n' "$1" 2>/dev/null >&5; then echo > /dev/null; fi
     if IFS= read -r -t 1 answer <&6; then
-        late=0
+        late=0 frames=$((frames + 1))
     elif kill -0 "$lyre" 2>/dev/null && ((late < 2)); then
         late=$((late + 1))
     else
