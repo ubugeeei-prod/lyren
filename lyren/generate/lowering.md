@@ -15,9 +15,9 @@ value. Status 1 means it failed and already dropped what it held.
   no slot: its value is an immediate tag, as chapter 25 permits, so
   `cons (1, nil)` costs one slot and `nil` alone none, even under
   `no_alloc`.
-- **Enumerations.** A sum whose constructors all have no payload owns
-  nothing. Its value is the number of its constructor, counted from zero in the
-  order of the sum, and it copies as a `u32` does.
+- **Sums that copy.** This is so for a sum that names itself or holds an owner. The
+  value of any other one is a row of words that copies, see [sums](sums.md), and
+  its constructors request nothing.
 - **Unwinding.** An owned field, an owned local and an installed
   provider each push an entry. A request or a call that fails opens a
   group whose first arm undoes the live entries newest first: it drops
@@ -381,7 +381,7 @@ value. Status 1 means it failed and already dropped what it held.
   once the call gave it, so they run after it, as in the evaluator.
 - **Held values.** A function value holds at most 8 values in 15 words:
   integers, bools, texts, unit, options and functions, all of which copy. One
-  that would hold a sum, a box, a cell, a provider or a handler is unsupported
+  that would hold an owner, as a list or a box, a provider or a handler is unsupported
   `input`, since an owner would need its drop on every path without a call.
 - **Arrows.** A function meets an arrow where one is written: at an input, a
   result or a binding. It is typed there, whether anything calls it or not, and
@@ -566,7 +566,7 @@ value. Status 1 means it failed and already dropped what it held.
   arm that no value selects is unsupported, since no chapter says whether
   it is an error, except a final `_` or name after every constructor of a
   bool or an option, which the checker accepts.
-- **Matches on a sum.** A local subject must still hold its value. The
+- **Matches on a sum in a slot.** A local subject must still hold its value. The
   match reads it where it is: `slot_tag` selects the arm by the
   constructor's tag, and an arm copies its word fields with `slot_word`
   before its body. Nothing is moved, so the local keeps the value and its

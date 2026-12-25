@@ -22,9 +22,9 @@ let main :=
 ## Results
 
 - `t` and `e` are of a type that copies and that a program prints: a number, a
-  `fin`, `bool`, `()`, `str`, `string` or an option, a result, a tuple or a record
-  of these. `e` may be `never`. A result that holds a sum, a box, an array, a cell
-  or a function is unsupported.
+  `fin`, `bool`, `()`, `str`, `string` or an option, a result, a tuple, a record or a
+  [sum that copies](sums.md) of these. `e` may be `never`. A result that holds an
+  owner, as a list, a box, an array or a cell, or a function is unsupported.
 - A result copies too, and it requests no slot. It takes one word for its tag, 0
   for `ok` and 1 for `err`, and as many as the longer of its two sides takes, 15 in
   all at most. The words that the shorter side leaves over are zero.
