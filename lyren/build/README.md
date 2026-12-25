@@ -145,7 +145,7 @@ test runtime.
 | 1,000,000 bytes of sources with their comments | A message without a place, or `T1` for a file suite |
 | 327,678 tokens | `E5` |
 | 16,384 different names, with those of its locals and labels | `E3` |
-| 260,000 instructions before C0 removes unreachable code | `E6` |
+| 455,000 instructions before C0 removes unreachable code | `E6` |
 | 65,536 instructions of the image, for LLVM, WebAssembly and `lyren profile` | A message with their number |
 
 `lyren build`, `lyren test`, `lyren exec` and `lyren profile` share these

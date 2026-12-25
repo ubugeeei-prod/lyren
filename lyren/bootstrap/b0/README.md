@@ -1,7 +1,7 @@
 # B0 draft 1
 
 An image starts with the bytes 4c 42 30, then the [memory](#memory) of its
-program in MiB and 1 to [262,144](#length) instructions.
+program in MiB and 1 to [458,752](#length) instructions.
 Each instruction has one opcode byte and a little-endian u32 operand. Only
 Const and the three branch instructions use the operand. All other operands
 must be zero. Targets are absolute, zero-based instruction indices.
@@ -49,29 +49,29 @@ of 1, 4 and 15 MiB.
 
 ## Length
 
-An image holds at most 262,144 instructions. A tool may take fewer. LLVM, the
+An image holds at most 458,752 instructions. A tool may take fewer. LLVM, the
 WebAssembly lowerer, constant folding and the inspector refuse a longer image
 with the line `image limit`. The others refuse it as any malformed image.
 
 | Tools | Most instructions |
 | --- | --- |
-| The [compact lowerers and the process linker](../../compiler/backends/native/README.md#compact-linux-programs) for Linux, the [lowerer](../../compiler/backends/native/darwin_arm64.md) and the [process linker](../../build/native_darwin.md#process-boundary) for Apple silicon | 262,144 |
-| [C0 with the wide limits](../c0/core/README.md#units-with-more-tokens), as output | 260,000 |
+| The [compact lowerers and the process linker](../../compiler/backends/native/README.md#compact-linux-programs) for Linux, the [lowerer](../../compiler/backends/native/darwin_arm64.md) and the [process linker](../../build/native_darwin.md#process-boundary) for Apple silicon | 458,752 |
+| [C0 with the wide limits](../c0/core/README.md#units-with-more-tokens), as output | 455,000 |
 | The plain [Linux lowerer](../../compiler/backends/native/README.md#linux-x86-64-lowering) | 131,072 |
 | The seeds, [LLVM](../../compiler/backends/llvm/), the [WebAssembly lowerer](../../compiler/backends/wasm/), [constant folding](../../compiler/README.md#optional-constant-folding), the [inspector](../../compiler/inspect/README.md#limits-and-cost), the [playground](../../playground/) and the [archive packer](../../build/README.md#embedded-tool-archive) | 65,536 |
 | C0, as output | 51,136 |
 
 The limit has room for a unit with as many tokens as the wide C0 reads. Such
-a unit gets about 213,000 instructions, 1.3 for each token. Three things depend
+a unit gets about 450,000 instructions, 1.4 for each token. Three things depend
 on the length, so check them before you raise a number of the table.
 
 * **Memory of the tool.** It keeps five bytes and one or two table entries for
-  each instruction. 262,144 of them need 2.6 MB in the compact lowerers and
-  4.0 MB in the two tools for Apple silicon. A tool that the seed lowers has
+  each instruction. 458,752 of them need 4.6 MB in the compact lowerers and
+  6.8 MB in the two tools for Apple silicon. A tool that the seed lowers has
   only one MiB.
 * **Budget of the tool.** For each instruction that it reads, the plain lowerer
-  spends 33,000 to 51,000, a tool for Apple silicon up to 71,000, a compact
-  lowerer up to 137,000 and the process linker for Linux up to 150,000. One MiB
+  spends 20,000 to 36,000, a tool for Apple silicon up to 74,000, a compact
+  lowerer up to 114,000 and the process linker for Linux up to 124,000. One MiB
   of memory pays for five billion.
 * **Addresses.** The memory of a Linux program starts at 16 MiB, and its code
   has to end below that. The plain lowerer writes 64 bytes for an instruction,
