@@ -333,9 +333,8 @@ have the rules for [guards and patterns](guards.md) and for
   it in the same function. Where there is none, as in a clause value or in
   another future, it is unsupported, since no effect row says that a function
   forks. A task keeps the [loans](loans.md#functions-and-futures) of its future
-  up to its await. Nothing checks those of a task that `_` or the end of an arm
-  drops, though the scope still runs it, nor that a task uses no cell, owner or
-  arena of a local of `e`, which is gone before the last tasks run.
+  up to its await. One that nobody awaits may run after the names of `e` are
+  gone, see [tasks that nobody awaits](loans.md#tasks-that-nobody-awaits).
 - **Cells.** A cell owns its contents and never copies. `cell.set`
   needs only a shared loan, yet it replaces the contents, so it adds
   `state`: shared access does not make interior mutation pure, see

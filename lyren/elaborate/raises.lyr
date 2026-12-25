@@ -127,19 +127,22 @@ let check_raised :=
 // The attempt in this computation that starts at the given offset. Return what
 // close_attempt restores.
 let open_attempt :=
-  | (e : bytes) (at : u32) : (u32, u32) -> (
+  | (e : bytes) (at : u32) : (u32, u32, u32) -> (
     let tried  := load_word e region_tried;
     let raised := load_word e region_raised;
+    let scope  := load_word e region_scope;
+    let _      := store_word e region_scope (current_scope e);
     let _      := store_word e region_tried (at + 1);
     let _      := store_word e region_raised 0;
-    (tried, raised)
+    (tried, raised, scope)
   )
 
 // The result of an attempt keeps what the body gave, and its error what the
 // failures in it carried.
 let close_attempt :=
-  | (b e : bytes) (ty at : u32) (around : (u32, u32)) : u32 -> (
-    let (tried, raised) := around;
+  | (b e : bytes) (ty at : u32) (around : (u32, u32, u32)) : u32 -> (
+    let (tried, raised, scope) := around;
+    let _    := store_word e region_scope scope;
     let own  := load_word e region_raised;
     let _    := store_word e region_tried  tried;
     let _    := store_word e region_raised raised;
@@ -195,18 +198,19 @@ let awaited :=
     let stores := match mask_has own arena_loose with
       | true  -> may_have latent effect_state
       | false -> false;
-    let _ := add_effect_word e latent;
-    let _ := add_effect_word e requests;
-    let _ := add_effect_word e effect_async;
-    let _ := check_awaited e latent;
-    let _ := match stores with
-      | true  -> unsupported e missing_region at
-      | false -> 0;
-    let _     := check_failing e latent (join_arenas own served) at;
     let ty    := type_first e future;
     let hides := opposite (free_of e ty a_future);
     let _     := release_loans e base (loan_retained + loan_owing) hides;
-    let _     := end_value e base held_by_value (opposite (loan_free e ty));
+    let _     := add_effect_word e latent;
+    let _     := add_effect_word e requests;
+    let _     := add_effect_word e effect_async;
+    let _     := place_verdict e at;
+    let _     := check_awaited e latent;
+    let _     := match stores with
+      | true  -> unsupported e missing_region at
+      | false -> 0;
+    let _ := check_failing e latent (join_arenas own served) at;
+    let _ := end_value e base held_by_value (opposite (loan_free e ty));
     marked b e ty (loosened all) at
   )
 
@@ -219,5 +223,10 @@ let check_forked :=
     let _     := store_word e region_tried 0;
     let _     := check_failing e ran word at;
     let _     := store_word e region_tried tried;
+    let _     := match type_second e (resolve e ty) - 1 < load_word e region_scope with
+      | false -> 0
+      | true  -> match ends_inside e (load_word e region_scope) word with
+        | true  -> unsupported e missing_region at
+        | false -> 0;
     marked b e ty (loosened word) at
   )

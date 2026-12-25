@@ -20,7 +20,8 @@ let loan_limit := 1024
 // the results of a match's arms so far, the clause value or future whose
 // body is being checked, the subject of a match, while an arm is checked,
 // what its pattern left in the subject, the results of such a body, and the
-// parts of a call's result, see passing.lyr.
+// parts of a call's result, see passing.lyr. From held_by_scope on, a scope of
+// tasks holds what a task needs that nobody awaits, see tasks.lyr.
 let held_by_value   := 0
 
 let held_by_arm     := 1000
@@ -34,6 +35,8 @@ let held_by_rest    := 1003
 let held_by_body    := 1004
 
 let held_by_room    := 1005
+
+let held_by_scope   := 2000
 
 // A loan may be exclusive. A doubtful one is only possible: the type of a
 // call's result, as a function, does not tell. An owing one is a future's,
@@ -59,11 +62,15 @@ let loan_slot      := 16
 
 let loan_argument  := 32
 
-let loan_part      := 1024
+// The same bit of a loan that a scope of tasks has sets it aside: another arm of
+// the match being checked dropped the task.
+let loan_aside  := 32
 
-let loan_taken     := 1073741824
+let loan_part   := 1024
 
-let loan_inside    := 2147483648
+let loan_taken  := 1073741824
+
+let loan_inside := 2147483648
 
 // Three places that no binding names: a temporary owner that a call will
 // drop, one that a call has dropped and one that a value read out of it has
@@ -296,6 +303,7 @@ let gather_loans :=
         let stays := match true with
           | _ when held = held_by_capture     -> true
           | _ when held = held_by_body        -> true
+          | _ when held_by_scope - 1 < held   -> opposite (place = place_unused)
           | _ when held_by_capture < held     -> false
           | _ when held - 1 < held_by_arm - 1 -> held < binding_count e + 1
           | _ when place_lasts e place        -> keep
@@ -465,8 +473,9 @@ let drop_stale :=
     )
 
 // The rows of a name start at the half 10 bytes into its record, counted
-// from one, and only captures may lie between them. Give a copy of each to
-// another holder. A capture belongs to no part of the function or future.
+// from one, and only captures and what a scope of tasks holds may lie between
+// them. Give a copy of each to another holder. A capture belongs to no part of the
+// function or future.
 let copy_loans :=
   | (e : bytes) (index holder : u32) : u32 -> (
     let start := load_half e (binding_row index + 10);
@@ -493,8 +502,10 @@ let copy_rows :=
               | false -> 0;
             copy_rows e (i + 1) stop from holder out
           )
-          | _ when held = held_by_capture -> copy_rows e (i + 1) stop from holder out
-          | _                             -> 0
+          | _ when held = held_by_capture   -> copy_rows e (i + 1) stop from holder out
+          | _ when held_by_scope - 1 < held ->
+            copy_rows e (i + 1) stop from holder out
+          | _                               -> 0
       )
 
 // Note where a name's rows start. A name whose value already lost a

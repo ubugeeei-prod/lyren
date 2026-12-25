@@ -1,0 +1,550 @@
+// MEM.BORROW - chapter 26, Borrow checking, and chapter 29, Scope arbitration. A
+// scope runs a task until the scope ends. So a task that nobody awaits lasts longer
+// than the names of the scope's body and may lend none of them. Each source is a
+// whole unit.
+
+// Nobody awaits the task, so the scope may run it after its body, where h is gone.
+let dropped_task := (
+  id := "MEM.BORROW.180",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let main :=
+      | () -> with scope (
+        let h := handle 1;
+        let _ := fork (future (size h));
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 9, text := "fork"),
+    message := "The task that _ drops may outlive h.",
+  ),
+)
+
+// h lives past the scope, which has run the task by its end.
+let task_of_outer := (
+  id := "MEM.BORROW.181",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let close :=
+      | (h : handle) : u32 -> 4
+
+    let main :=
+      | () -> (
+        let h := handle 1;
+        let n := with scope (
+          let _ := fork (future (size h));
+          size h
+        );
+        close h + n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// The end of a name that no path awaits is no await.
+let unawaited_name := (
+  id := "MEM.BORROW.182",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let main :=
+      | () -> with scope (
+        let h := handle 1;
+        let t := fork (future (size h));
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 10, text := "3"),
+    message := "t may outlive h.",
+  ),
+)
+
+// Only one path awaits t.
+let awaited_by_one := (
+  id := "MEM.BORROW.183",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let pick :=
+      | (now : bool) : u32 -> with scope (
+        let h := handle 1;
+        let t := fork (future (size h));
+        match now with
+          | true  -> t.await
+          | false -> 3
+      )
+
+    let main :=
+      | () -> pick true
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 10, text := "match"),
+    message := "t may outlive h where now is false.",
+  ),
+)
+
+// Each path awaits t.
+let awaited_by_each := (
+  id := "MEM.BORROW.184",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let pick :=
+      | (now : bool) : u32 -> with scope (
+        let h := handle 1;
+        let t := fork (future (size h));
+        match now with
+          | true  -> t.await
+          | false -> t.await + 1
+      )
+
+    let main :=
+      | () -> pick true
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// The pattern leaves the second task to the scope.
+let task_in_pattern := (
+  id := "MEM.BORROW.185",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let main :=
+      | () -> with scope (
+        let h := handle 1;
+        let t := fork (future (size h));
+        let s := fork (future (size h));
+        match (t, s) with
+          | (first, _) -> first.await
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 12, text := "_"),
+    message := "The second task may outlive h.",
+  ),
+)
+
+// The arm awaits both.
+let tasks_in_pattern := (
+  id := "MEM.BORROW.186",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let main :=
+      | () -> with scope (
+        let h := handle 1;
+        let t := fork (future (size h));
+        let s := fork (future (size h));
+        match (t, s) with
+          | (first, last) -> first.await + last.await
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// A join is a task too.
+let unawaited_join := (
+  id := "MEM.BORROW.187",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let main :=
+      | () -> with scope (
+        let h    := handle 1;
+        let t    := fork (future (size h));
+        let s    := fork (future (size h));
+        let both := join (t, s);
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 12, text := "3"),
+    message := "both may outlive h.",
+  ),
+)
+
+// A race ends the loser before its await gives a value, chapter 29.
+let awaited_race := (
+  id := "MEM.BORROW.188",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let main :=
+      | () -> with scope (
+        let h := handle 1;
+        let t := fork (future (size h));
+        let s := fork (future (size h));
+        (race (t, s)).await
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// A step drops its value.
+let discarded_task := (
+  id := "MEM.BORROW.189",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let main :=
+      | () -> with scope (
+        let h := handle 1;
+        fork (future (size h));
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 9, text := "fork"),
+    message := "The task that the step drops may outlive h.",
+  ),
+)
+
+// h moves into the task, which borrows nothing.
+let owning_task := (
+  id := "MEM.BORROW.190",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let close :=
+      | (h : handle) : u32 -> 4
+
+    let main :=
+      | () -> with scope (
+        let h := handle 1;
+        let _ := fork (future (close h));
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// The outer scope runs t, which the inner one drops, and h ends before that.
+let task_of_inner := (
+  id := "MEM.BORROW.191",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let main :=
+      | () -> with scope (
+        let h := handle 1;
+        let t := fork (future (size h));
+        let n := with scope (
+          let _ := t;
+          3
+        );
+        n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 11, text := "t;"),
+    message := "t may outlive h.",
+  ),
+)
+
+// The inner scope ends before h does.
+let inner_scope := (
+  id := "MEM.BORROW.192",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let close :=
+      | (h : handle) : u32 -> 4
+
+    let main :=
+      | () -> with scope (
+        let h := handle 1;
+        let n := with scope (
+          let _ := fork (future (size h));
+          3
+        );
+        close h + n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// f lends h, and the task uses f.
+let task_calls := (
+  id := "MEM.BORROW.193",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let main :=
+      | () -> with scope (
+        let h := handle 1;
+        let f :=
+          | () -> size h;
+        let _ := fork (future (f ()));
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 11, text := "fork"),
+    message := "The task may outlive h, which f lends.",
+  ),
+)
+
+// Nothing fails between the fork and the await. A failure of the task ends the
+// scope.
+let awaited_in_attempt := (
+  id := "MEM.BORROW.194",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let main :=
+      | () -> with scope (
+        with attempt (
+          let h := handle 1;
+          let t := fork (future (size h));
+          t.await
+        );
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// The failure ends h, and the scope around the attempt goes on.
+let failed_beside := (
+  id := "MEM.BORROW.195",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let main :=
+      | () -> with scope (
+        with attempt (
+          let h := handle 1;
+          let t := fork (future (size h));
+          fail 1;
+          t.await
+        );
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 11, text := "fail"),
+    message := "The scope may still run t.",
+  ),
+)
+
+// The scope may still run the task when h moves.
+let moved_beside := (
+  id := "MEM.BORROW.196",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let close :=
+      | (h : handle) : u32 -> 4
+
+    let main :=
+      | () -> (
+        let h := handle 1;
+        with scope (
+          let _ := fork (future (size h));
+          close h
+        )
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 14, text := "h"),
+    message := "h moved while the scope still lends it to the task.",
+  ),
+)
+
+// The other arm drops no task, so h may move there.
+let dropped_in_arm := (
+  id := "MEM.BORROW.197",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let close :=
+      | (h : handle) : u32 -> 4
+
+    let pick :=
+      | (now : bool) : u32 -> (
+        let h := handle 1;
+        with scope (
+          match now with
+            | true  -> (
+              let _ := fork (future (size h));
+              3
+            )
+            | false -> close h
+        )
+      )
+
+    let main :=
+      | () -> pick true
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// One arm dropped the task, and the scope may run it after the match.
+let moved_after_arm := (
+  id := "MEM.BORROW.198",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let close :=
+      | (h : handle) : u32 -> 4
+
+    let pick :=
+      | (now : bool) : u32 -> (
+        let h := handle 1;
+        with scope (
+          let n := match now with
+            | true  -> (
+              let _ := fork (future (size h));
+              3
+            )
+            | false -> 4;
+          close h + n
+        )
+      )
+
+    let main :=
+      | () -> pick true
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 19, text := "h +"),
+    message := "h moved while the scope may still lend it to the task.",
+  ),
+)

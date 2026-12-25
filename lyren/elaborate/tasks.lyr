@@ -8,8 +8,9 @@
 //
 // The type of a task holds its result, its scope and the effects that an await
 // adds, none for fork f. The scope has a record of that kind too, with the node
-// of its body in place of a result and the effects of its tasks. A scope inside
-// another one is made after it, so its record stands behind the other's.
+// of its body in place of a result, the effects of its tasks and what stood around
+// it, see scope_place. A scope inside another one is made after it, so its record
+// stands behind the other's.
 // Register 88 tells which scope the computation being checked forks to, see
 // arena.lyr.
 
@@ -20,7 +21,8 @@ let tasks_within :=
   | (b e : bytes) (node body expected : u32) : u32 -> (
     let at     := node_start b node;
     let saved  := load_word e 88;
-    let scope  := new_type e type_task (unwrapped b body) 0 0 at;
+    let place  := scope_place e;
+    let scope  := new_type e type_task (unwrapped b body) place 0 at;
     let _      := store_word e 88 (capture_floor e + scope / 16 * open_scope);
     let wanted := match type_kind e (resolve e expected) with
       | 11 -> 0
@@ -29,6 +31,7 @@ let tasks_within :=
     let _  := store_word e 88 saved;
     let _  := add_effect_word e (type_effects e scope);
     let _  := check_awaited e (type_effects e scope);
+    let _  := end_tasks e 0 (scope_holder scope);
     match true with
       | _ when elaborate_failed e      -> 0
       | _ when task_scope e ty < scope -> ty
@@ -64,13 +67,212 @@ let leaves_scope :=
       | _ -> type_first e scope = sequence
   )
 
+// The scope may run a task until it ends, so one that nobody awaits lasts longer
+// than the names of the scope's body. Where such a task is dropped, it may have no
+// loan of one of these names and no storage of an arena that ends in the body. A
+// place outside stays lent to the scope up to its end.
+
+// How many names there are around a scope, and the provider there, which is a type
+// record.
+let scope_names := 1024
+
+let scope_place :=
+  | (e : bytes) : u32 -> current_region e / 16 * scope_names + binding_count e
+
+let scope_holder :=
+  | (scope : u32) : u32 -> held_by_scope + scope / 16
+
+// The innermost scope around the computation being checked, or zero.
+let current_scope :=
+  | (e : bytes) : u32 -> load_word e 88 / open_scope * 16
+
+// The outermost scope that a task in a value of this type has, or zero.
+let outer_scope :=
+  | (e : bytes) (ty : u32) : u32 -> (
+    let t := resolve e ty;
+    match type_kind e t with
+      | 51 -> type_second e t
+      | 44 when branch e 0 -> (
+        let first := ascend e (outer_scope e (type_first e t));
+        let rest  := outer_scope e (type_second e t);
+        match first - 1 < rest - 1 with
+          | true  -> first
+          | false -> rest
+      )
+      | _                  -> 0
+  )
+
+// The holder's value of type ty, whose loans start at row i, is dropped inside the
+// scope around.
+let drop_tasks :=
+  | (e : bytes) (ty i holder around at : u32) : u32 -> (
+    let scope := outer_scope e ty;
+    match true with
+      | _ when scope = 0          -> 0
+      | _ when around < scope     -> 0
+      | _ when elaborate_failed e -> 0
+      | _ when flow_ended e       -> 0
+      | _ -> (
+        let _ := match ends_inside e scope (arena_of e ty) with
+          | true  -> unsupported e missing_region at
+          | false -> 0;
+        lend_scope e i (loan_count e) holder scope at
+      )
+  )
+
+// Whether an arena of a word ends in the body of a scope. That of a scope of
+// storage that began with as many names lies on either side of it. While it lies
+// inside, another provider than the one around the scope serves.
+let ends_inside :=
+  | (e : bytes) (scope word : u32) : bool -> (
+    let place := type_second e scope;
+    let end   := arena_ending word;
+    let mark  := scope_end (place % scope_names);
+    match true with
+      | _ when end = 0    -> false
+      | _ when end = mark ->
+        opposite (current_region e / 16 = place / scope_names)
+      | _                 -> mark < end
+  )
+
+// Give the scope the loans of a dropped task in the rows from i up to stop.
+let lend_scope :=
+  | (e : bytes) (i stop holder scope at : u32) : u32 ->
+    match i < stop with
+      | false -> 0
+      | true  -> (
+        let _ := match loan_holder e i = holder with
+          | true  -> lend_to_scope e i (loan_flags e i) scope at
+          | false -> 0;
+        lend_scope e (i + 1) stop holder scope at
+      )
+
+let lend_to_scope :=
+  | (e : bytes) (i flags scope at : u32) : u32 -> (
+    let name := match sort_of (loan_place e i) with
+      | name_place n     -> name_owner e i n
+      | read_place _     -> 0
+      | computed_place _ -> 0
+      | no_place         -> 0;
+    let last := type_second e scope % scope_names;
+    match true with
+      | _ when name = 0    -> 0
+      | _ when last < name -> loan_conflict e (mask_has flags loan_doubtful) at
+      | _ -> (
+        let made   := loan_count e;
+        let holder := scope_holder scope;
+        let kept   := flags % loan_owing;
+        let _      := lend_elements e name (loan_elements e i) holder kept;
+        match loan_known e 0 made made holder with
+          | true  -> store_word e 52 made
+          | false -> 0
+      )
+  )
+
+// The value being computed is dropped.
+let drop_value :=
+  | (e : bytes) (ty base at : u32) : u32 -> (
+    let _ := drop_tasks e ty base held_by_value (current_scope e) at;
+    end_value e base held_by_value false
+  )
+
+// The names from i up to stop end inside the scope around. One that no path moved
+// or that one path left drops its tasks.
+let drop_names :=
+  | (e : bytes) (i stop around at : u32) : u32 ->
+    match i < stop with
+      | false -> 0
+      | true  -> (
+        let start := load_half e (binding_row i + 10);
+        let ty    := binding_type e i;
+        let _     := match name_state e i % state_perhaps with
+          | 1 -> 0
+          | _ -> drop_tasks e ty (start - 1) (i + 1) around at;
+        drop_names e (i + 1) stop around at
+      )
+
+// A failure here goes to the innermost attempt, which ends the names bound since it
+// began and the values in use. If the attempt is inside a scope, that one goes on
+// with the tasks among these. The type of a value in use is not at hand, so each
+// pending future counts, and check_forked asks for the arenas of a task. What goes on
+// without a failure meets these loans too, so they are doubtful.
+let fail_tasks :=
+  | (e : bytes) : u32 -> (
+    let around := load_word e region_scope;
+    let bound  := newer (newer (scope_floor e) (attempt_floor e)) (capture_floor e);
+    match around with
+      | 0 -> 0
+      | _ -> (
+        let made := loan_count e;
+        let _    := drop_names e bound (binding_count e) around nowhere;
+        let _    := lend_pending e 0 made around;
+        flag_tasks e made loan_doubtful
+      )
+  )
+
+let lend_pending :=
+  | (e : bytes) (i stop scope : u32) : u32 -> match i < stop with
+    | false -> 0
+    | true  -> (
+      let flags := loan_flags e i;
+      let _     := match loan_holder e i with
+        | 0 when mask_has flags loan_owing ->
+          lend_to_scope e i (with_flag flags loan_doubtful) scope nowhere
+        | _                                -> 0;
+      lend_pending e (i + 1) stop scope
+    )
+
+// Set a flag of the loans that scopes have from row i on.
+let flag_tasks :=
+  | (e : bytes) (i flag : u32) : u32 -> match i < loan_count e with
+    | false -> 0
+    | true  -> (
+      let _ := match loan_holder e i < held_by_scope with
+        | true  -> 0
+        | false ->
+          store_word e (loan_row i + 4) (with_flag (loan_flags e i) flag);
+      flag_tasks e (i + 1) flag
+    )
+
+// An arm ends whose rows start at base. What it dropped matters after the match and
+// not in the arms beside it. If no path goes on after the arm, it is doubtful there.
+let end_arm_tasks :=
+  | (e : bytes) (base : u32) : u32 -> (
+    let _ := match flow_ended e with
+      | true  -> flag_tasks e base loan_doubtful
+      | false -> 0;
+    flag_tasks e base loan_aside
+  )
+
+let end_match_tasks :=
+  | (e : bytes) (i : u32) : u32 -> match i < loan_count e with
+    | false -> 0
+    | true  -> (
+      let _ := match loan_holder e i < held_by_scope with
+        | true  -> 0
+        | false ->
+          store_word e (loan_row i + 4) (without_flag (loan_flags e i) loan_aside);
+      end_match_tasks e (i + 1)
+    )
+
+// The scope of the given holder ends, and with it the loans of its tasks.
+let end_tasks :=
+  | (e : bytes) (i holder : u32) : u32 -> match i < loan_count e with
+    | false -> 0
+    | true  -> (
+      let _ := match loan_holder e i < holder with
+        | true  -> 0
+        | false -> store_half e (loan_row i) place_unused;
+      end_tasks e (i + 1) holder
+    )
+
 // fork f, a call that the scope around it handles. No function says in its type
 // that it forks, and a clause value or a future in the body runs apart from it, so
 // there fork is unsupported.
 let fork_task :=
   | (b e : bytes) (head argument given : u32) : u32 -> (
     let at    := node_start b argument;
-    let scope := load_word e 88 / open_scope * 16;
+    let scope := current_scope e;
     match type_kind e given with
       | _ when elaborate_failed e -> 0
       | 14 when 0 < scope -> (
