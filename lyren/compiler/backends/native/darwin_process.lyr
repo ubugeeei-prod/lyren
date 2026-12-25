@@ -39,17 +39,22 @@ let host_imports :=
   | 36 -> 38
   | 37 -> 38
   | 38 -> 49
+  | 42 -> 53
   | _  -> write 256
 
 // Where the names of files start, the last ones of LRP6 and LRP7. Those for signals
-// follow them from LRP8 on, and those for sockets in LRPC.
+// follow them from LRP8 on, those for sockets in LRPC and those for threads in LRPD.
 let first_file :=
   | (last : u32) -> match last with
     | 27 -> 16
     | 34 -> 23
     | 38 -> 23
     | 49 -> 23
+    | 53 -> 23
     | _  -> last + 3
+
+// How far the names for threads stand behind their places in LRP5 if sockets come first.
+let threads_behind := 27
 
 // Every version ends with the two names of the report about fuel.
 let import_name :=
@@ -58,9 +63,10 @@ let import_name :=
     | 2 -> "_dprintf\x00"
     | _ -> (
       let file := index - first_file last;
-      match file < 27 with
-        | true  -> file_name file
-        | false -> host_name index
+      match true with
+        | _ when file < 27  -> file_name file
+        | _ when index < 27 -> host_name index
+        | _                 -> host_name (index - threads_behind)
     )
 
 let host_names :=
@@ -350,11 +356,16 @@ let thread_routine :=
 let exit_path :=
   | (b : bytes) (slots : u32) -> match slots with
     | 25 -> drain_workers b
+    | 42 -> drain_workers b
     | _  -> 340
 
 let routine_offset :=
   | (host : bytes) (slot slots : u32) : u32 -> match true with
     | _ when slots = 25 -> thread_routine host slot
+    | _ when slots = 42 -> match true with
+      | _ when slot < 21 -> thread_routine host slot
+      | _ when slot < 38 -> named_routine host slot 21 23
+      | _                -> thread_routine host (slot - 17)
     | _ when slot < 5   -> process_target slot
     | _ when slots = 28 -> named_routine host slot 16 16
     | _ when slots = 33 -> named_routine host slot 21 23
@@ -372,7 +383,7 @@ let routine_offset :=
       start
     )
 
-// A slot of LRP6 to LRPC, whose files start at the slot own. The first one has the
+// A slot of LRP6 to LRPD, whose files start at the slot own. The first one has the
 // call index. The rest is that of LRP3 or LRP4.
 let named_routine :=
   | (host : bytes) (slot own index : u32) : u32 -> match slot < own with
@@ -418,11 +429,16 @@ let host_entry :=
       let host := match slots with
         | 25 -> alloc 8192
         | 38 -> alloc 8192
-        | _  -> alloc 5376;
+        | 42 -> alloc 12288
+        | _  -> alloc 5888;
       let _ := save_word host 8 mib;
+      let _ := match slots with
+        | 42 -> save_word host 12 threads_behind
+        | _  -> 0;
       let _ := arm host "\xe0\x07\x05\xa9\xe2\x47\x00\xf9";
       let _ := match slots with
         | 25 -> hold_streams host
+        | 42 -> hold_streams host
         | _  -> 0;
       let _ := jump_to host 28;
       host
@@ -444,7 +460,7 @@ let main :=
     let (image, end) := read_image 0;
     let n       := count image end;
     let t       := alloc table_size;
-    let offsets := alloc (4 * (2 * n + 40));
+    let offsets := alloc (4 * (2 * n + 48));
     let codes   := alloc n;
     let _       := prepare_image image t offsets codes;
     let mib     := get (image, 3);
@@ -455,7 +471,7 @@ let main :=
     let length  := plan_image image t offsets codes start;
     let padding := length % 8;
     let imports := host_imports slots;
-    let names   := alloc 640;
+    let names   := alloc 768;
     let used    := 57 + host_names names 8 imports 0;
     let strings := (used + 7) / 8 * 8;
     let calls   := 12 + load_word host 4;

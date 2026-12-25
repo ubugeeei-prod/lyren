@@ -1,0 +1,148 @@
+// Run workers beside an event loop: each one tells through a pipe that it is about to
+// end, and the program waits for the pipes. LRPD needs all calls before the ones for
+// threads, so this unit declares one of each.
+let env.memory := 1
+
+let env.deps.compiler.backends.native.file_process.(host_stat)
+let env.deps.compiler.backends.native.host_process.(host_close, host_open, host_pipe)
+let env.deps.compiler.backends.native.host_process.(host_read, host_write)
+let env.deps.compiler.backends.native.poll_process.(host_poll)
+let env.deps.compiler.backends.native.queue_process.(host_queue)
+let env.deps.compiler.backends.native.report_process.(host_monotonic)
+let env.deps.compiler.backends.native.ring_process.(host_ring)
+let env.deps.compiler.backends.native.signal_process.(host_signal)
+let env.deps.compiler.backends.native.socket_process.(host_socket)
+let env.deps.compiler.backends.native.thread_process.(host_finish, host_join)
+let env.deps.compiler.backends.native.thread_process.(host_spawn, host_thread)
+let env.package.compiler.native.checks.(digits, show)
+
+let main :=
+  | (_ : u32) : u32 -> (
+    let place := alloc 256;
+    let (first, start)  := host_pipe 0;
+    let (second, other) := host_pipe 0;
+    let _     := put (place, 0, 7);
+    let slow  := worker 200 start place;
+    let _     := put (place, 0, 9);
+    let fast  := worker 0 other place;
+    let _     := put (place, 0, 1);
+    let pipes := alloc 16;
+    let _     := watch pipes 0 first;
+    let _     := watch pipes 8 second;
+    let _     := line "one is over"  (host_poll (4294967295, pipes));
+    let _     := line "the slow one" (get       (pipes,      6));
+    let _     := line "the fast one" (get       (pipes,      14));
+    let _     := ended "fast" fast;
+    let _     := line "the slow one" (host_poll (4294967295, watch (alloc 8) 0 first));
+    let _     := ended "slow" slow;
+    let _     := line "own place" (get (place, 0));
+    let _     := line "own thread" (word_of (host_thread 0 = host_thread 0));
+    line "no worker" (joined 1 (alloc 1))
+  )
+
+// A thread with a copy of the memory, which waits this long and then tells its end.
+let worker :=
+  | (time pipe : u32) (place : bytes) : u32 -> (
+    let handle := host_spawn 0;
+    match handle with
+      | 0 -> (
+        let answer := work place;
+        let _      := host_poll (time, "");
+        let _      := host_write (pipe, 0, 1, "x");
+        host_finish answer
+      )
+      | _ -> handle
+  )
+
+// What the calls say in a worker, a letter for each. The bytes of place are those of
+// its own copy.
+let work :=
+  | (place : bytes) : bytes -> (
+    let answer := alloc 7;
+    let _      := put (answer, 0, 48 + get (place, 0));
+    let _      := put (answer, 1, letter (host_ring (0, 0, 0, place)));
+    let _      := put (answer, 2, letter (host_spawn 0));
+    let _      := put (answer, 3, letter (facts      place));
+    let _      := put (answer, 4, letter (octet      place));
+    let _      := put (answer, 5, letter (talked     place));
+    let _      := put (answer, 6, letter (host_signal (0, 0)));
+    answer
+  )
+
+let letter :=
+  | (answer : u32) : u32 -> match answer < 4294963200 with
+    | true  -> 121
+    | false -> 110
+
+// The path of a file stands in front of the room for the facts about it.
+let facts :=
+  | (place : bytes) : u32 -> (
+    let _ := put_text place "/dev/null\x00" 0;
+    host_stat (10, place)
+  )
+
+// A file of the worker, which is at its end at once.
+let octet :=
+  | (place : bytes) : u32 -> (
+    let file := host_open (0, 0, "/dev/null\x00");
+    match file < 4294963200 with
+      | true  -> (
+        let end := host_read (file, 0, 8, place);
+        let _   := host_close file;
+        end
+      )
+      | false -> file
+  )
+
+// A port of its own, whose name the system writes to the copy.
+let talked :=
+  | (place : bytes) : u32 -> (
+    let port  := host_socket (82, 2, 526337, 0, "");
+    let ready := host_socket (100, port, 8, 0, "");
+    let none  := host_poll (0, watch place 0 port);
+    let _     := host_close port;
+    ready + none
+  )
+
+let put_text :=
+  | (place text : bytes) (i : u32) : u32 -> match i = size text with
+    | true  -> i
+    | false -> (
+      let _ := put (place, i, get (text, i));
+      put_text place text (i + 1)
+    )
+
+let watch :=
+  | (record : bytes) (at file : u32) : bytes -> (
+    let _ := put (record, at, file);
+    let _ := put (record, at + 4, 1);
+    record
+  )
+
+let ended :=
+  | (name : bytes) (handle : u32) : u32 -> (
+    let answer := alloc 7;
+    let _      := line name (joined handle answer);
+    let _      := show answer;
+    show "\n"
+  )
+
+let joined :=
+  | (handle : u32) (answer : bytes) : u32 -> (
+    let (status, length) := host_join (handle, answer);
+    match status with
+      | 0 -> length
+      | _ -> status
+  )
+
+let word_of : bool -> u32 :=
+  | true  -> 1
+  | false -> 0
+
+let line :=
+  | (name : bytes) (answer : u32) : u32 -> (
+    let _ := show name;
+    let _ := show ": ";
+    let _ := show (digits answer);
+    show "\n"
+  )
