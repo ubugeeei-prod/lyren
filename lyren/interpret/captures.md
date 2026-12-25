@@ -28,8 +28,9 @@ input lends and any other input consumes, and whose clauses, when it has
 several, all lend or all take their input, an argument of
 `cell.set`, which lends the cell and consumes the contents, or the
 future of `.await`, which consumes it. A write `p := e` or `p.x := e` lends the
-owner `p`, and so does a use of its part `p.x` that is a number, a truth value or a text,
-or that such an input lends. Any other use of a part leaves the use untold. That callee
+owner `p`, and so does a use of its part `p.x` that such an input lends. A part that is a
+number, a truth value or a text is copied, unless it goes to an input that may write it.
+Any other use of a part leaves the use untold. That callee
 must be the one the body calls at run time: no local or capture of the
 maker, no input of the clause value and no pattern of the body before that use
 may spell it. An input that a type
@@ -61,6 +62,9 @@ from uses of the place, so such a clause value is unsupported 5.
 
 - An owner that every use lends stays with its place, and the capture
   keeps a view of it.
+- When the uses only copy parts of an owner out, the capture keeps a copy of the
+  record without what owns something, so the clause may outlive the owner. That is the
+  copy that chapter 28 asks for where a borrowed capture would escape.
 - An owner that a use consumes moves into an owned capture where the
   value is made: the clause value or the future then owns the handle,
   moves like a resource, and drops it when it is dropped, even if it
