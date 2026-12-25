@@ -8,34 +8,42 @@
 //   12     next candidate suffix k for mangled private names "fn_<k>"
 //   16     1 + source offset of the first load or store (0 = pure, no "memory" field)
 //   20     bitmask of required Wire v1 runtime helpers (`rt_*`)
-//   24     4 bytes per declaration (1024 entries):
+//   24     number of registered constructor-clause functions
+//   28     8 bytes per constructor-clause function (256 entries): (tag_id, mode)
+//   2076   4 bytes per declaration (1024 entries):
 //            0     = skipped (type/row alias)
 //            1     = emitted with source spelling
 //            2 + k = emitted with collision-free mangled name "fn_<k>"
-//   4120   1 byte per declaration (1024 entries): 1 if exported, 0 otherwise
-//   5144   JSON text buffer (262144 bytes)
+//   6172   1 byte per declaration (1024 entries): 1 if exported, 0 otherwise
+//   7196   JSON text buffer (262144 bytes)
 
-let out_used_off   := 0
+let out_used_off       := 0
 
-let out_export_off := 4
+let out_export_off     := 4
 
-let out_func_off   := 8
+let out_func_off       := 8
 
-let out_mangle_off := 12
+let out_mangle_off     := 12
 
-let out_mem_off    := 16
+let out_mem_off        := 16
 
-let out_rt_off     := 20
+let out_rt_off         := 20
 
-let out_name_base  := 24
+let out_ctor_count_off := 24
 
-let out_exp_base   := 4120
+let out_ctor_base      := 28
 
-let out_text_base  := 5144
+let out_ctor_limit     := 256
 
-let out_text_limit := 262144
+let out_name_base      := 2076
 
-let out_arena_size := out_text_base + out_text_limit
+let out_exp_base       := 6172
+
+let out_text_base      := 7196
+
+let out_text_limit     := 262144
+
+let out_arena_size     := out_text_base + out_text_limit
 
 let out_set_decl_mode :=
   | (o : bytes) (index mode : u32) : u32 ->
@@ -46,6 +54,19 @@ let out_decl_exported :=
 
 let out_set_exported :=
   | (o : bytes) (index : u32) : u32 -> put (o, out_exp_base + index, 1)
+
+let out_add_ctor :=
+  | (e o : bytes) (tag_id mode at : u32) : u32 -> (
+    let n := load_word o out_ctor_count_off;
+    match n < out_ctor_limit with
+      | false -> exhausted e limit_steps at
+      | true  -> (
+        let row := out_ctor_base + n * 8;
+        let _   := store_word o row tag_id;
+        let _   := store_word o (row + 4) mode;
+        store_word o out_ctor_count_off (n + 1)
+      )
+  )
 
 // Merge a lowered function's memory offset and runtime helper bitmask into `o`.
 let out_note_func :=
@@ -104,16 +125,33 @@ let out_quoted_fn :=
   )
 
 let out_fn_name :=
-  | (b e o : bytes) (index : u32) : u32 -> (
-    let name := declaration_name e index;
-    let mode := out_decl_mode o index;
-    match mode with
-      | 1 -> out_source o b (node_start b name) (node_end b name)
-      | _ -> (
-        let _ := out_say o "fn_";
-        out_decimal o (mode - 2)
-      )
-  )
+  | (b e o : bytes) (index : u32) : u32 ->
+    match index < elaborate_declaration_limit with
+    | false -> (
+      let mode := out_ctor_mode o (index - elaborate_declaration_limit) 0;
+      let _    := out_say o "fn_";
+      out_decimal o (mode - 2)
+    )
+    | true  -> (
+      let name := declaration_name e index;
+      let mode := out_decl_mode o index;
+      match mode with
+        | 1 -> out_source o b (node_start b name) (node_end b name)
+        | _ -> (
+          let _ := out_say o "fn_";
+          out_decimal o (mode - 2)
+        )
+    )
+
+let out_ctor_mode :=
+  | (o : bytes) (tag_id i : u32) : u32 -> match i < load_word o out_ctor_count_off with
+    | false -> 2
+    | true  -> (
+      let row := out_ctor_base + i * 8;
+      match load_word o row = tag_id with
+        | true  -> load_word o (row + 4)
+        | false -> out_ctor_mode o tag_id (i + 1)
+    )
 
 let out_decl_mode :=
   | (o : bytes) (index : u32) : u32 -> load_word o (out_name_base + index * 4)

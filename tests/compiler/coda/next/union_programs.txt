@@ -1,0 +1,252 @@
+=== unions
+// Anonymous sums `(a | b)`: construction (`inl`/`inr`), switch & sequential
+// matching, guards, nested unions, wide 64-bit payloads, and ADT nesting.
+let {public} pick_u : (u16 | u32) -> u32 :=
+  | (inl a) -> u32 a + 10
+  | (inr b) -> b
+
+let {public} flip_u : (u16 | u32) -> (u32 | u16) :=
+  | (inl a) -> inr a
+  | (inr b) -> inl b
+
+let {public} nested_make : u32 -> (u8 | (u16 | u32)) :=
+  | 0 -> inl 3
+  | 1 -> inr (inl 400)
+  | n -> inr (inr (n + 70000))
+
+let {public} nested_read : (u8 | (u16 | u32)) -> u32 :=
+  | (inl a) when a > 5 -> u32 a + 100
+  | (inl a)            -> u32 a
+  | (inr (inl b))      -> u32 b
+  | (inr (inr c))      -> c
+
+let {public} wide_union : (i64 | u64) -> (i64, u64) :=
+  | (inl x) -> (x + 10, 0)
+  | (inr y) -> (0, y - 5)
+
+let {public} unit_side : (() | u32) -> u32 :=
+  | (inl ()) -> 7
+  | (inr n)  -> n
+
+let {public} opt_union : option (u32 | bool) -> u32 :=
+  | none              -> 0
+  | some (inl n)      -> n
+  | some (inr true)   -> 1
+  | some (inr false)  -> 2
+
+let {public} main : () -> u32 :=
+  | () -> (
+    let a := pick_u (inl 4) + pick_u (inr 5);
+    let b := match flip_u (inl 9) with
+      | inl x -> x
+      | inr y -> u32 y;
+    let c := nested_read (nested_make 0) + nested_read (nested_make 1);
+    let d := nested_read (nested_make 2) - 70000;
+    let e := nested_read (inl 7);
+    let (w0, _) := wide_union (inl 5000000000);
+    let (_, w1) := wide_union (inr 5000000000);
+    let ok64 := match decide_bool (w0 = 5000000010) && decide_bool (w1 = 4999999995) with
+      | true  -> u32 10
+      | false -> 0;
+    let u := unit_side (inl ()) + unit_side (inr 3);
+    let o := opt_union none + opt_union (some (inl 6)) + opt_union (some (inr true));
+    a + b + c + d + e + ok64 + o + u
+  )
+
+=== nominal_ctors
+// Nominal types with constructor clauses: guards, overloaded input heads,
+// unit clause by variable, aliases, pipes, record repr, tuple input, shadowing.
+let {public} n : u8 := 77
+
+let {public} small := new u8 with
+  | ()                    -> 3
+  | (n : u8) when n < 10  -> n
+  | (n : u8)              -> 9
+
+let {public} tiny := small
+
+let {public} by_type := new u32 with
+  | (x : u8)               -> 1
+  | (x : u32) when x < 20  -> x
+  | (x : u32)              -> 20
+
+let {public} shadowed := new u8 with
+  | (n : u8) when n < 10 -> n
+  | (m : u8)             -> n
+
+let {public} box_dim := new (width : u32, height : u32) with
+  | (w : u32) -> (width := w, height := w)
+
+let {public} pair_sum := new u32 with
+  | ((a, b) : (u32, u32)) -> a + b
+
+let {public} make_small : u8 -> small :=
+  | x -> small x
+
+let {public} make_small_unit : () -> small :=
+  | () -> (
+    let u := ();
+    small u
+  )
+
+let {public} make_by_u8 : u8 -> by_type :=
+  | x -> by_type x
+
+let {public} make_by_u32 : u32 -> by_type :=
+  | x -> by_type x
+
+let {public} make_dim : u32 -> box_dim :=
+  | w -> box_dim w
+
+let {public} make_pair_sum : u32 -> u32 -> pair_sum :=
+  | a b -> pair_sum (a, b)
+
+let {public} make_shadowed : u8 -> shadowed :=
+  | x -> shadowed x
+
+let {public} main : () -> u32 :=
+  | () -> (
+    let _ := make_small 4;
+    let _ := make_small 200;
+    let _ := tiny 200;
+    let _ := 200 |> small;
+    let _ := make_small_unit ();
+    let _ := make_by_u8 7;
+    let _ := make_by_u32 7;
+    let _ := make_by_u32 50;
+    let _ := make_dim 7;
+    let _ := make_pair_sum 12 30;
+    let _ := make_shadowed 5;
+    let _ := make_shadowed 200;
+    let a : (small | u32) := inl (small 5);
+    match a with
+      | inl _ -> 42
+      | inr x -> x
+  )
+
+=== nominal_ctor_log
+// Constructor clause evaluation order: argument evaluates before clause body.
+let say : u8 -> u8 / log :=
+  | x -> (
+    let _ := log "argument";
+    x
+  )
+
+let {public} logged := new u8 with
+  | (x : u8) -> (
+    let _ := log "clause";
+    x
+  )
+
+let {public} main : () -> u32 / log :=
+  | () -> (
+    let _ := logged (say 1);
+    let _ := 2 |> logged;
+    10
+  )
+
+=== array_copies
+// Copyable fixed arrays: independent mutations on copies, pass by value,
+// stack.array copies, return by value, slices, cell/cell.get/cell.replace,
+// wide elements, empty arrays, and option/union containers.
+let {public} copied_basic : () -> (u32, u32) / state :=
+  | () -> (
+    let xs : array u32 2 := mut [1, 2];
+    let ys := xs;
+    xs[0] := 9;
+    (xs[0], ys[0])
+  )
+
+let changed : array u32 2 -> u32 / state :=
+  | xs -> (
+    let ys := mut xs;
+    ys[0] := 9;
+    ys[0]
+  )
+
+let {public} given_by_value : () -> (u32, u32) / state :=
+  | () -> (
+    let xs : array u32 2 := [1, 2];
+    let n := changed xs;
+    (xs[0], n)
+  )
+
+let {public} copied_into_cell : () -> (u32, u32) / state :=
+  | () -> (
+    let xs : array u32 2 := mut [1, 2];
+    let c := cell xs;
+    xs[0] := 9;
+    let ys := cell.replace c [5, 6];
+    (xs[0], ys[0])
+  )
+
+let made : u32 -> array u32 3 / state :=
+  | first -> (
+    let buf := mut (stack.array u32 3);
+    buf[0] := first;
+    buf
+  )
+
+let same : array u32 2 -> array u32 2 :=
+  | xs -> xs
+
+let fill : mut (array u32 2) -> u32 / state :=
+  | xs -> (
+    xs[0] := 9;
+    xs[0]
+  )
+
+let read_slice : slice u32 2 -> u32 :=
+  | s -> s[0]
+
+let {public} main : () -> u32 / state :=
+  | () -> (
+    let (b0, b1) := copied_basic ();
+    let (g0, g1) := given_by_value ();
+    let (c0, c1) := copied_into_cell ();
+    let a := mut [u32 1, 2];
+    let snap1 := a;
+    a[0] := 5;
+    let snap2 := a;
+    a[0] := 6;
+    let buf := mut (stack.array u32 4);
+    buf[1] := 7;
+    let kbuf := mut buf;
+    buf[1] := 8;
+    kbuf[2] := 9;
+    let m1 := made 4;
+    let m2 := made 5;
+    let src := [u32 1, 2, 3];
+    let part := src[0..2];
+    let cp := mut src;
+    cp[0] := 9;
+    let fresh_n := fill (same [1, 2]);
+    let orig := [u32 1, 2];
+    let f2 := fill (same orig);
+    let cell_src := mut [u32 3, 4];
+    let cell_a := cell cell_src;
+    cell_src[0] := 99;
+    let still := cell.replace cell_a [5, 6];
+    let opt_src := mut [u32 7, 8];
+    let opt_box : option (array u32 2) := some opt_src;
+    let uni_box : (array u32 2 | u32) := inl opt_src;
+    opt_src[0] := 1;
+    let ov := match opt_box with
+      | some arr -> arr[0]
+      | none     -> 0;
+    let uv := match uni_box with
+      | inl arr -> arr[0]
+      | inr x   -> x;
+    let wide : array i64 2 := mut [5000000000, -4999999990];
+    let wide_cp := mut wide;
+    wide[0] := 9;
+    let wok := match decide_bool (wide_cp[0] + wide_cp[1] = 10) with
+      | true  -> u32 10
+      | false -> 0;
+    let emp : array u32 0 := [];
+    let _ := emp;
+    b0 + b1 + g0 + g1 + c0 + c1 + a[0] + snap1[0] + snap2[0] +
+      buf[1] + buf[2] + kbuf[1] + kbuf[2] + m1[0] + m1[2] + m2[0] +
+      read_slice part + cp[0] + fresh_n + f2 + orig[0] +
+      still[0] + ov + uv + wok
+  )
