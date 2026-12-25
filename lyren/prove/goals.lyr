@@ -510,6 +510,84 @@ let compared :=
     | either   -> compared p (steps.first p step)
     | denied   -> compared p (steps.first p step)
 
+// Of the facts that say that one of two statements holds, the last ones are tried for a
+// proof by cases. More of them would take the searches of other questions.
+let tried_facts := 2
+
+// Whether a question holds in both cases of a fact from first on, the latest first. In a
+// case, the statement of that case may bring two cases of its own, and so may one of the
+// facts before it.
+let by_cases :=
+  | (tools : prover) (question first stop tries : u32) : bool -> match stop with
+    | _ when stop = first -> false
+    | _ when tries = 0    -> false
+    | _ -> (
+      let prover (p, _, _, _) := tools;
+      let last := stop - 1;
+      let (step, way) := facts.fact_at p last;
+      let split := match has_cases p step way with
+        | true  -> tries - 1
+        | false -> tries;
+      match split = tries with
+        | true  -> by_cases tools question first last tries
+        | false -> match holds_in_both tools question step way last split with
+          | true  -> true
+          | false -> by_cases tools question first last split
+    )
+
+let holds_in_both :=
+  | (tools : prover) (question step : u32) (way : side) (stop tries : u32) : bool -> (
+    let prover (p, _, _, _) := tools;
+    match holds_in tools question (steps.first p step) way stop tries with
+      | false -> false
+      | true  -> holds_in tools question (steps.second p step) way stop tries
+  )
+
+let has_cases :=
+  | (p : bytes) (step : u32) (way : side) : bool ->
+    match steps.statement_kind p step with
+    | either   -> match way with
+      | affirmed -> true
+      | refused  -> false
+    | both     -> match way with
+      | affirmed -> false
+      | refused  -> true
+    | unstated -> false
+    | truth    -> false
+    | related  -> false
+    | denied   -> false
+
+let holds_in :=
+  | (tools : prover) (question step : u32) (way : side) (stop tries : u32) : bool -> (
+    let prover (p, _, _, _) := tools;
+    match slack () < case_calls with
+      | true  -> false
+      | false -> match facts.open_scope p with
+        | no_scope     -> false
+        | scope_opened -> (
+          let before := facts.count p;
+          let _      := facts.know p step way;
+          let _      := settle_values tools question;
+          let found  := follows_in tools question before stop tries;
+          let _      := facts.close_scope p;
+          found
+        )
+  )
+
+// Whether a question holds by the facts of now, those from before on being of the case.
+let follows_in :=
+  | (tools : prover) (question before stop tries : u32) : bool -> (
+    let prover (p, _, _, _) := tools;
+    match discharged tools question with
+      | true  -> true
+      | false -> match by_cases tools question before (facts.count p) tried_facts with
+        | true  -> true
+        | false -> by_cases tools question 0 stop tries
+  )
+
+// The calls that a case needs beside those of the solver.
+let case_calls := 260
+
 let search_answer :=
   | (tools : prover) (question : u32) : u32 -> (
     let prover (p, _, _, _) := tools;
@@ -517,7 +595,9 @@ let search_answer :=
     let said := match discharged tools question with
       | true  -> proved
       | false -> match contradicted tools question with
-        | false -> open
+        | false -> match by_cases tools question 0 (facts.count p) tried_facts with
+          | true  -> proved
+          | false -> open
         | true  -> match consistent tools (compared p (steps.first p question)) with
           | true  -> refuted
           | false -> open;
