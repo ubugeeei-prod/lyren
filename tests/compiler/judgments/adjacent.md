@@ -212,7 +212,7 @@ The programs beside the scenarios of the [replay](README.md).
 | [failure_arms](cases/failure_arms.lyr) | judgments_select | Two arms give futures that fail with a `string` and with a `u8`: unsupported at the second, since arms do not join their types. |
 | [sum_effects](cases/sum_effects.lyr) | judgments_sort | A sum of pure functions where one of logging functions belongs is unsupported at the argument, not at the start of the file: no chapter says how a sum varies with its parameter. |
 | [effect_renamed](cases/effect_renamed.lyr) | judgments_select | An import calls the function `read` `scan`. The text of an effect decides, so `/ fs.scan` is not `fs.read`: unsupported. |
-| [sum_copy](cases/sum_copy.lyr) | judgments_sort | A second use of a sum that owns nothing is unsupported: whether it copies is open. |
+| [sum_copy](cases/sum_copy.lyr) | judgments_sort | A sum that owns nothing copies, so a second use finds it in place: the run gives 2. |
 | [sum_failed](cases/sum_failed.lyr) | judgments_select | The second part of a pair fails, so the run drops the first and ends with the failure. |
 | [sum_numeral_twice](cases/sum_numeral_twice.lyr) | judgments_sort | `leaf 0x10` after `leaf 16` names the same value, so no value reaches it: unsupported. |
 | [sum_unfinished](cases/sum_unfinished.lyr) | judgments_sort | A payload names a function that builds the same sum before it has all its constructors: unsupported. |
@@ -249,7 +249,7 @@ The programs beside the scenarios of the [replay](README.md).
 | [array_fin](cases/array_fin.lyr) | array_word | A `fin 5` may be 4, which is no index of four elements: unsupported. |
 | [array_write](cases/array_write.lyr) | array_slice_loan | An exclusive loan of an element is unsupported. |
 | [array_owner](cases/array_owner.lyr) | sum_copy | An array of handles is unsupported: how it gives one up and in which order it drops them is open. |
-| [array_twice](cases/array_twice.lyr) | sum_copy | A second use of an array by value is unsupported: whether it copies is open. |
+| [array_twice](cases/array_twice.lyr) | sum_copy | A second use of an array by value is unsupported: neither the evaluator nor native code makes the copy yet. |
 | [array_packed](cases/array_packed.lyr) | array_word | An element of an array in a packed record is lent only when its alignment is known, and that of an array is not: unsupported, also where the index reads another field of the record. |
 | [array_in_c](cases/array_in_c.lyr) | layout_forms | Whether a record under `layout c` may hold an array is open: unsupported at the type. |
 | [index_lent](cases/index_lent.lyr) | array_word | As in `convert_lent`, a call that takes `n` as `mut` may change it after the guard, so `xs[n]` is unsupported. |

@@ -112,42 +112,56 @@ let holds_shapes :=
       | _                         -> 0 < sum_within e t
   )
 
-// Whether only the sums, results and arrays in a type may keep it from
-// copying. No chapter says whether one copies when each payload or element
-// does, or whether an alloc_error, 56, does. A recursive sum is a unique handle
-// and never copies.
+// Whether only something that is still open keeps a value from copying: a function that
+// may run once at most, an unsolved type, an alloc_error, 56, whose alternatives no
+// chapter gives, or an array of values that copy.
 let may_copy :=
   | (b e : bytes) (ty : u32) : bool -> (
     let t := resolve e ty;
     match type_kind e t with
       | _ when elaborate_failed e -> false
-      | _ when copyable e t       -> true
+      | _ when part_copies e t    -> true
       | 10 -> runs_of e t < runs_once
       | 12 -> runs_of e t < runs_once
       | 11 -> true
+      | 56 -> true
       | 7  -> may_copy b e (type_first e t)
       | 27 -> may_copy b e (type_first e t)
       | 46 -> may_copy b e (type_first e t)
-      | 56 -> true
-      | 33 when branch e 0  -> match ascended e (may_copy b e (type_first e t)) with
-        | true  -> may_copy b e (type_second e t)
-        | false -> false
-      | 44 when branch e 0  -> match ascended e (may_copy b e (type_first e t)) with
-        | true  -> may_copy b e (type_second e t)
-        | false -> false
+      | 33 -> both_may_copy b e t
+      | 44 -> both_may_copy b e t
+      | 6 when descend e 0  -> ascended e (record_may_copy b e (fields_of e t))
       | 43 when descend e 0 -> (
         let index := type_second e t;
         let open  := match sum_shape e index with
-          | 0 -> payloads_copy b e t (first_constructor e index)
-          | 1 -> false
-          | 3 -> false
-          | _ -> true;
+          | 0 -> payloads_may_copy b e t (first_constructor e index)
+          | 3 -> record_may_copy b e (fields_of e t)
+          | _ -> false;
         ascended e open
       )
       | _                   -> false
   )
 
-let payloads_copy :=
+let both_may_copy :=
+  | (b e : bytes) (t : u32) : bool -> match branch e 0 with
+    | false -> false
+    | true  -> match ascended e (may_copy b e (type_first e t)) with
+      | true  -> may_copy b e (type_second e t)
+      | false -> false
+
+let record_may_copy :=
+  | (b e : bytes) (first : u32) : bool -> match first with
+    | 0 -> false
+    | _ -> fields_may_copy b e first
+
+let fields_may_copy :=
+  | (b e : bytes) (field : u32) : bool -> match field with
+    | 0 -> true
+    | _ -> match may_copy b e (field_type e field) with
+      | true  -> fields_may_copy b e (next_field e field)
+      | false -> false
+
+let payloads_may_copy :=
   | (b e : bytes) (t constructor : u32) : bool -> (
     let payload := payload_type e constructor t 0;
     let copies  := match payload with
@@ -157,7 +171,7 @@ let payloads_copy :=
     match true with
       | _ when opposite copies -> false
       | _ when next = 0        -> true
-      | _                      -> payloads_copy b e t next
+      | _                      -> payloads_may_copy b e t next
   )
 
 // A use that needs a copy of a value that does not copy. A type that no use

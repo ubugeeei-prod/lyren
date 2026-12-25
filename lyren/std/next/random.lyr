@@ -10,15 +10,10 @@ let env.std.hash
 let env.std.num.bits.(rotate_right)
 let env.std.num.bits64.(count)
 
-// The words of a generator. Only the functions below make one, as each generator reads
-// the words in its own way.
-let {public} source := (
-  generator : u32,
-  first     : u64,
-  second    : u64,
-  third     : u64,
-  fourth    : u64,
-)
+// The number of a generator and its four words. The type is a new one, since a tuple of
+// numbers would copy. Only the functions below make one, as each generator reads the
+// words in its own way.
+let {public} source := new (u32, u64, u64, u64, u64)
 
 // The step of SplitMix64, 2^64 divided by the golden ratio.
 let golden : u64 := 0x9e3779b97f4a7c15
@@ -30,8 +25,7 @@ let {public} split_mix : u64 -> source :=
 
 // SplitMix64 whose counter goes up by an odd step.
 let stepping : u64 -> u64 -> source :=
-  | state step ->
-    source (generator := 0, first := state, second := step, third := 0, fourth := 0)
+  | state step -> source (0, state, step, 0, 0)
 
 // PCG32 by O'Neill, the variant XSH RR, as its library seeds it with a state and a
 // stream. Sources with one seed and other streams give other numbers. The highest bit
@@ -43,8 +37,7 @@ let {public} pcg : u64 -> u64 -> source :=
   )
 
 let streaming : u64 -> u64 -> source :=
-  | state odd ->
-    source (generator := 1, first := state, second := odd, third := 0, fourth := 0)
+  | state odd -> source (1, state, odd, 0, 0)
 
 let pcg_step : u64 -> u64 -> u64 :=
   | odd state -> state * 6364136223846793005 + odd
@@ -53,21 +46,19 @@ let pcg_step : u64 -> u64 -> u64 :=
 // as they advise. It suits long runs, since 2^256 - 1 numbers pass before they come
 // again.
 let {public} xoshiro : u64 -> source :=
-  | seed ->
-    source (
-      generator := 2,
-      first     := hash.mix (seed + golden),
-      second    := hash.mix (seed + golden * 2),
-      third     := hash.mix (seed + golden * 3),
-      fourth    := hash.mix (seed + golden * 4),
-    )
+  | seed -> (
+    let first  := hash.mix (seed + golden);
+    let second := hash.mix (seed + golden * 2);
+    let third  := hash.mix (seed + golden * 3);
+    let fourth := hash.mix (seed + golden * 4);
+    source (2, first, second, third, fourth)
+  )
 
 // The next 64 bits. PCG32 draws twice for them, the low half first.
 let {public} next : source -> (u64, source) :=
-  | s -> match s.generator with
-    | 0 -> next_mixed    s.first s.second
-    | 1 -> next_permuted s.first s.second
-    | _ -> next_scrambled s.first s.second s.third s.fourth
+  | (source (0, state, step, _, _)) -> next_mixed    state step
+  | (source (1, state, odd,  _, _)) -> next_permuted state odd
+  | (source (_, a,     b,    c, d)) -> next_scrambled a b c d
 
 let next_mixed : u64 -> u64 -> (u64, source) :=
   | state step -> (hash.mix (state + step), stepping (state + step) step)
@@ -90,11 +81,11 @@ let next_scrambled : u64 -> u64 -> u64 -> u64 -> (u64, source) :=
     let third  := c ^ a;
     let fourth := d ^ b;
     let state  := source (
-      generator := 2,
-      first     := a ^ fourth,
-      second    := b ^ third,
-      third     := third ^ (b << 17),
-      fourth    := fourth << 45 | fourth >> 19,
+      2,
+      a ^ fourth,
+      b ^ third,
+      third ^ (b << 17),
+      fourth << 45 | fourth >> 19
     );
     let turned := b * 5 << 7 | b * 5 >> 57;
     (turned * 9, state)
@@ -105,21 +96,21 @@ let next_scrambled : u64 -> u64 -> u64 -> u64 -> (u64, source) :=
 // of the source itself, which goes on as if nothing had happened. The same number and
 // the same state give the same source again.
 let {public} task : u64 -> ref source -> source :=
-  | index s -> match s.generator with
-    | 0 -> parted (hash.join index s.first)
-    | 1 -> pcg (hash.join index s.first) (hash.join index s.second)
-    | _ -> xoshiro (hash.join index (folded s))
+  | index s -> match s with
+    | source (0, state, _,   _, _) -> parted (hash.join index state)
+    | source (1, state, odd, _, _) -> pcg (hash.join index state) (hash.join index odd)
+    | _                            -> xoshiro (hash.join index (folded s))
 
 // What the split of the authors of SplitMix64 gives to the new half.
 let parted : u64 -> source :=
   | state -> stepping (hash.mix (state + golden)) (odd_step (state + golden * 2))
 
 let folded : ref source -> u64 :=
-  | s ->
-    s.first
-      |> hash.join s.second
-      |> hash.join s.third
-      |> hash.join s.fourth
+  | (source (_, a, b, c, d)) ->
+    a
+      |> hash.join b
+      |> hash.join c
+      |> hash.join d
 
 // An odd step with enough changes between its bits.
 let odd_step : u64 -> u64 :=

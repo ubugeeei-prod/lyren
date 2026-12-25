@@ -50,11 +50,10 @@ evaluator say of them.
 | result_plain | `x?` of an option. | rejected type at `some` |
 | result_payload | `ok true` for a `result u32 u8`. | rejected type at `true` |
 
-The checker accepts the programs of results that pass but result_twice, release
-and block, and their runs give the same values and logs, and `failed` with the
-same value for result_fail and dropped. The run of result_loop reaches limit 7,
-so its value comes from the rules, as do the values and events of those three
-and the events of the others. It rejects result_cover, foreign, plain and
-payload at the same offsets and accepts result_untyped, items, owned, field,
-tree and served, which run there. It leaves result_storage, mixed and operand
-unsupported.
+The checker accepts the programs of results that pass but result_release and block,
+and their runs give the same values and logs, and `failed` with the same value for
+result_fail and dropped. The run of result_loop reaches limit 7, so its value comes
+from the rules, as do the values and events of those two and the events of the
+others. It rejects result_cover, foreign, plain and payload at the same offsets and
+accepts result_untyped, items, owned, field, tree and served, which run there. It
+leaves result_storage, mixed and operand unsupported.

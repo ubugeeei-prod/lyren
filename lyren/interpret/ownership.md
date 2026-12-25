@@ -2,8 +2,11 @@
 
 How the [reference evaluator](README.md) moves, lends and drops values.
 
-Only a value of a nominal type, a [box](storage.md), or an option that holds
-one, is a resource and moves. Every other value is shared by all of its uses.
+Only a value of a `new` type, a [box](storage.md), a record with a field that owns
+something, or an option that holds one of these, is a resource and moves. Every other
+value is shared by all of its uses, so a record of numbers copies and is never
+destroyed. Whether a record copies shows in what it holds here and in its type in the
+checker, which so refuses more programs than a run does.
 Each call has a frame of bindings. An owner drops what it still holds when its
 frame ends, in reverse order of acquisition, and a view never does.
 

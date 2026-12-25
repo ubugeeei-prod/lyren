@@ -50,6 +50,7 @@ start with `lyren/syntax/arena.lyr`, [tree.lyr](tree.lyr) and the first six of t
 4. [types.lyr](types.lyr) builds and reads type records.
    [families.lyr](families.lyr) reads the types with parameters, and
    [record_families.lyr](record_families.lyr) the records among them.
+   [copies.lyr](copies.lyr) tells which values copy.
    [lengths.lyr](lengths.lyr) reads the index of an array or a `fin`: a number,
    or an input `n` of a declaration.
 5. [nodes.lyr](nodes.lyr) reads numerals, patterns and records in a tree,
@@ -118,8 +119,7 @@ start with `lyren/syntax/arena.lyr`, [tree.lyr](tree.lyr) and the first six of t
     initializers, the construction of records by label, the projection
     of their fields and the unit operation that a `default` call runs.
     [demands.lyr](demands.lyr) lends a field where a loan is needed.
-37. [sums.lyr](sums.lyr) checks declared sums, their constructors and what
-    may copy.
+37. [sums.lyr](sums.lyr) checks declared sums and their constructors.
 38. [variants.lyr](variants.lyr) checks the patterns on a sum.
 39. [results.lyr](results.lyr) checks the type `result t e`, its constructors
     `ok` and `err` and the patterns on them.
@@ -539,7 +539,7 @@ a scope, a task in any value but a product, the regions of providers,
 patterns and updates of [products with labels](products.md) that no
 record declares, positional and spread record arguments, projections that move a
 field or lend it exclusively, the leading-dot projection function `.name`, labeled or
-`lazy` payloads, copying a sum, a record with parameters that holds one of its
+`lazy` payloads, copying an array, a record with parameters that holds one of its
 own type, a loan or a cell by its declaration, selections inside an import list,
 a selected name in a pattern that is no constructor, scopes beyond one module
 and on local bindings, abstract types with default evidence, a constructor set
