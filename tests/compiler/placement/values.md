@@ -200,7 +200,8 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | cycle_failure | The third request fails two calls deep. | `r+2 r+8 r!0 r-8 r-2`, then `fail oom` |
 | cycle_region | A result that may lie in a closed provider only through a function still being typed. | rejected region at `a` |
 | cycle_unstated | A function without a written result type is called back. | unsupported recursion at `a` |
-| cycle_five | Five functions in a ring, one typed within another. | limit 10 at `e` |
+| cycle_five | Five functions in a ring, one typed within another. | `value 5` |
+| cycle_nine | Nine of them. | limit 10 at `i` |
 | call_chain | Eight functions, each above the one that it calls, which the generator types from the last one up. | `value 512` |
 | call_template | A function that calls one for any type, above a chain that is typed first. | `value 40` |
 | call_unreached | Functions that main never reaches: a cycle that names a function in use and chooses an instance of its own. | `log 7 0`, then `value 10` |
