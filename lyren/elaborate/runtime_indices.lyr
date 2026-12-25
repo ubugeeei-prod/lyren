@@ -1,0 +1,462 @@
+// Runtime and symbolic natural indices, nonlinear index unification, retention
+// checks, dependent products/arrows and path/refl equality (chapters 10 and 42).
+
+// The sort_index parameter of a stable immutable nat local, or zero.
+let local_index :=
+  | (b e : bytes) (node : u32) : u32 -> match node_kind b node = tree_name with
+    | false -> 0
+    | true  -> (
+      let found := find_local b e node;
+      match found with
+        | 0 -> 0
+        | _ -> local_index_record e (found - 1)
+    )
+
+// Give an immutable nat local its own rigid sort_index identity so types in
+// scope may depend on it, while two separate reads stay distinct.
+let set_local_state :=
+  | (b e : bytes) (name index state at : u32) : u32 -> (
+    let _ := set_mutable e index state at;
+    note_nat_local e name index state (node_start b name)
+  )
+
+let note_nat_local :=
+  | (e : bytes) (name index state at : u32) : u32 -> (
+    let ty := resolve e (binding_type e index);
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when 0 < state          -> 0
+      | _ when integer_form e ty = integer_exact -> (
+        let param := new_type e (type_parameter + sort_index * 256) name 0 0 at;
+        set_local_index e index param
+      )
+      | _                         -> 0
+  )
+
+// Bind an explicit typed input of a clause; (k : nat) gets a named nat domain
+// so later inputs and results may index by k.
+let named_nat_input :=
+  | (b e : bytes) (name ty : u32) : u32 -> (
+    let t := resolve e ty;
+    match integer_form e t = integer_exact with
+      | false -> bind_input b e name ty
+      | true  -> (
+        let at    := node_start b name;
+        let param := new_type e (type_parameter + sort_index * 256) name 0 0 at;
+        let dom   := new_named_nat e param at;
+        let index := push_binding b e name dom;
+        let _     := open_binding e index;
+        let _     := set_local_index e index param;
+        mark_type e name dom
+      )
+  )
+
+// (k : nat) in a function signature (k : nat) -> body.
+let named_nat_domain :=
+  | (b e : bytes) (name domain : u32) : (u32, u32) -> (
+    let t := resolve e domain;
+    match integer_form e t = integer_exact with
+      | false -> (domain, push_binding b e name domain + 1)
+      | true  -> (
+        let at    := node_start b name;
+        let param := new_type e (type_parameter + sort_index * 256) name 0 0 at;
+        let dom   := new_named_nat e param at;
+        let index := push_binding b e name dom;
+        let _     := set_local_index e index param;
+        (dom, index + 1)
+      )
+  )
+
+// The index denoted by an expression passed to a dependent nat input or paired
+// into a dependent product. A stable nat local keeps its identity; any other
+// computation introduces a fresh rigid index.
+let expression_index :=
+  | (b e : bytes) (written : u32) : u32 -> (
+    let node := unwrapped b written;
+    let at   := node_start b node;
+    match node_kind b node with
+      | 1 when 0 < local_index b e node -> index_at e (local_index b e node)
+      | 2 when plain_word b node        -> digits_of b node
+      | _ -> record_index (new_type e (type_parameter + sort_index * 256) 0 0 0 at)
+  )
+
+// Substitute param -> value across a type, reusing instantiate without altering
+// any other parameter in scope.
+let subst_index_type :=
+  | (e : bytes) (ty param value at : u32) : u32 -> match param with
+    | 0 -> ty
+    | _ -> (
+      let saved := load_word e (param + 12);
+      let base  := load_word e 12;
+      let box   := new_type e type_meta (index_type e value) 0 0 at;
+      let _     := store_word e (param + 12) box;
+      let _     := next_walk e;
+      let made  := instantiate e ty (base - 3) at;
+      let _     := store_word e (param + 12) saved;
+      made
+    )
+
+// Substitute an argument into the codomain of a dependent arrow (k : nat) -> R.
+let apply_dependent :=
+  | (b e : bytes) (arrow argument at : u32) : u32 -> (
+    let param := dependent_nat_param e (type_first e arrow);
+    let body  := type_second e arrow;
+    match param with
+      | 0 -> body
+      | _ -> subst_index_type e body param (expression_index b e argument) at
+  )
+
+// Whether a product component x : nat is referenced by a later component, making
+// the product a dependent pair (size : nat, array u8 size).
+let dependent_pair_head :=
+  | (b e : bytes) (name ty rest : u32) : bool -> match true with
+    | _ when name = 0 -> false
+    | _ when rest = 0 -> false
+    | _ when opposite (integer_form e (resolve e ty) = integer_exact) -> false
+    | _ -> names_in_tree b e name rest
+
+let names_in_tree :=
+  | (b e : bytes) (name node : u32) : bool -> match true with
+    | _ when node = 0                      -> false
+    | _ when opposite (elaborate_step e 0) -> false
+    | _ when node_kind b node = tree_name  -> match same_name b name node with
+      | true  -> true
+      | false -> names_in_tree b e name (next_sibling b node)
+    | _ when branch e 0 -> (
+      match ascended e (names_in_tree b e name (first_child b node)) with
+        | true  -> true
+        | false -> names_in_tree b e name (next_sibling b node)
+    )
+    | _                 -> false
+
+// Whether an application in an index calls an effectful local function, which
+// chapter 10 rejects as unstable_index.
+let effectful_index_call :=
+  | (b e : bytes) (node : u32) : bool -> (
+    let head  := first_child b node;
+    let found := match node_kind b head = tree_name with
+      | true  -> find_local b e head
+      | false -> 0;
+    match found with
+      | 0 -> false
+      | _ -> (
+        let ty := resolve e (binding_type e (found - 1));
+        match type_kind e ty = type_arrow with
+          | true  -> 0 < type_effects e ty
+          | false -> false
+      )
+  )
+
+// path x y at type level and refl as a proof of path x x.
+let spells_path :=
+  | (b e : bytes) (node : u32) : bool -> match node_kind b node = tree_name with
+    | false -> false
+    | true  -> match member_spells b node 4 (packed 112 97 116 104) with
+      | false -> false
+      | true  -> find_local b e node + find_declaration b e node = 0
+
+let path_type :=
+  | (b e : bytes) (node : u32) : u32 -> (
+    let left  := next_sibling b (first_child b node);
+    let right := match left with
+      | 0 -> 0
+      | _ -> next_sibling b left;
+    let at := node_start b node;
+    match true with
+      | _ when right = 0                -> unsupported e missing_type_form at
+      | _ when 0 < next_sibling b right -> unsupported e missing_type_form at
+      | _ -> (
+        let x := index_value b e left;
+        let y := index_value b e right;
+        new_type e type_path x y 0 at
+      )
+  )
+
+let used_path :=
+  | (e : bytes) (t base at : u32) : u32 -> (
+    let left  := used_index e (type_first  e t) base at;
+    let right := used_index e (type_second e t) base at;
+    match same_index e left (type_first e t) with
+      | false -> new_type e (noted_word e t) left right 0 at
+      | true  -> match same_index e right (type_second e t) with
+        | true  -> t
+        | false -> new_type e (noted_word e t) left right 0 at
+  )
+
+let check_other :=
+  | (b e : bytes) (node expected target how : u32) : bool ->
+    match type_kind e target = type_path with
+      | true  -> check_path_value b e node target
+      | false -> meets_expected e expected (synth b e node how)
+
+let check_path_value :=
+  | (b e : bytes) (node target : u32) : bool -> (
+    let inner := unwrapped b node;
+    let refl  := match node_kind b inner = tree_name with
+      | false -> false
+      | true  -> match spells_refl b inner with
+        | false -> false
+        | true  -> find_local b e inner + find_declaration b e inner = 0;
+    match refl with
+      | true  -> unify_index e (type_first e target) (type_second e target)
+      | false -> meets_expected e target (synth b e node use_consume)
+  )
+
+// Borrow a local array place when checked against ref (array t n), as in
+// let view : ref (array u8 8) := buf;.
+let check_ref_target :=
+  | (b e : bytes) (node target how : u32) : bool -> (
+    let inner  := unwrapped b node;
+    let wanted := resolve e (type_first e target);
+    let found  := match node_kind b inner = tree_name with
+      | true  -> find_local b e inner
+      | false -> 0;
+    let lends := match true with
+      | _ when found = 0                              -> false
+      | _ when opposite (type_kind e wanted = type_array) -> false
+      | _ -> type_kind e (resolve e (binding_type e (found - 1))) = type_array;
+    match lends with
+      | false -> check_slice b e node target how
+      | true  -> (
+        let at   := node_start b inner;
+        let base := loan_count e;
+        let part := resolve e (synth b e inner use_shared);
+        let _    := borrow_elements e (found - 1) whole_place 0;
+        let _    := hold_part e base whole_value;
+        unify e target (new_type e type_ref part 0 0 at)
+      )
+  )
+
+// End of a local scope; skip walking the sibling chain after a failure so a
+// cyclic tree image cannot loop in last_sibling.
+let sequence_end_node :=
+  | (b e : bytes) (first : u32) : (u32, u32) -> match elaborate_failed e with
+    | true  -> (0, 0)
+    | false -> (
+      let last := last_sibling b first;
+      (last, node_start b last)
+    )
+
+// Report an escaping loan of a tuple expression at the escaping component when
+// its loan path identifies that component.
+let leave_scope_at :=
+  | (b e : bytes) (base mark ty last : u32) : u32 -> match true with
+    | _ when last = 0       -> 0
+    | _ when loan_free e ty -> 0
+    | _                     -> leave_from_node b e base mark last
+
+let leave_from_node :=
+  | (b e : bytes) (i mark last : u32) : u32 -> match i < loan_count e with
+    | false -> 0
+    | true  -> (
+      let place := loan_place e i;
+      let kind  := match true with
+        | _ when 0 < loan_holder e i     -> 0
+        | _ when place < mark + 1        -> 0
+        | _ when binding_count e < place -> 0
+        | _ when mask_has (loan_flags e i) loan_slot -> match keeps_slot e place with
+          | true  -> type_nominal
+          | false -> 0
+        | _ ->
+          type_kind e (resolve e (binding_type e (place - 1)));
+      let at := escaping_place b last (loan_flags e i);
+      let _  := match kind with
+        | 0 -> 0
+        | 8 -> 0
+        | 9 -> 0
+        | _ -> loan_conflict e (mask_has (loan_flags e i) loan_doubtful) at;
+      leave_from_node b e (i + 1) mark last
+    )
+
+let escaping_place :=
+  | (b : bytes) (last flags : u32) : u32 -> (
+    let inner := unwrapped b last;
+    let part  := loan_path flags % path_radix;
+    match true with
+      | _ when part = 0 -> node_start b last
+      | _ when opposite (node_kind b inner = tree_tuple) -> node_start b last
+      | _ -> (
+        let item := nth_sibling b (first_child b inner) part;
+        match item with
+          | 0 -> node_start b last
+          | _ -> node_start b item
+      )
+  )
+
+let nth_sibling :=
+  | (b : bytes) (node n : u32) : u32 -> match true with
+    | _ when node = 0 -> 0
+    | _ when n = 1    -> node
+    | _               -> nth_sibling b (next_sibling b node) (n - 1)
+
+// Unify two indices where at least one is a nonlinear product (type_factor).
+let unify_factor :=
+  | (e : bytes) (one two : u32) : bool -> match is_factor e one with
+    | true  -> unify_product_side e one two
+    | false -> unify_product_side e two one
+
+let unify_product_side :=
+  | (e : bytes) (prod other : u32) : bool -> (
+    let a := factor_left  e prod;
+    let b := factor_right e prod;
+    let square := same_index e a b;
+    match true with
+      | _ when square -> unify_square e prod a other
+      | _ when terms_of e prod type_meta + terms_of e other type_meta = 0 ->
+        same_factor e prod other
+      | _ -> waits_for e prod other
+  )
+
+// Solve a * a = other for exact integer roots or symbolic squares.
+let unify_square :=
+  | (e : bytes) (prod root other : u32) : bool -> match true with
+    | _ when is_unknown e root -> solve_square e prod root other
+    | _ when is_factor e other -> (
+      let c := factor_left  e other;
+      let d := factor_right e other;
+      match true with
+        | _ when same_index e c d -> match is_unknown e c with
+          | true  -> solve_square e other c prod
+          | false -> same_index e root c
+        | _ when terms_of e prod type_meta + terms_of e other type_meta = 0 -> false
+        | _ -> waits_for e prod other
+    )
+    | _ when terms_of e prod type_meta + terms_of e other type_meta = 0 -> false
+    | _ -> waits_for e prod other
+
+let solve_square :=
+  | (e : bytes) (prod unknown target : u32) : bool -> match true with
+    | _ when closed_index target -> (
+      let r := integer_sqrt target;
+      match r * r = target with
+        | true  -> settles_as e unknown r
+        | false -> false
+    )
+    | _ when is_factor e target -> (
+      let c := factor_left  e target;
+      let d := factor_right e target;
+      match true with
+        | _ when same_index e c d -> match terms_of e c type_meta with
+          | 0 -> settles_as e unknown c
+          | _ -> waits_for e prod target
+        | _ -> waits_for e prod target
+    )
+    | _ -> waits_for e prod target
+
+// Record index parameters of an opened polymorphic local, marking retained ones
+// (those without @ 0) in byte 1 of their deferred check record.
+let ask_retained :=
+  | (b e : bytes) (parameter place at : u32) : u32 -> match parameter with
+    | 0 -> 0
+    | _ -> (
+      let sort  := parameter_sort e parameter;
+      let asked := match sort with
+        | _ when sort = sort_index -> true
+        | _ when sort = sort_type  -> named_by_entry e parameter
+        | _                        -> false;
+      let _ := match asked with
+        | true -> (
+          let name     := type_first e parameter;
+          let retained := index_retained b sort name;
+          let about    := new_type e retained (type_effects e parameter) name sort at;
+          defer b e (settles_use place) about
+        )
+        | false -> 0;
+      ask_retained b e (type_second e parameter) place at
+    )
+
+let index_retained :=
+  | (b : bytes) (sort name : u32) : u32 -> match sort = sort_index with
+    | false -> 0
+    | true  -> match quantity_of b (next_sibling b name) = used_never with
+      | true  -> 0
+      | false -> 256
+
+// Check all deferred index parameter uses at the end of elaboration:
+// - an unsolved unknown still in a nonlinear waiting equation is blocked_index;
+// - any other unsolved index unknown is ambiguous_index;
+// - a retained polymorphic index that solved to computed runtime arithmetic
+//   without an explicit argument is retained_index.
+let check_indices :=
+  | (b e : bytes) (i : u32) : u32 -> match true with
+    | _ when elaborate_failed e                   -> 0
+    | _ when i = load_word e elaborate_checks     -> 0
+    | _ -> (
+      let row   := unsettled_row i;
+      let _     := match row_code b row = 14 with
+        | true  -> check_index_use e (load_word b (row + 4)) (load_word b (row + 8))
+        | false -> 0;
+      check_indices b e (i + 1)
+    )
+
+let check_index_use :=
+  | (e : bytes) (start about : u32) : u32 ->
+    match type_effects e about = sort_index with
+    | false -> 0
+    | true  -> (
+      let unknown := type_first e about;
+      let val     := settled_index e (index_at e unknown);
+      match true with
+        | _ when 0 < terms_of e val type_meta ->
+          match blocked_in_waiting e (load_half e index_waiting) val with
+            | true  -> reject_rule e rule_type      start
+            | false -> reject_rule e rule_ambiguous start
+        | _ when get (e, about + 1) = 0         -> 0
+        | _ when has_note e unknown note_given  -> 0
+        | _ when index_available e val          -> 0
+        | _ -> reject_rule e rule_usage start
+    )
+
+// Whether any waiting nonlinear equation references an unknown inside index.
+let blocked_in_waiting :=
+  | (e : bytes) (number index : u32) : bool -> match number with
+    | 0 -> false
+    | _ -> (
+      let t     := elaborate_type_base + (number - 1) * 16;
+      let left  := settled_index e (type_first  e t);
+      let right := settled_index e (type_second e t);
+      let nonlinear := match is_factor e left with
+        | true  -> true
+        | false -> is_factor e right;
+      let touches := match nonlinear with
+        | false -> false
+        | true  -> shares_index_meta e index left right;
+      match touches with
+        | true  -> true
+        | false -> blocked_in_waiting e (type_effects e t) index
+    )
+
+let shares_index_meta :=
+  | (e : bytes) (index left right : u32) : bool -> match true with
+    | _ when closed_index index -> false
+    | _ when is_factor e index  ->
+      match shares_index_meta e (factor_left e index) left right with
+        | true  -> true
+        | false -> shares_index_meta e (factor_right e index) left right
+    | _ -> (
+      let (record, _, rest) := index_term e index;
+      let hit := match type_kind e record = type_meta with
+        | false -> false
+        | true  -> match term_finds e left record with
+          | true  -> true
+          | false -> term_finds e right record;
+      match true with
+        | _ when record = 0 -> false
+        | _ when hit        -> true
+        | _                 -> shares_index_meta e rest left right
+    )
+
+// A retained index argument needs no runtime arithmetic when it is a constant
+// or a single existing runtime nat variable.
+let index_available :=
+  | (e : bytes) (index : u32) : bool -> match true with
+    | _ when closed_index index -> true
+    | _ when is_factor e index  -> false
+    | _ -> (
+      let (record, count, rest) := index_term e index;
+      match true with
+        | _ when count = 1 -> match rest = 0 with
+          | true  -> type_kind e record = type_parameter
+          | false -> false
+        | _                -> false
+    )
