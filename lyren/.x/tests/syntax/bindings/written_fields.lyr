@@ -118,13 +118,14 @@ let other_field := (
         v + p.y
     """,
   check := (
-    status := pending,
+    status := pass,
+    checker := next,
     verdict := accept,
   ),
   execute := (
-    status := pending,
+    status := pass,
     value := "6",
-    native := pending,
+    native := pass,
   ),
 )
 
@@ -278,4 +279,176 @@ let labeled_component := (
     """,
   check := (status := pass, checker := next, verdict := accept),
   execute := (status := pass, value := "(5, 2, 1)", native := pending),
+)
+
+// A mut input takes a loan of one field, and a call may take several, as chapter 26
+// allows for parts that do not overlap.
+let lent_fields := (
+  id := "SYN.BIND.073",
+  source := raw """
+    let point := (
+      x : u32,
+      y : u32
+    )
+
+    let segment := (
+      from : point,
+      to   : point
+    )
+
+    let swap : mut u32 -> mut u32 -> () / state :=
+      | a b -> (
+        let first  := a + 0;
+        let second := b + 0;
+        a := second;
+        b := first;
+      )
+
+    let turn : mut segment -> () / state :=
+      | s -> (
+        swap s.from.x s.to.y;
+        swap s.from.y s.to.x;
+      )
+
+    let main :=
+      | () -> (
+        let s : segment := mut (from := (x := 1, y := 2), to := (x := 3, y := 4));
+        let old := s;
+        turn s;
+        (s.from.x, s.from.y, s.to.x, s.to.y, old.from.x)
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "(4, 3, 2, 1, 1)", native := pass),
+)
+
+// Another field may be read and written while the result of a call has the loan of one.
+let field_kept := (
+  id := "SYN.BIND.074",
+  source := raw """
+    let point := (
+      x : u32,
+      y : u32
+    )
+
+    let same : mut {r} u32 -> mut {r} u32 :=
+      | n -> n
+
+    let main :=
+      | () -> (
+        let p : point := mut (x := 1, y := 2);
+        let x := same p.x;
+        p.y := p.y + 5;
+        x := 30;
+        (p.x, p.y)
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "(30, 7)", native := pending),
+)
+
+// One field is no two places.
+let field_twice := (
+  id := "SYN.BIND.075",
+  source := raw """
+    let point := (
+      x : u32,
+      y : u32
+    )
+
+    let swap : mut u32 -> mut u32 -> () / state :=
+      | a b -> (a := 1; b := 2;)
+
+    let main :=
+      | () -> (
+        let p : point := mut (x := 1, y := 2);
+        swap p.x p.x;
+        p.x
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 12, text := "p.x p.x"),
+    message := "The first loan of x lasts through the call.",
+  ),
+)
+
+// A field that is a small number has the bytes of its own type beside the others.
+let small_fields := (
+  id := "SYN.BIND.076",
+  source := raw """
+    let mixed := (
+      low  : u8,
+      sign : i8,
+      wide : u32
+    )
+
+    let fill : mut u8 -> mut i8 -> u8 -> i8 -> () / state :=
+      | a b low sign -> (
+        a := low;
+        b := sign;
+      )
+
+    let main :=
+      | () -> (
+        let lows  : array u8 3 := [250, 251, 252];
+        let signs : array i8 2 := [-1, -128];
+        let m : mixed := mut (low := 1, sign := 2, wide := 70000);
+        fill m.low m.sign lows[2] signs[1];
+        (m.low, m.sign, m.wide)
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "(252, -128, 70000)", native := pass),
+)
+
+// A loan that a let binds to a field is one of that field alone.
+let bound_loan := (
+  id := "SYN.BIND.077",
+  source := raw """
+    let point := (
+      x : u32,
+      y : u32
+    )
+
+    let main :=
+      | () -> (
+        let p : point := mut (x := 1, y := 2);
+        let v : ref u32 := p.x;
+        p.y := 5;
+        v + p.y
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "6", native := pass),
+)
+
+// A write of the field itself ends it.
+let bound_loan_lost := (
+  id := "SYN.BIND.078",
+  source := raw """
+    let point := (
+      x : u32,
+      y : u32
+    )
+
+    let main :=
+      | () -> (
+        let p : point := mut (x := 1, y := 2);
+        let v : ref u32 := p.x;
+        p.x := 5;
+        v + p.y
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 10, text := "p.x := 5"),
+    message := "v still borrows x.",
+  ),
 )

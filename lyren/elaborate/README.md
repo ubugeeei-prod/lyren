@@ -155,7 +155,8 @@ start with `lyren/syntax/arena.lyr`, [tree.lyr](tree.lyr) and the first six of t
     the [general `len`](slices.md#general-length) and [features.lyr](features.lyr) the
     [features of the processor](features.md). [cells.lyr](cells.lyr) checks `cell.get` and `cell.replace`, and
     [updates.lyr](updates.lyr) the [writes](updates.md) `x := e;` and
-    `p.y := e;`.
+    `p.y := e;`. [spans.lyr](spans.lyr) tells the parts of a place apart, for these
+    and for loans of a field.
 45. [regions.lyr](regions.lyr), [storage.lyr](storage.lyr),
     [writes.lyr](writes.lyr), [arenas.lyr](arenas.lyr), [owners.lyr](owners.lyr)
     and [raises.lyr](raises.lyr), in this order, reject a box or a vector that

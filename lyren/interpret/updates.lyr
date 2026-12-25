@@ -69,7 +69,7 @@ let read_number :=
     | _                                -> value
 
 // What an argument lent from a place gives to an input. A mut input takes a node, which
-// lends the place on. A place without a record of its own, as a field, waits.
+// lends the place on. For a field see lend_part.
 let lend_changing :=
   | (v : bytes) (permission value at : u32) : u32 -> match true with
     | _ when loan_node v value -> match permission = reads_only with
@@ -129,11 +129,52 @@ let write_place :=
       | _ when run_halted v -> 0
       | _ when opposite (admits_access v by storage true at) -> 0
       | _ -> (
-        let _ := store_word v storage (load_word v whole);
-        let _ := store_word v (storage + 4)  (value_first  v whole);
-        let _ := store_word v (storage + 8)  (value_second v whole);
-        let _ := store_word v (storage + 12) (value_third  v whole);
+        let _ := replace_storage v storage whole;
         shared_value shared_unit
+      )
+  )
+
+let replace_storage :=
+  | (v : bytes) (storage whole : u32) : u32 -> (
+    let _ := store_word v storage (load_word v whole);
+    let _ := store_word v (storage + 4) (value_first  v whole);
+    let _ := store_word v (storage + 8) (value_second v whole);
+    store_word v (storage + 12) (value_third v whole)
+  )
+
+// A field has no storage of its own until a mut input takes a loan of it. Then the
+// root gets a copy of the value there, which nothing else has, so what is written
+// through the loan is in the root, and a write of another field keeps this copy.
+let lend_part :=
+  | (b v : bytes) (place permission value : u32) : u32 -> (
+    let at    := node_start b place;
+    let apart := match true with
+      | _ when opposite (permission = reads_writes) -> false
+      | _ when opposite (node_kind b place = 26)    -> false
+      | _ when loan_node v value -> false
+      | _ when opposite (local_place b v (written_root b place)) -> false
+      | _                                                        -> writable v value;
+    match apart with
+      | false -> lend_changing v permission value at
+      | true  -> (
+        let held    := evaluate b v (written_root b place) take_loan;
+        let storage := match true with
+          | _ when run_halted v         -> 0
+          | _ when loan_node v held     -> value_first v held
+          | _ when owned_storage v held -> held
+          | _                           -> lacking v lacking_loan at;
+        let own := match run_halted v with
+          | true  -> 0
+          | false -> fresh_copy v value at;
+        let whole := match run_halted v with
+          | true  -> 0
+          | false -> with_part b v place storage own at;
+        match run_halted v with
+          | true  -> 0
+          | false -> (
+            let _ := replace_storage v storage whole;
+            exclusive_node v own at
+          )
       )
   )
 

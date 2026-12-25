@@ -1,0 +1,154 @@
+// The span of a part: which elements of a local a path such as p.x or xs[0].y takes,
+// for the table of loans, see loans.lyr. An array has its elements there, and the
+// fields of a record share the numbers of what holds the record evenly. So two paths
+// have a number in common exactly where one part may lie in the other. Where too few
+// numbers are left for the fields, each of them has all of these.
+
+let span_of :=
+  | (b e : bytes) (node : u32) : elements -> (
+    let whole    := lent_node b e node;
+    let receiver := lent_node b e (first_child b whole);
+    match true with
+      | _ when opposite (projects b whole)    -> whole_place
+      | _ when opposite (elaborate_step e 0)  -> whole_place
+      | _ when node_kind b whole = tree_index -> match projects b receiver with
+        | true  -> span_of b e receiver
+        | false -> indexed_span b whole
+      | _ -> (
+        let held   := lent_type e (selected_type b e receiver);
+        let fields := labeled_parts e held;
+        let field  := part_named b e fields (next_sibling b (first_child b whole));
+        field_span (span_of b e receiver) (parts_before e fields field 0)
+          (parts_before e fields 0 0)
+      )
+  )
+
+let indexed_span :=
+  | (b : bytes) (node : u32) : elements -> match selects_range b node with
+    | true  -> whole_place
+    | false -> named_element b (first_child b (next_sibling b (first_child b node)))
+
+let field_span :=
+  | (around : elements) (number count : u32) : elements -> (
+    let elements (first, last) := around;
+    let width := match count with
+      | 0 -> 0
+      | _ -> (last - first) / count;
+    match true with
+      | _ when width = 0 -> around
+      | _ when number < count ->
+        elements (first + number * width, first + number * width + width)
+      | _                     -> around
+  )
+
+// Whether no other field on the path to a span has the same one. That happens where a
+// record has more fields than its span has numbers, and none has so many as these.
+let tells_fields :=
+  | (part : elements) : bool -> (
+    let elements (first, last) := part;
+    16383 < last - first
+  )
+
+// How many parts stand before the given one, or all of them for zero.
+let parts_before :=
+  | (e : bytes) (from part count : u32) : u32 -> match true with
+    | _ when from = part -> count
+    | _ when from = 0    -> count
+    | _ when opposite (elaborate_step e 0) -> count
+    | _ -> parts_before e (next_part e from) part (count + 1)
+
+// Whether a path starts at a local and no loan lies on it or at its end, so that the
+// part is a place of that local.
+let names_own_part :=
+  | (b e : bytes) (node : u32) : bool -> (
+    let whole := lent_node b e node;
+    let root  := projected_place b e whole;
+    match true with
+      | _ when opposite (projects b whole)             -> false
+      | _ when opposite (node_kind b root = tree_name) -> false
+      | _ when find_local b e root = 0                 -> false
+      | _ when passes_loan b e whole root              -> false
+      | _ -> match type_kind e (selected_type b e whole) with
+        | 0  -> false
+        | 8  -> false
+        | 9  -> false
+        | 11 -> false
+        | 28 -> false
+        | _  -> true
+  )
+
+// The name that a path of fields starts with, while the path is checked, and the span
+// of the part that the path names.
+let focus_node  := focus_row
+
+let focus_first := focus_row + 4
+
+let focus_last  := focus_row + 8
+
+// The use of the name that a path starts with is one of the part that the path names.
+// The name is a node of its own for each path, and the longest path is met first. Tell
+// whether this is that path.
+let focus_on :=
+  | (b e : bytes) (node : u32) : bool -> (
+    let root := projected_place b e node;
+    match true with
+      | _ when opposite (node_kind b root = tree_name) -> false
+      | _ when load_word e focus_node = root           -> false
+      | _ when find_local b e root = 0                 -> false
+      | _ -> (
+        let elements (first, last) := span_of b e node;
+        let _ := store_word e focus_node  root;
+        let _ := store_word e focus_first first;
+        let _ := store_word e focus_last  last;
+        true
+      )
+  )
+
+let focus_off :=
+  | (e : bytes) : u32 -> store_word e focus_node 0
+
+let focused :=
+  | (e : bytes) (name : u32) : elements -> match load_word e focus_node = name with
+    | false -> whole_place
+    | true  -> elements (load_word e focus_first, load_word e focus_last)
+
+// How the receiver of a projection is used. An exclusive loan of a part of a local is
+// an exclusive use of the local, which meets the loans of that part only. Any other
+// projection reads its receiver in place.
+let receiver_use :=
+  | (b e : bytes) (node how : u32) : u32 -> match how = use_exclusive with
+    | false -> use_shared
+    | true  -> match names_own_part b e node with
+      | true  -> use_exclusive
+      | false -> use_shared
+
+// What an exclusive loan of a field may change is what a write of it may, and nothing
+// of what a shared loan lends. The fields before the last one of a path only lead to it.
+let lend_field :=
+  | (b e : bytes) (node found ty at : u32) (last : bool) : u32 -> match true with
+    | _ when type_kind e found = type_ref -> reject_rule e rule_type at
+    | _ when opposite (names_own_part b e node) ->
+      unsupported e missing_expression at
+    | _ when opposite last -> ty
+    | _ when opposite (tells_fields (span_of b e node)) ->
+      unsupported e missing_region at
+    | _ -> (
+      let _ := check_written e ty at;
+      match elaborate_failed e with
+        | true  -> 0
+        | false -> ty
+    )
+
+// The value being computed has a loan of a part of a local, counted from one, that goes
+// into a call. An exclusive one starts with the call, see start_loans.
+let borrow_part :=
+  | (b e : bytes) (owner node domain at : u32) : u32 -> (
+    let made := loan_count e;
+    let part := span_of b e node;
+    match domain = type_mut with
+      | false -> borrow_elements e (owner - 1) part loan_taken
+      | true  -> (
+        let _ := borrow_elements e (owner - 1) part (loan_taken + loan_exclusive);
+        mark_loan_at e made (at + 1)
+      )
+  )

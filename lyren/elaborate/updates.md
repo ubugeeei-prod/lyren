@@ -15,7 +15,7 @@ let main :=
 This gives `(2, 1)`, since a copy keeps what it had.
 
 `x := e;` and `p.y := e;` check `e` first, which may read the place, and then use the
-whole local exclusively, see [updates.lyr](updates.lyr). `x` is a place that `mut` made
+place exclusively, see [updates.lyr](updates.lyr). `x` is a place that `mut` made
 or a `mut` input, whose write has the effect `state`. A write through a `ref` is a type
 error, and one of any other name an ownership error.
 
@@ -27,8 +27,10 @@ error, and one of any other name an ownership error.
   `mut` has a shared loan of it, by [chapter
   28](../.x/spec/28-computation.md#functions). Where it leaves the scope of the place it
   takes a copy, as before.
-- The checker follows loans of the whole local. So after `p.y := e;` a use of any older
-  loan of `p` is unsupported, also of one that lends only `p.x`.
+- A write of `p.y` leaves a loan of `p.x` alone and ends one of `p`, `p.y` or a part of
+  `p.y`. The same holds for `f p.y` where `f` takes a `mut` input. Such a field may be
+  whatever a write may replace. In a path so deep that the checker cannot tell the
+  fields apart, 18 records of two fields for example, both are unsupported.
 - Unsupported are a value that does not copy, whose old value would be dropped, one that
   holds a loan or lies in an arena, a whole array, a write in a function or a future
   that captured the place, one through a loan in a field, and `(x, y) := e`.
