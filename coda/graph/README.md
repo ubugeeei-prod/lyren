@@ -264,8 +264,11 @@ line such as `spent 40` if the module has spent any units.
 A frame has 16 bytes and 8 for each value of its function. A tail call
 reuses the frame, so it can repeat without end. This tool asks for four MiB, and
 so it has four times the budget of a tool with one. That allows more than a
-million cheap transitions, but a division of `i64` words costs far more than
-others. A run of many of them can still end with status 1 and no answer.
+million cheap transitions. A division of `i64` words costs far more than others,
+and a call, a return or an edge costs more with each value that it passes. A run
+of many of these can still end with status 1 and no answer before it has taken
+600,000 transitions. A loop with five values does so after about 430,000, and a
+function that only calls itself with five inputs after about 180,000.
 
 ## Compile a module
 
