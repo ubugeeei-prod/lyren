@@ -1,0 +1,63 @@
+// How loongarch64 gets to the memory of a program. An instruction adds a number of 12 bits
+// with a sign to a register, or another register.
+//
+// An access may have any address. Processors for desktops and servers take one without
+// alignment, and Linux for them expects that.
+let env.package.arch.bank
+
+let env.package.machine.constants
+
+let env.package.arch.encoder
+
+let env.package.machine.bring
+
+let env.package.machine.flagless.bounds
+
+let env.package.machine.widths.(four, one, width)
+
+// The place of an access, counted from the memory: a number below 2048, or a register.
+let place := (
+  | near u32
+  | at   u32
+)
+
+let {public} load :=
+  | (b : bytes) (d : u32) (many : width) (from : place) (to : u32) : u32 ->
+    match many with
+      | one  -> match from with
+        | near n -> encoder.load_byte    b d bank.memory n to
+        | at x   -> encoder.load_byte_at b d bank.memory x to
+      | four -> match from with
+        | near n -> encoder.load_half    b d bank.memory n to
+        | at x   -> encoder.load_half_at b d bank.memory x to
+
+let {public} store :=
+  | (b : bytes) (y : u32) (many : width) (target : place) (to : u32) : u32 ->
+    match many with
+      | one  -> match target with
+        | near n -> encoder.store_byte    b y bank.memory n to
+        | at x   -> encoder.store_byte_at b y bank.memory x to
+      | four -> match target with
+        | near n -> encoder.store_half    b y bank.memory n to
+        | at x   -> encoder.store_half_at b y bank.memory x to
+
+// The value that a store takes. The first of the two free registers can have the address.
+let {public} stored :=
+  | (b : bytes) (v to : u32) : (u32, u32) -> bring.value b v bank.other to
+
+// Find the place of an access, and trap if one of its bytes is outside of the memory.
+let {public} reach :=
+  | (b : bytes) (v : u32) (many : width) (to : u32) : (place, u32) -> match v with
+    | _ when constants.is_known b v -> fixed b (constants.low b v) many to
+    | _ -> (
+      let (x, next) := bring.value b v bank.spare to;
+      (at x, bounds.inside b x many next)
+    )
+
+let fixed :=
+  | (b : bytes) (n : u32) (many : width) (to : u32) : (place, u32) -> (
+    let next := bounds.known_inside b n many to;
+    match n with
+      | _ when n < 2048 -> (near n, next)
+      | _               -> (at bank.spare, encoder.literal b bank.spare n 0 next)
+  )

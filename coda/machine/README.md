@@ -131,6 +131,33 @@ when the lowerer is built.
 x86-64 can compute with a value in memory and has only two registers in most
 instructions. So it has a lowerer of its own.
 
+## Without flags
+
+Some of these processors have no register for flags: a comparison writes 0 or 1 into a
+register, and a branch compares two registers itself. riscv64 and loongarch64 are such
+processors. What they have in common is in the directory [flagless](flagless/), and
+[flagless.lyr](../system/linux/flagless.lyr) has the steps for Linux. The files of the same
+names in the directory of the processor pass their names on.
+
+- An i32 in a register or a slot has copies of its sign above it, since every instruction
+  for 32 bits leaves its result like that. So `extend_s` is a move, and one comparison
+  serves both widths, with and without a sign.
+- A comparison right in front of a switch or a `check` becomes a part of the branch. Any
+  other one takes one or two instructions for its result.
+- A division by zero gives some number and is a trap in Coda, so there is a test in front
+  of it.
+- An address is compared without a sign, so one of 2 GiB or more is always outside.
+  Nothing is added to it before that, since the sum could start again at zero.
+- The units are taken away first, and then the rest is compared with zero. The room for
+  frames is compared first.
+- Beyond the reach of a branch with a condition the opposite branch goes around a jump.
+
+Calls and frames work [as on aarch64](../arch/aarch64/README.md#calls-and-frames).
+
+A processor adds its `encoder`, its `access`, its `distances`, which say how a branch holds
+its distance, and `linux` with the facts for the file. Its `bank` also names the registers
+that a call of the system uses and those that it changes.
+
 ## Files
 
 Each file is a [module](../../lyren/build/packages.md#modules) of the package

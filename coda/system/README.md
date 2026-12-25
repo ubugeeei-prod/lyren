@@ -6,7 +6,7 @@ ends, how it asks the system for something, and the file that it comes in. The
 
 | Directory | System | Processors | File |
 | --- | --- | --- | --- |
-| [linux](linux/) | Linux | [aarch64](../arch/aarch64/README.md), [riscv64](../arch/riscv64/README.md), [x86-64](../arch/x64/README.md) | A static program in the format ELF |
+| [linux](linux/) | Linux | [aarch64](../arch/aarch64/README.md), [loongarch64](../arch/loongarch64/README.md), [riscv64](../arch/riscv64/README.md), [x86-64](../arch/x64/README.md) | A static program in the format ELF |
 | [macos](macos/) | macOS 13 and later | [aarch64](../arch/aarch64/README.md) | An object file in the format Mach-O, for a linker |
 
 A program takes the files of one directory here and of one processor. The name of a
@@ -53,11 +53,11 @@ divides the region that the system gives. An answer below zero is an error.
 `linux` together, such as `begin`, `load` and `wait_if_zero`. The module `faults` of the
 processor writes what handles an access outside of the memory, and tells the system
 about it through [signals.lyr](linux/signals.lyr). On x86-64 such an access faults, so
-there is a handler with a stack of its own. The code for aarch64 and riscv64 compares each
-address and each frame before it uses them, so it needs no handler. Such processors share
+there is a handler with a stack of its own. The code for the others compares each address
+and each frame before it uses them, so it needs no handler. These processors share
 [one layout](linux/regions.lyr).
 
-A system can have pages of 4, 16 or 64 KiB on aarch64. All parts of a program start at a
+A system can have pages of 4, 16 or 64 KiB on aarch64 and loongarch64. All parts of a program start at a
 multiple of 64 KiB, so it runs on each of them.
 
 ## macOS

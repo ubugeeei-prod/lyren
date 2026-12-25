@@ -46,8 +46,8 @@ new rule of the allocator, and see that it is refused.
 
 [words.txt](words.txt) states the words of the
 [encoder](../../../../coda/arch/aarch64/README.md#encoder) for aarch64,
-[words.riscv64.txt](words.riscv64.txt) those of the
-[one](../../../../coda/arch/riscv64/README.md#encoder) for riscv64, and
+[words.riscv64.txt](words.riscv64.txt) and
+[words.loongarch64.txt](words.loongarch64.txt) those for riscv64 and loongarch64, and
 [bytes.txt](bytes.txt) the bytes of the one for x86-64.
 
 ```text
@@ -57,7 +57,7 @@ REQUEST | ASSEMBLY | CODE
 [encode.lyr](encode.lyr) answers the request. It names a function of the encoder
 and its numbers, and a variant of `requests` for each processor calls the
 function. The assembly was written from the meaning of the request. The code comes from
-an assembler: Apple clang 17.0.0, and GNU as 2.42 for riscv64. The suite needs no
+an assembler: Apple clang 17.0.0, and GNU as 2.42 for the two others. The suite needs no
 assembler. To compare the last two columns again on macOS, print both and look for a
 difference:
 
@@ -86,18 +86,19 @@ cut -d'|' -f3 $here/bytes.txt | tr -s ' ' '\n' | grep . > "$work/table"
 diff "$work/clang" "$work/table"
 ```
 
-Apple clang does not know riscv64. On Ubuntu the package `binutils-riscv64-linux-gnu`
-has an assembler for it:
+Apple clang does not know these two. On Ubuntu the packages
+`binutils-riscv64-linux-gnu` and `binutils-loongarch64-linux-gnu` have an assembler. For
+loongarch64 leave out the first line and the options of `as`:
 
 ```bash
+p=riscv64
 {
   echo .option norelax
-  cut -d'|' -f2 $here/words.riscv64.txt | tr ';' '\n'
+  cut -d'|' -f2 $here/words.$p.txt | tr ';' '\n'
 } > "$work/c.s"
-riscv64-linux-gnu-as -march=rv64im -mabi=lp64 "$work/c.s" -o "$work/c.o"
-riscv64-linux-gnu-objdump -d "$work/c.o" | awk '/^ *[0-9a-f]+:/ {print $2}' \
-  > "$work/gnu"
-cut -d'|' -f3 $here/words.riscv64.txt | tr -s ' ' '\n' | grep . > "$work/table"
+$p-linux-gnu-as -march=rv64im -mabi=lp64 "$work/c.s" -o "$work/c.o"
+$p-linux-gnu-objdump -d "$work/c.o" | awk '/^ *[0-9a-f]+:/ {print $2}' > "$work/gnu"
+cut -d'|' -f3 $here/words.$p.txt | tr -s ' ' '\n' | grep . > "$work/table"
 diff "$work/gnu" "$work/table"
 ```
 
