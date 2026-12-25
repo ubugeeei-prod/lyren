@@ -100,7 +100,7 @@ overload sets. The [other rules](rules.md) hold inside them.
   binds both parts and `node p` the pair. A constructor of another sum is
   a type error. A payload that the pattern leaves out or adds and one name
   bound twice in a pattern have no meaning in a chapter yet, so they are
-  unsupported `pattern`, as a constructor matched through a `mut` loan is.
+  unsupported `pattern`.
 
   A sum that names itself directly in a payload holds a unique handle, as
   [chapter 25](../.x/spec/25-placement.md) says, so constructing a payload
@@ -294,7 +294,7 @@ overload sets. The [other rules](rules.md) hold inside them.
   subject's record, each label with a pattern for that field, as in
   `(title := _, limit := some n)`. The match owns the subject, so the names
   own what they match, and a later use of a subject that does not copy is an
-  ownership error. Behind a `ref` nothing moves out: a name binds a part that
+  ownership error. Behind a loan nothing moves out: a name binds a part that
   copies by value and any other as a loan. Coverage reads the arms field by
   field, as it reads the components of a product, so an arm that no value
   reaches is unsupported. One name for two fields is too. An
@@ -303,7 +303,7 @@ overload sets. The [other rules](rules.md) hold inside them.
   unsupported for now: chapter 02 rejects a missing required field but
   does not say what a pattern without a field that has an initializer
   means, and the checker does not tell the two apart yet. So is a subject
-  that is no record, a `mut` loan of one or still unknown.
+  that is no record or still unknown.
   [TYP.MATCH](../.x/tests/types/matches/records.lyr) shows them.
 
 ## Copies of a type parameter

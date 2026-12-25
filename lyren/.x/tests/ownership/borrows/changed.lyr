@@ -1,0 +1,378 @@
+// MEM.BORROW - 26, Patterns through a loan: a pattern looks through an exclusive loan
+// as through a shared one and moves nothing out. A name binds a part that copies by
+// value and any other as a shared loan, and (x : mut t) asks for an exclusive one. While
+// such a name lives, the loan that it came from is out of use. Each value follows from
+// the writes by hand.
+
+// The loan serves again after the match: 4 * 10, then 1 for the option that clear
+// left. In the second call the option is empty: 0 * 10 + 1.
+let part_read := (
+  id := "MEM.BORROW.376",
+  source := raw """
+    let peek : ref (box u32) -> u32 :=
+      | (box n) -> n
+
+    let clear : mut (option (box u32)) -> () / state :=
+      | x -> (x := none;)
+
+    let look : mut (option (box u32)) -> u32 / state :=
+      | o -> (
+        let r := match o with
+          | some b -> peek b
+          | none   -> 0;
+        clear o;
+        let s := match o with
+          | some b -> peek b
+          | none   -> 1;
+        r * 10 + s
+      )
+
+    let main :=
+      | () -> (
+        let o : option (box u32) := mut (some (box 4));
+        let r := look o;
+        r + look o
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "42",
+    drops := ("clear"),
+    native := pass,
+  ),
+)
+
+// An arm may write the whole once it has read what it needs, and a copy stays: 1, then
+// the k of (0, …), the n of (3, …) and 1.
+let written_in_arm := (
+  id := "MEM.BORROW.377",
+  source := raw """
+    let turn : mut (u32, option (u32, bool)) -> u32 / state :=
+      | t -> match t with
+        | (3, some (n, true))  -> (t := (4, none); n)
+        | (k, some (n, false)) -> (t := (3, some (n, true)); k)
+        | (k, _)               -> (t := (k, some (8, false)); 1)
+
+    let main :=
+      | () -> (
+        let t : (u32, option (u32, bool)) := mut (0, none);
+        let a := turn t;
+        let b := turn t;
+        let c := turn t;
+        let d := turn t;
+        (a, b, c, d, t)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(1, 0, 8, 1, (4, some (8, false)))",
+    native := pass,
+  ),
+)
+
+// Two names of one pattern are two places, so both may be lent at once.
+let siblings_written := (
+  id := "MEM.BORROW.378",
+  source := raw """
+    let two := (x : u32, y : u32)
+
+    let swap : mut u32 -> mut u32 -> () / state :=
+      | a b -> (let t := a + 0; a := b + 0; b := t;)
+
+    let turn : mut two -> () / state :=
+      | (x := (a : mut u32), y := (b : mut u32)) -> swap a b
+
+    let main :=
+      | () -> (
+        let t : two := mut (two (x := 1, y := 2));
+        turn t;
+        (t.x, t.y)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(2, 1)",
+    native := pending,
+  ),
+)
+
+// Each call goes on with the rest of the list and writes its end. The compiler cannot
+// tell that this stops, since what an exclusive loan shows may change.
+let list_appended := (
+  id := "MEM.BORROW.379",
+  source := raw """
+    let list := (| nil | cons (u32, list))
+
+    let append : mut list -> u32 -> () / state, alloc, fail oom, diverge :=
+      | xs n -> match xs with
+        | cons (_, (rest : mut list)) -> append rest n
+        | nil                         -> (xs := cons (n, nil);)
+
+    let digits : ref list -> u32 -> u32 :=
+      | nil n          -> n
+      | (cons (h, t)) n -> digits t (n * 10 + h)
+
+    let main :=
+      | () -> (
+        let l : list := mut nil;
+        append l 1;
+        append l 2;
+        append l 3;
+        digits l 0
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "123",
+    native := pending,
+  ),
+)
+
+// A copy of the record does not change with it. 2 + 10 goes into t alone.
+let copy_unwritten := (
+  id := "MEM.BORROW.380",
+  source := raw """
+    let two := (x : u32, y : option (u32, u32))
+
+    let raise : mut two -> u32 / state :=
+      | (x := 1, y := some ((a : mut u32), 4)) -> (a := a + 10; 1)
+      | (x := _, y := _)                       -> 0
+
+    let main :=
+      | () -> (
+        let t : two := mut (two (x := 1, y := some (2, 4)));
+        let u := t;
+        let r := raise t;
+        (r, t.y, u.y)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(1, some (12, 4), some (2, 4))",
+    native := pending,
+  ),
+)
+
+// change drops the box 4 as it writes, and main the box 7.
+let box_replaced := (
+  id := "MEM.BORROW.381",
+  source := raw """
+    let change : mut (box u32) -> () / state, alloc, fail oom :=
+      | b -> (b := box 7;)
+
+    let turn : mut (option (box u32)) -> () / state, alloc, fail oom :=
+      | some (b : mut (box u32)) -> change b
+      | none                     -> ()
+
+    let main :=
+      | () -> (
+        let o : option (box u32) := mut (some (box 4));
+        turn o;
+        match o with
+          | some (box n) -> n
+          | none         -> 0
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "7",
+    drops := ("change", "main"),
+    native := pending,
+  ),
+)
+
+// The loan of a part may leave the function in the region of the whole.
+let part_given := (
+  id := "MEM.BORROW.382",
+  source := raw """
+    let two := (x : u32, y : u32)
+
+    let first : mut {r} two -> mut {r} u32 / state :=
+      | (x := (a : mut u32), y := _) -> a
+
+    let main :=
+      | () -> (
+        let t : two := mut (two (x := 1, y := 2));
+        let p := first t;
+        p := 9;
+        t.x * 10 + t.y
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "92",
+    native := pending,
+  ),
+)
+
+// clear drops the box that b still lends.
+let owner_written := (
+  id := "MEM.BORROW.383",
+  source := raw """
+    let peek : ref (box u32) -> u32 :=
+      | (box n) -> n
+
+    let clear : mut (option (box u32)) -> () / state :=
+      | x -> (x := none;)
+
+    let look : mut (option (box u32)) -> u32 / state :=
+      | o -> match o with
+        | some b -> (
+          clear o;
+          peek b
+        )
+        | none -> 0
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 10, text := "o;"),
+    message := "b is a loan of what o holds.",
+  ),
+)
+
+// After the write the option holds no number that n could name.
+let constructor_changed := (
+  id := "MEM.BORROW.384",
+  source := raw """
+    let lose : mut (option u32) -> () / state :=
+      | o -> match o with
+        | some (n : mut u32) -> (
+          o := none;
+          n := 5;
+        )
+        | none -> ()
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 4, text := "o :="),
+    message := "n is an exclusive loan of what o holds.",
+  ),
+)
+
+// Not even a read of the whole goes beside an exclusive loan of a part.
+let owner_read := (
+  id := "MEM.BORROW.385",
+  source := raw """
+    let see : ref (option u32) -> u32 :=
+      | some n -> n
+      | none   -> 0
+
+    let look : mut (option u32) -> u32 / state :=
+      | o -> match o with
+        | some (n : mut u32) -> (
+          let k := see o;
+          n := 5;
+          k
+        )
+        | none -> 0
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 8, text := "o;"),
+    message := "n is an exclusive loan of what o holds.",
+  ),
+)
+
+// rest goes to two inputs that may write it.
+let one_part_twice := (
+  id := "MEM.BORROW.386",
+  source := raw """
+    let list := (| nil | cons (u32, list))
+
+    let both : mut list -> mut list -> () / state :=
+      | a b -> (a := nil; b := nil;)
+
+    let cut : mut list -> () / state :=
+      | cons (_, (rest : mut list)) -> both rest (rest)
+      | nil                         -> ()
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 7, text := "rest)"),
+    message := "Each input wants rest alone.",
+  ),
+)
+
+// The box stays in the option, and held is a loan of it.
+let part_moved := (
+  id := "MEM.BORROW.387",
+  source := raw """
+    let take : mut (option (box u32)) -> option (box u32) / state :=
+      | some held ->
+        some held
+      | none -> none
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 3, text := "held"),
+    message := "held is a ref (box u32).",
+  ),
+)
+
+// A ref lends nothing exclusively.
+let shared_whole := (
+  id := "MEM.BORROW.388",
+  source := raw """
+    let set : ref (option u32) -> () / state :=
+      | some (n : mut u32) -> (n := 5;)
+      | none               -> ()
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 2, text := "n : mut u32"),
+    message := "The option is only shared.",
+  ),
+)

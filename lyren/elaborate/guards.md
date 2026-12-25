@@ -110,6 +110,36 @@ of three levels
 ([arms_budget](../../tests/compiler/judgments/cases/arms_budget.lyr)). With a
 step for each, the settling filter ran out of fuel there without a verdict.
 
+## Patterns through a loan
+
+By [chapter 26](../.x/spec/26-destruction.md#patterns-through-a-loan) a match on a loan
+looks at the value through it and moves nothing out.
+
+```lyren
+let append : mut list -> u32 -> () / state, alloc, fail oom, diverge :=
+  | xs n -> match xs with
+    | cons (_, (rest : mut list)) -> append rest n
+    | nil                         -> (xs := cons (n, nil);)
+```
+
+- A name binds a part that copies by value and any other as a `ref`. Behind a `mut` the
+  type `mut t` after the name asks for an exclusive loan of the part, as `rest` is here.
+- If every pattern of a match looks through the `mut` loan `xs`, the match lends `xs` on,
+  as a `mut` input does. While a loan of a part lives, any use of `xs` ends it. So `xs`
+  may be written in an arm and after the match, once these names are done. A pattern that
+  names the whole takes the loan, which is gone afterwards as after any move.
+- The names of one pattern are different places, so both of `(x := (a : mut u32),
+  y := (b : mut u32))` may be written.
+- Nothing behind a shared loan is lent exclusively, also where a `mut` leads to that loan.
+  What a [refinement](refinements.md) holds is only read, since a write might break it.
+- What a `ref` shows does not change while it lives, so a part below it is smaller for
+  [recursion](recursion.md). A part named with `mut t` is not: `rest := cons (1, nil);`
+  would keep `append` running, so it has to write `diverge`.
+- A `mut` part that itself holds a loan is unsupported `pattern` with a type `mut t`.
+
+[MEM.BORROW](../.x/tests/ownership/borrows/changed.lyr) shows these rules for `mut` and
+[another file](../.x/tests/ownership/borrows/shown.lyr) for `ref`.
+
 ## The pattern of a box
 
 `box p` opens a box and matches what it holds against `p`. Without a pattern after it
@@ -123,13 +153,13 @@ let first : option (box (box u32)) -> box u32 / alloc, fail oom :=
 
 - A match or a `let` that takes the box owns it. What `p` names moves out, the rest
   drops with the box, and the box is gone afterwards.
-- Behind a `ref` the box stays whole. A name below it is a loan of its part, or the part
-  itself where that copies, as [below any other pattern](README.md).
+- Behind a loan the box stays whole. A name below it is a loan of its part, or the part
+  itself where that copies, as [below any other pattern](#patterns-through-a-loan).
 - A box has one shape, so `box x` takes every value and `box 7` leaves the others out.
 - What it holds is smaller than the box for [recursion](recursion.md).
 - The input of a clause wants parentheses, as in `| (box x) n -> e`. Only a function of
   one input may leave them out.
 
 A value that is no box is a type error at the pattern. One whose type nothing tells yet
-is unsupported, and so is `box p` through a `mut`.
+is unsupported.
 [RUN.UNIT](../.x/tests/evaluation/units/boxes.lyr) shows these rules.

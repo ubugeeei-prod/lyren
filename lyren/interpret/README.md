@@ -36,7 +36,9 @@ join these files in this order.
    [call in last position](calls.md#calls-in-last-position) in the same frame.
 5. [guards.lyr](guards.lyr) runs matches and their guards, selects the
    clause that an argument takes, through the guards of its group, and
-   reads the width that a written type names. An input that is a name alone
+   reads the width that a written type names.
+   [lent_patterns.lyr](lent_patterns.lyr) lends the parts that a pattern
+   names with a type `mut t`. An input that is a name alone
    and a clause without a result have the types that the parse filter took
    from the signature.
 6. [numerals.lyr](numerals.lyr) tests a numeral pattern against a number and

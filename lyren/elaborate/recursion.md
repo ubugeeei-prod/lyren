@@ -208,7 +208,8 @@ name. The filter says whether its group is total or diverges.
   A name that binds the whole subject, input or value, as a `let` of a
   sized name does, keeps the size. A rebuilt value, a call's result and
   anything else relate to no input. A payload of a coinductive sum is no
-  smaller, since its value may go on forever. Arms, inputs and local
+  smaller, since its value may go on forever, and neither is one that a
+  pattern names with a type `mut t`, since a write may make it grow. Arms, inputs and local
   bindings bind their names with one rule, in which a name with a
   written type, as `(cons : t)`, is bound even when a constructor is
   spelled the same. A product built in place, as a match subject or the

@@ -22,18 +22,17 @@ let bind_payload :=
 // Expect the subject to be an option and return its payload type. A
 // known option needs no new type records.
 let option_payload :=
-  | (b e : bytes) (subject at : u32) : u32 -> (
+  | (b e : bytes) (payload subject at : u32) : u32 -> (
     let s    := resolve e subject;
     let held := shown_type e s;
     match type_kind e held with
-      | 7 when type_kind e s = 9 -> unsupported e missing_pattern at
-      | 7 -> shown_part e s (type_first e held) at
+      | 7 -> shown_part b e payload s (type_first e held) at
       | 11 when type_kind e s - 8 < 2 -> unsupported e missing_pattern at
       | _ -> (
-        let payload := fresh_meta e at;
-        let wrapped := new_type e type_option payload 0 0 at;
+        let inner   := fresh_meta e at;
+        let wrapped := new_type e type_option inner 0 0 at;
         match unify e s wrapped with
-          | true  -> payload
+          | true  -> inner
           | false -> reject_rule e rule_type at
       )
   )
@@ -42,10 +41,9 @@ let option_payload :=
 // A nested some checks its payload in a loop, one step a level, so a
 // payload pattern that links back to its own some ends with limit steps.
 // A name binds a loan of a ref or mut subject as it is, and every other pattern
-// looks through a shared one, see shown_subject. Through an exclusive one it is
-// unsupported yet, and so is a record through both.
-// So is some, none, ok or err while a local has its name, since a local wins
-// but no such pattern says so yet. A selected name that its module does not
+// looks through it, see shown_subject and shown_part.
+// A pattern some, none, ok or err is unsupported while a local has its name, since a
+// local wins but no such pattern says so yet. A selected name that its module does not
 // give is a scope error, as in an expression. A type after a pattern has to
 // agree with the subject's, see annotated_pattern.
 let check_pattern :=
@@ -63,7 +61,7 @@ let check_pattern :=
     let _ := match code with
       | 0 -> 0
       | _ -> mark_meaning e head prelude_mark;
-    let shown  := shown_subject e subject;
+    let shown  := shown_subject e subject at;
     let lent   := type_kind e (resolve e shown) - 8 < 2;
     let stated := pattern_ascription b node;
     let hidden := match code - 3 < 2 with
@@ -88,9 +86,9 @@ let check_pattern :=
       | _ when 0 < hidden          -> unsupported e missing_pattern at
       | _ when code = 1 -> match true with
         | _ when payload = 0 -> unsupported e missing_pattern at
-        | _                  -> check_pattern b e payload (option_payload b e shown at)
+        | _ -> check_pattern b e payload (option_payload b e payload shown at)
       | _ when code = 2 -> match argument with
-        | 0 -> option_payload b e shown at
+        | 0 -> option_payload b e 0 shown at
         | _ -> unsupported e missing_pattern at
       | _ when result_word code -> result_pattern b e head payload shown at
       | _ when code = word_box  -> box_pattern    b e head payload shown at
@@ -313,6 +311,47 @@ let match_subject :=
     watch_rows e first stop
   )
 
+// The subject of a match, whose arms start with the first one given, or of one pattern.
+// A name for an exclusive loan lends it on while an arm uses it, as to a mut input, if
+// every pattern looks through it. Then the name goes on afterwards, by chapter 26. A
+// pattern that names the whole takes the loan itself.
+let take_subject :=
+  | (b e : bytes) (node pattern clause : u32) : u32 -> (
+    let found := named_local b e node;
+    let lent  := match found with
+      | 0 -> false
+      | _ -> type_kind e (resolve e (binding_type e (found - 1))) = type_mut;
+    match true with
+      | _ when opposite lent                           -> synth b e node use_consume
+      | _ when opposite (looks_through b e pattern clause) ->
+        synth b e node use_consume
+      | _ -> (
+        let at := node_start b node;
+        let ty := synth b e node use_exclusive;
+        let _  := use_elements e (found - 1) whole_place claiming at;
+        let _  := borrow_elements e (found - 1) whole_place loan_exclusive;
+        ty
+      )
+  )
+
+// Whether no pattern of these arms, or this one alone without a clause, names the
+// whole subject.
+let looks_through :=
+  | (b e : bytes) (pattern clause : u32) : bool -> (
+    let (head, _) := pattern_parts b pattern;
+    let next      := match clause with
+      | 0 -> 0
+      | _ -> next_sibling b clause;
+    let through := match goes_on b e pattern with
+      | true  -> true
+      | false -> wildcard b head;
+    match true with
+      | _ when opposite through                      -> false
+      | _ when next = 0                              -> true
+      | _ when elaborate_step e 0 -> looks_through b e (first_child b next) next
+      | _                         -> false
+  )
+
 // The subject is evaluated once and the match owns it. Each arm sees the
 // moved states from before the match and checks against the result: the
 // expected type, so : u8 reaches the first arm too, or a fresh unknown.
@@ -327,7 +366,7 @@ let check_match :=
     let rows         := load_word e 60;
     let around       := open_given e;
     let duty         := lay_aside e;
-    let subject      := synth b e subject_node use_consume;
+    let subject      := take_subject b e subject_node (first_child b first) first;
     let owing        := take_up e duty;
     let outer        := get (e, matched_duty);
     let _            := put (e, matched_duty, owing);
