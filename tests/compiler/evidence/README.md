@@ -147,7 +147,7 @@ Then [goals.lyr](goals.lyr) sends every row of
 [cases.jsonl](../../dependent/goals/cases.jsonl). A row
 names a fixture or carries its source, gives the cursor byte offset and
 ends with the exact JSON object that the reporter must write. Each run
-must exit 0 with empty stderr. All 39 rows must pass. With the acceptance
+must exit 0 with empty stderr. All 40 rows must pass. With the acceptance
 rows these checks would pass the 81,919 bytes that C0 once bound, so
 [reports.lyr](reports.lyr) runs them in a unit of their own, with the row
 helpers of [binders.lyr](binders.lyr).
@@ -159,6 +159,7 @@ helpers of [binders.lyr](binders.lyr).
 | `declaration`, `keyword`, `between`, `commented_keyword` | A declaration's header, from its `let`, has an empty scope, also with a comment between `let` and the name. Spacing before `let` leaves the previous declaration in place. |
 | `declared`, `signed_binder`, `introduced` | A written signature is the declaration's goal. Each binder of its clause expects the rest of it. |
 | `group_body`, `usage`, `shadowed`, `second_arm` | Grouped lines, written usage, a hidden outer binder and a fresh clause scope |
+| `inserted_level` | A level that a clause inserts stands before the input that names it. |
 | `used_before`, `used_above`, `read_ahead` | A name that stands further down has its type at a use above it. |
 | `mismatch`, `within_error`, `unparsed`, `comment` | Partial state after E38, E31 and E30 in the cursor's own declaration |
 | `skipped`, `cascade`, `unparsed_before`, `skipped_byte`, `skipped_depth` | A declaration rejected before the cursor's one, with E38, E32 for a rejected name, E31, E30 and nesting E39, leaves the goal complete. |

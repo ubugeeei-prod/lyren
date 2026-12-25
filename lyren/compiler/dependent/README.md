@@ -385,7 +385,8 @@ its value takes `u` as a leading implicit level. The chain is paused
 while the clause's body checks, since a body is no signature, so
 `| (n : u32) -> type v` still reports E32 at `v`. The levels that the
 inputs inserted are locals of the result and the body, as in
-`| {a : type u} (x : a) : type u -> a`. A typed result, a pair of
+`| {a : type u} (x : a) : type u -> a`. The scope of a call begins with them,
+since the type of an input can name one. A typed result, a pair of
 clauses and a clause inside an expression insert no levels yet, and
 neither does a free type name such as `a` in `a -> a`. Bare `type`
 without a level, generalization and constraints between unknown levels
