@@ -322,8 +322,8 @@ fails shows its exit status, never a verdict.
   TYP.IDENT.029. Where no type follows, as for the two failures of
   EFF.FAIL.020, only the `context` may stand as `inferred`: the checker
   gives a declaration with a signature exactly that type, and the replay
-  requires the signature of `target` to parse as the `context`. The checker
-  shows no erased input, so such a check claims no `zero` list.
+  requires the signature of `target` to parse as the `context`. Request `Z`
+  prints `, zero (...)` for a single-clause `target`, which `zero` compares.
 - A rejection must print the word of its rule at an offset within the text
   of its `at`, as in `rejected scope@13`. The checker's
   [report.lyr](../../elaborate/report.lyr) names the words. A name that neither the

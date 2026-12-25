@@ -1,0 +1,432 @@
+// Usage polymorphism ({q : usage}, x @ q), explicit dependent index inputs
+// ((n : nat) in array u8 n), erased linear arguments and inferred zero lists.
+// Arena bytes 46352..57120 lie inside the free range 46352..99456 of arena.lyr.
+let top_clause        := 46352
+
+let top_declaration   := 46356
+
+let binding_used      := 46360
+
+let binding_usage     := 46872
+
+let arrow_usage_count := 48920
+
+let arrow_usage_base  := 48924
+
+let arrow_usage_limit := 256
+
+let binding_index     := 50972
+
+let arrow_index_count := 53020
+
+let arrow_index_base  := 53024
+
+let arrow_index_limit := 256
+
+let binding_arrow     := 55072
+
+let reset_erasure :=
+  | (e : bytes) : u32 -> clear_words e top_clause 57120
+
+let clear_binding_erasure :=
+  | (e : bytes) (from to : u32) : u32 -> match from < to with
+    | false -> 0
+    | true  -> (
+      let _ := put (e, binding_used + from, 0);
+      let _ := store_word e (binding_usage + from * 4) 0;
+      let _ := store_word e (binding_index + from * 4) 0;
+      let _ := store_word e (binding_arrow + from * 4) 0;
+      clear_binding_erasure e (from + 1) to
+    )
+
+let clear_used_range :=
+  | (e : bytes) (from to : u32) : u32 -> match from < to with
+    | false -> 0
+    | true  -> (
+      let _ := put (e, binding_used + from, 0);
+      clear_used_range e (from + 1) to
+    )
+
+let mark_runtime_use :=
+  | (e : bytes) (index : u32) : u32 -> put (e, binding_used + index, 1)
+
+// Unwrap parentheses around a quantity expression, as in x @ (q).
+let unwrap_quantity :=
+  | (b : bytes) (node : u32) : u32 -> match node_kind b node = tree_group with
+    | true -> match first_child b node with
+      | 0 -> node
+      | _ -> unwrap_quantity b (first_child b node)
+    | false -> node
+
+// Resolve the bound usage parameter q in x @ q, or report scope/type error.
+let quantity_param :=
+  | (b e : bytes) (pattern : u32) : u32 -> (
+    let noted := usage_node b pattern;
+    match noted with
+      | 0 -> 0
+      | _ -> (
+        let q  := unwrap_quantity b (next_sibling b (first_child b noted));
+        let at := node_start b q;
+        match node_kind b q = tree_name with
+          | false -> (let _ := unsupported e missing_binder_type at; 0)
+          | true  -> resolve_quantity_param b e q at
+      )
+  )
+
+let resolve_quantity_param :=
+  | (b e : bytes) (q at : u32) : u32 -> (
+    let found := bound_parameter b e q;
+    let other := find_local b e q + find_declaration b e q + word_code b q;
+    match true with
+      | _ when 0 < found -> match parameter_sort e found = sort_usage with
+        | true  -> found
+        | false -> (let _ := reject_rule e rule_type at; 0)
+      | _ when 0 < other -> (let _ := reject_rule e rule_type at; 0)
+      | _ -> (let _ := reject_because e reason_unknown 0 rule_scope at; 0)
+  )
+
+let set_arrow_usage :=
+  | (e : bytes) (arrow param : u32) : u32 -> (
+    let count := load_word e arrow_usage_count;
+    match count < arrow_usage_limit with
+      | false -> exhausted e limit_types 0
+      | true  -> (
+        let row := arrow_usage_base + count * 8;
+        let _   := store_word e row arrow;
+        let _   := store_word e (row + 4) param;
+        store_word e arrow_usage_count (count + 1)
+      )
+  )
+
+let arrow_usage_param :=
+  | (e : bytes) (arrow : u32) : u32 ->
+    find_arrow_pair e arrow_usage_base (load_word e arrow_usage_count) arrow 0
+
+let find_arrow_pair :=
+  | (e : bytes) (base count arrow i : u32) : u32 -> match i < count with
+    | false -> 0
+    | true  -> (
+      let row := base + i * 8;
+      match load_word e row = arrow with
+        | true  -> load_word e (row + 4)
+        | false -> find_arrow_pair e base count arrow (i + 1)
+    )
+
+let same_arrow_usage :=
+  | (e : bytes) (left right : u32) : bool ->
+    match usage_of e left = usage_of e right with
+      | false -> false
+      | true  -> match usage_of e left = used_by with
+        | false -> true
+        | true  -> arrow_usage_param e left = arrow_usage_param e right
+
+let set_binding_usage :=
+  | (e : bytes) (index param : u32) : u32 ->
+    store_word e (binding_usage + index * 4) param
+
+let binding_usage_param :=
+  | (e : bytes) (index : u32) : u32 -> load_word e (binding_usage + index * 4)
+
+let note_written_usage :=
+  | (b e : bytes) (arrow pattern at : u32) : u32 -> (
+    let usage := input_usage b pattern;
+    match usage = used_by with
+      | false -> note_usage e arrow usage at
+      | true  -> (
+        let param := quantity_param b e pattern;
+        match param with
+          | 0 -> 0
+          | _ -> (
+            let _ := note_usage e arrow used_by at;
+            set_arrow_usage e arrow param
+          )
+      )
+  )
+
+let count_input_uses :=
+  | (b e : bytes) (arrow pattern usage index stop at : u32) (goal : clause_goal)
+    : u32 -> match usage = used_by with
+      | false -> count_uses e arrow usage index stop at
+      | true  -> (
+        let stated := match goal_body goal with
+          | 0 -> 0
+          | _ -> resolve e (goal_body goal);
+        let param := match usage_node b pattern with
+          | 0 -> arrow_usage_param e stated
+          | _ -> quantity_param b e pattern;
+        let _ := match param with
+          | 0 -> 0
+          | _ -> (
+            let _ := note_usage e arrow used_by at;
+            set_arrow_usage e arrow param
+          );
+        match true with
+          | _ when param = 0          -> 0
+          | _ when elaborate_failed e -> 0
+          | _ when index + 1 < stop   -> unsupported e missing_binder_type at
+          | _ when stop = index       -> reject_rule e rule_usage at
+          | _ -> (
+            let _ := put (e, binding_row index + 8, state_counted);
+            set_binding_usage e index param
+          )
+      )
+
+// Explicit (n : nat) inputs lazily gain a sort_index parameter when referenced
+// in a later input or result type, as in | (n : nat) (xs : ref (array u8 n)) -> xs.
+let set_binding_index :=
+  | (e : bytes) (index param : u32) : u32 ->
+    store_word e (binding_index + index * 4) param
+
+let binding_index_of :=
+  | (e : bytes) (index : u32) : u32 -> load_word e (binding_index + index * 4)
+
+let set_binding_arrow :=
+  | (e : bytes) (index arrow : u32) : u32 ->
+    store_word e (binding_arrow + index * 4) arrow
+
+let binding_arrow_of :=
+  | (e : bytes) (index : u32) : u32 -> load_word e (binding_arrow + index * 4)
+
+let set_arrow_index :=
+  | (e : bytes) (arrow param : u32) : u32 -> (
+    let count := load_word e arrow_index_count;
+    match count < arrow_index_limit with
+      | false -> exhausted e limit_types 0
+      | true  -> (
+        let row := arrow_index_base + count * 8;
+        let _   := store_word e row arrow;
+        let _   := store_word e (row + 4) param;
+        store_word e arrow_index_count (count + 1)
+      )
+  )
+
+let arrow_index_of :=
+  | (e : bytes) (arrow : u32) : u32 ->
+    find_arrow_pair e arrow_index_base (load_word e arrow_index_count) arrow 0
+
+let lazy_index_input :=
+  | (b e : bytes) (node : u32) : u32 -> (
+    let found := match node_kind b node = tree_name with
+      | true  -> find_local b e node
+      | false -> 0;
+    match found with
+      | 0 -> 0
+      | _ -> (
+        let index   := found - 1;
+        let already := binding_index_of e index;
+        let ty      := resolve e (binding_type e index);
+        let is_nat  := match exact_type e ty with
+          | true  -> integer_form e ty = integer_exact
+          | false -> false;
+        match true with
+          | _ when 0 < already         -> already
+          | _ when opposite is_nat     -> 0
+          | _ when load_word e 124 = 0 -> 0
+          | _ -> (
+            let name  := binding_name e index;
+            let param := introduce e name sort_index (node_start b name);
+            let _     := set_binding_index e index param;
+            param
+          )
+      )
+  )
+
+let link_arrow_indices :=
+  | (e : bytes) (i stop : u32) : u32 -> match i < stop with
+    | false -> 0
+    | true  -> (
+      let param := binding_index_of e i;
+      let arrow := binding_arrow_of e i;
+      let _     := match true with
+        | _ when param = 0 -> 0
+        | _ when arrow = 0 -> 0
+        | _                -> set_arrow_index e arrow param;
+      link_arrow_indices e (i + 1) stop
+    )
+
+let copy_arrow_erasure :=
+  | (e : bytes) (orig made base at : u32) : u32 -> (
+    let _ := match usage_of e orig = used_by with
+      | true  -> set_arrow_usage e made (arrow_usage_param e orig)
+      | false -> 0;
+    let param := arrow_index_of e orig;
+    match param with
+      | 0 -> 0
+      | _ -> set_arrow_index e made (instantiate e param base at)
+  )
+
+let check_explicit_index :=
+  | (b e : bytes) (callee argument at : u32) : bool -> (
+    let param := arrow_index_of e callee;
+    match param with
+      | 0 -> true
+      | _ -> (
+        let arg_idx := index_value b e argument;
+        match elaborate_failed e with
+          | true  -> false
+          | false -> unify_index e (index_at e param) arg_idx
+      )
+  )
+
+// Extended argument usage checking: @ q polymorphism, linear-at-@ 0, inferred
+// erasure preservation on bare zero forwarding, and explicit dependent indices.
+let take_used_ext :=
+  | (b e : bytes) (callee argument : u32) : bool -> (
+    let domain := type_first e callee;
+    let inner  := unwrapped b argument;
+    let at     := node_start b argument;
+    let usage  := usage_of e callee;
+    let found  := match node_kind b inner with
+      | 1 -> find_local b e inner
+      | _ -> 0;
+    let arg_param := match found with
+      | 0 -> 0
+      | _ -> binding_usage_param e (found - 1);
+    let absent := match found with
+      | 0 -> false
+      | _ -> erased_input e (found - 1);
+    match true with
+      | _ when usage = used_by ->
+        take_polymorphic_used b e callee domain inner found arg_param absent at
+      | _ when 0 < arg_param -> 0 < reject_rule e rule_usage at
+      | _ when usage = used_never ->
+        take_erased_used b e callee domain argument inner found absent at
+      | _ when absent -> 0 < unsupported e missing_expression at
+      | _             -> take_normal_used b e callee domain argument at
+  )
+
+let take_polymorphic_used :=
+  | (b e : bytes) (callee domain inner found arg_param : u32) (absent : bool)
+    (at : u32) : bool -> (
+    let q := arrow_usage_param e callee;
+    match true with
+      | _ when found = 0 -> 0 < unsupported e missing_expression at
+      | _ when arg_param = q -> (
+        let index := found - 1;
+        match true with
+          | _ when binding_moved e index   -> 0 < reject_rule e rule_usage at
+          | _ when index < capture_floor e -> 0 < unsupported e missing_expression at
+          | _ when index < guard_floor e   -> 0 < unsupported e missing_expression at
+          | _ -> (
+            let duty := lay_aside e;
+            let _    := mark_moved e index;
+            let _    := mark_local e inner index;
+            let _    := mark_type e inner (binding_type e index);
+            let fits := unify e domain (binding_type e index);
+            let _    := give_duty e callee duty;
+            fits
+          )
+      )
+      | _ when absent        -> 0 < reject_rule e rule_usage at
+      | _ when 0 < arg_param -> 0 < reject_rule e rule_usage at
+      | _ when mask_has (name_state e (found - 1)) state_counted ->
+        0 < reject_rule e rule_usage at
+      | _ -> 0 < unsupported e missing_expression at
+  )
+
+let take_erased_used :=
+  | (b e : bytes) (callee domain argument inner found : u32) (absent : bool)
+    (at : u32) : bool -> match true with
+      | _ when absent -> unify e domain (binding_type e (found - 1))
+      | _ when names_erased b e argument at -> 0 < unsupported e missing_expression at
+      | _ when is_linear e domain -> match found with
+        | 0 -> (
+          let fits := check_against b e argument domain use_consume;
+          let _    := leave_duty e domain at;
+          fits
+        )
+        | _ -> (
+          let index := found - 1;
+          match binding_moved e index with
+            | true  -> 0 < moved_again e index at
+            | false -> (
+              let _ := mark_local e inner index;
+              let _ := mark_type e inner (binding_type e index);
+              unify e domain (binding_type e index)
+            )
+        )
+      | _ -> (
+        let prev := match found with
+          | 0 -> 0
+          | _ -> get (e, binding_used + (found - 1));
+        let duty := lay_aside e;
+        let fits := take_argument b e domain argument;
+        let _    := give_duty e callee duty;
+        let _    := match found with
+          | 0 -> 0
+          | _ -> match counts_type e used_never (resolve e domain) with
+            | true  -> put (e, binding_used + (found - 1), prev)
+            | false -> 0;
+        match fits with
+          | true  -> check_explicit_index b e callee argument at
+          | false -> false
+      )
+
+let take_normal_used :=
+  | (b e : bytes) (callee domain argument at : u32) : bool -> (
+    let duty := lay_aside e;
+    let fits := take_argument b e domain argument;
+    let _    := give_duty e callee duty;
+    match fits with
+      | true  -> check_explicit_index b e callee argument at
+      | false -> false
+  )
+
+// Record the erased inputs (explicit @ 0 or inferred zero) of a top-level
+// single-clause declaration for lsp_settle request Z.
+let check_top_clauses :=
+  | (b e : bytes) (index clauses : u32) (goal : clause_goal) : u32 -> (
+    let saved_clause := load_word e top_clause;
+    let saved_decl   := load_word e top_declaration;
+    let first        := first_child b clauses;
+    let sole         := match next_sibling b first with
+      | 0 -> first
+      | _ -> 0;
+    let _  := store_word e top_clause sole;
+    let _  := store_word e top_declaration index;
+    let ty := check_function b e clauses goal;
+    let _  := store_word e top_clause saved_clause;
+    let _  := store_word e top_declaration saved_decl;
+    ty
+  )
+
+let finish_clause_erasure :=
+  | (b e : bytes) (clause mark : u32) : u32 -> (
+    let _ := record_zeros b e clause mark;
+    let _ := clear_binding_erasure e mark (binding_count e);
+    pop_bindings e mark
+  )
+
+let record_zeros :=
+  | (b e : bytes) (clause mark : u32) : u32 -> match true with
+    | _ when opposite (clause = load_word e top_clause) -> 0
+    | _ when elaborate_failed e                         -> 0
+    | _ -> (
+      let list := collect_zeros e mark (binding_count e) 0;
+      defer b e (notes_zero (load_word e top_declaration)) list
+    )
+
+let collect_zeros :=
+  | (e : bytes) (mark i chain : u32) : u32 -> match mark < i with
+    | false -> chain
+    | true  -> (
+      let index := i - 1;
+      let next  := match zero_inferred e index with
+        | true  -> new_type e 0 (binding_name e index) chain 0 0
+        | false -> chain;
+      collect_zeros e mark index next
+    )
+
+let zero_inferred :=
+  | (e : bytes) (index : u32) : bool -> (
+    let ty := resolve e (binding_type e index);
+    match true with
+      | _ when erased_input e index                        -> true
+      | _ when mask_has (name_state e index) state_counted -> false
+      | _ when 0 < get (e, binding_used + index)           -> false
+      | _ when type_kind e ty = type_effect_variable       -> false
+      | _ when binds_parameter e index -> parameter_sort e ty = sort_index
+      | _ -> match loan_free e ty with
+        | true  -> copyable e ty
+        | false -> false
+  )

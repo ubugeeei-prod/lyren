@@ -27,6 +27,57 @@
 // clause of names an error, see settle_match in settle.lyr.
 let match_of_clauses := 1
 
+// Make a set of clauses without a signature one clause when patterns choose
+// among them and every tested column writes one shared type. Guarded sets
+// without patterns stay clause groups for the group checker.
+// The words stand after answer_rows of handlers.lyr (1235488 + 64 * 12).
+let type_words := 1236256
+
+let join_untyped :=
+  | (b : bytes) (set : u32) : u32 -> (
+    let first := first_child b set;
+    let count := input_count b first 0;
+    let (tested, parts) := match true with
+      | _ when next_sibling b first = 0   -> (0, 0)
+      | _ when one_matrix b first 0 count -> place_inputs b first count 0 0 0 0
+      | _                                 -> (0, 0);
+    match true with
+      | _ when tested = 0                             -> 0
+      | _ when overloaded b first count 0             -> 0
+      | _ when crowded b first parts                  -> 0
+      | _ when opposite (typed_parts b first 0 count) -> 0
+      | _ -> make_clause b set 0 count parts
+  )
+
+let typed_parts :=
+  | (b : bytes) (first k count : u32) : bool -> match count - k with
+    | 0 -> true
+    | _ -> match load_word b (input_words + k * 4) with
+      | 0 -> (
+        let written := column_written_type b first k 0;
+        let _       := store_word b (type_words + k * 4) written;
+        match written with
+          | 0 -> false
+          | _ -> typed_parts b first (k + 1) count
+      )
+      | _ -> (
+        let _ := store_word b (type_words + k * 4) 0;
+        typed_parts b first (k + 1) count
+      )
+
+let column_written_type :=
+  | (b : bytes) (clause k found : u32) : u32 -> match clause with
+    | 0 -> found
+    | _ -> (
+      let written := input_type b (atom_at b clause k);
+      let next    := next_sibling b clause;
+      match true with
+        | _ when written = 0           -> column_written_type b next k found
+        | _ when found = 0             -> column_written_type b next k written
+        | _ when alike b found written -> column_written_type b next k found
+        | _                            -> 0
+    )
+
 // Make a set of clauses whose type is ty one clause if a pattern or a guard chooses
 // among them.
 let join_clauses :=
@@ -164,7 +215,7 @@ let make_clause :=
     let atom     := atom_at b first 0;
     let body     := node_start b (last_sibling b (first_child b first));
     let held     := subject_parts b subject atom parts;
-    let _        := name_inputs b atom body 0 count (patterns + 12) (held + 12);
+    let _        := name_inputs b atom body 0 count ty (patterns + 12) (held + 12);
     let _        := match parts with
       | 1 -> 0
       | _ -> pair_patterns b first;
@@ -197,7 +248,9 @@ let bare_patterns :=
     | 0 -> 0
     | _ -> (
       let atom := load_word b slot;
-      let (domain, after) := next_domain b atom ty;
+      let (domain, after) := match ty with
+        | 0 -> (load_word b (type_words + k * 4), 0)
+        | _ -> next_domain b atom ty;
       let pattern := match load_word b (input_words + k * 4) with
         | 0 -> bare_pattern b first atom domain
         | _ -> atom;
@@ -290,7 +343,7 @@ let subject_parts :=
 // keep gets a name of its own there and in the subject. atom is the pattern
 // that the first clause writes for the next of these.
 let name_inputs :=
-  | (b : bytes) (atom body k count slot part : u32) : u32 -> match count - k with
+  | (b : bytes) (atom body k count ty slot part : u32) : u32 -> match count - k with
     | 0 -> store_word b slot 0
     | _ -> (
       let kept := load_word b (input_words + k * 4);
@@ -300,13 +353,16 @@ let name_inputs :=
           let input := new_node b tree_name 1 start body;
           let named := new_node b tree_name 1 start body;
           let next  := next_sibling b atom;
+          let _     := match ty with
+            | 0 -> store_word b (input + 12) (load_word b (type_words + k * 4))
+            | _ -> 0;
           let _     := store_word b slot input;
           let _     := store_word b part named;
-          name_inputs b next body (k + 1) count (input + 16) (named + 16)
+          name_inputs b next body (k + 1) count ty (input + 16) (named + 16)
         )
         | _ -> (
           let _ := store_word b slot kept;
-          name_inputs b atom body (k + 1) count (kept + 16) part
+          name_inputs b atom body (k + 1) count ty (kept + 16) part
         )
     )
 
