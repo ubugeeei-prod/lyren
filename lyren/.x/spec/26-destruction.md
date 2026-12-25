@@ -284,7 +284,10 @@ from an edge of the control flow, never from the body of a callee.
   holds only the loans of the body's value. For
   `after : u32 -> ref {r} t -> ref {r} t` and `let f := | () -> after (size x) y;`
   x and y stay borrowed while f is used, and the result of `f ()` holds no loan
-  of x. `join` gives the result of each future with its own loans, and `race`
+  of x. The value holds all that it retains at once, and it may be called again,
+  so a name that its body uses has to keep its loans through the whole body.
+  With `let v := view x;` neither `| () -> size v + edit x` nor
+  `future (size v + shut x)` is accepted. `join` gives the result of each future with its own loans, and `race`
   gives one that may hold the loans of either result. A task of a
   [scope](29-concurrency.md#scope-arbitration) keeps the loans of its future
   until it has run, which is at the end of the scope if nothing awaits it.
@@ -357,6 +360,7 @@ from an edge of the control flow, never from the body of a callee.
 [Paths](../tests/ownership/borrows/paths.lyr),
 [results](../tests/ownership/borrows/results.lyr),
 [functions and futures](../tests/ownership/borrows/given.lyr),
+[what a body holds](../tests/ownership/borrows/held.lyr),
 [tasks](../tests/ownership/borrows/tasks.lyr),
 [parts](../tests/ownership/borrows/parts.lyr),
 [elements](../tests/ownership/borrows/elements.lyr),

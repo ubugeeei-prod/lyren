@@ -1,0 +1,273 @@
+// MEM.BORROW - chapter 26, Borrow checking, and chapter 28, Functions. A clause
+// value may run again, and it holds what it captured all at once, as a future
+// does. So a name in its body must keep its loans through the whole body. Each
+// source is a whole unit.
+
+// The second call would use v after the first one took h exclusively.
+let lent_after_use := (
+  id := "MEM.BORROW.260",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let bump :=
+      | (h : mut handle) : u32 -> 6
+
+    let main :=
+      | () -> (
+        let h := handle 1;
+        let v := same h;
+        let f :=
+          | () -> size v + bump h;
+        f () + f ()
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 17, text := "h;"),
+    message := "The next call uses v, whose loan of h this ends.",
+  ),
+)
+
+// Each call takes one arm, but f 1 follows f 0.
+let lent_in_other_arm := (
+  id := "MEM.BORROW.261",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let bump :=
+      | (h : mut handle) : u32 -> 6
+
+    let main :=
+      | () -> (
+        let h := handle 1;
+        let v := same h;
+        let f :=
+          | (n : u32) -> match n with
+            | 0 -> bump h
+            | _ -> size v;
+        f 0 + f 1
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 18, text := "h"),
+    message := "A later call may use v, whose loan of h this ends.",
+  ),
+)
+
+// The push may move the elements, and v lends one of them.
+let grown_after_use := (
+  id := "MEM.BORROW.262",
+  source := raw """
+    let handle := new u32
+
+    let r      := arena 9
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let main :=
+      | () -> (
+        let xs : vector handle := mut (vector.empty_in r ());
+        vector.push (handle 1) xs;
+        let v := same xs[0];
+        let f :=
+          | () -> (
+            let n := size v;
+            vector.push (handle 2) xs;
+            n
+          );
+        f () + f ()
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 19, text := "xs;"),
+    message := "The next call uses v, whose element this push may move.",
+  ),
+)
+
+// The future owns h from the start on, so h moves while v borrows it.
+let taken_while_lent := (
+  id := "MEM.BORROW.263",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let shut :=
+      | (h : handle) : u32 -> 4
+
+    let main :=
+      | () -> (
+        let h := handle 1;
+        let v := same h;
+        let f := future (size v + shut h);
+        f.await
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 16, text := "h)"),
+    message := "h moves into the future, which still uses v.",
+  ),
+)
+
+// A read of x ends the exclusive loan that p holds.
+let read_after_use := (
+  id := "MEM.BORROW.264",
+  source := raw """
+    let edit :=
+      | (n : mut u32) : mut u32 -> n
+
+    let set :=
+      | (n : mut u32) : u32 -> 6
+
+    let main :=
+      | () -> (
+        let x := u32 1;
+        let p := edit x;
+        let f :=
+          | () -> set p + x;
+        f () + f ()
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 12, text := "x;"),
+    message := "The next call uses p, whose loan of x this ends.",
+  ),
+)
+
+// The inner clause value uses v, so the outer one holds its loan too.
+let used_by_inner := (
+  id := "MEM.BORROW.265",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let bump :=
+      | (h : mut handle) : u32 -> 6
+
+    let main :=
+      | () -> (
+        let h := handle 1;
+        let v := same h;
+        let f :=
+          | () -> (
+            let g :=
+              | () -> size v;
+            g () + bump h
+          );
+        f () + f ()
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 20, text := "h"),
+    message := "The next call uses v in g, whose loan of h this ends.",
+  ),
+)
+
+// Each call lends h itself, first shared and then exclusively.
+let lent_in_turn := (
+  id := "MEM.BORROW.266",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let bump :=
+      | (h : mut handle) : u32 -> 6
+
+    let main :=
+      | () -> (
+        let h := handle 1;
+        let f :=
+          | () -> size h + bump h;
+        f () + f ()
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "18"),
+)
+
+// No use in the body ends the loan of x that v holds.
+let lent_beside := (
+  id := "MEM.BORROW.267",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let bump :=
+      | (h : mut handle) : u32 -> 6
+
+    let main :=
+      | () -> (
+        let x := handle 1;
+        let y := handle 2;
+        let v := same x;
+        let f :=
+          | () -> size v + size x + bump y;
+        f () + f ()
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "24"),
+)
