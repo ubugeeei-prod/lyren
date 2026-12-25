@@ -21,28 +21,38 @@ let patience    := stand.rest + 1004
 
 let for_a_value := 3
 
-// Return how many values got another one.
-let {public} function :=
-  | (b : bytes) (reached : u32) : u32 -> (
-    let _ := forget b 0;
-    let _ := cells.store4 b patience 0;
-    blocks b reached 0 0
-  )
-
 // Values with one hash form a list. A slot has the number of the last one
 // plus one, and `spare` has the same for the one before each value. The
 // block of each value dominates those of the later ones.
-let slots := 4096
+//
+// A function has two slots for each value, up to the room for them. Most have
+// few values, and to clear all the room would take longer than the pass itself.
+let slot_count := stand.rest + 1008
 
-let slot :=
-  | (hash : u32) : u32 -> stand.numbers + 2 * (hash % slots)
+let slot_room  := 4096
+
+// Return how many values got another one.
+let {public} function :=
+  | (b : bytes) (reached : u32) : u32 -> (
+    let slots := slots_for (cells.load b places.value_count);
+    let _     := cells.store b slot_count slots;
+    let _     := forget b stand.numbers (stand.numbers + 2 * slots);
+    let _     := cells.store4 b patience 0;
+    blocks b reached 0 0
+  )
+
+let slots_for :=
+  | (values : u32) : u32 -> match values with
+    | 0 -> 1
+    | _ when values < slot_room / 2 -> 2 * values
+    | _                             -> slot_room
 
 let forget :=
-  | (b : bytes) (n : u32) : u32 -> match n with
-    | _ when n = slots -> 0
+  | (b : bytes) (at stop : u32) : u32 -> match at with
+    | _ when at = stop -> 0
     | _ -> (
-      let _ := cells.store b (slot n) 0;
-      forget b (n + 1)
+      let _ := cells.store b at 0;
+      forget b (at + 2) stop
     )
 
 // The blocks that one dominates follow it without any other between them.
@@ -113,11 +123,15 @@ let is_commutative :=
     | 15 -> true
     | _  -> false
 
+let slot :=
+  | (b : bytes) (hash : u32) : u32 ->
+    stand.numbers + 2 * (hash % cells.load b slot_count)
+
 // Look for an earlier value, or else put this one into its list.
 let value :=
   | (b : bytes) (n at v hash : u32) : u32 -> (
     let _     := cells.load4 b patience + for_a_value |> cells.store4 b patience;
-    let place := cells.load b at * 7 + hash |> slot;
+    let place := cells.load b at * 7 + hash |> slot b;
     let first := cells.load b place |> above b n;
     let found := earlier b at first;
     match found with
