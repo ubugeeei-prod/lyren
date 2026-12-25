@@ -175,7 +175,8 @@ Do not convert the programs that a suite compiles as its cases, such as those of
 [execution](../../tests/compiler/execution/) and
 [placement](../../tests/compiler/placement/). They are short, and tests pin
 places in many of them. The [lessons](../compiler/examples/README.md) of the
-dependent dialect stay as well: each explains a name before it uses it.
+dependent dialect and the [models](../.x/spec/core.lyr) of the specification
+stay as well: each explains a name before it uses it.
 
 The [tooling suite](../../tests/compiler/tooling/layout.lyr) runs the rule on
 [one file](../../tests/tooling/order.input) with each of these cases.
