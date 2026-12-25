@@ -1,7 +1,7 @@
 # Lowering
 
 How the [generator](README.md) turns a checked unit into an S0 program.
-Its [runtime](README.md#runtime) holds the machine named here.
+Its [runtime](runtime.md) holds the machine named here.
 
 Every generated function takes the machine and returns a status and a
 value. Status 1 means it failed and already dropped what it held.
