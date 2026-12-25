@@ -78,6 +78,7 @@ output and a verdict. These files follow.
 | | [perhaps.lyr](perhaps.lyr) keeps what one arm moves and another one leaves for the code after the match. |
 | | [taken.lyr](taken.lyr) finds the owners that clauses take and lowers the unit again. |
 | | [moves.lyr](moves.lyr) tells where an array moves and copies it anywhere else. |
+| | [value_copies.lyr](value_copies.lyr) does the same for an option, a tuple, a result or a record with an array in it. |
 | | [patterns.lyr](patterns.lyr) checks the patterns of a bool, an option, a result, a product or a sum and binds an arm's names. |
 | | [decisions.lyr](decisions.lyr) decides between arms that look inside a payload. |
 | | [comparisons.lyr](comparisons.lyr) lowers `<`, `>`, `<=` and `>=` of integers, `&&`, `\|\|` and `!` and `decide_bool` of an equality. |

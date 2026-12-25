@@ -1,0 +1,221 @@
+// Copies of values with arrays in them. By chapter 21 an option, a tuple, a result, a sum
+// and a record copy if all their parts do. Such a value owns the blocks of its arrays, so
+// it moves where the use is surely the last one, and any other use by value takes a copy
+// with blocks of its own.
+
+let takes_copy :=
+  | (g b : bytes) (ty name : u32) : bool -> (
+    let own := match is_storage ty with
+      | true  -> owned_in ty
+      | false -> ty;
+    match true with
+      | _ when is_array own                       -> false
+      | _ when opposite (owned own)               -> false
+      | _ when opposite (arrays_own g b own 0 0 32) -> false
+      | _ when array_moves g b name               -> false
+      | _                                         -> opposite (used_last g b name)
+  )
+
+// Whether every owner in a value of this type, from the part at an index on, is an
+// array. A sum that holds itself owns more than arrays. The walk knows it by the sum
+// around, and sums that hold each other by the depth.
+let arrays_own :=
+  | (g b : bytes) (ty index around left : u32) : bool -> match true with
+    | _ when opposite (owned ty) -> true
+    | _ when is_array ty         -> true
+    | _ when left = 0            -> false
+    | _ when ty = around         -> false
+    | _ when is_nominal g b ty   -> false
+    | _ when sum_kind ty         ->
+      payloads_own g b ty (constructor_after g (sum_index g ty) (sum_index g ty)) left
+    | _ when opposite (in_line ty)   -> false
+    | _ when index = part_count g ty -> 0 < index
+    | _ when arrays_own g b (part_type g ty index) 0 around (left - 1) ->
+      arrays_own g b ty (index + 1) around left
+    | _ -> false
+
+// The same for the payloads of a sum from one constructor on. The constructors of a sum
+// stand in a row, somewhere behind it. To pass over all declarations for each of them
+// costs too much, as each use of an owner asks.
+let payloads_own :=
+  | (g b : bytes) (ty index left : u32) : bool -> (
+    let own := constructs g index (sum_index g ty);
+    match true with
+      | _ when opposite own -> true
+      | _ when opposite (arrays_own g b (declared_field g index 1) 0 ty (left - 1)) ->
+        false
+      | _ when opposite (arrays_own g b (declared_field g index 2) 0 ty (left - 1)) ->
+        false
+      | _ -> payloads_own g b ty (index + 1) left
+  )
+
+let constructor_after :=
+  | (g : bytes) (sum index : u32) : u32 -> match true with
+    | _ when declared_count g < index + 1 -> index
+    | _ when constructs g index sum       -> index
+    | _                                   -> constructor_after g sum (index + 1)
+
+// Whether a value is a row of words, from the part at an index on, that copied_word copies.
+let words_copy :=
+  | (g : bytes) (ty index : u32) : bool -> match true with
+    | _ when opposite (owned ty)             -> true
+    | _ when is_array ty                     -> true
+    | _ when opposite (in_line ty)           -> false
+    | _ when index = part_count g ty         -> true
+    | _ when words_copy g (part_type g ty index) 0 -> words_copy g ty (index + 1)
+    | _                                      -> false
+
+// Whether nothing reads the value after this use. A statement before the one with the
+// use has ended. What it found may still lead into the value only through a local, so
+// each local in scope has to hold all that it says.
+let used_last :=
+  | (g b : bytes) (name : u32) : bool -> (
+    let whole := declared_value g (load_word g 92 - 1);
+    let body  := match node_kind b whole = tree_clauses with
+      | true  -> body_around b (child_of b whole) name
+      | false -> whole;
+    match true with
+      | _ when opposite (lies_in b whole name)          -> false
+      | _ when body = 0                                 -> false
+      | _ when opposite (lies_in b body name)           -> false
+      | _ when leads_from g b name (local_floor g)      -> false
+      | _ -> opposite (named_after b body name)
+  )
+
+// Whether a local other than the one of this name may lead into another value.
+let leads_from :=
+  | (g b : bytes) (name index : u32) : bool -> match true with
+    | _ when index = local_count g                     -> false
+    | _ when same_spelling b (local_name g index) name ->
+      leads_from g b name (index + 1)
+    | _ when local_stored g index                      -> true
+    | _ -> (
+      let ty   := local_type g index;
+      let held := match is_storage ty with
+        | true  -> owned_in ty
+        | false -> ty;
+      match leads_nowhere g held with
+        | true  -> leads_from g b name (index + 1)
+        | false -> true
+    )
+
+// Whether the statement with the use, or one behind it, names the value once more.
+let named_after :=
+  | (b : bytes) (node name : u32) : bool -> (
+    let first := child_of b node;
+    let own   := clause_around b first name;
+    let last  := last_sibling b (child_of b own);
+    match true with
+      | _ when node = name -> false
+      | _ when own = 0     -> true
+      | _ when node_with b node tree_sequence 0 -> match named_after b own name with
+        | true  -> true
+        | false -> named_beside b (next_sibling b own) name true
+      | _ when node_kind b node = tree_group           -> named_after b own name
+      | _ when binds_step b node                       -> named_after b own name
+      | _ when opposite (node_kind b node = tree_match) -> named_within b node name true
+      | _ when own = first                             -> named_within b node name true
+      | _ when named_within b first name true          -> true
+      | _ when lies_in b last name                     -> named_after b last name
+      | _                                              -> named_within b node name true
+  )
+
+let binds_step :=
+  | (b : bytes) (node : u32) : bool -> match node_kind b node = tree_assignment with
+    | false -> false
+    | true  -> opposite (node_detail b node = role_update)
+
+// Whether a value that is gone would have copied by the rule of the checker, also the
+// inputs that a function value holds.
+let moved_copy :=
+  | (g b : bytes) (ty : u32) : bool -> match is_function ty with
+    | true  -> parts_copied g b ty 0
+    | false -> arrays_own g b ty 0 0 32
+
+let parts_copied :=
+  | (g b : bytes) (ty index : u32) : bool -> match true with
+    | _ when index = part_count g ty                   -> true
+    | _ when moved_copy g b (part_type g ty index) -> parts_copied g b ty (index + 1)
+    | _                                                -> false
+
+let copy_local :=
+  | (g b : bytes) (index at : u32) : (u32, u32) -> (
+    let ty    := local_type    g index;
+    let place := local_operand g index;
+    let last  := load_word g (local_record index + 12);
+    match true with
+      | _ when last = 0               -> failed_pair (moved_away g b ty at)
+      | _ when opposite (is_storage ty) -> copy_value g b ty place at
+      | _ -> (
+        let (_, first) := read_place g ty place at;
+        copy_value g b (owned_in ty) first at
+      )
+  )
+
+// The words of the copy wait and then stand as one value, see values.lyr. A word that
+// owns nothing is that of the value itself.
+let copy_value :=
+  | (g b : bytes) (ty operand at : u32) : (u32, u32) -> (
+    let _ := push_copy g b ty operand 0 at;
+    (ty, gather_words g b (words_of ty) at)
+  )
+
+let push_copy :=
+  | (g b : bytes) (ty operand i at : u32) : u32 -> match i = words_of ty with
+    | true  -> 0
+    | false -> (
+      let word := match reaches_owner g ty 0 i with
+        | false -> operand + i
+        | true  -> copied_word g b ty operand i at;
+      let _ := push_unwind g 0 word at;
+      push_copy g b ty operand (i + 1) at
+    )
+
+let copied_word :=
+  | (g b : bytes) (ty operand i at : u32) : u32 -> (
+    let made := fresh_variable g at;
+    let _    := set_region   g made (region_of g (operand + i));
+    let _    := emit_binding g made;
+    let _    := emit_copied  g b ty 0 operand i at;
+    let _    := emit_byte    g 59;
+    made
+  )
+
+// Word i of a copy, counted from the part index on. operand is the first word there.
+let emit_copied :=
+  | (g b : bytes) (ty index operand i at : u32) : u32 -> match true with
+    | _ when opposite (owned ty) -> emit_operand g b (operand + i)
+    | _ when is_array ty -> (
+      let extent := elements_size g (array_element g ty) (array_length g ty);
+      let _      := emit_text     g "(block_copy m ";
+      let _      := emit_operand  g b operand;
+      let _      := emit_byte     g 32;
+      let _      := emit_decimal  g extent;
+      emit_byte g 41
+    )
+    | _ when sum_kind ty   -> lacking g lacking_expression at
+    | _ when is_product ty -> (
+      let part  := part_type g ty index;
+      let width := words_of part;
+      match i < width with
+        | true  -> emit_copied g b part 0 operand i at
+        | false -> emit_copied g b ty (index + 1) (operand + width) (i - width) at
+    )
+    | _ when i = 0 -> emit_operand g b operand
+    | _ -> (
+      let _ := emit_text     g "(match ";
+      let _ := emit_operand  g b operand;
+      let _ := emit_text     g " with | 0 -> ";
+      let _ := emit_carried  g b ty 0 operand i at;
+      let _ := emit_text     g " | _ -> ";
+      let _ := emit_carried  g b ty 1 operand i at;
+      emit_byte g 41
+    )
+
+let emit_carried :=
+  | (g b : bytes) (ty tag operand i at : u32) : u32 -> (
+    let own := carried_type g ty tag;
+    match i < words_of own + 1 with
+      | true  -> emit_copied g b own 0 (operand + 1) (i - 1) at
+      | false -> emit_byte g 48
+  )

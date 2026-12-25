@@ -156,8 +156,8 @@ let copy_array :=
     (ty, block)
   )
 
-// Whether a function value owns arrays and nothing else. Each use by value copies it, a
-// call too, so every call has arrays of its own.
+// Whether a function value owns nothing but arrays, also those in a row of words. Each
+// use by value copies it, a call too, so every call has arrays of its own.
 let copies_function :=
   | (g : bytes) (ty : u32) : bool -> match is_function ty with
     | false -> false
@@ -168,8 +168,7 @@ let copies_held :=
     let ty := load_word g (record + 24 + i * 8);
     match true with
       | _ when i = load_word g (record + 16) -> true
-      | _ when opposite (owned ty)           -> copies_held g record (i + 1)
-      | _ when is_array ty                   -> copies_held g record (i + 1)
+      | _ when words_copy g ty 0             -> copies_held g record (i + 1)
       | _ when copies_function g ty          -> copies_held g record (i + 1)
       | _                                    -> false
   )
@@ -177,12 +176,12 @@ let copies_held :=
 // The words of the copy wait and then stand as one value. The arrays are new blocks.
 let copy_function :=
   | (g b : bytes) (ty operand at : u32) : (u32, u32) -> (
-    let _ := copy_held g (shape_of ty) 0 operand at;
+    let _ := copy_held g b (shape_of ty) 0 operand at;
     (ty, gather_words g b (words_of ty) at)
   )
 
 let copy_held :=
-  | (g : bytes) (record i operand at : u32) : u32 ->
+  | (g b : bytes) (record i operand at : u32) : u32 ->
     match i = load_word g (record + 16) with
       | true  -> 0
       | false -> (
@@ -192,7 +191,7 @@ let copy_held :=
             let (_, block) := copy_array g ty operand at;
             push_unwind g 0 block at
           )
-          | _ when is_function ty -> copy_held g (shape_of ty) 0 operand at
-          | _                     -> push_words g ty operand 0 0 at;
-        copy_held g record (i + 1) (operand + words_of ty) at
+          | _ when is_function ty -> copy_held g b (shape_of ty) 0 operand at
+          | _                     -> push_copy g b ty operand 0 at;
+        copy_held g b record (i + 1) (operand + words_of ty) at
       )
