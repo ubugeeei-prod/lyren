@@ -27,7 +27,9 @@ must be an argument of a declared function, which a `ref` or `mut`
 input lends and any other input consumes, and whose clauses, when it has
 several, all lend or all take their input, an argument of
 `cell.set`, which lends the cell and consumes the contents, or the
-future of `.await`, which consumes it. That callee
+future of `.await`, which consumes it. A write `p := e` or `p.x := e` lends the
+owner `p`, and so does a use of its part `p.x` that is a number, a truth value or a text,
+or that such an input lends. Any other use of a part leaves the use untold. That callee
 must be the one the body calls at run time: no local or capture of the
 maker, no input of the clause value and no pattern of the body before that use
 may spell it. An input that a type
