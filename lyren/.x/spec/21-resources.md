@@ -234,6 +234,7 @@ A raw pointer carries an address-space requirement. Typed offsets scale by eleme
 
 | Form | Constraint |
 | --- | --- |
+| `cell a` | A place with one owner that a shared loan can change. `cell e` makes one. `cell.get c` copies the contents, which must be copyable. `cell.set c v` drops the old contents, and `cell.replace c v` gives them back. All three have the effect `state r` for the region `r` of the cell. Never sync. |
 | `rc a` | Explicit local strong counting. Neither send nor sync. A weak reference does not keep the payload alive. Upgrade can fail. |
 | `ref_cell a` | Check conflicting access dynamically. Transfer requires send a. Never infer sync from interior mutability. |
 | `mutex a` | Exclusive guard controls access. Transfer and sharing require send a. Finish the whole update before releasing the guard. |

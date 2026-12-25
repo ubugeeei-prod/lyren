@@ -42,6 +42,45 @@ allowed. It cannot reduce during conversion or discharge a proof goal.
 Reject a requested total signature that cannot be justified. A tail call
 and a finite stack estimate are independent of termination.
 
+## Recursion on numbers
+
+A call may also bring a number closer to a bound. Take an input `n` of an
+integer type and a bound that every call of the loop leaves as it is, which
+is a numeral or an input that the calls pass on unchanged. The distance
+between the two is a well-founded argument. These arguments in the place of
+`n` make it smaller, where the path to the call proves the condition:
+
+| Argument | Condition | Bound |
+| --- | --- | --- |
+| `n - k` for a numeral `k` above 0 | `b + k ≤ n` | `b` |
+| `n + k` for a numeral `k` above 0 | `n < b`, and `n + k` does not wrap | `b` |
+| `div n k` for a numeral `k` above 1 | `0 < n` | 0 |
+| `n >> k` for a numeral `k` above 0 | `0 < n` | 0 |
+| `rem m n` or `mod m n` for any `m` | `0 < n` | 0 |
+
+```lyren
+let factorial : u64 -> u64 :=
+  | 0 -> 1
+  | n -> n * factorial (n - 1)
+
+let sum : u32 -> u32 -> u32 :=
+  | i total when i < 101 -> sum (i + 1) (total + i)
+  | _ total              -> total
+```
+
+The first clause of factorial takes 0, so the second proves `1 ≤ n`. In sum
+the guard proves `i < 101`, and no `u32` below another one wraps when it
+grows by 1. The same facts count as for [a division](16-division.md): clauses
+that took a numeral, a guard that holds and what a failed guard leaves. Without
+the fact the call has no relation, since `n - 1` at 0 is the largest number of
+an unsigned type.
+
+A distance takes part in size-change termination like any other argument. A
+number that is read again through a loan or a cell gives no relation, since a
+write may lie between the reads. A function that no rule certifies still runs
+with `diverge` in its type. See the
+[everyday programs](../tests/evaluation/programs/numbers.lyr) on numbers.
+
 ## Productive observations
 
 For coinductive streams, allow recursive calls only under a delayed
