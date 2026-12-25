@@ -30,7 +30,7 @@ to `lyren/build/`.
    `plans.lyr`, `optimize.lyr`, `workspace.lyr`, `single.lyr`, `proofs.lyr`,
    `cli/pool.lyr`, `lint_tasks.lyr`, `lint_groups.lyr`, `rules.lyr`
 6. `packages.lyr`, `toolchain.lyr`, `cli/runtime.lyr`, `cli/editor.lyr`,
-   `cli/next.lyr`, `cli/program.lyr`, `cli/lanes.lyr`, `cli/steps.lyr`,
+   `cli/unit.lyr`, `cli/next.lyr`, `cli/program.lyr`, `cli/lanes.lyr`, `cli/steps.lyr`,
    `cli/profile.lyr`, the lint, fmt, docs and fuzz command modules,
    `build/new.lyr`, `build/commands.lyr` and `cli/main.lyr`
 

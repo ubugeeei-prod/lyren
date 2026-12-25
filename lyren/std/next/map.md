@@ -47,8 +47,7 @@ let asked : string -> ref (map string string) -> () / log :=
 
 let listed : () -> ref string -> ref string -> () / log :=
   | _ name phone -> log "${string.view name}: ${string.view phone}"
-$ lyren exec --native lyren/std/next/cmp.lyr lyren/std/next/list.lyr \
-    lyren/std/next/tree.lyr lyren/std/next/map.lyr phones.lyr
+$ lyren exec --native phones.lyr
 instead of 555 0102
 Leo has 555 0103
 Bo has none

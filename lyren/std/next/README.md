@@ -1,6 +1,6 @@
-# Library modules of the next dialect
+# Library modules in the full dialect
 
-The modules here are written in the [next dialect](../../build/next.md). The
+The modules here are written in the [full dialect](../../build/next.md). The
 S0 libraries of the same names stay beside them until every user has moved, as
 the [plan](../surface.md#when-a-module-is-done) asks. Each file ends with the
 header of its module, and a program imports it by that path.
@@ -48,8 +48,7 @@ header of its module, and a program imports it by that path.
 `let env.std.sized.(len)` needs no file, since the stages have the
 [general `len`](../../elaborate/slices.md#general-length).
 
-Name the file of a module before the program that uses it, and before a module
-that imports it, as `option` before `result`:
+`lyren` [finds the files](../../build/next.md#modules-and-files) of what a program imports:
 
 ```text
 $ cat name.lyr
@@ -75,7 +74,7 @@ let shown : option user -> string :=
 
 let main :=
   | () -> shown (some (user (age := 30, name := "Ada")))
-$ lyren exec lyren/std/next/option.lyr name.lyr
+$ lyren exec name.lyr
 value "Ada"
 ```
 
@@ -99,7 +98,7 @@ let add : u32 -> option u32 -> u32 :=
 
 let main :=
   | () -> some 3 |> add 4
-$ lyren exec lyren/std/next/option.lyr add.lyr
+$ lyren exec add.lyr
 value 7
 ```
 
@@ -144,7 +143,7 @@ let price : order -> u32 :=
 
 let minus : u32 -> u32 -> u32 :=
   | x y -> x - y
-$ lyren exec lyren/std/next/function.lyr tea.lyr
+$ lyren exec tea.lyr
 tea for 10
 value 7
 ```
@@ -249,7 +248,7 @@ let affordable : u32 -> result u32 string :=
   | n -> match n with
     | _ when n < 10 -> ok n
     | _             -> err "too much"
-$ lyren exec lyren/std/next/option.lyr lyren/std/next/result.lyr shop.lyr
+$ lyren exec shop.lyr
 value err "too much"
 ```
 
@@ -325,7 +324,7 @@ let main :=
       admitted ("Ada", 30),
       admitted ("Bob", 9)
     ) |> container.both (result.from_option "too young")
-$ lyren exec lyren/std/next/{function,option,result,container}.lyr admit.lyr
+$ lyren exec admit.lyr
 value (ok ("Ada", 30), err "too young")
 ```
 
@@ -365,7 +364,7 @@ let main :=
     log "${10 |> u64.clamp 12 53} teeth, root ${u64.root 2000000}";
     (ratio 48 18, u64.lcm 48 18, 10 |> u64.power 20)
   )
-$ lyren exec lyren/std/next/num.lyr lyren/std/next/num/u32.lyr lyren/std/next/num/u64.lyr gear.lyr
+$ lyren exec gear.lyr
 12 teeth, root 1414
 value ((8, 3), ok 144, err too_large)
 ```
@@ -451,7 +450,7 @@ let score : ref player -> u32 :=
 
 let name : ref player -> str :=
   | p -> string.view p.name
-$ lyren exec lyren/std/next/cmp.lyr winner.lyr
+$ lyren exec winner.lyr
 value "Ada"
 ```
 
@@ -508,7 +507,7 @@ let env.std.num.u32
 
 let main :=
   | () -> u32.rotate_left 1 2147483648 + u32.count_ones 7
-$ lyren exec lyren/std/next/num.lyr lyren/std/next/num/u32.lyr turn.lyr
+$ lyren exec turn.lyr
 value 4
 ```
 
@@ -547,7 +546,7 @@ let main :=
     u64.reverse_bits rook |> u64.leading_zeros,
     rook |> u64.rotate_left 1 |> u64.count_ones
   )
-$ lyren exec lyren/std/next/num.lyr lyren/std/next/num/u32.lyr lyren/std/next/num/u64.lyr rook.lyr
+$ lyren exec rook.lyr
 value (14, 1, 1, 14)
 ```
 
@@ -575,7 +574,7 @@ let main :=
     2.5 |> f64.to_i64,
     sum |> f64.to_f32
   )
-$ lyren exec lyren/std/next/num.lyr lyren/std/next/num/f64.lyr sum.lyr
+$ lyren exec sum.lyr
 value (some (0x1.4p+0, 3), true, none, 0x1.333334p-2)
 ```
 

@@ -29,7 +29,7 @@ status, see [chapter 30](../../.x/spec/30-execution.md#program-entry).
 the output, or its input without any:
 
 ```text
-$ lyren build lyren/std/next/host.lyr tests/next/host/cat.lyr --out cat
+$ lyren build tests/next/host/cat.lyr --out cat
 $ ./cat notes.txt absent.txt
 some notes
 cat: absent.txt: there is no such file
@@ -87,7 +87,7 @@ long it took, so its `main` says `clock, diverge, fs.write, io, process`.
 [tidy.lyr](../../../tests/next/host/tidy.lyr) lays out a text and writes it to a file
 without saying so, which is an effect error.
 
-`lyren exec --native lyren/std/next/host.lyr tests/next/host/cat.lyr -- notes.txt`
+`lyren exec --native tests/next/host/cat.lyr -- notes.txt`
 builds it and runs it at once. The evaluator asks no host, so `lyren exec`
 stops at the first operation unless `--host` names a
 [recorded run](../../interpret/record.md) with the answers. What a program reads stays in its

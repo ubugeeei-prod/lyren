@@ -22,8 +22,7 @@ let main :=
     math.hypot 3 4,
     (-7) |> math.remainder 2.5
   )
-$ cd lyren/std/next
-$ lyren exec num.lyr num/f64.lyr num/wide.lyr math.lyr years.lyr
+$ lyren exec years.lyr
 value (24, 5, -2)
 ```
 
@@ -67,7 +66,7 @@ let bearing : f64 -> f64 -> f64 :=
 
 let main :=
   | () -> (bearing 1 1, bearing (-1) 0, angle.sin 1e22)
-$ lyren exec num.lyr num/f64.lyr num/wide.lyr math.lyr math/angle.lyr bearing.lyr
+$ lyren exec bearing.lyr
 value (45, -90, -0x1.b453ab76bf397p-1)
 ```
 
@@ -98,8 +97,7 @@ let main :=
     let distance := complex.sqrt (complex.of (2 * 2 - 13) 0);
     (middle |> complex.plus distance, middle |> complex.less distance)
   )
-$ cd lyren/std/next
-$ lyren exec num.lyr num/f64.lyr num/wide.lyr math.lyr math/angle.lyr \
+$ lyren exec math/angle.lyr \
     num/complex.lyr quadratic.lyr
 value (complex (re 2, im 3), complex (re 2, im -3))
 ```
@@ -140,8 +138,7 @@ let main :=
     let normal := vector.cross right up;
     (vector.between right up, vector.unit normal)
   )
-$ cd lyren/std/next
-$ lyren exec num.lyr num/f64.lyr num/wide.lyr math.lyr math/angle.lyr \
+$ lyren exec math/angle.lyr \
     num/vector.lyr slope.lyr
 value (0x1.921fb54442d18p+0, some (vector (x 0, y -1, z 0)))
 ```
@@ -207,7 +204,7 @@ let main :=
       |> wide.near,
     (1, 0) |> wide.over (3, 0)
   )
-$ lyren exec num.lyr num/f64.lyr num/wide.lyr thirds.lyr
+$ lyren exec thirds.lyr
 value (0x1p-54, 0x1p-55, (0x1.5555555555555p-2, 0x1.5555555555555p-56))
 ```
 

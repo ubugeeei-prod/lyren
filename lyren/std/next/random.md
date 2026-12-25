@@ -16,7 +16,7 @@ let two_dice : random.source -> string / diverge :=
 
 let main :=
   | () -> two_dice (random.xoshiro 2026)
-$ lyren exec lyren/std/next/{num,num/u32,num/u64,hash,random}.lyr dice.lyr
+$ lyren exec dice.lyr
 value "6 and 1"
 ```
 
@@ -74,8 +74,7 @@ let numbered : u32 -> u32 :=
 
 let main :=
   | () -> (winner 40 (random.split_mix 7), winner 0 (random.split_mix 7))
-$ cd lyren/std/next
-$ lyren exec --native cmp.lyr list.lyr num.lyr num/u32.lyr num/u64.lyr hash.lyr random.lyr random/items.lyr drawn.lyr
+$ lyren exec --native drawn.lyr
 value ("ticket 132", "no ticket was sold")
 ```
 

@@ -26,8 +26,7 @@ let main :=
   | () -> match with attempt (left ()) with
     | ok rest -> rational.shown rest
     | err _   -> "none"
-$ cd lyren/std/next
-$ lyren exec cmp.lyr num.lyr num/u32.lyr num/u64.lyr num/u128.lyr num/f64.lyr \
+$ lyren exec num/f64.lyr \
     num/wide.lyr num/rational.lyr cake.lyr
 value "4/9"
 ```
@@ -90,8 +89,7 @@ let parts : decimal -> string :=
     | ok s  ->
       "${s.extra} pay ${decimal.shown s.larger}, others ${decimal.shown s.smaller}"
     | err _ -> "none"
-$ cd lyren/std/next
-$ lyren exec cmp.lyr num.lyr num/u32.lyr num/u64.lyr num/u128.lyr num/decimal.lyr bill.lyr
+$ lyren exec bill.lyr
 value ("41.83", "3 pay 10.46, others 10.45")
 ```
 

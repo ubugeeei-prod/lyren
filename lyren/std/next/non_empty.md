@@ -37,8 +37,7 @@ let by_age  := words |> by (| (p : ref person) -> p.age)
 
 let greeted : ref person -> () / log :=
   | p -> log "${string.view p.town}: ${string.view p.name}"
-$ lyren exec lyren/std/next/cmp.lyr lyren/std/next/list.lyr \
-    lyren/std/next/non_empty.lyr youngest.lyr
+$ lyren exec youngest.lyr
 Kobe: Eve
 Oslo: Ada
 value ()

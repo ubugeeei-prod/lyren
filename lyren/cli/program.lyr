@@ -10,8 +10,9 @@
 // tools as its name, and a key beside it has all of them. So an unchanged unit starts
 // no tool, and any builds may run at the same time.
 let build_full :=
-  | (files : u32) : u32 -> (
-    let place := output_path files files;
+  | (at : u32) : u32 -> (
+    let files := unit_files at;
+    let place := output_path at at;
     let _     := check_place place files;
     let (_, program, state) := native_program files;
     // A new file replaces an old one, which must not happen to a device.
@@ -25,12 +26,12 @@ let build_full :=
 // A slip such as total.lyr --out total.lyr must not cost a source, and a place
 // that takes no program is better known before the build.
 let check_place :=
-  | (place files : u32) : u32 -> (
+  | (place : u32) (files : bytes) : u32 -> (
     let _ := match names_source place with
       | true  -> fail "--out names a source file. A program has no .lyr in its name."
       | false -> 0;
     match found_at (buffer place) with
-      | readable old -> spare_sources (read_fd old) files
+      | readable old -> spare_sources (read_fd old) files 0
       | unopened why -> match why with
         | missing    -> 0
         | unreadable -> unread "Cannot write a program to " place
@@ -38,19 +39,19 @@ let check_place :=
 
 // A source may have any name, so compare the text at the place too.
 let spare_sources :=
-  | (old i : u32) : u32 -> match unit_file i with
+  | (old : u32) (files : bytes) (row : u32) : u32 -> match load_word files row with
     | 0 -> 0
     | _ when length old = 0 -> 0
-    | _ when same old (source_file (unit_file i)) ->
+    | _ when same old (load_word files (row + 4)) ->
       fail "--out names a source file of the unit."
-    | _                                           -> spare_sources old (i + 1)
+    | _                                           -> spare_sources old files (row + 12)
 
 // The program takes the place of lyren and gives its own exit status. It gets the
 // environment, which it may pass on to the programs that it starts.
 let exec_native :=
-  | (files : u32) : u32 -> (
-    let (path, _, _) := native_program files;
-    let row := append path (program_arguments (behind_files files + 1));
+  | (at : u32) : u32 -> (
+    let (path, _, _) := unit_files at |> native_program;
+    let row := append path (program_arguments (behind_files at + 1));
     let _   := host_command (buffer row);
     fail "Could not start the program."
   )
@@ -91,7 +92,7 @@ let names_source :=
 
 // Where the program is, its bytes and whether an earlier build made it.
 let native_program :=
-  | (files : u32) : (u32, u32, product_state) -> (
+  | (files : bytes) : (u32, u32, product_state) -> (
     let source := joined_source files;
     let input  := program_input source;
     let first  := append (literal ".work/next/.cache/") (digest_of input 0);
@@ -195,7 +196,7 @@ let joined_runtime :=
   )
 
 let native_unit :=
-  | (files source : u32) : (u32, product_state) -> (
+  | (files : bytes) (source : u32) : (u32, product_state) -> (
     let unit   := accepted_unit files source (native_aim 0);
     let object := match staged unit with
       | true  -> 0
@@ -285,7 +286,7 @@ let all_coda :=
 // image again with each value as a literal. Every value exists by now, so one
 // that K refuses has no literal, as a function has none.
 let valued_image :=
-  | (files : u32) (unit : accepted) : u32 -> match staged unit with
+  | (files : bytes) (unit : accepted) : u32 -> match staged unit with
     | true  -> (
       let answer := ran unit "K" (literal "");
       match answer with
@@ -307,7 +308,7 @@ let unwritten_row :=
     | _                         -> rows
 
 let generated :=
-  | (files : u32) (unit request : bytes) (input : u32) : u32 ->
+  | (files : bytes) (unit request : bytes) (input : u32) : u32 ->
     match ask unit request input with
       | finished output -> output
       | stopped verdict -> match length verdict with

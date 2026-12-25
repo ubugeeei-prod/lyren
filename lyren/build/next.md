@@ -58,15 +58,46 @@ shows each of its syntax errors. `lyren exec` then runs `main` in the
 value. The program reads no input, but `lyren exec --host RECORD FILE...`
 answers what it asks of the host from a [recorded run](../interpret/record.md).
 
-Several files make one unit, joined in the order of the command. Each is a
-[module](../elaborate/modules.md), and any other file imports from it by
-its path, whatever the order. A file names its module in a header at its end.
-Without one its own path does, as in a [package](packages.md): `steps.lyr` is
-`env.steps`, and both `text/lines.lyr` and `text/lines/lines.lyr` are
-`env.text.lines`. The last file is the root of the unit. It needs no name and
-holds `main`. A finding names the file that holds it. No command looks for a
-file that an import may mean, so an import is N31 until the command names the
-file of its module before the last one.
+### Modules and files
+
+A file and all that it imports make one unit. Each file is a
+[module](../elaborate/modules.md), and an import leads to one place, as in a
+[package](packages.md):
+
+| Import | File |
+| --- | --- |
+| `env.std.text.ascii` | `text/ascii.lyr` of the member `std` of the workspace, or else of the library that comes with `lyren` |
+| `env.deps.kit.lines` | `lines.lyr` of the package `kit` of the workspace |
+| `env.text.lines` | `text/lines.lyr` beside the file that the command names, if that belongs to no package |
+
+`text/lines/lines.lyr` is `env.text.lines` as well. In a package, `std` too, the directory
+`.x` may hold a file instead. A part of a path that is no name becomes one with `_`: the
+file `match.lyr` is `env.match_`.
+
+```text
+$ cat steps.lyr
+let {public} step : u32 -> u32 :=
+  | n -> n + 1
+$ cat largest.lyr
+let env.std.num.u32
+let env.steps.(step)
+
+let main :=
+  | () -> u32.greatest (step 1) 9
+$ lyren exec largest.lyr
+value 9
+```
+
+An import that leads to no file is N31, and so is one whose file is in S0, since the two
+dialects make no unit yet. A file may say its module in a header at its end, such as
+`let env.module := env.std.text.ascii`. If that is another one than the import, the file
+does not count.
+
+A command may name more files in front of the one with `main`. They come before those that
+an import leads to, so a file can stand at any place if its header says the module.
+[scale.lyr](../../tests/next/scale.lyr) ends with
+`let env.module := env.demo.scale`, and [uses.lyr](../../tests/next/uses.lyr)
+starts with `let env.demo.scale.(double)`:
 
 ```text
 $ lyren exec scale.lyr uses.lyr
@@ -78,11 +109,10 @@ misuse.lyr:4:18  error[N30] Rejected by the type check
   |                  ^
 ```
 
-[scale.lyr](../../tests/next/scale.lyr) ends with
-`let env.module := env.demo.scale`, and [uses.lyr](../../tests/next/uses.lyr)
-starts with `let env.demo.scale.(double)`. A part of a path that is no name
-becomes one with `_`: `my-lib/2d.lyr` is `env.my_lib._2d`, and `match.lyr` is
-`env.match_`.
+A finding names the file that holds it. [cli/unit.lyr](../cli/unit.lyr) looks for the
+files.
+
+### Expressions at compile time
 
 Both commands also evaluate the
 [`comptime` expressions](../elaborate/stages.md) of a
@@ -139,7 +169,7 @@ $ lyren build total.lyr --out total
 ```
 
 Without `--out` it is `.work/next/total` in the current directory, named after
-the last file. `--out` never replaces a source file, neither one whose name ends
+the last file of the command. `--out` never replaces a source file, neither one whose name ends
 in `.lyr` nor one of the unit.
 `.work/next/.cache` keeps the program of each unit under the digest of its
 source, the tools and, on a Mac, the SDK and its linker. The `.key` beside it has
@@ -155,7 +185,7 @@ way and runs the program from there with these arguments. Only a native program
 reads arguments, its input and files, through the [host module](../std/next/host.md):
 
 ```text
-$ lyren exec --native lyren/std/next/host.lyr tests/next/host/cat.lyr -- notes.txt
+$ lyren exec --native tests/next/host/cat.lyr -- notes.txt
 some notes
 ```
 

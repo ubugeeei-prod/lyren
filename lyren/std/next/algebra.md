@@ -41,7 +41,7 @@ let score : ref player -> u32 :=
 
 let name : ref player -> str :=
   | p -> string.view p.name
-$ lyren exec lyren/std/next/{cmp,algebra,list}.lyr season.lyr
+$ lyren exec season.lyr
 value (some 252, some (player (name "Ada", score 90)))
 ```
 

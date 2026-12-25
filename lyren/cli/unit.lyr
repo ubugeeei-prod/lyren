@@ -1,0 +1,473 @@
+// The files of a unit in the full dialect: those that the command names, in that order,
+// and in front of them each file that an import leads to. The last one is the root.
+//
+// An import such as let env.deps.kit.text.(join) names its module by a path, which
+// leads to one file, see ../build/next.md#modules-and-files. A file that the command
+// names comes before one at that place. What has no file stays missing, and the parse
+// filter says so at the import, unless it knows the module itself, as env.builtin.
+//
+// A row of the table has the path, the source and what closes the module of a file:
+// nothing for the root or after a header of its own. A row without a path ends it.
+let unit_files :=
+  | (files : u32) : bytes -> (
+    let count := count_files files 0;
+    let _     := ensure (0 < count) "Expected a source file.";
+    let root  := unit_file (files + count - 1);
+    let named := alloc (12 * (count + 1));
+    let none  := literal "";
+    let (wanted, known) := name_files named files root (count, 0) none none;
+    let lines := unmet (buffer wanted) 0 (buffer known);
+    match length lines with
+      | 0 -> named
+      | _ -> (
+        let found := alloc (12 * (count + 301));
+        let (n, _) := find_files (unit_home root) found 0 lines known;
+        append_rows found n named 0
+      )
+  )
+
+let count_files :=
+  | (files n : u32) : u32 -> match unit_file (files + n) with
+    | 0 -> n
+    | _ -> count_files files (n + 1)
+
+// Enter the files that the command names behind row i. Return the paths of the modules
+// that all of them import and of those that they close, each on a line without env.
+let name_files :=
+  | (named : bytes) (files root : u32) (count : u32, i : u32) (wanted known : u32)
+    : (u32, u32) -> match count - i with
+    | 0 -> (
+      let _ := store_word named (12 * i) 0;
+      (wanted, known)
+    )
+    | _ -> (
+      let path   := unit_file (files + i);
+      let source := source_file path;
+      let (more, own) := links_of (buffer source) 0 (literal "") (literal "");
+      let close := match count - i with
+        | 1 -> literal ""
+        | _ -> match end_of_text (buffer source) (length source) with
+          | closed_text -> literal ""
+          | open_text   -> header_of (module_path root path);
+      let also := match length close with
+        | 0 -> own
+        | _ -> cat own (module_path root path) (lf 0);
+      let _     := enter_file named i path source close;
+      let asked := append wanted more;
+      let given := append known  also;
+      name_files named files root (count, i + 1) asked given
+    )
+
+let enter_file :=
+  | (table : bytes) (i path source close : u32) : u32 -> (
+    let _ := store_word table (12 * i) path;
+    let _ := store_word table (12 * i + 4) source;
+    store_word table (12 * i + 8) close
+  )
+
+let header_of :=
+  | (module : u32) : u32 -> append (literal "\nlet env.module := env.") module
+
+// How the text of a file ends: with the header of its module, or with a
+// declaration that no header closes yet.
+let text_end := (
+  | closed_text
+  | open_text
+)
+
+// A declaration starts a line with let. The last one tells how the text ends, so the
+// search goes back from there.
+let end_of_text :=
+  | (b : bytes) (end : u32) : text_end -> (
+    let i := line_begin b end;
+    match i with
+      | _ when equal_chunk b i "let env.module " 0 15 -> closed_text
+      | _ when equal_chunk b i "let " 0 4             -> open_text
+      | 0 -> closed_text
+      | _ -> end_of_text b (i - 1)
+  )
+
+let line_begin :=
+  | (b : bytes) (i : u32) : u32 -> match i with
+    | 0 -> 0
+    | _ when get (b, i - 1) = 10 -> i
+    | _                          -> line_begin b (i - 1)
+
+// Read the lines from i on for links. An import and a header start their line with let.
+let links_of :=
+  | (b : bytes) (i wanted known : u32) : (u32, u32) -> (
+    let end := line_end b i;
+    let at  := after_env b i;
+    let (more, own) := match at with
+      | 0 -> (wanted, known)
+      | _ when equal_chunk b at "module := env." 0 14 ->
+        (wanted, with_module b (at + 14) known)
+      | _ -> (with_module b at wanted, known);
+    match get (b, end) with
+      | 0 -> (more, own)
+      | _ -> links_of b (end + 1) more own
+  )
+
+// Where the path behind env. starts in a line such as let {public} env.a.b, or 0.
+let after_env :=
+  | (b : bytes) (i : u32) : u32 -> match i with
+    | _ when equal_chunk b i "let env." 0 8 -> i + 8
+    | _ when equal_chunk b i "let {" 0 5    -> (
+      let end := scope_end b (i + 5);
+      match equal_chunk b end "} env." 0 6 with
+        | true  -> end + 6
+        | false -> 0
+    )
+    | _                                     -> 0
+
+let scope_end :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
+    | 0   -> i
+    | 10  -> i
+    | 125 -> i
+    | _   -> scope_end b (i + 1)
+
+// The path of a list of names ends in front of the dot before the list.
+let with_module :=
+  | (b : bytes) (i text : u32) : u32 -> (
+    let end   := path_letters b i;
+    let short := match get (b, end - 1) with
+      | 46 -> end - 1
+      | _  -> end;
+    cat text (slice (literal b) i short) (lf 0)
+  )
+
+let path_letters :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
+    | 46 -> path_letters b (i + 1)
+    | 95 -> path_letters b (i + 1)
+    | _ when get (b, i) - 97 < 26 -> path_letters b (i + 1)
+    | _ when get (b, i) - 65 < 26 -> path_letters b (i + 1)
+    | _ when get (b, i) - 48 < 10 -> path_letters b (i + 1)
+    | _                           -> i
+
+// The lines from i on that known does not have.
+let unmet :=
+  | (lines : bytes) (i : u32) (known : bytes) : u32 -> match get (lines, i) with
+    | 0 -> literal ""
+    | _ -> (
+      let end  := line_end lines i;
+      let rest := unmet lines (end + 1) known;
+      match has_line known 0 lines i (end - i) with
+        | true  -> rest
+        | false -> cat (slice (literal lines) i end) (lf 0) rest
+    )
+
+// Whether one of the lines from i on has the n bytes of text at place.
+let has_line :=
+  | (b : bytes) (i : u32) (text : bytes) (place n : u32) : bool -> match get (b, i) with
+    | 0 -> false
+    | _ -> (
+      let end := line_end b i;
+      match end - i = n with
+        | false -> has_line b (end + 1) text place n
+        | true  -> match equal_chunk b i text place n with
+          | true  -> true
+          | false -> has_line b (end + 1) text place n
+    )
+
+// Where imports lead: the workspace, and the directory of the root, or 0 if the root
+// belongs to a package.
+let unit_place := new (surroundings, u32)
+
+let unit_home :=
+  | (root : u32) : unit_place -> (
+    let (around, _) := home_of root (literal "");
+    match in_package root with
+      | in_member _ -> unit_place (around, 0)
+      | on_its_own  -> unit_place (around, directory_of root)
+  )
+
+let directory_of :=
+  | (path : u32) : u32 -> (
+    let dir := parent_dir path;
+    match length dir with
+      | 0 -> literal "."
+      | _ -> dir
+  )
+
+// Enter the file of each module in the lines, from row n on, behind those that it
+// imports itself. So the checks meet a declaration before its uses, which costs them no
+// depth. Return the number of rows and all modules that are known then.
+let find_files :=
+  | (place : unit_place) (found : bytes) (n lines known : u32) : (u32, u32) ->
+    match length lines with
+      | 0 -> (n, known)
+      | _ -> (
+        let end    := line_end (buffer lines) 0;
+        let module := slice lines 0 end;
+        let rest   := slice lines (end + 1) (length lines);
+        let seen   := has_line (buffer known) 0 (buffer module) 0 end;
+        let (more, now) := match seen with
+          | true  -> (n, known)
+          | false -> find_file place found n module known;
+        find_files place found more rest now
+      )
+
+let find_file :=
+  | (place : unit_place) (found : bytes) (n module known : u32) : (u32, u32) -> (
+    let sought := cat known module (lf 0);
+    match file_of place module with
+      | no_module -> (n, sought)
+      | module_file (path, _, source) -> (
+        let (wanted, own) := links_of (buffer source) 0 (literal "") (literal "");
+        let (row, now)    := find_files place found n wanted (append sought own);
+        let _     := ensure (row < 300) "A unit has more modules than the checks take.";
+        let close := match length own with
+          | 0 -> header_of module
+          | _ -> literal "";
+        let _ := enter_file found row path source close;
+        (row + 1, now)
+      )
+  )
+
+// The file of a module, with the path that a finding shows. A file with a header of its
+// own has to name the same module there.
+let file_of :=
+  | (place : unit_place) (module : u32) : found_module ->
+    match module_at place module with
+      | no_module -> no_module
+      | module_file (path, leaf, source) -> (
+        let (_, own) := links_of (buffer source) 0 (literal "") (literal "");
+        match length own with
+          | 0 -> module_file (path, leaf, source)
+          | _ when has_line (buffer own) 0 (buffer module) 0 (length module) ->
+            module_file (path, leaf, source)
+          | _ -> no_module
+      )
+
+let module_at :=
+  | (unit_place (around, beside) : unit_place) (module : u32) : found_module -> (
+    let path := slashed module;
+    let b    := buffer path;
+    match path with
+      | _ when equal_chunk b 0 "std/" 0 4  -> (
+        let leaf := slice path 4 (length path);
+        std_module around leaf
+      )
+      | _ when equal_chunk b 0 "deps/" 0 5 -> (
+        let end   := component_end b 5;
+        let owner := slice path 5 end;
+        let leaf  := match get (b, end) with
+          | 0 -> owner
+          | _ -> slice path (end + 1) (length path);
+        in_full_only around (find_module around owner leaf)
+      )
+      | _ -> match beside with
+        | 0 -> no_module
+        | _ -> beside_root beside (read_text (whole_path beside) (in_folder 0) path)
+  )
+
+// While the standard library moves out of S0, its files in the full dialect lie in next.
+// A workspace without the package std takes the library beside lyren.
+let std_module :=
+  | (around : surroundings) (leaf : u32) : found_module -> (
+    let owner := literal "std";
+    let surroundings (_, owners, _, _) := around;
+    match folder_of owners "member\tstd\t" 0 with
+      | no_folder   -> (
+        let dir := sibling_path owner;
+        beside_root dir (read_text dir (in_folder 0) leaf)
+      )
+      | in_folder _ -> moving_module around owner leaf
+      | in_scope _  -> moving_module around owner leaf
+  )
+
+let moving_module :=
+  | (around : surroundings) (owner leaf : u32) : found_module -> (
+    let moving := append (literal "next/") leaf;
+    match in_full_only around (find_module around owner moving) with
+      | module_file found -> module_file found
+      | no_module         -> in_full_only around (find_module around owner leaf)
+  )
+
+let beside_root :=
+  | (dir : u32) (found : found_module) : found_module -> match found with
+    | no_module -> no_module
+    | module_file (shown, leaf, source) -> match is dir "." with
+      | true  -> module_file (shown, leaf, source)
+      | false -> module_file (cat dir (literal "/") shown, leaf, source)
+
+// A module of S0 is none here.
+let in_full_only :=
+  | (surroundings (dir, _, _, _) : surroundings) (found : found_module)
+    : found_module -> match found with
+    | no_module -> no_module
+    | module_file (shown, leaf, source) ->
+      match cat dir (literal "/") shown |> dialect_there with
+        | in_s0   -> no_module
+        | in_full -> module_file (shown, leaf, source)
+
+let slashed :=
+  | (module : u32) : u32 -> (
+    let b := buffer module;
+    let _ := slash b 0;
+    slice (literal b) 0 (length module)
+  )
+
+let slash :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
+    | 0  -> i
+    | 46 -> (
+      let _ := put (b, i, 47);
+      slash b (i + 1)
+    )
+    | _  -> slash b (i + 1)
+
+// Both tables in one.
+let append_rows :=
+  | (found : bytes) (n : u32) (named : bytes) (i : u32) : bytes -> (
+    let path := load_word named (12 * i);
+    let _    := enter_file found (n + i) path (load_word named (12 * i + 4))
+      (load_word named (12 * i + 8));
+    match path with
+      | 0 -> found
+      | _ -> append_rows found n named (i + 1)
+  )
+
+// The module of a file that says nothing itself. The name of a package comes first in
+// it, as in a build. That of any other file starts at the directory of the root.
+let module_path :=
+  | (root path : u32) : u32 -> match in_package path with
+    | in_member place -> module_names place
+    | on_its_own -> (
+      let dir := whole_path root |> parent_dir;
+      below_or_all dir (whole_path path) path |> module_names
+    )
+
+// The package of a file and the path below it, as in deps/kit/text.lyr.
+let membership := (
+  | in_member u32
+  | on_its_own
+)
+
+let in_package :=
+  | (path : u32) : membership -> (
+    let full := whole_path path;
+    let (dir, _, rows, _) := find_root (parent_dir full) true;
+    match dir with
+      | 0 -> on_its_own
+      | _ -> (
+        let below := slice full (length dir + 1) (length full);
+        let scope := scope_place (buffer below) 0 0;
+        let (owner, from) := own_place (buffer rows) below scope;
+        let leaf := slice below from (length below);
+        match owner with
+          | 0 -> on_its_own
+          | _ -> in_member (cat (package_words owner) (literal "/") leaf)
+      )
+  )
+
+let below_or_all :=
+  | (dir full path : u32) : u32 -> (
+    let front := append dir (literal "/");
+    let n     := length front;
+    match n < length full with
+      | false -> path
+      | true  -> match same (slice full 0 n) front with
+        | true  -> slice full n (length full)
+        | false -> path
+  )
+
+let package_words :=
+  | (owner : u32) : u32 -> (
+    let front := append owner (literal "/");
+    match equal_chunk (buffer front) 0 "std/" 0 4 with
+      | true  -> owner
+      | false -> append (literal "deps/") owner
+  )
+
+// The names of a path with a dot between them, as deps.kit.text of the file
+// deps/kit/text/text.lyr. A file with the name of its directory is the module of that
+// directory.
+let module_names :=
+  | (path : u32) : u32 -> (
+    let b    := buffer path;
+    let text := alloc (size b * 3);
+    let n    := write_names b text 0 0 0;
+    slice (literal text) 1 n
+  )
+
+// Write the names of the parts of the path from i on into to from n on, and
+// give where they end. before is the start of the part before i. A name ends
+// at the first dot of its part, so . and .. have none.
+let write_names :=
+  | (path to : bytes) (before i n : u32) : u32 -> (
+    let end  := component_end path i;
+    let next := match name_end path i - i with
+      | 0 -> n
+      | _ when repeats path before i end -> n
+      | _                                -> write_name path to i n;
+    match get (path, end) with
+      | 0 -> next
+      | _ -> write_names path to i (end + 1) next
+  )
+
+let name_end :=
+  | (path : bytes) (i : u32) : u32 -> match get (path, i) with
+    | 0  -> i
+    | 46 -> i
+    | 47 -> i
+    | _  -> name_end path (i + 1)
+
+// Whether the last part of a path, at i, has the name of the one before it.
+let repeats :=
+  | (path : bytes) (before i end : u32) : bool -> (
+    let n := name_end path i - i;
+    match i - before with
+      | 0 -> false
+      | _ when 0 < get (path, end) -> false
+      | _ when name_end path before - before = n ->
+        equal_chunk path before path i n
+      | _                                        -> false
+  )
+
+// A word of the syntax and a digit at the start get a _ to make a name.
+let write_name :=
+  | (path to : bytes) (i n : u32) : u32 -> (
+    let end   := name_end path i;
+    let _     := put (to, n, 46);
+    let first := get (path, i);
+    let start := match first with
+      | _ when first - 48 < 10 -> put_line to (n + 1)
+      | _                      -> n + 1;
+    let after := write_letters path to i end start;
+    match after with
+      | _ when reserved path i (end - i) -> put_line to after
+      | _                                -> after
+  )
+
+let put_line :=
+  | (to : bytes) (n : u32) : u32 -> (
+    let _ := put (to, n, 95);
+    n + 1
+  )
+
+let reserved :=
+  | (path : bytes) (i n : u32) : bool -> match n with
+    | 3 -> equal_chunk path i "let" 0 3
+    | 4 -> match get (path, i + 1) with
+      | 105 -> equal_chunk path i "with" 0 4
+      | _   -> equal_chunk path i "when" 0 4
+    | 5 -> equal_chunk path i "match" 0 5
+    | _ -> false
+
+// A byte that no name of a module has, as the - of my-lib, becomes _.
+let write_letters :=
+  | (path to : bytes) (i end n : u32) : u32 -> match end - i with
+    | 0 -> n
+    | _ -> (
+      let x      := get (path, i);
+      let letter := match x with
+        | _ when x - 97 < 26 -> x
+        | _ when x - 65 < 26 -> x
+        | _ when x - 48 < 10 -> x
+        | _                  -> 95;
+      let _ := put (to, n, letter);
+      write_letters path to (i + 1) end (n + 1)
+    )
