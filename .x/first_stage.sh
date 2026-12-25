@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Build C0, the lowerer, the binder and the linker of this tree on Linux x86-64
+# from the checked-in seed and compiler image. Run this from the root of the
+# repository. DIR receives c0, lower, bind and link.
+#
+#     bash .x/first_stage.sh DIR
+#
+# The seed does not recognize the helper functions that C0 writes today. What it
+# lowers is right, but takes about eight times the instructions. So the seed
+# lowers only C0 and the lowerer, whose own code for both is fast again.
+set -euo pipefail
+w=$1
+c=lyren/bootstrap/c0/core
+n=lyren/compiler/backends/native
+seed=lyren/bootstrap/b0/mlir/linux0.static
+
+# C0 reads at most 122,879 source bytes. Comment lines do not count.
+join() { bash .x/join.sh "$@" | sed '/^[[:space:]]*\/\//d'; }
+
+# Write a program from standard input to a file and make it executable.
+program() {
+    cat > "$1.new"
+    chmod 700 "$1.new"
+    mv -f "$1.new" "$1"
+}
+
+"$seed" < "$c/compiler.b0" | program "$w/c0"
+join "$n"/{linux_x64,lower_entry}.lyr | "$w/c0" > "$w/lower.b0"
+"$seed" < "$w/lower.b0" | program "$w/lower"
+"$w/lower" < "$w/lower.b0" | program "$w/lower"
+"$w/lower" < "$c/compiler.b0" | program "$w/c0"
+
+# The seed also refuses programs that ask for memory, such as the linker.
+join "$c"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
+    "$n/process_entry.lyr" | "$w/c0" | "$w/lower" | program "$w/bind"
+join "$n"/{process_table,linux_{x64,code,records,segments,threads,process}}.lyr |
+    "$w/c0" | "$w/lower" | program "$w/link"
+rm "$w/lower.b0"

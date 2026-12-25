@@ -1,7 +1,7 @@
 # Darwin ARM64 object generation
 
 Build `//compiler:darwin_arm64` from the [memory header](memory.lyr), the
-[Mach-O writer](darwin_macho.lyr), the [word reader leaf](darwin_word.lyr), the
+[Mach-O writer](darwin_macho.lyr), the [routines of C0](darwin_helpers.lyr), the
 [segment planner](darwin_segment.lyr) and the
 [instruction emitter](darwin_arm64.lyr). The program reads
 one raw [B0 image](../../../bootstrap/b0/) from stdin and writes a
@@ -22,7 +22,7 @@ Set `tools` to their absolute directory. Proceed only after each command succeed
 ```
 work=$(mktemp -d /private/tmp/lyren-arm64.XXXXXXXX)
 sdk=$(xcrun --sdk macosx --show-sdk-path)
-cat memory.lyr darwin_macho.lyr darwin_word.lyr darwin_segment.lyr \
+cat memory.lyr darwin_macho.lyr darwin_helpers.lyr darwin_segment.lyr \
   darwin_arm64.lyr > "$work/lower.lyr"
 "$tools/compiler" < "$work/lower.lyr" > "$work/lower.b0"
 "$tools/lower" < "$work/lower.b0" > "$work/lower.o"
@@ -78,66 +78,40 @@ dispatch loop. The backend needs no external code generator.
   negative. Earlier writes remain observable. The native program takes its
   own stdin at execution.
 
-### Compact frame access
+### Routines of C0
 
-The emitter recognizes the four current C0 byte-store sequences and the
-word load used by [the Linux backend](linux_x64.lyr). A Jump, Zero or Call
-target inside a candidate prevents fusion. Entry at its first record is
-safe. A small Const followed by Call can share a fuel check and omit MOVK.
-The saved return address still points immediately past the branch.
+A program of C0 calls the
+[routines of its runtime](../../../bootstrap/c0/core/calling-convention.md#runtime)
+for every slot, frame and index. [darwin_helpers.lyr](darwin_helpers.lyr) holds
+their records as text. Before layout it compares the target of each call with
+that text, once for each target. The name or the place of a routine does not
+matter. A call that fits becomes a group with an id of its own, and the segment
+that holds it gets the code in place:
 
-Each combined block charges its original record count before executing.
-None performs I/O, so a fuel trap cannot hide a partial write to stdout.
-The first three stores require four spare operand slots, the last store
-and load require three, and all five require a live input. Each store
-reloads memory bytes 0 and 1 because the previous store can change either
-one. The final store checks its input fits in a byte. Loads wrap the base
-addition at 32 bits and check the last byte at 64 bits before a single
-unaligned word read.
+| Id | Group | Code |
+| --- | --- | --- |
+| 60 | Load a slot | One load |
+| 61, 66 | Store in a slot | One store, and for 61 another one for the word at 12 |
+| 62 | Move the frame pointer | Load it, add or subtract, check for two bytes, store it |
+| 63 | Check an index | Compare with the length, store the index at 4, add the base |
+| 64 | Load a word | Check the last byte, one load |
+| 65 | Write a word | Check the last byte, store at 12, copy four bytes, add 4 |
 
-### Calls to complete slot helpers
+The first three take the constant in front of the call. No branch may lead to the
+call between them, and the offset of a slot has to be a multiple of four from 16
+to 16,380. `x10` keeps the address of the running frame until a record can change
+the pointer.
 
-For a small Const and a backward Call, layout can inspect the blocks
-already selected at the target. A word load followed by Return costs
-33 records including the caller's two. A store costs 63 and must start
-with Const **1**, Swap, Store, followed by all four byte stores and Return.
-The offset must fit in 16 bits for a load and 8 bits for a store.
-Other calls keep their ordinary B0 return addresses.
+A group charges all its records and needs as much room on both stacks as they do.
+It also leaves the lowest 16 bytes of the memory as they do, since a program can
+read them. The word at 12 is the only exception: id 66 leaves it out where a later
+store in the same segment replaces it before anything reads it.
 
-Each eligible site emits MOVZ into w9 and BL to a shared leaf routine.
-The leaf checks fuel, one free return slot and four free operand slots.
-The store also requires its input word. Neither routine calls out, so LR
-holds the continuation without touching the B0 return stack. A final
-call still returns to the fallthrough trap. Only used routines appear
-after that trap, once per image.
-
-The store publishes the offset at byte 1 before computing the address.
-At addresses 0 and 1 it writes one byte at a time and reloads both base
-bytes between writes. Elsewhere it writes one unaligned little-endian
-word. Even the largest permitted load ends below 1 MiB.
-
-### Calls to the C0 word reader
-
-[darwin_word.lyr](darwin_word.lyr) holds the raw records of the C0 core's
-`word (b, p)` and of the index helper at record 136 that it calls four
-times. Before layout rewrites any opcode, the emitter finds the first
-Call whose target holds both. Every Call to that target then becomes BL
-to one shared leaf, emitted after the slot routines.
-
-The body spends 1222 fuel on every path that returns, and at most six
-extra operands and three return slots. The leaf requires all of them,
-three input words and a frame counter below 255. It also requires
-p + 3 to be below the size and the base plus p + 3 inside the memory at 64
-bits. The four bytes must lie outside addresses 0 and 1 and outside the
-new frame. It then writes slots 0, 4, 8, 12, 16 and 252 and byte 1 as
-the records would. It reads one unaligned word, charges 1222 and replaces
-the three inputs with the result. Any other state charges the Call record,
-pushes LR on the B0 return stack and branches to the original records.
-That path traps at the same point as the original call.
-
-If the C0 core changes `word` or the helper, nothing matches and calls
-keep their ordinary form. Regenerate the chunks from records 271 to 344
-and 136 to 145 of `compiler.b0`.
+The records of the routines also keep code of their own. So a branch into the
+middle of a routine works, and so does an image with other records there. A call
+of a routine that differs in one record is an ordinary call. A constant below
+65,536 in front of an ordinary call shares its fuel check and omits MOVK, as
+id 25. The saved return address still points immediately past the branch.
 
 ### Straight-line segments
 
@@ -155,8 +129,7 @@ and keep their own checks. The header charges at most 2047 records.
 It requires the deepest input below x20 and the highest transient peak
 above it, each at most 31 words. The depth also stays within 31 words
 of the segment's start, so every cached slot is within reach of a
-signed 9-bit LDUR or STUR offset. Fused frame templates and the word
-leaf stay inside a segment with their own checks against the exact x20.
+signed 9-bit LDUR or STUR offset.
 
 Inside a segment the operand stack lives in registers and constants.
 The stack position p, counted in words from x20, keeps a register value
@@ -174,10 +147,8 @@ Layout runs the same generator in a counting mode, so both passes
 choose identical code. A generator returns the bytes it emitted, and
 that sum is the only size layout records.
 
-Slot helper calls inside a segment are expanded in place. The header
-charges each helper's records and its four-word peak, and checks one free
-return slot for the Call it replaces. The inline store calls the
-byte-wise tail of the store leaf only for addresses 0 and 1.
+The header of a segment also checks one free return slot if it holds a group
+that replaces a Call.
 
 ## Focused checks
 
@@ -245,23 +216,29 @@ stdout and exit status separately.
 
 | Selector | Output | Exit | Probe |
 | --- | --- | --- | --- |
-| S | X | 0 | Backward Zero into the last store |
+| S | X | 0 | Backward Zero into the second half of the store |
 | C | X | 0 | Jump directly to the Call after a skipped Const |
-| N | X | 0 | Frame multiplier 65792 differs from 256 in the high half |
+| N | X | 0 | A load with 65792 in place of 256, which differs in the high half |
 | F | X | 1 | Return from a final Const and Call |
 | P | empty | 1 | Last-byte calculation at 0xffffffff |
 | U, X | X | 0 | Exactly the five billion records of 1 MiB, including Halt |
 | V, Y | X | 1 | Fuel runs out before Halt |
 | W, Z | empty | 1 | Fuel runs out before Write |
 
-U through W call backward into the slot helpers. X through Z call
+U through W call backward into the routines for slots. X through Z call
 forward. The backward cases trade one Dup for the initial Jump. V, W, Y
 and Z also report exhausted fuel on stderr.
 
 Use [slot_cases.lyr](slot_cases.lyr) the same way with **binary** selectors
-0 through 16. Modes 0, 1, 4, 5, 8, 9, 10, 14 and 15 produce `58 01` and
-exit 0. The rest produce `58` and exit 1. These include frame and offset
-aliasing, stack peaks, wrapping addition and a Call into the load.
+0 through 22. Modes 0, 1, 4, 5, 8, 9, 10, 14 and 15 produce `58 01` and
+exit 0. The rest up to 16 produce `58` and exit 1. These use the whole runtime of
+C0: a store that replaces the frame pointer, stack peaks, wrapping addition, a
+move of the pointer without room and calls into the middle of a routine. Modes 17
+and 18 check an index with the right routine and with one that differs in one
+record. They produce `58 67` and `58 64`. Modes 19 and 20, an index out of bounds
+and a pointer above two bytes, produce `58` and exit 1. Modes 21 and 22 change
+where a failed check leads and where the pointer goes. They produce `58 34 30` and
+`58 34`.
 
 Append [slots.lyr](../../../../tests/compiler/darwin/slots.lyr) to the same
 compiler source as a separate generator. Use ASCII selectors. Each program
@@ -269,21 +246,21 @@ writes X before the probe. A successful word comparison adds byte 01.
 
 | Selector | Hex output | Exit | Probe |
 | --- | --- | --- | --- |
-| A, B | 58 01 | 0 | First store changes the frame or the offset |
-| C, D | 58 01 / 58 | 0 / 1 | Store offset 255 or 256 |
+| A, B | 58 01 | 0 | The store replaces the frame pointer or half of it |
+| C, D | 58 01 / 58 | 0 / 1 | The largest offset of a group, and one beyond the memory |
 | E | 58 | 1 | No input word to store |
 | F, G | 58 01 / 58 | 0 / 1 | Load with four or three spare operands |
-| H, I | 58 01 / 58 | 0 / 1 | Store with four or three spare operands |
+| H, I | 58 01 / 58 | 0 / 1 | Store with three or two spare operands |
 | J, K | 58 01 / 58 | 0 / 1 | Load with one or zero spare return slots |
 | L | 58 | 0 | Halt in place of the load's Return |
-| M | 58 01 | 0 | Slot selector writes at 65537 instead of 1 |
+| M | 58 01 | 0 | The writer reads half of the pointer at 65537 instead of 1 |
 | N | 58 | 1 | A final load returns past the last record |
-| O | 58 01 | 0 | 65,536 records with over 32,000 calls to one writer |
+| O | 58 01 | 0 | 51,136 records, the most of C0, with over 25,000 calls to one writer |
 
-Inspect the objects with `otool -tvV` as well. A and O should each have
-one `subs x22, x22, #0x21` and one `subs x22, x22, #0x3f`. D should have
-only the first. L and M should have neither. This distinguishes actual
-slot calls from an ordinary call that happens to give the same result.
+Inspect the objects with `otool -tv` as well. A group accesses the first slot
+through `[x10, #0x20]`. E, F, H, J and N should each have one such instruction, and
+M only the load. L, whose load does not return, has none. This distinguishes a
+group from an ordinary call that happens to give the same result.
 
 ### Native comparison
 

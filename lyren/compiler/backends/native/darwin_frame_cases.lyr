@@ -1,4 +1,5 @@
-// Append to the ordered C0 sources. Emit raw B0 for one ASCII selector.
+// Append to the ordered C0 sources. Emit raw B0 for one ASCII selector. The frame
+// pointer is zero unless a case sets it, so an offset is the address.
 let padding :=
   | (b : bytes) (n : u32) : u32 -> match n with
     | 0 -> 0
@@ -10,9 +11,7 @@ let padding :=
 let helpers :=
   | (b : bytes) -> (
     let writer := pc b;
-    let _      := select_slot b;
-    let _      := store_bytes b 0 false;
-    let _      := ins b 15;
+    let _      := store_word b;
     let reader := pc b;
     let _      := address b;
     let _      := load_bytes b;
@@ -20,7 +19,7 @@ let helpers :=
   )
 
 // Store and reload the counter at unaligned offset 5. Including their
-// Const, Call and Return, the helpers cost 63 and 33 records. Five more
+// Const, Call and Return, the helpers cost 60 and 36 records. Five more
 // records decrement and branch. The initial Const replaces the last Jump.
 let fuel_loop :=
   | (b : bytes) (extra : u32) (backward : bool) -> (
@@ -57,21 +56,31 @@ let fuel_loop :=
     patch b load reader
   )
 
-// The backward Zero supplies the address itself, entering at Swap.
+let keep_byte :=
+  | (b : bytes) (at n : u32) : u32 -> (
+    let _ := lit b at;
+    let _ := lit b n;
+    ins b 17
+  )
+
+// A backward Zero enters the second half of the store, which copies the word at
+// 12 to the address on the stack.
 let enter_store : bytes -> u32 :=
   | b -> (
-    let start := ins b 12;
-    let _     := store_bytes b 3 false;
-    let swap  := pc b - 2;
-    let _     := lit b 7;
-    let _     := ins b 16;
-    let _     := ins b 19;
-    let _     := ins b 0;
-    let _     := patch b start (pc b);
-    let _     := lit b 88;
-    let _     := lit b 7;
-    let _     := lit b 0;
-    emit b 13 swap
+    let start  := ins b 12;
+    let writer := pc b;
+    let _      := store_word b;
+    let _      := patch b start (pc b);
+    let _      := keep_byte b 12 88;
+    let call   := ins b 14;
+    let _      := lit b 7;
+    let _      := ins b 16;
+    let _      := ins b 19;
+    let _      := ins b 0;
+    let _      := patch b call (pc b);
+    let _      := lit b 7;
+    let _      := lit b 0;
+    emit b 13 (writer + 36)
   )
 
 // Jump over a small Const directly to Call. The callee must see X.
@@ -106,21 +115,20 @@ let past_end : bytes -> u32 :=
     load_bytes b
   )
 
-// Change the frame multiplier from 256 to 65792. Matching only the low
-// half would silently load the wrong word from frame one.
+// Multiply the high byte of the frame pointer by 65792 instead of 256. Matching
+// only the low half would silently load the wrong word.
 let near_load : bytes -> u32 :=
   | b -> (
-    let _    := frame b 5;
-    let _    := lit b 65792;
-    let _    := lit b 88;
-    let _    := ins b 17;
-    let _    := lit b 0;
-    let call := ins b 14;
-    let _    := ins b 19;
-    let _    := ins b 0;
-    let _    := patch b call (pc b);
-    let _    := address b;
-    let _    := patch b (pc b - 3) 65792;
+    let _      := keep_byte b 1     1;
+    let _      := keep_byte b 65792 88;
+    let _      := lit b 0;
+    let call   := ins b 14;
+    let _      := ins b 19;
+    let _      := ins b 0;
+    let reader := pc b;
+    let _      := patch b call reader;
+    let _      := address b;
+    let _      := patch b (reader + 2) 65792;
     load_bytes b
   )
 

@@ -42,4 +42,4 @@ Each of these changes makes the suite fail:
 - Functions that leave room for 10 calls instead of 20: nested completes.
 - Functions that all ask for room: leaf stops before its first entry.
 - A call that ends a sequence but gives no tail call: lines ends with status 3
-  after 233 lines.
+  before its last line.

@@ -13,20 +13,20 @@ let {super} functions :=
     let total   := n + helper_count kind;
     let header  := section 3 (total + leb_width total);
     let count   := leb total;
-    let helpers := emit "\x01\x00\x01\x00\x03\x03\x02\x01\x01" 0;
+    let helpers := emit "\x01\x00\x01\x00\x03\x03\x02\x01\x01\x01\x02" 0;
     let io      := match kind with
       | core_module  -> 0
       | wasi_command -> emit "\x00\x01" 0;
     repeat n 2
   )
 
-// Functions 0 and 1 are the imports, 2 to 8 the runtime and 9 and 10 the
-// whole calls of the slot helpers. A WASI command adds its adapters as
-// 11 and 12. One function per record follows.
+// Functions 0 and 1 are the imports, 2 to 8 the runtime and 9 to 12 the
+// whole calls of C0's helpers. A WASI command adds its adapters as 13 and
+// 14. One function per record follows.
 let {super} helper_count :=
   | (kind : module_kind) : u32 -> match kind with
-    | core_module  -> 9
-    | wasi_command -> 11
+    | core_module  -> 11
+    | wasi_command -> 13
 
 let section :=
   | (id n : u32) : u32 -> (let _ := write id; leb n)
@@ -102,14 +102,11 @@ let {super} prepared :=
     let checked := match len with
       | _ when valid image len -> 0
       | _                      -> write 256;
-    let table        := alloc (slot 43);
-    let helpers      := templates.runtime table;
-    let bodies       := instructions table;
-    let slot_helpers := templates.helper_bodies   table;
-    let patterns     := templates.helper_patterns table;
-    let steps        := templates.frame_steps     table;
-    let calls        := templates.helper_calls    table;
-    let locals       := templates.local_calls     table;
+    let table    := alloc (slot 41);
+    let helpers  := templates.runtime table;
+    let bodies   := instructions table;
+    let calls    := templates.whole_calls     table;
+    let patterns := templates.helper_patterns table;
     (image, (len - 4) / 5, table)
   )
 
@@ -204,16 +201,6 @@ let arithmetic :=
     body t op code
   )
 
-// What the marker in a function's template stands for. The operand of a
-// Const, Jump, Zero or Call is its shortest signed LEB, also for a Const
-// that does a whole call. A direct call has the shortest unsigned LEB of
-// the callee's function index. A template's size counts the marker as five.
-let marker := (
-  | no_marker
-  | signed_operand
-  | function_index
-)
-
 let {super} code_section :=
   | (image table : bytes) (n shared : u32) : u32 -> (
     let ops    := lowered_ops image table n;
@@ -224,99 +211,107 @@ let {super} code_section :=
     lower image table ops shared 0 count
   )
 
-// A whole call from a plain Const just before a Call of a slot helper, a
-// direct call from any other such Call, a slot helper or frame step body
-// where one starts, otherwise the record's opcode.
+// The function that lowers each record, one byte per record, found once
+// for both the code size and the emission: its opcode, or the slot of the
+// whole call that it does.
 let lowered_ops :=
   | (image table : bytes) (n : u32) : bytes -> (
-    let ops := alloc n;
-    let _   := start_ops image table ops 0 n;
-    let _   := call_ops image ops 0 n;
+    let starts := alloc n;
+    let _      := helper_starts image table starts 0 n;
+    let ops    := alloc n;
+    let _      := call_ops image starts ops 0 n;
     ops
   )
 
-let start_ops :=
-  | (image table ops : bytes) (i n : u32) : u32 -> match n - i with
+let helper_starts :=
+  | (image table starts : bytes) (i n : u32) : u32 -> match n - i with
+    | 0 -> 0
+    | _ -> (
+      let _ := put (starts, i, started image table i n);
+      helper_starts image table starts (i + 1) n
+    )
+
+// The slot of a whole call of the helper that starts at a record, or 0.
+let started :=
+  | (image table : bytes) (i n : u32) : u32 -> match get (image, record i) with
+    | 1 when follows image table i n 33 0 -> 37
+    | 1 when follows image table i n 34 0 -> 38
+    | 1 when follows image table i n 35 0 -> 39
+    | 3 when follows image table i n 36 0 -> 40
+    | _                                   -> 0
+
+// Whether the records from index on follow the pattern in the slot.
+let follows :=
+  | (image table : bytes) (index n which k : u32) : bool -> match index + k with
+    | _ when k = get (table, slot which) -> true
+    | _ when index + k = n               -> false
+    | _ when fits image (index + k) n (get (table, slot which + 1 + k)) ->
+      follows image table index n which (k + 1)
+    | _                                                                 -> false
+
+let fits :=
+  | (image : bytes) (i n expected : u32) : bool -> (
+    let op      := get (image, record i);
+    let operand := read_word image (record i + 1);
+    match op with
+      | 1 when 31 < expected  -> operand = pattern_number expected
+      | 13 when expected = 13 -> traps image operand n
+      | _                     -> op = expected
+  )
+
+let pattern_number :=
+  | (expected : u32) : u32 -> match expected with
+    | 48 -> 256
+    | 49 -> 65536
+    | _  -> expected - 32
+
+// Whether a program that comes to a record traps, because it loads a byte
+// past the memory. C0's check of an index goes there.
+let traps :=
+  | (image : bytes) (i n : u32) : bool -> match n - i with
+    | 1 -> false
+    | _ when get (image, record (i + 1)) = 16 -> match get (image, record i) with
+      | 1 -> 1048575 < read_word image (record i + 1)
+      | _ -> false
+    | _                                       -> false
+
+let call_ops :=
+  | (image starts ops : bytes) (i n : u32) : u32 -> match n - i with
     | 0 -> 0
     | _ -> (
       let op      := get (image, record i);
       let lowered := match op with
-        | 1 -> started_op image table i n
-        | _ -> op;
+        | 1 -> pushed_call image starts i n
+        | 14 when called image starts i n = 40 -> 40
+        | _                                    -> op;
       let _ := put (ops, i, lowered);
-      start_ops image table ops (i + 1) n
+      call_ops image starts ops (i + 1) n
     )
 
-// The function that lowers each record, one byte per record, found once
-// for both the code size and the emission. Every helper and step starts
-// with a Const, so the first pass tries the patterns there only.
-let started_op :=
-  | (image table : bytes) (index n : u32) : u32 -> match true with
-    | _ when follows image table index n 31 0 -> 29
-    | _ when follows image table index n 32 0 -> 30
-    | _ when follows image table index n 35 0 -> 33
-    | _ when follows image table index n 36 0 -> 34
-    | _                                       -> 1
-
-// Whether the records from index on follow the pattern in the slot.
-let follows :=
-  | (image table : bytes) (index n which k : u32) : bool -> (
-    let expected := get (table, slot which + 1 + k);
-    let p        := record (index + k);
-    match get (table, slot which) - k with
-      | 0 -> true
-      | _ when index + k = n -> false
-      | _ when get (image, p) = expected / 8 ->
-        match read_word image (p + 1) - pattern_operand (expected % 8) with
-          | 0 -> follows image table index n which (k + 1)
-          | _ -> false
-      | _                                    -> false
+// A Const just before a Call of one of the first three helpers does the
+// whole call. Only a direct entry can reach that Call, which stays an
+// ordinary one.
+let pushed_call :=
+  | (image starts : bytes) (i n : u32) : u32 -> (
+    let number := read_word image (record i + 1);
+    match called image starts (i + 1) n with
+      | 37 when slot_offset number -> 37
+      | 38 when slot_offset number -> 38
+      | 39 -> 39
+      | _  -> 1
   )
 
-let pattern_operand :=
-  | (code : u32) : u32 -> match code with
-    | 4 -> 256
-    | 5 -> 65536
-    | _ -> code
-
-// The second pass reads each Call's target from the first.
-let call_ops :=
-  | (image ops : bytes) (i n : u32) : u32 -> match n - i with
+// The slot of a whole call of the helper that the record at i calls, or 0.
+let called :=
+  | (image starts : bytes) (i n : u32) : u32 -> match n - i with
     | 0 -> 0
-    | _ -> (
-      let p := record i;
-      let _ := match get (image, p) with
-        | 14 -> lower_call ops i (read_word image (p + 1))
-        | _  -> 0;
-      call_ops image ops (i + 1) n
-    )
+    | _ when get (image, record i) = 14 -> get (starts, read_word image (record i + 1))
+    | _                                 -> 0
 
-let lower_call :=
-  | (ops : bytes) (i target : u32) : u32 -> (
-    let called := called_op ops target;
-    match called with
-      | 14           -> 0
-      | _ when i = 0 -> put (ops, i, called)
-      | _ when get (ops, i - 1) = 1 -> put (ops, i - 1, fused_op called)
-      | _                           -> put (ops, i, called)
-  )
-
-// A Call whose target starts a slot helper calls the helper directly.
-let called_op :=
-  | (ops : bytes) (target : u32) : u32 -> match get (ops, target) with
-    | 29 -> 37
-    | 30 -> 38
-    | _  -> 14
-
-// A plain Const just before such a Call pushes the helper's offset, so
-// it does the whole call through function 9 or 10. Only a direct entry
-// can reach that Call, so it stays the ordinary Call that the first pass
-// left, and its target still runs the helper as one function. A Const
-// that starts a helper or step keeps that body.
-let fused_op :=
-  | (called : u32) : u32 -> match called with
-    | 37 -> 39
-    | _  -> 40
+// An offset that keeps a slot off the word at 12 and below the end of the
+// memory, wherever the frame starts. Slot 0 has offset 32.
+let slot_offset :=
+  | (n : u32) : bool -> n - 16 < 65520
 
 // A body of 128 bytes or more has a two-byte size.
 let code_size :=
@@ -330,48 +325,34 @@ let code_size :=
         code_size image table ops shared (i + 1) count framed
       )
 
-// Function i, a shared function and then one per record: its template
-// and its marker's value. A direct call's names the callee's function,
-// the record after both imports and the shared functions.
+// Function i, a shared function and then one per record: its template and
+// the operand that its marker stands for. Shared function i is function
+// 2 + i, with its template in slot 20 + i.
 let function_parts :=
   | (image ops : bytes) (shared i : u32) : (u32, u32) -> match i with
-    | _ when i < shared -> (shared_slot i, 0)
+    | _ when i < shared -> (20 + i, 0)
     | _ -> (
-      let index   := i - shared;
-      let op      := get (ops, index);
-      let operand := read_word image (record index + 1);
-      let value   := match op with
-        | 37 -> operand + (2 + shared)
-        | 38 -> operand + (2 + shared)
-        | _  -> operand;
-      (op, value)
+      let index := i - shared;
+      (get (ops, index), read_word image (record index + 1))
     )
 
-// Shared function i is function 2 + i, with its template in slot 20 + i.
-// The WASI adapters after the whole calls keep theirs in 41 and 42.
-let shared_slot :=
-  | (i : u32) : u32 -> match i with
-    | _ when i < 9 -> 20 + i
-    | _            -> 32 + i
-
-// The emitted size of a body, with its marker's own width.
+// The marker stands for the operand of a Const, Jump, Zero or Call as its
+// shortest signed LEB. A template's size counts it as five bytes.
 let body_size :=
-  | (table : bytes) (op value : u32) : u32 -> match marker_of op with
-    | no_marker      -> size_of table op
-    | signed_operand -> size_of table op - 5 + signed_width value
-    | function_index -> size_of table op - 5 + leb_width    value
+  | (table : bytes) (op value : u32) : u32 -> match has_marker op with
+    | false -> size_of table op
+    | true  -> size_of table op - 5 + signed_width value
 
-let marker_of :=
-  | (op : u32) : marker -> match op with
-    | 1  -> signed_operand
-    | 12 -> signed_operand
-    | 13 -> signed_operand
-    | 14 -> signed_operand
-    | 37 -> function_index
-    | 38 -> function_index
-    | 39 -> signed_operand
-    | 40 -> signed_operand
-    | _  -> no_marker
+let has_marker :=
+  | (op : u32) : bool -> match op with
+    | 1  -> true
+    | 12 -> true
+    | 13 -> true
+    | 14 -> true
+    | 37 -> true
+    | 38 -> true
+    | 39 -> true
+    | _  -> false
 
 let size_of :=
   | (table : bytes) (op : u32) : u32 -> get (table, slot op)
@@ -396,26 +377,24 @@ let lower :=
     | _ -> (
       let (op, value) := function_parts image ops shared i;
       let start := leb (body_size table op value);
-      let code  := stream table (slot op + 1) (size_of table op) op value;
+      let code  := stream table (slot op + 1) (size_of table op) value;
       lower image table ops shared (i + 1) count
     )
 
 let stream :=
-  | (table : bytes) (i count op value : u32) : u32 -> match count with
+  | (table : bytes) (i count value : u32) : u32 -> match count with
     | 0 -> 0
     | _ -> (
       let byte      := get (table, i);
       let remaining := match byte with
-        | 255 -> (let _ := emit_marker op value; count - 5)
+        | 255 -> (
+          let width := signed_width value;
+          let _     := signed value width width;
+          count - 5
+        )
         | _   -> (let _ := write byte; count - 1);
-      stream table (i + 1) remaining op value
+      stream table (i + 1) remaining value
     )
-
-let emit_marker :=
-  | (op value : u32) : u32 -> match marker_of op with
-    | no_marker      -> 0
-    | signed_operand -> (let width := signed_width value; signed value width width)
-    | function_index -> leb value
 
 // Below five bytes the unsigned divisions leave the sign in bit 6 of the
 // last byte. A fifth byte repeats it in bits 4 to 6.

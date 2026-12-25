@@ -91,7 +91,7 @@ Comparisons take unsigned words and return bool. There are no conversions.
 | put | (bytes, (u32, u32)) -> u32 | Write one byte and return it |
 | read | u32 -> u32 | Ignore the argument, return a byte or 4294967295 at EOF |
 | write | u32 -> u32 | Write one byte and return it |
-| slack | () -> u32 | Return how many more calls can [nest](#nested-calls) |
+| slack | () -> u32 | Return how many more calls can [nest](nested-calls.md#what-slack-answers) at least |
 
 All allocations live until the invocation ends. Copies of bytes alias the
 same region. Empty regions are valid. Reject an access at or beyond length,
@@ -101,36 +101,12 @@ pointer arithmetic, resizing, explicit free or persistent state.
 
 ### Nested calls
 
-Each call that has not returned holds a frame. A program has 255 frames,
-one of them for `main`, and a call that finds none left stops it. A direct
-call of a function to itself in tail position takes over the frame of its
-caller. So a loop in this form runs for any number of rounds, and every loop
-over data needs it, with the result so far as an input.
-
-~~~lyren
-let sum :=
-  | (data : bytes) (at total : u32) : u32 -> match at = size data with
-    | true  -> total
-    | false -> sum data (at + 1) (total + get (data, at))
-~~~
-
-The last arm could also add `get (data, at)` to the result of `sum`. Then each
-byte keeps a frame, and a text of 254 bytes already stops the program. Calls
-between two functions, also in tail position, hold a frame each.
-
-`slack ()` answers how many more calls can nest: 254 in `main`, and 0 where the
-next call would stop the program. A walk over nested data asks before it goes
-deeper, so that it can still name the place that is too deep.
-
-~~~lyren
-let visit :=
-  | (tree : bytes) (node : u32) : u32 -> match true with
-    | _ when slack () < 20 -> too_deep node
-    | _                    -> visit_parts tree node
-~~~
-
-The answer counts the frame of every function, so it changes when a function is
-split. Leave room for the calls that do not ask.
+Each call that has not returned holds a frame. All frames share 64,512 bytes, and
+a call that finds too little room always stops the program. A direct call of a
+function to itself in tail position takes over the frame of its caller, so every
+loop over data needs this form. At least 1,008 calls can nest if each function
+holds up to 16 words in names, see [Nested calls](nested-calls.md) for the sizes,
+an example of each form and `slack ()`.
 
 ### Memory
 

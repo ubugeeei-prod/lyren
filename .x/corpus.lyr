@@ -34,26 +34,26 @@ let audit_corpus :=
   )
 
 let corpus_tool :=
-  | (tmp dir : u32) (leaf : bytes) (paths : u32) : u32 -> (
-    let c0 := corpus_c0 tmp;
-    seed_program tmp c0 leaf (joined_in dir (with_json paths))
-  )
+  | (tmp dir : u32) (leaf : bytes) (paths : u32) : u32 ->
+    joined_in dir (with_json paths) |> first_program tmp leaf
 
-let corpus_c0 :=
-  | (tmp : u32) : u32 -> (
-    let image := compiler_image 0;
-    stage_exe tmp "corpus-c0" (run (native_seed 0) image)
-  )
-
-let seed_program :=
-  | (tmp c0 : u32) (leaf : bytes) (contents : u32) : u32 ->
-    lowered_program tmp c0 (native_seed 0) leaf contents
-
-let lowered_program :=
-  | (tmp c0 lower : u32) (leaf : bytes) (contents : u32) : u32 -> (
+// Compile a unit with the first C0 and lower it with the first lowerer.
+let first_program :=
+  | (tmp : u32) (leaf : bytes) (contents : u32) : u32 -> (
     let unit := stage_file tmp "corpus.lyr" contents;
-    let ir   := stage_file tmp "corpus.b0" (run c0 unit);
-    stage_exe tmp leaf (run lower ir)
+    let ir   := stage_file tmp "corpus.b0" (run (first_tool tmp "c0") unit);
+    stage_exe tmp leaf (run (first_tool tmp "lower") ir)
+  )
+
+// The first c0, lower, bind and link of this tree. A script makes them from the
+// seed, and they stay in tmp for the next program.
+let first_tool :=
+  | (tmp : u32) (leaf : bytes) : u32 -> (
+    let done := append (literal "test\t-x\t") (join tmp (literal "link"));
+    let _    := match capture done 0 with
+      | 0 -> 0
+      | _ -> command (append (literal "bash\t.x/first_stage.sh\t") tmp);
+    append (literal "env\t-i\tPATH=\t") (join tmp (literal leaf))
   )
 
 // The reader of the shared JSON arena stands in front of the files that use it.
@@ -66,25 +66,16 @@ let with_json :=
 // line break stays, and so do the lines that C0 names.
 let corpus_runner :=
   | (tmp dir : u32) : u32 -> (
-    let c0     := corpus_c0 tmp;
-    let core   := compiler_source "layout.lyr\t";
-    let binder := append core (native_source "process_entry.lyr");
-    let bind   := seed_program tmp c0 "bind" binder;
-    let lower  := corpus_lower tmp c0;
-    let link   := lowered_program tmp c0 lower "link" (linker_source tmp);
-    let src    := standalone_input tmp c0 (native_seed 0) (runner_source dir);
-    let table  := stage_file tmp "runner.lrp" (run bind src);
-    let runner := stage_exe  tmp "runner"     (run link table);
+    let src    := trimmed_unit tmp (runner_source dir);
+    let table  := stage_file tmp "runner.lrp" (run (first_tool tmp "bind") src);
+    let runner := stage_exe  tmp "runner"     (run (first_tool tmp "link") table);
     cat runner (literal "\t") tmp
   )
 
-// The seed refuses a program that asks for memory, such as the linker. The
-// lowerer of this tree takes it.
-let corpus_lower :=
-  | (tmp c0 : u32) : u32 -> (
-    let entry := native_source "lower_entry.lyr";
-    let unit  := append (native_source "linux_x64.lyr") entry;
-    seed_program tmp c0 "lower" unit
+let trimmed_unit :=
+  | (tmp source : u32) : u32 -> (
+    let c0 := first_tool tmp "c0";
+    standalone_input tmp c0 (first_tool tmp "lower") source
   )
 
 // The entry reads the legacy cases of lyren/.x/tests after the manifest.
@@ -184,11 +175,10 @@ let tracked_sources :=
 // that is not on its list.
 let language_table :=
   | (tmp : u32) : u32 -> (
-    let c0    := corpus_c0 tmp;
     let src   := file (literal ".x/languages.lyr");
     let tests := file (literal "tests/compiler/languages/cases.lyr");
-    let tool  := seed_program tmp c0 "languages"   src;
-    let cases := seed_program tmp c0 "inventories" tests;
+    let tool  := first_program tmp "languages"   src;
+    let cases := first_program tmp "inventories" tests;
     let _     := language_fixture tmp tool cases ""  0 "mixed.txt";
     let _     := language_fixture tmp tool cases "1" 0 "limit.txt";
     let _     := language_fixture tmp tool cases "2" 1 "";
@@ -241,23 +231,22 @@ let rust_inputs :=
 
 let verify_models :=
   | (tmp dir : u32) : u32 -> (
-    let c0      := corpus_c0 tmp;
     let src     := from_tree dir 0 "cat\ttests/reference.lyr";
-    let exe     := seed_program tmp c0 "finite" src;
+    let exe     := first_program tmp "finite" src;
     let want    := "62\n65536\n10000\n36\n";
     let _       := ensure (is (command exe) want) "Finite model mismatch.\n";
     let compat  := "cat\ttests/contract.jsonl\ttests/compat.jsonl";
     let answers := literal "0000333333333330333330033332255111144403";
-    let _       := model_fixture tmp dir c0 "tests/compat.lyr" compat answers;
+    let _       := model_fixture tmp dir "tests/compat.lyr" compat answers;
     let edits   := "cat\ttests/build-defaults.jsonl\ttests/edits.jsonl";
     let trace   := from_tree dir 0 "cat\ttests/build-trace.txt";
-    let _       := model_fixture tmp dir c0 "tests/build_model.lyr" edits trace;
+    let _       := model_fixture tmp dir "tests/build_model.lyr" edits trace;
     literal "399 trees, 65536 sums, 10000 ranges, 36 matrices, 40 policies, 37 edits.\n"
   )
 
 let model_fixture :=
-  | (tmp dir c0 : u32) (src input : bytes) (expected : u32) : u32 -> (
-    let model_exe := joined_in dir (literal src) |> seed_program tmp c0 "model";
+  | (tmp dir : u32) (src input : bytes) (expected : u32) : u32 -> (
+    let model_exe := joined_in dir (literal src) |> first_program tmp "model";
     let data      := stage_file tmp "model.in" (from_tree dir 0 input);
     ensure (same (run model_exe data) expected) "Reference model mismatch.\n"
   )
@@ -366,10 +355,9 @@ let adapter_run :=
 
 let render_coverage :=
   | (dir data compiler : u32) : u32 -> (
-    let c0      := corpus_c0 dir;
     let unit    := joined_in 0 (literal ".x/laws.lyr\t.x/coverage.lyr");
-    let program := seed_program dir c0 "coverage" unit;
-    let lists   := case_lists dir c0;
+    let program := first_program dir "coverage" unit;
+    let lists   := case_lists dir;
     let input   := stage_file dir "coverage.in" (coverage_input dir lists data);
     record ("coverage.md", append (run program input) compiler)
   )
@@ -377,11 +365,11 @@ let render_coverage :=
 // Request T of the reader of case data lists the cases of a shard with the
 // rules that they name and their claims.
 let case_lists :=
-  | (dir c0 : u32) : u32 -> (
+  | (dir : u32) : u32 -> (
     let last   := literal "lyren/.x/runner/pairs.lyr";
     let unit   := joined_in 0 (append (reader_files 0) last);
-    let source := file (standalone_input dir c0 (native_seed 0) unit);
-    let reader := seed_program dir c0 "case-reader" source;
+    let source := file (trimmed_unit dir unit);
+    let reader := first_program dir "case-reader" source;
     let shards := file (literal "lyren/.x/runner/shards.txt");
     shard_lists dir reader (shards, buffer shards) 0 0
   )

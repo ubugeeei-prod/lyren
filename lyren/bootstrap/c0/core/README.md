@@ -23,7 +23,10 @@ to a B0 image. From this directory in Bash on Linux x86-64, translate the
 [initial image](compiler.b0) with the [fixed lowerer](../../b0/mlir/).
 Compare two successive generations and execute the example. With its comments the
 core is longer than a program that C0 reads, so drop the lines that hold nothing
-else.
+else. The fixed lowerer does not know the [routines](calling-convention.md#runtime)
+that C0 writes today, so its programs take about eight times the instructions of
+those that [the lowerer of the tree](../../../compiler/backends/native/) makes.
+`.x/first_stage.sh` builds the tools of a boot with that one.
 
 ```
 set -e
@@ -76,9 +79,9 @@ The compiler checks u32, bool, bytes, (), nested products with
 scalar or nominal fields, local bindings, unsigned operations and exhaustive
 boolean and nominal matches. All arms must produce the same type. After an arrow the
 two arms delimit a boolean match, so grouping is optional there. The
-compiler optimizes direct self calls in tail position. Each call has a
-frame with 62 usable word slots. A byte region occupies two slots. The
-remaining slots are scratch storage. Region bounds are checked before access.
+compiler optimizes direct self calls in tail position. A call takes a
+[frame](calling-convention.md#frames) with the slots that its function needs, at
+most 62. A byte region occupies two slots. Region bounds are checked before access.
 
 A sum can have up to 128 variants. An enumeration, a sum whose variants are
 all bare names, takes one word for the tag. Any other sum takes two, the tag
@@ -96,7 +99,12 @@ Primitive names are reserved. Program input is limited to 122,879 source bytes,
 and 51,136 output instructions. Resource exhaustion can still trap.
 A byte literal takes two instructions for each four bytes, five or fewer
 for each byte left over and six around them. The runtime's word writer
-passes the bytes through frame zero, slot 3.
+passes the bytes through the address 12.
+While it emits a function, C0 counts the words that each instruction leaves on the
+stack. `emit` keeps the count beside the number of instructions, `zero_jump` and
+`land` carry it over branches, and `call_helper` and `direct` know what a call
+takes and leaves. `leave` turns the largest counts and the number of slots into the
+size of the frame.
 The runtime reserves 64 KiB for its frames and the rest of the
 [memory](../../../.x/spec/s0/#memory) for an invocation arena. `unit_start`
 reads the header that asks for more than one MiB before the lexer starts and

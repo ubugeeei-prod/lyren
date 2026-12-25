@@ -61,7 +61,7 @@ Each of these changes made the replay fail as shown.
 
 | Change | Failure |
 | --- | --- |
-| Letting a walk go on until 4 calls are left instead of 40, too few to compare the 128 nested function types of levels_fuel | TYP.LEVEL.019 ends the checker without an answer |
+| Letting a walk go on until 4 calls are left instead of 40, too few to compare the 384 nested function types of levels_fuel | TYP.LEVEL.019 ends the checker without an answer |
 | Comparing universes in one direction only, which makes them cumulative | TYP.LEVEL.004 accepted |
 | Shifting a maximum as if it were a single level | TYP.LEVEL.012 rejected |
 | Reading E39 as a rejection in the replay | TYP.LEVEL.019 rejected instead of blocked |

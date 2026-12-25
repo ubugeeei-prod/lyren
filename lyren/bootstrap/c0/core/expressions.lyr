@@ -36,10 +36,10 @@ let boolean_arms :=
       | false -> fail b 18
     ;
     let arrow       := expect b 137;
-    let test        := ins b 13;
+    let test        := zero_jump b;
     let left        := body_expr b depth tail;
     let jump        := ins b 12;
-    let right_start := patch b test (pc b);
+    let right_start := land b test;
     let second      := expect b 124;
     let complement  := expect b other;
     let separator   := expect b 137;
@@ -84,16 +84,27 @@ let link : (bytes, u32, u32) -> u32 :=
       link (b, next, target)
     )
 
+// Call a function whose inputs are on the stack. The words below them wait
+// until it returns.
 let direct :=
   | (b : bytes) (id : u32) : u32 -> (
-    let dest := word b (id + 16);
+    let taken   := input_words b id;
+    let waiting := keep_most b at_waiting (words_now b - taken);
+    let change  := width (b, word b (id + 12)) - taken;
+    let dest    := word b (id + 16);
     match dest = 0 with
       | true  -> (
-        let call := emit b 14 (word b (id + 20));
+        let call := emit_words b 14 (word b (id + 20)) change;
         save b (id + 20) call
       )
-      | false -> emit b 14 dest
+      | false -> emit_words b 14 dest change
   )
+
+// A value of the unit takes nothing from the stack.
+let input_words :=
+  | (b : bytes) (id : u32) : u32 -> match word b (id + 8) with
+    | 4294967291 -> 0
+    | _          -> width (b, word b (id + 8))
 
 let operation : u32 -> u32 :=
   | k -> match k with
@@ -242,7 +253,7 @@ let store_byte : bytes -> u32 :=
     let scratch := lit b 2;
     let swap    := ins b 4;
     let hold    := ins b 17;
-    let ptr     := emit b 14 (word b at_address);
+    let ptr     := call_helper b at_address (0 - 2);
     let src     := lit b 2;
     let byte    := ins b 16;
     let store   := ins b 17;
@@ -250,13 +261,13 @@ let store_byte : bytes -> u32 :=
     ins b 16
   )
 
-// Byte zero counts the frames in use, up to 255.
+// The free bytes over the largest frame that the image keeps, see shake. The
+// divisors link through their operands until it is known.
 let free_frames : bytes -> u32 :=
   | b -> (
-    let all   := lit b 255;
-    let count := lit b 0;
-    let used  := ins b 16;
-    ins b 6
+    let free    := join_number b 0 1;
+    let largest := save b at_slack (lit b (word b at_slack));
+    ins b 8
   )
 
 let builtin :=
@@ -269,9 +280,9 @@ let builtin :=
       | _   -> 1;
     let arg  := equal_type b (atom b depth false) expected;
     let code := match id with
-      | 140 -> emit b 14 (word b at_allocate)
+      | 140 -> call_helper b at_allocate 1
       | 141 -> (let swap := ins b 4; ins b 2)
-      | 142 -> (let addr := emit b 14 (word b at_address); ins b 16)
+      | 142 -> (let addr := call_helper b at_address (0 - 2); ins b 16)
       | 143 -> store_byte b
       | 144 -> (let discard := ins b 2; ins b 18)
       | 145 -> (let dup     := ins b 3; ins b 19)
@@ -349,7 +360,7 @@ let fill_literal :=
     | true  -> fill_rest b start 0 n
     | false -> (
       let value  := lit b (word b start);
-      let stored := emit b 14 (word b at_write_word);
+      let stored := call_helper b at_write_word (0 - 1);
       fill_literal b (start + 4) (n - 4)
     )
 
@@ -368,7 +379,7 @@ let byte_literal : bytes -> u32 :=
     let p      := position b - 12;
     let n      := word b (p + 4);
     let length := lit b n;
-    let region := emit b 14 (word b at_allocate);
+    let region := call_helper b at_allocate 1;
     let swap   := ins b 4;
     let copy   := ins b 3;
     let filled := fill_literal b (word b (p + 8)) n;
@@ -511,14 +522,13 @@ let definitions : bytes -> u32 :=
         | _ -> (
           let opened  := open_function b id (word b (p + 4));
           let rows    := definition_rows b p id;
-          let enter   := frame b 5;
+          let taken   := enter b;
           let reentry := save b at_reentry (pc b);
           let result  := definition_body b (word b (id + 8)) rows;
           let checked := match word b (id + 12) with
             | 0 -> save b (id + 12) result
             | _ -> equal_type b result (word b (id + 12));
-          let leave := frame b 6;
-          let ret   := ins b 15;
+          let given := leave b;
           definitions b
         )
     )
@@ -532,6 +542,10 @@ let open_function :=
     let start := save b (id + 16) (pc b);
     let _     := link (b, word b (id + 20), start);
     let _     := save b (id + 20) 0;
+    let _     := set_words b (input_words b id);
+    let _     := save b at_peak     free_words;
+    let _     := save b at_waiting  1;
+    let _     := save b at_slots    0;
     restore b binding_rows 0
   )
 

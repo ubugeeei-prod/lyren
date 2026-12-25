@@ -43,8 +43,9 @@ broken declarations.
 | The same input followed by LF | 1 | `Documentation input exceeds 81919 bytes.` |
 
 The large signature checks that each line stays in a constant-space loop.
-C0 reuses a frame only for a direct self call and has 255 frames. A call
-per line through another function would trap after part of the page.
+C0 reuses a frame only for a direct self call, and fewer than 9,099 calls
+[can nest](../../../lyren/.x/spec/s0/nested-calls.md). A call per line through
+another function would trap after part of the page.
 
 ## Type boundaries
 

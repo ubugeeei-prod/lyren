@@ -1,67 +1,61 @@
-// A segment is a run of records with no I/O, branch, call or return.
-// Within it, any trap exits 1 before the next write, so one fuel charge
-// and one stack check at the start decide the same outcome as checks at
-// every record. Template 40 + op is op without either check. Other ops
-// that stay inside a segment keep their own checks against the exact x20.
+// A segment is a run of records with no I/O, branch, return or call but of the
+// helpers of C0. Within it, any trap exits 1 before the next write, so one fuel
+// charge and one stack check at the start decide the same outcome as checks at
+// every record. The id of a record is 40 + op, and 60 to 66 are the calls of a
+// helper in darwin_helpers.lyr.
 
-// The checked op behind a plain template, or 0 when op ends a segment.
-let plain_op :=
+// The id of a raw op. An op that ends a segment keeps its own.
+let segment_id :=
   | (op : u32) : u32 -> match op with
     | 0              -> 0
     | _ when op < 12 -> 40 + op
     | 16             -> 56
     | 17             -> 57
-    | _              -> 0
-
-// Fused frame accesses and leaf calls charge and check themselves.
-let self_checked :=
-  | (op : u32) : bool -> match op with
-    | 28             -> true
-    | _ when op < 20 -> false
-    | 25             -> false
-    | _              -> op < 28
+    | _              -> op
 
 // Inputs required, transient peak, then pushes and pops, in words.
 let effect :=
   | (id : u32) -> match id with
-    | 41             -> (0, 1, 1, 0)
-    | 42             -> (1, 0, 0, 1)
-    | 43             -> (1, 1, 1, 0)
-    | 44             -> (2, 0, 0, 0)
-    | 56             -> (1, 0, 0, 0)
-    | 57             -> (2, 0, 0, 2)
-    | 23             -> (0, 0, 0, 1)
-    | 66             -> (0, 4, 1, 0)
-    | 67             -> (1, 4, 0, 1)
-    | 28             -> (0, 0, 0, 2)
-    | _ when id < 40 -> (0, 0, 0, 0)
-    | _              -> (2, 0, 0, 1)
+    | 41 -> (0, 1, 1, 0)
+    | 42 -> (1, 0, 0, 1)
+    | 43 -> (1, 1, 1, 0)
+    | 44 -> (2, 0, 0, 0)
+    | 56 -> (1, 0, 0, 0)
+    | 57 -> (2, 0, 0, 2)
+    | 60 -> (0, 4, 1, 0)
+    | 61 -> (1, 3, 0, 1)
+    | 62 -> (0, 3, 0, 0)
+    | 63 -> (3, 3, 0, 2)
+    | 64 -> (1, 3, 0, 0)
+    | 65 -> (2, 2, 0, 1)
+    | 66 -> (1, 3, 0, 1)
+    | _  -> (2, 0, 0, 1)
 
-// Ids 40 + op and the two slot accesses keep operands in registers.
+// These ids keep operands in registers.
 let cached :=
-  | (id : u32) : bool -> match id with
-    | 66 -> true
-    | 67 -> true
-    | _  -> 39 < id
+  | (id : u32) : bool -> 39 < id
 
-// Records charged by the header. A slot access also pays for its helper.
+// Records charged by the header, with those of the helper.
 let segment_charge :=
   | (id : u32) : u32 -> match id with
-    | 66             -> reader_records + 2
-    | 67             -> writer_records + 2
-    | _ when id < 40 -> 0
-    | _              -> 1
+    | 60 -> 36
+    | 61 -> 60
+    | 62 -> 22
+    | 63 -> 51
+    | 64 -> 27
+    | 65 -> 53
+    | 66 -> 60
+    | _  -> 1
 
 // Segment headers follow at most 32 import slots in offsets, one word
 // per PC. Both entries allocate 4 * (2n + 32) bytes.
 let heads_at :=
   | (n pc : u32) : u32 -> 4 * (n + 32 + pc)
 
-// Templates through 27, the word patterns, the operand cache, the
-// segment state and the leaf state.
-let table_size    := 3632
+// Templates through 25, the operand cache and the segment state.
+let table_size    := 3244
 
-let segment_limit := 2047
+let segment_limit := 4095
 
 // The open segment lives in bytes 3232 to 3243 of the table: whether
 // one is open, its records in two bytes, inputs, room, depth biased by
@@ -72,8 +66,8 @@ let close_segment :=
     | _ -> (
       let _       := put (t, 3232, 0);
       let records := get (t, 3233) + get (t, 3234) * 256;
-      let sizes   := get (t, 3235) * 2048 + get (t, 3236) * 2097152;
-      let head    := records + sizes + get (t, 3238) * 2147483648;
+      let sizes   := get (t, 3235) * 4096 + get (t, 3236) * 262144;
+      let head    := records + sizes + get (t, 3238) * 16777216;
       save_word offsets (load_word t 3240) head
     )
 
@@ -130,76 +124,57 @@ let extend :=
         let _ := put (t, 3235, need);
         let _ := put (t, 3236, free);
         let _ := put (t, 3237, after);
-        // A slot access replaces a Call, which needs one free return slot.
-        let _ := match 65 < id with
+        // A helper needs one free return slot.
+        let _ := match 59 < id with
           | true  -> put (t, 3238, 1)
           | false -> 0;
         true
       )
   )
 
-// Place op at pc and return the extra header bytes, 36 or 0.
+// Place id at pc and return the bytes of a header, 36 or 0.
 let join_segment :=
   | (t offsets codes : bytes) (pc id : u32) : u32 -> (
-    let target  := get (offsets, pc * 4) = 1;
-    let current := match target with
-      | true  -> false
-      | false -> 0 < get (t, 3232);
+    let current := match get (offsets, pc * 4) with
+      | 1 -> 0
+      | _ -> get (t, 3232);
     let joined := match current with
-      | true  -> extend t id
-      | false -> false;
-    match true with
-      | _ when joined  -> 0
-      // A self-checked op needs no header of its own.
-      | _ when id < 40 -> (
-        let _ := close_segment t offsets;
-        0
-      )
-      | _ -> (
+      | 0 -> false
+      | _ -> extend t id;
+    match joined with
+      | true  -> 0
+      | false -> (
         let _ := open_segment t offsets codes pc;
         let _ := extend t id;
         36
       )
   )
 
-// The template for op: its plain form when one exists.
-let segment_id :=
-  | (op : u32) : u32 -> match plain_op op with
-    | 0 -> match op with
-      | 26 -> 66
-      | 27 -> 67
-      | _  -> op
-    | _ -> plain_op op
-
-// Place id at pc. Return the header bytes, 36 or 0. Others close it.
 let segment_join :=
-  | (t offsets codes : bytes) (pc id : u32) : u32 ->
-    match 39 < id with
-      | true  -> join_segment t offsets codes pc id
-      | false -> match self_checked id with
-        | true  -> join_segment t offsets codes pc id
-        | false -> (
-          let _ := close_segment t offsets;
-          0
-        )
+  | (t offsets codes : bytes) (pc id : u32) : u32 -> match cached id with
+    | true  -> join_segment t offsets codes pc id
+    | false -> (
+      let _ := close_segment t offsets;
+      0
+    )
 
 // subs x22,x22,#records. Then x20 - inputs must reach x23, x20 + room
-// must stay within x24 and, for slot accesses, x21 + 8 within x25.
+// must stay within x24 and, for a helper, x21 + 8 within x25.
 // Each CCMP keeps HS only if every earlier check also passed.
 let segment_head :=
   | (h : u32) : u32 -> match h with
     | 0 -> 0
     | _ -> (
-      let records := h % 2048;
-      let need    := h / 2048    % 1024;
-      let free    := h / 2097152 % 1024;
+      let records := h % 4096;
+      let need    := h / 4096   % 64;
+      let free    := h / 262144 % 64;
       let _       := word (4043309782 + records * 1024);
       let _       := word (3506438795 + need    * 4096);
       let _       := word 4200014176;
       let _       := word (2432696972 + free * 4096);
       let _       := word 4199293696;
       let _       := word 2432705197;
-      let _       := match h < 2147483648 with
+      let _       := match h < 16777216 with
         | true  -> word 4200539104
         | false -> word 4199359264;
       let _ := word 1409286210;
@@ -214,7 +189,8 @@ let segment_head :=
 // 2560, 2561 and 2562 of the table hold the mode (1 only counts), low
 // and top. A kind byte per position follows at 2576 (1 register,
 // 2 constant) and a constant word per position at 2704. Byte 2563 is the
-// memory of the program in MiB.
+// memory of the program in MiB. Byte 2564 is 1 while x10 holds the address of
+// the frame, and 2 while x9 holds the frame pointer.
 let memory :=
   | (t : bytes) : u32 -> get (t, 2563)
 
@@ -226,7 +202,8 @@ let gen :=
 let cache_clear :=
   | (t : bytes) -> (
     let _ := put (t, 2561, 64);
-    put (t, 2562, 64)
+    let _ := put (t, 2562, 64);
+    put (t, 2564, 0)
   )
 
 let cache_start :=
@@ -296,7 +273,7 @@ let reserve :=
   )
 
 let push_entry :=
-  | (t : bytes) (kind value : u32) -> (
+  | (t : bytes) (kind value : u32) : u32 -> (
     let top := get (t, 2562);
     let _   := set_entry t top kind value;
     put (t, 2562, top + 1)
@@ -481,6 +458,7 @@ let cache_store :=
     let address := gen_address t ra;
     let strb    := 941647872 + ra * 65536 + 608 + rv;
     let store   := gen (t, strb);
+    let _       := put (t, 2564, 0);
     loads + (v + a) + (value + reject) + (address + store)
   )
 
@@ -541,44 +519,22 @@ let cache_swap :=
     loads + moves
   )
 
-// Slot k of the current frame: movz, ldrb w9,[x19], add lsl 8, ldr.
-let cache_reader :=
-  | (t : bytes) (k : u32) : u32 -> (
-    let spare := reserve t;
-    let top   := get (t, 2562);
-    let r     := top % 9;
-    let _     := push_entry t 1 0;
-    let index := gen_const t r k;
-    let scale := 185147392 + r * 32 + r;
-    let base  := gen (t, 960496233) + gen (t, scale);
-    let ldr   := 3093325824 + r * 65536 + 608 + r;
-    spare + index + (base + gen (t, ldr))
-  )
-
-// Publish k at byte 1 and store one word. Addresses 0 and 1 call the
-// byte-wise tail of the store leaf with the value in w10.
-let cache_writer :=
-  | (t : bytes) (k at : u32) : u32 -> (
-    let loads   := ensure t 1;
-    let q       := get (t, 2562) - 1;
-    let _       := put (t, 2562, q);
-    let v       := into_reg t q;
-    let rv      := q % 9;
-    let index   := gen_const t 9 k;
-    let publish := gen (t, 956302953) + gen (t, 960496234);
-    let address := gen (t, 185213225) + gen (t, 1895827775);
-    let low     := gen (t, 1409286274) + gen (t, 704644074 + rv * 65536);
-    let before  := loads + v + (index + publish) + (address + low);
-    let alias   := load_word t (leaf_address t 27) + (get (t, 1944) - 40);
-    let offset  := (alias - (at + before)) / 4 % 67108864;
-    let call    := gen (t, 2483027968 + offset);
-    let tail    := gen (t, 335544322) + gen (t, 3089721952 + rv);
-    before + call + tail
-  )
-
-// Generate one cached op and return its bytes.
+// Generate one cached op and return its bytes. Only an access to a slot knows
+// what to do with the frame pointer in x9.
 let cache_body :=
-  | (t image : bytes) (p id at : u32) : u32 -> match id with
+  | (t image : bytes) (p id : u32) : u32 -> match id with
+    | 60 -> slot_load t (load_word image (p + 1))
+    | 61 -> slot_store t (load_word image (p + 1)) + word_left t
+    | 66 -> slot_store t (load_word image (p + 1))
+    | _  -> (
+      let _ := match get (t, 2564) with
+        | 2 -> put (t, 2564, 0)
+        | _ -> 0;
+      cache_plain t image p id
+    )
+
+let cache_plain :=
+  | (t image : bytes) (p id : u32) : u32 -> match id with
     | 41 -> (
       let spare := reserve t;
       let _     := push_entry t 2 (load_word image (p + 1));
@@ -589,11 +545,8 @@ let cache_body :=
     | 44 -> cache_swap  t
     | 56 -> cache_load  t
     | 57 -> cache_store t
-    | 66 -> cache_reader t (load_word image (p + 1))
-    | 67 -> (
-      let _ := match get (t, 1944) with
-        | 0 -> slot_leaf t 27
-        | _ -> 0;
-      cache_writer t (load_word image (p + 1)) at
-    )
+    | 62 -> frame_move t (load_word image (p + 1))
+    | 63 -> index_add t
+    | 64 -> word_load  t
+    | 65 -> word_store t
     | _  -> cache_binary t id

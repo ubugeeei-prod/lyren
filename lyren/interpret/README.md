@@ -585,7 +585,7 @@ first one decides the exit status.
 | resources | 2,048 |
 | values | 4,096 records of 16 bytes |
 | steps | 40,000, within the native fuel of B0 code, counting one per declaration of its name's bucket or capture a name lookup compares, one per eight places of the stack it passes, one per source byte a capture check scans, one per node the lending walk visits, one per argument or input of a function type that the search for a [type letter](#ownership-at-run-time) reads and one per step of a [layout query](../elaborate/README.md#layout-queries) |
-| depth | 31, less what the value of the most levels reserves, nested evaluations, constructions, guards of a group's clauses and applications of leftover arguments, within B0's 255 native frames |
+| depth | 31, less what the value of the most levels reserves, nested evaluations, constructions, guards of a group's clauses and applications of leftover arguments |
 | resolutions | 256 resolved `default` calls, read before the run |
 
 The arena takes 202,836 bytes beside the syntax arena. The last 98,304 hold a

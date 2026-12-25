@@ -1,72 +1,58 @@
-// Payload helpers use slots 62 and 63 without calling user code.
-let byte_address :=
-  | (b : bytes) (i : u32) (heap : bool) : u32 -> (
-    let base := match heap with
-      | true  -> load_slot b 63
-      | false -> (
-        let slot   := lit b 1;
-        let offset := ins b 16;
-        address b
-      );
-    match i with
-      | 0 -> base
-      | _ -> (let delta := lit b i; ins b 5)
-  )
-
-let payload_runtime : bytes -> u32 :=
-  | b -> (
-    let writer := save b at_store_field (pc b);
-    let to     := store_slot b 63;
-    let store  := store_bytes b 0 true;
-    let ret    := ins b 15;
-    let reader := save b at_load_field (pc b);
-    load_bytes b
-  )
-
-let field_addr :=
-  | (b : bytes) (i : u32) : u32 -> (
-    let base  := load_slot b 62;
-    let delta := lit b (i * 4);
-    ins b 5
-  )
-
-let pack_words :=
-  | (b : bytes) (n : u32) : u32 -> match n = 0 with
-    | true  -> load_slot b 62
-    | false -> (
-      let ptr   := field_addr b (n - 1);
-      let store := emit b 14 (word b at_store_field);
-      pack_words b (n - 1)
-    )
-
-let unpack_words :=
-  | (b : bytes) (i n : u32) : u32 -> match i = n with
-    | true  -> 0
-    | false -> (
-      let ptr  := field_addr b i;
-      let load := emit b 14 (word b at_load_field);
-      unpack_words b (i + 1) n
-    )
-
 // Store one-word payloads inline. Larger payloads use a fixed-size arena
-// record. Recursive values therefore occupy two slots at every depth.
+// record. Recursive values therefore occupy two slots at every depth. The
+// words come from the stack, so the last one goes first.
 let box_field :=
-  | (b : bytes) (n : u32) : u32 -> match n = 1 with
-    | true  -> 0
-    | false -> (
-      let bytes_needed := lit b (n * 4);
-      let region       := emit b 14 (word b at_allocate);
-      let discard_len  := ins b 2;
-      let base         := store_slot b 62;
+  | (b : bytes) (n : u32) : u32 -> match n with
+    | 0 -> new_record b 0
+    | 1 -> 0
+    | _ -> (
+      let record := new_record b n;
+      let last   := add_number b ((n - 1) * 4);
       pack_words b n
     )
 
+let new_record :=
+  | (b : bytes) (n : u32) : u32 -> (
+    let bytes_needed := lit b (n * 4);
+    let region       := call_helper b at_allocate 1;
+    ins b 2
+  )
+
+let add_number :=
+  | (b : bytes) (n : u32) : u32 -> (
+    let delta := lit b n;
+    ins b 5
+  )
+
+// The writer leaves the address after its word.
+let pack_words :=
+  | (b : bytes) (n : u32) : u32 -> (
+    let swap  := ins b 4;
+    let store := call_helper b at_write_word (0 - 1);
+    match n with
+      | 1 -> add_number b (0 - 4)
+      | _ -> (
+        let before := add_number b (0 - 8);
+        pack_words b (n - 1)
+      )
+  )
+
+// Replace the address of a record with its words.
 let unbox_field :=
-  | (b : bytes) (n : u32) : u32 -> match n = 1 with
-    | true  -> 0
-    | false -> (
-      let base := store_slot b 62;
-      unpack_words b 0 n
+  | (b : bytes) (n : u32) : u32 -> match n with
+    | 0 -> ins b 2
+    | 1 -> 0
+    | _ -> unpack_words b n
+
+let unpack_words :=
+  | (b : bytes) (n : u32) : u32 -> match n with
+    | 1 -> call_helper b at_load_field 0
+    | _ -> (
+      let copy := ins b 3;
+      let load := call_helper b at_load_field 0;
+      let swap := ins b 4;
+      let next := add_number b 4;
+      unpack_words b (n - 1)
     )
 
 // Keep the row of main for those that look for its instructions.
@@ -179,7 +165,11 @@ let shake_visit :=
     | 0 -> 0
     | _ -> (
       let first := word b (root_rows + (n - 1) * 4);
-      let next  := shake_body b first base (n - 1);
+      let taken := 0 - word b (operand_rows + first * 5);
+      let large := match taken < frame_bytes with
+        | true  -> save b at_largest (larger taken (word b at_largest))
+        | false -> 0;
+      let next := shake_body b first base (n - 1);
       shake_visit b base next
     )
 
@@ -225,6 +215,7 @@ let {public} shake :=
     let cleared  := shake_clear b count;
     let queued   := shake_roots b roots n base 0;
     let marked   := shake_visit b base queued;
+    let divisors := link (b, word b at_slack, word b at_largest);
     let size_out := shake_index b base count base;
     let copied   := shake_copy  b 0    count base;
     size_out

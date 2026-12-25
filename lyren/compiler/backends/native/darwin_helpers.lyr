@@ -1,0 +1,302 @@
+// The runtime that C0 puts in front of a program, see calling-convention.md. A
+// call of one of its helpers becomes a group with an id of its own, which the
+// segment planner lowers in place:
+//
+//   60  Const and a call, load a slot
+//   61  Const and a call, store in a slot. 66 if a later store hides the word
+//       at 12.
+//   62  Const and a call, move the frame pointer
+//   63  a call, check an index
+//   64  a call, load a word
+//   65  a call, write a word
+//
+// First comes a letter for each operation: Dup Swap Add Mul Quotient Remainder
+// less Than, Zero, Call, return, Load and Write to memory. A constant below 16
+// is a digit, b is 256 and w is 65536. Then follow the helpers.
+let helper_texts :=
+  | (_ : u32) : bytes -> (
+    let all := alloc 234;
+    let _   := copy all 0 "...DSA.MQR.T.ZCrLW.." 0;
+    let _   := copy all 20 "1LbM0LAAD2ADLS1ALbMAwMSDLS1ALbMAAr" 0;
+    let _ := copy all 54 "1LbM0LAASDbRcSWbQDbRdSWbQDbReSWbQfSWDcLWD1AdLWD2AeLW3AfLWr" 0;
+    let _ := copy all 112 "1LbM0LAADbR0SWbQ1SWr" 0;
+    let _ := copy all 132 "DDbR4SWbQDbR5SWbQDbR6SWbQ7SWSTZ7LbM6LAbM5LAbM4LAAr"   0;
+    let _ := copy all 182 "DbRcSWbQDbRdSWbQDbReSWbQfSWDcLWD1AdLWD2AeLWD3AfLW4Ar" 0;
+    all
+  )
+
+let copy :=
+  | (dst : bytes) (start : u32) (src : bytes) (i : u32) : u32 ->
+    match i = size src with
+    | true  -> i
+    | false -> (
+      let _ := put (dst, start + i, get (src, i));
+      copy dst start src (i + 1)
+    )
+
+// The letter of a record, or a dot, which is in no text.
+let token :=
+  | (texts : bytes) (op arg : u32) : u32 -> match op with
+    | 1 -> match arg with
+      | 256                 -> 98
+      | 65536               -> 119
+      | _ when arg < 10     -> 48 + arg
+      | _ when arg - 12 < 4 -> 87 + arg
+      | _                   -> 46
+    | _ -> get (texts, op)
+
+// Whether the n records from i on spell the text at a place.
+let spells :=
+  | (codes texts : bytes) (i at n : u32) : bool -> match n with
+    | 0 -> true
+    | _ when i = size codes -> false
+    | _ when get (codes, i) = get (texts, at) ->
+      spells codes texts (i + 1) (at + 1) (n - 1)
+    | _                                       -> false
+
+// The group that a call of the record i makes, or 1.
+let helper_at :=
+  | (image codes texts : bytes) (i : u32) : u32 -> match get (codes, i) with
+    | 49 when spells codes texts i 20  34 -> 60
+    | 49 when spells codes texts i 54  58 -> 61
+    | 49 when spells codes texts i 112 20 -> 62
+    | 68 when spells codes texts i 132 50 -> index_helper image codes (i + 30)
+    | 68 when spells codes texts i 28  26 -> 64
+    | 68 when spells codes texts i 182 52 -> 65
+    | _                                   -> 1
+
+// The branch at i has to lead to a Load beyond the memory. An image can end with
+// its target.
+let index_helper :=
+  | (image codes : bytes) (i : u32) : u32 -> (
+    let to    := load_word image (5 * i + 5);
+    let limit := get (image, 3) * 1048576;
+    match get (image, 5 * to + 4) with
+      | 1 when to + 1 < size codes -> match get (codes, to + 1) with
+        | 76 when limit - 1 < load_word image (5 * to + 5) -> 63
+        | _                                                -> 1
+      | _                          -> 1
+  )
+
+// Compare each target once. Its entry in offsets keeps the answer behind the
+// mark that validate leaves.
+let helper_of :=
+  | (image offsets codes texts : bytes) (p : u32) : u32 -> (
+    let i     := load_word image (p + 1);
+    let known := get (offsets, 4 * i + 1);
+    match known with
+      | 0 -> (
+        let id := helper_at image codes texts i;
+        let _  := put (offsets, 4 * i + 1, id);
+        id
+      )
+      | _ -> known
+  )
+
+// Give each group its id, before layout replaces the entries in offsets.
+let find_groups :=
+  | (image offsets codes texts : bytes) (i : u32) : u32 -> match i = size codes with
+    | true  -> 0
+    | false -> (
+      let p := 4 + 5 * i;
+      let _ := match get (image, p) with
+        | 14 -> (
+          let id := helper_of image offsets codes texts p;
+          match 62 < id with
+            | true  -> put (image, p, id)
+            | false -> 0
+        )
+        | 1 when pairs image offsets i -> (
+          let id := helper_of image offsets codes texts (p + 5);
+          match takes id (load_word image (p + 1)) with
+            | true  -> put (image, p, id)
+            | false -> 0
+        )
+        | _                            -> 0;
+      find_groups image offsets codes texts (i + 1)
+    )
+
+// Whether a call follows the record i and nothing else leads to that call.
+let pairs :=
+  | (image offsets : bytes) (i : u32) : bool -> match (i + 1) * 5 + 4 < size image with
+    | false -> false
+    | true  -> match get (image, 5 * i + 9) with
+      | 14 -> get (offsets, 4 * i + 4) = 0
+      | _  -> false
+
+// The offset of a slot fits the instruction and leaves the lowest 16 bytes
+// alone. The frame pointer has two bytes.
+let takes :=
+  | (id n : u32) : bool -> match id with
+    | 62 -> n + 65535 < 131071
+    | _ when id - 60 < 2 -> match n % 4 with
+      | 0 -> n - 16 < 16365
+      | _ -> false
+    | _                  -> false
+
+// Whether one of the next records always replaces the word at 12 before something
+// reads it. The first of them is at p, and the image has left more.
+let hidden :=
+  | (image : bytes) (p left : u32) : bool -> match left < 32 with
+    | true  -> hides image p left
+    | false -> hides image p 32
+
+let hides :=
+  | (image : bytes) (p left : u32) : bool -> match left with
+    | 0 -> false
+    | _ -> match get (image, p) with
+      | 61              -> true
+      | 65              -> true
+      | 60              -> hides image (p + 10) (left - 2)
+      | 62              -> hides image (p + 10) (left - 2)
+      | 63              -> hides image (p + 5)  (left - 1)
+      | 17              -> hides image (p + 5)  (left - 1)
+      | 1 when left = 1 -> false
+      | 1 -> match get (image, p + 5) with
+        | 14 -> false
+        | _  -> hides image (p + 5) (left - 1)
+      | _ when 1 < get (image, p) -> match get (image, p) < 12 with
+        | true  -> hides image (p + 5) (left - 1)
+        | false -> false
+      | _                         -> false
+
+// Leave x10 at the frame: ldrh w9,[x19] / add x10,x19,x9. No slot lies in the
+// first 16 bytes, so only another store can move the frame.
+let frame_address :=
+  | (t : bytes) : u32 -> (
+    let known := get (t, 2564);
+    let _     := put (t, 2564, 1);
+    match known with
+      | 1 -> 0
+      | 2 -> gen (t, 2332623466)
+      | _ -> gen (t, 2034238057) + gen (t, 2332623466)
+  )
+
+// ldr w,[x10,#k]
+let slot_load :=
+  | (t : bytes) (k : u32) : u32 -> (
+    let frame := frame_address t;
+    let spare := reserve t;
+    let r     := get (t, 2562) % 9;
+    let _     := push_entry t 1 0;
+    frame + spare + gen (t, 3107979584 + 256 * k + r)
+  )
+
+// str w,[x10,#k]. The helper leaves the word at 12 too.
+let slot_store :=
+  | (t : bytes) (k : u32) : u32 -> (
+    let frame := frame_address t;
+    let loads := ensure t 1;
+    let q     := get (t, 2562) - 1;
+    let _     := put (t, 2562, q);
+    let v     := into_reg t q;
+    frame + loads + v + gen (t, 3103785280 + 256 * k + q % 9)
+  )
+
+let word_left :=
+  | (t : bytes) : u32 -> gen (t, 3103788640 + get (t, 2562) % 9)
+
+let gen_trap_unless :=
+  | (t : bytes) (passes : u32) : u32 -> gen (t, passes) + gen (t, 3592356672)
+
+// Move the frame pointer in w9 by n, where it has to keep its 16 bits.
+let frame_move :=
+  | (t : bytes) (n : u32) : u32 -> (
+    let load  := gen (t, 2034238057);
+    let moved := match n < 65536 with
+      | true  -> (
+        let sum := step t 285212672 184549376 n;
+        let end := gen (t, 1900036415);
+        sum + end + gen_trap_unless t 1409286211
+      )
+      | false -> step t 1895825408 1795162112 (0 - n) + gen_trap_unless t 1409286210;
+    let _ := put (t, 2564, 2);
+    load + moved + gen (t, 2030043753)
+  )
+
+// Add n to w9 or subtract it, with an immediate or in w12.
+let step :=
+  | (t : bytes) (immediate register n : u32) : u32 -> match n < 4096 with
+    | true  -> gen (t, immediate + 1024 * n + 297)
+    | false -> gen_const t 12 n + gen (t, register + 786729)
+
+// Check the index against the length, leave it at 4 and add it to the base.
+let index_add :=
+  | (t : bytes) : u32 -> (
+    let loads  := ensure t 3;
+    let q      := get (t, 2562) - 3;
+    let _      := put (t, 2562, q + 1);
+    let index  := into_reg t (q + 2);
+    let ri     := (q + 2) % 9;
+    let length := gen_below t (q + 1) ri;
+    let within := gen_trap_unless t 1409286211;
+    let left   := gen (t, 3103786592 + ri);
+    let base   := into_reg t q;
+    let _      := put (t, 2576 + q, 1);
+    let sum    := with_register t 45 (q % 9) ri;
+    loads + (index + length) + (within + left) + (base + sum)
+  )
+
+// cmp of register r with the operand at position p
+let gen_below :=
+  | (t : bytes) (p r : u32) : u32 -> (
+    let kind  := get (t, 2576 + p);
+    let limit := match kind with
+      | 2 -> constant_at t p
+      | _ -> 4096;
+    match limit < 4096 with
+      | true  -> gen (t, 1895825439 + 1024 * limit + 32 * r)
+      | false -> (
+        let length := into_reg t p;
+        length + gen (t, 1795162143 + p % 9 * 65536 + 32 * r)
+      )
+  )
+
+// add x9,x,#3 / cmp x9,#(256*mib),lsl #12. At 64 bits the sum cannot wrap.
+let word_within :=
+  | (t : bytes) (r : u32) : u32 -> (
+    let last := gen (t, 2432699401 + 32 * r);
+    let end  := gen (t, 4047503679 + 262144 * memory t);
+    last + end + gen_trap_unless t 1409286211
+  )
+
+let word_load :=
+  | (t : bytes) : u32 -> (
+    let loads := ensure t 1;
+    let q     := get (t, 2562) - 1;
+    let a     := into_reg t q;
+    let _     := put (t, 2576 + q, 1);
+    let r     := q % 9;
+    let check := word_within t r;
+    loads + a + (check + gen (t, 3093325824 + r * 65536 + 608 + r))
+  )
+
+// The helper leaves the word at 12 and copies it from there byte by byte, which
+// matters where the two overlap. The address behind the word stays.
+let word_store :=
+  | (t : bytes) : u32 -> (
+    let loads := ensure t 2;
+    let q     := get (t, 2562) - 2;
+    let _     := put (t, 2562, q + 1);
+    let v     := into_reg t (q + 1);
+    let a     := into_reg t q;
+    let _     := put (t, 2576 + q, 1);
+    let r     := q % 9;
+    let check := word_within t r;
+    let left  := gen (t, 3103788640 + (q + 1) % 9);
+    let at    := gen (t, 2332033641 + r * 65536);
+    let moved := copy_bytes t 0;
+    let _     := put (t, 2564, 0);
+    let end   := gen (t, 285216768 + 33 * r);
+    loads + (v + a) + (check + left) + (at + moved + end)
+  )
+
+// ldrb w11,[x19,#(12+i)] / strb w11,[x9,#i]
+let copy_bytes :=
+  | (t : bytes) (i : u32) : u32 -> match i with
+    | 4 -> 0
+    | _ -> (
+      let load  := gen (t, 960508523 + 1024 * i);
+      let store := gen (t, 956301611 + 1024 * i);
+      load + store + copy_bytes t (i + 1)
+    )

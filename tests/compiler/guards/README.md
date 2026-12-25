@@ -70,9 +70,9 @@ Each case changes one thing next to a scenario row.
 | [nesting_deep](cases/nesting_deep.lyr) | nesting_within | Six whose calls stand four deep end with `limit depth` instead of a native trap. |
 | [closures_within](cases/closures_within.lyr) | nesting | Three nested checks whose calls stand three clause values deep are accepted. |
 | [closures_deep](cases/closures_deep.lyr) | closures_within | With six clause values they end with `limit depth` too. |
-| [sums_deep](cases/sums_deep.lyr) | nesting_deep | So do four whose calls stand eight sums deep. |
-| [records_deep](cases/records_deep.lyr) | nesting_deep | So do three whose calls stand five records deep. |
-| [pushes_deep](cases/pushes_deep.lyr) | nesting | So do eight, seven of them in the element of a `vector.push`. |
+| [sums_deep](cases/sums_deep.lyr) | nesting_deep | So do five whose calls stand eight sums deep. |
+| [records_deep](cases/records_deep.lyr) | nesting_deep | So do four whose calls stand five records deep. |
+| [pushes_deep](cases/pushes_deep.lyr) | nesting | So do eight, seven of them in a sum in the element of a `vector.push`. |
 | [lengths_deep](cases/lengths_deep.lyr) | nesting | So do six, five of them below the length of two vectors. |
 | [pure_closure](cases/pure_closure.lyr) | hidden | A pure clause handed to `apply` keeps the guard pure and runs. |
 | [impure_argument](cases/impure_argument.lyr) | poly | A logging predicate cannot stand where an input expects a pure one. |
@@ -126,8 +126,8 @@ Each of these changes made the replay fail when it was added.
 - Writing a cell without dropping its old contents. Case body_cell then
   leaks the first handle and does not complete.
 - Accepting a top-level cell. Case global_cell is then accepted.
-- Not asking how many native frames are left, see `has_room`. Cases
-  closures_deep, sums_deep and records_deep then end without a verdict.
+- Not counting the levels of an expression, see `descend_by`. Cases
+  nesting_deep, closures_deep, sums_deep and records_deep are then accepted.
 
 ## Run one program
 

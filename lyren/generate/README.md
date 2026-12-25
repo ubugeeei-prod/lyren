@@ -505,15 +505,14 @@ where a program names it, since no call of foreign code is lowered yet.
 | 14 | 64 instances and calls choosing one, with 8 type parameters and functions each, 128 kinds of function values and 2,048 words for the types of tuples and records |
 | 15 | 96 types of options, [arrays and `fin`s](arrays.md#limits) that a `none` and literals are checked against |
 
-B0 code has 255 native frames. A level of depth takes at most six and a
-nested typing about eight, so the depth and nesting limits keep the
-generator clear of a silent native trap. The frame-word and group limits
+A level of depth nests at most six calls and a nested typing about eight, so
+the depth and nesting limits keep the generator clear of a silent native
+trap, see [nested calls](../.x/spec/s0/nested-calls.md). The frame-word and group limits
 keep each generated function within C0's 62 frame words and nesting.
-A generated program runs in the same 255 frames. A tail call takes none, but
-every other call takes one. That of a user
-[asks for their room](program.md), and that of a test does not: on
-Apple silicon `count (n + 1) + 0` from `0` up to `252` under `main`
-returned, and one level more trapped silently with exit status 1.
+A tail call in a generated program takes no frame, but every other call takes
+one. The program of a user [asks for their room](program.md), and that of a test
+does not: `down (n - 1) + 1` from `2301` down to `0` under `main` returned,
+and one level more trapped silently with exit status 1.
 A scope holds its handler, the previous provider and a live entry that
 restores it, so eight nested scopes around a leaf fit one function and
 a ninth reaches limit 6 before any output. A local provider takes two
