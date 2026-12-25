@@ -384,7 +384,7 @@ The [passes on calls](#passes-on-calls) come before all of these, as
 A program of C0 needs fewer of them. The line `all` stands for `some` with these:
 
 ```text
-ranges share inputs line inline ranges share inputs line uncalled dead
+ranges share inputs line inline given fold ranges share inputs line uncalled dead
 ```
 
 `./x boot` and [`lyren build`](../arch/x64/README.md#programs-of-lyren-build) use it.
@@ -406,17 +406,17 @@ budget of a program grows with its memory.
 ### Size of a request
 
 A request has a price, and 72,000,000 is the most. To read, check and print the
-module costs 31 times its [work](#refusals). Each pass costs 13 to 32 times the
+module costs 31 times its [work](#refusals). Each pass costs 13 to 40 times the
 work of the module at that moment, as `cost` in [passes.lyr](passes.lyr) says. So
-any single pass fits for 1,000,000 units of work, and all passes in the order above
-fit for 187,000.
+any single pass fits for 1,000,000 units of work, and all passes in the first order
+above fit for 187,000.
 
 For a larger module write `some` in the place of `write`. The answer is the module if
 all passes fit. Else it is the request for the passes that are left, with the
 module behind it, and goes into the tool once more:
 
 ```text
-some line inline ranges share inputs line uncalled dead
+some line inline given fold ranges share inputs line uncalled dead
 {"version":1,"exports":["main"],"functions":[
 ...
 ```
@@ -458,6 +458,7 @@ These passes change how functions call each other.
 | Pass | What it does | Rows of the plan |
 | --- | --- | --- |
 | `inline` | Writes a function in the place of each call to it, if it has one block, at most 32 instructions, no call and a `return` | [I1](../optimizations/program.md) |
+| `given` | Drops an input of a function if every call gives it the same number. The function gets a literal instead | [I3](../optimizations/program.md) |
 | `loop` | Makes a tail call of a function to itself a jump, if that pays. The function gets a new first block, since no edge may lead to that one | [C9](../optimizations/values.md) |
 | `uncalled` | Leaves out the functions that no export reaches through calls | [I7](../optimizations/program.md) |
 
@@ -466,6 +467,19 @@ needed for a function that became a leaf by it. A leaf calls nothing, so
 the calls never form a cycle and no run needs more frames than before. The
 instructions keep their order, and a division still traps where the call
 was.
+
+`given` counts an input that a function hands on as what its own callers give it, so a
+number goes through chains and rings of calls. An export can get any input, and its
+inputs stay. The calls and the functions only fit each other after all of them have
+changed. So the verifier looks at the whole module then, and if it refuses one
+function, all of them stay as they were. The report says `given refused` and the
+place.
+
+A number can also go through the memory. The `main` of a [lifted](../lift/README.md)
+program stores where its free memory starts and calls the function that loads this
+first. If `main` is the only export, each of the two runs once, and nothing comes
+between the store and the load, then the loaded number is known. This makes the
+address of the arena a literal in the whole program.
 
 `loop` counts steps of the compiled WebAssembly before it changes a
 function. A tail call takes one step for each input and one for the call. A
@@ -484,7 +498,8 @@ loses at most 2 * m + 1 steps. The engine confirms these counts in
 [steps.txt](../../tests/compiler/coda/graph/steps.txt). A native target has
 other costs and will need a rule of its own.
 
-In the report `inline` and `loop` count calls. `uncalled` has a line with the
+In the report `inline` and `loop` count calls. `given` counts the inputs that a function
+loses, its calls that give less and the load. `uncalled` has a line with the
 number 1 for each function that goes.
 
 ## Files
@@ -523,9 +538,10 @@ and imports others by name. The four that end in `_main` are the programs. The
 | [wasm.lyr](wasm.lyr) | One function as WebAssembly |
 | [stand.lyr](stand.lyr) | What a pass knows about the values of a function |
 | [notes.lyr](notes.lyr) | What holds for the numbers of values in one block and those below it |
+| [interface.lyr](interface.lyr) | The inputs of all functions, and which of them go |
 | [rewrite.lyr](rewrite.lyr) | The function written again with that |
 | [fold.lyr](fold.lyr), [ranges.lyr](ranges.lyr), [dead.lyr](dead.lyr), [share.lyr](share.lyr), [inputs.lyr](inputs.lyr), [line.lyr](line.lyr) | The passes on one function |
-| [inline.lyr](inline.lyr), [loop.lyr](loop.lyr), [uncalled.lyr](uncalled.lyr) | The passes on calls |
+| [inline.lyr](inline.lyr), [given.lyr](given.lyr), [loop.lyr](loop.lyr), [uncalled.lyr](uncalled.lyr) | The passes on calls |
 | [print.lyr](print.lyr) | Cells as the text of a module |
 | [passes.lyr](passes.lyr) | The words of the passes |
 

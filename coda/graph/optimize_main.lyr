@@ -45,7 +45,8 @@ let line      := stand.rest + 600
 let line_room := 400
 
 // The passes that make a program of C0 fast, see README.md.
-let usual := "some ranges share inputs line inline ranges share inputs line uncalled dead "
+let usual :=
+  "some ranges share inputs line inline given fold ranges share inputs line uncalled dead "
 
 // A pass reads and checks each function, so the work of the module counts
 // again for each pass, as it is by then. This much fits the budget of a
@@ -193,7 +194,14 @@ let each :=
             let _   := passes.prepare b it at stop;
             let end := functions b it kind word at stop to;
             let _   := place_names b to end;
-            each b kind (after b word) last to end (left - cost)
+            match all_hold b to end with
+              | true  -> each b kind (after b word) last to end (left - cost)
+              | false -> (
+                let _ := refuse b kind word;
+                let _ := place_names b at stop;
+                let _ := passes.finish b;
+                each b kind (after b word) last at stop (left - cost)
+              )
           )
       )
 
@@ -210,6 +218,28 @@ let place_names :=
       let _    := names.set_mark b (cells.load b at) 0;
       let next := flow.survey b at;
       place_names b next stop
+    )
+
+// After a change of calls and inputs together the module stays only if it is right as
+// a whole. Else the one before it does.
+let all_hold :=
+  | (b : bytes) (at stop : u32) : bool -> match passes.is_whole b with
+    | false -> true
+    | true  -> match hold_from b at stop with
+      | true  -> (
+        let _ := passes.finish b;
+        true
+      )
+      | false -> false
+
+let hold_from :=
+  | (b : bytes) (at stop : u32) : bool -> match at with
+    | _ when at = stop -> true
+    | _ -> (
+      let next := check.examine b at;
+      match check.refused b with
+        | 0 -> hold_from b next stop
+        | _ -> false
     )
 
 let functions :=
@@ -255,12 +285,14 @@ let attempt :=
   | (b : bytes) (at next to count : u32) : (outcome, u32, u32) -> (
     let end := rewrite.function b at to;
     match rewrite.space_of b with
-      | places.fits -> (
-        let _ := check.examine b to;
-        match check.refused b with
-          | 0 -> (changed, count, end)
-          | _ -> (refused, count, keep b at next to)
-      )
+      | places.fits -> match passes.is_whole b with
+        | true  -> (changed, count, end)
+        | false -> (
+          let _ := check.examine b to;
+          match check.refused b with
+            | 0 -> (changed, count, end)
+            | _ -> (refused, count, keep b at next to)
+        )
       | places.overflows -> (too_large, count, keep b at next to)
   )
 
@@ -288,6 +320,17 @@ let report :=
     | too_large -> (
       let _ := start_line b word f;
       text.show "too large\n"
+    )
+
+// All changes of a pass are dropped.
+let refuse :=
+  | (b : bytes) (kind : output) (word : u32) : u32 -> match kind with
+    | new_module   -> 0
+    | next_request -> 0
+    | changes -> (
+      let _ := show_word b word;
+      let _ := text.show "refused ";
+      check.print b
     )
 
 let start_line :=

@@ -15,6 +15,8 @@ let env.package.graph.flow
 
 let env.package.graph.stand
 
+let env.package.graph.interface
+
 // Where the space for the new code ends.
 let {public} stop := stand.rest
 
@@ -209,10 +211,12 @@ let trace_of :=
       | _                            -> nothing
     | _                        -> nothing
 
-// Whether an input stays one. The function's own always do.
+// Whether an input stays one. The function's own do, unless its callers leave it out.
 let stays_input :=
   | (b : bytes) (n v : u32) : bool -> match n with
-    | 0 -> true
+    | 0 -> match interface.goes b (cells.load b owner) v with
+      | true  -> false
+      | false -> true
     | _ -> match trace_of b v with
       | itself     -> true
       | its_number -> false
@@ -241,15 +245,13 @@ let type_of :=
 let known_inputs :=
   | (b : bytes) (n v last to value : u32) : (u32, u32) -> match v with
     | _ when v = last -> (to, value)
-    | _ -> match n with
-      | 0 -> (to, value)
-      | _ -> (
-        let (next, more) := match trace_of b v with
-          | itself     -> (to, value)
-          | its_number -> literal b v to value
-          | nothing    -> (to, value);
-        known_inputs b n (v + 1) last next more
-      )
+    | _ -> (
+      let (next, more) := match trace_of b v with
+        | itself     -> (to, value)
+        | its_number -> literal b v to value
+        | nothing    -> (to, value);
+      known_inputs b n (v + 1) last next more
+    )
 
 // Write a literal with the number that a value is known to have.
 let literal :=
@@ -332,10 +334,17 @@ let simple :=
     | its_number -> literal b v to value
     | nothing    -> (to, value)
 
-// An action stays, and so does the number that it may define.
+// An action stays, and so does the number that it may define. A load with a known
+// number goes.
 let action :=
-  | (b : bytes) (at v to value : u32) : (u32, u32) -> (
-    let count := code.defined b at;
+  | (b : bytes) (at v to value : u32) : (u32, u32) -> match code.defined b at with
+    | 0 -> action_with b at v 0 to value
+    | _ -> match stand.resolve b v |> stand.meaning_of with
+      | stand.known       -> literal b v to value
+      | stand.other_value -> action_with b at v 1 to value
+
+let action_with :=
+  | (b : bytes) (at v count to value : u32) : (u32, u32) -> (
     let _     := number_results b v count value;
     let start := cell b (cells.load b at) to;
     (operands b (at + 2) (code.after b at) start, value + count)
@@ -360,9 +369,31 @@ let call :=
       | 1 -> graft b at g v count to value
       | _ -> (
         let _ := number_results b v count value;
-        (cell b 21 to |> cell b g |> list_of b (at + 4), value + count)
+        (cell b 21 to |> cell b g |> given_list b g (at + 4), value + count)
       )
   )
+
+// What a call still gives to function g.
+let given_list :=
+  | (b : bytes) (g list to : u32) : u32 -> (
+    let count := cells.load b list;
+    cell b (count_given b g count 0) to |> given_from b g (list + 2) 0 count
+  )
+
+let count_given :=
+  | (b : bytes) (g left count : u32) : u32 -> match left with
+    | 0 -> count
+    | _ when interface.goes b g (left - 1) -> count_given b g (left - 1) count
+    | _                                    -> count_given b g (left - 1) (count + 1)
+
+let given_from :=
+  | (b : bytes) (g from k count to : u32) : u32 -> match k with
+    | _ when k = count            -> to
+    | _ when interface.goes b g k -> given_from b g (from + 2) (k + 1) count to
+    | _ -> cells.load b from
+      |> number_of b
+      |> to_cell b to
+      |> given_from b g (from + 2) (k + 1) count
 
 let number_results :=
   | (b : bytes) (v count value : u32) : u32 -> match count with
@@ -449,7 +480,7 @@ let any_ending :=
         let g := cells.load b (at + 2);
         match g with
           | _ when again b g -> cell b 23 to |> cell b 1 |> list_of b (at + 4)
-          | _                -> cell b 25 to |> cell b g |> list_of b (at + 4)
+          | _                -> cell b 25 to |> cell b g |> given_list b g (at + 4)
       )
       | words.trap    -> cell b 26 to
       | words.endless -> to

@@ -11,12 +11,12 @@ for tool in lift optimize program_x64; do
 done
 P=.work/release/coda
 "$P/lift" < tool.b0 > tool.json
-{
-  echo write ranges share inputs line inline ranges share inputs line uncalled dead
-  cat tool.json
-} | "$P/optimize" | "$P/program_x64" > tool
+{ echo all; cat tool.json; } | "$P/optimize" | "$P/program_x64" > tool
 chmod +x tool
 ```
+
+A large tool needs [more than one request](../../graph/README.md#size-of-a-request) to
+`optimize`.
 
 A program reads its input, writes its output and ends as the interpreter says. It
 exits with 0 after a return, with 1 after a trap, with 1 and a line if the
@@ -137,13 +137,14 @@ shared virtual machine, and the answers are the same byte for byte.
 
 | Program and input | Instructions | With Coda | Time | With Coda |
 | --- | ---: | ---: | ---: | ---: |
-| C0 compiles itself | 136.6 M | 39.4 M | 9.9 ms | 4.5 ms |
-| [Tono](../../../tono/README.md), 292 sessions of a client | 570.4 M | 178.5 M | 43.7 ms | 13.9 ms |
-| Tono, goals with bounds | 47.5 M | 11.2 M | 3.6 ms | 1.2 ms |
-| Tono, integers that wrap | 161.8 M | 41.2 M | 11.6 ms | 3.8 ms |
+| C0 compiles itself | 136.6 M | 33.6 M | 9.7 ms | 4.5 ms |
+| [Tono](../../../tono/README.md), 292 sessions of a client | 570.4 M | 156.6 M | 45.0 ms | 14.2 ms |
+| Tono, goals with bounds | 47.5 M | 10.0 M | 3.5 ms | 1.4 ms |
+| Tono, integers that wrap | 161.8 M | 36.5 M | 11.4 ms | 3.9 ms |
 
-The code of C0 has 111 KB instead of 256 KB. About 11 % of its instructions still
-charge units, and 8 % ask for room.
+The code of C0 has 91 KB instead of 256 KB. About 13 % of its instructions still
+charge units, and 7 % ask for room. Of the 4.5 ms the system takes more than 1 ms to
+start the program and to give it 1.2 MiB of memory.
 
 ## Files
 

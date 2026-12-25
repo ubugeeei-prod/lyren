@@ -1,0 +1,129 @@
+// The inputs of all functions of a module, and which of them go because every call
+// gives them the same number. given.lyr finds that out. rewrite.lyr leaves such an
+// input out of its function and out of each call.
+let env.package.graph.places
+
+let env.package.graph.cells
+
+let env.package.graph.stand
+
+// 1 while a pass takes inputs away. Other passes use the room of the tables.
+let active    := stand.rest + 12
+
+let row_count := places.extent
+
+// Two bytes for each function: the row of its first input.
+let firsts := places.extent + 4
+
+// Twelve bytes for each input: what the calls give, and the literal.
+let rows              := firsts + 2 * places.name_room
+
+let {public} row_room := 8192
+
+// The first place behind the tables.
+let {public} stop := rows + 12 * row_room
+
+// What the calls that were seen so far give an input.
+let {public} given := (
+  | nothing
+  | one_number
+  | several
+)
+
+let {public} count :=
+  | (b : bytes) : u32 -> cells.load4 b row_count
+
+let {public} begin :=
+  | (b : bytes) : u32 -> (
+    let _ := cells.store4 b active 0;
+    cells.store4 b row_count 0
+  )
+
+let place :=
+  | (r : u32) : u32 -> rows + 12 * r
+
+// Make rows for the inputs of a function. Return false if there is no room.
+let {public} add :=
+  | (b : bytes) (f inputs : u32) : bool -> (
+    let first := count b;
+    match row_room - first < inputs with
+      | true  -> false
+      | false -> (
+        let _ := cells.store b (firsts + 2 * f) first;
+        let _ := cells.store4 b row_count (first + inputs);
+        let _ := cells.clear b (place first) (first + inputs |> place);
+        true
+      )
+  )
+
+let {public} row_of :=
+  | (b : bytes) (f k : u32) : u32 -> cells.load b (firsts + 2 * f) + k
+
+let {public} given_to :=
+  | (b : bytes) (r : u32) : given -> match cells.load4 b (place r) with
+    | 0 -> nothing
+    | 1 -> one_number
+    | _ -> several
+
+let set_given :=
+  | (b : bytes) (r : u32) (to : given) : u32 -> (
+    let n := match to with
+      | nothing    -> 0
+      | one_number -> 1
+      | several    -> 2;
+    cells.store4 b (place r) n
+  )
+
+let {public} low :=
+  | (b : bytes) (r : u32) : u32 -> cells.load4 b (place r + 4)
+
+let {public} high :=
+  | (b : bytes) (r : u32) : u32 -> cells.load4 b (place r + 8)
+
+// A call gives this number. Return 1 if that is news.
+let {public} give :=
+  | (b : bytes) (r bottom top : u32) : u32 -> match given_to b r with
+    | nothing    -> (
+      let _ := cells.store4 b (place r + 4) bottom;
+      let _ := cells.store4 b (place r + 8) top;
+      let _ := set_given b r one_number;
+      1
+    )
+    | one_number -> match low b r with
+      | _ when low b r = bottom -> match high b r with
+        | _ when high b r = top -> 0
+        | _                     -> give_other b r
+      | _                       -> give_other b r
+    | several    -> 0
+
+// A call gives something else, or a number that nobody knows.
+let {public} give_other :=
+  | (b : bytes) (r : u32) : u32 -> match given_to b r with
+    | several    -> 0
+    | nothing    -> (
+      let _ := set_given b r several;
+      1
+    )
+    | one_number -> (
+      let _ := set_given b r several;
+      1
+    )
+
+// From now on the inputs with one number go.
+let {public} activate :=
+  | (b : bytes) : u32 -> cells.store4 b active 1
+
+let {public} is_active :=
+  | (b : bytes) : bool -> cells.load4 b active = 1
+
+let {public} deactivate :=
+  | (b : bytes) : u32 -> cells.store4 b active 0
+
+// Whether input k of a function goes.
+let {public} goes :=
+  | (b : bytes) (f k : u32) : bool -> match cells.load4 b active with
+    | 0 -> false
+    | _ -> match row_of b f k |> given_to b with
+      | nothing    -> false
+      | one_number -> true
+      | several    -> false

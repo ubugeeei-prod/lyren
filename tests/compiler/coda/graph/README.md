@@ -138,6 +138,7 @@ NAME | MODULE | EDIT | REQUEST | ANSWER
 | [unused](modules/unused.json), [unused_gone](modules/unused_gone.json) | An input that only feeds itself goes. A division that may trap stays, and so does an unused call to endless recursion, the scenario `semantics_dead` |
 | [hash](modules/hash.json), [hash_joined](modules/hash_joined.json) | A loop over helper functions. After two rounds of `inline` nothing calls the helpers |
 | [series](modules/series.json), [series_loop](modules/series_loop.json) | The tail call of `series` becomes a jump, since two of its five inputs change. That of `ramp` stays, with two of four |
+| [handed](modules/handed.json), [handed_less](modules/handed_less.json) | Numbers that every call gives, through chains, two recursions and the memory. Inputs that swap, that change on the way or that get the other half of an `i64` stay. The lines `handed_*` each break one condition for the load |
 
 These answers were checked by hand. Three comparisons of runs look for wrong
 numbers. The first and the last use the longest order of all passes:
@@ -160,9 +161,10 @@ from a list of ten numbers, and all numbers of the list between them. It
 finds bounds that leave out a number, not those that are wider than they
 have to be. What takes the place of an operation has to be its result.
 
-The suite also builds the optimizer with two mistakes. One makes `x - 0` give
-0, and the sweep has to notice it. The other counts new values wrongly. The
-verifier has to refuse that code, and the old code has to stay.
+The suite also builds the optimizer with three mistakes. One makes `x - 0` give
+0, and the sweep has to notice it. The second counts new values wrongly. The
+verifier has to refuse that code, and the old code has to stay. The third takes
+inputs from functions but not from their calls, and then no function may change.
 
 ### Steps
 
