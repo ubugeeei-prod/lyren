@@ -97,8 +97,9 @@ have the rules for [guards and patterns](guards.md) and for
   shadows an earlier one. A local is dropped at the end of its sequence,
   so the sequence's value must hold no loan of it: one that surely does is
   an ownership error. A sequence that binds a local gives a truth value, a
-  number, a text, unit or a product of these, and any other value, such as
-  a loan or a function, is unsupported, as are several names or a pattern,
+  number, a text, unit, or a product, an option, a record or a type of its own
+  of these, and any other value, such as a loan, a function or a record that
+  owns a box, is unsupported, as are several names or a pattern,
   `let x := mut e;` of anything but an [array](arrays.md#writes) or a
   [vector](vectors.md) and `let _ := with h;` for any handler but `unsafe`.
 - **Arithmetic.** Both operands of `+`, `-` and `*` have one integer
