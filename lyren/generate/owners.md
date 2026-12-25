@@ -112,6 +112,10 @@ let main :=
 - Once a unit has such a declaration, a function that the unit names as a value takes
   places too, as does an arrow in the declaration of a type and a function that calls one
   of its inputs. The arrow does not tell what the function behind it writes.
+- A name that passes such a loan on, as `b` in `let j := b;`, gives the records of the
+  place, and `j` gets no entry of its own. The checker tells which names these are, see
+  `passes_loan` in [conversions.lyr](conversions.lyr). So a write of `j` drops the box of
+  the caller, also where an arm chose the loan or a clause does the write.
 
 ## What it reaches
 
@@ -126,7 +130,8 @@ owner reaches more, so a cell that reaches the whole set takes any of them, as i
 ## Not yet
 
 A write after a move of a value that has an array, a cell, a vector or a function in it,
-one through a `mut` of a slot that a field of a sum lends, `ref a` for one made for the
-call, one made for a loan behind an owned argument, a function with owners in one of
-these, in a sum, a tuple, an option or a result, one that `main` gives, and a value of
-more than 40 words are unsupported. An attempt that a sequence discards may give one.
+one through a `mut` of a slot that a field of a sum or the result of a call lends,
+`ref a` for one made for the call, one made for a loan behind an owned argument, a
+function with owners in one of these, in a sum, a tuple, an option or a result, one that `main`
+gives, and a value of more than 40 words are unsupported. An attempt that a sequence
+discards may give one.
