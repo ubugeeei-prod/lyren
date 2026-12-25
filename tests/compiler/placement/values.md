@@ -128,6 +128,10 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | int_word | `u8 (u32 3)`, a conversion. | unsupported expression at `u32` |
 | int_two | `u8 (1 + 2)`. | unsupported expression at `1` |
 | int_guessed | `u8 1 + n` after `let n := 3;`. | unsupported expression at `n` |
+| int_arms_open | An arm `1` before an arm `i64 3`. | unsupported expression at `i64` |
+| int_arms_written | An arm `u32 1` before an arm `i64 3`. | rejected type at `i64` |
+| int_subject_open | `n < i8 0` for the subject `n` of `match 126 with`. | unsupported expression at `i8` |
+| int_payload_open | `n + i64 3` for the payload of `some 1`. | unsupported expression at `i64` |
 | int_arm | The pattern `(-129)` of an `i8`. | rejected type at the pattern |
 | int_twice | The patterns `0` and `(-0)`. | unsupported expression at the second |
 | int_cover | One arm of an `i8`. | rejected coverage at `3` |
@@ -374,6 +378,8 @@ int_word, int_two and int_twice are unsupported there too, and so are
 int_guessed, int_outside, int_below, int_masked and int_count, already at
 their `let`. It accepts int_bits, int_not, int_shift, int_width and
 int_parameter, whose runs give 1, -6, 10, 3 and `true`.
+It accepts int_arms_open, int_subject_open and int_payload_open, whose runs give
+1, `false` and 4, and rejects int_arms_written at the same offset.
 It accepts sum_model, sum_order and sum_piped, whose runs give the same
 values and logs, and sum_width, whose run gives `none`. It rejects sum_right
 at the same offset and sum_hidden for type at `add`, since a `u32` has no
