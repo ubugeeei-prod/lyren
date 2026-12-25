@@ -48,6 +48,8 @@ value (2, 2, 7, 11)
 - **Reading.** `xs[i]` copies an element that copies and lends any other one where it
   stands. The program compares i with the length and fails with `bounds`, which
   `with attempt (xs[i])` gives as `err bounds`. An index may be of any integer type.
+- **Taking.** `vector.pop xs`, in [pops.lyr](pops.lyr), gives the last element as an
+  option. The vector forgets it first, and its slot serves the next push.
 - **Writing.** `xs[i] := e;` checks i before it runs e, so a failure of either leaves
   the old element. It is dropped once the new one stands in its place.
 - **Elements.** A number, a bool, a text, an option, a result, a tuple, a record or a
@@ -82,13 +84,15 @@ local provider is a fault while a vector that it serves lives, see
 - A push of an owned element whose result anything reads, as a match or `?`: no
   [result](results.md#what-is-missing) holds an owner. Discarded, a refused one drops
   the element.
+- A pop of an owned element whose result anything reads, since no option holds an owner
+  either. Discarded, the element goes at once.
 - An element that is a vector, an array, a loan or a function, and a vector in a
   record, a sum, a box, a cell or an option.
 - An element of a record that owns a box or a cell, as such a record is unsupported
   anywhere, see RUN.STORE.034 to 036.
 - `main` cannot give a vector.
 - A generic function takes no `vector a`.
-- What the checker does not read: `reserve`, `try_push`, `pop`, `fixed`, `view`,
+- What the checker does not read: `reserve`, `try_push`, `fixed`, `view`,
   `spare`, `write`, `put`, `finish` and `collect_in`.
 
 [Programs of vectors](../../tests/compiler/placement/vectors.md) show each point.

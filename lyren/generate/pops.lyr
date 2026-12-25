@@ -1,0 +1,85 @@
+// vector.pop xs gives the last element of a vector as an option. The vector forgets it
+// first, so exactly one of them holds the element. Its slot stays for the next push.
+let pop_element :=
+  | (g b : bytes) (node target at : u32) : (u32, u32) -> (
+    let unused  := discarded_node g = node;
+    let element := named_element g b target;
+    let (found, vector) := match element with
+      | 0 -> lend_vector g b target
+      | _ -> lend_changing g b target element;
+    let held := match generation_failed g with
+      | true  -> 0
+      | false -> vector_element g (unlent found);
+    let owns := owned_count held;
+    match true with
+      | _ when generation_failed g -> (0, 0)
+      | _ when held = 0            -> not_lowered g at
+      | _ when lent_away (owns = 0) (opposite unused) -> not_lowered g at
+      | _ -> (
+        let _ := note_effect g;
+        let _ := match owns with
+          | 0 -> 0
+          | _ -> reserve_wildcard g at;
+        let taken := match owns with
+          | 0 -> take_words g b held vector unused at
+          | _ -> end_last   g held vector;
+        let _ := end_vector g found vector at;
+        taken
+      )
+  )
+
+// The tag of an option and then the words of the element, which are zeros in none. The
+// words of the slot stay as they are until the next push.
+let take_words :=
+  | (g b : bytes) (element vector : u32) (unused : bool) (at : u32) : (u32, u32) -> (
+    let width := stored_words g element;
+    let tag   := fresh_variable g at;
+    let _     := emit_binding  g tag;
+    let _     := emit_text     g "vector_pop m ";
+    let _     := emit_variable g vector;
+    let _     := emit_byte     g 59;
+    match unused with
+      | true  -> (type_unit, 0)
+      | false -> (
+        let _ := emit_taken g vector tag width 0 (words_of element) at;
+        (option_type g element lacking_expression at, tag)
+      )
+  )
+
+let emit_taken :=
+  | (g : bytes) (vector tag width i count at : u32) : u32 -> match i = count with
+    | true  -> 0
+    | false -> (
+      let _ := emit_binding g (fresh_variable g at);
+      let _ := match i < width with
+        | false -> emit_byte g 48
+        | true  -> (
+          let _ := emit_text     g "match ";
+          let _ := emit_variable g tag;
+          let _ := emit_text     g " with | 0 -> 0 | _ -> vector_last m ";
+          let _ := emit_variable g vector;
+          let _ := emit_byte     g 32;
+          let _ := emit_decimal  g width;
+          let _ := emit_byte     g 32;
+          emit_decimal g i
+        );
+      let _ := emit_byte g 59;
+      emit_taken g vector tag width (i + 1) count at
+    )
+
+// A discarded element that owns storage goes at once. No option holds an owner yet.
+let end_last :=
+  | (g : bytes) (element vector : u32) : (u32, u32) -> (
+    let _ := emit_on_line  g 0 "let _ := match vector_pop m ";
+    let _ := emit_variable g vector;
+    let _ := emit_text     g " with";
+    let _ := emit_on_line  g 2 "| 0 -> 0";
+    let _ := emit_on_line  g 2 "| _ -> ";
+    let _ := match is_cell element with
+      | true  -> emit_text g "end_cell m ("
+      | false -> emit_text g "slot_drop m (";
+    let _ := emit_text     g "vector_last m ";
+    let _ := emit_variable g vector;
+    let _ := emit_text     g " 1 0);";
+    (type_unit, 0)
+  )
