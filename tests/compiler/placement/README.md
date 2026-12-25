@@ -275,7 +275,7 @@ the other side. The final check belongs to the rows with an expression, since
 | Stage | Deepest value | One level more |
 | --- | --- | --- |
 | Checker | No bound, since a type holds no depth. It accepts 4,097 cells. | |
-| Reference evaluator | 15 cells or nodes, as suite 47's [sum_deepest](../execution/cases/sum_deepest.lyr) | `limit 7` |
+| Reference evaluator | 63 cells or nodes, as suite 47's [sum_deepest](../execution/cases/sum_deepest.lyr) | `limit 7` |
 | Drop and final check in the program of a test | 4,096 cells or 2,047 nodes, all slots | `fail oom` |
 
 A value written out in one expression ends sooner, and at a limit: the

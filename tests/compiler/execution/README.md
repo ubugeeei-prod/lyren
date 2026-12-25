@@ -277,8 +277,8 @@ Each case changes one thing next to a row or another case.
 | [capture_set](cases/capture_set.lyr) | capture_consume | A clause value hands its maker's handle to a set whose clauses all take their input, so it owns the handle, and the set's frame drops it. |
 | [capture_set_modes](cases/capture_set_modes.lyr) | capture_set | A set whose clauses take and lend their input unlike leaves the use untold: `unsupported 5`. |
 | [sum_frames](cases/sum_frames.lyr) | depth_within | A sum of 7 levels passed down 58 functions that each add to the value of the next one ends with `limit 7`: its levels reserve frames for the walks of it. Before, the filter ran out of them and printed nothing. |
-| [sum_deepest](cases/sum_deepest.lyr) | sum_frames | A list of 15 cells and its `nil` are 16 levels, the most that a value nests. `main` drops it, one handle for each cell. |
-| [sum_deeper](cases/sum_deeper.lyr) | sum_deepest | The 16th cell ends the run with `limit 7`. A generated program holds [deeper values](../placement/README.md#depth-of-a-drop). |
+| [sum_deepest](cases/sum_deepest.lyr) | sum_frames | A list of 63 cells and its `nil` are 64 levels, the most that a value nests. `main` drops it, one handle for each cell. |
+| [sum_deeper](cases/sum_deeper.lyr) | sum_deepest | The 64th cell ends the run with `limit 7`. A generated program holds [deeper values](../placement/README.md#depth-of-a-drop). |
 | [add_set_result](cases/add_set_result.lyr) | add_result | Both candidates of a set write `u8`, past `/ log`, so the call adds as an octet: the seconds candidate's 255 plus 1 is 0. |
 | [add_group_result](cases/add_group_result.lyr) | add_set_result | Both clauses of a group write `u8`: the first guard fails, the second clause gives 255, and the sum is 0. |
 | [add_set_mixed](cases/add_set_mixed.lyr) | add_set_result | Candidates that write `u8`, `u8` and `u32` leave the width of the call unwritten, but the hours candidate's `u32 255` carries its width: 256. |
@@ -384,8 +384,8 @@ Each case changes one thing next to a row or another case.
 | [box_chosen_store](cases/box_chosen_store.lyr) | box_letter_store | A match chooses such a clause value, so no name tells what the callee captured: `invalid 5`. |
 | [box_held_node](cases/box_held_node.lyr) | box_outlived_tree | main's value is a box of the heap that holds the leaf: `invalid 5`. Its value is not printed. |
 | [box_failed_node](cases/box_failed_node.lyr) | box_held_node | The same leaf as main's failure: `invalid 5` instead of `failed leaf 1`. |
-| [box_levels](cases/box_levels.lyr) | depth_records | Boxes nest at most 16 deep, and a cell between two of them hides none: the 17th ends with `limit 7`. |
-| [partial_levels](cases/partial_levels.lyr) | box_levels | Partial applications that own one another are levels too: the 17th ends with `limit 7`. Before, 120 of them ran out of native frames and printed nothing. |
+| [box_levels](cases/box_levels.lyr) | depth_records | Boxes nest at most 64 deep, and a cell between two of them hides none: the 65th ends with `limit 7`. |
+| [partial_levels](cases/partial_levels.lyr) | box_levels | Partial applications that own one another are levels too: the 65th ends with `limit 7`. Before, 120 of them ran out of native frames and printed nothing. |
 | [partial_wide](cases/partial_wide.lyr) | partial_levels | The arguments that a partial application keeps take no level: 12 of 20 arguments each run. Before, they ran out of native frames and printed nothing. |
 | [box_float](cases/box_float.lyr) | float_literals | The numeral in `box 0.1` takes no width from `box (fast f32)`: `unsupported 1`, where the run gave `box other`. |
 | [stage_failure](cases/stage_failure.lyr) | execution_shift | `comptime (at_least 0)` fails and has no value, so `main` never runs: `comptime failed "zero"` at the `fail`. |
