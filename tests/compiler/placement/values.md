@@ -207,11 +207,11 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | pattern_deep | Seven list cells with their numerals in one pattern. | 13 requests, as many drops, then `value 10` |
 | pattern_deeper | Fourteen successors inside one another. | limit 7 at `match` |
 | pattern_steps | Fourteen arms that each test other places of a tree of three levels. | limit 4 at an arm |
-| pattern_subject | `match (a) with` reads the input `a` where it is, as `match a with` does. | `heap-4 heap-N heap-3 heap-2`, then `value 2` |
+| pattern_subject | `match (a) with` drops the input `a` after the arm, as `match a with` does. | `heap-N heap-3 heap-2 heap-4`, then `value 2` |
 | clause_numeral | `fact` by the clauses `0` and `n`. | `value 120` |
 | clause_list | The clauses `nil` and `cons (x, l)` take a list apart, one cell for each call. | two requests, no drop, then `value 7` |
 | clause_between | Patterns in the second of three inputs, whose clauses name the others or write `_`. | `heap+0 heap-0 heap+4 heap-4`, then `value 713` |
-| clause_order | A clause that names a part of its first input makes the match take that input, so it drops before the second one. | `heap-4 heap-N heap-3 heap-2` without such a clause, `heap-6 heap-5 heap-7` with one, then `value 11` |
+| clause_order | Clauses are a match on their first input, so it drops before the second one. | `heap-N heap-3 heap-2 heap-4` if no clause names a part, `heap-6 heap-5 heap-7` with one, then `value 11` |
 | clause_piped | The last stage of a pipeline is a function by clauses that calls itself. | `heap-2 heap-5`, then `value 21` |
 | clause_log | Clauses with a guard, of which only the selected one logs. | `log large`, `log small`, `log none`, then `value 720` |
 | clause_pair | Patterns in two inputs, which are a match on a tuple. | `value 3` |
