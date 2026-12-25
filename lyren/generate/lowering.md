@@ -397,9 +397,13 @@ value. Status 1 means it failed and already dropped what it held.
   again then, see [taken.lyr](taken.lyr). The type says how the owners drop where
   nothing calls the function. A provider and a handler are unsupported `input`. So
   is `head (cons (3, nil))`, whose loan would outlive the list. A task or a child
-  of `join` that holds an owner is unsupported `expression`. So is `xs[1]` of an
-  array that is only lent: the checker reads that as a copy of one element, which
-  may outlive `xs`.
+  of `join` that holds an owner is unsupported `expression`.
+- **Held elements.** A clause that only reads `xs[1]` or `s.r[1]`, with numerals alone,
+  may outlive the owner, so it holds a copy of that element and no loan, see
+  [copied_parts.lyr](copied_parts.lyr). Each path that it spells is one of its 8 values.
+  An element that is no number, bool, text, option or tuple without an owner is
+  unsupported `expression`. A clause that writes an element holds the loan and reads the
+  others through it.
 - **Arrows.** A function meets an arrow where one is written: at an input, a
   result or a binding. It is typed there, whether anything calls it or not, and
   the two tell each other what their type parameters stand for. In

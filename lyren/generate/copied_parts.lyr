@@ -1,0 +1,126 @@
+// Parts that a clause copies. A clause that only reads s.r[1] of a local around it
+// holds a copy of that element and no loan of s, chapter 28, so it may outlive s. It
+// holds the element under the path as it is written, which no name spells. Every index of such a
+// path is a numeral, and nothing in the clause writes an element of the local.
+//
+// A clause inside another one takes the copy of the outer one, which holds every path
+// that is written between its ends.
+let part_path :=
+  | (b : bytes) (node : u32) : bool -> match node_kind b node with
+    | 26 -> true
+    | 30 -> true
+    | _  -> false
+
+// The type of what a path of fields and numerals names, or zero. It runs nothing.
+let copied_type :=
+  | (g b : bytes) (node : u32) : u32 -> (
+    let place := unwrapped b node;
+    let atom  := child_of b place;
+    match node_kind b place with
+      | 1  -> path_type g b place
+      | 26 -> (
+        let ty := unlent (copied_type g b atom);
+        match is_product ty with
+          | false -> 0
+          | true  -> (
+            let field     := first_field g b ty;
+            let (part, _) := field_words g b ty 0 field (sibling_of b atom) 0;
+            part
+          )
+      )
+      | 30 -> (
+        let ty := unlent (copied_type g b atom);
+        match is_array ty with
+          | false -> 0
+          | true  -> match numeral_below b (sibling_of b atom) (array_length g ty) with
+            | true  -> array_element g ty
+            | false -> 0
+      )
+      | _  -> 0
+  )
+
+// Whether the brackets of an index have one numeral below the length.
+let numeral_below :=
+  | (b : bytes) (brackets length : u32) : bool -> (
+    let index := unwrapped b (child_of b brackets);
+    match node_kind b index = tree_number with
+      | false -> false
+      | true  -> (
+        let at := node_start b index;
+        let (status, value) := literal_value b at (node_end b index) 0;
+        match status with
+          | 0 -> value < length
+          | _ -> false
+      )
+  )
+
+// The name that a path of fields and indices starts with.
+let part_root :=
+  | (b : bytes) (node : u32) : u32 -> (
+    let place := unwrapped b node;
+    match part_path b place with
+      | true  -> part_root b (first_child b place)
+      | false -> place
+  )
+
+let crosses_index :=
+  | (b : bytes) (node : u32) : bool -> (
+    let place := unwrapped b node;
+    match node_kind b place with
+      | 30 -> true
+      | 26 -> crosses_index b (first_child b place)
+      | _  -> false
+  )
+
+// The type of the copy that a clause holds of a path in it, or zero. The clause around
+// may have a copy already.
+let copied_part :=
+  | (g b : bytes) (clause node : u32) : u32 -> match part_path b node with
+    | false -> 0
+    | true  -> (
+      let kept := copied_local g b node;
+      let root := part_root b node;
+      match true with
+        | _ when node_start b node < node_start b clause -> 0
+        | _ when node_end b clause < node_end b node     -> 0
+        | _ when opposite (crosses_index b node)         -> 0
+        | _ when 0 < kept -> local_type g (kept - 1)
+        | _ when outer_local g b clause root = 0 -> 0
+        | _ when passes_loan g b node            -> 0
+        | _ when changes_items g b root (node_start b clause) (node_end b clause)
+          syntax_node_base -> 0
+        | _ -> (
+          let ty := copied_type g b node;
+          match printable ty with
+            | true  -> ty
+            | false -> 0
+        )
+    )
+
+// Whether a name only starts such a path. The paths that start with a name follow it in
+// the arena, before any other node that starts there or earlier.
+let within_copied :=
+  | (g b : bytes) (clause name node : u32) : bool -> match true with
+    | _ when opposite (node < load_word b 20) -> false
+    | _ when node_start b name < node_start b node ->
+      within_copied g b clause name (node + 20)
+    | _ when node_start b node < node_start b name    -> false
+    | _ when opposite (part_path b node)              -> false
+    | _ when 0 < copied_part g b clause node          -> true
+    | _ -> within_copied g b clause name (node + 20)
+
+// The local that holds the copy of a path in the clause that is being lowered, as its
+// index plus one, or zero. A local of the clause itself hides the name around it.
+let copied_local :=
+  | (g b : bytes) (node : u32) : u32 -> (
+    let kept := find_local g b node;
+    match kept with
+      | 0 -> 0
+      | _ -> (
+        let root := find_local g b (part_root b node);
+        let ty   := clause_type g b (load_word g 92 - 1);
+        match local_floor g + load_word g (shape_of ty + 12) < root with
+          | true  -> 0
+          | false -> kept
+      )
+  )
