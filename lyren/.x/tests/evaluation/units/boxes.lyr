@@ -1,0 +1,188 @@
+// RUN.UNIT - 21, Placement, and 26, Destruction: the pattern box p opens a box. The match
+// owns the box, so what p names moves out and what it leaves drops with the box. Behind a
+// shared loan the box stays whole.
+
+// A box has one shape, so a let may open it, also a box in a box or in a pair.
+let opened_by_let := (
+  id := "RUN.UNIT.263",
+  source := raw """
+    let main :=
+      | () -> (
+        let box a          := box (u32 1);
+        let box (box b)    := box (box (u32 2));
+        let (box c, d)     := (box (u32 3), u32 4);
+        a * 1000 + b * 100 + c * 10 + d
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "1234", native := pass),
+)
+
+// The inner box moves out to the caller. The outer one is empty then, and each drops
+// once.
+let inner_moved := (
+  id := "RUN.UNIT.264",
+  source := raw """
+    let first : option (box (box u32)) -> box u32 / alloc, fail oom :=
+      | some (box b) -> b
+      | none         -> box 9
+
+    let main :=
+      | () -> (
+        let box a := first (some (box (box 4)));
+        let box b := first none;
+        (a, b)
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "(4, 9)", native := pass),
+)
+
+// _ leaves the inner box in the outer one, which drops both.
+let content_left := (
+  id := "RUN.UNIT.265",
+  source := raw """
+    let main :=
+      | () -> (
+        let box _ := box (box (u32 7));
+        u32 3
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "3", native := pass),
+)
+
+// A pattern below box selects the arm, here through a loan of a sum. No arm takes the
+// box, so s is read twice.
+let content_tested := (
+  id := "RUN.UNIT.266",
+  source := raw """
+    let sort := (
+      | small u32
+      | large (box u32)
+    )
+
+    let size : ref sort -> u32 :=
+      | small n       -> n
+      | large (box 2) -> 50
+      | large (box n) -> n
+
+    let main :=
+      | () -> (
+        let s := large (box (u32 2));
+        let t := large (box (u32 3));
+        (size s, size s, size t, size (small (u32 1)))
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "(50, 50, 3, 1)", native := pass),
+)
+
+// box alone is a name like any other.
+let box_named := (
+  id := "RUN.UNIT.267",
+  source := raw """
+    let main :=
+      | () -> (
+        let box := u32 4;
+        match box with
+          | box -> box
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "4", native := pass),
+)
+
+// A type of the unit with that name hides the word, so box 3 asks for no storage.
+let box_declared := (
+  id := "RUN.UNIT.272",
+  source := raw """
+    let box := new u32
+
+    let main :=
+      | () -> (
+        let box n := box 3;
+        n
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "3", native := pass),
+)
+
+// The first pattern took the box.
+let opened_twice := (
+  id := "RUN.UNIT.268",
+  source := raw """
+    let main :=
+      | () -> (
+        let b     := box (u32 7);
+        let box x := b;
+        let box y := b;
+        x + y
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 5, text := "b;"),
+    message := "b moved into the pattern before.",
+  ),
+)
+
+// Behind a loan the content is lent too, and an owner does not move out of it.
+let lent_content := (
+  id := "RUN.UNIT.269",
+  source := raw """
+    let peek : ref (box (box u32)) -> box u32 :=
+      | (box inner) ->
+        inner
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 3, text := "inner"),
+    message := "inner is a loan of the box, so nothing moves out.",
+  ),
+)
+
+// The numeral covers one content of the box and no other.
+let value_missed := (
+  id := "RUN.UNIT.270",
+  source := raw """
+    let one : box u32 -> u32 :=
+      | value -> match value with
+        | (box 7) -> 1
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := missing_case,
+    at := (line := 2, text := "match"),
+    message := "A box with another number has no arm.",
+  ),
+)
+
+// Only a box opens so.
+let no_box := (
+  id := "RUN.UNIT.271",
+  source := raw """
+    let main :=
+      | () -> (
+        let box x := u32 4;
+        x
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 3, text := "box"),
+    message := "The value is a u32 and no box.",
+  ),
+)

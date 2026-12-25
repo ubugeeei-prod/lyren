@@ -641,8 +641,8 @@ other `let` do. The checker, the [evaluator](../interpret/) and the
 stage nests what follows.
 
 - Any pattern of an arm may stand there: a product in a product, a record by its
-  labels as `(x := a, y := b)`, `_`, a part with its type as `(a : u8, b)`, and the
-  constructor of a type of one shape, as `handle n`.
+  labels as `(x := a, y := b)`, `_`, `()`, a part with its type as `(a : u8, b)`, and
+  the constructor of a type of one shape, as `handle n` or `box p`.
 - `let (a, b) : t := e;` checks `e` against `t` before a name is bound. The pattern
   then opens the checked value, so `(300, 3)` against `(u8, u32)` is a type error at
   `300`.
@@ -657,7 +657,6 @@ A run of bindings is as long as the [limit](limits.md) `bindings` allows, 512 na
 scope, whether plain or by pattern: 250 patterns of two names pass every stage, and 300
 end with `limit bindings`.
 
-Not yet: the pattern `()`, a pattern that binds a name twice, `box p`, a pattern after
-`:= with h`, and one at the top of a unit, which the parser refuses. The generator takes
+Not yet: a pattern that binds a name twice, a pattern after `:= with h`, and one at the top of a unit, which the parser refuses. The generator takes
 [products that own something](../generate/owners.md) apart too, within its
 [gaps](../generate/README.md#not-yet).
