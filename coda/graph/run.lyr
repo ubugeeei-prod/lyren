@@ -21,9 +21,11 @@ let env.package.graph.state
 let {public} outcome := (
   | returned
   | trapped
+  | stopped u32
   | exhausted
   | out_of_fuel
   | out_of_room
+  | out_of_streams
 )
 
 // A frame starts with sixteen bytes and has eight for each value.
@@ -213,10 +215,13 @@ let step :=
         | words.acting   -> (
           let count := words.taken op;
           let x     := operand b frame at 0 count;
-          match operand b frame at 1 count |> state.act b op x with
-            | state.trapped -> trapped
-            | state.done n  ->
-              define b op frame next n |> step b (fuel - 1) frame (at + 2 + 2 * count)
+          let y     := operand b frame at 1 count;
+          match operand b frame at 2 count |> state.act b op x y with
+            | state.trapped   -> trapped
+            | state.stopped n -> stopped n
+            | state.unknown   -> out_of_streams
+            | state.done n    -> define b op frame next n
+              |> step b (sent op n |> pay b fuel) frame (at + 2 + 2 * count)
         )
         | words.charging -> match cells.load4 b (at + 2) |> state.pay b op with
           | state.paid      -> step b (fuel - 1) frame (at + 6) next
@@ -229,6 +234,20 @@ let step :=
             | _ -> step b (pay b fuel more) to start first
         )
     )
+
+// To send bytes takes as long as a transition for each.
+let sent :=
+  | (op n : u32) : u32 -> match words.action_of op with
+    | words.sending   -> n
+    | words.load8     -> 0
+    | words.load32    -> 0
+    | words.input     -> 0
+    | words.room_left -> 0
+    | words.check     -> 0
+    | words.output    -> 0
+    | words.store8    -> 0
+    | words.store32   -> 0
+    | words.stopping  -> 0
 
 // The word of operand k of an action that takes so many, or 0.
 let operand :=

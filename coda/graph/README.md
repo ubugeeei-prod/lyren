@@ -87,14 +87,19 @@ of actions are `i32`, and an address is read without a sign.
 | `["store32",a,b]` | An address and a word | No result. Writes the four bytes of b, the lowest one first |
 | `["read"]` | | The next byte of the input, or -1 at its end |
 | `["write",a]` | A word | No result. Adds the low byte of a to the output |
+| `["send",s,a,n]` | The number of a stream, an address and a count | Gives the n bytes from the address on to the stream, behind all that `write` has added, and traps if one of them is outside of the memory. The result is how many of them the system took, or a number below 0 |
 | `["check",a]` | A word | No result. Traps if a is 0 |
 | `["spend",n]` | | No result. Takes n units from the budget of the run, from 0 to 2147483647 |
 | `["enter",n]` | | No result. Takes n bytes of the room for frames, and traps if fewer are left |
 | `["leave",n]` | | No result. Gives n bytes back |
 | `["room"]` | | How many bytes are left |
+| `["stop",a]` | A word | No result. Ends the run with the low byte of a as its status. A producer puts `trap` behind it |
 
-A module that loads or stores says how much memory it needs, in pages of 65,536
-bytes. One with any of the last three actions says how many bytes of room its
+Only a program for [Linux on x86-64](../arch/x64/README.md) and the interpreter have `send`
+and `stop`. Each other lowerer and the compiler refuse them as `unsupported instruction`.
+
+A module that loads, stores or sends says how much memory it needs, in pages of 65,536
+bytes. One with `enter`, `leave` or `room` says how many bytes of room its
 frames have together, from 1 to 2147483647. The fields `memory` and `room` stand
 in this order behind the version. This module has two pages. It adds one to the
 byte at an address and returns the sum.
@@ -196,7 +201,7 @@ the text play no part, so passes can check their own output.
 | G4 | An edge leads to no block or to block 0 |
 | G5 | A case of a switch is not greater than the one before it |
 | G6 | A tail call to a function with other results |
-| G7 | A load or a store in a module without memory, or `enter`, `leave` or `room` in one without room |
+| G7 | A load, a store or a `send` in a module without memory, or `enter`, `leave` or `room` in one without room |
 | G9 | More than 16,384 values, or a block with more than 65,535 instructions |
 
 Within a function the targets of all edges come first (G4). After that the
@@ -217,7 +222,7 @@ and then as an edge.
 | Cases of a switch | 1,024 |
 | Cells of a function | 240,000 |
 | Cells of a module | 1,200,000 |
-| Pages of memory | 255 |
+| Pages of memory | 16,384, which is 1 GiB |
 
 The graph stores numbers in cells of two bytes. [code.lyr](code.lyr) lists
 the cells of every form. The function in the example takes 45.
@@ -268,9 +273,11 @@ line such as `spent 40` if the module has spent any units.
 | --- | --- | --- |
 | `return A...` | 0 | The results as signed numbers, an `i64` as two halves |
 | `trap` | 0 | The run ended in a trap |
+| `stop N` | 0 | The module ended the run with this status |
 | `exhausted` | 0 | The budget had fewer units left than the module wanted to spend |
 | `inconclusive fuel` | 0 | No unit of fuel was left, or the run took more [steps](#run-a-module) than this tool can do |
 | `inconclusive room` | 0 | The frames filled the 342,304 bytes for them, or the module has more than 40,000 blocks or more than 216 pages of memory |
+| `inconclusive stream` | 0 | The module sends to another stream than 1, which is the output. This one takes every byte |
 | `P...`, `G...`, `unsupported size` | 1 | The [refusal](#refusals) of the module. Offsets count from its start |
 | `malformed request` | 1 | The line does not have the form above |
 | `unknown export` | 1 | The module does not export the name |
@@ -291,6 +298,7 @@ spent. A run has 3,000,000 steps less two for each unit of work for the module.
 | A division of `i64` words | 9 |
 | An edge or a tail call | 1, and 1 for each value that it passes |
 | A call or a return | 1, and 1 for every two values |
+| `send` | 1, and 1 for each byte |
 | A switch | As its edge, and 1 for every five cases, or a part of five, that it passes over after the first |
 
 ## Compile a module

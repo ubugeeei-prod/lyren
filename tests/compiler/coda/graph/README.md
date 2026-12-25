@@ -38,6 +38,8 @@ hold.
 | [memory](modules/memory.json) | Loads and stores on both sides of the end of the memory |
 | [effects](modules/effects.json) | Input, output, units and nested calls |
 | [room](modules/room.json) | What is left of the room for frames |
+| [sends](modules/sends.json) | Bytes for a stream from each end of the memory, behind waiting output and in the middle of units, and a run that ends with a status |
+| [most](modules/most.json) | The largest memory and its last bytes |
 | [frames](modules/frames.json) | Functions that give back all room that they take, over branches, loops and calls |
 | [unlike](modules/unlike.json) | A function that takes 65,535 bytes of room on one way and fewer on the other |
 | [charges](modules/charges.json) | Units and room in each size that an instruction of aarch64 can hold, and those that it cannot |
@@ -86,6 +88,11 @@ the module spent units:
 ```text
 pay_exact | effects | 100/40 pay 3 > ABC | return 3; spent 40
 ```
+
+The lines of [sends.txt](sends.txt) have this form as well. Their module
+[sends](modules/sends.json) uses `send` and `stop`, which the engine and the model of
+aarch64 do not have. So suite 51 asks only the interpreter, also after the passes and
+with halves, and [suite 69](../linux/README.md) starts them as programs.
 
 [numbers.json](numbers.json) has 532 results of the operations. They come
 from Python, whose integers have no width, and cover the smallest and the
@@ -166,7 +173,7 @@ NAME | MODULE | EDIT | REQUEST | ANSWER
 These answers were checked by hand. Three comparisons of runs look for wrong
 numbers. The first and the last use the longest order of all passes:
 
-- Each run of runs.txt and actions.txt that ends has to give the same output
+- Each run of runs.txt, actions.txt and sends.txt that ends has to give the same output
   again, and to spend the same units. So `fold` has to agree with all 532
   results of numbers.json.
 - [sweep.lyr](sweep.lyr) writes a function for each operation. It compares the
@@ -215,8 +222,8 @@ modules](../../../../coda/graph/halves.md) to the module that it reads. A line o
 
 - [split](modules/split.json) has an `i64` in every place where one can stand, and
   [split_halves](modules/split_halves.json) is what has to become of it, checked by hand.
-- Each run of runs.txt and actions.txt that ends has to give the same output and to spend
-  the same units with the new module. So all 532 results of numbers.json count here too.
+- Each run of runs.txt, actions.txt and sends.txt that ends has to give the same output
+  and to spend the same units with the new module. So all 532 results of numbers.json count here too.
 - 40 modules of each kind of the next section run in the interpreter, and once more after
   the passes. The tame and the wild ones also run in the engine. A crowded one is more than
   the engine takes, with or without an `i64`.

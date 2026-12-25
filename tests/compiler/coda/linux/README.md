@@ -23,6 +23,7 @@ Each runs these modules:
 - The [runs of suite 51](../graph/README.md#runs) that end with a result or a trap,
   as they are and after all passes. [wrap.lyr](../machine/wrap.lyr) gives each
   module a `main`.
+- The runs of [sends.txt](../graph/README.md#runs), if the target has `send` and `stop`.
 - The [programs of the lifter](../lift/README.md), from C0 over the passes.
 - Modules of [grow.lyr](../graph/README.md#generated-modules), 40 of the kind
   `values` and 40 of the kind `crowded`, which has many values in slots.
@@ -48,6 +49,11 @@ within its own budget. The largest one, `tests_many`, takes several runs and sho
 the [prices](../../../../coda/machine/README.md#prices) are still high enough. In
 `far_across` functions call others that are more than 1 MiB away on riscv64. Another
 program writes to a pipe that nobody reads.
+
+[sends.txt](sends.txt) has the same form. Its programs send bytes to a stream that does not
+exist, to stderr and between other output, and end with each kind of status. Only x86-64
+runs them. One of them loses its pipe, and the signal has to end it. The other targets have
+to [refuse](../machine/README.md) the module.
 
 ```text
 NAME | MODULE | REQUEST | END
