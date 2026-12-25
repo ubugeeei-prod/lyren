@@ -494,7 +494,7 @@ first one decides the exit status.
 | resources | 262,144 |
 | values | 655,360 records of 16 bytes |
 | steps | 2,000,000, see [Steps](#steps) |
-| depth | 31, less what the value of the most levels reserves, nested evaluations, constructions, guards of a group's clauses and applications of leftover arguments |
+| depth | 120, less what the value of the most levels reserves, nested evaluations, constructions, guards of a group's clauses and applications of leftover arguments |
 | resolutions | 256 resolved `default` calls, read before the run |
 
 Both filters have 15 MiB of memory, and the arena takes 14,481,536 bytes beside the

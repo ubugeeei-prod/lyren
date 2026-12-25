@@ -143,8 +143,10 @@ Each case changes one thing next to a row or another case.
 | [tail_values](cases/tail_values.lyr) | tail_loop | So do 100 clause values and partial applications that call each other in last position. |
 | [tail_owner](cases/tail_owner.lyr) | tail_loop | A frame that owns a handle stays until the call in last position ends, and drops it then: `drops use,hold`. |
 | [depth_calls](cases/depth_calls.lyr) | depth_within | Calls that each add to the value of the next one end with `limit 7`, where they used to run out of the evaluator's frames and print nothing. |
+| [depth_sum](cases/depth_sum.lyr) | depth_calls | 40 calls, each of which adds to the value of the next one, are the most that fit: 39. |
+| [depth_sum_over](cases/depth_sum_over.lyr) | depth_sum | One call more ends with `limit 7`. |
 | [depth_operand](cases/depth_operand.lyr) | depth_calls | So do calls that each are the left operand of an addition. |
-| [depth_records](cases/depth_records.lyr) | record_failure | Records whose initializers construct the next one, 28 deep, end with `limit 7` too. |
+| [depth_records](cases/depth_records.lyr) | record_failure | Records whose initializers construct the next one, 40 deep, and keep its field end with `limit 7` too. |
 | [depth_locals](cases/depth_locals.lyr) | depth_within | So do calls that each wait for the value of a local. |
 | [record_wide](cases/record_wide.lyr) | depth_records | A record of 130 fields made below 22 calls is accepted and read, where the checker and the evaluator each nested frames for every field and ended without a line. |
 | [call_values](cases/call_values.lyr) | lookup_cost | 5,555 calls make 600 value records, since a callee and a discarded unit are shared. |
@@ -257,7 +259,7 @@ Each case changes one thing next to a row or another case.
 | [set_slice](cases/set_slice.lyr) | set_modes | A slice is a loan of an array value, so nothing tells the candidate for the array from the one for the slice: `unsupported 2`. |
 | [set_constructor](cases/set_constructor.lyr) | set_option | A constructor clause is selected as a candidate is, so `none` selects the clause that takes an option. |
 | [set_depth](cases/set_depth.lyr) | depth_within | A chain of 28 sets selects the u32 candidate at every level and gives the leaf's value. |
-| [set_frames](cases/set_frames.lyr) | depth_calls | A chain of 34 sets, each of which adds to the value of the next one, ends with `limit 7`: selecting at the deepest level stays within the evaluator's frames. |
+| [set_frames](cases/set_frames.lyr) | depth_calls | A chain of 62 sets, each of which adds to the value of the next one, ends with `limit 7`: selecting at the deepest level stays within the evaluator's frames. |
 | [group_hit](cases/group_hit.lyr) | set_order | Two clauses of one head are one function: the first one's guard runs once and holds, and its body takes the handle. |
 | [group_fallback](cases/group_fallback.lyr) | group_hit | The guard fails and destroys nothing, so the next clause finds the handle intact under its own binder. |
 | [group_order](cases/group_order.lyr) | group_fallback | Two guards run in source order until one holds: two entries and the second clause's 2. |
@@ -266,11 +268,11 @@ Each case changes one thing next to a row or another case.
 | [group_value](cases/group_value.lyr) | set_closure | A clause value of one head is a group too. |
 | [group_widths](cases/group_widths.lyr) | set_widths | A u8 group beside a u32 candidate: `u8 5` takes only the group, whose guard runs once and holds: 1. |
 | [group_depth](cases/group_depth.lyr) | set_depth | A chain of 12 groups whose guard calls the next group holds at every level. |
-| [group_frames](cases/group_frames.lyr) | set_frames | A chain of 34 such groups ends with `limit 7`, since a guard takes a level of its own. |
+| [group_frames](cases/group_frames.lyr) | set_frames | A chain of 62 such groups ends with `limit 7`, since a guard takes a level of its own. |
 | [group_implicit](cases/group_implicit.lyr) | group_hit | A lone clause whose first input is `{e : effect}` is a group of its own and runs. |
 | [capture_set](cases/capture_set.lyr) | capture_consume | A clause value hands its maker's handle to a set whose clauses all take their input, so it owns the handle, and the set's frame drops it. |
 | [capture_set_modes](cases/capture_set_modes.lyr) | capture_set | A set whose clauses take and lend their input unlike leaves the use untold: `unsupported 5`. |
-| [sum_frames](cases/sum_frames.lyr) | depth_within | A sum of 7 levels passed down 14 functions that each add to the value of the next one ends with `limit 7`: its levels reserve frames for the walks of it. Before, the filter ran out of them and printed nothing. |
+| [sum_frames](cases/sum_frames.lyr) | depth_within | A sum of 7 levels passed down 58 functions that each add to the value of the next one ends with `limit 7`: its levels reserve frames for the walks of it. Before, the filter ran out of them and printed nothing. |
 | [sum_deepest](cases/sum_deepest.lyr) | sum_frames | A list of 15 cells and its `nil` are 16 levels, the most that a value nests. `main` drops it, one handle for each cell. |
 | [sum_deeper](cases/sum_deeper.lyr) | sum_deepest | The 16th cell ends the run with `limit 7`. A generated program holds [deeper values](../placement/README.md#depth-of-a-drop). |
 | [add_set_result](cases/add_set_result.lyr) | add_result | Both candidates of a set write `u8`, past `/ log`, so the call adds as an octet: the seconds candidate's 255 plus 1 is 0. |

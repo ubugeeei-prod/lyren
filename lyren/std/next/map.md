@@ -100,5 +100,5 @@ Chapter 43 gives these operations for a map in place, and three points differ he
 - A map without memory fails with `oom`. The chapter gives the key and the value back
   with a `capacity_error`, a type that no chapter describes.
 
-The reference evaluator stops at maps of more than a few entries, the depth of its
-calls. Native programs run them.
+The reference evaluator runs maps of 31 entries, and larger ones until its limits on
+depth and on steps. Native programs run them.

@@ -72,10 +72,12 @@ unit gets wrong.
   an operation has all inputs where it is used, so it is no function value. A generic
   handler needs a computation that can come to an end: in
   `with caught (put 1; stop 9)` nothing tells the generator what `a` is.
-- The evaluator nests 31 evaluations, see its [limits](../interpret/README.md#limits-and-cost), and a
-  handler by clauses takes six of them, or eight with work after `k`. So four of them
-  stand around a request, or three with such work, and below one a function that adds up
-  what it requests calls itself 7 times instead of 10. A deeper run ends with `limit 7`. Requests one after another take no room.
+- The evaluator nests 120 evaluations, see its
+  [limits](../interpret/README.md#limits-and-cost), and a handler by clauses takes six of
+  them, or eight with work after `k`. So 19 functions that each put a handler around the
+  next one stand around a request, and below one handler a function that adds up what it
+  requests calls itself 37 times instead of 39. A deeper run ends with `limit 7`.
+  Requests one after another take no room.
 
 ## How it works
 
