@@ -46,6 +46,13 @@ let region_shared := 2147483648
 let shares_region :=
   | (mask : u32) : bool -> mask / region_shared = 1
 
+// What a part of a value reaches for which nobody kept that, given what the whole does.
+let doubted_region :=
+  | (mask : u32) : u32 -> match true with
+    | _ when mask = 0           -> 0
+    | _ when shares_region mask -> mask
+    | _                         -> mask + region_shared
+
 // The regions of the current function's variables start at its own entry
 // of the region table, so a callee typed in the middle of its caller uses
 // fresh entries.
@@ -105,17 +112,44 @@ let places_among :=
 
 let spread_region :=
   | (g : bytes) (ty index word region : u32) : u32 -> match true with
-    | _ when is_holder ty            -> reach_words g word (words_of ty) region
+    | _ when is_holder ty            ->
+      reached_by g ty region |> reach_words g word (words_of ty)
     | _ when index = part_count g ty -> 0
     | _ -> (
       let part := part_type g ty index;
       let _    := match true with
         | _ when words_of part = 0 -> 0
         | _ when holds_owner part  -> spread_region g part 0 word region
-        | _ when owned part        -> set_region g word region
+        | _ when owned part        -> reached_by g part region |> set_region g word
         | _                        -> set_region g word 0;
       spread_region g ty (index + 1) (word + words_of part) region
     )
+
+// What an owner of type ty reaches that comes out of a value which reaches region.
+let reached_by :=
+  | (g : bytes) (ty region : u32) : u32 -> match served_type g ty with
+    | true  -> region
+    | false -> 0
+
+// Whether a provider may serve a part of a value of type ty. An array and a cell are
+// storage of the computation and no request, so only what they hold may be a slot.
+let served_type :=
+  | (g : bytes) (ty : u32) : bool -> match true with
+    | _ when opposite (owned ty) -> false
+    | _ when is_array ty         -> array_element g ty |> served_type g
+    | _ when is_cell ty          -> cell_held g ty |> served_type g
+    | _ when is_holder ty        -> match carried_type g ty 0 |> served_type g with
+      | true  -> true
+      | false -> carried_type g ty 1 |> served_type g
+    | _ when holds_owner ty      -> served_part g ty 0
+    | _                          -> true
+
+let served_part :=
+  | (g : bytes) (ty index : u32) : bool -> match index = part_count g ty with
+    | true  -> false
+    | false -> match part_type g ty index |> served_type g with
+      | true  -> true
+      | false -> served_part g ty (index + 1)
 
 let generate_reach_words := 64
 

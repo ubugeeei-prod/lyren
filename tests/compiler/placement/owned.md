@@ -106,6 +106,9 @@ same values and drops as many values.
 
 | Program | Shows | Observed |
 | --- | --- | --- |
+| cell_taken | A cell of a number, an array and an option of such a cell leave a box in an arena, and the arena. | `r+N r+N`, then `value (7, 2, 4, 9)`, in parts |
+| cell_taken_box | The cell that leaves the box holds a box of the same arena. | unsupported expression at the arena |
+| box_taken_held | A box of the heap leaves a box in an arena. | unsupported expression at the arena |
 | crate_tuple | An exchange gives a tuple back, and the scope drops two others. | `heap-1 heap-3 heap-2 heap-4`, then `value 4` |
 | crate_result | A write drops the box of `ok`, an exchange gives an `err` with another back. | `heap-1` before `heap+3`, then `heap-2 heap-3` and `value 7` |
 | crate_record | A function gives the cell of a record back. | `heap-3`, then `value 3` |
