@@ -15,25 +15,19 @@ let env.package.graph.flow
 
 let env.package.graph.stand
 
+let env.package.graph.pen
+
+let env.package.graph.pen.(cell, copy, word)
+
+let env.package.graph.shorter
+
 let env.package.graph.interface
-
-// Where the space for the new code ends.
-let {public} stop := stand.rest
-
-// 1 if that space was too small.
-let overflow := stand.rest + 4
 
 // The function that is written.
 let owner := stand.rest + 8
 
 // The new number of the block that is written.
 let placed := stand.rest + 10
-
-// Whether the function that was written last had room.
-let {public} space_of :=
-  | (b : bytes) : places.space -> match get (b, overflow) with
-    | 0 -> places.fits
-    | _ -> places.overflows
 
 // The new number of each value.
 let number_of :=
@@ -42,31 +36,12 @@ let number_of :=
 let set_number :=
   | (b : bytes) (v n : u32) : u32 -> cells.store b (stand.spare + 2 * v) n
 
-let cell :=
-  | (b : bytes) (x at : u32) : u32 -> match at with
-    | _ when at + 2 < cells.load4 b stop -> (
-      let _ := cells.store b at x;
-      at + 2
-    )
-    | _ -> (
-      let _ := put (b, overflow, 1);
-      at
-    )
-
-let word :=
-  | (b : bytes) (n at : u32) : u32 -> cell b (n % 65536) at |> cell b (n / 65536)
-
-let copy :=
-  | (b : bytes) (from last to : u32) : u32 -> match from with
-    | _ when from = last -> to
-    | _                  -> cell b (cells.load b from) to |> copy b (from + 2) last
-
 // Write the function at a place and return the place after it.
 let {public} function :=
   | (b : bytes) (at to : u32) : u32 -> (
     let reached := flow.order b 0;
     let _       := clear b (cells.load b (code.blocks b at)) 0;
-    let _       := put (b, overflow, 0);
+    let _       := pen.start b;
     let _       := cells.load b at |> cells.store b owner;
     let _       := reach b 0 0 |> spread b;
     let list    := code.blocks b at;
@@ -92,7 +67,7 @@ let {public} function :=
 let within :=
   | (b : bytes) (count : u32) : u32 -> match count with
     | _ when places.block_room < count -> (
-      let _ := put (b, overflow, 1);
+      let _ := pen.give_up b;
       count
     )
     | _                                -> count
@@ -330,10 +305,17 @@ let simple :=
       let last := code.after b at;
       match code.form b at with
         | words.literal  -> (copy b at last to, value + 1)
-        | words.pair     -> (
-          let start := cell b (cells.load b at) to;
-          (operands b (at + 2) last start, value + 1)
-        )
+        | words.pair     -> match shorter.order_of b at with
+          | shorter.wide -> (
+            let start := cell b (cells.load b at) to;
+            (operands b (at + 2) last start, value + 1)
+          )
+          | shorter.under (place, n) -> (
+            let _    := set_number b v (value + 1);
+            let test := cell b 0 to |> word b n |> cell b 16;
+            let half := operands b place (place + 2) test;
+            (cell b value half, value + 2)
+          )
         | words.single   -> (
           let start := cell b (cells.load b at) to;
           (operands b (at + 2) last start, value + 1)
@@ -585,13 +567,7 @@ let any_ending :=
     match code.finish b at with
       | words.return  -> cell b 22 to |> list_of b (at + 2)
       | words.jump    -> cell b 23 to |> edge    b (at + 2)
-      | words.switch  -> (
-        let count := cells.load b (at + 4);
-        cell b 24 to
-          |> operands b (at + 2) (at + 4)
-          |> cell b count
-          |> cases b (at + 6) count
-      )
+      | words.switch  -> switch b at to
       | words.tail    -> (
         let g := cells.load b (at + 2);
         match g with
@@ -600,6 +576,24 @@ let any_ending :=
       )
       | words.trap    -> cell b 26 to
       | words.endless -> to
+
+let switch :=
+  | (b : bytes) (at to : u32) : u32 -> (
+    let count  := cells.load b (at + 4);
+    let first  := at + 10;
+    let second := code.after_edge b first;
+    match shorter.subject_of b at with
+      | shorter.itself     ->
+        head b (at + 2) count to |> cases b (at + 6) count
+      | shorter.compared x ->
+        head b x 1 to |> word b 0 |> edge b first |> edge b second
+      | shorter.opposite x ->
+        head b x 1 to |> word b 0 |> edge b second |> edge b first
+  )
+
+let head :=
+  | (b : bytes) (place count to : u32) : u32 ->
+    cell b 24 to |> operands b place (place + 2) |> cell b count
 
 // Whether a tail call to g starts the function again as a loop.
 let again :=

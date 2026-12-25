@@ -137,12 +137,12 @@ shared virtual machine, and the answers are the same byte for byte.
 
 | Program and input | Instructions | With Coda | Time | With Coda |
 | --- | ---: | ---: | ---: | ---: |
-| C0 compiles itself | 136.6 M | 30.9 M | 10.7 ms | 4.4 ms |
-| [Tono](../../../tono/README.md), 292 sessions of a client | 339.0 M | 72.6 M | 26.7 ms | 6.8 ms |
-| Tono, goals with bounds | 28.2 M | 6.6 M | 2.5 ms | 1.1 ms |
-| Tono, integers that wrap | 122.4 M | 26.1 M | 8.9 ms | 2.8 ms |
+| C0 compiles itself | 136.6 M | 28.4 M | 10.7 ms | 3.6 ms |
+| [Tono](../../../tono/README.md), 292 sessions of a client | 339.0 M | 69.2 M | 26.7 ms | 6.8 ms |
+| Tono, goals with bounds | 28.2 M | 6.4 M | 2.5 ms | 1.0 ms |
+| Tono, integers that wrap | 122.4 M | 25.0 M | 8.9 ms | 2.7 ms |
 
-The code of C0 has 117 KB instead of 256 KB. About 12 % of its instructions still
+The code of C0 has 112 KB instead of 256 KB. About 12 % of its instructions still
 charge units, and 6 % ask for room. Without any input it takes 0.1 ms to start and to
 end.
 
@@ -167,7 +167,7 @@ the unit.
 | [compute.lyr](compute.lyr) | Operations and comparisons |
 | [actions.lyr](actions.lyr) | Memory, streams, checks and charges |
 | [lower.lyr](lower.lyr) | The functions: their blocks, calls and edges |
-| [streams.lyr](streams.lyr) | The buffers for input and output |
+| [streams.lyr](streams.lyr) | The buffers for input and output. A byte in a register goes to its buffer without a call, see [actions.lyr](actions.lyr) |
 | [start.lyr](start.lyr) | How a program starts and ends |
 | [whole.lyr](whole.lyr) | All code of a program |
 | [object.lyr](object.lyr) | The file for the system |

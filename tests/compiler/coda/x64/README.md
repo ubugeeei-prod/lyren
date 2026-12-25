@@ -16,7 +16,9 @@ status and the line on stderr. Its lines end a budget exactly or one unit too
 early, fill the stack, and use all pages. Those with the module
 [owing](../graph/modules/owing.json) run out of units while the code still
 [owes](../../../../coda/arch/x64/README.md#units) some, right before a check, an access or
-a tail call that would trap or go on.
+a tail call that would trap or go on. The module [filled](../graph/modules/filled.json)
+fills the buffer of the output more than once. The line has `A times 300000` for a
+long output of one byte.
 
 ```text
 NAME | MODULE | REQUEST | END

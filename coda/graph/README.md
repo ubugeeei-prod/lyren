@@ -341,7 +341,7 @@ then the passes in their order. With `report` it prints what they did. With
 
 | Pass | What it does | Rows of the [plan](../optimizations/values.md) |
 | --- | --- | --- |
-| `fold` | Computes operations on literals. Replaces one that always gives an input or the same number, such as `x * 1` or `x - x`. A switch on a literal becomes a jump | S1, S2 |
+| `fold` | Computes operations on literals. Replaces one that always gives an input or the same number, such as `x * 1` or `x - x`. A switch on a literal becomes a jump. Finds tests with a [shorter form](#shorter-tests) | S1, S2 |
 | `dead` | Leaves out instructions and inputs of blocks that nothing needs | S5 |
 | `share` | Uses an earlier value again if it has the same operation and operands and its block dominates this one. The order of the operands of `add` and the like does not matter. It compares at most three unequal pairs for each value of the function, so an equal value may stay in a function where many have one hash | S4 |
 | `ranges` | Finds the least and the greatest number that a value can have, and decides operations, checks and switches by them | S7, S12, C4, K1 |
@@ -404,6 +404,21 @@ switches it changed. The last line has the cells before and after.
 
 This tool asks for 15 MiB of memory. It needs only a part of them, but the
 budget of a program grows with its memory.
+
+### Shorter tests
+
+[shorter.lyr](shorter.lyr) knows two tests that need fewer instructions than the code
+has for them. They change whenever a pass writes a function again, and `fold` writes
+one also if it finds nothing else in it.
+
+| Test | Becomes |
+| --- | --- |
+| A switch on `x = 0` or `x <> 0`, a word, with the one case 0 or 1 | A switch on x with the one case 0. The edges change sides where the comparison and the case say the opposite |
+| `x + n < k` in 64 bits, for a word x and literals n and k that a word can hold, where n is at most k | `x < k - n` in 32 bits |
+
+C0 writes the first for a `match` on a `bool`, and the [lifter](../lift/README.md) the
+second for the last byte of a word. A comparison in front of a switch needs no
+register then, and `ranges` learns something about x.
 
 ### Size of a request
 
@@ -556,6 +571,8 @@ and imports others by name. The four that end in `_main` are the programs. The
 | [stand.lyr](stand.lyr) | What a pass knows about the values of a function |
 | [notes.lyr](notes.lyr) | What holds for the numbers of values in one block and those below it |
 | [interface.lyr](interface.lyr) | The inputs of all functions, and which of them go |
+| [shorter.lyr](shorter.lyr) | Tests that need fewer instructions |
+| [pen.lyr](pen.lyr) | The space for new code |
 | [rewrite.lyr](rewrite.lyr) | The function written again with that |
 | [fold.lyr](fold.lyr), [ranges.lyr](ranges.lyr), [dead.lyr](dead.lyr), [share.lyr](share.lyr), [inputs.lyr](inputs.lyr), [line.lyr](line.lyr) | The passes on one function |
 | [inline.lyr](inline.lyr), [embed.lyr](embed.lyr), [given.lyr](given.lyr), [loop.lyr](loop.lyr), [uncalled.lyr](uncalled.lyr) | The passes on calls |

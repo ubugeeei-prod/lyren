@@ -1,0 +1,135 @@
+// Tests that need fewer instructions than the code has for them. rewrite.lyr writes
+// them in place of the old ones, whatever pass it works for.
+let env.package.graph.cells
+
+let env.package.graph.words
+
+let env.package.graph.code
+
+let env.package.graph.stand
+
+// What a switch looks at: its operand, or the value that the operand compares with
+// zero. The place is the one where the code names that value. If the comparison and
+// the case say the opposite, the two edges change sides.
+let {public} subject := (
+  | itself
+  | compared u32
+  | opposite u32
+)
+
+// The comparison gives 1 or 0, so the only case has one of these.
+let {public} subject_of :=
+  | (b : bytes) (at : u32) : subject -> match cells.load b (at + 4) with
+    | 1 -> (
+      let test := cells.load b (at + 2) |> stand.resolve b |> pair_at b;
+      let x    := beside_zero b test;
+      match cells.load4 b (at + 6) with
+        | _ when x = 0 -> itself
+        | 0 -> match says_zero b test with
+          | true  -> opposite x
+          | false -> compared x
+        | 1 -> match says_zero b test with
+          | true  -> compared x
+          | false -> opposite x
+        | _ -> itself
+    )
+    | _ -> itself
+
+// The place of the pair that defines a value, or 0.
+let pair_at :=
+  | (b : bytes) (v : u32) : u32 -> match stand.meaning_of v with
+    | stand.known -> 0
+    | stand.other_value -> match stand.definition b v with
+      | 0 -> 0
+      | _ -> (
+        let at := stand.definition b v;
+        match code.form b at with
+          | words.pair     -> at
+          | words.literal  -> 0
+          | words.single   -> 0
+          | words.calling  -> 0
+          | words.acting   -> 0
+          | words.charging -> 0
+          | words.formless -> 0
+      )
+
+let equal := words.first_comparison
+
+let says_zero :=
+  | (b : bytes) (at : u32) : bool -> code.operation b at = equal
+
+// The place of the other operand if a word is compared with zero, or else 0.
+let beside_zero :=
+  | (b : bytes) (at : u32) : u32 -> match at with
+    | 0 -> 0
+    | _ when 1 < code.operation b at - equal -> 0
+    | _ when 0 < code.type b at              -> 0
+    | _ when is_zero b (at + 4)              -> at + 2
+    | _ when is_zero b (at + 2)              -> at + 4
+    | _                                      -> 0
+
+let is_zero :=
+  | (b : bytes) (place : u32) : bool -> (
+    let v := cells.load b place |> stand.resolve b;
+    match stand.meaning_of v with
+      | stand.known       -> stand.low b v = 0
+      | stand.other_value -> false
+  )
+
+// A sum of 64 bits from a word and a number is below another number if the word is
+// below the rest of that. A program asks this for the last byte of each word that it
+// reads. The place is the one where the code names the word.
+let {public} order := (
+  | wide
+  | under (u32, u32)
+)
+
+let {public} order_of :=
+  | (b : bytes) (at : u32) : order -> match cells.load b at with
+    | 272 -> match small b (at + 4) with
+      | none   -> wide
+      | some k -> cells.load b (at + 2) |> stand.resolve b |> pair_at b |> rest_of b k
+    | _   -> wide
+
+let rest_of :=
+  | (b : bytes) (k at : u32) : order -> match at with
+    | 0 -> wide
+    | _ when cells.load b at = 257 -> match small b (at + 4) with
+      | none   -> wide
+      | some n -> match widened b (at + 2) with
+        | 0            -> wide
+        | _ when k < n -> wide
+        | _            -> under (widened b (at + 2), k - n)
+    | _                            -> wide
+
+// A number of 64 bits that a word can hold.
+let small_number := (
+  | none
+  | some u32
+)
+
+let small :=
+  | (b : bytes) (place : u32) : small_number -> (
+    let v := cells.load b place |> stand.resolve b;
+    match stand.meaning_of v with
+      | stand.other_value -> none
+      | stand.known -> match stand.high b v with
+        | 0 -> some (stand.low b v)
+        | _ -> none
+  )
+
+// The place that names a word if the value at a place is that word in 64 bits, or 0.
+let widened :=
+  | (b : bytes) (place : u32) : u32 -> (
+    let v := cells.load b place |> stand.resolve b;
+    match stand.meaning_of v with
+      | stand.known -> 0
+      | stand.other_value -> match stand.definition b v with
+        | 0 -> 0
+        | _ -> (
+          let at := stand.definition b v;
+          match cells.load b at with
+            | 19 -> at + 2
+            | _  -> 0
+        )
+  )

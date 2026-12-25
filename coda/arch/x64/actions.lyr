@@ -45,12 +45,34 @@ let {public} instruction :=
           |> values.hand_over b v bank.spare
       | words.room_left -> rooms.settle b to |> values.hand_over b v bank.room
       | words.check     -> check b at to
-      | words.output    ->
-        debts.settle b 0 to
-          |> values.bring b (cells.load b (at + 2)) bank.spare
-          |> jumps.to_known b branches.call tables.output
+      | words.output    -> debts.settle b 0 to |> give b (cells.load b (at + 2))
       | words.store8    -> store b at one  to
       | words.store32   -> store b at four to
+
+// A byte in a register goes to the buffer right here. Any other one needs the register
+// of the lowerer, so the routine takes it.
+let give :=
+  | (b : bytes) (v to : u32) : u32 -> match is_in_register b v with
+    | false ->
+      values.bring b v bank.spare to |> jumps.to_known b branches.call tables.output
+    | true  -> (
+      let next  := encoder.fixed    layout.output_next;
+      let r     := encoder.register bank.spare;
+      let start := encoder.load b 1 bank.spare next to
+        |> encoder.store_byte b (values.register b v) (encoder.at (bank.spare, 0))
+        |> encoder.change_number b words.add 1 r 1
+        |> encoder.store b 1 bank.spare next
+        |> encoder.change_number b words.eq 1 r (layout.output + layout.buffer_size)
+        |> branches.wait b (branches.jump_if encoder.different) 0;
+      let done := jumps.to_known b branches.call tables.flush start;
+      let _    := branches.aim b (start - 4) done;
+      done
+    )
+
+let is_in_register :=
+  | (b : bytes) (v : u32) : bool -> match constants.is_known b v with
+    | true  -> false
+    | false -> values.register b v < 16
 
 // How many bytes an access takes.
 let width := (
