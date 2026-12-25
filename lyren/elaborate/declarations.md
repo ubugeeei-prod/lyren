@@ -162,6 +162,26 @@ hold inside them. [Higher kinds](#higher-kinds) are a step in progress.
   name, as in `/ noise`, is unsupported `effects`, and so is a new letter in
   any place where a type parameter is unsupported. Several clauses may stand
   under a signature whose parameters are all effects.
+- **Binders.** Braces name type parameters at the start of a signature, as
+  in `{a : type} -> a -> a`, or before the inputs of a clause without one,
+  as in `| {a : type} (x : a) : a -> x`. A name may be longer than a letter,
+  and `{a b : type}` binds two. It holds in the rest of the signature and in
+  the clause, and after a slash there it is a type error, since it stands for
+  no effect. The sort is `type`, whose level is open, `type 0` or `type u`,
+  whose level is a parameter that `{u : level}` may name first. A level is
+  no type, so `{a : type u} -> u -> a` is a type error, and a longer level
+  without a binder is a scope error. Every type of this checker lives in
+  level zero, so `type 1` and `type (u + 1)` are unsupported `binder`.
+
+  A use finds a parameter by its arguments or by the type expected of it.
+  One that the type does not name, as `a` in `{a : type} -> u32 -> u32`,
+  stays open, so the use is unsupported `generic`. So are a name that the
+  signature has already used, a clause that binds parameters under a
+  signature and binders in the signature of a value. So is the name of a
+  declaration or of a prelude type, as `u32`, since the stages after this one
+  read the names in types without their scope. Braces after an explicit input
+  or inside a type are unsupported `type`, and a clause whose last input is
+  such a binder is unsupported `pattern`.
 - **Construction.** Constructor clauses after `with` take one input
   each, and each body checks against the representation. They replace
   the representation constructor, so a type with only a unit entry
@@ -240,8 +260,9 @@ hold inside them. [Higher kinds](#higher-kinds) are a step in progress.
 
 ## Higher kinds
 
-This section is the plan of a step in progress. A type parameter may stand
-for a constructor such as `option`, which takes a type and gives one:
+This section is the plan of a step in progress, of which the binders of
+plain types are done. A type parameter may stand for a constructor such as
+`option`, which takes a type and gives one:
 
 ```lyren
 let keep : {f : type -> type} -> {a : type} -> f a -> f a :=
@@ -252,13 +273,8 @@ let kept := keep (some 3)
 let empty := keep {f := option} {a := bool} none
 ```
 
-- **Binders.** Braces at the start of a signature, or before the inputs of a
-  clause, name a type parameter and its sort: `{a : type}` or
-  `{f : type -> type}`, with a level as in `type 0` or `type u`. The name may
-  be longer than a letter. It holds in the rest of the signature and in the
-  clause, and there it comes before a declaration of that name.
 - **Representation.** The record of a parameter, kind 42, also keeps its
-  sort. An applied type `f a` is a record of its own, kind 47, with its head
+  sort, here `type -> type`. An applied type `f a` is a record of its own, kind 47, with its head
   and its argument. A type function, kind 48, has one parameter and a body:
   `option` is `| x -> option x`, and an alias such as `let maybe := option`
   and the clause `| _ -> option u8` are type functions too. An application

@@ -277,23 +277,40 @@ let nominal_form :=
     | true  -> word_code b (first_child b value) = word_new
     | false -> false
 
-// Words this filter reads that the checker's prelude does not have yet:
-// the delayed type lazy t and the sort of type parameters.
-let word_lazy := 1
-
-let word_type := 2
-
-let group_word :=
-  | (b : bytes) (node : u32) : u32 -> (
-    let length := node_end b node - node_start b node;
-    let first  := spelled_word b node 0;
-    match true with
-      | _ when opposite (node_kind b node = tree_name) -> 0
-      | _ when opposite (length = 4)          -> 0
-      | _ when first = packed 108 97 122 121  -> word_lazy
-      | _ when first = packed 116 121 112 101 -> word_type
-      | _                                     -> 0
+// The binders that start a type scope over the rest of it.
+let walk_bound :=
+  | (b e g : bytes) (ty : u32) : u32 -> (
+    let mark := binding_count e;
+    let _    := walk_result b e g (bind_binders b e g ty);
+    pop_bindings e mark
   )
+
+// Bring the names of the binders that start a type in scope and return the
+// type after them. Each sort names what is in scope before it.
+let bind_binders :=
+  | (b e g : bytes) (ty : u32) : u32 -> (
+    let binder := first_child b ty;
+    match true with
+      | _ when elaborate_failed e          -> ty
+      | _ when opposite (binds_names b ty) -> ty
+      | _ -> (
+        let _ := walk_input_type b e g binder;
+        let _ := bind_payload b e g binder 0;
+        bind_binders b e g (next_sibling b binder)
+      )
+  )
+
+// A type after the binders that start it.
+let after_binders :=
+  | (b : bytes) (ty : u32) : u32 -> match binds_names b ty with
+    | true  -> after_binders b (next_sibling b (first_child b ty))
+    | false -> ty
+
+// An arrow whose domain is a binder in braces, as {a : type} -> a -> a.
+let binds_names :=
+  | (b : bytes) (ty : u32) : bool -> match node_with b ty tree_infix 10 with
+    | true  -> braced b (first_child b ty)
+    | false -> false
 
 // Have the names of an effect or of a region, as state and r in state r or
 // fs and read in fs.read, stand for no declaration of the unit, even one
@@ -343,8 +360,16 @@ let prelude_type :=
       | 46 -> true
       | _ when code = word_result -> true
       | _ when code = word_never  -> true
-      | _                         -> group_word b node = word_lazy
+      | _                         -> names_lazy b node
   )
+
+// The word of the delayed type lazy t, which the checker's prelude does not
+// have yet.
+let names_lazy :=
+  | (b : bytes) (node : u32) : bool -> match true with
+    | _ when opposite (node_kind b node = tree_name)            -> false
+    | _ when opposite (node_end b node - node_start b node = 4) -> false
+    | _ -> spelled_word b node 0 = packed 108 97 122 121
 
 let type_form :=
   | (form : u32) : bool -> match form with
@@ -475,7 +500,7 @@ let all_types :=
 let names_sort :=
   | (b : bytes) (node depth : u32) : bool -> match true with
     | _ when depth = 0 -> false
-    | _ when node_kind b node = tree_name             -> group_word b node = word_type
+    | _ when node_kind b node = tree_name             -> word_code b node = word_type
     | _ when opposite (node_kind b node = tree_infix) -> false
     | _ when opposite (node_detail b node = 10)       -> false
     | _ -> match names_sort b (first_child b node) (depth - 1) with
