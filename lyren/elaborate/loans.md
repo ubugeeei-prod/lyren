@@ -90,6 +90,9 @@ let main :=
   matters after the match and not in the other arms. After a failure that an
   `attempt` in the scope handles, or beside an arm that fails, such a use is
   unsupported.
+- What `join`, `race` or a product makes of tasks of several scopes leaves each task
+  to its own scope where it is dropped. The type does not say which of them has a
+  loan, so a loan that matters to the outermost scope is unsupported there.
 - A task whose arena ends in the body is unsupported, see
   [regions](regions.md), and so is a pending future beside a call that may fail
   in such an `attempt`, as in `(future (size h), box 1)`.
