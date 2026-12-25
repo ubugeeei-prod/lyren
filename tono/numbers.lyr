@@ -5,7 +5,6 @@
 // result sets the spoiled flag. It stays set until the caller clears it, and nothing
 // computed under it counts.
 let env.package.words
-let env.package.words.(magnitude)
 let env.std.cmp
 
 let {package} cell := 32
@@ -52,16 +51,10 @@ let {package} open :=
 let {package} put_number :=
   | (arena : bytes) (p sign n : u32) : u32 -> match true with
     | _ when n = 0     -> clear arena p
-    | _ when n < 32768 -> (
-      let _ := put (arena, p, sign);
-      let _ := put (arena, p + 1, 1);
-      put_limb arena (p + 2) n
-    )
+    | _ when n < 32768 -> put4 (arena, p, n * 65536 + 256 + sign)
     | _ -> (
-      let _ := put (arena, p, sign);
-      let _ := put (arena, p + 1, 2);
-      let _ := put_limb arena (p + 2) (n % 65536);
-      put_limb arena (p + 4) (n / 65536)
+      let _ := put4 (arena, p + 4, n / 65536);
+      put4 (arena, p, n * 65536 + 512 + sign)
     )
 
 // Store a sign and a magnitude of two words.
@@ -69,21 +62,14 @@ let {package} put_words :=
   | (arena : bytes) (p sign low high : u32) : u32 -> match high with
     | 0 -> put_number arena p sign low
     | _ -> (
-      let _ := put (arena, p, sign);
-      let _ := put (arena, p + 1, 3 + cmp.smaller 1 (high / 65536));
-      let _ := put_limb arena (p + 2) (low % 65536);
-      let _ := put_limb arena (p + 4) (low / 65536);
-      let _ := put_limb arena (p + 6) (high % 65536);
-      put_limb arena (p + 8) (high / 65536)
+      let count := 3 + cmp.smaller 1 (high / 65536);
+      let _     := put4 (arena, p + 8, high / 65536);
+      let _     := put4 (arena, p + 4, low / 65536 + high * 65536);
+      put4 (arena, p, low * 65536 + 256 * count + sign)
     )
 
 let {package} clear :=
-  | (arena : bytes) (p : u32) : u32 -> (
-    let _ := put (arena, p, 0);
-    let _ := put (arena, p + 1, 0);
-    let _ := put (arena, p + 2, 0);
-    put (arena, p + 3, 0)
-  )
+  | (arena : bytes) (p : u32) : u32 -> put4 (arena, p, 0)
 
 // Two limbs of a number as a word. The limbs after its count are zero.
 let {package} word :=
@@ -143,8 +129,10 @@ let put_shifted :=
       let at   := from + 2 * places;
       let _    := clear_limbs arena from places;
       let _    := put_limb arena at (n % 65536);
-      let _    := put_limb arena (at + 2) (n / 65536);
-      let _    := put (arena, times_cell, 1);
+      let _    := match places % 2 with
+        | 0 -> put4 (arena, at + 2, n / 65536)
+        | _ -> put_limb arena (at + 2) (n / 65536);
+      let _ := put (arena, times_cell, 1);
       put (arena, times_cell + 1, places + 1 + cmp.smaller 1 (n / 65536))
     )
 
@@ -158,8 +146,7 @@ let clear_limbs :=
 
 // The first word of a cell holds the sign, the count and the lowest limb.
 let {package} is_one :=
-  | (arena : bytes) (p : u32) : bool ->
-    words.word_at arena (p / 4) = words.word_at arena (one_cell / 4)
+  | (arena : bytes) (p : u32) : bool -> get4 (arena, p) = 65792
 
 // Euclid's steps on two numbers above zero. The one of the two cells that comes back
 // has their greatest common divisor.
@@ -176,22 +163,229 @@ let {package} common_divisor :=
 // Write (a * b + c * d) / e to a cell, which may be one of the operands. The
 // divisor e is positive and leaves no remainder.
 let {package} fuse :=
-  | (arena : bytes) (out a b c d e : u32) : u32 -> (
-    let left  := get (arena, a + 1) / 2 + get (arena, b + 1) / 2;
-    let right := get (arena, c + 1) / 2 + get (arena, d + 1) / 2;
-    match left + right + get (arena, e + 1) / 2 with
-      | 0 -> (
-        let x   := short_value arena a * short_value arena b;
-        let sum := x + short_value arena c * short_value arena d;
-        put_number arena out (sum / 2147483648) (magnitude sum / limb arena (e + 2))
-      )
-      | _ -> fuse_widely arena out a b c d e
+  | (arena : bytes) (out a b c d e : u32) : u32 -> match is_one arena e with
+    | false -> fuse_widely arena out a b c d e
+    | true  -> (
+      let (x, f) := longer_first arena a b;
+      let (y, g) := longer_first arena c d;
+      let left  := limb_count arena f;
+      let right := limb_count arena g;
+      match 4 * cmp.smaller 3 left + cmp.smaller 3 right with
+        | 0 -> clear arena out
+        | 1 -> scale arena out y g
+        | 2 -> scale_twice arena out y g
+        | 4 -> scale arena out x f
+        | 5 -> match limb_count arena x < limb_count arena y with
+          | true  -> join arena out y g x f
+          | false -> join arena out x f y g
+        | 8 -> scale_twice arena out x f
+        | _ -> fuse_widely arena out a b c d e
+    )
+
+let longer_first :=
+  | (arena : bytes) (a b : u32) : (u32, u32) ->
+    match limb_count arena a < limb_count arena b with
+      | true  -> (b, a)
+      | false -> (a, b)
+
+// The words of a cell. The first one holds the sign, the count and the lowest limb,
+// and word i the limbs 2i - 1 and 2i. The offset behind the last word that a number
+// uses follows from its count. A limb behind the last one in that word is zero.
+let words_end :=
+  | (head : u32) : u32 -> head / 512 % 128 * 4 + 4
+
+// Whether two heads have different signs, as zero or one.
+let sign_of :=
+  | (x y : u32) : u32 -> (x + y) % 2
+
+// Write the product of a number and one with a single limb.
+let scale :=
+  | (arena : bytes) (out x f : u32) : u32 -> (
+    let head   := get4 (arena, x);
+    let factor := get4 (arena, f);
+    let low    := head / 65536 * (factor / 65536);
+    let stop   := words_end head;
+    scale_words arena out x (factor / 65536) 4 stop (low / 65536)
+      (sign_of head factor + low % 65536 * 65536)
   )
 
-let short_value :=
-  | (arena : bytes) (p : u32) : u32 -> match get (arena, p) with
-    | 0 -> limb arena (p + 2)
-    | _ -> 0 - limb arena (p + 2)
+// Write the product from an offset on and a carry. The head has all but the count.
+let scale_words :=
+  | (arena : bytes) (out x f i stop carry head : u32) : u32 -> match i < stop with
+    | true  -> (
+      let pair := get4 (arena, x + i);
+      let low  := pair % 65536 * f + carry;
+      let high := pair / 65536 * f + low / 65536;
+      let _    := put4 (arena, out + i, low % 65536 + 65536 * high);
+      scale_words arena out x f (i + 4) stop (high / 65536) head
+    )
+    | false -> seal arena out i carry head
+
+// Write the product of a number and one with two limbs. The second limb multiplies
+// what stands one limb lower.
+let scale_twice :=
+  | (arena : bytes) (out x f : u32) : u32 -> (
+    let head   := get4 (arena, x);
+    let factor := get4 (arena, f);
+    let second := get4 (arena, f + 4) % 65536;
+    let last   := head / 65536;
+    let low    := last * (factor / 65536);
+    scale_both arena out x (factor / 65536) second 4 (words_end head) (low / 65536) last
+      (sign_of head factor + low % 65536 * 65536)
+  )
+
+let scale_both :=
+  | (arena : bytes) (out x f g i stop carry last head : u32) : u32 ->
+    match i < stop with
+      | true  -> (
+        let pair   := get4 (arena, x + i);
+        let digit  := pair % 65536;
+        let next   := pair / 65536;
+        let low    := digit * f + carry % 65536;
+        let first  := last * g + low % 65536 + carry / 65536;
+        let high   := next * f + low / 65536;
+        let second := digit * g + high % 65536 + first / 65536;
+        let _      := put4 (arena, out + i, first % 65536 + 65536 * second);
+        let rest   := high / 65536 + second / 65536 * 65536;
+        scale_both arena out x f g (i + 4) stop rest next head
+      )
+      | false -> seal arena out i (last * g + carry % 65536 + carry / 65536) head
+
+// Write the sum of two such products. The first number has no fewer limbs.
+let join :=
+  | (arena : bytes) (out x f y g : u32) : u32 -> (
+    let head   := get4 (arena, x);
+    let factor := get4 (arena, f);
+    let other  := get4 (arena, y);
+    let second := get4 (arena, g);
+    let sign   := sign_of head factor;
+    let low    := head / 65536 * (factor / 65536);
+    let more   := other / 65536 * (second / 65536);
+    match sign = sign_of other second with
+      | true  -> (
+        let sum := low % 65536 + more % 65536;
+        add_words arena out x (factor / 65536) y (second / 65536) 4 (words_end other)
+          (words_end head) (low / 65536) (more / 65536 + sum / 65536)
+          (sign + sum % 65536 * 65536)
+      )
+      | false -> (
+        let rest := low % 65536 - more % 65536;
+        take_words arena out x (factor / 65536) y (second / 65536) 4 (words_end other)
+          (words_end head) (low / 65536) (more / 65536 + rest / 2147483648)
+          (sign + rest * 65536)
+      )
+  )
+
+let add_words :=
+  | (arena : bytes) (out x f y g i middle stop carry more head : u32) : u32 ->
+    match i < middle with
+      | false -> scale_words arena out x f i stop (carry + more) head
+      | true  -> (
+        let pair   := get4 (arena, x + i);
+        let other  := get4 (arena, y + i);
+        let low    := pair % 65536 * f + carry;
+        let high   := pair / 65536 * f + low / 65536;
+        let first  := other % 65536 * g + low % 65536 + more;
+        let second := other / 65536 * g + high % 65536 + first / 65536;
+        let _      := put4 (arena, out + i, first % 65536 + 65536 * second);
+        add_words arena out x f y g (i + 4) middle stop (high / 65536) (second / 65536)
+          head
+      )
+
+// The same for a difference. What the second product still takes away is at most
+// 65,536.
+let take_words :=
+  | (arena : bytes) (out x f y g i middle stop carry more head : u32) : u32 ->
+    match i < middle with
+      | false -> take_rest arena out x f i stop carry more head
+      | true  -> (
+        let pair   := get4 (arena, x + i);
+        let other  := get4 (arena, y + i);
+        let low    := pair % 65536 * f + carry;
+        let high   := pair / 65536 * f + low / 65536;
+        let first  := other % 65536 * g + more;
+        let second := other / 65536 * g + first / 65536;
+        let sum    := low % 65536 + 65536 * high;
+        let taken  := first % 65536 + 65536 * second;
+        let _      := put4 (arena, out + i, sum - taken);
+        let less   := match sum < taken with
+          | true  -> 1 + second / 65536
+          | false -> second / 65536;
+        take_words arena out x f y g (i + 4) middle stop (high / 65536) less head
+      )
+
+let take_rest :=
+  | (arena : bytes) (out x f i stop carry more head : u32) : u32 -> match i < stop with
+    | true  -> match more with
+      | 0 -> scale_words arena out x f i stop carry head
+      | _ -> (
+        let pair := get4 (arena, x + i);
+        let low  := pair % 65536 * f + carry;
+        let high := pair / 65536 * f + low / 65536;
+        let sum  := low % 65536 + 65536 * high;
+        let _    := put4 (arena, out + i, sum - more);
+        let less := match sum < more with
+          | true  -> 1
+          | false -> 0;
+        take_rest arena out x f (i + 4) stop (high / 65536) less head
+      )
+    | false -> match carry < more with
+      | false -> seal arena out i (carry - more) head
+      | true  -> (
+        let low := 0 - head / 65536 * 65536;
+        negate_words arena out 4 i (more - carry) (cmp.smaller 1 low)
+          (1 - head % 2 + low)
+      )
+
+// Negate the words up to an offset. Less than nothing of the highest word is left,
+// so the borrow of the others makes it smaller.
+let negate_words :=
+  | (arena : bytes) (out i stop high borrow head : u32) : u32 -> match i < stop with
+    | true  -> (
+      let pair := get4 (arena, out + i);
+      let _    := put4 (arena, out + i, 0 - pair - borrow);
+      let more := cmp.larger borrow (cmp.smaller 1 pair);
+      negate_words arena out (i + 4) stop high more head
+    )
+    | false -> seal arena out i (high - borrow) head
+
+// Store the highest word of a result and then its head. A result with sixteen limbs
+// or more has no room.
+let seal :=
+  | (arena : bytes) (out i high head : u32) : u32 -> match high with
+    | 0 -> close_below arena out (i - 4) head
+    | _ -> match i with
+      | 32 -> spoil arena
+      | _  -> (
+        let _ := put4 (arena, out + i, high);
+        close_at arena out i high head
+      )
+
+let close_below :=
+  | (arena : bytes) (out i head : u32) : u32 -> match i with
+    | 0 -> close_short arena out head
+    | _ -> (
+      let high := get4 (arena, out + i);
+      match high with
+        | 0 -> close_below arena out (i - 4) head
+        | _ -> close_at arena out i high head
+    )
+
+let close_at :=
+  | (arena : bytes) (out i high head : u32) : u32 -> (
+    let more := cmp.smaller 1 (high / 65536);
+    put4 (arena, out, head + 128 * i + 256 * more)
+  )
+
+// A number that has only the lowest limb. From 32,768 on it counts two.
+let close_short :=
+  | (arena : bytes) (out head : u32) : u32 -> match true with
+    | _ when head < 65536      -> put4 (arena, out, 0)
+    | _ when head < 2147483648 -> put4 (arena, out, head + 256)
+    | _ -> (
+      let _ := put4 (arena, out + 4, 0);
+      put4 (arena, out, head + 512)
+    )
 
 // The first of two totals of 32 limbs takes the positive products and the
 // second the negative ones. Their difference has at most n limbs.
@@ -268,6 +462,9 @@ let store_quotient :=
       | _ when used = 1  -> put_number arena out sign (limb arena at)
       | _ when used < 16 -> (
         let _ := copy_limbs arena (out + 2) at used;
+        let _ := match used % 2 with
+          | 0 -> put_limb arena (out + 2 + 2 * used) 0
+          | _ -> out;
         let _ := put (arena, out, sign);
         put (arena, out + 1, used)
       )
@@ -290,7 +487,7 @@ let used_limbs :=
       | 0 -> used_limbs arena x (n - 1)
       | _ -> n
 
-let {package} copy_limbs :=
+let copy_limbs :=
   | (arena : bytes) (to from n : u32) : u32 -> match n with
     | 0 -> to
     | _ -> (
