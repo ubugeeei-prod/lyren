@@ -54,7 +54,8 @@ join these files in this order.
 11. [handlers.lyr](handlers.lyr) finds the handler of a scope `with h (e)` and
     runs `with attempt (e)`.
 12. [requests.lyr](requests.lyr) runs the [operations of a program and their
-    handlers](../elaborate/handlers.md).
+    handlers](../elaborate/handlers.md), and [settled.lyr](settled.lyr) what a clause
+    does after the rest.
 13. [storage.lyr](storage.lyr) makes boxes and arenas and runs the scope
     `with (alloc p) (e)`.
 14. [pointers.lyr](pointers.lyr) runs the members of `ptr` and asks each access

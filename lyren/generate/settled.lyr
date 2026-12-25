@@ -1,0 +1,315 @@
+// The work after the rest of a handled computation, see lyren/elaborate/afters.lyr. The
+// parse filter has made SETTLED (e) of a handler with such work, and LATER x f of the
+// end of its clause: it gives x and sets f aside, to run on the value of e.
+//
+// SETTLED opens a link that answers nothing, see requests.lyr. Its own word names a
+// list of blocks, the newest first. A clause runs with word 36 at the link around its
+// handler, and that is this one, so LATER finds the list there. A block holds
+//
+//   0    the next block, or zero
+//   1    the function
+//   2    the words that the function holds
+//
+// All functions on the list of an e of type R are of type R -> R. So each such type has
+// a function in the program that takes a value through a list:
+//
+//   let settle_1 :=
+//     | (m : bytes) (first v1 : u32) : (u32, u32) -> match first with
+//       | 0 -> (0, v1)
+//       | _ -> match block_word m first 1 with
+//         | 4 -> ...
+//
+// Such work cannot fail. If e does, the list is dropped with its link.
+//
+// The table of requests.lyr has a row for each LATER, which starts with settled_row.
+// Then come R, the function and how many words it holds. A SETTLED has a row without a
+// function, so there is a settle_1 for it.
+let settled_row := 4294967295
+
+let lower_settled :=
+  | (g b : bytes) (node : u32) : (u32, u32) -> (
+    let at   := node_start b node;
+    let link := fresh_variable g at;
+    let _    := emit_binding g link;
+    let _    := emit_text    g "settle_open m;";
+    let _    := push_unwind g unwind_settled link at;
+    let (ty, operand) := lower_checked g b (next_sibling b (first_child b node));
+    match true with
+      | _ when generation_failed g     -> (0, 0)
+      | _ when opposite (printable ty) -> failed_pair (lacking g lacking_result at)
+      | _                              -> take_waiting g b link ty operand at
+  )
+
+// The value of a function is checked against the type that is written for it, and so is
+// e, which stands in its place. See registers 100 and 112 in arena.lyr.
+let lower_checked :=
+  | (g b : bytes) (value : u32) : (u32, u32) -> (
+    let marked  := load_word g 100;
+    let written := load_word g 112;
+    let (step, checked) := match marked = value with
+      | true  -> (last_step b value, written)
+      | false -> (0, 0);
+    let _ := store_word g 100 step;
+    let _ := store_word g 112 checked;
+    let _ := expect g b value checked;
+    let (ty, operand) := lower g b value;
+    let _ := store_word g 100 marked;
+    let _ := store_word g 112 written;
+    (ty, operand)
+  )
+
+let take_waiting :=
+  | (g b : bytes) (link ty operand at : u32) : (u32, u32) -> (
+    let first := fresh_variable g at;
+    let _     := emit_binding  g first;
+    let _     := emit_text     g "settle_close m ";
+    let _     := emit_variable g link;
+    let _     := emit_byte     g 59;
+    let _     := pop_unwind g 1;
+    let _     := note_waiting_row g ty 0 0 at;
+    let count := push_words g ty operand 0 0 at;
+    let last  := unwind_count g;
+    let (status, value) := open_step g false at;
+    let _ := emit_settle_name g ty;
+    let _ := emit_text        g " m ";
+    let _ := emit_variable    g first;
+    let _ := emit_arguments g b (last - count) last;
+    let _ := pop_unwind g count;
+    let _ := close_step g false status at;
+    landed_value g ty status value false at
+  )
+
+let lower_later :=
+  | (g b : bytes) (node : u32) : (u32, u32) -> (
+    let given := next_sibling b (first_child b node);
+    let set   := next_sibling b given;
+    let at    := node_start b node;
+    let (ty, words) := wait_copy g b given;
+    let (made, operand) := match generation_failed g with
+      | true  -> (0, 0)
+      | false -> clause_value g b set;
+    let known := match generation_failed g with
+      | true  -> 0
+      | false -> known_function g b made at;
+    match true with
+      | _ when generation_failed g -> (0, 0)
+      | _ when owned known         -> failed_pair (lacking g lacking_input at)
+      | _ -> (
+        let index := shape_code g known - 1;
+        let whole := function_type g b index at;
+        let _     := note_call g index at;
+        let _     := mark_callee g index;
+        let held  := push_words g known operand 0 0 at;
+        let _     := emit_later g b index held at;
+        let _     := pop_unwind g held;
+        let _     := note_waiting_row g whole (index + 1) held at;
+        (ty, gather_words g b words at)
+      )
+  )
+
+let emit_later :=
+  | (g b : bytes) (index held at : u32) : u32 -> (
+    let _ := reserve_wildcard g at;
+    let _ := emit_on_line g 0 "let _ := settle_later m ";
+    let _ := emit_decimal g index;
+    let _ := emit_byte    g 32;
+    let _ := emit_decimal g held;
+    let _ := emit_later_words g b held 0;
+    emit_byte g 59
+  )
+
+let emit_later_words :=
+  | (g b : bytes) (held i : u32) : u32 -> match i = held with
+    | true  -> 0
+    | false -> (
+      let entry := unwind_count g - held + i + 1;
+      let _     := emit_text g " + settle_put m ";
+      let _     := emit_decimal g (i + 2);
+      let _     := emit_byte g 32;
+      let _     := emit_operand g b (unwind_operand g entry);
+      emit_later_words g b held (i + 1)
+    )
+
+// code is the function, counted from one, or zero for none.
+let note_waiting_row :=
+  | (g : bytes) (ty code held at : u32) : u32 -> (
+    let count := answer_register g 1;
+    let row   := answer_row count;
+    match true with
+      | _ when generation_quiet g            -> 0
+      | _ when 0 < waiting_row g ty code 0   -> 0
+      | _ when count = generate_answer_limit -> exceeded g exceeded_instances at
+      | _ -> (
+        let _ := store_word g row settled_row;
+        let _ := store_word g (row + 4)  ty;
+        let _ := store_word g (row + 8)  code;
+        let _ := store_word g (row + 12) held;
+        set_answer_register g 1 (count + 1)
+      )
+  )
+
+// The row of such a function, counted from one, or zero.
+let waiting_row :=
+  | (g : bytes) (ty code i : u32) : u32 -> (
+    let row := answer_row i;
+    match true with
+      | _ when i = answer_register g 1 -> 0
+      | _ when opposite (load_word g row = settled_row) -> waiting_row g ty code (i + 1)
+      | _ when opposite (load_word g (row + 4) = ty)    -> waiting_row g ty code (i + 1)
+      | _ when load_word g (row + 8) = code             -> i + 1
+      | _                                               -> waiting_row g ty code (i + 1)
+  )
+
+let emit_settle_name :=
+  | (g : bytes) (ty : u32) : u32 -> (
+    let _ := emit_text g "settle_";
+    emit_decimal g ty
+  )
+
+let emit_settles :=
+  | (g b : bytes) (i : u32) (helped : bool) : u32 -> (
+    let row := answer_row i;
+    match true with
+      | _ when i = answer_register g 1 -> 0
+      | _ when opposite (load_word g row = settled_row) ->
+        emit_settles g b (i + 1) helped
+      | _ when 0 < load_word g (row + 8) -> emit_settles g b (i + 1) helped
+      | _ -> (
+        let _ := match helped with
+          | true  -> 0
+          | false -> emit_settling g;
+        let _ := emit_settle g b (load_word g (row + 4));
+        emit_settles g b (i + 1) true
+      )
+  )
+
+let emit_settle :=
+  | (g b : bytes) (ty : u32) : u32 -> (
+    let words := words_of ty;
+    let _     := emit_text        g "\nlet ";
+    let _     := emit_settle_name g ty;
+    let _     := emit_text        g " :=\n  | (m : bytes) (first";
+    let _     := emit_members g 1 (words + 1);
+    let _     := emit_text g " : u32) : (u32, u32) -> match first with\n    | 0 -> (";
+    let _     := match ty = type_option with
+      | true  -> emit_text  g "v1, v2)"
+      | false -> emit_final g words;
+    let _ := emit_text g "\n    | _ -> match block_word m first 1 with";
+    let _ := emit_waiting_arms g b ty 0;
+    emit_text g "\n      | _ -> (0, machine_fault m \"unknown work after a request\")\n"
+  )
+
+let emit_final :=
+  | (g : bytes) (words : u32) : u32 -> (
+    let _ := emit_text g "0, ";
+    let _ := match words with
+      | 0 -> emit_byte g 48
+      | _ -> (
+        let _ := emit_text g "v1";
+        emit_final_words g words 1
+      );
+    emit_byte g 41
+  )
+
+let emit_final_words :=
+  | (g : bytes) (words i : u32) : u32 -> match i < words with
+    | false -> 0
+    | true  -> (
+      let _ := emit_text g " + keep m ";
+      let _ := emit_decimal g (i - 1);
+      let _ := emit_byte g 32;
+      let _ := emit_variable g (i + 1);
+      emit_final_words g words (i + 1)
+    )
+
+let emit_waiting_arms :=
+  | (g b : bytes) (ty i : u32) : u32 -> (
+    let row  := answer_row i;
+    let code := load_word g (row + 8);
+    match true with
+      | _ when i = answer_register g 1 -> 0
+      | _ when opposite (load_word g row = settled_row) ->
+        emit_waiting_arms g b ty (i + 1)
+      | _ when opposite (load_word g (row + 4) = ty) -> emit_waiting_arms g b ty (i + 1)
+      | _ when code = 0 -> emit_waiting_arms g b ty (i + 1)
+      | _ -> (
+        let _ := emit_waiting_arm g b ty (code - 1) (load_word g (row + 12));
+        emit_waiting_arms g b ty (i + 1)
+      )
+  )
+
+let emit_waiting_arm :=
+  | (g b : bytes) (ty index held : u32) : u32 -> (
+    let words := words_of ty;
+    let _     := emit_text    g "\n      | ";
+    let _     := emit_decimal g index;
+    let _     := emit_text    g " -> (\n        let later := block_word m first 0;";
+    let _     := emit_text    g "\n        let (status, value) := ";
+    let _     := emit_callee    g b    index;
+    let _     := emit_set_aside g held 0;
+    let _     := emit_members g 1 (words + 1);
+    let _     := emit_padding g b index (held + words);
+    let _     := emit_text g ";\n        let _ := block_drop m first;";
+    let _     := match ty = type_option with
+      | true  -> (
+        let _ := emit_text g "\n        ";
+        let _ := emit_settle_name g ty;
+        emit_text g " m later status value"
+      )
+      | false -> (
+        let _ := emit_text        g "\n        match status with\n          | 0 -> ";
+        let _ := emit_settle_name g ty;
+        let _ := emit_text        g " m later";
+        let _ := emit_next_words g words 0;
+        let _ := emit_text g "\n          | _ -> (0, machine_fault m ";
+        emit_text g "\"work after a request failed\")"
+      );
+    emit_text g "\n      )"
+  )
+
+let emit_set_aside :=
+  | (g : bytes) (held i : u32) : u32 -> match i = held with
+    | true  -> 0
+    | false -> (
+      let _ := emit_text g " (block_word m first ";
+      let _ := emit_decimal g (i + 2);
+      let _ := emit_byte g 41;
+      emit_set_aside g held (i + 1)
+    )
+
+let emit_next_words :=
+  | (g : bytes) (words i : u32) : u32 -> match i = words with
+    | true  -> 0
+    | false -> (
+      let _ := emit_byte g 32;
+      let _ := emit_value_word g i;
+      emit_next_words g words (i + 1)
+    )
+
+// What opens and ends the list, sets a function aside and drops the list.
+let emit_settling :=
+  | (g : bytes) : u32 -> (
+    let _ := emit_text g "\nlet settle_open :=\n  | (m : bytes) : u32 -> (";
+    let _ := emit_text g "\n    let link := link_open m 0 4;";
+    let _ := emit_text g "\n    let _ := block_put m link 3 0;\n    link\n  )\n";
+    let _ := emit_text g "\nlet settle_later :=\n  | (m : bytes) (code words : u32)";
+    let _ := emit_text g " : u32 -> (\n    let link := word_at m 36;";
+    let _ := emit_text g "\n    let made := block_new m (words + 2);";
+    let _ := emit_text g "\n    let _ := block_put m made 0 (block_word m link 3);";
+    let _ := emit_text g "\n    let _ := block_put m made 1 code;";
+    let _ := emit_text g "\n    let _ := block_put m link 3 made;\n    0\n  )\n";
+    let _ := emit_text g "\nlet settle_put :=\n  | (m : bytes) (index word : u32)";
+    let _ := emit_text g " : u32 -> (";
+    let _ := emit_text g "\n    let made := block_word m (word_at m 36) 3;";
+    let _ := emit_text g "\n    let _ := block_put m made index word;\n    0\n  )\n";
+    let _ := emit_text g "\nlet settle_close :=\n  | (m : bytes) (link : u32)";
+    let _ := emit_text g " : u32 -> (\n    let first := block_word m link 3;";
+    let _ := emit_text g "\n    let _ := link_close m link;\n    first\n  )\n";
+    let _ := emit_text g "\nlet settle_drop :=\n  | (m : bytes) (link : u32) : u32 ->";
+    let _ := emit_text g " settle_free m (settle_close m link)\n";
+    let _ := emit_text g "\nlet settle_free :=\n  | (m : bytes) (first : u32) : u32 ->";
+    let _ := emit_text g " match first with\n    | 0 -> 0\n    | _ -> (";
+    let _ := emit_text g "\n      let later := block_word m first 0;";
+    let _ := emit_text g "\n      let _ := block_drop m first;";
+    emit_text g "\n      settle_free m later\n    )\n"
+  )

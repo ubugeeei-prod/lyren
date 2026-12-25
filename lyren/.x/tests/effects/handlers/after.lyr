@@ -1,0 +1,467 @@
+// EFF.HANDLE - 28, Handlers by clauses, rule 9: what a clause does with the value of
+// the rest. It runs outside of the handler once the rest has ended, the newest first.
+
+// The three answers come in the order of the requests, and the work behind them in the
+// other one: ((6 * 10 + 3) * 10 + 2) * 10 + 1.
+let newest_first := (
+  id := "EFF.HANDLE.075",
+  source := raw """
+    let ask : u32 -> u32 / ask
+
+    let give : (() -> u32 / (ask, e)) -> u32 / e :=
+      | (ask n k) -> k n * 10 + n
+      | x         -> x
+
+    let main : () -> u32 :=
+      | () -> with give (ask 1 + ask 2 + ask 3)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "6321",
+    native := pass,
+  ),
+)
+
+// Each path of the clause uses the rest once, and one of them ends with it. What the
+// clause computes before stays before.
+let work_on_some_paths := (
+  id := "EFF.HANDLE.076",
+  source := raw """
+    let ask : u32 -> u32 / ask
+
+    let give : (() -> u32 / (ask, e)) -> u32 / e :=
+      | (ask n k) -> (
+        match n with
+          | 0 -> k 7
+          | 1 -> k 5 + 100
+          | _ -> (
+            let m := n * 2;
+            let r := k m;
+            r + m
+          )
+      )
+      | x -> x
+
+    let main : () -> u32 :=
+      | () -> with give (ask 0 + ask 1 + ask 2)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "120",
+    native := pass,
+  ),
+)
+
+// The rest gives what the handler gives, here a pair. The inputs of the handler go on
+// as before.
+let work_with_state := (
+  id := "EFF.HANDLE.077",
+  source := raw """
+    let tick : u32 -> u32 / tick
+
+    let count : u32 -> (() -> u32 / (tick, e)) -> (u32, u32) / e :=
+      | s (tick n k) -> (
+        let (total, value) := k (s + 1) (n + s);
+        (total + 100, value)
+      )
+      | s x -> (s, x)
+
+    let main : () -> (u32, u32) :=
+      | () -> with (count 5) (tick 1 + tick 2)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(207, 14)",
+    native := pass,
+  ),
+)
+
+// The work of the inner handler runs before that of the outer one, whichever request
+// came first.
+let work_under_handlers := (
+  id := "EFF.HANDLE.078",
+  source := raw """
+    let ask : () -> u32 / ask
+
+    let tell : u32 -> () / tell
+
+    let give : u32 -> (() -> u32 / (ask, e)) -> u32 / e :=
+      | n (ask () k) -> k n n + 1
+      | _ x          -> x
+
+    let hear : (() -> u32 / (tell, e)) -> u32 / e :=
+      | (tell n k) -> k () * 2 + n
+      | x          -> x
+
+    let work : () -> u32 / ask, tell :=
+      | () -> (
+        let a := ask ();
+        tell a;
+        let b := ask ();
+        tell b;
+        a + b
+      )
+
+    let main : () -> (u32, u32) :=
+      | () -> (with (give 3) (with hear (work ())), with hear (with (give 3) (work ())))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(35, 41)",
+    native := pass,
+  ),
+)
+
+// What the work requests goes to the handlers around its own, in the order in which it
+// runs. The note of the last request is the first one.
+let work_that_requests := (
+  id := "EFF.HANDLE.079",
+  source := raw """
+    let ask : u32 -> u32 / ask
+
+    let note : u32 -> () / note
+
+    let give : (() -> u32 / (ask, e)) -> u32 / note, e :=
+      | (ask n k) -> (
+        let r := k n;
+        note r;
+        r + 1
+      )
+      | x -> x
+
+    let last : u32 -> (() -> u32 / (note, e)) -> (u32, u32) / e :=
+      | s (note n k) -> k (s * 100 + n) ()
+      | s x          -> (s, x)
+
+    let main : () -> (u32, u32) :=
+      | () -> with (last 0) (with give (ask 3 + ask 4))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(708, 9)",
+    native := pass,
+  ),
+)
+
+// Where the handler answers the request that never comes back, it gives a value and
+// the work goes on with it. Where another handler around it does, the work never runs.
+let work_and_exits := (
+  id := "EFF.HANDLE.080",
+  source := raw """
+    let ask : () -> u32 / ask
+
+    let stop : u32 -> a / stop
+
+    let both : (() -> u32 / (ask, stop, e)) -> u32 / e :=
+      | (ask () k) -> k 5 + 1000
+      | (stop n _) -> n
+      | x          -> x
+
+    let give : (() -> u32 / (ask, e)) -> u32 / e :=
+      | (ask () k) -> k 5 + 1000
+      | x          -> x
+
+    let halt : (() -> u32 / (stop, e)) -> u32 / e :=
+      | (stop n _) -> n
+      | x          -> x
+
+    let work : () -> u32 / ask, stop :=
+      | () -> stop (ask () + ask ())
+
+    let main : () -> (u32, u32) :=
+      | () -> (with both (work ()), with halt (with give (work ())))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(2010, 10)",
+    native := pass,
+  ),
+)
+
+// The work takes an owner along and closes it.
+let work_owns := (
+  id := "EFF.HANDLE.081",
+  source := raw """
+    let handle := new u32
+
+    let close : handle -> u32 :=
+      | _ -> 7
+
+    let ask : u32 -> u32 / ask
+
+    let give : (() -> u32 / (ask, e)) -> u32 / e :=
+      | (ask n k) -> (
+        let t := handle n;
+        k n + close t
+      )
+      | x -> x
+
+    let main : () -> u32 :=
+      | () -> with give (ask 40 + ask 4)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "58",
+    drops := ("close", "close"),
+    destroys := ("handle", "handle"),
+    native := pass,
+  ),
+)
+
+// The rest fails, so the work never runs. What it holds is destroyed once.
+let work_dropped := (
+  id := "EFF.HANDLE.082",
+  source := raw """
+    let handle := new u32
+
+    let close : handle -> u32 :=
+      | _ -> 7
+
+    let ask : u32 -> u32 / ask
+
+    let give : (() -> u32 / (ask, e)) -> u32 / e :=
+      | (ask n k) -> (
+        let t := handle n;
+        k n + close t
+      )
+      | x -> x
+
+    let work : () -> u32 / ask, fail u32 :=
+      | () -> (
+        let a := ask 4;
+        let b := ask 5;
+        fail (a + b)
+      )
+
+    let main : () -> result u32 u32 :=
+      | () -> with attempt (with give (work ()))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "err 9",
+    drops := ("give", "give"),
+    destroys := ("handle", "handle"),
+    native := pass,
+  ),
+)
+
+// A generic handler gives the value of the rest on, whatever it is.
+let work_on_any_type := (
+  id := "EFF.HANDLE.083",
+  source := raw """
+    let ask : u32 -> u32 / ask
+
+    let give : (() -> a / (ask, e)) -> a / e :=
+      | (ask n k) -> (
+        let r := k n;
+        r
+      )
+      | x -> x
+
+    let main : () -> (u32, string, option u32, u64) :=
+      | () -> (
+        with give (ask 40 + ask 4),
+        with give (
+          ask 3;
+          "abc"
+        ),
+        with give (some (ask 3)),
+        with give (
+          ask 3;
+          5000000000
+        )
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(44, \"abc\", some 3, 5000000000)",
+    native := pass,
+  ),
+)
+
+// The value of the rest is a result, which the work takes apart.
+let work_on_results := (
+  id := "EFF.HANDLE.084",
+  source := raw """
+    let ask : u32 -> u32 / ask
+
+    let give : (() -> u32 / (ask, e)) -> result u32 u32 / e :=
+      | (ask n k) -> (
+        match k n with
+          | ok 3  -> err 7
+          | ok r  -> ok (r + 1)
+          | err c -> err (c + 1)
+      )
+      | x -> ok x
+
+    let main : () -> (result u32 u32, result u32 u32) :=
+      | () -> (with give (ask 1 + ask 2), with give (ask 3 + ask 1))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(err 8, ok 6)",
+    native := pass,
+  ),
+)
+
+// The first use of the rest took what the computation holds.
+let rest_used_again := (
+  id := "EFF.HANDLE.085",
+  source := raw """
+    let ask : u32 -> u32 / ask
+
+    let give : (() -> u32 / (ask, e)) -> u32 / e :=
+      | (ask n k) -> (
+        let a := k n;
+        let b := k n;
+        a + b
+      )
+      | x -> x
+
+    let main : () -> u32 :=
+      | () -> with give (ask 1)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 6, text := "k n"),
+    message := "The rest has run already.",
+  ),
+)
+
+// A value that must be consumed is no less one behind the rest.
+let ticket_lost_in_work := (
+  id := "EFF.HANDLE.086",
+  source := raw """
+    let handle := new u32
+
+    let ask : u32 -> u32 / ask
+
+    let give : (() -> u32 / (ask, e)) -> u32 / e :=
+      | (ask n k) -> (
+        let r := k n;
+        let t := linear (handle n);
+        r + 1
+      )
+      | x -> x
+
+    let main : () -> u32 :=
+      | () -> with give (ask 40 + ask 4)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := unused_linear,
+    at := (line := 9, text := "r + 1"),
+    message := "The work ends and nobody has consumed t.",
+  ),
+)
+
+// The rest may leave for good, and then nobody would consume t.
+let ticket_across_rest := (
+  id := "EFF.HANDLE.087",
+  source := raw """
+    let handle := new u32
+
+    let ask : u32 -> u32 / ask
+
+    let give : (() -> u32 / (ask, e)) -> u32 / e :=
+      | (ask n k) -> (
+        let t := linear (handle n);
+        let r := k n;
+        r + 1
+      )
+      | x -> x
+
+    let main : () -> u32 :=
+      | () -> with give (ask 40 + ask 4)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := unused_linear,
+    at := (line := 8, text := "let r := k n"),
+    message := "t is still to be consumed when the rest runs.",
+  ),
+)
+
+// The row of the handler names what the work requests, as it does for the rest of the
+// clause.
+let work_requests_unnamed := (
+  id := "EFF.HANDLE.088",
+  source := raw """
+    let ask : u32 -> u32 / ask
+
+    let note : u32 -> () / note
+
+    let give : (() -> u32 / (ask, e)) -> u32 / e :=
+      | (ask n k) -> (
+        let r := k n;
+        note r;
+        r
+      )
+      | x -> x
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 5, text := ": (() -> u32 / (ask, e)) -> u32 / e"),
+    message := "The work requests note.",
+  ),
+)
