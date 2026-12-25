@@ -57,7 +57,8 @@ value (2, 2, 7, 11)
   box take the word of their slot and a cell that of its record. The vector drops them,
   the last one first, then its buffer. A type with one value at most, as `()`, `fin 1`
   or a record of these, takes no storage, so its first push gives the capacity
-  4294967295 and asks for nothing.
+  4294967295 and asks for nothing. [vector_sizes.lyr](vector_sizes.lyr) tells which
+  these are and gives their one value, whose tags need not be 0, to a read or a pop.
 - **Views.** `vector.view xs`, also in pops.lyr, is a [slice](slices.md): the block of
   the buffer, the place 0 and the length. The checker keeps the buffer where it is
   while something uses the slice.
