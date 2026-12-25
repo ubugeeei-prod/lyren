@@ -197,21 +197,64 @@ let capture_environment :=
     | _ -> lend_elements e (index + 1) whole_place held_by_capture
       (loan_taken + loan_exclusive + loan_slot)
 
-// Whether a function among the values whose loans stand from row i on may change
-// what it captured.
+// How the function of a holder has the loan of a row.
+let captured_use := (
+  | never_captured
+  | captured_to_read
+  | captured_to_change
+)
+
+// Whether the value whose loans stand from row i on has a function that may change
+// what it captured. A function that only reads through an exclusive loan keeps that
+// loan too, but it borrows the name that has it for reading.
 let updates_captured :=
-  | (e : bytes) (i holder : u32) : bool -> match i < loan_count e with
+  | (e : bytes) (i holder : u32) : bool -> updates_from e i i holder
+
+let updates_from :=
+  | (e : bytes) (first i holder : u32) : bool -> match i < loan_count e with
     | false -> false
-    | true  -> (
-      let flags := loan_flags e i;
-      match true with
-        | _ when opposite (loan_holder e i = holder)     ->
-          updates_captured e (i + 1) holder
-        | _ when opposite (mask_has flags loan_retained) ->
-          updates_captured e (i + 1) holder
-        | _ when mask_has flags loan_exclusive -> true
-        | _                                    -> updates_captured e (i + 1) holder
-    )
+    | true  -> match captured_as e i holder with
+      | never_captured     -> updates_from e first (i + 1) holder
+      | captured_to_read   -> updates_from e first (i + 1) holder
+      | captured_to_change -> match read_through e first i holder with
+        | true  -> updates_from e first (i + 1) holder
+        | false -> true
+
+let captured_as :=
+  | (e : bytes) (i holder : u32) : captured_use -> (
+    let flags := loan_flags e i;
+    match true with
+      | _ when opposite (elaborate_step e 0)           -> never_captured
+      | _ when opposite (loan_holder e i = holder)     -> never_captured
+      | _ when opposite (mask_has flags loan_retained) -> never_captured
+      | _ when mask_has flags loan_exclusive           -> captured_to_change
+      | _                                              -> captured_to_read
+  )
+
+// Whether a name that the function from row i on only reads has the loan of row row.
+let read_through :=
+  | (e : bytes) (i row holder : u32) : bool -> match i < loan_count e with
+    | false -> false
+    | true  -> match captured_as e i holder with
+      | never_captured     -> read_through e (i + 1) row holder
+      | captured_to_change -> read_through e (i + 1) row holder
+      | captured_to_read   -> (
+        let name := lent_name (loan_place e i);
+        match name with
+          | 0 -> read_through e (i + 1) row holder
+          | _ when has_loan e name row 0 -> true
+          | _                            -> read_through e (i + 1) row holder
+      )
+
+// Whether a name, counted from one, has a loan of the place of this row.
+let has_loan :=
+  | (e : bytes) (name row i : u32) : bool -> match i < loan_count e with
+    | false -> false
+    | true  -> match loan_holder e i = name with
+      | false -> has_loan e name row (i + 1)
+      | true  -> match loan_place e i = loan_place e row with
+        | true  -> true
+        | false -> has_loan e name row (i + 1)
 
 // What a body only lends stays with its name, which owes the loans of a pending
 // future in it. A clause value or a future that takes the name along owes them
