@@ -288,3 +288,90 @@ let laid_type :=
       | true  -> next_sibling b (next_sibling b head)
       | false -> 0
   )
+
+// Bindings are 16-byte records on a stack: the name node, the type, then
+// the moved or stale state and the loan as bytes. Three halves follow, each
+// counted from one, which loans.lyr and ownership.lyr read and mark: at 10 the
+// first row of the loans that the value keeps, at 12 the next binding of a
+// call's loans and at 14 the newest binding whose loan a run of the value
+// may raise.
+let binding_row :=
+  | (index : u32) : u32 -> elaborate_binding_base + index * 16
+
+let binding_count :=
+  | (e : bytes) : u32 -> load_word e 16
+
+let binding_name :=
+  | (e : bytes) (index : u32) : u32 -> load_word e (binding_row index)
+
+let binding_type :=
+  | (e : bytes) (index : u32) : u32 -> load_word e (binding_row index + 4)
+
+let load_half :=
+  | (e : bytes) (address : u32) : u32 -> get (e, address) + 256 * get (e, address + 1)
+
+let store_half :=
+  | (e : bytes) (address value : u32) : u32 -> (
+    let _ := put (e, address, value % 256);
+    put (e, address + 1, value / 256)
+  )
+
+let push_binding :=
+  | (b e : bytes) (name ty : u32) : u32 -> (
+    let index := binding_count e;
+    match index < elaborate_binding_limit with
+      | false -> exhausted e limit_bindings (node_start b name)
+      | true  -> (
+        let row := binding_row index;
+        let _   := store_word e row name;
+        let _   := store_word e (row + 4)  ty;
+        let _   := store_word e (row + 8)  0;
+        let _   := store_word e (row + 12) 0;
+        let _   := put (e, elaborate_lent + index, 0);
+        let _   := put (e, elaborate_open + index + 1, 0);
+        let _   := link_binding e index (name_bucket b name % 256);
+        let _   := store_word e 16 (index + 1);
+        index
+      )
+  )
+
+let link_binding :=
+  | (e : bytes) (index bucket : u32) : u32 -> (
+    let head := elaborate_local_heads + bucket * 2;
+    let link := elaborate_local_links + index * 4;
+    let _    := store_half e link (load_half e head);
+    let _    := store_half e (link + 2) bucket;
+    store_half e head (index + 1)
+  )
+
+// Drop the newest bindings until count are left.
+let pop_bindings :=
+  | (e : bytes) (count : u32) : u32 -> match count < binding_count e with
+    | false -> 0
+    | true  -> (
+      let newest := binding_count e - 1;
+      let link   := elaborate_local_links + newest * 4;
+      let head   := elaborate_local_heads + load_half e (link + 2) * 2;
+      let _      := store_half e head (load_half e link);
+      let _      := store_word e 16 newest;
+      pop_bindings e count
+    )
+
+let scope_floor :=
+  | (e : bytes) : u32 -> load_word e 20
+
+let capture_floor :=
+  | (e : bytes) : u32 -> load_half e 88
+
+// Start the body of a clause value or a future, which captures every
+// binding made so far and is in no scope of tasks yet, and return what to
+// restore.
+let enter_capture :=
+  | (e : bytes) : u32 -> (
+    let saved := load_word e 88;
+    let _     := store_word e 88 (binding_count e);
+    saved
+  )
+
+let guard_floor :=
+  | (e : bytes) : u32 -> load_word e 24
