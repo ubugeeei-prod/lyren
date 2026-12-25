@@ -230,8 +230,9 @@ becomes the clause that it stands for, and a call of it with both inputs the
 infix expression, see [operators.md](operators.md). `comptime e` becomes a
 group that `stage_mark` of arena.lyr tells apart, see
 [values at build time](stages.md). This comes before the facts and the links.
-Clauses by pattern become one clause whose body is a match, see
-[arms.lyr](arms.lyr), so no reader has a rule for them either.
+Clauses under a signature that a pattern or a guard chooses among become one
+clause whose body is a match, see [arms.lyr](arms.lyr), so no reader has a rule
+for them either.
 [integers.lyr](../syntax/integers.lyr) counts the bits, for the editor's
 hover too, and the checker compares them with the width of the type. An
 image starts with `LTI4`, and a reader rejects the `LTI3` images that lack

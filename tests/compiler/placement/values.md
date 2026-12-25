@@ -442,6 +442,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | option_wider | An option of 15 words, so 16 with its tag. | unsupported instance at the payload |
 | marks_full | 48 types of `none` and 48 of arrays and their numerals, as many as the table takes. | `value 20` |
 | marks_past | One type of `none` more. | limit 15 at the last `none` |
+| clauses_guarded | Clauses that only guards tell apart, with several, owned, generic and captured inputs. | `value ((true, false, false), (2, 8, 5), (ticket 1, ticket 12), 4, (true, false))` |
 | nominal_opened | Patterns that open types of their own around numerals, a text, a tuple and a record. | `value ((10, 9), ("none", "Ada"), (2, 7), 56)` |
 
 The checker rejects unit_word, word_unit and option_word for type,
@@ -628,6 +629,6 @@ and whose verdicts are the generator's own. It rejects array_outside, length,
 element, mixed and word at the same offsets and leaves the others
 unsupported.
 
-It accepts the programs of options and marks and nominal_opened, whose runs give
-the same values, and also option_guessed, option_array, option_wider and
-marks_past, whose verdicts are the generator's own.
+It accepts the programs of options and marks, nominal_opened and clauses_guarded,
+whose runs give the same values, and also option_guessed, option_array,
+option_wider and marks_past, whose verdicts are the generator's own.
