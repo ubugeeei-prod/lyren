@@ -46,6 +46,14 @@ let here    := tables.rooms + 12
 
 let is_lazy := tables.rooms + 16
 
+// What `comes_to_call` found last: the place of the question, that of the instruction
+// that decided it and the answer. It is the same for all places in between.
+let asked   := tables.rooms + 20
+
+let decided := tables.rooms + 24
+
+let answer  := tables.rooms + 28
+
 // A block that no way has led to yet has a number that no function may take.
 let most    := 65534
 
@@ -83,7 +91,9 @@ let {public} plan :=
 let follow :=
   | (b : bytes) (reached : u32) : bool -> (
     let _ := forget b reached;
+    let _ := ask_again b;
     let _ := foresee b reached;
+    let _ := ask_again b;
     let _ := start_with b 0 0 0;
     blocks b reached 0
   )
@@ -114,25 +124,57 @@ let foresee_from :=
       foresee_from b (k + 1) count
     )
 
-// Whether all ways from a place lead to a call before they give room back.
+// The end of a block looks at those behind it. So an answer holds only as long as they
+// keep their flags.
+let ask_again :=
+  | (b : bytes) : u32 -> (
+    let _ := cells.store4 b asked 0;
+    cells.store4 b decided 4294967295
+  )
+
+// Whether all ways from a place lead to a call before they give room back. A block can
+// ask this for each of its charges, and it is looked through only once.
 let comes_to_call :=
+  | (b : bytes) (at : u32) : bool -> (
+    let from := cells.load4 b asked;
+    match at - from < cells.load4 b decided - from + 1 with
+      | true  -> cells.load4 b answer = 1
+      | false -> (
+        let _ := cells.store4 b asked at;
+        look_ahead b at
+      )
+  )
+
+let look_ahead :=
   | (b : bytes) (at : u32) : bool -> match code.form b at with
-    | words.literal  -> code.after b at |> comes_to_call b
-    | words.pair     -> code.after b at |> comes_to_call b
-    | words.single   -> code.after b at |> comes_to_call b
-    | words.acting   -> code.after b at |> comes_to_call b
-    | words.calling  -> true
+    | words.literal  -> code.after b at |> look_ahead b
+    | words.pair     -> code.after b at |> look_ahead b
+    | words.single   -> code.after b at |> look_ahead b
+    | words.acting   -> code.after b at |> look_ahead b
+    | words.calling  -> settled b at 1
     | words.charging -> match code.operation b at |> words.charge_of with
-      | words.spend -> code.after b at |> comes_to_call b
-      | words.enter -> code.after b at |> comes_to_call b
-      | words.leave -> false
+      | words.spend -> code.after b at |> look_ahead b
+      | words.enter -> code.after b at |> look_ahead b
+      | words.leave -> settled b at 0
     | words.formless -> match code.finish b at with
-      | words.return  -> false
-      | words.tail    -> false
-      | words.jump    -> all_come b at
-      | words.switch  -> all_come b at
-      | words.trap    -> true
-      | words.endless -> true
+      | words.return  -> settled b at 0
+      | words.tail    -> settled b at 0
+      | words.jump    -> all_come b at |> as_number |> settled b at
+      | words.switch  -> all_come b at |> as_number |> settled b at
+      | words.trap    -> settled b at 1
+      | words.endless -> settled b at 1
+
+let settled :=
+  | (b : bytes) (at n : u32) : bool -> (
+    let _ := cells.store4 b decided at;
+    let _ := cells.store4 b answer  n;
+    n = 1
+  )
+
+let as_number :=
+  | (yes : bool) : u32 -> match yes with
+    | true  -> 1
+    | false -> 0
 
 let all_come :=
   | (b : bytes) (at : u32) : bool -> (
