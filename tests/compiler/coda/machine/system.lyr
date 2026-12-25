@@ -5,9 +5,10 @@
 // The answer is that of the interpreter, without the units that were spent. A
 // program that stops for lack of units or room says so in a line for the user,
 // and has the status for it. The way is `usual`, or `asking` to write a `<`
-// each time that the program waits for input. Any other one lets one of the
-// calls fail: `full` that for memory, `deaf` that for the signal, `torn` those
-// for input and `closed` those for output.
+// each time that the program waits for input, or `telling` to say what the line
+// for a spent budget says. Any other one lets one of the calls fail: `full` that
+// for memory, `deaf` that for the signal, `torn` those for input and `closed`
+// those for output.
 //
 // The input arrives in pieces of 7 bytes, and the output leaves in pieces of
 // 5. A call changes every register that the system may change.
@@ -40,6 +41,9 @@ let asked_for_end := 296
 let has_written   := 300
 
 let complaint     := 304
+
+// The place of that line.
+let said_at := 308
 
 let main :=
   | (_ : u32) -> (
@@ -128,7 +132,7 @@ let serve :=
       let _ := match cells.load4 m has_written with
         | 0 -> 0
         | _ -> write 10;
-      last_line m n
+      last_line b m n
     )
     | processor.asked now  -> (
       let processor.pause (which, at, left) := now;
@@ -141,12 +145,25 @@ let serve :=
 
 // The status and the line for the user have to say the same.
 let last_line :=
-  | (m : bytes) (status : u32) : u32 -> match cells.load4 m complaint with
+  | (b m : bytes) (status : u32) : u32 -> match cells.load4 m complaint with
     | 0 when status = 0 -> text.show "return\n"
     | 0 when status = 1 -> text.show "trap\n"
-    | 1 when status = 1 -> text.show "exhausted\n"
+    | 1 when status = 1 -> (
+      let _ := text.show "exhausted";
+      match goes b "telling" with
+        | true  -> cells.load4 m said_at + size out_of_fuel |> rest_of b
+        | false -> write 10
+    )
     | 2 when status = 2 -> text.show "inconclusive room\n"
     | _                 -> text.stop "unknown answer"
+
+let rest_of :=
+  | (b : bytes) (at : u32) : u32 -> match get (b, at) with
+    | 0 -> 0
+    | _ -> (
+      let _ := get (b, at) |> write;
+      rest_of b (at + 1)
+    )
 
 // What a program can ask for.
 let service := (
@@ -315,6 +332,8 @@ let pass_on :=
       pass_on m at (k + 1) count
     )
 
+let out_of_fuel : bytes := "%s: Out of fuel"
+
 let print_line :=
   | (b m : bytes) : u32 -> (
     let _       := must_be m 0 2 "not the place for errors";
@@ -323,14 +342,22 @@ let print_line :=
       | 777 -> 0
       | _   -> text.stop "not the name of the program";
     let at   := argument m 1;
-    let said := match begins b at "%s: Out of fuel\n" 0 with
+    let said := match starts b at out_of_fuel 0 with
       | true  -> 1
       | false -> match begins b at "%s: Out of stack\n" 0 with
         | true  -> 2
         | false -> text.stop "an unknown line for the user";
+    let _ := cells.store4 m said_at   at;
     let _ := cells.store4 m complaint said;
     0
   )
+
+// The text there goes on after this part.
+let starts :=
+  | (b : bytes) (at : u32) (what : bytes) (i : u32) : bool -> match i with
+    | _ when i = size what -> true
+    | _ when get (b, at + i) = get (what, i) -> starts b at what (i + 1)
+    | _                                      -> false
 
 // A failure is -1.
 let answer_in :=
