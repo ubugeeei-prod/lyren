@@ -1,0 +1,440 @@
+// RUN.PROG - 21, Places, bits and raw memory: loans with a name, places that
+// are written, fields that go their own ways, and slices.
+
+// ref e lends a place under a name.
+let named_loan := (
+  id := "RUN.PROG.125",
+  source := raw """
+    let handle := new u32
+
+    let size : ref handle -> u32 :=
+      | _ -> 3
+
+    let main :=
+      | () ->
+        let h := handle 1
+        let r := ref h
+        size r + size r
+    """,
+  check := (
+    status := pending,
+    verdict := accept,
+  ),
+  execute := (
+    status := pending,
+    value := "6",
+    native := pending,
+  ),
+)
+
+let closed_while_lent := (
+  id := "RUN.PROG.126",
+  source := raw """
+    let handle := new u32
+
+    let size : ref handle -> u32 :=
+      | _ -> 3
+
+    let close : handle -> () :=
+      | _ -> ()
+
+    let main :=
+      | () ->
+        let h := handle 1
+        let r := ref h
+        close h
+        size r
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 13, text := "h"),
+    message := "The owner stays while the name is used.",
+  ),
+)
+
+// mut before a value makes a place, and := writes it.
+let counted_place := (
+  id := "RUN.PROG.127",
+  source := raw """
+    let main :=
+      | () ->
+        let i := mut (u32 2)
+        i := i + 3
+        i
+    """,
+  check := (
+    status := pending,
+    verdict := accept,
+  ),
+  execute := (
+    status := pending,
+    value := "5",
+    native := pending,
+  ),
+)
+
+// One field is written, and the other keeps its value.
+let written_field := (
+  id := "RUN.PROG.128",
+  source := raw """
+    let point := (
+      x : u32,
+      y : u32
+    )
+
+    let main :=
+      | () ->
+        let p := mut (point (x := 1, y := 2))
+        p.y := 42
+        p.x + p.y
+    """,
+  check := (
+    status := pending,
+    verdict := accept,
+  ),
+  execute := (
+    status := pending,
+    value := "43",
+    native := pending,
+  ),
+)
+
+// A mut input writes the place of the caller.
+let written_input := (
+  id := "RUN.PROG.129",
+  source := raw """
+    let bump : mut {r} u32 -> () / state r :=
+      | n ->
+        n := n + 1
+        ()
+
+    let main :=
+      | () ->
+        let x := mut (u32 1)
+        bump x
+        bump x
+        x
+    """,
+  check := (
+    status := pending,
+    verdict := accept,
+  ),
+  execute := (
+    status := pending,
+    value := "3",
+    native := pending,
+  ),
+)
+
+let fixed_name := (
+  id := "RUN.PROG.130",
+  source := raw """
+    let main :=
+      | () ->
+        let i := u32 2
+        i := 3
+        i
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := immutable_place,
+    at := (line := 4, text := "i"),
+    message := "A name without mut keeps its value.",
+  ),
+)
+
+let shared_write := (
+  id := "RUN.PROG.131",
+  source := raw """
+    let point := (
+      x : u32,
+      y : u32
+    )
+
+    let set : ref point -> () :=
+      | p ->
+        p.y := 42
+        ()
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := shared_place,
+    at := (line := 8, text := "p.y"),
+    message := "A shared loan only reads.",
+  ),
+)
+
+// A field moves out, and its sibling is still there.
+let moved_field := (
+  id := "RUN.PROG.132",
+  source := raw """
+    let handle := new u32
+
+    let job    := (
+      file : handle,
+      size : u32
+    )
+
+    let shut : handle -> () :=
+      | _ -> ()
+
+    let main :=
+      | () ->
+        let j := job (file := handle 1, size := 4)
+        shut j.file
+        j.size
+    """,
+  check := (
+    status := pending,
+    verdict := accept,
+  ),
+  execute := (
+    status := pending,
+    value := "4",
+    native := pending,
+  ),
+)
+
+let moved_whole := (
+  id := "RUN.PROG.133",
+  source := raw """
+    let handle := new u32
+
+    let job    := (
+      file : handle,
+      size : u32
+    )
+
+    let shut : handle -> () :=
+      | _ -> ()
+
+    let run : job -> u32 :=
+      | j -> j.size
+
+    let main :=
+      | () ->
+        let j := job (file := handle 1, size := 4)
+        shut j.file
+        run j
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 18, text := "j"),
+    message := "The whole record is not there any more.",
+  ),
+)
+
+// Two fields are lent exclusively at once.
+let two_loans := (
+  id := "RUN.PROG.134",
+  source := raw """
+    let pair := (
+      a : u32,
+      b : u32
+    )
+
+    let add : mut {r} u32 -> ref u32 -> () / state r :=
+      | to from ->
+        to := to + from
+        ()
+
+    let main :=
+      | () ->
+        let p := mut (pair (a := 1, b := 2))
+        add p.a p.b
+        p.a
+    """,
+  check := (
+    status := pending,
+    verdict := accept,
+  ),
+  execute := (
+    status := pending,
+    value := "3",
+    native := pending,
+  ),
+)
+
+// A function gives back a loan of a field.
+let field_loan := (
+  id := "RUN.PROG.135",
+  source := raw """
+    let handle := new u32
+
+    let job    := (
+      file : handle,
+      size : u32
+    )
+
+    let file_of : ref {r} job -> ref {r} handle :=
+      | j -> j.file
+
+    let size : ref handle -> u32 :=
+      | _ -> 3
+
+    let main :=
+      | () ->
+        let j := job (file := handle 1, size := 4)
+        size (file_of j)
+    """,
+  check := (
+    status := pending,
+    verdict := accept,
+  ),
+  execute := (
+    status := pending,
+    value := "3",
+    native := pending,
+  ),
+)
+
+let field_while_lent := (
+  id := "RUN.PROG.136",
+  source := raw """
+    let handle := new u32
+
+    let job    := (
+      file : handle,
+      size : u32
+    )
+
+    let file_of : ref {r} job -> ref {r} handle :=
+      | j -> j.file
+
+    let size : ref handle -> u32 :=
+      | _ -> 3
+
+    let run : job -> u32 :=
+      | j -> j.size
+
+    let main :=
+      | () ->
+        let j := job (file := handle 1, size := 4)
+        let f := file_of j
+        let n := run j
+        n + size f
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 21, text := "j"),
+    message := "The record stays lent while the loan of its field is used.",
+  ),
+)
+
+// A slice knows its length.
+let slice_length := (
+  id := "RUN.PROG.137",
+  source := raw """
+    let count : ref (slice u8) -> u32 :=
+      | xs -> slice.len xs
+
+    let main :=
+      | () ->
+        let xs : array u8 4 := [1, 2, 3, 4]
+        count xs[1..4]
+    """,
+  check := (
+    status := pending,
+    verdict := accept,
+  ),
+  execute := (
+    status := pending,
+    value := "3",
+    native := pending,
+  ),
+)
+
+// The length in a guard proves the index and ends the recursion.
+let slice_sum := (
+  id := "RUN.PROG.138",
+  source := raw """
+    let sum : ref (slice u32) -> u32 -> u32 -> u32 :=
+      | xs i total when i < slice.len xs -> sum xs (i + 1) (total + xs[i])
+      | _ _ total -> total
+
+    let main :=
+      | () ->
+        let xs : array u32 4 := [1, 2, 3, 4]
+        sum xs[1..4] 0 0
+    """,
+  check := (
+    status := pending,
+    verdict := accept,
+  ),
+  execute := (
+    status := pending,
+    value := "9",
+    native := pending,
+  ),
+)
+
+let other_length := (
+  id := "RUN.PROG.139",
+  source := raw """
+    let at : ref (slice u32) -> ref (slice u32) -> u32 -> u32 :=
+      | xs ys i when i < slice.len ys -> xs[i]
+      | _ _ _ -> 0
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := unhandled_failure,
+    at := (line := 2, text := "xs[i]"),
+    message := "The length of another slice proves nothing.",
+  ),
+)
+
+// An array owns its elements, and an index lends one.
+let owner_array := (
+  id := "RUN.PROG.140",
+  source := raw """
+    let handle := new u32
+
+    let size : ref handle -> u32 :=
+      | _ -> 3
+
+    let main :=
+      | () ->
+        let hs := [handle 1, handle 2]
+        size hs[0] + size hs[1]
+    """,
+  check := (
+    status := pending,
+    verdict := accept,
+  ),
+  execute := (
+    status := pending,
+    value := "6",
+    native := pending,
+  ),
+)
+
+let owner_out_of_array := (
+  id := "RUN.PROG.141",
+  source := raw """
+    let handle := new u32
+
+    let shut : handle -> u32 :=
+      | _ -> 3
+
+    let main :=
+      | () ->
+        let hs := [handle 1, handle 2]
+        shut hs[0]
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := move_from_borrow,
+    at := (line := 9, text := "hs[0]"),
+    message := "An index moves nothing out of an array.",
+  ),
+)

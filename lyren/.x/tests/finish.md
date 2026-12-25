@@ -37,40 +37,40 @@ them as `pending` before the work starts, and add their names here.
 | Tick | What has to work | Cases |
 | --- | --- | --- |
 | own.1 | No accepted program uses, frees or drops a value twice or too late. Drawn programs with a model of their own look for one in CI | `MEM.OWN`, `MEM.BORROW`, `RUN.UNIT.036-038`, `RUN.UNIT.041-053` |
-| own.2 | A number, or any value that copies, is read through its loan: `n + 1` for `n : ref u32` | none |
-| own.3 | [Patterns look through](../spec/26-destruction.md#patterns-through-a-loan) `ref` and `mut`, as in `sum : ref list -> u32`. `(box x)` opens a box | `RUN.PROG.035-036` |
-| own.4 | `cell.get` and `cell.replace` stand beside `cell.set` | `RUN.PROG.037` |
-| own.5 | A value copies when all its parts copy. A `new` type and a recursive sum never do | `TYP.MATCH.196`, `RUN.UNIT.050-051`, `RUN.UNIT.085-095`, `TYP.IDENT.017` |
-| own.6 | `let (a, b) := e` and `let (x := a, y := b) := e` take a value apart | `RUN.PROG.021-022` |
-| own.7 | `ref e` and `mut e` are expressions | none |
-| own.8 | Places are written: `let mut`, `p.x := v` and `xs[i] := v`, also through a `mut` input | `SYN.BIND.015-018`, `TYP.ARRAY.080-095`, `TYP.ARRAY.101-105` |
-| own.9 | One field moves or is lent while its sibling stays in use | `INF.PROJ.013-027` |
-| own.10 | A function gives back a loan of a part of its input | `MEM.PROJ` |
-| own.11 | Slices: their length, the bytes of a text, parts, `slice.get`, `slice.at` and `slice.split_at` | `TYP.SLICE`, `TYP.STR`, `INF.VIEW`, `RUN.UNIT.102-105` |
-| own.12 | Arrays and vectors own their elements | `MEM.ALLOC.101-145`, `MEM.ALLOC.148-160`, `RUN.STORE.015-040`, `INF.VEC` |
-| own.13 | `drop x`, a destructor of a type, `linear` and `defer` | `MEM.OWN.080-093`, `INF.USE.007-012` |
+| own.2 | A number, or any value that copies, is read through its loan: `n + 1` for `n : ref u32` | `INF.OP.046-054`, `RUN.PROG.101-103` |
+| own.3 | [Patterns look through](../spec/26-destruction.md#patterns-through-a-loan) `ref` and `mut`, as in `sum : ref list -> u32`. `(box x)` opens a box | `RUN.PROG.035-036`, `RUN.PROG.104-109` |
+| own.4 | `cell.get` and `cell.replace` stand beside `cell.set` | `RUN.PROG.037`, `RUN.PROG.110-114` |
+| own.5 | A value copies when all its parts copy. A `new` type and a recursive sum never do | `TYP.MATCH.196`, `RUN.UNIT.050-051`, `RUN.UNIT.085-095`, `TYP.IDENT.017`, `RUN.PROG.115-120` |
+| own.6 | `let (a, b) := e` and `let (x := a, y := b) := e` take a value apart | `RUN.PROG.021-022`, `RUN.PROG.121-124` |
+| own.7 | `ref e` and `mut e` are expressions | `RUN.PROG.125-126` |
+| own.8 | Places are written: `let mut`, `p.x := v` and `xs[i] := v`, also through a `mut` input | `SYN.BIND.015-018`, `TYP.ARRAY.080-095`, `TYP.ARRAY.101-105`, `RUN.PROG.127-131` |
+| own.9 | One field moves or is lent while its sibling stays in use | `INF.PROJ.013-027`, `RUN.PROG.132-134` |
+| own.10 | A function gives back a loan of a part of its input | `MEM.PROJ`, `RUN.PROG.135-136` |
+| own.11 | Slices: their length, the bytes of a text, parts, `slice.get`, `slice.at` and `slice.split_at` | `TYP.SLICE`, `TYP.STR`, `INF.VIEW`, `RUN.UNIT.102-105`, `RUN.PROG.137-139` |
+| own.12 | Arrays and vectors own their elements | `MEM.ALLOC.101-145`, `MEM.ALLOC.148-160`, `RUN.STORE.015-040`, `INF.VEC`, `RUN.PROG.140-141` |
+| own.13 | `drop x`, a destructor of a type, `linear` and `defer` | `MEM.OWN.080-093`, `INF.USE.007-012`, `RUN.PROG.142-147` |
 | own.14 | Only what [may cross a task](../spec/21-resources.md#sharing-and-asynchronous-work) crosses it | none |
 | own.15 | `mutex`, `arc` and `rc` | none |
 | own.16 | Atomics, raw pointers and layout values | `MEM.ATOMIC`, `MEM.RAW`, `RUN.PTR`, `TYP.LAYOUT` |
 | own.17 | A fact survives a write that cannot touch it | `MEM.FACT` |
-| own.18 | An owner moves along a proof of equality | none |
+| own.18 | An owner moves along a proof of equality | `RUN.PROG.148-149` |
 
 ## Dependent types
 
 | Tick | What has to work | Cases |
 | --- | --- | --- |
-| dep.1 | An index, a divisor, a shift and a conversion are proved from guards, failed guards, lets, constants, lengths and arithmetic | `TYP.ARRAY.033-037`, `TYP.ARRAY.052-053`, `RUN.NUM.700-724`, `RUN.NUM.800-824`, `RUN.NUM.860-889` |
-| dep.2 | What stays open is checked when the program runs, and `fail bounds` stands in the row. What is refuted is an [error](../spec/30-execution.md#indexing) | `TYP.ARRAY.038-039`, `MEM.ALLOC.124-130`, `MEM.ALLOC.156-160` |
+| dep.1 | An index, a divisor, a shift and a conversion are proved from guards, failed guards, lets, constants, lengths and arithmetic | `TYP.ARRAY.033-037`, `TYP.ARRAY.052-053`, `RUN.NUM.700-724`, `RUN.NUM.800-824`, `RUN.NUM.860-889`, `RUN.PROG.201-204` |
+| dep.2 | What stays open is checked when the program runs, and `fail bounds` stands in the row. What is refuted is an [error](../spec/30-execution.md#indexing) | `TYP.ARRAY.038-039`, `MEM.ALLOC.124-130`, `MEM.ALLOC.156-160`, `RUN.PROG.205-206` |
 | dep.3 | Recursion on numbers ends by the table of [chapter 8](../spec/08-recursion.md#recursion-on-numbers) | `RUN.PROG.001-007`, `INF.NAME.027`, `TYP.CLAUSE.014` |
-| dep.4 | Other measures end too, as `hi - lo` of a binary search | none |
-| dep.5 | Lengths are inputs: `{n : nat} (xs : ref (array u8 n))` and `fin n`, with named and computed lengths | `INF.INDEX`, `TYP.INDEX`, `SYN.LIT.393-407` |
-| dep.6 | `@ 0` erases an input, and `@ 1` uses it once | `TYP.ERASE`, `TYP.USAGE`, `INF.USE` |
-| dep.7 | Propositions are inputs and results: `{h @ 0 : i < n}`, `refl`, `decide` and `cast` | `PRF.REL.001-010`, `PRF.REL.020-032` |
-| dep.8 | A guard turns a number into a `fin n`, and a value carries its own length | none |
-| dep.9 | A lemma is a function. The kernel checks it, and `opaque` closes it | `PRF.OPAQUE` |
+| dep.4 | Other measures end too, as `hi - lo` of a binary search | `RUN.PROG.207-208` |
+| dep.5 | Lengths are inputs: `{n : nat} (xs : ref (array u8 n))` and `fin n`, with named and computed lengths | `INF.INDEX`, `TYP.INDEX`, `SYN.LIT.393-407`, `RUN.PROG.209-212` |
+| dep.6 | `@ 0` erases an input, and `@ 1` uses it once | `TYP.ERASE`, `TYP.USAGE`, `INF.USE`, `RUN.PROG.213-216` |
+| dep.7 | Propositions are inputs and results: `{h @ 0 : i < n}`, `refl`, `decide` and `cast` | `PRF.REL.001-010`, `PRF.REL.020-032`, `RUN.PROG.217-221` |
+| dep.8 | A guard turns a number into a `fin n`, and a value carries its own length | `RUN.PROG.222-225` |
+| dep.9 | A lemma is a function. The kernel checks it, and `opaque` closes it | `PRF.OPAQUE`, `RUN.PROG.226-227` |
 | dep.10 | CI replays in the kernel each proof that a tool uses | `PRF.NUMBER` |
 | dep.11 | Inputs with type parameters, higher kinds and levels | `INF.KIND`, `INF.RANK` |
-| dep.12 | Families with an index, as `vec a n` as a sum | none |
+| dep.12 | Families with an index, as `vec a n` as a sum | `RUN.PROG.228-229` |
 
 Glue and univalence, higher inductive types, reflection and the metatheory of
 the whole have a track of their own. No tool needs them.
@@ -81,16 +81,16 @@ the whole have a track of their own. No tool needs them.
 | --- | --- | --- |
 | eff.1 | A row is a list: several failures, several letters, parentheses and a name for a row | `EFF.ROW`, `EFF.STATE`, `EFF.FAIL.009-024`, `EFF.FAIL.049-056` |
 | eff.2 | A failure carries any value, and `?` and `attempt` work | `EFF.FAIL.041-048`, `EFF.FAIL.057-166`, `EFF.FAIL.180-219` |
-| eff.3 | `attempt e` picks one failure of several | `EFF.FAIL.025-032` |
-| eff.4 | `oom`, `zero_divisor`, `bounds`, `invalid_shift` and `out_of_range` are names | none |
-| eff.5 | A function that builds a tree says `/ alloc, fail oom` | none |
-| eff.6 | Host operations have rows: arguments, streams, files, processes, clock, random numbers and the exit status | none |
+| eff.3 | `attempt e` picks one failure of several | `EFF.FAIL.025-032`, `RUN.PROG.301-303` |
+| eff.4 | `oom`, `zero_divisor`, `bounds`, `invalid_shift` and `out_of_range` are names | `RUN.PROG.304-307`, `RUN.PROG.310` |
+| eff.5 | A function that builds a tree says `/ alloc, fail oom` | `RUN.PROG.308-309` |
+| eff.6 | Host operations have rows: arguments, streams, files, processes, clock, random numbers and the exit status | `EFF.HOST` |
 | eff.7 | The evaluator runs them on recorded answers | none |
 | eff.8 | A program declares an operation and handles it: reader, state, writer, exceptions | `EFF.HANDLE` |
-| eff.9 | `let _ := with h;` handles the rest of a sequence | none |
-| eff.10 | `defer` and a destructor have effects and run on each way out | none |
+| eff.9 | `let _ := with h;` handles the rest of a sequence | `RUN.PROG.311-312` |
+| eff.10 | `defer` and a destructor have effects and run on each way out | `RUN.PROG.313-315` |
 | eff.11 | `scope`, `fork`, `join`, `race` and `unsafe` | `EFF.TASK`, `EFF.BATCH.251-279`, `RUN.UNIT.054-084`, `RUN.PROG.041` |
-| eff.12 | Handlers that wait, `lazy`, `retry` and `timeout` | none |
+| eff.12 | Handlers that wait, `lazy`, `retry` and `timeout` | `RUN.PROG.316-317` |
 | eff.13 | A rule says which effects may leave `main` | none |
 | eff.14 | The kernel knows rows | none |
 
