@@ -1,19 +1,30 @@
-// Snapshots that import files of a workspace. Join the record store,
-// client.lyr, documents.lyr and this file. Pass the absolute tool directory
-// and the absolute path of a copy of lyren/build/tests/modules.
+// Snapshots that import files of a workspace, and snapshots whose dialect a
+// configuration names. Join the record store, client.lyr, documents.lyr and this
+// file. Pass the absolute tool directory and the absolute path of a copy of
+// lyren/build/tests/modules with an empty directory drafts in it.
 
 let main :=
   | (_ : u32) -> (
     let _      := initialize_driver 0;
     let usage  := "Usage: lsp_import_tests /absolute/tool/dir /absolute/workspace\n";
     let _      := io_ensure (argc 0 = 3) usage;
-    let c      := initialized (tool (arg 1, "lsp"));
+    let c      := placed (tool (arg 1, "lsp"));
     let folder := append (literal "file://") (escaped (exact_copy (arg 2)) 0 0);
     let _ := edited_program c (exact_copy (append folder (literal "/app/run.lyr")));
     let _ := scoped_import c (exact_copy (append folder (literal "/kit/new.lyr")));
     let _ := unsaved_text c "untitled:1";
+    let _ := named_dialect c (exact_copy (append folder (literal "/drafts/")));
     let _ := stop c;
     out (literal "LSP import tests passed.\n")
+  )
+
+// This client leaves the choice of the dialect to the place of a document.
+let placed :=
+  | (path : bytes) : client -> (
+    let c    := launch path;
+    let init := "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}";
+    let _    := contains (request (c, init)) "\"save\":true";
+    c
   )
 
 // The URI of a path spells a space as %20.
@@ -116,4 +127,56 @@ let stop :=
     let _ := io_result (host_close writer);
     let _ := await_exit (c, 0);
     0
+  )
+
+// The package names the full dialect. The server asks for it once and again when the
+// configuration is saved. A wrong configuration is the only error that it then shows,
+// and the next edit reads it again.
+let named_dialect :=
+  | (c : client) (folder : bytes) : u32 -> (
+    let config := append (arg 2) (literal "/drafts/.config.lyr");
+    let uri    := exact_copy (append (literal folder) (literal "new.lyr"));
+    let saves  := exact_copy (append (literal folder) (literal ".config.lyr"));
+    let text   := "let f := | x -> x | y";
+    let _      := write_file config (package_in "full");
+    let _      := open_document c uri "1" (literal text);
+    let _      := publishes c "\"version\":1" "\"code\":\"N2\"" uri;
+    let _      := outlines c uri "\"name\":\"f\"";
+
+    let _     := write_file config (package_in "fool");
+    let _     := change c uri 2 (replacement text);
+    let _     := publishes c "\"version\":2" "\"code\":\"N2\"" uri;
+    let _     := saved c saves;
+    let _     := change c uri 3 (replacement text);
+    let wrong := "drafts/.config.lyr:3:44  error[E19] Unknown identifier";
+    let _     := publishes c "\"version\":3" wrong "\"line\":0,\"character\":4";
+
+    let _ := write_file config (package_in "s0");
+    let _ := change c uri 4 (replacement text);
+    let _ := publishes c "\"version\":4" "\"code\":\"E" uri;
+    let _ := outlines c uri "\"result\":null";
+    let _ := write_file config (package_in "full");
+    let _ := saved c saves;
+    let _ := outlines c uri "\"name\":\"f\"";
+    close_document c uri
+  )
+
+let package_in :=
+  | (dialect : bytes) : u32 -> (
+    let names := literal "let env.std.build.(full, package, s0)\n\n";
+    let head  := literal "let {public} drafts := package (dialect := ";
+    cat names (append head (literal dialect)) (literal ",)\n")
+  )
+
+let saved :=
+  | (c : client) (uri : bytes) : u32 -> (
+    let head := document ("didSave", uri, "");
+    submit c (append head (literal "}}}"))
+  )
+
+let outlines :=
+  | (c : client) (uri expected : bytes) : u32 -> (
+    let head := document ("documentSymbol", uri, "\"id\":1,");
+    let _    := submit c (append head (literal "}}}"));
+    contains (receive c) expected
   )

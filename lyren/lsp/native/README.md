@@ -5,8 +5,9 @@ framed replies directly to standard output. Diagnostics about the transport
 go to standard error. Start it by absolute path with no arguments for
 ordinary checks. Use a trusted, private workspace tool directory. A
 session needs only the fixed sibling executables below, and the five
-next-dialect filters only after a client chooses that dialect. A snapshot
-[that imports](../README.md#imports) also needs the driver `lyren` beside them.
+filters of the full dialect only for a source in it. The driver `lyren` beside them
+says which dialect a document has, unless the client chose one, and reads the files of
+a snapshot [that imports](../README.md#imports).
 
 ## Stage the tools
 
@@ -124,7 +125,8 @@ For `lsp_import_tests`, append `client.lyr`, `documents.lyr` and
 prefix. Its second argument is the absolute path of a copy of
 [the workspace of modules.lyr](../../build/tests/modules/). It edits a program
 there without saving it, breaks and repairs a file that the program imports, and
-opens a new file and a document without a file.
+opens a new file and a document without a file. In an empty directory `drafts` of that
+copy it writes a configuration, breaks it and names the other dialect.
 
 `lsp_warm_tests` compares a server that has followed edits with a fresh one
 that opens the last text. Append `client.lyr`, `documents.lyr`,
@@ -252,9 +254,9 @@ UTF-8 takes precedence over the router's size error. A failed phase-one
 edit discards the whole batch.
 
 The [record store](../../build/native/records.lyr) holds packets in an anonymous
-file. The dense index retains three offsets per open document: its URI, its
-snapshot and, for a next-dialect snapshot that parsed, the tree image that
-`lsp_parse` wrote for its diagnostics. Outline, selection and quick fix
+file. The dense index retains four offsets per open document: its URI, its
+snapshot, the answer of `lyren lsp dialect` and, for a snapshot in the full dialect
+that parsed, the tree image that `lsp_parse` wrote for its diagnostics. Outline, selection and quick fix
 requests send that image to `lsp_syntax`, and hover requests to
 `lsp_hover`, instead of parsing the same snapshot again, and only a
 snapshot without one, as after a parse limit, parses per request. A new snapshot drops the image of the old one. Lookup

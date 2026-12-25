@@ -1,13 +1,16 @@
-// Only URI, snapshot and tree handles survive a request. Scratch offsets 4
-// and 8 hold the end of the dense index and the total size of its live
-// records. The word after the shared transfer window holds the size of the
-// tree images among them, and the index follows it.
+// Only the handles of a URI, its snapshot, its tree and its dialect survive a
+// request. Scratch offsets 4 and 8 hold the end of the dense index and the total
+// size of its live records. The word after the shared transfer window holds the size
+// of the tree images among them, the next one the dialect of the document that the
+// current request names, and the index follows.
 
-let trees_word  := 32784
+let trees_word   := 32784
 
-let index_start := 32788
+let dialect_word := 32788
 
-let entry_size  := 12
+let index_start  := 32792
+
+let entry_size   := 16
 
 let initialize_documents :=
   | (_ : u32) -> (
@@ -42,6 +45,38 @@ let tree_of :=
       | _                           -> 0
   )
 
+// A document that is not open yet has no slot, and remember fills it.
+let note_dialect :=
+  | (slot doc told : u32) : u32 -> (
+    let b := scratch 0;
+    let _ := store_word b dialect_word told;
+    match doc with
+      | 0 -> 0
+      | _ -> set_dialect slot told
+  )
+
+let set_dialect :=
+  | (slot told : u32) : u32 -> (
+    let b    := scratch 0;
+    let live := load_word b 8 - record_size (load_word b (slot + 12));
+    let _    := store_word b 8 (live + record_size told);
+    store_word b (slot + 12) told
+  )
+
+let dialect_in_slot :=
+  | (slot doc : u32) : u32 -> match doc with
+    | 0 -> 0
+    | _ -> load_word (scratch 0) (slot + 12)
+
+// The next request of each document asks the driver again.
+let forget_dialects :=
+  | (slot : u32) : u32 -> match slot = load_word (scratch 0) 4 with
+    | true  -> 0
+    | false -> (
+      let _ := set_dialect slot 0;
+      forget_dialects (slot + entry_size)
+    )
+
 // A new snapshot drops the tree of the one it replaces.
 let remember :=
   | (slot uri previous snapshot : u32) -> (
@@ -66,9 +101,20 @@ let remember :=
         let _ := store_word b trees_word trees;
         let _ := store_word b slot uri;
         let _ := store_word b (slot + 8) 0;
-        store_word b (slot + 4) snapshot
+        let _ := store_word b (slot + 4) snapshot;
+        match previous with
+          | 0 -> (
+            let _ := store_word b (slot + 12) 0;
+            set_dialect slot (current_dialect 0)
+          )
+          | _ -> 0
       )
   )
+
+// What the driver said about the dialect of the document that the request names, or 0
+// if the client chose one for all.
+let current_dialect :=
+  | (_ : u32) : u32 -> load_word (scratch 0) dialect_word
 
 let record_size :=
   | 0 : u32 -> 0
@@ -103,12 +149,14 @@ let forget :=
       let last    := load_word b 4 - entry_size;
       let uri     := load_word b slot;
       let tree    := record_size (load_word b (slot + 8));
+      let _       := set_dialect slot 0;
       let removed := record_size uri + record_size previous + tree;
       let _       := store_word b 8 (load_word b 8 - removed);
       let _       := store_word b trees_word (load_word b trees_word - tree);
       let _       := store_word b slot (load_word b last);
-      let _       := store_word b (slot + 4) (load_word b (last + 4));
-      let _       := store_word b (slot + 8) (load_word b (last + 8));
+      let _       := store_word b (slot + 4)  (load_word b (last + 4));
+      let _       := store_word b (slot + 8)  (load_word b (last + 8));
+      let _       := store_word b (slot + 12) (load_word b (last + 12));
       store_word b 4 last
     )
 

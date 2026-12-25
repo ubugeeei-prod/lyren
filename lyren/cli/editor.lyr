@@ -1,11 +1,14 @@
-// The server of lyren lsp knows no workspaces. For a snapshot that imports, it
-// starts lyren again with one of two requests:
+// The server of lyren lsp knows no workspaces. It starts lyren again with one of
+// three requests, the first one for each document that a client opens and the others
+// for a snapshot that imports:
 //
+//   lyren lsp dialect  print full or s0, or what is wrong, with status 1
 //   lyren lsp check    print nothing, or what is wrong, with status 1
 //   lyren lsp types    print the rows of lyren types
 //
 // The input is the length of the URI in four bytes, the URI and the text.
 let editor_request := (
+  | shows_dialect
   | shows_errors
   | shows_rows
   | starts_server
@@ -21,12 +24,19 @@ let asked_by_server :=
 
 let request_named :=
   | (word : u32) : editor_request -> match word with
-    | _ when matches word "check" -> shows_errors
-    | _ when matches word "types" -> shows_rows
-    | _                           -> starts_server
+    | _ when matches word "dialect" -> shows_dialect
+    | _ when matches word "check"   -> shows_errors
+    | _ when matches word "types"   -> shows_rows
+    | _                             -> starts_server
 
 let editor_command :=
   | (_ : u32) : u32 -> match asked_by_server 0 with
+    | shows_dialect -> (
+      let (path, _) := snapshot 0;
+      match dialect_of by_place path with
+        | in_full -> out (literal "full")
+        | in_s0   -> out (literal "s0")
+    )
     | shows_errors  -> (
       let one := snapshot_unit 0;
       let _   := settled one (run_image (tool "check") (unit_of one));
@@ -38,10 +48,15 @@ let editor_command :=
 // The text of a snapshot can differ from its file, so it goes without a name.
 let snapshot_unit :=
   | (_ : u32) : single -> (
+    let (path, text) := snapshot 0;
+    shown_unit 0 path text
+  )
+
+let snapshot :=
+  | (_ : u32) : (u32, u32) -> (
     let input := read_stdin 0;
     let start := 4 + load_word (buffer (slice input 0 4)) 0;
-    let path  := uri_path (slice input 4 start);
-    shown_unit 0 path (slice input start (length input))
+    (uri_path (slice input 4 start), slice input start (length input))
   )
 
 // A file has the URI file:// with an empty host or its name, then the path. Any

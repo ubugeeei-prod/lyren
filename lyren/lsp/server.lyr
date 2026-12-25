@@ -21,7 +21,7 @@ let env.std.io.print
 let env.std.text.copy
 let env.std.text.find
 
-// The first byte is the state of the session, 0 to 2, or 16 to 31 once
+// The first byte is the state of the session, 0 to 2, or 16 to 47 once
 // initialize set flags. The host also sends completed formatter and S0 type
 // queries here for their JSON-RPC replies.
 let main :=
@@ -33,7 +33,7 @@ let main :=
       | 10 -> tool_reply (alloc 790000) tag
       | 11 -> tool_reply (alloc 790000) tag
       | 12 -> tool_reply (alloc 790000) tag
-      | _ when tag - 16 < 16 -> client_message running (tag - 16)
+      | _ when tag - 16 < 32 -> client_message running (tag - 16)
       | _                    -> client_message running 0
   )
 
@@ -203,12 +203,20 @@ let event :=
         | _ when about "didClose" request  -> write 9
         | _ when about "didOpen" request   -> opened request dialect
         | _ when about "didChange" request -> changed request dialect
+        | _ when about "didSave" request   -> saved dialect
         | _                                -> 0
       | json.found _ -> match snapshots.stored_text 0 with
         | snapshots.absent -> failure request 32602 "Document is not open"
         | snapshots.kept (width := width, ..) ->
           packet.take width |> asked request dialect uri
   )
+
+// A saved configuration can name another dialect for the documents around it.
+let saved :=
+  | (dialect : next.reader) : u32 -> match dialect with
+    | next.configuration -> write 22
+    | next.next_dialect  -> 0
+    | next.first_dialect -> 0
 
 let opened :=
   | (request : message) (dialect : next.reader) : u32 ->
@@ -476,49 +484,41 @@ let is_offered :=
     | _ when hint_request request       -> true
     | _                                 -> next.offers_outline request
 
-// Any other dialect is no recorded choice the server could honor, so the
-// session stays uninitialized rather than guess.
+// A client can choose one dialect for all of its documents, as --dialect does on the
+// command line. Any other word is no choice that the server could honor, so the session
+// stays uninitialized rather than guess.
 let initialize :=
   | (request : message) : u32 ->
     match value_at "/params/initializationOptions/dialect" request with
-      | json.missing -> capabilities request next.first_dialect
-      | json.found dialect -> match true with
-        | _ when json.is_null (doc_of request) dialect   ->
-          capabilities request next.first_dialect
-        | _ when json.is "next" (doc_of request) dialect ->
-          capabilities request next.next_dialect
+      | json.missing -> capabilities request 0
+      | json.found chosen -> match true with
+        | _ when json.is_null (doc_of request) chosen   -> capabilities request 0
+        | _ when json.is "s0" (doc_of request) chosen   -> capabilities request 16
+        | _ when json.is "full" (doc_of request) chosen -> capabilities request 20
         | _ -> failure request 32602 "Unknown dialect"
 
-// Write the state of a session whose sources take this dialect, then the
-// reply. Only the next dialect sets flag 4 and has outline requests.
+// Write the state of a session, then the reply.
 let capabilities :=
-  | (request : message) (dialect : next.reader) : u32 -> (
+  | (request : message) (dialect : u32) : u32 -> (
     let rich    := markdown_flag request;
     let hinted  := flag_when "/params/initializationOptions/inlayHints" request 2;
     let related := related_flag request;
-    let newer   := match dialect with
-      | next.next_dialect  -> 4
-      | next.first_dialect -> 0
-      | next.configuration -> 0;
-    let _ := session_state (rich + hinted + newer + related) |> write;
-    let _ := envelope request;
-    let _ := print.text ",\"result\":{\"capabilities\":{";
-    let _ := print.text "\"positionEncoding\":\"utf-16\"";
-    let _ := print.text ",\"textDocumentSync\":{\"openClose\":true,\"change\":2}";
+    let _       := session_state (rich + hinted + dialect + related) |> write;
+    let _       := envelope request;
+    let _       := print.text ",\"result\":{\"capabilities\":{";
+    let _       := print.text "\"positionEncoding\":\"utf-16\"";
+    let _       := print.text ",\"textDocumentSync\":{\"openClose\":true,\"change\":2";
+    let _       := print.text ",\"save\":true}";
     let _ := print.text ",\"completionProvider\":{\"triggerCharacters\":[\"\\\\\"]}";
     let _ := print.text ",\"definitionProvider\":true,\"referencesProvider\":true";
     let _ := print.text ",\"documentHighlightProvider\":true";
     let _ := match hinted with
       | 0 -> 0
       | _ -> print.text ",\"inlayHintProvider\":true";
-    let _ := match newer with
-      | 0 -> 0
-      | _ -> (
-        let _ := print.text ",\"documentSymbolProvider\":true";
-        let _ := print.text ",\"foldingRangeProvider\":true";
-        let _ := print.text ",\"selectionRangeProvider\":true";
-        print.text ",\"codeActionProvider\":{\"codeActionKinds\":[\"quickfix\"]}"
-      );
+    let _ := print.text ",\"documentSymbolProvider\":true";
+    let _ := print.text ",\"foldingRangeProvider\":true";
+    let _ := print.text ",\"selectionRangeProvider\":true";
+    let _ := print.text ",\"codeActionProvider\":{\"codeActionKinds\":[\"quickfix\"]}";
     let _ := print.text ",\"documentFormattingProvider\":true";
     print.text ",\"hoverProvider\":true}}}"
   )
@@ -546,13 +546,12 @@ let related_flag :=
     flag_when (copy.append client "/relatedInformation") request 8
   )
 
-// The host keeps the state that initialize writes: 1 for a plain session,
-// or 16 plus its flags. Flag 1 is a client that prefers Markdown. A client
-// opts in to inlay hints, flag 2, by setting
-// initializationOptions.inlayHints to true, and to next-dialect sources,
-// flag 4, by setting initializationOptions.dialect to "next". Flag 8
-// records that its publishDiagnostics capability accepts related
-// information.
+// The host keeps the state that initialize writes: 1 for a plain session, or 16 plus
+// its flags. Flag 1 is a client that prefers Markdown, and flag 8 one whose
+// publishDiagnostics capability accepts related information. A client opts in to
+// inlay hints, flag 2, by setting initializationOptions.inlayHints to true. With
+// initializationOptions.dialect it sets flag 16, and flag 4 for the full dialect.
+// Without that choice the host sets flag 4 for each document.
 let session_state :=
   | (flags : u32) : u32 -> match flags with
     | 0 -> 1
