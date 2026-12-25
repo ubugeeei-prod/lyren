@@ -158,10 +158,10 @@ hold inside them.
   effects there, and the effects of a call of it stay open, which no guard
   admits. A letter has one role in a signature: one that is a type and an
   effect, or a region and either, is a type error at its second role, and so
-  is one that names a declaration or a value. A longer name, as in
-  `/ noise`, is unsupported `effects`, and so is a new letter in any place
-  where a type parameter is unsupported. Several clauses may stand under a
-  signature whose parameters are all effects.
+  is one that names a declaration, an input or a local of the body. A longer
+  name, as in `/ noise`, is unsupported `effects`, and so is a new letter in
+  any place where a type parameter is unsupported. Several clauses may stand
+  under a signature whose parameters are all effects.
 - **Construction.** Constructor clauses after `with` take one input
   each, and each body checks against the representation. They replace
   the representation constructor, so a type with only a unit entry
