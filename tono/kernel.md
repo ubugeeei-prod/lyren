@@ -142,7 +142,7 @@ let zero_plus :=
 ```
 
 The statement binds a variable only when the constructors, the goal or a
-fact use it, because every binder counts towards the depth of 40.
+fact use it, because every binder counts towards the depth of 200.
 
 ## What the kernel lacks
 
@@ -153,13 +153,13 @@ Tono accepts these certificates in a replay, but the kernel does not check them:
 | An integer | U6 | A type of integers with sums, products and an order. |
 | Eight-bit cases | U6 | A finite type with an eliminator, or a computation the kernel can run. One case split has up to 65,536 assignments. |
 | Another connective than `or` | U6 | Terms for falsity, `not`, `and` and `->`. |
-| Many names, facts or operations inside each other | E39 | The guard of the [checker](../lyren/compiler/dependent/README.md) at a depth of 40. Each variable and each fact is one level around the goal. Fifteen facts about 16 variables pass in a chain. Sixteen facts do not, if the goal is the sum of their variables. |
+| Many facts in one sum | E39 | Room for the records of the [checker](../lyren/compiler/dependent/README.md). Each partial sum has a normal form of its own. Fifteen facts about 16 variables pass in a chain. Sixteen facts do not, if the goal is the sum of their variables. |
 
 A premise that several nodes share is written once per use, so a proof can become longer
 than its certificate. Each run checks one selected frame, so one obligation never uses
 the fuel of another. The costliest frame of the scenarios takes 2.6 of the 10 billion
 fuel units of the adapter, which is less than 0.1 s on Apple silicon.
 
-The [induction rows](../tests/solver/README.md) reach a depth
-of 29 to 39. A longer proof by induction, or one with more laws, stops at
-the guard or at the end of the arena with E39.
+The [induction rows](../tests/solver/README.md) nest 29 to 39 of the 200 levels that the
+checker has. A long proof by induction, or one with many laws, stops at that depth or at
+the end of the arena with E39.
