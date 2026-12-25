@@ -11,6 +11,7 @@ let env.package.gaps.(
   margin_line, newline_between, next_code, no_space, one_space, source_gap,
 )
 let env.package.imports
+let env.package.reordering
 let env.package.tokens
 let env.package.tokens.(starts_let, starts_with)
 let env.std.cmp.(larger)
@@ -521,10 +522,22 @@ let keeps_steps :=
   )
 
 let unchanged :=
-  | (4294967295 : u32) : u32 -> 0
-  | (x : u32) : u32 -> (
-    let _ := write x;
-    unchanged (read 0)
+  | (x window i : u32) : u32 -> match x with
+    | 4294967295 -> 0
+    | _ -> (
+      let next := refuse_reordering window x i;
+      let _    := write x;
+      unchanged (read 0) next (i + 1)
+    )
+
+// The window behind the byte x at i, unless it ends a character that reorders text.
+let refuse_reordering :=
+  | (window x i : u32) : u32 -> (
+    let next := reordering.seen window x;
+    let c    := reordering.reordering next;
+    match c with
+      | 0 -> next
+      | _ -> reordering.refuse c next (i + 1) reordering.by_bytes
   )
 
 // Lay out only text that is UTF-8 throughout. In another encoding, the byte
@@ -568,13 +581,14 @@ let finish :=
   )
 
 let ingest :=
-  | (b edits : bytes) (i x : u32) (ok crlf : bool) (form : spelling) : u32 ->
+  | (b edits : bytes) (i x window : u32) (ok crlf : bool) (form : spelling) : u32 ->
     match x = 4294967295 with
       | true  -> finish b edits i ok crlf form
       | false -> match i = 65535 with
-        | true  -> (let prefix := print.part b 0 i; unchanged x)
+        | true  -> (let prefix := print.part b 0 i; unchanged x window i)
         | false -> (
           let _       := put (b, i, x);
+          let next    := refuse_reordering window x i;
           let allowed := match x with
             | 0               -> false
             | _ when layout x -> true
@@ -585,7 +599,7 @@ let ingest :=
           let has_cr := match x = 13 with
             | true  -> true
             | false -> crlf;
-          ingest b edits (i + 1) (read 0) safe has_cr form
+          ingest b edits (i + 1) (read 0) next safe has_cr form
         )
 
 // A source stands alone, or behind a byte with which lyren fmt says how to write
@@ -599,5 +613,5 @@ let main :=
       | 254 -> (read 0, as_written)
       | 255 -> (read 0, in_blocks)
       | _   -> (x, as_written);
-    ingest b edits 0 y true false form
+    ingest b edits 0 y 0 true false form
   )

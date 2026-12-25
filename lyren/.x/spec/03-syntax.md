@@ -17,9 +17,20 @@ Map line and UTF-16 editor positions at the boundary. CRLF counts as
 one source line break. Reject edits splitting a scalar or surrogate pair.
 A grapheme can span multiple scalars.
 
+Refuse a character that reorders the text around it wherever it stands: in a
+comment, any literal, a name, a label or between tokens. These are the twelve
+with the property Bidi_Control: U+061C, U+200E, U+200F, U+202A to U+202E and
+U+2066 to U+2069. An editor obeys them and shows a line in another order than
+the compiler reads it, so a reviewer approves code that is not there. A literal
+writes such a character with its escape, as `\u{202E}`, and a raw one cannot
+hold it. The error names the character and the escape. The formatter refuses
+the source, too. Letters that run from right to left are no such characters and
+stay text. The rule holds for every source of the toolchain: S0, `.config.lyr`
+and the dependent checker allow only ASCII there anyway.
+
 Normalize identifiers to NFC for identity. Require XID_Start or underscore
 then zero or more XID_Continue or underscore. Reject default ignorables
-and bidi controls in identifiers before normalization. A lone underscore
+in identifiers before normalization. A lone underscore
 is the wildcard. No case folding in identifier lookup. Keep raw spellings.
 A duplicate normalized declaration is an error. Do not normalize strings.
 Reserve these symbols outside literals and comments. Each one and its

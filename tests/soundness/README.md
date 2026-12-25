@@ -49,6 +49,9 @@ Other comments can stand between and behind them.
 | `failed V` | the same for a run that ends with the failure V, as `failed zero_divisor` |
 | `accepted` | the dependent checker accepts it. Only the area `kernel` has this one |
 
+The programs `reorders_*` hold characters that turn a line around. An editor may show
+them in another order than their bytes have, and `lyren fmt` refuses them.
+
 Next to each attack stands its twin, a program as near to it as possible that has to
 work. It shows that the refusal comes from the rule and not from a feature that is
 missing. If one file has the name `moved_twice`, call the other one `moved_once` and

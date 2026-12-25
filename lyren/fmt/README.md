@@ -18,6 +18,19 @@ $ lyren fmt --next missing.lyr
 lyren: Missing source file missing.lyr
 ```
 
+Neither formatter writes a character that [reorders the text around
+it](../.x/spec/03-syntax.md#tokens-and-source-spans), not even where the source has
+one. It refuses the source with the error of `lyren check` and leaves the file alone:
+
+```text
+$ lyren fmt --next --write a.lyr
+a.lyr:1:13  error[N15] U+202E reorders the text around it. Write \u{202E} in a string
+  | let a:=1 // ?
+  |             ^
+```
+
+[reordering.lyr](reordering.lyr) looks at each byte that a formatter reads.
+
 A directory or a file without read permission gives
 `lyren: Cannot read source file` and its path.
 

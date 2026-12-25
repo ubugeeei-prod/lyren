@@ -16,21 +16,22 @@ Join sources in this order with [join.sh](../../.x/join.sh). Append
    node table, all that a reader of a finished tree image needs.
 2. [tokens.lyr](tokens.lyr) holds the kinds of the tokens, their table, the
    failure and depth registers and the limits, which only a parse uses.
-3. [lexer.lyr](lexer.lyr) splits the source into tokens.
-4. [names.lyr](names.lyr) reads names, the reserved glyphs and their scalars.
-5. [blocks.lyr](blocks.lyr) adds the signs that [blocks](#blocks) leave out.
-6. [kinds.lyr](kinds.lyr) numbers the nodes, their roles and what a repair
+3. [reorder.lyr](reorder.lyr) lists the characters that reorder text.
+4. [lexer.lyr](lexer.lyr) splits the source into tokens.
+5. [names.lyr](names.lyr) reads names, the reserved glyphs and their scalars.
+6. [blocks.lyr](blocks.lyr) adds the signs that [blocks](#blocks) leave out.
+7. [kinds.lyr](kinds.lyr) numbers the nodes, their roles and what a repair
    found missing.
-7. [expressions.lyr](expressions.lyr) reads operands, operators and selections.
-8. [groups.lyr](groups.lyr) reads groups, projections and effect rows,
+8. [expressions.lyr](expressions.lyr) reads operands, operators and selections.
+9. [groups.lyr](groups.lyr) reads groups, projections and effect rows,
    and holds the node builders, the repair count and the loop budget,
    which only a parser needs.
-9. [clauses.lyr](clauses.lyr) reads clause lists, matches and declarations.
-10. [output.lyr](output.lyr) holds the output buffer for trees and layouts.
-11. [observe.lyr](observe.lyr) prints a tree as an S-expression.
-12. [layout.lyr](layout.lyr) decides where each token of a source goes.
-13. [writer.lyr](writer.lyr) writes the tokens and comments there.
-14. [declarations.lyr](declarations.lyr) keeps the declarations that did not parse.
+10. [clauses.lyr](clauses.lyr) reads clause lists, matches and declarations.
+11. [output.lyr](output.lyr) holds the output buffer for trees and layouts.
+12. [observe.lyr](observe.lyr) prints a tree as an S-expression.
+13. [layout.lyr](layout.lyr) decides where each token of a source goes.
+14. [writer.lyr](writer.lyr) writes the tokens and comments there.
+15. [declarations.lyr](declarations.lyr) keeps the declarations that did not parse.
 
 A unit that prints no tree can leave out observe.lyr, about 7 KB.
 
@@ -129,6 +130,11 @@ a byte outside valid UTF-8, which is one error token, so malformed input
 in a comment never parses as a complete tree, and lexing resumes there
 as code. A byte order mark that starts the source is trivia too.
 Anywhere else U+FEFF is one error token.
+
+A character that reorders the text around it, such as U+202E, is refused as a
+malformed byte is, but as a whole. `lex_source_end` in [names.lyr](names.lyr) is
+the one place that decides what a comment or a literal may hold, and names have
+no such character either.
 
 A hole opens at `${` in a string and closes at its matching brace.
 Braces inside it nest, and a quote opens an embedded string with holes of

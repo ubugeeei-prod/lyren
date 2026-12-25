@@ -80,18 +80,64 @@ let line_start :=
       | 13 -> i
       | _  -> line_start b (i - 1)
 
+// Where the last character of an error token starts if no source may hold it, or the end
+// of the token. It is a control that reorders text or a byte of malformed UTF-8.
+let stray_start :=
+  | (b : bytes) (start end : u32) : u32 -> (
+    let lead  := lead_of b start end 4;
+    let width := end - lead;
+    match width with
+      | 0 -> end
+      | _ when width = scalar_width (source_byte b lead) ->
+        match lex_reorders (scalar_of b lead end) with
+          | true  -> lead
+          | false -> end
+      | _                                                -> end - 1
+  )
+
+// The start of the last character before end: its one byte, or the byte in front of its
+// continuation bytes, of which left - 1 at most are passed.
+let lead_of :=
+  | (b : bytes) (start end left : u32) : u32 -> match end with
+    | _ when end = start -> end
+    | _ when left = 1    -> end - 1
+    | _ when source_byte b (end - 1) - 128 < 64 -> lead_of b start (end - 1) (left - 1)
+    | _                                         -> end - 1
+
+// The bytes of a character by its first one, or 0 for a byte that starts none.
+let scalar_width :=
+  | (lead : u32) : u32 -> match lead with
+    | _ when lead < 128      -> 1
+    | _ when lead - 194 < 30 -> 2
+    | _ when lead - 224 < 16 -> 3
+    | _ when lead - 240 < 5  -> 4
+    | _                      -> 0
+
 // Any other error token is one character outside names and aliases. A
 // scalar names its code point, so a no-break space or a bidirectional
 // control shows what the eye cannot.
 let put_unsupported :=
   | (out b : bytes) (start end : u32) : u32 -> (
-    let lead := source_byte b start;
+    let x := scalar_of b start end;
     match end - start with
-      | 1 -> put_byte_message out lead
-      | 2 -> put_code_point out (scalar_at b (start + 1) end (lead - 192))
-      | 3 -> put_code_point out (scalar_at b (start + 1) end (lead - 224))
-      | 4 -> put_code_point out (scalar_at b (start + 1) end (lead - 240))
-      | _ -> put_text out "Unsupported character" 0
+      | 1 -> put_byte_message out (source_byte b start)
+      | _ when 2 < end - start - 2 -> put_text out "Unsupported character" 0
+      | _ when lex_reorders x      -> put_reordering out x
+      | _                          -> put_code_point out x
+  )
+
+// A string can say the same with an escape, whose backslash JSON escapes once more.
+let put_reordering :=
+  | (out : bytes) (x : u32) : u32 -> (
+    let _ := put_text out "U+" 0;
+    let _ := put_hex  out x    4;
+    let _ := put_text out " reorders the text around it. Write \\" 0;
+    let _ := match form_of out with
+      | json_items -> put_byte out 92
+      | row_items  -> 0;
+    let _ := put_text out "u{" 0;
+    let _ := put_hex  out x    4;
+    put_text out "} in a string" 0
   )
 
 // A byte the lexer cannot read alone: printable ASCII names itself, a
@@ -138,8 +184,18 @@ let put_code_point :=
     put_hex out value digits
   )
 
-// The value of a sequence that the lexer has checked, from the bits of
-// its lead and then six from each continuation byte.
+// The value of a character in two to four bytes that the lexer has checked.
+let scalar_of :=
+  | (b : bytes) (start end : u32) : u32 -> (
+    let lead := source_byte b start;
+    let bits := match end - start with
+      | 2 -> lead - 192
+      | 3 -> lead - 224
+      | _ -> lead - 240;
+    scalar_at b (start + 1) end bits
+  )
+
+// The bits of the lead and then six from each continuation byte.
 let scalar_at :=
   | (b : bytes) (i end value : u32) : u32 -> match i with
     | _ when i = end -> value
