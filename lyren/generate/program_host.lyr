@@ -373,8 +373,8 @@ let driver_submit :=
 let driver_cancel :=
   | (_ : bytes) (_ : u32) : u32 -> 0
 
-// Read the clock, and if nothing else can go on, until it reaches the deadline. The
-// imports of a program have no call that sleeps, so this one keeps its processor busy.
+// Read the clock, and if nothing else can go on, sleep until it reaches the deadline. A
+// signal can end the sleep early, and a long one is cut, so the clock decides.
 let driver_wait :=
   | (m : bytes) (seconds nanos idle : u32) : u32 -> (
     let (now, part) := host_monotonic 0;
@@ -384,12 +384,23 @@ let driver_wait :=
       | _ when seconds < now -> false
       | _                    -> part < nanos;
     match early with
-      | true  -> driver_wait m seconds nanos idle
+      | true  -> (
+        let left := milliseconds (seconds - now) (nanos + 1000000000 - part);
+        let _    := host_poll (left, "");
+        driver_wait m seconds nanos idle
+      )
       | false -> (
         let _ := set_word m (machine_loop_base + 4) now;
         set_word m (machine_loop_base + 8) part
       )
   )
+
+// The time in whole milliseconds, rounded up. The nanoseconds have one second more
+// than the time, and no sleep takes more than a million seconds.
+let milliseconds :=
+  | (seconds nanos : u32) : u32 -> match seconds < 1000000 with
+    | true  -> seconds * 1000 + (nanos + 999999) / 1000000 - 1000
+    | false -> 1000000000
 
 // Octets from the entropy of the system, which nobody can guess from earlier ones.
 let host_random :=

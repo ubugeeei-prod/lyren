@@ -1,0 +1,85 @@
+// Ask for host_poll with pipes and without a descriptor, and write a line for each
+// answer. The lines are the same on both systems. LRP9 needs the calls for files and
+// signals too, so this unit declares them.
+let env.memory := 1
+
+let env.deps.compiler.backends.native.file_process.(host_folder)
+let env.deps.compiler.backends.native.host_process.(host_fork, host_pipe)
+let env.deps.compiler.backends.native.host_process.(host_wait, host_write)
+let env.deps.compiler.backends.native.poll_process.(host_poll)
+let env.deps.compiler.backends.native.process.(process_exit)
+let env.deps.compiler.backends.native.report_process.(host_monotonic)
+let env.deps.compiler.backends.native.signal_process.(host_signal)
+let env.package.compiler.native.checks.(digits, show)
+
+let main :=
+  | (_ : u32) : u32 -> (
+    let (from, to)    := host_pipe 0;
+    let (other, full) := host_pipe 0;
+    let records       := alloc 16;
+    let _ := record records 0 from 1;
+    let _ := record records 8 full 4;
+    let _ := line "no time"    (host_poll (0, ""));
+    let _ := line "sleep"      (took 40 "");
+    let _ := asked "both" 0 records;
+    let _ := line "from" (get (records, 6));
+    let _ := line "full" (get (records, 14));
+    let _ := record records 8 other 1;
+    let _ := asked "empty pipes" 10 records;
+    let pid := later to;
+    let _ := asked "written later" 4294967295 records;
+    let _ := line "from"        (get (records, 6));
+    let _ := line "other"       (get (records, 14));
+    let _ := host_wait pid;
+    line "no record cut off" (host_poll (0, "1234567"))
+  )
+
+// The descriptor, what is asked and room for the answer.
+let record :=
+  | (records : bytes) (at file kind : u32) : u32 -> (
+    let _ := put (records, at, file);
+    let _ := put (records, at + 1, 0);
+    let _ := put (records, at + 2, 0);
+    let _ := put (records, at + 3, 0);
+    let _ := put (records, at + 4, kind);
+    let _ := put (records, at + 5, 0);
+    let _ := put (records, at + 6, 0);
+    put (records, at + 7, 0)
+  )
+
+let asked :=
+  | (name : bytes) (time : u32) (records : bytes) : u32 ->
+    line name (host_poll (time, records))
+
+// Whether a sleep took its time and less than a second more.
+let took :=
+  | (time : u32) (records : bytes) : u32 -> (
+    let (second, start) := host_monotonic 0;
+    let _               := line "end of the sleep" (host_poll (time, records));
+    let (last, end)     := host_monotonic 0;
+    let spent := (last - second) * 1000 + end / 1000000 - start / 1000000;
+    match spent - (time - 1) < 1000 with
+      | true  -> 1
+      | false -> 0
+  )
+
+// A child writes one octet while this program waits without an end.
+let later :=
+  | (to : u32) : u32 -> (
+    let pid := host_fork 0;
+    match pid with
+      | 0 -> (
+        let _ := host_poll  (50, "");
+        let _ := host_write (to, 0, 1, "x");
+        process_exit 0
+      )
+      | _ -> pid
+  )
+
+let line :=
+  | (name : bytes) (answer : u32) : u32 -> (
+    let _ := show name;
+    let _ := show ": ";
+    let _ := show (digits answer);
+    show "\n"
+  )

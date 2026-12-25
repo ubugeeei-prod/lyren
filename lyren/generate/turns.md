@@ -1,12 +1,12 @@
 # Turns of tasks in native code
 
-A task that calls [`give_turn`](../elaborate/host.md) pauses, in the order that the
-[evaluator](../interpret/ownership.md#turns-of-tasks) has too. A unit without
-`give_turn` has none of what follows, and neither has a function that never pauses.
+A task that calls [`give_turn` or `pass_time`](../elaborate/host.md) pauses, in the order
+that the [evaluator](../interpret/ownership.md#turns-of-tasks) has too. A unit without
+the two has none of what follows, and neither has a function that never pauses.
 
 ## Functions that pause
 
-S0 cannot leave a function in its middle. So a function that calls `give_turn`, itself
+S0 cannot leave a function in its middle. So a function that calls one of them, itself
 or through others, may give the status 3 and a frame instead of its value. The frame is
 a block of the machine with the variables that the function has bound, the frame of its
 callee and the number of the point.
@@ -67,7 +67,7 @@ the generated code:
 
 | Driver | Where | How it waits |
 | --- | --- | --- |
-| [program_host.lyr](program_host.lyr) | A program of a user | It reads the monotonic clock until the deadline and keeps one processor busy meanwhile, since the imports of a program have no call that sleeps yet |
+| [program_host.lyr](program_host.lyr) | A program of a user | It reads the monotonic clock and sleeps in `poll` of the system until the deadline, see [poll_process.lyr](../compiler/backends/native/poll_process.lyr) |
 | [runtime_events.lyr](runtime_events.lyr) | A test, as in the evaluator | Its clock is a number, which moves to the deadline at once |
 
 ## What is unsupported
