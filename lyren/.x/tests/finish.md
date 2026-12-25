@@ -36,7 +36,7 @@ them as `pending` before the work starts, and add their names here.
 
 | Tick | What has to work | Cases |
 | --- | --- | --- |
-| own.1 | No accepted program uses, frees or drops a value twice or too late. Drawn programs with a model of their own look for one in CI | `MEM.OWN`, `MEM.BORROW`, `RUN.UNIT.036-038`, `RUN.UNIT.041-053` |
+| own.1 | No accepted program uses, frees or drops a value twice or too late. [Drawn programs](../../../tests/compiler/ownership/README.md) with a model of their own look for one in CI | `MEM.OWN`, `MEM.BORROW`, `RUN.UNIT.036-038`, `RUN.UNIT.041-053` |
 | own.2 | A number, or any value that copies, is read through its loan: `n + 1` for `n : ref u32` | `INF.OP.046-054`, `RUN.PROG.101-103` |
 | own.3 | [Patterns look through](../spec/26-destruction.md#patterns-through-a-loan) `ref` and `mut`, as in `sum : ref list -> u32`. `(box x)` opens a box | `RUN.PROG.035-036`, `RUN.PROG.104-109` |
 | own.4 | `cell.get` and `cell.replace` stand beside `cell.set` | `RUN.PROG.037`, `RUN.PROG.110-114` |

@@ -1,0 +1,316 @@
+// What chapters 21 and 26 say about a drawn program, worked out without the code of
+// the checker. A program with matches has a run for each choice of arms, and each
+// run has to keep the rules.
+//
+// A run keeps for each name its state and which places it borrows. A use of a place
+// ends the loans that do not allow it: every use an exclusive one, and a change or a
+// move also a shared one. That alone breaks nothing. The next use of a name that lost
+// a loan does, and so does the end of one that still owes the run of a future.
+let access := (
+  | to_read
+  | to_write
+  | to_consume
+)
+
+// The states of a name: not bound yet, there, moved, or without a loan that it needs.
+let state_unbound  := 0
+
+let state_present  := 1
+
+let state_moved    := 2
+
+let state_lost     := 3
+
+let loan_shared    := 1
+
+let loan_exclusive := 2
+
+// A run has the states, for each name whether a future in it lost a loan, whether a
+// cell lies behind it, and two tables with a row for each name: its loans, and those
+// among them that a future owes. The name behind all others is the task of a scope.
+// At the end stands whether the run broke a rule.
+let names_most := 16
+
+let run_unpaid := 16
+
+let run_cells  := 32
+
+let run_loans  := 48
+
+let run_owed   := 304
+
+let run_broken := 560
+
+let run_bytes  := 564
+
+let task_name  := 15
+
+let finding    := (
+  | sound
+  | broken
+)
+
+// paths is one more than the last choice of arms.
+let judged :=
+  | (kinds : bytes) (all : steps) (paths : u32) : finding -> match paths with
+    | 0 -> sound
+    | _ -> match judged_path kinds all (paths - 1) with
+      | broken -> broken
+      | sound  -> judged kinds all (paths - 1)
+
+let judged_path :=
+  | (kinds : bytes) (all : steps) (path : u32) : finding -> (
+    let t := alloc run_bytes;
+    let _ := put (t, 0, state_present);
+    let _ := put (t, 1, state_present);
+    let _ := put (t, 2, state_present);
+    let _ := walk kinds t path all;
+    let _ := settle_owing t 0;
+    match get (t, run_broken) with
+      | 0 -> sound
+      | _ -> broken
+  )
+
+// Give the number of the name behind the steps.
+let walk :=
+  | (kinds t : bytes) (path : u32) (all : steps) : u32 -> match all with
+    | no_steps -> 3
+    | followed (before, last) -> (
+      let n := walk kinds t path before;
+      let _ := take_step kinds t n path last;
+      let _ := put (t, n, state_present);
+      n + 1
+    )
+
+// The end drops each name that is still there. A future in it that nobody ran drops
+// what it borrows, so that has to be intact.
+let settle_owing :=
+  | (t : bytes) (h : u32) : u32 -> match h with
+    | _ when h = names_most -> 0
+    | _ -> (
+      let _ := match get (t, run_unpaid + h) with
+        | 0 -> 0
+        | _ -> match get (t, h) = state_moved with
+          | true  -> 0
+          | false -> break_rule t;
+      settle_owing t (h + 1)
+    )
+
+let break_rule :=
+  | (t : bytes) : u32 -> put (t, run_broken, 1)
+
+// The step that binds n. One with two arms takes that of its bit of the path.
+let take_step :=
+  | (kinds t : bytes) (n path : u32) (last : one_step) : u32 -> match last with
+    | makes _        -> 0
+    | evaluates code -> do_body kinds t code
+    | passes h       -> take_whole kinds t n h
+    | views h        -> lend_place kinds t n h to_read
+    | edits h        -> lend_place kinds t n h to_write
+    | picks (h, k)   -> lend_first kinds t n h k
+    | keeps h        -> take_whole kinds t n h
+    | retains code   -> hold_body kinds t n code
+    | waits code -> (
+      let _ := hold_body kinds t n code;
+      owe_loans t n 0
+    )
+    | wraps h    -> take_whole kinds t n h
+    | pairs (h, _) -> take_whole kinds t n h
+    | boxes h -> (
+      let _ := put (t, run_cells + n, 1);
+      take_whole kinds t n h
+    )
+    | refills (h, _)      -> touch t h to_read
+    | opens_reading h     -> touch t h to_consume
+    | opens_closing h     -> touch t h to_consume
+    | splits h            -> touch t h to_consume
+    | borrows_past (h, _) -> lend_place kinds t n h to_read
+    | borrows_inner _     -> break_rule t
+    | shares (code, own)  -> share_scope kinds t code own
+    | chooses (_, bit, first, second)  -> match path / bit % 2 with
+      | 0 -> do_body kinds t first
+      | _ -> do_body kinds t second
+    | attempts (_, bit, first, second) -> (
+      let _ := do_body kinds t first;
+      match path / bit % 2 with
+        | 0 -> 0
+        | _ -> do_body kinds t second
+    )
+
+let do_body :=
+  | (kinds t : bytes) (code : body) : u32 -> match code with
+    | single first -> do_act kinds t first
+    | double (first, second) -> (
+      let _ := do_act kinds t first;
+      do_act kinds t second
+    )
+
+let do_act :=
+  | (kinds t : bytes) (first : act) : u32 -> (
+    let (h, how) := act_use kinds first;
+    match second_name first with
+      | nobody     -> touch t h how
+      | somebody k -> (
+        let _ := touch t h to_read;
+        let _ := touch t k to_read;
+        let _ := touch t h how;
+        apart t (h, how) (k, to_read)
+      )
+  )
+
+// The name that an act uses first, and how.
+let act_use :=
+  | (kinds : bytes) (first : act) : (u32, access) -> match first with
+    | sizes h      -> (h, to_read)
+    | bumps h      -> (h, to_write)
+    | shuts h      -> (h, to_consume)
+    | awaits h     -> (h, to_consume)
+    | fills (h, _) -> (h, to_write)
+    | runs h       -> (h, run_use (get (kinds, h)))
+
+let run_use :=
+  | (kind : u32) : access -> match kind with
+    | _ when kind = a_reader  -> to_read
+    | _ when kind = an_editor -> to_write
+    | _                       -> to_consume
+
+let second_name :=
+  | (first : act) : found -> match first with
+    | fills (_, k) -> somebody k
+    | sizes _      -> nobody
+    | bumps _      -> nobody
+    | shuts _      -> nobody
+    | awaits _     -> nobody
+    | runs _       -> nobody
+
+// Use a name and end the loans of its place that do not allow this.
+let touch :=
+  | (t : bytes) (h : u32) (how : access) : u32 -> (
+    let _ := match get (t, h) = state_present with
+      | true  -> 0
+      | false -> break_rule t;
+    let _ := end_loans t h how 0;
+    match how with
+      | to_consume -> put (t, h, state_moved)
+      | to_read    -> 0
+      | to_write   -> 0
+  )
+
+let end_loans :=
+  | (t : bytes) (h : u32) (how : access) (k : u32) : u32 -> match k with
+    | _ when k = names_most -> 0
+    | _ -> (
+      let _ := match clashes t h how k with
+        | true  -> lose_loan t h k
+        | false -> 0;
+      end_loans t h how (k + 1)
+    )
+
+let lose_loan :=
+  | (t : bytes) (h k : u32) : u32 -> match get (t, k) with
+    | _ when get (t, k) = state_moved   -> 0
+    | _ when get (t, k) = state_unbound -> 0
+    | _ -> (
+      let _ := put (t, k, state_lost);
+      put_most t (run_unpaid + k) (get (t, run_owed + k * names_most + h))
+    )
+
+// Whether k has a loan of h that does not allow this use of h.
+let clashes :=
+  | (t : bytes) (h : u32) (how : access) (k : u32) : bool -> (
+    let lent := get (t, loan_at k h);
+    match how with
+      | to_read    -> lent = loan_exclusive
+      | to_write   -> 0 < lent
+      | to_consume -> 0 < lent
+  )
+
+let loan_at :=
+  | (k h : u32) : u32 -> run_loans + k * names_most + h
+
+// Two uses at once, as by a call or by what a body holds.
+let apart :=
+  | (t : bytes) (left right : (u32, access)) : u32 -> (
+    let (h, how)  := left;
+    let (k, what) := right;
+    match true with
+      | _ when h = k              -> both_uses t how what
+      | _ when clashes t h how k  -> break_rule t
+      | _ when clashes t k what h -> break_rule t
+      | _                         -> 0
+  )
+
+let both_uses :=
+  | (t : bytes) (how what : access) : u32 -> match how with
+    | to_write   -> break_rule t
+    | to_consume -> break_rule t
+    | to_read    -> match what with
+      | to_read    -> 0
+      | to_write   -> break_rule t
+      | to_consume -> break_rule t
+
+// n takes the value of h and what it borrows. A shared loan and a function that only
+// reads copy, and one that changes something goes back to h with its next use.
+let take_whole :=
+  | (kinds t : bytes) (n h : u32) : u32 -> match get (kinds, h) with
+    | _ when get (kinds, h) = a_loan    -> lend_place kinds t n h to_read
+    | _ when get (kinds, h) = an_editor -> lend_place kinds t n h to_write
+    | _ when get (kinds, h) = a_reader  -> (
+      let _ := touch t h to_read;
+      hold_loans t n h 0
+    )
+    | _                                 -> lend_place kinds t n h to_consume
+
+let lend_place :=
+  | (kinds t : bytes) (n h : u32) (how : access) : u32 -> (
+    let _ := touch t h how;
+    hold_name kinds t n h how
+  )
+
+// The result borrows what the first argument does. Both are in use at once.
+let lend_first :=
+  | (kinds t : bytes) (n h k : u32) : u32 -> (
+    let _ := touch t h to_read;
+    let _ := touch t k to_read;
+    let _ := apart t (h, to_read) (k, to_read);
+    hold_name kinds t n h to_read
+  )
+
+// Add to n the loans of h and the one that this use of h takes. A shared loan has no
+// place of its own to lend.
+let hold_name :=
+  | (kinds t : bytes) (n h : u32) (how : access) : u32 -> (
+    let _ := match get (kinds, h) with
+      | _ when get (kinds, h) = a_loan -> 0
+      | _ -> match how with
+        | to_consume -> 0
+        | to_read    -> put_most t (loan_at n h) loan_shared
+        | to_write   -> put_most t (loan_at n h) loan_exclusive;
+    let _ := put_most t (run_cells + n) (get (t, run_cells + h));
+    hold_loans t n h 0
+  )
+
+let put_most :=
+  | (t : bytes) (at value : u32) : u32 -> put (t, at, greater (get (t, at)) value)
+
+let hold_loans :=
+  | (t : bytes) (n h k : u32) : u32 -> match k with
+    | _ when k = names_most -> 0
+    | _ -> (
+      let into := n * names_most + k;
+      let from := h * names_most + k;
+      let _    := put_most t (run_loans + into) (get (t, run_loans + from));
+      let _    := put_most t (run_owed  + into) (get (t, run_owed  + from));
+      hold_loans t n h (k + 1)
+    )
+
+// All that a future borrows is what it owes.
+let owe_loans :=
+  | (t : bytes) (n k : u32) : u32 -> match k with
+    | _ when k = names_most -> 0
+    | _ -> (
+      let _ := match get (t, loan_at n k) with
+        | 0 -> 0
+        | _ -> put (t, run_owed + n * names_most + k, 1);
+      owe_loans t n (k + 1)
+    )

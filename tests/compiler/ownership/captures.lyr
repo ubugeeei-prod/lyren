@@ -1,0 +1,177 @@
+// What a function, a future and a task hold. Each names at most four places, which
+// it holds from the moment it is made: one that it only reads by a shared loan, one
+// that it changes by an exclusive loan and one that it consumes as its own.
+let one_use := (
+  | no_use
+  | use_of (u32, access)
+)
+
+// A task holds what its future does until the scope ends, which has a body of its
+// own meanwhile. The two may not share a cell.
+let share_scope :=
+  | (kinds t : bytes) (code own : body) : u32 -> (
+    let _ := clear_task t 0;
+    let _ := cells_apart kinds t code 0;
+    let _ := hold_body kinds t task_name code;
+    let _ := put (t, task_name, state_present);
+    let _ := do_body kinds t own;
+    touch t task_name to_consume
+  )
+
+let clear_task :=
+  | (t : bytes) (k : u32) : u32 -> match k with
+    | _ when k = names_most -> 0
+    | _ -> (
+      let _ := put (t, loan_at task_name k, 0);
+      clear_task t (k + 1)
+    )
+
+// The task may own a cell or have it alone. What a function reads of a cell has no
+// effect, so its loan crosses.
+let cells_apart :=
+  | (kinds t : bytes) (code : body) (i : u32) : u32 -> match i with
+    | 4 -> 0
+    | _ -> (
+      let _ := match held_use kinds code i with
+        | no_use -> 0
+        | use_of (h, how) -> match how with
+          | to_write   -> 0
+          | to_consume -> 0
+          | to_read    -> cell_apart kinds t h;
+      cells_apart kinds t code (i + 1)
+    )
+
+let cell_apart :=
+  | (kinds t : bytes) (h : u32) : u32 -> match get (t, run_cells + h) with
+    | 0 -> 0
+    | _ -> match get (kinds, h) = a_reader with
+      | true  -> 0
+      | false -> break_rule t
+
+// A function may run again and a future runs later, so everything that either holds is
+// in use at once.
+let hold_body :=
+  | (kinds t : bytes) (n : u32) (code : body) : u32 -> (
+    let _ := body_order kinds t code;
+    let _ := hold_each kinds t n code 0;
+    hold_apart kinds t code 0 1
+  )
+
+// A body may not use what it consumed before.
+let body_order :=
+  | (kinds t : bytes) (code : body) : u32 -> match code with
+    | single first -> act_apart kinds t first
+    | double (first, second) -> (
+      let _ := act_apart kinds t first;
+      let _ := act_apart kinds t second;
+      let (h, how) := act_use kinds first;
+      match how with
+        | to_read    -> 0
+        | to_write   -> 0
+        | to_consume -> match act_names kinds second h with
+          | true  -> break_rule t
+          | false -> 0
+    )
+
+let act_apart :=
+  | (kinds t : bytes) (first : act) : u32 -> (
+    let (h, _) := act_use kinds first;
+    match second_name first with
+      | nobody     -> 0
+      | somebody k -> match h = k with
+        | true  -> break_rule t
+        | false -> 0
+  )
+
+let act_names :=
+  | (kinds : bytes) (first : act) (h : u32) : bool -> (
+    let (k, _) := act_use kinds first;
+    match second_name first with
+      | nobody -> k = h
+      | somebody second -> match k = h with
+        | true  -> true
+        | false -> second = h
+  )
+
+// Hold the names of the uses from i on, each by the strongest of its uses.
+let hold_each :=
+  | (kinds t : bytes) (n : u32) (code : body) (i : u32) : u32 -> match i with
+    | 4 -> 0
+    | _ -> (
+      let _ := match held_use kinds code i with
+        | no_use          -> 0
+        | use_of (h, how) -> lend_place kinds t n h how;
+      hold_each kinds t n code (i + 1)
+    )
+
+// The use at i with the strongest access of its name, unless an earlier one has the
+// same name.
+let held_use :=
+  | (kinds : bytes) (code : body) (i : u32) : one_use -> match use_at kinds code i with
+    | no_use -> no_use
+    | use_of (h, how) -> match named_before kinds code h i with
+      | true  -> no_use
+      | false -> use_of (h, strongest kinds code h i how)
+
+let use_at :=
+  | (kinds : bytes) (code : body) (i : u32) : one_use -> match code with
+    | single first -> match i / 2 with
+      | 0 -> part_of kinds first i
+      | _ -> no_use
+    | double (first, second) -> match i / 2 with
+      | 0 -> part_of kinds first i
+      | _ -> part_of kinds second (i - 2)
+
+let part_of :=
+  | (kinds : bytes) (first : act) (i : u32) : one_use -> match i with
+    | 0 -> use_of (act_use kinds first)
+    | _ -> match second_name first with
+      | nobody     -> no_use
+      | somebody k -> use_of (k, to_read)
+
+let named_before :=
+  | (kinds : bytes) (code : body) (h i : u32) : bool -> match i with
+    | 0 -> false
+    | _ -> match use_names kinds code h (i - 1) with
+      | true  -> true
+      | false -> named_before kinds code h (i - 1)
+
+let use_names :=
+  | (kinds : bytes) (code : body) (h i : u32) : bool -> match use_at kinds code i with
+    | no_use        -> false
+    | use_of (k, _) -> k = h
+
+let strongest :=
+  | (kinds : bytes) (code : body) (h i : u32) (how : access) : access -> match i with
+    | 4 -> how
+    | _ -> (
+      let most := match use_at kinds code i with
+        | no_use -> how
+        | use_of (k, what) -> match k = h with
+          | true  -> stronger how what
+          | false -> how;
+      strongest kinds code h (i + 1) most
+    )
+
+let stronger :=
+  | (how what : access) : access -> match how with
+    | to_consume -> to_consume
+    | to_read    -> what
+    | to_write   -> match what with
+      | to_consume -> to_consume
+      | to_read    -> to_write
+      | to_write   -> to_write
+
+// Each two of the names held have to allow each other.
+let hold_apart :=
+  | (kinds t : bytes) (code : body) (i k : u32) : u32 -> match true with
+    | _ when i = 3 -> 0
+    | _ when k = 4 -> hold_apart kinds t code (i + 1) (i + 2)
+    | _ -> (
+      let _ := match held_use kinds code i with
+        | no_use -> 0
+        | use_of left -> match held_use kinds code k with
+          | no_use       -> 0
+          | use_of right -> apart t left right;
+      hold_apart kinds t code i (k + 1)
+    )

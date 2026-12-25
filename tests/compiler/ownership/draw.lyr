@@ -1,0 +1,216 @@
+// The dice draw a program step by step. Most steps that break a rule go away again,
+// so a program gets some length. The others end it, so its last step breaks a rule.
+//
+// The state of a drawing: the dice, how many types it used, how many paths it has and
+// the type of each name that is an owner.
+let draw_dice  := 0
+
+let draw_types := 4
+
+let draw_paths := 8
+
+let draw_owned := 12
+
+let draw_bytes := 28
+
+// What a step or an act needs a name for.
+let role := (
+  | anything
+  | place
+  | changeable
+  | owner
+  | plain_owner
+  | cell_place
+  | option_owner
+  | pair_owner
+  | runnable
+  | pending
+)
+
+let draw_program :=
+  | (seed : u32) : (steps, finding) -> (
+    let d     := alloc draw_bytes;
+    let kinds := alloc names_most;
+    let _     := put4 (d, draw_dice, seed * 2654435769 + 1);
+    let _     := put4 (d, draw_types, 3);
+    let _     := put4 (d, draw_paths, 1);
+    let _     := put (kinds, 0, an_owner);
+    let _     := put (kinds, 1, an_edit);
+    let _     := put (kinds, 2, a_loan);
+    let want  := 3 + roll d 8;
+    draw_steps d kinds no_steps 3 want 12
+  )
+
+// The upper half of a linear congruence, for a number below 65,536.
+let roll :=
+  | (d : bytes) (n : u32) : u32 -> (
+    let state := get4 (d, draw_dice) * 1664525 + 1013904223;
+    let _     := put4 (d, draw_dice, state);
+    state / 65536 % n
+  )
+
+// The step for the name n comes next. again tells how many more of them may go away.
+let draw_steps :=
+  | (d kinds : bytes) (before : steps) (n want again : u32) : (steps, finding) ->
+    match want with
+      | 0 -> (before, sound)
+      | _ -> (
+        let types := get4 (d, draw_types);
+        let paths := get4 (d, draw_paths);
+        let last  := some_step d kinds n;
+        let _     := put (kinds, n, kind_given kinds last);
+        let owned := type_given (slice d draw_owned draw_bytes) last;
+        let _     := put (d, draw_owned + n, owned);
+        let all   := followed (before, last);
+        match judged kinds all (get4 (d, draw_paths)) with
+          | sound  -> draw_steps d kinds all (n + 1) (want - 1) again
+          | broken -> match roll d 4 with
+            | _ when again = 0 -> (all, broken)
+            | 0                -> (all, broken)
+            | _ -> (
+              let _ := put4 (d, draw_types, types);
+              let _ := put4 (d, draw_paths, paths);
+              draw_steps d kinds before n want (again - 1)
+            )
+      )
+
+let some_step :=
+  | (d kinds : bytes) (n : u32) : one_step -> (
+    let which := roll d 32;
+    match which with
+      | _ when which < 3  -> makes (new_type d)
+      | _ when which < 6  -> views (some_place d kinds n)
+      | _ when which < 10 -> retains (some_body d kinds n)
+      | _ when which < 12 -> waits (some_body d kinds n)
+      | _ when which < 14 -> evaluates (some_body d kinds n)
+      | 14                -> picks (some_place d kinds n, some_place d kinds n)
+      | 15                -> borrows_past  (some_place d kinds n, new_type d)
+      | 16                -> borrows_inner (some_place d kinds n, new_type d)
+      | 17                -> shares (some_body d kinds n, some_body d kinds n)
+      | 18                -> branching_step d kinds n 0
+      | 19                -> branching_step d kinds n 1
+      | _                 -> named_step d kinds n which
+  )
+
+let new_type :=
+  | (d : bytes) : u32 -> (
+    let made := get4 (d, draw_types);
+    let _    := put4 (d, draw_types, made + 1);
+    made
+  )
+
+let some_place :=
+  | (d kinds : bytes) (n : u32) : u32 -> match find_name d kinds n place with
+    | somebody h -> h
+    | nobody     -> 2
+
+let some_body :=
+  | (d kinds : bytes) (n : u32) : body -> (
+    let first := some_act d kinds n;
+    match roll d 5 with
+      | 0 -> double (first, some_act d kinds n)
+      | 1 -> double (first, some_act d kinds n)
+      | _ -> single first
+  )
+
+let some_act :=
+  | (d kinds : bytes) (n : u32) : act -> (
+    let which := roll d 12;
+    match find_name d kinds n (act_role which) with
+      | nobody     -> sizes (some_place d kinds n)
+      | somebody h -> match which with
+        | 0                -> shuts h
+        | 1                -> shuts h
+        | 2                -> bumps h
+        | 3                -> bumps h
+        | 4                -> awaits h
+        | 5                -> fills (h, some_place d kinds n)
+        | _ when which < 9 -> runs h
+        | _                -> sizes h
+  )
+
+let act_role :=
+  | (which : u32) : role -> match which with
+    | 0                -> owner
+    | 1                -> owner
+    | 2                -> changeable
+    | 3                -> changeable
+    | 4                -> pending
+    | 5                -> changeable
+    | _ when which < 9 -> runnable
+    | _                -> place
+
+let named_step :=
+  | (d kinds : bytes) (n which : u32) : one_step ->
+    match find_name d kinds n (step_role which) with
+      | nobody     -> evaluates (some_body d kinds n)
+      | somebody h -> match which with
+        | 20 -> passes h
+        | 21 -> passes h
+        | 22 -> edits h
+        | 23 -> edits h
+        | 24 -> keeps h
+        | 25 -> wraps h
+        | 26 -> pairs (h, new_type d)
+        | 27 -> boxes h
+        | 28 -> refills (h, get (d, draw_owned + h))
+        | 29 -> opens_reading h
+        | 30 -> opens_closing h
+        | _  -> splits h
+
+let step_role : u32 -> role :=
+  | 20 -> anything
+  | 21 -> anything
+  | 22 -> changeable
+  | 23 -> changeable
+  | 24 -> owner
+  | 25 -> owner
+  | 26 -> owner
+  | 27 -> plain_owner
+  | 28 -> cell_place
+  | 29 -> option_owner
+  | 30 -> option_owner
+  | _  -> pair_owner
+
+// At most three matches, so that a program has at most eight paths.
+let branching_step :=
+  | (d kinds : bytes) (n form : u32) : one_step -> (
+    let first := some_body d kinds n;
+    let paths := get4 (d, draw_paths);
+    match paths with
+      | 8 -> evaluates first
+      | _ -> (
+        let _      := put4 (d, draw_paths, paths * 2);
+        let second := some_body d kinds n;
+        match form with
+          | 0 -> chooses (roll d 2, paths, first, second)
+          | _ -> attempts (roll d 2, paths, first, second)
+      )
+  )
+
+// A name for this role, from a random one on.
+let find_name :=
+  | (d kinds : bytes) (n : u32) (wanted : role) : found ->
+    find_from kinds n wanted (roll d n) n
+
+let find_from :=
+  | (kinds : bytes) (n : u32) (wanted : role) (h left : u32) : found -> match left with
+    | 0 -> nobody
+    | _ -> match plays wanted (get (kinds, h)) with
+      | true  -> somebody h
+      | false -> find_from kinds n wanted ((h + 1) % n) (left - 1)
+
+let plays :=
+  | (wanted : role) (kind : u32) : bool -> match wanted with
+    | anything -> 0 < kind
+    | place    -> kind - an_owner < 6
+    | changeable -> match kind = an_edit with
+      | true  -> true
+      | false -> kind - an_owner < 4
+    | owner        -> kind - an_owner < 4
+    | plain_owner  -> kind = an_owner
+    | cell_place   -> kind = a_cell
+    | option_owner -> kind = an_option
+    | pair_owner   -> kind = a_pair
+    | runnable     -> kind - a_reader < 3
+    | pending      -> kind = a_future
