@@ -16,7 +16,7 @@ and the evaluator say of them.
 | future_float | Futures that hold an `f64` and an `f32`, whose zero keeps its sign. | logs `kept`, then `value 0x1.999999999999ap-4` |
 | future_spread | A function returns one that holds nine words. | `log 140`, then `value 5000000000` |
 | future_choice | A match whose arms give two futures. | unsupported expression at the second |
-| future_owner | A future that names an owned tree. | unsupported expression at `t` |
+| future_owner | A future that takes an owned tree. | `value 1` |
 | future_join | `join` of two futures. | `value 7` |
 | future_open | A numeral whose type only the await tells. | unsupported expression at `(future 255).await` |
 | future_options | The same in the options of an array, whose elements are a `fin`. | unsupported expression at `(future [some 1, some 2]).await` |
@@ -37,7 +37,7 @@ and the evaluator say of them.
 | join_owned | A child that gives a list. | unsupported expression at `join` |
 
 The checker accepts every future program. The evaluator gives the same values and
-logs. It gives 6, 1 and 7 for future_choice, owner and join, reaches limit 7 at
+logs. It gives 6 for future_choice, reaches limit 7 at
 future_tail and leaves future_open unsupported.
 
 It accepts task_order, task_held, task_failed, join_order, join_tasks, join_failed and

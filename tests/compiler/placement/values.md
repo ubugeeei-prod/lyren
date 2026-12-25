@@ -367,7 +367,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | closure_failure | A failed request inside a clause drops the caller's tree. | `r+5 r+1 r-1 r!2 r-5`, fail oom |
 | closure_tail | 100,000 tail calls that pass a function on. | `value 100005` |
 | closure_unread | A generic function that a binding names without an arrow. | unsupported instance at `f` |
-| closure_owner | A clause that consumes an owned tree. | unsupported expression at `t` |
+| closure_owner | A clause that takes an owned tree. | `value 5` |
 | closure_provider | A clause that names a handler. | unsupported input at `h` |
 | closure_choice | A match whose arms give two functions. | unsupported expression at the second |
 | closure_wide | A function returns a clause that holds two words. | `value 19` |
@@ -620,9 +620,9 @@ The checker accepts every closure program but six. It leaves closure_tail and
 closure_growth unsupported, whose recursion nothing certifies, closure_failure
 and closure_attempt for their handlers and closure_word at the same offset, and
 it rejects closure_input for type at its `3`. The evaluator gives the same value
-and logs for the others that pass. It also gives values for closure_owner,
-choice, constructor, prelude, unread, provider, inner, swapped, instance and
-guessed, whose verdicts are the generator's own.
+and logs for the others that pass. It also gives values for closure_choice,
+constructor, prelude, unread, provider, inner, swapped, instance and guessed,
+whose verdicts are the generator's own.
 
 It accepts tuple_tail, tuple_long and tuple_owner. The evaluator reaches limit 7
 at the first and gives the 16 numbers of the second and 3 for the third. It

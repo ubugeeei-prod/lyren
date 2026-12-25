@@ -33,13 +33,36 @@ lent_written either.
 | held_partial | `head xs` keeps the loan for its second input. | `value 11` |
 | held_given | A function gives a clause back that names its loan. | `value 5` |
 | held_made | A partial application keeps the loan of a list made for it. | unsupported input at `head` |
-| held_moved | A clause lends a list and then consumes it. | unsupported expression at `xs` |
-| held_matched | A clause matches on a list. | unsupported expression at `xs` |
+| held_moved | A clause lends a list and then takes it. | `value 3` |
+| held_matched | A clause matches on a list, which takes it. | `value 3` |
 | held_element | A clause reads `xs[1]` and outlives the array. | unsupported expression at `xs` |
 
-Each list drops once, at the end of the scope that made it. The checker accepts all
-ten. The evaluator gives the same values, and `value 5`, `value 3`, `value 3` and
-`value 4` for the last four.
+Each list that is only lent drops once, at the end of the scope that made it. The
+checker accepts all ten. The evaluator gives the same values, and `value 5` for
+held_made and `value 4` for held_element.
+
+## Taken by functions and futures
+
+A clause or a future whose body moves an owner takes it. The function value owns it
+then, and drops it where nothing calls the function.
+
+| Case | What it shows | Native result |
+| --- | --- | --- |
+| taken_called | A clause that is called and one that another function calls. | `value 11` |
+| taken_idle | Neither is called, so the callee and the scope drop the boxes. | `value 3` |
+| taken_arm | One arm moves the box, and the other one leaves it to be dropped. | `value 9` |
+| taken_beside | A clause takes one box, lends another one and copies a number. | `value 21` |
+| taken_inner | A clause in a clause lends a box or takes it from the outer one. | `value 13` |
+| taken_partial | Two partial applications hold a box, and one is not called. | `value 7` |
+| taken_future | A future awaits one that took a box, and a function gives one. | `value 11` |
+| taken_places | Clauses take a cell and an array. | `value 12` |
+| taken_escapes | A clause that holds a box leaves the arena of the box. | rejected region at `a` |
+| taken_two | A clause takes two boxes. | unsupported input at `c` |
+| taken_forked | A task takes a box. | unsupported expression at `fork` |
+
+Each box drops once. The checker accepts all but taken_escapes, whose region it leaves
+unsupported. The evaluator gives the same values, `value 10` for taken_two and
+`value 5` for taken_forked. It leaves taken_arm and taken_inner unsupported.
 
 ## Guards beside a loan
 
