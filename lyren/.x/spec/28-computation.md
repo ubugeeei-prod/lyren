@@ -323,7 +323,8 @@ Move freely before establishing an interior loan. Pin the final destination
 before a suspension retaining an address into the frame. Preserve its address
 through cleanup. Reuse a slot only after its loan, pin and destruction
 obligations end on every incoming path. A temporary retained only for
-cleanup is live. Migration requires send evidence for each reachable state.
+cleanup is live. Migration would require send evidence for each reachable state,
+so a task [keeps its worker](29-concurrency.md#workers) once it has begun.
 Reject an infinite by-value recursive frame unless explicit bounded storage
 or a verified iterative transformation breaks the cycle.
 
