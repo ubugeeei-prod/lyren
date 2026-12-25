@@ -19,6 +19,8 @@ evaluator say of them. tuple_long, record_long and option_wider there have one w
 | rows_copied | A record of 20 words is copied and changed, and the next calls read it from its cells. | `value (103124, 110012, 2085, 2190)` |
 | rows_changed | The second argument writes what the first one read, and the names do not fit. | limit 6 at `b` |
 | rows_order | The same with 16 words, where they fit: a call, a call in a call, an arm and an index behind the copy. | `value ((103225, 1619), (206340, 1619), (103116, 1619), ok 103121, err bounds)` |
+| rows_both | Two records of 20 words, each in cells made from what a call gave. | `value (103203, 110203, 2085)` |
+| rows_picked | A call takes one such record from a local and one from another call, and the function goes on in a part before the result has names. | `value (2190, 103)` |
 | owners_most | A record with 14 boxes and four numbers between them. | each box requested and dropped once, then `value 18` |
 | owners_past | A record with 15 boxes. | unsupported input at `r` |
 | owners_ends | A box at both ends of a record of 40 words. | `heap+100 heap+200 heap-200 heap-100`, then `value 338` |
