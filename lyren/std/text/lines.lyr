@@ -1,0 +1,82 @@
+// The lines of a text and where an index stands among them. A line ends at LF, at
+// CR LF or at a CR alone, as lyren check and the editors count them. Lines
+// and columns start from 0.
+let env.package.cmp.(smaller)
+let env.package.text.scan
+
+// An index with the number of its line and the index where that line starts. The
+// distance of the two is the column in bytes. utf16.units counts the column of
+// an editor from them.
+let {public} place := new (at : u32, line : u32, start : u32)
+
+// Where every text starts.
+let {public} top := place (at := 0, line := 0, start := 0)
+
+// The place of an index, and of the end of the text for one that is past it. A
+// line holds the break that ends it, and CR LF is one break.
+let {public} place_of :=
+  | (text : bytes) (at : u32) : place -> forward text top at
+
+// Go on from a place to a later index. A program that asks for many indexes in
+// their order reads the text once that way. An index before the place leaves
+// it where it is.
+let {public} forward :=
+  | (text : bytes) (from : place) (to : u32) : place -> (
+    let place (at := at, line := line, start := start) := from;
+    walk text (smaller to (size text)) at line start
+  )
+
+let walk :=
+  | (text : bytes) (to at line start : u32) : place -> match at with
+    | _ when at < to -> match get (text, at) with
+      | 10 -> walk text to (at + 1) (line + 1) (at + 1)
+      | 13 when stands_alone text at -> walk text to (at + 1) (line + 1) (at + 1)
+      | _                            -> walk text to (at + 1) line start
+    | _              -> place (at := at, line := line, start := start)
+
+// Whether a CR ends its line, since no LF follows it.
+let stands_alone :=
+  | (text : bytes) (cr : u32) : bool -> match cr + 1 with
+    | _ when cr + 1 < size text -> match get (text, cr + 1) with
+      | 10 -> false
+      | _  -> true
+    | _                         -> true
+
+// What a search for a line finds: the place where it starts, unless the text
+// has fewer lines.
+let {public} search := (
+  | found place
+  | missing
+)
+
+// Go on from a place to the start of a line below, or stay on its own line. A
+// line above the place is missing.
+let {public} down :=
+  | (text : bytes) (from : place) (wanted : u32) : search -> (
+    let place (at := at, line := line, start := start) := from;
+    match wanted with
+      | _ when wanted < line -> missing
+      | _ when wanted = line ->
+        place (at := start, line := line, start := start) |> found
+      | _                    -> below text wanted at line
+  )
+
+let below :=
+  | (text : bytes) (wanted at line : u32) : search -> match line with
+    | _ when line = wanted -> place (at := at, line := line, start := at) |> found
+    | _ -> (
+      let stop := end_of text at;
+      match stop with
+        | _ when stop = size text -> missing
+        | _                       -> below text wanted (past_break text stop) (line + 1)
+    )
+
+let past_break :=
+  | (text : bytes) (at : u32) : u32 -> match get (text, at) with
+    | 10 -> at + 1
+    | _ when stands_alone text at -> at + 1
+    | _                           -> at + 2
+
+// Where the text of a line ends, before its break, from an index in it.
+let {public} end_of :=
+  | (text : bytes) (at : u32) : u32 -> scan.until_either 10 13 text at

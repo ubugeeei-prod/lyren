@@ -1,5 +1,7 @@
 let env.package.text.ascii
 
+let env.package.text.lines
+
 let env.package.text.scan
 
 let class := (
@@ -47,6 +49,39 @@ let has :=
     | visible      -> ascii.visible      code
     | printable    -> ascii.printable    code
     | control      -> ascii.control      code
+
+// Lines with each of the three breaks, an empty one and one after the last
+// break. They start at 0, 3, 7, 9, 11 and 13.
+let broken_text := "ab\ncd\r\ne\r\r\nf\n"
+
+// The line of an index and where it starts, as 100 * line + start.
+let line_of :=
+  | (at : u32) : u32 -> lines.place_of broken_text at |> spelled
+
+let spelled :=
+  | (lines.place (line := line, start := start, ..) : lines.place) : u32 ->
+    100 * line + start
+
+// Where a line starts that is searched from the place of an index, or 9999.
+let start_of :=
+  | (from line : u32) : u32 ->
+    match lines.down broken_text (lines.place_of broken_text from) line with
+      | lines.found place -> spelled place
+      | lines.missing     -> 9999
+
+// How many pairs of indexes, the first one not above the second, have two
+// different answers: from the start of the text, and from the first index on.
+let detours :=
+  | (first last sum : u32) : u32 -> match last with
+    | _ when size broken_text < last -> sum
+    | _ when last < first            -> detours 0 (last + 1) sum
+    | _ -> (
+      let from := lines.place_of broken_text first;
+      let end  := lines.forward broken_text from last;
+      match spelled end with
+        | _ when spelled end = line_of last -> detours (first + 1) last sum
+        | _                                 -> detours (first + 1) last (sum + 1)
+    )
 
 env.test (
   let env.test.(expect, to_be);
@@ -150,4 +185,45 @@ env.test (
     | expect (scan.back_past_spaces "ab \n" 4) to_be 2
     | expect (scan.back_past_spaces "ab \n" 2) to_be 2
     | expect (scan.back_past_spaces " \n" 2) to_be 0
+
+  | it "counts the lines above an index"
+    | expect (line_of 0) to_be 0
+    | expect (line_of 2) to_be 0
+    | expect (line_of 3) to_be 103
+    | expect (line_of 7) to_be 207
+    | expect (line_of 9) to_be 309
+    | expect (line_of 11) to_be 411
+    | expect (line_of 13) to_be 513
+
+  | it "keeps the LF of CR LF on the line that it ends"
+    | expect (line_of 5) to_be 103
+    | expect (line_of 6) to_be 103
+    | expect (line_of 10) to_be 309
+
+  | it "takes the end of the text for an index past it"
+    | expect (line_of 14) to_be 513
+    | expect (line_of 4294967295) to_be 513
+
+  | it "gives the same place from every index before it"
+    | expect (detours 0 0 0) to_be 0
+
+  | it "finds the start of a line below a place"
+    | expect (start_of 0 0) to_be 0
+    | expect (start_of 0 1) to_be 103
+    | expect (start_of 1 3) to_be 309
+    | expect (start_of 6 2) to_be 207
+    | expect (start_of 5 1) to_be 103
+    | expect (start_of 0 5) to_be 513
+
+  | it "misses a line that is above the place or not in the text"
+    | expect (start_of 0 6) to_be 9999
+    | expect (start_of 13 6) to_be 9999
+    | expect (start_of 3 0) to_be 9999
+
+  | it "finds the end of a line before its break"
+    | expect (lines.end_of broken_text 0) to_be 2
+    | expect (lines.end_of broken_text 3) to_be 5
+    | expect (lines.end_of broken_text 7) to_be 8
+    | expect (lines.end_of broken_text 9) to_be 9
+    | expect (lines.end_of broken_text 13) to_be 13
 )

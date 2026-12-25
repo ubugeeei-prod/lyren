@@ -33,6 +33,7 @@ start. What it answers with is a new text or an index, never a view.
 | [text.copy](copy.lyr) | New texts: `slice`, `take`, `drop`, `append`, `concat`, `join`, `replace`, `repeat`, `filled`. Parts of a region: `into`, `part_into`, `fill`. |
 | [text.find](find.lyr) | The place of a part: `first`, `next`, `last`, `is_at`, `is_slice`, `after`, `count` |
 | [text.scan](scan.lyr) | The end of a run of bytes: `until`, `past` and their forms for some bytes or a class, `line_end`, `next_line`, `past_quoted`. Backwards: `back_until`. |
+| [text.lines](lines.lyr) | The line of an index and where it starts: `place_of`, `forward`. The other way: `down`, `end_of`. A line ends at LF, at CR LF or at a CR alone. |
 | [text.split](split.lyr) | The parts of a text: `once`, `by`, `lines`, `fields`, `trim`, `trim_start`, `trim_end` |
 | [text.list](list.lyr) | Lists of texts: `length`, `reversed` |
 | [text.ascii](ascii.lyr) | The classes of `ctype.h`, such as `digit`, `name` and `space`, each a function to `bool`. `snake` and `layout` for the names of a Lyren source and what stands between its tokens. `to_lower`, `to_upper` |
@@ -62,6 +63,12 @@ a text. Each is a loop of its own, so a program carries only those that it
 uses. Take the first form that fits. The last one costs two to three times as
 much for each byte. A zero byte is a byte like the others, so
 `until_either 10 0 region at` ends a line in a region that is not full.
+
+`lines.place_of text at` counts the lines above an index, from 0. A place holds
+the index, its line and the start of that line, so `at - start` is the column in
+bytes and `utf16.units text start at` the column of an editor. A tool with many
+indexes in their order goes on from the last place with `lines.forward` and
+reads the text once.
 
 `copy.into region text at` puts a text into a region and answers with the
 index after it. A pipe carries the index from one part to the next.
