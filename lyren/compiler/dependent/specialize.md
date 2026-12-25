@@ -122,8 +122,9 @@ compiler() { "$tools/c0_wide"; }
 lower() { "$tools/darwin_arm64"; }
 d=lyren/compiler/dependent
 t=tests/dependent/specialize
-core=("$d"/{arena,syntax,terms,substitution,kernel,kernel_sums,paths}.lyr
-  "$d"/{pairs,sums,groups,check,declarations,facts,specialize}.lyr)
+core=("$d"/{arena,syntax,terms,faces,substitution,kernel,kernel_paths}.lyr
+  "$d"/{kernel_sums,paths,pairs,sums,groups,check,declarations}.lyr
+  "$d"/{facts,specialize}.lyr)
 bash .x/join.sh "${core[@]}" "$d/specialize_main.lyr" > "$work/stage.lyr"
 bash .x/join.sh "${core[@]}" "$d/tests/function_entry.lyr" > "$work/function.lyr"
 bash .x/join.sh "${core[@]}" "$d/tests/rejections.lyr" > "$work/rejections.lyr"

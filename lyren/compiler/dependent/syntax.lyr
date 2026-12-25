@@ -165,10 +165,14 @@ let comment :=
     | 13 -> i + 1
     | _  -> comment b (i + 1)
 
-// Punctuation uses ASCII except := (22), -> (23) and |> (25).
+// Punctuation uses ASCII except := (22), -> (23), |> (25), && (26) and || (27).
 let scan :=
   | (b : bytes) (i c : u32) : u32 -> match c with
     | 0   -> 0
+    | 33  -> c
+    | 38  -> match source b (i + 1) with
+      | 38 -> (let end := store32 b 12 (i + 2); 26)
+      | _  -> reject b 30 i
     | 40  -> c
     | 41  -> c
     | 43  -> c
@@ -184,11 +188,15 @@ let scan :=
     | 64  -> c
     | 123 -> c
     | 124 -> match source b (i + 1) with
-      | 62 -> (let end := store32 b 12 (i + 2); 25)
-      | _  -> c
+      | 62  -> (let end := store32 b 12 (i + 2); 25)
+      | 124 -> (let end := store32 b 12 (i + 2); 27)
+      | _   -> c
     | 125 -> c
-    | 226 -> (let end := store32 b 12 (i + 3); arena.symbol_at b i)
-    | _ when c - 48 < 10   -> read_decimal b i i
+    | _ when 127 < c     -> (
+      let end := store32 b 12 (i + arena.symbol_width b i);
+      arena.symbol_at b i
+    )
+    | _ when c - 48 < 10 -> read_decimal b i i
     | _ when letter c < 37 -> identifier b i 1
     | _                    -> reject b 30 i
 
@@ -291,7 +299,7 @@ let {super} expression :=
         restart b (group b 11 (opening b) arrows) start
       )
       | _  -> (
-        let head := equality b (pipeline b (application b (atom b)));
+        let head := equality b (pipeline b (disjunction b));
         match token b with
           | 43 -> (
             let next   := advance b;
@@ -463,6 +471,40 @@ let {super} bind_group :=
       bind_group b kind close (arena.second b names) domain binder
     )
 
+// Dimensions join by || (59), which is looser than && (58). A negation (57)
+// applies to the whole application after it.
+let {super} disjunction :=
+  | (b : bytes) : u32 -> disjoined b (conjoined b (negation b))
+
+let disjoined :=
+  | (b : bytes) (left : u32) : u32 -> match token b with
+    | 27 -> (
+      let sign  := advance b;
+      let right := conjoined b (negation b);
+      disjoined b (node b 59 (at_pos b left) left right 0)
+    )
+    | _  -> left
+
+let conjoined :=
+  | (b : bytes) (left : u32) : u32 -> match token b with
+    | 26 -> (
+      let sign  := advance b;
+      let right := negation b;
+      conjoined b (node b 58 (at_pos b left) left right 0)
+    )
+    | _  -> left
+
+let negation :=
+  | (b : bytes) : u32 -> match token b with
+    | 33 -> (
+      let start   := here b;
+      let depth   := arena.enter b;
+      let sign    := advance b;
+      let operand := negation b;
+      arena.leave b (node b 57 start operand 0 0)
+    )
+    | _  -> application b (atom b)
+
 // x |> f a is the application f a x. Each stage is a whole application.
 let {super} pipeline :=
   | (b : bytes) (input : u32) : u32 -> match token b with
@@ -487,18 +529,28 @@ let {super} starts_atom :=
   | 123 : bool  -> true
   | kind : bool -> kind - 1 < 9
 
-// An argument is an atom or a named implicit argument {x := v} (20).
+// An argument is an atom, a named implicit argument {x := v} (20) or the line of
+// types {| i -> a} of a path, which has no label.
 let argument_atom :=
   | (b : bytes) : u32 -> match token b with
     | 123 -> (
-      let open   := advance b;
-      let label  := name b;
-      let assign := expect b 22;
-      let value  := expression b true;
-      let close  := expect b 125;
-      node b 20 (at_pos b label) label value 0
+      let open  := advance b;
+      let start := here b;
+      let label := match token b with
+        | 124 -> 0
+        | _   -> argument_label b;
+      let value := expression b true;
+      let close := expect b 125;
+      node b 20 start label value 0
     )
     | _   -> atom b
+
+let argument_label :=
+  | (b : bytes) : u32 -> (
+    let label  := name b;
+    let assign := expect b 22;
+    label
+  )
 
 let arrow_allowed :=
   | (b : bytes) (allowed : bool) : bool -> match allowed with

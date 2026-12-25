@@ -34,8 +34,9 @@ is u on the face i=0. So a and u must agree on i=0 and k=0, but there u is c.
 
 A value has no type here, so a reading leaves out what a row says about types.
 `kernel_empty` is a transport for every family, varying or not. `kernel_fun` fixes
-a point x, where h is a path from f to g. Whether a type makes a composition
-compute stays open, and the answer is then `composition`.
+a point x, where h is a path from f to g. The checker decides the whole row with
+[PRF.POINT.002](../../../lyren/.x/tests/evidence/paths/points.lyr). Whether a type
+makes a composition compute stays open, and the answer is then `composition`.
 
 [wrong.jsonl](wrong.jsonl) is the negative control. Its first row is right and
 every other row, reading and case has one fault: a wrong answer, other words

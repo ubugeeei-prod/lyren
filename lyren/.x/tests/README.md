@@ -96,6 +96,7 @@ as covered. Cases from tests/cases keep their IDs and observations as
 | INF.VIEW | [Borrowed views](../spec/10-elaboration.md#borrowed-views) | [Built-ins](inference/views/builtins.lyr), [projections](inference/views/projections.lyr), [certificates](inference/views/certificates.lyr) |
 | PRF.REL | [Decidable guards and relation laws](../spec/10-elaboration.md#decidable-guards-and-relation-laws) | [Laws](evidence/relations/laws.lyr), [deductions](evidence/relations/deductions.lyr), [guards](evidence/relations/guards.lyr) |
 | PRF.FUN | [Eta for functions](../spec/12-kernel.md#eta-for-functions) | [Eta](evidence/functions/eta.lyr) |
+| PRF.POINT | [Paths by points](../spec/12-kernel.md#paths-by-points) | [Points](evidence/paths/points.lyr), [lines](evidence/paths/lines.lyr) |
 | PRF.PATH | [Path induction](../spec/12-kernel.md#path-induction) | [Induction](evidence/paths/induction.lyr) |
 | PRF.PAIR | [Dependent pairs](../spec/12-kernel.md#dependent-pairs) | [Pairs](evidence/pairs/dependent.lyr) |
 | PRF.SUM | [Declared sums](../spec/12-kernel.md#declared-sums) | [Sums](evidence/sums/declared.lyr), [induction](evidence/sums/induction.lyr), [families](evidence/sums/families.lyr), [groups](evidence/sums/groups.lyr), [functions](evidence/sums/functions.lyr) |
@@ -539,9 +540,9 @@ cat lyren/syntax/arena.lyr "$e/tree.lyr" \
   lyren/compiler/layout/extents.lyr "$e/layouts.lyr" "$g/main.lyr" |
   "$work/trim" | "$work/c0_wide" | "$work/lower" > "$work/generate"
 d=lyren/compiler/dependent
-bash .x/join.sh "$d"/{dialect,arena,syntax,terms,substitution,kernel}.lyr \
-  "$d"/{kernel_sums,paths,pairs,sums,groups,check,declarations,facts}.lyr \
-  "$d"/{display,specialize,executable}.lyr |
+bash .x/join.sh "$d"/{dialect,arena,syntax,terms,faces,substitution,kernel}.lyr \
+  "$d"/{kernel_paths,kernel_sums,paths,pairs,sums,groups,check}.lyr \
+  "$d"/{declarations,facts,display,specialize,executable}.lyr |
   "$work/c0_wide" | "$work/lower" > "$work/dependent"
 chmod 700 "$work"/{cases,replay,matrix,collect,generate,dependent}
 "$work/matrix"

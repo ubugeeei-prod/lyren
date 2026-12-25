@@ -92,10 +92,11 @@ equations from tactics, compiler optimizations or ownership evidence.
   unknown families and HIT signatures without checked composition and
   elimination rules. Do not assume uniqueness of identity proofs.
 
-[Two libraries](../../compiler/dependent/faces.md) already compute with the
-faces and systems of this section. The [dependent checker](../../compiler/dependent/)
-has no dimensions, systems or composition yet. [Its plan](../../compiler/dependent/cubical.md)
-says in which order they come and what the kernel checks.
+The [dependent checker](../../compiler/dependent/) has dimensions, as
+[paths by points](#paths-by-points). It has no transport, systems or composition yet.
+[Its plan](../../compiler/dependent/cubical.md) says in which order they come and
+what the kernel checks. [A library](../../compiler/dependent/faces.md#systems) already
+computes with the systems of this section.
 
 ## Eta for functions
 
@@ -110,13 +111,47 @@ stage contract of the [dependent checker](../../compiler/dependent/README.md):
   where the type of the result depends on x. Usage and braces belong to the type,
   which both sides share.
 - Two variables or calls still convert only as terms. So `refl` does not prove
-  that two functions are equal because their values are. That needs a path.
+  that two functions are equal because their values are. That needs
+  [a path by its points](#paths-by-points).
 - Pairs and paths have no such rule.
+
+## Paths by points
+
+A path has a point at each dimension, and a clause gives a path by its points. This
+is the stage contract of the
+[dependent checker](../../compiler/dependent/paths.md#points-of-a-path):
+
+```text
+path {| i -> a} x y : type u                    for a : type u, x : a at 0, y : a at 1
+| i -> t : path {| i -> a} (t at 0) (t at 1)    for t : a
+p r : a at r                                    for p : path {| i -> a} x y
+r = 0 | 1 | i | ¬r | r ∧ r | r ∨ r
+
+p 0 converts to x, p 1 to y and (| i -> t) r to t at r
+```
+
+- The line `{| i -> a}` can have another type at each dimension i. `x = y` is the
+  type of the paths over a line that is one type everywhere.
+- A dimension is neither a value nor a type and has no usage. One where a value
+  belongs is rejected, and so is a value where a dimension belongs (E37).
+- Two terms r convert if they have one normal form in the free De Morgan algebra of
+  the [cubical core](#cubical-core). So `¬(i ∧ j)` is `¬i ∨ ¬j`, but `i ∧ ¬i` is not 0.
+- The ends of a clause must convert to those of the path type that is expected (E38).
+  Without an expected type a clause of names alone is no path (E36).
+- Two clauses convert if their points at a fresh dimension do, as clauses of
+  functions do at a fresh input. No other path converts to a clause, so a variable p
+  stays apart from `| i -> p i`, and `refl` from `| i -> x`. Otherwise a transport
+  along every constant line would be the identity by conversion, as an induction along
+  `refl` is its method. CCHM does not have that (section 9.1).
+- `refl` and `elim` take paths in one type. A line of types that is the same at a
+  fresh dimension as at 0 is one type.
+- A point of a variable path keeps both ends of that path, since `p r` becomes one
+  of them once r does. The kernel compares them with the ends in the type of p.
 
 ## Path induction
 
-The [dependent checker](../../compiler/dependent/paths.md) has no interval
-yet. Its stage contract is one eliminator with the prelude name `elim`:
+The [dependent checker](../../compiler/dependent/paths.md) has no transport yet.
+Its stage contract is one eliminator with the prelude name `elim`:
 
 ```text
 elim p : p x refl -> ∀ {z : a} -> ∀ (h : x = z) -> p z h
@@ -132,8 +167,9 @@ p      : ∀ (z : a) -> x = z -> type v
   checker read.
 - d moves to the result once, as an [identity transport](27-transport.md#admissible-execution)
   does. h decides whether the term computes, so neither d nor h is erased.
-  Code is emitted only for a term without paths. A closed proof reduces to
-  refl here, so `elim` leaves no code, and one that stays is rejected.
+  Code is emitted only for a term without paths. An induction along refl
+  leaves none. One that stays, along a variable or a path by its points, is
+  rejected.
 
 The cubical core must keep this contract. In CCHM, an induction built from
 composition reduces on refl only up to a path. The identity types of its

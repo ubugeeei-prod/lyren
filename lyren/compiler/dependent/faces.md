@@ -4,9 +4,10 @@ A term such as `i ∧ (j ∨ ¬k)` is a place on a cube. A face says where a cub
 defined, as in `i = 0 ∨ (j = 1 ∧ k = 0)`, and a system gives values on some faces.
 [faces.lyr](faces.lyr) and [systems.lyr](systems.lyr) compute with those of the
 [cubical core](../../.x/spec/12-kernel.md#cubical-core).
-The checker has no dimensions yet, so only the tests link these libraries. They
-need the records of [arena.lyr](arena.lyr) and nothing else. A user imports both
-modules, as in `faces.meet` and `systems.side`.
+The checker and its kernel use the terms as [dimensions](paths.md#points-of-a-path).
+Only the tests use faces and systems yet. Both libraries need the records of
+[arena.lyr](arena.lyr) and nothing else. A user imports the modules, as in
+`faces.meet` and `systems.side`.
 
 ## Terms and faces
 

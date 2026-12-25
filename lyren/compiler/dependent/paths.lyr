@@ -1,16 +1,19 @@
-// Path types and path induction, which take the types of their inputs from
-// one argument. The parser calls equality after a pipeline, and the checker
-// calls the rest for x = y and the prelude names path and elim.
+// Path types, the points of a path and path induction. The parser calls equality
+// after a pipeline, and the checker calls the rest for x = y, for the prelude names
+// path and elim and where a path is given by its points or stands before a dimension.
 let env.package.dependent.arena
-let env.package.dependent.arena.(first, node, second, tag_of)
+let env.package.dependent.arena.(first, node, reject_at, second, tag_of, third)
+let env.package.dependent.check
 let env.package.dependent.check.(checked, fits, infer, infer_at)
-let env.package.dependent.kernel.(motive_at, motive_type)
+let env.package.dependent.faces
+let env.package.dependent.faces.(true_face)
+let env.package.dependent.kernel_paths.(in_one_type, motive_at, motive_type)
 let env.package.dependent.kernel_sums.(head_of, last_codomain)
-let env.package.dependent.substitution.(eliminate)
+let env.package.dependent.substitution.(eliminate, ends_of, instance, point)
 let env.package.dependent.sums
-let env.package.dependent.syntax.(advance, application, atom, pipeline)
+let env.package.dependent.syntax.(advance, disjunction, pipeline)
 let env.package.dependent.terms
-let env.package.dependent.terms.(typed)
+let env.package.dependent.terms.(carrier_at, typed)
 
 // An equality x = y (44) binds more tightly than an arrow. It takes one
 // pipeline on each side, so a second = is a syntax error.
@@ -18,7 +21,7 @@ let {super} equality :=
   | (b : bytes) (left : u32) : u32 -> match arena.token b with
     | 61 -> (
       let equals := advance b;
-      node b 44 (arena.at_pos b left) left (pipeline b (application b (atom b))) 0
+      node b 44 (arena.at_pos b left) left (pipeline b (disjunction b)) 0
     )
     | _  -> left
 
@@ -27,9 +30,15 @@ let {super} equality :=
 // the carrier a of x, so the right endpoint must inhabit a (E37).
 // Endpoints index a type, so x is erased and y has an inferred zero. A
 // carrier whose sort is unknown here leaves the level open (E36). The
-// occurrence of path records its type at this carrier.
+// occurrence of path records its type at this carrier. An argument in braces
+// without a name is a line of types.
 let {super} from :=
-  | (b : bytes) (env head arg : u32) -> (
+  | (b : bytes) (env head arg : u32) : u32 -> match tag_of b arg with
+    | 20 when first b arg = 0 -> over_line b env head (second b arg)
+    | _                       -> from_left b env head arg
+
+let from_left :=
+  | (b : bytes) (env head arg : u32) : u32 -> (
     let left    := infer_at b env arg 0;
     let carrier := second b left;
     let rank    := terms.sort_of b env carrier;
@@ -41,6 +50,120 @@ let {super} from :=
       | 0 -> arena.reject_at b 36 arg
       | _ -> typed b (node b 12 0 y carrier (node b 36 0 carrier (first b left) y)) ty
   )
+
+// path {| i -> a} takes x in a at 0 and y in a at 1, which index the type, and
+// lives in the universe of a.
+let over_line :=
+  | (b : bytes) (env head arg : u32) : u32 -> (
+    let entry := line_of b env arg;
+    let line  := first b entry;
+    let start := terms.fresh b;
+    let end   := terms.fresh b;
+    let _     := arena.mark_braces b start 2;
+    let _     := arena.mark_braces b end   2;
+    let value := node b 36 0 line start end;
+    let low   := carrier_at b value 0;
+    let high  := carrier_at b value (true_face b);
+    let rest  := node b 11 0 end high (second b entry);
+    let ty    := node b 11 0 start low rest;
+    let _     := terms.remember b head ty;
+    typed b (node b 12 0 start low (node b 12 0 end high value)) ty
+  )
+
+// A line of types is a clause with one name, the dimension, and a type.
+let line_of :=
+  | (b : bytes) (env arg : u32) : u32 -> (
+    let clause := first b arg;
+    let body   := third b clause;
+    let inner  := below b clause env clause;
+    match tag_of b clause with
+      | 12 when second b clause + second b arg = 0 -> match tag_of b body with
+        | 12 -> reject_at b 36 (first b body)
+        | _  -> (
+          let entry := check.annotation b inner body;
+          typed b (node b 64 0 (key_of b inner) 0 (first b entry)) (second b entry)
+        )
+      | _                                          -> reject_at b 37 arg
+  )
+
+// The scope below the dimension that a clause names. It is a new name as an input
+// is, and it has the domain 56.
+let below :=
+  | (b : bytes) (head env term : u32) : u32 -> (
+    let id       := first b term;
+    let interval := node b 56 0 0 0 0;
+    let reserved := terms.inserted b id;
+    let _        := match check.repeated b head term id with
+      | true  -> reject_at b 33 id
+      | false -> 0;
+    let _ := match reserved with
+      | 0 -> 0
+      | _ -> reject_at b 32 reserved;
+    let _ := terms.remember b id interval;
+    node b 18 0 id (typed b (node b 1 0 0 0 id) interval) env
+  )
+
+let key_of :=
+  | (b : bytes) (scope : u32) : u32 -> first b (second b scope)
+
+// | i -> t is a path from t at 0 to t at 1 (spec 12). t inhabits the carrier of the
+// expected path at i, and both ends are those of that path (E38).
+let {super} by_points :=
+  | (b : bytes) (head env term expected : u32) : u32 -> (
+    let tail   := third b term;
+    let inner  := below b head env term;
+    let target := carrier_at b expected (key_of b inner);
+    let entry  := match tag_of b tail with
+      | 12 -> check.telescope b head inner tail false 0 0 target
+      | _  -> check.clause_body b inner tail target;
+    let path := node b 64 0 (key_of b inner) 0 (fits b tail entry target 38);
+    let left := instance b path 0;
+    let end  := instance b path (true_face b);
+    let ty   := node b 36 0 (first b expected) left end;
+    typed b (fits b term (typed b path ty) expected 38) expected
+  )
+
+// p r is the point of the path p at the dimension r. As a projection does, it calls
+// a transparent function, | (q : ty) -> q r at p of type ty. So the kernel checks
+// the whole path, although an end shows nothing of it.
+let {super} at :=
+  | (b : bytes) (env entry arg : u32) : u32 -> (
+    let ty     := second b entry;
+    let r      := dimension b env arg;
+    let key    := terms.fresh b;
+    let body   := node b 12 0 key ty (point b key (ends_of b ty) r);
+    let result := node b 11 0 key ty (carrier_at b ty r);
+    check.applied b env (typed b body result) (first b entry)
+  )
+
+// A dimension term is 0, 1 or the name of a dimension, or it is made of others by
+// ! (57), && (58) and || (59). Anything else has another type (E37).
+let dimension :=
+  | (b : bytes) (env term : u32) : u32 -> (
+    let depth := arena.enter b;
+    let local := match tag_of b term with
+      | 1 -> terms.lookup b env 0 term
+      | _ -> 0;
+    let x      := first b term;
+    let y      := second b term;
+    let result := match tag_of b term with
+      | _ when arena.failed b -> 0
+      | 1 when tag_of b (second b local) = 56 ->
+        faces.atom b (first b (terms.resolved b term local)) 1
+      | 2 when x = 0 -> 0
+      | 2 when x = 1 -> true_face b
+      | 57           -> faces.reversed b (dimension b env x)
+      | 58           -> faces.meet   b (dimension b env x) (dimension b env y)
+      | 59           -> faces.either b (dimension b env x) (dimension b env y)
+      | 20           -> reject_at b 36 term
+      | _            -> fits b term (infer b env term) (node b 56 0 0 0 0) 37;
+    arena.leave b result
+  )
+
+// A dimension term where a value belongs (E37).
+let {super} no_value :=
+  | (b : bytes) (term expected : u32) : u32 ->
+    fits b term (typed b 0 (node b 56 0 0 0 0)) expected 37
 
 // Spec 10: x = y is path x y at the common type of its endpoints. The left
 // one gives that type, unless it is a numeral, which has the type of the
@@ -90,8 +213,8 @@ let induction :=
   | (b : bytes) (head arg entry : u32) : u32 -> (
     let motive := first b entry;
     let family := second b entry;
-    let start  := second b (arena.third b family);
-    let rank   := terms.rank_in b (arena.third b (arena.third b family));
+    let start  := in_one_type b (second b (third b family));
+    let rank   := terms.rank_in b (third b (third b family));
     let valid  := match tag_of b start with
       | 36 when 0 < rank -> fits b arg entry (motive_type b start rank) 37
       | _                -> arena.reject_at b 37 arg;

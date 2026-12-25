@@ -1,24 +1,16 @@
-# Plan for dimensions, transport and higher sums
+# Plan for transport, composition and higher sums
 
-The [checker](README.md) has no dimensions yet, only the two libraries of
-[faces and systems](faces.md). This page says which rules it will get, in which
-order and what the kernel has to check. Each step moves its part into
-[chapter 12](../../.x/spec/12-kernel.md#cubical-core) and [paths.md](paths.md).
-The rules are those of [CCHM](https://arxiv.org/abs/1611.02108v1) and of
+The [checker](README.md) has dimensions and
+[paths by points](paths.md#points-of-a-path), which were step 1 of this plan. This
+page says which rules come next, in which order and what the kernel has to check.
+Each step moves its part into [chapter 12](../../.x/spec/12-kernel.md#cubical-core)
+and [paths.md](paths.md). The rules are those of
+[CCHM](https://arxiv.org/abs/1611.02108v1) and of
 [Coquand et al.](https://arxiv.org/abs/1802.01170v2)
 
-Today `refl` is the only closed path. So nothing proves that two functions with
-equal values are equal, as [chapter 9](../../.x/spec/09-types.md#cubical-boundary)
-does:
-
-```text
-let fun_ext :
-  ∀ {a : type u} ->
-  ∀ {b : a -> type v} ->
-  ∀ {f g : ∀ (x : a) -> b x} ->
-  (∀ (x : a) -> f x = g x) -> f = g :=
-  | h i x -> h x i
-```
+Today `elim` cannot use such a path. `fun_ext h` proves that two functions are equal,
+but an induction along it stays, because nothing moves a value along a line of types
+yet.
 
 ## De Morgan, not cartesian
 
@@ -35,32 +27,19 @@ let fun_ext :
   [that of a face](faces.md#terms-and-faces), but a cell may hold both endpoints
   of a dimension. The face `r = 1` is r without such cells.
 
-## Paths
+## Faces of paths
 
-`x = y` stays the only path type. Its elements are those of the identity types
-in section 9.1 of CCHM: a path together with a face where it is known to be
-constant.
+`x = y` stays the only path type. Its elements are those of the identity types in
+section 9.1 of CCHM: a path together with a face where it is known to be constant.
+`refl` is the constant path, so its face is true. The face of `| i -> t` is false. Its
+record has a field for another face, which the kernel wants to be false until step 2.
 
-| Text | Meaning |
-| --- | --- |
-| `refl` | The constant path, whose face is true |
-| `\| i -> t` | The path with the point t at the dimension i. Its face is false |
-| `p i`, `p 0`, `p (¬i)`, `p (i ∧ j)`, `p (i ∨ j)` | The point of p there |
-| `path {\| i -> a i} x y` | Paths over a line of types, from `x : a 0` to `y : a 1` |
-
-- **Ends.** For `p : x = y` the point `p 0` is x and `p 1` is y by conversion.
-- **Binders.** A name without a type is [an input](README.md#checking-rules)
-  where a function is expected. Where a path is expected it is a dimension.
-- **Dimensions.** They are neither values nor types and have no usage. A
-  dimension where a value belongs is rejected, and so is the reverse (E37).
-- **Faces.** No program writes one. A face grows only when `elim` moves a path,
-  and where it becomes true the path is `refl`.
-- **Constant paths.** Chapter 27 wants the identity at a constant path. That is
-  `refl` here. `| i -> x` does not convert to it. Otherwise every transport along
-  a constant line would be the identity, which CCHM had to give up (section 9.1).
-  `elim` alone proves that both are equal, once step 2 is in.
-- **Eta.** The body of `fun_ext` is `| x -> f x` at 0, and that converts to f by
-  the [rule for functions](../../.x/spec/12-kernel.md#eta-for-functions).
+- No program writes a face. It grows only when `elim` moves a path, and where it
+  becomes true the path is `refl`.
+- [Chapter 27](../../.x/spec/27-transport.md) wants the identity at a constant path.
+  That is `refl` here, and `| i -> x`
+  [does not convert to it](../../.x/spec/12-kernel.md#paths-by-points). `elim` alone
+  proves that both are equal, once step 2 is in.
 
 ## Transport and composition
 
@@ -105,7 +84,7 @@ programs keep their results.
 
 | Library | Use |
 | --- | --- |
-| `true_face`, `atom`, `meet`, `either`, `reversed`, `replaced` and `same` of `faces` | Dimension terms |
+| `true_face`, `atom`, `meet`, `either`, `reversed`, `replaced` and `same` of `faces` | Dimension terms, which the checker has |
 | `dimension_face`, `both`, `replaced_face` and `uncovered` of `faces` | The faces of paths and transports |
 | `independent` of `systems` | A face must not mention the dimension that its record binds |
 | `side`, `extent_of`, `side_on`, `next_overlap`, `open_box` and `composed` of `systems` | Step 3, as they are. A value is the record of a term |
@@ -120,36 +99,34 @@ each row.
 
 | Record | Premises | Type |
 | --- | --- | --- |
-| Dimension term | Normal form. Each key is a dimension of the scope | None |
-| `path {a} x y` | `a i` is a type, `x : a 0`, `y : a 1` | The universe of `a i` |
 | `\| i -> t` with the face f | `t : a i`. f does not mention i. On each cell of f, t and a do not depend on i | `path {a} (t 0) (t 1)` |
-| `p r` with both ends | p is a path. The ends are those of its type | `a r` |
 | `tr a f x` | `a i` is a type and `x : a 0`. f does not mention i. On each cell of f, `a i` converts to `a 0` | `a 1` |
 | `comp a [f -> u] x` | `x : a`. No face mentions i. On each cell of f, `u : a` and u at 0 converts to x. Two sides agree where they meet | a |
 
 - **Cells.** To check something on a cell, the kernel puts the endpoints of the
   cell in place of its dimensions, in the term, its type and the scope. The null
   face has no cell, so it needs no check.
-- **Calls.** `p r` erases p when it reduces, and `elim` erases its path. Both
-  leave the evidence that a call leaves today, so the kernel checks what the
-  result no longer shows.
+- **Calls.** `elim` erases its path when it reduces, as `p r` does with p. It leaves
+  the evidence that a call leaves today, so the kernel checks what the result no
+  longer shows.
 - **Shared code.** Reductions and conversion stay in `substitution.lyr`, which
   the kernel shares with the checker.
 
-The two files of the kernel have 1,015 lines now. They use about 490 lines of the
-checker's others: substitution, conversion, records, levels and long numerals.
-The rules for sums suggest this growth. It is an estimate:
+The three files of the kernel have 1,217 lines now. They use about 540 lines of the
+checker's others for substitution, conversion, records, levels and long numerals, and
+the 194 of `faces.lyr`. Step 1 added 123 lines to the kernel and 53 to the shared
+ones, where this plan said 110 and 90. For the others it is an estimate:
 
 | Step | Library that becomes trusted | Kernel | Shared lines |
 | --- | --- | --- | --- |
-| 1 | `faces.lyr`, 194 lines | 110 | 90 |
 | 2 | | 40 | 130 |
 | 3 | `systems.lyr`, 80 lines | 140 | 120 |
 | 4 | | 40 | 30 |
 
-Step 5 starts only if the kernel then has at most 1,400 lines. Glue adds
-equivalences, a face for all i and the six-part composition of section 6.2, about
-300 lines. Univalence is then a program and not a rule.
+Step 5 starts only if the kernel then has at most 1,400 lines. This estimate gives
+1,437, so something has to become simpler first. Glue adds equivalences, a face for
+all i and the six-part composition of section 6.2, about 300 lines. Univalence is
+then a program and not a rule.
 
 No proof of normalization covers this exact calculus. The limits on depth and
 records (E39) stop a conversion that does not end.
@@ -224,14 +201,13 @@ h            : ... -> path {| j -> path {| i -> p (flat j i)} k l} m n
 
 | Step | Accepted | Rejected |
 | --- | --- | --- |
-| 1. Dimensions | `fun_ext` and its inverse, `\| i -> f (p i)`, `\| i -> p (¬i)` | An end that does not match, `\| i -> i`, `p i` for an unknown i |
 | 2. Transport | `elim` along `fun_ext` computes a number. The example is the proof of `(\| i -> x) = refl` | `refl` for a transport along a variable |
 | 3. Composition, circle | `loop` after `loop`, a map that turns the circle | A missing `loop`, a loop with another base, two sides that disagree |
 | 4. Truncation, quotient | Maps into a type whose elements are all equal | A map that tells two related elements apart |
 | 5. Glue | `not` as a path from `bool` to `bool` that takes `true` to `false` | A path from a map that is no equivalence |
 
-Each step is one pull request with its cases, an example in the package and the
-rows of [kernel.jsonl](../../.x/tests/kernel.jsonl) and
+Each step has its cases, an example in the package and the rows of
+[kernel.jsonl](../../.x/tests/kernel.jsonl) and
 [transport.jsonl](../../.x/tests/transport.jsonl) that it decides. The kernel's
 [mutations](../../../tests/compiler/evidence/README.md#rechecking-closed-evidence)
 change every field of each new record. For each premise above, one of them must

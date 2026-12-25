@@ -1,24 +1,74 @@
-// Changes to the evidence of a path between two functions, which only agree at
-// a fresh input. Start from an accepted program so a parser or elaborator error
-// cannot satisfy a negative test. This variant needs none of the other files.
-let env.package.dependent.arena.(first, node, second, store32, third)
+// Changes to the evidence of paths: of a path between two functions, which only
+// agree at a fresh input, and of dimensions. Start from an accepted program so a
+// parser or elaborator error cannot satisfy a negative test. This variant needs none
+// of the other files.
+let env.package.dependent.arena.(first, load32, node, second, store32, third)
+let env.package.dependent.faces.(true_face)
 let env.package.dependent.substitution.(apply)
+let env.package.dependent.terms.(globals, level, universe)
 let env.package.dependent.tests.mutations.(copy_specimen, last_binder)
 
 let {super} copy_case :=
   | (b : bytes) (id : u32) -> (
-    let source := "let main := | (f g : nat -> nat) : f = (| (n : nat) -> f n) -> refl";
-    copy_specimen b source 0 0
+    let (signature, body) := program id;
+    copy_specimen b body (copy_specimen b signature 0 0) 0
+  )
+
+let program :=
+  | (id : u32) : (bytes, bytes) -> match id with
+    | _ when id < 4  -> (
+      "let main := | (f g : nat -> nat) ",
+      ": f = (| (n : nat) -> f n) -> refl"
+    )
+    | _ when id < 14 ->
+      ("let main : forall {x y z : nat} -> x = y -> x = y := ", "| p i -> p i")
+    | _ when id < 16 -> (
+      "let main : forall {x y : nat} -> x = y -> nat = nat := ",
+      "| p i -> (| (n : nat) -> nat) (p i)"
+    )
+    | _ when id < 19 -> (
+      "let main := | (a b : type 0) (w : a = b) (x : a) (y : b) ",
+      "-> path {| i -> w i} x y"
+    )
+    | _ when id < 21 -> (
+      "let main := | (w : type 0 = type 0) (x : w 0) (y : w 1) ",
+      "-> path {| i -> w i} x y"
+    )
+    | _ when id < 23 -> (
+      "let main : forall (w : nat = nat) -> forall {x : nat} ",
+      "-> path {| i -> w i} x x -> path {| i -> w i} x x := | w q -> q"
+    )
+    | _ when id < 25 -> (
+      "let main := | (w : nat = nat) (x : nat) (q : path {| i -> w i} x x) ",
+      "(p : x = x) -> elim (| (z : nat) (r : x = z) -> nat) 3 p"
+    )
+    | _ -> (
+      "let main : forall {x y z : nat} (p : x = y) (q : x = z) (r : y = z) -> ",
+      "path {| i -> p i = z} q r -> x = z := | p q r s i -> s i i"
+    )
+
+let {super} tamper :=
+  | (b : bytes) (id entry : u32) -> (
+    let value := last_binder b (first  b entry);
+    let claim := last_binder b (second b entry);
+    match true with
+      | _ when id < 4  -> function_path b id (first b entry) claim
+      | _ when id < 14 -> point_kept b id entry
+      | _ when id < 16 -> discarded_point b id
+      | _ when id < 19 -> line_ends     b id value
+      | _ when id < 21 -> line_universe b id claim
+      | _ when id < 23 -> loop_over_line b id value
+      | _ when id < 25 -> induction_over_line b id (first b entry) value
+      | _              -> diagonal b id value claim
   )
 
 // refl is a path from f to f, so the kernel compares f with the clause in which
 // the declared path ends.
-let {super} tamper :=
-  | (b : bytes) (id entry : u32) -> (
-    let value  := first b entry;
+let function_path :=
+  | (b : bytes) (id value claim : u32) : u32 -> (
     let f      := first b value;
     let g      := first b (third b value);
-    let clause := third b (third b (last_binder b (second b entry)));
+    let clause := third b (third b claim);
     let nat    := second b clause;
     match id with
       | 0 -> 0
@@ -27,3 +77,142 @@ let {super} tamper :=
       // Conversion does not look at the domain of the clause.
       | _ -> store32 b (clause + 12) (node b 5 0 0 0 0)
   )
+
+// The path | i -> p i. Build the evidence anew and in order, since a substitution
+// for i leaves older terms alone only if no term has a younger part. A link (14) has
+// the fields of an atom or a cell, but no rule of the kernel is about it.
+let point_kept :=
+  | (b : bytes) (id entry : u32) : u32 -> (
+    let value  := first b entry;
+    let claim  := second b entry;
+    let at_i   := third b (third b (last_binder b value));
+    let goal   := third b (last_binder b claim);
+    let ends   := changed_ends b id (second b at_i) (third_input b value);
+    let i      := node b 1  0 0    0 0;
+    let other  := node b 14 0 i    1 0;
+    let atom   := node b 54 0 i    1 0;
+    let more   := node b 14 0 atom 0 0;
+    let cell   := node b 55 0 atom 0 0;
+    let points := node b 64 0 i 0 (node b 65 0 (first b at_i) ends cell);
+    let target := changed_goal b id goal (third_input b claim);
+    let path   := rebuilt b value points;
+    let ty     := rebuilt b claim target;
+    let main   := load32 b (globals 2534366);
+    let _      := store32 b (main + 12) (node b 19 0 path ty (third b entry));
+    match id with
+      // Claim that the path is constant.
+      | 7  -> store32 b (points + 12) (true_face b)
+      | 8  -> store32 b (atom + 12) 2
+      | 9  -> put (b, atom, 14)
+      | 10 -> put (b, cell, 14)
+      | 11 -> store32 b (atom + 16) other
+      | 12 -> store32 b (cell + 12) more
+      // Name an atom that is younger than its cell.
+      | 13 -> store32 b (cell + 8) (node b 54 0 i 1 0)
+      | _  -> 0
+  )
+
+// Turn the ends around, or take the clause | (z : x) -> ends z for them. It converts
+// to them by eta, but its first two fields are z and x.
+let changed_ends :=
+  | (b : bytes) (id ends z : u32) : u32 -> match id with
+    | 5 -> node b 66 0 (second b ends) (first b ends) 0
+    | 6 -> node b 12 0 z (first b ends) (apply b ends z)
+    | _ -> ends
+
+// The path that these ends would give.
+let changed_goal :=
+  | (b : bytes) (id goal z : u32) : u32 -> match id with
+    | 5 -> node b 36 0 (first b goal) (third b goal) (second b goal)
+    | 6 -> node b 36 0 (first b goal) z (second b goal)
+    | _ -> goal
+
+let third_input :=
+  | (b : bytes) (term : u32) : u32 -> first b (third b (third b term))
+
+// The same binders around another body.
+let rebuilt :=
+  | (b : bytes) (term body : u32) : u32 -> (
+    let kind  := get (b, term);
+    let inner := match term with
+      | _ when term = last_binder b term -> body
+      | _                                -> rebuilt b (third b term) body;
+    node b kind 0 (first b term) (second b term) inner
+  )
+
+// Take a dimension that nothing binds for the point p i, which a call discards.
+let discarded_point :=
+  | (b : bytes) (id : u32) : u32 -> match id with
+    | 14 -> 0
+    | _  -> rename_atoms b (load32 b 20) (node b 1 0 0 0 0)
+
+let rename_atoms :=
+  | (b : bytes) (end key : u32) : u32 -> match end with
+    | 65620 -> 0
+    | _     -> (
+      let at := end - 20;
+      let _  := match get (b, at) with
+        | 54 -> store32 b (at + 8) key
+        | _  -> 0;
+      rename_atoms b at key
+    )
+
+// The type path {| i -> w i} x y with both ends at one end of the line.
+let line_ends :=
+  | (b : bytes) (id value : u32) : u32 -> (
+    let ty   := third b value;
+    let line := first b ty;
+    let x    := second b ty;
+    let y    := third b ty;
+    match id with
+      | 16 -> 0
+      | 17 -> store32 b (value + 16) (node b 36 0 line y y)
+      | _  -> store32 b (value + 16) (node b 36 0 line x x)
+  )
+
+// The types w i are in type 1. Claim that they are in type 0.
+let line_universe :=
+  | (b : bytes) (id claim : u32) : u32 -> match id with
+    | 19 -> 0
+    | _  -> store32 b (claim + 16) (universe b (level b 0 0))
+
+// refl at x is no path over a line whose ends only agree.
+let loop_over_line :=
+  | (b : bytes) (id value : u32) : u32 -> (
+    let ty := second b value;
+    match id with
+      | 21 -> 0
+      | _  -> store32 b (value + 16) (node b 36 0 (first b ty) (second b ty) 0)
+  )
+
+// Induction along q in place of p : x = x. q leads over a line of types.
+let induction_over_line :=
+  | (b : bytes) (id function value : u32) : u32 -> (
+    let q    := first b (third b (third b function));
+    let term := third b value;
+    match id with
+      | 23 -> 0
+      | _  -> store32 b (value + 16) (node b 39 0 (first b term) (second b term) q)
+  )
+
+// The diagonal | i -> s i i of a square. The left end of its point is the point p i,
+// whose left end is that of the diagonal, x. Let p i keep y there, and let the claim
+// start at its own y, the right end of the point p i in the type of s.
+let diagonal :=
+  | (b : bytes) (id value claim : u32) : u32 -> match id with
+    | 25 -> 0
+    | _  -> (
+      let path := third b value;
+      let at_i := third b path;
+      let ends := second b at_i;
+      let p_i  := first b ends;
+      let y    := second b (second b p_i);
+      let left := node b 65 0 (first b p_i) (node b 66 0 y y 0) (third b p_i);
+      let both := node b 66 0 left (second b ends) 0;
+      let kept := node b 65 0 (first b at_i) both (third b at_i);
+      let line := first b (second b claim);
+      let end  := second b (second b (second b (third b line)));
+      let goal := third b claim;
+      let _    := store32 b (value + 16) (node b 64 0 (first b path) 0 kept);
+      store32 b (claim + 16) (node b 36 0 (first b goal) end (third b goal))
+    )
