@@ -543,9 +543,10 @@ rejected type@39 expects	u32	string
 ```
 
 A type without a spelling, or with one of more than 64 bytes, leaves its place empty.
+For an index `xs[i]` that nothing proves these are the types of `xs` and `i`.
 [reasons.lyr](reasons.lyr) writes the line and [the editor filter](../lsp/reasons.lyr)
 puts it into words. The line of `C` stays as it is, so nothing that compares verdicts
-depends on a reason. A rule without a note keeps the plain message. To add a reason,
+depends on a reason. A rule without a note has a message that only names it. To add a reason,
 give it a number and a word, in the order of the numbers, and its sentence in the
 editor filter. The sentence has to be true wherever the reason is noted: replay the
 rejected programs of the corpora and read what it says about each.

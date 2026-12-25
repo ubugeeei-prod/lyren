@@ -78,23 +78,28 @@ let settle_index :=
       | _ when 0 < integer_form e held -> no_elements e held at
       | _ when float_type e held       -> no_elements e held at
       | _ when extent = 0 -> match kind with
-        | 28 -> settle_hidden b e row node ty at
-        | 30 -> settle_hidden b e row node ty at
+        | 28 -> settle_hidden b e row node held ty at
+        | 30 -> settle_hidden b e row node held ty at
         | 46 -> match below_length b e numeral held ty with
           | true  -> 0
-          | false -> settle_hidden b e row node ty at
+          | false -> settle_hidden b e row node held ty at
         | _  -> 0
       | _ when numeral_node b numeral     -> match fin_fits b e numeral length with
         | true  -> 0
-        | false -> reject_because e reason_index 0 rule_type at
+        | false -> index_beyond e held at
       | _ when type_kind e ty = type_fin  -> match length < index_of e ty with
-        | true  -> settle_proof b e row node at
+        | true  -> settle_proof b e row node held ty at
         | false -> 0
       | _ when type_kind e ty = type_meta -> unsupported e missing_expression at
       | _ when type_kind e ty = type_numeral -> unsupported e missing_expression at
-      | _ when 0 < integer_form e ty         -> settle_proof b e row node at
+      | _ when 0 < integer_form e ty         -> settle_proof b e row node held ty at
       | _                                    -> reject_rule e rule_type at
   )
+
+// A numeral that no array of this type has an element at.
+let index_beyond :=
+  | (e : bytes) (held at : u32) : u32 ->
+    reject_because e reason_index held rule_type at
 
 let no_elements :=
   | (e : bytes) (held at : u32) : u32 ->
@@ -103,16 +108,16 @@ let no_elements :=
 // An index of a slice whose length only a run tells, or of an array whose length has an
 // input in it.
 let settle_hidden :=
-  | (b e : bytes) (row node ty at : u32) : u32 -> (
+  | (b e : bytes) (row node held ty at : u32) : u32 -> (
     let numeral := unwrapped b (place_index b node);
     match true with
       | _ when numeral_node b numeral     -> match fin_fits b e numeral most_word with
-        | true  -> settle_proof b e row node at
-        | false -> reject_because e reason_index 0 rule_type at
-      | _ when type_kind e ty = type_fin  -> settle_proof b e row node at
+        | true  -> settle_proof b e row node held ty at
+        | false -> index_beyond e held at
+      | _ when type_kind e ty = type_fin  -> settle_proof b e row node held ty at
       | _ when type_kind e ty = type_meta -> unsupported e missing_expression at
       | _ when type_kind e ty = type_numeral -> unsupported e missing_expression at
-      | _ when 0 < integer_form e ty         -> settle_proof b e row node at
+      | _ when 0 < integer_form e ty         -> settle_proof b e row node held ty at
       | _                                    -> reject_rule e rule_type at
   )
 
@@ -145,13 +150,20 @@ let proof_slot :=
 
 // A place is safe if the prover shows it. It is a type error if the prover shows that
 // the place always fails, also where a row allows the failure. Any other place needs a
-// check, and what the row around it says decides about that, see allowed.lyr.
+// check, and what the row around it says decides about that, see allowed.lyr. For xs[i]
+// the types of xs and of i belong to the reason, and for any other place both are 0.
 let settle_proof :=
-  | (b e : bytes) (row place at : u32)
+  | (b e : bytes) (row place held ty at : u32)
     : u32 -> match proof_of b e (proof_slot b place) with
     | steps.proved  -> 0
-    | steps.refuted -> reject_because e (place_reason b row) 0 rule_type at
-    | steps.open    -> settle_open b e row place at
+    | steps.refuted -> refuse_place b e row held ty rule_type at
+    | steps.open    -> settle_open b e row held ty at
+
+let refuse_place :=
+  | (b e : bytes) (row held ty rule at : u32) : u32 -> (
+    let _ := note_reason e (place_reason b row) held ty;
+    reject_rule e rule at
+  )
 
 let settle_slot :=
   | (b e : bytes) (slot at reason : u32) : u32 -> match proof_of b e slot with
@@ -160,8 +172,8 @@ let settle_slot :=
     | steps.open    -> unsupported e missing_expression at
 
 let settle_open :=
-  | (b e : bytes) (row place at : u32) : u32 -> match standing_at b row with
-    | forbidden -> reject_because e (place_reason b row) 0 rule_effect at
+  | (b e : bytes) (row held ty at : u32) : u32 -> match standing_at b row with
+    | forbidden -> refuse_place b e row held ty rule_effect at
     | permitted -> set_standing b row gated
     | unruled   -> unsupported e missing_expression at
     | gated     -> 0
