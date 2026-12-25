@@ -6,7 +6,7 @@ ends, how it asks the system for something, and the file that it comes in. The
 
 | Directory | System | Processors | File |
 | --- | --- | --- | --- |
-| [linux](linux/) | Linux | [aarch64](../arch/aarch64/README.md), [loongarch64](../arch/loongarch64/README.md), [riscv64](../arch/riscv64/README.md), [x86-64](../arch/x64/README.md) | A static program in the format ELF |
+| [linux](linux/) | Linux | [aarch64](../arch/aarch64/README.md), [loongarch64](../arch/loongarch64/README.md), [riscv64](../arch/riscv64/README.md), [s390x](../arch/s390x/README.md), [x86-64](../arch/x64/README.md) | A static program in the format ELF |
 | [macos](macos/) | macOS 13 and later | [aarch64](../arch/aarch64/README.md) | An object file in the format Mach-O, for a linker |
 
 A program takes the files of one directory here and of one processor. The name of a
@@ -48,6 +48,9 @@ A program needs no library and no loader. It makes four or six
 [calls of the system](linux/calls.lyr), whose numbers the module `linux` of the processor
 has. All its [addresses](linux/addresses.lyr) are fixed, and the layout of the processor
 divides the region that the system gives. An answer below zero is an error.
+
+The numbers in the header of the file have the [order](order.lyr) of the processor, the
+lowest byte first or the highest one.
 
 [start.lyr](linux/start.lyr) holds for every processor. It puts steps of the module
 `linux` together, such as `begin`, `load` and `wait_if_zero`. The module `faults` of the

@@ -47,8 +47,9 @@ new rule of the allocator, and see that it is refused.
 [words.txt](words.txt) states the words of the
 [encoder](../../../../coda/arch/aarch64/README.md#encoder) for aarch64,
 [words.riscv64.txt](words.riscv64.txt) and
-[words.loongarch64.txt](words.loongarch64.txt) those for riscv64 and loongarch64, and
-[bytes.txt](bytes.txt) the bytes of the one for x86-64.
+[words.loongarch64.txt](words.loongarch64.txt) those for riscv64 and loongarch64.
+[bytes.txt](bytes.txt) and [words.s390x.txt](words.s390x.txt) state the bytes for x86-64 and
+s390x, whose instructions have different lengths.
 
 ```text
 REQUEST | ASSEMBLY | CODE
@@ -57,7 +58,7 @@ REQUEST | ASSEMBLY | CODE
 [encode.lyr](encode.lyr) answers the request. It names a function of the encoder
 and its numbers, and a variant of `requests` for each processor calls the
 function. The assembly was written from the meaning of the request. The code comes from
-an assembler: Apple clang 17.0.0, and GNU as 2.42 for the two others. The suite needs no
+an assembler: Apple clang 17.0.0, and GNU as 2.42 for the three others. The suite needs no
 assembler. To compare the last two columns again on macOS, print both and look for a
 difference:
 
@@ -86,9 +87,10 @@ cut -d'|' -f3 $here/bytes.txt | tr -s ' ' '\n' | grep . > "$work/table"
 diff "$work/clang" "$work/table"
 ```
 
-Apple clang does not know these two. On Ubuntu the packages
-`binutils-riscv64-linux-gnu` and `binutils-loongarch64-linux-gnu` have an assembler. For
-loongarch64 leave out the first line and the options of `as`:
+Apple clang does not know the three others. On Ubuntu the packages
+`binutils-riscv64-linux-gnu`, `binutils-loongarch64-linux-gnu` and
+`binutils-s390x-linux-gnu` have an assembler. For loongarch64 leave out the first line and
+the options of `as`:
 
 ```bash
 p=riscv64
@@ -98,6 +100,19 @@ p=riscv64
 } > "$work/c.s"
 $p-linux-gnu-as -march=rv64im -mabi=lp64 "$work/c.s" -o "$work/c.o"
 $p-linux-gnu-objdump -d "$work/c.o" | awk '/^ *[0-9a-f]+:/ {print $2}' > "$work/gnu"
+cut -d'|' -f3 $here/words.$p.txt | tr -s ' ' '\n' | grep . > "$work/table"
+diff "$work/gnu" "$work/table"
+```
+
+For s390x leave out the first line as well, and take the options `-march=z13` and the bytes
+of a line:
+
+```bash
+p=s390x
+cut -d'|' -f2 $here/words.$p.txt | tr ';' '\n' > "$work/d.s"
+$p-linux-gnu-as -march=z13 "$work/d.s" -o "$work/d.o"
+$p-linux-gnu-objcopy -O binary -j .text "$work/d.o" "$work/d.bin"
+od -An -v -tx1 "$work/d.bin" | tr -s ' ' '\n' | grep . > "$work/gnu"
 cut -d'|' -f3 $here/words.$p.txt | tr -s ' ' '\n' | grep . > "$work/table"
 diff "$work/gnu" "$work/table"
 ```
