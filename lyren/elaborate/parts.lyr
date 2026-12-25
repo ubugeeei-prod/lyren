@@ -36,13 +36,44 @@ let part_digit :=
     | true  -> n
     | false -> 0
 
-// The number of a field, from the one numbered n on.
+// The first part of a type that has a label, or zero: a field of a record or a
+// component of a product with labels.
+let labeled_parts :=
+  | (e : bytes) (ty : u32) : u32 -> match type_kind e ty with
+    | 44 when 0 < component_label e ty -> ty
+    | 44 -> 0
+    | _  -> labeled_fields e ty
+
+let part_type :=
+  | (e : bytes) (part : u32) : u32 -> match type_kind e part = type_field with
+    | true  -> field_type e part
+    | false -> type_first e part
+
+let next_part :=
+  | (e : bytes) (part : u32) : u32 -> match type_kind e part = type_field with
+    | true  -> next_field e part
+    | false -> type_second e part
+
+// The part with this label from the one given on, or zero.
+let part_named :=
+  | (b e : bytes) (part name : u32) : u32 -> match part with
+    | 0 -> 0
+    | _ when same_name b (part_label b e part) name -> part
+    | _ when opposite (elaborate_step e 0)          -> 0
+    | _ -> part_named b e (next_part e part) name
+
+let part_label :=
+  | (b e : bytes) (part : u32) : u32 -> match type_kind e part = type_field with
+    | true  -> field_name b (field_element e part)
+    | false -> component_label e part
+
+// The number of a field or a component, from the one numbered n on.
 let field_digit :=
   | (e : bytes) (from field n : u32) : u32 -> match true with
     | _ when from = field -> part_digit n
     | _ when n = path_any -> 0
     | _ when from = 0     -> 0
-    | _                   -> field_digit e (next_field e from) field (n + 1)
+    | _                   -> field_digit e (next_part e from) field (n + 1)
 
 // Where the loans of a value go in a new value that holds it: all of it is the
 // new value, as in some x, it is one part, or its place is not known.
@@ -138,11 +169,7 @@ let holding_parts :=
   | (e : bytes) (part n : u32) : u32 -> match part with
     | 0 -> n
     | _ when opposite (elaborate_step e 0) -> n
-    | _ -> match type_kind e part = type_field with
-      | true  ->
-        holding_parts e (next_field e part) (n + holds_any e (field_type e part))
-      | false ->
-        holding_parts e (type_second e part) (n + holds_any e (type_first e part))
+    | _ -> holding_parts e (next_part e part) (n + holds_any e (part_type e part))
 
 let holds_any :=
   | (e : bytes) (ty : u32) : u32 -> match loan_free e ty with
@@ -196,11 +223,11 @@ let take_selected :=
       | _ when opposite (projects b receiver) -> 0
       | _ when elaborate_step e 0             -> take_selected b e i receiver
       | _                                     -> 0;
-    let held   := lent_type e (selected_type b e receiver);
-    let fields := labeled_fields e held;
-    let digit  := match node_kind b node = tree_index with
+    let held  := lent_type e (selected_type b e receiver);
+    let parts := labeled_parts e held;
+    let digit := match node_kind b node = tree_index with
       | true  -> 1
-      | false -> field_digit e fields (field_named b e fields label) 1;
+      | false -> field_digit e parts (part_named b e parts label) 1;
     take_place e i held digit (selected_type b e node)
   )
 
