@@ -1,0 +1,71 @@
+// Where a position of a request points in the text of its document.
+let env.package.common
+let env.package.message.(count_of, doc_of, message, no_number, value_at, whole)
+let env.std.encoding.json
+
+// Nowhere, since its fields are no line and column, outside the document or
+// inside a surrogate pair, where a query finds nothing, or at an index of the
+// text.
+let {package} place := (
+  | malformed
+  | outside
+  | inside u32
+)
+
+// Follow a pointer from the whole message to the position.
+let {package} locate_at :=
+  | (pointer : bytes) (request : message) (text : bytes) : place ->
+    match value_at pointer request with
+      | json.missing     -> malformed
+      | json.found value -> locate text (doc_of request) value
+
+let {package} locate :=
+  | (text : bytes) (doc : json.document) (value : u32) : place ->
+    match point_of doc value with
+      | no_point                -> malformed
+      | point_at (line, column) -> place_of text line column
+
+// A line from zero on, and a column in UTF-16 units.
+let {package} point := (
+  | point_at (u32, u32)
+  | no_point
+)
+
+let {package} point_of :=
+  | (doc : json.document) (value : u32) : point ->
+    match count_of "line" doc value with
+      | no_number  -> no_point
+      | whole line -> match count_of "character" doc value with
+        | no_number    -> no_point
+        | whole column -> point_at (line, column)
+
+let {package} place_of :=
+  | (text : bytes) (line column : u32) : place -> place_from text line column 0
+
+// The same for the text from an index on. No line is that long that the sum
+// with a column wraps to zero.
+let place_from :=
+  | (text : bytes) (line column at : u32) : place -> match line with
+    | _ when size text < at    -> outside
+    | _ when line + column = 0 -> inside at
+    | _ when size text = at    -> outside
+    | 0 -> (
+      let x := get (text, at);
+      match x with
+        | 10 -> outside
+        | 13 -> outside
+        | _ when column < common.units x -> outside
+        | _ -> place_from text 0 (column - common.units x) (at + common.stride x)
+    )
+    | _ -> match get (text, at) with
+      | 10 -> place_from text (line - 1) column (at + 1)
+      | 13 -> common.line_break text at (size text) + at
+        |> place_from text (line - 1) column
+      | _  -> place_from text line column (at + 1)
+
+// The index of a position that must point into the text.
+let {package} index_of :=
+  | (found : place) : u32 -> match found with
+    | inside at -> at
+    | outside   -> write 256
+    | malformed -> write 256

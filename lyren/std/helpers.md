@@ -30,10 +30,11 @@ a line that is no JSON is an error there instead of a wrong answer.
 
 The [formatter](../fmt/), the [linter](../lint/), the
 [documentation tool](../docs/), the [suite expander](../test/suite.lyr), the
-[line documents](../document/), the [solver](../../tono/) and the
-[reference models](../../tests/README.md#coverage) use the modules, and about 90
-of their helpers are gone. Those that stay do more than the library
-function, or stop a scan at a place that only the tool knows.
+[line documents](../document/), the router of the
+[language server](../lsp/README.md#bootstrap-interface), the
+[solver](../../tono/) and the [reference models](../../tests/README.md#coverage)
+use the modules, and about 90 of their helpers are gone. Those that stay do more
+than the library function, or stop a scan at a place that only the tool knows.
 
 A few helpers have one definition that many programs join, and become
 modules without a second copy to remove: `append_bytes` and `equal_prefix`
