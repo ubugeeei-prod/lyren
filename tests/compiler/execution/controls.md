@@ -59,6 +59,8 @@ Each of these changes made the replay fail when its cases were added.
   kept readers counted.
 - Counting every capture of the resource, named in the body or not.
   Case capture_unnamed_reader then ends `invalid 6` too.
+- Taking a walk that the steps cut short for one that found no name. In case
+  capture_text_budget the call then starts, and `limit 6` names its body.
 - Not asking the caller's futures. Case future_kept_reader then runs to
   `value 3`, as before pending futures counted.
 - Counting a future that has run. Case future_awaited_reader then ends

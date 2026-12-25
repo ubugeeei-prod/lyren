@@ -182,6 +182,11 @@ Each case changes one thing next to a row or another case.
 | [future_awaited_move](cases/future_awaited_move.lyr) | future_moved_reader | Awaited first, the future lets `close h` take `h`: `value 1`. |
 | [result_awaited](cases/result_awaited.lyr) | future_awaited_reader | The future's call of `size`, whose result is written `u8`, gives an octet, and after the await `bump h` runs: `value 201`. Before: `unsupported 1`. |
 | [result_pending](cases/result_pending.lyr) | future_kept_reader | The same sum in the other order calls `bump h` while the future reads `h`: `invalid 6` at the call. |
+| [capture_text](cases/capture_text.lyr) | capture_kept_reader | The text `"h"` is no use of `h`, so `reserve` runs: `value 3`. Before: `invalid 6`. |
+| [capture_comment](cases/capture_comment.lyr) | capture_text | Nor is a comment that spells `h`: `value 3`. Before: `invalid 6`. |
+| [capture_hole](cases/capture_hole.lyr) | capture_text | The hole of `"h ${peek h}"` uses `h`: the checker rejects it for ownership, and its run ends `invalid 6`. |
+| [future_text](cases/future_text.lyr) | future_moved_reader | A pending future whose text is `"h"` lets `close h` take `h`: `value 4`. Before: `invalid 6`. |
+| [capture_text_budget](cases/capture_text_budget.lyr) | capture_text | 72 such calls walk the names of the unit each time, and the steps end inside a walk: `limit 6` at that clause value, never a call that a missed reader lets start. |
 | [lend_frames](cases/lend_frames.lyr) | depth_within | The walk at the depth limit fits in B0's native frames, and the call then ends with `limit 7`. |
 | [capture_consume](cases/capture_consume.lyr) | capture_resource | A called clause moves its owned handle into `use`. |
 | [capture_twice](cases/capture_twice.lyr) | capture_consume | A second call finds the owned handle moved out: `invalid 1`. The checker accepts it. |
