@@ -73,7 +73,8 @@ A value made for the loan waits with that mark on its action. The caller drops i
 the call, and if a later argument fails, before the failure goes on.
 
 A `mut` loan of a tuple or a record is the same copy where the unit writes no local.
-Elsewhere it is a place.
+Elsewhere it is a place. A pattern reads what lies there, but a name with a type `mut t`
+in it is unsupported.
 
 ## Places
 

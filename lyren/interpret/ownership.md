@@ -147,6 +147,10 @@ frame ends, in reverse order of acquisition, and a view never does.
   hidden owner drops the rest after the arm, so `(h := x, n := m) -> close x + m`
   destroys the handle in `close` and then the record, as TYP.MATCH.025
   runs. A guard that fails first moves nothing.
+- In a unit that writes a place, a name with a type `mut t` in a pattern is a loan of
+  its part, see [lent_patterns.lyr](lent_patterns.lyr). Each record on the way to it is
+  copied first, so a copy that the unit made of the whole before does not change. A unit
+  that also names pointers is unsupported there.
 - A guard runs once and its entry is recorded. When it fails, the arm's
   views are discarded and nothing is destroyed. The next arm sees the
   original owner intact.

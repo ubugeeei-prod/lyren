@@ -113,10 +113,12 @@ let bind_components :=
   | (b v : bytes) (element component : u32) : bool -> match element with
     | 0 -> true
     | _ -> (
-      let held    := value_first  v component;
-      let next    := value_second v component;
       let pattern := given_component b element;
-      let value   := written_as b v (input_type b pattern) held;
+      let held    := matched_part b v pattern component 4;
+      let next    := value_second v component;
+      let value   := match loan_node v held with
+        | true  -> held
+        | false -> written_as b v (input_type b pattern) held;
       match bind_arm b v pattern value with
         | true  -> bind_components b v (next_sibling b element) next
         | false -> false
@@ -192,14 +194,15 @@ let given_representation :=
 
 // What p matches in t p: the representation, but for a record the value itself,
 // whose fields bind_fields reads. In box p it is what the box holds.
-let opened_value :=
-  | (v : bytes) (value : u32) : u32 -> match value_kind v value = value_nominal with
-    | false -> match value_kind v value = value_box with
-      | true  -> value_first v value
-      | false -> value
-    | true  -> match value_kind v (value_second v value) = value_record with
-      | true  -> value
-      | false -> value_second v value
+let opened_part :=
+  | (b v : bytes) (pattern value : u32) : u32 -> (
+    let kind := value_kind v value;
+    match true with
+      | _ when kind = value_box                -> matched_part b v pattern value 4
+      | _ when opposite (kind = value_nominal) -> value
+      | _ when value_kind v (value_second v value) = value_record -> value
+      | _                                      -> matched_part b v pattern value 8
+  )
 
 // Whether each field that a record pattern names, as (width := w, limit := some n),
 // matches the pattern behind its label, see bind_arm. A name there becomes a view
@@ -211,13 +214,19 @@ let bind_fields :=
     | _ -> (
       let label   := first_child b element;
       let pattern := next_sibling b label;
-      let field   := field_of b v value label;
+      let link    := field_link b v value label;
       match true with
         | _ when opposite (node_kind b element = tree_assignment) -> false
-        | _ when field = 0 -> false
-        | _ when bind_arm b v pattern (written_as b v (input_type b pattern) field) ->
-          bind_fields b v (next_sibling b element) value
-        | _ -> false
+        | _ when link = 0 -> false
+        | _ -> (
+          let held  := matched_part b v pattern link 4;
+          let field := match loan_node v held with
+            | true  -> held
+            | false -> written_as b v (input_type b pattern) held;
+          match bind_arm b v pattern field with
+            | true  -> bind_fields b v (next_sibling b element) value
+            | false -> false
+        )
     )
 
 // Name the hidden arguments from index on, which end at mark, after the

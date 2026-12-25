@@ -1,0 +1,100 @@
+// Patterns that ask for an exclusive loan of a part, as cons (x, (rest : mut list))
+// does, by chapter 26. The name gets a node that lends the record of that part, so a
+// write through it is seen in the whole. Records below a place are shared with its
+// copies, see updates.lyr. So each record on the way from the place to the part becomes
+// one of its own first. That changes no value, also where the arm does not match in the
+// end. An owner is in no other value, so it stays the record that it is.
+
+// Whether a pattern writes mut t behind a name in it. Without a write in the unit
+// nobody can tell the loan from what it lends.
+let asks_place :=
+  | (b v : bytes) (pattern : u32) : bool -> match run_marked v mark_updates with
+    | false -> false
+    | true  -> writes_mut b pattern
+
+let writes_mut :=
+  | (b : bytes) (node : u32) : bool -> match true with
+    | _ when node = 0                       -> false
+    | _ when node_kind b node = tree_name   -> false
+    | _ when node_kind b node = tree_number -> false
+    | _ when input_word b node = 10         -> true
+    | _ when node_kind b node = tree_ascription -> writes_mut b (first_child b node)
+    | _ -> any_writes_mut b (first_child b node)
+
+let any_writes_mut :=
+  | (b : bytes) (node : u32) : bool -> match node with
+    | 0 -> false
+    | _ when writes_mut b node -> true
+    | _ -> any_writes_mut b (next_sibling b node)
+
+// What the pattern matches of the word at an offset of a record: the value there, or a
+// loan of it if the pattern asks for one.
+let matched_part :=
+  | (b v : bytes) (pattern record offset : u32) : u32 -> (
+    let value := load_word v (record + offset);
+    let at    := node_start b pattern;
+    match true with
+      | _ when run_halted v                        -> value
+      | _ when opposite (asks_place b v pattern)   -> value
+      | _ when run_marked v mark_pointers          -> lacking v lacking_loan at
+      | _ when run_marked v mark_untold            -> lacking v lacking_loan at
+      | _ -> (
+        let own := match bears_resource v value with
+          | true  -> value
+          | false -> fresh_copy v value at;
+        let _   := match run_halted v with
+          | true  -> 0
+          | false -> store_word v (record + offset) own;
+        match true with
+          | _ when run_halted v              -> value
+          | _ when input_word b pattern = 10 -> exclusive_node v own at
+          | _                                -> own
+      )
+  )
+
+// The parts of a record or a product stand in a chain, which copies share too.
+let own_chain :=
+  | (b v : bytes) (pattern whole : u32) : u32 -> (
+    let at   := node_start b pattern;
+    let held := value_second v whole;
+    match value_kind v whole with
+      | _ when run_halted v                      -> 0
+      | _ when opposite (asks_place b v pattern) -> 0
+      | 23 -> own_links v whole at
+      | 5  -> match value_kind v held with
+        | 14 -> (
+          let made := fresh_copy v held at;
+          let link := fresh_copy v (value_first v held) at;
+          match run_halted v with
+            | true  -> 0
+            | false -> (
+              let _ := store_word v (made + 4) link;
+              let _ := store_word v (whole + 8) made;
+              own_links v link at
+            )
+        )
+        | 23 -> (
+          let made := fresh_copy v held at;
+          match run_halted v with
+            | true  -> 0
+            | false -> (
+              let _ := store_word v (whole + 8) made;
+              own_links v made at
+            )
+        )
+        | _  -> 0
+      | _  -> 0
+  )
+
+let own_links :=
+  | (v : bytes) (link at : u32) : u32 -> match value_second v link with
+    | 0 -> 0
+    | _ -> (
+      let made := fresh_copy v (value_second v link) at;
+      match run_halted v with
+        | true  -> 0
+        | false -> (
+          let _ := store_word v (link + 8) made;
+          own_links v made at
+        )
+    )

@@ -29,28 +29,100 @@ let subject_sum :=
       | _  -> s
   )
 
-// What a pattern other than a name looks at: a shared loan of a value that copies
-// shows the value itself. Any other subject stays as it is.
+// What a pattern other than a name looks at. A shared loan of a value that copies shows
+// the value itself, and so does an exclusive one of a value without parts. A loan that
+// leads to another one shows what that lends, and nothing behind a shared one is
+// exclusive again. What a refinement holds is only read, since a write of a part might
+// break it. Any other subject stays as it is.
 let shown_subject :=
-  | (e : bytes) (subject : u32) : u32 -> (
-    let s := resolve e subject;
+  | (e : bytes) (subject at : u32) : u32 -> (
+    let s    := resolve e subject;
+    let held := match type_kind e s - type_ref < 2 with
+      | true  -> resolve e (type_first e s)
+      | false -> 0;
+    let inner := type_kind e held;
     match type_kind e s with
-      | 8 when copies_shared e (type_first e s) -> shown_subject e (type_first e s)
-      | _                                       -> subject
+      | 8 when copies_shared e held   -> shown_subject e held at
+      | 9 when inner = type_ref       -> shown_subject e held at
+      | 9 when inner = type_mut       ->
+        shown_subject e (relent e type_mut (type_first e held) s at) at
+      | 9 when inner = type_refined   ->
+        shown_subject e (relent e type_ref held s at) at
+      | 9 when holds_parts inner      -> subject
+      | 9 when copies_shared e held   -> held
+      | _                             -> subject
   )
 
-// The type of a part of a subject. Through a shared loan a part that copies is read,
-// and any other is lent for as long as the whole is.
+// Whether a pattern takes a value of this kind apart, or may do so once it is known.
+let holds_parts :=
+  | (kind : u32) : bool -> match kind with
+    | 6  -> true
+    | 7  -> true
+    | 11 -> true
+    | 29 -> true
+    | 33 -> true
+    | 43 -> true
+    | 44 -> true
+    | _  -> false
+
+// A loan of a part, in the region of the loan that shows the whole.
+let relent :=
+  | (e : bytes) (kind part loan at : u32) : u32 ->
+    new_type e kind part (type_second e loan) 0 at
+
+// The type of a part of a subject that this pattern matches, by chapter 26. Through a
+// shared loan a part that copies is read, and any other is lent for as long as the
+// whole is. Through an exclusive one a name has the same, unless mut is written behind
+// it, and a pattern that goes on keeps the exclusive loan.
 let shown_part :=
-  | (e : bytes) (subject part at : u32) : u32 -> (
-    let s := resolve e subject;
-    match type_kind e s with
-      | 8 when type_kind e (resolve e part) = type_meta ->
-        unsupported e missing_pattern at
-      | 8 when copies_shared e part -> part
-      | 8 -> new_type e type_ref part (type_second e s) 0 at
-      | _ -> part
+  | (b e : bytes) (pattern subject part at : u32) : u32 -> (
+    let s     := resolve e subject;
+    let lent  := type_kind e s - type_ref < 2;
+    let inner := type_kind e (resolve e part);
+    match true with
+      | _ when opposite lent                 -> part
+      | _ when inner = type_meta             -> unsupported e missing_pattern at
+      | _ when type_kind e s = type_ref      -> seen_part e s part at
+      | _ when asks_mut b e pattern          -> match inner - type_ref < 2 with
+        | true  -> unsupported e missing_pattern at
+        | false -> relent e type_mut part s at
+      | _ when opposite (goes_on b e pattern) -> seen_part e s part at
+      | _ when inner = type_ref               -> part
+      | _                                     -> relent e type_mut part s at
   )
+
+let seen_part :=
+  | (e : bytes) (loan part at : u32) : u32 -> match copies_shared e part with
+    | true  -> part
+    | false -> relent e type_ref part loan at
+
+// Whether a pattern has a type mut t behind it, as (xs : mut list) does.
+let asks_mut :=
+  | (b e : bytes) (pattern : u32) : bool -> (
+    let stated := match pattern with
+      | 0 -> 0
+      | _ -> pattern_ascription b pattern;
+    let ty := match stated with
+      | 0 -> 0
+      | _ -> unwrapped b (next_sibling b (first_child b stated));
+    match true with
+      | _ when ty = 0 -> false
+      | _ when opposite (node_kind b ty = tree_apply) -> false
+      | _ -> prelude_head b e (first_child b ty) word_mut
+  )
+
+// Whether a pattern without a type looks into the part: anything but a name and _.
+let goes_on :=
+  | (b e : bytes) (pattern : u32) : bool -> match pattern with
+    | 0 -> true
+    | _ when 0 < pattern_ascription b pattern -> false
+    | _ -> (
+      let (head, argument) := pattern_parts b pattern;
+      match node_kind b head = tree_name with
+        | false -> true
+        | true  ->
+          0 < argument + pattern_word b head argument + constructor_named b e head
+    )
 
 // Check a pattern headed by a constructor against its subject and bind the
 // names in it. A payload that the pattern leaves out or adds is not read here.
@@ -74,10 +146,9 @@ let sum_pattern :=
       | _              -> 0;
     let payload := match whole with
       | 0 -> 0
-      | _ -> shown_part e s whole at;
+      | _ -> shown_part b e argument s whole at;
     match true with
       | _ when elaborate_failed e          -> 0
-      | _ when type_kind e s = 9           -> unsupported e missing_pattern at
       | _ when opposite matches            ->
         reject_because e reason_foreign s rule_type at
       | _ when payload + argument = 0      -> 0
@@ -114,7 +185,7 @@ let record_family :=
 // A pattern t p opens a value of let t := new r;, whose constructor holds an r, and
 // matches it with p. For a record p takes the fields by their labels. Only a type
 // whose value owns nothing opens so far, see plain_parts, and none with constructor
-// clauses, which need not keep their input. Behind a shared loan nothing moves out, so
+// clauses, which need not keep their input. Behind a loan nothing moves out, so
 // a type that owns something opens there too.
 let open_pattern_type :=
   | (b e : bytes) (head argument subject at : u32) : u32 -> (
@@ -129,9 +200,10 @@ let open_pattern_type :=
     let _    := mark_name e head 0 named;
     let _    := defer b e (names_constructor head) named;
     let s    := resolve e subject;
-    let held := match type_kind e s with
-      | 8 -> shown_type e s
-      | _ -> s;
+    let lent := type_kind e s - type_ref < 2;
+    let held := match lent with
+      | true  -> shown_type e s
+      | false -> s;
     let fields := fields_of e ty;
     let (inner, _) := pattern_parts b argument;
     let plain := match true with
@@ -140,49 +212,48 @@ let open_pattern_type :=
       | _ when 0 < constructors_of e ty                 -> false
       | _ when 0 < next_sibling b argument              -> false
       | _ when 0 < fields        -> node_kind b inner = tree_tuple
-      | _ when type_kind e s = 8 -> true
+      | _ when lent              -> true
       | _                        -> plain_parts e ty;
     match true with
       | _ when elaborate_failed e         -> 0
-      | _ when type_kind e s = 9          -> unsupported e missing_pattern at
       | _ when opposite own               ->
         reject_because e reason_foreign s rule_type at
       | _ when opposite plain             -> unsupported e missing_pattern at
       | _ when opposite (unify e held ty) -> reject_rule e rule_type at
       | _ when 0 < fields                 -> check_pattern b e argument subject
-      | _ -> check_pattern b e argument (shown_part e s (type_second e ty) at)
+      | _ -> (
+        let part := shown_part b e argument s (type_second e ty) at;
+        check_pattern b e argument part
+      )
   )
 
 // The pattern () takes the one value of the type ().
 let unit_pattern :=
   | (b e : bytes) (subject at : u32) : u32 -> (
     let s := resolve e subject;
-    match type_kind e s = type_mut with
-      | true  -> unsupported e missing_pattern at
-      | false -> match unify e s (prim type_unit) with
-        | true  -> 0
-        | false -> reject_rule e rule_type at
+    match unify e s (prim type_unit) with
+      | true  -> 0
+      | false -> reject_rule e rule_type at
   )
 
 // box p matches what the box holds against p. The match owns the box, so what p names
-// moves out and the rest drops with the box. Behind a shared loan the box stays whole
+// moves out and the rest drops with the box. Behind a loan the box stays whole
 // and p sees a loan of its contents. One whose name the unit gives to something else
 // has no meaning.
 let box_pattern :=
   | (b e : bytes) (head payload subject at : u32) : u32 -> (
     let s    := resolve e subject;
-    let held := match type_kind e s with
-      | 8 -> shown_type e s
-      | _ -> carrier_of e s;
+    let held := match type_kind e s - type_ref < 2 with
+      | true  -> shown_type e s
+      | false -> carrier_of e s;
     let kind := type_kind e held;
     match true with
       | _ when payload = 0                   -> unsupported e missing_pattern at
       | _ when 0 < find_declaration b e head -> unsupported e missing_pattern at
-      | _ when kind = type_mut               -> unsupported e missing_pattern at
       | _ when kind = type_meta              -> unsupported e missing_pattern at
       | _ when opposite (kind = type_box)    -> reject_rule e rule_type at
       | _ -> (
-        let part := shown_part e s (type_first e held) at;
+        let part := shown_part b e payload s (type_first e held) at;
         match elaborate_failed e with
           | true  -> 0
           | false -> check_pattern b e payload part

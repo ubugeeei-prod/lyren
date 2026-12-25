@@ -480,10 +480,9 @@ follow a pattern, as in `(n : u32, _)`, and has to be the type there. Any arm
 may have a guard, whose condition may also state an equality `x = y` or join
 such statements with `∧`, `∨` and `¬`. The ASCII spellings `<=`, `>=`, `&&`,
 `||` and `!` mean the same. A subject that is a `ref` or `mut` loan matches a
-name, which binds the loan. Any other pattern looks through a `ref`, as
-[chapter 26](../.x/spec/26-destruction.md#patterns-through-a-loan) says, and a name
-below it is a loan of its part, or the part itself where that copies. Every
-pattern through a `mut` is unsupported yet.
+name, which binds the loan. Any other pattern looks
+[through the loan](guards.md#patterns-through-a-loan), and a name
+below it is a loan of its part, or the part itself where that copies.
 
 [layouts.md](layouts.md) has the rules for explicit layouts and layout queries.
 
