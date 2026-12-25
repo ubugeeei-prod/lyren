@@ -100,7 +100,8 @@ a [`.x` directory](modules/tools/.x/) import from each other, and no other file
 can import from them.
 
 [darwin_units.lyr](darwin_units.lyr) compiles on Linux what a boot on Apple
-silicon binds, because no Mac runs in CI. It has no list of its own. The
+silicon binds, because few pull requests run on a
+[Mac](../../../.github/CONTRIBUTING.md#a-mac-in-ci). It has no list of its own. The
 [boot](../../../.x/boot.sh) joins its first tools for it with `--mac-units DIR`,
 and the [list of the packer](../../../.x/darwin_units.lyr) has the others, so
 each unit has the text that the boot gives it, without the comments that the
@@ -162,9 +163,9 @@ its stdout, stderr and exit status must be the lines that follow. The
 dependent checker have a transcript too. An empty transcript fails. The
 [driver](../../../.x/cli_tests.lyr) of [check.lyr](check.lyr) also profiles the suite
 of [modules](modules/.config.lyr), where each function must keep its file and line.
-Then it replays all four transcripts, on Linux in CI
-and [by hand](../../../tests/compiler/darwin/README.md#workspace-commands) on a
-Mac. typed.lyr reads its transcript with the same functions.
+Then it replays all four transcripts, on Linux and on a
+[Mac](../../../tests/compiler/darwin/README.md#run-it). typed.lyr reads its
+transcript with the same functions.
 
 The [check job](../../../.github/workflows/check.yml) builds the fixture
 executable before running the packaged CLI. Each invocation gets a fresh

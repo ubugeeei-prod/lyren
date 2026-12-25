@@ -1,0 +1,62 @@
+name: mac
+on:
+  # A minute on a Mac costs twenty times as much as one on the small Linux runner.
+  # So a pull request runs it only for files that are about the Mac alone.
+  pull_request:
+    paths:
+      - x
+      - .x/boot.sh
+      - .github/workflows/mac.yml
+      - '**/darwin*'
+      - lyren/bootstrap/b0/native/**
+      - tests/compiler/darwin/**
+      - '!**/*.md'
+  # Twice an hour for all that came to main, and once a week on other versions.
+  schedule: [{cron: '11,41 * * * *'}, {cron: '23 17 * * 0'}]
+  workflow_dispatch:
+    inputs: {runner: {description: The Mac to run on, default: blacksmith-6vcpu-macos-latest}}
+concurrency:
+  group: mac-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+jobs:
+  news:
+    # Has a Mac run of this commit ended before? A red one counts too.
+    if: github.event.schedule == '11,41 * * * *'
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    timeout-minutes: 2
+    permissions: {checks: read}
+    outputs: {ended: '${{ steps.runs.outputs.ended }}'}
+    steps:
+      - id: runs
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: |
+          ended=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?check_name=mac" --jq '[.check_runs[] | select(.conclusion == "success" or .conclusion == "failure")] | length')
+          echo "$GITHUB_SHA has $ended finished runs on a Mac."
+          echo "ended=$ended" >> "$GITHUB_OUTPUT"
+  mac:
+    needs: news
+    if: ${{ !cancelled() && (needs.news.result == 'skipped' || needs.news.outputs.ended == '0') }}
+    name: ${{ github.event.schedule == '23 17 * * 0' && matrix.runner || 'mac' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(github.event.schedule == '23 17 * * 0' && '["blacksmith-6vcpu-macos-15", "blacksmith-6vcpu-macos-27"]' || format('["{0}"]', inputs.runner || 'blacksmith-6vcpu-macos-latest')) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 8
+    permissions: {contents: read}
+    # Install nothing here: a new checkout has Bash 3.2 and the tools of Xcode. A
+    # step with its own limit fails with its name. The limit of the job cancels.
+    defaults: {run: {shell: bash}}
+    steps:
+      - {uses: actions/checkout@v7, with: {persist-credentials: false}}
+      - {name: Boot, run: ./x boot, timeout-minutes: 2}
+      - {name: Check, run: ./x check, timeout-minutes: 1}
+      - {name: Build, run: ./x build, timeout-minutes: 1}
+      - name: Build the Darwin suites
+        run: |
+          work=$(dirname "$(cat .work/boot-path)")
+          bash .x/join.sh lyren/build/native/records.lyr .x/native_host.lyr tests/compiler/darwin/{programs,replay}.lyr | "$work/bind" | "$work/link" > "$work/replay.o"
+          /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 -syslibroot "$(/usr/bin/xcrun --sdk macosx --show-sdk-path)" -lSystem -o "$work/replay" "$work/replay.o"
+          echo "$work" >> "$GITHUB_PATH"
+          echo "WORK=$work" >> "$GITHUB_ENV"
+      - {name: Run the Darwin suites, run: 'replay "$WORK" "$(mktemp -d)"', timeout-minutes: 2}

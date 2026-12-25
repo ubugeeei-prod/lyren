@@ -82,6 +82,23 @@ conflict therefore gets no run at all, and its page may still show the results
 of an older push. Rebase it, push it again and wait for the new run. A branch
 without a pull request gets no run either. Open a draft to try something in CI.
 
+### A Mac in CI
+
+The job [mac](workflows/mac.yml) boots on Apple silicon, runs `./x check` and
+`./x build` and then the [suites of a Mac](../tests/compiler/darwin/README.md). A Mac
+is expensive, so a pull request gets it only for files that are about the Mac
+alone. Twice an hour it runs for main if something is new there, and once a week
+on an older and on a newer macOS. If it is red on main, the reason is a commit
+since the green run before it.
+
+If your change can break a Mac in another way, start the job for your branch:
+
+```sh
+gh workflow run mac.yml --ref BRANCH
+```
+
+Its result shows up among the checks of the pull request.
+
 ### Move a branch over the new names
 
 Sources now end in `.lyr` instead of `.lr`, and the command `lr` is now

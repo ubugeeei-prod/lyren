@@ -167,8 +167,8 @@ above its limit ends the boot with one line on standard error, which names the t
 its size and the limit. So a pull request that makes a tool much larger shows it
 before the merge. Raise the limit in the change that needs the room, and say there
 what the bytes are for. A new tool needs a row. A row whose tool is gone stops the
-boot too. The report shows the same rows. No Mac runs in CI, so the images of the
-Mac have no limit.
+boot too. The report shows the same rows. It runs on Linux, so the images of the Mac have
+no limit.
 
 The optional Rust benchmark records the compiler version in `compare.log` when
 available.

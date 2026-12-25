@@ -36,9 +36,9 @@ binder() {
         "$n/process_entry.lyr"
 }
 
-# Join the units that this script compiles on a Mac into the directory $1. No Mac
-# runs in CI, so lyren/build/tests/darwin_units.lyr asks for them with --mac-units
-# and compiles them on Linux.
+# Join the units that this script compiles on a Mac into the directory $1. Few pull
+# requests run on a Mac, so lyren/build/tests/darwin_units.lyr asks for them with
+# --mac-units and compiles them on Linux.
 darwin_units() {
     local linker
     linker=("$1/arm64.lyr" "$n"/{process_table,darwin_threads,darwin_process}.lyr)
