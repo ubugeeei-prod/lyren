@@ -1,0 +1,145 @@
+// Rebuild sums and products of comparisons as sums and products of their proofs.
+//
+// A comparison is a row that is not negative, y - x for x <= y and y - x - 1 for x < y.
+// Rule 2 adds rows with a weight each. Rule 11 adds products of a weight and two
+// factors and gets a number below zero, if the conclusion fails. The kernel has both
+// steps: h + k adds the rows of two proofs, and h * k multiplies them. So nothing here
+// has to compute a row. If the numbers do not add up, the kernel refuses the proof.
+let env.package.dependent.solver
+let env.package.dependent.solver.check
+
+// A sum can prove more than the conclusion says. A product of it needs the row of the
+// conclusion, so the term states that one.
+let {super} weighted :=
+  | (b : bytes) (origin form limit : u32) : u32 -> (
+    let count  := solver.word b (origin + 1);
+    let params := origin + 2 + count;
+    match solver.word b params = count with
+      | false -> solver.refuse b 5
+      | true  -> (
+        let _ := solver.put_text b "(given " 0;
+        let _ := solver.form b form limit;
+        let _ := premises b (origin + 2) (params + 1) count limit first_term;
+        solver.put_byte b 41
+      )
+  )
+
+// Whether a sum has a term yet.
+let place := (
+  | first_term
+  | next_term
+)
+
+let premises :=
+  | (b : bytes) (ps weights left limit : u32) (at : place) : u32 -> match left with
+    | 0 -> close b at
+    | _ -> (
+      let _ := lead b at;
+      let _ := solver.put_number b (solver.word b weights);
+      let _ := times b;
+      let _ := check.prove b (solver.word b ps) limit;
+      premises b (ps + 1) (weights + 1) (left - 1) limit next_term
+    )
+
+// A sum without terms holds by the counts alone.
+let close :=
+  | (b : bytes) (at : place) : u32 -> match at with
+    | first_term -> solver.put_text b " refl" 0
+    | next_term  -> solver.put_byte b 41
+
+let lead :=
+  | (b : bytes) (at : place) : u32 -> match at with
+    | first_term -> solver.put_text b " ("  0
+    | next_term  -> solver.put_text b " + " 0
+
+let times :=
+  | (b : bytes) : u32 -> solver.put_text b " * " 0
+
+// The conclusion of node i is x <= y, or x + 1 <= y for x < y. Its negation has the
+// name n and the number of the node.
+let {super} contradiction :=
+  | (b : bytes) (i limit : u32) : u32 -> (
+    let origin := check.node b i;
+    let form   := check.conclusion b origin;
+    let params := origin + 2 + solver.word b (origin + 1);
+    let extra  := solver.word b params;
+    match extra % 4 with
+      | 0 -> (
+        let _     := solver.put_text b "(other " 0;
+        let right := lower b form limit;
+        let _     := solver.put_byte b 32;
+        let _     := solver.form      b right   limit;
+        let _     := solver.put_named b " (| n" i;
+        let _     := solver.put_text  b " ->"   0;
+        let _     := terms b i (params + 1) (extra / 4) limit first_term;
+        solver.put_text b "))" 0
+      )
+      | _ -> solver.refuse b 5
+  )
+
+// The left side with the one that a strict comparison adds.
+let lower :=
+  | (b : bytes) (form limit : u32) : u32 -> match solver.word b form with
+    | 6 -> (
+      let _     := solver.put_byte b 40;
+      let right := solver.form b (form + 1) limit;
+      let _     := solver.put_text b " + 1)" 0;
+      right
+    )
+    | 7 -> solver.form b (form + 1) limit
+    | _ -> solver.refuse b 4
+
+// A term of naturals alone is a number and no proof. It only makes the sum larger, so
+// the others already contradict each other.
+let terms :=
+  | (b : bytes) (i at left limit : u32) (seen : place) : u32 -> match left with
+    | 0 -> close b seen
+    | _ -> (
+      let one   := solver.word b (at + 2);
+      let other := solver.word b (at + 3);
+      let next  := match true with
+        | _ when 16 < one   -> term b i at limit seen
+        | _ when 16 < other -> term b i at limit seen
+        | _                 -> seen;
+      terms b i (at + 4) (left - 1) limit next
+    )
+
+let term :=
+  | (b : bytes) (i at limit : u32) (seen : place) : place -> (
+    let _ := lead b seen;
+    let _ := weight b (solver.word b at) (solver.word b (at + 1));
+    let _ := factor b i (solver.word b (at + 2)) limit;
+    let _ := factor b i (solver.word b (at + 3)) limit;
+    next_term
+  )
+
+// A weight has two words, the low one first.
+let weight :=
+  | (b : bytes) (low high : u32) : u32 -> match high with
+    | 0 -> solver.put_number b low
+    | _ -> (
+      let _ := solver.put_named b "(" high;
+      let _ := solver.put_named b " * 4294967296 + " low;
+      solver.put_byte b 41
+    )
+
+// Factor 0 is one, 1 to 16 are variables, 17 is the negation and the premises follow.
+let factor :=
+  | (b : bytes) (i code limit : u32) : u32 -> match code with
+    | 0                -> 0
+    | 17               -> solver.put_named b " * n" i
+    | _ when code < 17 -> variable b (code - 1)
+    | _ -> (
+      let origin := check.node b i;
+      match code - 18 < solver.word b (origin + 1) with
+        | false -> solver.refuse b 5
+        | true  -> (
+          let _ := times b;
+          check.prove b (solver.word b (origin + 2 + code - 18)) limit
+        )
+    )
+
+let variable :=
+  | (b : bytes) (slot : u32) : u32 -> match slot < solver.word b 0 with
+    | true  -> solver.put_named b " * v" slot
+    | false -> solver.refuse b 1

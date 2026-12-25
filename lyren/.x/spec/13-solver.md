@@ -164,8 +164,7 @@ at every point.
 - The certificate proves the way in two halves, so no node has more than two
   premises and nodes nest as deep as the logarithm of the way. A half concludes
   the sum of its facts. If the goal needs less, first the right half and then
-  the left one states a weaker bound, down to `a <= b`. The kernel adapter
-  rebuilds more of these.
+  the left one states a weaker bound, down to `a <= b`.
 
 If the goal does not follow, the same passes over the facts and the negated
 goal, from the bound zero at every point, give a candidate countermodel. Check
@@ -435,10 +434,10 @@ signature, and for integers since version 9.
 
 Two limits stay open next to these steps:
 
-- **Kernel.** Accepted replay is no kernel proof. A chain needs nodes of two
-  premises, because the adapter refuses three. It rebuilds many chains of three
-  facts and none of four. It has no term for a node of bounds or of cases. Tono
-  gives the reasons under
+- **Kernel.** Accepted replay is no kernel proof. The adapter rebuilds the steps 1, 2,
+  3 and 6 for naturals, since the kernel adds and multiplies
+  [proofs of orders](12-kernel.md#proofs-of-orders). It has no term for a node of cases
+  and none for integers. Tono gives the reasons under
   [what the kernel lacks](../../../tono/kernel.md#what-the-kernel-lacks).
   Such proofs leave the obligation open until that changes.
 - **Host.** The next-dialect checker does not call the solver yet.
