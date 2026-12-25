@@ -92,7 +92,7 @@ have no spot, since they are literals that no instruction needs in a register.
 | Lines as above | 0 | The witness accepted every function |
 | `P...`, `G...` | 1 | The [refusal](../graph/README.md#refusals) of the module |
 | `W...` | 1 | The witness refused the spots of a function |
-| `unsupported size` | 1 | The [work](../graph/README.md#refusals) for the module is more than 60,000, or less if many values live through many blocks. One function can have 12,288 entries in its lists |
+| `unsupported size` | 1 | The [work](../graph/README.md#refusals) for the module is more than 60,000. A value that lives through a block takes one unit there. One function can have 12,288 entries in its lists |
 | `unsupported number of slots` | 1 | More than 222 values of a function need a slot at once |
 
 Lines of earlier functions can stand before a refusal.
@@ -218,7 +218,7 @@ printf 'hello, world' | "$P/reverse"
 
 The answers of the tool are those of `//coda:lower`, with two differences.
 `unsupported exports` means that `main` is not the only export or has an input
-or a result. The work for a module can be up to 500,000.
+or a result. The work for a module can be up to 1,150,000.
 
 ### How a program ends
 
