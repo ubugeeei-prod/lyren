@@ -231,20 +231,62 @@ let value_use := (
 let print_program :=
   | (b : bytes) (root : u32) (values : value_use) : u32 -> (
     let (comparer, publisher) := host_functions b root;
-    let _   := write_comparer b (host_start b comparer);
-    let end := match values with
-      | built_again -> arena_start
-      | built_once  -> share_values b (alloc 504) symbol_rows arena_start;
-    let start := program_entry b root (end - arena_start) (host_start b publisher);
-    let _     := patch b (word b at_runtime_end - 3) start;
-    let roots := alloc 4;
-    let _     := save roots 0 start;
-    let count := shake b (pc b) roots 1;
+    let _     := write_comparer b (host_start b comparer);
+    let mark  := marking b;
+    let first := arena_start + 1;
+    let end   := match values with
+      | built_again -> first
+      | built_once  -> share_values b (alloc 504) mark symbol_rows first;
+    let entry_parts := (end - arena_start, mark, host_start b publisher);
+    let start       := program_entry b root entry_parts;
+    let _           := patch b (word b at_runtime_end - 3) start;
+    let roots       := alloc 8;
+    let _           := save roots 0 start;
+    let _           := save roots 4 (memory_mark b mark);
+    let count       := shake b (pc b) roots 2;
     flush (b, image_magic, instruction_rows + count * 5)
   )
 
-// What a program allocates first starts here.
+// What a program allocates first starts here, with the byte that says whether
+// the request asks for marks. The cells of the values follow.
 let arena_start := 65536
+
+// A program that ends early can say no more, so it tells on the way what it
+// does. A mark is a number of three bytes, the low one first: the offset of a
+// value when its building starts, 0 when it ends, 1 when the memory has run out,
+// and rows_follow before the rows. A program marks nothing unless its request
+// goes on behind its line.
+let marking :=
+  | (b : bytes) : u32 -> (
+    let start := pc b;
+    let _     := lit b arena_start;
+    let _     := ins b 16;
+    let quiet := ins b 13;
+    let _     := write_low b;
+    let _     := write_low b;
+    let _     := ins b 19;
+    let done  := ins b 12;
+    let _     := patch b quiet (pc b);
+    let _     := ins b 2;
+    let _     := patch b done (pc b);
+    let _     := ins b 15;
+    start
+  )
+
+// Write the low byte of a number and leave the others.
+let write_low :=
+  | (b : bytes) : u32 -> (
+    let _ := ins b 3;
+    let _ := lit b 256;
+    let _ := ins b 9;
+    let _ := ins b 19;
+    let _ := lit b 256;
+    ins b 8
+  )
+
+let memory_is_out := 1
+
+let rows_follow   := 16777215
 
 // The function that says whether two values are one and the one that publishes
 // the root.
@@ -289,14 +331,14 @@ let replace :=
 // Give each value from the symbol id on a cell: its words, then a byte that is
 // 1 once they are there. Return the end of the cells.
 let share_values :=
-  | (b routines : bytes) (id cell : u32) : u32 -> match id = symbol_end with
+  | (b routines : bytes) (mark id cell : u32) : u32 -> match id = symbol_end with
     | true  -> cell
     | false -> match value_width b id with
-      | 0 -> share_values b routines (id + 24) cell
+      | 0 -> share_values b routines mark (id + 24) cell
       | _ -> (
         let words := value_width b id;
-        let _     := share_value b routines (word b (id + 16)) cell words;
-        share_values b routines (id + 24) (cell + words * 4 + 1)
+        let _     := share_value b routines mark id cell words;
+        share_values b routines mark (id + 24) (cell + words * 4 + 1)
       )
 
 // The number of words of a value of the unit, zero for any other name. The
@@ -309,23 +351,38 @@ let value_width :=
     | _          -> 0
 
 // All calls of the value go to start. There they now meet a call and Return in
-// place of two instructions, which move in front of a call of the rest.
+// place of two instructions, which move in front of a call of the rest. Only
+// the values of the module are marked.
 let share_value :=
-  | (b routines : bytes) (start cell words : u32) : u32 -> (
+  | (b routines : bytes) (mark id cell words : u32) : u32 -> (
     let (find, keep) := routines_for b routines words;
+    let start  := word b (id + 16);
+    let marked := word b at_module < word b id;
     let shared := pc b;
     let _      := lit b cell;
     let _      := emit b 14 find;
     let found  := ins b 13;
-    let _      := emit b (opcode b start) (argument b start);
-    let _      := emit b (opcode b (start + 1)) (argument b (start + 1));
-    let _      := emit b 14 (start + 2);
-    let _      := lit b cell;
-    let _      := emit b 14 keep;
-    let _      := patch b found (pc b);
-    let _      := ins b 15;
-    let _      := replace b start 14 shared;
+    let _      := match marked with
+      | true  -> put_mark b mark (word b id)
+      | false -> 0;
+    let _ := emit b (opcode b start) (argument b start);
+    let _ := emit b (opcode b (start + 1)) (argument b (start + 1));
+    let _ := emit b 14 (start + 2);
+    let _ := lit b cell;
+    let _ := emit b 14 keep;
+    let _ := match marked with
+      | true  -> put_mark b mark 0
+      | false -> 0;
+    let _ := patch b found (pc b);
+    let _ := ins b 15;
+    let _ := replace b start 14 shared;
     replace b (start + 1) 15 0
+  )
+
+let put_mark :=
+  | (b : bytes) (mark number : u32) : u32 -> (
+    let _ := lit b number;
+    emit b 14 mark
   )
 
 let argument :=
@@ -384,7 +441,7 @@ let keeping :=
 // arena_start. Then it reads the request, evaluates the root and publishes the
 // result.
 let program_entry :=
-  | (b : bytes) (root cells publisher : u32) : u32 -> (
+  | (b : bytes) (root : u32) ((cells, mark, publisher) : (u32, u32, u32)) : u32 -> (
     let start := pc b;
     let _     := frame b 5;
     let _     := lit b cells;
@@ -392,16 +449,30 @@ let program_entry :=
     let _     := ins b 2;
     let _     := ins b 2;
     let _     := emit b 14 (host_start b "pinned_request");
+    let _     := keep_wish b;
+    let _     := put_mark b mark (word b root);
     let _     := match root_of b root with
       | no_root      -> 0
       | value_root _ -> 0
       | arch_root _  -> requested b
     ;
     let _ := emit b 14 (word b (root + 16));
+    let _ := put_mark b mark rows_follow;
     let _ := emit b 14 publisher;
     let _ := frame b 6;
     let _ := ins b 15;
     start
+  )
+
+// Whether the request asks for marks. Read gives a number above all bytes at
+// the end of the input.
+let keep_wish :=
+  | (b : bytes) : u32 -> (
+    let _ := lit b arena_start;
+    let _ := ins b 18;
+    let _ := lit b 256;
+    let _ := ins b 11;
+    ins b 17
   )
 
 // The request stays below the arch that it asks for.
@@ -414,3 +485,23 @@ let requested :=
     let _     := load_range b 0 words;
     emit b 14 (word b (id + 16))
   )
+
+// The runtime has one trap for everything, but only the check in the allocator
+// means that the memory has run out. Send it here to mark that before the trap.
+// Return ends the function for shake.
+let memory_mark :=
+  | (b : bytes) (mark : u32) : u32 -> (
+    let check := allocator_check b (word b at_allocate);
+    let start := pc b;
+    let _     := put_mark b mark memory_is_out;
+    let _     := emit b 12 (argument b check);
+    let _     := ins b 15;
+    let _     := patch b check start;
+    start
+  )
+
+// The first Zero of the allocator, which leads to the trap.
+let allocator_check :=
+  | (b : bytes) (i : u32) : u32 -> match opcode b i with
+    | 13 -> i
+    | _  -> allocator_check b (i + 1)

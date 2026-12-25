@@ -49,9 +49,7 @@ behavior a line there:
 
 A new file needs a target in the [configuration](../../../coda/.config.lyr).
 The suites join files by their imports and never read it, so build one program
-with the driver, `"$lyren" build //coda:program --profile dev`. If it answers
-`The configuration stopped without a package.`, the graph of the targets grew
-too large: drop dependencies that others bring along.
+with the driver, `"$lyren" build //coda:program --profile dev`.
 
 A change of a rule starts in the page of the format and in the execution rules.
 Then change every producer, the verifier, the interpreter, the compiler and the

@@ -455,23 +455,35 @@ let names_app :=
       | false -> 0
   )
 
-// A root that never returns runs out of fuel, which its program reports. That
-// is no rejection, so the request fails without a coded error. Nothing is
-// published either.
-let module_trap :=
+// A program that stops early prints no row. The driver says what happened and
+// points at the value that the program was building, and nothing is published.
+let stopped_modules :=
   | (driver work : u32) -> (
-    let dir     := fixture_copy work "endless module";
-    let spin    := literal "\nlet spin :=\n  | (n : u32) : bytes -> spin (n + 1)\n";
-    let endless := replace (ordinary_app 0) "\"main.lyr\"" "spin 0";
-    let _       := app_module dir (append endless spin);
-    let request := lyren_request driver dir "\t--ai\tbuild\t//app:run";
-    let err     := checked_status (dir, request, 1);
-    let _       := expect_text err ": Out of fuel\n";
-    let _       := expect_text err "without a package";
-    let _       := match contains err "\"code\"" with
-      | true  -> fail "A trap carried an error code.\n"
-      | false -> 0;
+    let spin  := "\nlet part :=\n  | (n : u32) : bytes -> part (n + 1)\n";
+    let _     := stopped_app driver work "out of fuel" spin "C16";
+    let half  := "\nlet part :=\n  | (n : u32) : bytes -> alloc (7 / n)\n";
+    let _     := stopped_app driver work "division by zero" half "C17";
+    let start := literal "\nlet part :=\n  | (n : u32) : bytes -> (\n";
+    let body  := literal "    let _ := alloc 65536;\n    part (n + 1)\n  )\n";
+    let fill  := record_text (append start body);
+    let dir   := stopped_app driver work "out of memory" fill "C15";
+    let (code, err) := lyren_request driver dir "\tbuild\t//app:run";
+    let _    := ensure (code = 1) "A stopped configuration passed.\n";
+    let head := "app/.config.lyr:6:5  error[C15] Configuration out of memory\n";
+    let _    := expect_text err head;
+    let _    := expect_text err "  = help: It has 1 MiB.";
     untouched dir
+  )
+
+// The source of the program run comes from the function part.
+let stopped_app :=
+  | (driver work : u32) (name part code : bytes) : u32 -> (
+    let app  := replace (ordinary_app 0) "\"main.lyr\"" "part 0";
+    let text := append app (literal part);
+    let row  := cat (literal "\"code\":\"") (literal code) (literal "\"");
+    let err  := module_rejection driver work name text (record_text row);
+    let _    := located_at err text "run ";
+    under work name
   )
 
 let main :=
@@ -491,7 +503,7 @@ let main :=
     let _      := ordinary_member driver work;
     let _      := module_rejections driver work;
     let _      := first_broken driver work;
-    let _      := module_trap driver work;
+    let _      := stopped_modules driver work;
     let _      := lint_rule driver work;
     let _      := unread_inputs driver work;
     let _      := rule_cache driver work;

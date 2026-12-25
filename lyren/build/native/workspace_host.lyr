@@ -73,11 +73,15 @@ let image_path :=
   )
 
 // A filter receives exactly the supplied input. The child inherits no
-// environment and has no live store fd after exec. Stderr stays separate.
+// environment and has no live store fd after exec. Stderr goes to err, which
+// is 2 for the stream of the driver.
 let exec_filter :=
-  | (args : bytes) (src dst : u32) : u32 -> (
+  | (args : bytes) (src dst err : u32) : u32 -> (
     let _ := io_result (host_dup (src, 0));
     let _ := io_result (host_dup (dst, 1));
+    let _ := match err with
+      | 2 -> 0
+      | _ -> io_result (host_dup (err, 2));
     let _ := host_exec args;
     process_exit 127
   )
@@ -104,11 +108,14 @@ let filter_fd :=
 // Only the duplicate of src on stdin survives exec. A failed filter's output
 // comes back with the top bit set.
 let filter_on :=
-  | (args : bytes) (src : u32) : u32 -> (
+  | (args : bytes) (src : u32) : u32 -> filter_streams args src 2
+
+let filter_streams :=
+  | (args : bytes) (src err : u32) : u32 -> (
     let dst := io_result (host_memfd "output\x00");
     let pid := io_result (host_fork  0);
     match pid with
-      | 0 -> exec_filter args src dst
+      | 0 -> exec_filter args src dst err
       | _ -> filter_reply pid dst
   )
 
@@ -133,10 +140,10 @@ let filter_output :=
     )
 
 let run_generated :=
-  | (image input : u32) : u32 -> (
+  | (image input err : u32) : u32 -> (
     let program := prepared (lower_image image);
     let src     := input_fd input;
-    let result  := run_prepared program src;
+    let result  := run_streams program src err;
     let _       := io_result (host_close src);
     let _       := close_prepared program;
     result
@@ -146,20 +153,26 @@ let run_image :=
   | (image input : u32) : u32 -> (
     let path := image_path image image_table;
     match path with
-      | 0 -> match program_place 0 with
-        | in_memory -> run_generated image input
-        | in_file   -> run_linked (lower_image image) input
+      | 0 -> run_program image input 2
       | _ -> (
         let _ := trace_tool path;
         filter_result (buffer path) input
       )
   )
 
+// Run an image that is no packaged tool. It writes its last words to err.
+let run_program :=
+  | (image input err : u32) : u32 -> match program_place 0 with
+    | in_memory -> run_generated image input err
+    | in_file   -> run_linked (lower_image image) input err
+
 // Nothing deletes the file before its program has ended (budget.lyr).
 let run_linked :=
-  | (code input : u32) : u32 -> (
+  | (code input err : u32) : u32 -> (
     let lock   := hold_directory (current_path 0);
-    let result := filter_result (buffer (linked_file code)) input;
+    let src    := input_fd input;
+    let result := filter_streams (buffer (linked_file code)) src err;
+    let _      := io_result (host_close src);
     let _      := host_close lock;
     result
   )

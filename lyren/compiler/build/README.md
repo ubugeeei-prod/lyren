@@ -118,6 +118,44 @@ see a place, so `one_target` and `one_list` of the host answer false for any two
 values, and the front end writes other bodies for them into the program.
 Without those the rows are the same and only take longer.
 
+## When a program stops
+
+A program can end before its rows, because its memory or its fuel has run out or
+a trap ends it. It can say no more then, so it tells on the way what it does.
+If anything follows the request line, the program writes marks before the rows.
+A mark is a number of three bytes, the low one first:
+
+| Mark | Meaning |
+| --- | --- |
+| an offset in the unit | The building of the value declared there starts |
+| 0 | The building of the value that started last has ended |
+| 1 | The memory has run out |
+| 16777215 | The root is built, and the rows follow |
+
+The root counts as a value, also if it is a function of `arch`. Only values of
+the module have marks, not those of the prelude. If the root reaches a `put`,
+only the root has them.
+
+The driver always asks for the marks and drops them in front of the rows. For a
+program that stopped it takes the value that was still open last and reports one
+of these codes at its declaration. No product or cache is written.
+
+| Diagnostic | How the driver knows it |
+| --- | --- |
+| C15 | The last mark says that the memory has run out |
+| C16 | The program wrote `Out of fuel` on stderr |
+| C17 | Any other end, such as a division by zero, a byte outside of a buffer or more than 255 nested calls |
+
+```text
+app/.config.lyr:6:5  error[C15] Configuration out of memory
+  | let run := binary (name := "run", source := part 0, deps := [facade])
+  |     ^
+  = help: It has 1 MiB. A function builds its result at each call, so name shared values.
+```
+
+The mark for the memory comes from the check in the allocator of C0. The front
+end sends its branch to code that writes the mark and then goes on to the trap.
+
 ## Pinned tools
 
 A generated target publishes one row with its name, output, tool, exact
@@ -180,8 +218,9 @@ any depth and the trapping bodies of host imports, which plain C0 never
 binds. The host itself reads the request before the root runs and writes
 rows only after it returns. Publication checks every name and path first,
 so a rejected value leaves no rows. A trap or exhausted fuel ends the
-program before publication. It prints nothing and exits 1, so it stays
-distinct from a C diagnostic. A diverging root runs out of the native
+program before publication. It prints no row and exits 1, so it stays
+distinct from a C diagnostic, and the [marks](#when-a-program-stops) say
+where it was. A diverging root runs out of the native
 fuel after about two seconds on Apple silicon.
 
 In C0 a module can reach the outside world only through stream I/O or
