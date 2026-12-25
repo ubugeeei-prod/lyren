@@ -69,46 +69,106 @@ let call_regions :=
 
 // let a := arena n; opens a local provider for the rest of its sequence
 // and closes it when the rest is done, on every exit. The rest's value
-// must not reach it.
+// must not reach it. let h := alloc (arena n); does the same and binds the handler.
 let open_local :=
-  | (g b : bytes) (pattern value rest : u32) : (u32, u32) -> (
-    let at       := node_start b pattern;
+  | (g b : bytes) (pattern value kind rest : u32) : (u32, u32) -> (
+    let at := node_start b pattern;
+    let (capacity, bit) := arena_room g b value pattern;
+    match generation_failed g with
+      | true  -> (0, 0)
+      | false -> (
+        let opened := open_provider g b pattern capacity bit at;
+        let mark   := local_count g;
+        let _      := push_local g pattern kind opened 0 at;
+        let (ty, operand) := lower_sequence g b rest;
+        let _ := store_word g 20 mark;
+        let _ := close_provider g opened operand bit at;
+        (ty, operand)
+      )
+  )
+
+// with (alloc (arena n)) (e) opens a provider without a name for e alone.
+let open_unnamed :=
+  | (g b : bytes) (value body at : u32) : (u32, u32) -> (
+    let (capacity, bit) := arena_room g b value value;
+    match generation_failed g with
+      | true  -> (0, 0)
+      | false -> (
+        let opened := open_provider g b 0 capacity bit at;
+        let (ty, operand) := provide g b opened body false at;
+        let _ := close_provider g opened operand bit at;
+        (ty, operand)
+      )
+  )
+
+// The arena n in a handler alloc (arena n), or zero.
+let unnamed_arena :=
+  | (g b : bytes) (handler : u32) : u32 -> (
+    let whole := unwrapped b handler;
+    let head  := match node_kind b whole = tree_apply with
+      | true  -> first_child b whole
+      | false -> 0;
+    let argument := sibling_of b head;
+    let arena    := match argument with
+      | 0 -> 0
+      | _ -> unwrapped b argument;
+    match true with
+      | _ when arena = 0 -> 0
+      | _ when 0 < next_sibling b argument    -> 0
+      | _ when opposite (alloc_word b head)   -> 0
+      | _ when renamed_word g b head          -> 0
+      | _ when opposite (arena_value b arena) -> 0
+      | _ when renamed_word g b (first_child b arena) -> 0
+      | _                                             -> arena
+  )
+
+// Whether a local or a declaration takes the place of a prelude word.
+let renamed_word :=
+  | (g b : bytes) (name : u32) : bool -> match find_local g b name with
+    | 0 -> 0 < find_declared g b name
+    | _ -> true
+
+// The capacity of an arena, which a numeral gives, and the region of the next local
+// provider. named is where a numeral that is no u32 is a type error.
+let arena_room :=
+  | (g b : bytes) (value named : u32) : (u32, u32) -> (
     let count    := load_word g 88;
     let capacity := next_sibling b (first_child b value);
     let start    := node_start b capacity;
     let (status, _) := literal_value b start (node_end b capacity) 0;
     match true with
       | _ when opposite (node_kind b capacity = tree_number) ->
-        not_lowered g at
-      | _ when 0 < next_sibling b capacity -> not_lowered g at
-      | _ when status = literal_wide       -> mistyped g b pattern
+        not_lowered g (node_start b named)
+      | _ when 0 < next_sibling b capacity -> not_lowered g (node_start b named)
+      | _ when status = literal_wide       -> mistyped g b named
       | _ when 0 < status -> not_lowered g start
       | _ when count = local_region_limit ->
-        failed_pair (exceeded g exceeded_local_providers at)
-      | _ -> scope_provider g b pattern capacity rest (region_bit count)
+        failed_pair (exceeded g exceeded_local_providers (node_start b named))
+      | _                                 -> (capacity, region_bit count)
   )
 
-let scope_provider :=
-  | (g b : bytes) (pattern capacity rest bit : u32) : (u32, u32) -> (
-    let at     := node_start b pattern;
+let open_provider :=
+  | (g b : bytes) (pattern capacity bit at : u32) : u32 -> (
     let opened := fresh_variable g at;
     let _      := store_word g 88 (load_word g 88 + 1);
     let _      := note_effect g;
     let _      := emit_binding g opened;
     let _      := emit_text    g "provider_open m \"";
-    let _      := emit_name g b pattern;
-    let _      := emit_text g "\" ";
-    let _      := emit_numeral g b capacity;
-    let _      := emit_byte g 59;
-    let _      := set_region g opened bit;
-    let _      := push_unwind g unwind_close opened at;
-    let mark   := local_count g;
-    let _      := push_local g pattern type_provider opened 0 at;
-    let (ty, operand) := lower_sequence g b rest;
-    let _ := store_word g 20 mark;
+    let _      := match pattern with
+      | 0 -> emit_text g "arena"
+      | _ -> emit_name g b pattern;
+    let _ := emit_text g "\" ";
+    let _ := emit_numeral g b capacity;
+    let _ := emit_byte g 59;
+    let _ := set_region g opened bit;
+    let _ := push_unwind g unwind_close opened at;
+    opened
+  )
+
+let close_provider :=
+  | (g : bytes) (opened operand bit at : u32) : u32 -> (
     let _ := match mask_has (region_of g operand) bit with
       | true  -> refuse g violated_region at
       | false -> emit_statement g unwind_close opened at;
-    let _ := pop_unwind g 1;
-    (ty, operand)
+    pop_unwind g 1
   )

@@ -525,7 +525,10 @@ value. Status 1 means it failed and already dropped what it held.
   provider in place of the inputs and the caller's provider. A value that
   reaches a local provider when the provider's scope ends is rejected for
   region, whatever outlives it, so a longer-lived parent never prolongs a
-  child.
+  child. The provider of `with (alloc (arena 1)) (e)` has no name: it opens before
+  `e`, closes after it and is called `arena` in the events. That of
+  `let h := alloc (arena 1);` lasts for the rest of the sequence. Any other `arena n`
+  without a name is unsupported, as an argument is.
 - **Local state.** `cell e` evaluates `e` and calls `cell_new`, which
   keeps the value in a record of the machine's table. A cell is a place of
   its computation and no slot, so it requests nothing, prints no event and
