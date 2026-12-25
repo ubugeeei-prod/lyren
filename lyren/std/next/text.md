@@ -35,6 +35,7 @@ value "[width: 88][title: 1 + 1 = 2]"
 | `trim`, `trim_start`, `trim_end` | The text without the blanks at both ends or at one |
 | `split x step made` | What `step` makes of the parts between the `x`, one after another |
 | `lines step made` | The same for the lines, without their ends |
+| `words step made` | The same for the words, which are the runs without a blank |
 | `repeat n` | The text `n` times |
 | `replace x y` | The text with `y` in the place of each `x` |
 
@@ -52,11 +53,11 @@ value "[width: 88][title: 1 + 1 = 2]"
 - A blank is a space or one of the ASCII bytes 9 to 13. Other blanks of Unicode, such
   as U+2003, stay.
 - A native program has [room](../../generate/runtime.md) for 262,144 texts in one run and
-  stops with `fault: text space full` beyond them. Each part or line that `split` and
-  `lines` give takes one, `repeat` one for each time and `replace` two for each gap. A
-  search takes none.
-- There is no list of parts yet, so `split` and `lines` are folds. `step` takes what
-  the parts before made, and then a part.
+  stops with `fault: text space full` beyond them. Each part, line or word that a fold
+  gives takes one, `repeat` one for each time and `replace` two for each gap. A search
+  takes none.
+- There is no list of parts yet, so `split`, `lines` and `words` are folds. `step` takes
+  what the parts before made, and then a part.
 
 The [programs](../../../tests/next/text/) try chosen texts and the laws. Python's
 bytes give the lines of their [transcript](../../../tests/next/text/transcript.txt).
@@ -75,7 +76,7 @@ one from 9 to 13.
 | text.drop_start, drop_end | str, str | option str |
 | text.trim, trim_start, trim_end | str | str |
 | text.split | str, b -> str -> b / e, b, str | b / e |
-| text.lines | b -> str -> b / e, b, str | b / e |
+| text.lines, words | b -> str -> b / e, b, str | b / e |
 | text.repeat | u32, str | string |
 | text.replace | str, str, str | string |
 
