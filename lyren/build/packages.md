@@ -87,6 +87,28 @@ import `say` stay the same. The host never chooses. All variants must offer the
 same names with the same types. A build with two files for one module stops with
 `error[E59]` at the second one and names the first.
 
+If the variants differ in more than one module, give each a directory. The
+package names the directory around them in its configuration:
+
+```lyren
+let {public} kit := package (targets := [linux_say, darwin_say], variants := ["system"])
+```
+
+| File | Module |
+| --- | --- |
+| `system/linux/say.lyr` | `env.deps.kit.system.say` |
+| `system/darwin/say.lyr` | `env.deps.kit.system.say` |
+| `system/words.lyr` | `env.deps.kit.system.words` |
+
+`system/linux` and `system/darwin` are variants here, and `system/words.lyr`
+belongs to none. A name alone never makes a variant. A build takes all files
+below `system` from one variant, so `system/linux/say.lyr` finds the other
+modules of `system/linux` under `env.package.system`. If the libraries of a
+target bring files of two variants, the build stops with `error[E66]` at the
+second one and names the first. One directory of variants cannot lie in another
+one. Nothing checks yet that all variants offer the same names. Only a program
+that uses a missing one stops.
+
 A reserved word or the name of a built-in function cannot name a module, so C0
 reports `E14` for the file `size.lyr` of a library. A program can have such a name,
 because no other file has to import it.
@@ -144,7 +166,8 @@ from a build:
 - Every member counts as a direct dependency, whatever the configurations say.
 - A module needs the file `NAME.lyr` or `NAME/NAME.lyr`. One with variants has
   neither, since a target chooses its variant. So a file that imports it
-  reports `E26`.
+  reports `E26`. Only a file in a directory of variants finds the other files
+  of its own variant.
 - A file outside of every member belongs to the package that is called like the
   first directory of its path in the workspace. In `tools/run.lyr`,
   `env.package.words` is the file `tools/words.lyr`, and any file can import it

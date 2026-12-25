@@ -87,6 +87,11 @@ library	facade	facade.lyr
 depends	facade	//shared:constant
 ```
 
+A package with [directories of variants](../../build/packages.md#modules) has a
+row such as `variants	arch` for each of them behind its first row. Each is a
+path of names. The host stops with C6 if one is listed twice, and with C5 if
+one lies in another one.
+
 No row names what a library offers. The
 [sources](../../build/packages.md#public-names-of-a-library) say it.
 

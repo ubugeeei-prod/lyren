@@ -9,6 +9,8 @@ let main :=
     let work   := arg 2;
     let _      := build_cases driver work;
     let _      := variant_cases driver work;
+    let _      := directory_cases driver work;
+    let _      := join_cases (copy_fixture work "modules" "module joins");
     let _      := order_cases driver work;
     let _      := refusal_cases driver (copy_fixture work "modules" "module names") 0;
     let _      := step_cases driver (copy_fixture work "modules" "module steps");
@@ -47,6 +49,61 @@ let variant_cases :=
     let _      := refuses driver dir build (append_text place reason);
     prints driver dir "\ttest\t//app:on_linux" "L"
   )
+
+// A directory holds variants because the configuration says so. The files of one
+// program come from one of them, and one file alone takes the others from its own.
+let directory_cases :=
+  | (driver work : u32) : u32 -> (
+    let dir   := copy_fixture work "modules" "module directories";
+    let _     := prints driver dir "\ttest\t//app:greet_linux"  "l";
+    let _     := prints driver dir "\ttest\t//app:greet_darwin" "d";
+    let _     := prints driver dir "\tcheck\tapp/system/darwin/print.lyr" "";
+    let place := "app/greet.lyr:1:24  error[E26]";
+    let _     := refuses driver dir "\tcheck\tapp/greet.lyr" place;
+
+    let mixed := "app/system/darwin/print.lyr:1:1  error[E66] ";
+    let first := "Not the variant of system/linux/letter.lyr";
+    let _     := with_letter driver dir "linux_letter" (append_text mixed first);
+    let twice := "app/system/letter.lyr:1:1  error[E59] ";
+    let other := "Second file of one module, besides system/darwin/letter.lyr";
+    let _ := with_letter driver dir "darwin_letter, common" (append_text twice other);
+
+    let _     := edit dir "app/.config.lyr" "  variants := [\"system\"],\n" "";
+    let print := "app/system/linux/print.lyr:1:24  error[E26]";
+    refuses driver dir "\tbuild\t//app:greet_linux" print
+  )
+
+// Build the program for Darwin with other files for the module letter.
+let with_letter :=
+  | (driver dir : u32) (deps reason : bytes) : u32 -> (
+    let config   := under dir "app/.config.lyr";
+    let original := file config;
+    let _        := edit dir "app/.config.lyr" "[darwin_letter]" (list_of deps);
+    let _        := refuses driver dir "\tbuild\t//app:greet_darwin" reason;
+    save config original
+  )
+
+// .x/join.sh takes the variant of the file that it is given, too, and the imports of
+// that file lead to the others.
+let join_cases :=
+  | (dir : u32) : u32 -> (
+    let _   := system_call "/bin/cp\t.x/join.sh\t" dir;
+    let one := "app/system/darwin/print.lyr\tapp/greet.lyr";
+    let (text, _) := answered (literal "/bin/bash") dir (join_of one) 0;
+    let module := "let env.module := env.deps.app.system.letter\n";
+    let _      := append_text "letter := 100\n\n" module |> reports text;
+    let mixed  := append_text "app/system/linux/letter.lyr\t" one |> join_of;
+    let _      := refuses (literal "/bin/bash") dir mixed "are of two variants\n";
+    let own    := append_text "app/system/darwin/letter.lyr\t" one;
+    let twice  := append_text "app/system/letter.lyr\t" own |> join_of;
+    refuses (literal "/bin/bash") dir twice "are one module\n"
+  )
+
+let join_of :=
+  | (files : bytes) : bytes -> append_text "\tjoin.sh\t" files
+
+let list_of :=
+  | (names : bytes) : bytes -> append_text (append_text "[" names) "]"
 
 let append_text :=
   | (first second : bytes) : bytes -> (

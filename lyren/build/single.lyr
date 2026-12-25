@@ -144,9 +144,17 @@ let list_file :=
     store_word files (row * 8 + 4) source
   )
 
-// Where imports lead: the directory of a workspace, or 0, its rows, and the path
-// of the development directory around the file up to its dot, or nothing.
-let surroundings := new (u32, bytes, u32)
+// Where imports lead: the directory of a workspace, or 0, its rows, the path of
+// the development directory around the file up to its dot, or nothing, and the
+// variant that the file belongs to.
+let surroundings := new (u32, bytes, u32, variant)
+
+// The package of the file, the directory in it with the variants and the one of
+// the variant. The other files of the unit come from the same variant.
+let variant := (
+  | in_variant (u32, u32, u32)
+  | in_none
+)
 
 // The workspace is the one around the file, or else the one around the current
 // directory, where the file has no name. The second result is the row of the
@@ -161,16 +169,21 @@ let home_of :=
     match dir with
       | 0 -> (
         let (near, _, others, _) := find_root here true;
-        let row := unit_row 0 0 (literal "-.lyr") source;
-        (surroundings (near, buffer others, 0), row)
+        let row := unit_row 0 0 in_none (literal "-.lyr") source;
+        (surroundings (near, buffer others, 0, in_none), row)
       )
       | _ -> (
         let owners := buffer rows;
         let below  := slice full (length dir + 1) (length full);
         let scope  := scope_place (buffer below) 0 0;
         let front  := slice below 0 scope;
-        let row    := own_row owners below scope source;
-        (surroundings (dir, owners, front), row)
+        let (owner, from) := own_place owners below scope;
+        let own  := variant_around dir below owner from (parent_dir below);
+        let leaf := match from with
+          | _ when spells_module (buffer below) from -> slice below from (length below)
+          | _                                        -> literal "-.lyr";
+        let row := unit_row 0 owner own leaf source;
+        (surroundings (dir, owners, front, own), row)
       )
   )
 
@@ -205,11 +218,15 @@ let equal_name :=
     | _ when end - i = size text -> equal_chunk b i text 0 (size text)
     | _                          -> false
 
-// A row has no edges, so the linker takes each import for a dependency.
+// A row has no edges, so the linker takes each import for a dependency. It has the
+// directory with variants if the file is in one.
 let unit_row :=
-  | (id owner leaf source : u32) : u32 -> (
-    let place := cat (literal "\t0\t%") owner (literal ":");
-    let head  := cat (digits id) place leaf;
+  | (id owner : u32) (own : variant) (leaf source : u32) : u32 -> (
+    let field := match own with
+      | in_none                -> 0
+      | in_variant (_, all, _) -> append (literal "\t^") all;
+    let place := cat (literal "\t%") owner (literal ":");
+    let head  := cat (cat (digits id) (literal "\t0") field) place leaf;
     let count := cat (lf 0) (digits (length source)) (lf 0);
     cat head count source
   )
@@ -222,18 +239,96 @@ let scope_place :=
     | _ when equal_chunk b i ".x/" 0 3 -> scope_place b (i + 3) (i + 1)
     | _                                -> scope_place b (component_end b i) last
 
-// The row of the file at the path below the workspace. A development directory
-// is a package of its own, which is called x.
-let own_row :=
-  | (owners : bytes) (below scope source : u32) : u32 -> (
-    let path := buffer below;
-    let (owner, from) := match scope with
-      | 0 -> place_below owners path
-      | _ -> (0, scope);
-    let leaf := match from with
-      | _ when spells_module path from -> slice below from (length below)
-      | _                              -> literal "-.lyr";
-    unit_row 0 owner leaf source
+// The package of the file at the path below the workspace, and where its path in
+// there starts. A development directory is a package of its own, which is called x.
+let own_place :=
+  | (owners : bytes) (below scope : u32) : (u32, u32) -> match scope with
+    | 0 -> place_below owners (buffer below)
+    | _ -> (0, scope)
+
+// A package names its directories with variants in its own configuration, which is
+// the next one around the file. The path below the workspace has that of the package
+// at from. A nested package has its own configuration further below. folder is one
+// of the directories around the file.
+let variant_around :=
+  | (dir below owner from folder : u32) : variant -> (
+    let start := match length folder with
+      | 0 -> 0
+      | _ -> length folder + 1;
+    match owner with
+      | 0 -> in_none
+      | _ when start < from -> in_none
+      | _ -> (
+        let path   := relative_path dir (slice below 0 start |> beside_config);
+        let source := match path with
+          | 0 -> 0
+          | _ -> optional path;
+        match source with
+          | 0 -> variant_above dir below owner from folder
+          | _ when mentions (buffer source) "variants" 0 -> (
+            let inner := match start with
+              | _ when start = from -> owner
+              | _ -> cat owner (literal "/") (slice below from (start - 1));
+            let rows := member_rows dir inner path source;
+            named_variant (buffer rows) 0 below owner from start
+          )
+          | _                                            -> in_none
+      )
+  )
+
+let beside_config :=
+  | (folder : u32) : u32 -> append folder (literal ".config.lyr")
+
+let variant_above :=
+  | (dir below owner from folder : u32) : variant -> match length folder with
+    | 0 -> in_none
+    | _ -> variant_around dir below owner from (parent_dir folder)
+
+// The rows that the module of a package publishes, kept or evaluated again.
+let member_rows :=
+  | (dir owner path source : u32) : u32 -> (
+    let slot := relative_path dir (append (literal ".work/.config/") (flat owner));
+    let kept := kept_rows (module_prefix 0) slot path source (alloc 0);
+    match kept with
+      | 0 -> evaluated path source (module_request owner)
+      | _ -> kept
+  )
+
+// The variant if one of the rows from i on names a directory that the path leads
+// through to one below it. The path of the package that has the rows starts at
+// start.
+let named_variant :=
+  | (rows : bytes) (i below owner from start : u32) : variant ->
+    match get (rows, i) with
+      | 0 -> in_none
+      | _ -> (
+        let end := match i with
+          | _ when column_is rows i "variants" ->
+            variant_end (buffer below) start (column rows (stop rows i + 1))
+          | _                                  -> 0;
+        match end with
+          | 0 -> named_variant rows (line_end rows i + 1) below owner from start
+          | _ -> (
+            let one := slice below from end;
+            in_variant (owner, parent_dir one, one)
+          )
+      )
+
+// Where the directory of the variant ends, or 0.
+let variant_end :=
+  | (path : bytes) (start place : u32) : u32 -> (
+    let all := append place (literal "/");
+    let one := start + length all;
+    let end := match one < size path with
+      | true  -> component_end path one
+      | false -> 0;
+    match end with
+      | 0 -> 0
+      | _ when equal_chunk path start (buffer all) 0 (length all) ->
+        match get (path, end) with
+          | 47 -> end
+          | _  -> 0
+      | _                                                         -> 0
   )
 
 // The file belongs to the member with the deepest directory around it. Outside
@@ -342,10 +437,19 @@ let add_files :=
         | no_module -> add_files around files lines next rows count
         | module_file (shown, leaf, source) -> (
           let _   := list_file files count shown source;
-          let row := unit_row count owner leaf source;
+          let row := unit_row count owner (variant_in around owner) leaf source;
           add_files around files lines next (append rows row) (count + 1)
         )
     )
+
+// The variant of the unit if it is one of this package.
+let variant_in :=
+  | (surroundings (_, _, _, own) : surroundings) (owner : u32) : variant ->
+    match own with
+      | in_none -> in_none
+      | in_variant (whose, _, _) -> match owner with
+        | _ when same owner whose -> own
+        | _                       -> in_none
 
 // What the path of a file has in front of that of its module. In a development
 // directory it ends with the dot, since the path of the module starts with x.
@@ -356,10 +460,11 @@ let package_folder := (
 )
 
 // The module text is in the file text.lyr or in text/text.lyr. A module with
-// variants has neither, since a target of a build chooses one.
+// variants has neither, since a target of a build chooses one. But a file that is in
+// a variant takes the others from there.
 let find_module :=
   | (around : surroundings) (owner module : u32) : found_module -> (
-    let surroundings (dir, owners, front) := around;
+    let surroundings (dir, owners, front, _) := around;
     let key    := cat (literal "member\t") owner (literal "\t");
     let folder := match dir with
       | _ when dir = 0          -> no_folder
@@ -367,6 +472,28 @@ let find_module :=
       | _ when length front = 0 -> in_folder 0
       | _ when equal_chunk (buffer module) 0 "x/" 0 2 -> in_scope front
       | _                                             -> in_folder 0;
+    match find_variant dir folder (variant_in around owner) module with
+      | module_file found -> module_file found
+      | no_module         -> read_text dir folder module
+  )
+
+let find_variant :=
+  | (dir : u32) (folder : package_folder) (own : variant) (module : u32)
+    : found_module -> match own with
+    | in_none -> no_module
+    | in_variant (_, all, one) -> (
+      let front := append all (literal "/");
+      let n     := length front;
+      match n < length module with
+        | false -> no_module
+        | true  -> match same (slice module 0 n) front with
+          | true  -> slice module n (length module) |> cat one (literal "/")
+            |> read_text dir folder
+          | false -> no_module
+    )
+
+let read_text :=
+  | (dir : u32) (folder : package_folder) (module : u32) : found_module -> (
     let suffix := literal ".lyr";
     match read_module dir folder (append module suffix) with
       | module_file found -> module_file found

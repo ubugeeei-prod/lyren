@@ -28,7 +28,7 @@ name is immaterial.
 
 | Value | Fields | Meaning |
 | --- | --- | --- |
-| `package` | `targets`, `packages` | All targets in the order of the build plan and the nested packages |
+| `package` | `targets`, `packages`, `variants` | All targets in the order of the build plan, the nested packages and the [directories of variants](../../build/packages.md#modules) |
 | `lib` | `name`, `source`, `deps` | Code that other targets join |
 | `binary` | `name`, `source`, `deps` | A program |
 | `suite` | `name`, `source`, `deps` | A test suite |

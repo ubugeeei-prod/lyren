@@ -82,6 +82,14 @@ A module can have variants, for example one for each system. `json.linux.lyr` an
 it wants, and never the host. All variants of a module export the same names with
 the same types. A file name has one variant part at most.
 
+A package can also declare a directory of variants. Each directory right below
+it is one variant and holds the same modules. If `arch` is such a directory,
+`arch/x64/frame.lyr` and `arch/arm64/frame.lyr` are both `env.package.arch.frame`,
+and a file right below `arch` belongs to no variant. No name of a file or
+directory makes a variant without the declaration. A target takes all files of
+such a directory from one variant, so an import inside of a variant leads to the
+same variant. Reject a target with files from two of them.
+
 Adding the first child leaves the parent's file, path and declaration
 identities unchanged. The parent file owns its declarations and can
 selectively re-export public child bindings. For example, in `json.lyr`,

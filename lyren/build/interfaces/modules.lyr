@@ -7,7 +7,8 @@
 // writes std:num/bits.lyr for a file of the package std, whose module is
 // env.std.num.bits. The one of kit:shapes/round.lyr is
 // env.deps.kit.shapes.round. A file x/x.lyr is the module x, and so is a
-// variant x.linux.lyr. Field 15 of a record leads to this path without env,
+// variant x.linux.lyr. A directory can also hold variants, see directories.lyr.
+// Field 15 of a record leads to this path without env,
 // up to an LF. The paths start at module_paths, behind the table of names.
 //
 // The names of all files share one table at at_names. A row holds the place
@@ -24,6 +25,7 @@
 // Imports come before every declaration, so the first let of a file tells
 // whether it has any. A unit without imports has the older form.
 let env.deps.compiler.steps
+let env.package.interfaces.directories
 let env.package.interfaces.input.(at_names, emit, load, number, require, stop, store)
 let env.package.interfaces.scan
 let env.package.interfaces.scan.(common_prefix, equal, finish, hash, initial, part)
@@ -65,6 +67,7 @@ let {super} join_modules :=
 let {super} check_modules :=
   | (b : bytes) : u32 -> (
     let _ := name_files b 12 module_paths;
+    let _ := directories.check b 12;
     let _ := check_paths b 12;
     let _ := enter_files b 12;
     check_files b 12
@@ -79,7 +82,7 @@ let {super} name_files :=
       let name := last_name b (file - 1);
       let (start, head) := write_package b name to;
       let _   := store b (p + 15) start;
-      let end := write_names b file head name;
+      let end := write_names b (directories.variant_of b p) file head name;
       let _   := put (b, end, 10);
       name_files b (load b p) (end + 1)
     )
@@ -93,15 +96,18 @@ let write_package :=
       | _ when is_word b name "std" -> (to, write_word b name to)
       | _ -> (to, write_word b name (write_bytes b to "deps." 0))
 
-// Write the names of the path at i, each behind a dot. The last one is left
-// out when it repeats the one before.
+// Write the names of the path at i, each behind a dot, without the variant in it.
+// The last one is left out when it repeats the one before.
 let write_names :=
-  | (b : bytes) (i to before : u32) : u32 -> (
+  | (b : bytes) (variant i to before : u32) : u32 -> (
     let end := finish b i;
     match get (b, end) with
       | 47 -> (
-        let _ := put (b, to, 46);
-        write_names b (end + 1) (write_word b i (to + 1)) i
+        let _    := put (b, to, 46);
+        let next := match end + 1 with
+          | _ when end + 1 = variant -> directories.past b variant
+          | _                        -> end + 1;
+        write_names b variant next (write_word b i (to + 1)) i
       )
       | _ when equal b i before -> to
       | _ -> (
@@ -136,7 +142,7 @@ let check_paths :=
       let other := file_of b path (stop b path) (load b p);
       let _     := match other with
         | 0 -> 0
-        | _ -> second_file b other p;
+        | _ -> scan.refuse_beside b "E59" other (load b (p + 12));
       check_paths b (load b p)
     )
 
@@ -146,17 +152,6 @@ let file_of :=
     | _ -> match q with
       | _ when same_path b path end (load b (q + 15)) -> q
       | _                                             -> file_of b path end (load b q)
-
-// Refuse the file p and name the one that comes first.
-let second_file :=
-  | (b : bytes) (p first : u32) : u32 -> (
-    let file := load b (first + 12);
-    let _    := scan.locate b p "E59" (load b (p + 9));
-    let _    := write 32;
-    let _    := emit b file (stop b file);
-    let _    := write 10;
-    write 256
-  )
 
 let enter_files :=
   | (b : bytes) (p : u32) : u32 -> match p with

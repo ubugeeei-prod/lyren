@@ -1,6 +1,7 @@
 // Input bytes occupy 1..65535. Every row is referenced by its byte offset.
 // Parallel tables hold the owning member, DFS state and ordered results.
 // A failed check prints E<code> and stops.
+let env.package.plan.units
 
 // The first line is a request. So are those after it that start with !, as no
 // row of the graph does. Of several requests each gets the plan of a run of its
@@ -15,7 +16,8 @@ let main :=
     let _     := link (b, start);
     match start with
       | _ when matches b 1 "@plan" 0     -> plan_rows b 0 (every_target b start true)
-      | _ when matches b 1 "@packages" 0 -> render b 0 (every_target b start false)
+      | _ when matches b 1 "@packages" 0 ->
+        every_target b start false |> units.render b 0
       | _ -> (
         let _ := find_targets b start 1;
         answers b start 1
@@ -74,6 +76,7 @@ let index_rows :=
       let name := field b i;
       let last := match t with
         | 4 -> name
+        | 8 -> name
         | _ -> value b i;
 
       // The options of a profile and the arguments of a program run up to the LF
@@ -95,6 +98,7 @@ let index_rows :=
         | 3 -> add_profile b i
         | 4 -> 0
         | 7 -> 0
+        | 8 -> add_variants b active i
         | _ -> (
           let _ := member_path b t last;
           bind_name b active name i
@@ -128,10 +132,11 @@ let tag :=
     | _ when matches b p "binary" 0   -> 6
     | _ when matches b p "suite" 0    -> 6
     | _ when matches b p "depends" 0  -> 7
+    | _ when matches b p "variants" 0 -> 8
     | _ when matches b p "generate" 0 -> 9
     | _                               -> check false 1
 
-let field :=
+let {super} field :=
   | (b : bytes) (p : u32) : u32 -> (
     let end      := stop b p;
     let tab      := check (get (b, end) = 9) 1;
@@ -147,7 +152,7 @@ let stop :=
     | _ when get (b, i) < 32 -> i
     | _                      -> stop b (i + 1)
 
-let value :=
+let {super} value :=
   | (b : bytes) (p : u32) : u32 -> field b (field b p)
 
 let locate :=
@@ -177,7 +182,7 @@ let name_node :=
           | _ -> name_node b child (p + 1) insert
       )
 
-let load :=
+let {super} load :=
   | (b : bytes) (p : u32) : u32 -> get (b, p) + get (b, p + 1) * 256
 
 // A trie rooted at 0 holds members. Each member row roots its own targets.
@@ -190,7 +195,7 @@ let sibling :=
     | _ when get (b, node) = x -> node
     | _                        -> sibling b (load b (458754 + node * 4)) x
 
-let store :=
+let {super} store :=
   | (b : bytes) (p n : u32) : u32 -> (
     let lo := put (b, p, n % 256);
     let hi := put (b, p + 1, n / 256);
@@ -203,6 +208,16 @@ let add_profile :=
     let last := load b 720990;
     let _    := store b (458754 + last * 4) i;
     store b 720990 i
+  )
+
+// The directories in which a package has variants hang in a chain below its member
+// row, the last one first.
+let add_variants :=
+  | (b : bytes) (member i : u32) : u32 -> (
+    let place := field b i;
+    let _     := path b place place;
+    let _     := store b (458754 + i * 4) (fields (b, member));
+    store b (458754 + member * 4) i
   )
 
 // A standalone package is the one member of a root in its own directory.
@@ -335,7 +350,7 @@ let mode_at :=
 // Four bytes per row. Targets store their first and last depends row. Each of
 // those stores its successor and the row of its library. Append in input order,
 // including forward references.
-let fields :=
+let {super} fields :=
   | (b : bytes, i : u32) : u32 -> load b (458754 + i * 4)
 
 let link :=
@@ -354,7 +369,7 @@ let link :=
 let kind :=
   | (b : bytes, p : u32) : u32 -> get (b, 196608 + p)
 
-let owner :=
+let {super} owner :=
   | (b : bytes, p : u32) : u32 -> load b (65536 + p * 2)
 
 let link_field :=
@@ -410,7 +425,7 @@ let plan_rows :=
       plan_rows b (i + 1) n
     )
 
-let output :=
+let {super} output :=
   | (b : bytes) (i : u32) : u32 -> match i with
     | _ when get (b, i) < 32 -> 0
     | _                      -> (let _ := write (get (b, i)); output b (i + 1))
@@ -476,90 +491,6 @@ let library_edges :=
       library_edges b (line (b, i))
     )
 
-// One line per unit: its member's directory, a slash and its file.
-let render :=
-  | (b : bytes) (i n : u32) : u32 -> match i with
-    | _ when i = n -> 0
-    | _ -> (
-      let node := load b (327680 + i * 2);
-      let _    := output b (value b (owner (b, node)));
-      let _    := write 47;
-      let _    := output b (value b node);
-      let _    := match get (b, 720981) with
-        | 1 -> metadata b node
-        | _ -> 0;
-      let _ := write 10;
-      render b (i + 1) n
-    )
-
-// End each unit with its path below the outermost package, which gives its
-// module its name. Nested packages share that package's scopes, so {super}
-// reaches the one around them. The linker checks scopes even on a single
-// source without dependencies.
-let metadata :=
-  | (b : bytes) (node : u32) : u32 -> (
-    let member := owner (b, node);
-    let _      := write 9;
-    let _      := decimal (place b node);
-    let _      := write 9;
-    let _      := decimal (package_place b node);
-    let _      := edges b (fields (b, node));
-    let _      := write 9;
-    let _      := write 37;
-    let _      := nested_path b (field b member);
-    output b (value b node)
-  )
-
-let decimal :=
-  | (n : u32) : u32 -> (
-    let _ := match n with
-      | _ when n < 10 -> 0
-      | _             -> decimal (n / 10);
-    write (48 + n % 10)
-  )
-
-// The place of a visited unit in the plan, from 1 on. A key covers the plan,
-// so a row must not depend on the rows of targets outside of it.
-let place :=
-  | (b : bytes) (node : u32) : u32 -> load b (458756 + node * 4)
-
-// A package takes the place of its first unit. No target starts at a member
-// row, so its slot is free.
-let package_place :=
-  | (b : bytes) (node : u32) : u32 -> (
-    let member := owner (b, owner (b, node));
-    let first  := place b member;
-    match first with
-      | 0 -> store b (458756 + member * 4) (place b node)
-      | _ -> first
-  )
-
-// Print @ and the place of the library for each dependency.
-let edges :=
-  | (b : bytes) (i : u32) : u32 -> match i with
-    | 0 -> 0
-    | _ -> (
-      let _ := write 9;
-      let _ := write 64;
-      let _ := decimal (place b (load b (458756 + i * 4)));
-      edges b (fields (b, i))
-    )
-
-// The outermost package, a colon and the directory of the nested one below
-// it. So std/num is std:num/ here and std is std: alone.
-let nested_path :=
-  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
-    | 47 -> (
-      let _ := write 58;
-      let _ := output b (i + 1);
-      write 47
-    )
-    | _ when get (b, i) < 32 -> write 58
-    | _ -> (
-      let _ := write (get (b, i));
-      nested_path b (i + 1)
-    )
-
 // Plans take the place of the names. So every target is found before the first
 // plan, and a request keeps it where a row keeps its member. Building a
 // generator's output is not supported yet (E8).
@@ -592,7 +523,7 @@ let answers :=
       let _ := match i with
         | _ when rich -> api_marker b
         | _           -> 0;
-      let _ := render b 0 count;
+      let _ := units.render b 0 count;
       let _ := forget b 0 count;
       let _ := match start with
         | _ when line (b, 1) = start -> 0
