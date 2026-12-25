@@ -1,13 +1,19 @@
 // Module sections. Every count, length and index is checked against the
 // section or module end before the engine stores it.
+let env.package.compiler.wasm.engine.calls
+let env.package.compiler.wasm.engine.layout
+let env.package.compiler.wasm.engine.leb
+let env.package.compiler.wasm.engine.state
+let env.package.compiler.wasm.engine.state.(word_at, set_word, invalid, stop, stopped)
+let env.package.compiler.wasm.engine.state.(negate)
 
-let type_section :=
+let {super} types :=
   | (vm : bytes) (at limit : u32) : u32 -> (
-    let (count, next) := uleb vm at limit 0 1;
+    let (count, next) := leb.unsigned vm at limit 0 1;
     match count with
-      | _ when 64 < count -> stop vm outcome_limit
+      | _ when 64 < count -> stop vm state.limit
       | _ -> (
-        let _ := set_word vm r_types count;
+        let _ := set_word vm layout.types count;
         function_types vm next limit 0 count
       )
   )
@@ -20,19 +26,19 @@ let function_types :=
 
 let function_type :=
   | (vm : bytes) (at limit index : u32) : u32 -> (
-    let record := types_at + index * 32;
-    let _      := match code_byte vm at limit with
+    let record := layout.types_at + index * 32;
+    let _      := match leb.byte_at vm at limit with
       | 96 -> 0
       | _  -> invalid vm;
-    let (params, after_params) := uleb vm (at + 1) limit 0 1;
+    let (params, after_params) := leb.unsigned vm (at + 1) limit 0 1;
     let _ := match params with
       | _ when params < 17 -> put (vm, record, params)
-      | _                  -> stop vm outcome_limit;
+      | _                  -> stop vm state.limit;
     let results_at := value_types vm after_params limit (record + 16) params;
-    let (results, after_results) := uleb vm results_at limit 0 1;
+    let (results, after_results) := leb.unsigned vm results_at limit 0 1;
     let _ := match results with
       | _ when results < 15 -> put (vm, record + 1, results)
-      | _                   -> stop vm outcome_limit;
+      | _                   -> stop vm state.limit;
     value_types vm after_results limit (record + 2) results
   )
 
@@ -41,21 +47,21 @@ let value_types :=
     | 0                 -> at
     | _ when stopped vm -> at
     | _ -> (
-      let tag := code_byte vm at limit;
+      let tag := leb.byte_at vm at limit;
       let _   := match tag with
         | _ when tag - 126 < 2 -> put (vm, record, tag)
         | _                    -> invalid vm;
       value_types vm (at + 1) limit (record + 1) (left - 1)
     )
 
-let import_section :=
+let {super} imports :=
   | (vm : bytes) (at limit : u32) : u32 -> (
-    let (count, next) := uleb vm at limit 0 1;
+    let (count, next) := leb.unsigned vm at limit 0 1;
     match count with
-      | _ when 8 < count -> stop vm outcome_limit
+      | _ when 8 < count -> stop vm state.limit
       | _ -> (
-        let _ := set_word vm r_imports   count;
-        let _ := set_word vm r_functions count;
+        let _ := set_word vm layout.imports   count;
+        let _ := set_word vm layout.functions count;
         import_entries vm next limit 0 count
       )
   )
@@ -69,21 +75,21 @@ let import_entries :=
 // Imports name host functions by module and field, with their types.
 let import_entry :=
   | (vm : bytes) (at limit index : u32) : u32 -> (
-    let (module_length, module_name) := uleb vm at limit 0 1;
+    let (module_length, module_name) := leb.unsigned vm at limit 0 1;
     let field_at := module_name + module_length;
-    let (field_length, field_name) := uleb vm field_at limit 0 1;
+    let (field_length, field_name) := leb.unsigned vm field_at limit 0 1;
     let kind_at := field_name + field_length;
-    let kind    := code_byte vm kind_at limit;
-    let (type_index, next) := uleb vm (kind_at + 1) limit 0 1;
+    let kind    := leb.byte_at vm kind_at limit;
+    let (type_index, next) := leb.unsigned vm (kind_at + 1) limit 0 1;
     let host   := host_number vm module_name module_length field_name field_length;
-    let record := word_at vm r_function_base + index * 12;
+    let record := word_at vm layout.function_base + index * 12;
     let _      := set_word vm record type_index;
     let _      := set_word vm (record + 4) host;
     let _      := match host with
       | _ when stopped vm -> 0
       | _ when 0 < kind   -> invalid vm
       | 0                 -> invalid vm
-      | _ when negate (type_index < word_at vm r_types)      -> invalid vm
+      | _ when negate (type_index < word_at vm layout.types) -> invalid vm
       | _ when type_matches vm type_index (host_type host) 0 -> 0
       | _                                                    -> invalid vm;
     next
@@ -109,7 +115,7 @@ let same_name :=
       | 0 -> same_bytes vm at name 0
       | _ -> false
 
-let same_bytes :=
+let {super} same_bytes :=
   | (vm : bytes) (at : u32) (name : bytes) (index : u32) : bool ->
     match size name - index with
       | 0 -> true
@@ -121,9 +127,12 @@ let type_matches :=
   | (vm : bytes) (type_index : u32) (expected : bytes) (index : u32) : bool ->
     match index with
       | 8 -> true
-      | _ when type_byte vm type_index (host_field index) = get (expected, index) ->
-        type_matches vm type_index expected (index + 1)
-      | _ -> false
+      | _ -> (
+        let found := calls.type_byte vm type_index (host_field index);
+        match found - get (expected, index) with
+          | 0 -> type_matches vm type_index expected (index + 1)
+          | _ -> false
+      )
 
 // Parameters start at byte 16 of a type's record.
 let host_field :=
@@ -139,17 +148,17 @@ let host_type :=
     | 2 -> "\x01\x00\x00\x7f\x00\x00\x00\x00"
     | _ -> "\x04\x01\x7f\x7f\x7f\x7f\x7f\x00"
 
-let function_section :=
+let {super} functions :=
   | (vm : bytes) (at limit : u32) : u32 -> (
-    let (count, next) := uleb vm at limit 0 1;
-    let first := word_at vm r_imports;
+    let (count, next) := leb.unsigned vm at limit 0 1;
+    let first := word_at vm layout.imports;
     let total := first + count;
     match true with
-      | _ when 70000 < count -> stop vm outcome_limit
-      | _ when state_size < word_at vm r_function_base + total * 12 ->
-        stop vm outcome_limit
+      | _ when 70000 < count -> stop vm state.limit
+      | _ when layout.state_size < word_at vm layout.function_base + total * 12 ->
+        stop vm state.limit
       | _ -> (
-        let _ := set_word vm r_functions total;
+        let _ := set_word vm layout.functions total;
         defined_types vm next limit first total
       )
   )
@@ -159,39 +168,39 @@ let defined_types :=
     | 0                 -> at
     | _ when stopped vm -> at
     | _ -> (
-      let (type_index, next) := uleb vm at limit 0 1;
-      let record := word_at vm r_function_base + index * 12;
+      let (type_index, next) := leb.unsigned vm at limit 0 1;
+      let record := word_at vm layout.function_base + index * 12;
       let _      := match type_index with
-        | _ when type_index < word_at vm r_types -> set_word vm record type_index
-        | _                                      -> invalid vm;
+        | _ when type_index < word_at vm layout.types -> set_word vm record type_index
+        | _                                           -> invalid vm;
       defined_types vm next limit (index + 1) count
     )
 
 // The table follows the function records.
-let table_section :=
+let {super} table :=
   | (vm : bytes) (at limit : u32) : u32 -> (
-    let (count, after_count) := uleb vm at limit 0 1;
-    let element := code_byte vm after_count limit;
+    let (count, after_count) := leb.unsigned vm at limit 0 1;
+    let element := leb.byte_at vm after_count limit;
     let (minimum, next) := limits vm (after_count + 1) limit;
-    let base := word_at vm r_function_base + word_at vm r_functions * 12;
+    let base := word_at vm layout.function_base + word_at vm layout.functions * 12;
     let _    := match true with
-      | _ when negate (count = 1)              -> invalid vm
-      | _ when negate (element = 112)          -> invalid vm
-      | _ when 70000 < minimum                 -> stop vm outcome_limit
-      | _ when state_size < base + minimum * 4 -> stop vm outcome_limit
+      | _ when negate (count = 1)     -> invalid vm
+      | _ when negate (element = 112) -> invalid vm
+      | _ when 70000 < minimum        -> stop vm state.limit
+      | _ when layout.state_size < base + minimum * 4 -> stop vm state.limit
       | _ -> (
-        let _ := set_word vm r_table_base base;
-        set_word vm r_table minimum
+        let _ := set_word vm layout.table_base base;
+        set_word vm layout.table minimum
       );
     next
   )
 
 let limits :=
-  | (vm : bytes) (at limit : u32) : (u32, u32) -> match code_byte vm at limit with
-    | 0 -> uleb vm (at + 1) limit 0 1
+  | (vm : bytes) (at limit : u32) : (u32, u32) -> match leb.byte_at vm at limit with
+    | 0 -> leb.unsigned vm (at + 1) limit 0 1
     | 1 -> (
-      let (minimum, after_minimum) := uleb vm (at + 1) limit 0 1;
-      let (maximum, next) := uleb vm after_minimum limit 0 1;
+      let (minimum, after_minimum) := leb.unsigned vm (at + 1) limit 0 1;
+      let (maximum, next) := leb.unsigned vm after_minimum limit 0 1;
       match maximum with
         | _ when maximum < minimum -> (invalid vm, next)
         | _                        -> (minimum, next)
@@ -199,30 +208,30 @@ let limits :=
     | _ -> (invalid vm, at + 1)
 
 // The memory pool takes the rest of the region after the table.
-let memory_section :=
+let {super} memory :=
   | (vm : bytes) (at limit : u32) : u32 -> (
-    let (count, after_count) := uleb vm at limit 0 1;
+    let (count, after_count) := leb.unsigned vm at limit 0 1;
     let (minimum, next) := limits vm after_count limit;
-    let records := word_at vm r_function_base + word_at vm r_functions * 12;
-    let pool    := records + word_at vm r_table * 4;
+    let records := word_at vm layout.function_base + word_at vm layout.functions * 12;
+    let pool    := records + word_at vm layout.table * 4;
     let _       := match true with
       | _ when negate (count = 1) -> invalid vm
-      | _ when 32 < minimum       -> stop vm outcome_limit
+      | _ when 32 < minimum       -> stop vm state.limit
       | _ -> (
-        let _ := set_word vm r_pool pool;
-        let _ := set_word vm r_pool_chunks ((state_size - pool) / 4096);
-        set_word vm r_pages minimum
+        let _ := set_word vm layout.pool pool;
+        let _ := set_word vm layout.pool_chunks ((layout.state_size - pool) / 4096);
+        set_word vm layout.pages minimum
       );
     next
   )
 
-let global_section :=
+let {super} globals :=
   | (vm : bytes) (at limit : u32) : u32 -> (
-    let (count, next) := uleb vm at limit 0 1;
+    let (count, next) := leb.unsigned vm at limit 0 1;
     match count with
-      | _ when 16 < count -> stop vm outcome_limit
+      | _ when 16 < count -> stop vm state.limit
       | _ -> (
-        let _ := set_word vm r_globals count;
+        let _ := set_word vm layout.globals count;
         global_entries vm next limit 0 count
       )
   )
@@ -237,20 +246,20 @@ let global_entries :=
 // type as the whole initializer.
 let global_entry :=
   | (vm : bytes) (at limit index : u32) : u32 -> (
-    let tag     := code_byte vm at limit;
-    let mutable := code_byte vm (at + 1) limit;
-    let op      := code_byte vm (at + 2) limit;
+    let tag     := leb.byte_at vm at limit;
+    let mutable := leb.byte_at vm (at + 1) limit;
+    let op      := leb.byte_at vm (at + 2) limit;
     let (low, high, after_value) := match op with
       | 65 -> (
-        let (value, next) := sleb vm (at + 3) limit 0 1;
+        let (value, next) := leb.signed vm (at + 3) limit 0 1;
         (value, 0, next)
       )
-      | 66 -> sleb64 vm (at + 3) limit 0 0 0
+      | 66 -> leb.signed64 vm (at + 3) limit 0 0 0
       | _  -> (invalid vm, 0, at + 3);
     let expected := match op with
       | 65 -> 127
       | _  -> 126;
-    let slot := globals_at + index * 10 + 1;
+    let slot := layout.globals_at + index * 10 + 1;
     let _    := put (vm, slot - 1, mutable % 2);
     let _    := put (vm, slot, tag);
     let _    := set_word vm (slot + 1) low;
@@ -258,14 +267,14 @@ let global_entry :=
     let _    := match true with
       | _ when 1 < mutable             -> invalid vm
       | _ when negate (tag = expected) -> invalid vm
-      | _ when negate (code_byte vm after_value limit = 11) -> invalid vm
-      | _                                                   -> 0;
+      | _ when negate (leb.byte_at vm after_value limit = 11) -> invalid vm
+      | _                                                     -> 0;
     after_value + 1
   )
 
-let export_section :=
+let {super} exports :=
   | (vm : bytes) (at limit : u32) : u32 -> (
-    let (count, next) := uleb vm at limit 0 1;
+    let (count, next) := leb.unsigned vm at limit 0 1;
     export_entries vm next limit count
   )
 
@@ -279,27 +288,28 @@ let export_entries :=
 // or _start.
 let export_entry :=
   | (vm : bytes) (at limit : u32) : u32 -> (
-    let (length, name) := uleb vm at limit 0 1;
+    let (length, name) := leb.unsigned vm at limit 0 1;
     let kind_at := name + length;
-    let kind    := code_byte vm kind_at limit;
-    let (index, next) := uleb vm (kind_at + 1) limit 0 1;
+    let kind    := leb.byte_at vm kind_at limit;
+    let (index, next) := leb.unsigned vm (kind_at + 1) limit 0 1;
     let named := is_entry_name vm name length;
     let _     := match true with
-      | _ when negate named           -> 0
-      | _ when 0 < kind               -> invalid vm
-      | _ when 0 < word_at vm r_entry -> invalid vm
-      | _ when negate (index < word_at vm r_functions) -> invalid vm
-      | _ -> set_word vm r_entry (index + 1);
+      | _ when negate named -> 0
+      | _ when 0 < kind     -> invalid vm
+      | _ when 0 < word_at vm layout.entry -> invalid vm
+      | _ when negate (index < word_at vm layout.functions) -> invalid vm
+      | _ -> set_word vm layout.entry (index + 1);
     next
   )
 
 let is_entry_name :=
-  | (vm : bytes) (name length : u32) : bool -> match word_at vm r_name with
+  | (vm : bytes) (name length : u32) : bool -> match word_at vm layout.name with
     | 0 when same_name vm name length "run"    -> true
     | 0 when same_name vm name length "_start" -> true
     | 0 -> false
-    | _ when word_at vm r_name = length -> same_letters vm name name_at length
-    | _                                 -> false
+    | _ when word_at vm layout.name = length ->
+      same_letters vm name layout.name_at length
+    | _                                      -> false
 
 let same_letters :=
   | (vm : bytes) (left right count : u32) : bool -> match count with
