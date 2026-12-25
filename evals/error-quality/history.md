@@ -14,6 +14,7 @@ Agreement beyond chance, on the tune cases and then on the held cases:
 | 3 | 1.00, 1.00 | 0.85, 0.88 | 0.89, 1.00 | 1.00, 0.89 | 1.00, 1.00 | 1.00, 1.00 | 1 |
 | 4 | 1.00, 1.00 | 0.84, 1.00 | 0.89, 1.00 | 1.00, 0.89 | 1.00, 1.00 | 1.00, - | 0 |
 | 5 | 0.94, 0.78 | 1.00, 1.00 | 0.78, 0.83 | 0.94, 0.79 | 1.00, 0.91 | 1.00, -0.02 | 0 |
+| 6 | 1.00, 1.00 | 0.90, 1.00 | 0.91, 1.00 | 0.94, 0.79 | 1.00, 1.00 | 1.00, -0.02 | 0 |
 
 Mean score of the messages on the tune cases, in the order compiler, clear and wrong:
 
@@ -24,6 +25,7 @@ Mean score of the messages on the tune cases, in the order compiler, clear and w
 | 3 | 0.83, 2.00, 0.00 | 1.54, 1.50, 1.20 | 0.20, 1.54, 0.00 | 1.50, 2.00, 0.00 | 0.08, 2.00, 0.00 | 1.66, 1.91, 2.00 |
 | 4 | 0.83, 2.00, 0.00 | 1.83, 1.91, 1.50 | 0.20, 1.54, 0.00 | 1.41, 2.00, 0.00 | 0.08, 2.00, 0.00 | 1.66, 1.91, 2.00 |
 | 5 | 1.79, 2.00, 0.00 | 1.91, 1.91, 1.41 | 1.20, 1.58, 0.00 | 1.75, 1.95, 0.00 | 1.08, 2.00, 0.00 | 2.00, 1.91, 2.00 |
+| 6 | 2.00, 2.00, 0.00 | 2.00, 1.91, 1.45 | 1.54, 1.62, 0.00 | 1.95, 1.91, 0.00 | 2.00, 2.00, 0.00 | 2.00, 1.91, 2.00 |
 
 The clear message had more than the wrong one in every case of every round.
 
@@ -185,3 +187,74 @@ Next: say only the reason where there is one, without the name of the check. Off
 moved value that the call stays. `unclosed_group` needs a change of the
 [recovery](../../lyren/syntax/README.md), which closes the group at the end of the wrong
 line.
+
+## Round 6, 25 December 2026
+
+Again only the messages of the compiler changed. A message with a reason is the reason
+alone, without the name of the check in front. It names what the source has at the place,
+as in `Write div n 2 to round down` for `n / 2`, and `/ diverge` and `/ fail bounds` come
+last and say when they are right.
+
+Expected, written down before the judges ran:
+
+| Expected of the messages of the compiler | What happened |
+| --- | --- |
+| *Words* is 1.80 or more on both sets | 2.00 and 1.83 |
+| *Cause* is 1.90 or more on both sets | 2.00 and 1.83, missed on the held cases |
+| *Truth* is 1.85 or more on both sets | 1.95 and 1.75, missed on the held cases |
+| *Action* is 1.35 or more on both sets | 1.54 and 1.16, missed on the held cases |
+| The mean total is 21.5 or more | 22.3 |
+| No case has more than 2 points less than in round 5 | `unclosed_group` has 4 less |
+| Three named cases gain 3 or more and two gain 2 or more | They gain 5 to 8 |
+| The three cases with an old message move by 2 at most | `unclosed_group` fell by 4 |
+| At least 34 of 36 repairs work | All 36 did |
+
+The totals of the compiler, of 24 points:
+
+| Case | Round 5 | Round 6 | Case | Round 5 | Round 6 |
+| --- | ---: | ---: | --- | ---: | ---: |
+| endless_recursion | 16 | 24 | comma_arguments | 22 | 24 |
+| division | 18 | 24 | missing_case | 20 | 22 |
+| mixed_widths | 18 | 24 | missing_field | 18 | 20 |
+| moved_value | 19 | 24 | unopened_option | 20 | 22 |
+| unproved_index | 17 | 22 | capital_type | 21 | 21 |
+| hidden_effect | 20 | 24 | equals_in_let | 24 | 24 |
+| missing_argument | 18 | 22 | missing_semicolon | 24 | 24 |
+| escaped_task | 19 | 22 | unclosed_group | 16 | 12 |
+| misspelled_name | 21 | 24 | wrong_argument | 19 | 22 |
+
+The mean went from 19.4 to 22.3. The clear messages have 22.9. What the round shows:
+
+- The message of `unclosed_group` is the same, byte for byte, as in rounds 4 and 5, where
+  it got 12 and 16. So its 4 points are the spread of the judges again, and all three
+  misses on the held cases go with it. Without it *cause* is 2.00, *truth* 1.90 and
+  *action* 1.40 there. No case with a new message has less than before.
+- *Words* gained most, 31 points over all cases. All 17 other cases have full marks now.
+  One or two points in one case are within the spread, but not 31 in all of them together.
+- Of the 31 points that are still missing, *action* has 21. The judges ask for the rest
+  of the repair: the bodies of new clauses in `unopened_option`, the clause for all other
+  numbers in `unproved_index`, the await that has to go in `escaped_task`. The rubric
+  gives 2 only if nothing is left to find, and a message cannot always know that.
+- `missing_field` has no step at all. Its message says that the type has no field `height`
+  and not which fields it has.
+- In three cases the compiler now has more than the clear message, by 1 or 2 points. A
+  clear message is only a control and need not be the best one.
+
+Eight new repairers tried every message twice:
+
+| Message | Round 5, of 36 | Round 6, of 36 |
+| --- | --- | --- |
+| None | 27 repaired, 1 detour | 27 repaired |
+| Wrong | 13 repaired, 6 detours | 14 repaired, 5 detours |
+| Compiler | 34 repaired, no detour | 36 repaired |
+| Clear | 35 repaired | 35 repaired |
+
+The repairers without a message did as well as before, so the comparison is fair, but two
+more repairs of 36 can still be luck. The case that failed last time, `moved_value`, was
+repaired twice, and both left the call as it is.
+
+Next: `unclosed_group` is by far the worst case, and it needs a change of the
+[recovery](../../lyren/syntax/README.md), which closes the group at the end of the wrong
+line. `missing_field` could name the fields that the type has. The other cases are close
+to what this rubric can tell apart, so the next gain is more likely in new cases, best of
+all from real sessions, than in new words for these 18.
