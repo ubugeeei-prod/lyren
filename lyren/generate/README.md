@@ -86,9 +86,9 @@ output and a verdict. These files follow.
 | | [host.lyr](host.lyr) calls the [operations of the host](../elaborate/host.md), which [host_words.lyr](../elaborate/host_words.lyr) lists, and finds the `exit` of a `main`. |
 | | [pointers.lyr](pointers.lyr) lowers the members of `ptr` and keeps the locals that they write. |
 | | [arrays.lyr](arrays.lyr) lowers `[x, y]` and `xs[i]` and writes the helper that prints an [array](arrays.md). |
-| | [slices.lyr](slices.lyr) lowers `xs[a..b]`, and [vectors.lyr](vectors.lyr) what a program does with a [vector](vectors.md). |
+| | [slices.lyr](slices.lyr) lowers `xs[a..b]`, [octets.lyr](octets.lyr) `bytes`, `slice.len` and `slice.get`, and [vectors.lyr](vectors.lyr) what a program does with a [vector](vectors.md). |
 | | [writes.lyr](writes.lyr) lowers `xs[i] := e;` and `mut xs[a..b]`, and [storage.lyr](storage.lyr) lowers `stack.array t n`. |
-| | [texts.lyr](texts.lyr) lowers `str.len`, `str.get`, `str.slice`, `string.view` and literals with holes. |
+| | [texts.lyr](texts.lyr) lowers the operations of `str` and `string.view` and literals with holes. |
 | | [evidence.lyr](evidence.lyr) proves an index by the guards around it. |
 | | [queries.lyr](queries.lyr) lowers `mem.size_of`, `mem.align_of` and `mem.offset_of` to their numbers, after [extents.lyr](../compiler/layout/extents.lyr) and [layouts.lyr](../elaborate/layouts.lyr), which compute them. |
 | | [main.lyr](main.lyr) is the filter. |
@@ -112,7 +112,7 @@ first verdict wins, as in one filter. The request names the build restriction: `
 `H` `no_heap`, `A` `no_alloc`. `V` has none, and its program also prints main's value
 after the outcome, see [Values](#values). These four write the program of a test. Join
 [runtime.lyr](runtime.lyr), [runtime_integers.lyr](runtime_integers.lyr),
-[runtime_quotients.lyr](runtime_quotients.lyr),
+[runtime_quotients.lyr](runtime_quotients.lyr), [runtime_utf8.lyr](runtime_utf8.lyr),
 [runtime_vectors.lyr](runtime_vectors.lyr), [runtime_events.lyr](runtime_events.lyr)
 and the program with one LF between them and compile the result with C0. If the first
 line of the program says `with floats`, also join

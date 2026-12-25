@@ -365,8 +365,8 @@ result: `a -> b / log`. The effect names are `log`, `state`, `state r`,
 last five. The prelude
 supplies `true`, `false`, `some`, `none`, `ok : t -> result t e`,
 `err : e -> result t e`, `cell : a -> cell a`,
-`cell.set : ref (cell a) -> a -> () / state`, `str.len`, `str.get`, `str.slice`
-and `string.view` on [texts](../.x/spec/14-data.md#operations-of-the-prelude),
+`cell.set : ref (cell a) -> a -> () / state`, `str.len`, `str.get`, `str.slice`,
+`str.bytes`, `str.from_utf8` and `string.view` on [texts](../.x/spec/14-data.md#operations-of-the-prelude),
 `atomic.new`, `atomic.load` and
 the other operations on [atomic cells](atomics.md),
 `log : string -> () / log`, `fail : a -> b / fail a`, which raises its

@@ -444,3 +444,104 @@ let text_clauses := (
     native := pass,
   ),
 )
+
+// Octets become a text once all of them are read, and a text gives its octets.
+let checked_octets := (
+  id := "TYP.STR.018",
+  source := raw """
+    let size :=
+      | (read : result str u32) : result u32 u32 -> match read with
+        | ok s  -> ok (str.len s)
+        | err n -> err n
+
+    let value : bytes -> result str u32 :=
+      | line when 5 ≤ slice.len line -> str.from_utf8 line[5..slice.len line]
+      | line -> str.from_utf8 line
+
+    let main :=
+      | () -> (
+        let whole := size (str.from_utf8 (bytes "h\u{e9}"));
+        let wrong := size (str.from_utf8 (bytes "ab\xe2\x82"));
+        (str.bytes "a\t\u{e9}", value (bytes "name=lyren"), whole, wrong)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(bytes \"a\\x09\\xc3\\xa9\", ok \"lyren\", ok 3, err 2)",
+    native := pass,
+  ),
+)
+
+// Each of the second octets below is outside the range that its first one allows.
+let checked_ranges := (
+  id := "TYP.STR.019",
+  source := raw """
+    let stop :=
+      | (b : bytes) : u32 -> match str.from_utf8 b with
+        | ok s  -> str.len s + 100
+        | err n -> n
+
+    let main :=
+      | () -> (
+        (stop (bytes "a\xc0\x80"), stop (bytes "\xed\xa0\x80"), stop (bytes "\x80")),
+        (stop (bytes "\xe0\x9f\xbf"), stop (bytes "ab\xf4\x90\x80\x80")),
+        (stop (bytes "\xf4\x8f\xbf\xbf"), stop (bytes "\xe0\xa0\x80"), stop (bytes "")),
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "((1, 0, 0), (0, 2), (104, 103, 100))",
+    native := pass,
+  ),
+)
+
+// The text borrows the octets, so the array may not change while it is used.
+let checked_kept := (
+  id := "TYP.STR.020",
+  source := raw """
+    let main :=
+      | () -> (
+        let xs : array u8 2 := mut [72, 105];
+        let read := str.from_utf8 xs[0..2];
+        xs[0] := 200;
+        match read with
+          | ok s  -> str.len s
+          | err n -> n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 5, text := "xs[0]"),
+    message := "The text still borrows the elements of xs.",
+  ),
+)
+
+// Octets are no text before somebody has read them.
+let unchecked_octets := (
+  id := "TYP.STR.021",
+  source := raw """
+    let main :=
+      | () -> str.len (bytes "ab")
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 2, text := "(bytes"),
+    message := "str.len takes a str, and bytes may hold any octet.",
+  ),
+)

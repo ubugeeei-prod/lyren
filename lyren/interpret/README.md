@@ -98,8 +98,9 @@ join these files in this order.
     type, and [queries.lyr](queries.lyr) answers `mem.size_of`,
     `mem.align_of` and `mem.offset_of` with them.
 35. [text.lyr](../syntax/text.lyr) and [fragments.lyr](../syntax/fragments.lyr)
-    decode a literal, and [texts.lyr](texts.lyr) runs `str.len`, `str.get`,
-    `str.slice` and `string.view` on the [bytes](texts.md#how-a-program-reads-a-text).
+    decode a literal, and [texts.lyr](texts.lyr) and [octet_texts.lyr](octet_texts.lyr)
+    run the operations of `str` and `string.view` on the
+    [bytes](texts.md#how-a-program-reads-a-text).
 36. [run.lyr](run.lyr) calls `main` and checks that nothing leaked.
 37. [main.lyr](main.lyr) is the run filter.
 

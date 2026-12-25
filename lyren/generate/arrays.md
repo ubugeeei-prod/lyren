@@ -92,8 +92,9 @@ let main :=
   unsupported `expression`, as in the [checker](../elaborate/slices.md).
 - **Octets.** `bytes`, which is `slice u8`, comes from a literal, the host or an array. So it
   names no block: its two words are where the octets start in the machine and their
-  length. `b[i]` is `get (m, v1 + v3)`, a part is two sums, and `xs[a..b]` of an `array u8`
-  becomes `bytes` where one is expected. [octets.lyr](octets.lyr) lowers them.
+  length. `b[i]` is `get (m, v1 + v3)`, and a part is two sums. An element of an
+  `array u8` takes a word, so `xs[a..b]` copies its octets behind the texts where
+  `bytes` are expected, each time it runs. [octets.lyr](octets.lyr) lowers them.
   `mut (slice u8)` stays a slice of a block, since a write goes through its header.
 - **Captures.** A clause value and a future may hold a shared slice.
 
