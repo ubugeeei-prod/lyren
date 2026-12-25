@@ -22,7 +22,7 @@ in the order of its README.
 | Executable | Concatenation order |
 | --- | --- |
 | `lsp_server` | `lsp/server.lyr` and the modules that it imports |
-| `lsp_render` | `lsp/common.lyr`, `lsp/response.lyr`, [checker sources][checker], `lsp/render.lyr` |
+| `lsp_render` | `lsp/common.lyr`, `lsp/response.lyr`, `lsp/spelling.lyr`, [checker sources][checker], `lsp/render.lyr` |
 | `lsp_parse` | `elaborate/parse.files` |
 | `lsp_syntax` | `lsp/syntax.files` |
 | `lsp_hover` | `lsp/hover.files` |
@@ -37,7 +37,7 @@ in the order of its README.
 | `types` | [C0 sources](../../bootstrap/c0/core/), `compiler/types.lyr` |
 | `configure` | [C0 sources](../../bootstrap/c0/core/), `compiler/build/root.lyr` |
 | `lint` | `compiler/steps.lyr`, `lint/lint.lyr` and the modules of `std` that they import |
-| `fmt` | `fmt/table.lyr`, `fmt/labels.lyr`, `fmt/lines.lyr`, `fmt/align.lyr`, `fmt/gaps.lyr`, `fmt/imports.lyr`, `compiler/steps.lyr`, `fmt/tokens.lyr`, `fmt/groups.lyr`, `fmt/blocks.lyr`, `fmt/fmt.lyr` and the modules of `std` that they import |
+| `fmt` | `fmt/table.lyr`, `fmt/labels.lyr`, `fmt/lines.lyr`, `fmt/align.lyr`, `fmt/reordering.lyr`, `fmt/gaps.lyr`, `fmt/imports.lyr`, `compiler/steps.lyr`, `fmt/tokens.lyr`, `fmt/groups.lyr`, `fmt/blocks.lyr`, `fmt/fmt.lyr` and the modules of `std` that they import |
 
 [checker]: ../../compiler/dependent/README.md#checker-source-order
 

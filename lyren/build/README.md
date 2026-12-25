@@ -580,7 +580,8 @@ Build the renderer in this order.
 1. [memory.lyr](memory.lyr) asks for the memory that a large unit with many
    findings needs. With only small units it can stay out.
 2. [common.lyr](../lsp/common.lyr) reads packets, escapes JSON and supplies
-   the dependent messages shared with the editor.
+   the dependent messages shared with the editor, and
+   [spelling.lyr](../lsp/spelling.lyr) names a character that S0 does not take.
 3. [messages.lyr](messages.lyr) maps compiler, configuration, lint and test
    codes to titles and hints.
 4. [utf8.lyr](../std/text/utf8.lyr) and [excerpt.lyr](excerpt.lyr) show the
