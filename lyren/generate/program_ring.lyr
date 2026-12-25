@@ -1,0 +1,389 @@
+// Files that a program of a user reads while its other tasks run, see program_loop.lyr.
+// On Linux the system opens and reads them through io_uring. The descriptor of the rings
+// waits in the queue beside those of the other requests.
+//
+// Without io_uring, or while eight files are read already, the driver opens the file when
+// it gets the request and reads it all at once when the task goes on. Other tasks wait
+// for that, as chapter 29 allows for a system that can only block.
+//
+// Word 7 of a request is zero if it failed, with the error in word 8. Otherwise word 8 is
+// the descriptor to read the answer from: 1 stands for the file itself and 2 for a copy
+// that the rings have filled. Word 9 is one more than the number of its job.
+//
+// A job outlives a request that is given up, since the system may still write to its
+// piece. It has the request or zero, the file, the copy and what it does.
+let job_free    := 0
+
+let job_opens   := 1
+
+let job_reads   := 2
+
+let job_count   := 8
+
+let piece_size  := 4096
+
+// The word is zero before the first file, 1 without io_uring, or two more than the
+// descriptor of the rings. The words behind it are the place of the rings in the machine
+// and that of the machine in the address space.
+let loop_ring    := machine_loop_base + 28
+
+let loop_rings   := machine_loop_base + 32
+
+let loop_address := machine_loop_base + 36
+
+// Pages behind the start of the rings: the entries, then what this file keeps, and the
+// pieces of the jobs.
+let ring_entries := 4096
+
+let ring_kept    := 8192
+
+let ring_jobs    := 8320
+
+let ring_pieces  := 8448
+
+// Where the system wants the words of the rings, each as a place in the machine.
+let kept_entry_tail  := 0
+
+let kept_entry_mask  := 4
+
+let kept_entry_order := 8
+
+let kept_answer_head := 12
+
+let kept_answer_tail := 16
+
+let kept_answer_mask := 20
+
+let kept_answer_list := 24
+
+let ring_word :=
+  | (m : bytes) (word : u32) : u32 ->
+    word_at m (word_at m loop_rings + ring_kept + word)
+
+let keep_place :=
+  | (m params : bytes) (word from : u32) : u32 -> (
+    let rings := word_at m loop_rings;
+    set_word m (rings + ring_kept + word) (rings + word_at params from)
+  )
+
+// The descriptor of the rings, or one below zero.
+let ring_file :=
+  | (m : bytes) : u32 -> match word_at m loop_ring with
+    | 0 -> 4294967295
+    | _ -> word_at m loop_ring - 2
+
+let ring_of :=
+  | (m : bytes) : u32 -> (
+    let _ := match word_at m loop_ring with
+      | 0 -> set_word m loop_ring (made_ring m)
+      | _ -> 0;
+    word_at m loop_ring
+  )
+
+// The rings and the entries have a page each. 20480 in the flags: the memory is that of
+// the program, and one thread submits. Answers may come at any time. With the flag that
+// holds them back until the program asks, epoll does not hear of those that a thread of
+// the system gives.
+let made_ring :=
+  | (m : bytes) : u32 -> (
+    let address := host_ring (0, 0, 0, m);
+    let past    := (address + machine_ring_base) % 4096;
+    let rings   := machine_ring_base + (4096 - past) % 4096;
+    let params  := name_bytes m 120;
+    let _       := set_word m loop_rings rings;
+    let _       := set_word m loop_address address;
+    let _       := set_word params 8 20480;
+    let _       := set_word params 72 (address + rings + ring_entries);
+    let _       := set_word params 112 (address + rings);
+    let ring    := host_ring (1, 32, 0, params);
+    match true with
+      | _ when host_failed address -> 1
+      | _ when host_failed ring    -> 1
+      | _                          -> (
+        let _ := keep_places m params;
+        watch_ring m ring
+      )
+  )
+
+let keep_places :=
+  | (m params : bytes) : u32 -> (
+    let _ := keep_place m params kept_entry_tail  44;
+    let _ := keep_place m params kept_entry_mask  48;
+    let _ := keep_place m params kept_entry_order 64;
+    let _ := keep_place m params kept_answer_head 80;
+    let _ := keep_place m params kept_answer_tail 84;
+    let _ := keep_place m params kept_answer_mask 88;
+    keep_place m params kept_answer_list 100
+  )
+
+let watch_ring :=
+  | (m : bytes) (ring : u32) : u32 -> (
+    let queue  := queue_of m;
+    let missed := match queue with
+      | 1 -> 0
+      | _ -> watch queue ring 0;
+    match missed with
+      | 0 -> ring + 2
+      | _ -> (
+        let _ := host_close ring;
+        1
+      )
+  )
+
+let driver_file :=
+  | (m : bytes) (request path : u32) : u32 -> (
+    let _    := block_put m request 9 0;
+    let name := path_octets m path;
+    let job  := match ring_of m with
+      | 1 -> job_count
+      | _ -> free_job m 0;
+    match true with
+      | _ when size name = 0   -> fail_file m request 22
+      | _ when job = job_count -> (
+        let file := host_open (0, 0, name);
+        match host_failed file with
+          | true  -> fail_file m request (0 - file)
+          | false -> give_file m request 1 file
+      )
+      | _ -> begin_job m request job name
+  )
+
+let fail_file :=
+  | (m : bytes) (request cause : u32) : u32 -> give_file m request 0 cause
+
+let give_file :=
+  | (m : bytes) (request kind word : u32) : u32 -> (
+    let _ := block_put m request 7 kind;
+    block_put m request 8 word
+  )
+
+let job_place :=
+  | (m : bytes) (job word : u32) : u32 ->
+    word_at m loop_rings + ring_jobs + job * 16 + word * 4
+
+let job_word :=
+  | (m : bytes) (job word : u32) : u32 -> word_at m (job_place m job word)
+
+let job_put :=
+  | (m : bytes) (job word value : u32) : u32 -> set_word m (job_place m job word) value
+
+let free_job :=
+  | (m : bytes) (job : u32) : u32 -> match true with
+    | _ when job = job_count       -> job
+    | _ when job_word m job 3 = job_free -> job
+    | _                            -> free_job m (job + 1)
+
+// To open a file can block, too, as for a pipe with a name and without a writer. So the
+// system does it in a thread of its own, which 16 asks for. 524288 closes it at exec.
+let begin_job :=
+  | (m : bytes) (request job : u32) (name : bytes) : u32 -> (
+    let copy := host_memfd "file\x00";
+    match host_failed copy with
+      | true  -> fail_file m request (0 - copy)
+      | false -> (
+        let _  := job_put m job 0 request;
+        let _  := job_put m job 1 0;
+        let _  := job_put m job 2 copy;
+        let _  := job_put m job 3 job_opens;
+        let _  := block_put m request 9 (job + 1);
+        let _  := block_put m request 6 4294967295;
+        let _  := set_word m loop_waits (word_at m loop_waits + 1);
+        let at := new_entry m (18 + 16 * 256) 4294967196;
+        let _  := set_word m (at + 16) (host_ring (0, 0, 0, name));
+        let _  := set_word m (at + 28) 524288;
+        submit_entry m job
+      )
+  )
+
+let piece_of :=
+  | (m : bytes) (job : u32) : u32 ->
+    word_at m loop_rings + ring_pieces + job * piece_size
+
+// The file goes on where it is, which the offset below zero says.
+let read_piece :=
+  | (m : bytes) (job : u32) : u32 -> (
+    let at := new_entry m 22 (job_word m job 1 - 1);
+    let _  := set_word m (at + 8) 4294967295;
+    let _  := set_word m (at + 12) 4294967295;
+    let _  := set_word m (at + 16) (word_at m loop_address + piece_of m job);
+    let _  := set_word m (at + 24) piece_size;
+    submit_entry m job
+  )
+
+// The next entry with its operation and its descriptor, and zeros behind them. Each one
+// is submitted before the next one, so the ring is never full.
+let new_entry :=
+  | (m : bytes) (operation file : u32) : u32 -> (
+    let place := entry_slot m;
+    let at    := word_at m loop_rings + ring_entries + place * 64;
+    let _     := clear_entry m at (at + 64);
+    let _     := set_word m at operation;
+    let _     := set_word m (at + 4) file;
+    let _     := set_word m (ring_word m kept_entry_order + place * 4) place;
+    at
+  )
+
+let entry_slot :=
+  | (m : bytes) : u32 -> (
+    let room := word_at m (ring_word m kept_entry_mask) + 1;
+    word_at m (ring_word m kept_entry_tail) % room
+  )
+
+let clear_entry :=
+  | (m : bytes) (at stop : u32) : u32 -> match at = stop with
+    | true  -> 0
+    | false -> (
+      let _ := set_word m at 0;
+      clear_entry m (at + 4) stop
+    )
+
+// Submit the entry with the mark of a job. If the system does not take it, take it back
+// and end the job.
+let submit_entry :=
+  | (m : bytes) (job : u32) : u32 -> (
+    let at    := word_at m loop_rings + ring_entries + entry_slot m * 64;
+    let _     := set_word m (at + 32) (job + 1);
+    let taken := enter_entry m;
+    match taken with
+      | 1 -> 0
+      | _ -> end_job m job (0 - taken)
+  )
+
+let enter_entry :=
+  | (m : bytes) : u32 -> (
+    let tail  := ring_word m kept_entry_tail;
+    let _     := set_word m tail (word_at m tail + 1);
+    let taken := host_ring (2, ring_file m, 1, "");
+    let _     := match taken with
+      | 1 -> 0
+      | _ -> set_word m tail (word_at m tail - 1);
+    taken
+  )
+
+// Take what the system has done until now. A file that has more to give is read on, and
+// what comes of that waits for the next time, so a file without an end holds up nobody.
+let take_answers :=
+  | (m : bytes) : u32 -> (
+    let _ := host_ring (2, ring_file m, 0, "");
+    let tail := ring_word m kept_answer_tail;
+    take_until m (steady_word m tail (word_at m tail))
+  )
+
+// A thread of the system can write the word meanwhile, and the program may read it one
+// octet at a time. Two readings that agree have no part of two values.
+let steady_word :=
+  | (m : bytes) (at seen : u32) : u32 -> (
+    let again := word_at m at;
+    match again = seen with
+      | true  -> seen
+      | false -> steady_word m at again
+  )
+
+let take_until :=
+  | (m : bytes) (tail : u32) : u32 -> (
+    let head  := ring_word m kept_answer_head;
+    let count := word_at m head;
+    match count = tail with
+      | true  -> 0
+      | false -> (
+        let place  := count % (word_at m (ring_word m kept_answer_mask) + 1);
+        let at     := ring_word m kept_answer_list + place * 16;
+        let mark   := word_at m at;
+        let answer := word_at m (at + 8);
+        let _      := set_word m head (count + 1);
+        let _      := match mark with
+          | 0 -> 0
+          | _ -> job_answer m (mark - 1) answer;
+        take_until m tail
+      )
+  )
+
+let job_answer :=
+  | (m : bytes) (job answer : u32) : u32 -> (
+    let opens := job_word m job 3 = job_opens;
+    let _     := match opens with
+      | false -> 0
+      | true  -> match host_failed answer with
+        | true  -> 0
+        | false -> job_put m job 1 (answer + 1);
+    match true with
+      | _ when host_failed answer   -> end_job m job (0 - answer)
+      | _ when job_word m job 0 = 0 -> end_job m job 0
+      | _ when opens                -> (
+        let _ := job_put m job 3 job_reads;
+        read_piece m job
+      )
+      | _ when answer = 0 -> end_job m job 0
+      | _                 -> (
+        let (tag, cause) := give_rest m (job_word m job 2) (piece_of m job) answer;
+        match tag with
+          | 0 -> read_piece m job
+          | _ -> end_job m job cause
+      )
+  )
+
+// The job is over. Its request goes on, if it has one.
+let end_job :=
+  | (m : bytes) (job cause : u32) : u32 -> (
+    let request := job_word m job 0;
+    let copy    := job_word m job 2;
+    let _       := close_opened m job;
+    let _       := job_put m job 3 job_free;
+    let _       := match request with
+      | 0 -> host_close copy
+      | _ when cause = 0 -> give_file m request 2 copy
+      | _                -> (
+        let _ := host_close copy;
+        fail_file m request cause
+      );
+    match request with
+      | 0 -> 0
+      | _ -> leave_job m request
+  )
+
+let close_opened :=
+  | (m : bytes) (job : u32) : u32 -> match job_word m job 1 with
+    | 0 -> 0
+    | _ -> host_close (job_word m job 1 - 1)
+
+let leave_job :=
+  | (m : bytes) (request : u32) : u32 -> (
+    let _ := set_word m loop_waits (word_at m loop_waits - 1);
+    let _ := block_put m request 9 0;
+    block_put m request 6 0
+  )
+
+let finish_file :=
+  | (m : bytes) (request : u32) : (u32, u32, u32) -> (
+    let kind := block_word m request 7;
+    let word := block_word m request 8;
+    let _    := match kind with
+      | 2 -> host_seek (word, 0, 0)
+      | _ -> 0;
+    match kind with
+      | 0 -> (1, word, 0)
+      | _ -> match block_word m request 5 with
+        | 2 -> read_text m word
+        | _ -> (
+          let (tag, answer) := read_as_text m word;
+          (tag, answer, 0)
+        )
+  )
+
+// The system may be at work for the job, so it stays until the answer comes. 14 asks to
+// end what has the mark in place of an address. The answer to that itself has no mark.
+let cancel_file :=
+  | (m : bytes) (request : u32) : u32 -> (
+    let job := block_word m request 9;
+    match job with
+      | 0 -> match block_word m request 7 with
+        | 0 -> 0
+        | _ -> host_close (block_word m request 8)
+      | _ -> (
+        let _  := job_put m (job - 1) 0 0;
+        let _  := leave_job m request;
+        let at := new_entry m 14 4294967295;
+        let _  := set_word m (at + 16) job;
+        enter_entry m
+      )
+  )

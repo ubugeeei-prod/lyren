@@ -1,6 +1,7 @@
 # Turns of tasks in native code
 
-A task that calls `give_turn`, `pass_time` or a `run_command` with `async` in its row, see
+A task that calls `give_turn`, `pass_time` or a `run_command`, `take_file` or
+`take_text` with `async` in its row, see
 [operations of the host](../elaborate/host.md), pauses in the order that the
 [evaluator](../interpret/ownership.md#turns-of-tasks) has too. A unit without them has none of what follows, and neither has a function that never pauses.
 
@@ -68,12 +69,14 @@ the generated code:
 | --- | --- |
 | `driver_submit` | Reads the clock for a new deadline |
 | `driver_command` | Starts the program of a request |
+| `driver_file` | Starts to read the file of a request |
 | `driver_wait` | Finds the requests that are complete, and blocks first if every task waits |
 | `driver_finish` | Gives the answer of a request that is complete |
 | `driver_cancel` | Gives up a request, and does not wait for it |
 
 A request keeps in one word what the driver still waits for, and zero once it is
-complete. That word and `driver_wait` know nothing of programs. So a request of another
+complete. The word is a descriptor or says that the
+driver itself takes note of the answer. It knows nothing of programs or files. So a request of another
 kind needs a function that submits it and its answer, and no other way to wait.
 
 There are two drivers:
@@ -81,7 +84,7 @@ There are two drivers:
 | Driver | Where | How it waits |
 | --- | --- | --- |
 | [program_loop.lyr](program_loop.lyr) | A program of a user | It sleeps in the system until a descriptor is ready or the monotonic clock reaches the deadline: in `epoll_wait` on Linux, see [queue_process.lyr](../compiler/backends/native/queue_process.lyr), and elsewhere in `poll`, see [poll_process.lyr](../compiler/backends/native/poll_process.lyr) |
-| [runtime_events.lyr](runtime_events.lyr) | A test, as in the evaluator | Its clock is a number, which moves to the deadline at once. A program has the answer of the recorded run when it is submitted |
+| [runtime_events.lyr](runtime_events.lyr) | A test, as in the evaluator | Its clock is a number, which moves to the deadline at once. A program or a file has the answer of the recorded run when it is submitted |
 
 The driver of a program makes its queue for epoll with the first descriptor. If the
 system has none or refuses a descriptor, the driver closes the queue and uses `poll` from
@@ -94,6 +97,24 @@ its request is complete once the program has ended, and all that it started and 
 the descriptor. Its output goes to a file without a name, so it never waits for a reader.
 If the request is given up, the program runs on, and nobody reads its output or its
 status. A program that does not start completes its request at once with the error.
+
+### Files beside the tasks
+
+A file is always ready for `epoll` and `poll`, even if its octets come from a slow disk.
+So on Linux the driver gives the work to the system, which opens and reads the file
+through the rings of io_uring, see [program_ring.lyr](program_ring.lyr) and
+[ring_process.lyr](../compiler/backends/native/ring_process.lyr). The descriptor of the
+rings stands beside those of the programs, so the driver still waits in one place.
+
+The program makes the rings with the first such file. It reads up to eight files at the
+same time, each in pieces of 4,096 octets. Without io_uring, and for a ninth file, the
+driver reads the file at once, as an operation without `async` does, and the task goes on
+at a later turn. So the answer is the same, but the other tasks wait meanwhile. macOS
+always does so, and many containers do not allow io_uring. So do not read a pipe with a
+name this way if another task starts its writer later: the program would wait forever.
+
+If the request is given up, the driver asks the system to stop and does not wait for it.
+The place for the pieces stays taken until the system has answered.
 
 ## What is unsupported
 

@@ -24,5 +24,10 @@ pipes that are empty, full of room or written to later, and as a sleep.
 [queue](../../../lyren/compiler/backends/native/queue_process.lyr) that LRPA adds, which is
 epoll on Linux. macOS has none and says so, see [no_queues.txt](no_queues.txt).
 
+[rings.lyr](rings.lyr) asks for the
+[rings](../../../lyren/compiler/backends/native/ring_process.lyr) that LRPB adds, which are
+io_uring on Linux. It reads a pipe that is empty at first and a file that is not open. A
+system without them says `no rings`, and the suite passes with a line about it.
+
 An LRP6 program has the same calls without those for reports. The
 [file module](../../../lyren/std/next/fs.md) of the next dialect runs on it.
