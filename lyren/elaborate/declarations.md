@@ -156,7 +156,8 @@ overload sets. The [other rules](rules.md) hold inside them.
   Using a moved value of a parameter's type again is unsupported
   `generic`, since chapter 10 copies it under an obligation on the
   parameter, as INF.USE.014 says, which this fragment does not infer. A
-  new letter anywhere else stays unsupported `generic`: in a clause under
+  new letter anywhere else but in the type of a
+  [local function](#local-functions) stays unsupported `generic`: in a clause under
   a signature, which full Lyren compares with it up to the names of the
   parameters, in the signature of a value, in several clauses, a body, a
   clause value, a record field or a nominal representation, and as the
@@ -391,6 +392,54 @@ let lift : {f : type -> type} -> ((a -> b) -> f a -> f b) -> (a -> b) -> f a -> 
   function uses them, each as an input of its own, as `map` in `lift`, in a
   product or in a record, see
   [INF.KIND.034 and 035](../.x/tests/inference/constructors/functions.lyr).
+
+## Local functions
+
+The type of a local function introduces parameters as that of a declaration does, and
+they belong to the local. The function may read what is around it, so this is how a
+handler comes to know a local:
+
+```lyren
+let ask : u32 -> u32 / ask
+
+let main : () -> (u32, bool) :=
+  | () -> (
+    let base := 5;
+    let give : (() -> a / (ask, e)) -> a / e :=
+      | (ask n k) -> k (n + base)
+      | x         -> x;
+    let sum := with give (ask 1 + ask 2);
+    (sum, with give (ask 1 < sum))
+  )
+```
+
+- **Own letters.** A letter that nothing around the local has bound is a type or an
+  effect parameter of the local. Each use gives it an unknown of its own, as a use of a
+  declaration does. A letter of the function around is the parameter of that function,
+  so it is one type for all uses.
+- **Clauses alone.** The value has to be clauses that stand right there. Whatever runs
+  gives one value with one type: a call, one with too few arguments, a cell, a box, a
+  block or a name. `let c : cell (option a) := cell none;` would take a number and give
+  a box. A new letter in the type of such a local is unsupported `generic`. To assign to
+  a local with letters is an ownership error.
+- **The surroundings.** They hold one type each, so nothing of them may depend on a
+  letter of the local. `| x -> cell.set c x` with a cell from outside is a type error,
+  or unsupported `generic` where the type of the cell is still open. An effect of a
+  function from outside is not one that `e` stands for. A clause has to say it.
+- **Regions.** A local may name the region of a loan around it, and takes no loan of
+  another region. A region of its own beside a letter of its own is unsupported
+  `region`.
+- **One use.** `let g := same;` is one use of `same`, so `g` has one type. As an
+  argument `same` fits an input that takes one type and a polymorphic one.
+- **Once.** A function that ends an owner from outside runs once and has no letters:
+  unsupported `generic`. One that keeps something of a local arena is unsupported
+  `region`. One that only lends a place from outside stays beside that place.
+- Binders in braces, as `let f : {a : type} -> a -> a := ...`, are unsupported `type`
+  for a local, and a letter for a constructor, as `g` in `g a`, is unsupported
+  `generic`.
+
+[local_types.lyr](local_types.lyr) decides this. The attacks named `local_` in
+[tests/soundness/types](../../tests/soundness/types) try to pass it.
 
 ## Polymorphic inputs
 
