@@ -1,43 +1,78 @@
-// S0 order indices are relaxed, acquire, release, acq_rel, seq_cst.
+// The five columns, in this order.
 // First emit load, store, RMW and fence rows. Then one row per CAS success.
-let reads :=
-  | (order : u32) : bool -> match order with
-    | 2 -> false
-    | 3 -> false
-    | _ -> true
+let order := (
+  | relaxed
+  | acquire
+  | release
+  | acq_rel
+  | seq_cst
+)
 
-let writes :=
-  | (order : u32) : bool -> match order with
-    | 1 -> false
-    | 3 -> false
-    | _ -> true
+let order_at : u32 -> order :=
+  | 0 -> relaxed
+  | 1 -> acquire
+  | 2 -> release
+  | 3 -> acq_rel
+  | _ -> seq_cst
 
-let failure :=
-  | (success : u32, order : u32) : bool -> match order with
-    | 0 -> true
-    | 1 -> match success with
-      | 1 -> true
-      | 3 -> true
-      | 4 -> true
-      | _ -> false
-    | 4 -> success = 4
-    | _ -> false
+let reads : order -> bool :=
+  | relaxed -> true
+  | acquire -> true
+  | release -> false
+  | acq_rel -> false
+  | seq_cst -> true
+
+let writes : order -> bool :=
+  | relaxed -> true
+  | acquire -> false
+  | release -> true
+  | acq_rel -> false
+  | seq_cst -> true
+
+let fences : order -> bool :=
+  | relaxed -> false
+  | acquire -> true
+  | release -> true
+  | acq_rel -> true
+  | seq_cst -> true
+
+let relaxed_only : order -> bool :=
+  | relaxed -> true
+  | acquire -> false
+  | release -> false
+  | acq_rel -> false
+  | seq_cst -> false
+
+let relaxed_or_acquire : order -> bool :=
+  | relaxed -> true
+  | acquire -> true
+  | release -> false
+  | acq_rel -> false
+  | seq_cst -> false
+
+let exchange :=
+  | (success failure : order) : bool -> match success with
+    | relaxed -> relaxed_only       failure
+    | acquire -> relaxed_or_acquire failure
+    | release -> relaxed_only       failure
+    | acq_rel -> relaxed_or_acquire failure
+    | seq_cst -> reads failure
 
 let valid :=
-  | (row : u32, order : u32) : bool -> match row with
-    | 0 -> reads order
-    | 1 -> writes order
+  | (row : u32) (column : order) : bool -> match row with
+    | 0 -> reads column
+    | 1 -> writes column
     | 2 -> true
-    | 3 -> 0 < order
-    | _ -> failure (row - 4, order)
+    | 3 -> fences column
+    | _ -> exchange (order_at (row - 4)) column
 
 let emit :=
-  | (i : u32) : u32 -> match i = 45 with
-    | true  -> 0
-    | false -> (
-      let digit := match valid (i / 5, i % 5) with
-        | true  -> 49
-        | false -> 48;
+  | (i : u32) : u32 -> match i with
+    | 45 -> 0
+    | _  -> (
+      let digit := match i with
+        | _ when valid (i / 5) (order_at (i % 5)) -> 49
+        | _                                       -> 48;
       let _ := write digit;
       emit (i + 1)
     )
