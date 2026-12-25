@@ -35,14 +35,14 @@ let machine := (
 let main :=
   | (_ : u32) -> (
     let at := here 0;
-    let place (tools := tools, work := work, coda := coda, ..) := at;
+    let place (tools := tools, work := work, coda := coda, kind := kind, ..) := at;
     let _       := check_targets 0;
     let dirs    := cat (native_dir at) (literal "\t") (direct_dir at);
     let _       := system_call "/bin/mkdir\t" (cat coda (literal "\t") dirs);
     let _       := build_coda at 0;
     let _       := share_out objects;
     let missing := refusals work 0 0;
-    let known   := file (fixture "refused.txt");
+    let known   := file (fixture "refused.txt") |> rows_for kind;
     let _       := match missing with
       | _ when same missing known -> 0
       | _ -> (
@@ -60,8 +60,36 @@ let main :=
     let _      := build_draw at;
     let _      := share_out drawings;
     let _      := check_next_coda at;
+    let _      := name_exceptions missing;
     out (append count (literal " runs and more of the tools of Coda did the same.\n"))
   )
+
+// A Mac lowers for itself only, so the row of a Linux target does not count there.
+let rows_for :=
+  | (kind : machine) (rows : u32) : u32 -> match kind with
+    | linux      -> rows
+    | mac (_, _) -> own_rows rows 0 0
+
+let own_rows :=
+  | (rows from own : u32) : u32 -> match from with
+    | _ when from = length rows -> own
+    | _ -> (
+      let b      := buffer rows;
+      let next   := line_end b from + 1;
+      let target := after_word b from;
+      let end    := after_word b target - 1;
+      let more   := match is_linux_target (slice rows target end) with
+        | true  -> 0
+        | false -> slice rows from next;
+      own_rows rows next (append own more)
+    )
+
+// A known refusal is an exception and no success, so each run names it.
+let name_exceptions :=
+  | (rows : u32) : u32 -> match length rows with
+    | 0 -> 0
+    | _ ->
+      append (literal "Refused, see lyren/build/tests/README.md:\n") rows |> out
 
 let here :=
   | (_ : u32) : place -> (
@@ -238,9 +266,9 @@ let make_program :=
     let _ := check_target work name (arm64_program_of coda module) "\x02\x00\xb7\x00";
     let _ := check_target work name (loongarch64_program_of coda module)
       "\x02\x00\x02\x01";
-    let _ := check_ppc64le work coda name module;
-    let _ := check_s390x   work coda name module;
-    let _ := check_riscv   work coda name module;
+    let _ := check_target work name (ppc64le_program_of coda module) "\x02\x00\x15\x00";
+    let _ := check_s390x work coda name module;
+    let _ := check_target work name (riscv64_program_of coda module) "\x02\x00\xf3\x00";
     match program_of coda module with
       | refused why -> refuse work name why
       | given elf   -> (
@@ -254,47 +282,11 @@ let check_target :=
     | refused why -> refuse work name why
     | given elf   -> check_linux_elf elf arch
 
-// ppc64le and s390x emit longer instruction sequences per operation (see
-// coda/arch/{ppc64le,s390x}/README.md), so the largest workspace filter may
-// exceed the output buffer with "unsupported size".
-let check_ppc64le :=
-  | (work coda : u32) (name : bytes) (module : u32) : u32 ->
-    match ppc64le_program_of coda module with
-      | given ppc64le -> check_linux_elf ppc64le "\x02\x00\x15\x00"
-      | refused (program, reason) -> match largest_size_limit name reason with
-        | true  -> 0
-        | false -> refuse work name (program, reason)
-
 let check_s390x :=
   | (work coda : u32) (name : bytes) (module : u32) : u32 ->
     match s390x_program_of coda module with
+      | refused why -> refuse work name why
       | given s390x -> check_linux_elf_be s390x "\x00\x02\x00\x16"
-      | refused (program, reason) -> match largest_size_limit name reason with
-        | true  -> 0
-        | false -> refuse work name (program, reason)
-
-let largest_size_limit :=
-  | (name : bytes) (reason : u32) : bool -> match is reason "unsupported size" with
-    | false -> false
-    | true  -> is (literal name) "next_generate"
-
-// riscv64 jumps and calls reach 1 MiB (see coda/arch/riscv64/README.md), so the
-// two largest workspace filters may be refused with "unsupported size".
-let check_riscv :=
-  | (work coda : u32) (name : bytes) (module : u32) : u32 ->
-    match riscv64_program_of coda module with
-      | given riscv -> check_linux_elf riscv "\x02\x00\xf3\x00"
-      | refused (program, reason) -> match riscv_size_limit name reason with
-        | true  -> 0
-        | false -> refuse work name (program, reason)
-
-let riscv_size_limit :=
-  | (name : bytes) (reason : u32) : bool -> match is reason "unsupported size" with
-    | false -> false
-    | true  -> match true with
-      | _ when is (literal name) "lsp_check"     -> true
-      | _ when is (literal name) "next_generate" -> true
-      | _                                        -> false
 
 let check_linux_elf :=
   | (elf : u32) (arch : bytes) : u32 -> check_elf elf "\x7fELF\x02\x01" arch
@@ -316,7 +308,8 @@ let refuse :=
   | (work : u32) (name : bytes) (program : bytes, reason : u32) : u32 -> (
     let why  := cat (literal program) (literal " ") reason;
     let line := cat (literal name)    (literal " ") why;
-    save (kept work name ".refused") (append line (lf 0))
+    let path := kept work name ".refused";
+    append line (lf 0) |> append (optional path) |> save path
   )
 
 // The lines of all refused tools in the order of the units.

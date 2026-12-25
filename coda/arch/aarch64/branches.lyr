@@ -74,32 +74,47 @@ let aimed :=
         | too_long -> text.stop "unsupported size"
   )
 
-// The number that a branch without a target has in the place of the distance.
-let link_of :=
+// Until a branch has its target, it holds a count in the place of the distance: how many
+// steps back the branch stands that waits for the same target in front of it, or 0.
+let count_of :=
   | (w : u32) : u32 -> match reach_of w with
     | near -> w / 32 % 524288
     | far  -> w % 67108864
 
+let with_count :=
+  | (w n : u32) : u32 -> match reach_of w with
+    | far  -> w + n
+    | near -> match n / 524288 with
+      | 0 -> w + 32 * n
+      | _ -> text.stop "unsupported size"
+
+// The places of the code as numbers from 1 on.
+let number :=
+  | (at : u32) : u32 -> (at - places.other_code) / step + 1
+
+let count_to :=
+  | (at link : u32) : u32 -> match link with
+    | 0 -> 0
+    | _ -> number at - link
+
 // Write a branch that waits for its target with a number.
 let {public} wait :=
-  | (b : bytes) (w link to : u32) : u32 -> (
-    let whole := match reach_of w with
-      | near -> w + 32 * link
-      | far  -> w + link;
-    encoder.word b whole to
-  )
+  | (b : bytes) (w link to : u32) : u32 ->
+    encoder.word b (count_to to link |> with_count w) to
 
-// Give the branch whose distance stands here its target, and return the number
-// that it had.
+// Give the branch whose distance stands here its target, and return the number that it
+// had.
 let {public} aim :=
   | (b : bytes) (at target : u32) : u32 -> (
-    let w    := cells.load4 b at;
-    let link := link_of w;
-    let bare := match reach_of w with
-      | near -> w - 32 * link
-      | far  -> w - link;
+    let w     := cells.load4 b at;
+    let count := count_of w;
+    let bare  := match reach_of w with
+      | near -> w - 32 * count
+      | far  -> w - count;
     let _ := aimed bare at target |> cells.store4 b at;
-    link
+    match count with
+      | 0 -> 0
+      | _ -> number at - count
   )
 
 // The target is code that is already there. If a branch with a condition does

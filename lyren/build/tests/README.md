@@ -129,7 +129,12 @@ to `aarch64_linux`, `loongarch64_linux`, `ppc64le_linux`, `riscv64_linux`,
 `s390x_linux` and `x64_linux` as well.
 CI starts it after `./x build`. If Coda refuses a filter, it stops with the name
 and the reason. Put that line into
-[refused.txt](coda_tools/refused.txt) if the filter is right and only too large.
+[refused.txt](coda_tools/refused.txt) if the filter is right and only too large, and the
+reason here. A line there that Coda no longer needs stops the test too. A run ends with
+the lines that it left out.
+
+`riscv64_linux` refuses `lsp_check` and `next_generate`, since a jump of this processor
+[reaches 1 MiB](../../../coda/arch/riscv64/README.md) and their code is longer.
 
 Then [coda_native.lyr](coda_native.lyr) compares each program of Coda with one that
 is made without it: on a Mac by the binder and the process linker, and on Linux by
