@@ -114,7 +114,7 @@ each row.
 
 The three files of the kernel have 1,217 lines now. They use about 540 lines of the
 checker's others for substitution, conversion, records, levels and long numerals, and
-the 194 of `faces.lyr`. Step 1 added 123 lines to the kernel and 53 to the shared
+the 194 of `faces.lyr`. [The trusted base](trusted.md) says what a fault there proves. Step 1 added 123 lines to the kernel and 53 to the shared
 ones, where this plan said 110 and 90. For the others it is an estimate:
 
 | Step | Library that becomes trusted | Kernel | Shared lines |
