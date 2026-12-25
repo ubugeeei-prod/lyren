@@ -9,12 +9,15 @@
 // and is followed when an import asks for it.
 //
 // The table holds the end of the rows of modules at 0, that of the import
-// entries at 4, that of the export entries at 8 and at 12 whether the unit selects
-// something from env.target. Then come a row of
+// entries at 4, that of the export entries at 8, at 12 whether the unit selects
+// something from env.target, and at 16 the package of the module being linked, as the
+// node of its path. Then come a row of
 // each closed module, the first import and the first export of each hash
 // bucket, an entry of each name that the module being linked imports and
 // one of each name that a closed module gives to others.
-let module_row_base  := 16
+let module_row_base  := 20
+
+let package_cell     := 16
 
 let import_head_base := 2048
 
@@ -100,20 +103,60 @@ let heads_module :=
   | (b : bytes) (node : u32) : bool ->
     from_env b node (packed 109 111 100 117) (packed 108 101 0 0)
 
+let names_package :=
+  | (b : bytes) (node : u32) : bool ->
+    from_env b node (packed 112 97 99 107) (packed 97 103 101 0)
+
 // The path that a header gives its module, or zero for any other
 // declaration.
 let header_path :=
+  | (b : bytes) (declaration : u32) : u32 ->
+    match heads_module b (first_child b declaration) with
+      | true  -> given_path b declaration
+      | false -> 0
+
+let given_path :=
   | (b : bytes) (declaration : u32) : u32 -> (
     let head := first_child b declaration;
     let path := next_sibling b head;
     match true with
-      | _ when opposite (heads_module b head) -> 0
       | _ when path = 0                -> 0
       | _ when 0 < next_sibling b path -> 0
       | _ when opposite (node_kind b path = tree_select) -> 0
       | _ when env_path b path -> path
       | _                      -> 0
   )
+
+// Whether a path is env and this one name of three or four bytes.
+let first_part :=
+  | (b : bytes) (path length word : u32) : bool -> (
+    let root := first_child b path;
+    match true with
+      | _ when opposite (node_kind b path = tree_select) -> false
+      | _ when opposite (node_fact b root = prelude_env) -> false
+      | _ -> spells_short b (next_sibling b root) length word
+  )
+
+// The package of a module by its path: env.deps.kit of env.deps.kit.text, env.std of
+// env.std.num, or zero where the path names none.
+let package_path :=
+  | (b : bytes) (path : u32) : u32 -> (
+    let above := first_child b path;
+    match true with
+      | _ when opposite (node_kind b path = tree_select)     -> 0
+      | _ when first_part b path 3 (packed 115 116 100 0)    -> path
+      | _ when first_part b above 4 (packed 100 101 112 115) -> path
+      | _                                                    -> package_path b above
+  )
+
+// The last module has no header, but let env.package := env.deps.kit in front of it may
+// say whose file it is. Give that path if this declaration does, or zero.
+let owner_path :=
+  | (b : bytes) (declaration : u32) : u32 -> match declaration with
+    | 0 -> 0
+    | _ -> match names_package b (first_child b declaration) with
+      | true  -> given_path b declaration
+      | false -> 0
 
 // The header that closes the module of a declaration, or zero.
 let closing_header :=
@@ -142,12 +185,32 @@ let enter_modules :=
       )
   )
 
+let is_package :=
+  | (b : bytes) (owner module : u32) : bool -> match owner with
+    | 0 -> false
+    | _ -> same_path b owner module
+
+// Whether the path of an import is that of a module. env.package at its start stands for
+// the package of the importing module.
+let leads_to :=
+  | (b l : bytes) (path module : u32) : bool -> match true with
+    | _ when names_package b path -> is_package b (load_word l package_cell) module
+    | _ when opposite (node_kind b path = tree_select)   -> same_path b path module
+    | _ when opposite (node_kind b module = tree_select) -> false
+    | _ -> (
+      let above := first_child b path;
+      let below := first_child b module;
+      match alike b (next_sibling b above) (next_sibling b below) with
+        | true  -> leads_to b l above below
+        | false -> false
+    )
+
 // The row of the closed module with this path, or zero. When two modules
 // have it, the second one is rejected and gives no names.
 let find_module :=
   | (b l : bytes) (path row : u32) : u32 -> match row = load_word l 0 with
     | true  -> 0
-    | false -> match same_path b path (load_word l row) with
+    | false -> match leads_to b l path (load_word l row) with
       | true  -> row
       | false -> find_module b l path (row + module_row_size)
 
@@ -356,6 +419,7 @@ let export_modules :=
     | false -> (
       let first  := load_word l (row + 4);
       let header := load_word l (row + 8);
+      let _      := store_word l package_cell (package_path b (load_word l row));
       let _      := match first_of_path b l row with
         | true  -> export_module b l first header (row_module row)
         | false -> 0;
