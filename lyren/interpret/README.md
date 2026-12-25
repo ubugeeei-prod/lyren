@@ -117,7 +117,8 @@ each value destroyed, in order, after `destroys`, so a test can see
 which owner went first, then lists the log entries as `L` does. What the
 checker's request `E` solved for the same image may follow it: the declaration
 that each `default` call runs, at most 256 of them, the
-[types of the numerals](operators.md) that no written type gives and the
+[types of the numerals](operators.md) that no written type gives, the declaration
+that a [product constructs](../elaborate/products.md#expected-records) and the
 conversions, which only the generator needs. A row that does not fit the image, a missing end or a byte after it runs nothing. Without
 the table a `default` call and an operation on two such numerals are
 unsupported 1.

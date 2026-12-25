@@ -84,5 +84,6 @@ the two explicit fields.
 The application rows in [products.jsonl](products.jsonl) use the declarations
 in [positional application](../../spec/02-language.md#positional-application).
 Suite 39 checks explicit construction and forwarding in its config_inline
-and config_value fixtures. It does not establish expected-type insertion
-for nominal records or the full application contract.
+and config_value fixtures. [TYP.PROD](../types/products/expected.lyr) checks and runs
+the literal, saved, anonymous, custom and unit rows with the next-dialect filters. A
+constructor that another module hides and candidates that split by a label are open.

@@ -103,8 +103,8 @@ parameters of sums stand for, as they lie in the generator's arena. A recovered 
 one without declarations gives an empty table, so the generator reports it. The
 generator reads a request byte, the image and the table, and prints the program. What
 request `E` of the [settling filter](../elaborate/settle.lyr) wrote for the same unit
-may follow the table. It names the types that the checker found for numerals, the
-conversions of integers whose numbers fit and the lengths that calls found. Without it a
+may follow the table. It names the types that the checker found for numerals, the records
+that products make, the conversions whose numbers fit and the lengths of calls. Without it a
 numeral that no written type meets is a `u32` and only a conversion of a number to its
 own type runs. Either filter prints one verdict line instead and traps, so no partial
 table or program escapes, and a verdict of the collect filter is the generator's: the

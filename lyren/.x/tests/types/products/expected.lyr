@@ -1,0 +1,507 @@
+// TYP.PROD - 07, Expected record type: a product literal with labels that stands where
+// one known record type is expected is the application of its constructor. The fields,
+// defaults, effects and moves are those of settings (port := 80,). Nothing looks for a
+// record by its labels, and what was bound as a product stays one.
+
+// The two constructions of chapter 2, as an argument and as an annotated constant.
+let positional_input := (
+  id := "TYP.PROD.125",
+  source := raw """
+    let settings := (port : u32, retries : u32 := 3)
+
+    let listen :=
+      | (config : settings) : u32 -> config.port + config.retries
+
+    let saved : settings := (port := 80,)
+
+    let main :=
+      | () -> (listen (port := 90,), listen saved, saved)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(93, 83, settings (port 80, retries 3))",
+    native := pass,
+  ),
+)
+
+// A result, an annotated local, a payload, the arms of a match, an element and a field
+// expect the record too.
+let known_places := (
+  id := "TYP.PROD.126",
+  source := raw """
+    let size := (w : u8, h : u8 := 2)
+
+    let picture := (frame : size, depth : u8 := 1)
+
+    let make :=
+      | (n : u8) : size -> (w := n,)
+
+    let choose :=
+      | (wide : bool) : size -> match wide with
+        | true  -> (w := 9, h := 8)
+        | false -> (w := 4,)
+
+    let height :=
+      | (found : option size) : u8 -> match found with
+        | some s -> s.h
+        | none   -> 0
+
+    let main :=
+      | () -> (
+        let local : size := (w := 5, h := 6);
+        let whole : picture := (frame := (w := 7,), depth := 3);
+        let sizes : array size 2 := [(w := 1,), (w := 2, h := 3)];
+        (
+          (make 3).w,
+          local.h,
+          height (some (w := 1, h := 7)),
+          (choose true).h,
+          whole.frame.h,
+          sizes[1].h,
+        )
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(3, 6, 7, 8, 2, 3)", native := pass),
+)
+
+// An input behind another one expects it as well, and so does one that a function value
+// has. The name of the record may stand for something else there.
+let later_input := (
+  id := "TYP.PROD.127",
+  source := raw """
+    let size := (w : u8, h : u8 := 2)
+
+    let grow : u8 -> size -> u8 :=
+      | by s -> s.h + by
+
+    let main :=
+      | () -> (
+        let size := u8 4;
+        let keep := grow 1;
+        (grow 3 (w := size,), keep (w := 1, h := size))
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(5, 5)", native := pass),
+)
+
+// A default may stand before the fields that are written, each with the type of its own.
+let skipped_default := (
+  id := "TYP.PROD.128",
+  source := raw """
+    let size := (w : u8 := 5, h : u16, d : u8 := w)
+
+    let main :=
+      | () -> (
+        let made : size := (h := 300,);
+        (made.w, made.h, made.d)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(5, 300, 5)", native := pass),
+)
+
+// The written fields run first, then each default that is left, in the order of the
+// record.
+let default_effects := (
+  id := "TYP.PROD.129",
+  source := raw """
+    let note :=
+      | (text : string) (n : u8) : u8 / log -> (log text; n)
+
+    let row := (
+      a : u8,
+      b : u8 := note "b" 2,
+      c : u8,
+      d : u8 := note "d" b,
+    )
+
+    let make :=
+      | () : row / log -> (a := note "a" 1, c := note "c" 3)
+
+    let main :=
+      | () -> (
+        let made := make ();
+        made.d
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    trace := ("a", "c", "b", "d"),
+    native := pass,
+  ),
+)
+
+// A default that fails leaves no record behind, and its effect is one of the literal.
+let default_failure := (
+  id := "TYP.PROD.130",
+  source := raw """
+    let port := new u32
+
+    let refuse :=
+      | (n : u32) : u32 / fail u32 -> fail n
+
+    let row := (held : port, code : u32 := refuse 5)
+
+    let make :=
+      | () : row / fail u32 -> (held := port 1,)
+
+    let main :=
+      | () -> match with attempt (make ()) with
+        | ok made -> made.code
+        | err n   -> n + 1
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "6", native := pass),
+)
+
+// So a signature without the effect of a default is wrong.
+let hidden_effect := (
+  id := "TYP.PROD.131",
+  source := raw """
+    let refuse :=
+      | (n : u32) : u32 / fail u32 -> fail n
+
+    let row := (held : u32, code : u32 := refuse 5)
+
+    let make : u32 -> row :=
+      | n -> (held := n,)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 6, text := ": u32"),
+    message := "The default of code may fail.",
+  ),
+)
+
+// A field takes its value as the constructor would.
+let owned_field := (
+  id := "TYP.PROD.132",
+  source := raw """
+    let token := new u8
+
+    let holder := (held : token, size : u8)
+
+    let main :=
+      | () -> (
+        let t := token 1;
+        let first : holder := (held := t, size := 2);
+        let again := t;
+        first.size
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 9, text := "t;"),
+    message := "The token moved into the record.",
+  ),
+)
+
+// A loan in a field stays in the record.
+let held_loan := (
+  id := "TYP.PROD.133",
+  source := raw """
+    let token := new u8
+
+    let view := (seen : ref token, size : u8 := 2)
+
+    let main :=
+      | () -> (
+        let t := token 1;
+        let look := | (r : ref token) : view -> (seen := r,);
+        let made := look t;
+        let gone := t;
+        made.size
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 10, text := "t;"),
+    message := "made still has a loan of t.",
+  ),
+)
+
+// new (w : u8, h : u8) has an ordinary constructor for such a product as well.
+let new_product := (
+  id := "TYP.PROD.134",
+  source := raw """
+    let size := new (w : u8, h : u8)
+
+    let make :=
+      | (n : u8) : size -> (w := n, h := 2)
+
+    let main :=
+      | () -> (
+        let made : size := (w := 1, h := 3);
+        (made, make 4)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(size (w := 1, h := 3), size (w := 4, h := 2))",
+    native := pending,
+  ),
+)
+
+// The expected type also tells the arguments of a record.
+let type_argument := (
+  id := "TYP.PROD.135",
+  source := raw """
+    let entry :=
+      | a -> (value : a, count : u8)
+
+    let main :=
+      | () -> (
+        let made : entry u16 := (value := 300, count := 2);
+        made.value
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "300", native := pending),
+)
+
+// Without an expected type the labels select nothing, although two records have them.
+let no_expectation := (
+  id := "TYP.PROD.136",
+  source := raw """
+    let first := (port : u32, retries : u32 := 3)
+
+    let second := (port : u32, limit : u32 := 5)
+
+    let main :=
+      | () -> (port := u32 80,)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(port := 80,)", native := pending),
+)
+
+// A product that was bound without the type stays anonymous.
+let bound_product := (
+  id := "TYP.PROD.137",
+  source := raw """
+    let settings := (port : u32, retries : u32 := 3)
+
+    let listen :=
+      | (config : settings) : u32 -> config.port
+
+    let main :=
+      | () -> (
+        let bound := (port := u32 80, retries := u32 3);
+        listen bound
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 9, text := "bound"),
+    message := "A bound product is no settings.",
+  ),
+)
+
+// Constructor clauses replace the ordinary constructor, which no literal brings back.
+let explicit_matrix := (
+  id := "TYP.PROD.138",
+  source := raw """
+    let size := new (w : u8, h : u8) with
+      | () -> (w := 1, h := 2)
+
+    let main :=
+      | () -> (
+        let made : size := (w := 3, h := 4);
+        0
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 6, text := "(w := 3"),
+    message := "size has a constructor for () alone.",
+  ),
+)
+
+// () stays the unit, also where each field has a default.
+let bare_unit := (
+  id := "TYP.PROD.139",
+  source := raw """
+    let settings := (port : u32 := 80, retries : u32 := 3)
+
+    let listen :=
+      | (config : settings) : u32 -> config.port
+
+    let made := listen ()
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 6, text := "()"),
+    message := "settings () makes the record, and () is the unit.",
+  ),
+)
+
+// Only labels name fields.
+let no_labels := (
+  id := "TYP.PROD.140",
+  source := raw """
+    let size := (w : u8, h : u8)
+
+    let make :=
+      | (n : u8) : size -> (n, 2)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 4, text := "(n, 2)"),
+    message := "A product without labels is no size.",
+  ),
+)
+
+// A field without a default has to be there.
+let missing_required := (
+  id := "TYP.PROD.141",
+  source := raw """
+    let settings := (port : u32, retries : u32 := 3)
+
+    let made : settings := (retries := 4,)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 3, text := "(retries"),
+    message := "port has no default.",
+  ),
+)
+
+// The labels follow the order of the record.
+let field_order := (
+  id := "TYP.PROD.142",
+  source := raw """
+    let size := (w : u8, h : u8)
+
+    let made : size := (h := 1, w := 2)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 3, text := "w := 2"),
+    message := "w comes before h.",
+  ),
+)
+
+// A label that the record lacks is an error, and no other record is tried.
+let unknown_label := (
+  id := "TYP.PROD.143",
+  source := raw """
+    let size := (w : u8, h : u8 := 1)
+
+    let other := (w : u8, d : u8)
+
+    let made : size := (w := 1, d := 2)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 5, text := "d := 2"),
+    message := "size has no d.",
+  ),
+)
+
+// Each value has the type of its field.
+let field_type := (
+  id := "TYP.PROD.144",
+  source := raw """
+    let size := (w : u8, h : u8)
+
+    let made : size := (w := 1, h := 300)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 3, text := "300"),
+    message := "h is a u8.",
+  ),
+)
+
+// A number takes no record, whatever its fields are.
+let number_input := (
+  id := "TYP.PROD.145",
+  source := raw """
+    let add :=
+      | (x : u32) (y : u32) : u32 -> x + y
+
+    let main :=
+      | () -> add (x := 1, y := 2)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 5, text := "(x := 1"),
+    message := "add takes a number first.",
+  ),
+)

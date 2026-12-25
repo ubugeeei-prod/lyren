@@ -1,0 +1,72 @@
+// A product with labels where a type of its own is expected, as (w := 1, h := 2) in
+// let s : size := (w := 1, h := 2). Chapter 7 makes it the application of the
+// constructor of that type, so size (w := 1, h := 2), with the same checks of the
+// fields, defaults, effects and loans. No name is looked up by the labels, and a value
+// that was bound as a product before stays one.
+
+// Whether the product with the tuple node constructs a value of the target type: its
+// first component has a label, and the target is a record or a type that new makes of
+// a product with labels, without constructor clauses, which nothing passes by. What an
+// explicit layout makes of a record is a type of its own.
+let constructs_expected :=
+  | (b e : bytes) (tuple target : u32) : bool -> (
+    let (name, _) := labeled_value b (first_child b tuple);
+    match type_kind e target with
+      | _ when name = 0 -> false
+      | 6 when 0 < constructors_of e target -> false
+      | 6 when 0 < fields_of e target       -> true
+      | 6  -> 0 < product_label e (resolve e (type_second e target))
+      | 27 -> true
+      | 43 -> 0 < fields_of e target
+      | _  -> false
+  )
+
+// The label of the first component of a product, or zero for any other type.
+let product_label :=
+  | (e : bytes) (ty : u32) : u32 -> match type_kind e ty with
+    | 44 -> component_label e ty
+    | _  -> 0
+
+// The checker leaves the node to the filters behind it, since the tree alone does not
+// tell them what the product makes, see answers.lyr. node may have parentheses around
+// the tuple.
+let check_expected :=
+  | (b e : bytes) (node tuple target : u32) : bool -> (
+    let at     := node_start b node;
+    let fields := fields_of e target;
+    match true with
+      | _ when type_kind e target = 27 -> 0 < unsupported e missing_expression at
+      | _ when opposite (descend e at) -> false
+      | _ -> (
+        let _    := defer b e (constructs_type tuple) target;
+        let fits := match fields with
+          | 0 -> check_components b e (first_child b tuple) (type_second e target) 1
+          | _ -> expected_fields b e target fields (first_child b tuple) at;
+        let _ := ascend e 0;
+        fits
+      )
+  )
+
+// The initializers of the fields left out run where the product stands, so their
+// effects join the computation around it, as those of a call do.
+let expected_fields :=
+  | (b e : bytes) (target fields first at : u32) : bool -> (
+    let _    := check_explicit b e target fields fields first 0;
+    let word := omitted_effects b e fields first at 0;
+    let _    := add_effect_word e (call_effects e word);
+    opposite (elaborate_failed e)
+  )
+
+// Chapter 7 asks for one known record type. It does not say whether that is also what
+// a loan input lends, so such a product is unsupported there.
+let meet_lent :=
+  | (b e : bytes) (loan argument : u32) : u32 -> (
+    let inner  := unwrapped b argument;
+    let target := resolve e (type_first e loan);
+    let makes  := match node_kind b inner = tree_tuple with
+      | true  -> constructs_expected b e inner target
+      | false -> false;
+    match makes with
+      | true  -> unsupported e missing_expression (node_start b argument)
+      | false -> 0
+  )
