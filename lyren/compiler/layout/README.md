@@ -7,7 +7,7 @@ of scalars, where a field goes and the codec of an option.
 types with it. Both are modules in plain S0, so C0 compiles them into any
 program that imports them. No front end produces these representation
 types yet. The next-dialect filters take extents.lyr alone and walk the
-[types that a source writes](../../elaborate/README.md#layout-queries)
+[types that a source writes](../../elaborate/layouts.md#layout-queries)
 with [layouts.lyr](../../elaborate/layouts.lyr). Callers build them with the
 constructors, which spell the types as the specification does:
 

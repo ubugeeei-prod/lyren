@@ -150,7 +150,7 @@ evaluator where it says *eval* and the code generator where it says *gen*.
 
 | Module | Takes over | Today | Needs | Effect | Size |
 | --- | --- | --- | --- | --- | --- |
-| `mem` | `malloc` family of `stdlib.h`, `memcpy` family of `string.h`, `stddef.h`, `stdalign.h`, Go `structs` | Prelude: [`box`, `arena`, `alloc`](../elaborate/README.md#fragment), [sizes, alignments and offsets](../elaborate/README.md#layout-queries), [explicit layouts](../elaborate/README.md#explicit-layouts) | `storage`, `destructors`, `failure` | alloc, fail oom | large |
+| `mem` | `malloc` family of `stdlib.h`, `memcpy` family of `string.h`, `stddef.h`, `stdalign.h`, Go `structs` | Prelude: [`box`, `arena`, `alloc`](../elaborate/README.md#fragment), [sizes, alignments and offsets](../elaborate/layouts.md#layout-queries), [explicit layouts](../elaborate/layouts.md#explicit-layouts) | `storage`, `destructors`, `failure` | alloc, fail oom | large |
 | `mem.map` | `sys/mman.h` | None | `services`, `pointers`, `destructors` | fs, unsafe | medium |
 | `ptr` | Go `unsafe` | Library: [addresses and origins](ptr/README.md). The prelude has `ptr`, `ptr_mut`. | `pointers` | unsafe to access | medium |
 | `rc` | Go `weak` | Library: [counted words](mem/README.md#counted-sharing) | `storage`, `destructors`, `tasks` for `arc` | alloc | medium |

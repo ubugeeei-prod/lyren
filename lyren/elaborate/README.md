@@ -281,7 +281,7 @@ used that way.
 | `let {public} seconds := new u32` | A public binding. Its interface may name only public declarations, see [binding scopes](#binding-scopes). `{self}` is the scope of a binding without one. |
 | `let size := (width : u32 := 3, height : u32 := width,)` | A record: a nominal type over labeled fields, each with an optional initializer. |
 | `let wire_header := layout packed header` | The explicit packed layout of the record `header`: a different type with no implicit conversion. |
-| `let c_header := layout c header`, `let line := layout (align 64) header` | The record laid out as in C, and aligned to a power of two: see [explicit layouts](#explicit-layouts). |
+| `let c_header := layout c header`, `let line := layout (align 64) header` | The record laid out as in C, and aligned to a power of two: see [explicit layouts](layouts.md#explicit-layouts). |
 
 A type is `bool`, an integer type, a floating type, `str`, `string`, `bytes`,
 `()`, a [product](products.md) `(t, u)` or `(t,)`, a nominal type, `option t`,
@@ -339,7 +339,7 @@ expression, a product `(a, b)` or `(a,)`, a sequence `(a; b)`, a clause value
 such as `(| (h : ref handle) -> true)`, a future `future e`, `join (f, g)` or
 `race (f, g)`, a task `fork f`, the postfix await `f.await`, the propagation
 `e?` of a result, a field projection `p.name`, a match, a handler scope
-`with h (e)` or a [layout query](#layout-queries). An arm's pattern is a name
+`with h (e)` or a [layout query](layouts.md#layout-queries). An arm's pattern is a name
 for what it matches, `_`, `none`, `true`, `false`, `some p` with a pattern `p` for the
 payload, as in `some (some n)` or `some none`, `ok p` or `err p` for a result,
 a numeral such as `0xff` or `(-5)` for a subject of an integer type, a
@@ -354,87 +354,7 @@ name, which binds the loan. No chapter says yet how a constructor matches
 through a loan, as chapter 26 says how a projection reads through one, so
 `some n` against a `ref (option u8)` is unsupported, not a type error.
 
-### Explicit layouts
-
-An [explicit layout](../.x/spec/24-layout.md#explicit-layouts) is a
-distinct type whose representation is the record's, so
-`wire_header (magic := 1,)` constructs one, but a `header`, a
-`layout packed header`, a `layout c header` and a `layout (align 8) header`
-do not convert, and two alignments make two types. An alignment takes
-another explicit layout too, as in `layout (align 16) (layout c header)`,
-while `packed` or `c` around one is `unsupported type`.
-
-The fields of `layout c t` must be ones that
-[chapter 35](../.x/spec/35-abi.md#native) permits in a C record: integers
-of 8, 16, 32 and 64 bits, `f32`, `f64`, thin pointers, `new t` over one of
-these and records under `layout c`. A field of any other type, as a `bool`,
-whose place a `u8` takes there, an option, a text, a sum, a plain record or
-a packed one, is rejected at its type. No chapter says whether a pointer to
-a text, a slice or a function is thin, whether an aligned C record is still
-one or whether a C record may hold an array, so these are unsupported there,
-and so is a type parameter.
-
-The n of `layout (align n) t` is a power of two in decimal. An n below the
-alignment that `t` or a field of a plain record `t` needs is rejected at the
-number. Another n, and a type whose alignment is not known, are unsupported.
-
-A field that copies is read by value from each of these, also from a packed
-record and along a path as `w.inner.y`. A loan of a field of a packed record
-is rejected at the argument, since the place may lie at any address, unless
-the type of the field has the alignment one. The settling filter decides
-that, and a loan of a field whose alignment is not known is
-`unsupported expression`.
-
-### Layout queries
-
-`mem.size_of t` and `mem.align_of t` give the size and the alignment of
-the type `t` in bytes, and `mem.offset_of t field` where a field of a
-record starts. The answers are those of `x86_64-linux-none`, the
-[first native profile](../.x/spec/35-abi.md#native). Each has the target's
-index type, as [chapter 24](../.x/spec/24-layout.md#a-checked-domain-per-type)
-asks. The design book names it `usize` and defines it as
-`uint target.index_bits`, so on this target it is `u64` itself. A query where a
-`u32` is expected is a type error, since
-[chapter 14](../.x/spec/14-data.md#literal-elaboration) converts no machine type
-silently.
-`mem` needs no import, as `ptr` needs none, and a declaration of that name
-hides it.
-
-```lyren
-let header      := (magic : u32, version : u16, flags : u8,)
-let wire_header := layout packed header
-
-let main :=
-  | () -> mem.offset_of wire_header flags
-```
-
-The program gives 6. A query answers for `bool`, `u8` to `u64`, `i8` to
-`i64`, `f32`, `f64`, `fin n`, an option of these, a thin `ref`, `mut`,
-`ptr` or `ptr_mut`, `layout packed t`, `layout c t`, `layout (align n) t`
-over one of these two, and `new t` and aliases of any of them. Over a plain
-record `mem.align_of` alone answers for `layout (align n) t`, since the size
-and the offsets depend on the open order of the fields.
-`mem.size_of wire_header` is 7 and `mem.size_of (option u32)` 8.
-A name means what it means in the rest of the unit, also under the other
-name that an import gave it. Everything else is `unsupported type` rather
-than a number that could be wrong: a record without `layout`, since
-[chapter 40](../.x/spec/40-reflection.md) leaves the order of its fields to the
-layout, integers of other widths and of 128 bits, an array, a declared sum,
-text, a slice, an owner of storage, a function and a type parameter. A loan
-has the bytes of a pointer whatever is in the option that it lends, so
-`ref (option a)` has 8, while `ref a` is unsupported, since a loan of a
-slice or a text carries a length too. The checker has no word `f16` or
-`f128` yet, so these names are out of scope as everywhere. A field that the
-record lacks and a value in the place of the type are rejected. A query
-without its arguments is `unsupported expression`.
-
-A query is `unsupported type` when its walk nests more than twelve explicit
-layouts and options, takes more than 40,000 steps or meets a type of more
-than 2^30 bytes. The queries of a unit, the alignments that it asks for and
-its loans of packed fields share 50,000 steps. [layouts.lyr](layouts.lyr)
-counts one for each node of a type and one more for every sixteen bytes of a
-name or an application. An offset walks the whole type first and then its
-fields up to the one it names, so it takes up to twice the steps of a size.
+[layouts.md](layouts.md) has the rules for explicit layouts and layout queries.
 
 ## Rules
 
@@ -478,98 +398,7 @@ or an exhausted limit is never a rejection.
 
 ## Limits and cost
 
-| Limit | Bound |
-| --- | --- |
-| `declarations` | 1,024 in 1,024 name buckets |
-| `bindings` | 512 in scope, and 512 distinct numerals in a match |
-| `types` | 4,096 records of 16 bytes. A use of a function copies the parts of its type that name a type parameter or an effect variable |
-| `steps` | 400,000 in each filter. A step through a [layout](#layout-queries) takes eight of them |
-| `depth` | room for 24 more calls in a filter, and 48 levels of a type or a parameter summary |
-| `snapshots` | 4,096 bytes of moved states for match arms |
-| `nesting` | 8 declarations checked within one another |
-| `solutions` | 128 rows in the calls being checked: what was found for an effect variable, or what an argument allows it |
-| `resolutions` | 256 `default` calls in a unit |
-| `references` | 8,192 references between declarations, in the group filter |
-| `calls` | 512 size-change graphs and 65,536 steps of their closure per group, in the group filter |
-| `candidates` | 32 clauses of a function, an overload set or a nominal type's constructors |
-| `checks` | 16,384 checks left to the settling filter, which only a crafted image exceeds |
-| `loans` | 1,024 loans held at once by the values and names in use |
-
-A clause compares its input's head with every earlier candidate, and
-each selection scans the candidates, uncounted by `steps`. Without this
-bound, 920 overload clauses or 1,000 constructor clauses ran out of
-native fuel without a verdict. With 32, the densest unit the parser
-admits, 5,120 applications that each scan 32 candidates, took 0.36 s of
-user time to read and check on darwin-01, against 0.20 s when one clause
-takes them all.
-
-A declaration is checked on its first use, so a use of a later
-declaration nests its check inside the user's. Each level nests 11 calls beside those of the
-expression around the use, and a long chain of such uses trapped before the
-`nesting` limit existed. So every walk asks
-[`slack ()`](../.x/spec/s0/nested-calls.md#what-slack-answers) how many more calls can
-nest before it takes a level, and ends with `limit depth` below 24.
-Between two such questions the checker nests at most 23 calls, the group filter
-21 and the settling filter 13. The filters used to count the frames of each
-form by hand instead. Of 3,360 chains of up to eight functions that nest one of
-27 forms up to 15 times around the next call, 142 then took more frames than
-they counted and trapped without a verdict. Now none does.
-
-A call walks its arguments in a tail call and ends their loans after the last
-one, so an argument takes no frame of its own. Before that, eight nested
-checks of calls of 21 arguments each trapped without a verdict, and so did one
-call of 236 arguments
-([wide_readers](../../tests/compiler/destruction/cases/wide_readers.lyr)).
-Binding a clause's inputs still takes a frame for each input: a clause
-of 212 inputs is accepted at the top level, and one of 220 ends with
-`limit depth`.
-
-A tree image is input like any other, and its links are not checked
-when it loads. A match checked against a type takes a level of depth
-without passing through synthesis, so an image whose first arm links
-back to its own match ends with `limit depth`. When every match was
-synthesized, each level took more native frames, and the same image
-trapped before the limit. Each hole of a string must end past the text
-and holes before it, so holes linked into a ring end as `unsupported
-tree` where the walk meets one again. A ring of holes that all checked
-used to run out of native fuel. So did a ring of a match's arms, which
-reach no verdict of their own either: each arm must start past the one
-before it, so the ring ends as `unsupported tree` at the first arm met
-again. A parenthesized expression whose child
-links back to it is unwrapped without a budget and still runs out of
-native fuel.
-
-The size that an image gives a number is not checked when it loads
-either. Reading the value of a numeral pattern takes a product for each
-power that its exponent adds, so `1e1000000000` with a size of one bit ran
-out of native fuel. A numeral pattern of at most 256 bits must lie in the
-source, add fewer than 256 powers and keep a digit after a negative
-exponent, and one that does not ends as `unsupported tree`. Many numerals
-may claim one long span, so one of 64 bytes or more also takes a `steps`
-step for each byte before it is read.
-
-The checker reads each guard once and keeps up to 64 comparisons with a
-numeral as evidence for the [conversions](rules.md) and the indices in its
-body. It leaves out any later one, so what needs it is `unsupported
-expression`. When each conversion read the guards around it again, 752
-conversions under four guards of 36 comparisons ran out of native fuel.
-
-A divisor that is the name of a constant is followed to its numeral through
-at most eight constants, and one further away is `unsupported expression`. A
-walk through 118 of them trapped without a verdict, and since each step
-searches a name, many divisions by a long chain ran out of native fuel.
-
-The arena takes 143,648 bytes beside the syntax arena, and that of the
-settling filter 218,240. On Apple silicon a 54,776-byte unit of 400
-functions, each matching an option with a guarded arm, took 0.48 s of user
-time to read, parse and check in one process. Parsing alone took 0.30 s.
-Before declaration names were hashed, the same unit ran out of native fuel
-after 1.2 s.
-
-The names of locals are hashed into 256 chains, the newest first. In a
-function of 300 locals that each read its input, the walk through all of
-them for each name took 558 million B0 instructions of the checker and
-2,899 million of the group filter. The chains take 77 and 126 million.
+[limits.md](limits.md) lists the limits of the checker and what a check costs.
 
 ## Recursive groups
 

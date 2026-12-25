@@ -397,7 +397,7 @@ chapter 14 asks, so `0 - 1` is 4294967295 and `i8 100 + 100` is -56,
 `checked.add a b`, `overflowing.add a b` and `saturating.add a b` of two
 `u32`s and the same forms of `sub` and `mul`, `div a b`, `mod a b`, `quot a b`
 and `rem a b` of two `u32`s, whose `b` is no numeral 0, a
-[layout query](../elaborate/README.md#layout-queries) as `mem.size_of t`,
+[layout query](../elaborate/layouts.md#layout-queries) as `mem.size_of t`,
 which is a `u64` numeral in the program, `a & b`, `(a | b)`, `a ^ b` and
 `~a` of two integers of one type, `a << 3` and, where they have no sign, `a >> 3`
 by a numeral below the width,
