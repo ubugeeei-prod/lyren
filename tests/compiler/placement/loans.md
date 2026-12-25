@@ -11,6 +11,9 @@ evaluator say of them.
 | lent_back | Functions that give a loan back, bound and lent again. | `value 18` |
 | lent_blocks | A pattern names an array and a vector of boxes in a slot. Both change, and a write drops the old box. | `heap+8 heap-5`, at the end `heap-N heap-6 heap-8 r-[2] heap-1`, then `value 472` |
 | lent_replaced | An arm writes a whole vector that it names, then an element of it, exchanges it with another one and replaces that. | `heap-1 r-[1]` for the first vector, `heap-8` for the element and `heap-7 r-[1]` for the last one, then `value (1, 2, 6, 4, 9)` |
+| lent_rows | A call takes a row of a field as a `mut` input. One fails while another waits for its argument, and one fails after a write. | `heap 0` and `value (err bounds, 4, ok 2, (9, 2, 8), (9, 5, 8))` |
+| lent_traded | An input lends a row of its field on and replaces another, and two rows swap. | `heap 0` and `value ((9, 9, 8), [8, 4], 9, (6, 7, 5, 9))` |
+| lent_row_held | A function value would keep a row that it borrowed. | unsupported input at `bump` |
 | lent_made | A list made for a recursive call. The caller drops it after the call. | `heap+N heap-N`, then `value 8` |
 | lent_box | `box list` as an input, a result, a written type and a loan. | `value 12` |
 | lent_after | A list made for a loan beside an owned argument. | unsupported expression at `(cons (2, nil))` |
@@ -30,8 +33,8 @@ evaluator say of them.
 | lent_place | A function gives a `mut u32` back. | unsupported expression at `n` |
 
 The checker rejects lent_shared at the same offset and accepts the others. The
-evaluator gives the same values, and `value 6`, `value 4` and `value 3` for lent_after,
-lent_place and lent_behind. It reaches limit 6 at lent_turns, and it does not support
+evaluator gives the same values, and `value 6`, `value 4`, `value 3` and `value (1, 8)`
+for lent_after, lent_place, lent_behind and lent_row_held. It reaches limit 6 at lent_turns, and it does not support
 the clause of lent_clause or the pointer of lent_written.
 
 ## Changed beside an owner

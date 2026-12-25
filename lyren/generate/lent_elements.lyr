@@ -136,6 +136,25 @@ let holder_access :=
       | _  -> unstated_place
   )
 
+// Refuse the part at an offset of what an operand holds unless the program may write it.
+let asks_writable :=
+  | (g b : bytes) (operand at : u32) : u32 -> (
+    let begins := node_start b operand;
+    let access := match names_vector g b operand with
+      | true  -> writable_place
+      | false -> holder_access g b operand;
+    let local := find_local g b (path_start b (outer_holder g b operand));
+    let held  := match local with
+      | 0 -> true
+      | _ -> may_change g (local - 1);
+    match access with
+      | unstated_place -> lacking g lacking_expression at
+      | shared_loan    -> refuse g violated_type begins
+      | writable_place -> match held with
+        | false -> refuse g violated_ownership begins
+        | true  -> 0
+  )
+
 // Whether a local is a place of mut or a loan. Any other owner stays as it is.
 let may_change :=
   | (g : bytes) (index : u32) : bool -> match true with
@@ -222,22 +241,10 @@ let copy_element :=
     let operand := first_child b node;
     let index   := child_of b (sibling_of b operand);
     let at      := node_start b node;
-    let begins  := node_start b operand;
     let vector  := names_vector g b operand;
-    let access  := match true with
-      | _ when 0 < next_sibling b index -> unstated_place
-      | _ when vector                   -> writable_place
-      | _                               -> holder_access g b operand;
-    let local := find_local g b (path_start b (outer_holder g b operand));
-    let held  := match local with
-      | 0 -> true
-      | _ -> may_change g (local - 1);
-    let _ := match access with
-      | unstated_place -> lacking g lacking_expression at
-      | shared_loan    -> refuse g violated_type begins
-      | writable_place -> match held with
-        | false -> refuse g violated_ownership begins
-        | true  -> 0;
+    let _       := match next_sibling b index with
+      | 0 -> asks_writable g b operand at
+      | _ -> lacking g lacking_expression at;
     let (element, block, start, place) := match true with
       | _ when generation_failed g -> (0, 0, 0, 0)
       | _ when vector              -> place_in_buffer g b operand index at
