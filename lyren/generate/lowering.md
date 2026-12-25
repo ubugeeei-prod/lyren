@@ -612,13 +612,12 @@ value. Status 1 means it failed and already dropped what it held.
   arm that no value selects is unsupported, since no chapter says whether
   it is an error, except a final `_` or name after every constructor of a
   bool or an option, which the checker accepts.
-- **Matches on a sum in a slot.** A local subject must still hold its value. The
-  match reads it where it is: `slot_tag` selects the arm by the
+- **Matches on a sum in a slot.** A local subject must still hold its value,
+  which moves into the match, as
+  [chapter 26](../.x/spec/26-destruction.md) says. `slot_tag` selects the arm by the
   constructor's tag, and an arm copies its word fields with `slot_word`
-  before its body. Nothing is moved, so the local keeps the value and its
-  scope drops it, as `r+5 s+5 r-5` shows for a leaf read under `s`. A
-  sum that no local holds belongs to the match, which drops it once the
-  selected arm has its value, or with the rest when the match fails:
+  before its body. The match drops the value once the
+  selected arm has its own, or with the rest when the match fails:
   `match sample () with | leaf x -> leaf x | _ -> leaf 9` prints
   `heap+9` before `heap-N heap-2 heap-1`.
 - **Decisions.** An arm that looks inside a payload, as `cons (x, nil)`

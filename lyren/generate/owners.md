@@ -63,7 +63,7 @@ so if it leaves an arena of that set, the program is unsupported and not rejecte
 
 ## Not yet
 
-A loan of such a value or of an owned field, one in a box or a vector, a function
-with owners in one of these, in a tuple, an option or a result, one that `main` gives, an
-owned field with a value of its own in the declaration, and a value of more than 15
+A loan of such a value or of an owned field, one in a box or a vector, a function with
+owners in one of these, in a sum, a tuple, an option or a result, one that `main` gives,
+an owned field with a value of its own in the declaration, and a value of more than 15
 words are unsupported. An attempt that a sequence discards may give one.
