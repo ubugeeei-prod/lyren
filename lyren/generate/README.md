@@ -153,7 +153,7 @@ read. The collect filter refuses an image that still has one as an
 `unsupported expression`.
 
 ```text
-$ printf K | cat - unit.image | interpret > unit.staged
+$ printf K | cat - unit.image unit.solved | interpret > unit.staged
 ```
 
 ## Example
