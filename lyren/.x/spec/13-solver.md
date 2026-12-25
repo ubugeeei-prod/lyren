@@ -452,8 +452,10 @@ Two limits stay open next to these steps:
 - **Host.** The next-dialect checker asks the solver about
   [each index](30-execution.md#operation-preconditions) of an array, each divisor, each
   count of a shift and each conversion to a type that does not hold every number of the
-  source. Its [prover](../../prove/README.md) sends naturals alone and trusts the replay
-  of the solver, since no kernel checks these proofs yet. A range still has a rule of
+  source. Its [prover](../../prove/README.md) sends naturals alone. No kernel checks
+  these proofs yet, so it takes one only if a [second replay](../../audit/README.md)
+  that shares no code with the solver confirms the certificate. If the two disagree, the
+  verdict of the unit is `internal`, which accepts nothing. A range still has a rule of
   its own.
 
 Suite 33 and `lyren build` compile Tono with the

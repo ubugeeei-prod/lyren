@@ -44,7 +44,11 @@ chooses between.
 
 Replay shares only the problem interpretation with search: typed forms,
 rows and evaluation. Search re-checks each proof with replay before it
-reports it, and a client should replay it again in its own session.
+reports it, and a client should replay it again in its own session. That does not
+help against a mistake in the shared code. So the next-dialect checker takes a proof
+only if a [second replay](../lyren/audit/README.md) confirms it. That one was written
+from this page alone and has its own numbers, reader and table of terms. A change to the
+[certificates](#certificates) or to the rules has to change it, too.
 
 ## Build
 
@@ -582,7 +586,8 @@ The [kernel adapter](../lyren/compiler/dependent/solver/solver.lyr) reads the sa
 frames and rebuilds a certificate as a term, which the kernel checks against the
 original goal. It accepts fewer certificates than replay does.
 [Tono and the Lyren kernel](kernel.md) explains its answers, induction and
-[what the kernel lacks](kernel.md#what-the-kernel-lacks).
+[what the kernel lacks](kernel.md#what-the-kernel-lacks). It takes no verdict of a
+replay, so it needs no [second one](../lyren/audit/README.md).
 
 ## Limits
 
