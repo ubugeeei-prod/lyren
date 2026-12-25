@@ -1,0 +1,221 @@
+// PRF.NUMBER - 12, Proofs of orders, and 13, Automatic search: executable programs
+// whose unsigned-word bounds are proved by Tono, confirmed by the second replay, and
+// replayed in the dependent kernel in CI.
+
+// Linear chain and non-wrapping sum bound an unsigned array index.
+let linear_index := (
+  id := "PRF.NUMBER.072",
+  source := raw """
+    let pick :=
+      | (xs : ref (array u8 8)) (lo i d : u32) : u8 ->
+        match lo ≤ 8 ∧ d ≤ 8 ∧ lo + d ≤ 8 ∧ i < d with
+          | true  -> xs[lo + i]
+          | false -> 0
+
+    let main :=
+      | () -> (
+        let xs : array u8 8 := [1, 2, 3, 4, 5, 6, 7, 8];
+        pick xs 3 2 5
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "6", native := pass),
+)
+
+// Weakening the sum bound by one allows lo + i = 8, so the pure signature fails.
+let linear_index_past := (
+  id := "PRF.NUMBER.073",
+  source := raw """
+    let pick :=
+      | (xs : ref (array u8 8)) (lo i d : u32) : u8 ->
+        match lo ≤ 9 ∧ d ≤ 9 ∧ lo + d ≤ 9 ∧ i < d with
+          | true  -> xs[lo + i]
+          | false -> 0
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 4, text := "xs[lo + i]"),
+    message := "For lo = 4, d = 5 and i = 4 the index is 8.",
+  ),
+)
+
+// Multiplicative grid bound on unsigned words.
+let grid_product := (
+  id := "PRF.NUMBER.074",
+  source := raw """
+    let cell :=
+      | (xs : ref (array u8 12)) (row col : u32) : u8 ->
+        match row < 3 ∧ col < 4 with
+          | true  -> xs[row * 4 + col]
+          | false -> 0
+
+    let main :=
+      | () -> (
+        let xs : array u8 12 := [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+        cell xs 2 3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "12", native := pass),
+)
+
+// Bounding only the row leaves col unconstrained.
+let grid_row_only := (
+  id := "PRF.NUMBER.075",
+  source := raw """
+    let cell :=
+      | (xs : ref (array u8 12)) (row col : u32) : u8 ->
+        match row < 3 with
+          | true  -> xs[row * 4 + col]
+          | false -> 0
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 4, text := "xs[row * 4 + col]"),
+    message := "col has no upper bound.",
+  ),
+)
+
+// Nonzero divisor, bounded shift and narrowing conversion on unsigned words.
+let unsigned_div_shift := (
+  id := "PRF.NUMBER.076",
+  source := raw """
+    let pack : u32 -> u32 -> u32 -> u8 :=
+      | n d s when n < 200 ∧ d < 50 ∧ s < 32 ->
+        u8 (div (n + 10) (d + 1)) + u8 ((n >> s) & 15)
+      | _ _ _ -> 0
+
+    let main :=
+      | () -> pack 90 4 2
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "26", native := pass),
+)
+
+// Narrowing n + 10 can reach 259 when n < 250.
+let narrowing_past := (
+  id := "PRF.NUMBER.077",
+  source := raw """
+    let narrow : u32 -> u8 :=
+      | n when n < 250 -> u8 (n + 10)
+      | _              -> 0
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 2, text := "u8 (n + 10)"),
+    message := "For n = 249 the sum is 259, which exceeds u8.",
+  ),
+)
+
+// Proof by cases on a disjunction discharges an erased order claim.
+let cases_and_claims := (
+  id := "PRF.NUMBER.078",
+  source := raw """
+    let at :=
+      | (xs : ref (array u32 4)) (i : u32) {h @ 0 : i < 4} : u32 -> xs[i]
+
+    let edge :=
+      | (xs : ref (array u32 4)) (i : u32) : u32 -> match i with
+        | k when (k = 0) ∨ (k = 3) -> at xs k
+        | _                        -> 0
+
+    let main :=
+      | () -> (
+        let xs : array u32 4 := [10, 20, 30, 40];
+        edge xs 0 + edge xs 3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "50", native := pass),
+)
+
+// Weakening the guard to k ≤ 4 allows k = 4, breaking the claim i < 4.
+let cases_past := (
+  id := "PRF.NUMBER.079",
+  source := raw """
+    let at :=
+      | (xs : ref (array u32 4)) (i : u32) {h @ 0 : i < 4} : u32 -> xs[i]
+
+    let edge :=
+      | (xs : ref (array u32 4)) (i : u32) : u32 -> match i with
+        | k when k ≤ 4 -> at xs k
+        | _            -> 0
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := missing_evidence,
+    at := (line := 6, text := "at xs k"),
+    message := "k = 4 satisfies the guard and is not below 4.",
+  ),
+)
+
+// Bounded 64-bit unsigned scan over a fixed buffer.
+let u64_scan := (
+  id := "PRF.NUMBER.080",
+  source := raw """
+    let sum :=
+      | (xs : ref (array u8 6)) (i n : u64) (acc : u64) : u64 ->
+        match i < n ∧ n ≤ 6 with
+          | true  -> sum xs (i + 1) n (acc + u64 xs[i])
+          | false -> acc
+
+    let main :=
+      | () -> (
+        let xs : array u8 6 := [2, 4, 6, 8, 10, 12];
+        sum xs 0 6 0
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "42", native := pass),
+)
+
+// Off-by-one loop guard allows i = 6 on a 6-byte buffer.
+let u64_scan_past := (
+  id := "PRF.NUMBER.081",
+  source := raw """
+    let sum :=
+      | (xs : ref (array u8 6)) (i n : u64) (acc : u64) : u64 ->
+        match i ≤ n ∧ n ≤ 6 with
+          | true  -> xs[i]
+          | false -> 0
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 4, text := "xs[i]"),
+    message := "For i = n = 6 the index is outside the array.",
+  ),
+)

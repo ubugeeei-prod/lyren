@@ -144,6 +144,10 @@ The cases for [indices](../.x/tests/types/arrays/proofs.lyr),
 [shifts](../.x/tests/evaluation/numbers/shifts.lyr) and [narrowing
 conversions](../.x/tests/evaluation/numbers/narrowing.lyr) hold programs with a proof,
 which run in the evaluator and as native code, and some that a proof refutes. Those for
-[proofs as inputs](../.x/tests/evaluation/programs/claims.lyr) ask for statements. The
-[judgment replay](../../tests/compiler/judgments/README.md) has the near ones without a
-proof, each with its place.
+[proofs as inputs](../.x/tests/evaluation/programs/claims.lyr) ask for statements, and
+[executable number proofs](../.x/tests/evidence/numbers/programs.lyr) pair them with
+unsigned-word bounds. Request `P` of the [settling filter](../elaborate/settle.lyr)
+writes the confirmed Tono replay frames of an accepted unit, which
+[suite 73](../../tests/compiler/audit/README.md) replays in the dependent kernel in CI.
+The [judgment replay](../../tests/compiler/judgments/README.md) has the near ones
+without a proof, each with its place.
