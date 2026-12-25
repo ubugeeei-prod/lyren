@@ -40,6 +40,11 @@ let part_1 :=
   one begins parts early there too. The values that live in the arena go in the part, or
   behind it, and always before the arena ends. If the third does not fit either, the
   message is that of the second.
+- **Words without names.** In such a second run a copy that only the next call reads takes
+  no names if they would not fit: the call has `(cell_read m v1)` as an argument. Nothing
+  may run between the two, so `f b (g b)` needs the names if `g` may write `b`. Each
+  argument that waits for a read makes the frame larger, by up to 16 bytes. See
+  [late.lyr](late.lyr).
 - **More than eight drops** in one place are one sum of calls, which takes one name.
 
 ## What still ends with a limit
