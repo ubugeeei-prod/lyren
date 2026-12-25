@@ -1,0 +1,137 @@
+# Effects in the checker
+
+What the [checker](README.md) asks of effect rows, handlers and failures.
+
+- **Effects.** A call adds the effects of the arrow it saturates,
+  wherever a callee performed them. A clause infers its effects unless
+  its result names them, as in `: bool / log`, which bounds the body. A
+  function type in a signature or an input has exactly the effects it
+  names. A pure function fits where wider effects are allowed. Top-level
+  initialization runs none.
+- **Effect rows.** A row is a union: its order and a repeated effect mean
+  nothing, and `state, state r` is `state`. `diverge` counts anywhere in
+  it. Effects named beside a variable are not part of what the variable
+  stands for, so a function with `/ log, e` never fits where pure is
+  expected. `io` and `fs.read` are two effects, and neither covers the other.
+- **Effect variables.** A variable is rigid in the clause that binds it, and
+  an [effect parameter](declarations.md) in its whole declaration.
+  Each use of a function has variables of its own, as
+  [chapter 10](../.x/spec/10-elaboration.md#check-a-known-domain) asks of
+  omitted parameters, so a call solves two uses of `run` among its arguments
+  apart. It keeps on a stack what each argument says of them. A function
+  adds its effects, as `apply ready x` solves `e` to pure, and a function
+  that takes one allows no more than its input names, as `use` in
+  `higher use noisy` allows none. The call takes the least effects that fit,
+  in any order of the arguments, and without any it is a type error.
+  The type that the call gives keeps them: `run noisy`, which still waits
+  for an input, has the effects of `noisy`. A variable that a later input
+  names stays open beside them, so `both noisy` takes a function of any
+  effects and logs whatever that does. A variable that no argument solves
+  stays in the call's effects, so no guard and no bound without it admits
+  the call. A clause value keeps its body's effects latent until a call.
+  [EFF.ROW](../.x/tests/effects/rows/solved.lyr) shows these.
+- **Open effects.** An argument may allow a variable more than the others
+  add while a later input names it. Then two types fit a partial
+  application, as when `size` takes a function that may log and runs none:
+  `both size` may wait for a pure function and be pure, or for one that logs
+  and log too. Neither is the better, and
+  [chapter 28](../.x/spec/28-computation.md#effects) asks for an annotation.
+  Here every such partial application is unsupported `effects`, also one
+  whose wider type would be the better. So is one whose type needs two
+  variables in one row, and a failure that meets a payload of another type
+  through a variable. A local whose effects a call left open gives each use
+  effects of its own. A cell and a local that is lent exclusively are one
+  place for all uses, and [chapter 9](../.x/spec/09-types.md#inference-contract)
+  never generalizes what can be written. So such a use is unsupported until the
+  local states its type, as `let held : cell (u32 -> u32 / log) := cell (make 1)`
+  does.
+- **Handlers.** `with h (e)` evaluates the handler `h` once, then checks
+  `e` as a computation of its own, as
+  [handler values](../.x/spec/28-computation.md#handler-values) asks.
+  The prelude's `attempt` handles every failure of what it protects, so
+  `fail` leaves the effects of `e` and every other effect joins the
+  enclosing computation: under a pure signature or in a guard,
+  `(with attempt (risky stop); 2)` is accepted where `(risky stop; 2)`
+  is an effect error, while a `log` inside the scope still reaches the
+  signature. A known value that is no handler, as `u32 3` in
+  `with (u32 3) (e)`, is a type error at it. An `alloc p` scope has the
+  type and effects of `e`, see storage. An `attempt` scope gives
+  `result t e`. A sequence discards that of any element but the last, and
+  of the last before a trailing semicolon. [Results](results.md#kept-scopes)
+  says when a scope anywhere else is supported. A body whose effects
+  hold an effect variable is unsupported too, since the variable may
+  stand for failures that the result would tell apart. A place moved
+  inside the scope counts as moved after it, as
+  [EFF.FAIL](../.x/tests/effects/failure/discards.lyr) and
+  [EFF.HANDLE](../.x/tests/effects/handlers/values.lyr) show.
+- **Failure payloads.** `fail x` raises `x` past every frame up to its
+  handler, and each of them drops what it owns as the failure leaves. So
+  the payload may keep no loan of it, as the boundaries of
+  [typed failure composition](../.x/spec/21-resources.md#typed-failure-composition)
+  ask. Without an attempt scope that is every owned binding in scope.
+  Inside one it is what was bound since the scope began: an arm's
+  payload, or the input of a clause value. What was bound before stays in
+  place, so `(with attempt (fail (same h)); 2)` is accepted. A payload of
+  any type counts, also a record, a text, a function or a future, and it
+  keeps what [any value](loans.md) of its calls keeps. So `fail (same h)`,
+  for an owned input `h` and
+  `same : ref handle -> ref handle`, is an ownership error at the
+  payload, and so are `fail (grab h)` for `grab : mut handle -> mut
+  handle`, `fail (same (same h))` and `fail (pick h g)`, while `fail h`
+  moves `h` into the failure and `fail (size (same h))` raises a `u32`.
+  An element that a sequence drops takes its loans with it, so
+  `fail (same h; r)` raises only `r`. A local carries its kept loans, so
+  `(let k := same h; fail k)` is an ownership error at `k`. Of several
+  loans the newest binding they borrow from stands for all, since whatever
+  drops one binding drops the newer ones too.
+
+  A clause value or a future counts as raised where it is made, unless it
+  is the value of a local, as in `let f := | () : u32 -> fail (same h)`.
+  Then it counts wherever the local is used, so `with attempt (f ())`
+  is accepted and `f ()` outside a scope is an ownership error at `f`,
+  even where the use only passes `f` on. Another name for `f` and a local
+  clause value that uses it carry the same loans. What the clause value
+  itself binds is dropped wherever it runs, so a loan of its own input is
+  rejected at the payload. One made inside an attempt scope runs there or
+  never: a scope that keeps its result refuses a value that holds a
+  function, and this fragment cannot read one back from a cell.
+
+  A number read from a field carries no loan of the record, but a loan of
+  the field does. A payload that borrows a temporary owner, as in
+  `fail (same (make ()))`, is `unsupported region`. So is one that may borrow
+  what the failure drops, if [its type or its part](loans.md#open-parts) does
+  not tell, as in `fail (make h)` with `make : ref handle -> u32 -> u32`. `x?`
+  raises the error of `x` by the same rules.
+
+  A payload that borrows a number that was only computed, as
+  `fail (same_count (size r))` or `fail (same_count 1)` does, is an ownership
+  error, since the failure drops that temporary. A local that keeps such a
+  loan keeps the temporary in place, so a scope opened after it may handle the
+  failure. A top-level value and a text literal are no temporaries. The loan of
+  a loan input passes, as in `let stop := | (h : ref handle) : u32 -> fail h`,
+  since a caller holds its place.
+
+- **Payloads of callees.** That caller is asked in turn. A call may raise what
+  came in with its arguments, as far as a
+  [result](loans.md#what-keeps-a-loan) of the type of the payload would hold it.
+  So `| (h : handle) : u32 -> stop h` is an ownership error at the call, and
+  `first g (same h)` is accepted for `first : ref {r} handle -> ref handle ->
+  u32 / fail (ref {r} handle)`. These are `unsupported region` where the loan
+  is of a place that the failure drops.
+  - A function value that waits for the rest of its inputs or that a call gave,
+    and a future that a call gave. Their types do not tell which of the loans
+    that they retain a failure carries.
+  - A payload that comes in through an effect variable, as in `apply stop h` for
+    `apply : (ref handle -> u32 / e) -> ref handle -> u32 / e`.
+  - A bare `fail`, which names no payload, if any `fail x` or `x?` of the unit
+    may raise a loan to a caller.
+  - A task of a scope inside an attempt inside that scope, since the attempt does
+    not handle its failure.
+
+  [Ownership](../.x/tests/effects/failure/ownership.lyr),
+  [discards](../.x/tests/effects/failure/discards.lyr),
+  [payloads](../.x/tests/effects/failure/payloads.lyr),
+  [captures](../.x/tests/effects/failure/captures.lyr),
+  [callees](../.x/tests/effects/failure/raised.lyr) and
+  [boundaries](../.x/tests/effects/failure/boundaries.lyr) of EFF.FAIL hold
+  these cases.
