@@ -44,9 +44,8 @@ From the repository root, with the client and solver built in `.work`:
 
 Build the client from `json`, `formula`, `numbers`, `logic`, `paths`, `problem`,
 `phases`, `forged`, `judge`, `wire_checks`, `wire_bounds`, `wire_split`,
-`wire_search`, `wire_integers`, `wire_either`, `wire` and `main` in that order, as
-described for the solver. Each of them is a module that imports what it takes from the
-others.
+`wire_search`, `wire_integers`, `wire` and `main` in that order, as described for the
+solver. Each of them is a module that imports what it takes from the others.
 
 ## Observations
 
@@ -231,14 +230,22 @@ stop the same search one step earlier and see that version 5 still finds no
 proof. A mismatch traps after the name of the case and the words that came.
 
 [wire_checks.lyr](wire_checks.lyr) has a session for each check of a replay that
-no other session needs. Its forgeries pass all checks but one. Four of them would
-prove a false goal. They bind the variable of a law to an element of another
-sort, use an induction without any case on a carrier without constructors, use
-one on a carrier that may be empty, and take a variable of the problem for the
-input of a case, about which there is a fact. Three more prove a goal that needs an
-element of a sort that may be empty. Two of them take the variable that a law lists
-for one, and the same proof passes if a fact, the goal or a constructor uses this
-variable too. The third one applies a function to an element of the wrong sort.
+no other session needs. Its forgeries pass all checks but one, and most of them
+would prove a false goal without it:
+
+- They bind the variable of a law to an element of another sort or to none.
+- They take the variable that a law lists for an element of a sort that may be
+  empty, in an induction and in an instance. The same proof passes if a fact, the
+  goal or a constructor uses this variable too. Another one applies a function to an
+  element of the wrong sort.
+- They use an induction on a carrier without constructors or on one that may be
+  empty, about a comparison or without the case of one constructor.
+- They take a variable of the problem, about which there is a fact, for the input of
+  a case, or they assume the claim for an input of another carrier.
+- They cite a comparison of naturals in a proof by all bytes, or run such a proof
+  behind a refuted one, whose last bytes are still there.
+- They leave a hypothesis of node 32 open, behind proofs by cases and behind an
+  induction. A replay keeps the open hypotheses from there on in a second word.
 
 [wire_bounds.lyr](wire_bounds.lyr) replays one certificate with a product under
 version 7, the bound `i * w + j < h * w` of an index into a grid. Seven others
@@ -250,6 +257,7 @@ fact `a + 1 < a`, which holds only for words that wrap. The last three are about
 `2 * (x * (x + 3) + 1)`, a sum with a factor around a product of two sums. It is 2
 if x is zero, so the goal that it is at least 2 passes, and the goal that it is
 larger does not. The fact that it is at most 2 proves nothing false either.
+Two more show that the table has room for four products inside each other.
 
 [wire_split.lyr](wire_split.lyr) replays a proof by cases under version 8 and
 eleven forgeries of it. They use the proof of one case for the other, prove
@@ -272,14 +280,6 @@ over, while a square may. A proof about integers cites no fact about naturals, a
 rule 2 concludes nothing about them. The other sessions fix the words of a proof that
 search finds, of a natural and of an integer value of two words, and the refusal of
 sort 7 under version 8.
-
-[wire_either.lyr](wire_either.lyr) states that one of two comparisons holds. Its
-certificate for `a <= a * a` proves the goal from `a <= 0` and from `1 <= a`, for a
-natural and for an integer. With `2 <= a` both proofs are still valid, but one number is
-missing between the cases. The other forgeries state that one of two numbers is
-smaller, that two comparisons hold together, that they do for bytes, and that
-`a <= z or z <= a + z` holds for integers. Three more add a premise or a parameter or
-compare two sorts.
 
 [parts.lyr](../../tono/tests/parts.lyr) takes three files of the library in a
 unit of its own. It checks what no session can show. An arena below the minimum
