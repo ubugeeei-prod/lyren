@@ -1,0 +1,32 @@
+# Programs of slices
+
+The [value programs](values.md) of what the generator's guide says about
+[slices](../../../lyren/generate/arrays.md#slices), and what the checker and the
+evaluator say of them.
+
+| Program | Shows | Observed |
+| --- | --- | --- |
+| slice_ranges | Every form of a range that the checker proves, of arrays and of slices. | `value (20, 30, 40, 40, 60)` |
+| slice_kinds | Slices of elements of two and four words and of a signed number. | `value ((4294967298, 18446744073709551615), (3, "c", true), -2)` |
+| slice_passed | Slices as inputs and results, one whose length is hidden, in a clause value and in a future. | `value (3722, 307, 4000, 6)` |
+| slice_order | What is selected, the bounds and the index run once and in this order. | `log 1` to `log 5`, `log pick`, `log 6`, then `value (24, 50)` |
+| slice_failure | A call fails while a slice lends the array of its caller. | `fail zero_divisor` |
+| slice_loop | 100,000 turns that pass a slice on. | `value 250000` |
+| slice_hidden | An index of a `slice u32`. | unsupported expression at `0` |
+| slice_unproved | `xs[n..4]` where nothing bounds `n`. | unsupported expression at `n` |
+| slice_open | `xs[1..n & 3]`, whose bounds nothing compares. | unsupported expression at `1` |
+| slice_past | `xs[1..3]` of two elements. | rejected type at `3` |
+| slice_backwards | `xs[3..2]`. | rejected type at `3` |
+| slice_longer | Two elements for a `slice u32 3`. | rejected type at `xs` |
+| slice_viewed | An array for a `slice u32 2`. | unsupported expression at `xs` |
+| slice_unit | A range of an array that the unit declares. | unsupported expression at `xs` |
+| slice_guessed | A slice of `[4, 5]`, which a binding names, for a `slice u8 2`. | unsupported expression at `xs` |
+| slice_generic | A slice for a type parameter. | unsupported instance at `xs` |
+| slice_option | A slice in an option. | unsupported instance at `xs` |
+
+The checker accepts slice_ranges, kinds, passed, order and failure, whose runs give
+the same values and logs or fail as the programs do, and slice_loop, whose run
+reaches limit 7, so its value comes from the rules. It also accepts slice_unit,
+guessed, generic and option, whose verdicts are the generator's own. The first three
+run and give 5, and the last one is unsupported there. It gives the same verdicts as
+the generator, at the same offsets, for the others.

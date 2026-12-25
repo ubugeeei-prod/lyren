@@ -653,4 +653,5 @@ option_wider, marks_past, words_many and unit_doubled, whose verdicts are the
 generator's own. It rejects enum_cover and enum_other at the same offsets and leaves
 enum_array and the other four open programs unsupported.
 
-The programs of results and failures stand on [a page of their own](results.md).
+The programs of [results and failures](results.md) and of [slices](slices.md) stand
+on pages of their own.

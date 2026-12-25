@@ -1,4 +1,4 @@
-# Arrays and proven indices
+# Arrays, slices and proven indices
 
 An array of `n` elements of a type `t` has the type `array t n`, and a number
 below `n` the type `fin n`. [Chapter 21](../.x/spec/21-resources.md) gives the
@@ -29,6 +29,8 @@ let main :=
   tuple, an option and a function value hold no array yet.
 - A numeral that is checked against `fin n` is a type error from `n` on. Nothing
   else makes a `fin` here, and no operator, match or hole reads one yet.
+- `slice t n` lends `n` such elements and `slice t` a number of them that it hides,
+  see [Slices](#slices).
 - [composed.lyr](composed.lyr) reads these types. Their records lie in the table
   of [products.lyr](products.lyr), so equal types are equal words.
 
@@ -50,6 +52,43 @@ let main :=
   for the call is dropped after it.
 - **Elements.** `xs[i]` lends `xs`, runs `i` and copies the element. The array
   that a call gives, as in `(make ())[0]`, is dropped after that.
+
+## Slices
+
+`xs[a..b]` lends the elements from `a` up to but without `b` of an array that a
+local or an input holds, or of another slice:
+
+```lyren
+let last :=
+  | (s : slice u32 2) : u32 -> s[1]
+
+let main :=
+  | () -> (
+    let xs : array u32 4 := [7, 5, 12, 9];
+    let middle := xs[1..3];
+    last middle + last xs[2..4]
+  )
+```
+
+`main` gives 21. [slices.lyr](slices.lyr) lowers the range.
+
+- **Value.** A slice is two words, the block of the array and the place of its first
+  element, so `middle` is `let (v4, v5) := (v1, 1);` and `s[1]` reads
+  `block_word m v1 (v2 + 1)`. Making one copies no element. It passes and returns as
+  other values of two words do, and it copies. `ref (slice t n)` is the same value.
+- **Lifetime.** A slice owns nothing, so no drop goes with it. The checker proves that
+  its array neither moves nor ends while something uses the slice, and the generator
+  relies on that. In a test the machine finds a use that comes too late.
+- **Length.** It is in the type alone. That of a `slice t` is hidden, and no operation
+  reads it yet, so `s[0]` of one is unsupported and its value holds no third word.
+  A `slice t n` passes for a `slice t`, and the arms of a match may give two lengths
+  where a `slice t` is expected.
+- **Bounds.** `xs` is selected, then `a` and `b` run. What [proves an
+  index](#what-proves-an-index) proves `n` in `xs[0..n]` up to the length and `i` in
+  `xs[i..c]` up to the numeral `c`. Two numerals state the length. One past the
+  length and a range that runs backwards are type errors, and any other range is
+  unsupported `expression`, as in the [checker](../elaborate/slices.md).
+- **Captures.** A clause value and a future may hold a slice.
 
 ## What proves an index
 
@@ -98,5 +137,9 @@ limit 14.
   loop that makes an array in each turn is as deep as it has turns. One whose
   array moves into a call that ends before the next turn is not.
 - An index in hex.
-- Arrays of arrays and of owned elements, slices, writes and `stack.array`.
+- Arrays of arrays and of owned elements, writes and `stack.array`.
+- `mut` before a slice or an array and in a type.
+- A range of an array that no local holds, as of a value of the unit, whose array
+  would have to last as long as the slice.
+- A slice in an option, a tuple, a record or a cell, and one for a type parameter.
 - An array that a clause or a future captures.

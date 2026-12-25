@@ -1,0 +1,109 @@
+// Slices: xs[a..b], which lends the elements of an array or of a slice from a up to
+// but without b. Its value is two words, the block that holds the elements and the
+// place of its first one, counted in elements. It copies, owns nothing and drops
+// nothing. The checker keeps the array alive and unmoved as long as something uses
+// the slice, see lyren/elaborate/loans.lyr, and in a test the machine finds a use
+// that comes too late.
+//
+// The length is in the type alone. That of a slice t is hidden, and no operation asks
+// for it yet, so the value does not carry it.
+
+// The token of the operator .. in a tree.
+let operator_range := 23
+
+// xs[a..b] once xs is selected, whose type is found and whose operand is place. The
+// bounds run in their order. An array that no local holds, as a value of the unit,
+// would have to last as long as the slice, so it is unsupported.
+let lower_range :=
+  | (g b : bytes) (operand range found place at : u32) : (u32, u32) -> (
+    let (_, element, extent, start) := viewed g found place;
+    let from := first_child b range;
+    let (first, length) := match true with
+      | _ when is_array found -> not_lowered g at
+      | _ when extent = 0     -> not_lowered g (node_start b from)
+      | _                     -> lower_bounds g b from extent;
+    match true with
+      | _ when generation_failed g -> (0, 0)
+      | _ when opposite (still_lent g b operand) ->
+        failed_pair (refuse g violated_ownership (node_start b operand))
+      | _ -> (
+        let value := begin_words g 2 at;
+        let _     := emit_byte     g 40;
+        let _     := emit_variable g place;
+        let _     := emit_text     g ", ";
+        let _     := match start with
+          | 0 -> emit_operand g b first
+          | _ -> emit_sum g b start first;
+        let _ := emit_text g ");";
+        (slice_type g element length at, value)
+      )
+  )
+
+// The operand of the first bound and the length of the slice, counted from one, or
+// zero where it is hidden. extent is the length of what the range selects from,
+// counted from one. The checker proves two numerals, 0..n for an n up to the length
+// and i..c for an i up to the numeral c, and so does this, see lower_place.
+let lower_bounds :=
+  | (g b : bytes) (from extent : u32) : (u32, u32) -> (
+    let to   := next_sibling b from;
+    let low  := unwrapped b from;
+    let high := unwrapped b to;
+    let (_, least) := match numeral_node b low with
+      | true  -> numeral_bits b low
+      | false -> (0, 1);
+    match numeral_node b high with
+      | true  -> (
+        let _ := lower_place g b to extent;
+        let (_, most) := numeral_bits b high;
+        let first := match generation_failed g with
+          | true  -> 0
+          | false -> lower_place g b from (most + 1);
+        match numeral_node b low with
+          | true  -> (first, most - least + 1)
+          | false -> (first, 0)
+      )
+      | false -> match least with
+        | 0 -> (
+          let _ := lower_place g b to extent;
+          (low, 0)
+        )
+        | _ -> not_lowered g (node_start b from)
+  )
+
+// A slice where another type is expected, or another value where a slice is. The two
+// agree when their elements do and their lengths are one, or when a slice t hides
+// that of the value. The view of an array as a slice is unsupported, as in the
+// checker, and so is a length that nothing tells.
+let checked_slice :=
+  | (g b : bytes) (node ty expected : u32) : u32 -> (
+    let both := match is_slice ty with
+      | true  -> is_slice expected
+      | false -> false;
+    let holds := match true with
+      | _ when is_array ty       -> true
+      | _ when is_loan ty        -> true
+      | _ when is_array expected -> true
+      | _                        -> is_loan expected;
+    let at := node_start b node;
+    match true with
+      | _ when holds         -> lacking g lacking_expression at
+      | _ when opposite both -> refuse g violated_type at
+      | _ when opposite (slice_element g ty = slice_element g expected) ->
+        mismatched g b node ty expected
+      | _ when slice_extent g expected = 0 -> expected
+      | _ when slice_extent g ty = 0       -> lacking g lacking_expression at
+      | _                                  -> refuse g violated_type at
+  )
+
+// The type that two arms of a match have where nothing says which one is expected:
+// that of the earlier arms, but a slice t when both give slices whose lengths differ.
+// The checker has found that the place of the match hides the length then.
+let joined_slice :=
+  | (g : bytes) (agreed ty at : u32) : u32 -> match is_slice agreed with
+    | false -> agreed
+    | true  -> match true with
+      | _ when agreed = ty            -> agreed
+      | _ when opposite (is_slice ty) -> agreed
+      | _ when slice_element g agreed = slice_element g ty ->
+        slice_type g (slice_element g ty) 0 at
+      | _                                                  -> agreed
