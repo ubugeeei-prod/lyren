@@ -1,0 +1,337 @@
+// Constant tables: an array whose elements are all constants, which a value of the unit
+// gives or which request K of the evaluator wrote for a value at build time. Nothing can
+// write to it, so the program makes it once, before main runs, and lends it wherever the
+// unit reads it. An element is read as from any other array.
+//
+// S0 has no data beside its instructions. So the program fills the table in the
+// machine's space for blocks. A table has the header of a block there, but the generator
+// chooses the places, one after another from the first one on, and nothing drops it. So
+// the handle of a table is a number of the program. The value of a table is the node of
+// its literal, see emit_operand.
+//
+// generate_table_base holds how many tables there are, how many words they take and the
+// number of the next function that fills them. Then come three words for each table: its
+// node, its handle and the type of its elements.
+let table_record :=
+  | (index : u32) : u32 -> generate_table_base + 12 + index * 12
+
+let table_count :=
+  | (g : bytes) : u32 -> load_word g generate_table_base
+
+// The record of a table from index on, or zero.
+let find_table :=
+  | (g : bytes) (node index : u32) : u32 -> match index < table_count g with
+    | false -> 0
+    | true  -> match load_word g (table_record index) = node with
+      | true  -> table_record index
+      | false -> find_table g node (index + 1)
+
+let table_handle :=
+  | (g : bytes) (node : u32) : u32 -> load_word g (find_table g node 0 + 4)
+
+// What a shared loan reads, as lend_local, or a constant table.
+let lend_constant :=
+  | (g b : bytes) (argument : u32) : (u32, u32) -> (
+    let (ty, node) := lend_table g b argument;
+    match ty with
+      | 0 -> lend_local g b argument
+      | _ -> (ty, node)
+  )
+
+// The loan of the constant table that an argument names, or two zeros for anything else.
+let lend_table :=
+  | (g b : bytes) (argument : u32) : (u32, u32) -> (
+    let place := unwrapped b argument;
+    let named := match node_kind b place = tree_name with
+      | false -> 0
+      | true  -> match find_local g b place with
+        | 0 -> find_declared g b place
+        | _ -> 0;
+    match true with
+      | _ when 0 < named -> match unit_constant g (named - 1) with
+        | false -> (0, 0)
+        | true  -> (
+          let after := next_sibling b (declared_name g (named - 1));
+          let ty    := match node_kind b after = tree_signature with
+            | true  -> first_child b after
+            | false -> 0;
+          table_at g b (unwrapped b (declared_value g (named - 1))) ty
+        )
+      | _ when holds_built b argument -> table_at g b place 0
+      | _                             -> (0, 0)
+  )
+
+let unit_constant :=
+  | (g : bytes) (index : u32) : bool -> match true with
+    | _ when declared_kind g index = kind_alias -> true
+    | _                                         -> declared_kind g index = kind_value
+
+// Whether parentheses hold what request K wrote.
+let holds_built :=
+  | (b : bytes) (node : u32) : bool -> match true with
+    | _ when stage_mark b node = stage_literal        -> true
+    | _ when opposite (node_kind b node = tree_group) -> false
+    | _                                               -> holds_built b (child_of b node)
+
+// The table of a literal, whose names are those of the unit alone, as in unit_value.
+let table_at :=
+  | (g b : bytes) (node written : u32) : (u32, u32) -> match true with
+    | _ when opposite (node_kind b node = tree_array)          -> (0, 0)
+    | _ when opposite (all_constant g b (first_listed b node)) -> (0, 0)
+    | _ when 0 < find_table g node 0 -> lent_table g b node
+    | _ -> (
+      let floor := local_floor g;
+      let row   := enter_row g environment_open;
+      let _     := store_word g 24 (local_count g);
+      let ty    := match written with
+        | 0 -> 0
+        | _ -> value_type g b written lacking_declaration;
+      let found := keep_table g b node ty;
+      let _     := store_word g 24 floor;
+      let _     := enter_row g row;
+      match found with
+        | false -> (0, 0)
+        | true  -> lent_table g b node
+    )
+
+let lent_table :=
+  | (g b : bytes) (node : u32) : (u32, u32) -> (
+    let element := load_word g (find_table g node 0 + 8);
+    let count   := count_nodes b (first_listed b node) 0;
+    let _       := match typed_element b (first_listed b node) with
+      | 0 -> guess_type g element
+      | _ -> 0;
+    (loan_type (array_type g element count (node_start b node)), node)
+  )
+
+let first_listed :=
+  | (b : bytes) (node : u32) : u32 -> (
+    let inner := child_of b node;
+    match node_kind b inner = tree_tuple with
+      | true  -> child_of b inner
+      | false -> inner
+  )
+
+let all_constant :=
+  | (g b : bytes) (element : u32) : bool -> match element with
+    | 0 -> true
+    | _ -> match constant_element g b (unwrapped b element) with
+      | true  -> all_constant g b (next_sibling b element)
+      | false -> false
+
+// Whether to lower an expression writes nothing: a numeral, one after the name of its
+// type, a truth value and a text without holes.
+let constant_element :=
+  | (g b : bytes) (node : u32) : bool -> match true with
+    | _ when numeral_node b node -> true
+    | _ when node_kind b node = tree_string -> match first_child b node with
+      | 0 -> 0 < text_record g node
+      | _ -> false
+    | _ when node_kind b node = tree_name   -> match find_declared g b node with
+      | 0 when true_word b node -> true
+      | 0 -> false_word b node
+      | _ -> false
+    | _ when node_kind b node = tree_apply  -> (
+      let head  := first_child b node;
+      let value := next_sibling b head;
+      match true with
+        | _ when number_word b head = 0     -> false
+        | _ when 0 < next_sibling b value   -> false
+        | _ when 0 < find_declared g b head -> false
+        | _                                 -> numeral_node b (unwrapped b value)
+    )
+    | _                                     -> false
+
+// Find the type of the elements and give the table its place. What does not fit is left
+// to lower_array, which says why.
+let keep_table :=
+  | (g b : bytes) (node written : u32) : bool -> (
+    let first   := first_listed b node;
+    let count   := count_nodes b first 0;
+    let element := match written with
+      | 0 -> found_element g b first
+      | _ -> stated_element g written count;
+    match true with
+      | _ when element = 0 -> false
+      | _ when opposite (words_agree g b first element) -> false
+      | _ -> place_table g node element (count * words_of element)
+  )
+
+let stated_element :=
+  | (g : bytes) (written count : u32) : u32 -> match is_array written with
+    | false -> 0
+    | true  -> match array_length g written = count with
+      | true  -> array_element g written
+      | false -> 0
+
+// Without a written type the first element that is more than a numeral tells it.
+let found_element :=
+  | (g b : bytes) (first : u32) : u32 -> (
+    let typed := typed_element b first;
+    match true with
+      | _ when first = 0 -> 0
+      | _ when typed = 0 -> type_word
+      | _ -> (
+        let (ty, _) := lower g b typed;
+        ty
+      )
+  )
+
+let words_agree :=
+  | (g b : bytes) (node element : u32) : bool -> match node with
+    | 0 -> opposite (generation_failed g)
+    | _ -> (
+      let (ty, _) := constant_words g b node element;
+      match true with
+        | _ when generation_failed g -> false
+        | _ when checked_type g b node ty element = 0 -> false
+        | _ -> words_agree g b (next_sibling b node) element
+    )
+
+// The type of an element and the operand of its first word. It writes nothing.
+let constant_words :=
+  | (g b : bytes) (node element : u32) : (u32, u32) -> (
+    let _ := expect g b node element;
+    lower g b node
+  )
+
+// Two words before each table are the header that a block has in a test.
+let place_table :=
+  | (g : bytes) (node element words : u32) : bool -> (
+    let index  := table_count g;
+    let record := table_record index;
+    let used   := load_word g (generate_table_base + 4);
+    match index = table_limit with
+      | true  -> false
+      | false -> (
+        let _ := store_word g record node;
+        let _ := store_word g (record + 4) (first_block + used);
+        let _ := store_word g (record + 8) element;
+        let _ := store_word g (generate_table_base + 4) (used + words + 2);
+        let _ := store_word g generate_table_base (index + 1);
+        true
+      )
+  )
+
+let table_limit := 256
+
+// The number of the first block of a machine, after the first free block of each size.
+let first_block := 32
+
+// The functions that fill the tables from index on. Each one calls the next, and the
+// last one does nothing. A line holds eight words and a function 32 lines, since each
+// line takes a word of its frame.
+let emit_tables :=
+  | (g b : bytes) (index : u32) : u32 -> match index < table_count g with
+    | false -> (
+      let _ := start_filler g "_";
+      let _ := emit_text g "\n    0\n  )\n";
+      emit_table_helpers g
+    )
+    | true  -> (
+      let record  := table_record index;
+      let node    := load_word g record;
+      let element := load_word g (record + 8);
+      let first   := first_listed b node;
+      let words   := count_nodes b first 0 * words_of element;
+      let _       := start_filler g "m";
+      let _       := emit_text g "\n    let _ := table_open m ";
+      let _       := emit_decimal g (load_word g (record + 4));
+      let _       := emit_byte    g 32;
+      let _       := emit_decimal g words;
+      let _       := emit_byte    g 59;
+      let row     := enter_row g environment_open;
+      let _       := fill_elements g b index first 0;
+      let _       := enter_row g row;
+      let _       := end_filler g;
+      emit_tables g b (index + 1)
+    )
+
+// table_line writes eight words, of which up to seven lie behind the table. table_open of
+// the runtime has taken the room for them, and table_place says where the words lie.
+let emit_table_helpers :=
+  | (g : bytes) : u32 -> (
+    let _ := emit_text g "\nlet table_line :=\n  | (m : bytes) ";
+    let _ := emit_text g "(handle index a b c d e f g h : u32) : u32 -> (\n";
+    let _ := emit_text g "    let at := table_place handle + index * 4;\n";
+    let _ := emit_text g "    let _ := set_word m at a;\n";
+    let _ := emit_text g "    let _ := set_word m (at + 4) b;\n";
+    let _ := emit_text g "    let _ := set_word m (at + 8) c;\n";
+    let _ := emit_text g "    let _ := set_word m (at + 12) d;\n";
+    let _ := emit_text g "    let _ := set_word m (at + 16) e;\n";
+    let _ := emit_text g "    let _ := set_word m (at + 20) f;\n";
+    let _ := emit_text g "    let _ := set_word m (at + 24) g;\n";
+    emit_text g "    set_word m (at + 28) h\n  )\n"
+  )
+
+let start_filler :=
+  | (g input : bytes) : u32 -> (
+    let _ := emit_text g "\nlet load_tables_";
+    let _ := emit_decimal g (load_word g (generate_table_base + 8));
+    let _ := emit_text g " :=\n  | (";
+    let _ := emit_text g input;
+    emit_text g " : bytes) : u32 -> ("
+  )
+
+let end_filler :=
+  | (g : bytes) : u32 -> (
+    let next := load_word g (generate_table_base + 8) + 1;
+    let _    := store_word g (generate_table_base + 8) next;
+    let _    := emit_text    g "\n    load_tables_";
+    let _    := emit_decimal g next;
+    emit_text g " m\n  )\n"
+  )
+
+// The elements from node on, whose first word is number place of the table. Zeros fill
+// the last line up. They lie where the next table is written later, or behind all.
+let fill_elements :=
+  | (g b : bytes) (index node place : u32) : u32 -> match node with
+    | 0 -> pad_line g place
+    | _ -> (
+      let element := load_word g (table_record index + 8);
+      let (_, operand) := constant_words g b node element;
+      let next := fill_words g b index operand place (place + words_of element);
+      fill_elements g b index (next_sibling b node) next
+    )
+
+let fill_words :=
+  | (g b : bytes) (index operand place stop : u32) : u32 -> match place = stop with
+    | true  -> place
+    | false -> (
+      let _ := match place % 8 with
+        | 0 -> start_line g index place
+        | _ -> 0;
+      let _    := emit_byte g 32;
+      let _    := emit_operand g b operand;
+      let next := match operand with
+        | 0 -> 0
+        | _ -> operand + 1;
+      let _ := match place % 8 with
+        | 7 -> emit_byte g 59
+        | _ -> 0;
+      fill_words g b index next (place + 1) stop
+    )
+
+let start_line :=
+  | (g : bytes) (index place : u32) : u32 -> (
+    let _ := match place with
+      | 0 -> 0
+      | _ when 0 < place % 256 -> 0
+      | _ -> (
+        let _ := end_filler g;
+        start_filler g "m"
+      );
+    let _ := emit_text g "\n    let _ := table_line m ";
+    let _ := emit_decimal g (load_word g (table_record index + 4));
+    let _ := emit_byte g 32;
+    emit_decimal g place
+  )
+
+let pad_line :=
+  | (g : bytes) (place : u32) : u32 -> match place % 8 with
+    | 0 -> 0
+    | 7 -> emit_text g " 0;"
+    | _ -> (
+      let _ := emit_text g " 0";
+      pad_line g (place + 1)
+    )
