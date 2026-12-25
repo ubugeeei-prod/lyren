@@ -123,14 +123,14 @@ names. A new pass needs [decision A](#7-decisions-that-are-needed).
 | Pass | Rows |
 | --- | --- |
 | `fold` | S1, S2, S8, S9, S10, S11, S15, S16 |
-| `share`, `pure` (with `summary`) | S3, S4 (including pure calls) |
-| `dead` | S5, S6 |
+| `share`, `pure` (with `summary`) | S3, S4 (including pure calls), I6 |
+| `dead` (with `summary`) | S5, S6, I6 |
 | `ranges` | S7, S12, C4, K1, K7 |
 | `inputs`, `line` | C3; C1, C2 |
 | `charges` | K5 |
 | `loads` | M6 (intra-block flat memory) |
 | `hoist` | L2 (pure loop-invariant code motion) |
-| `inline`, `embed`, `given`, `loop`, `halt`, `uncalled` | I1; I2/I3; C9, C10; C2; I7 |
+| `inline`, `embed`, `given`, `loop`, `halt`, `uncalled` | I1 (`inline`, `embed`); I3 (`given`); C9 (`loop`); C2, I6 (`halt`); I7 (`uncalled`) |
 | **New** | |
 | `switch-and-cfg` | S13, C5, C6, C7, C8 |
 | `load-elimination` | M6 (inter-block / owned), M19, M20 |
@@ -139,7 +139,7 @@ names. A new pass needs [decision A](#7-decisions-that-are-needed).
 | `loop-opt` | L1, L3 to L14 (and memory/call extensions of L2), K2, K3, M16, M18 |
 | `vectorize` | V1 to V6 |
 | `interprocedural-opt` | I4, I5, I8, I9, I10, I20 |
-| `profile-specialize` | I12, I13, I14, J3, J4, J5 |
+| `profile-specialize` | I2, I12, I13, I14, J3, J4, J5 |
 | **No pass on modules** | |
 | Lowering to a target | G1 to G19, C11, K6, S17, I15, J2 |
 | Front end | M13, I17, I18, I19, J10, J12 |
@@ -167,7 +167,7 @@ hold. All other checks belong to the validation of the rewrite.
 | S13 | Total operations | Both sides have no trap, no action and no call. There is no `select`, so the module keeps the `switch` and nothing changes there. The lowering picks a conditional move (G18), which the [x86-64 tables](machine.md#4-instructions) do not have yet | Operations of both sides |
 | S15 | Shift counts modulo the width | The recipes for rotate and byte swap match without a condition. Counting bits has no instruction | The recipe |
 | S16 | `fmuladd` | Only a `fast` scope writes it. A pass never makes `fma` or `fmuladd` from `fmul` and `fadd`, since the rounding differs | No such rewrite |
-| S17 | One NaN pattern ([ADR-076](decisions.md#adr-076)) | The lowering may leave out its correction where nothing reads the bits | Uses of the value |
+| S17 | One NaN pattern ([ADR-076](decisions.md#adr-076)) | The lowering may leave out its correction only where nothing reads the bits (required before `bits`, stores, calls, returns, and `v128` bit-observing forms) | Uses of the value |
 | C5 | The tag of a failure is a literal on each edge | The block that is skipped has no trap, call or action, or the edge gets a copy of the whole block. Values of the block that are used further down become block inputs | Edge values |
 | C6 | `switch` | A table needs a comparison with its size, unless `ranges` proves the word | The last edge |
 | C9 | `tail` always reuses the frame ([ADR-072](decisions.md#adr-072)) | A call becomes `tail` only if no live `slot`, no cleanup and no `leave` stands behind it | Verifier for tokens |
@@ -245,9 +245,9 @@ the module would be refused.
 | I3 | Summaries | A copy for the constant. The other calls keep the old function |
 | I4, I5 | Summaries | The function is not exported and no `ref` names it. Every call changes with it |
 | I7 | – | Exports, functions named by `ref`, and those registered with foreign code stay |
-| I8 | A reference cannot be compared or turned into a word | Equal bodies and types. Exports and functions that foreign code receives stay apart |
+| I8 | A reference cannot be compared or turned into a word | Equal bodies, types, **and `needs`** (or intersect `needs`). Exports and functions that foreign code receives stay apart |
 | I1 for `invoke` | – | Each `return_as` k of the body becomes a jump to edge k. The object that both sides share never crosses a join |
-| I10 | `call_ref` on the result of `ref` | On every path the reference is a `ref` to the same function. The type is always right, so the direct call is equal |
+| I10 | `call_ref` on the result of `ref` | On every path the reference is a `ref` to the same function, **and the call site satisfies its `needs`** (otherwise the direct call would violate `vectors.md` §4 rule 1) |
 | I16 | The interpreter | Literal inputs, no action, a fixed amount of fuel that is part of the build key. If it ends in a trap or without an answer, the call stays (Q14) |
 | I15 | – | Constant data has no form yet |
 | I2, I12 to I14, J3 to J5 | A `switch` on the guess, if it is a word. A reference cannot be compared, so guessing a callee needs a form first | The edge for a wrong guess leads to the complete ordinary code. The choice of the guess waits for decision D |
@@ -275,13 +275,13 @@ in this proposal. Steps P, M and F are those of the [order of work](overview.md)
 
 | Step of main | Waits here for |
 | --- | --- |
-| 1 to 3. Driver, clean-up, control flow | Nothing for K6. Decision A for C5, S13 and K5 |
-| 4. Summaries | The record of section 3 |
-| 5. A real producer | Step P1. I10 also step P2 |
-| 6. Machine path | Step M1 for x86-64, step M2 for the stack |
+| 1 to 3. Driver, clean-up, control flow | Nothing for K5 (`charges`) and K6. Decision A for C5 and S13 |
+| 4. Summaries | The persistent summary record of section 3 (in-module `summary.lyr` already exists on main) |
+| 5. A real producer | Done for Wire v1 (`next_coda`); F0/F1/F3 lowering and P2 (`I10`) follow |
+| 6. Machine path | Done for Wire v1 across seven targets; F0 objects/imports and step M2 for the stack follow |
 | 7. More types | Step F1 for floats. Sums, products and ranges need no type here, since they arrive as words |
-| 8. Memory | Step F2 and decision B. Allocations also Q9 |
-| 9. Loops | `loop-opt`. L8 also evidence that a loop ends |
+| 8. Memory | Step F2 and decision B (intra-block flat-memory `loads` M6 already exists). Allocations also Q9 |
+| 9. Loops | `loop-opt` (pure `hoist` L2 already exists). L8 also evidence that a loop ends |
 | 10. Certificates | Decision C |
 | 11. Better machine code | Step 6 |
 | 12. Profiles | Decision D |
@@ -289,15 +289,13 @@ in this proposal. Steps P, M and F are those of the [order of work](overview.md)
 | 14. Vectors | Step F5, steps 8 and 9 |
 | 15. Large single items | A design for each |
 
-The programs of step P1 have failures as tags and all data in flat memory. For them this
-order gives the most:
+For the programs of step P1 (`next_coda`), which carry failures as tags and data in flat
+memory (with 8 x86-64 result registers, multi-block `embed`, and intra-block `loads`
+already on main), the next highest-impact passes are:
 
-1. The registers of x86-64, with more [results in registers](machine.md#7-open-points).
-2. `inline` for bodies of several blocks.
-3. C5, then the clean-up again. This removes the tags of failures after inlining.
-4. `ranges` for `i64` and for two values that both vary. Today it works on `i32` and
-   compares with literals. The lowering then leaves out tests.
-5. `load-elimination` in flat memory.
+1. C5 (jump threading), then clean-up again. This removes failure tags after inlining.
+2. `ranges` for `i64` and for two varying values (today it covers `i32` vs literals).
+3. Inter-block / loop `load-elimination` and store forwarding in flat memory.
 
 After step F2 come the [rules for bounds](memory.md#12-open-points), then
 `sroa-and-slot-reuse` with decision B, then `loop-opt`. Without those rules the verifier
@@ -324,7 +322,7 @@ what the tokens give.
 | --- | --- | --- | --- |
 | **A.** The new passes of section 4, one at a time. Each brings its contract, its obligations and wrong rewrites that must be refused | The rows of these passes | The list of passes. [ADR-044](decisions.md#adr-044) already admits a pass on these terms | No pass for loops, vectors or slots |
 | **B.** An object that nobody can observe may disappear or be made of values | M1, M2, M3, M10, M11, M12, F1, F12 | The matching of objects before and after a pass in [verification](verification.md) | Each object of the source needs its image, so a `slot` never becomes a value |
-| **C.** A format for certificates and its checker (Q8) | F4, F10, F11, K7, L8, the rest of F5 | A module field beside `results` and `blocks`. It names the claim, its block or edge, the values and places it reads, the evidence and the version of the checker | The comparison with `trap` stays |
+| **C.** A format for certificates and its checker (Q8) | F4, F10, F11, K7, L8, the rest of F5 | A function field beside `results` and `blocks`. It names the claim, its block or edge, the values and places it reads, the evidence and the version of the checker | The comparison with `trap` stays |
 | **D.** A profile is a build input (Q3) | I2, I12 to I14, J3 to J5 | [ADR-043](decisions.md#adr-043), the build key | The source or the front end states each guess |
 
 Recommended order: A for one pass at a time, then B, then C. D can wait.
@@ -346,7 +344,7 @@ owner answers them. The last column says what the proposal does or suggests.
 | Q8 | Who defines certificates, and who checks them? | Open, decision C. No proof term of Lyren enters a module ([ADR-051](decisions.md#adr-051)) |
 | Q9 | Is an allocation request observable? | Open. Treated as observable: an `alloc` stays, with its failure edge and its place, except where Lyren promises [direct construction][placement] |
 | Q10 | May a pass use the contract of an `unsafe` block? | No. Such a contract has no form in the module |
-| Q11 | Who chooses the order of fields? | Declared order ([ADR-032](decisions.md#adr-032)) |
+| Q11 | Who chooses the order of fields? | Declared order for `layout c` and `layout packed`; plain records allow deterministic front-end ordering ([ADR-032](decisions.md#adr-032), `24-layout.md`) |
 | Q12 | How does a law reach the optimizer? | Open. Laws of instructions only |
 | Q13 | May storage of one provider serve a request to another? | Open. Reuse inside one provider |
 | Q14 | May the optimizer run a call without `comptime`? | Open. Single operations only |
@@ -358,7 +356,7 @@ Main lists the texts behind each question and four places where the texts disagr
 | Point | State |
 | --- | --- |
 | Last edge of an exhaustive match (F15) | It leads to a `trap` block today, which costs a comparison. A producer could give the edge to the last variant instead. Then a wrong tag takes that variant and no trap shows the mistake |
-| Names of passes | Main has nine short words, the old text eleven other names and nine candidates. Section 4 uses main's where they exist |
+| Names of passes | Main has sixteen short words, the old text eleven other names and nine candidates. Section 4 uses main's where they exist |
 | When a pass is worth it | No text has a formula or a threshold for the benefit of inlining, unrolling, a table or a larger slot. [Verification](verification.md#6-duties-of-each-pass) has only upper limits. Each contract under decision A has to bring one |
 | Fields of a summary | Ranges and constants of inputs and results, "this result is that input" and whether a pointer escapes are missing in section 3. Without them checks return in every callee |
 | Calls with a `state` | Section 3 lets no such call go or be shared. If its list has only `r` and all of it comes back, an equal earlier call would do. That needs a rule for the `state` that goes past it |
@@ -379,19 +377,19 @@ One row for each one. "Left" names what the proposal does not take and the reaso
 | [QBE][qbe] | A small set of types and forms that one person can read, a clear border to the C ABI | Trust in the front end. Pointers as plain integers and raw memory without a contract: a wrong access has no defined result |
 | [WebAssembly][wasm] | Validation before the run, traps with a defined place, flat memory with bounds, imports as the only way out | The operand stack and nested control as the inner form: passes want a graph. Linear memory as the only memory: it does not know objects, so a freed one can still be read. Free choice of [NaN bits][nan]. Its validation says nothing about a correct translation |
 
-[plan]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/optimizations.md
-[rule]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/optimizations/rule.md
-[forms]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/optimizations/rule.md#facts
-[facts]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/optimizations/facts.md
-[order]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/optimizations/order.md
-[steps]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/optimizations/order.md#steps
-[measure]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/optimizations/order.md#measurements
-[questions]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/optimizations/order.md#questions
-[passes]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/graph/README.md#optimize-a-module
-[charges]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/.x/spec/semantics.md#charges
-[cost]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/arch/aarch64/README.md#what-the-charges-cost
-[placement]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/lyren/.x/spec/25-placement.md#destination-passing
-[l38]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/lyren/.x/spec/38-rules.md
+[plan]: ../../optimizations.md
+[rule]: ../../optimizations/rule.md
+[forms]: ../../optimizations/rule.md#facts
+[facts]: ../../optimizations/facts.md
+[order]: ../../optimizations/order.md
+[steps]: ../../optimizations/order.md#steps
+[measure]: ../../optimizations/order.md#measurements
+[questions]: ../../optimizations/order.md#questions
+[passes]: ../../graph/README.md#optimize-a-module
+[charges]: semantics.md#charges
+[cost]: ../../arch/aarch64/README.md#what-the-charges-cost
+[placement]: ../../../lyren/.x/spec/25-placement.md#destination-passing
+[l38]: ../../../lyren/.x/spec/38-rules.md
 [llvm]: https://llvm.org/docs/LangRef.html
 [ub]: https://llvm.org/docs/UndefinedBehavior.html
 [clif]: https://github.com/bytecodealliance/wasmtime/blob/main/cranelift/docs/ir.md

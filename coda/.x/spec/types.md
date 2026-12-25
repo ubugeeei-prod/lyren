@@ -143,7 +143,9 @@ import for a call of that import. Inputs of blocks also know `"slot"`.
   knows these things without a comparison.
 - In a function type an `own` always has its three parts. A `state` without a list
   names no grants. As an input of another block a plain `own` or `state` is what the
-  edges bring.
+  edges bring, provided at least one edge reaches the block; every incoming edge for a
+  plain `own` must agree on `by` (`"slot"`, `"alloc"`, or the same import name), pointer
+  correspondence, and `size`.
 
 What a grant permits and how it changes is written in [memory](memory.md).
 
@@ -184,15 +186,20 @@ tables agree with it and fill in what it leaves open. A C layout follows
 | Integer of 8, 16, 32, 64 bits | 1, 2, 4, 8 | The same |
 | Integer of 128 bits | 16 | 16 |
 | Integer of another width N | N / 8, rounded up | Largest power of two that divides the size |
+| `fin 0` | 0 (uninhabited) | 1 |
 | `fin 1` | 0 | 1 |
-| `fin n` for n > 1 | Smallest whole number that has n codes | That of the integer with this size, or 1 if there is none |
+| `fin n` for n > 1 | Smallest whole number of bytes that has n codes | That of the integer with this size, or 1 if there is none |
 | binary16, 32, 64, 128 | 2, 4, 8, 16 | The same |
 | `ptr`, function reference | Width of the target's pointers | The same |
 | Address in flat memory | 4 | 4 |
 
-- The lowest byte comes first. All targets of the proposal are little-endian.
-- An alignment is cut to the largest one of the target: 64 on x86-64, 16 on AArch64 and
-  Wasm, 8 on the board.
+- Wire v1 flat memory is little-endian (lowest byte first) on every target. Native
+  targets are little-endian except `s390x_linux`, which is big-endian; see
+  [machine](machine.md#12-targets) and [open points](#9-open-points) for byte order of
+  native C-ABI and owned memory on big-endian targets.
+- An alignment above the largest one of the target is refused (never silently clamped):
+  64 on `x64`, 16 on `aarch64`, `riscv64`, `loongarch64`, `ppc64le`, `s390x` and Wasm,
+  8 on Cortex-M3 boards.
 - The unused high bits of an integer of another width are written as 0. They are no
   place for a tag.
 - A Boolean, a `fin` or a tag from outside is compared before it is used. No load does
@@ -223,7 +230,7 @@ build. A length counts elements and has no sign. In a string it counts bytes.
 | Part of step 4 | Rule |
 | --- | --- |
 | Tag | Index of the alternative among those that are left, in the order of declaration, from 0 |
-| Its width | 1 byte for up to 256 alternatives, 2 for up to 65,536 |
+| Its width | Minimum whole-byte width for the surviving alternatives: 1 byte for up to 256, 2 for up to 65,536, and so on |
 | Offset of the area | Width of the tag, rounded up to the largest alignment of a payload |
 | Size of the area | The largest payload |
 | Alignment | The larger one of tag and area |
@@ -320,11 +327,11 @@ what upstream may have to raise when a program reaches a limit.
 | Functions of a module | 4,096 | 65,536 |
 | Blocks of a function | 4,096 | 65,536 |
 | Values of a function | 16,384 | 1,000,000 instructions |
-| Size of a module | 320,000 cells | 16,777,216 instructions, 64 MiB |
+| Size of a module | 1,200,000 cells (240,000 per function; 65,535 instructions per block) | 16,777,216 instructions, 64 MiB |
 | Types or operands in one list | 128 | 1,024 |
 | Bytes of a name | 96 | 96 |
 | Cases of a switch | 1,024 | None |
-| Flat memory | 255 pages, [65,536](host.md#11-memory) proposed | There was none |
+| Flat memory | 255 pages (16,384 in #3291; up to [65,536](host.md#11-memory) proposed, capped on Wasm32 by reserved pages) | There was none |
 
 The new forms need these besides.
 
@@ -357,8 +364,8 @@ is absent is no bound.
   is not shown blocks the publication of the artifact. It never becomes a trap.
 - Two alternatives count as the larger one. Steps after each other add up.
 - Parallel parts add up too. Only their time is the larger one, and the stack is counted
-  for each thread. A child that is joined counts for its parent, a detached one does
-  not.
+  for each thread. Every child in Lyren's structured concurrency is joined by its scope
+  and counts for its parent.
 
 ## 8. Other encodings
 
@@ -388,13 +395,14 @@ then has to
 | Shared mode in a grant | `share` makes grants that `r`, `rw` and `w` do not describe, and they have no notation |
 | A pointer that may be absent, as one word | No null exists. Until then a tag stands beside the pointer. For a result two [outcomes](instructions.md#outcomes) do it |
 | Where resource bounds are written | Beside the module. Its form belongs to the artifact |
+| Byte order on big-endian `s390x_linux` | Wire v1 flat memory stays little-endian; byte order for F2 owned memory, F3 atomics/futex, and F5 `v128` memory on `s390x_linux` needs a decision |
 
 [g7]: overview.md#10-what-is-missing-for-all-of-lyren
-[graph]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/graph/README.md
-[form]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/graph/README.md#form
-[values]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/graph/README.md#values
-[actions]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/graph/README.md#actions
-[limits]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/graph/README.md#refusals
-[exec]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/.x/spec/semantics.md#execution
-[l24]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/lyren/.x/spec/24-layout.md
-[l35]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/lyren/.x/spec/35-abi.md
+[graph]: ../../graph/README.md
+[form]: ../../graph/README.md#form
+[values]: ../../graph/README.md#values
+[actions]: ../../graph/README.md#actions
+[limits]: ../../graph/README.md#refusals
+[exec]: semantics.md#execution
+[l24]: ../../../lyren/.x/spec/24-layout.md
+[l35]: ../../../lyren/.x/spec/35-abi.md

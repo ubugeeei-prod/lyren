@@ -44,19 +44,22 @@ one type.
 | `["wrap",a]` | `i32` | Low half of an `i64` | | main |
 | `["extend_u",a]` `extend_s` | `i64` | The number of an `i32` | | main |
 
-Lyren fails for a zero divisor and for a shift by the width or more. The lowering
-[compares first](overview.md#4-how-lyren-reaches-words-calls-and-branches), so no
-Lyren program reaches the trap or the modulo.
+Lyren `quot` and `rem` map directly to `div_s` and `rem_s`, while floored `div` and
+`mod` add the opposite-sign remainder adjustment of [chapter 16](../../../lyren/.x/spec/16-division.md).
+Lyren fails with typed failures (`zero_divisor`, `invalid_shift`, `bounds`,
+`out_of_range`, `oom`) rather than trapping; the lowering
+[compares first](overview.md#4-how-lyren-reaches-words-calls-and-branches), so no safe
+Lyren program reaches a trap or shift modulo.
 
 ## 3. Floats
 
 | Form | Result | Meaning | Trap | In |
 | --- | --- | --- | --- | --- |
-| `["const","f32",bits]`, `["const","f64",low,high]` | `F` | The float with these bits | | F1 |
+| `["const","f32",bits]`, `["const","f64",low,high]` | `F` | The float with these 32-bit halves (signed JSON literals −2^31..2^31−1 with the same bit pattern as unsigned `u32`, per P3) | | F1 |
 | `["fadd",a,b]` `fsub` `fmul` `fdiv` | `F` | Exact result rounded once | | F1 |
 | `["fsqrt",a]` | `F` | The same. −0 stays −0 | | F1 |
 | `["fma",a,b,c]` | `F` | a · b + c rounded once | | F1 |
-| `["fmuladd",a,b,c]` | `F` | One or two roundings, chosen by the target. Only for `fast` scopes | | F1 |
+| `["fmuladd",a,b,c]` | `F` | One or two roundings, chosen by the target (build records the decision). Only for `fast` scopes | | F1 |
 | `["feq",a,b]` `flt` `fle` | `i32` | 1 or 0. 0 if a or b is a NaN. −0 equals 0 | | F1 |
 | `["bits",a]`, `["from_bits",a]` | `T`, `F` | The same bits. 32 with 32, 64 with 64 | | F1 |
 | `["from_u",F,a]` `from_s` | `F` | The nearest float of a word | | F1 |
@@ -66,7 +69,9 @@ Lyren program reaches the trap or the modulo.
 Rounding is to nearest, ties to even. A NaN that an operation produces is the
 positive quiet NaN with only the high fraction bit set. A division by zero gives an
 infinity or a NaN and never traps. `fmuladd` is the only operation whose result a
-target chooses.
+target chooses. Explicit non-default rounding modes, checked IEEE exception flags, and
+bounds-checked float-to-int conversions (`fail out_of_range`) are lowered by the front
+end with comparisons or library routines.
 
 ## 4. Calls
 
@@ -115,14 +120,14 @@ and the rules for threads.
 | `["store16",a,b]` `store64` | | The low two bytes of an `i32`, an `i64` | Outside the memory | F0 |
 | `["copy",to,from,n]` | | n bytes as through a buffer | A range leaves the memory | F0 |
 | `["fill",a,b,n]` | | n times the low byte of b | The range leaves the memory | F0 |
-| `["atomic_load",W,order,a]` | word | As in [section 7](#7-atomic-volatile-and-device-access), like the next three | Outside, or a is no multiple of the width | F3 |
+| `["atomic_load",W,order,a]` | word | As in [section 7](#7-atomic-volatile-and-device-access) for `W` in `i8`, `i16`, `i32`, `i64` (never `ptr`), like the next three | Outside, or a is no multiple of the width | F3 |
 | `["atomic_store",W,order,a,b]` | | | The same | F3 |
 | `["atomic_rmw",op,W,order,a,b]` | old word | | The same | F3 |
 | `["atomic_cas",W,yes,no,a,b,c]` | old word, `i32` | Writes c and gives 1 if the old word is b | The same | F3 |
 | `["fence",order]` | | All orders but `relaxed` | | F3 |
-| `["thread","f",a]` | `i32` | 1 if a [thread](host.md#4-threads) runs f with a, 0 if the system refused | | F3 |
-| `["wait",a,b,t]` | `i32` | Sleeps while the `i32` at a is b, up to t nanoseconds, or without end if t is negative. 0 after a wake, 1 if the word was not b, 2 after the time | Outside, or a is no multiple of 4 | F3 |
-| `["wake",a,n]` | `i32` | Wakes up to n threads that wait at a, and gives their number | The same | F3 |
+| `["thread","f",a]` | `i32` | 1 if a [thread](host.md#4-threads) runs f with `i32` a, 0 if the system refused | | F3 |
+| `["wait",a,b,t]` | `i32` | Atomic load of `i32` at a; sleeps while equal to `i32` b, up to `i64` t nanoseconds (without end if t < 0). 0 after a wake, 1 if `*a != b`, 2 after timeout | Outside, or a is no multiple of 4 | F3 |
+| `["wake",a,n]` | `i32` | Wakes up to unsigned `i32` n threads waiting at a, and gives their number | The same | F3 |
 | `["read"]` | `i32` | Next byte of the input, −1 at its end | | main |
 | `["write",a]` | | Low byte of a to the output | | main |
 | `["check",a]` | | Nothing if a is not 0 | a is 0 | main |
@@ -140,18 +145,20 @@ proved is refused, and data without a proof lives in flat memory.
 | --- | --- | --- | --- | --- |
 | `["slot",size,align,s]` | `ptr` `own` `state` | An object in the frame, bytes without a value | | F2 |
 | `["free",p,o,s]` | `state` | Ends the object of o. p is the pointer that came with o | All grants of the object | F2 |
-| `["offset",p,n]` | `ptr` | p plus n modulo 2^64, same object, no check | | F2 |
+| `["offset",p,n]` | `ptr` | p plus `i64` n modulo the target pointer width (2^64 native, 2^32 Wasm/board), same object, no check | | F2 |
 | `["address",p]` | `i64` | The address. Nothing leads back | | F2 |
 | `["load_at",W,align,p,s]` | word, `state` | Reads. `i8` and `i16` give an `i32` with zeros above | `r`, bytes with values | F2 |
-| `["store_at",W,align,p,a,s]` | `state` | Writes the low bits of a. The bytes have values now | `w` | F2 |
-| `["copy_at",to,from,n,s]` | `state` | n bytes as through a buffer, so an overlap is harmless | `r` and `w` | F2 |
-| `["fill_at",p,a,n,s]` | `state` | n times the low byte of a | `w` | F2 |
-| `["copy_in",a,p,n,s]` | `state` | n bytes from p to the flat address a. Traps like `copy` | `r`, bytes with values | F2 |
-| `["copy_out",p,a,n,s]` | `state` | n bytes from the flat address a to p. Traps like `copy` | `w` | F2 |
-| `["split",s,p,n]` | `state` `state` | The grants for n bytes from p on, and the rest | Those bytes | F2 |
+| `["store_at",W,align,p,a,s]` | `state` | Writes the low bits of a (`i32` for `i8`/`i16`/`i32`). The bytes have values now | `w` | F2 |
+| `["copy_at",to,from,n,s]` | `state` | `i64` n bytes as through a buffer, so an overlap is harmless | `r` and `w` | F2 |
+| `["fill_at",p,a,n,s]` | `state` | `i64` n times the low byte of `i32` a | `w` | F2 |
+| `["copy_in",a,p,n,s]` | `state` | `i64` n bytes from p to flat `i32` a; checks `(u64)a + n <= flat_bytes` | `r`, bytes with values | F2 |
+| `["copy_out",p,a,n,s]` | `state` | `i64` n bytes from flat `i32` a to p; checks `(u64)a + n <= flat_bytes` | `w` | F2 |
+| `["split",s,p,n]` | `state` `state` | The grants for `i64` n bytes from p on, and the rest | Those bytes | F2 |
 | `["merge",s,t]` | `state` | The union | No overlap | F2 |
 
-`W` is `i8`, `i16`, `i32`, `i64`, `f32`, `f64` or `ptr`. `size` and `align` are
+`W` in step F2 is `i8`, `i16`, `i32`, `i64`, `f32`, or `f64` (`W = "ptr"` waits for step
+F4 shapes so pointer provenance and target-dependent pointer width are verified
+soundly; see [memory](memory.md#9-pointers-in-memory)). `size` and `align` are
 literals, and `align` is a power of two. The `own` of a `slot` stays in its function.
 `free` refuses an object that an import has to end.
 `alloc` can fail and is therefore an [ending](#8-endings).
@@ -174,8 +181,9 @@ bound are in [memory](memory.md#how-a-bound-is-shown).
 
 - The five orders are `relaxed`, `acquire`, `release`, `acq_rel` and `seq_cst`. What
   they mean is the [memory model of Lyren][l22].
-- An atomic `W` is `i8`, `i16`, `i32`, `i64` or `ptr`, aligned to its size. On a
-  `ptr` only load, store, cas and `xchg` work. A narrow result has zeros above.
+- An atomic `W` is `i8`, `i16`, `i32`, or `i64` (aligned to its size); `W = "ptr"` on
+  owned atomics waits for step F4 shapes alongside `load_at`/`store_at` (and is never
+  allowed on flat-memory atomics). A narrow result has zeros above.
 - `no` is the order after a failure: `relaxed` always, `acquire` if `yes` is
   `acquire`, `acq_rel` or `seq_cst`, and `seq_cst` only with `seq_cst`.
 - A compare-and-swap never fails for equal words. It does not notice a word that was
@@ -207,7 +215,7 @@ each of them passes the `state` on.
 
 ## 9. What is refused
 
-The codes P1 to P9 and G1 to G9 are [upstream's][refusals]. The new forms need these
+The codes P1 to P9 and G1 to G7 and G9 (`G8` is unused) are [upstream's][refusals]. The new forms need these
 reasons besides. Upstream gives them their codes. The number is the one of the
 old registry.
 
@@ -307,7 +315,7 @@ All sources are in the tables above:
 | Source | Old code |
 | --- | --- |
 | Division by zero | T1 |
-| Flat access or `copy` outside the memory, atomic access at an address that is not aligned | T4 |
+| Flat access, `copy`, `fill`, `copy_in`/`copy_out`, `flat` import range, or `wait`/`wake` outside memory; atomic or `wait`/`wake` at an unaligned address; `args_copy`/`environment_copy` with wrong size | T4 |
 | `to_u`, `to_s` | T13 |
 | Fault of a device | T16 |
 | `enter` with too little room | T19 |
@@ -336,6 +344,6 @@ The other old codes have no place any more.
 | References in memory | `W` has no `fn`. A closure inside of a data structure keeps a number, and a `switch` picks the function |
 | A sum that stays a value and of which one alternative owns an object | Outcomes help only at a call. As a block input it needs one block for each alternative. In memory it waits for [shapes](memory.md#9-pointers-in-memory) |
 
-[graph]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/graph/README.md#instructions
-[refusals]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/graph/README.md#refusals
-[l22]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/lyren/.x/spec/22-memory.md#operations
+[graph]: ../../graph/README.md#instructions
+[refusals]: ../../graph/README.md#refusals
+[l22]: ../../../lyren/.x/spec/22-memory.md#operations

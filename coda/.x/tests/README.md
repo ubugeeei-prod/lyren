@@ -18,9 +18,10 @@ A row alone does not establish implementation or test coverage.
 | C009 | Passes | `semantics_target` |
 | C010 | Passes | `semantics_spill` |
 
-Wire v0 cases exercise the scalar contract. Graph, memory and pass rows
-also describe target requirements. Use the [stage contracts](../spec/contracts.md)
-to select an implementation.
+Scalar cases exercise the core word contract. [semantics.jsonl](semantics.jsonl)
+contains 15 scenarios (10 indexed in [index.json](../spec/index.json)). Graph, memory
+and pass rows also describe target requirements. Use the
+[stage contracts](../spec/contracts.md) to select an implementation.
 
 ## Refused modules
 

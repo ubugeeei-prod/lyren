@@ -19,7 +19,7 @@ repeated here.
 | Subject | Rule |
 | --- | --- |
 | Words | As in main |
-| Floats inside of Coda | Inputs in `v0` to `v7`, results in `v0` `v1`, all others in the shared words |
+| Floats and `v128` inside of Coda | Inputs in `v0` to `v7`, results in `v0` `v1`, all others in the shared words (16-byte aligned slots for `v128`) |
 | Floats across a call | The low 64 bits of `v8` to `v15` survive it. A function that uses them restores them |
 | Alignment | `sp` is always a multiple of 16. There is no red zone |
 
@@ -37,8 +37,8 @@ now.
 | `feq` `flt` `fle` | `fcmp a, b`, then `cset` with `eq`, `mi`, `ls` |
 | `bits` `from_bits` | `fmov` |
 | `from_s` `from_u`, `widen` `narrow` | `scvtf` `ucvtf`, `fcvt` |
-| `to_s` `to_u` | The [bounds of x86-64](machine.md#42-floats) with `fcmp`, then `fcvtzs` `fcvtzu`, which would not trap by themselves |
-| One NaN | The default NaN bit of `FPCR` (bit 25) does it |
+| `to_s` `to_u` | Bounds checks with `fcmp` (using NaN-safe condition codes: `b.le`/`b.lt` for `fcmp a, lo`, `b.ge`/`b.hs` for `fcmp a, hi` so NaN's `C=1,V=1` traps), then `fcvtzs` / `fcvtzu` (handles `i64` directly) |
+| One NaN | Either inline NaN canonicalization (as on x86-64/Wasm, avoiding `msr fpcr` serialization across C calls) or `FPCR.DN` (bit 25) saved/set/restored at every export entry, new thread, and foreign call; see [open points](#6-open-points) |
 | `ref`, `call_ref`, `tail_ref` | `adrp` and `add`, or `adr`. `blr`. `br` through `x16` or `x17` |
 | `load_at` `store_at` | `ldrb` `ldrh` `ldr`, `strb` `strh` `str` |
 | `copy_at` `fill_at` | Loops. A copy starts at the end if `to − from`, without a sign, is less than n |
@@ -98,6 +98,18 @@ An import is called with `CALL26` and left to with `JUMP26`. An address in code 
 `ABS64`. The linker also reads types 0 and 273 (`LD_PREL_LO19`). The lowerer writes
 neither, since it puts no constants between instructions.
 
+For the other Linux ELF64 targets on main:
+- `riscv64_linux` and `loongarch64_linux`: F0/F1 `ET_REL` objects linking with `lp64d`
+  C code must emit double-float ELF `e_flags` (`EF_RISCV_FLOAT_ABI_DOUBLE = 0x4` and
+  `EF_LOONGARCH_OBJABI_V1 | EF_LOONGARCH_ABI_DOUBLE_FLOAT = 0x43`); `riscv64` external
+  calls use `R_RISCV_CALL_PLT` (`auipc+jalr`).
+- `ppc64le_linux`: `["linux", n]` syscalls must negate `r3` when `CR0.SO` is set to
+  match the `-4095..-1` error convention of `host.md`.
+- `s390x_linux`: `clone` swaps `stack` and `flags` (args 1 and 2) and `mmap` (#90) takes
+  a pointer to an argument struct; see `types.md` §9 for big-endian byte-order rules.
+- All targets must keep `entry_frame` (`[limit]`, `passed`, `aside`) thread-local on
+  the stack rather than at process-global addresses when `thread` or libraries are used.
+
 ## 3. macOS
 
 Main writes an [object][object] with code, exports and calls of the system. The system's
@@ -117,14 +129,17 @@ linker makes the program. These rules extend that object.
 | `__DATA,__data` | 0 | Data with a start value |
 | `__DATA,__bss` | 1 | Zeros, file offset 0 |
 
-All are aligned to 16 except the third one, and `align` in the file is the logarithm.
+All are aligned to 16 except the third one (on main, `coda/system/macos/object.lyr`
+aligns `__TEXT,__text` to 4), and `align` in the file is the logarithm.
 Every symbol has an underscore in front. Its type is `0x0e` for a private one, `0x0f`
 for an export and `0x01` for an import. The order is private, exports, imports, and
-`LC_DYSYMTAB` counts each group.
+`LC_DYSYMTAB` counts each group. Threads on `aarch64_macos` use `libSystem`
+(`pthread_create` / `__ulock_wait` / `__ulock_wake`).
 
 A relocation has 8 bytes: the place (4), then symbol (24 bits), relative (1), logarithm
-of the width (2), extern (1), type (4). The addend stands in the code. The last place
-comes first, as in main.
+of the width (2), extern (1), type (4). The addend stands in the code (for nonzero
+addends on arm64 `PAGE21`/`PAGEOFF12`, prepend `ARM64_RELOC_ADDEND` type 10). The last
+place comes first, as in main.
 
 | Processor | Type | Number | Relative, width | Use |
 | --- | --- | ---: | --- | --- |
@@ -132,24 +147,27 @@ comes first, as in main.
 | | `SIGNED` | 1 | 1, 2 | `[rip + x]` |
 | | `BRANCH` | 2 | 1, 2 | Call or jump |
 | | `SIGNED_1` `SIGNED_2` `SIGNED_4` | 6 7 8 | 1, 2 | `[rip + x]` with 1, 2 or 4 bytes behind it |
-| arm64 | `UNSIGNED` | 0 | 0, 3 | Address in data |
+| aarch64 | `UNSIGNED` | 0 | 0, 3 | Address in data |
 | | `BRANCH26` | 2 | 1, 2 | `b`, `bl` |
 | | `PAGE21` | 3 | 1, 2 | `adrp` |
 | | `PAGEOFF12` | 4 | 0, 2 | `add`, load, store |
+| | `ADDEND` | 10 | 0, 2 | Nonzero addend immediately preceding `PAGE21`/`PAGEOFF12` |
 
 A writer of whole programs without the system's linker is optional. It needs
 
 - the segments `__PAGEZERO` (4 GiB from 0 without access), `__TEXT` from `0x100000000`
   (protection 5), `__DATA_CONST` and `__DATA` (3) and `__LINKEDIT` (1), each a multiple
   of the page,
-- after them the commands `LC_DYLD_INFO_ONLY` `0x80000022`, `LC_SYMTAB` 2, `LC_DYSYMTAB`
-  11, `LC_LOAD_DYLINKER` 14 with `/usr/lib/dyld`, `LC_LOAD_DYLIB` 12 with
+- after them the commands `LC_DYLD_CHAINED_FIXUPS` / `LC_DYLD_EXPORTS_TRIE` (or legacy
+  `LC_DYLD_INFO_ONLY` `0x80000022`), `LC_SYMTAB` 2, `LC_DYSYMTAB` 11,
+  `LC_LOAD_DYLINKER` 14 with `/usr/lib/dyld`, `LC_LOAD_DYLIB` 12 with
   `/usr/lib/libSystem.B.dylib`, `LC_MAIN` `0x80000028`, `LC_BUILD_VERSION` 50 for macOS
   13, `LC_UUID` 27, `LC_FUNCTION_STARTS` 38, `LC_DATA_IN_CODE` 41 and
   `LC_CODE_SIGNATURE` 29,
 - a UUID from the first 16 bytes of the SHA-256 of the unsigned image, with 4 as its
   version and 8 as its variant, and
-- on arm64 an ad-hoc signature: super blob `0xfade0cc0` with one code directory
+- on aarch64 an ad-hoc signature (all Code Signature superblob and CodeDirectory header
+  fields are **big-endian**): super blob `0xfade0cc0` with one code directory
   `0xfade0c02`, flag 2, SHA-256 of each 4,096 bytes, name `coda.` and that of the
   program.
 
@@ -207,9 +225,9 @@ The string table follows the symbols and starts with its size in 4 bytes.
 | `SECREL` `SECREL_LOW12A` `SECREL_HIGH12A` `SECREL_LOW12L` `SECTION` | 8 9 10 11 13 | Distance in a section |
 | `REL32` | 17 | 32-bit distance |
 
-A section has at most 65,535 relocations. Functions that move the stack also need
-`.pdata` and `.xdata`, or Windows cannot walk the stack. Their form belongs to
-[unwinding](later.md).
+A section has at most 65,534 relocations (`0xFFFF` is the COFF extended-relocation
+overflow sentinel). Functions that move the stack also need `.pdata` and `.xdata`, or
+Windows cannot walk the stack. Their form belongs to [unwinding](later.md).
 
 ### 4.3 Programs
 
@@ -218,11 +236,11 @@ The system's linker can make the program. A writer without it produces this imag
 | Part | Value |
 | --- | --- |
 | DOS header | `0x5a4d` at 0, `0x80` at `0x3c`, zeros up to `0x80` |
-| At `0x80` | `PE\0\0`, the file header with 240 for the size of what follows and flags `0x0022`, then the optional header |
+| At `0x80` | `PE\0\0`, the file header with 240 for the size of what follows and flags `0x0022` (with `.reloc`) or `0x0023` (`RELOCS_STRIPPED` without `.reloc`), then the optional header |
 | Optional header | `0x20b`, subsystem 3, 16 directories |
 | Base | `0x140000000` on x86-64, `0x180000000` on arm64 |
 | Alignment | 4,096 in memory, 512 in the file |
-| Flags of the image | `0x0120`, and `0x0040` only with a `.reloc` section |
+| `DllCharacteristics` | `0x0100` (`NX_COMPAT`) without `.reloc`, or `0x0160` (`NX_COMPAT \| DYNAMIC_BASE \| HIGH_ENTROPY_VA`) with `.reloc` |
 | Directories in use | 1 imports, 3 unwinding, 12 import addresses |
 | Imports | `ExitProcess` of `KERNEL32.dll`, for the start code only |
 | Sections | At most 96 |
@@ -245,10 +263,10 @@ function link and run, in both directions with C.
 
 | Question | State |
 | --- | --- |
-| `FPCR` and foreign code | C expects the bit for the default NaN to be 0. Suggested: entries set it, and it is restored around foreign calls |
-| Page size of Linux on arm64 | Some kernels have pages of 64 KiB. The layout aligns segments to 4,096. Suggested: 65,536 there |
-| Windows on arm64 without `.reloc` | The system refuses an image that cannot move. So a static image is no choice there |
+| `FPCR.DN` vs inline NaN canonicalization on aarch64 | C expects `FPCR.DN = 0` and `msr fpcr` serializes the pipeline on Apple Silicon. Decide before M3 between inline NaN canonicalization (matching x86-64/Wasm) and save/set/restore of `FPCR.DN` around exports, threads, and foreign calls |
+| Page size of Linux on aarch64/loongarch64/ppc64le | Main already aligns segments to `65536` on `aarch64_linux`, `loongarch64_linux`, and `ppc64le_linux`; keep `65536` for F0/F1 images |
+| Windows on aarch64 without `.reloc` | The system refuses an image that cannot move. So a static image is no choice there |
 | macOS without `dyld` | The old text had such images. No released system starts them for a user, so they are left out |
 
-[machine]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/machine/README.md
-[object]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/arch/aarch64/README.md#object-file
+[machine]: ../../machine/README.md
+[object]: ../../arch/aarch64/README.md#object-file

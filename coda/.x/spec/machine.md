@@ -96,22 +96,24 @@ never does. Its version is 1 and changes with any rule of this section.
 | Registers | Use | From |
 | --- | --- | --- |
 | `rax` `rcx` `rdx` `rsi` `rdi` `r8` `r9` `r10` | Values. A call may change them all | Main |
-| `rbx` `rbp` `r12` `r13` `r14` `r15` | Values that live across a call. A function restores those that it uses | Main |
+| `rbx` `rbp` `r12` `r13` | Values that live across a call. A function restores those that it uses | Main |
+| `r14` `r15` | Reserved for `room` (`R`) and `budget` (`U`) on main; free for callee-saved values if unused in a module | Main |
 | `r11` | Belongs to the lowerer inside of one operation or move | Main |
 | `rsp` | Stack pointer | Main |
-| `xmm0` to `xmm15` | Floats. A call may change them all, so a float that lives across a call has a slot | |
+| `xmm0` to `xmm15` | Floats and `v128` vectors. A call may change them all, so one that lives across a call has a slot | |
 | Flags | Never live across a call | |
 
-There is no frame pointer. The state of a program needs up to four registers more, see
-[open points](#7-open-points).
+There is no frame pointer in plain functions; functions with a `slot`, dynamic stack
+limit, or >8 passed values use a thread-local entry frame on the stack (never global
+mutable scratch/passing addresses when `thread` or library exports are present).
 
 | Part of a call | Place |
 | --- | --- |
-| Inputs that are words, `ptr` or `fn` | `rdi` `rsi` `rdx` `rcx` `r8` `r9` `r10` in this order |
-| Inputs that are floats | `xmm0` to `xmm7`, counted on their own |
-| Results | `rax` `rdx`, and `xmm0` `xmm1` for floats |
-| Outcomes | The number of the outcome in `rax`, as a first result. Then the results of that outcome. All outcomes use the same places |
-| All further inputs and results | [Shared words][calls] in the frame of the entry, as on arm64 |
+| Inputs that are words, `ptr` or `fn` | On main: all 8 volatile registers (`rax` `rcx` `rdx` `r8` `r9` `r10` `rsi` `rdi`); alpha keeps up to 8 GPRs |
+| Inputs that are floats or `v128` | `xmm0` to `xmm7`, counted on their own |
+| Results | Up to 8 GPRs (as on main; `rax` first), and `xmm0` `xmm1` for floats/`v128` |
+| Outcomes | The number of the outcome in `rax`, as a first result. Then the results of that outcome in the remaining result registers. All outcomes use the same places |
+| All further inputs and results | [Shared words][calls] in the thread's entry frame, as on aarch64 |
 
 - An `i32` in a register has zeros above it. Each instruction with a 32-bit result does
   that by itself. An `f32` uses the low 32 bits, and nothing reads the others.
@@ -120,8 +122,8 @@ There is no frame pointer. The state of a program needs up to four registers mor
   ([ADR-072](decisions.md#adr-072)). There are no stack arguments, no buffer for results
   and no copies of records inside of Coda.
 - `call_ref` needs no check for null and none for the signature.
-- `tail` to a foreign function works only if no argument stands on the stack. Otherwise
-  the module is refused. An ordinary call never takes its place.
+- `tail` to an import is refused by the verifier (matching `ref` of an import), avoiding
+  ABI mismatches with syscalls, `choose`, narrow-integer return extension, and `FPCR`.
 
 Main describes how to order [moves that happen at once][moves]. On x86-64 `r11` or
 `xchg` breaks a circle.
@@ -135,7 +137,7 @@ From high to low addresses a frame has these parts.
 | Return address | 8, pushed by the call |
 | Saved registers that the function uses | 8 each |
 | Objects of `slot` | Their size at their alignment. Size 0 takes nothing |
-| Slots of values | 8 for each value of any type |
+| Slots of values | 8 for each scalar word, float or pointer; 16 (16-byte aligned) for each `v128` |
 | Arguments of foreign calls on the stack, and the 32 bytes that `win64` wants | The largest need of all calls, aligned to 16 |
 | Padding | So that `rsp` is a multiple of 16 |
 
@@ -182,7 +184,7 @@ that operand, else a move goes in front. One operand may be a slot.
 | `add` `sub` `and` `or` `xor` | The same name. `lea d, [a + b]` or `[a + n]` adds without overwriting | |
 | `mul` | `imul d, b` or `imul d, a, n` | |
 | `div_u` `rem_u` | `test b, b`, `jz trap`, `xor edx, edx`, `div b` | a in `rax`. `rdx` changes. b in neither. Quotient `rax`, remainder `rdx` |
-| `div_s` `rem_s` | `test b, b`, `jz trap`, `cmp b, -1`, `je L`, then `cdq` or `cqo`, `idiv b`. At L: `neg rax` for the quotient, `xor edx, edx` for the remainder | The same |
+| `div_s` `rem_s` | `test b, b`, `jz trap`, `cmp b, -1`, `je L`, then `cdq` or `cqo`, `idiv b`. At L: `neg eax` (`i32`) or `neg rax` (`i64`) for the quotient, `xor edx, edx` for the remainder | The same |
 | `shl` `shr_u` `shr_s` | `shl` `shr` `sar` by `cl`, or by a literal modulo the width | b in `rcx`, d elsewhere |
 | `eq` `ne` `lt_u` `lt_s` | `cmp a, b`, then `sete` `setne` `setb` `setl` and `movzx` | |
 | `wrap`, `extend_u` | `mov r32, r32`. Nothing if it is an `extend_u` that keeps its register | |
@@ -205,25 +207,27 @@ The table shows `f64`. For `f32` read `ss` for `sd`, and `movd` for `movq`.
 | `const` | `movabs r11, bits`, `movq d, r11`, or a load from `.rodata`. Zero is `xorps d, d` |
 | `fadd` `fsub` `fmul` `fdiv` `fsqrt` | `addsd` `subsd` `mulsd` `divsd` `sqrtsd` |
 | `fma` | `vfmadd` with the features `fma` and `avx`, else a private routine with the exact result |
-| `fmuladd` | `vfmadd` if the target has it, else `mulsd` and `addsd` |
-| `feq` | `ucomisd a, b`, `sete`, `setnp r11b`, and both |
-| `flt` | `ucomisd b, a`, `seta` |
-| `fle` | `ucomisd b, a`, `setae` |
+| `fmuladd` | `vfmadd` if the target has it, else `mulsd` and `addsd` (build records the choice) |
+| `feq` | `ucomisd a, b`, `sete`, `setnp r11b`, `and`, `movzx` |
+| `flt` | `ucomisd b, a`, `seta`, `movzx` |
+| `fle` | `ucomisd b, a`, `setae`, `movzx` |
 | `bits` `from_bits` | `movq`, all bits stay |
 | `from_s` | `cvtsi2sd d, a` with 32 or 64 bits |
 | `from_u` of an `i32` | `cvtsi2sd d, r64`, since the word has zeros above |
 | `from_u` of an `i64` | The same if the top bit is 0. Else convert `(a >> 1) \| (a & 1)` and add the result to itself |
-| `widen` `narrow` | `cvtss2sd`, `cvtsd2ss` |
+| `widen` `narrow` | `cvtss2sd`, `cvtsd2ss`, followed by the NaN rule |
 | `to_s` `to_u` | The comparisons below, then `cvttsd2si` |
 
 `ucomisd` reports "below", "equal" and "parity" together if an operand is a NaN. The
 order of the operands in the table makes each comparison with a NaN give 0.
 
 **One NaN.** The processor keeps the payload of an operand and makes a negative NaN of
-its own. So `ucomisd d, d` and `jnp` follow an operation, and a NaN is replaced by
-`0x7fc00000` or `0x7ff8000000000000` ([ADR-076](decisions.md#adr-076)). This is left out
-if the result only goes into other arithmetic or a comparison. It is needed before
-`bits`, a store, a return and a call. Moves, slots and `from_bits` keep all bits.
+its own. So `ucomisd d, d` and `jnp` follow an operation (including `widen` and
+`narrow`), and a NaN is replaced by `0x7fc00000` or `0x7ff8000000000000`
+([ADR-076](decisions.md#adr-076)). This is left out only if the result feeds solely
+other scalar arithmetic or a comparison. It is required before `bits`, a store, a
+return, a call, and any `v128` bit-observing form (`splat`, `set_lane`, `vbits`,
+bitwise ops, `shuffle`, `store128`). Moves, slots and `from_bits` keep all bits.
 
 **Conversion to words.** The code traps unless both comparisons hold. A NaN fails them.
 
@@ -243,25 +247,28 @@ numbers into zero.
 
 ### 4.3 Flat memory, streams and charges
 
+On main, static `x64_linux` programs place flat memory at a fixed address with 4 GiB of
+unmapped guard pages behind it (trapping via SIGSEGV on a 64 KiB altstack) and use
+64 KiB stream buffers (`coda/arch/x64/README.md`). Where explicit bounds checks are
+used (e.g., relocatable `ET_REL` objects or >255-page shared layouts):
+
 | Form | x86-64 |
 | --- | --- |
-| `load8` | `cmp a, size`, `jae trap`, `movzx d, byte [M + a]` |
-| `load32` | `lea r11, [a + 3]` with 64 bits, `cmp r11, size`, `jae trap`, `mov d, [M + a]` |
-| `store8` `store32` | The same checks, then a `mov` of 8 or 32 bits |
-| `load16` `load64` `store16` `store64` | As for 32 bits, with 1 or 7 in place of 3 |
-| `copy` `fill` | The sum of address and length with 64 bits for each range, `cmp` with `size`, `ja trap`. Then as `copy_at` and `fill_at` |
+| `load8` `load16` `load32` `load64` `load128` | `mov r11d, size - w`, `cmp a, r11d`, `ja trap`, then load from `[M + a]` (`movzx` for `i8`/`i16`, `mov`/`movdqu` for `i32`/`i64`/`v128`) |
+| `store8` `store16` `store32` `store64` `store128` | The same check (`mov r11d, size - w; cmp a, r11d; ja trap`), then store to `[M + a]` |
+| `copy` `fill` | 64-bit unsigned sum `a + n` compared against 64-bit `size` (`movabs r11, size` if `size >= 2^31`), `ja trap`. Then as `copy_at` and `fill_at` |
 | Atomic forms | The check of a load, `test a, width − 1`, `jnz trap`, then [section 4.5](#45-atomic-and-volatile-access) |
-| Import | Checks of the `flat` ranges, `M` plus the address for each of them, the output buffer is written, then the call of [section 5.2](#52-conventions-at-a-c-boundary) or `syscall` |
-| `read` `write` | A call of a private routine with a [buffer of 16 KiB][memory] |
+| Import | Exact unsigned checks of each `flat` range, `M` plus the address for each of them, flush the output buffer, then the call of [section 5.2](#52-conventions-at-a-c-boundary) or `syscall` |
+| `read` `write` | A call of a private routine with a stream buffer (64 KiB on `x64_linux`, 16 KiB on `aarch64`) |
 | `check` | `test a, a`, `jz trap`, or the jump of the comparison in front |
 | `spend` | `sub U, n` with 64 bits, `jb exhausted` |
 | `enter` `leave` | `sub R, n` and `jb trap`, `add R, n`, with 32 bits |
 | `room` | `mov d, R` |
 
-A literal address is compared when the code is written. `size` is a literal, since a
-module never grows its memory. From 2 GiB on it does not fit into `cmp` and stands in
-`r11`, with `lea` into another register. The 64-bit sum keeps a word at the end of the
-address space from starting again at 0.
+A literal address is compared when the code is written. `size` is a literal (`1 <= pages
+<= 65536`), so `size - w` fits in unsigned 32-bit `r11d` for all widths `w >= 1` up to
+4 GiB without needing a second scratch register. For `copy`/`fill`, 64-bit unsigned
+addition prevents wrap-around at `2^32`.
 
 ### 4.4 Owned memory
 
@@ -273,8 +280,8 @@ address space from starting again at 0.
 | `address`, `split`, `merge` | A move at most | |
 | `load_at` | `movzx` for `i8` `i16`, `mov`, `movss` `movsd` | |
 | `store_at` | `mov` of the low bits, `movss` `movsd` | |
-| `copy_at` | Bytes from the end if `to − from`, without a sign, is less than n. Else `rep movsb` | `rdi` `rsi` `rcx` change |
-| `fill_at` | `rep stosb` | a in `rax`. `rdi` `rcx` change |
+| `copy_at` | Bytes from the end (`std`/`rep movsb`/`cld` or backward loop) if `to − from`, without a sign, is less than n. Else `rep movsb` | `rdi` = `to`, `rsi` = `from`, `rcx` = `n` (all three change) |
+| `fill_at` | `rep stosb` | `rdi` = `p`, `rax` = `a`, `rcx` = `n` (`rdi`, `rcx` change) |
 | `alloc` | A call of the import that allocates. A null address leads to the second edge | As a foreign call |
 
 x86-64 permits every alignment for these accesses. `copy_at` and `fill_at` with n = 0
@@ -294,7 +301,7 @@ store a release, so only `seq_cst` costs something.
 | `atomic_rmw` `xchg` | `xchg` | a becomes the old word |
 | `add`, `sub` | `lock xadd`, for `sub` with −a | The same |
 | `and` `or` `xor` `min_u` `max_u` `min_s` `max_s` | A loop: load, compute, `lock cmpxchg`, again if it fails. One instruction such as `lock and` if nothing uses the old word | Old word in `rax`, new one in `r11` |
-| `atomic_cas` | `lock cmpxchg [p], b`, `sete` | Expected and old word in `rax` |
+| `atomic_cas` | `lock cmpxchg [p], b`, `sete`, `movzx` | Expected and old word in `rax`; `p` and `b` not in `rax` |
 | `fence` `seq_cst` | `mfence` | |
 | Other `fence`, `share`, `unshare` | No code. The lowerer moves no access over a `fence` | |
 | `volatile_load` `volatile_store` | One `mov` of exactly this width, never folded into another instruction | |
@@ -303,10 +310,10 @@ A narrow old word gets zeros above it.
 
 | Form | Linux on x86-64 |
 | --- | --- |
-| `thread` | A private routine: `mmap` (9) for the stack with a page without access below it, then `clone` (56) with the flags `0x50f00`. The new thread sets `M` and `R`, calls f, gives its stack back with `munmap` (11) and ends with `exit` (60), without using the stack in between |
-| `wait` | `futex` (202) with operation 128 and the time. −11 gives 1, −110 gives 2, all else 0 |
-| `wake` | `futex` with operation 129 |
-| `read` `write` | A lock around the buffer, only in a module with `thread` |
+| `thread` | A private routine: `mmap` (9) for the stack plus `mprotect` (10) `PROT_NONE` on its bottom guard page (and a per-thread `sigaltstack` if SIGSEGV trapping is active), then `clone` (56) with `0x50f00`. The new thread initializes its own thread-local entry frame (`entry_frame`, `[limit]`, `passed`, `aside`), `M`, and `R`, calls `f`, unmaps its stack (`munmap` 11), and exits (`exit` 60) without touching stack memory in between |
+| `wait` | `futex` (202) with `FUTEX_WAIT_PRIVATE` (128) and a `struct timespec` built on the stack from `i64` nanoseconds (or `NULL` when `t < 0`). −11 gives 1, −110 gives 2, all else 0 |
+| `wake` | `futex` with `FUTEX_WAKE_PRIVATE` (129) and `n` clamped to `INT32_MAX` (`2^31 - 1`) |
+| `read` `write` | A lock around the stream buffer in every library image and every module with `thread` |
 
 Only a program has `thread`. In an object for a C linker it is refused, because the C
 library would not know the thread. There C starts it and calls an export.
@@ -321,7 +328,7 @@ library would not know the thread. There C starts it and calls an export.
 | `return`, `return_as` | Moves, frame down, `ret`. `return_as` also puts its number into `rax` |
 | `invoke`, `invoke_ref` | As `call` and `call_ref`. Then a `switch` on `rax`, and on each edge the moves from the places of the results |
 | `invoke` of an import with `choose` | The foreign call, `test` of its result, one branch. No number is made |
-| `tail`, `tail_ref` | Moves, frame down, then `jmp f` or `jmp r11` |
+| `tail`, `tail_ref` | Moves, frame down, then `jmp f` or `jmp target` (for `tail_ref`, hold the target outside `r11` or break register cycles with `xchg` so `Moves` never clobbers the jump target) |
 | `jump` | Moves, then `jmp` if the block does not follow. A block that jumps to itself stays an endless loop |
 | `switch` | `cmp` and `je` for each case, a tree of comparisons, or a table in `.rodata` behind one comparison with its size |
 | `trap` | `jmp trap` |
@@ -432,10 +439,13 @@ An object always has these sections in this order, also if one is empty.
 | 11 | `.coda.abi` | 1 | 0 | 1 | 0 | |
 | 12 | `.note.GNU-stack` | 1 | 0 | 1 | 0 | Empty, so the stack is not executable |
 
-`.rodata` has tables of a `switch` and constants. The flat memory of an object stands in
-`.bss`, or whole in `.data` if the module has start data. Nothing has to run before the
-first call of an export, but such a file is as large as the memory. Padding is zero.
-String tables start with a zero byte and store each name once.
+`.rodata` has tables of a `switch`, constants, and compact `data` ranges. The flat
+memory of an object lives in `.bss` (never serialized whole into `.data`, which would
+bloat `.o` files up to 4 GiB and violate the 64 MiB limit and `small` code model). When
+`data` is non-empty, an `.init_array` constructor (or atomic once-init on export entry)
+copies the `data` ranges from `.rodata` into `.bss`. Flat memory in `ET_REL` under
+`small` code model stays below 2 GiB (larger allocations use `mmap` or `medium` model).
+Padding is zero. String tables start with a zero byte and store each name once.
 
 A symbol has 24 bytes: name (4), binding · 16 + type (1), visibility (1), section (2),
 value (8), size (8). They stand in this order.
@@ -494,28 +504,26 @@ stack. The output so far is written first in each case. No trap code reaches the
 
 ### 5.5 Layout of a program
 
+Following main (`coda/system/linux/object.lyr`), the downward-growing stack lives at the
+bottom of its own writable `PT_LOAD` segment with unmapped guard pages directly below it
+(so stack overflow hits an unmapped guard page rather than corrupting `.bss`/`.data`),
+followed by buffers, `.data`/`.bss`, and flat memory (with unmapped guard pages behind
+flat memory when using fault-based bounds checks).
+
 | Entry | `p_type` | `p_flags` | Offset | Address | In the file | In memory | Align |
 | ---: | --- | ---: | --- | --- | --- | --- | ---: |
 | 0 | 1 | 5 | 0 | `0x400000` | Headers, `.text`, `.rodata` | The same | 4,096 |
-| 1 | 1 | 6 | Next page | `0x1000000` | `.data` | All of the parts below | 4,096 |
-| 2 | `0x6474e551` | 6 | 0 | 0 | 0 | 0 | 4,096 |
+| 1 | 1 | 6 | Next page | `0x10000000` (unmapped guard below) | Empty | Stack, stream buffers, altstack | 4,096 |
+| 2 | 1 | 6 | Next page | Behind segment 1 (+ guard gap) | `.data` (if any) | `.data`, `.bss`, flat memory | 4,096 |
+| 3 | `0x6474e551` | 6 | 0 | 0 | 0 | 0 | 4,096 |
 
 `p_paddr` equals the address. Offset and address of a segment are equal modulo 4,096.
 
-| Address | Contents |
-| --- | --- |
-| `0x400000` | ELF header, 64 bytes |
-| `0x400040` | Three program headers, 168 bytes |
-| `0x4000e8` | 56 zero bytes |
-| `0x400120` | Start code, then the functions at multiples of 16, then `.rodata` |
-| `0x1000000` | `.data`, then `.bss`, aligned to 16 |
-| Behind it | [Region of main][memory]: the stack, 64 KiB for buffers, the pages of flat memory |
-
-- If code and constants reach `0x1000000`, the second segment starts at the next page
-  behind them.
-- The stack has the size that the charges ask for, or 8 MiB as in main if the module has
-  none. 32 KiB of it stay free for the way out.
-- All memory of the second segment behind `.data` is zero without bytes in the file.
+- If code and constants reach the stack segment base, later segments shift up to the
+  next page.
+- The stack has the size that the charges ask for (step M2), or 8 MiB as in main if the
+  module has none. 32 KiB of it stay free for the way out.
+- All memory behind `.data` in segments 1 and 2 is zero without bytes in the file.
 
 ### 5.6 Linking
 
@@ -530,7 +538,7 @@ gives an `ET_REL` to the linker of the system.
 | Kind | A declaration and its definition agree in type, size and alignment |
 | Kept | What the start code, exports, references and relocations of kept parts reach |
 | Equal bytes | Two functions or data objects are never merged, since C code can compare their addresses |
-| Value does not fit | An error. There are no added jump pads |
+| Value does not fit | An error on `x64_linux` (no added jump pads there); `riscv64_linux` uses `islands.lyr` or `R_RISCV_CALL_PLT` (`auipc+jalr`) beyond ±1 MiB |
 | Refused | Another target, features that the target of the link lacks, a different `CABI` record, unknown relocations or sections, `SHN_COMMON`, `STT_GNU_IFUNC` |
 
 ### 5.7 Identity of an object
@@ -544,15 +552,17 @@ another record. The static program has none.
 | 4, 5 | Version of the record 1, version of the internal convention 1 |
 | 6, 7 | Version of the format, 1 and 0 |
 | 8 to 39 | SHA-256 of the identity of the target |
-| 40, 41 | Flags for [later features](later.md), 0 now, lowest byte first |
+| 40, 41 | Flags for [later features](later.md), 0 now, lowest byte first (little-endian on every target) |
 
-The identity is this list, one item a line, each line with a line feed: triple, C
-convention, `little`, pointer width, features in ASCII order with commas, version of the
-internal convention, object format, relocation model, code model, stack alignment,
-largest alignment, freestanding, dynamic linking, loader, symbol versions, unwinding,
-collector, debug format, feature dispatch, Wasm profile, four items for a component,
-nine for a board. Numbers are decimal and Booleans `true` or `false`. An item without a
-value is `none`.
+The identity is this list, one item a line, each line with a line feed: target name, C
+convention, byte order (`little` or `big`), pointer width, features in ASCII order with
+commas, version of the internal convention, object format, relocation model, code model,
+stack alignment, largest alignment, freestanding, dynamic linking, loader, symbol
+versions, unwinding, collector, debug format, feature dispatch, Wasm profile, four items
+for a component, nine for a board. Numbers are decimal and Booleans `true` or `false`.
+An item without a value is `none`. (Reconciling this extended list with Lyren
+[chapter 34](../../../lyren/.x/spec/34-artifacts.md#container-10)'s 5-field container
+descriptor is an open point.)
 
 The old text put a further record, `CABX`, beside this one for each extension. A later
 feature that needs one defines it together with its flag.
@@ -588,24 +598,23 @@ A tool may do less. It then names what it cannot do and never cuts anything off.
 
 | Question | State |
 | --- | --- |
-| Registers for the state of a program | Entry frame, `M`, `U` and `R` need up to four, and only six survive a call. Suggested: `rbp` for the entry frame, `rbx` `r15` `r14` for the others, each only if the module uses it |
-| More results in registers | Two are few for a tag with several words. Main gives arm64 fifteen. Suggested: all eight registers that a call may change |
+| Registers for `entry_frame` and `M` in `ET_REL` | Main already reserves `r14` (`room`) and `r15` (`budget`) on `x64_linux` and uses a fixed flat-memory base; relocatable `ET_REL` objects need a register assignment for `M` and thread-local `entry_frame` (`rbp`/`rbx`) without starving callee-saved values |
 | Scratch register for floats | Section 4.2 needs one for bounds and circles. Suggested: `xmm15` |
-| Private routines | On arm64 those for streams keep all registers of values. On x86-64 a system call changes `rcx` and `r11`, so they have to save more |
-| Guard page | [M2](overview.md) expects one. The layout has none. Suggested: a segment of its own for the stack, with free addresses below it |
+| Private routines | On aarch64 those for streams keep all registers of values. On x86-64 a system call changes `rcx` and `r11`, so they have to save more |
+| `CABI` vs `34-artifacts.md` | Section 5.7 hashes 33 fields while `34-artifacts.md` defines a 5-field container target descriptor; reconcile before freezing ABI v1 |
 | Fault of a device | `volatile_load` and `volatile_store` may trap. On Linux that arrives as a signal, and no handler exists yet |
 | Allocator | Which import `alloc` and `free` call, and its signature, is not written anywhere |
 | The entry of main and floats | `uint64_t` words can carry their bits, but nothing says so |
 
-[machine]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/machine/README.md
-[targets]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/targets/README.md
-[x86]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/arch/x64/README.md
-[witness]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/machine/README.md#witness
-[calls]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/arch/aarch64/README.md#calls-and-frames
-[moves]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/machine/README.md#moves
-[memory]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/arch/aarch64/README.md#memory-and-streams
-[programs]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/targets/README.md#programs
-[spots]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/machine/README.md#print-the-spots
+[machine]: ../../machine/README.md
+[targets]: ../../targets/README.md
+[x86]: ../../arch/x64/README.md
+[witness]: ../../machine/README.md#witness
+[calls]: ../../arch/aarch64/README.md#calls-and-frames
+[moves]: ../../machine/README.md#moves
+[memory]: ../../arch/aarch64/README.md#memory-and-streams
+[programs]: ../../targets/README.md#programs
+[spots]: ../../machine/README.md#print-the-spots
 [psabi]: https://gitlab.com/x86-psABIs/x86-64-ABI
-[l35]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/lyren/.x/spec/35-abi.md#native
-[l35t]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/lyren/.x/spec/35-abi.md#names-of-targets
+[l35]: ../../../lyren/.x/spec/35-abi.md#native
+[l35t]: ../../../lyren/.x/spec/35-abi.md#names-of-targets

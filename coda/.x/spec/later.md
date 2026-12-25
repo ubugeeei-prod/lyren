@@ -43,7 +43,7 @@ its own can only make them faster or easier to check.
 | --- | --- | --- | --- |
 | `wideint` | Types `int<N>` and `uint<N>` for N from 1 to 65,535 | The sign is part of the type, and `int<32>` is not `i32`. Results are modulo 2^N, a shift count is modulo N, and only a zero divisor traps. In memory ceil(N / 8) bytes, aligned to the largest power of two that divides this size, up to the limit of the target. Unused high bits are 0, and other codes are invalid | Which loss a sequence of words has, for example in long additions. An operation with a carry may be enough |
 | `f128` | binary128 with the operations of `f64` | 16 bytes, aligned to 16 or to the limit of the target. One rounding, ties to even, one NaN ([ADR-076](decisions.md#adr-076)). It never becomes a shorter float silently. It crosses a foreign boundary only if the ABI of the target has the type | A target with hardware for it, or a program in which the library is too slow. The old text kept the payload of a NaN, and ADR-076 decides against that |
-| `fin` | Types `fin<N>`, the numbers from 0 to N − 1, and `range<T,L,H>` | N is 1 to 2^64 − 1. The layout is that of the smallest word for N − 1. Leaving the type is exact, entering it is checked, and so is every operation that can leave the range | Only the fact is useful, not the type: a list beside `blocks` that names a value and its range. A reader has to be able to check it. The old chapters had three different traps for a value outside |
+| `fin` | Types `fin<N>`, the numbers from 0 to N − 1, and `range<T,L,H>` | N is 0 to 2^64 (`fin 0` is uninhabited and occupies 0 bytes; `fin n` uses the smallest whole byte count covering `n` codes, matching `24-layout.md`). Leaving the type is exact, entering it is checked, and so is every operation that can leave the range | Only the fact is useful, not the type: a list beside `blocks` that names a value and its range. A reader has to be able to check it. The old chapters had three different traps for a value outside |
 
 ### 2.2 Memory and data
 
@@ -64,7 +64,7 @@ them, and the rest is library code.
 
 | Feature | Adds | Decided |
 | --- | --- | --- |
-| `threads` | Forms to join, await, race and detach a thread, and a handle | The handle is linear and keeps the last state of the child until the join |
+| `threads` | Forms to join, await and race structured child tasks, and a handle | The handle is linear and keeps the last state of the child until the join (Lyren's [structured concurrency][l29] has no detached tasks) |
 | `tls` | One object for each thread | It starts with a constant when the thread starts and ends with the thread. Only that thread uses it, and no `free` ends it. A target without it refuses |
 | `channels` | A queue with a fixed capacity | First in, first out. Capacity 0 means that both sides meet. A handle can be copied, and closing it closes the channel for all |
 
@@ -75,16 +75,17 @@ If threads get forms, these rules hold:
 - The start makes earlier writes of the parent visible to the child. The end of the
   child does the same for whoever joins it. Time, `yield`, scheduling and volatile
   access make nothing visible.
-- A race cancels the loser and waits for it. A detached child must not reach the stack
-  or the thread storage of its parent.
-- A failure of a child arrives at the join as a value. A failure of a detached child
-  ends that thread and does not reach the parent.
+- A race cancels the loser and waits for it. Every child is joined before its scope
+  ends.
+- A failure of a child arrives at the join as a value.
 - The interpreter takes the threads in turn by number. Another order is an input of the
   run, so a run can be repeated.
 
 For channels:
 
-- An element is never `state`, `own` or another linear value.
+- An element is never `state`, but an owned or linear resource (`own` with its full
+  grants) may transfer ownership across a channel when its scope permits it
+  ([Lyren][l21]).
 - A send happens before the receive that takes its element.
 - Close keeps the elements that wait. A receive gives them first and then says *closed*.
 - A send on a closed channel is an error. The old text had a trap here, which rule 4 of
@@ -109,7 +110,8 @@ found no room. The old text dropped it.
 - Creating a future does not run its body. A future has one owner, and polling gives it
   back.
 - The state goes into each poll and comes out of it. It is never stored in the future.
-- No linear value except the state lives across `suspend`.
+- No linear value except the state—or a linear resource with an async close path that
+  the future's cleanup owns ([Lyren][l28])—lives across `suspend`.
 - Cancellation arrives only at `suspend` and at a declared check. Effects before the
   last suspension stay.
 - Cleanup runs in the reverse order of acquisition and cannot be cancelled. What a
@@ -125,9 +127,10 @@ found no room. The old text dropped it.
 - `abort` runs the cleanup of the part that is given up.
 - A handler sees operations only. It does not catch traps and cancellation.
 - Each thread has its own stack of handlers.
-- Open: who gets the value of `abort`. The old text gave it to the place of `perform`,
-  but with the type of the whole handled expression.
-- Open: an operation without a handler. The old text had a trap, which rule 4 excludes.
+- A `never` clause (abort) runs cleanup of the abandoned continuation and returns the
+  enclosing handler's result ([Lyren D72][l28]).
+- An unhandled program operation is a compile-time error in Lyren (it cannot reach
+  Coda as an uncaught trap).
 
 **`effect_rows`.**
 
@@ -209,7 +212,7 @@ silent use of Preview 1. These decisions add to them.
 
 | Subject | Decided |
 | --- | --- |
-| Target | The old name is `wasm32-component` |
+| Target | `wasm32_component` (old name: `wasm32-component`) |
 | Identity | World, version, digest of the world and revision of the Canonical ABI are part of the target. Another one of these is another target |
 | Result | A component whose version word is `0d 00 01 00`, with one core module inside |
 | Names | `foo_bar` becomes `foo-bar`. Two names that become equal are refused |
@@ -244,7 +247,8 @@ Settle first:
 - The old text aligned the vector table to 16 bytes. Lyren asks for at least 128 and for
   the next power of two that covers the table. Lyren's rule holds.
 - The old name of the target was `thumbv7m-unknown-none-eabi`. Lyren's is
-  `thumbv7m-none-eabi`.
+  `thumbv7m-none-eabi` (`coda/arch/thumbv7m` already provides the Thumb-2 encoder and
+  branch lowering on `main`, while full board output waits on the contract above).
 - A header `CODAFLSH` of 64 bytes in raw flash was our own invention. No loader reads
   it, so it needs a user first.
 
@@ -435,7 +439,7 @@ a line.
 | `module` | The text of the module, exactly as a tool gets it |
 | `refused` | The reason |
 | `status` | `main`: upstream refuses it for this reason. `proposed`: the reason belongs to a new form |
-| `code` | Only for `main`: the answer of the verifier, built at `0db93f3f5` |
+| `code` | Only for `main`: the answer of the main Wire v1 verifier |
 
 For a proposed case upstream answers P8 at the first new form. When a step of the
 [order of work](overview.md#7-order-of-work) adds the form, the case gets its code. Each
@@ -452,11 +456,13 @@ much is found.
 | When is a feature of section 2 dropped for good? | No rule. Suggestion: when the lowering is complete and its measurement shows no loss |
 
 [old]: https://github.com/ubugeeei-prod/lyren/tree/683260f6e/coda/.x/spec
-[l15]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/lyren/.x/spec/15-numeric.md#floating-semantics
-[l22]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/lyren/.x/spec/22-memory.md#operations
-[l29]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/lyren/.x/spec/29-concurrency.md
-[l35]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/lyren/.x/spec/35-abi.md#webassembly
-[l36]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/lyren/.x/spec/36-freestanding.md#board-contract
-[container]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/lyren/.x/spec/34-artifacts.md#container-10
-[query]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/lyren/.x/spec/34-artifacts.md#query-identity
-[storage]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/lyren/.x/spec/34-artifacts.md#storage-pressure
+[l15]: ../../../lyren/.x/spec/15-numeric.md#floating-semantics
+[l21]: ../../../lyren/.x/spec/21-resources.md
+[l22]: ../../../lyren/.x/spec/22-memory.md#operations
+[l28]: ../../../lyren/.x/spec/28-computation.md
+[l29]: ../../../lyren/.x/spec/29-concurrency.md
+[l35]: ../../../lyren/.x/spec/35-abi.md#webassembly
+[l36]: ../../../lyren/.x/spec/36-freestanding.md#board-contract
+[container]: ../../../lyren/.x/spec/34-artifacts.md#container-10
+[query]: ../../../lyren/.x/spec/34-artifacts.md#query-identity
+[storage]: ../../../lyren/.x/spec/34-artifacts.md#storage-pressure

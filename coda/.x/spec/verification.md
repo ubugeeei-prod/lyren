@@ -6,7 +6,7 @@
 Status: proposed. This page says what a run means, what the verifier checks, and what
 a pass has to show. It replaces chapters 13 to 16 and section 10 of chapter 36.
 
-The base is main at `ba91ef2f3`: its [execution rules][exec], its
+The base is main: its [execution rules][exec], its
 [refusals][refusals] and its [pass obligations][duties]. They hold as they are. This
 page adds what the [new forms](instructions.md) need, and says where main has no check
 yet.
@@ -17,7 +17,7 @@ yet.
    output and no trap.
 2. A run is a sequence of transitions. Each one executes one instruction or one
    ending, and all of them have one total order on a thread.
-3. Whatever can trap is tested before the instruction changes anything. A `copy_at`
+3. Whatever can trap is tested before the instruction changes anything. A `copy`
    or `store32` never leaves half of its bytes behind.
 4. A new object is another object, even at an address that was used before.
 5. `state` and `own` have no value at run time. An interpreter may keep one to
@@ -231,7 +231,7 @@ shows nothing.
 | Proof of a rule | A rewrite is right for all inputs and widths | Rules on values | No |
 | All 8-bit inputs | The same for small numbers | A new rule, before its proof | A [sweep][sweep] over literals |
 | Comparison of two bodies | B may replace A | Passes that change blocks, loops, calls or memory | No |
-| Witness | Each value is where the code reads it | Registers, moves, order of machine code | Yes, for [arm64][witness] |
+| Witness | Each value is where the code reads it | Registers, moves, order of machine code | Yes, across all seven native targets ([witness][witness]) |
 | Compared runs | Equal answers for chosen inputs | Every pass in CI. This finds errors and proves nothing | Yes |
 
 The verifier alone is not enough. A pass can turn a valid module into another valid
@@ -293,19 +293,19 @@ function, and a profile may only lower them.
 | `verify` | Before and after each pass | It never changes the module | Those of the format |
 | `fold-constants` | `fold` | All operands are literals, and the operation cannot trap for them. The result is computed in the width of the type | 4,096 results, 8 rounds |
 | `simplify-arithmetic` | `fold` | Both sides are equal for every input of the width. A trap on one side is on the other too, or is impossible | 8,192 rewrites, 16 rounds |
-| `dce` | `dead` | Nobody uses the results. It is no action and no call, and it cannot trap. An owned load hands its state on | 65,536 instructions, 8 rounds |
-| `load-elimination` | – | An earlier access gives the same bytes of the same object with the same width, and dominates. Between them stands no write that may overlap, no `free`, and no atomic access or call that may change them. The trap of a flat load is impossible or came earlier | 8,192 loads, 256 instructions back |
+| `dce` | `dead` | Nobody uses the results. It is no action, it cannot trap, and any call removed is proven pure and terminating (`summary.lyr`, `I6`). An owned load hands its state on | 65,536 instructions, 8 rounds |
+| `load-elimination` | `loads` (intra-block flat memory, M6) | An earlier access gives the same bytes of the same object with the same width, and dominates. Between them stands no write that may overlap, no `free`, and no atomic access or call that may change them. The trap of a flat load is impossible or came earlier | 8,192 loads, 256 instructions back |
 | `block-fusion` | `line` | The first block has one edge, it leads to the second, and no other edge does. The operands of the edge take the place of the inputs, all at once | 4,096 blocks |
 | `inline` | `inline` | The callee is in the module. Inputs, results, traps, endless runs and its charges stay. One call becomes one copy of the body | 1,024 calls, 65,536 bytes of growth, depth 8 |
 | `reachability` | All passes for blocks, `uncalled` for functions | No path from block 0 leads to the block. No export, call or `ref` leads to the function from a function that stays | 65,536 blocks or functions |
-| `instruction-selection` | [arm64][machine] | The relation of section 3 holds for each instruction. No access is added. Orders of atomics and the NaN pattern stay. What the target cannot do is *unsupported*, never something similar | 1,000,000 matches, 8 instructions for one |
+| `instruction-selection` | Six processors across seven targets ([machine][machine]) | The relation of section 3 holds for each instruction. No access is added. Orders of atomics and the NaN pattern stay. What the target cannot do is *unsupported*, never something similar | 1,000,000 matches, 8 instructions for one |
 | `register-allocation` | [Spots][machine] | The witness accepts it | 65,536 slots, 32 rounds |
 | `layout-optimization` | – | Each branch reaches its block. Exports, visible layout and alignment stay | 1,024 candidates, 100,000 steps |
 
-`share`, `ranges`, `inputs` and `loop` of main have no old name. The common duties hold
-for them. A further pass joins only with a contract, a check and
-controls ([ADR-044](decisions.md#adr-044)). Which ones come next is a
-[decision](optimization.md#7-decisions-that-are-needed).
+`share`, `pure`, `ranges`, `inputs`, `charges`, `hoist`, `embed`, `given`, `loop` and
+`halt` of main have no old name. The common duties hold for them. A further pass joins
+only with a contract, a check and controls ([ADR-044](decisions.md#adr-044)). Which
+ones come next is a [decision](optimization.md#7-decisions-that-are-needed).
 
 The witness of register choice checks, for each place in a function:
 
@@ -506,14 +506,14 @@ it brings its own reasons.
 | Is an address part of a result? | The old rules let a pass change addresses, but `address` turns one into a word that a program can return. Either the address is an answer from outside, as in section 1.2, or such a program has several behaviors |
 | Must the first block of a loop write down its grants? | If it does, one walk is enough. If not, the analysis has to repeat until nothing changes |
 
-[exec]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/.x/spec/semantics.md#execution
-[order]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/.x/spec/semantics.md#traps-and-order
-[charges]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/.x/spec/semantics.md#charges
-[duties]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/.x/spec/semantics.md#pass-obligations
-[refusals]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/graph/README.md#refusals
-[run]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/graph/README.md#run-a-module
-[optimize]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/graph/README.md#optimize-a-module
-[machine]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/machine/README.md#where-values-live
-[witness]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/machine/README.md#witness
-[sweep]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/tests/compiler/coda/graph/README.md#passes
-[l22]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/lyren/.x/spec/22-memory.md#operations
+[exec]: semantics.md#execution
+[order]: semantics.md#traps-and-order
+[charges]: semantics.md#charges
+[duties]: semantics.md#pass-obligations
+[refusals]: ../../graph/README.md#refusals
+[run]: ../../graph/README.md#run-a-module
+[optimize]: ../../graph/README.md#optimize-a-module
+[machine]: ../../machine/README.md#where-values-live
+[witness]: ../../machine/README.md#witness
+[sweep]: ../../../tests/compiler/coda/graph/README.md#passes
+[l22]: ../../../lyren/.x/spec/22-memory.md#operations

@@ -139,11 +139,15 @@ the module is refused.
 | The bytes have values, for a read | The mode says so after the writes on every path |
 | The address is aligned | The alignment of the object and that of the offset. An access that may be unaligned says 1 |
 
-- A range of 0 bytes may begin at the end of an object. The object still has to live.
+- A range of 0 bytes may begin at the end of an object. The object still has to live
+  (and `0 <= offset <= size` when the size is known); an `alloc(0)` or `slot(0)` keeps
+  a live-object marker in `state` until `free`.
 - `copy_at` needs values in all bytes that it reads, also in the padding between fields.
   A producer writes the padding first or copies the fields.
-- Every pattern of bits is a value of each access type. A tag or a `bool` with an
-  impossible number is a matter of the `switch` that reads it.
+- Every pattern of bits is a value of each scalar word or float access type. A tag or a
+  `bool` with an impossible number is a matter of the `switch` that reads it. Reading a
+  `ptr` from memory requires pointer provenance tracking (step F4 shapes); raw integer
+  bits never become a `ptr`.
 
 ### How a bound is shown
 
@@ -153,11 +157,11 @@ same answer.
 | Step | Rule |
 | --- | --- |
 | Sums | It writes a word as c + k₁·v₁ + k₂·v₂ and so on, with literals c and k. `const`, `add`, `sub`, `extend_u`, and `mul` and `shl` by a constant give such a sum, but only if it can show that the exact number fits the width. Every other word is an unknown v of its own. A pointer is an object and a sum |
-| Facts | They have the form x ≤ y + c, for two unknowns or one and 0. A relation between k·x and k·y is divided by k, rounded to the safe side |
-| Where facts come from | The width of an `i32`. An edge of a `switch` on `lt_u`, `eq` or `ne`. A grant that the function, the block or a call received: `from` ≤ `to` ≤ 2^63 − 1. The first edge of `alloc`: the size is at most 2^63 − 1 |
-| Chains | x ≤ y + a and y ≤ z + b give x ≤ z + a + b. The smallest number counts |
-| A question A ≤ B | It takes B − A, pairs terms of opposite sign and equal k, and puts the best fact in place of each pair. What is left is compared with 0 |
-| Ranges | Two ranges of one mode that touch become one, and an empty one disappears. An access, a `split` or a call may reach over several ranges that touch, if the mode of each is enough |
+| Facts | They have the form x ≤ y + c, for two unknowns or one and 0. A relation between k·x and k·y (for k > 0) is divided by k, rounded to the safe side |
+| Where facts come from | The width of an `i32`. An edge of a `switch` on `lt_u`, `eq`, or `ne` (`ne == 0` gives `x == y`; `ne == 1` against 0 gives `1 <= x`). A grant that the function, the block or a call received: `from` ≤ `to` ≤ 2^63 − 1. The first edge of `alloc`: the size is at most 2^63 − 1 |
+| Chains | x ≤ y + a and y ≤ z + b give x ≤ z + a + b, computed with exact/checked integer arithmetic (no wrap); negative cycles (contradictory facts on an unreachable edge) stop propagation cleanly |
+| A question A ≤ B | It writes B − A in canonical order by value ID, greedily pairs the first positive and first negative terms of equal k (deterministic across verifiers), and puts the best fact in place of each pair. What is left is compared with 0 |
+| Ranges | Two ranges of one mode that touch become one; an empty range carries no bytes but does not erase object liveness. An access, a `split` or a call may reach over several ranges that touch, if the mode of each is enough |
 | Alignment | The greatest common divisor of the alignment of the pointer and all numbers in the sum |
 
 At a block with several edges the facts are those at the end of the block that dominates
@@ -184,8 +188,15 @@ violation. If it finds one in a module that the verifier accepts, the verifier i
 | `merge s t` | The union. The states do not have to come from one `split` |
 | Several edges to one block | All edges have to bring what the block lists. If it lists nothing, all bring the same, and it speaks only of values that are visible in the block |
 
-The two states of a `split` have no order between them. They can be used in turn or by
-two threads. Observable events keep their order also then.
+The two states of a `split` have no order between them and may be used in turn.
+Observable events keep their order also then. Passing a `state` to another thread waits
+for [gap #5](overview.md#10-what-is-missing-for-all-of-lyren).
+
+A `slot` instruction lowers to a fixed stack offset in its function's frame. To prevent
+a loop from aliasing two live instances of the same `slot`, the verifier refuses any
+module where a `slot` instruction `S` is reachable along a path on which an `own`
+produced by `S` is still live (every loop edge back to `S` must have freed `S`'s `own`
+first).
 
 `split` needs no proof that its parts are disjoint. The first one is defined as an
 interval and the second as the rest.
@@ -217,7 +228,10 @@ function needs, and the one in its results lists what it gives back. The
 
 The caller may pass a `state` that holds more. The rest stays with the caller, and the
 callee cannot reach it. State result k brings the rest of state input k back, together
-with the listed grants. If there is no such result, nothing may be left.
+with the listed grants (for a function with outcomes, every outcome maps its `state`
+results by position to the same input `state` indices; if an outcome has no matching
+`state` result, that input's rest must be empty). If there is no such result, nothing
+may be left.
 
 | The function lists | The caller needs | After the call the caller has |
 | --- | --- | --- |
@@ -430,7 +444,9 @@ The image makes the count true. The lowering knows the real frame of every funct
 1. For each charge it takes the deepest stack that can grow before the next charge, with
    the largest frame that tail calls can reach.
 2. It divides that depth by the charge. The largest ratio times `room` is the reserve.
-3. It adds what stands above the first charge, foreign calls and permitted interrupts.
+3. It adds what stands above the first charge, foreign calls (using a fixed build-time
+   allowance or a per-import stack bound, since opaque C symbols carry none), and
+   permitted interrupts.
 4. If the target cannot give that much, the build fails. It also fails if a cycle of
    calls has no charge and no bound.
 
@@ -449,14 +465,13 @@ Bounds on work, allocations or bytes are no part of a module. A build can
 | Question | State |
 | --- | --- |
 | Two threads that read the same bytes | A call can lend them twice, but `thread` passes one word and no `state`. The same gap as for [shared grants](instructions.md#12-open-points) |
-| A `slot` in a loop | It must not be made again while the object of the turn before lives |
 | Bounds that these rules do not show | A product of two unknowns, such as row · width + column, and an index behind `rem_u` or `and`. The comparison stays, or a [certificate](optimization.md#7-decisions-that-are-needed) replaces it |
 | Order of inputs that point into one object | The callee takes two pointers for two objects. It cannot join neighbouring ranges of them. The caller can |
 | Protocols and mappings | They have no JSON form. It is also open where the direction, the order and the care for the cache of a device are written |
 
-[graph]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/graph/README.md
-[actions]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/.x/spec/semantics.md#actions
-[charges]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/coda/.x/spec/semantics.md#charges
-[l22]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/lyren/.x/spec/22-memory.md
-[l23]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/lyren/.x/spec/23-provenance.md#one-derivation-rule
-[l31]: https://github.com/ubugeeei-prod/lyren/blob/ba91ef2f3/lyren/.x/spec/31-cost.md#stack-capacity
+[graph]: ../../graph/README.md
+[actions]: semantics.md#actions
+[charges]: semantics.md#charges
+[l22]: ../../../lyren/.x/spec/22-memory.md
+[l23]: ../../../lyren/.x/spec/23-provenance.md#one-derivation-rule
+[l31]: ../../../lyren/.x/spec/31-cost.md#stack-capacity
