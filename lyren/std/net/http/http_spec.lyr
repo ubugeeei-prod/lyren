@@ -1,0 +1,361 @@
+// The request for hello.txt and its response are the examples of RFC 9110, section 3.9.
+// The rules about lengths, chunks and lines are those of RFC 9112, sections 2 to 7. The
+// texts of the statuses are the ones of RFC 9110, section 15. The length of the
+// response stands at its end here, where the module writes it.
+let env.memory := 4
+
+let env.package.cmp.(same)
+
+let env.package.encoding.mime.fields
+
+let env.package.net.http
+
+let env.package.num.digits
+
+let env.package.text.copy
+let env.package.text.find
+let env.package.text.scan
+
+let is :=
+  | (wanted seen : bytes) : u32 -> match same wanted seen with
+    | true  -> 1
+    | false -> 0
+
+let asked :=
+  | (text : bytes) : bytes -> match http.read_request text 0 with
+    | http.bad_request (at := place, flaw := why) -> failure place why
+    | http.asks (it := it, after := next) ->
+      let http.request (method := method, target := target, ..) := it
+      let http.request (body := data, trailers := late, ..) := it
+      let words := [digits.decimal next, " ", method, " ", target, " [", data, "]"]
+      pairs_shown late (copy.concat words)
+
+let failure :=
+  | (at : u32) (why : http.flaw) : bytes ->
+    copy.concat [digits.decimal at, " ", http.explain why]
+
+let pairs_shown :=
+  | (pairs : [(bytes, bytes)]) (done : bytes) : bytes -> match pairs with
+    | [] -> done
+    | [(name, text), ..rest] ->
+      copy.concat [done, " ", name, "=", text] |> pairs_shown rest
+
+let answered :=
+  | (method text : bytes) : bytes -> match http.read_response method text 0 with
+    | http.bad_response (at := place, flaw := why) -> failure place why
+    | http.answers (it := it, after := next) ->
+      let http.response (status := status, reason := reason, ..) := it
+      let http.response (body := data, trailers := late, ..) := it
+      let numbers := [digits.decimal next, " ", digits.decimal status]
+      let words   := [copy.concat numbers, " ", reason, " [", data, "]"]
+      pairs_shown late (copy.concat words)
+
+// A request with some lines of fields behind Host, and what follows them.
+let post :=
+  | (lines data : bytes) : bytes ->
+    let start := "POST / HTTP/1.1\r\nHost: a\r\n"
+    asked (copy.concat [start, lines, "\r\n", data]) |> without_start
+
+// The words behind the index, and behind the method and the target if they follow.
+let without_start :=
+  | (seen : bytes) : bytes ->
+    let start := scan.until 32 seen 0 + 1
+    match find.is_at "POST / " seen start with
+      | true  -> copy.drop (start + 7) seen
+      | false -> copy.drop start seen
+
+let in_chunks :=
+  | (data : bytes) : bytes -> post "Transfer-Encoding: chunked\r\n" data
+
+let sized :=
+  | (count : bytes) : bytes ->
+    post (copy.concat ["Content-Length: ", count, "\r\n"]) "hello"
+
+let unclear    := "the length of the body is not clear"
+
+let unfinished := "the message is not complete"
+
+let bad_chunk  := "a chunk is not written as it should be"
+
+let hello_request := copy.concat [
+  "GET /hello.txt HTTP/1.1\r\n",
+  "User-Agent: curl/7.64.1\r\n",
+  "Host: www.example.com\r\n",
+  "Accept-Language: en, mi\r\n",
+  "\r\n",
+]
+
+let hello_text     := "Hello World! My content includes a trailing CRLF.\r\n"
+
+let hello_response := copy.concat [
+  "HTTP/1.1 200 OK\r\n",
+  "Date: Mon, 27 Jul 2009 12:28:53 GMT\r\n",
+  "Server: Apache\r\n",
+  "Last-Modified: Wed, 22 Jul 2009 19:15:56 GMT\r\n",
+  "ETag: \"34aa387-d-1568eb00\"\r\n",
+  "Accept-Ranges: bytes\r\n",
+  "Vary: Accept-Encoding\r\n",
+  "Content-Type: text/plain\r\n",
+  "Content-Length: 51\r\n",
+  "\r\n",
+  hello_text,
+]
+
+let hello_read   := copy.concat ["288 200 OK [", hello_text, "]"]
+
+let chunked_text := copy.concat [
+  "7\r\nMozilla\r\n",
+  "11;a=\"b\"\r\nDeveloper Network\r\n",
+  "00\r\n",
+  "Expires: never\r\n",
+  "\r\n",
+  "next",
+]
+
+let chunked_read := "[MozillaDeveloper Network] Expires=never"
+
+// How many starts of a request say something else than that it is not complete.
+let hasty_starts :=
+  | (text : bytes) (stop sum : u32) : u32 -> match stop with
+    | 0 -> sum
+    | _ -> match http.read_request (copy.take (stop - 1) text) 0 with
+      | http.asks _ -> hasty_starts text (stop - 1) (sum + 1)
+      | http.bad_request (flaw := why, ..) ->
+        hasty_starts text (stop - 1) (sum + 1 - is unfinished (http.explain why))
+
+let request_again :=
+  | (text : bytes) : bytes -> match http.read_request text 0 with
+    | http.bad_request _       -> "bad"
+    | http.asks (it := it, ..) -> http.write_request it |> shown
+
+let response_again :=
+  | (method text : bytes) : bytes -> match http.read_response method text 0 with
+    | http.bad_response _         -> "bad"
+    | http.answers (it := it, ..) -> http.write_response method it |> shown
+
+let shown :=
+  | (it : http.writing) : bytes -> match it with
+    | http.written       text   -> text
+    | http.unfit         why    -> http.explain why
+    | http.unfit_field   number -> copy.append "field "   (digits.decimal number)
+    | http.unfit_trailer number -> copy.append "trailer " (digits.decimal number)
+
+let sent :=
+  | (method target : bytes) (own : [(bytes, bytes)]) (data : bytes)
+      (late : [(bytes, bytes)]) : bytes ->
+    let it := http.request (
+      method   := method,
+      target   := target,
+      version  := http.http_1_1,
+      fields   := own,
+      body     := data,
+      trailers := late,
+    )
+    http.write_request it |> shown
+
+let given :=
+  | (method : bytes) (status : u32) (reason : bytes) (own : [(bytes, bytes)])
+      (data : bytes) : bytes ->
+    let it := http.response (
+      version  := http.http_1_1,
+      status   := status,
+      reason   := reason,
+      fields   := own,
+      body     := data,
+      trailers := [],
+    )
+    http.write_response method it |> shown
+
+let host          := [("Host", "a")]
+
+let own_length    := [("Host", "a"), ("content-length", "9"), ("X", "y")]
+
+let last          := [("X", "y")]
+
+let two_hosts     := "GET / HTTP/1.1\r\nHost: a\r\nHOST: a\r\n\r\n"
+
+let hostless      := "36 there is not exactly one field Host"
+
+let bad_target    := "4 the target has a character that it cannot have"
+
+let bad_version   := "6 the version is neither HTTP/1.0 nor HTTP/1.1"
+
+let other_coding  := "the body has a coding other than chunked"
+
+let head_response := "HTTP/1.1 200 OK\r\nContent-Length: 51\r\n\r\n"
+
+let not_modified  := "HTTP/1.1 304 Not Modified\r\nContent-Length: 51\r\n\r\n"
+
+let with_trailer := copy.concat [
+  "POST / HTTP/1.1\r\nHost: a\r\nX: y\r\nTransfer-Encoding: chunked\r\n\r\n",
+  "a\r\n0123456789\r\n0\r\nX: y\r\n\r\n",
+]
+
+let old_answer :=
+  | (method : bytes) : bytes -> answered method "HTTP/1.0 200\nX: y\n\nrest"
+
+let empty_answer :=
+  | (status : bytes) : bytes ->
+    let line := copy.concat ["HTTP/1.1 ", status, " \r\nContent-Length: 2\r\n\r\nno"]
+    answered "GET" line
+
+let bad_status := "the status is no number of three digits"
+
+let bad_status_at :=
+  | (place : bytes) : bytes -> copy.concat [place, " ", bad_status]
+
+let bad_reason     := "the reason has a control character"
+
+let no_target      := "the target has a character that it cannot have"
+
+let get_again      := "GET / HTTP/1.1\r\nHost: a\r\nX: y\r\n\r\n"
+
+let post_again     := "POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 0\r\n\r\n"
+
+let ab_again       := "GET / HTTP/1.1\r\nHost: a\r\nX: y\r\nContent-Length: 2\r\n\r\nab"
+
+let head_again     := "HTTP/1.1 200 \r\nContent-Length: 2\r\n\r\n"
+
+let empty_again    := "HTTP/1.1 204 \r\nHost: a\r\nX: y\r\n\r\n"
+
+let old_coding     := "GET / HTTP/1.0\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n"
+
+let host_and_x     := [("Host", "a"), ("X", "y")]
+
+let broken_x       := [("Host", "a"), ("X", "b\r\nY: c")]
+
+let many_chunks    := copy.append (copy.repeat 9000 "1\r\na\r\n") "0\r\n\r\n"
+
+let bad_target_5   := copy.replace "4" "5"  bad_target
+
+let bad_version_14 := copy.replace "6" "14" bad_version
+
+let no_host        := "there is not exactly one field Host"
+
+let bad_reason_14  := "14 the reason has a control character"
+
+let two_codings    := "Transfer-Encoding: chunked\r\nTransfer-Encoding: chunked\r\n"
+
+let own_coding     := [("Host", "a"), ("transfer-encoding", "chunked"), ("X", "y")]
+
+env.test (
+  let env.test.(expect, to_be);
+
+  | it "reads the request and the response of RFC 9110"
+    | expect (asked hello_request |> is "100 GET /hello.txt []") to_be 1
+    | expect (answered "GET" hello_response |> is hello_read) to_be 1
+
+  | it "writes them again as they were"
+    | expect (request_again hello_request |> is hello_request) to_be 1
+    | expect (response_again "GET"  hello_response |> is hello_response) to_be 1
+    | expect (response_again "HEAD" head_response  |> is head_response)  to_be 1
+    | expect (response_again "GET"  not_modified   |> is not_modified)   to_be 1
+
+  | it "takes a body by its length and leaves the next message"
+    | expect (sized "5"       |> is "[hello]") to_be 1
+    | expect (sized "4"       |> is "[hell]")  to_be 1
+    | expect (sized "0"       |> is "[]")      to_be 1
+    | expect (sized "4, 4 ,4" |> is "[hell]")  to_be 1
+    | expect (post "" "hello" |> is "[]") to_be 1
+    | expect (sized "6" |> is unfinished) to_be 1
+
+  | it "refuses a body whose end is not clear"
+    | expect (sized "4, 5"    |> is unclear) to_be 1
+    | expect (sized "4, 4, 5" |> is unclear) to_be 1
+    | expect (sized "4 5"     |> is unclear) to_be 1
+    | expect (sized "4,"      |> is unclear) to_be 1
+    | expect (sized "+4"      |> is unclear) to_be 1
+    | expect (sized ""        |> is unclear) to_be 1
+    | expect (sized "4294967296" |> is unclear) to_be 1
+    | expect (sized "5\r\nTransfer-Encoding: chunked" |> is unclear) to_be 1
+    | expect (sized "5\r\nContent-Length: 4" |> is unclear) to_be 1
+
+  | it "refuses other codings and a coding in HTTP/1.0"
+    | expect (post "Transfer-Encoding: gzip, chunked\r\n" "" |> is other_coding) to_be 1
+    | expect (post two_codings "0\r\n\r\n" |> is other_coding) to_be 1
+    | expect (asked old_coding |> is (copy.append "46 " other_coding)) to_be 1
+
+  | it "reads a body in chunks with its trailers"
+    | expect (in_chunks chunked_text |> is chunked_read) to_be 1
+    | expect (in_chunks "a \r\n0123456789\r\n0\r\n\r\n" |> is "[0123456789]") to_be 1
+    | expect (in_chunks "0\r\n\r\n" |> is "[]") to_be 1
+
+  | it "says where chunks go wrong"
+    | expect (in_chunks "g\r\n" |> is bad_chunk) to_be 1
+    | expect (in_chunks "2\nab\r\n0\r\n\r\n"    |> is bad_chunk) to_be 1
+    | expect (in_chunks "2\r\nabc\r\n0\r\n\r\n" |> is bad_chunk) to_be 1
+    | expect (in_chunks "2\rxab\r\n0\r\n\r\n"   |> is bad_chunk) to_be 1
+    | expect (in_chunks "2\r\nabcd0\r\n\r\n"    |> is bad_chunk) to_be 1
+    | expect (in_chunks "2x\r\nab\r\n0\r\n\r\n" |> is bad_chunk) to_be 1
+    | expect (in_chunks "100000002\r\nab\r\n0\r\n\r\n" |> is bad_chunk)  to_be 1
+    | expect (in_chunks "ffffffff\r\nab\r\n0\r\n\r\n"  |> is unfinished) to_be 1
+    | expect (in_chunks "0\r\nab\r\n\r\n" |> is "a line has no colon") to_be 1
+
+  | it "says for each start of a request that it is not complete"
+    | expect (hasty_starts hello_request (size hello_request) 0) to_be 0
+    | expect (hasty_starts with_trailer  (size with_trailer)  0) to_be 0
+
+  | it "refuses first lines that are no request"
+    | expect (asked "\r\n\n GET / HTTP/1.1" |> is "3 the method is no word") to_be 1
+    | expect (asked "GET  / HTTP/1.1\r\n"    |> is bad_target)   to_be 1
+    | expect (asked "GET /\xe9 HTTP/1.1\r\n" |> is bad_target_5) to_be 1
+    | expect (asked "GET / HTTP/2.0\r\n"     |> is bad_version)  to_be 1
+    | expect (asked "GET / HTTQ" |> is bad_version) to_be 1
+    | expect (asked "GET / HTTP/1.1 \r\n" |> is bad_version_14) to_be 1
+
+  | it "asks HTTP/1.1 for one Host and folds no lines"
+    | expect (asked "GET / HTTP/1.1\r\nHOst: a\r\n\r\n" |> is "27 GET / []") to_be 1
+    | expect (asked "GET / HTTP/1.0\n\n" |> is "16 GET / []") to_be 1
+    | expect (asked two_hosts |> is hostless) to_be 1
+    | expect (post " x: y\r\n" "" |> is "a line starts with a space") to_be 1
+
+  | it "lets a response without a length go on to the end"
+    | expect (old_answer "GET"     |> is "23 200  [rest]") to_be 1
+    | expect (old_answer "HEAD"    |> is "19 200  []")     to_be 1
+    | expect (old_answer "CONNECT" |> is "19 200  []")     to_be 1
+
+  | it "knows which statuses have no body"
+    | expect (empty_answer "204" |> is "36 204  []")   to_be 1
+    | expect (empty_answer "304" |> is "36 304  []")   to_be 1
+    | expect (empty_answer "101" |> is "36 101  []")   to_be 1
+    | expect (empty_answer "404" |> is "38 404  [no]") to_be 1
+
+  | it "refuses first lines that are no response"
+    | expect (answered "" "HTTP/1.1 20\r\n"   |> is (bad_status_at "11")) to_be 1
+    | expect (answered "" "HTTP/1.1 099 \r\n" |> is (bad_status_at "12")) to_be 1
+    | expect (answered "" "HTTP/1.1 2000\r\n" |> is (bad_status_at "13")) to_be 1
+    | expect (answered "" "HTTP/1.1 200 a\x00\r\n" |> is bad_reason_14) to_be 1
+    | expect (answered "" "HTTP/1.1 20"  |> is "11 the message is not complete") to_be 1
+    | expect (answered "" "HTTP/1.1 200" |> is "12 the message is not complete") to_be 1
+
+  | it "writes the length that the body has"
+    | expect (sent "GET"  "/" own_length ""   [] |> is get_again)  to_be 1
+    | expect (sent "POST" "/" host       ""   [] |> is post_again) to_be 1
+    | expect (sent "GET"  "/" own_length "ab" [] |> is ab_again)   to_be 1
+    | expect (sent "GET"  "/" own_coding "ab" [] |> is ab_again)   to_be 1
+    | expect (sent "POST" "/" host_and_x "0123456789" last |> is with_trailer) to_be 1
+    | expect (given "HEAD" 200 "" [] "ab" |> is head_again) to_be 1
+    | expect (given "GET" 204 "" own_length "" |> is empty_again) to_be 1
+
+  | it "refuses to write what would be another message"
+    | expect (sent "G T" "/" host "" [] |> is "the method is no word") to_be 1
+    | expect (sent "GET" "/ HTTP/1.1" host "" [] |> is no_target) to_be 1
+    | expect (sent "GET" "" host "" [] |> is no_target) to_be 1
+    | expect (sent "GET" "/" [] "" [] |> is no_host) to_be 1
+    | expect (sent "GET" "/" broken_x "" [] |> is "field 1") to_be 1
+    | expect (sent "GET" "/" host "" [("X:", "")] |> is "trailer 0") to_be 1
+    | expect (given "GET" 200 "OK\r\nX: y" [] "" |> is bad_reason) to_be 1
+    | expect (given "GET"  99   "" [] ""   |> is bad_status) to_be 1
+    | expect (given "GET"  1000 "" [] ""   |> is bad_status) to_be 1
+    | expect (given "GET"  204  "" [] "ab" |> is unclear)    to_be 1
+    | expect (given "HEAD" 304  "" [] "ab" |> is unclear)    to_be 1
+
+  | it "writes a body in pieces and names statuses"
+    | expect (http.chunk_of (copy.filled 97 27) |> copy.take 5 |> is "1b\r\na") to_be 1
+    | expect (http.chunk_of "" |> is "") to_be 1
+    | expect (http.reason_of 404 |> is "Not Found") to_be 1
+    | expect (http.reason_of 299 |> is "") to_be 1
+
+  | it "goes through many chunks"
+    | expect (in_chunks many_chunks |> size) to_be 9002
+)

@@ -32,7 +32,7 @@ start. What it answers with is a new text or an index, never a view.
 | --- | --- |
 | [text.copy](copy.lyr) | New texts: `slice`, `take`, `drop`, `append`, `concat`, `join`, `replace`, `repeat`, `filled`. Parts of a region: `into`, `part_into`, `fill`. |
 | [text.find](find.lyr) | The place of a part: `first`, `next`, `last`, `is_at`, `is_slice`, `after`, `count` |
-| [text.scan](scan.lyr) | The end of a run of bytes: `until`, `past` and their forms for some bytes or a class, `line_end`, `next_line`, `past_quoted`. Backwards: `back_until`. |
+| [text.scan](scan.lyr) | The end of a run of bytes: `until`, `past` and their forms for some bytes or a class, `line_end`, `next_line`, `past_break`, `past_quoted`. Backwards: `back_until`. |
 | [text.lines](lines.lyr) | The line of an index and where it starts: `place_of`, `forward`. The other way: `down`, `up`, `start_of`, `end_of`. A line ends at LF, at CR LF or at a CR alone. |
 | [text.split](split.lyr) | The parts of a text: `once`, `by`, `lines`, `fields`, `trim`, `trim_start`, `trim_end` |
 | [text.list](list.lyr) | Lists of texts: `length`, `reversed` |

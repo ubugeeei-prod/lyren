@@ -1,0 +1,647 @@
+// The messages of HTTP/1.0 and HTTP/1.1 as text: a request, or a response with its
+// status, each with fields and a body. The rules are those of RFC 9112. Where two
+// programs could see two different ends of a message, it is wrong, so nobody can hide
+// one request in another. The parts of a message are copies of their own. Connections,
+// compressed bodies and HTTP/2 are not in here.
+let env.package.cmp.(same)
+
+let env.package.encoding.mime.fields
+
+let env.package.num.digits
+
+let env.package.text.ascii
+let env.package.text.copy
+let env.package.text.find
+let env.package.text.list
+let env.package.text.scan
+
+let {public} version := (
+  | http_1_0
+  | http_1_1
+)
+
+// The target is what stands behind the method, such as /search?q=tea. Trailers are
+// the fields behind a body in chunks, and mostly there are none.
+let {public} request := new (
+  method   : bytes,
+  target   : bytes,
+  version  : version,
+  fields   : [(bytes, bytes)],
+  body     : bytes,
+  trailers : [(bytes, bytes)],
+)
+
+let {public} response := new (
+  version  : version,
+  status   : u32,
+  reason   : bytes,
+  fields   : [(bytes, bytes)],
+  body     : bytes,
+  trailers : [(bytes, bytes)],
+)
+
+// unfinished is the only flaw that more bytes can heal.
+let {public} flaw := (
+  | unfinished
+  | bad_method
+  | bad_target
+  | bad_version
+  | bad_status
+  | bad_reason
+  | bad_fields fields.flaw
+  | bad_host
+  | bad_length
+  | bad_coding
+  | bad_chunk
+)
+
+let {public} asked := (
+  | asks        (it : request, after : u32)
+  | bad_request (at : u32, flaw : flaw)
+)
+
+let {public} answered := (
+  | answers      (it : response, after : u32)
+  | bad_response (at : u32, flaw : flaw)
+)
+
+// A request from an index on, and the index behind it, where the next one starts.
+// Empty lines in front do not count.
+let {public} read_request :=
+  | (text : bytes) (at : u32) : asked ->
+    let start := past_empty_lines text at
+    match request_line text start with
+      | misread (place, why) -> bad_request (at := place, flaw := why)
+      | answering _          -> bad_request (at := start, flaw := bad_method)
+      | asking (method, target, form, next) -> match fields_at text next with
+        | no_fields (place, why)   -> bad_request (at := place, flaw := why)
+        | some_fields (own, place) ->
+          request_rest text place form own |> asked_with method target form own
+
+let asked_with :=
+  | (method target : bytes) (form : version) (own : [(bytes, bytes)]) (rest : body_read)
+      : asked ->
+    match rest with
+      | no_body (place, why) -> bad_request (at := place, flaw := why)
+      | whole (data, late, after) ->
+        let it := request (
+          method   := method,
+          target   := target,
+          version  := form,
+          fields   := own,
+          body     := data,
+          trailers := late,
+        )
+        asks (it := it, after := after)
+
+let past_empty_lines :=
+  | (text : bytes) (at : u32) : u32 -> match scan.past_break text at with
+    | _ when scan.past_break text at = at -> at
+    | _ -> past_empty_lines text (scan.past_break text at)
+
+// The words of the first line and the index of the next one.
+let first_line := (
+  | asking    (bytes,   bytes, version, u32)
+  | answering (version, u32,   bytes,   u32)
+  | misread   (u32, flaw)
+)
+
+let request_line :=
+  | (text : bytes) (start : u32) : first_line ->
+    let stop   := fields.past_token text start
+    let target := stop + 1
+    let last   := past_visible text target
+    match word_end text start stop bad_method with
+      | wrong_word why -> misread (stop, why)
+      | word -> match word_end text target last bad_target with
+        | wrong_word why -> misread (last, why)
+        | word -> match version_line text (last + 1) with
+          | no_version (place, why) -> misread (place, why)
+          | says (form, next) ->
+            let method := copy.slice start stop text
+            asking (method, copy.slice target last text, form, next)
+
+let version_line :=
+  | (text : bytes) (at : u32) : version_state -> match version_at text at with
+    | no_version (place, why) -> no_version (place, why)
+    | says (form, stop) -> match line_end text stop bad_version with
+      | wrong_word why -> no_version (stop, why)
+      | word           -> says (form, scan.past_break text stop)
+
+let word_state := (
+  | word
+  | wrong_word flaw
+)
+
+// Whether a word has something in it and a space behind it.
+let word_end :=
+  | (text : bytes) (start stop : u32) (why : flaw) : word_state ->
+    match byte_at text stop with
+      | 256 -> wrong_word unfinished
+      | 32 when start < stop -> word
+      | _                    -> wrong_word why
+
+let line_end :=
+  | (text : bytes) (at : u32) (why : flaw) : word_state -> match byte_at text at with
+    | 256 -> wrong_word unfinished
+    | 13 when at + 1 = size text -> wrong_word unfinished
+    | _ -> match scan.past_break text at with
+      | _ when scan.past_break text at = at -> wrong_word why
+      | _                                   -> word
+
+// A byte of the text, or 256 behind its end.
+let byte_at :=
+  | (text : bytes) (at : u32) : u32 -> match at with
+    | _ when at < size text -> get (text, at)
+    | _                     -> 256
+
+let past_visible :=
+  | (text : bytes) (at : u32) : u32 -> match at < size text with
+    | false -> at
+    | true  -> match ascii.visible (get (text, at)) with
+      | true  -> past_visible text (at + 1)
+      | false -> at
+
+let version_state := (
+  | says       (version, u32)
+  | no_version (u32, flaw)
+)
+
+let version_at :=
+  | (text : bytes) (at : u32) : version_state ->
+    let seen := copy.slice at (at + 8) text
+    match size seen with
+      | 8 -> match get (seen, 7) with
+        | 49 when find.is_at "HTTP/1.1" seen 0 -> says (http_1_1, at + 8)
+        | 48 when find.is_at "HTTP/1.0" seen 0 -> says (http_1_0, at + 8)
+        | _                                    -> no_version (at, bad_version)
+      | _ -> match find.is_at seen "HTTP/1." 0 with
+        | true  -> no_version (size text, unfinished)
+        | false -> no_version (at, bad_version)
+
+let fields_read := (
+  | some_fields ([(bytes, bytes)], u32)
+  | no_fields   (u32, flaw)
+)
+
+let fields_at :=
+  | (text : bytes) (at : u32) : fields_read ->
+    match fields.parse fields.refused text at with
+      | fields.parsed (fields := own,   after := next) -> some_fields (own, next)
+      | fields.wrong  (at     := place, flaw  := why)  -> match why with
+        | fields.no_end    -> no_fields (place, unfinished)
+        | fields.no_colon  -> no_fields (place, bad_fields why)
+        | fields.bad_name  -> no_fields (place, bad_fields why)
+        | fields.bad_value -> no_fields (place, bad_fields why)
+        | fields.folded    -> no_fields (place, bad_fields why)
+
+// The data of a body, the trailers and the index behind them.
+let body_read := (
+  | whole   (bytes, [(bytes, bytes)], u32)
+  | no_body (u32, flaw)
+)
+
+// HTTP/1.1 asks for one field Host. A request without a length has no body.
+let request_rest :=
+  | (text : bytes) (at : u32) (form : version) (own : [(bytes, bytes)]) : body_read ->
+    match lacks_host form (fields.values_of "Host" own) with
+      | true  -> no_body (at, bad_host)
+      | false -> match length_of form own with
+        | to_end      -> whole ("", [], at)
+        | sized count -> sized_body text at count
+        | in_chunks   -> chunks_from text at []
+        | unclear why -> no_body (at, why)
+
+let lacks_host :=
+  | (form : version) (hosts : [bytes]) : bool -> match hosts with
+    | [] -> match form with
+      | http_1_0 -> false
+      | http_1_1 -> true
+    | [_, ..others] -> match others with
+      | []       -> false
+      | [_, .._] -> true
+
+// How the end of a body is found. A length together with chunks, two different
+// lengths, or a coding other than chunked is unclear.
+let length := (
+  | to_end
+  | sized   u32
+  | in_chunks
+  | unclear flaw
+)
+
+let length_of :=
+  | (form : version) (own : [(bytes, bytes)]) : length ->
+    let counts := fields.values_of "Content-Length" own
+    match fields.values_of "Transfer-Encoding" own with
+      | [] -> match counts with
+        | []       -> to_end
+        | [_, .._] -> copy.join "," counts |> count_in
+      | [coding, ..others] -> match others with
+        | [_, .._] -> unclear bad_coding
+        | [] -> match counts with
+          | [_, .._] -> unclear bad_length
+          | []       -> chunked_in form coding
+
+let chunked_in :=
+  | (form : version) (coding : bytes) : length -> match form with
+    | http_1_0 -> unclear bad_coding
+    | http_1_1 -> match fields.is_name "chunked" coding with
+      | true  -> in_chunks
+      | false -> unclear bad_coding
+
+// A length can come several times if it is the same each time.
+let count_in :=
+  | (text : bytes) : length -> match digits.read_decimal text 0 with
+    | digits.spells (word := count, stop := stop) -> same_counts text stop count
+    | digits.no_digit  _ -> unclear bad_length
+    | digits.too_large _ -> unclear bad_length
+
+let same_counts :=
+  | (text : bytes) (at count : u32) : length ->
+    let place := scan.past_blanks text at
+    match byte_at text place with
+      | 256 -> sized count
+      | 44  ->
+        let start := scan.past_blanks text (place + 1)
+        let stop  := scan.past_digits text start
+        match digits.read_decimal text start with
+          | digits.spells (word := next, ..) -> match next = count with
+            | true  -> same_counts text stop count
+            | false -> unclear bad_length
+          | digits.no_digit  _ -> unclear bad_length
+          | digits.too_large _ -> unclear bad_length
+      | _   -> unclear bad_length
+
+let sized_body :=
+  | (text : bytes) (at count : u32) : body_read -> match size text - at < count with
+    | true  -> no_body (size text, unfinished)
+    | false -> whole (copy.slice at (at + count) text, [], at + count)
+
+// Chunks up to the one without data, and the trailers behind it.
+let chunks_from :=
+  | (text : bytes) (at : u32) (done : [bytes]) : body_read ->
+    match chunk_at text at with
+      | no_chunk (place, why) -> no_body (place, why)
+      | chunk (data, next)    -> chunks_from text next [data, ..done]
+      | last_chunk next -> match fields_at text next with
+        | no_fields (place, why)   -> no_body (place, why)
+        | some_fields (own, after) ->
+            whole (list.reversed done |> copy.concat, own, after)
+
+let chunk_read := (
+  | chunk      (bytes, u32)
+  | last_chunk u32
+  | no_chunk   (u32, flaw)
+)
+
+// A chunk is its size in hexadecimal, maybe some words that nobody needs, a line
+// break, the data and another line break. Here only CR LF is one.
+let chunk_at :=
+  | (text : bytes) (at : u32) : chunk_read -> match digits.read_hexadecimal text at with
+    | digits.no_digit  place -> no_chunk (place, flaw_at text place bad_chunk)
+    | digits.too_large place -> no_chunk (place, bad_chunk)
+    | digits.spells (word := count, stop := stop) ->
+      let last := past_words text stop
+      match crlf_at text last with
+        | wrong_word why -> no_chunk (last, why)
+        | word -> match count with
+          | 0 -> last_chunk (last + 2)
+          | _ -> chunk_data text (last + 2) count
+
+let chunk_data :=
+  | (text : bytes) (start count : u32) : chunk_read ->
+    match size text - start < count with
+      | true  -> no_chunk (size text, unfinished)
+      | false -> match crlf_at text (start + count) with
+        | wrong_word why -> no_chunk (start + count, why)
+        | word ->
+          chunk (copy.slice start (start + count) text, start + count + 2)
+
+// At the end of the text more bytes can still make it right.
+let flaw_at :=
+  | (text : bytes) (at : u32) (why : flaw) : flaw -> match at = size text with
+    | true  -> unfinished
+    | false -> why
+
+let past_words :=
+  | (text : bytes) (at : u32) : u32 -> match byte_at text at with
+    | 59 -> past_printable text at
+    | 32 -> past_printable text at
+    | 9  -> past_printable text at
+    | _  -> at
+
+let past_printable :=
+  | (text : bytes) (at : u32) : u32 -> match byte_at text at with
+    | 9   -> past_printable text (at + 1)
+    | 256 -> at
+    | _   -> match ascii.control (get (text, at)) with
+      | true  -> at
+      | false -> past_printable text (at + 1)
+
+let crlf_at :=
+  | (text : bytes) (at : u32) : word_state -> match byte_at text at with
+    | 256 -> wrong_word unfinished
+    | 13  -> match byte_at text (at + 1) with
+      | 256 -> wrong_word unfinished
+      | 10  -> word
+      | _   -> wrong_word bad_chunk
+    | _   -> wrong_word bad_chunk
+
+// The response to a request with this method. Without a length the body goes on until
+// the connection closes, so it is the rest of the text, and the caller asks again
+// when all of it is there. There is no body in a response to HEAD, for the statuses
+// 1xx, 204 and 304, and behind a CONNECT that went well.
+let {public} read_response :=
+  | (method text : bytes) (at : u32) : answered -> match status_line text at with
+    | misread (place, why) -> bad_response (at := place, flaw := why)
+    | asking _             -> bad_response (at := at,    flaw := bad_version)
+    | answering (form, status, reason, next) -> match fields_at text next with
+      | no_fields (place, why)   -> bad_response (at := place, flaw := why)
+      | some_fields (own, place) ->
+        response_rest text place form own (has_body method status)
+          |> answered_with form status reason own
+
+let answered_with :=
+  | (form : version) (status : u32) (reason : bytes) (own : [(bytes, bytes)])
+      (rest : body_read) : answered ->
+    match rest with
+      | no_body (place, why) -> bad_response (at := place, flaw := why)
+      | whole (data, late, after) ->
+        let it := response (
+          version  := form,
+          status   := status,
+          reason   := reason,
+          fields   := own,
+          body     := data,
+          trailers := late,
+        )
+        answers (it := it, after := after)
+
+// The space behind the status is often missing where no reason follows.
+let status_line :=
+  | (text : bytes) (at : u32) : first_line -> match version_at text at with
+    | no_version (place, why) -> misread (place, why)
+    | says (form, stop) ->
+      let digits_end := scan.past_digits text (stop + 1)
+      let line       := past_printable text digits_end
+      match status_word text stop digits_end with
+        | wrong_word why -> misread (digits_end, why)
+        | word -> match line_end text line bad_reason with
+          | wrong_word why -> misread (line, why)
+          | word ->
+            let status := digits.decimal_at text (stop + 1)
+            let reason := copy.slice (digits_end + 1) line text
+            answering (form, status, reason, scan.past_break text line)
+
+// Three digits between two spaces, the first one no 0.
+let status_word :=
+  | (text : bytes) (before stop : u32) : word_state -> match byte_at text before with
+    | 256 -> wrong_word unfinished
+    | 32  -> match stop - before with
+      | 4 when get (text, before + 1) = 48 -> wrong_word bad_status
+      | 4 -> match byte_at text stop with
+        | 256 -> wrong_word unfinished
+        | 32  -> word
+        | 10  -> word
+        | 13  -> word
+        | _   -> wrong_word bad_status
+      | _ when stop - before < 4 -> wrong_word (flaw_at text stop bad_status)
+      | _                        -> wrong_word bad_status
+    | _   -> wrong_word bad_version
+
+let has_body :=
+  | (method : bytes) (status : u32) : bool -> match status with
+    | 204                 -> false
+    | 304                 -> false
+    | _ when status < 200 -> false
+    | _ -> match true with
+      | _ when same method "HEAD"    -> false
+      | _ when same method "CONNECT" -> 299 < status
+      | _                            -> true
+
+let response_rest :=
+  | (text : bytes) (at : u32) (form : version) (own : [(bytes, bytes)]) (full : bool)
+      : body_read ->
+    match full with
+      | false -> whole ("", [], at)
+      | true  -> match length_of form own with
+        | to_end      -> whole (copy.drop at text, [], size text)
+        | sized count -> sized_body text at count
+        | in_chunks   -> chunks_from text at []
+        | unclear why -> no_body (at, why)
+
+// The text of a message, or why it would not come back as it is. unfit_field and
+// unfit_trailer have the number of a field that does not fit into a line.
+let {public} writing := (
+  | written       bytes
+  | unfit         flaw
+  | unfit_field   u32
+  | unfit_trailer u32
+)
+
+// The body says how long it is, so Content-Length and Transfer-Encoding among the
+// fields do not count, and the right one of them goes behind the others. A message
+// with trailers has its body in one chunk.
+let {public} write_request :=
+  | (request (
+      method   := method,
+      target   := target,
+      version  := form,
+      fields   := own,
+      body     := data,
+      trailers := late,
+    ) : request) : writing -> match true with
+    | _ when is_no_word method (fields.past_token method 0) -> unfit bad_method
+    | _ when is_no_word target (past_visible target 0)      -> unfit bad_target
+    | _ when lacks_host form (fields.values_of "Host" own)  -> unfit bad_host
+    | _ ->
+      let start := [method, " ", target, " ", version_name form, "\r\n"]
+      message_of start form own (length_for method (size data)) data late
+
+let is_no_word :=
+  | (text : bytes) (stop : u32) : bool -> match stop with
+    | 0 -> true
+    | _ -> stop < size text
+
+// What the fields say about the length of the body. A request that should have a
+// body says so even if it is empty.
+let said_length := (
+  | bare
+  | counted u32
+  | as_before
+  | misplaced
+)
+
+let length_for :=
+  | (method : bytes) (count : u32) : said_length -> match true with
+    | _ when 0 < count           -> counted count
+    | _ when same method "POST"  -> counted 0
+    | _ when same method "PUT"   -> counted 0
+    | _ when same method "PATCH" -> counted 0
+    | _                          -> bare
+
+let version_name :=
+  | (form : version) : bytes -> match form with
+    | http_1_0 -> "HTTP/1.0"
+    | http_1_1 -> "HTTP/1.1"
+
+// The response to a request with this method. A response to HEAD has the length of
+// the body and not the body. Without a body there, and for the status 304, the fields
+// keep the length that they have, since it is the one of another response. Any other
+// status that has no body refuses one.
+let {public} write_response :=
+  | (method : bytes) (response (
+      version  := form,
+      status   := status,
+      reason   := reason,
+      fields   := own,
+      body     := data,
+      trailers := late,
+    ) : response) : writing -> match true with
+    | _ when 899 < status - 100 -> unfit bad_status
+    | _ when past_printable reason 0 < size reason -> unfit bad_reason
+    | _ ->
+      let code  := digits.decimal status
+      let start := [version_name form, " ", code, " ", reason, "\r\n"]
+      let said  := response_length method status (size data)
+      match has_body method status with
+        | true  -> message_of start form own said data late
+        | false -> message_of start form own said "" []
+
+let response_length :=
+  | (method : bytes) (status count : u32) : said_length ->
+    match has_body method status with
+      | true  -> counted count
+      | false -> match count with
+        | _ when same method "HEAD" -> head_length status count
+        | 0 when status = 304       -> as_before
+        | 0 -> bare
+        | _ -> misplaced
+
+let head_length :=
+  | (status count : u32) : said_length -> match has_body "GET" status with
+    | true  -> match count with
+      | 0 -> as_before
+      | _ -> counted count
+    | false -> response_length "GET" status count
+
+let message_of :=
+  | (start : [bytes]) (form : version) (own : [(bytes, bytes)]) (said : said_length)
+      (data : bytes) (late : [(bytes, bytes)]) : writing ->
+    let kept := without_length own []
+    match fields.encode own with
+      | fields.unfit   number -> unfit_field number
+      | fields.written _ -> match late with
+        | [_, .._] -> in_one_chunk start form kept data late
+        | [] -> match said with
+          | misplaced -> unfit bad_length
+          | as_before -> joined_text start own data
+          | bare      -> joined_text start (turned [] kept) data
+          | counted count ->
+            let line := ("Content-Length", digits.decimal count)
+            joined_text start (turned [] [line, ..kept]) data
+
+// The other fields, the last one first.
+let without_length :=
+  | (own done : [(bytes, bytes)]) : [(bytes, bytes)] -> match own with
+    | [] -> done
+    | [(name, text), ..rest] -> match true with
+      | _ when fields.is_name "Content-Length" name    -> without_length rest done
+      | _ when fields.is_name "Transfer-Encoding" name -> without_length rest done
+      | _ -> without_length rest [(name, text), ..done]
+
+let turned :=
+  | (later done : [(bytes, bytes)]) : [(bytes, bytes)] -> match done with
+    | []              -> later
+    | [first, ..rest] -> turned [first, ..later] rest
+
+let joined_text :=
+  | (start : [bytes]) (own : [(bytes, bytes)]) (data : bytes) : writing ->
+    match fields.encode own with
+      | fields.unfit   number -> unfit_field number
+      | fields.written head   -> written (copy.concat [copy.concat start, head, data])
+
+let in_one_chunk :=
+  | (start : [bytes]) (form : version) (kept : [(bytes, bytes)]) (data : bytes)
+      (late : [(bytes, bytes)]) : writing ->
+    let line := ("Transfer-Encoding", "chunked")
+    match form with
+      | http_1_0 -> unfit bad_coding
+      | http_1_1 -> match fields.encode late with
+        | fields.unfit   number -> unfit_trailer number
+        | fields.written lines  ->
+          copy.concat [chunk_of data, "0\r\n", lines]
+            |> joined_text start (turned [] [line, ..kept])
+
+// One chunk of a body, for a program that sends its body in pieces. The body ends
+// with "0" and the text of the trailers, which is two line breaks if there are none.
+let {public} chunk_of :=
+  | (data : bytes) : bytes -> match size data with
+    | 0 -> ""
+    | _ -> copy.concat [digits.hexadecimal (size data), "\r\n", data, "\r\n"]
+
+// The words that RFC 9110 has for a status, such as Not Found for 404, or nothing for
+// one that it does not know.
+let {public} reason_of :=
+  | (status : u32) : bytes -> match status with
+    | 100 -> "Continue"
+    | 101 -> "Switching Protocols"
+    | 200 -> "OK"
+    | 201 -> "Created"
+    | 202 -> "Accepted"
+    | 203 -> "Non-Authoritative Information"
+    | 204 -> "No Content"
+    | 205 -> "Reset Content"
+    | 206 -> "Partial Content"
+    | 300 -> "Multiple Choices"
+    | 301 -> "Moved Permanently"
+    | 302 -> "Found"
+    | 303 -> "See Other"
+    | 304 -> "Not Modified"
+    | 305 -> "Use Proxy"
+    | 307 -> "Temporary Redirect"
+    | 308 -> "Permanent Redirect"
+    | 400 -> "Bad Request"
+    | 401 -> "Unauthorized"
+    | 402 -> "Payment Required"
+    | 403 -> "Forbidden"
+    | 404 -> "Not Found"
+    | 405 -> "Method Not Allowed"
+    | 406 -> "Not Acceptable"
+    | 407 -> "Proxy Authentication Required"
+    | 408 -> "Request Timeout"
+    | 409 -> "Conflict"
+    | 410 -> "Gone"
+    | 411 -> "Length Required"
+    | 412 -> "Precondition Failed"
+    | 413 -> "Content Too Large"
+    | 414 -> "URI Too Long"
+    | 415 -> "Unsupported Media Type"
+    | 416 -> "Range Not Satisfiable"
+    | 417 -> "Expectation Failed"
+    | 421 -> "Misdirected Request"
+    | 422 -> "Unprocessable Content"
+    | 426 -> "Upgrade Required"
+    | 500 -> "Internal Server Error"
+    | 501 -> "Not Implemented"
+    | 502 -> "Bad Gateway"
+    | 503 -> "Service Unavailable"
+    | 504 -> "Gateway Timeout"
+    | 505 -> "HTTP Version Not Supported"
+    | _   -> ""
+
+// Why a message is wrong, for a message to a person.
+let {public} explain :=
+  | (it : flaw) : bytes -> match it with
+    | unfinished     -> "the message is not complete"
+    | bad_method     -> "the method is no word"
+    | bad_target     -> "the target has a character that it cannot have"
+    | bad_version    -> "the version is neither HTTP/1.0 nor HTTP/1.1"
+    | bad_status     -> "the status is no number of three digits"
+    | bad_reason     -> "the reason has a control character"
+    | bad_fields why -> fields.explain why
+    | bad_host       -> "there is not exactly one field Host"
+    | bad_length     -> "the length of the body is not clear"
+    | bad_coding     -> "the body has a coding other than chunked"
+    | bad_chunk      -> "a chunk is not written as it should be"
