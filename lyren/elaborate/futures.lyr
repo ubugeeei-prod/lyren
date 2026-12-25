@@ -2,6 +2,9 @@
 // product of futures. expressions.lyr checks the postfix await, and types.lyr says
 // what a future's type holds.
 
+// Provider region for direct fork (future e) in the elaborate arena (46332..46335).
+let fork_region := 46332
+
 // The word of the prelude that heads a call which makes a future or a task:
 // future, join, race, fork or zero.
 let making_word :=
@@ -50,10 +53,14 @@ let make_future :=
   | (b e : bytes) (word head argument : u32) : u32 -> match word with
     | _ when word = word_future -> retain b e argument
     | _ -> (
-      let base  := loan_count e;
+      let base       := loan_count e;
+      let served     := forked_region b e word argument;
+      let saved_fork := load_word e fork_region;
+      let _          := store_word e fork_region served;
       let (given, lifted) := synth_forked b e word argument;
-      let _     := use_value e base given (node_start b argument);
-      let made  := match word = word_fork with
+      let _          := store_word e fork_region saved_fork;
+      let _          := use_value e base given (node_start b argument);
+      let made       := match word = word_fork with
         | true  -> (
           let _ := match lifted with
             | true  -> 0
@@ -68,13 +75,34 @@ let make_future :=
       apply_all b e head made (next_sibling b argument)
     )
 
+let forked_region :=
+  | (b e : bytes) (word argument : u32) : u32 -> (
+    let scope := current_scope e;
+    match true with
+      | _ when opposite (word = word_fork) -> 0
+      | _ when scope = 0                   -> 0
+      | _ when retains b e argument        -> type_second e scope / scope_names * 16
+      | _                                  -> 0
+  )
+
 // future e retains the computation e without running it, so creating a
 // future has no effect. The effects of e stay latent until an await. Its
-// moves happen now, since the future owns what it captures.
+// moves happen now, since the future owns what it captures. A future written
+// directly under fork runs under the provider around its scope.
 let retain :=
   | (b e : bytes) (body : u32) : u32 -> (
     let at            := node_start b body;
+    let served        := load_word e fork_region;
+    let _             := store_word e fork_region 0;
+    let saved_region  := load_word e region_current;
     let saved_effects := own_effects e;
+    let marker        := match 0 < served with
+      | true  -> (
+        let _ := store_word e region_current served;
+        let _ := restore_effects e arena_body;
+        arena_body
+      )
+      | false -> 0;
     let flow          := own_flow    e;
     let duties        := own_duties  e;
     let floor         := enter_capture e;
@@ -85,7 +113,8 @@ let retain :=
       | 0 -> merged b e (synth b e body use_consume) at
       | _ -> unsupported e missing_expression at;
     let word   := close_body e around;
-    let latent := body_effects e;
+    let latent := body_effects e - marker;
+    let _      := store_word e region_current saved_region;
     let _      := leave_body e base (binding_count e) ty at;
     let _      := end_value e base held_by_body (opposite (loan_free e ty));
     let answer := close_crossing e crossed (capture_floor e);
