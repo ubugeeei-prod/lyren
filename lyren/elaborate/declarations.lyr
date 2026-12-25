@@ -18,6 +18,9 @@ let kind_generic := 5
 // function that it stands for, see arguments.lyr.
 let kind_alias := 8
 
+// An alias of a function type, as let step := u32 -> u32.
+let kind_type := 9
+
 // A body fits its bound when its mask does and its variable, if any, is
 // the bound's own.
 let within_bound :=
@@ -276,11 +279,27 @@ let elaborate_declaration :=
       | _ when nominal_value b value -> (kind_nominal, nominal_type b e index value)
       | _ when 0 < aliased           -> (kind_nominal, aliased)
       | _ when aliases_constructor b e value -> (kind_alias, alias_function b e value)
+      | _ when writes_arrow b value          -> (kind_type,  arrow_alias    b e value)
       | _ when 0 < declared_sum b value      -> (kind_sum, sum_type b e index value)
       | _ when node_kind b value = tree_clauses -> checked_function b e index written
       | _ when imported b e index               -> (kind_library, 0)
       | _ when record_value b value -> (kind_nominal, record_type b e index value)
       | _                           -> (kind_value,   check_value b e value written)
+  )
+
+// Whether a value is a function type, perhaps in parentheses.
+let writes_arrow :=
+  | (b : bytes) (value : u32) : bool -> node_with b (unwrapped b value) tree_infix 10
+
+// The type that an alias of a function type stands for. A region that it names
+// would be one for all uses of the alias.
+let arrow_alias :=
+  | (b e : bytes) (value : u32) : u32 -> (
+    let mark := binding_count e;
+    let ty   := type_of_tree b e value;
+    match binding_count e = mark with
+      | true  -> ty
+      | false -> unsupported e missing_region (node_start b value)
   )
 
 // A function's kind and type. A lone clause without a signature may
@@ -484,8 +503,8 @@ let check_declaration :=
 // checker lacks: taking the first use's type for every use could reject
 // a valid program. Such a use is unsupported generic, and so is a use of
 // a name imported from the standard library, kind 4, which has no type. A
-// sum, kind 6, is no value and neither is a constructor, 8. Arguments in
-// braces from given on, or zero, belong to a generic function.
+// sum, kind 6, is no value and neither is an alias of a constructor, 8, or of a
+// function type, 9. Arguments in braces from given on, or zero, belong to a generic function.
 let declaration_value_type :=
   | (b e : bytes) (index given at : u32) : u32 -> (
     let ty := check_declaration b e index;
@@ -493,6 +512,7 @@ let declaration_value_type :=
       | 4 -> unsupported e missing_generic   at
       | 6 -> unsupported e missing_type_form at
       | 8 -> unsupported e missing_type_form at
+      | 9 -> unsupported e missing_type_form at
       | _ when holds_kind e ty type_meta -> unsupported e missing_generic   at
       | 5                -> generic_use b e index ty given at
       | _ when 0 < given -> unsupported e missing_expression (node_start b given)

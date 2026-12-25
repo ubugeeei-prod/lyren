@@ -260,6 +260,7 @@ used that way.
 | `let retry_count := new u8 with \| () -> 3 \| (n : u8) -> n` | A nominal type built only by its constructor clauses. |
 | `let alias := retry_count` | The same nominal type and constructors. |
 | `let word := u32`, `let maybe := option` | A transparent alias of a scalar type, so `word 3` is `u32 3`, or of a [constructor](declarations.md#higher-kinds), so `maybe u8` is `option u8`. |
+| `let step := u32 -> u32` | A transparent alias of a function type, effects included. It names no type parameter and no region, which are unsupported `generic` and `region`, and as a value it is unsupported `type`. |
 | `let f := \| (x : t) : r -> body` | One clause with typed inputs. |
 | `let subtract := \| (x y : u32) -> x - y` | One clause with two inputs of the same type. |
 | `let shape := \| a -> ( \| leaf a \| empty )` | A sum of at most one type parameter. Each constructor has no payload or one, which may be a product. |
