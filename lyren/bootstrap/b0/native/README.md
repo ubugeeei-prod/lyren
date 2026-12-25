@@ -132,26 +132,26 @@ The unit pack does not compile: E19@48211
 The boot stopped with status 1 in the step "Building workspace packer".
 ```
 
-The unit is the text that [join.sh](../../../../.x/join.sh) makes of the files in
-[boot.sh](../../../../.x/boot.sh) or of the lists of the
-[packer](../../../../.x/workspace.lyr), without the comments. A larger tool also
-loses the blanks that C0 does not need, so search the sources for a name in the
-line. On Apple silicon the packer builds several tools at once, and those that
-were under way still finish behind the message. The install from before stays the
-current one.
+The unit is the text that [join.sh](../../../../.x/join.sh) makes of the files
+in [boot.sh](../../../../.x/boot.sh) or of the lists of the
+[packer](../../../../.x/workspace.lyr). It has every line of them, and one that
+holds only a comment is empty. On Apple silicon the packer builds several tools
+at once, and those that were under way still finish behind the message. The
+install from before stays the current one.
 
 ## Reuse on Apple silicon
 
-The install that `.work/boot-path` names and the one before it are eligible.
-The launcher compares the SDK, the linker, the seed and the joined text of each
+The install that `.work/boot-path` names and the one before it are eligible. The
+launcher compares the SDK, the linker, the seed and the joined text of each
 program that it builds itself, and verifies the previous tool hashes. A change
-in another file or in a line of comments keeps those programs. If one of the two installs has the same sources, the launcher checks that
-driver, names it and returns immediately. Otherwise the packer can reuse process
-executables whose complete input bytes still match, with their digests. Both
-are links to the previous files, which macOS has scanned before. It
-regenerates auxiliary files. A failed build leaves the previous marker in
-place. Use `LYREN_BOOT_REBUILD=1 ./x boot` for a clean build.
-Keep the checkout and its private .work directory under trusted control.
+in another file or in the words of a comment keeps those programs. If one of the
+two installs has the same sources, the launcher checks that driver, names it and
+returns immediately. Otherwise the packer can reuse process executables whose
+complete input bytes still match, with their digests. Both are links to the
+previous files, which macOS has scanned before. It regenerates auxiliary files.
+A failed build leaves the previous marker in place. Use
+`LYREN_BOOT_REBUILD=1 ./x boot` for a clean build. Keep the checkout and its
+private .work directory under trusted control.
 
 ## Old installs
 

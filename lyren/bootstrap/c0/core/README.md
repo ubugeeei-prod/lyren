@@ -130,7 +130,7 @@ asks for more than 1 MiB, so build the lowerer of this tree before it:
 native=../../../compiler/backends/native
 cat "$native"/{linux_x64,lower_entry}.lyr | "$work/c0" | "$seed" > "$work/lower"
 chmod 700 "$work/lower"
-sed '/^[[:space:]]*\/\//d' {layout_wide,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
+bash ../../../../.x/join.sh {layout_wide,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
   b0_entry.lyr > "$work/c0_wide.lyr"
 "$work/c0" < "$work/c0_wide.lyr" | "$work/lower" > "$work/c0_wide"
 ```
@@ -138,7 +138,7 @@ sed '/^[[:space:]]*\/\//d' {layout_wide,lexer,modules,image,signatures,expressio
 It accepts the same language and writes the same image for a unit that both
 read. lyren carries it as `c0_wide` for
 [the targets that it builds](../../../build/README.md#limits-of-a-target). The
-workspace builder uses it for every packaged filter but `trim` and `lower`, the
+workspace builder uses it for every packaged filter but `lower`, the
 conformance replay for its filters and the native suites through
 `compile_wide`. The binder that the builder makes has the same layout, so the
 processes `lyren`, `lsp` and `editor` have these limits as well. Give a new

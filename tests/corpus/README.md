@@ -46,24 +46,22 @@ c=lyren/bootstrap/c0/core
 n=lyren/compiler/backends/native
 "$seed" < "$c/compiler.b0" > "$work/c0"
 chmod 700 "$work/c0"
-sed '/^[[:space:]]*\/\//d' "$c"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$n/process_entry.lyr" | "$work/c0" | "$seed" > "$work/bind"
+bash .x/join.sh "$c"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$n/process_entry.lyr" | "$work/c0" | "$seed" > "$work/bind"
 cat "$n"/{linux_x64,lower_entry}.lyr | "$work/c0" | "$seed" > "$work/lower"
 chmod 700 "$work/lower"
-bash .x/join.sh "$n"/{process_table,linux_{x64,code,records,segments,threads,files,process}}.lyr | sed '/^[[:space:]]*\/\//d' | "$work/c0" | "$work/lower" > "$work/link"
-"$work/c0" < lyren/build/native/bind_input.lyr | "$seed" > "$work/trim"
-chmod 700 "$work/bind" "$work/link" "$work/trim"
+bash .x/join.sh "$n"/{process_table,linux_{x64,code,records,segments,threads,files,process}}.lyr | "$work/c0" | "$work/lower" > "$work/link"
+chmod 700 "$work/bind" "$work/link"
 bash .x/join.sh "$n"/{process,host_process}.lyr lyren/build/native/host.lyr \
   lyren/lsp/{common,json}.lyr .x/audit.lyr tests/corpus/{compare,request,verify}.lyr \
   lyren/.x/runner/legacy/{cases,ids,rows}.lyr tests/corpus/run.lyr |
-  "$work/trim" | "$work/bind" | "$work/link" > "$work/runner"
+  "$work/bind" | "$work/link" > "$work/runner"
 chmod 700 "$work/runner"
 "$work/runner" "$work" --verify
 ```
 
-C0 reads at most 122,879 bytes. The unit fits, and the
-[input filter](../../lyren/build/native/bind_input.lyr) leaves it more room:
-it drops comments and needless blanks. Every line break stays, so C0's
-diagnostics still name the right lines.
+C0 reads at most 122,879 bytes, and the unit fits.
+[join.sh](../../.x/join.sh) empties the lines that hold only a comment. Every
+line break stays, so C0's diagnostics still name the right lines.
 
 Every run first writes `$work/rows`: the manifest, then the rows of the
 [legacy cases](../../lyren/.x/runner/legacy/README.md) that left it,

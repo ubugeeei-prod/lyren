@@ -546,7 +546,7 @@ only its zero list as TYP.ERASE.012 does.
 The [document runner](../../../tests/compiler/document/shards.lyr) includes these
 checks in the Linux bootstrap job. For focused runs on Linux x86-64
 use Bash from the repository root with an executable private directory.
-The trim step processes host code only. The next dialect's parse filter,
+The next dialect's parse filter,
 checker and evaluator come from the last [boot](../../elaborate/README.md#run-the-filters-by-hand).
 
 ```bash
@@ -555,13 +555,12 @@ work=$(mktemp -d)
 seed=lyren/bootstrap/b0/native/linux0.static
 "$seed" < lyren/bootstrap/c0/core/compiler.b0 > "$work/c0"
 chmod 700 "$work/c0"
-"$work/c0" < lyren/build/native/bind_input.lyr | "$seed" > "$work/trim"
-# The generator has more bytes than this C0 reads. The wide one asks for 5 MiB
+# Some of these units have more bytes than this C0 reads. The wide one asks for 5 MiB
 # of memory, which the seed refuses, so the lowerer of the tree comes first.
 n=lyren/compiler/backends/native c=lyren/bootstrap/c0/core
 cat "$n"/{linux_x64,lower_entry}.lyr | "$work/c0" | "$seed" > "$work/lower"
-chmod 700 "$work/trim" "$work/lower"
-sed '/^[[:space:]]*\/\//d' "$c"/{layout_wide,lexer,modules,image,signatures,expressions}.lyr \
+chmod 700 "$work/lower"
+bash .x/join.sh "$c"/{layout_wide,lexer,modules,image,signatures,expressions}.lyr \
   "$c"/{variants,emit,clauses,b0_entry}.lyr |
   "$work/c0" | "$work/lower" > "$work/c0_wide"
 chmod 700 "$work/c0_wide"
@@ -570,17 +569,17 @@ helpers=(tests/compiler/syntax/{checks,trees}.lyr)
 bash .x/join.sh lyren/syntax/lexer.files lyren/syntax/{output,text}.lyr \
   tests/compiler/syntax/checks.lyr \
   lyren/.x/runner/{summary,ir,claims,cases,lists,runs,aliases,pairs}.lyr |
-  "$work/trim" | "$work/c0" | "$seed" > "$work/cases"
+  "$work/c0" | "$seed" > "$work/cases"
 bash .x/join.sh "${common[@]}" "${helpers[@]}" \
   lyren/.x/runner/{ir,graphemes,operators,storage,resources,replay}.lyr |
-  "$work/trim" | "$work/c0" | "$seed" > "$work/replay"
+  "$work/c0_wide" | "$seed" > "$work/replay"
 bash .x/join.sh "${common[@]}" "${helpers[@]}" lyren/.x/runner/matrix.lyr |
-  "$work/trim" | "$work/c0" | "$seed" > "$work/matrix"
+  "$work/c0" | "$seed" > "$work/matrix"
 t=$(dirname "$(cat .work/boot-path)")/workspace-tools
 bash .x/join.sh lyren/generate/collect.files |
-  "$work/trim" | "$work/c0" | "$seed" > "$work/collect"
+  "$work/c0_wide" | "$seed" > "$work/collect"
 bash .x/join.sh lyren/generate/generate.files |
-  "$work/trim" | "$work/c0_wide" | "$work/lower" > "$work/generate"
+  "$work/c0_wide" | "$work/lower" > "$work/generate"
 d=lyren/compiler/dependent
 bash .x/join.sh "$d"/{dialect,arena,syntax,terms,faces,substitution,arithmetic}.lyr \
   "$d"/{composition,transport,kernel,kernel_paths,kernel_sums}.lyr \

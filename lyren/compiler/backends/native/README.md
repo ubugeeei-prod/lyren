@@ -87,16 +87,19 @@ image. Independent reconstruction of that starting image remains separate.
 The frontend and backend can share the instruction buffer in a single C0
 program. Source concatenation simply joins complete declarations, including
 exactly one entry point. The combined program takes Lyren source on stdin
-and emits an executable directly on stdout. Its comments and indentation
-exceed C0's source limit, so the [input filter](../../../build/native/bind_input.lyr)
-drops them first.
+and emits an executable directly on stdout. It is longer than C0's source
+limit, so the compiler with the
+[wide limits](../../../bootstrap/c0/core/README.md#units-with-more-tokens) builds
+it, and it has these limits to read itself.
 
 ```
-"$work/c0" < ../../../build/native/bind_input.lyr | "$work/lower" > "$work/trim"
-chmod 700 "$work/trim"
-cat ../../../bootstrap/c0/core/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
-  linux_x64.lyr compile_entry.lyr | "$work/trim" > "$work/native.lyr"
-"$work/c0" < "$work/native.lyr" > "$work/native.b0"
+join=../../../../.x/join.sh core=../../../bootstrap/c0/core
+bash "$join" "$core"/{layout_wide,lexer,modules,image,signatures,expressions,variants,emit,clauses,b0_entry}.lyr |
+  "$work/c0" | "$work/lower" > "$work/c0_wide"
+chmod 700 "$work/c0_wide"
+bash "$join" "$core"/{layout_wide,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
+  linux_x64.lyr compile_entry.lyr > "$work/native.lyr"
+"$work/c0_wide" < "$work/native.lyr" > "$work/native.b0"
 "$work/lower" < "$work/native.b0" > "$work/native"
 chmod 700 "$work/native"
 "$work/native" < "$work/native.lyr" > "$work/native-again"
@@ -136,7 +139,7 @@ at the top, where C0 wants it. The seed refuses such a program, so use the
 ```
 n=lyren/compiler/backends/native
 bash .x/join.sh "$n"/{process_table,linux_{x64,code,records,segments,threads,files,process}}.lyr |
-  sed '/^[[:space:]]*\/\//d' | "$work/c0" | "$work/lower" > "$work/link"
+  "$work/c0" | "$work/lower" > "$work/link"
 ```
 
 The image, the state and the code of a program have these properties.

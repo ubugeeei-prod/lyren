@@ -31,12 +31,10 @@ fi
 c=lyren/bootstrap/c0/core
 n=lyren/compiler/backends/native
 api=(lyren/build/native/records.lyr .x/native_host.lyr)
-# C0 reads at most 122,879 source bytes. Comment lines do not count.
-code() { sed '/^[[:space:]]*\/\//d' "$@"; }
 join() { bash .x/join.sh "$@"; }
 binder() {
     join "$c"/{"$1",lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
-        "$n/process_entry.lyr"
+        "$n/process_entry.lyr" "${@:2}"
 }
 
 # Join the units that this script compiles on a Mac into the directory $1. Few pull
@@ -50,24 +48,23 @@ darwin_units() {
         sed '/^let main :/,$d' "$n/darwin_arm64.lyr"
         cat "$n/darwin_host.lyr"
     } > "$1/arm64.lyr"
-    binder layout | code > "$1/plain_bind.lyr"
-    code "${linker[@]}" > "$1/plain_link.lyr"
+    binder layout > "$1/plain_bind.lyr"
+    join "${linker[@]}" > "$1/plain_link.lyr"
     # The packer binds every unit with the wide limits of C0 and links the
-    # longest images. The headers of layout_wide.lyr and memory.lyr must stay at
-    # the top.
-    { binder layout_wide; cat "$n/process.lyr"; } | code > "$1/bind.lyr"
-    code "$n/memory.lyr" "${linker[@]}" "$n/process.lyr" > "$1/link.lyr"
+    # longest images.
+    binder layout_wide "$n/process.lyr" > "$1/bind.lyr"
+    join "$n/memory.lyr" "${linker[@]}" "$n/process.lyr" > "$1/link.lyr"
     # The first line of the packer asks for memory, as in the driver. One worker
     # can build every tool.
     join lyren/cli/memory.lyr "${api[@]}" \
         .x/{build_steps,workspace,darwin_sources,darwin_units}.lyr \
-        .x/{coda_tools,darwin_coda,darwin_pack,workers}.lyr |
-        code > "$1/pack.lyr"
+        .x/{coda_tools,darwin_coda,darwin_pack,workers}.lyr \
+        > "$1/pack.lyr"
     # The packer makes its filters with these three.
-    join "$n/process.lyr" coda/lift/lift_main.lyr | code > "$1/lift.lyr"
-    join "$n/process.lyr" coda/graph/optimize_main.lyr | code > "$1/optimize.lyr"
-    join "$n/process.lyr" coda/arch/aarch64/program.files | code > "$1/program.lyr"
-    join "${api[@]}" .x/old_installs.lyr | code > "$1/old_installs.lyr"
+    join "$n/process.lyr" coda/lift/lift_main.lyr > "$1/lift.lyr"
+    join "$n/process.lyr" coda/graph/optimize_main.lyr > "$1/optimize.lyr"
+    join "$n/process.lyr" coda/arch/aarch64/program.files > "$1/program.lyr"
+    join "${api[@]}" .x/old_installs.lyr > "$1/old_installs.lyr"
 }
 
 if [[ -n $units ]]; then
@@ -234,13 +231,13 @@ darwin_lyre() {
 }
 
 linux_units() {
-    binder layout | code > "$w/bind.lyr"
+    binder layout > "$w/bind.lyr"
     join "$n"/{linux_x64,lower_entry}.lyr > "$w/lower.lyr"
-    join "$n"/{process_table,linux_{x64,code,records,segments,threads,files,process}}.lyr |
-        code > "$w/link.lyr"
-    join "${api[@]}" .x/{build_steps,workspace,coda_tools,tool_sizes,pack,workers}.lyr |
-        code > "$w/pack.lyr"
-    join "${api[@]}" .x/old_installs.lyr | code > "$w/old_installs.lyr"
+    join "$n"/{process_table,linux_{x64,code,records,segments,threads,files,process}}.lyr \
+        > "$w/link.lyr"
+    join "${api[@]}" .x/{build_steps,workspace,coda_tools,tool_sizes,pack,workers}.lyr \
+        > "$w/pack.lyr"
+    join "${api[@]}" .x/old_installs.lyr > "$w/old_installs.lyr"
 }
 
 # A program can make a new one of its own name.

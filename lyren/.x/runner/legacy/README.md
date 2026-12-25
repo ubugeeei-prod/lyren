@@ -141,7 +141,7 @@ never counts as covered, whatever an adapter answers;
    `DIR/ID.lyr` must equal the deleted file byte for byte.
 6. Record the slice in slices.md.
 
-On Darwin, trim the unit as the
+On Darwin, join the unit as the
 [runner recipe](../../../../tests/corpus/README.md#native-conformance-runner)
 does and build it with [the process linker](../../../build/native_darwin.md#process-boundary).
 macOS has no `/usr/bin/sha256sum` or `/usr/bin/timeout`, so a private

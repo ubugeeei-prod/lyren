@@ -127,10 +127,9 @@ Append these files in order, with LF between files.
 3. [expand.lyr](expand.lyr) checks arguments and expands at token boundaries.
 4. [filter.lyr](filter.lyr) checks the staged unit and owns main.
 
-The unit exceeds the 122,879 source bytes that C0 reads, so run it through
-[bind_input.lyr](../../build/native/bind_input.lyr), which drops comments
-and needless spaces. Then compile with the current C0 and lower as an
-ordinary native program.
+The unit exceeds the 122,879 source bytes that C0 reads, so compile it with the
+[wide compiler](../../bootstrap/c0/core/README.md#units-with-more-tokens) and
+lower it as an ordinary native program.
 No process imports are required. Feed a complete unit on stdin. On success
 pass stdout to the usual check, compile or bind step. With templates present
 the filter runs C0 declaration and body checks on the staged source first.

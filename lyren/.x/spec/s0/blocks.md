@@ -92,7 +92,7 @@ the signs as C0 does. The next dialect has a reader of its own, in
 | Tool | How it reads blocks |
 | --- | --- |
 | C0, and with it `lyren check`, `types`, `cost`, `lyren build` of a configuration | The lexer draws the signs |
-| The [trimmer](../../../build/native/bind_input.lyr) in front of C0 | Keeps the line breaks and the columns that C0 compares |
+| The [trimmer](../../../build/native/bind_input.lyr) of the runtime texts | Keeps the line breaks and the columns that C0 compares |
 | [Interface linker](../../../build/interfaces.lyr) | Shared reader |
 | [Macros](../../../compiler/macros/README.md) | Tokens of C0 |
 | [Origins](../../../compiler/inspect/README.md) of `lyren inspect` | Tokens of C0 |

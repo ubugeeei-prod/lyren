@@ -94,8 +94,7 @@ output and a verdict. These files follow.
 | | [queries.lyr](queries.lyr) lowers `mem.size_of`, `mem.align_of` and `mem.offset_of` to their numbers, after [extents.lyr](../compiler/layout/extents.lyr) and [layouts.lyr](../elaborate/layouts.lyr), which compute them. |
 | | [main.lyr](main.lyr) is the filter. |
 
-Drop comments and needless blanks from both units with
-[bind_input.lyr](../build/native/bind_input.lyr) as the workspace builder does. The
+Join both units with [join.sh](../../.x/join.sh), as the workspace builder does. The
 collect filter reads an image on standard input and writes the table: the bytes `LTD4`,
 the numbers of declarations and of declared providers as words, the declaration records,
 the name buckets, the numbers of texts and of their bytes as words, the text records,
@@ -612,9 +611,9 @@ The generator keeps the program and copies each text that goes into it, so one
 as large as limit 8 allows takes at most 512 KiB of them. A unit of 240 small
 functions gives 98 KB. The arena takes 60 KiB beside the syntax arena in each
 filter, and the program follows it in the generator. The
-generator's trimmed unit has about a fifth of the 1,310,719 input bytes and of
+generator's joined unit has about 54 % of the 1,310,719 input bytes and 44 % of
 the 327,678 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
-reads, and the collect filter's about a twentieth, with the text and fragment
+reads, and the collect filter's 13 % and 11 %, with the text and fragment
 decoders. In one unit, before the collect filter took the declarations,
 generation had 81,152 bytes and 21,964
 tokens, so the next feature had no room. The parser's node builders,

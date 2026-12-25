@@ -108,13 +108,12 @@ lines, also one that starts with `//`.
 
 [darwin_units.lyr](darwin_units.lyr) compiles on Linux what a boot on Apple
 silicon binds, because few pull requests run on a
-[Mac](../../../.github/CONTRIBUTING.md#a-mac-in-ci). It has no list of its own. The
-[boot](../../../.x/boot.sh) joins its first tools for it with `--mac-units DIR`,
-and the [list of the packer](../../../.x/darwin_units.lyr) has the others, so
-each unit has the text that the boot gives it, without the comments that the
-boot drops. A list that names a missing file stops the join. C0 refuses a name
-that a unit misses or declares twice, and a line that asks for memory behind
-another one.
+[Mac](../../../.github/CONTRIBUTING.md#a-mac-in-ci). It has no list of its own.
+The [boot](../../../.x/boot.sh) joins its first tools for it with
+`--mac-units DIR`, and the [list of the packer](../../../.x/darwin_units.lyr) has the others,
+so each unit has the text that the boot gives it. A list that names a missing
+file stops the join. C0 refuses a name that a unit misses or declares twice, and
+a line that asks for memory behind another one.
 
 [coda_tools.lyr](coda_tools.lyr) sends the filters of that list through
 [Coda](../../../coda/README.md). CI starts it after `./x build`. If Coda refuses a
