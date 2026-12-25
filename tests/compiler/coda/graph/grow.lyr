@@ -15,6 +15,7 @@
 // its segments, and a block that returns its inputs. A segment is one
 // block, or one with two sides below it, which may meet in a fourth.
 // Numbers of four bytes in the state.
+
 let random    := 0
 
 let way       := 4
@@ -29,28 +30,9 @@ let budget    := 20
 
 let fresh     := 24
 
-// The value of block 0 that is an i32 of 1. One of 0 is before it, an i64
-// of 1 behind it, and then an i32 of 31.
-let ones    := 28
-
-let sum     := 56
-
-let nothing := 48
-
 // A list of types is its length and a byte for each, 0 for i32 and 1 for
 // i64.
 let results := 32
-
-let signature :=
-  | (f : u32) : u32 -> 64 + 16 * f
-
-// A segment has its first block, its form and the types of its inputs.
-let segment :=
-  | (k : u32) : u32 -> 256 + 32 * k
-
-// The values that a block may use: each has its number and its type.
-let known :=
-  | (k : u32) : u32 -> 1024 + 8 * k
 
 let main :=
   | (_ : u32) -> (
@@ -73,10 +55,15 @@ let main :=
     show "]}\n"
   )
 
-let load :=
-  | (b : bytes) (at : u32) : u32 ->
-    get (b, at) + get (b, at + 1) * 256 + get (b, at + 2) * 65536
-      + get (b, at + 3) * 16777216
+let skip_word :=
+  | (x : u32) : u32 -> match x with
+    | 32 -> 0
+    | _  -> skip_word (read 0)
+
+let number :=
+  | (x n : u32) : u32 -> match x with
+    | _ when x - 48 < 10 -> number (read 0) (n * 10 + x - 48)
+    | _                  -> n
 
 let store :=
   | (b : bytes) (at x : u32) : u32 -> (
@@ -90,6 +77,11 @@ let store :=
 let pick :=
   | (b : bytes) (n : u32) : u32 ->
     store b random (load b random * 1664525 + 1013904223) / 65536 % n
+
+let load :=
+  | (b : bytes) (at : u32) : u32 ->
+    get (b, at) + get (b, at + 1) * 256 + get (b, at + 2) * 65536
+      + get (b, at + 3) * 16777216
 
 let types :=
   | (b : bytes) (list count : u32) : u32 -> (
@@ -114,6 +106,9 @@ let signatures :=
       let _ := put (b, signature f + 1, 0);
       signatures b (f + 1) count
     )
+
+let signature :=
+  | (f : u32) : u32 -> 64 + 16 * f
 
 let inputs :=
   | (b : bytes) (list k : u32) : u32 -> match k with
@@ -170,27 +165,6 @@ let start :=
     show "],\"blocks\":[\n"
   )
 
-let first_block :=
-  | (b : bytes) (f : u32) : u32 -> (
-    let _ := store b value 0;
-    let _ := store b scope 0;
-    let _ := open b (signature f);
-    let _ := constant b 0 0 0;
-    let _ := constant b 0 1 0 |> store b ones;
-    let _ := constant b 1 1 0;
-    constant b 0 31 0 |> store b sum
-  )
-
-let leaf :=
-  | (b : bytes) (f : u32) : u32 -> (
-    let _ := start b f;
-    let _ := first_block b f;
-    let _ := pick b 3 |> settle b f;
-    let _ := show "],\"end\":[\"return\"";
-    let _ := summed b results 0;
-    show "]}\n]}\n"
-  )
-
 let type_names :=
   | (b : bytes) (list k : u32) : u32 -> match k with
     | _ when k = get (b, list) -> 0
@@ -200,15 +174,15 @@ let type_names :=
       type_names b list (k + 1)
     )
 
-let type_name :=
-  | (type : u32) : u32 -> match type with
-    | 0 -> show "\"i32\""
-    | _ -> show "\"i64\""
-
 let separate :=
   | (k : u32) : u32 -> match k with
     | 0 -> 0
     | _ -> write 44
+
+let type_name :=
+  | (type : u32) : u32 -> match type with
+    | 0 -> show "\"i32\""
+    | _ -> show "\"i64\""
 
 // Choose the forms of all segments, so that an edge can lead forward.
 // Return the number of the last block.
@@ -232,6 +206,29 @@ let plan :=
         | _ -> 2;
       plan b (k + 1) many (first + count)
     )
+
+// A segment has its first block, its form and the types of its inputs.
+let segment :=
+  | (k : u32) : u32 -> 256 + 32 * k
+
+// The value of block 0 that is an i32 of 1. One of 0 is before it, an i64
+// of 1 behind it, and then an i32 of 31.
+let ones    := 28
+
+let sum     := 56
+
+let nothing := 48
+
+let first_block :=
+  | (b : bytes) (f : u32) : u32 -> (
+    let _ := store b value 0;
+    let _ := store b scope 0;
+    let _ := open b (signature f);
+    let _ := constant b 0 0 0;
+    let _ := constant b 0 1 0 |> store b ones;
+    let _ := constant b 1 1 0;
+    constant b 0 31 0 |> store b sum
+  )
 
 // Start a block with these inputs.
 let open :=
@@ -263,35 +260,9 @@ let define :=
     n
   )
 
-// A visible value of the type. Block 0 defines one of each.
-let use :=
-  | (b : bytes) (type : u32) : u32 -> (
-    let count := load b scope;
-    pick b count |> search b type count
-  )
-
-let search :=
-  | (b : bytes) (type count k : u32) : u32 -> match k with
-    | _ when load b (known k + 4) = type -> load b (known k)
-    | _                                  -> search b type count ((k + 1) % count)
-
-// Take one from the budget that value n holds. The new one, half of it and
-// the test that it is positive follow each other.
-let spend :=
-  | (b : bytes) (n : u32) : u32 -> (
-    let left := load b value;
-    let _    := binary b 2  0 n    (load b ones);
-    let _    := binary b 13 0 left (load b ones);
-    let _    := binary b 17 0 (load b ones - 1) left;
-    store b budget left
-  )
-
-let begin :=
-  | (b : bytes) : u32 -> (
-    let _ := load b fresh |> separate;
-    let _ := store b fresh 1;
-    write 91
-  )
+// The values that a block may use: each has its number and its type.
+let known :=
+  | (k : u32) : u32 -> 1024 + 8 * k
 
 let constant :=
   | (b : bytes) (type low high : u32) : u32 -> (
@@ -310,6 +281,24 @@ let constant :=
     define b type
   )
 
+let begin :=
+  | (b : bytes) : u32 -> (
+    let _ := load b fresh |> separate;
+    let _ := store b fresh 1;
+    write 91
+  )
+
+// Take one from the budget that value n holds. The new one, half of it and
+// the test that it is positive follow each other.
+let spend :=
+  | (b : bytes) (n : u32) : u32 -> (
+    let left := load b value;
+    let _    := binary b 2  0 n    (load b ones);
+    let _    := binary b 13 0 left (load b ones);
+    let _    := binary b 17 0 (load b ones - 1) left;
+    store b budget left
+  )
+
 // The operations from 14 on compare, which gives an i32.
 let binary :=
   | (b : bytes) (op type left right : u32) : u32 -> (
@@ -325,18 +314,31 @@ let binary :=
       | _              -> define b 0
   )
 
-// Put a value into the sum.
-let mix :=
-  | (b : bytes) (n : u32) : u32 -> (
-    let old := load b sum;
-    binary b 3 0 old (load b ones + 2) |> binary b 1 0 n |> store b sum
-  )
-
-// The end of a block's instructions.
-let settle :=
-  | (b : bytes) (f count : u32) : u32 -> (
-    let _ := instructions b f count;
-    use b 0 |> mix b
+let name :=
+  | (op : u32) : u32 -> (
+    let _ := write 34;
+    let _ := match op with
+      | 1  -> show "add"
+      | 2  -> show "sub"
+      | 3  -> show "mul"
+      | 4  -> show "div_u"
+      | 5  -> show "rem_u"
+      | 6  -> show "div_s"
+      | 7  -> show "rem_s"
+      | 8  -> show "and"
+      | 9  -> show "or"
+      | 10 -> show "xor"
+      | 11 -> show "shl"
+      | 12 -> show "shr_u"
+      | 13 -> show "shr_s"
+      | 14 -> show "eq"
+      | 15 -> show "ne"
+      | 16 -> show "lt_u"
+      | 17 -> show "lt_s"
+      | 18 -> show "wrap"
+      | 19 -> show "extend_u"
+      | _  -> show "extend_s";
+    write 34
   )
 
 let instructions :=
@@ -365,23 +367,17 @@ let convert :=
     define b (1 - from)
   )
 
-// Most divisors are odd, so that not every program traps. Now and then the
-// same operation comes twice.
-let compute :=
-  | (b : bytes) (type op : u32) : u32 -> (
-    let left  := use b type;
-    let right := match op - 4 with
-      | _ when 3 < op - 4   -> use b type
-      | _ when pick b 8 < 1 -> use b type
-      | _                   -> use b type |> binary b 9 type (load b ones + type);
-    let _ := binary b op type left right;
-    match pick b 5 with
-      | 0 -> binary b op type left right
-      | _ -> 0
+// A visible value of the type. Block 0 defines one of each.
+let use :=
+  | (b : bytes) (type : u32) : u32 -> (
+    let count := load b scope;
+    pick b count |> search b type count
   )
 
-let later :=
-  | (b : bytes) (f : u32) : u32 -> f + 1 + pick b (load b functions - f)
+let search :=
+  | (b : bytes) (type count k : u32) : u32 -> match k with
+    | _ when load b (known k + 4) = type -> load b (known k)
+    | _                                  -> search b type count ((k + 1) % count)
 
 let call :=
   | (b : bytes) (f : u32) : u32 -> (
@@ -394,6 +390,9 @@ let call :=
     let _ := define_all b results 0;
     mix b n
   )
+
+let later :=
+  | (b : bytes) (f : u32) : u32 -> f + 1 + pick b (load b functions - f)
 
 // The name of a function and its inputs, of which the first is a budget.
 let budgeted :=
@@ -413,6 +412,28 @@ let operands :=
       let _ := get (b, list + 1 + k) |> use b |> decimal;
       operands b list (k + 1)
     )
+
+// Put a value into the sum.
+let mix :=
+  | (b : bytes) (n : u32) : u32 -> (
+    let old := load b sum;
+    binary b 3 0 old (load b ones + 2) |> binary b 1 0 n |> store b sum
+  )
+
+// Most divisors are odd, so that not every program traps. Now and then the
+// same operation comes twice.
+let compute :=
+  | (b : bytes) (type op : u32) : u32 -> (
+    let left  := use b type;
+    let right := match op - 4 with
+      | _ when 3 < op - 4   -> use b type
+      | _ when pick b 8 < 1 -> use b type
+      | _                   -> use b type |> binary b 9 type (load b ones + type);
+    let _ := binary b op type left right;
+    match pick b 5 with
+      | 0 -> binary b op type left right
+      | _ -> 0
+  )
 
 // An edge to a segment takes the budget that is left and the sum.
 let edge :=
@@ -436,14 +457,6 @@ let summed :=
     let _ := write 44;
     let _ := load b sum |> decimal;
     operands b list (k + 1)
-  )
-
-let edge_with :=
-  | (b : bytes) (to list : u32) : u32 -> (
-    let _ := write 91;
-    let _ := decimal to;
-    let _ := summed b list 0;
-    write 93
   )
 
 let segments :=
@@ -502,6 +515,45 @@ let segments :=
       segments b f (k + 1) many exit
     )
 
+// Go to any allowed segment while something is left, and else to the next
+// one. So a path leads to each segment, whose blocks can use the values of
+// block 0.
+let go_on :=
+  | (b : bytes) (k many exit : u32) : u32 -> (
+    let _ := show "],\"end\":[\"switch\",";
+    let _ := load b budget + 2 |> decimal;
+    let _ := show ",[[1,";
+    let _ := target b k many |> segment |> inputs_of b;
+    let _ := show "],";
+    let _ := onward b k many exit;
+    show "]},\n"
+  )
+
+// A tame edge leads back to its own segment or the first one, which are
+// the ones that come before it on every path, or else forward.
+let target :=
+  | (b : bytes) (k many : u32) : u32 -> match load b way with
+    | 119 -> pick b many
+    | _   -> match pick b 4 with
+      | 0 -> 0
+      | 1 -> k
+      | _ -> match many - k - 1 with
+        | 0 -> k
+        | _ -> k + 1 + pick b (many - k - 1)
+
+let onward :=
+  | (b : bytes) (k many exit : u32) : u32 -> match many - k with
+    | 1 -> edge_with b exit results
+    | _ -> segment (k + 1) |> edge b
+
+let edge_with :=
+  | (b : bytes) (to list : u32) : u32 -> (
+    let _ := write 91;
+    let _ := decimal to;
+    let _ := summed b list 0;
+    write 93
+  )
+
 // Go to one of two sides. The first one can have two cases.
 let fork :=
   | (b : bytes) (first : u32) : u32 -> (
@@ -530,13 +582,11 @@ let side :=
     leave b f k many exit
   )
 
-let meet :=
-  | (b : bytes) (f to list : u32) : u32 -> (
-    let _ := open b nothing;
-    let _ := pick b 4 |> settle b f;
-    let _ := show "],\"end\":[\"jump\",";
-    let _ := edge_with b to list;
-    show "]},\n"
+// The end of a block's instructions.
+let settle :=
+  | (b : bytes) (f count : u32) : u32 -> (
+    let _ := instructions b f count;
+    use b 0 |> mix b
   )
 
 // One side of a segment may leave the function.
@@ -561,36 +611,14 @@ let leave :=
     )
     | _ -> go_on b k many exit
 
-// Go to any allowed segment while something is left, and else to the next
-// one. So a path leads to each segment, whose blocks can use the values of
-// block 0.
-let go_on :=
-  | (b : bytes) (k many exit : u32) : u32 -> (
-    let _ := show "],\"end\":[\"switch\",";
-    let _ := load b budget + 2 |> decimal;
-    let _ := show ",[[1,";
-    let _ := target b k many |> segment |> inputs_of b;
-    let _ := show "],";
-    let _ := onward b k many exit;
+let meet :=
+  | (b : bytes) (f to list : u32) : u32 -> (
+    let _ := open b nothing;
+    let _ := pick b 4 |> settle b f;
+    let _ := show "],\"end\":[\"jump\",";
+    let _ := edge_with b to list;
     show "]},\n"
   )
-
-let onward :=
-  | (b : bytes) (k many exit : u32) : u32 -> match many - k with
-    | 1 -> edge_with b exit results
-    | _ -> segment (k + 1) |> edge b
-
-// A tame edge leads back to its own segment or the first one, which are
-// the ones that come before it on every path, or else forward.
-let target :=
-  | (b : bytes) (k many : u32) : u32 -> match load b way with
-    | 119 -> pick b many
-    | _   -> match pick b 4 with
-      | 0 -> 0
-      | 1 -> k
-      | _ -> match many - k - 1 with
-        | 0 -> k
-        | _ -> k + 1 + pick b (many - k - 1)
 
 let count_up :=
   | (b : bytes) (left n : u32) : u32 -> match left with
@@ -601,39 +629,12 @@ let count_up :=
       count_up b (left - 1) (n + 1)
     )
 
-let name :=
-  | (op : u32) : u32 -> (
-    let _ := write 34;
-    let _ := match op with
-      | 1  -> show "add"
-      | 2  -> show "sub"
-      | 3  -> show "mul"
-      | 4  -> show "div_u"
-      | 5  -> show "rem_u"
-      | 6  -> show "div_s"
-      | 7  -> show "rem_s"
-      | 8  -> show "and"
-      | 9  -> show "or"
-      | 10 -> show "xor"
-      | 11 -> show "shl"
-      | 12 -> show "shr_u"
-      | 13 -> show "shr_s"
-      | 14 -> show "eq"
-      | 15 -> show "ne"
-      | 16 -> show "lt_u"
-      | 17 -> show "lt_s"
-      | 18 -> show "wrap"
-      | 19 -> show "extend_u"
-      | _  -> show "extend_s";
-    write 34
+let leaf :=
+  | (b : bytes) (f : u32) : u32 -> (
+    let _ := start b f;
+    let _ := first_block b f;
+    let _ := pick b 3 |> settle b f;
+    let _ := show "],\"end\":[\"return\"";
+    let _ := summed b results 0;
+    show "]}\n]}\n"
   )
-
-let skip_word :=
-  | (x : u32) : u32 -> match x with
-    | 32 -> 0
-    | _  -> skip_word (read 0)
-
-let number :=
-  | (x n : u32) : u32 -> match x with
-    | _ when x - 48 < 10 -> number (read 0) (n * 10 + x - 48)
-    | _                  -> n
