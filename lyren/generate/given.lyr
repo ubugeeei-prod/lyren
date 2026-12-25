@@ -7,19 +7,23 @@
 // the arms with the values in their hands.
 //
 // An arm may end before the scope of the value does. A value that an arm still holds
-// would then go too early, so this is read in two cases only. Either each arm that
-// comes to an end moves every value that the match gives it, or the match is the value of
-// its function, where the arms take all that the function still holds. Then the
-// values go in the order of a scope that ends, the newest first.
+// would then go too early, but for two cases. Either each arm that comes to an end
+// moves every value that the match gives it, or the match is the value of its function,
+// where the arms take all that the function still holds. Then the values go in the
+// order of a scope that ends, the newest first. Else an arm hands back what it still
+// holds, see perhaps.lyr.
+//
 // Records of written locals need no first pass, see give_places.
 //
-// The table at generate_given_base starts with six registers:
+// The table at generate_given_base starts with seven registers:
 //   0   how many rows there are
 //   4   the first row of the match that is being lowered
 //   8   the locals from outside its arm that is being lowered
-//   12  1 once its arms own the rows
+//   12  1 once its arms own the rows, and 2 if they hand back what they keep
 //   16  1 if the match gives its function the value
 //   20  the arms so far that came to an end
+//   24  65,536 less the oldest unwind entry that a match of this part of the function
+//       left for one of its arms only, or zero, see left_since
 // Five words for each row follow: a local, the last word of its record, the action
 // that drops its value, the arms that moved it and the source offset of the first.
 let given_word :=
@@ -30,7 +34,7 @@ let set_given :=
     store_word g (generate_given_base + register) value
 
 let given_row :=
-  | (row register : u32) : u32 -> generate_given_base + 24 + row * 20 + register
+  | (row register : u32) : u32 -> generate_given_base + 28 + row * 20 + register
 
 let row_word :=
   | (g : bytes) (row register : u32) : u32 -> load_word g (given_row row register)
@@ -65,30 +69,36 @@ let close_given :=
     let given_around (base, mark, second, ends, arms) := around;
     let from := given_word g 4;
     let stop := given_word g 0;
+    let back := handing g;
     let _    := set_given g 0  from;
     let _    := set_given g 4  base;
     let _    := set_given g 8  mark;
     let _    := set_given g 12 second;
     let _    := set_given g 16 ends;
     let _    := set_given g 20 arms;
-    hand_on g from stop
+    hand_on g from stop back
   )
 
 let hand_on :=
-  | (g : bytes) (row stop : u32) : u32 -> match row < stop with
+  | (g : bytes) (row stop : u32) (back : bool) : u32 -> match row < stop with
     | false -> 0
     | true  -> (
       let local := row_word g row 0;
       let last  := row_word g row 4;
-      let _     := note_moved g local last (row_word g row 8) (row_word g row 16);
-      hand_on g (row + 1) stop
+      let kept  := match back with
+        | true  -> row_word g row 12 = kept_by_all
+        | false -> false;
+      let _ := match kept with
+        | true  -> 0
+        | false -> note_moved g local last (row_word g row 8) (row_word g row 16);
+      hand_on g (row + 1) stop back
     )
 
 // A local gave its value away. A local from outside the arm gets a row, unless it has
 // one or the arms own it already.
 let note_moved :=
   | (g : bytes) (local last action at : u32) : u32 -> match true with
-    | _ when given_word g 12 = 1        -> 0
+    | _ when 0 < given_word g 12        -> 0
     | _ when given_word g 8 < local + 1 -> 0
     | _ when 0 < find_given g local (given_word g 0) -> 0
     | _ -> push_given g local last action at
@@ -124,7 +134,11 @@ let enter_arm :=
     let mark := given_word g 8;
     let _    := match given_word g 12 with
       | 0 -> 0
-      | _ -> hold_given g 0 (local_count g) at;
+      | 1 -> hold_given g 0 (local_count g) at
+      | _ -> (
+        let last := unwind_floor g;
+        hold_rows g (oldest_given g (given_word g 4) last) last at
+      );
     let _ := set_given g 8 (local_count g);
     mark
   )
@@ -161,20 +175,31 @@ let restore_rows :=
   | (g : bytes) (row ended : u32) : u32 -> match row < given_word g 0 with
     | false -> 0
     | true  -> (
-      let place := local_record (row_word g row 0) + 12;
-      let last  := row_word g row 4;
-      let _     := match given_word g 12 with
-        | 0 -> match load_word g place with
-          | 0 -> (
-            let entry := last % local_changes;
-            let _     := store_word g place last;
-            let _     := store_word g (unwind_record entry) (row_word g row 8);
-            set_row g row 12 (row_word g row 12 + ended)
-          )
-          | _ -> 0
-        | _ -> store_word g place 0;
+      let _ := match given_word g 12 with
+        | 0 -> restore_row g row ended
+        | _ -> set_owner g row 0;
       restore_rows g (row + 1) ended
     )
+
+// Give a local back what the arm moved, and count the arm.
+let restore_row :=
+  | (g : bytes) (row ended : u32) : u32 -> (
+    let place := local_record (row_word g row 0) + 12;
+    let last  := row_word g row 4;
+    let entry := last % local_changes;
+    match load_word g place with
+      | 0 -> (
+        let gone := match may_be_gone (unwind_action g entry) with
+          | true  -> perhaps_moved
+          | false -> ended;
+        let _ := store_word g place last;
+        let _ := store_word g (unwind_record entry) (row_word g row 8);
+        let _ := store_word g (unwind_record entry + 4)
+          (local_operand g (row_word g row 0));
+        set_row g row 12 (row_word g row 12 + gone)
+      )
+      | _ -> 0
+  )
 
 // After the first pass: whether the arms moved something, so that the second pass
 // begins with the values in their hands.
@@ -194,11 +219,13 @@ let give_rows :=
           | _                          -> false;
         let whole := match true with
           | _ when ready               -> true
-          | _ when given_word g 16 = 0 -> false
+          | _ when given_word g 16 = 0 -> hand_rows g from at
           | _ when oldest < load_word g generate_attempt % 65536 + 1 -> false
           | _ -> (
-            let _ := give_locals g 0 at;
-            held_apart g (unwind_count g) 0 = 0
+            let _ := give_locals g 0 0 at;
+            match held_apart g (unwind_count g) 0 with
+              | 0 -> true
+              | _ -> hand_rows g from at
           );
         match whole with
           | false -> (
@@ -207,7 +234,9 @@ let give_rows :=
           )
           | true  -> (
             let _ := give_up g from;
-            let _ := set_given g 12 1;
+            let _ := match handing g with
+              | true  -> 0
+              | false -> set_given g 12 1;
             opposite (generation_failed g)
           )
       )
@@ -225,7 +254,7 @@ let give_places :=
       | _ when opposite (ends_silently g (unwind_count g))        -> false
       | _ when generate_given_limit < given_word g 0 + live + 1 -> false
       | _ -> (
-        let _ := give_locals g 0 at;
+        let _ := give_locals g 0 0 at;
         let _ := give_up g (given_word g 4);
         let _ := set_given g 12 1;
         true
@@ -246,9 +275,9 @@ let oldest_given :=
 let moved_by_all :=
   | (g : bytes) (row : u32) : bool -> match row < given_word g 0 with
     | false -> true
-    | true  -> match row_word g row 12 < given_word g 20 with
-      | true  -> false
-      | false -> moved_by_all g (row + 1)
+    | true  -> match row_word g row 12 = given_word g 20 with
+      | false -> false
+      | true  -> moved_by_all g (row + 1)
 
 // How many live entries of the code around the match, from entry down to the one after
 // oldest, belong to no row.
@@ -267,9 +296,10 @@ let entry_given :=
       | true  -> true
       | false -> entry_given g entry (stop - 1)
 
-// Give the arms every value that a local of the code around the match owns.
+// Give the arms every value that a local of the code around the match owns, but for
+// those from before the entry oldest.
 let give_locals :=
-  | (g : bytes) (local at : u32) : u32 -> match local < local_count g with
+  | (g : bytes) (local oldest at : u32) : u32 -> match local < local_count g with
     | false -> 0
     | true  -> (
       let last  := load_word g (local_record local + 12);
@@ -277,10 +307,11 @@ let give_locals :=
       let known := find_given g local (given_word g 0);
       let _     := match true with
         | _ when 0 < known -> 0
+        | _ when entry < oldest -> 0
         | _ when entry < unwind_floor g + 1 -> 0
         | _ when unwind_action g entry = 0  -> 0
         | _ -> push_given g local last (unwind_action g entry) at;
-      give_locals g (local + 1) at
+      give_locals g (local + 1) oldest at
     )
 
 let give_up :=
@@ -288,6 +319,6 @@ let give_up :=
     | false -> 0
     | true  -> (
       let _ := forget_entry g (row_word g row 4 % local_changes);
-      let _ := store_word g (local_record (row_word g row 0) + 12) 0;
+      let _ := set_owner g row 0;
       give_up g (row + 1)
     )

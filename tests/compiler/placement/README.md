@@ -176,7 +176,7 @@ gap passes as one of these rejections.
 | arm_coverage | payload | A match without a final `_` or name misses values: rejected coverage. |
 | arm_twice | payload | A repeated numeral arm, which C0 refuses, is unsupported. |
 | match_tree | instance | Naming a handle field makes the match consume its subject, so the leaf arm holds the whole leaf and drops it at its end: `heap+1 heap-1`. |
-| arm_moves | existing | One arm moves a value and the other leaves it to a scope that goes on, which is not read yet. See [arms.md](arms.md). |
+| arm_moves | existing | One arm moves a value, which the match gives on: `s+1`. The other would leave it to its scope, see [arms.md](arms.md). |
 | match_leaf | existing | A match on a local tree: its word field builds a leaf in `s`, and the match drops the tree after the arm, `r+5 s+5 r-5`. |
 | match_cons | nil_tag | The `cons` arm copies its word field: `r+N s+3 r-N`. |
 | match_nil | nil_tag | An immediate tag selects its arm too: `s+9`. |
