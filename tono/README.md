@@ -10,37 +10,56 @@ from outside. Every word of state lives in regions the caller owns: an arena of
 at least 156,032 bytes, the command stream and the output region. Exhaustion is
 reported as a failure code. The library itself never allocates.
 
+Tono is four packages. What decides about a proof is [replay](replay/.config.lyr), and
+its configuration shows that it does not depend on a search.
+
+**[problem](problem/.config.lyr)** says what a goal means. Both others read it.
+
 | File | Responsibility |
 | --- | --- |
-| [words.lyr](words.lyr) | Little-endian words, exact signed arithmetic, arena layout |
-| [terms.lyr](terms.lyr) | Signature, sorts, typed term graph, facts, scopes |
-| [forms.lyr](forms.lyr) | Prefix forms, laws and constructors |
-| [linear.lyr](linear.lyr) | Natural rows, evaluation and the variables of a term |
-| [numbers.lyr](numbers.lyr) | Exact integers below 2^240 and their divisions |
-| [bounds.lyr](bounds.lyr) | Comparisons as rows of such numbers, replay of rule 2 and of the [rules 11 and 13](bounds.md) |
-| [replay_rules.lyr](replay_rules.lyr) | Certificate rules with variables: laws, hypotheses, induction |
-| [replay.lyr](replay.lyr) | Independent certificate replay |
-| [certificates.lyr](certificates.lyr) | Key of a goal with its facts, and the writer of certificates |
-| [search.lyr](search.lyr) | Candidates of at most two facts, budgets and the truth of a goal at an assignment |
-| [models.lyr](models.lyr) | A goal as a polynomial in the variable that changes |
-| [countermodels.lyr](countermodels.lyr) | The assignments that a search for a countermodel tries |
-| [wrapping.lyr](wrapping.lyr) | Eight-bit words, whose sums and products wrap |
-| [differences.lyr](differences.lyr) | Chains of any number of natural facts |
-| [pivots.lyr](pivots.lyr) | The simplex method on rows of exact integers |
-| [simplex.lyr](simplex.lyr) | Bounds with division, contradictory facts and products |
-| [cases.lyr](cases.lyr) | Proofs by cases on a disjunction among the facts |
-| [paths.lyr](paths.lyr) | Points, congruence closure and the proofs of paths |
-| [logic.lyr](logic.lyr) | Constructive propositions and Kripke countermodels |
+| [words.lyr](problem/words.lyr) | Little-endian words, exact signed arithmetic, arena layout |
+| [terms.lyr](problem/terms.lyr) | Signature, sorts, typed term graph, facts, scopes |
+| [forms.lyr](problem/forms.lyr) | Prefix forms, laws and constructors |
+| [linear.lyr](problem/linear.lyr) | Natural rows, evaluation and the variables of a term |
+| [numbers.lyr](problem/numbers.lyr) | Exact integers below 2^240 and their divisions |
+| [bounds.lyr](problem/bounds.lyr) | Comparisons as rows of such numbers, replay of rule 2 and of the [rules 11 and 13](bounds.md) |
+
+**[replay](replay/.config.lyr)** decides whether a certificate is a proof.
+
+| File | Responsibility |
+| --- | --- |
+| [rules.lyr](replay/rules.lyr) | Certificate rules with variables: laws, hypotheses, induction |
+| [replay.lyr](replay/replay.lyr) | Independent certificate replay |
+
+**[search](search/.config.lyr)** looks for a proof or a countermodel.
+
+| File | Responsibility |
+| --- | --- |
+| [certificates.lyr](search/certificates.lyr) | Key of a goal with its facts, and the writer of certificates |
+| [search.lyr](search/search.lyr) | Candidates of at most two facts, budgets and the truth of a goal at an assignment |
+| [models.lyr](search/models.lyr) | A goal as a polynomial in the variable that changes |
+| [countermodels.lyr](search/countermodels.lyr) | The assignments that a search for a countermodel tries |
+| [wrapping.lyr](search/wrapping.lyr) | Eight-bit words, whose sums and products wrap |
+| [differences.lyr](search/differences.lyr) | Chains of any number of natural facts |
+| [pivots.lyr](search/pivots.lyr) | The simplex method on rows of exact integers |
+| [simplex.lyr](search/simplex.lyr) | Bounds with division, contradictory facts and products |
+| [cases.lyr](search/cases.lyr) | Proofs by cases on a disjunction among the facts |
+| [paths.lyr](search/paths.lyr) | Points, congruence closure and the proofs of paths |
+| [logic.lyr](search/logic.lyr) | Constructive propositions and Kripke countermodels |
+
+**[tono](.config.lyr)** itself chooses a search and speaks with a client.
+
+| File | Responsibility |
+| --- | --- |
 | [solve.lyr](solve.lyr) | Laws, induction, goal dispatch and the result cache |
 | [session.lyr](session.lyr) | Session wire format |
 | [main.lyr](main.lyr) | Batch process interface |
 
 Each file is a module. Its imports at the top name what it takes from other
 files. A name does not repeat its module, so a caller writes `terms.kind` and
-`words.fail`. Each file reads only the files above it, so every prefix of the
-table compiles on its own. forms.lyr checks path forms with the other term
-kinds, without reaching path search, and solve.lyr follows every search that it
-chooses between.
+`words.fail`. Each file reads only files above it, in its own table or an earlier
+one. forms.lyr checks path forms with the other term kinds, without reaching path
+search, and solve.lyr follows every search that it chooses between.
 
 Replay shares only the problem interpretation with search: typed forms,
 rows and evaluation. Search re-checks each proof with replay before it
@@ -58,10 +77,7 @@ and link them. The unit is too large for the plain C0, so use the
 names the directory that holds it as `c0_wide`, next to the native lowerer.
 
 ```sh
-bash .x/join.sh tono/{words,terms,forms,linear,numbers,bounds}.lyr \
-  tono/{replay_rules,replay,certificates,search,models,countermodels,wrapping}.lyr \
-  tono/{differences,pivots,simplex,cases,paths,logic,solve,session}.lyr \
-  tono/main.lyr > .work/solver.lyr
+bash .x/join.sh tono/main.lyr > .work/solver.lyr
 "$M/c0_wide" < .work/solver.lyr > .work/solver.b0
 "$M/lower" < .work/solver.b0 > .work/solver.o
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
@@ -76,23 +92,21 @@ itself.
 
 ## Package
 
-[.config.lyr](.config.lyr) declares each file of the table as a library
-and main.lyr as the binary `solver`. A library lists only the libraries
-of Tono it reads that none of its other dependencies reach, so certificates
-lists replay alone. Those dependencies and theirs hold every file that the
-library reads, so each library compiles with them alone. A library of std stands
-in the list of each one that imports it. In a workspace with the members `tono`
-and `std`, `lyr build //tono:solver` writes the
-image that the recipe above lowers. On Linux `--profile release` makes the fastest
-solver, [with Coda](../coda/arch/x64/README.md#measurements). `lyr build
-//tono:session` writes a B0
-library whose header names `run_session` and `run_words`. The
-[prover](../lyren/prove/README.md) of the next-dialect checker is such a client.
+Each package declares its files as libraries, and [tono](.config.lyr) main.lyr as the
+binary `solver`. A library lists only the libraries of Tono it reads that none of its
+other dependencies reach, so certificates lists replay alone. Those dependencies and
+theirs hold every file that the library reads, so each library compiles with them
+alone. A library of std stands in the list of each one that imports it. In a workspace
+with the members `tono` and `std`, `lyr build //tono:solver` writes the image that the
+recipe above lowers. On Linux `--profile release` makes the fastest solver,
+[with Coda](../coda/arch/x64/README.md#measurements). `lyr build //tono:session` writes
+a B0 library whose header names `run_session` and `run_words`. The
+[prover](../lyren/prove/README.md) of the checker for the full dialect is such a client.
 
 Another package reaches Tono only through `run_session` and `run_words` in session.lyr
 and `word_at` and `set_word` in words.lyr, the four functions marked
-`{public}`. It needs direct dependencies on `imported ("tono", "session")`
-and `imported ("tono", "words")`. Any other name of the library, such as
+`{public}`. It needs direct dependencies on the library `session` of `tono` and on
+`words` of `tono/problem`. Any other name of the library, such as
 `open_arena`, fails that package's build with E26.
 
 ## Calling Tono from a checker
@@ -341,7 +355,7 @@ constructors.
 
 ## Paths
 
-A path goal goes to [paths.lyr](paths.lyr), which closes the path facts
+A path goal goes to [paths.lyr](search/paths.lyr), which closes the path facts
 under congruence. Its points are the distinct subterms of the goal and
 the facts, at most 126 of them, numbered in reading order. Search first
 joins the sides of each fact in scope order. Then it visits the points in
@@ -369,7 +383,7 @@ and answers 3 with reason 3.
 
 ## Constructive propositions
 
-A goal that is not a comparison goes to [logic.lyr](logic.lyr). Truth
+A goal that is not a comparison goes to [logic.lyr](search/logic.lyr). Truth
 tables are never used, because they accept `not (not p)` as proof of p.
 Instead the theory searches Kripke models: frame 0 has one world, frame 1
 a chain of two, frame 2 a chain of three and frame 3 a root below two
@@ -402,7 +416,7 @@ earliest success in stable order and charge every attempt up to it.
 ### Differences
 
 Under version 6 a natural goal that no candidate proves goes to
-[differences.lyr](differences.lyr), the first step of the planned
+[differences.lyr](search/differences.lyr), the first step of the planned
 [linear arithmetic](../lyren/.x/spec/13-solver.md#search). It serves a goal
 whose row has at most one coefficient 1, at most one -1 and no other, such as
 `i + 2 < n`, and reads the facts of that shape. Each fact bounds one variable
@@ -432,7 +446,7 @@ facts. The goal and the facts can have any shape and any constant.
 ### Cases
 
 From version 8 on a natural goal that is still open goes to
-[cases.lyr](cases.lyr), step 4 of the linear arithmetic. From version 9 on a goal
+[cases.lyr](search/cases.lyr), step 4 of the linear arithmetic. From version 9 on a goal
 about integers does too. The first fact that is a disjunction of comparisons of the
 same sort is replaced by its left side and the goal is searched again, then the same
 with its right side. A case costs one step for the new side alone, one for each pair
@@ -480,13 +494,13 @@ Neither verdict ever proves a negation.
 Both go through the assignments in sweeps of 256, in which one variable takes all of
 its values. A term is a polynomial in that variable. If its degree is at most two, its
 second difference is the same everywhere, also modulo 256. So
-[linear.lyr](linear.lyr) evaluates the term for the first three values, and each
+[linear.lyr](problem/linear.lyr) evaluates the term for the first three values, and each
 further one takes two sums. Mostly one side of a comparison is constant and the other
 one takes each value once. Then the values that fail are a run, which goes at once. A
 term of a higher degree is evaluated for each value.
 
 From version 9 on, the goals about naturals and integers profit in the same way. Most
-assignments change only the first variable x. So [models.lyr](models.lyr) turns the goal
+assignments change only the first variable x. So [models.lyr](search/models.lyr) turns the goal
 into a row of [bounds](bounds.md), which is a + b * x + c * x * x with a, b and c from
 the other variables. A goal with terms of a higher degree, or with numbers that may have
 no room, is evaluated at each assignment.
