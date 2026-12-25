@@ -1,0 +1,139 @@
+// A part of a place where the type needed is a loan, as the result ref t of p.name.
+// Chapter 26 first takes a loan that the field stores. Otherwise the field is lent
+// where it lies, as for a ref input, and the value keeps that loan, see loans.lyr.
+
+// Whether a use of the target type demands a loan of what node reads.
+let demands_part :=
+  | (b e : bytes) (node target : u32) : bool -> (
+    let place := match projects b node with
+      | true  -> opposite (selects_range b node)
+      | false -> false;
+    match type_kind e target with
+      | 8 -> place
+      | 9 -> place
+      | _ -> false
+  )
+
+let check_part :=
+  | (b e : bytes) (node target how : u32) : bool -> match type_kind e target with
+    | 9 -> exclusive_part b e node target how
+    | _ -> shared_part b e node target
+
+// A field that stores a loan of the field's own type has it for a ref. No rule here
+// tells what a ref of a stored text or slice, or of a slot that holds a loan, is.
+let shared_part :=
+  | (b e : bytes) (node target : u32) : bool -> (
+    let at     := node_start b node;
+    let base   := loan_count e;
+    let part   := resolve e (synth b e node use_shared);
+    let wanted := resolve e (type_first e target);
+    let kind   := type_kind e part;
+    let slot   := match type_kind e wanted = type_ref with
+      | true  -> opposite (type_kind e (resolve e (type_first e part)) = type_ref)
+      | false -> false;
+    match true with
+      | _ when elaborate_failed e            -> false
+      | _ when kind = type_meta              -> 0 < unsupported e missing_expression at
+      | _ when kind = type_mut               -> 0 < unsupported e missing_expression at
+      | _ when opposite (shared_loan e part) -> lend_part b e node part target base
+      | _ when opposite (kind = type_ref)    -> 0 < unsupported e missing_expression at
+      | _ when slot -> 0 < unsupported e missing_expression at
+      | _ -> (
+        let _ := drop_temporaries e base place_unused;
+        let _ := end_value e base held_by_value true;
+        unify e target part
+      )
+  )
+
+// The chapter asks this of a field alone, and no chapter says that an element is lent
+// outside a call, so one is unsupported. The value has the loans that lead to the field
+// and one of the place itself, unless a loan in it leads there. A temporary that it is
+// read from ends with this expression, so the use of that value is judged as after a
+// call.
+let lend_part :=
+  | (b e : bytes) (node part target base : u32) : bool -> (
+    let at     := node_start b node;
+    let owner  := place_owner b e node;
+    let behind := loan_before b e node;
+    let region := match type_kind e behind with
+      | 8  -> type_second  e behind
+      | 9  -> type_second  e behind
+      | 28 -> type_effects e behind
+      | _  -> 0;
+    let named := match is_region region with
+      | true  -> true
+      | false -> opposite (region_bound e (type_second e target));
+    let element := node_kind b node = tree_index;
+    let within  := match type_kind e behind = type_mut with
+      | false -> false
+      | true  -> stored_before b e node;
+    let _ := match true with
+      | _ when owner = 0             -> 0
+      | _ when selects_loan b e node -> 0
+      | _                            -> borrow_place e (owner - 1) 0;
+    let _ := hold_part e base whole_value;
+    let _ := drop_temporaries e base place_dropped;
+    match true with
+      | _ when element        -> 0 < unsupported e missing_expression at
+      | _ when within         -> 0 < unsupported e missing_expression at
+      | _ when opposite named -> 0 < unsupported e missing_region     at
+      | _ -> (
+        let _    := lend_place b e node;
+        let kept := match is_region region with
+          | true  -> region
+          | false -> 0;
+        unify e target (new_type e type_ref part kept 0 at)
+      )
+  )
+
+// The type of the last loan on the way to a part, or that of the first receiver.
+let loan_before :=
+  | (b e : bytes) (node : u32) : u32 -> (
+    let receiver := lent_node b e (first_child b node);
+    let ty       := noted_type e receiver;
+    match type_kind e ty with
+      | 8  -> ty
+      | 9  -> ty
+      | 28 -> ty
+      | _ when opposite (projects b receiver) -> ty
+      | _ when elaborate_step e 0             -> loan_before b e receiver
+      | _                                     -> ty
+  )
+
+// Whether that loan is one that a part of the place stores. The place may end before
+// what such an exclusive loan lends, and the table of loans has one row for both.
+let stored_before :=
+  | (b e : bytes) (node : u32) : bool -> (
+    let receiver := lent_node b e (first_child b node);
+    match type_kind e (noted_type e receiver) with
+      | 9 -> projects b receiver
+      | _ when opposite (projects b receiver) -> false
+      | _ when elaborate_step e 0             -> stored_before b e receiver
+      | _                                     -> false
+  )
+
+// A mut is demanded. One that the field stores passes as any value does. An exclusive
+// loan of the field's own place is unsupported, as for a mut input. Shared access
+// never becomes exclusive, so behind a ref the types do not fit.
+let exclusive_part :=
+  | (b e : bytes) (node target how : u32) : bool -> (
+    let part := resolve e (synth b e node how);
+    let at   := node_start b node;
+    match true with
+      | _ when elaborate_failed e           -> false
+      | _ when type_kind e part = type_mut  -> unify e target part
+      | _ when type_kind e part = type_meta -> unify e target part
+      | _ when shown_before b e node        -> false
+      | _                                   -> 0 < unsupported e missing_expression at
+  )
+
+// Whether a shared loan leads to a part.
+let shown_before :=
+  | (b e : bytes) (node : u32) : bool -> (
+    let receiver := lent_node b e (first_child b node);
+    match true with
+      | _ when shared_loan e (noted_type e receiver) -> true
+      | _ when opposite (projects b receiver)        -> false
+      | _ when elaborate_step e 0 -> shown_before b e receiver
+      | _                         -> false
+  )

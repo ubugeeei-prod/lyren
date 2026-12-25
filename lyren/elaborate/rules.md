@@ -477,6 +477,21 @@ have the rules for [guards and patterns](guards.md) and for
   and a field for a `mut` input, which would lend its own place: both
   need places inside a record, as
   [INF.PROJ](../.x/tests/inference/patterns/records.lyr) shows.
+- **Fields as loans.** Where the type needed is a `ref t`, as for the result of
+  `ref person -> ref (box u8)`, `p.name` lends the field where it lies, copyable
+  or not, as
+  [chapter 26](../.x/spec/26-destruction.md#field-projection-functions) asks. A
+  field that stores a `ref t` gives that loan instead. The value keeps the loan
+  of `p`, so it cannot leave the scope of a `p` that the scope owns, and it has
+  the region of the last loan on the path. Where a `mut t` is needed, a field
+  behind a `ref` is a type error, and any other is unsupported. So are a field
+  of what a stored `mut` lends, a stored text or slice as a `ref`, a named region
+  that no loan on the path has, and a field of a temporary. The chapter says this
+  of fields alone, and none says whether `xs[i]` is lent outside a call. So an
+  element is unsupported where a loan is needed, while `xs[i].name` is lent. With
+  no type needed, as in `| (p : ref person) -> p.name`, a field that does not copy
+  is still unsupported. See [demands.lyr](demands.lyr) and its
+  [cases](../.x/tests/ownership/projections/results.lyr).
 - **Generic default.** `default ()` takes unit and constructs the type
   its context fixes. The target must be a nominal type with a unit
   operation: a unit entry, or for a record the empty input when every
