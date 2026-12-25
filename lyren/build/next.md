@@ -167,10 +167,10 @@ itself last is a loop and waits for nothing. After 75 billion instructions the
 program ends with 1 and `Out of fuel`.
 
 A program of the direct Coda way ends as any
-[program of Coda](../../coda/system/README.md#how-a-program-ends) at these two
-limits: with 2 and `total: Out of stack`, after far more waiting calls, and with 1
-and `total: Out of fuel after 5 billion steps`. A unit whose `main` may fail takes
-the way of the generator, so its program says which failure it was.
+[program of Coda](../../coda/system/README.md#how-a-program-ends) when its stack is
+full: with 2 and `total: Out of stack`, after far more waiting calls. `next_coda`
+counts no steps, so nothing ends a loop without an end. A unit whose `main` may fail
+takes the way of the generator, so its program says which failure it was.
 
 The generator compiles less than the evaluator runs. It says N38 at the first
 part that it lacks, and N39 where it reaches one of its
