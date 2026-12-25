@@ -42,8 +42,9 @@ and its help text from one [list of commands](command_names.lyr). Its
 interfaces binary depends on the [two forms of a unit](interfaces/modules.lyr),
 on what a command for [one file](interfaces/single.lyr) and [its
 places](interfaces/places.lyr) need, on [what all of them read
-alike](interfaces/scan.lyr) and on [its input
-reader](interfaces/input.lyr). Each file imports the names that it uses. The
+alike](interfaces/scan.lyr), on [its input reader](interfaces/input.lyr) and on
+the [steps of a block](../compiler/README.md#steps-of-a-block), which are no
+declarations. Each file imports the names that it uses. The
 reader marks with `{super}` what the parent module and its other children
 import. Its unmarked helpers stay private to the reader. A file can import from
 the libraries that its target depends on, and [binding

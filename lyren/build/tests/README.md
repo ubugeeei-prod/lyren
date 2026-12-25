@@ -86,7 +86,9 @@ and a library names an input like a function of the program. The program,
 the library and the suite must work. A program is built with each variant of a
 module, and one that has both must stop with `E59`. Then each edit that leaves an
 import or a scope without its module or name must stop the build with `E26` at
-that place. Both programs share [copies.lyr](copies.lyr).
+that place. Two functions written in blocks can each have a step of one name,
+and a step with the name of a later function must stop the build with `E17` at
+the step. Both programs share [copies.lyr](copies.lyr).
 
 [single.lyr](single.lyr) runs as its own program on the same workspace, before
 anything is built there. It gives `lyren check`, `lyren types`, `lyren exec`
