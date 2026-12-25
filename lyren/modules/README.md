@@ -129,4 +129,6 @@ there and these.
 13. [limits.lyr](limits.lyr) looks for what C0 cannot read.
 14. [main.lyr](main.lyr) writes the declarations and is the filter.
 
-[Suite 67](../../tests/compiler/modules/README.md) runs written modules in S0.
+[Suite 67](../../tests/compiler/modules/README.md) runs written modules in S0. The
+[document suite](../../tests/compiler/document/README.md) writes every program of the
+conformance cases and compares its value with that of the evaluator.
