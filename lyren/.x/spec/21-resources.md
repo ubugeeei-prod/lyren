@@ -247,6 +247,17 @@ Combine these constraints through products and captures. `arc (mutex u64)` can c
 
 See [scope arbitration](29-concurrency.md#scope-arbitration) for result ownership.
 
+Values cross at `fork`. What the body of the future moves or copies becomes the
+task's own and needs send. What it borrows is shared access or exclusive access
+of the table above. The result crosses back and needs send. A future that nobody
+forks stays with its maker, so `join` and `race` of such futures ask for neither.
+A function and a future retain what their bodies name, and their types show only
+the effects. One without `state` in its row crosses, since nobody looks into a
+cell without that effect. One with it crosses only where the places behind the
+effect are known to cross. A function with `async` in its row may hand to a task
+what its letters and type parameters stand for, so that has to cross too. The
+[cases](../tests/effects/tasks/sharing.lyr) show both sides.
+
 `join` combines pending work. Capturing each child's failure with `attempt` before joining preserves ordered outcomes. Letting failure escape can cancel siblings. `race` cancels the losers and completes required cleanup before exposing the winner. Preserve sequential versus parallel failure structure, including failed rollback. Do not retry parent cancellation.
 
 `retry 3` counts the first attempt. A timeout outside retry shares one deadline. A timeout inside starts per attempt and is retryable only when the failure policy selects it. Recreate consumed resources inside each attempt. A stream can suspend with retained state and must release it on early abandonment. An infinite definition still needs a separate productivity argument for finite observations. [Structured concurrency](29-concurrency.md) settles recovery, simultaneous events and bounded failure histories.
