@@ -1,106 +1,142 @@
-
-let model_fixture :=
-  | (tmp dir c0 : u32) (src input : bytes) (expected : u32) -> (
-    let model_exe := joined_in dir (literal src) |> seed_program tmp c0 "model";
-    let data      := stage_file tmp "model.in" (from_tree dir 0 input);
-    ensure (same (run model_exe data) expected) "Reference model mismatch.\n"
-  )
-
-let verify_models :=
-  | (tmp dir : u32) : u32 -> (
-    let c0      := corpus_c0 tmp;
-    let src     := from_tree dir 0 "cat\ttests/reference.lyr";
-    let exe     := seed_program tmp c0 "finite" src;
-    let want    := "62\n65536\n10000\n36\n";
-    let _       := ensure (is (command exe) want) "Finite model mismatch.\n";
-    let compat  := "cat\ttests/contract.jsonl\ttests/compat.jsonl";
-    let answers := literal "0000333333333330333330033332255111144403";
-    let _       := model_fixture tmp dir c0 "tests/compat.lyr" compat answers;
-    let edits   := "cat\ttests/build-defaults.jsonl\ttests/edits.jsonl";
-    let trace   := from_tree dir 0 "cat\ttests/build-trace.txt";
-    let _       := model_fixture tmp dir c0 "tests/build_model.lyr" edits trace;
-    literal "399 trees, 65536 sums, 10000 ranges, 36 matrices, 40 policies, 37 edits.\n"
-  )
-
-let verify_adapter :=
-  | (tmp dir env : u32) : u32 -> (
-    let runner := corpus_runner tmp dir;
-    let _      := literal_program tmp dir "literals" "tests/corpus/adapter.lyr";
-    let path   := join tmp (literal "literals");
-    let flags  := literal "\t--verify\t--boundaries\t--adapter\t";
-    replay_command tmp dir env (cat runner flags path)
-  )
-
-// Exercise the same filter that generates the published table. Even a
-// truncated last record must fail before publishing partial counts. A
-// failure prints nothing, or the files that are not on a list.
-let language_fixture :=
-  | (tmp tool cases : u32) (id : bytes) (exit : u32) (expected : bytes) -> (
-    let choice := stage_file tmp "choice" (literal id);
-    let input  := stage_file tmp "tree" (run cases choice);
-    let status := capture tool input;
-    let actual := stream 1;
-    let _      := log (stream 2);
-    let _      := ensure (status = exit) "Unexpected inventory status.\n";
-    let want   := match size expected with
-      | 0 -> 0
-      | _ -> file (join (literal "tests/compiler/languages") (literal expected));
-    ensure (same actual want) "Language totals changed.\n"
-  )
-
-// Check paths separately from byte totals so an empty source still counts.
-// A second path or a nested copy cannot match the complete NUL-delimited list.
-let rust_inputs :=
-  | (paths : u32) -> match length paths with
-    | 0 -> true
-    | _ -> is paths "tests/bench/mix.rs\x00"
-
-let check_rust_inputs :=
-  | (_ : u32) -> (
-    let benchmark := literal "tests/bench/mix.rs\x00";
-    let nested    := append (literal "other/") benchmark;
-    let extra     := append benchmark (literal "tool.rs\x00");
-    let cases     := match true with
-      | _ when rust_inputs nested -> false
-      | _ when rust_inputs extra  -> false
-      | _ when rust_inputs 0      -> rust_inputs benchmark
-      | _                         -> false;
-    let _     := ensure cases "Rust inventory mismatch.\n";
-    let paths := command "git\tls-files\t-z\t--\t*.rs";
-    ensure (rust_inputs paths) "Only tests/bench/mix.rs may use Rust.\n"
-  )
-
-// The table of the current commit. It fails on a shell file or a Rust file
-// that is not on its list.
-let language_table :=
+let verify :=
   | (tmp : u32) : u32 -> (
-    let c0    := corpus_c0 tmp;
-    let src   := file (literal ".x/languages.lyr");
-    let tests := file (literal "tests/compiler/languages/cases.lyr");
-    let tool  := seed_program tmp c0 "languages"   src;
-    let cases := seed_program tmp c0 "inventories" tests;
-    let _     := language_fixture tmp tool cases ""  0 "mixed.txt";
-    let _     := language_fixture tmp tool cases "1" 0 "limit.txt";
-    let _     := language_fixture tmp tool cases "2" 1 "";
-    let _     := language_fixture tmp tool cases "3" 1 "";
-    let _     := language_fixture tmp tool cases "4" 1 "";
-    let _     := language_fixture tmp tool cases "5" 1 "unlisted.txt";
-    let _     := check_rust_inputs 0;
-    let tree  := stage_file tmp "tree" (command "git\tls-tree\t-rlz\tHEAD");
-    run tool tree
+    let audit    := audit_corpus tmp 0 0;
+    let _        := record ("audit.log", audit);
+    let _        := verify_rule_page tmp;
+    let _        := literal_edges tmp;
+    let _        := tracked_sources tmp;
+    let models   := verify_models tmp 0;
+    let _        := record ("models.log", models);
+    let literals := verify_adapter tmp 0 0;
+    let _        := record ("literals.log", literals);
+    out (cat audit models literals)
   )
 
-let tracked_sources :=
-  | (tmp : u32) -> (
-    let title := literal "## Tracked source by language\n\n";
-    let note := literal "\nSource bytes exclude the three external comparison files.\n";
-    record ("languages.md", cat title (language_table tmp) note)
+// The runner writes the rows: the manifest, then those of the legacy cases.
+let audit_corpus :=
+  | (tmp dir env : u32) : u32 -> (
+    let audit  := literal ".x/audit.lyr\t.x/audit_entry.lyr";
+    let exe    := corpus_tool tmp dir "audit" audit;
+    let laws   := from_tree dir env "jq\t-c\t.[]\tlyren/.x/spec/index.json";
+    let find   := "find\ttests/cases\t-mindepth\t1\t-maxdepth\t1\t-print";
+    let paths  := cat (lf 0) (from_tree dir env find) (lf 0);
+    let runner := append (corpus_runner tmp dir) (literal "\t--rows");
+    let _      := replay_command tmp dir env runner;
+    let rows   := file (join tmp (literal "rows"));
+    let src    := stage_file tmp "audit.in" (cat laws paths rows);
+    let sums   := stage_file tmp "cases.sha256" (run exe src);
+    let check  := literal "sha256sum\t--check\t--strict\t--quiet\t";
+    let status := capture_in (cat env check sums) 0 dir;
+    let _      := log (stream 2);
+    let _      := ensure (status = 0) "Corpus digest mismatch.\n";
+    let _      := corruptions tmp exe laws paths rows;
+    literal "269 rules, 1386 IDs, 20 pairs and four corruptions verified.\n"
+  )
+
+let corpus_tool :=
+  | (tmp dir : u32) (leaf : bytes) (paths : u32) : u32 -> (
+    let c0 := corpus_c0 tmp;
+    seed_program tmp c0 leaf (joined_in dir (with_json paths))
+  )
+
+let corpus_c0 :=
+  | (tmp : u32) : u32 -> (
+    let image := compiler_image 0;
+    stage_exe tmp "corpus-c0" (run (native_seed 0) image)
+  )
+
+let seed_program :=
+  | (tmp c0 : u32) (leaf : bytes) (contents : u32) : u32 ->
+    lowered_program tmp c0 (native_seed 0) leaf contents
+
+let lowered_program :=
+  | (tmp c0 lower : u32) (leaf : bytes) (contents : u32) : u32 -> (
+    let unit := stage_file tmp "corpus.lyr" contents;
+    let ir   := stage_file tmp "corpus.b0" (run c0 unit);
+    stage_exe tmp leaf (run lower ir)
+  )
+
+// The reader of the shared JSON arena stands in front of the files that use it.
+let with_json :=
+  | (paths : u32) : u32 ->
+    append (literal "lyren/lsp/common.lyr\tlyren/lsp/json.lyr\t") paths
+
+// C0 reads at most 122879 bytes, so the runner unit first loses its
+// comments and needless blanks, as the replay driver does. Every
+// line break stays, and so do the lines that C0 names.
+let corpus_runner :=
+  | (tmp dir : u32) : u32 -> (
+    let c0     := corpus_c0 tmp;
+    let core   := compiler_source "layout.lyr\t";
+    let binder := append core (native_source "process_entry.lyr");
+    let bind   := seed_program tmp c0 "bind" binder;
+    let lower  := corpus_lower tmp c0;
+    let link   := lowered_program tmp c0 lower "link" (linker_source tmp);
+    let src    := standalone_input tmp c0 (native_seed 0) (runner_source dir);
+    let table  := stage_file tmp "runner.lrp" (run bind src);
+    let runner := stage_exe  tmp "runner"     (run link table);
+    cat runner (literal "\t") tmp
+  )
+
+// The seed refuses a program that asks for memory, such as the linker. The
+// lowerer of this tree takes it.
+let corpus_lower :=
+  | (tmp c0 : u32) : u32 -> (
+    let entry := native_source "lower_entry.lyr";
+    let unit  := append (native_source "linux_x64.lyr") entry;
+    seed_program tmp c0 "lower" unit
+  )
+
+// The entry reads the legacy cases of lyren/.x/tests after the manifest.
+let runner_source :=
+  | (dir : u32) : u32 -> (
+    let compare  := literal ".x/audit.lyr\ttests/corpus/compare.lyr\t";
+    let request  := literal "tests/corpus/request.lyr\ttests/corpus/verify.lyr\t";
+    let cases    := literal "lyren/.x/runner/legacy/cases.lyr\t";
+    let ids      := literal "lyren/.x/runner/legacy/ids.lyr\t";
+    let bridge   := literal "lyren/.x/runner/legacy/rows.lyr\ttests/corpus/run.lyr";
+    let protocol := append compare request;
+    let paths    := append protocol (cat cases ids bridge);
+    joined_in dir (append (host_paths 0) (with_json paths))
+  )
+
+let host_paths :=
+  | (_ : u32) : u32 -> (
+    let process := native_path "process.lyr\t";
+    let extra   := native_path "host_process.lyr\t";
+    cat process extra (literal "lyren/build/native/host.lyr\t")
+  )
+
+let corruptions :=
+  | (tmp exe laws paths rows : u32) : u32 -> (
+    let law_lines := buffer laws;
+    let first     := line_end law_lines 0     + 1;
+    let second    := line_end law_lines first + 1;
+    let missing   := slice laws first (length laws);
+    let duplicate := append (slice laws first second) missing;
+    let empty     :=
+      literal "{\"id\":\"R001\",\"title\":\"t\",\"group\":\"g\",\"law\":\"\"}\n";
+    let rest   := append paths rows;
+    let _      := reject_manifest tmp exe missing   rest;
+    let _      := reject_manifest tmp exe duplicate rest;
+    let _      := reject_manifest tmp exe (append empty missing) rest;
+    let prefix := buffer (slice rows 0 4096);
+    let skip   := line_end prefix 0 + 1;
+    let short  := slice rows skip (length rows);
+    reject_manifest tmp exe laws (append paths short)
+  )
+
+let reject_manifest :=
+  | (tmp exe laws rest : u32) : u32 -> (
+    let src    := stage_file tmp "broken.in" (append laws rest);
+    let status := capture exe src;
+    ensure (status = 1) "Expected the native audit to reject a broken manifest.\n"
   )
 
 // Compare actual destinations in the Japanese book with the emitted links.
 // Keep both lists in order so duplicate anchors cannot disappear in a set.
 let verify_rule_page :=
-  | (tmp : u32) -> (
+  | (tmp : u32) : u32 -> (
     let library := literal "lyren/std/text/utf8.lyr\tlyren/book/catalog.lyr\t";
     let paths   := append library (literal "lyren/book/rules.lyr");
     let exe     := corpus_tool tmp 0 "rules" paths;
@@ -123,18 +159,219 @@ let verify_rule_page :=
     ensure (length (stream 1) = 0) "Partial rule page escaped.\n"
   )
 
-let verify :=
+let literal_edges :=
   | (tmp : u32) : u32 -> (
-    let audit    := audit_corpus tmp 0 0;
-    let _        := record ("audit.log", audit);
-    let _        := verify_rule_page tmp;
-    let _        := literal_edges tmp;
-    let _        := tracked_sources tmp;
-    let models   := verify_models tmp 0;
-    let _        := record ("models.log", models);
-    let literals := verify_adapter tmp 0 0;
-    let _        := record ("literals.log", literals);
-    out (cat audit models literals)
+    let exe      := literal_program tmp 0 "edges" "tests/corpus/edges.lyr";
+    let expected := file (literal "tests/corpus/edges.jsonl");
+    ensure (same (command exe) expected) "Literal boundary mismatch.\n"
+  )
+
+let literal_program :=
+  | (tmp dir : u32) (leaf entry : bytes) : u32 -> (
+    let numbers := literal "tests/corpus/numbers.lyr\ttests/corpus/float.lyr\t";
+    let grammar := literal "tests/corpus/literals.lyr\t";
+    corpus_tool tmp dir leaf (cat numbers grammar (literal entry))
+  )
+
+let tracked_sources :=
+  | (tmp : u32) : u32 -> (
+    let title := literal "## Tracked source by language\n\n";
+    let note := literal "\nSource bytes exclude the three external comparison files.\n";
+    record ("languages.md", cat title (language_table tmp) note)
+  )
+
+// The table of the current commit. It fails on a shell file or a Rust file
+// that is not on its list.
+let language_table :=
+  | (tmp : u32) : u32 -> (
+    let c0    := corpus_c0 tmp;
+    let src   := file (literal ".x/languages.lyr");
+    let tests := file (literal "tests/compiler/languages/cases.lyr");
+    let tool  := seed_program tmp c0 "languages"   src;
+    let cases := seed_program tmp c0 "inventories" tests;
+    let _     := language_fixture tmp tool cases ""  0 "mixed.txt";
+    let _     := language_fixture tmp tool cases "1" 0 "limit.txt";
+    let _     := language_fixture tmp tool cases "2" 1 "";
+    let _     := language_fixture tmp tool cases "3" 1 "";
+    let _     := language_fixture tmp tool cases "4" 1 "";
+    let _     := language_fixture tmp tool cases "5" 1 "unlisted.txt";
+    let _     := check_rust_inputs 0;
+    let tree  := stage_file tmp "tree" (command "git\tls-tree\t-rlz\tHEAD");
+    run tool tree
+  )
+
+// Exercise the same filter that generates the published table. Even a
+// truncated last record must fail before publishing partial counts. A
+// failure prints nothing, or the files that are not on a list.
+let language_fixture :=
+  | (tmp tool cases : u32) (id : bytes) (exit : u32) (expected : bytes) : u32 -> (
+    let choice := stage_file tmp "choice" (literal id);
+    let input  := stage_file tmp "tree" (run cases choice);
+    let status := capture tool input;
+    let actual := stream 1;
+    let _      := log (stream 2);
+    let _      := ensure (status = exit) "Unexpected inventory status.\n";
+    let want   := match size expected with
+      | 0 -> 0
+      | _ -> file (join (literal "tests/compiler/languages") (literal expected));
+    ensure (same actual want) "Language totals changed.\n"
+  )
+
+let check_rust_inputs :=
+  | (_ : u32) : u32 -> (
+    let benchmark := literal "tests/bench/mix.rs\x00";
+    let nested    := append (literal "other/") benchmark;
+    let extra     := append benchmark (literal "tool.rs\x00");
+    let cases     := match true with
+      | _ when rust_inputs nested -> false
+      | _ when rust_inputs extra  -> false
+      | _ when rust_inputs 0      -> rust_inputs benchmark
+      | _                         -> false;
+    let _     := ensure cases "Rust inventory mismatch.\n";
+    let paths := command "git\tls-files\t-z\t--\t*.rs";
+    ensure (rust_inputs paths) "Only tests/bench/mix.rs may use Rust.\n"
+  )
+
+// Check paths separately from byte totals so an empty source still counts.
+// A second path or a nested copy cannot match the complete NUL-delimited list.
+let rust_inputs :=
+  | (paths : u32) : bool -> match length paths with
+    | 0 -> true
+    | _ -> is paths "tests/bench/mix.rs\x00"
+
+let verify_models :=
+  | (tmp dir : u32) : u32 -> (
+    let c0      := corpus_c0 tmp;
+    let src     := from_tree dir 0 "cat\ttests/reference.lyr";
+    let exe     := seed_program tmp c0 "finite" src;
+    let want    := "62\n65536\n10000\n36\n";
+    let _       := ensure (is (command exe) want) "Finite model mismatch.\n";
+    let compat  := "cat\ttests/contract.jsonl\ttests/compat.jsonl";
+    let answers := literal "0000333333333330333330033332255111144403";
+    let _       := model_fixture tmp dir c0 "tests/compat.lyr" compat answers;
+    let edits   := "cat\ttests/build-defaults.jsonl\ttests/edits.jsonl";
+    let trace   := from_tree dir 0 "cat\ttests/build-trace.txt";
+    let _       := model_fixture tmp dir c0 "tests/build_model.lyr" edits trace;
+    literal "399 trees, 65536 sums, 10000 ranges, 36 matrices, 40 policies, 37 edits.\n"
+  )
+
+let model_fixture :=
+  | (tmp dir c0 : u32) (src input : bytes) (expected : u32) : u32 -> (
+    let model_exe := joined_in dir (literal src) |> seed_program tmp c0 "model";
+    let data      := stage_file tmp "model.in" (from_tree dir 0 input);
+    ensure (same (run model_exe data) expected) "Reference model mismatch.\n"
+  )
+
+let verify_adapter :=
+  | (tmp dir env : u32) : u32 -> (
+    let runner := corpus_runner tmp dir;
+    let _      := literal_program tmp dir "literals" "tests/corpus/adapter.lyr";
+    let path   := join tmp (literal "literals");
+    let flags  := literal "\t--verify\t--boundaries\t--adapter\t";
+    replay_command tmp dir env (cat runner flags path)
+  )
+
+let corpus :=
+  | (dir : u32) : u32 -> (
+    let runner   := corpus_runner dir 0;
+    let _        := transport_tests runner;
+    let _        := literal_program dir 0 "literals" "tests/corpus/adapter.lyr";
+    let path     := join dir (literal "literals");
+    let argv     := cat runner (literal "\t--adapter\t") path;
+    let status   := capture argv 0;
+    let _        := log (stream 2);
+    let data     := stream 1;
+    let _        := record ("adapter.log", data);
+    let compiler := compiler_cases dir runner;
+    let _        := render_coverage dir data compiler;
+    match status with
+      | 0 -> 0
+      | 2 -> 0
+      | _ -> fail "Adapter failures. See coverage.md and adapter.log.\n"
+  )
+
+let transport_tests :=
+  | (runner : u32) : u32 -> (
+    let one     := append runner (literal "\t--prefix\tR001");
+    let printf  := append one    (literal "\t--adapter\t/usr/bin/printf\t");
+    let fields  := "\"status\":\"accepted\",\"infer\":\"requires(copy x)\"";
+    let ok      := cat (literal "{") (literal fields) (literal ",\"diagnostics\":[]}");
+    let _       := exchange_test (append printf ok) "" 0 "{'PASS': 1}\n";
+    let wrong   := "R001 FAIL observation mismatch\n{'FAIL': 1}\n";
+    let _       := exchange_test printf "{\"status\":\"accepted\"}" 1 wrong;
+    let skip    := "R001 SKIP unsupported\n{'SKIP': 1}\n";
+    let _       := exchange_test printf "{\"status\":\"unsupported\"}" 2 skip;
+    let bad     := "R001 ERROR adapter or invalid response\n{'ERROR': 1}\n";
+    let _       := exchange_test printf "[]"   1 bad;
+    let _       := exchange_test printf "{}{}" 1 bad;
+    let _       := exchange_test one "\t--adapter\t/usr/bin/false" 1 bad;
+    let late    := "\t--timeout\t0.02\t--adapter\t/usr/bin/sleep\t2";
+    let _       := exchange_test one late 1 bad;
+    let omitted := "\t--prefix\tR003\t--portable\t--adapter\t/usr/bin/false";
+    exchange_test runner omitted 2 "{}\n"
+  )
+
+let exchange_test :=
+  | (runner : u32) (flags : bytes) (exit : u32) (expected : bytes) : u32 -> (
+    let argv   := append runner (literal flags);
+    let status := capture argv 0;
+    let data   := stream 1;
+    let _      := ensure (status = exit) "Unexpected transport exit.\n";
+    match data with
+      | _ when is data expected -> 0
+      | _ -> (
+        let _ := log (append argv (lf 0));
+        let _ := log data;
+        fail "Adapter transport or result mismatch.\n"
+      )
+  )
+
+// The compiler adapter checks fragments with two pipelines, reported
+// separately: the lyren that pack staged and its next-dialect filters, which
+// the workflow links into the same directory. The totals measure coverage
+// and never fail the step, so a missing tool only turns cases into skips.
+let compiler_cases :=
+  | (tmp runner : u32) : u32 -> (
+    let entry     := literal "tests/corpus/compiler.lyr";
+    let body      := joined_in 0 (append (host_paths 0) (with_json entry));
+    let src       := stage_file tmp "compiler.lyr" body;
+    let bound     := run (join tmp (literal "bind")) src;
+    let table     := stage_file tmp "compiler.lrp" bound;
+    let linked    := run (join tmp (literal "link")) table;
+    let adapter   := stage_exe tmp "compiler" linked;
+    let head      := cat runner (literal "\t--adapter\t") adapter;
+    let lyren     := join tmp (literal "workspace-tools/lyren");
+    let old       := cat (literal "\tdependent\t") lyren (append (literal "\t") tmp);
+    let dependent := adapter_run tmp (append head old) "compiler.log";
+    let next      := append (literal "\tnext\t") tmp;
+    let checked   := adapter_run tmp (append head next) "next.log";
+    let lead      := "\nCompiler adapter, `lyren check --dependent`:\n\n";
+    let second    := "\nCompiler adapter, next-dialect filters:\n\n";
+    let tail      := "\nSee compiler.log and next.log.\n";
+    cat (cat (literal lead) dependent (literal second)) checked (literal tail)
+  )
+
+// Run every case through one pipeline, record its log and return the
+// totals as a fenced line.
+let adapter_run :=
+  | (tmp argv : u32) (leaf : bytes) : u32 -> (
+    let _      := capture argv 0;
+    let _      := log (stream 2);
+    let data   := stream 1;
+    let _      := record (leaf, data);
+    let path   := stage_file tmp leaf data;
+    let totals := command (append (literal "tail\t-n1\t") path);
+    cat (literal "```\n") totals (literal "```\n")
+  )
+
+let render_coverage :=
+  | (dir data compiler : u32) : u32 -> (
+    let c0      := corpus_c0 dir;
+    let unit    := joined_in 0 (literal ".x/laws.lyr\t.x/coverage.lyr");
+    let program := seed_program dir c0 "coverage" unit;
+    let lists   := case_lists dir c0;
+    let input   := stage_file dir "coverage.in" (coverage_input dir lists data);
+    record ("coverage.md", append (run program input) compiler)
   )
 
 // Request T of the reader of case data lists the cases of a shard with the
@@ -171,242 +408,4 @@ let coverage_input :=
     let query := literal "jq\t-r\t[.id,.expect.status] | @tsv\t";
     let cases := command (append query (join dir (literal "rows")));
     cat (rule_evidence lists) cases (append (lf 0) data)
-  )
-
-let render_coverage :=
-  | (dir data compiler : u32) : u32 -> (
-    let c0      := corpus_c0 dir;
-    let unit    := joined_in 0 (literal ".x/laws.lyr\t.x/coverage.lyr");
-    let program := seed_program dir c0 "coverage" unit;
-    let lists   := case_lists dir c0;
-    let input   := stage_file dir "coverage.in" (coverage_input dir lists data);
-    record ("coverage.md", append (run program input) compiler)
-  )
-
-// Run every case through one pipeline, record its log and return the
-// totals as a fenced line.
-let adapter_run :=
-  | (tmp argv : u32) (leaf : bytes) : u32 -> (
-    let _      := capture argv 0;
-    let _      := log (stream 2);
-    let data   := stream 1;
-    let _      := record (leaf, data);
-    let path   := stage_file tmp leaf data;
-    let totals := command (append (literal "tail\t-n1\t") path);
-    cat (literal "```\n") totals (literal "```\n")
-  )
-
-// The compiler adapter checks fragments with two pipelines, reported
-// separately: the lyren that pack staged and its next-dialect filters, which
-// the workflow links into the same directory. The totals measure coverage
-// and never fail the step, so a missing tool only turns cases into skips.
-let compiler_cases :=
-  | (tmp runner : u32) : u32 -> (
-    let entry     := literal "tests/corpus/compiler.lyr";
-    let body      := joined_in 0 (append (host_paths 0) (with_json entry));
-    let src       := stage_file tmp "compiler.lyr" body;
-    let bound     := run (join tmp (literal "bind")) src;
-    let table     := stage_file tmp "compiler.lrp" bound;
-    let linked    := run (join tmp (literal "link")) table;
-    let adapter   := stage_exe tmp "compiler" linked;
-    let head      := cat runner (literal "\t--adapter\t") adapter;
-    let lyren     := join tmp (literal "workspace-tools/lyren");
-    let old       := cat (literal "\tdependent\t") lyren (append (literal "\t") tmp);
-    let dependent := adapter_run tmp (append head old) "compiler.log";
-    let next      := append (literal "\tnext\t") tmp;
-    let checked   := adapter_run tmp (append head next) "next.log";
-    let lead      := "\nCompiler adapter, `lyren check --dependent`:\n\n";
-    let second    := "\nCompiler adapter, next-dialect filters:\n\n";
-    let tail      := "\nSee compiler.log and next.log.\n";
-    cat (cat (literal lead) dependent (literal second)) checked (literal tail)
-  )
-
-let corpus_c0 :=
-  | (tmp : u32) : u32 -> (
-    let image := compiler_image 0;
-    stage_exe tmp "corpus-c0" (run (native_seed 0) image)
-  )
-
-let seed_program :=
-  | (tmp c0 : u32) (leaf : bytes) (contents : u32) : u32 ->
-    lowered_program tmp c0 (native_seed 0) leaf contents
-
-let lowered_program :=
-  | (tmp c0 lower : u32) (leaf : bytes) (contents : u32) : u32 -> (
-    let unit := stage_file tmp "corpus.lyr" contents;
-    let ir   := stage_file tmp "corpus.b0" (run c0 unit);
-    stage_exe tmp leaf (run lower ir)
-  )
-
-// The seed refuses a program that asks for memory, such as the linker. The
-// lowerer of this tree takes it.
-let corpus_lower :=
-  | (tmp c0 : u32) : u32 -> (
-    let entry := native_source "lower_entry.lyr";
-    let unit  := append (native_source "linux_x64.lyr") entry;
-    seed_program tmp c0 "lower" unit
-  )
-
-// The reader of the shared JSON arena stands in front of the files that use it.
-let with_json :=
-  | (paths : u32) : u32 ->
-    append (literal "lyren/lsp/common.lyr\tlyren/lsp/json.lyr\t") paths
-
-let corpus_tool :=
-  | (tmp dir : u32) (leaf : bytes) (paths : u32) : u32 -> (
-    let c0 := corpus_c0 tmp;
-    seed_program tmp c0 leaf (joined_in dir (with_json paths))
-  )
-
-let host_paths :=
-  | (_ : u32) : u32 -> (
-    let process := native_path "process.lyr\t";
-    let extra   := native_path "host_process.lyr\t";
-    cat process extra (literal "lyren/build/native/host.lyr\t")
-  )
-
-// The entry reads the legacy cases of lyren/.x/tests after the manifest.
-let runner_source :=
-  | (dir : u32) : u32 -> (
-    let compare  := literal ".x/audit.lyr\ttests/corpus/compare.lyr\t";
-    let request  := literal "tests/corpus/request.lyr\ttests/corpus/verify.lyr\t";
-    let cases    := literal "lyren/.x/runner/legacy/cases.lyr\t";
-    let ids      := literal "lyren/.x/runner/legacy/ids.lyr\t";
-    let bridge   := literal "lyren/.x/runner/legacy/rows.lyr\ttests/corpus/run.lyr";
-    let protocol := append compare request;
-    let paths    := append protocol (cat cases ids bridge);
-    joined_in dir (append (host_paths 0) (with_json paths))
-  )
-
-// C0 reads at most 122879 bytes, so the runner unit first loses its
-// comments and needless blanks, as the replay driver does. Every
-// line break stays, and so do the lines that C0 names.
-let corpus_runner :=
-  | (tmp dir : u32) : u32 -> (
-    let c0     := corpus_c0 tmp;
-    let core   := compiler_source "layout.lyr\t";
-    let binder := append core (native_source "process_entry.lyr");
-    let bind   := seed_program tmp c0 "bind" binder;
-    let lower  := corpus_lower tmp c0;
-    let link   := lowered_program tmp c0 lower "link" (linker_source tmp);
-    let src    := standalone_input tmp c0 (native_seed 0) (runner_source dir);
-    let table  := stage_file tmp "runner.lrp" (run bind src);
-    let runner := stage_exe  tmp "runner"     (run link table);
-    cat runner (literal "\t") tmp
-  )
-
-let literal_program :=
-  | (tmp dir : u32) (leaf entry : bytes) : u32 -> (
-    let numbers := literal "tests/corpus/numbers.lyr\ttests/corpus/float.lyr\t";
-    let grammar := literal "tests/corpus/literals.lyr\t";
-    corpus_tool tmp dir leaf (cat numbers grammar (literal entry))
-  )
-
-let literal_edges :=
-  | (tmp : u32) : u32 -> (
-    let exe      := literal_program tmp 0 "edges" "tests/corpus/edges.lyr";
-    let expected := file (literal "tests/corpus/edges.jsonl");
-    ensure (same (command exe) expected) "Literal boundary mismatch.\n"
-  )
-
-let exchange_test :=
-  | (runner : u32) (flags : bytes) (exit : u32) (expected : bytes) : u32 -> (
-    let argv   := append runner (literal flags);
-    let status := capture argv 0;
-    let data   := stream 1;
-    let _      := ensure (status = exit) "Unexpected transport exit.\n";
-    match data with
-      | _ when is data expected -> 0
-      | _ -> (
-        let _ := log (append argv (lf 0));
-        let _ := log data;
-        fail "Adapter transport or result mismatch.\n"
-      )
-  )
-
-let transport_tests :=
-  | (runner : u32) : u32 -> (
-    let one     := append runner (literal "\t--prefix\tR001");
-    let printf  := append one    (literal "\t--adapter\t/usr/bin/printf\t");
-    let fields  := "\"status\":\"accepted\",\"infer\":\"requires(copy x)\"";
-    let ok      := cat (literal "{") (literal fields) (literal ",\"diagnostics\":[]}");
-    let _       := exchange_test (append printf ok) "" 0 "{'PASS': 1}\n";
-    let wrong   := "R001 FAIL observation mismatch\n{'FAIL': 1}\n";
-    let _       := exchange_test printf "{\"status\":\"accepted\"}" 1 wrong;
-    let skip    := "R001 SKIP unsupported\n{'SKIP': 1}\n";
-    let _       := exchange_test printf "{\"status\":\"unsupported\"}" 2 skip;
-    let bad     := "R001 ERROR adapter or invalid response\n{'ERROR': 1}\n";
-    let _       := exchange_test printf "[]"   1 bad;
-    let _       := exchange_test printf "{}{}" 1 bad;
-    let _       := exchange_test one "\t--adapter\t/usr/bin/false" 1 bad;
-    let late    := "\t--timeout\t0.02\t--adapter\t/usr/bin/sleep\t2";
-    let _       := exchange_test one late 1 bad;
-    let omitted := "\t--prefix\tR003\t--portable\t--adapter\t/usr/bin/false";
-    exchange_test runner omitted 2 "{}\n"
-  )
-
-let corpus :=
-  | (dir : u32) : u32 -> (
-    let runner   := corpus_runner dir 0;
-    let _        := transport_tests runner;
-    let _        := literal_program dir 0 "literals" "tests/corpus/adapter.lyr";
-    let path     := join dir (literal "literals");
-    let argv     := cat runner (literal "\t--adapter\t") path;
-    let status   := capture argv 0;
-    let _        := log (stream 2);
-    let data     := stream 1;
-    let _        := record ("adapter.log", data);
-    let compiler := compiler_cases dir runner;
-    let _        := render_coverage dir data compiler;
-    match status with
-      | 0 -> 0
-      | 2 -> 0
-      | _ -> fail "Adapter failures. See coverage.md and adapter.log.\n"
-  )
-
-let reject_manifest :=
-  | (tmp exe laws rest : u32) : u32 -> (
-    let src    := stage_file tmp "broken.in" (append laws rest);
-    let status := capture exe src;
-    ensure (status = 1) "Expected the native audit to reject a broken manifest.\n"
-  )
-
-let corruptions :=
-  | (tmp exe laws paths rows : u32) : u32 -> (
-    let law_lines := buffer laws;
-    let first     := line_end law_lines 0     + 1;
-    let second    := line_end law_lines first + 1;
-    let missing   := slice laws first (length laws);
-    let duplicate := append (slice laws first second) missing;
-    let empty     :=
-      literal "{\"id\":\"R001\",\"title\":\"t\",\"group\":\"g\",\"law\":\"\"}\n";
-    let rest   := append paths rows;
-    let _      := reject_manifest tmp exe missing   rest;
-    let _      := reject_manifest tmp exe duplicate rest;
-    let _      := reject_manifest tmp exe (append empty missing) rest;
-    let prefix := buffer (slice rows 0 4096);
-    let skip   := line_end prefix 0 + 1;
-    let short  := slice rows skip (length rows);
-    reject_manifest tmp exe laws (append paths short)
-  )
-
-// The runner writes the rows: the manifest, then those of the legacy cases.
-let audit_corpus :=
-  | (tmp dir env : u32) : u32 -> (
-    let audit  := literal ".x/audit.lyr\t.x/audit_entry.lyr";
-    let exe    := corpus_tool tmp dir "audit" audit;
-    let laws   := from_tree dir env "jq\t-c\t.[]\tlyren/.x/spec/index.json";
-    let find   := "find\ttests/cases\t-mindepth\t1\t-maxdepth\t1\t-print";
-    let paths  := cat (lf 0) (from_tree dir env find) (lf 0);
-    let runner := append (corpus_runner tmp dir) (literal "\t--rows");
-    let _      := replay_command tmp dir env runner;
-    let rows   := file (join tmp (literal "rows"));
-    let src    := stage_file tmp "audit.in" (cat laws paths rows);
-    let sums   := stage_file tmp "cases.sha256" (run exe src);
-    let check  := literal "sha256sum\t--check\t--strict\t--quiet\t";
-    let status := capture_in (cat env check sums) 0 dir;
-    let _      := log (stream 2);
-    let _      := ensure (status = 0) "Corpus digest mismatch.\n";
-    let _      := corruptions tmp exe laws paths rows;
-    literal "269 rules, 1386 IDs, 20 pairs and four corruptions verified.\n"
   )

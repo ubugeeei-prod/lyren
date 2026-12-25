@@ -11,10 +11,6 @@ let side := (
   | rejects
 )
 
-let side_offset : side -> u32 :=
-  | accepts -> 0
-  | rejects -> 1
-
 // The heading, one line of numbers, which the document runner pins, and a row
 // for each of n rules.
 let {package} rule_table :=
@@ -57,6 +53,27 @@ let by_compiler :=
     | 0 -> 0
     | _ -> 1
 
+let {package} text : bytes -> u32 :=
+  | s -> emit s 0
+
+let {package} emit :=
+  | (s : bytes) (i : u32) : u32 -> match size s - i with
+    | 0 -> 0
+    | _ -> match get (s, i) with
+      | 0 -> 0
+      | _ -> (
+        let _ := write (get (s, i));
+        emit s (i + 1)
+      )
+
+let {package} decimal : u32 -> u32 :=
+  | n -> (
+    let _ := match n / 10 with
+      | 0 -> 0
+      | _ -> decimal (n / 10);
+    write (48 + n % 10)
+  )
+
 let rule_rows :=
   | (laws : bytes) (n last : u32) : u32 -> match last + 1 - n with
     | 0 -> 0
@@ -83,6 +100,10 @@ let shown_case :=
         write 41
       )
   )
+
+let side_offset : side -> u32 :=
+  | accepts -> 0
+  | rejects -> 1
 
 // The names of the stages in a set, from one stage on.
 let stage_names :=
@@ -119,6 +140,19 @@ let {package} evidence :=
       | _ -> evidence laws ties name s (witness laws ties name s m)
   )
 
+// One line into s from i on, without its LF. An input that ends here traps.
+let {package} line :=
+  | (s : bytes) (i : u32) : u32 -> (
+    let x := read 0;
+    match x with
+      | 10 -> put (s, i, 0)
+      | 0  -> write 256
+      | _  -> (
+        let _ := put (s, i, x);
+        line s (i + 1)
+      )
+  )
+
 // Read one line of evidence in s. The name of the current suite with a slash
 // fills name up to m, and the result is the m of the next line.
 let witness :=
@@ -135,6 +169,131 @@ let witness :=
     | _ when get (s, 1) < 58 -> (let _ := adapted laws s; m)
     | _                      -> (let _ := claimed laws s; m)
 
+let {package} save :=
+  | (b : bytes) (i x : u32) : u32 -> (
+    let _ := put (b, i, x % 256);
+    put (b, i + 1, x / 256)
+  )
+
+let {package} copy :=
+  | (a : bytes) (i : u32) (b : bytes) (j limit : u32) : u32 -> match limit with
+    | 0 -> write 256
+    | _ -> (
+      let x := get (a, i);
+      let _ := put (b, j, x);
+      match x with
+        | 0 -> 0
+        | _ -> copy a (i + 1) b (j + 1) (limit - 1)
+    )
+
+let {package} text_end :=
+  | (s : bytes) (i : u32) : u32 -> match get (s, i) with
+    | 0 -> i
+    | _ -> text_end s (i + 1)
+
+// A JSON row of a suite. If it names a law, keep the name of the row for the
+// listing. ties holds 64 bytes for each: the number of the rule and the name.
+// The first entry without a number ends them.
+let tie :=
+  | (ties s : bytes) : u32 -> match field s "\"law\":" with
+    | 0 -> 0
+    | _ -> (
+      let n := number_of s (field s "\"law\":");
+      let i := field s "\"id\":";
+      let _ := cut s i 34;
+      let _ := copy s i s 0 62;
+      let p := tied ties s 0;
+      let _ := match count ties p with
+        | 0 -> save ties p n
+        | _ -> write 256;
+      let _ := copy s 0 ties (p + 2) 62;
+      save ties (p + 64) 0
+    )
+
+// The offset of the text that the JSON row in s gives for a key, or 0.
+let field :=
+  | (s key : bytes) : u32 -> match find s 0 key with
+    | 0 -> 0
+    | _ -> (
+      let i := find s 0 key + size key;
+      match get (s, i) with
+        | 32 -> i + 2
+        | _  -> i + 1
+    )
+
+// The offset of a word in s from i on, or 0.
+let find :=
+  | (s : bytes) (i : u32) (word : bytes) : u32 -> match get (s, i) with
+    | 0 -> 0
+    | _ when prefix s i word 0 -> i
+    | _                        -> find s (i + 1) word
+
+let {package} prefix :=
+  | (s : bytes) (i : u32) (word : bytes) (j : u32) : bool -> match size word - j with
+    | 0 -> true
+    | _ when get (s, i) = get (word, j) -> prefix s (i + 1) word (j + 1)
+    | _                                 -> false
+
+// The number of the rule that s names at i, as R and three digits.
+let {package} number_of :=
+  | (s : bytes) (i : u32) : u32 -> match get (s, i) with
+    | 82 -> 100 * digit s (i + 1) + 10 * digit s (i + 2) + digit s (i + 3)
+    | _  -> write 256
+
+let digit :=
+  | (s : bytes) (i : u32) : u32 -> match get (s, i) - 48 with
+    | _ when get (s, i) - 48 < 10 -> get (s, i) - 48
+    | _                           -> write 256
+
+// End the text of s with its first byte c from i on. Give the offset behind.
+let {package} cut :=
+  | (s : bytes) (i c : u32) : u32 -> match get (s, i) with
+    | 0 -> write 256
+    | _ when get (s, i) = c -> (let _ := put (s, i, 0); i + 1)
+    | _                     -> cut s (i + 1) c
+
+let tied :=
+  | (ties s : bytes) (p : u32) : u32 -> match count ties p with
+    | 0 -> p
+    | _ when same s 0 ties (p + 2) -> p
+    | _                            -> tied ties s (p + 64)
+
+let {package} count :=
+  | (b : bytes) (i : u32) : u32 -> get (b, i) + 256 * get (b, i + 1)
+
+let {package} same :=
+  | (a : bytes) (i : u32) (b : bytes) (j : u32) : bool -> match get (a, i) with
+    | _ when get (a, i) = get (b, j) -> match get (a, i) with
+      | 0 -> true
+      | _ -> same a (i + 1) b (j + 1)
+    | _                              -> false
+
+// A row of a listing: its name and what the stages said of it.
+let listed :=
+  | (laws ties name s : bytes) (m : u32) : u32 -> (
+    let i := cut s 0 32;
+    let n := count ties (tied ties s 0);
+    let _ := copy s 0 name m 64;
+    match n with
+      | 0 -> 0
+      | _ -> verdict laws name s n i (first_stage name)
+  )
+
+// What a listing says from i on, first of this stage. In the inference suite
+// that is the group filter, and what the next checker says stands behind. The
+// few programs for the dependent checker have one verdict there, which accepts
+// or names an error by its number.
+let verdict :=
+  | (laws name s : bytes) (n i stage : u32) : u32 -> match i with
+    | _ when prefix s i "accepted; " 0        -> verdict laws name s n (i + 10) 32
+    | _ when prefix s i "accepted entries " 0 -> show laws name n accepts 96
+    | _ when prefix s i "accepted" 0   -> match stage with
+      | 8 -> show laws name n accepts 16
+      | _ -> show laws name n accepts stage
+    | _ when prefix s i "rejected E" 0 -> show laws name n rejects 16
+    | _ when prefix s i "rejected " 0  -> show laws name n rejects stage
+    | _                                -> 0
+
 // Keep the case of this name for a side of rule n, unless the one that stands
 // there ran as far.
 let show :=
@@ -149,6 +308,24 @@ let show :=
         copy name 0 laws (256 * n + 16 + 64 * k) 64
       )
       | _                                       -> 0
+  )
+
+// The stage whose verdict comes first in the listing that the name begins with.
+let first_stage :=
+  | (name : bytes) : u32 -> match get (name, 0) with
+    | _ when prefix name 0 "inference/" 0 -> 8
+    | _                                   -> 32
+
+// A rule whose example the literal adapter passes, as R203 accepted.
+let adapted :=
+  | (laws s : bytes) : u32 -> (
+    let n     := number_of s 0;
+    let i     := cut s 0 32;
+    let shown := match get (s, i) with
+      | 97 -> accepts
+      | _  -> rejects;
+    let _ := put (laws, 256 * n + 2 + side_offset shown, 1);
+    show laws s n shown 2
   )
 
 // A line that request T of the case reader wrote: the ID of a case, the law
@@ -187,180 +364,3 @@ let ran :=
   | (s : bytes) (i stage : u32) (claim : bytes) : u32 -> match find s i claim with
     | 0 -> 0
     | _ -> stage
-
-// A JSON row of a suite. If it names a law, keep the name of the row for the
-// listing. ties holds 64 bytes for each: the number of the rule and the name.
-// The first entry without a number ends them.
-let tie :=
-  | (ties s : bytes) : u32 -> match field s "\"law\":" with
-    | 0 -> 0
-    | _ -> (
-      let n := number_of s (field s "\"law\":");
-      let i := field s "\"id\":";
-      let _ := cut s i 34;
-      let _ := copy s i s 0 62;
-      let p := tied ties s 0;
-      let _ := match count ties p with
-        | 0 -> save ties p n
-        | _ -> write 256;
-      let _ := copy s 0 ties (p + 2) 62;
-      save ties (p + 64) 0
-    )
-
-let tied :=
-  | (ties s : bytes) (p : u32) : u32 -> match count ties p with
-    | 0 -> p
-    | _ when same s 0 ties (p + 2) -> p
-    | _                            -> tied ties s (p + 64)
-
-// The offset of the text that the JSON row in s gives for a key, or 0.
-let field :=
-  | (s key : bytes) : u32 -> match find s 0 key with
-    | 0 -> 0
-    | _ -> (
-      let i := find s 0 key + size key;
-      match get (s, i) with
-        | 32 -> i + 2
-        | _  -> i + 1
-    )
-
-// A row of a listing: its name and what the stages said of it.
-let listed :=
-  | (laws ties name s : bytes) (m : u32) : u32 -> (
-    let i := cut s 0 32;
-    let n := count ties (tied ties s 0);
-    let _ := copy s 0 name m 64;
-    match n with
-      | 0 -> 0
-      | _ -> verdict laws name s n i (first_stage name)
-  )
-
-// The stage whose verdict comes first in the listing that the name begins with.
-let first_stage :=
-  | (name : bytes) : u32 -> match get (name, 0) with
-    | _ when prefix name 0 "inference/" 0 -> 8
-    | _                                   -> 32
-
-// What a listing says from i on, first of this stage. In the inference suite
-// that is the group filter, and what the next checker says stands behind. The
-// few programs for the dependent checker have one verdict there, which accepts
-// or names an error by its number.
-let verdict :=
-  | (laws name s : bytes) (n i stage : u32) : u32 -> match i with
-    | _ when prefix s i "accepted; " 0        -> verdict laws name s n (i + 10) 32
-    | _ when prefix s i "accepted entries " 0 -> show laws name n accepts 96
-    | _ when prefix s i "accepted" 0   -> match stage with
-      | 8 -> show laws name n accepts 16
-      | _ -> show laws name n accepts stage
-    | _ when prefix s i "rejected E" 0 -> show laws name n rejects 16
-    | _ when prefix s i "rejected " 0  -> show laws name n rejects stage
-    | _                                -> 0
-
-// A rule whose example the literal adapter passes, as R203 accepted.
-let adapted :=
-  | (laws s : bytes) : u32 -> (
-    let n     := number_of s 0;
-    let i     := cut s 0 32;
-    let shown := match get (s, i) with
-      | 97 -> accepts
-      | _  -> rejects;
-    let _ := put (laws, 256 * n + 2 + side_offset shown, 1);
-    show laws s n shown 2
-  )
-
-// The number of the rule that s names at i, as R and three digits.
-let {package} number_of :=
-  | (s : bytes) (i : u32) : u32 -> match get (s, i) with
-    | 82 -> 100 * digit s (i + 1) + 10 * digit s (i + 2) + digit s (i + 3)
-    | _  -> write 256
-
-let digit :=
-  | (s : bytes) (i : u32) : u32 -> match get (s, i) - 48 with
-    | _ when get (s, i) - 48 < 10 -> get (s, i) - 48
-    | _                           -> write 256
-
-// One line into s from i on, without its LF. An input that ends here traps.
-let {package} line :=
-  | (s : bytes) (i : u32) : u32 -> (
-    let x := read 0;
-    match x with
-      | 10 -> put (s, i, 0)
-      | 0  -> write 256
-      | _  -> (
-        let _ := put (s, i, x);
-        line s (i + 1)
-      )
-  )
-
-let {package} same :=
-  | (a : bytes) (i : u32) (b : bytes) (j : u32) : bool -> match get (a, i) with
-    | _ when get (a, i) = get (b, j) -> match get (a, i) with
-      | 0 -> true
-      | _ -> same a (i + 1) b (j + 1)
-    | _                              -> false
-
-let {package} copy :=
-  | (a : bytes) (i : u32) (b : bytes) (j limit : u32) : u32 -> match limit with
-    | 0 -> write 256
-    | _ -> (
-      let x := get (a, i);
-      let _ := put (b, j, x);
-      match x with
-        | 0 -> 0
-        | _ -> copy a (i + 1) b (j + 1) (limit - 1)
-    )
-
-// End the text of s with its first byte c from i on. Give the offset behind.
-let {package} cut :=
-  | (s : bytes) (i c : u32) : u32 -> match get (s, i) with
-    | 0 -> write 256
-    | _ when get (s, i) = c -> (let _ := put (s, i, 0); i + 1)
-    | _                     -> cut s (i + 1) c
-
-let {package} text_end :=
-  | (s : bytes) (i : u32) : u32 -> match get (s, i) with
-    | 0 -> i
-    | _ -> text_end s (i + 1)
-
-let {package} prefix :=
-  | (s : bytes) (i : u32) (word : bytes) (j : u32) : bool -> match size word - j with
-    | 0 -> true
-    | _ when get (s, i) = get (word, j) -> prefix s (i + 1) word (j + 1)
-    | _                                 -> false
-
-// The offset of a word in s from i on, or 0.
-let find :=
-  | (s : bytes) (i : u32) (word : bytes) : u32 -> match get (s, i) with
-    | 0 -> 0
-    | _ when prefix s i word 0 -> i
-    | _                        -> find s (i + 1) word
-
-let {package} count :=
-  | (b : bytes) (i : u32) : u32 -> get (b, i) + 256 * get (b, i + 1)
-
-let {package} save :=
-  | (b : bytes) (i x : u32) : u32 -> (
-    let _ := put (b, i, x % 256);
-    put (b, i + 1, x / 256)
-  )
-
-let {package} decimal : u32 -> u32 :=
-  | n -> (
-    let _ := match n / 10 with
-      | 0 -> 0
-      | _ -> decimal (n / 10);
-    write (48 + n % 10)
-  )
-
-let {package} emit :=
-  | (s : bytes) (i : u32) : u32 -> match size s - i with
-    | 0 -> 0
-    | _ -> match get (s, i) with
-      | 0 -> 0
-      | _ -> (
-        let _ := write (get (s, i));
-        emit s (i + 1)
-      )
-
-let {package} text : bytes -> u32 :=
-  | s -> emit s 0

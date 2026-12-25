@@ -5,24 +5,6 @@
 // Start with the native binder and process linker in the private directory
 // WORK. The input filter comes first. Then up to JOBS workers take the other
 // tools from a queue. Only the final symlink exposes a complete package.
-//
-// The packaging host uses TAB between arguments. Reject control bytes
-// before appending a directory to a command, including the SDK and the linker.
-let check_directory :=
-  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
-    | 0 -> i
-    | _ when get (b, i) < 32 -> fail "Control byte in directory.\n"
-    | _                      -> check_directory b (i + 1)
-
-let absolute_directory :=
-  | (path : u32) -> (
-    let b := buffer path;
-    let _ := ensure (get (b, 0) = 47) "Expected an absolute directory.\n";
-    let n := check_directory b 1;
-    let _ := ensure (1 < n) "Missing private directory.\n";
-    let _ := ensure (n = length path) "NUL in directory.\n";
-    path
-  )
 
 // Where the parts are and what links them. A fork inherits the record file
 // and its seek position, so each worker opens its own and reads this again.
@@ -32,6 +14,34 @@ let place := new (
   sdk    : u32,
   linker : u32,
 )
+
+// The jobs of the queue. None of them reads what another one writes. A worker
+// joins the text of its unit itself, because it has its own record file.
+let job_count := darwin_unit_count - 2
+
+let main :=
+  | (_ : u32) -> (
+    let at := here 0;
+    let place (work := work, dir := dir, ..) := at;
+    let jobs    := chunk (number (buffer (arg 4)) 0 0, job_count);
+    let _       := ensure (0 < jobs) "Expected the number of jobs.\n";
+    let units   := append (under work "units\t") (under work "objects\t");
+    let _       := system_call "/bin/mkdir\t-m\t700\t" (append units dir);
+    let _       := build_unit at 0;
+    let _       := log (cat (literal "Parallel build x") (digits jobs) (lf 0));
+    let queue   := job_queue 0;
+    let started := start_workers queue jobs;
+    let _       := ensure (0 < started) "Cannot start a worker.\n";
+    let failed  := await_workers queue started;
+    let _       := ensure (failed = 0) "Workspace build failed.\n";
+    let _       := install_texts dir;
+    let _       := package_tool at "bind";
+    let _       := package_tool at "link";
+    let helper  := tool_source dir "darwin.lyr\t";
+    let _       := apple_process at undigested "lyren-tools" helper;
+    let driver  := under dir "lyren";
+    system_call "/bin/ln\t-s\t" (cat driver (literal "\t") (under work "lyren"))
+  )
 
 let here :=
   | (_ : u32) : place -> (
@@ -45,24 +55,44 @@ let here :=
     )
   )
 
-// The launcher removes the objects.
-let link_object :=
-  | (at : place) (into : u32) (name : bytes) (object : u32) : u32 -> (
-    let place (work := work, sdk := sdk, linker := linker, ..) := at;
-    let path   := under into name;
-    let input  := append (under (under work "objects") name) (literal ".o");
-    let _      := save input object;
-    let host   := literal "\t-arch\tarm64\t-platform_version\tmacos\t13.0\t13.0";
-    let ld     := cat linker host (literal "\t-syslibroot\t");
-    let flags  := append ld sdk;
-    let output := cat flags (literal "\t-lSystem\t-o\t") path;
-    let _      := must_run (cat output (literal "\t") input) 0 0;
-    let _      := log (cat (literal "Linked ") (literal name) (lf 0));
+let absolute_directory :=
+  | (path : u32) : u32 -> (
+    let b := buffer path;
+    let _ := ensure (get (b, 0) = 47) "Expected an absolute directory.\n";
+    let n := check_directory b 1;
+    let _ := ensure (1 < n) "Missing private directory.\n";
+    let _ := ensure (n = length path) "NUL in directory.\n";
     path
   )
 
-let building :=
-  | (name : bytes) -> log (cat (literal "Building ") (literal name) (lf 0))
+// The packaging host uses TAB between arguments. Reject control bytes before
+// appending a directory to a command, including the SDK and the linker.
+let check_directory :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
+    | 0 -> i
+    | _ when get (b, i) < 32 -> fail "Control byte in directory.\n"
+    | _                      -> check_directory b (i + 1)
+
+let number :=
+  | (b : bytes) (i n : u32) : u32 -> (
+    let digit := get (b, i) - 48;
+    match digit with
+      | _ when digit < 10 -> number b (i + 1) (n * 10 + digit)
+      | _                 -> n
+  )
+
+// Trim a unit to keep it within C0's source limit, then bind it and link it.
+// The input filter itself is bound as it stands. It comes first, and lyren build
+// uses it beside c0.
+let build_unit :=
+  | (at : place) (i : u32) : u32 -> (
+    let place (dir := dir, ..) := at;
+    let (name, kind, text) := darwin_unit i;
+    let unit := match i with
+      | 0 -> text
+      | _ -> run_filter (under dir "trim") text;
+    apple_process at kind name unit
+  )
 
 // The previous package keeps the text of each unit. Without such a package,
 // every text counts as changed.
@@ -70,6 +100,22 @@ let unit_state := (
   | unchanged
   | changed
 )
+
+let apple_process :=
+  | (at : place) (kind : digest) (name : bytes) (unit : u32) : u32 -> (
+    let place (work := work, dir := dir, ..) := at;
+    match reuse_process at kind name unit with
+      | unchanged -> under dir name
+      | changed   -> (
+        let _      := building name;
+        let table  := run_filter (under work "bind") unit;
+        let object := run_filter (under work "link") table;
+        let path   := link_object at dir name object;
+        match kind with
+          | digested   -> identify path
+          | undigested -> path
+      )
+  )
 
 // Keep the actual bound input, including generated declarations and
 // imports. The launcher checks the previous toolchain and output hashes. A
@@ -99,20 +145,23 @@ let reuse_process :=
       )
   )
 
-let apple_process :=
-  | (at : place) (kind : digest) (name : bytes) (unit : u32) : u32 -> (
-    let place (work := work, dir := dir, ..) := at;
-    match reuse_process at kind name unit with
-      | unchanged -> under dir name
-      | changed   -> (
-        let _      := building name;
-        let table  := run_filter (under work "bind") unit;
-        let object := run_filter (under work "link") table;
-        let path   := link_object at dir name object;
-        match kind with
-          | digested   -> identify path
-          | undigested -> path
-      )
+let building :=
+  | (name : bytes) : u32 -> log (cat (literal "Building ") (literal name) (lf 0))
+
+// The launcher removes the objects.
+let link_object :=
+  | (at : place) (into : u32) (name : bytes) (object : u32) : u32 -> (
+    let place (work := work, sdk := sdk, linker := linker, ..) := at;
+    let path   := under into name;
+    let input  := append (under (under work "objects") name) (literal ".o");
+    let _      := save input object;
+    let host   := literal "\t-arch\tarm64\t-platform_version\tmacos\t13.0\t13.0";
+    let ld     := cat linker host (literal "\t-syslibroot\t");
+    let flags  := append ld sdk;
+    let output := cat flags (literal "\t-lSystem\t-o\t") path;
+    let _      := must_run (cat output (literal "\t") input) 0 0;
+    let _      := log (cat (literal "Linked ") (literal name) (lf 0));
+    path
   )
 
 let identify :=
@@ -124,29 +173,56 @@ let identify :=
     path
   )
 
-// lyren build --next binds and links with the tools of the launcher. They have
-// no digest yet.
-let package_tool :=
-  | (at : place) (name : bytes) : u32 -> (
-    let place (work := work, dir := dir, ..) := at;
-    let path := under dir name;
-    let made := append (under work name) (literal "\t");
-    let _    := system_call "/bin/ln\t" (append made path);
-    identify path
+// The queue is a pipe with one byte for each job. It is full and closed
+// before the first worker starts, so a worker takes the next job as soon as
+// it is free and stops at the end of the pipe.
+let job_queue :=
+  | (_ : u32) : u32 -> (
+    let (queue, entry) := host_pipe 0;
+    let _    := io_result queue;
+    let jobs := alloc job_count;
+    let _    := number_jobs jobs 0;
+    let _    := write_all entry jobs 0 job_count;
+    let _    := io_result (host_close entry);
+    queue
   )
 
-// Trim a unit to keep it within C0's source limit, then bind it and link it.
-// The input filter itself is bound as it stands. It comes first, and lyren build
-// uses it beside c0.
-let build_unit :=
-  | (at : place) (i : u32) : u32 -> (
-    let place (dir := dir, ..) := at;
-    let (name, kind, text) := darwin_unit i;
-    let unit := match i with
-      | 0 -> text
-      | _ -> run_filter (under dir "trim") text;
-    apple_process at kind name unit
-  )
+let number_jobs :=
+  | (jobs : bytes) (i : u32) : u32 -> match size jobs - i with
+    | 0 -> 0
+    | _ -> (
+      let _ := put (jobs, i, i);
+      number_jobs jobs (i + 1)
+    )
+
+// Return how many workers have started. Fewer than asked for do all jobs, too.
+let start_workers :=
+  | (queue count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let pid := host_fork 0;
+      match pid with
+        | 0 -> (
+          let _ := work_off (here 0) queue (alloc 1);
+          process_exit 0
+        )
+        | _ when 2147483647 < pid -> 0
+        | _                       -> 1 + start_workers queue (count - 1)
+    )
+
+let work_off :=
+  | (at : place) (queue : u32) (next : bytes) : u32 ->
+    match io_result (host_read (queue, 0, 1, next)) with
+      | 0 -> 0
+      | _ -> (
+        let _ := build_job at (get (next, 0));
+        work_off at queue next
+      )
+
+let build_job :=
+  | (at : place) (i : u32) : u32 -> match i with
+    | 0 -> bootstrap_pair at
+    | _ -> build_unit at (i + 2)
 
 // The core with its comments is longer than what the plain C0 reads.
 let bootstrap_pair :=
@@ -179,61 +255,6 @@ let apple_loaders :=
     link_object at dir "lyren-sys" (run_filter generator 0)
   )
 
-// The jobs of the queue. None of them reads what another one writes. A worker
-// joins the text of its unit itself, because it has its own record file.
-let job_count := darwin_unit_count - 2
-
-let build_job :=
-  | (at : place) (i : u32) : u32 -> match i with
-    | 0 -> bootstrap_pair at
-    | _ -> build_unit at (i + 2)
-
-// The queue is a pipe with one byte for each job. It is full and closed
-// before the first worker starts, so a worker takes the next job as soon as
-// it is free and stops at the end of the pipe.
-let job_queue :=
-  | (_ : u32) : u32 -> (
-    let (queue, entry) := host_pipe 0;
-    let _    := io_result queue;
-    let jobs := alloc job_count;
-    let _    := number_jobs jobs 0;
-    let _    := write_all entry jobs 0 job_count;
-    let _    := io_result (host_close entry);
-    queue
-  )
-
-let number_jobs :=
-  | (jobs : bytes) (i : u32) : u32 -> match size jobs - i with
-    | 0 -> 0
-    | _ -> (
-      let _ := put (jobs, i, i);
-      number_jobs jobs (i + 1)
-    )
-
-let work_off :=
-  | (at : place) (queue : u32) (next : bytes) : u32 ->
-    match io_result (host_read (queue, 0, 1, next)) with
-      | 0 -> 0
-      | _ -> (
-        let _ := build_job at (get (next, 0));
-        work_off at queue next
-      )
-
-// Return how many workers have started. Fewer than asked for do all jobs, too.
-let start_workers :=
-  | (queue count : u32) : u32 -> match count with
-    | 0 -> 0
-    | _ -> (
-      let pid := host_fork 0;
-      match pid with
-        | 0 -> (
-          let _ := work_off (here 0) queue (alloc 1);
-          process_exit 0
-        )
-        | _ when 2147483647 < pid -> 0
-        | _                       -> 1 + start_workers queue (count - 1)
-    )
-
 // Return how many workers have failed. Empty the queue after a failure, so
 // that no worker takes another job. Wait for every worker even then. The
 // launcher can remove the private directory as soon as this process ends.
@@ -247,34 +268,13 @@ let await_workers :=
         1 + await_workers queue (count - 1)
       )
 
-let number :=
-  | (b : bytes) (i n : u32) : u32 -> (
-    let digit := get (b, i) - 48;
-    match digit with
-      | _ when digit < 10 -> number b (i + 1) (n * 10 + digit)
-      | _                 -> n
-  )
-
-let main :=
-  | (_ : u32) -> (
-    let at := here 0;
+// lyren build --next binds and links with the tools of the launcher. They have
+// no digest yet.
+let package_tool :=
+  | (at : place) (name : bytes) : u32 -> (
     let place (work := work, dir := dir, ..) := at;
-    let jobs    := chunk (number (buffer (arg 4)) 0 0, job_count);
-    let _       := ensure (0 < jobs) "Expected the number of jobs.\n";
-    let units   := append (under work "units\t") (under work "objects\t");
-    let _       := system_call "/bin/mkdir\t-m\t700\t" (append units dir);
-    let _       := build_unit at 0;
-    let _       := log (cat (literal "Parallel build x") (digits jobs) (lf 0));
-    let queue   := job_queue 0;
-    let started := start_workers queue jobs;
-    let _       := ensure (0 < started) "Cannot start a worker.\n";
-    let failed  := await_workers queue started;
-    let _       := ensure (failed = 0) "Workspace build failed.\n";
-    let _       := install_texts dir;
-    let _       := package_tool at "bind";
-    let _       := package_tool at "link";
-    let helper  := tool_source dir "darwin.lyr\t";
-    let _       := apple_process at undigested "lyren-tools" helper;
-    let driver  := under dir "lyren";
-    system_call "/bin/ln\t-s\t" (cat driver (literal "\t") (under work "lyren"))
+    let path := under dir name;
+    let made := append (under work name) (literal "\t");
+    let _    := system_call "/bin/ln\t" (append made path);
+    identify path
   )

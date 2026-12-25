@@ -21,49 +21,31 @@ let env.package.laws.(
   text_end,
 )
 
-let bump :=
-  | (b : bytes) (i : u32) : u32 -> save b i (count b i + 1)
-
-// Each group stores rules, accept/reject totals, matched accept/reject,
-// skipped, failed, errors, then a NUL-terminated name. Slot 0 is overall.
-let group :=
-  | (b s : bytes) (i n : u32) : u32 -> (
-    let p := i * 128 + 16;
-    match i with
-      | 256 -> write 256
-      | _ when i = n -> (
-        let name := copy s 0 b p 112;
-        i
+let main : u32 -> u32 :=
+  | _ -> (
+    let b    := alloc 163840;
+    let laws := alloc 69120;
+    let ties := alloc 8192;
+    let name := alloc 96;
+    let s    := alloc 4096;
+    let (groups, n) := rules b laws s 0 10 0;
+    let _    := evidence laws ties name s 0;
+    let next := read 0;
+    match next with
+      | 4294967295 -> rule_table laws n
+      | _ -> (
+        let _      := put (s, 0, next);
+        let _      := line s 1;
+        let _      := manifest b s;
+        let _      := results b s;
+        let _      := tally b laws 32768;
+        let passed := check_counts b;
+        let _      := rule_table laws n;
+        let _      := overview b passed;
+        let _      := family_table b;
+        group_table b groups
       )
-      | _ when same s 0 b p -> i
-      | _                   -> group b s (i + 1) n
   )
-
-// Intern keys in 8192 slots, each with group, expectation, result and ID.
-let slot : (bytes, bytes, u32, u32) -> u32 :=
-  | (b, s, h, left) -> (
-    let p := 32768 + 16 * (h % 8192);
-    match left with
-      | 0 -> write 256
-      | _ when get (b, p + 3) = 0 -> (
-        let id := copy s 0 b (p + 3) 13;
-        p
-      )
-      | _ when same s 0 b (p + 3) -> p
-      | _                         -> slot (b, s, h + 1, left - 1)
-  )
-
-let key : (bytes, bytes, u32, u32, u32) -> u32 :=
-  | (b, s, i, h, separator) -> match get (s, i) with
-    | 0 -> write 256
-    | _ when i = 0 -> match get (s, i) with
-      | _ when get (s, i) = separator -> write 256
-      | _                             -> key (b, s, 1, get (s, i), separator)
-    | _ when get (s, i) = separator -> (
-      let end := put (s, i, 0);
-      slot (b, s, h, 8192)
-    )
-    | _                             -> key (b, s, i + 1, h * 31 + get (s, i), separator)
 
 // Read the index, one key per line, up to the empty line. The rules run from
 // R001 without a gap. p is the slot of the last one.
@@ -100,31 +82,49 @@ let rules :=
       | _                                 -> rules b laws s p groups n
   )
 
-let family_id : u32 -> u32 :=
-  | x -> match x with
-    | 82 -> 1
-    | 80 -> 2
-    | 85 -> 3
-    | 88 -> 4
-    | 84 -> 5
-    | 67 -> 6
-    | 78 -> 7
-    | 73 -> 8
-    | 70 -> 9
-    | _  -> write 256
+let key : (bytes, bytes, u32, u32, u32) -> u32 :=
+  | (b, s, i, h, separator) -> match get (s, i) with
+    | 0 -> write 256
+    | _ when i = 0 -> match get (s, i) with
+      | _ when get (s, i) = separator -> write 256
+      | _                             -> key (b, s, 1, get (s, i), separator)
+    | _ when get (s, i) = separator -> (
+      let end := put (s, i, 0);
+      slot (b, s, h, 8192)
+    )
+    | _                             -> key (b, s, i + 1, h * 31 + get (s, i), separator)
 
-let record : (bytes, u32, u32) -> u32 :=
-  | (b, p, field) -> (
-    let all    := bump b field;
-    let f      := family_id (get (b, p + 3));
-    let bucket := bump b (128 * f + field);
-    let g      := get (b, p);
-    match g with
-      | 0 -> match f with
-        | 1 -> write 256
-        | _ -> 0
-      | _ -> bump b (128 * g + field)
+// Intern keys in 8192 slots, each with group, expectation, result and ID.
+let slot : (bytes, bytes, u32, u32) -> u32 :=
+  | (b, s, h, left) -> (
+    let p := 32768 + 16 * (h % 8192);
+    match left with
+      | 0 -> write 256
+      | _ when get (b, p + 3) = 0 -> (
+        let id := copy s 0 b (p + 3) 13;
+        p
+      )
+      | _ when same s 0 b (p + 3) -> p
+      | _                         -> slot (b, s, h + 1, left - 1)
   )
+
+// Each group stores rules, accept/reject totals, matched accept/reject,
+// skipped, failed, errors, then a NUL-terminated name. Slot 0 is overall.
+let group :=
+  | (b s : bytes) (i n : u32) : u32 -> (
+    let p := i * 128 + 16;
+    match i with
+      | 256 -> write 256
+      | _ when i = n -> (
+        let name := copy s 0 b p 112;
+        i
+      )
+      | _ when same s 0 b p -> i
+      | _                   -> group b s (i + 1) n
+  )
+
+let bump :=
+  | (b : bytes) (i : u32) : u32 -> save b i (count b i + 1)
 
 // The first row is in s.
 let manifest :=
@@ -144,16 +144,48 @@ let manifest :=
       manifest b s
     )
 
-let number :=
-  | (b s : bytes) (i field n : u32) : u32 -> (
-    let digit := get (s, i) - 48;
-    match true with
-      | _ when 8192 < n   -> write 256
-      | _ when digit < 10 -> number b s (i + 1) field (10 * n + digit)
-      | _ when n = 0      -> write 256
-      | _ -> (
-        let stored := save b field n;
-        i
+let record : (bytes, u32, u32) -> u32 :=
+  | (b, p, field) -> (
+    let all    := bump b field;
+    let f      := family_id (get (b, p + 3));
+    let bucket := bump b (128 * f + field);
+    let g      := get (b, p);
+    match g with
+      | 0 -> match f with
+        | 1 -> write 256
+        | _ -> 0
+      | _ -> bump b (128 * g + field)
+  )
+
+let family_id : u32 -> u32 :=
+  | x -> match x with
+    | 82 -> 1
+    | 80 -> 2
+    | 85 -> 3
+    | 88 -> 4
+    | 84 -> 5
+    | 67 -> 6
+    | 78 -> 7
+    | 73 -> 8
+    | 70 -> 9
+    | _  -> write 256
+
+let results :=
+  | (b s : bytes) : u32 -> (
+    let _ := line s 0;
+    match get (s, 0) with
+      | 123 -> footer b s 1
+      | _   -> (
+        let p     := key (b, s, 0, 0, 32);
+        let start := text_end s 0 + 1;
+        let field := match get (b, p + 2) with
+          | _ when 0 < get (b, p + 2)        -> write 256
+          | _ when prefix s start "SKIP " 0  -> 10
+          | _ when prefix s start "FAIL " 0  -> 12
+          | _ when prefix s start "ERROR " 0 -> 14
+          | _                                -> write 256;
+        let mark := put (b, p + 2, field);
+        results b s
       )
   )
 
@@ -180,36 +212,18 @@ let footer :=
       | _    -> write 256
   )
 
-let results :=
-  | (b s : bytes) : u32 -> (
-    let _ := line s 0;
-    match get (s, 0) with
-      | 123 -> footer b s 1
-      | _   -> (
-        let p     := key (b, s, 0, 0, 32);
-        let start := text_end s 0 + 1;
-        let field := match get (b, p + 2) with
-          | _ when 0 < get (b, p + 2)        -> write 256
-          | _ when prefix s start "SKIP " 0  -> 10
-          | _ when prefix s start "FAIL " 0  -> 12
-          | _ when prefix s start "ERROR " 0 -> 14
-          | _                                -> write 256;
-        let mark := put (b, p + 2, field);
-        results b s
+let number :=
+  | (b s : bytes) (i field n : u32) : u32 -> (
+    let digit := get (s, i) - 48;
+    match true with
+      | _ when 8192 < n   -> write 256
+      | _ when digit < 10 -> number b s (i + 1) field (10 * n + digit)
+      | _ when n = 0      -> write 256
+      | _ -> (
+        let stored := save b field n;
+        i
       )
   )
-
-// The listing of the literal adapter names a rule if and only if its log
-// passes the example of the rule.
-let agree :=
-  | (b laws : bytes) (p passed : u32) : u32 -> match get (b, p + 3) with
-    | 82 -> (
-      let mark := 256 * number_of b (p + 3) + get (b, p + 1) / 2 + 1;
-      match passed with
-        | _ when get (laws, mark) = passed -> 0
-        | _                                -> write 256
-    )
-    | _  -> 0
 
 // The runner prints only non-passes. Reconcile every count before rendering.
 let tally :=
@@ -228,10 +242,43 @@ let tally :=
       tally b laws (p + 16)
     )
 
+// The listing of the literal adapter names a rule if and only if its log
+// passes the example of the rule.
+let agree :=
+  | (b laws : bytes) (p passed : u32) : u32 -> match get (b, p + 3) with
+    | 82 -> (
+      let mark := 256 * number_of b (p + 3) + get (b, p + 1) / 2 + 1;
+      match passed with
+        | _ when get (laws, mark) = passed -> 0
+        | _                                -> write 256
+    )
+    | _  -> 0
+
+let check_counts : bytes -> u32 :=
+  | b -> (
+    let passed := count b 6 + count b 8;
+    let ok     := check b 32 passed;
+    let skip   := check b 34 (count b 10);
+    let fail   := check b 36 (count b 12);
+    let error  := check b 38 (count b 14);
+    passed
+  )
+
 let check :=
   | (b : bytes) (field actual : u32) : u32 -> match count b field - actual with
     | 0 -> 0
     | _ -> write 256
+
+let overview :=
+  | (b : bytes) (passed : u32) : u32 -> (
+    let covered  := count b 130 + count b 132;
+    let total    := count b 2   + count b 4;
+    let title    := text (bytes "## Specification and corpus\n\n**");
+    let authored := ratio covered (count b 0);
+    let heading := text (bytes "** rules have examples. The literal adapter passed **");
+    let matched := ratio passed total;
+    text (bytes "** cases.\n\n")
+  )
 
 let ratio :=
   | (n total : u32) : u32 -> (
@@ -240,19 +287,17 @@ let ratio :=
     decimal total
   )
 
-let label :=
-  | (b : bytes) (i : u32) : u32 -> match i with
-    | 0 -> text (bytes "**All cases**")
-    | 1 -> text (bytes "R - Rule examples")
-    | 2 -> text (bytes "P - Pairs")
-    | 3 -> text (bytes "U - u8 addition")
-    | 4 -> text (bytes "X - Byte escapes")
-    | 5 -> text (bytes "T - UTF-8")
-    | 6 -> text (bytes "C - Unicode")
-    | 7 -> text (bytes "N - Integer ranges")
-    | 8 -> text (bytes "I - Division")
-    | 9 -> text (bytes "F - Float bits")
-    | _ -> emit b (i * 128 + 16)
+let family_table : bytes -> u32 :=
+  | b -> (
+    let counts := text (bytes "Accept and reject show matches / expected cases. ");
+    let skips  := text (bytes "Skipped cases are unsupported. ");
+    let scope  := text (bytes
+      "The adapter checks literal and arithmetic behavior only. ");
+    let limits := text (bytes "The compiler adapter follows the tables.\n\n");
+    let head   := text (bytes "Family|Cases|Accept|Reject|Skip|Fail|Error\n");
+    let rule   := text (bytes "---|---:|---:|---:|---:|---:|---:\n");
+    rows b 0 10
+  )
 
 let rows :=
   | (b : bytes) (i end : u32) : u32 -> match end - i with
@@ -280,38 +325,19 @@ let rows :=
       rows b (i + 1) end
     )
 
-let check_counts : bytes -> u32 :=
-  | b -> (
-    let passed := count b 6 + count b 8;
-    let ok     := check b 32 passed;
-    let skip   := check b 34 (count b 10);
-    let fail   := check b 36 (count b 12);
-    let error  := check b 38 (count b 14);
-    passed
-  )
-
-let overview :=
-  | (b : bytes) (passed : u32) : u32 -> (
-    let covered  := count b 130 + count b 132;
-    let total    := count b 2   + count b 4;
-    let title    := text (bytes "## Specification and corpus\n\n**");
-    let authored := ratio covered (count b 0);
-    let heading := text (bytes "** rules have examples. The literal adapter passed **");
-    let matched := ratio passed total;
-    text (bytes "** cases.\n\n")
-  )
-
-let family_table : bytes -> u32 :=
-  | b -> (
-    let counts := text (bytes "Accept and reject show matches / expected cases. ");
-    let skips  := text (bytes "Skipped cases are unsupported. ");
-    let scope  := text (bytes
-      "The adapter checks literal and arithmetic behavior only. ");
-    let limits := text (bytes "The compiler adapter follows the tables.\n\n");
-    let head   := text (bytes "Family|Cases|Accept|Reject|Skip|Fail|Error\n");
-    let rule   := text (bytes "---|---:|---:|---:|---:|---:|---:\n");
-    rows b 0 10
-  )
+let label :=
+  | (b : bytes) (i : u32) : u32 -> match i with
+    | 0 -> text (bytes "**All cases**")
+    | 1 -> text (bytes "R - Rule examples")
+    | 2 -> text (bytes "P - Pairs")
+    | 3 -> text (bytes "U - u8 addition")
+    | 4 -> text (bytes "X - Byte escapes")
+    | 5 -> text (bytes "T - UTF-8")
+    | 6 -> text (bytes "C - Unicode")
+    | 7 -> text (bytes "N - Integer ranges")
+    | 8 -> text (bytes "I - Division")
+    | 9 -> text (bytes "F - Float bits")
+    | _ -> emit b (i * 128 + 16)
 
 let group_table :=
   | (b : bytes) (groups : u32) : u32 -> (
@@ -322,30 +348,4 @@ let group_table :=
     let rule := text (bytes "---|---:|---:|---:|---:|---:|---:\n");
     let body := rows b 10 groups;
     text (bytes "\n</details>\n")
-  )
-
-let main : u32 -> u32 :=
-  | _ -> (
-    let b    := alloc 163840;
-    let laws := alloc 69120;
-    let ties := alloc 8192;
-    let name := alloc 96;
-    let s    := alloc 4096;
-    let (groups, n) := rules b laws s 0 10 0;
-    let _    := evidence laws ties name s 0;
-    let next := read 0;
-    match next with
-      | 4294967295 -> rule_table laws n
-      | _ -> (
-        let _      := put (s, 0, next);
-        let _      := line s 1;
-        let _      := manifest b s;
-        let _      := results b s;
-        let _      := tally b laws 32768;
-        let passed := check_counts b;
-        let _      := rule_table laws n;
-        let _      := overview b passed;
-        let _      := family_table b;
-        group_table b groups
-      )
   )

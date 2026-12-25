@@ -1,7 +1,25 @@
-
 // Native Linux report driver. Arguments are tab-separated.
-let capture :=
-  | (argv input : u32) : u32 -> capture_in argv input 0
+
+let extend :=
+  | (leaf : bytes) (data : u32) : u32 -> (
+    let path     := probe_path leaf;
+    let previous := optional path;
+    save path (append previous data)
+  )
+
+let probe_path :=
+  | (leaf : bytes) : u32 -> join (literal "reports") (literal leaf)
+
+let logged :=
+  | (leaf cmd : bytes) : u32 -> (
+    let data := command cmd;
+    let _    := record (leaf, data);
+    out data
+  )
+
+let command :=
+  | (argv : u32)   : u32 -> run argv 0
+  | (args : bytes) : u32 -> command (literal args)
 
 let run :=
   | (argv input : u32) : u32 -> (
@@ -17,29 +35,20 @@ let run :=
       )
   )
 
-let command :=
-  | (argv : u32)   : u32 -> run argv 0
-  | (args : bytes) : u32 -> command (literal args)
-
-let probe_path :=
-  | (leaf : bytes) : u32 -> join (literal "reports") (literal leaf)
+let capture :=
+  | (argv input : u32) : u32 -> capture_in argv input 0
 
 let record :=
   | (leaf : bytes, data : u32) : u32 -> save (probe_path leaf) data
 
-let extend :=
-  | (leaf : bytes) (data : u32) : u32 -> (
-    let path     := probe_path leaf;
-    let previous := optional path;
-    save path (append previous data)
-  )
-
-let logged :=
-  | (leaf cmd : bytes) : u32 -> (
-    let data := command cmd;
-    let _    := record (leaf, data);
-    out data
-  )
+let total :=
+  | (b : bytes) (i n : u32) : u32 -> match get (b, i) with
+    | 0 -> n
+    | _ -> (
+      let next := n + number b i 0;
+      let _    := ensure (n < next + 1) "Storage overflow.\n";
+      total b (line_end b i + 1) next
+    )
 
 let number :=
   | (b : bytes) (i n : u32) : u32 -> (
@@ -52,15 +61,6 @@ let number :=
       | _                    -> number b (i + 1) (10 * n + digit)
   )
 
-let total :=
-  | (b : bytes) (i n : u32) : u32 -> match get (b, i) with
-    | 0 -> n
-    | _ -> (
-      let next := n + number b i 0;
-      let _    := ensure (n < next + 1) "Storage overflow.\n";
-      total b (line_end b i + 1) next
-    )
-
 let machine_info :=
   | (_ : u32) : u32 -> (
     let rev := command "git\trev-parse\tHEAD";
@@ -72,19 +72,26 @@ let machine_info :=
 let bytes_at :=
   | (path : u32) -> length (file path)
 
-let separator :=
-  | (_ : u32) : u32 -> literal " | "
+let summary :=
+  | (revision : u32) : u32 -> (
+    let header := literal "\n\nCheck | Outcome\n---|---\n";
+    let title  := cat (literal "# Lyren / ") revision header;
+    let intro  := cat title (outcomes 3) (report_note 0);
+    let report := cat intro (section "languages.md") (report_sections 0);
+    let _      := record ("index.md", report);
+    out report
+  )
 
-let section :=
-  | (path : bytes) : u32 -> (
-    let data := optional (probe_path path);
-    match data with
-      | 0 -> 0
-      | _ -> append (lf 0) data
+let outcomes :=
+  | 11 : u32 -> 0
+  | i : u32  -> (
+    let title := literal (check_name i);
+    let row   := cat title (separator 0) (arg i);
+    cat row (lf 0) (outcomes (i + 1))
   )
 
 // The summary receives eight step outcomes after the revision.
-let check_name :=
+let check_name : u32 -> bytes :=
   | 3 -> "Packed CLI"
   | 4 -> "Reference models"
   | 5 -> "Corpus matches"
@@ -94,13 +101,8 @@ let check_name :=
   | 9 -> "Hyperfine"
   | _ -> "Pages in a browser"
 
-let outcomes :=
-  | 11 : u32 -> 0
-  | i : u32  -> (
-    let title := literal (check_name i);
-    let row   := cat title (separator 0) (arg i);
-    cat row (lf 0) (outcomes (i + 1))
-  )
+let separator :=
+  | (_ : u32) : u32 -> literal " | "
 
 let report_note :=
   | (_ : u32) : u32 -> (
@@ -112,6 +114,14 @@ let report_note :=
     cat (cat source suite assertion) scope schedule
   )
 
+let section :=
+  | (path : bytes) : u32 -> (
+    let data := optional (probe_path path);
+    match data with
+      | 0 -> 0
+      | _ -> append (lf 0) data
+  )
+
 let report_sections :=
   | (_ : u32) : u32 -> (
     let rules        := section "coverage.md";
@@ -121,14 +131,4 @@ let report_sections :=
     let times        := section "timing.md";
     let pages        := section "pages.md";
     append (cat (cat rules sizes measurements) graph times) pages
-  )
-
-let summary :=
-  | (revision : u32) : u32 -> (
-    let header := literal "\n\nCheck | Outcome\n---|---\n";
-    let title  := cat (literal "# Lyren / ") revision header;
-    let intro  := cat title (outcomes 3) (report_note 0);
-    let report := cat intro (section "languages.md") (report_sections 0);
-    let _      := record ("index.md", report);
-    out report
   )

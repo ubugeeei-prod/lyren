@@ -1,178 +1,3 @@
-
-// The only fixed executable is a native B0-to-ELF lowerer.
-let native_seed :=
-  | (_ : u32) : u32 -> literal "lyren/bootstrap/b0/mlir/linux0.static"
-
-let compiler_image :=
-  | (_ : u32) : u32 -> literal "lyren/bootstrap/c0/core/compiler.b0"
-
-// C0 with the limits of layout.lyr reads at most 122,879 source bytes. This
-// drops the comment lines.
-let code_lines :=
-  | (_ : u32) : u32 -> literal "sed\t/^[[:space:]]*\\/\\//d\t"
-
-// The compiler with the limits of one layout. The seed's image and the binder
-// have those of layout.lyr. The driver has the wide ones, like the lyren that
-// users get, so that it can read the dependent checker.
-let compiler_source :=
-  | (layout : bytes) : u32 -> command (append (code_lines 0) (core_laid layout))
-
-let stage_file :=
-  | (dir : u32) (leaf : bytes) (contents : u32) : u32 -> (
-    let path := join dir (literal leaf);
-    let _    := save path contents;
-    path
-  )
-
-let stage_exe :=
-  | (dir : u32) (leaf : bytes) (image : u32) : u32 -> (
-    let path := join dir (literal leaf);
-    let _    := save_mode path image 448;
-    cat (literal "env\t-i\tPATH=\t") path 0
-  )
-
-let native_path :=
-  | (leaf : bytes) : u32 ->
-    append (literal "lyren/compiler/backends/native/") (literal leaf)
-
-let native_source :=
-  | (leaf : bytes) : u32 -> file (native_path leaf)
-
-// The text of a unit in the tree at dir, or in this one for 0. The paths stand
-// in the order that .x/join.sh describes.
-let joined_in :=
-  | (dir paths : u32) : u32 -> (
-    let argv   := append (literal "bash\t.x/join.sh\t") paths;
-    let status := capture_in argv 0 dir;
-    let _      := log (stream 2);
-    let _      := ensure (status = 0) "The files of a unit do not join.\n";
-    stream 1
-  )
-
-// The linker asks for memory. The script puts that line in front of the unit,
-// which stays in dir with its comments.
-let linker_source :=
-  | (dir : u32) : u32 -> (
-    let table    := native_path "process_table.lyr\t";
-    let encoding := native_path "linux_x64.lyr\t";
-    let code     := native_path "linux_code.lyr\t";
-    let records  := native_path "linux_records.lyr\t";
-    let segments := native_path "linux_segments.lyr\t";
-    let threads  := native_path "linux_threads.lyr\t";
-    let shared   := cat encoding code (append records segments);
-    let process  := append threads (native_path "linux_process.lyr");
-    let paths    := cat table shared process;
-    let unit     := stage_file dir "whole link.lyr" (joined_in 0 paths);
-    command (append (code_lines 0) unit)
-  )
-
-// Comparing costs about 1,100 instructions for each byte. A process has five
-// billion, and the emitted tools have more than four million bytes together.
-// So each comparison runs in a child, which leaves the budget of its parent.
-let ensure_same :=
-  | (left right : u32) (message : bytes) : u32 -> (
-    let pid := io_result (host_fork 0);
-    match pid with
-      | 0 -> (
-        let _ := ensure (same left right) message;
-        process_exit 0
-      )
-      | _ -> ensure (io_result (host_wait pid) = 0) "A comparison failed.\n"
-  )
-
-let stage_replay :=
-  | (dir imports bind link : u32) -> (
-    let extra  := native_source "host_process.lyr";
-    let api    := file (literal "lyren/build/native/host.lyr");
-    let test   := file (literal "lyren/build/native/replay.lyr");
-    let source := append (cat imports extra api) test;
-    let src    := stage_file dir "replay.lyr" source;
-    let ir     := stage_file dir "host.lrp" (run bind src);
-    let exe    := stage_exe  dir "replay"   (run link ir);
-    let args   := cat exe (literal "\tself-test\t") dir;
-    let passed := command args;
-    ensure (is passed "native replay passed\n") "Replay failed.\n"
-  )
-
-// The replay binds this exact file a second time, and the corpus runner
-// binds its unit the same way. Only private compiler inputs pass through
-// the filter, never a user's source.
-let standalone_input :=
-  | (dir c0 lower source : u32) : u32 -> (
-    let filter := literal "lyren/build/native/bind_input.lyr";
-    let image  := stage_file dir "trim.b0" (run c0    filter);
-    let trim   := stage_exe  dir "trim"    (run lower image);
-    let raw    := stage_file dir "driver.lyr" source;
-    stage_file dir "single file.lyr" (run trim raw)
-  )
-
-let stage_driver :=
-  | (dir c0 lower core backend : u32) -> (
-    let bind_src  := append core (native_source "process_entry.lyr");
-    let bind_file := stage_file dir "bind.lyr" bind_src;
-    let link_file := stage_file dir "link.lyr" (linker_source dir);
-    let bind_ir   := stage_file dir "bind.b0" (run c0 bind_file);
-    let link_ir   := stage_file dir "link.b0" (run c0 link_file);
-    let bind_elf  := run lower bind_ir;
-    let link_elf  := run lower link_ir;
-    let bind      := stage_exe dir "bind" bind_elf;
-    let link      := stage_exe dir "link" link_elf;
-    let imports   := native_source "process.lyr";
-    let cli       := file (literal "lyren/build/native.lyr");
-    let wide      := compiler_source "layout_wide.lyr\t";
-    let src       := append (cat wide backend imports) cli;
-    let unit      := standalone_input dir c0 lower src;
-    let table     := stage_file dir "lyren.link" (run bind unit);
-    let exe       := run link table;
-    let lyren     := stage_exe dir "lyren" exe;
-    let build     := append lyren (literal "\tbuild\t");
-    let new_bind  := command (append build bind_file);
-    let new_link  := command (append build link_file);
-    let _         := ensure_same bind_elf new_bind "Native binder changed.\n";
-    let _         := ensure_same link_elf new_link "Native linker changed.\n";
-    let _         := stage_replay dir imports bind link;
-    let _ := out (cat (literal "Native lyren bytes: ") (digits (length exe)) (lf 0));
-    lyren
-  )
-
-let stage_failure :=
-  | (args status : u32) (expected : bytes) -> (
-    let actual := capture args 0;
-    let data   := stream 1;
-    let error  := stream 2;
-    let _      := ensure (status = actual) "Unexpected native lyren exit status.\n";
-    let _      := ensure (length data = 0) "Invalid input produced output.\n";
-    ensure (is error expected) "Unexpected native lyren diagnostic.\n"
-  )
-
-let stage_smoke :=
-  | (dir lyren : u32) -> (
-    let check   := append lyren (literal "\tcheck\t");
-    let build   := append lyren (literal "\tbuild\t");
-    let src     := file (literal "lyren/compiler/examples/example.lyr");
-    let sample  := stage_file dir "example test.lyr" src;
-    let result  := run (append check sample) sample;
-    let _       := ensure (length result = 0) "Check executed the example.\n";
-    let exe     := stage_exe dir "example" (command (append build sample));
-    let output  := command exe;
-    let _       := ensure (is output "A\n") "Invalid native lyren example.\n";
-    let bad     := literal "let main : u32 -> u32 := | _ -> false";
-    let invalid := stage_file dir "bad.lyr" bad;
-    let _       := stage_failure (append check invalid) 1 "E11@37\n";
-    let _       := stage_failure (append build invalid) 1 "E11@37\n";
-    let missing := join dir (literal "missing.lyr");
-    let error   := "lyren: cannot open input, errno 2\n";
-    let _       := stage_failure (append check missing) 3 error;
-    let usage   := "usage: lyren check FILE | lyren build FILE > ELF\n";
-    stage_failure (append lyren (literal "\tbuild")) 2 usage
-  )
-
-let rebuild_tool :=
-  | (lower image original : u32) -> (
-    let rebuilt := run lower image;
-    ensure_same original rebuilt "Native rebuild differs.\n"
-  )
-
 let standalone :=
   | (tmp : u32) : u32 -> (
     let dir      := join tmp (literal "native-lyren");
@@ -201,33 +26,178 @@ let standalone :=
     lyren
   )
 
-let probe_exe :=
-  | (dir : u32) (leaf : bytes) (cmd : u32) -> (
+// The only fixed executable is a native B0-to-ELF lowerer.
+let native_seed :=
+  | (_ : u32) : u32 -> literal "lyren/bootstrap/b0/mlir/linux0.static"
+
+let compiler_image :=
+  | (_ : u32) : u32 -> literal "lyren/bootstrap/c0/core/compiler.b0"
+
+// The compiler with the limits of one layout. The seed's image and the binder
+// have those of layout.lyr. The driver has the wide ones, like the lyren that
+// users get, so that it can read the dependent checker.
+let compiler_source :=
+  | (layout : bytes) : u32 -> command (append (code_lines 0) (core_laid layout))
+
+// C0 with the limits of layout.lyr reads at most 122,879 source bytes. This
+// drops the comment lines.
+let code_lines :=
+  | (_ : u32) : u32 -> literal "sed\t/^[[:space:]]*\\/\\//d\t"
+
+let native_source :=
+  | (leaf : bytes) : u32 -> file (native_path leaf)
+
+let native_path :=
+  | (leaf : bytes) : u32 ->
+    append (literal "lyren/compiler/backends/native/") (literal leaf)
+
+let stage_file :=
+  | (dir : u32) (leaf : bytes) (contents : u32) : u32 -> (
     let path := join dir (literal leaf);
-    let exe  := command cmd;
-    let _    := save_mode path exe 448;
+    let _    := save path contents;
     path
   )
 
-// Exercise the specializer and all of its outputs as native processes.
-let specialize_input :=
-  | (leaf : bytes) -> join (literal "tests/dependent/specialize") (literal leaf)
-
-let specialize_file :=
-  | (leaf : bytes) -> file (specialize_input leaf)
-
-let build_from :=
-  | (build dir : u32) (leaf : bytes) (src : u32) -> (
-    let path := stage_file dir "specialize-input.lyr" src;
-    probe_exe dir leaf (append build path)
+let stage_exe :=
+  | (dir : u32) (leaf : bytes) (image : u32) : u32 -> (
+    let path := join dir (literal leaf);
+    let _    := save_mode path image 448;
+    cat (literal "env\t-i\tPATH=\t") path 0
   )
 
-// A program over the specializer, which only the wide limits can hold.
-let specializer_unit :=
-  | (entry : bytes) : u32 -> (
-    let checker := append (dependent_inputs 0) (literal "\t");
-    let program := append (dependent_path "specialize.lyr\t") (dependent_path entry);
-    joined_in 0 (append checker program)
+let rebuild_tool :=
+  | (lower image original : u32) : u32 -> (
+    let rebuilt := run lower image;
+    ensure_same original rebuilt "Native rebuild differs.\n"
+  )
+
+// Comparing costs about 1,100 instructions for each byte. A process has five
+// billion, and the emitted tools have more than four million bytes together.
+// So each comparison runs in a child, which leaves the budget of its parent.
+let ensure_same :=
+  | (left right : u32) (message : bytes) : u32 -> (
+    let pid := io_result (host_fork 0);
+    match pid with
+      | 0 -> (
+        let _ := ensure (same left right) message;
+        process_exit 0
+      )
+      | _ -> ensure (io_result (host_wait pid) = 0) "A comparison failed.\n"
+  )
+
+let stage_driver :=
+  | (dir c0 lower core backend : u32) : u32 -> (
+    let bind_src  := append core (native_source "process_entry.lyr");
+    let bind_file := stage_file dir "bind.lyr" bind_src;
+    let link_file := stage_file dir "link.lyr" (linker_source dir);
+    let bind_ir   := stage_file dir "bind.b0" (run c0 bind_file);
+    let link_ir   := stage_file dir "link.b0" (run c0 link_file);
+    let bind_elf  := run lower bind_ir;
+    let link_elf  := run lower link_ir;
+    let bind      := stage_exe dir "bind" bind_elf;
+    let link      := stage_exe dir "link" link_elf;
+    let imports   := native_source "process.lyr";
+    let cli       := file (literal "lyren/build/native.lyr");
+    let wide      := compiler_source "layout_wide.lyr\t";
+    let src       := append (cat wide backend imports) cli;
+    let unit      := standalone_input dir c0 lower src;
+    let table     := stage_file dir "lyren.link" (run bind unit);
+    let exe       := run link table;
+    let lyren     := stage_exe dir "lyren" exe;
+    let build     := append lyren (literal "\tbuild\t");
+    let new_bind  := command (append build bind_file);
+    let new_link  := command (append build link_file);
+    let _         := ensure_same bind_elf new_bind "Native binder changed.\n";
+    let _         := ensure_same link_elf new_link "Native linker changed.\n";
+    let _         := stage_replay dir imports bind link;
+    let _ := out (cat (literal "Native lyren bytes: ") (digits (length exe)) (lf 0));
+    lyren
+  )
+
+// The linker asks for memory. The script puts that line in front of the unit,
+// which stays in dir with its comments.
+let linker_source :=
+  | (dir : u32) : u32 -> (
+    let table    := native_path "process_table.lyr\t";
+    let encoding := native_path "linux_x64.lyr\t";
+    let code     := native_path "linux_code.lyr\t";
+    let records  := native_path "linux_records.lyr\t";
+    let segments := native_path "linux_segments.lyr\t";
+    let threads  := native_path "linux_threads.lyr\t";
+    let shared   := cat encoding code (append records segments);
+    let process  := append threads (native_path "linux_process.lyr");
+    let paths    := cat table shared process;
+    let unit     := stage_file dir "whole link.lyr" (joined_in 0 paths);
+    command (append (code_lines 0) unit)
+  )
+
+// The text of a unit in the tree at dir, or in this one for 0. The paths stand
+// in the order that .x/join.sh describes.
+let joined_in :=
+  | (dir paths : u32) : u32 -> (
+    let argv   := append (literal "bash\t.x/join.sh\t") paths;
+    let status := capture_in argv 0 dir;
+    let _      := log (stream 2);
+    let _      := ensure (status = 0) "The files of a unit do not join.\n";
+    stream 1
+  )
+
+// The replay binds this exact file a second time, and the corpus runner
+// binds its unit the same way. Only private compiler inputs pass through
+// the filter, never a user's source.
+let standalone_input :=
+  | (dir c0 lower source : u32) : u32 -> (
+    let filter := literal "lyren/build/native/bind_input.lyr";
+    let image  := stage_file dir "trim.b0" (run c0    filter);
+    let trim   := stage_exe  dir "trim"    (run lower image);
+    let raw    := stage_file dir "driver.lyr" source;
+    stage_file dir "single file.lyr" (run trim raw)
+  )
+
+let stage_replay :=
+  | (dir imports bind link : u32) : u32 -> (
+    let extra  := native_source "host_process.lyr";
+    let api    := file (literal "lyren/build/native/host.lyr");
+    let test   := file (literal "lyren/build/native/replay.lyr");
+    let source := append (cat imports extra api) test;
+    let src    := stage_file dir "replay.lyr" source;
+    let ir     := stage_file dir "host.lrp" (run bind src);
+    let exe    := stage_exe  dir "replay"   (run link ir);
+    let args   := cat exe (literal "\tself-test\t") dir;
+    let passed := command args;
+    ensure (is passed "native replay passed\n") "Replay failed.\n"
+  )
+
+let stage_smoke :=
+  | (dir lyren : u32) : u32 -> (
+    let check   := append lyren (literal "\tcheck\t");
+    let build   := append lyren (literal "\tbuild\t");
+    let src     := file (literal "lyren/compiler/examples/example.lyr");
+    let sample  := stage_file dir "example test.lyr" src;
+    let result  := run (append check sample) sample;
+    let _       := ensure (length result = 0) "Check executed the example.\n";
+    let exe     := stage_exe dir "example" (command (append build sample));
+    let output  := command exe;
+    let _       := ensure (is output "A\n") "Invalid native lyren example.\n";
+    let bad     := literal "let main : u32 -> u32 := | _ -> false";
+    let invalid := stage_file dir "bad.lyr" bad;
+    let _       := stage_failure (append check invalid) 1 "E11@37\n";
+    let _       := stage_failure (append build invalid) 1 "E11@37\n";
+    let missing := join dir (literal "missing.lyr");
+    let error   := "lyren: cannot open input, errno 2\n";
+    let _       := stage_failure (append check missing) 3 error;
+    let usage   := "usage: lyren check FILE | lyren build FILE > ELF\n";
+    stage_failure (append lyren (literal "\tbuild")) 2 usage
+  )
+
+let stage_failure :=
+  | (args status : u32) (expected : bytes) : u32 -> (
+    let actual := capture args 0;
+    let data   := stream 1;
+    let error  := stream 2;
+    let _      := ensure (status = actual) "Unexpected native lyren exit status.\n";
+    let _      := ensure (length data = 0) "Invalid input produced output.\n";
+    ensure (is error expected) "Unexpected native lyren diagnostic.\n"
   )
 
 let replay_specialization :=
@@ -261,3 +231,32 @@ let replay_specialization :=
     let matched           := literal "Native specialization matched both hand-written ";
     out (append matched (literal "executables and all 65536 byte pairs.\n"))
   )
+
+// A program over the specializer, which only the wide limits can hold.
+let specializer_unit :=
+  | (entry : bytes) : u32 -> (
+    let checker := append (dependent_inputs 0) (literal "\t");
+    let program := append (dependent_path "specialize.lyr\t") (dependent_path entry);
+    joined_in 0 (append checker program)
+  )
+
+let build_from :=
+  | (build dir : u32) (leaf : bytes) (src : u32) : u32 -> (
+    let path := stage_file dir "specialize-input.lyr" src;
+    probe_exe dir leaf (append build path)
+  )
+
+let probe_exe :=
+  | (dir : u32) (leaf : bytes) (cmd : u32) : u32 -> (
+    let path := join dir (literal leaf);
+    let exe  := command cmd;
+    let _    := save_mode path exe 448;
+    path
+  )
+
+// Exercise the specializer and all of its outputs as native processes.
+let specialize_input :=
+  | (leaf : bytes) : u32 -> join (literal "tests/dependent/specialize") (literal leaf)
+
+let specialize_file :=
+  | (leaf : bytes) : u32 -> file (specialize_input leaf)
