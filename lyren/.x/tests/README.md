@@ -12,9 +12,10 @@ that a case leaves out is inapplicable, so neither earns a pass.
 Use one numbered product per behavior under `<domain>/<family>/`.
 Keep multiline input and structured expectations together. Put executable
 adapters in [the runner directory](../runner/). The [specification](../spec/)
-defines the rule. Link to it from the family index below, and append the
-shard's path to [shards.txt](../runner/shards.txt), which lists every shard
-that the document runner replays, in order.
+defines the rule. Link to it from the family index below, and put the
+shard's path at its alphabetical place in
+[shards.txt](../runner/shards.txt), which lists every shard that the document
+runner replays. No total has to change: the runner counts the cases.
 
 This index covers selected syntax, inference, checking, effect and
 resource rules. Older fixtures and JSONL manifests still feed other
@@ -246,7 +247,8 @@ Other checks, runs and editor observations stay `pending` until an
 adapter observes them. Neither a pending nor a missing phase earns a pass.
 
 [cases.lyr](../runner/cases.lyr) is the only reader of case data,
-[lists.lyr](../runner/lists.lyr) adds request `U`,
+[lists.lyr](../runner/lists.lyr) adds request `U`, whose counts
+[summary.lyr](../runner/summary.lyr) prints,
 [runs.lyr](../runner/runs.lyr) the claims of a run, and
 [pairs.lyr](../runner/pairs.lyr) completes it with the requests that pair
 cases with observations. It reads
@@ -255,7 +257,10 @@ the ID is DOMAIN.FAMILY.NNN in the family of the shard's first case, each
 `at` lies on its line, and each claim fits its phase. Request `T` lists
 one shard, request `U` reads the lists of all shards, requires each ID
 once and counts the claims of each phase, pending ones included, and
-request `R` writes what an adapter must observe. The
+request `R` writes what an adapter must observe. A second program,
+[tally.lyr](../runner/tally.lyr), counts the same over the text of the
+shards, by the lines that begin a case and its phases, and the suite fails
+if the two counts differ. The
 [replay](../runner/replay.lyr) reads those requests with the parser,
 compares trees and checks models. A recovered source's first missing node
 must lie just after the text of its finding, past spaces and tabs at
@@ -505,7 +510,7 @@ common=("${lexer[@]}" lyren/syntax/{blocks,kinds,expressions,groups,clauses}.lyr
   lyren/syntax/{output,observe}.lyr)
 helpers=(tests/compiler/syntax/{checks,trees}.lyr)
 cat "${lexer[@]}" lyren/syntax/{output,text}.lyr tests/compiler/syntax/checks.lyr \
-  lyren/.x/runner/{ir,claims,cases,lists,runs,pairs}.lyr |
+  lyren/.x/runner/{summary,ir,claims,cases,lists,runs,pairs}.lyr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/cases"
 cat "${common[@]}" "${helpers[@]}" \
   lyren/.x/runner/{ir,graphemes,operators,storage,resources,replay}.lyr |
@@ -583,9 +588,9 @@ done 3< lyren/.x/runner/shards.txt
 
 Count unique obligations by phase, including pending ones. The last
 request prints them, as in
-`phases: syntax 82 pass, check 115 pass and 577 pending, ...`, and the
-document runner pins that line with the ID count, so a new case or a
-claim that moves from pending to pass updates both. It also pins how many
+`phases: syntax 82 pass and 0 pending, check 1321 pass and 538 pending, ...`.
+The document runner compares that text with the count of
+[tally.lyr](../runner/tally.lyr) and writes no total down. It pins how many
 [rules have evidence](../../../.x/coverage.md#rules-and-their-evidence).
 Report failed,
 unsupported, missing and interrupted observations separately. Do not

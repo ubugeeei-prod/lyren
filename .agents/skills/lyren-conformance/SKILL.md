@@ -30,9 +30,10 @@ increase coverage authorizes this loop within the requested scope.
    by the rule. Keep seeds and minimized counterexamples reproducible.
 4. Write data in Lyren in the [family directory](../../../lyren/.x/tests/README.md#finding-work).
    Use the [reader](../../../lyren/.x/runner/ir.lyr), check each shard
-   with [cases.lyr](../../../lyren/.x/runner/cases.lyr) and append its
-   path to [the shard list](../../../lyren/.x/runner/shards.txt) of the
-   document runner. Name the rule of index.json that a case shows as its
+   with [cases.lyr](../../../lyren/.x/runner/cases.lyr) and put its path
+   at its alphabetical place in
+   [the shard list](../../../lyren/.x/runner/shards.txt) of the document
+   runner. Name the rule of index.json that a case shows as its
    [law](../../../lyren/.x/tests/README.md#authoring). Keep an old ID as the
    case's `legacy` and existing readers until equivalent coverage is
    demonstrated. Never hand-maintain a second JSONL oracle. Add adapters in

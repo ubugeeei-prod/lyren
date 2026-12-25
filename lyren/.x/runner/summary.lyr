@@ -1,0 +1,98 @@
+// The summary of the corpus: how many cases it has, and how many claims of
+// each phase pass or wait for an adapter. Two programs write it. lists.lyr
+// counts the cases that the reader decoded, and tally.lyr the lines that
+// begin them in the text of the shards.
+
+let put_summary :=
+  | (tally : bytes) (cases : u32) : u32 -> (
+    let _ := check_put "conformance: ";
+    let _ := check_count cases;
+    let _ := check_put " cases, each with an ID of its own\nphases:";
+    put_phases tally 0
+  )
+
+let put_phases :=
+  | (tally : bytes) (phase : u32) : u32 -> (
+    let _ := write 32;
+    let _ := check_put (phase_name phase);
+    let _ := write 32;
+    let _ := check_count (load_word tally (8 * phase));
+    let _ := check_put " pass and ";
+    let _ := check_count (load_word tally (8 * phase + 4));
+    let _ := check_put " pending";
+    match phase + 1 with
+      | _ when phase + 1 = phase_count -> check_put "\n"
+      | _ -> (
+        let _ := write 44;
+        put_phases tally (phase + 1)
+      )
+  )
+
+let phase_count := 6
+
+// The phases as a case names them, in the order of the summary.
+let phase_name :=
+  | (phase : u32) : bytes -> match phase with
+    | 0 -> "syntax"
+    | 1 -> "check"
+    | 2 -> "execute"
+    | 3 -> "native"
+    | 4 -> "editor"
+    | _ -> "model"
+
+// Two words a phase: the claims that pass, then those that wait.
+let new_tally :=
+  | (_ : u32) : bytes -> (
+    let tally := alloc (8 * phase_count);
+    let _     := clear_words tally 0;
+    tally
+  )
+
+let clear_words :=
+  | (words : bytes) (i : u32) : u32 -> match i with
+    | _ when i = size words -> 0
+    | _ -> (
+      let _ := store_word words i 0;
+      clear_words words (i + 4)
+    )
+
+// What a line says of the status of a phase.
+let mention := (
+  | silent
+  | says_pass
+  | says_pending
+)
+
+let add_claim :=
+  | (tally : bytes) (phase : u32) (said : mention) : u32 -> match said with
+    | silent       -> 0
+    | says_pass    -> add_one tally (8 * phase)
+    | says_pending -> add_one tally (8 * phase + 4)
+
+let add_one :=
+  | (words : bytes) (i : u32) : u32 ->
+    store_word words i (load_word words i + 1)
+
+// The status right behind the first of these words that one follows, from i
+// to the end of the line at e.
+let claim_behind :=
+  | (b words : bytes) (i e : u32) : mention -> match i with
+    | _ when e < i + size words    -> silent
+    | _ when occurs_at b words i 0 -> match status_at b (i + size words) with
+      | silent       -> claim_behind b words (i + 1) e
+      | says_pass    -> says_pass
+      | says_pending -> says_pending
+    | _                            -> claim_behind b words (i + 1) e
+
+let status_at :=
+  | (b : bytes) (i : u32) : mention -> match i with
+    | _ when occurs_at b "pass" i 0    -> says_pass
+    | _ when occurs_at b "pending" i 0 -> says_pending
+    | _                                -> silent
+
+let occurs_at :=
+  | (source text : bytes) (i j : u32) : bool -> match j with
+    | _ when j = size text           -> true
+    | _ when size source < i + j + 1 -> false
+    | _ when get (source, i + j) = get (text, j) -> occurs_at source text i (j + 1)
+    | _                                          -> false

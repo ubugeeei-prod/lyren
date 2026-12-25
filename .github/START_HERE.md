@@ -71,9 +71,10 @@ results.
   Run the formatter and the suite that covers your change, then push. Only the
   [browser suite](../tests/compiler/browser/README.md#run) waits for the merge.
   If you change a page of the book, start it by hand.
-- Rebase on main right before the merge. A new case moves the pinned totals of
-  [shards.lyr](../tests/compiler/document/shards.lyr), which most conflicts
-  are about. Take both sides and count again. A case that names a rule can also
-  move the line of [rules with evidence](../.x/coverage.md#rules-and-their-evidence).
+- Rebase on main right before the merge. A new shard stands at its alphabetical
+  place in [shards.txt](../lyren/.x/runner/shards.txt), and no total of cases is
+  written down, so two pull requests with new cases seldom meet in a conflict.
+  A case that names a rule can move the line of
+  [rules with evidence](../.x/coverage.md#rules-and-their-evidence).
 - A changed message, offset or listing has other readers. Search for its exact
   text before you push.

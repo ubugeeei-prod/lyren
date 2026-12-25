@@ -326,60 +326,63 @@ let syntax_bars_suite :=
     out (must_run relaid bars_input 0)
   )
 
-// The replay requests of count shards of the list from the line at at.
-let shard_run :=
-  | (conformance : u32) (shards : (u32, bytes)) (at count : u32) : u32 ->
-    match count with
-      | 0 -> literal ""
-      | _ -> (
-        let (list, text) := shards;
-        let shard    := shard_path list text at;
-        let requests := conformance_cases conformance (literal "R") shard;
-        let next     := line_end text at + 1;
-        append requests (shard_run conformance shards next (count - 1))
-      )
-
-// The replay requests of count shards from line first of the list, as one
-// input.
+// The replay requests of shards in one directory below lyren/.x/tests/, as
+// one input. Single spaces separate their names.
 let shard_requests :=
-  | (conformance first count : u32) : u32 -> (
-    let list := shard_list 0;
-    let text := buffer list;
-    shard_run conformance (list, text) (shard_line text 0 first) count
+  | (cases : u32) (dir names : bytes) : u32 -> (
+    let tests := append (literal "lyren/.x/tests/") (literal dir);
+    shard_requests_from cases tests names (literal names) 0
+  )
+
+let shard_requests_from :=
+  | (cases tests : u32) (names : bytes) (list i : u32) : u32 -> (
+    let end      := source_name_end names i;
+    let shard    := cat tests (slice list i end) (literal ".lyr");
+    let requests := conformance_cases cases (literal "R") shard;
+    match size names - end with
+      | 0 -> requests
+      | _ -> append requests (shard_requests_from cases tests names list (end + 1))
   )
 
 let shard_corpus :=
-  | (corpus_program conformance : u32) (shards : (u32, u32)) (line : bytes) -> (
-    let (first, count) := shards;
-    let seen := run_filter corpus_program (shard_requests conformance first count);
+  | (settler requests : u32) (line : bytes) -> (
+    let seen := run_filter settler requests;
     let _    := out seen;
     ensure (is seen line) "Shard corpus changed.\n"
   )
 
-// Every next-dialect case of the usage, erasure, rank, runtime index,
-// binding, relation, name, term, identity, usage inference and view shards
-// settles or, where it is rejected at parse, recovers. The program prints
-// no tree. The reader of case data writes the requests of the shards. The
-// two rank shards and the runtime index shard after them share a process.
-// Like the three erasure shards, the two usage inference shards and the
-// three view shards, they hold 22 rows. The three binding shards and the
-// relation, name and term shards after them share another.
+// Every next-dialect case of these shards settles or, where it is rejected at
+// parse, recovers. The program prints no tree. The reader of case data writes
+// the requests of the shards. They replace the corpora of tests/elaboration:
+// its binders, erasure and ranks, the rows of cases.jsonl, and those of
+// usage.jsonl and views.jsonl. The shards of one call share a process.
 let syntax_corpora_suite :=
-  | (tools conformance : u32) -> (
-    let corpora        := "tests/compiler/syntax/corpora.lyr";
-    let corpus_program := wide_program tools (syntax_printless 0) corpora;
-    let binder_line    := "corpora: 16 next rows settle, 3 rejected at parse\n";
-    let _       := shard_corpus corpus_program conformance (usage_shard, 2) binder_line;
+  | (tools cases : u32) -> (
+    let corpora := "tests/compiler/syntax/corpora.lyr";
+    let settler := wide_program tools (syntax_printless 0) corpora;
+    let binders := shard_requests cases "types/usage/" "annotations rejections";
+    let mixed   := "corpora: 16 next rows settle, 3 rejected at parse\n";
+    let _       := shard_corpus settler binders mixed;
+    let erasure := shard_requests cases "types/erasure/" "inputs evidence interfaces";
     let settled := "corpora: 22 next rows settle, 0 rejected at parse\n";
-    let _       := shard_corpus corpus_program conformance (erasure_shard, 3) settled;
-    let _       := shard_corpus corpus_program conformance (rank_shard,    3) settled;
-    let bound   := "corpora: 54 next rows settle, 3 rejected at parse\n";
-    let _       := shard_corpus corpus_program conformance (binding_shard, 6) bound;
-    let origins := "corpora: 6 next rows settle, 0 rejected at parse\n";
-    let _       := shard_corpus corpus_program conformance (identity_shard, 1) origins;
-    let usage   := (inferred_usage_shard, 2);
-    let _       := shard_corpus corpus_program conformance usage settled;
-    shard_corpus corpus_program conformance (view_shard, 3) settled
+    let _       := shard_corpus settler erasure settled;
+    let ranks   := shard_requests cases "inference/rank/" "domains conflicts";
+    let indices := shard_requests cases "types/indices/"  "reads";
+    let _       := shard_corpus settler (append ranks indices) settled;
+    let paths   := shard_requests cases "syntax/bindings/"    "paths fields updates";
+    let laws    := shard_requests cases "evidence/relations/" "laws";
+    let names   := shard_requests cases "inference/names/"    "shorthand";
+    let terms   := shard_requests cases "types/terms/"        "steps";
+    let bound   := cat (append paths laws) names terms;
+    let joined  := "corpora: 54 next rows settle, 3 rejected at parse\n";
+    let _       := shard_corpus settler bound joined;
+    let origins := shard_requests cases "types/identity/" "origins";
+    let alone   := "corpora: 6 next rows settle, 0 rejected at parse\n";
+    let _       := shard_corpus settler origins alone;
+    let usage   := shard_requests cases "inference/usage/" "contracts calls";
+    let _       := shard_corpus settler usage settled;
+    let views   := "builtins projections certificates";
+    shard_corpus settler (shard_requests cases "inference/views/" views) settled
   )
 
 // The parser, its output buffer and its observation without the layout,

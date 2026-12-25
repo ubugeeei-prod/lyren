@@ -44,14 +44,6 @@ let same_word :=
 // At least eight ID bytes and one separator per line, except the last.
 // Even a full list contains fewer than 32768 distinct well-formed IDs.
 // Store start + 1 so zero marks a free slot. Always compare the full ID.
-let clear_slots :=
-  | (slots : bytes) (i : u32) : u32 -> match i with
-    | _ when i = size slots -> 0
-    | _ -> (
-      let _ := store_word slots i 0;
-      clear_slots slots (i + 4)
-    )
-
 let id_step :=
   | (h x : u32) : u32 -> (h * 131 + x) % 32768
 
@@ -80,37 +72,22 @@ let enter_id :=
     | _ when same_id b (load_word slots slot - 1) s length -> repeated
     | _ -> enter_id slots b ((slot + 4) % size slots) s length
 
-// The phases that a listed case claims, as request T spells them on its
-// line, counted in the words of a tally in this order.
-let phase_word :=
-  | 0 -> " syntax pass"
-  | 1 -> " check pass"
-  | 2 -> " check pending"
-  | 3 -> "; execute pass"
-  | 4 -> "; execute pending"
-  | 5 -> " native pass"
-  | 6 -> " native pending"
-  | 7 -> "; editor pending"
-  | _ -> " model pass"
-
-let phase_count := 9
-
-// Whether text occurs in the line from i to e.
-let line_holds :=
-  | (b text : bytes) (i e : u32) : bool -> match i with
-    | _ when e < i + size text    -> false
-    | _ when occurs_at b text i 0 -> true
-    | _                           -> line_holds b text (i + 1) e
+// The words before the status of each phase on the line of a listed case, as
+// request T spells them.
+let listed_words :=
+  | 0 -> " syntax "
+  | 1 -> " check "
+  | 2 -> "; execute "
+  | 3 -> " native "
+  | 4 -> "; editor "
+  | _ -> " model "
 
 let count_phases :=
-  | (tally b : bytes) (s e k : u32) : u32 -> match k with
-    | _ when k = phase_count -> 0
+  | (tally b : bytes) (s e phase : u32) : u32 -> match phase with
+    | _ when phase = phase_count -> 0
     | _ -> (
-      let _ := match k with
-        | _ when line_holds b (phase_word k) s e ->
-          store_word tally (4 * k) (load_word tally (4 * k) + 1)
-        | _                                      -> 0;
-      count_phases tally b s e (k + 1)
+      let _ := add_claim tally phase (claim_behind b (listed_words phase) s e);
+      count_phases tally b s e (phase + 1)
     )
 
 let check_lists :=
@@ -128,40 +105,13 @@ let check_lists :=
       check_lists slots tally b next n (count + 1)
     )
 
-// The words that lead to the count of the phase word k, then the count.
-let put_count :=
-  | (tally words : bytes) (k : u32) : u32 -> (
-    let _ := check_put words;
-    put_decimal (load_word tally (4 * k))
-  )
-
-// The obligations of every phase, pending ones included, so a claim that
-// moves from pending to pass shows in the summary.
-let put_phases :=
-  | (tally : bytes) : u32 -> (
-    let _ := put_count tally "phases: syntax "    0;
-    let _ := put_count tally " pass, check "      1;
-    let _ := put_count tally " pass and "         2;
-    let _ := put_count tally " pending, execute " 3;
-    let _ := put_count tally " pass and "         4;
-    let _ := put_count tally " pending, native "  5;
-    let _ := put_count tally " pass and "         6;
-    let _ := put_count tally " pending, editor "  7;
-    let _ := put_count tally " pending, model "   8;
-    check_put " pass\n"
-  )
-
 let unique_ids :=
   | (_ : u32) : u32 -> (
     let b     := alloc list_limit;
     let n     := read_lists b 0;
     let slots := alloc 131072;
-    let _     := clear_slots slots 0;
-    let tally := alloc (4 * phase_count);
-    let _     := clear_slots tally 0;
+    let _     := clear_words slots 0;
+    let tally := new_tally 0;
     let count := check_lists slots tally b 0 n 0;
-    let _     := check_put "conformance: ";
-    let _     := put_decimal count;
-    let _     := check_put " unique IDs\n";
-    put_phases tally
+    put_summary tally count
   )
