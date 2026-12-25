@@ -343,6 +343,17 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | closure_later | Generic functions that wait for the argument after them, also in a call that lacks its last one. | `log late`, then `value 3` |
 | closure_same | A recursive function gives its function through a generic one. | `value 4` |
 | closure_effects | Signatures whose effect parameter stands for what a callback does. | `log 3`, `log 4`, `log 7`, `log 8`, then `value 59` |
+| future_applied | Futures that hold a function value, one of which gives it. | `value 35` |
+| future_widths | A future that holds a `u8`, both words of a `u64`, a text and an option. | `log made`, `log k=44`, then `value 5000000001` |
+| future_provider | The box of a future comes from the provider around the await, here the heap. | `r+2 heap+1 heap-1 r-2`, then `value 3` |
+| future_failure | A failed request inside a future drops the caller's box. | `r+5 heap+6 r!7 heap-6 r-5`, then `value 7` |
+| future_tail | 100,000 awaits that end their bodies. | `value 100000` |
+| future_module | A declaration named `future`. | `value 4` |
+| future_wide | A function returns a future that holds two words. | unsupported expression at `future` |
+| future_choice | A match whose arms give two futures. | unsupported expression at the second |
+| future_owner | A future that names an owned tree. | unsupported input at `t` |
+| future_join | `join` of two futures. | unsupported name at `join` |
+| future_open | A numeral whose type only the await tells. | unsupported expression at `(future 255).await` |
 | tail_steps | 100,000 calls that end a sequence, a match inside an arm or both. | `value 50000` |
 | tail_typed | The literals at the end of a function lend their texts to its `str`, and those of a match that a binding names stay strings. | `log one more` and four more entries, then `value "more"` |
 | tail_owned | A leaf that the arm still holds goes after the call that ends the arm. | `heap+3 heap+2 heap+1 heap-1 heap-2 heap-3`, then `value 5` |
@@ -489,6 +500,11 @@ and logs for the others that pass but closure_widths, where it leaves an
 addition beside a type parameter unsupported. It also gives values for
 closure_owner, choice, wide, constructor, prelude, unread, provider, inner,
 swapped, instance and guessed, whose verdicts are the generator's own.
+
+The checker accepts every future program but future_failure, whose handler it
+leaves unsupported. The evaluator gives the same values and logs. It gives 3, 6,
+1 and 7 for future_wide, choice, owner and join, reaches limit 7 at future_tail
+and leaves future_open unsupported.
 
 The checker accepts tail_steps and tail_typed. The run of tail_typed gives the
 same value and logs, and that of tail_steps reaches limit 7. The checker leaves

@@ -47,6 +47,7 @@ files follow in this order, one LF between files.
 | | [instances.lyr](instances.lyr) finds or makes the instance of a generic function that a call needs. |
 | | [closures.lyr](closures.lyr) makes function values, holds what they need and applies them. |
 | | [arrows.lyr](arrows.lyr) matches a function value with the arrow that is written for its place. |
+| | [futures.lyr](futures.lyr) lowers `.await`, which runs what a future retains. |
 | | [regions.lyr](regions.lyr) tracks which providers a value reaches and opens and closes local providers. |
 | | [boxes.lyr](boxes.lyr) lowers `box e` and the direct initializer `box.init e`. |
 | | [matches.lyr](matches.lyr) lowers matches on an integer, a bool, an option or a sum, read in place or consumed, one group per arm. |
@@ -293,6 +294,10 @@ and the end of a sequence may be one too, and a local or an expression in
 parentheses is applied like a function. [Function values](lowering.md) says what
 one may hold and what is unsupported.
 
+`future e` runs nothing and is a value as a clause without an input is. `f.await`
+runs its `e`, as in `let later := future (log "body"; k + 1); later.await`. See
+[futures](lowering.md).
+
 A signature is an arrow from each input's type, `()` for a unit input, to
 the result, as `string -> string` for `| (t : string) -> body`. An input
 that is a name alone and a clause that writes no result have the types of
@@ -301,7 +306,7 @@ filter compares the signature with what the clause writes, and the
 generator checks the body against the result, so
 `let f : u32 -> string := | x -> x` is rejected for type at the body, where
 the checker rejects it too. The result may name the effects `log`, `state`,
-`state r` and `diverge` and effect parameters, one or several, as in
+`state r`, `async` and `diverge` and effect parameters, one or several, as in
 `ref {r} (cell u32) -> u32 / log, state r` or `(a -> b / e) -> a -> b / e`. The
 generator only reads them: the checker decides whether the body stays within
 them. A signature that differs from its clause, one with another effect, one
@@ -598,7 +603,8 @@ a written type of a local provider, as in `let p : provider := arena 3;`,
 inputs of handler type, a value of a record, of `new t` or of `layout t`,
 a declaration that only names a type, as `let word := u16`, results kept or
 returned, several clauses without a pattern, what [function values](lowering.md)
-lack, a constructor or a prelude word as a function, other instantiations of
+lack, `join`, `race`, `fork` and the handler `scope`, which make and run futures
+beside others, a constructor or a prelude word as a function, other instantiations of
 a sum's type parameter, an instance chosen by the type around a call, as
 `greet (same "Lyren")` for a `str` input, a type parameter that stands for a
 loan, `cell a` before an argument gives `a` its type, guarded arms of a sum,
@@ -626,7 +632,7 @@ integer type beside `u32`, a box of one, a match or a sequence checked
 against `str`, a hole of another type than an integer or a text, as a
 bool, and freeing a built text.
 Recursion through a function without a written result type is
-unsupported, as is an effect other than `log`, `state`, `diverge` and a
+unsupported, as is an effect other than `log`, `state`, `async`, `diverge` and a
 parameter that a signature writes, and an implicit input `{e : effect}`. The
 checker asks for `diverge`, as in `u32 -> u32 / diverge`, of recursion that
 nothing certifies. Termination is not checked here, and the program of a test
