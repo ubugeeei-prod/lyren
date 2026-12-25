@@ -12,7 +12,7 @@ evaluator say of them.
 | slice_order | What is selected, the bounds and the index run once and in this order. | `log 1` to `log 5`, `log pick`, `log 6`, then `value (24, 50)` |
 | slice_failure | A call fails while a slice lends the array of its caller. | `fail zero_divisor` |
 | slice_loop | 100,000 turns that pass a slice on. | `value 250000` |
-| slice_hidden | An index of a `slice u32`. | unsupported expression at `0` |
+| slice_hidden | An index of a `slice u32` that nothing bounds, so the program checks it. | `value 4` |
 | slice_unproved | `xs[n..4]` where nothing bounds `n`. | unsupported expression at `n` |
 | slice_open | `xs[1..n & 3]`, whose bounds nothing compares. | unsupported expression at `1` |
 | slice_past | `xs[1..3]` of two elements. | rejected type at `3` |
@@ -43,5 +43,6 @@ the same values and logs or fail as the programs do, and slice_loop, whose run
 reaches limit 7, so its value comes from the rules. It accepts slice_unit and
 the tables, whose runs agree, but that of table_many reaches a limit. It also accepts
 slice_guessed, generic and option, whose verdicts are the generator's own. The first two
-run and give 5, and the last one is unsupported there. It gives the same verdicts as
-the generator, at the same offsets, for the others.
+run and give 5, and the last one is unsupported there. It rejects
+slice_hidden, which states no failure, and gives the same verdicts as the generator, at
+the same offsets, for the others.
