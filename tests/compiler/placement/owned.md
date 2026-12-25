@@ -184,6 +184,7 @@ gives the same values and the same failure, and 2 for exchanged_field.
 | assigned_box | `b := box e` and an option that is filled twice. | `heap-1` behind `heap+2`, each box once, then `value (2, 9)` |
 | assigned_refused | An arena refuses the fourth box, and its place keeps the old one. | `r!4 r-2 r-3`, then `fail oom` |
 | assigned_field | A field gets another box, and the one beside it stays. | `heap-1` behind `heap+9`, then `value (9, 2, 4)` |
+| assigned_field_element | A field of an element of an array in a record is written, once after the right side gave the record another array. | `value ((1, (50, 7), 3), 20, (21, 5000000000), 99, (23, 7), 1)` |
 | assigned_whole | A record is written, and then a field of the new one. | `heap-2 heap-1`, then `heap-6`, then `value (5, 8, 7)` |
 | assigned_input | A callee writes the field of its caller. | `heap-1` in the callee, then `value (4, 9)` |
 | assigned_rounds | A loop writes the field three times. | Each round drops one box, then `value 1` |
