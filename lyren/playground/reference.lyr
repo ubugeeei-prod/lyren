@@ -8,38 +8,26 @@ let env.std.doc.html.(html_escape, markup)
 // The ends of the code, title and hint in one row.
 let code_row := new (u32, u32, u32)
 
-let digit_run :=
-  | (table : bytes) (i : u32) : u32 -> match i with
-    | _ when i = size table           -> i
-    | _ when get (table, i) - 48 < 10 -> digit_run table (i + 1)
-    | _                               -> i
-
-// Printable ASCII, which excludes TAB and LF.
-let text_run :=
-  | (table : bytes) (i : u32) : u32 -> match i with
-    | _ when i = size table           -> i
-    | _ when get (table, i) - 32 < 95 -> text_run table (i + 1)
-    | _                               -> i
-
-let delimiter :=
-  | (table : bytes) (at separator : u32) -> match at with
-    | _ when at = size table             -> write 256
-    | _ when get (table, at) = separator -> at
-    | _                                  -> write 256
-
-let next_field :=
-  | (table : bytes) (at separator : u32) : u32 -> (
-    let start := delimiter table at separator + 1;
-    let end   := text_run table start;
-    match end with
-      | _ when end = start -> write 256
-      | _                  -> end
+// The table needs at least one row and at most 64.
+let {package} read_codes :=
+  | (limit : u32) -> (
+    let table := read_frame limit;
+    let _     := require (count_rows table 0 0 - 1 < 64);
+    table
   )
+
+let count_rows :=
+  | (table : bytes) (i count : u32) : u32 -> match i with
+    | _ when i = size table -> count
+    | _ -> (
+      let code_row (_, _, hint_end) := row_fields table i;
+      count_rows table (hint_end + 1) (count + 1)
+    )
 
 // A row is E or L and one or two digits, TAB, a title, TAB, a hint and
 // LF. The caller has checked that the row starts inside the table.
 let row_fields :=
-  | (table : bytes) (start : u32) -> (
+  | (table : bytes) (start : u32) : code_row -> (
     let _ := match get (table, start) with
       | 69 -> 0
       | 76 -> 0
@@ -55,29 +43,42 @@ let row_fields :=
     code_row (digits_end, title_end, hint_end)
   )
 
-let count_rows :=
-  | (table : bytes) (i count : u32) : u32 -> match i with
-    | _ when i = size table -> count
-    | _ -> (
-      let code_row (_, _, hint_end) := row_fields table i;
-      count_rows table (hint_end + 1) (count + 1)
-    )
+let digit_run :=
+  | (table : bytes) (i : u32) : u32 -> match i with
+    | _ when i = size table           -> i
+    | _ when get (table, i) - 48 < 10 -> digit_run table (i + 1)
+    | _                               -> i
 
-// The table needs at least one row and at most 64.
-let {package} read_codes :=
-  | (limit : u32) -> (
-    let table := read_frame limit;
-    let _     := require (count_rows table 0 0 - 1 < 64);
-    table
+let next_field :=
+  | (table : bytes) (at separator : u32) : u32 -> (
+    let start := delimiter table at separator + 1;
+    let end   := text_run table start;
+    match end with
+      | _ when end = start -> write 256
+      | _                  -> end
   )
 
-let escaped_range :=
-  | (table : bytes) (i end : u32) : u32 -> match i with
-    | _ when i = end -> 0
-    | _ -> (
-      let _ := html_escape (get (table, i));
-      escaped_range table (i + 1) end
-    )
+let delimiter :=
+  | (table : bytes) (at separator : u32) : u32 -> match at with
+    | _ when at = size table             -> write 256
+    | _ when get (table, at) = separator -> at
+    | _                                  -> write 256
+
+// Printable ASCII, which excludes TAB and LF.
+let text_run :=
+  | (table : bytes) (i : u32) : u32 -> match i with
+    | _ when i = size table           -> i
+    | _ when get (table, i) - 32 < 95 -> text_run table (i + 1)
+    | _                               -> i
+
+let {package} section :=
+  | (table : bytes) -> (
+    let _ := markup "<details>\n<summary>Diagnostic codes</summary>\n";
+    let _ := markup "<p>C0 reports the E codes and the source lint the L codes.\n";
+    let _ := markup "Each title and hint is the one lyren shows.</p>\n<dl>\n";
+    let _ := rows table 0;
+    markup "</dl>\n</details>\n"
+  )
 
 let rows :=
   | (table : bytes) (i : u32) : u32 -> match i with
@@ -96,11 +97,10 @@ let rows :=
       rows table (hint_end + 1)
     )
 
-let {package} section :=
-  | (table : bytes) -> (
-    let _ := markup "<details>\n<summary>Diagnostic codes</summary>\n";
-    let _ := markup "<p>C0 reports the E codes and the source lint the L codes.\n";
-    let _ := markup "Each title and hint is the one lyren shows.</p>\n<dl>\n";
-    let _ := rows table 0;
-    markup "</dl>\n</details>\n"
-  )
+let escaped_range :=
+  | (table : bytes) (i end : u32) : u32 -> match i with
+    | _ when i = end -> 0
+    | _ -> (
+      let _ := html_escape (get (table, i));
+      escaped_range table (i + 1) end
+    )

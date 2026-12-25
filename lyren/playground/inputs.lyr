@@ -8,15 +8,27 @@ let env.package.catalog
 let env.package.limits
 let env.std.text.utf8.(utf8_valid_prefix)
 
-// Stop before the first byte of the page.
-let {package} require : bool -> u32 :=
-  | true  -> 0
-  | false -> write 256
+let {package} examples := (
+  | no_examples
+  | example (bytes, examples)
+)
 
-let decimal_digit :=
-  | (octet : u32) -> match octet with
-    | _ when octet - 48 < 10 -> octet - 48
-    | _                      -> write 256
+// The browser needs the wasm1 envelope: byte I/O imports, one run export
+// and fixed memory. The engine still validates each instruction.
+let {package} read_module :=
+  | (limit : u32) -> (
+    let buf := read_frame limit;
+    let _   := checked_module buf (size buf);
+    buf
+  )
+
+let {package} read_frame :=
+  | (limit : u32) : bytes -> (
+    let n   := frame_length limit (decimal_digit (read 0)) 1;
+    let buf := alloc n;
+    let _   := frame_bytes buf 0;
+    buf
+  )
 
 // The first digit is already consumed. Reject a count above the limit
 // before allocating its buffer.
@@ -32,6 +44,11 @@ let frame_length :=
       | _                 -> write 256
   )
 
+let decimal_digit :=
+  | (octet : u32) : u32 -> match octet with
+    | _ when octet - 48 < 10 -> octet - 48
+    | _                      -> write 256
+
 let frame_bytes :=
   | (buf : bytes) (i : u32) : u32 -> match i with
     | _ when i = size buf -> i
@@ -43,54 +60,6 @@ let frame_bytes :=
       frame_bytes buf (i + 1)
     )
 
-let {package} read_frame :=
-  | (limit : u32) -> (
-    let n   := frame_length limit (decimal_digit (read 0)) 1;
-    let buf := alloc n;
-    let _   := frame_bytes buf 0;
-    buf
-  )
-
-// The browser needs the wasm1 envelope: byte I/O imports, one run export
-// and fixed memory. The engine still validates each instruction.
-let {package} read_module :=
-  | (limit : u32) -> (
-    let buf := read_frame limit;
-    let _   := checked_module buf (size buf);
-    buf
-  )
-
-// The page shows the program as text, so it must be UTF-8. C0 itself
-// accepts only ASCII and reports any other byte as E2.
-let read_program :=
-  | (limit : u32) -> (
-    let program := read_frame limit;
-    let _       := require (utf8_valid_prefix program = size program);
-    program
-  )
-
-// Printable ASCII and LF.
-let script_char :=
-  | (x : u32) -> match x with
-    | 10 -> true
-    | _  -> x - 32 < 95
-
-// A script frame from worker_main.lyr or scripts.lyr: one script element in
-// ASCII text. Check the framing so a truncated or misplaced file cannot
-// end the page.
-let script_bytes :=
-  | (scripts : bytes) (i : u32) : u32 -> match i with
-    | _ when i = size scripts               -> i
-    | _ when script_char (get (scripts, i)) -> script_bytes scripts (i + 1)
-    | _                                     -> write 256
-
-let expect_prefix :=
-  | (subject pattern : bytes) (at j : u32) : u32 -> match j with
-    | _ when j = size pattern -> at + j
-    | _ when get (subject, at + j) = get (pattern, j) ->
-      expect_prefix subject pattern at (j + 1)
-    | _                                               -> write 256
-
 let {package} read_script :=
   | (limit : u32) (opening : bytes) -> (
     let script  := read_frame limit;
@@ -101,10 +70,27 @@ let {package} read_script :=
     script
   )
 
-let {package} examples := (
-  | no_examples
-  | example (bytes, examples)
-)
+// A script frame from worker_main.lyr or scripts.lyr: one script element in
+// ASCII text. Check the framing so a truncated or misplaced file cannot
+// end the page.
+let script_bytes :=
+  | (scripts : bytes) (i : u32) : u32 -> match i with
+    | _ when i = size scripts               -> i
+    | _ when script_char (get (scripts, i)) -> script_bytes scripts (i + 1)
+    | _                                     -> write 256
+
+// Printable ASCII and LF.
+let script_char :=
+  | (x : u32) : bool -> match x with
+    | 10 -> true
+    | _  -> x - 32 < 95
+
+let expect_prefix :=
+  | (subject pattern : bytes) (at j : u32) : u32 -> match j with
+    | _ when j = size pattern -> at + j
+    | _ when get (subject, at + j) = get (pattern, j) ->
+      expect_prefix subject pattern at (j + 1)
+    | _                                               -> write 256
 
 // Read the programs in order. Each must fit C0's source limit.
 let {package} read_examples :=
@@ -114,6 +100,20 @@ let {package} read_examples :=
       let program := read_program limits.program;
       example (program, read_examples (i + 1))
     )
+
+// The page shows the program as text, so it must be UTF-8. C0 itself
+// accepts only ASCII and reports any other byte as E2.
+let read_program :=
+  | (limit : u32) : bytes -> (
+    let program := read_frame limit;
+    let _       := require (utf8_valid_prefix program = size program);
+    program
+  )
+
+// Stop before the first byte of the page.
+let {package} require : bool -> u32 :=
+  | true  -> 0
+  | false -> write 256
 
 let {package} expect_end :=
   | (_ : u32) -> match read 0 with

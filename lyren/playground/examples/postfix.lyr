@@ -4,6 +4,16 @@
 // division by zero is reported for its line instead of trapping. Each
 // match names every constructor once: delete the inner empty arm of
 // operate and Check reports E10.
+
+// What ends a line. Another line may follow only a line break.
+let ending := (
+  | line_break
+  | input_end
+)
+
+let main :=
+  | (_ : u32) -> lines line_break
+
 let stack := (
   | empty
   | push (u32, stack)
@@ -14,95 +24,10 @@ let outcome := (
   | failed bytes
 )
 
-let write_bytes :=
-  | (text : bytes) (at : u32) : u32 -> match size text - at with
-    | 0 -> 0
-    | _ -> (
-      let _ := write (get (text, at));
-      write_bytes text (at + 1)
-    )
-
-// The argument type selects the clause: text or a decimal number.
-let emit :=
-  | (text : bytes)  -> write_bytes text 0
-  | (n : u32) : u32 -> (
-    let _ := match n / 10 with
-      | 0 -> 0
-      | _ -> emit (n / 10);
-    write (48 + (n % 10))
-  )
-
-let operator :=
-  | 42 -> true
-  | 43 -> true
-  | 45 -> true
-  | 47 -> true
-  | _  -> false
-
-// Addition, subtraction and multiplication wrap modulo 2^32, as in S0.
-let apply :=
-  | (op left right : u32) (rest : stack) : outcome -> match op with
-    | 42                -> ok (push (left * right, rest))
-    | 43                -> ok (push (left + right, rest))
-    | 45                -> ok (push (left - right, rest))
-    | 47 when right = 0 -> failed "division by zero"
-    | _                 -> ok (push (left / right, rest))
-
-// The top of the stack is the right operand.
-let operate :=
-  | (op : u32) (operands : stack) : outcome -> match operands with
-    | empty -> failed "missing operand"
-    | push (right, below) -> match below with
-      | empty             -> failed "missing operand"
-      | push (left, rest) -> apply op left right rest
-
-// A finished line holds exactly one value. A blank line prints nothing.
-let report :=
-  | (result : outcome) : u32 -> match result with
-    | failed reason -> (
-      let _ := emit "error: ";
-      let _ := emit reason;
-      write 10
-    )
-    | ok operands   -> match operands with
-      | empty -> 0
-      | push (n, below) -> match below with
-        | empty -> (
-          let _ := emit n;
-          write 10
-        )
-        | push (_, _) -> report (failed "missing operator")
-
-// What ends a line. Another line may follow only a line break.
-let ending := (
-  | line_break
-  | input_end
-)
-
-// Skip the rest of a refused line.
-let skip :=
-  | (_ : u32) : ending -> match read 0 with
-    | 4294967295 -> input_end
-    | 10         -> line_break
-    | _          -> skip 0
-
-let refuse :=
-  | (reason : bytes) : ending -> (
-    let _ := report (failed reason);
-    skip 0
-  )
-
-let finish :=
-  | (operands : stack) (last : ending) : ending -> (
-    let _ := report (ok operands);
-    last
-  )
-
-// Any byte other than a digit ends the number read so far.
-let pushed :=
-  | (operands : stack) (number digits : u32) : stack -> match digits with
-    | 0 -> operands
-    | _ -> push (number, operands)
+let lines :=
+  | (last : ending) : u32 -> match last with
+    | line_break -> lines (evaluate empty 0 0)
+    | input_end  -> 0
 
 // Read one line. number holds the digits read so far. Nine digits always
 // fit in u32, so a tenth is refused. Every call back into evaluate is its
@@ -125,10 +50,86 @@ let evaluate :=
       | _                    -> refuse "unexpected byte"
   )
 
-let lines :=
-  | (last : ending) : u32 -> match last with
-    | line_break -> lines (evaluate empty 0 0)
-    | input_end  -> 0
+let refuse :=
+  | (reason : bytes) : ending -> (
+    let _ := report (failed reason);
+    skip 0
+  )
 
-let main :=
-  | (_ : u32) -> lines line_break
+// A finished line holds exactly one value. A blank line prints nothing.
+let report :=
+  | (result : outcome) : u32 -> match result with
+    | failed reason -> (
+      let _ := emit "error: ";
+      let _ := emit reason;
+      write 10
+    )
+    | ok operands   -> match operands with
+      | empty -> 0
+      | push (n, below) -> match below with
+        | empty -> (
+          let _ := emit n;
+          write 10
+        )
+        | push (_, _) -> report (failed "missing operator")
+
+// The argument type selects the clause: text or a decimal number.
+let emit :=
+  | (text : bytes) : u32 -> write_bytes text 0
+  | (n    : u32)   : u32 -> (
+    let _ := match n / 10 with
+      | 0 -> 0
+      | _ -> emit (n / 10);
+    write (48 + (n % 10))
+  )
+
+let write_bytes :=
+  | (text : bytes) (at : u32) : u32 -> match size text - at with
+    | 0 -> 0
+    | _ -> (
+      let _ := write (get (text, at));
+      write_bytes text (at + 1)
+    )
+
+// Skip the rest of a refused line.
+let skip :=
+  | (_ : u32) : ending -> match read 0 with
+    | 4294967295 -> input_end
+    | 10         -> line_break
+    | _          -> skip 0
+
+let finish :=
+  | (operands : stack) (last : ending) : ending -> (
+    let _ := report (ok operands);
+    last
+  )
+
+// Any byte other than a digit ends the number read so far.
+let pushed :=
+  | (operands : stack) (number digits : u32) : stack -> match digits with
+    | 0 -> operands
+    | _ -> push (number, operands)
+
+let operator : u32 -> bool :=
+  | 42 -> true
+  | 43 -> true
+  | 45 -> true
+  | 47 -> true
+  | _  -> false
+
+// The top of the stack is the right operand.
+let operate :=
+  | (op : u32) (operands : stack) : outcome -> match operands with
+    | empty -> failed "missing operand"
+    | push (right, below) -> match below with
+      | empty             -> failed "missing operand"
+      | push (left, rest) -> apply op left right rest
+
+// Addition, subtraction and multiplication wrap modulo 2^32, as in S0.
+let apply :=
+  | (op left right : u32) (rest : stack) : outcome -> match op with
+    | 42                -> ok (push (left * right, rest))
+    | 43                -> ok (push (left + right, rest))
+    | 45                -> ok (push (left - right, rest))
+    | 47 when right = 0 -> failed "division by zero"
+    | _                 -> ok (push (left / right, rest))
