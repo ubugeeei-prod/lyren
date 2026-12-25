@@ -266,7 +266,7 @@ The database module is the interface only. Drivers are packages.
 
 | Module | Takes over | Today | Needs | Effect | Size |
 | --- | --- | --- | --- | --- | --- |
-| `testing` | `assert.h`, Go `testing`, `testing/quick`, `testing/synctest` | Tool: [test runner](../test/README.md), [fuzzer](../fuzz/README.md) | `closures`, `dictionaries` | log | large |
+| `testing` | `assert.h`, Go `testing`, `testing/quick`, `testing/synctest` | Next dialect: [cases, expectations and a report](next/testing.md). Tool: [test runner](../test/README.md), [fuzzer](../fuzz/README.md) | `closures`, `dictionaries` | log | large |
 | `testing.fake` | Go `testing/fstest`, `testing/iotest`, `testing/slogtest`, `net/http/httptest` | None | `services`, `io`, `fs`, `net.http` modules | none | medium |
 | `log` | `syslog.h`, Go `log`, `log/slog`, `log/syslog` | Prelude: [`log`](../elaborate/README.md#fragment) | `dictionaries`, `services` for the system log | log | medium |
 | `metrics` | Go `expvar`, `runtime/metrics` | None | `pointers`, `fmt` module | sync | small |
@@ -443,7 +443,7 @@ assume until there is an answer.
 | 3 | Is text one module or two? Chapters 14 and 43 say `text`, the index says `str` and `string`. | [14](../.x/spec/14-data.md#text-operations), [20](../.x/spec/20-std-crosswalk.md) | `text` |
 | 4 | Is the growing array `vector` or `vec`? Chapters 19 and 43 and the checker write `vector`, the design book writes `vec`. | [19](../.x/spec/19-services.md#required-operation-contracts), [43](../.x/spec/43-operations.md#collection-storage), [checker](../elaborate/README.md#fragment), [design book](../.x/book/language-design.html) | `vector` |
 | 5 | Is `map` hashed or sorted, or do both exist under two names? How does a hashed map resist chosen keys when entropy is never implicit? | [43](../.x/spec/43-operations.md#storage-text-and-services) | one `map` with an explicit policy |
-| 6 | Do tests import `env.test` or a module of `env.std`? The runner has `env.test`, chapter 19 makes `env.std` the root. | [tests](../test/README.md), [19](../.x/spec/19-services.md) | `testing` |
+| 6 | Do tests import `env.test` or a module of `env.std`? The runner has `env.test` for S0, chapter 19 makes `env.std` the root. | [tests](../test/README.md), [19](../.x/spec/19-services.md) | [`env.std.testing`](next/testing.md) in the full dialect |
 | 7 | What are the names of the host effects? The checker knows `io`, `fs.read`, `fs.write`, `process`, `clock`, `random` and `sync`. Nothing names network, environment or thread. | [21](../.x/spec/21-resources.md#effects-and-handlers) | `fs`, `net`, `clock`, `process`, `thread`, `host` |
 | 8 | Does reading have one operation or two, one that blocks and one that suspends? `io.read` and `net.accept` have no `async` in their schemas. | [19](../.x/spec/19-services.md#required-operation-contracts), [28](../.x/spec/28-computation.md#suspension) | one, with the effects of the reader |
 | 9 | Do digests such as SHA-256 count as cryptography here? The rule of chapter 32 says yes, with one exception for the build tools. The owner's decision names ciphers, signatures, key exchange, password hashing and TLS. | [32](../.x/spec/32-toolchain.md#cryptographic-providers) | yes, interface only |
