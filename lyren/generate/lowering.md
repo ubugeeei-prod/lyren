@@ -640,7 +640,7 @@ value. Status 1 means it failed and already dropped what it held.
   without output, finds a value that no arm takes and an arm that no value
   selects.
 - **Consuming matches.** Reading a handle field in place would make it a
-  loan into the value. So when an arm names a handle field, the match
+  loan into the value. So when an arm names a handle field, a box too, the match
   consumes its subject instead, as
   [chapter 26](../.x/spec/26-destruction.md) allows for a value without a
   custom destructor: a local subject moves into the match, and the local

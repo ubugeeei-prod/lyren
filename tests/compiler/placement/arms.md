@@ -12,6 +12,7 @@ goes, so the lines of a run show the order.
 | given_after | Every arm moves both trees, each in its own order, and the function goes on. | `heap-2 heap-3`, `heap-5 heap-4`, then `value (6, 21)` |
 | given_own | What the pattern of an arm names goes before what the match gave the arm. | `heap-1 heap-2 heap-9` for the first call, then `value (3, 9, 7)` |
 | given_built | A loop hands a list from turn to turn, and its last arm gives it back. | `heap+N` six times, then `value 321` |
+| given_box | An arm that names the box of a value takes it, and gives it back or ends with it. | Each box once, `heap-5 heap-9 heap-4`, then `value 3` |
 | given_kept | One arm of a match in the middle of a function moves a tree, and the other would keep it for what follows. | unsupported expression at `a` |
 | given_inner | A match gives its arm the value, but that arm ends before the function does. | unsupported expression at `b` |
 | given_newer | Both arms move a tree that is older than one that stays. A failure in an arm would drop them in the wrong order. | unsupported expression at `a` |
