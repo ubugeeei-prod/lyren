@@ -307,8 +307,8 @@ entries 0 body - drops main,main destroys first,second value 3
 
 There `let x := first 1; let y := second 2; let z := x;` left `z` as the
 last owner bound, so the first handle goes before the second one. Several
-names, a pattern and `let _ := with h;` are unsupported 1, as they are
-for the checker.
+names, a pattern and `let _ := with h;` of any handler but `unsafe` are
+unsupported 1, as they are for the checker.
 
 ## Calls
 
