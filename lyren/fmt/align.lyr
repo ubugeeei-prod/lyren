@@ -7,8 +7,8 @@
 let env.package.lines
 let env.package.table
 let env.package.table.(arm_row, blank_between, body_follows, cell, empty_line)
-let env.package.table.(is_local, line_indent, literal_follows, literal_row)
-let env.package.table.(rest_width, set_cell, write_text)
+let env.package.table.(is_bar, is_local, item_row, line_indent, literal_follows)
+let env.package.table.(literal_row, rest_width, set_cell, write_text)
 let env.std.cmp.(larger, smaller)
 let env.std.encoding.little
 let env.std.io.print
@@ -53,7 +53,7 @@ let {package} flush :=
       | true  -> 0
       | false -> (
         let rows  := alloc (table.row_size * table.max_lines);
-        let count := lines.describe (text, rows, 0, 0, 0);
+        let count := lines.describe (text, rows, 0, 0, 0) 0;
         match count with
           | 0 -> write_text text 0 n
           | _ -> (
@@ -117,28 +117,29 @@ let row_shape :=
   | (text rows : bytes) (count row : u32) : run_shape -> (
     let header := header_width text rows row;
     let rest   := rest_width text rows row;
-    match cell rows row table.row_kind = arm_row with
-      | false -> match declares_more text rows row with
-        | true  -> run_shape (header, header, rest, block_room)
+    match goes_on text rows count row with
+      | true  -> run_shape (header, header, rest, block_room)
+      | false -> match falls_through text rows row with
+        | true  -> run_shape (table.max_width, header, rest, table_room)
         | false -> run_shape (header, header, rest, table_room)
-      | true  -> match body_follows text rows count row with
-        | true  -> run_shape (header, header, rest, block_room)
-        | false -> match falls_through text rows row with
-          | true  -> run_shape (table.max_width, header, rest, table_room)
-          | false -> run_shape (header, header, rest, table_room)
-  )
-
-let falls_through :=
-  | (text rows : bytes) (row : u32) : bool -> (
-    let end := table.header_end text rows row;
-    match end - scan.past 32 text (cell rows row 0) with
-      | 3 -> get (text, end - 1) = 95
-      | _ -> false
   )
 
 let table_room := 16
 
 let block_room := 4
+
+let goes_on :=
+  | (text rows : bytes) (count row : u32) : bool -> match is_bar rows row with
+    | true  -> body_follows text rows count row
+    | false -> declares_more text rows row
+
+let falls_through :=
+  | (text rows : bytes) (row : u32) : bool -> (
+    let end := table.header_end text rows row;
+    match end - scan.past 32 text (cell rows row 0) with
+      | 3 when get (text, end - 1) = 95 -> is_bar rows row
+      | _                               -> false
+  )
 
 // Whether a declaration opens a value of more lines.
 let declares_more :=
@@ -277,10 +278,10 @@ let member :=
   | (
     text : bytes, rows : bytes, count : u32, first : u32, row : u32
   ) : membership -> match true with
-    | _ when row = first -> list_item
-    | _ when row = count -> list_over
-    | _ when cell rows first table.row_kind = arm_row -> arm_member text rows first row
-    | _                                               -> line_member text rows first row
+    | _ when row = first       -> list_item
+    | _ when row = count       -> list_over
+    | _ when is_bar rows first -> arm_member text rows first row
+    | _                        -> line_member text rows first row
 
 // Consecutive bindings or labels with one operator and indentation. A value
 // that goes on over more lines ends the list. Blank lines separate
@@ -303,7 +304,8 @@ let line_member :=
   )
 
 // The bars at one depth and indentation, whatever the bodies between them
-// hold. A line that closes the parentheses around the list ends it.
+// hold. A line that closes the parentheses around the list ends it. Between bars
+// that have no arrow, a name alone takes no part in their table.
 let arm_member :=
   | (text rows : bytes) (first row : u32) : membership -> (
     let depth  := cell rows first table.depth;
@@ -317,8 +319,11 @@ let arm_member :=
       | _ when kind = literal_row -> list_gap
       | _ when margin < indent    -> list_gap
       | _ when indent < margin    -> list_over
-      | _ when kind = arm_row     -> list_item
-      | _                         -> list_over
+      | _ when kind = cell rows first table.row_kind -> list_item
+      | _ when kind = arm_row -> match cell rows row 3 with
+        | 0 -> list_gap
+        | _ -> list_over
+      | _                     -> list_over
   )
 
 // The spaces that alignment adds to the lines from row on, and the n before
@@ -343,7 +348,9 @@ let added_spaces :=
             | 0 -> 0
             | _ -> cell rows row table.type_padded - type_width text rows row;
           let words := table.part_spaces text rows values row table.value_table;
-          width - header + types + words
+          match cell rows row table.row_kind = item_row with
+            | true  -> words
+            | false -> width - header + types + words
         );
       added_spaces (text, rows, values, count, row + 1, n + added)
     )
@@ -365,15 +372,27 @@ let write_lines :=
         | _ -> (
           let _ := table.load_columns text rows headers count row table.header_table;
           let _ := table.load_columns text rows values  count row table.value_table;
-          let _ := write_text text start (scan.past 32 text start);
-          let _ := table.write_part text rows headers row table.header_table;
-          let _ := print.repeated 32 (width + 1 - header_width text rows row);
+          let _ := write_header text rows headers row;
           let _ := write_type text rows row;
           let _ := table.write_part text rows values row table.value_table;
           write_text text (cell rows row 1) end
         );
       write_lines (text, rows, headers, values, count, row + 1)
     )
+
+// What stands in front of an operator, or in front of the words of an item.
+let write_header :=
+  | (text rows headers : bytes) (row : u32) : u32 -> (
+    let start := cell rows row 0;
+    match cell rows row table.row_kind = item_row with
+      | true  -> write_text text start (cell rows row 3)
+      | false -> (
+        let _     := write_text text start (scan.past 32 text start);
+        let _     := table.write_part text rows headers row table.header_table;
+        let width := cell rows row table.padded + 1;
+        print.repeated 32 (width - header_width text rows row)
+      )
+  )
 
 // The type that a line writes and the spaces up to the := behind it.
 let write_type :=

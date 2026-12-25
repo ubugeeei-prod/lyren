@@ -381,15 +381,12 @@ let fmt_rewrite :=
 // Write the layout in out with its related lines aligned. An aligned layout
 // may take no more bytes than a source either, or it comes without alignment.
 // So does one that holds a byte that the pass reads as a mark: a zero, which a
-// comment can hold, or 255 in a declaration that did not parse.
+// comment can hold, or 254 or 255 in a declaration that did not parse.
 let fmt_align :=
   | (b out : bytes) : u32 -> (
     let length := output_length out;
     let _      := fmt_copy_layout b out 0 length;
-    let marked := match holds_byte b 0 length 0 with
-      | true  -> true
-      | false -> holds_byte b 0 length 255;
-    match marked with
+    match fmt_marked b 0 length with
       | true  -> print.part out output_start (load_word out 0)
       | false -> (
         let _    := lex_source b length;
@@ -399,31 +396,55 @@ let fmt_align :=
       )
   )
 
+let fmt_marked :=
+  | (b : bytes) (i end : u32) : bool -> match i with
+    | _ when i = end -> false
+    | _ -> match source_byte b i with
+      | 0   -> true
+      | 254 -> true
+      | 255 -> true
+      | _   -> fmt_marked b (i + 1) end
+
 // Copy the layout that b holds as source into text from token i on, after the
 // gap that starts at previous. The pass reads text, and only the lexer knows
 // where a literal ends, so each string goes between two fences. So does each
 // token of a declaration that did not parse, with the gap before it from the
-// start of its line on, so that all its bytes stay.
+// start of its line on, so that all its bytes stay. A byte 254 ends the code of a
+// line if a step or an element starts on the next one.
 let fmt_fence :=
   | (b text : bytes) (i previous : u32) : u32 -> (
     let start := token_start b i;
     let end   := token_end   b i;
+    let kept  := token_layout b i = layout_kept;
     let fence := match true with
-      | _ when token_layout b i = layout_kept -> fmt_resume b previous start previous
-      | _ when token_kind b i = token_string  -> start
-      | _                                     -> end;
+      | _ when kept -> fmt_resume b previous start previous
+      | _ when token_kind b i = token_string -> start
+      | _                                    -> end;
     let _ := fmt_copy_source b text previous fence;
-    let _ := match fence < end with
-      | false -> 0
-      | true  -> (
+    let _ := match true with
+      | _ when fence < end -> (
         let _ := align.push text 255;
         let _ := fmt_copy_source b text fence end;
         align.push text 255
-      );
+      )
+      | _ when kept              -> 0
+      | _ when fmt_leads b i end -> align.push text 254
+      | _                        -> 0;
     match token_kind b i = token_eof with
       | true  -> 0
       | false -> fmt_fence b text (i + 1) end
   )
+
+// Whether token i, which can be a sign that a block leaves out, stands before a
+// step or an element on the next line.
+let fmt_leads :=
+  | (b : bytes) (i end : u32) : bool -> match token_kind b i with
+    | 40  -> holds_byte b end (token_start b (i + 1)) 10
+    | 44  -> holds_byte b end (token_start b (i + 1)) 10
+    | 59  -> holds_byte b end (token_start b (i + 1)) 10
+    | 91  -> holds_byte b end (token_start b (i + 1)) 10
+    | 123 -> holds_byte b end (token_start b (i + 1)) 10
+    | _   -> false
 
 let fmt_copy_source :=
   | (b text : bytes) (i end : u32) : u32 -> match i < end with
