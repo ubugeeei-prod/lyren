@@ -100,9 +100,12 @@ Without `--out` it is `.work/next/total` in the current directory, named after
 the last file. `--out` never replaces a source file, neither one whose name ends
 in `.lyr` nor one of the unit.
 `.work/next/.cache` keeps the program of each unit under the digest of its
-source, the tools and, on a Mac, the SDK and its linker. So a unit that has not
-changed is `Reused`. Builds at the same time do not disturb each other, also
-those of one unit: the first one makes the program, and the others wait for it.
+source, the tools and, on a Mac, the SDK and its linker. The `.key` beside it has
+the whole source and names the others. A unit is `Reused` only if all of that is
+the same, since two sources can have
+[one digest](../../tests/next/twins/README.md). Builds at the same time do not
+disturb each other, also those of one unit: the first one makes the program, and
+the others wait for it.
 You can delete the directory when no build runs.
 
 `lyren exec --next --native FILE... [-- ARGUMENT...]` builds the unit in the same
