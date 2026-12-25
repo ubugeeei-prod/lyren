@@ -357,10 +357,10 @@ needs an expected function type with a known domain at that position.
 An argument with opaque type `a` cannot select either clause. A numeral is a
 `u32` in this fragment, or a `nat` where one is expected.
 
-Ordinary `lyren check`, `lyren types` and LSP snapshots recognize a second typed
+Ordinary `lyr check`, `lyr types` and LSP snapshots recognize a second typed
 clause or an anonymous typed lambda. A single S0 clause and ordinary
 match arms keep their existing grammar. See the [fixture](../../../tests/dependent/overloads.lyr)
-and run `lyren test //editor:overloads` for positive and negative checks.
+and run `lyr test //editor:overloads` for positive and negative checks.
 See [inference and exported overloads](42-inference.md) for full-language
 rules. The [next-dialect checker](../../elaborate/declarations.md) also
 selects by nominal types and by integers of every width, reads guards and

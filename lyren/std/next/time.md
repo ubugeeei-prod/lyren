@@ -25,7 +25,7 @@ let ended : option time.instant -> string :=
 
 let main :=
   | () -> done "2026-12-25T23:15:00+09:00"
-$ lyren exec done.lyr
+$ lyr exec done.lyr
 value "2026-12-25T15:45:00Z"
 ```
 
@@ -77,7 +77,7 @@ let month_later : ref calendar.date -> string :=
 
 let main :=
   | () -> (due "2026-01-31", due "2026-02-30")
-$ lyren exec due.lyr
+$ lyr exec due.lyr
 value ("2026-02-28", "no date")
 ```
 

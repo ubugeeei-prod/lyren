@@ -116,7 +116,7 @@ between the two self-builds. Record provenance. A fixed point checks
 reproducibility, not correctness.
 
 Keep the logic of the first boot isolated from user configuration. The final
-default entry point is `lyren build` from the root. No shell orchestration,
+default entry point is `lyr build` from the root. No shell orchestration,
 Rust, libc, external compiler or installed package manager is required on
 the freestanding bootstrap target.
 

@@ -1,6 +1,6 @@
 # Writing blocks
 
-`lyren fmt --blocks FILE` lays out S0 source and takes the parentheses and the
+`lyr fmt --blocks FILE` lays out S0 source and takes the parentheses and the
 semicolons away from each sequence that needs more than one line. Such a sequence
 is a [block](../.x/spec/s0/blocks.md) then. This function
 
@@ -33,7 +33,7 @@ let digit :=
 ```
 
 The option is there while the sources of the tree move to this form, one part after
-the other. Without it `lyren fmt` leaves each sequence in the form that it has, so
+the other. Without it `lyr fmt` leaves each sequence in the form that it has, so
 nobody has to convert a branch. When the tree is converted, blocks become the only
 form that the formatter writes, and the option goes away.
 

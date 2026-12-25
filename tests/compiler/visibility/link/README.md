@@ -45,7 +45,7 @@ Use the digits 0 and 1 and each letter A through U and a through x as
 takes two bytes. I selects the request and O selects expected stdout.
 Check the filter exit code independently, even when stdout matches.
 Uppercase cases require 0. The other cases require 1 and one line, which is
-the unit ID, a TAB, the code, `@` and the offset of the name in the unit. `lyren`
+the unit ID, a TAB, the code, `@` and the offset of the name in the unit. `lyr`
 finds the file by the ID and reports the place there.
 
 ```sh

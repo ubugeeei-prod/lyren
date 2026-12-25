@@ -55,27 +55,27 @@ path and the selected child bindings locally.
 
 The [workspace builder](../../../../.x/workspace.lyr) runs `install_tool_host`
 once per package after staging C0 and the filter lowerer. It keeps the
-generator in the private work area and installs two siblings alongside lyren.
+generator in the private work area and installs two siblings alongside lyr.
 
-For `lyren-sys`, compile the native backend's `linux_x64.lyr` followed by
+For `lyr-sys`, compile the native backend's `linux_x64.lyr` followed by
 `sys.lyr` with C0. Lower the result with the filter lowerer. Run that
 generator with empty input and save its 771-byte stdout as mode 0700.
 
-For `lyren-tools`, use `tool_source` to combine the common prefix,
+For `lyr-tools`, use `tool_source` to combine the common prefix,
 `lyren/std/text/utf8.lyr`, the generated checker binding, `argv.lyr`, `policy.lyr`,
 `query.lyr`, `output.lyr`, `command.lyr`, `checker.lyr`, `store.lyr`,
 `module.lyr`, the driver's `native/paths.lyr`, `select.lyr`, `project.lyr` and
 `main.lyr` in order.
 
-The builder hard-links `check` as `lyren-check` and embeds the final
-executable's SHA-256 digest in `lyren-tools`. For an S0 check the driver
+The builder hard-links `check` as `lyr-check` and embeds the final
+executable's SHA-256 digest in `lyr-tools`. For an S0 check the driver
 validates the directory and file metadata, then the helper hashes the
 executable and checks its exit status and streams. The checker runs
 with an empty environment. A configuration or dependent check does not need
 that executable. On Darwin the builder selects `darwin.lyr` in place
 of `query.lyr`. One generator, whose entry is `darwin_shim.lyr`, writes the
 Mach-O shim from `darwin_sys.lyr` and [the loader](../../native_darwin.md#programs-in-memory)
-`lyren-run` from `darwin_run.lyr`.
+`lyr-run` from `darwin_run.lyr`.
 
 The driver never searches PATH for these siblings. Treat the complete
 installation and its parent directories as trusted, just like the other
@@ -107,9 +107,9 @@ the CLI diagnostic renderer for human or JSON output.
 | 45 | Link PROGRAM.o for the active SDK between two Mach-O checks, then publish. |
 | 47 | Print the active SDK path and the linker path that operation 45 uses. |
 | 48 | Check an ordinary `.config.lyr` and compile its evaluation program. |
-| 49 | Run `lyren new` or `lyren init` with inherited streams. |
+| 49 | Run `lyr new` or `lyr init` with inherited streams. |
 | 50 | Resolve the root's tool pins, or list the store. |
-| 51 | List, lock or verify the package inputs for `lyren pkg` and `--frozen`. |
+| 51 | List, lock or verify the package inputs for `lyr pkg` and `--frozen`. |
 
 For operation 26 a leading equals byte distinguishes an empty value from
 an absent variable. Only ENOENT yields the missing kind for operation 27.
@@ -121,10 +121,10 @@ checks. An inspection error stops the walk, and the driver prints none
 of its rows. Operation 25 rereads stdout only after the linker exits
 successfully. Operation 30 preserves the driver's exit code.
 Operation 50 reads LYREN_HOME and the pin rows on stdin and checks each
-pin as operation 31 checks a release. Mode 0 prints the pins for `lyren
+pin as operation 31 checks a release. Mode 0 prints the pins for `lyr
 toolchain show`. Modes 1 and 2 stop at the first missing or unusable
 pin, and mode 2 prints the ID, executable and `bin` directory that the
-driver binds. Mode 3 prints operation 31's rows for `lyren toolchain list`.
+driver binds. Mode 3 prints operation 31's rows for `lyr toolchain list`.
 Operation 36 gives the test program LYREN_TEST_CASE on stdin, an empty stdin
 without it, and the driver's own stdout, so its report streams as it runs. A
 failure adds only the path and exit status on fd 3.
@@ -149,24 +149,24 @@ from the unit into the module. A location in the prelude becomes offset 0.
 Any other failure reaches the driver on fd 3, and what the front end wrote to
 stderr is its reason. The helper runs nothing from the module.
 
-Operation 49 takes the driver's working directory and lyren's original
+Operation 49 takes the driver's working directory and lyr's original
 arguments, and it keeps the driver's stdin, stdout and stderr. Without a
-name, `lyren new` asks for one and for the template on stderr and reads
-each answer through LF on stdin, while `lyren --ai new` fails instead.
-`lyren init` names the project after its directory. The sibling `scaffold`
+name, `lyr new` asks for one and for the template on stderr and reads
+each answer through LF on stdin, while `lyr --ai new` fails instead.
+`lyr init` names the project after its directory. The sibling `scaffold`
 filter rejects an invalid name before it writes a record. Before
 creating anything the helper rejects an empty or duplicate file name, an
-existing or inaccessible file and, for `lyren new`, an existing directory.
+existing or inaccessible file and, for `lyr new`, an existing directory.
 It then creates the directory and each file with `O_EXCL` and prints the
 project directory. A failed write can leave earlier files of the same
 invocation. Every failure reaches the driver on fd 3, naming the path
 when there is one. An exit without a diagnostic is a helper failure,
 not a result.
 
-Operation 51 reads `1` or `0` for `--frozen`, the `lyren pkg` action, the
+Operation 51 reads `1` or `0` for `--frozen`, the `lyr pkg` action, the
 absolute workspace directory and the graph on stdin, separated by NUL.
 It runs the sibling planner on `@packages`. `list` then prints the
-graph, `lock` writes `lyren.lock` and prints its path, and `verify`
+graph, `lock` writes `lyr.lock` and prints its path, and `verify`
 compares that file with a fresh lock without rewriting it. Under
 `--frozen` the driver has already verified, so `lock` and `verify` do
 nothing. Each input row stamps the file at its workspace path, as

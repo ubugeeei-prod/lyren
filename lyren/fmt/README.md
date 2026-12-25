@@ -1,29 +1,29 @@
 # Formatters
 
-`lyren fmt FILE` lays out a source, prints it to stdout and leaves the file alone.
+`lyr fmt FILE` lays out a source, prints it to stdout and leaves the file alone.
 There is one formatter for S0 and one for the full dialect. The dialect never comes
 from the contents of the file: the [package of the file](../build/next.md#dialects)
 names it, or `--dialect full` or `--dialect s0` before the file.
-`lyren fmt --blocks FILE` lays out S0 source and writes its sequences in
+`lyr fmt --blocks FILE` lays out S0 source and writes its sequences in
 [blocks](blocks.md). An option after the file, no file or another argument fails with
-`Expected lyren fmt [--dialect full|s0|--blocks] [--write|--check] FILE.` A FILE that
+`Expected lyr fmt [--dialect full|s0|--blocks] [--write|--check] FILE.` A FILE that
 does not exist fails before any filter runs, with status 1, nothing on stdout and its
 path on stderr. An empty file formats to nothing.
 
 ```text
-$ lyren fmt sample.lyr
+$ lyr fmt sample.lyr
 let combine :=
   | x y -> (x | y)
-$ lyren fmt missing.lyr
-lyren: Missing source file missing.lyr
+$ lyr fmt missing.lyr
+lyr: Missing source file missing.lyr
 ```
 
 Neither formatter writes a character that [reorders the text around
 it](../.x/spec/03-syntax.md#tokens-and-source-spans), not even where the source has
-one. It refuses the source with the error of `lyren check` and leaves the file alone:
+one. It refuses the source with the error of `lyr check` and leaves the file alone:
 
 ```text
-$ lyren fmt --write a.lyr
+$ lyr fmt --write a.lyr
 a.lyr:1:13  error[N15] U+202E reorders the text around it. Write \u{202E} in a string
   | let a:=1 // ?
   |             ^
@@ -32,7 +32,7 @@ a.lyr:1:13  error[N15] U+202E reorders the text around it. Write \u{202E} in a s
 [reordering.lyr](reordering.lyr) looks at each byte that a formatter reads.
 
 A directory or a file without read permission gives
-`lyren: Cannot read source file` and its path.
+`lyr: Cannot read source file` and its path.
 
 `--write` and `--check` stand behind `--dialect` or `--blocks` and take any number
 of files, also of both dialects. Both print the path of each file that is laid out otherwise, one on a line.
@@ -40,9 +40,9 @@ of files, also of both dialects. Both print the path of each file that is laid o
 exits 1 if it printed a path, so a script can ask before a commit:
 
 ```text
-$ lyren fmt --check sample.lyr other.lyr
+$ lyr fmt --check sample.lyr other.lyr
 sample.lyr
-$ lyren fmt --write sample.lyr other.lyr
+$ lyr fmt --write sample.lyr other.lyr
 sample.lyr
 ```
 
@@ -52,10 +52,10 @@ the files after the last of them is laid out. The first file that cannot be read
 or that a filter gives up on ends the command with status 1. The files before it
 are done, and none behind it changes.
 
-Each command runs a filter installed beside `lyren`. The
+Each command runs a filter installed beside `lyr`. The
 [workspace builder](../../.x/workspace.lyr) lists `fmt` with the shared
 filters and builds `fmt_next` beside the editor's next-dialect filters.
-[The formatter tests](../../tests/compiler/fmt/) run both through `lyren`.
+[The formatter tests](../../tests/compiler/fmt/) run both through `lyr`.
 
 ## S0
 
@@ -206,7 +206,7 @@ let laws := [
 ]
 ```
 
-In S0, `lyren fmt` keeps the spaces between the words of such a line, so a table
+In S0, `lyr fmt` keeps the spaces between the words of such a line, so a table
 that somebody wrote by hand stays. Only [labels](#rows-of-one-shape) have columns.
 
 ### Rows of one shape
@@ -242,7 +242,7 @@ as in `cell 10 "b"`, follow the rules for [words](#columns).
 One [pass](passes.md#one-pass-for-both-dialects) over the text of the layout adds
 the spaces in both dialects. Text that lays out to 256 KiB or more, or to 8,192
 lines or more, is written without this step. So is a layout of the next dialect
-that alignment would take past the 65,535 bytes that `lyren fmt` reads, and
+that alignment would take past the 65,535 bytes that `lyr fmt` reads, and
 one with a zero byte in a comment or a byte 254 or 255 in a declaration that did
 not parse.
 
@@ -264,7 +264,7 @@ keep their bytes, but the lines of a
 it, which keeps its value. A sequence keeps its spelling: signs stay, and a
 [block](../syntax/README.md#blocks) stays a block. The text parses to the same
 tree, and a second pass prints it unchanged. A blank line after a comment stays, so
-[lyren docs](../build/docs.md) finds the same documented declarations
+[lyr docs](../build/docs.md) finds the same documented declarations
 before and after formatting.
 
 The filter keeps related locals grouped, as
@@ -332,12 +332,12 @@ uncertain region. An S0 declaration written with `=` does not parse as
 the full dialect and stays as written. S0 revision 7 code that also parses
 as the full dialect is laid out by its rules if `--dialect full` asks for
 them. A [limit](../syntax/README.md#limits-and-cost) stops
-the filter before it writes any layout. `lyren` then prints one line and
+the filter before it writes any layout. `lyr` then prints one line and
 exits with status 1:
 
 ```text
-$ lyren fmt deep.lyr
-lyren: Depth limit at byte 16
+$ lyr fmt deep.lyr
+lyr: Depth limit at byte 16
 ```
 
 The parser limit is `source`, `token`, `node`, `depth`, `repair`, `step`
@@ -354,7 +354,7 @@ that fits only without it comes without it.
 ### Imports in a group
 
 An import after another stays on the line below it unless a line parts them,
-so related imports form a group, as `lyren fmt` keeps them in S0.
+so related imports form a group, as `lyr fmt` keeps them in S0.
 Everywhere else a declaration has one blank line before it: an import after
 a blank line, a comment or any other declaration, and whatever follows the
 imports. So in [imports.in](../../tests/compiler/fmt/imports.in)
@@ -581,7 +581,7 @@ let ill_typed_branch : infer (choose (bit true, number 2, bit false)) = no_resul
 let combined := combine first_value second_value third_value fourth_value fifth_value sixth_value sum
 ```
 
-among other declarations, and `lyren fmt` prints them as
+among other declarations, and `lyr fmt` prints them as
 
 ```text
 let hangs :=
@@ -640,7 +640,7 @@ type, as in `port : u32`, or a field with a value or a default, as in
 `retries : u32 := 3`, either the whole value or the one argument of
 `new`. [records.in](../../tests/compiler/fmt/records.in) holds
 `let settings := new (port : u32, retries : u32 := 3,)`, which
-`lyren fmt` prints as
+`lyr fmt` prints as
 
 ```text
 let settings := new (

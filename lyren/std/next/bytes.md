@@ -15,7 +15,7 @@ let main :=
     log "${size[0]} ${size[1]} ${size[2]} ${size[3]}";
     u32.of_bytes_le [232, 3, 0, 0]
   )
-$ lyren exec header.lyr
+$ lyr exec header.lyr
 0 0 3 232
 value 1000
 ```

@@ -74,7 +74,7 @@ the file. Its target is `//coda:lower`. On a Mac with Apple silicon, build it
 with the tools of `./x boot`:
 
 ```sh
-lyren build //coda:lower --profile dev
+lyr build //coda:lower --profile dev
 tools=$(dirname "$(cat .work/boot-path)")/workspace-tools
 P=.work/dev/coda
 "$tools/darwin_arm64" < "$P/lower.b0" > "$P/lower.o"
@@ -125,18 +125,18 @@ or a result. The work for a module can be up to 1,150,000.
 
 A program ends with a [status and a line](../../system/README.md#how-a-program-ends).
 
-A `lyren build` profile with `optimize := true` and backend `native` (on macOS)
+A `lyr build` profile with `optimize := true` and backend `native` (on macOS)
 or `aarch64_macos` sends the C0 image through `lift`, `optimize`, and
 `aarch64_macos` in [optimize.lyr](../../../lyren/build/optimize.lyr), falling back
 to `darwin_arm64` if any step refuses the image, matching
-[Linux builds](../x64/README.md#programs-of-lyren-build).
+[Linux builds](../x64/README.md#programs-of-lyr-build).
 
 ### For Linux
 
 `//coda:aarch64_linux` writes a program that needs no linker and no library:
 
 ```sh
-lyren build //coda:aarch64_linux --profile dev
+lyr build //coda:aarch64_linux --profile dev
 "$P/aarch64_linux" < coda/examples/reverse.json > "$P/reverse"
 chmod +x "$P/reverse"
 ```

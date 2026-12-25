@@ -29,7 +29,7 @@ let kept : string -> result () io_error / fs.read, fs.write :=
     | err cause -> err cause
     | ok _      -> fs.copy file ("kept" |> path.join (path.name (string.view file)))
 $ n=lyren/std/next
-$ lyren build $n/{text,fs/path,host,fs}.lyr backup.lyr --out backup
+$ lyr build $n/{text,fs/path,host,fs}.lyr backup.lyr --out backup
 $ ./backup notes.txt
 $ ./backup absent.txt
 backup: absent.txt: there is no such file

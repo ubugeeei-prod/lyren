@@ -4,7 +4,7 @@ Small programs that do a whole job with the [standard library](../README.md). Ea
 one holds its input, so it runs as it is:
 
 ```sh
-lyren exec lyren/std/examples/feed.lyr < /dev/null
+lyr exec lyren/std/examples/feed.lyr < /dev/null
 ```
 
 | Program | What it does | Modules |

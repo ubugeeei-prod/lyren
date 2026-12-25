@@ -76,7 +76,7 @@ its own package, such as `//shared:facade`, and the planner resolves it
 across packages. A package that lists an external target stops with C5.
 
 The CLI's [package fixture](../../build/tests/packages/) has a root and two
-members. Its `lyren.lock` starts with the rows that the three modules
+members. Its `lyr.lock` starts with the rows that the three modules
 publish, and the suite compares them. The
 [shared member](../../build/tests/packages/shared/.config.lyr) publishes
 
@@ -180,7 +180,7 @@ that the root reaches no stream I/O, and plain C0 binds no host import,
 so no process can start. A version follows the workspace tool pin rule,
 and an argument may be empty or contain spaces but no tab, line break,
 quote or backslash. A rejected value stops publication with C5.
-[`lyren plan`](../../build/plan.md#print-the-whole-plan) prints the row.
+[`lyr plan`](../../build/plan.md#print-the-whole-plan) prints the row.
 
 ## Host and target
 
@@ -260,7 +260,7 @@ and the same product bytes in every clean root.
 
 ## In the workspace driver
 
-`lyren` evaluates every `.config.lyr` this way. Workspace discovery goes up
+`lyr` evaluates every `.config.lyr` this way. Workspace discovery goes up
 from the working directory and evaluates a module for the request
 `package`, `HOST`, `HOST` if its text holds the word `workspace`, which a
 root has to import. A module whose rows begin with a workspace row is the
@@ -270,10 +270,10 @@ followed by `host.lyr` and `workspace.lyr`, as `configure.lyr`.
 
 A workspace root publishes these rows. The planner reads the rows before
 the `cache` row. That one has the budget in KiB and is no part of the graph,
-so neither a plan nor `lyren.lock` depends on it. The tool pins follow between
+so neither a plan nor `lyr.lock` depends on it. The tool pins follow between
 two empty lines, and the driver resolves them before any task or build. The
 [task reader](../../build/tasks.lyr) reads everything after the first empty
-line and skips the pins. A task row continues with exactly what `lyren run
+line and skips the pins. A task row continues with exactly what `lyr run
 --dry-run` prints for the task.
 
 ```text
@@ -320,11 +320,11 @@ the prelude, such as a host function that writes, becomes offset 0. The
 driver runs the program on the request `MEMBER`, `HOST`, `HOST` and adds
 the rows to the workspace graph for the planner. A member's module that
 returns a workspace is an error. After a rejection nothing runs and nothing is
-published. `lyren check .config.lyr` runs only the check.
+published. `lyr check .config.lyr` runs only the check.
 
 The rows are cached in `.work/.config/MEMBER`, and those of the root in
 `root.key` beside it. Each file starts with all that its rows depend on: the
-SHA-256 of `lyren`, of its helper, of the front end, of the prelude and of what
+SHA-256 of `lyr`, of its helper, of the front end, of the prelude and of what
 runs the program, then the host, the path of the module and its whole source. A
 warm build compares all of that and reads the rows back without evaluating. A
 digest of the source would not do, since anybody can write

@@ -17,9 +17,9 @@ After boot on Linux x86-64, see each tool answer. On a Mac, build them as the
 [first page](../../../coda/README.md#try-it) shows.
 
 ```bash
-lyren=$(cat .work/boot-path)
+lyr=$(cat .work/boot-path)
 for tool in verify evaluate compile optimize; do
-  "$lyren" build "//coda:$tool" --profile release
+  "$lyr" build "//coda:$tool" --profile release
 done
 P=.work/release/coda
 "$P/verify" < coda/examples/sum.json
@@ -50,7 +50,7 @@ behavior a line there:
 
 A new file needs a target in the [configuration](../../../coda/.config.lyr).
 The suites join files by their imports and never read it, so build one program
-with the driver, `"$lyren" build //coda:aarch64_macos --profile dev`.
+with the driver, `"$lyr" build //coda:aarch64_macos --profile dev`.
 
 CI also sends each filter of the compiler through Coda with
 [coda_tools.lyr](../../../lyren/build/tests/coda_tools.lyr). After a change of the

@@ -139,7 +139,7 @@ texts that the program read, as `trace_region` in trace.lyr lays them out. The
 observer reads them back at the same places, so both filters must come from the
 same arena.lyr and trace.lyr. It prints as the request asks, and `unsupported tree` when the run filter
 had no tree or resolutions to run, which it shows by writing the request
-alone. Requests `P` and `N` print [reports for lyren](#reports-for-lyren).
+alone. Requests `P` and `N` print [reports for lyr](#reports-for-lyr).
 A trace that ends early, goes on or counts more records than
 their tables hold prints nothing, as an unknown request does in either
 filter.
@@ -467,9 +467,9 @@ it. Once a run raised a failure or ended, a
 missing feature that only reflects the value it did not give is no new
 outcome.
 
-## Reports for lyren
+## Reports for lyr
 
-`lyren exec` runs a unit with request `P`, so the observer prints
+`lyr exec` runs a unit with request `P`, so the observer prints
 what the program gave: each log entry on a line of its own and, after a
 completed run, `value` and main's value. After a NUL, which no such line
 holds, come rows for the user: why the run stopped, if it did, and that

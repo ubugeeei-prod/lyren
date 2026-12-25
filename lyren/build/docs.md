@@ -15,8 +15,8 @@ let identity : u32 -> u32 :=
 Save this as `identity.lyr` and run either command from the same directory.
 
 ```sh
-lyren docs identity.lyr > api.html
-lyren docs < identity.lyr > api.html
+lyr docs identity.lyr > api.html
+lyr docs < identity.lyr > api.html
 ```
 
 Open the resulting HTML locally. Entries follow source order and show the
@@ -48,7 +48,7 @@ A definition by clauses without a declared type shows each typed clause
 head instead. The clauses start on the next line, after a `:=` that ends
 its line, or right after `:=`. A head runs from its `|` to the first `->`
 outside brackets, on as many lines as it takes, so it states the inputs
-and the result. An untyped head such as `| n` is left out. `lyren fmt` moves
+and the result. An untyped head such as `| n` is left out. `lyr fmt` moves
 a clause on the line of `:=` to a line of its own, two spaces in, and the
 page shows its head there already. Later lines of such a head keep their
 indentation as written.

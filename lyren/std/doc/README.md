@@ -15,7 +15,7 @@ This package is `//std/doc`.
 | `find` | A query in a label, in any case of its ASCII letters |
 
 `//std/doc:source` is the [source filter](#compile-with-c0). Run
-`lyren test //std/doc:spec` to check the libraries.
+`lyr test //std/doc:spec` to check the libraries.
 
 ## Author a page
 
@@ -35,7 +35,7 @@ tabs and line feeds. Other ASCII controls are rejected.
 
 ## Compile with C0
 
-Run `lyren build //std/doc:source` for the source filter. It is
+Run `lyr build //std/doc:source` for the source filter. It is
 `lyren/std/text/utf8.lyr` followed by `lyren/std/doc/source.lyr`.
 
 Join the following files in order with `bash .x/join.sh`.

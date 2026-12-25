@@ -3,7 +3,7 @@
 [Contents](README.md) · [Cases](../tests/inspection.jsonl)
 
 Use the same immutable query as [cost preview](31-cost.md). Internal
-driver contract: lyren inspect followed by a view and an optional resolved
+driver contract: lyr inspect followed by a view and an optional resolved
 subject. Default to the configured root target. Ambiguous target or
 subject requires a selection. Queries read existing snapshots only.
 A separate explicit build or measurement produces missing evidence.

@@ -54,7 +54,7 @@ All consumers should use the same immutable document revision. Token spelling, c
 | Rename | Binding identity and references | Refuse ambiguous edits |
 | Build | Closed terms, proof and borrow checks | Block affected output |
 
-The [document library](../../document/) splits text into lines and reuses identical line nodes. Real multiline recovery will need lexical and parser state at splice boundaries. The formatter of that library edits only simple single-line bindings. [lyren fmt](../../fmt/) lays out whole files of both dialects.
+The [document library](../../document/) splits text into lines and reuses identical line nodes. Real multiline recovery will need lexical and parser state at splice boundaries. The formatter of that library edits only simple single-line bindings. [lyr fmt](../../fmt/) lays out whole files of both dialects.
 
 ## Incremental work
 

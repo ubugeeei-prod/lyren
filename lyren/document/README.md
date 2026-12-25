@@ -42,7 +42,7 @@ recovery, so a consumer opens, edits and reads documents through
 `//document:document` alone and adds `//document:format` to format them.
 
 The [suite](spec.lyr) checks the contracts below through these functions.
-Run it with `lyren test //document:spec`.
+Run it with `lyr test //document:spec`.
 
 ## Ownership and edits
 

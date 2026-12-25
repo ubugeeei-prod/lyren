@@ -7,7 +7,7 @@ types, options, shared and exclusive loans, effects and ownership. S0,
 C0 and the [dependent checker](../compiler/dependent/) keep their own
 rules.
 
-[lyren check](../build/next.md) runs
+[lyr check](../build/next.md) runs
 the filters below on a file or on several that it joins.
 
 The checker does not parse. The parse filter writes a tree image that the
@@ -277,7 +277,7 @@ rejected effect@407
 
 A boot builds every filter of this library and of the
 [reference evaluator](../interpret/) and puts them in `workspace-tools`
-beside `lyren`. For one source, from the repository root:
+beside `lyr`. For one source, from the repository root:
 
 ```bash
 t=$(dirname "$(cat .work/boot-path)")/workspace-tools

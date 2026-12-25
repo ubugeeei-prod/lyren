@@ -58,11 +58,11 @@ cases' among them. The second command requires exact matches on the
 selects 16 floating-point examples. The [report driver](../.x/coverage.md)
 also checks the [finite model](reference.lyr), compatibility and build traces.
 The [compiler adapter](corpus/README.md#compiler-adapter) checks expression
-and module fragments with `lyren check --dependent`. Other observations remain
+and module fragments with `lyr check --dependent`. Other observations remain
 unsupported.
 
-See [next](next/) for the sources that `lyren check`,
-`lyren exec` and `lyren build` take in the CLI harness, with a
+See [next](next/) for the sources that `lyr check`,
+`lyr exec` and `lyr build` take in the CLI harness, with a
 [transcript](next/transcript.txt) of their output and exit statuses.
 
 See [soundness](soundness/README.md) for programs that try to get something wrong past a

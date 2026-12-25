@@ -28,7 +28,7 @@ let row : str -> u64 -> () / log :=
         |> fmt.right 10;
     log "${first}${second}"
   )
-$ lyren exec sizes.lyr
+$ lyr exec sizes.lyr
 main.lyr         1,204
 naïve.txt           23
 photo.png    7,340,032

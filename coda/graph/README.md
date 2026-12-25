@@ -158,7 +158,7 @@ The verifier is silent for a valid module. Any other gets one line on
 standard output, then a trap.
 
 ```sh
-lyren build //coda:verify --profile release
+lyr build //coda:verify --profile release
 P=.work/release/coda
 "$P/verify" < coda/examples/sum.json
 ```
@@ -428,7 +428,7 @@ ranges halt inputs line inline uncalled given fold ranges share embed uncalled r
 line hoist charges dead
 ```
 
-`./x boot` and [`lyren build`](../arch/x64/README.md#programs-of-lyren-build) use it.
+`./x boot` and [`lyr build`](../arch/x64/README.md#programs-of-lyr-build) use it.
 
 A line of the report has the pass, the function and how many values and
 switches it changed. The last line has the cells before and after.

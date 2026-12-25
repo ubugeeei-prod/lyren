@@ -2,8 +2,8 @@
 
 The [generator](README.md) writes two kinds of programs. That of a test prints
 each request, drop and heap count. This page describes the other one, which
-[lyren build](../build/next.md#native-programs) makes. It
-prints what `lyren exec` prints: each log entry on a line, spelled as a
+[lyr build](../build/next.md#native-programs) makes. It
+prints what `lyr exec` prints: each log entry on a line, spelled as a
 value's text is, and then `value` with main's value.
 
 Request `P` asks for it. The entry ends with that value and then the program:
@@ -35,7 +35,7 @@ line of the program ends in `with floats`, and the program, and build a
 [process image](../build/native/README.md#write-another-trusted-host) from
 them. The line `let env.memory := 15` of program.lyr must come first.
 
-Its status says how it ended, as that of `lyren exec` does:
+Its status says how it ended, as that of `lyr exec` does:
 
 | Status | Standard error | The program |
 | --- | --- | --- |
@@ -97,7 +97,7 @@ closes when that succeeds and carries the error if not, so an error is no status
 ## Packaged tools
 
 The [workspace builder](../../.x/workspace.lyr) puts what makes a program next
-to `lyren`, in `workspace-tools`:
+to `lyr`, in `workspace-tools`:
 
 | File | What it is |
 | --- | --- |
@@ -128,7 +128,7 @@ chmod 700 "$work/program" && "$work/program"
 
 On Linux `link` writes the executable. On a Mac it writes an object, which the
 system linker takes with the options that
-[native_darwin.md](../build/native_darwin.md#build-lyren) shows.
+[native_darwin.md](../build/native_darwin.md#build-lyr) shows.
 
 ## Speed
 
@@ -175,6 +175,6 @@ let grow_2 :=
   | (n : u32) -> node (grow_1 n, grow_1 (n + 2))
 ```
 
-`lyren build` takes 0.16 to 0.19 s of CPU for such a program and 0.03 s
-for one that has not changed, against 0.04 to 0.06 s of `lyren exec`. The
+`lyr build` takes 0.16 to 0.19 s of CPU for such a program and 0.03 s
+for one that has not changed, against 0.04 to 0.06 s of `lyr exec`. The
 programs have 67 to 117 KB on a Mac and 15 to 42 KB on Linux.

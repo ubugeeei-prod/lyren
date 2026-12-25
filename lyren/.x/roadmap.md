@@ -43,14 +43,14 @@ dialect of a file, and the first ports. All else runs beside it.
 
 | Part | What it adds | Ticks | Visible result |
 | --- | --- | --- | --- |
-| C0 | Done: room for one unit of 1.3 MB, tail calls between two functions, and an evaluator with room for loops | use.2 | A state of a scanner is a function that calls the next state, and `lyren exec` ends a loop of 100,000 turns with its value |
+| C0 | Done: room for one unit of 1.3 MB, tail calls between two functions, and an evaluator with room for loops | use.2 | A state of a scanner is a function that calls the next state, and `lyr exec` ends a loop of 100,000 turns with its value |
 | Marks and writer | The table of marks, and a filter that prints one next module as S0 | use.1 | `text/ascii` in the next dialect, used by the formatter |
 | Build | A library says `dialect := next` in its `.config.lyr`, and no tool guesses it from the text | use.1 | `./x boot` builds a tool with a next module, and nobody sees a second copy |
-| Ports | `text/ascii`, the words of `cmp`, the registers of Coda, `num/digits`, `time/calendar`, then the trimmer. Each port deletes its S0 file | use.1, use.2 | `lyren fmt`, `lint`, `docs` and the editor run code of the next dialect |
+| Ports | `text/ascii`, the words of `cmp`, the registers of Coda, `num/digits`, `time/calendar`, then the trimmer. Each port deletes its S0 file | use.1, use.2 | `lyr fmt`, `lint`, `docs` and the editor run code of the next dialect |
 | Plain values | A value copies when all its parts copy. `let` takes a value apart | own.5, own.6 | `calendar` and `digits` take pairs apart with `let` |
 | Loans | Numbers and patterns look through a loan. `cell.get` and `cell.replace` | own.2, own.3, own.4 | A list is summed without giving it away |
 | Slices | `slice.len`, parts, the bytes of a text, text patterns, and the guard `i < slice.len xs` | own.11 | `text/scan` reads a source under proved indexes |
-| Prover | The filter of its own for each index, divisor, shift and conversion | dep.1 | `lyren check` names each place that a program does not prove |
+| Prover | The filter of its own for each index, divisor, shift and conversion | dep.1 | `lyr check` names each place that a program does not prove |
 | Rows | A row becomes a list. Allocation is visible as `/ alloc, fail oom` | eff.1, eff.3, eff.4, eff.5 | `num/arithmetic` says `/ fail overflow` in place of a mark |
 | Host | An operation is declared without a value and has an effect of its own. The evaluator answers from a table | eff.6, eff.7, eff.13 | `cat` reads files, writes bytes, and leaves with 1 if a file is missing |
 | Soundness | Drawn programs with a model of ownership in CI, and only what may cross a task crosses it | own.1, own.14 | The log of CI says how many programs were drawn, accepted, refused and wrong |

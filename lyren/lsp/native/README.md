@@ -5,7 +5,7 @@ framed replies directly to standard output. Diagnostics about the transport
 go to standard error. Start it by absolute path with no arguments for
 ordinary checks. Use a trusted, private workspace tool directory. A
 session needs only the fixed sibling executables below, and the five
-filters of the full dialect only for a source in it. The driver `lyren` beside them
+filters of the full dialect only for a source in it. The driver `lyr` beside them
 says which dialect a document has, unless the client chose one, and reads the files of
 a snapshot [that imports](../README.md#imports).
 
@@ -16,7 +16,7 @@ and these filters. Each row goes through the
 [wide compiler](../../bootstrap/c0/core/README.md#units-with-more-tokens) and the
 native file filter lowerer. All paths in this table are relative to `lyren/`. A file
 `*.files` is a list, which names the sources in their order.
-`fmt_next` is the [formatter of lyren fmt](../../fmt/next.lyr).
+`fmt_next` is the [formatter of lyr fmt](../../fmt/next.lyr).
 `lsp_check` and `lsp_settle` are the [next-dialect checker](../../elaborate/)
 in the order of its README.
 
@@ -29,9 +29,9 @@ in the order of its README.
 | `lsp_hover` | `lsp/hover.files` |
 | `lsp_check` | `elaborate/check.files` |
 | `lsp_settle` | `elaborate/settle.files` |
-| `next_groups` | `elaborate/groups.files`, for `lyren check` alone |
-| `next_run`, `next_observe` | `interpret/run.files` and `interpret/observe.files`, the two filters of the [reference evaluator](../../interpret/), for `lyren exec` alone |
-| `next_collect`, `next_generate` | `generate/collect.files` and `generate/generate.files`, the two filters of the [generator](../../generate/), for `lyren build` alone |
+| `next_groups` | `elaborate/groups.files`, for `lyr check` alone |
+| `next_run`, `next_observe` | `interpret/run.files` and `interpret/observe.files`, the two filters of the [reference evaluator](../../interpret/), for `lyr exec` alone |
+| `next_collect`, `next_generate` | `generate/collect.files` and `generate/generate.files`, the two filters of the [generator](../../generate/), for `lyr build` alone |
 | `next_module` | `modules/module.files`, the [writer](../../modules/) of S0 modules, for the build of a tool that has a module of the next dialect |
 | `fmt_next` | `fmt/next.files` with the modules of `std` that these import. What stands behind `--` is one module, the [syntax sources](../../syntax/) except `syntax/observe.lyr` among them |
 | `check` | [C0 sources](../../bootstrap/c0/core/), `compiler/check_entry.lyr` |
@@ -47,7 +47,7 @@ packaged `configure.lyr`, which joins `std/build/build.lyr`,
 `compiler/build/host.lyr` and `compiler/build/workspace.lyr`, followed by
 the snapshot, as the
 [configuration service](../../compiler/build/#in-the-workspace-driver)
-does for `lyren check`. Nothing in the module runs.
+does for `lyr check`. Nothing in the module runs.
 
 The host and [test client](../../../tests/compiler/lsp/) are independent
 process units. Both use `stage_process` to bind, link and install the
@@ -109,7 +109,7 @@ For `lsp_config_tests`, append `client.lyr`, `documents.lyr` and
 [configs.lyr](../../../tests/compiler/lsp/configs.lyr) to another copy of the
 prefix. It opens a module, a broken one, one without a public root and one
 whose root reaches the prelude's writes, and compares each notification
-with what `lyren check` reports.
+with what `lyr check` reports.
 
 The hover cases are a program of their own, `lsp_hover_tests`, since both
 together passed C0's instruction limit. Append `client.lyr`, `documents.lyr`,
@@ -157,7 +157,7 @@ Check both statuses before installing the executable.
 
 ## Launch and test
 
-The CLI dispatches `lyren lsp` to operation 16. The
+The CLI dispatches `lyr lsp` to operation 16. The
 [workspace host](../../build/native/workspace_host.lyr) replaces the launcher
 process and preserves descriptors 0, 1 and 2. A successful exec never returns.
 
@@ -255,7 +255,7 @@ edit discards the whole batch.
 
 The [record store](../../build/native/records.lyr) holds packets in an anonymous
 file. The dense index retains four offsets per open document: its URI, its
-snapshot, the answer of `lyren lsp dialect` and, for a snapshot in the full dialect
+snapshot, the answer of `lyr lsp dialect` and, for a snapshot in the full dialect
 that parsed, the tree image that `lsp_parse` wrote for its diagnostics. Outline, selection and quick fix
 requests send that image to `lsp_syntax`, and hover requests to
 `lsp_hover`, instead of parsing the same snapshot again, and only a

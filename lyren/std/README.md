@@ -18,7 +18,7 @@ let main :=
       table.markdown [table.left, table.right] rows |> print.text
 ```
 
-`lyren exec cups.lyr < /dev/null` checks it, runs it and prints this:
+`lyr exec cups.lyr < /dev/null` checks it, runs it and prints this:
 
 ```text
 | tea          | cups |

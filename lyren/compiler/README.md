@@ -6,9 +6,9 @@ The [C0 core](../bootstrap/c0/core/) implements a subset of
 [S0 revision 7](../.x/spec/s0/).
 Its library (`//bootstrap:core`) and self-build entry (`//bootstrap:compiler`)
 stay in [bootstrap](../bootstrap/). The [compiler package](.config.lyr)
-defines the following tools. From the repository root, `lyren build //compiler:lower`
+defines the following tools. From the repository root, `lyr build //compiler:lower`
 builds the Linux emitter as a B0 program. To compile the example straight
-to ELF, use `lyren build //compiler:example --profile release`.
+to ELF, use `lyr build //compiler:example --profile release`.
 
 | Target | Input and output |
 | --- | --- |
@@ -38,12 +38,12 @@ on itself to produce a native backend. The [saved image](../../tests/bootstrap/l
 serves as a comparison fixture. The compiler tests use
 [native suites](../../tests/compiler/suites.lyr). `--all N` runs those without
 a browser [N at a time](../../tests/compiler/schedule.lyr) in the order their
-needs allow. The [workspace driver](../build/#run-lyren)
+needs allow. The [workspace driver](../build/#run-lyr)
 runs native filters.
 
 ## Checked S0 occurrences
 
-`types.lyr` reuses C0's fragment analysis. Run `lyren types FILE` to inspect a
+`types.lyr` reuses C0's fragment analysis. Run `lyr types FILE` to inspect a
 single file without requiring a `main` function or running any user code.
 Analysis must succeed for the whole fragment before any facts are emitted.
 
@@ -121,7 +121,7 @@ loops, or when an allocating call recurses. A size passed as an argument
 is therefore unknown even when every caller supplies a constant.
 Effects do not list traps. At most 512 functions fit.
 
-On Linux x86-64, `lyren build //compiler:cost --profile release` at the
+On Linux x86-64, `lyr build //compiler:cost --profile release` at the
 root writes `.work/release/compiler/cost`, which reads one source on
 stdin. On Apple silicon, compile the nine core sources, LF and
 `cost.lyr` with the native C0, then lower and link the image with the

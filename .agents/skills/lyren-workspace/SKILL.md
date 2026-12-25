@@ -1,6 +1,6 @@
 ---
 name: lyren-workspace
-description: Use for Lyren setup, missing lyren, stale workspace tools, selecting the right local test command or reproducing Linux and Apple silicon CI failures.
+description: Use for Lyren setup, missing lyr, stale workspace tools, selecting the right local test command or reproducing Linux and Apple silicon CI failures.
 ---
 
 # Bootstrap a workspace and select checks
@@ -24,9 +24,9 @@ git status --short --branch
 The launcher takes task names. For a CLI subcommand use the packed driver.
 
 ```bash
-lyren=$(cat .work/boot-path)
-"$lyren" tasks
-"$lyren" check --dependent tests/dependent/evidence.lyr
+lyr=$(cat .work/boot-path)
+"$lyr" tasks
+"$lyr" check --dependent tests/dependent/evidence.lyr
 ```
 
 - An explicit LYREN environment variable overrides the recorded path. Check

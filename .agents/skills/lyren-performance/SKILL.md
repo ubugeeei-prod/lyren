@@ -16,8 +16,8 @@ Choose a workload from [benchmarks](../../../.x/bench/README.md). After boot,
 check the [synthetic graph](../../../.x/bench/scale.md) independently.
 
 ```bash
-lyren=$(cat .work/boot-path)
-printf '10000\n' | "$lyren" exec .x/bench/scale.lyr
+lyr=$(cat .work/boot-path)
+printf '10000\n' | "$lyr" exec .x/bench/scale.lyr
 ```
 
 Expect `nodes=10000 unchanged=0 leaf=1 shared=10000`. This measures

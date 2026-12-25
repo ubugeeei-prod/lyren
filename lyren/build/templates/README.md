@@ -52,7 +52,7 @@ Stage these native executables in the same trusted directory.
 
 * Build `macro-filter` and `macro-origin` as described in
   [Typed templates for literals and labels](../../compiler/macros/).
-* For `lyren-check`, append `lyren/compiler/check_entry.lyr` to the same
+* For `lyr-check`, append `lyren/compiler/check_entry.lyr` to the same
   nine C0 source files and compile and lower that unit.
 * For `--check`, signatures and editor diagnostics, build `macro-stage`
   like `macro-filter`, replacing its last file with
@@ -82,7 +82,7 @@ checks templates but cannot establish that their output is well typed.
 
 In [overload.lyr](../../../tests/compiler/macros/overload.lyr) the literal
 patterns belong to the template. After expansion only typed overloads
-remain. The driver sends the same automatic request as `lyren check`.
+remain. The driver sends the same automatic request as `lyr check`.
 The packaged checker selects the dependent grammar for those rows.
 Change the type of `answer` to `bool` to see E38 at byte 202 with
 `Expected bool, found u32.` The types come from the checked expansion.
@@ -94,7 +94,7 @@ Only an explicit S reply delegates checking to S0.
 
 On the S0 route the driver replays the same snapshot through
 `macro-filter` to check a declared entry point. It checks the output
-again with `lyren-check`. On rejection the driver queries the origin
+again with `lyr-check`. On rejection the driver queries the origin
 tool with the original input and byte offset. The lookup replays
 expansion without checking the result.
 An identical rejection locates an input error. A successful lookup maps a

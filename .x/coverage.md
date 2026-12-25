@@ -32,7 +32,7 @@ bash .x/join.sh .x/{laws,coverage}.lyr > "$work/coverage.lyr"
   jq -r '[.id,.expect.status] | @tsv' "$work/rows"
   echo
   cat adapter.log
-} | "$work/lyren" exec "$work/coverage.lyr" > report.md
+} | "$work/lyr" exec "$work/coverage.lyr" > report.md
 ```
 
 For the table of rules alone, end the input with the empty line behind
@@ -52,7 +52,7 @@ adapter matched a rejection expectation. No compiler is invoked on the
 corpus by this adapter. The denominator includes unsupported cases.
 `probes corpus` then runs the
 [compiler adapter](../tests/corpus/README.md#compiler-adapter) twice: with
-the lyren of the boot, recorded in compiler.log, and with the
+the lyr of the boot, recorded in compiler.log, and with the
 next-dialect filters of the same boot, recorded in next.log. It appends both
 totals to the report. They never fail the step.
 
@@ -142,7 +142,7 @@ The standalone single-file CLI has no report imports.
 A boot builds the [workspace tools](workspace.lyr) with the [packer](pack.lyr).
 The resource, smoke and timing steps run its driver with tracing disabled.
 `probes units "$work"` lists, in `workspace-tools.c0-units.tsv`, what C0 sees in each
-packaged filter, the binder and the linker, the `lyren` and `lsp` processes
+packaged filter, the binder and the linker, the `lyr` and `lsp` processes
 and the harness units the checks workflow binds, as [join.sh](join.sh) writes
 them: a line that holds only a comment is empty. A row gives the
 source bytes, the instructions C0 emits before removing unreachable code and
@@ -153,7 +153,7 @@ The report fails a packaged tool above 120,831 bytes, 50,111 instructions or
 Every filter but `lower` and `link` goes through the
 [wide compiler](../lyren/bootstrap/c0/core/README.md#units-with-more-tokens),
 which C0 compiles first, and keeps the same margins from the limits of that
-one. So do the processes `lyren`, `lsp` and `editor`, since the builder makes a
+one. So do the processes `lyr`, `lsp` and `editor`, since the builder makes a
 binder with those limits first. The checks workflow binds the harness units with
 the plain one, and the report compares them with the 51,136-instruction and
 33,097-token limits themselves.

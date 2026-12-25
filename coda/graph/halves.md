@@ -8,7 +8,7 @@ half, wherever it stands. That is the only rule for wide words, so what comes be
 no case for them.
 
 ```sh
-lyren build //coda:narrow --profile release
+lyr build //coda:narrow --profile release
 "$P/narrow" < module.json > narrow.json
 ```
 

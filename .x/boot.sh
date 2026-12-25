@@ -116,14 +116,14 @@ translate() {
 current_install() {
     local driver
     driver=$(cat .work/boot-path 2>/dev/null || true)
-    echo "${driver%/lyren}"
+    echo "${driver%/lyr}"
 }
 
 # Make an install the current one. The one before it stays beside it.
 name_install() {
     local before
     before=$(current_install)
-    printf '%s/lyren\n' "$1" > "$w/current"
+    printf '%s/lyr\n' "$1" > "$w/current"
     mv -f "$w/current" .work/boot-path
     printf '%s\n' "${1##*/}" "${before##*/}" > "$1/history"
 }
@@ -132,7 +132,7 @@ name_install() {
 finish() {
     "$1/old_installs" .work || true
     if [[ -t 1 ]]; then echo 'Ready. Run ./x to list tasks.'
-    else printf 'Built %s/lyren\n' "$1"; fi
+    else printf 'Built %s/lyr\n' "$1"; fi
 }
 
 mach() {
@@ -163,13 +163,13 @@ find_previous() {
     name=${current##*/}
     for name in "$name" "$(sed -n 2p ".work/$name/history" 2>/dev/null)"; do
         prior=$PWD/.work/$name
-        [[ $name == boot.???????? && -x $prior/lyren ]] || continue
+        [[ $name == boot.???????? && -x $prior/lyr ]] || continue
         cmp -s "$w/toolchain" "$prior/toolchain" || continue
         (cd "$prior" && "${sum[@]}" -c outputs >/dev/null 2>&1) || continue
         previous=${previous:-$prior}
         cmp -s "$w/sources" "$prior/sources" || continue
         echo 'Reusing workspace tools' >&2
-        "$prior/lyren" tasks >/dev/null
+        "$prior/lyr" tasks >/dev/null
         [[ $current -ef $prior ]] || name_install "$prior"
         finish "$prior"
         exit 0
@@ -300,11 +300,11 @@ else
 fi
 # A driver locks this file while it runs, and so its install stays.
 : > "$w/workspace-tools/lock"
-step 'Checking lyren tasks'
-"$w/lyren" tasks >/dev/null
+step 'Checking lyr tasks'
+"$w/lyr" tasks >/dev/null
 (
     cd "$w"
-    made=(bind link pack old_installs task_display lyren units/*)
+    made=(bind link pack old_installs task_display lyr units/*)
     made+=($(find workspace-tools -type f))
     if [[ $host == Darwin-arm64 ]]; then made+=(arm64.lyr); else made+=(c0 lower); fi
     if [[ $way == coda ]]; then made+=(coda/*); fi

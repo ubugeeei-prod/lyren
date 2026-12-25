@@ -1,6 +1,6 @@
 # Historical packed CLI latency on macOS
 
-These measurements predate the [native workspace package](../../lyren/build/#run-lyren).
+These measurements predate the [native workspace package](../../lyren/build/#run-lyr).
 They describe retired executables, from when the command was called `lr` and
 sources ended in `.lr`. This page writes the new names. Use the
 [workspace probe](workspace.md) for new measurements.
@@ -80,8 +80,8 @@ and full-width words produced identical output on both CLIs.
 
 ## Native checker
 
-On 2026-12-21 the [opt-in package](../../lyren/build/README.md#package-lyren-with-a-native-checker)
-roughly halved the time for `lyren check compiler.lyr` on macOS 26.6.2 arm64.
+On 2026-12-21 the [opt-in package](../../lyren/build/README.md#package-lyr-with-a-native-checker)
+roughly halved the time for `lyr check compiler.lyr` on macOS 26.6.2 arm64.
 Both drivers used the same 270,823-byte archive built from the change on
 top of `86bf2da`, rustc 1.98.1, edition 2021, `-O --cfg lr_packed -C strip=symbols`.
 The native package added `--cfg lr_native_check` and pinned the linked
@@ -110,7 +110,7 @@ and stderr matched the first VM run of that row byte for byte. Comparisons
 ran outside the timer. The 1 ms differences are at timer resolution.
 
 The stripped VM driver occupied 1,392,976 bytes. The native package
-occupied 2,202,696 bytes (1,805,840 for `lyren` plus 396,856 for the checker).
+occupied 2,202,696 bytes (1,805,840 for `lyr` plus 396,856 for the checker).
 The CLI still interprets its driver and renderer. These results cover
 single-file checking on this Mac only.
 

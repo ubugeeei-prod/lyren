@@ -21,7 +21,7 @@ let setting : string -> str -> string :=
   | shown line -> match text.cut "=" line with
     | none               -> shown
     | some (name, value) -> "${shown}[${text.trim name}: ${text.trim value}]"
-$ lyren exec settings.lyr
+$ lyr exec settings.lyr
 value "[width: 88][title: 1 + 1 = 2]"
 ```
 
@@ -135,7 +135,7 @@ let in_kind : ascii.class -> bool :=
   | ascii.lower_letter -> true
   | ascii.upper_letter -> true
   | _                  -> false
-$ lyren exec header.lyr
+$ lyr exec header.lyr
 value "a file of TEXT"
 ```
 
@@ -187,7 +187,7 @@ let mark : str -> str -> () / log :=
       log "${line}";
       log "${text.repeat (utf8.count front) " "}${text.repeat (utf8.count word) "^"}"
     )
-$ lyren exec column.lyr
+$ lyr exec column.lyr
 ein naïve Idee, très naïve
                      ^^^^^
 value ()
@@ -250,7 +250,7 @@ let main :=
       log "${place.line offset (string.view source)}";
       log (place.mark offset (string.view source))
     )
-$ lyren exec todo.lyr
+$ lyr exec todo.lyr
 notes.txt:2:17
 Sort them by é, TODO: ask how
                 ^

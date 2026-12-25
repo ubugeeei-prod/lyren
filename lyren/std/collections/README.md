@@ -13,7 +13,7 @@ Vectors, slices, deques, maps and sets of words. This package is
 
 Name each library whose functions or results a target uses, as in
 `external (package := "std/collections", name := "deque")`. Run
-`lyren test //std/collections:spec` to check the first four. The suite of
+`lyr test //std/collections:spec` to check the first four. The suite of
 `words` is `//std/collections:words_spec`.
 
 ## Fixed storage

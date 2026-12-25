@@ -116,10 +116,10 @@ gh workflow run mac.yml --ref BRANCH
 
 Its result shows up among the checks of the pull request.
 
-### Move a branch over the new names
+### Move a branch over the new name
 
-Sources now end in `.lyr` instead of `.lr`, and the command `lr` is now
-`lyren`. A branch that started before that change moves with one command.
+The command `lyren` is now `lyr`. The language and the folder `lyren` keep their name.
+A branch that started before that change moves with one command.
 Commit your work, then run this on the branch:
 
 ```sh
@@ -135,14 +135,13 @@ git fetch upstream &&
 ```
 
 The [script](../.x/move_branch.sh) rebuilds each commit on the renamed tree
-and gives the files and texts of the branch the new names. It prints the old
-tip, so `git reset --hard` with that commit undoes the move. Read the files
+and gives the texts of the branch the new name. It prints the old tip, so `git reset --hard` with that commit undoes the move. Read the files
 that it lists and run `git rebase origin/main`, or `git rebase upstream/main`
 in a clone of a fork. Then run `./x boot` and format the changed sources,
-because the longer names can move an alignment. Offsets and sizes that a new
+because the shorter name can move an alignment. Offsets and sizes that a new
 test pins to a text with such a name need a second look. Replace a branch that
 is on GitHub already with `git push --force-with-lease`. Do not run `git pull`
-there, since it brings the old files back.
+there, since it brings the old commits back.
 
 ## Keep decisions reproducible
 
@@ -220,7 +219,7 @@ bindings that merely pass a result along.
 
 - Keep each file at **666 lines or fewer**. Count blank lines, comments
   and a final line without a newline. This repository's own
-  [lint rule](../.x/lint/lines.lyr) reports L7 in `lyren run check` for every
+  [lint rule](../.x/lint/lines.lyr) reports L7 in `lyr run check` for every
   text file that Git tracks. Split along
   responsibilities while a reader can still follow each part on its own.
   Keep the whitespace and examples that make the code readable.
@@ -232,7 +231,7 @@ bindings that merely pass a result along.
   bindings together. Inside a function, use blank lines only to separate
   distinct groups of work.
 - Put clauses, constructors and `match` arms on separate lines. Indent
-  and align sibling bars. `lyren fmt` [aligns](../lyren/fmt/README.md#alignment)
+  and align sibling bars. `lyr fmt` [aligns](../lyren/fmt/README.md#alignment)
   the labels, bindings, arrows and words of related lines in both dialects, and
   gives the labels of rows such as `task (name := "cmp", action := lint)`
   [columns](../lyren/fmt/README.md#rows-of-one-shape).
@@ -243,7 +242,7 @@ bindings that merely pass a result along.
 - Aim for **88 columns** of code. Break long calls at argument boundaries.
   Keep a line intact when wrapping would change exact bytes in a fixture.
 - The workspace task `lint_code_width` runs the [width rule](../.x/lint/code_width.lyr).
-  It reads the `lyren` blocks of Markdown too. No source directive is needed.
+  It reads the `lyr` blocks of Markdown too. No source directive is needed.
   Keep new files free of lint headers.
 
 ## Read a file from top to bottom
@@ -293,7 +292,7 @@ used or explained above.
 When a feature becomes executable in the workspace driver, look for a
 tool that implements the same idea by hand. Replace the workaround when
 the feature makes the rule clearer. Exercise that path with the current
-`lyren`, compare observable output and check the cost on large inputs.
+`lyr`, compare observable output and check the cost on large inputs.
 Keep the bootstrap path reproducible and document any remaining stage
 restriction at the point where it matters.
 

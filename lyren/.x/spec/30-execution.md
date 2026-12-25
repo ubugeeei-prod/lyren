@@ -206,7 +206,7 @@ be visible in the audit even if no call instruction survives optimization.
 
 ## Integrated mode
 
-Reserve `lyren test --interpret` as an internal driver mode. It uses the
+Reserve `lyr test --interpret` as an internal driver mode. It uses the
 same package graph, target, editions, test selection and checked bodies
 as ordinary tests. No plugin, external interpreter or target runtime.
 [Miri](https://github.com/rust-lang/miri) motivates the execution checks.

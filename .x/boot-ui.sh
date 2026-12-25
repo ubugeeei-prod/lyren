@@ -27,7 +27,7 @@ boot_line() {
         'Reusing native toolchain') boot_step 2; remarks[2]=cached ;;
         'Reusing workspace tools') boot_step 3; remarks[3]=cached ;;
         'Building workspace tools') boot_step 3 ;;
-        'Checking lyren tasks') boot_step 4 ;;
+        'Checking lyr tasks') boot_step 4 ;;
         'Linked lyre') lyre_try; return ;;
         'Building '*)
             if ((current < 3)); then boot_step 2; fi

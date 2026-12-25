@@ -2,7 +2,7 @@
 
 This package is `//std/ptr`. It separates numeric addresses from access
 authority as [23-provenance.md](../../.x/spec/23-provenance.md) requires. Run
-`lyren test //std/ptr:spec` to check it. Each library uses those above it.
+`lyr test //std/ptr:spec` to check it. Each library uses those above it.
 
 | Library | What it holds |
 | --- | --- |

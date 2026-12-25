@@ -17,7 +17,7 @@ LYREN GOALS                                   v1 · checked
   witness : (p n)                             at 6:20
 ```
 
-A rejected unit adds the error with the title and hint that `lyren check`
+A rejected unit adds the error with the title and hint that `lyr check`
 shows, the expected type and the type found. When the error lies before
 the cursor, the goal is labeled as the place where checking stopped.
 
@@ -45,7 +45,7 @@ label when a long type does not fit.
 The extension holds the goal reporter as `goals.wasm`: the grammar scan,
 the checker, `display.lyr`, `goals.lyr` and `goals_main.lyr`, compiled by the
 [wide C0](../bootstrap/c0/core/README.md#units-with-more-tokens) and lowered by the [wasm1 backend](../compiler/backends/wasm/). These
-are the bytes whose native build suite 37 replays. The view runs no `lyren`
+are the bytes whose native build suite 37 replays. The view runs no `lyr`
 process and needs no CLI setup.
 
 200 ms after an edit, a cursor move or a change of editor, the extension
@@ -93,16 +93,16 @@ workspace code or tools.
 
 ## Working with the base extension
 
-[`lyren editor setup`](../editors/README.md) and its base extension
+[`lyr editor setup`](../editors/README.md) and its base extension
 `lyren.lyren` own the CLI, the `lyren` language, its grammar and
-configuration, and `lyren lsp`. This companion, `lyren.lyren-goals`,
+configuration, and `lyr lsp`. This companion, `lyren.lyren-goals`,
 contributes only the `lyrenGoals.view` view and its own **Copy Goal**
 command, `lyrenGoals.copy`, and declares no language. It
 follows the `lyren` language id that the base extension assigns and also
 recognizes `.lyr` files by name. It declares no `extensionDependencies`,
 since it needs nothing from the base extension at run time and should
 also load where that is not installed, such as the private profile below.
-It leaves `.config.lyr` manifests to `lyren`, never starts the language server
+It leaves `.config.lyr` manifests to `lyr`, never starts the language server
 and adds no command or setting under `lyren.`.
 
 ## Build the extension

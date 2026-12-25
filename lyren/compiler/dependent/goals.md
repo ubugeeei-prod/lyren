@@ -11,7 +11,7 @@ sources, `display.lyr`, `goals.lyr` and `goals_main.lyr` with
 [join.sh](../../../.x/join.sh) and compile with the
 [wide compiler](../../bootstrap/c0/core/README.md#units-with-more-tokens). Its
 input is the cursor as a little-endian u32 byte offset, then the source.
-It selects the grammar as `lyren check` does, checks a dependent unit without
+It selects the grammar as `lyr check` does, checks a dependent unit without
 running it and writes one line of JSON. The line is wrapped here.
 
 ```json
@@ -104,7 +104,7 @@ On the last `x` the answer holds the error in `a` and the context in `b`:
 - A unit past the source limit is not checked at all (E39). One that fills the
   arena is checked up to the declaration that does (E39).
 - The reporter is also a WebAssembly module, which has one MiB of memory. So its arena
-  holds 44,557 records, and a large unit that `lyren check` accepts can fill it.
+  holds 44,557 records, and a large unit that `lyr check` accepts can fill it.
 - Every check runs before the first byte of output. A trap, such as the
   checker's fuel, leaves no partial reply.
 

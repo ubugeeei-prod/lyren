@@ -17,25 +17,25 @@ different workload.
 
 ## Reproduce on macOS
 
-Start at the repository root in zsh with a packed lyren on PATH. Use a fresh
+Start at the repository root in zsh with a packed lyr on PATH. Use a fresh
 temporary directory for each size. Apple's tar reads cpio and creates the
 member directories. Keep the archive and checksums outside the workspace.
 
 ```
-lyren check .x/bench/workspace.lyr
-lyren lint .x/bench/workspace.lyr
+lyr check .x/bench/workspace.lyr
+lyr lint .x/bench/workspace.lyr
 n=10
 d=$(mktemp -d)
 mkdir "$d/tree"
-printf '%s\n' "$n" | lyren exec .x/bench/workspace.lyr > "$d/input.cpio"
-printf '%s\n' "$n" | lyren exec .x/bench/workspace.lyr | cmp - "$d/input.cpio"
+printf '%s\n' "$n" | lyr exec .x/bench/workspace.lyr > "$d/input.cpio"
+printf '%s\n' "$n" | lyr exec .x/bench/workspace.lyr | cmp - "$d/input.cpio"
 /usr/bin/tar -xf "$d/input.cpio" -C "$d/tree"
 cd "$d/tree"
 find . -name .config.lyr | wc -l
 find . -type f | wc -l
 du -sk .
 TIMEFMT='%*E real %M peak'
-time lyren build //app:main
+time lyr build //app:main
 ```
 
 With G groups expect N + G + 1 configurations and 2N + G + 1 files, which
@@ -48,8 +48,8 @@ build evaluates one program for each configuration.
 ```
 du -sk .work
 wc -c .work/dev/app/*
-time lyren build //app:main
-lyren test //app:main
+time lyr build //app:main
+lyr test //app:main
 shasum -a 256 .work/dev/app/* > ../cold
 ```
 
@@ -57,7 +57,7 @@ Change only a00. Expect `Reused` and both checksums unchanged.
 
 ```
 printf 'let leaf :=\n  | (n : u32) : u32 -> n + 1\n' > a/a00/lib.lyr
-time lyren build //app:main
+time lyr build //app:main
 shasum -a 256 -c ../cold
 ```
 
@@ -66,8 +66,8 @@ one more. Save the new artifact and key digests.
 
 ```
 printf 'let base :=\n  | (_ : u32) : u32 -> 33\n' > shared/lib.lyr
-time lyren build //app:main
-lyren test //app:main
+time lyr build //app:main
+lyr test //app:main
 shasum -a 256 .work/dev/app/* > ../edited
 ```
 
@@ -76,11 +76,11 @@ files should survive unchanged. Restore the good input and expect `Reused`.
 
 ```
 printf 'let base :=\n  | (_ : u32) : u32 -> true\n' > shared/lib.lyr
-time lyren build //app:main
+time lyr build //app:main
 echo $?
 shasum -a 256 -c ../edited
 printf 'let base :=\n  | (_ : u32) : u32 -> 33\n' > shared/lib.lyr
-time lyren build //app:main
+time lyr build //app:main
 ```
 
 Try 9, 10, 1000 and 1001 as generator inputs. Only the two middle values
@@ -101,7 +101,7 @@ the 1,000-member workspace in 4.418 seconds. Two unchanged builds took
 source files contribute to this target.
 
 These are consecutive observations on Darwin 25.6.0 arm64. Each row
-times one `lyren build //app:main` with zsh 5.9.2. Cold means a fresh
+times one `lyr build //app:main` with zsh 5.9.2. Cold means a fresh
 extraction without `.work`. Filesystem caches were left alone. Generation,
 extraction, tests and checksum checks were outside the timed intervals.
 
@@ -133,7 +133,7 @@ The last column isolates the configuration reader. In a separate copy
 of the root `.config.lyr`, rename both the binding and path of each
 unrelated library in order, from `a00`, `a01`, … to `p000`, `p001`, …
 through `p995` at 1000. Leave the other four members unchanged. Run
-`lyren check .config.lyr` on that copy. This keeps the shared prefix that
+`lyr check .config.lyr` on that copy. This keeps the shared prefix that
 triggered the independent failure at 925.
 
 | Members | Cold build | Unchanged | Config check with longer names |
@@ -167,7 +167,7 @@ The generated dev profile uses B0 so the CLI can report a real cache hit.
 [Darwin native builds](../../lyren/build/workspace.lyr) always relink.
 
 Each cell gives wall seconds / peak RSS in KiB from zsh time for one
-`lyren build //app:main` process. Cold means an absent .work directory.
+`lyr build //app:main` process. Cold means an absent .work directory.
 Filesystem caches were left alone. Generation, extraction, test runs and
 checksum checks were outside the timer. Other local probes overlapped
 some runs. These are functional observations, too few for speedup claims.
@@ -202,7 +202,7 @@ retained during bisection, so these are separate from the cold samples.
 
 This boundary depends on the graph, spellings and packed tools. In a
 preliminary variant with leaves named p000, p001 and so on, even
-`lyren check .config.lyr` exhausted fuel at 925 members and passed at 924.
+`lyr check .config.lyr` exhausted fuel at 925 members and passed at 924.
 The shorter names keep the root readable at all three requested sizes.
 
 At 1000, the native Darwin build of the configuration reader accepted
@@ -211,9 +211,9 @@ each of the 996 unrelated libraries and the four reachable sources
 concatenated in dependency order. These checks were separate from the
 timed packed CLI builds.
 
-The 1000-member cold build exited 1 with `lyren: Fuel` before producing an
+The 1000-member cold build exited 1 with `lyr: Fuel` before producing an
 artifact. Replaying the 51,269-byte input through
 [plan.lyr](../../lyren/build/plan.lyr) alone reproduced Fuel. That historical driver
 allowed 5 billion instructions per invocation. The request fits the
 limit that the planner had then, 65,534 bytes.
-At 10 members the records also matched `lyren pkg list` byte for byte.
+At 10 members the records also matched `lyr pkg list` byte for byte.

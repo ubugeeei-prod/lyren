@@ -226,7 +226,7 @@ without output.
 
 The manifest must name `extension.js`, the `lyrenGoals.view` view and the
 `lyrenGoals.copy` command and support untrusted workspaces. It may
-contribute no setting, language, grammar or command under `lyren.`.
+contribute no setting, language, grammar or command under `lyr.`.
 Neither script may mention a webview, `innerHTML`, `child_process`, `fs`,
 `http`, `net`, `fetch`, settings or evaluated code. `extension.js` must
 carry the source, output and time limits from `limits.lyr`, the worker

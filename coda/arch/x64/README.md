@@ -3,11 +3,11 @@
 This directory lowers a [module](../../graph/README.md) with a `main`. With the files for
 [Linux](../../system/README.md#linux) that is a static program. The choice of registers and the witness are those of
 [the machine path](../../machine/README.md).
-[Each boot](#the-tools-of-a-boot) makes the filters of `lyren` this way.
+[Each boot](#the-tools-of-a-boot) makes the filters of `lyr` this way.
 
 ```sh
 for tool in lift optimize x64_linux; do
-  lyren build "//coda:$tool" --profile release
+  lyr build "//coda:$tool" --profile release
 done
 P=.work/release/coda
 "$P/lift" < tool.b0 > tool.json
@@ -29,7 +29,7 @@ filters of the package with Coda, see [pack.lyr](../../../.x/pack.lyr). A first
 compiler makes the three tools of Coda, and these make themselves again, because
 Coda's code is several times as fast. They stay in the directory `coda` of the
 install. If Coda refuses a filter, the boot takes the lowerer `filter` for it and says
-so. Programs that call the system, such as `lyren` itself, have their own linker.
+so. Programs that call the system, such as `lyr` itself, have their own linker.
 
 If a tool does something wrong, find out first whether Coda is the reason. This makes
 all of them with `filter`:
@@ -50,13 +50,13 @@ narrow it down to an input.
 | `unsupported size` | The code does not fit into its space, or a function passes more than 488 values |
 | `unsupported number of debts` | A function would need more than 64 [stubs](#units) |
 
-## Programs of lyren build
+## Programs of lyr build
 
 A profile with `optimize := true` and the backend `native` or `x64_linux ()` makes
 its binaries this way. The profile `release` of this repository is one.
 
 ```sh
-lyren build //tono:solver --profile release
+lyr build //tono:solver --profile release
 ```
 
 [optimize.lyr](../../../lyren/build/optimize.lyr) runs the three tools of the
@@ -69,7 +69,7 @@ says why. Here a list with 200 numbers needs more
    Built  /home/user/demo/.work/release/app/main  42755 bytes
 ```
 
-With `lyren --ai` it is `{"plain":"lift unsupported record 375"}`.
+With `lyr --ai` it is `{"plain":"lift unsupported record 375"}`.
 
 The program computes the same as one of `lower`, which calls the system for each
 byte of output. Here the bytes wait until the program reads more input, ends or has

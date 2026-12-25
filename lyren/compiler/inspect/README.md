@@ -309,7 +309,7 @@ hot 1 of 3 main
 `unit entries` names what the numbers count: function entries in one
 run, exactly. No clock and no sampling are involved and nothing is
 dropped, since a run either splits into codes or is refused. These are
-neither durations nor a build profile, which `lyren build --profile NAME`
+neither durations nor a build profile, which `lyr build --profile NAME`
 selects. Each count comes with its denominator. `unused` has no code to
 enter, so it is `removed` rather than entered zero times. `own` counts
 the program's bytes. The `hot` lines repeat the ten subjects entered most
@@ -331,7 +331,7 @@ hot 15 of 16 fib @9668
 hot 1 of 16 suite @9778
 ```
 
-`lyren test --profile` shows the file, line and column in place of the offset.
+`lyr test --profile` shows the file, line and column in place of the offset.
 
 | Refusal, one line and exit 1 | When |
 | --- | --- |
@@ -387,7 +387,7 @@ which come with twice the fuel. C0 compiling its own source writes a run of
 
 ### Session
 
-`lyren profile FILE [OUTPUT]` counts the entries of one program that reads
+`lyr profile FILE [OUTPUT]` counts the entries of one program that reads
 standard input. [Its driver module](../../cli/profile.lyr) runs the steps
 below with packaged builds of `origins`, `profile` and `report`, so it
 needs neither tools of your own nor a directory for them. It prints the
@@ -395,7 +395,7 @@ report of request `p` and then `run completed` or `run trapped`. OUTPUT
 receives the program's own bytes.
 
 ```text
-$ lyren profile tests/compiler/inspection/fib.lyr < /dev/null
+$ lyr profile tests/compiler/inspection/fib.lyr < /dev/null
 image 2019 1781605083
 unit entries
 entries 179
@@ -507,7 +507,7 @@ own limits and these: 512 functions and 4,096 bytes of names. It gives C0
 16,000 bytes less of arena than C0 has, so a unit whose clause groups need
 those fails here with C0's E56. The layout file of the C0 core sets the other
 limits. The packaged `origins` has layout_wide.lyr, like the `c0_wide` that
-compiles for `lyren profile`.
+compiles for `lyr profile`.
 Its own failures print one line starting with `origins:` before any
 sidecar byte.
 
@@ -551,7 +551,7 @@ output, recursion and C0 itself.
   states do not carry the relation yet.
 - Ranges count B0 records. Native lowering, load bias, DWARF 5 and
   source maps for Wasm are not connected.
-- Variable locations and value reconstruction, the `lyren inspect` command
+- Variable locations and value reconstruction, the `lyr inspect` command
   and the editor are missing.
 - Sampling, clocks and their reports are missing. The bounded trace has
   no interrupt to drive it, and an entry trace carries no identity of

@@ -27,14 +27,14 @@ if [ "${1-}" = boot ]; then
     exec bash .x/boot.sh "$@"
 fi
 
-lyren=${LYREN:-lyren}
+lyr=${LYREN:-lyr}
 if [ -z "${LYREN:-}" ] && [ -f .work/boot-path ]; then
-    IFS= read -r lyren < .work/boot-path
-    # A boot from before the command was called lyren recorded the driver lr.
-    [ "${lyren##*/}" = lyren ] || lyren=lyren
+    IFS= read -r lyr < .work/boot-path
+    # A boot from before the command was called lyr recorded another name.
+    [ "${lyr##*/}" = lyr ] || lyr=lyr
 fi
-if ! lyren=$(command -v "$lyren"); then
-    echo 'Run ./x boot first or set LYREN to an existing lyren.' >&2
+if ! lyr=$(command -v "$lyr"); then
+    echo 'Run ./x boot first or set LYREN to an existing lyr.' >&2
     exit 127
 fi
 
@@ -42,9 +42,9 @@ fi
 # and LYREN does if there was no boot.
 tasks=.work/tasks
 if ! [ "$tasks" -nt .x/tasks.lyr ] || ! [ "$tasks" -nt .work/boot-path ]; then
-    builder=$lyren
+    builder=$lyr
     if [ -f .work/boot-path ]; then IFS= read -r builder < .work/boot-path; fi
-    [ -x "$builder" ] || builder=$lyren
+    [ -x "$builder" ] || builder=$lyr
     [ -d .work ] || mkdir -m 700 .work
     if ! said=$("$builder" build --dialect full lyren/std/next/host.lyr \
         lyren/std/next/text.lyr .x/tasks.lyr --out "$tasks.$$" 2>&1); then
@@ -60,5 +60,5 @@ if [ -f .work/boot-path ]; then
     IFS= read -r display < .work/boot-path
     display=${display%/*}/task_display
 fi
-if [ -x "$display" ]; then exec "$display" "$tasks" "$lyren" "$@"; fi
-exec "$tasks" plain "$lyren" "$@"
+if [ -x "$display" ]; then exec "$display" "$tasks" "$lyr" "$@"; fi
+exec "$tasks" plain "$lyr" "$@"

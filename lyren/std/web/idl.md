@@ -1,6 +1,6 @@
 # Web IDL bindings for a small DOM client
 
-Run `lyren build //std/web:idl` for the generator, or join `idl_scan.lyr`,
+Run `lyr build //std/web:idl` for the generator, or join `idl_scan.lyr`,
 `idl_read.lyr`, `idl_emit.lyr` and `idl.lyr` with one extra LF between them
 for standalone C0. The executable reads one ASCII Web IDL unit from stdin (up
 to 16,384 bytes). On success it writes a Lyren source fragment to stdout and

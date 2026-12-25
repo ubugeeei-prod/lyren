@@ -1,6 +1,6 @@
 ---
 name: lyren-error-quality
-description: Use to score the compile errors of lyren check with subagents, to improve the rubric that they score with, or to choose and verify a better error message.
+description: Use to score the compile errors of lyr check with subagents, to improve the rubric that they score with, or to choose and verify a better error message.
 ---
 
 # Score and improve compile errors

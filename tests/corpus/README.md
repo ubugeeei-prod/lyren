@@ -88,12 +88,12 @@ pipelines. Every other observation and every scenario, whose setup is
 prose, returns unsupported. Report the two pipelines separately.
 
 `compiler dependent LYREN DIR` checks expression and module fragments with
-`lyren --ai check --dependent`. Exit 0 is acceptance. Exit 1 is a
+`lyr --ai check --dependent`. Exit 0 is acceptance. Exit 1 is a
 rejection unless the first diagnostic is E30 or E31, which are syntax
 errors, or E32, an unknown name. Those, a crash and a timeout count as
 unsupported, so a missing feature never passes a negative case. A
 rejection still does not show its reason. `0b102` and `42u32` pass
-because lyren reads a second argument (E36), not because it checks the
+because lyr reads a second argument (E36), not because it checks the
 literal.
 
 `compiler next DIR` checks modules with `DIR/next-parse`,
@@ -112,7 +112,7 @@ bash .x/join.sh "$n"/{process,host_process}.lyr lyren/build/native/host.lyr \
   lyren/lsp/{common,json}.lyr tests/corpus/compiler.lyr |
   "$work/bind" | "$work/link" > "$work/compiler"
 chmod 700 "$work/compiler"
-"$work/runner" "$work" --adapter "$work/compiler" dependent "$work/lyren" "$work"
+"$work/runner" "$work" --adapter "$work/compiler" dependent "$work/lyr" "$work"
 "$work/runner" "$work" --adapter "$work/compiler" next "$work"
 ```
 

@@ -15,7 +15,7 @@ Spacing separates tokens. Line breaks and indentation select nothing, with one e
 A line comment starting with exactly three slashes (`///`) documents the
 declaration directly below it. Consecutive documentation lines form one
 block. A blank line or an ordinary comment breaks attachment. The source
-view in [lyren docs](../../build/README.md#generate-api-documentation) currently
+view in [lyr docs](../../build/README.md#generate-api-documentation) currently
 covers top-level `let` declarations starting in column one.
 
 ```text

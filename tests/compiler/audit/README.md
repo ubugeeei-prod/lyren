@@ -1,6 +1,6 @@
 # Two replays of a proof
 
-`lyren check` takes a proof of [Tono](../../../tono/README.md) only if a
+`lyr check` takes a proof of [Tono](../../../tono/README.md) only if a
 [second replay](../../../lyren/audit/README.md) confirms it. Suite 73 checks that these
 two guard each other. It makes one mistake at a time in the source of one of them,
 builds [the pair](../../../lyren/audit/tests/pair.lyr) again and asks it about each
@@ -23,7 +23,7 @@ a product overwrites the factor of the sum around it: Tono takes 3 alone, ...
 [faults.lyr](faults.lyr) lists them. The first one is the mistake of 25 December 2026.
 
 At last the suite builds the [settling filter](../../../lyren/elaborate/README.md) of
-`lyren check` as it is and once more with a Tono that reads `<` as `<=`. A program whose
+`lyr check` as it is and once more with a Tono that reads `<` as `<=`. A program whose
 guard allows one element too many has to be rejected by the one and has to get
 `internal proof` from the other one. A program with a right guard is accepted by both.
 

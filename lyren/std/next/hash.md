@@ -27,7 +27,7 @@ let slot : u64 -> u32 :=
 
 let main :=
   | () -> slot (hashed (user (id := 7, name := "Ada")))
-$ lyren exec slot.lyr
+$ lyr exec slot.lyr
 value 501
 ```
 

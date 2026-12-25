@@ -458,6 +458,6 @@ Two limits stay open next to these steps:
   verdict of the unit is `internal`, which accepts nothing. A range still has a rule of
   its own.
 
-Suite 33 and `lyren build` compile Tono with the
+Suite 33 and `lyr build` compile Tono with the
 [wide compiler](../../bootstrap/c0/core/README.md#units-with-more-tokens), which
 leaves [room for a further theory](../../../tono/README.md#limits).

@@ -28,12 +28,12 @@ leaves for C0 and the binder. The [lowerers'](../../../tests/compiler/lowering/r
 runs images that no compiler writes, as filters and as processes.
 
 The workspace fixture stages [coda.lyr](coda.lyr) as its own program.
-It builds the tools of Coda with the packaged `lyren` and runs each of them on
+It builds the tools of Coda with the packaged `lyr` and runs each of them on
 an example.
 
 The workspace fixture runs [projects.lyr](projects.lyr) as its own
-program. It creates both templates with `lyren new` and `lyren init`, runs
-their check task and answers the `lyren new` prompts on stdin. The minimal
+program. It creates both templates with `lyr new` and `lyr init`, runs
+their check task and answers the `lyr new` prompts on stdin. The minimal
 template must explain and plan `check` exactly like the app template. Each
 rejected request, including a closed stdin, an empty or overlong answer
 and an unknown template, must create nothing. Like the request checks
@@ -42,21 +42,21 @@ against the Darwin package.
 
 [typed.lyr](typed.lyr) runs as its own program too. It gives the package
 fixture the root [typed/root.lyr](typed/root.lyr), whose tasks cover every
-action. `lyren` must list, explain, dry-run and plan them as
+action. `lyr` must list, explain, dry-run and plan them as
 [typed/transcript.txt](typed/transcript.txt) says, a warm
 build must reuse the root's rows, and every rejected root must
 stop before `.work` exists. With [typed/members.lyr](typed/members.lyr)
-the members own tasks: `app#check` waits for `app#build`, `lyren run -r
+the members own tasks: `app#check` waits for `app#build`, `lyr run -r
 build` plans both members' builds in member order, and an invalid last
 step stops the plan before the first build. The root's `ci` waits for
 `lint`, `app#check` and `shared#build`, and a wait for a value that no
 list or two members hold is refused. With
 [typed/components.lyr](typed/components.lyr) a `wasip2` profile builds a
 component through `adapt_wasip2` and `component_wit` tasks that run
-stand-in Lyren programs with `lyren exec`. Its `scalar` profile forbids
+stand-in Lyren programs with `lyr exec`. Its `scalar` profile forbids
 simd and threads, and its `validate_wasm` task runs `test`, which passes
 only on the features of that profile's row. An unknown, repeated or
-conflicting proposal stops the root before `.work` exists. `lyren toolchain`
+conflicting proposal stops the root before `.work` exists. `lyr toolchain`
 shows and verifies the root's tool pins, tasks run the pinned tools, and a
 missing pin stops a build before `.work` exists.
 
@@ -65,7 +65,7 @@ The workspace fixture also runs [requests.lyr](requests.lyr) and
 including symlink aliases and members, dependency cycles and symlinked output
 directories before any product action. It checks that adding invalid
 development configurations leaves a warm build untouched, that a build
-requested from inside nested `.x` directories ignores them, that `lyren test
+requested from inside nested `.x` directories ignores them, that `lyr test
 .x` reports them, and that an edited configuration which keeps the plan
 replans without rerunning the action. rules.lyr covers lint tasks that run a
 rule of the repository, also in a checkout that it makes with `git init`. A lint
@@ -94,18 +94,18 @@ and a step with the name of a later function must stop the build with `E17` at
 the step. Both programs share [copies.lyr](copies.lyr).
 
 [single.lyr](single.lyr) runs as its own program on the same workspace, before
-anything is built there. It gives `lyren check`, `lyren types`, `lyren exec`
-and `lyren test` one file and a lint task one rule. Their imports must lead to
+anything is built there. It gives `lyr check`, `lyr types`, `lyr exec`
+and `lyr test` one file and a lint task one rule. Their imports must lead to
 the other files, and an error must stand at its place in the file that it is
 about. One of the imported files is larger than the plain C0 reads. The files of
 a [`.x` directory](modules/tools/.x/) import from each other, and no other file
 can import from them.
 
-[dialects.lyr](dialects.lyr) runs `lyren exec`, `check` and `fmt` on the workspace in
+[dialects.lyr](dialects.lyr) runs `lyr exec`, `check` and `fmt` on the workspace in
 [dialects](dialects/.config.lyr). A package in the full dialect has one with S0 in it,
 a directory with a configuration belongs to no plan, and some files have none beside
 them. Files in the full dialect find what they import in their package, beside them and
-in the library, and never a file in S0. `lyren build` and `lyren test` make a program of
+in the library, and never a file in S0. `lyr build` and `lyr test` make a program of
 a target there and keep it until one of its files changes. The same files are read again after the root names a dialect, with
 `--dialect`, with a mistake in a configuration and outside of every workspace.
 
@@ -190,7 +190,7 @@ frames, with `^` for ESC and `<` for a carriage return.
 [stale](stale/.config.lyr). It gives every target an old product of 16
 megabytes with a wrong key, which is more to hash than one process has fuel
 for, and builds without a label. Then it checks that a failed target ends
-the build with one diagnostic, that a process without fuel says so and lyren
+the build with one diagnostic, that a process without fuel says so and lyr
 names its target, and that a lint task sees what the task before it wrote. A
 task whose steps are these builds must end in the same way, and a build must
 wait for a lint task that it names. A wrong label between two others must be
@@ -200,8 +200,8 @@ get the product or the plan of each other.
 In a second workspace, [lanes](lanes/.config.lyr), this program is the linker
 too. It waits until as many targets are linked at once as `--jobs` allows and
 fails if there are more. One run of the planner must be enough for all of them.
-Any number of jobs must give the same report, for `lyren build` and for
-`lyren run`. An `exec` step between two builds fails if a target is linked
+Any number of jobs must give the same report, for `lyr build` and for
+`lyr run`. An `exec` step between two builds fails if a target is linked
 beside it.
 
 [check.lyr](check.lyr) also builds a [native program](../next.md#native-programs)
@@ -209,11 +209,11 @@ in a fresh directory, runs it and looks for the report of a unit that has not
 changed, of one that has and of a damaged program.
 
 [transcript.lyr](transcript.lyr) replays [next/transcript.txt](../../../tests/next/transcript.txt)
-in the directory of its sources. Each line `$ ARGS` runs `lyren ARGS`, and
+in the directory of its sources. Each line `$ ARGS` runs `lyr ARGS`, and
 its stdout, stderr and exit status must be the lines that follow. A library
 module with many runs has a transcript beside its programs, as
 [next/num](../../../tests/next/num/transcript.txt). The
-[lanes](../../../tests/lanes/transcript.txt) of `lyren test` and the
+[lanes](../../../tests/lanes/transcript.txt) of `lyr test` and the
 [examples](../../compiler/examples/README.md) of the next dialect and of the
 dependent checker have a transcript too, and so have the
 [examples of the standard library](../../std/examples/README.md). An empty transcript fails. The

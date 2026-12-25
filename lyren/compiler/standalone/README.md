@@ -1,21 +1,21 @@
 # Standalone C0 tools for Linux x86-64
 
 Run the commands below from `lyren/compiler/standalone`. The two files to
-keep are `lyrenc` and `lyren-check`. Each is a static ELF that reads one
+keep are `lyrenc` and `lyr-check`. Each is a static ELF that reads one
 [C0 source unit](../../bootstrap/c0/core/) on stdin. They have no checkout, VM,
 Rust, LLVM, assembler, linker or shared library dependency at run time.
 The workspace CLI and editor are outside this milestone.
 
 ## Package with the workspace CLI
 
-Use a packed workspace `lyren` from the current revision on PATH. The
+Use a packed workspace `lyr` from the current revision on PATH. The
 [task](.config.lyr) builds the existing `//compiler:native` and
 `//compiler:check` targets with the root Linux release profile. It
 requires a fresh destination and does not invoke rustc. It works on
 Apple silicon for cross-compilation. Run the outputs on Linux x86-64.
 
 ```
-lyren run package_tools
+lyr run package_tools
 ```
 
 The task exports the binaries to `.work/bin`. The separate fixed-point
@@ -35,10 +35,10 @@ probe](../../../tests/bootstrap/probe.lyr) with both input and EOF.
 
 ## Use the exported tools
 
-Set `work=.work` after `lyren run package_tools`, or keep `work` from the seed sequence.
+Set `work=.work` after `lyr run package_tools`, or keep `work` from the seed sequence.
 
 ```
-PATH= "$work/bin/lyren-check" < ../examples/example.lyr
+PATH= "$work/bin/lyr-check" < ../examples/example.lyr
 PATH= "$work/bin/lyrenc" < ../examples/example.lyr > "$work/example" &&
   chmod 700 "$work/example" &&
   PATH= "$work/example"
@@ -101,10 +101,10 @@ cmp "$work/bin/lyrenc" "$work/rebuilt"
 bash "$join" "$core"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
   ../check_entry.lyr > "$work/check.lyr"
 "$work/c0" < "$work/check.lyr" > "$work/check.b0"
-"$work/lower" < "$work/check.b0" > "$work/bin/lyren-check"
-chmod 700 "$work/bin/lyren-check"
+"$work/lower" < "$work/check.b0" > "$work/bin/lyr-check"
+chmod 700 "$work/bin/lyr-check"
 "$work/bin/lyrenc" < "$work/check.lyr" > "$work/rebuilt-check"
-cmp "$work/bin/lyren-check" "$work/rebuilt-check"
+cmp "$work/bin/lyr-check" "$work/rebuilt-check"
 ```
 
 The [reference image](../../../tests/bootstrap/lower.b0) is a test fixture.
