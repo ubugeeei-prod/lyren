@@ -101,6 +101,12 @@ about. One of the imported files is larger than the plain C0 reads. The files of
 a [`.x` directory](modules/tools/.x/) import from each other, and no other file
 can import from them.
 
+[dialects.lyr](dialects.lyr) runs `lyren exec`, `check` and `fmt` on the workspace in
+[dialects](dialects/.config.lyr). A package in the full dialect has one with S0 in it,
+a directory with a configuration belongs to no plan, and some files have none beside
+them. The same files are read again after the root names a dialect, with
+`--dialect`, with a mistake in a configuration and outside of every workspace.
+
 [join.lyr](join.lyr) joins [one file](join/comments.in) with
 [join.sh](../../../.x/join.sh). Each line that holds only a comment must come out
 empty, so that the others keep their numbers. A multiline string must keep its

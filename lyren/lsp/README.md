@@ -162,7 +162,7 @@ the checker never rejects one.
 | N32 | Warning | A [checker limit](../elaborate/limits.md) stopped it, as in `Not checked: the checker's nesting limit was reached` |
 | N33 | Warning | The checker gave no verdict, as after a trap, or its [two replays](../audit/README.md) of a proof disagree |
 
-`lyren check --next` shows the same items with the same codes, as errors or
+`lyren check` shows the same items with the same codes, as errors or
 warnings. It also asks the [group filter](../elaborate/README.md#recursive-groups),
 whose N31 for `let {public} n := 3` is
 `Not checked yet: unsupported visibility without a written type`.
@@ -244,7 +244,7 @@ rest of a literal with a hole or over one with a rejected escape,
 answers `null`, since such a literal has no contents before it runs.
 
 Formatting a next-dialect source runs the same filter as
-`lyren fmt --next`. A source gets its [layout](../syntax/README.md#layout)
+`lyren fmt`. A source gets its [layout](../syntax/README.md#layout)
 with [related lines aligned](../fmt/README.md#alignment) as one edit of the
 whole text, so `let b :=` and `| x -> x` on the next line become `let b :=`
 and an indented `  | x -> x`. A declaration that

@@ -71,9 +71,11 @@ let dispatch :=
       | _ when matches path "-r" -> workspace cmd (every_member (option 3)) 4
       | _                        -> workspace cmd path 3
     | _ when matches cmd "build" -> match path with
-      | _ when matches path "--next" -> build_next 3
-      | _ when matches path "--jobs" -> workspace cmd 0    4
-      | _                            -> workspace cmd path 3
+      | _ when matches path "--jobs"    -> workspace cmd 0 4
+      | _ when matches path "--dialect" -> build_command 2
+      | _ when matches path "--out"     -> build_command 2
+      | _ when names_source path        -> build_command 2
+      | _                               -> workspace cmd path 3
     | _                          -> fail "Unknown command. Try lyren --help."
 
 // lyren run -r NAME selects NAME in every member, which the task reader spells
@@ -101,30 +103,72 @@ let described :=
       | _ -> reply
   )
 
+// The last file is the root of a unit, so it chooses the dialect of all.
+let unit_dialect :=
+  | (choice : dialect_choice) (files : u32) : source_dialect -> (
+    let last := root_file files;
+    let _    := ensure (0 < last) "Expected a source file.";
+    dialect_of choice last
+  )
+
+let root_file :=
+  | (files : u32) : u32 -> match unit_file files with
+    | 0 -> 0
+    | _ -> match unit_file (files + 1) with
+      | 0 -> unit_file files
+      | _ -> root_file (files + 1)
+
+// S0 has one file for each program and finds the others by its imports.
+let only_file :=
+  | (files : u32) : u32 -> (
+    let _ := ensure (option (files + 1) = 0) "S0 takes one FILE and finds its imports.";
+    option files
+  )
+
 let check_command :=
   | (path : u32) : u32 -> match path with
     | _ when matches path "--dependent" -> check_dependent (option 3)
-    | _ when matches path "--next"      -> check_next 3
     | _ -> (
-      let usage := "Expected lyren check FILE. Only --next takes several files.";
-      let _     := ensure (option 3 = 0) usage;
-      check_source path "A"
+      let (choice, files) := dialect_option 2;
+      match unit_dialect choice files with
+        | in_full -> check_full files
+        | in_s0   -> check_source (only_file files) "A"
     )
 
+// --native and --host stand behind the dialect.
 let exec_command :=
-  | (path : u32) : u32 -> match path with
-    | _ when matches path "--next"   -> match option 3 with
-      | _ when matches (option 3) "--native" -> exec_native 4
-      | _ when matches (option 3) "--host"   -> exec_recorded (option 4)
-      | _                                    -> exec_next 3
-    | _ when matches path "--native" -> (
-      let _ := ensure (matches (option 3) "--next") "Expected --next with --native.";
-      exec_native 4
-    )
-    | _ -> (
-      let (_, image) := compiled (program_unit path);
-      out (execute_image image (read_stdin 0))
-    )
+  | (path : u32) : u32 -> (
+    let (choice, at) := dialect_option 2;
+    match option at with
+      | _ when matches (option at) "--native" -> (
+        let _ := wants_full choice (at + 1);
+        exec_native (at + 1)
+      )
+      | _ when matches (option at) "--host"   -> (
+        let _ := wants_full choice (at + 2);
+        exec_recorded (option (at + 1)) (at + 2)
+      )
+      | _ -> match unit_dialect choice at with
+        | in_full -> exec_full at
+        | in_s0   -> (
+          let (_, image) := compiled (program_unit (only_file at));
+          out (execute_image image (read_stdin 0))
+        )
+  )
+
+let wants_full :=
+  | (choice : dialect_choice) (files : u32) : u32 ->
+    match unit_dialect choice files with
+      | in_full -> 0
+      | in_s0   -> fail "This file is in S0, which has neither --native nor --host."
+
+let build_command :=
+  | (at : u32) : u32 -> (
+    let (choice, files) := dialect_option at;
+    match unit_dialect choice files with
+      | in_full -> build_full files
+      | in_s0   -> fail "An S0 program is a target: lyren build //package:target."
+  )
 
 let check_dependent :=
   | (path : u32) : u32 -> (

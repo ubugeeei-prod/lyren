@@ -45,7 +45,7 @@ type where the program uses it.
 
 `lyren` shows [the row of a run](README.md#reports-for-lyren) there, also for
 a unit without `main`. A limit comes without the advice to compile the
-program, since `lyren build --next` takes these values from the evaluator.
+program, since `lyren build` takes these values from the evaluator.
 
 All of a unit's values together may take 1,000,000 of the 2,000,000 steps. No
 chapter gives a number. This one leaves `main` as many again and keeps the

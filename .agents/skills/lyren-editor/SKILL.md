@@ -15,13 +15,14 @@ Rebuild the CLI after editing a packed tool. Check both formatting passes.
 ```bash
 lyren=$(cat .work/boot-path)
 work=$(mktemp -d)
-"$lyren" fmt --next tests/compiler/fmt/sample.in > "$work/once.lyr"
+"$lyren" fmt tests/compiler/fmt/sample.in > "$work/once.lyr"
 cmp "$work/once.lyr" tests/compiler/fmt/sample.out
-"$lyren" fmt --next "$work/once.lyr" > "$work/twice.lyr"
+"$lyren" fmt "$work/once.lyr" > "$work/twice.lyr"
 cmp "$work/once.lyr" "$work/twice.lyr"
 ```
 
-- Default fmt is S0. Put --next before the path. `fmt --blocks` turns the
+- The package of a file names its dialect. `--dialect full` or `--dialect s0`
+  before the path goes before that. `fmt --blocks` turns the
   sequences of S0 into [blocks](../../../lyren/fmt/blocks.md) and stands in the
   same place. `fmt --write FILE...` lays files out in place, `fmt --check
   FILE...` names those that would change. Never redirect onto the input. For

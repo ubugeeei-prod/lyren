@@ -1,17 +1,46 @@
-# Check, run and build the next dialect
+# Check, run and build the full dialect
 
-`lyren check --next FILE...` checks a unit of the
-[next dialect](../syntax/), and `lyren exec --next FILE...` runs one that the
-checks accept. `lyren build --next FILE...` makes a
-[native program](#native-programs) of it. S0 stays the default, and nothing
-infers the dialect. A finding on a file that S0 accepts says so.
+`lyren check FILE...` checks a unit of the
+[full dialect](../syntax/), and `lyren exec FILE...` runs one that the
+checks accept. `lyren build FILE...` makes a
+[native program](#native-programs) of it. Many texts call this dialect the next one,
+since the toolchain itself is still written in S0.
+
+## Dialects
+
+A package says in which dialect its sources are:
+
+```lyren
+let env.std.build.(full, package)
+
+let {public} project := package (dialect := full,)
+```
+
+`full` is Lyren as its [specification](../.x/spec/) describes it. `s0` is
+[the part of it](../.x/spec/s0/README.md) in which Lyren itself is written. The text of a
+source never decides. `lyren check`, `exec`, `build` and `fmt` take the first of these
+that names a dialect:
+
+1. `--dialect full` or `--dialect s0` right behind the command.
+2. The `.config.lyr` in the directory of the file, or the next one around it, up to the
+   root of the [workspace](../std/build/README.md), which has the same field.
+3. A file outside of every workspace is in the full dialect, and a workspace that says
+   nothing has S0 sources.
+
+A directory needs no place in the plan of the workspace for this: only its
+`.config.lyr` counts. That file itself is always S0. Several files on the command line
+are one unit, and the last one chooses. Each lookup is kept in `.work/.config`, so
+it costs a run nothing that one could measure. A finding on a file that S0
+accepts says so. The [implementation](dialect.lyr) has the rules in one place.
+
+## Units
 
 ```text
-$ lyren exec --next hello.lyr
+$ lyren exec hello.lyr
 hello next, 5
 two\nlines
 value retries 3
-$ lyren check --next type.lyr
+$ lyren check type.lyr
 type.lyr:4:7  error[N30] Rejected by the type check
   | let n : bool := f 1
   |       ^
@@ -20,10 +49,10 @@ type.lyr:4:7  error[N30] Rejected by the type check
 The [parse filter](../elaborate/), the
 [group filter](../elaborate/recursion.md) and the checker read the
 unit in turn, and the first finding ends the command. A broken source
-shows each of its syntax errors. `lyren exec --next` then runs `main` in the
+shows each of its syntax errors. `lyren exec` then runs `main` in the
 [reference evaluator](../interpret/) without compiling it. Each entry of
 `log` takes a line, spelled as in a literal, and the last line is main's
-value. The program reads no input, but `lyren exec --next --host RECORD FILE...`
+value. The program reads no input, but `lyren exec --host RECORD FILE...`
 answers what it asks of the host from a [recorded run](../interpret/record.md).
 
 Several files make one unit, joined in the order of the command. Each is a
@@ -37,10 +66,10 @@ file that an import may mean, so an import is N31 until the command names the
 file of its module before the last one.
 
 ```text
-$ lyren exec --next scale.lyr uses.lyr
+$ lyren exec scale.lyr uses.lyr
 twice
 value 42
-$ lyren check --next scale.lyr misuse.lyr
+$ lyren check scale.lyr misuse.lyr
 misuse.lyr:4:18  error[N30] Rejected by the type check
   |   | () -> double true
   |                  ^
@@ -58,13 +87,13 @@ unit that the checks accept, since one without a value stops a build. With
 [stage.lyr](../../tests/next/stage.lyr):
 
 ```text
-$ lyren check --next stage.lyr
+$ lyren check stage.lyr
 stage.lyr:3:12  error[N34] comptime failed with "zero"
   |     | 0 -> fail "zero"
   |            ^
 ```
 
-`lyren build --next` puts the values into the program. A function value or a
+`lyren build` puts the values into the program. A function value or a
 record has no literal there yet, so it is N38 at its `comptime`.
 
 | Exit status | Meaning | Codes |
@@ -82,7 +111,7 @@ the generator N38 and N39.
 
 ## Native programs
 
-`lyren build --next FILE... [--out PROGRAM]` checks the unit and compiles it.
+`lyren build FILE... [--out PROGRAM]` checks the unit and compiles it.
 Units inside the [direct Coda fragment](../coda/README.md) compile straight
 from checked terms through `next_coda`, `optimize`, and the host target
 (`x64_linux` to a compact static ELF on Linux, `aarch64_macos` to an arm64
@@ -92,16 +121,16 @@ these filters refuses the unit with a line such as `unsupported type@12` or
 `limit steps@0`, the [S0 generator](../generate/README.md) compiles it, and so it does
 each unit with `comptime`. A filter that ends in any other way has an error, and the
 build stops with `The direct compiler failed in next_coda`.
-The program prints what `lyren exec --next` prints and needs nothing of Lyren
+The program prints what `lyren exec` prints and needs nothing of Lyren
 to run:
 
 ```text
-$ lyren build --next total.lyr --out total
+$ lyren build total.lyr --out total
    Built  total  100136 bytes
 $ ./total
 adds up to 42
 value 42
-$ lyren build --next total.lyr --out total
+$ lyren build total.lyr --out total
   Reused  total  100136 bytes
 ```
 
@@ -117,12 +146,12 @@ disturb each other, also those of one unit: the first one makes the program, and
 the others wait for it.
 You can delete the directory when no build runs.
 
-`lyren exec --next --native FILE... [-- ARGUMENT...]` builds the unit in the same
+`lyren exec --native FILE... [-- ARGUMENT...]` builds the unit in the same
 way and runs the program from there with these arguments. Only a native program
 reads arguments, its input and files, through the [host module](../std/next/host.md):
 
 ```text
-$ lyren exec --next --native lyren/std/next/host.lyr tests/next/host/cat.lyr -- notes.txt
+$ lyren exec --native lyren/std/next/host.lyr tests/next/host/cat.lyr -- notes.txt
 some notes
 ```
 
@@ -148,11 +177,11 @@ part that it lacks, and N39 where it reaches one of its
 [limits](../generate/limits.md):
 
 ```text
-$ lyren build --next hello.lyr
+$ lyren build hello.lyr
 hello.lyr:11:10  warning[N38] Not compiled yet: unsupported input
   |   | () : retries -> (
   |          ^
-  = help: Run it in the evaluator with lyren exec --next.
+  = help: Run it in the evaluator with lyren exec.
 ```
 
 It compiles functions, also generic ones and those that take or give a function,

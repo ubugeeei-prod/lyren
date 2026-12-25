@@ -21,7 +21,7 @@ let told : () -> str -> () / log :=
       | ok n     -> log "listen on ${n}"
       | err what -> log "[${port}] ${parse.message what}"
   )
-$ lyren exec --next lyren/std/next/text.lyr lyren/std/next/num.lyr lyren/std/next/parse.lyr ports.lyr
+$ lyren exec lyren/std/next/text.lyr lyren/std/next/num.lyr lyren/std/next/parse.lyr ports.lyr
 listen on 80
 listen on 8080
 [80a] has no digit at offset 2
@@ -89,7 +89,7 @@ let main :=
     f64.parse "2.5e-3"
   )
 $ cd lyren/std/next
-$ lyren exec --next num.lyr num/i8.lyr num/f64.lyr parse.lyr scale.lyr
+$ lyren exec num.lyr num/i8.lyr num/f64.lyr parse.lyr scale.lyr
 -129 is too small
 value ok 0x1.47ae147ae147bp-9
 ```

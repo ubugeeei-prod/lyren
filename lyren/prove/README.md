@@ -16,7 +16,7 @@ let after : u32 -> u8 :=
   | _            -> 0
 ```
 
-With `i < 4` in the guard the index can be 4, and `lyren check --next` names
+With `i < 4` in the guard the index can be 4, and `lyren check` names
 the place. It also accepts such a place where the row of effects lets it
 [fail](../elaborate/effects.md#checks), and the program checks it when it runs.
 

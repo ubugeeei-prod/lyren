@@ -2,8 +2,8 @@
 
 The [generator](README.md) writes two kinds of programs. That of a test prints
 each request, drop and heap count. This page describes the other one, which
-[lyren build --next](../build/next.md#native-programs) makes. It
-prints what `lyren exec --next` prints: each log entry on a line, spelled as a
+[lyren build](../build/next.md#native-programs) makes. It
+prints what `lyren exec` prints: each log entry on a line, spelled as a
 value's text is, and then `value` with main's value.
 
 Request `P` asks for it. The entry ends with that value and then the program:
@@ -34,7 +34,7 @@ line of the program ends in `with floats`, and the program, and build a
 [process image](../build/native/README.md#write-another-trusted-host) from
 them. The line `let env.memory := 15` of program.lyr must come first.
 
-Its status says how it ended, as that of `lyren exec --next` does:
+Its status says how it ended, as that of `lyren exec` does:
 
 | Status | Standard error | The program |
 | --- | --- | --- |
@@ -174,6 +174,6 @@ let grow_2 :=
   | (n : u32) -> node (grow_1 n, grow_1 (n + 2))
 ```
 
-`lyren build --next` takes 0.16 to 0.19 s of CPU for such a program and 0.03 s
-for one that has not changed, against 0.04 to 0.06 s of `lyren exec --next`. The
+`lyren build` takes 0.16 to 0.19 s of CPU for such a program and 0.03 s
+for one that has not changed, against 0.04 to 0.06 s of `lyren exec`. The
 programs have 67 to 117 KB on a Mac and 15 to 42 KB on Linux.

@@ -27,7 +27,7 @@ let label : str -> string :=
 let main :=
   | () -> (label "#1e90ff", label "#306", label "blue")
 $ cd lyren/std/next
-$ lyren exec --next --native num.lyr num/f64.lyr num/i64.lyr num/wide.lyr math.lyr color.lyr label.lyr
+$ lyren exec --native num.lyr num/f64.lyr num/i64.lyr num/wide.lyr math.lyr color.lyr label.lyr
 value ("#000000", "#ffffff", "no color")
 ```
 

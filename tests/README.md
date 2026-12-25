@@ -61,8 +61,8 @@ The [compiler adapter](corpus/README.md#compiler-adapter) checks expression
 and module fragments with `lyren check --dependent`. Other observations remain
 unsupported.
 
-See [next](next/) for the sources that `lyren check --next`,
-`lyren exec --next` and `lyren build --next` take in the CLI harness, with a
+See [next](next/) for the sources that `lyren check`,
+`lyren exec` and `lyren build` take in the CLI harness, with a
 [transcript](next/transcript.txt) of their output and exit statuses.
 
 See [soundness](soundness/README.md) for programs that try to get something wrong past a

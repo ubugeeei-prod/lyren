@@ -12,7 +12,7 @@ give_bytes 1 (bytes "one\n") = ok ()
 argument 1 = none
 ```
 
-`lyren exec --next --host cat.run FILE...` runs a unit on the record in `cat.run`.
+`lyren exec --host cat.run FILE...` runs a unit on the record in `cat.run`.
 
 Each line is a request of the run and its answer, in the order of the run. A
 request is the operation as a program calls it, and a value is spelled as the
@@ -29,7 +29,7 @@ operation, another input, or anything behind the last line. It ends as
 unsupported, detail 6, at the declaration of the operation:
 
 ```text
-$ lyren exec --next --host short.run cat.lyr
+$ lyren exec --host short.run cat.lyr
 cat.lyr:1:5  warning[N35] Not evaluated yet: unsupported operation of the host
   | let take_file : string -> result bytes u32 / fs.read
   |     ^

@@ -38,7 +38,7 @@ let by_age :=
   words
     |> by (| (p : ref person) -> p.age)
     |> then (texts |> by (| (p : ref person) -> string.view p.name))
-$ lyren exec --next lyren/std/next/cmp.lyr lyren/std/next/list.lyr voters.lyr
+$ lyren exec lyren/std/next/cmp.lyr lyren/std/next/list.lyr voters.lyr
 value "voters: Leo Eve Mio"
 ```
 

@@ -1,7 +1,7 @@
 # Passes of the formatters
 
 The [formatter guide](README.md) gives the rules. This page tells how the
-alignment finds the columns of both dialects, and what `lyren fmt --next` costs.
+alignment finds the columns of both dialects, and what `lyren fmt` costs.
 
 ## One pass for both dialects
 
