@@ -34,7 +34,8 @@ what the checker and the evaluator say of them.
 
 The checker rejects applied_argument, applied_other, applied_cover, template_argument
 and template_other at the same offsets. It accepts the others but applied_guessed, which
-is unsupported at its `v`. The evaluator gives the same values for all that pass, 5 for
-applied_later and 1 for applied_guessed. The events come from the rules of
-[lowering](../../../lyren/generate/lowering.md): a node whose fields an arm took
+it rejects for ownership at the second `v`: the written type makes that value an
+`either bool string`, and a string moves. The evaluator gives the same values for all
+that pass, 5 for applied_later and 1 for applied_guessed. The events come from the rules
+of [lowering](../../../lyren/generate/lowering.md): a node whose fields an arm took
 prints nothing when it goes.
