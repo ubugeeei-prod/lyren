@@ -5,6 +5,7 @@
 // little-endian values, and both targets are little endian. layout.lyr
 // applies it to representation types and lyren/elaborate/layouts.lyr to the
 // types that a next-dialect source writes.
+
 let {public} layout_target := (
   | sysv64
   | wasm32
@@ -15,17 +16,25 @@ let {public} layout_target := (
 // width of zero means that no code is spare.
 let {public} layout := new (u32, u32, u32, u32, u32, u32)
 
+// How an option tells none from some. None is the sole value over an empty
+// payload, and it takes the lowest spare code of another one. A payload
+// without a spare code stands behind an explicit tag.
+let {public} codec := (
+  | sole_none
+  | spare_code u32
+  | explicit_tag
+)
+
 let {public} bare_layout :=
   | (extent align : u32) : layout -> layout (extent, align, 0, 0, 0, 0)
 
-let {super} without_niche :=
-  | (whole : layout) : layout -> (
-    let layout (extent, align, _, _, _, _) := whole;
-    bare_layout extent align
+let {public} fin_layout :=
+  | (n : u32) : layout -> (
+    let k := code_bytes n;
+    match k with
+      | 0 -> bare_layout 0 1
+      | _ -> layout (k, scalar_align k, 0, k, n, code_space k - n)
   )
-
-let {super} round_up :=
-  | (n align : u32) : u32 -> (n + (align - 1)) / align * align
 
 // Fin 0 is empty and fin 1 has one value, so neither needs a byte. Larger
 // domains take the fewest whole bytes covering n codes.
@@ -37,12 +46,6 @@ let {super} code_bytes :=
     | _ when n < 16777217 -> 3
     | _                   -> 4
 
-// Four bytes wrap to zero, so 256^4 - n is still the spare count.
-let code_space :=
-  | (k : u32) : u32 -> match k with
-    | 0 -> 1
-    | _ -> 256 * code_space (k - 1)
-
 // Three bytes have no fixed scalar and align to one byte.
 let scalar_align :=
   | (k : u32) : u32 -> match k with
@@ -50,13 +53,11 @@ let scalar_align :=
     | 3 -> 1
     | _ -> k
 
-let {public} fin_layout :=
-  | (n : u32) : layout -> (
-    let k := code_bytes n;
-    match k with
-      | 0 -> bare_layout 0 1
-      | _ -> layout (k, scalar_align k, 0, k, n, code_space k - n)
-  )
+// Four bytes wrap to zero, so 256^4 - n is still the spare count.
+let code_space :=
+  | (k : u32) : u32 -> match k with
+    | 0 -> 1
+    | _ -> 256 * code_space (k - 1)
 
 // Fixed-width integers reserve no codes and NaNs are floating values, so
 // neither has a niche. Widths are 8, 16, 32 or 64 bits.
@@ -83,11 +84,6 @@ let {public} reference_layout :=
 let {public} boolean_layout :=
   | (_ : u32) : layout -> layout (1, 1, 0, 1, 2, 254)
 
-let larger :=
-  | (x y : u32) : u32 -> match x with
-    | _ when x < y -> y
-    | _            -> x
-
 // Where a field goes after the fields placed so far: at the next offset that
 // meets its alignment, or directly after them when the product is packed.
 let {public} field_start :=
@@ -98,6 +94,9 @@ let {public} field_start :=
       | _ when tight -> used
       | _            -> round_up used align
   )
+
+let {super} round_up :=
+  | (n align : u32) : u32 -> (n + (align - 1)) / align * align
 
 // The fields placed so far with one more, in declaration order. The
 // alignment is the largest of a field, or one when the product is packed.
@@ -117,6 +116,11 @@ let {public} add_field :=
       | _                    -> layout (offset + extent, align, at, width, start, spare)
   )
 
+let larger :=
+  | (x y : u32) : u32 -> match x with
+    | _ when x < y -> y
+    | _            -> x
+
 // A product whose fields are all placed: its size rounds up to its
 // alignment.
 let {public} closed :=
@@ -125,14 +129,16 @@ let {public} closed :=
     layout (round_up used align, align, at, width, start, spare)
   )
 
-// How an option tells none from some. None is the sole value over an empty
-// payload, and it takes the lowest spare code of another one. A payload
-// without a spare code stands behind an explicit tag.
-let {public} codec := (
-  | sole_none
-  | spare_code u32
-  | explicit_tag
-)
+// An option over a payload with this layout, which has a value or not.
+let {public} option_over :=
+  | (inhabits : bool) (inner : layout) : layout ->
+    match codec_of inhabits inner with
+      | sole_none    -> bare_layout 0 1
+      | spare_code _ -> (
+        let layout (extent, align, at, width, start, spare) := inner;
+        layout (extent, align, at, width, start + 1, spare - 1)
+      )
+      | explicit_tag -> tagged_layout inner
 
 // The codec of option over a payload with this layout, which has a value or
 // not.
@@ -155,13 +161,8 @@ let tagged_layout :=
     layout (round_up (offset + extent) align, align, 0, 1, 2, 254)
   )
 
-// An option over a payload with this layout, which has a value or not.
-let {public} option_over :=
-  | (inhabits : bool) (inner : layout) : layout ->
-    match codec_of inhabits inner with
-      | sole_none    -> bare_layout 0 1
-      | spare_code _ -> (
-        let layout (extent, align, at, width, start, spare) := inner;
-        layout (extent, align, at, width, start + 1, spare - 1)
-      )
-      | explicit_tag -> tagged_layout inner
+let {super} without_niche :=
+  | (whole : layout) : layout -> (
+    let layout (extent, align, _, _, _, _) := whole;
+    bare_layout extent align
+  )
