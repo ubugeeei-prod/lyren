@@ -108,7 +108,7 @@ evaluator where it says *eval* and the code generator where it says *gen*.
 | `text.scan` | `strtok` of `string.h`, `getdelim` of `stdio.h`, Go `text/scanner`, `bufio.Scanner` | Library: [ends of runs](text/README.md#modules). Tool: [next-dialect lexer](../syntax/README.md) | `views`, `closures` | caller's | medium |
 | `text.lines` | `Position` of Go `text/scanner` and `go/token` | Library: [lines and the places in them](text/README.md#modules). Tool: [table of line starts](../document/README.md) | `views` | none | small |
 | `text.pattern` | `fnmatch.h`, Go `path.Match` | Library: [patterns for texts and paths](text/README.md#patterns) | `views` | none | small |
-| `text.table` | Go `text/tabwriter` | Tool: [table alignment of the formatter](../fmt/README.md) | `storage` | caller's | small |
+| `text.table` | Go `text/tabwriter` | Library: [tables for a terminal and for Markdown](text/README.md#tables). Tool: [table alignment of the formatter](../fmt/README.md) | `storage` | caller's | small |
 | `text.template` | Go `text/template`, `text/template/parse` | None | `dictionaries`, `comptime` | caller's | large |
 | `text.suffix` | Go `index/suffixarray` | None | `storage`, `integers` | alloc | medium |
 | `regex` | `regex.h`, Go `regexp`, `regexp/syntax` | Library: [search, groups, replacement](regex/README.md), without Unicode classes | `views`, `storage` | alloc | large |

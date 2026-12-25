@@ -41,6 +41,7 @@ start. What it answers with is a new text or an index, never a view.
 | [text.utf16](utf16.lyr) | The units of UTF-16: `encode`, `decode`, `units_of` a byte, and `units` and `place_of` for an index into UTF-8 |
 | [text.characters](characters.lyr) | Sets of characters: `any`, `only`, `among` and `except` some ranges, `has`. `class_at` reads the name of a class, such as `[:digit:]`. |
 | [text.pattern](pattern.lyr) | [Patterns](#patterns) for names, as `*.lyr` and `src/**`: `for_text`, `for_path`, `matches`, `chosen`, `escape` |
+| [text.table](table.lyr) | [Tables](#tables) for a terminal or for Markdown: `aligned`, `markdown` |
 | [text.unicode](unicode/README.md) | What Unicode 17.0.0 says about text: the category and the classes of a code point, clusters, columns in a terminal, upper and lower case, and the normal forms NFC and NFD. This is the nested package `//std/text/unicode`. |
 
 `find.is_at "let " text at` tells whether a part stands at an index, and
@@ -155,3 +156,57 @@ length of the text times that of the pattern. A character is a Unicode scalar, s
 as POSIX says and other than in Go, and `[a/b]` is wrong because the `/` ends the
 name. A `.` at the start of a name is a character like the others. The
 alternatives `{a,b}` of a shell are two patterns here.
+
+## Tables
+
+[table.lyr](table.lyr) lays rows of cells out as lines, with the columns below
+each other:
+
+```lyren
+let env.std.io.print
+
+let env.std.text.table
+
+let stock := [
+  ["item", "count", "note"],
+  ["green tea", "3", "100 g\nin a tin"],
+  ["\xe6\x8a\xb9\xe8\x8c\xb6", "12", ""],
+  ["caf\xc3\xa9", "250", "a|b"],
+]
+
+let main :=
+  | (_ : u32) ->
+    let sides := [table.left, table.right]
+    let _     := table.aligned "  " sides stock |> print.text
+    let _     := print.line ""
+    table.markdown sides stock |> print.text
+```
+
+```text
+item       count  note
+green tea      3  100 g
+                  in a tin
+抹茶          12
+café         250  a|b
+
+| item      | count | note              |
+| --------- | ----: | ----------------- |
+| green tea |     3 | 100 g<br>in a tin |
+| 抹茶      |    12 |                   |
+| café      |   250 | a\|b              |
+```
+
+| Function | Answer |
+| --- | --- |
+| `aligned between sides rows` | Lines with the text `between` two columns. A cell with several lines takes several lines. |
+| `markdown sides rows` | A table of GitHub's Markdown. The first row names the columns. |
+
+A side is `left`, `right` or `middle`. Columns without one stand on the left, and
+short rows get empty cells. The rows are those of
+[encoding.csv](../encoding/README.md#tables), so a file can go straight into a
+table.
+
+A cell is as wide as [text.unicode.cluster](unicode/README.md#columns) says, and a
+tab has no width there. A table with other characters than printable ASCII
+unpacks 45 KB of tables for this. A program that lays out more than a few of them
+needs a larger `env.memory`.

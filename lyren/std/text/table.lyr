@@ -1,0 +1,256 @@
+// Rows of cells as lines whose columns stand below each other, for a terminal or
+// for a page in Markdown. A cell is as wide as a terminal shows it, so accents,
+// wide characters and emoji keep the columns straight. A cell of several lines
+// takes several lines of the table. The answer is one new text. Nothing here cuts
+// a cell or knows how wide the terminal is, and a tab counts for nothing.
+let env.package.cmp.(larger)
+
+let env.package.encoding.little
+
+let env.package.text.ascii
+let env.package.text.copy
+let env.package.text.list
+let env.package.text.split
+let env.package.text.unicode.cluster
+
+// Where the cells of a column stand. Numbers read best on the right.
+let {public} side := (
+  | left
+  | right
+  | middle
+)
+
+// How to measure a text. One of printable ASCII has as many columns as bytes, and
+// the tables of Unicode are only made for a table that has another one.
+let measure := (
+  | bytes_alone
+  | unicode cluster.table
+)
+
+// How a table is laid out: how it measures a text, the number of its columns, and
+// a region with the width of each.
+let layout := new (ruler : measure, count : u32, widths : bytes)
+
+// The rows with a text such as "  " or " | " between two columns. The sides are
+// those of the first columns, and all others stand on the left. A row with fewer
+// cells has empty ones at its end. No line ends with a space.
+let {public} aligned :=
+  | (between : bytes) (sides : [side]) (rows : [[bytes]]) : bytes ->
+    let lines := unfolded rows []
+    aligned_from between sides (measured 0 lines) lines []
+
+let aligned_from :=
+  | (between : bytes) (sides : [side]) (plan : layout) (rows : [[bytes]])
+      (done : [bytes]) : bytes -> match rows with
+    | [] -> list.reversed done |> copy.concat
+    | [cells, ..rest] ->
+      let line := line_of between plan sides cells
+      let stop := before_spaces line (size line)
+      aligned_from between sides plan rest ["\n", copy.take stop line, ..done]
+
+let before_spaces :=
+  | (line : bytes) (at : u32) : u32 -> match at with
+    | 0 -> 0
+    | _ -> match get (line, at - 1) with
+      | 32 -> before_spaces line (at - 1)
+      | _  -> at
+
+// The rows as a table of GitHub's Markdown. The first row has the names of the
+// columns. A | in a cell gets a backslash and a line break becomes <br>, and any
+// other sign of Markdown keeps its meaning. Rows without a cell make no table.
+let {public} markdown :=
+  | (sides : [side]) (rows : [[bytes]]) : bytes ->
+    let table := escaped rows []
+    let plan  := measured 3 table
+    match count_of plan with
+      | 0 -> ""
+      | _ -> match table with
+        | [] -> ""
+        | [names, ..rest] ->
+          let head := line_of " | " plan sides names
+          let rule := rule_from plan sides 0 [] |> copy.join " | "
+          barred_from plan sides rest [" |\n", rule, "| ", " |\n", head, "| "]
+
+let barred_from :=
+  | (plan : layout) (sides : [side]) (rows : [[bytes]]) (done : [bytes]) : bytes ->
+    match rows with
+      | [] -> list.reversed done |> copy.concat
+      | [cells, ..rest] ->
+        let line := line_of " | " plan sides cells
+        barred_from plan sides rest [" |\n", line, "| ", ..done]
+
+// The line under the names, which tells the side of each column.
+let rule_from :=
+  | (plan : layout) (sides : [side]) (column : u32) (done : [bytes]) : [bytes] ->
+    match column with
+      | _ when column = count_of plan -> list.reversed done
+      | _ ->
+        let (first, others) := side_of sides
+        let width := width_at plan column
+        let rule  := match first with
+          | left   -> copy.filled 45 width
+          | right  -> copy.append (copy.filled 45 (width - 1)) ":"
+          | middle -> copy.concat [":", copy.filled 45 (width - 2), ":"]
+        rule_from plan others (column + 1) [rule, ..done]
+
+let line_of :=
+  | (between : bytes) (plan : layout) (sides : [side]) (cells : [bytes]) : bytes ->
+    cells_from plan sides cells 0 [] |> copy.join between
+
+// The cells of a line from a column on, each with its spaces.
+let cells_from :=
+  | (plan : layout) (sides : [side]) (cells : [bytes]) (column : u32) (done : [bytes])
+      : [bytes] -> match column with
+    | _ when column = count_of plan -> list.reversed done
+    | _ ->
+      let (first, others) := side_of sides
+      let (text, rest)    := cell_of cells
+      let cell := text_width plan text |> placed first (width_at plan column) text
+      cells_from plan others rest (column + 1) [cell, ..done]
+
+let placed :=
+  | (where : side) (width : u32) (text : bytes) (own : u32) : bytes ->
+    let free := width - own
+    match where with
+      | left   -> copy.append text (copy.filled 32 free)
+      | right  -> copy.append (copy.filled 32 free) text
+      | middle ->
+        let front := copy.filled 32 (free / 2)
+        copy.concat [front, text, copy.filled 32 (free - free / 2)]
+
+let side_of :=
+  | (sides : [side]) : (side, [side]) -> match sides with
+    | []              -> (left, [])
+    | [first, ..rest] -> (first, rest)
+
+let cell_of :=
+  | (cells : [bytes]) : (bytes, [bytes]) -> match cells with
+    | []              -> ("", [])
+    | [first, ..rest] -> (first, rest)
+
+let count_of :=
+  | (layout (count := count, ..) : layout) : u32 -> count
+
+let width_at :=
+  | (layout (widths := widths, ..) : layout) (column : u32) : u32 ->
+    little.load widths (4 * column)
+
+let text_width :=
+  | (layout (ruler := ruler, ..) : layout) (text : bytes) : u32 -> match ruler with
+    | bytes_alone   -> size text
+    | unicode table -> cluster.columns table text 0 (size text)
+
+// Measure every cell. No column is smaller than the least width.
+let measured :=
+  | (least : u32) (rows : [[bytes]]) : layout ->
+    let count  := most_cells rows 0
+    let widths := alloc (4 * count)
+    let plan   := layout (ruler := ruler_for rows, count := count, widths := widths)
+    let _      := start_widths widths least 0
+    let _      := widen_rows plan rows
+    plan
+
+let most_cells :=
+  | (rows : [[bytes]]) (most : u32) : u32 -> match rows with
+    | []              -> most
+    | [cells, ..rest] -> list.length cells |> larger most |> most_cells rest
+
+let start_widths :=
+  | (widths : bytes) (least at : u32) : u32 -> match at with
+    | _ when at = size widths -> at
+    | _ -> little.store widths least at |> start_widths widths least
+
+let widen_rows :=
+  | (plan : layout) (rows : [[bytes]]) : u32 -> match rows with
+    | [] -> 0
+    | [cells, ..rest] ->
+      let _ := widen_cells plan cells 0
+      widen_rows plan rest
+
+let widen_cells :=
+  | (plan : layout) (cells : [bytes]) (column : u32) : u32 -> match cells with
+    | [] -> column
+    | [cell, ..rest] ->
+      let layout (widths := widths, ..) := plan
+      let width := text_width plan cell |> larger (width_at plan column)
+      let _     := little.store widths width (4 * column)
+      widen_cells plan rest (column + 1)
+
+let ruler_for :=
+  | (rows : [[bytes]]) : measure -> match rows with
+    | [] -> bytes_alone
+    | [cells, ..rest] -> match are_printable cells with
+      | true  -> ruler_for rest
+      | false -> cluster.prepare 0 |> unicode
+
+let are_printable :=
+  | (cells : [bytes]) : bool -> match cells with
+    | [] -> true
+    | [cell, ..rest] -> match is_printable cell 0 with
+      | true  -> are_printable rest
+      | false -> false
+
+let is_printable :=
+  | (text : bytes) (at : u32) : bool -> match true with
+    | _ when at = size text -> true
+    | _ when ascii.printable (get (text, at)) -> is_printable text (at + 1)
+    | _                                       -> false
+
+// The rows with a row for each line of their cells.
+let unfolded :=
+  | (rows done : [[bytes]]) : [[bytes]] -> match rows with
+    | []              -> turned done []
+    | [cells, ..rest] -> lines_in cells [] |> unfold done |> unfolded rest
+
+// Each cell as a list of its lines.
+let lines_in :=
+  | (cells : [bytes]) (done : [[bytes]]) : [[bytes]] -> match cells with
+    | []             -> turned done []
+    | [cell, ..rest] -> lines_in rest [split.lines cell, ..done]
+
+// The first lines of all cells make a row, then the second ones, and so on.
+let unfold :=
+  | (done columns : [[bytes]]) : [[bytes]] ->
+    let rows  := [heads columns [], ..done]
+    let below := tails columns []
+    match have_lines below with
+      | true  -> unfold rows below
+      | false -> rows
+
+let heads :=
+  | (columns : [[bytes]]) (done : [bytes]) : [bytes] -> match columns with
+    | [] -> list.reversed done
+    | [lines, ..rest] ->
+      let (first, _) := cell_of lines
+      heads rest [first, ..done]
+
+let tails :=
+  | (columns done : [[bytes]]) : [[bytes]] -> match columns with
+    | [] -> turned done []
+    | [lines, ..rest] ->
+      let (_, others) := cell_of lines
+      tails rest [others, ..done]
+
+let have_lines :=
+  | (columns : [[bytes]]) : bool -> match columns with
+    | [] -> false
+    | [lines, ..rest] -> match lines with
+      | []       -> have_lines rest
+      | [_, .._] -> true
+
+let turned :=
+  | (done later : [[bytes]]) : [[bytes]] -> match done with
+    | []             -> later
+    | [last, ..rest] -> turned rest [last, ..later]
+
+let escaped :=
+  | (rows done : [[bytes]]) : [[bytes]] -> match rows with
+    | []              -> turned done []
+    | [cells, ..rest] -> escaped rest [escaped_cells cells [], ..done]
+
+let escaped_cells :=
+  | (cells done : [bytes]) : [bytes] -> match cells with
+    | [] -> list.reversed done
+    | [cell, ..rest] ->
+      let text := split.lines cell |> copy.join "<br>" |> copy.replace "|" "\\|"
+      escaped_cells rest [text, ..done]
