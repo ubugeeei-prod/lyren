@@ -40,6 +40,16 @@ a shared loan only passes that loan on. Where an input is a loan of a loan, as i
 `ref (mut t)`, a name of type `mut t` lends its own place and not what it
 lends itself.
 
+### The region of a result
+
+The regions in a signature stand for any, and each call chooses them. With
+`last : ref {s} t -> ref {s} t` and `l : ref {r} t` the result of `last l` has the region
+`r`, so a function may give it as its own `ref {r} t`, see
+[region_calls.lyr](region_calls.lyr). All arguments of the region `s` have to be loans of
+one region of the caller, by the rule for callbacks below. Otherwise the result fits no
+named region: where they differ, where one lends a place of this computation, and where
+another input names `s` further inside its type, as a function or an option does.
+
 ### A callback that names a region
 
 An input such as `g : ref {r} t -> ref {r} t` takes loans of the region `r` alone.

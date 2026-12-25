@@ -1,0 +1,101 @@
+// The region of what a call gives. Chapter 26 keeps the regions of a signature
+// universal, so each call of last : ref {s} t -> ref {s} t may choose what s is. Where
+// every argument of that region is a loan of one region r of the caller, the result has
+// r. Otherwise it keeps s, which fits no named region. The table of loans tells on its
+// own which places of the caller the result lends, see passing.lyr.
+let given_region :=
+  | (b e : bytes) (callee argument result : u32) : u32 -> (
+    let t      := resolve e result;
+    let region := match type_kind e t with
+      | 8 -> named_region (type_second e t)
+      | 9 -> named_region (type_second e t)
+      | _ -> 0;
+    match true with
+      | _ when elaborate_failed e    -> result
+      | _ when callee = 0            -> result
+      | _ when region = 0            -> result
+      | _ when region_bound e region -> result
+      | _ -> (
+        let found := argument_region b e callee argument region;
+        match is_region found with
+          | false -> result
+          | true  -> new_type e (type_kind e t) (type_first e t) found 0 0
+      )
+  )
+
+// The one region that the arguments give to that of the callee, or zero where they do
+// not agree. no_argument says that none has a loan of it.
+let no_argument := 1
+
+let argument_region :=
+  | (b e : bytes) (callee argument region : u32) : u32 -> (
+    let f     := resolve e callee;
+    let input := resolve e (type_first e f);
+    let names := match type_kind e input - type_ref < 2 with
+      | true  -> type_second e input = region
+      | false -> false;
+    let within := match names with
+      | true  -> resolve e (type_first e input)
+      | false -> input;
+    match true with
+      | _ when argument = 0 -> no_argument
+      | _ when opposite (type_kind e f = type_arrow) -> 0
+      | _ when opposite (elaborate_step e 0)         -> 0
+      | _ when mentions_region e within region       -> 0
+      | _ -> (
+        let rest := argument_region b e (type_second e f) (next_sibling b argument)
+          region;
+        let found := match names with
+          | true  -> lent_region b e input argument
+          | false -> no_argument;
+        match true with
+          | _ when found = no_argument -> rest
+          | _ when rest = no_argument  -> found
+          | _ when rest = found        -> found
+          | _                          -> 0
+      )
+  )
+
+// The region of the caller that protects what an argument lends to an input, by the
+// rule for an input that names this region, see strays. A place that holds a loan may
+// itself be what is lent, so an input that takes a loan of a loan tells nothing. An
+// exclusive loan in another value may only be used as long as that value is.
+let lent_region :=
+  | (b e : bytes) (input argument : u32) : u32 -> (
+    let node := lent_node b e argument;
+    let lent := resolve e (noted_type e node);
+    let loan := match type_kind e lent - type_ref < 2 with
+      | true  -> lent
+      | false -> loan_behind b e node lent;
+    let region := named_region (loan_region e loan);
+    let inner  := resolve e (type_first e input);
+    let stored := match type_kind e lent = type_mut with
+      | true  -> projects b node
+      | false -> false;
+    match true with
+      | _ when region = 0 -> 0
+      | _ when opposite (region_bound e region) -> 0
+      | _ when type_kind e inner - type_ref < 2 -> 0
+      | _ when stored -> 0
+      | _ -> (
+        let trial := new_type e (type_kind e input) inner region 0 0;
+        match strays b e trial lent argument with
+          | true  -> 0
+          | false -> region
+      )
+  )
+
+// Whether a type names this region, as a loan or in the row of a function.
+let mentions_region :=
+  | (e : bytes) (ty region : u32) : bool -> (
+    let t    := resolve e ty;
+    let kind := type_kind e t;
+    match true with
+      | _ when loan_region e t = region -> true
+      | _ when has_name e (names_of (latent_effects e t)) region -> true
+      | _ when opposite (holds_part kind) -> false
+      | _ when opposite (branch e 0)      -> true
+      | _ when ascended e (mentions_region e (type_first e t) region) -> true
+      | _ when holds_second kind -> mentions_region e (type_second e t) region
+      | _                        -> false
+  )
