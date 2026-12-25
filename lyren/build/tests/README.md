@@ -22,6 +22,11 @@ with the system linker.
 * [filter_io.lyr](filter_io.lyr) checks copy boundaries, EOF, exit
   status, partial output before a trap and the report of exhausted fuel.
 
+Two programs of the workspace fixture test tools of the package alone. The
+[binder's](../../../tests/compiler/binder/input.lyr) checks what the input filter
+leaves for C0 and the binder. The [lowerers'](../../../tests/compiler/lowering/replay.lyr)
+runs images that no compiler writes, as filters and as processes.
+
 The workspace fixture stages [coda.lyr](coda.lyr) as its own program.
 It builds the tools of Coda with the packaged `lyren` and runs each of them on
 an example.

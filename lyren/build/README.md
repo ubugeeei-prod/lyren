@@ -600,37 +600,3 @@ only the cases whose titles contain its text.
 
 [Declare the names](packages.md#public-names-of-a-library) in the source of the
 library and [inspect the result](packages.md#inspect-a-standalone-artifact).
-
-## Embedded tool archive
-
-The [archive replay](../../tests/compiler/archive/runner.lyr) tests the
-[encoder](pack.lyr) and an independent
-[decoder](../../tests/compiler/archive/expand.lyr). The installed driver reads no
-archive. Its filters are already native.
-
-The [test catalog](../../tests/compiler/archive/catalog.lyr) starts with
-`4c 52 41 09`. The first byte of a payload is the
-[memory](../bootstrap/b0/README.md#memory) of the program in MiB, and the
-instructions follow. Tags 20 through 155 encode constants 0 through 135.
-Tag 156 encodes consecutive zero-operand instructions 17 and 3.
-Tag 157 encodes 256. Tags 158 and 159 use the next byte plus 16 as
-the forward distance for an unconditional or conditional jump.
-Tags 160 through 191 encode a constant followed by a
-call to record 4. Tags 192 through 223 do the same for record 65.
-The low five bits select a byte offset in steps of four from 0 to 124.
-The pair still counts as two instructions and either can be a branch
-target. Tags 224 and 225 encode the respective calls alone.
-The next 15 tags encode forward jumps of 1 through 15 records
-relative to the current instruction. The last 15 do the same for
-conditional jumps. Longer jumps and all other calls name their target, a
-number below 131,072. Two bytes hold one below 65,535. A larger one follows
-the bytes `ff ff` as a word.
-
-The catalog covers the shared filters, Darwin lowerer and Linux
-driver. Each entry contains two little-endian u32 values for payload
-length and instruction count, two 32-byte SHA-256 digests for the source
-key and expanded image, then the payload. Only the driver has an 88-byte
-LRP4 prefix. The replay verifies the expanded bytes and cached handles,
-rejects malformed input and enforces a 512 KiB limit on the catalog.
-
-See the [native workspace regression suite](tests/).

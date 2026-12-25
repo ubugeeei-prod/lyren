@@ -39,8 +39,7 @@ serves as a comparison fixture. The compiler tests use
 [native suites](../../tests/compiler/suites.lyr). `--all N` runs those without
 a browser [N at a time](../../tests/compiler/schedule.lyr) in the order their
 needs allow. The [workspace driver](../build/#run-lyren)
-runs native filters. The [archive tests](../build/#embedded-tool-archive)
-exercise `//driver:pack` independently.
+runs native filters.
 
 ## Checked S0 occurrences
 

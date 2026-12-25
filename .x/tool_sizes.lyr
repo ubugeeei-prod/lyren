@@ -1,0 +1,122 @@
+// The bytes that each native tool of the package may take. A tool above its
+// limit ends `probes pack` with a line that names it, so nobody ships a larger
+// one unnoticed. Raise the limit in the change that needs the room, and say
+// there what the bytes are for.
+
+// Print a row for each tool: its bytes, its limit and its name. The resource
+// report shows the same rows, so keep them beside the directory.
+let tool_sizes :=
+  | (dir : u32) : u32 -> (
+    let names := executables dir;
+    let (rows, grown) := size_rows dir names 0 (literal "") 0 limits;
+    let _ := save (append dir (literal ".sizes.tsv")) rows;
+    let _ := out rows;
+    match grown with
+      | 0 -> 0
+      | _ -> process_exit 1
+  )
+
+// Every executable of the package has a row, in the order of the bytes of the
+// names. The number is its limit in KiB, a quarter or more above its size of
+// 2026-12-25. check and lyren-check are one file.
+let limits : [(bytes, u32)] := [
+  ("bind", 320),
+  ("c0", 288),
+  ("c0_wide", 288),
+  ("check", 288),
+  ("configure", 320),
+  ("diagnostics", 192),
+  ("docs", 64),
+  ("editor", 320),
+  ("evict", 96),
+  ("filter", 160),
+  ("fmt", 160),
+  ("fmt_next", 416),
+  ("fuzz_source", 32),
+  ("help", 128),
+  ("interfaces", 160),
+  ("library", 320),
+  ("link", 224),
+  ("lint", 64),
+  ("llvm", 96),
+  ("lower", 160),
+  ("lsp", 160),
+  ("lsp_check", 704),
+  ("lsp_hover", 160),
+  ("lsp_parse", 384),
+  ("lsp_render", 480),
+  ("lsp_server", 352),
+  ("lsp_settle", 288),
+  ("lsp_syntax", 192),
+  ("lyren", 704),
+  ("lyren-check", 288),
+  ("lyren-sys", 32),
+  ("lyren-tools", 192),
+  ("next_collect", 160),
+  ("next_generate", 672),
+  ("next_groups", 288),
+  ("next_observe", 128),
+  ("next_run", 608),
+  ("origins", 320),
+  ("plan", 64),
+  ("profile", 96),
+  ("report", 96),
+  ("scaffold", 96),
+  ("specialize", 448),
+  ("suite", 64),
+  ("tasks", 64),
+  ("trim", 32),
+  ("types", 320),
+  ("wasi", 64),
+  ("wasm", 64),
+]
+
+// The names of the executables, one on each line, in the order of the table.
+// GNU find reads \n as a line end.
+let executables :=
+  | (dir : u32) : u32 -> (
+    let files := cat (literal "find\t") dir (literal "\t-type\tf\t-perm\t-100\t");
+    let found := must_run (append files (literal "-printf\t%f\\n")) 0 0;
+    run_filter (literal "LC_ALL=C\tsort") found
+  )
+
+// Walk the names and the table together. Answer the rows and the number of the
+// tools above their limits.
+let size_rows :=
+  | (dir names i rows grown : u32) (rest : [(bytes, u32)]) : (u32, u32) -> (
+    let end  := line_end (buffer names) i;
+    let name := slice names i end;
+    match rest with
+      | [] -> match i with
+        | _ when i = length names -> (rows, grown)
+        | _                       -> (rows, unlisted name "")
+      | [(tool, kib), ..others] -> match is name tool with
+        | false -> (rows, unlisted name tool)
+        | true  -> (
+          let count := length (file (join dir name));
+          let limit := kib * 1024;
+          let sizes := cat (digits count) (literal "\t") (digits limit);
+          let row   := cat sizes (literal "\t") (append name (lf 0));
+          let above := match count with
+            | _ when limit < count -> report_growth name count limit
+            | _                    -> 0;
+          size_rows dir names (end + 1) (append rows row) (grown + above) others
+        )
+  )
+
+// One of the two lacks a tool that the other one holds.
+let unlisted :=
+  | (name : u32) (tool : bytes) : u32 -> (
+    let held  := cat (literal "The package goes on with \"") name (literal "\" and ");
+    let other := append (literal tool) (literal "\".\n");
+    let _     := log (cat held (literal ".x/tool_sizes.lyr with \"") other);
+    process_exit 1
+  )
+
+let report_growth :=
+  | (name count limit : u32) : u32 -> (
+    let now  := cat name (literal " has ") (digits count);
+    let most := append (literal " bytes. Its limit is ") (digits limit);
+    let _    := log (cat now most (literal ", see .x/tool_sizes.lyr.\n"));
+    1
+  )

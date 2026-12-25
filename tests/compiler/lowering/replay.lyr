@@ -1,0 +1,149 @@
+// Images that no compiler writes, for the two lowerers of native tools: filter,
+// which makes a program that reads one file and writes another, and link, which
+// makes one that calls the host. The fixture builder starts this program with
+// the directory of the tools and a private one that holds link.
+
+let main :=
+  | (_ : u32) -> (
+    let _     := initialize_driver 0;
+    let tools := arg 1;
+    let work  := arg 2;
+    let _     := opcodes work tools;
+    let _     := process_calls work;
+    let _     := swaps work tools;
+    out (literal "Native lowerers passed.\n")
+  )
+
+// Every opcode has code. The first run of the lowerer finds each address and
+// the second one writes, so both have to agree on the length of the code.
+// What follows it starts a block, 64 bytes each behind the header.
+let opcodes :=
+  | (work tools : u32) : u32 -> (
+    let exe     := under work "opcodes";
+    let image   := append (literal "LB0\x01") (stepped 0 0);
+    let filter  := run_filter (under tools "filter") image;
+    let _       := final_jump (buffer filter) 832;
+    let _       := save_mode exe filter 448;
+    let _       := ensure (length (must_run exe 0 0) = 0) "An opcode ran.\n";
+    let input   := append (process_prefix 0) (stepped 0 6);
+    let process := run_filter (under work "link") input;
+    let _       := final_jump (buffer process) 832;
+    let _       := save_mode exe process 448;
+    ensure (length (must_run exe 0 0) = 0) "A process opcode ran.\n"
+  )
+
+// Branch over each opcode in turn. The records from op to the last opcode
+// start at pc, so all of them are reachable and none of them runs.
+let stepped :=
+  | (op pc : u32) : u32 -> match op with
+    | 20 -> instruction 0 0
+    | _  -> (
+      let skip := append (instruction 1 0) (instruction 13 (pc + 3));
+      cat skip (instruction op 0) (stepped (op + 1) (pc + 3))
+    )
+
+let instruction :=
+  | (op operand : u32) : u32 -> (
+    let record := alloc 5;
+    let _      := put (record, 0, op);
+    let _      := store_word record 1 operand;
+    literal record
+  )
+
+// The offset of the jump that follows the last record. It leads to the trap
+// at 256 and ends a block that no-operations fill.
+let final_jump :=
+  | (elf : bytes) (i : u32) : u32 -> match i with
+    | _ when size elf < i + 69 -> fail "Missing final jump.\n"
+    | _ when ends_code elf i   -> i
+    | _                        -> final_jump elf (i + 1)
+
+let ends_code :=
+  | (elf : bytes) (i : u32) : bool -> (
+    let next := i + 5;
+    match get (elf, i) with
+      | 233 when load_word elf (i + 1) = 256 - next -> filled elf next
+      | _                                           -> false
+  )
+
+let filled :=
+  | (elf : bytes) (i : u32) : bool -> match i % 64 with
+    | 0 -> true
+    | _ when get (elf, i) = 144 -> filled elf (i + 1)
+    | _                         -> false
+
+// Build LRP1 directly. Jump over five Const 0 imports at PCs 1..5.
+// These probes do not depend on the compiler choosing a particular layout.
+let process_prefix :=
+  | (_ : u32) : u32 -> (
+    let table  := alloc 20;
+    let _      := store_word table 0  1;
+    let _      := store_word table 4  2;
+    let _      := store_word table 8  3;
+    let _      := store_word table 12 4;
+    let _      := store_word table 16 5;
+    let header := cat (literal "LRP1") (literal table) (literal "LB0\x01");
+    let zero   := instruction 1 0;
+    let pair   := append zero zero;
+    let stubs  := cat pair pair zero;
+    cat header (instruction 12 6) stubs
+  )
+
+let process_calls :=
+  | (work : u32) : u32 -> (
+    let link   := under work "link";
+    let prefix := process_prefix 0;
+    // PCs 6..8 select stdout and branch to a return underflow on zero.
+    let select := cat (instruction 1 1) (instruction 14 4) (instruction 13 14);
+    // PCs 9..11 call PC 12, write its result and halt.
+    let caller := cat (instruction 14 12) (instruction 19 0) (instruction 0  0);
+    let callee := cat (instruction 1  65) (instruction 15 0) (instruction 15 0);
+    let body   := cat select caller callee;
+    let elf    := run_filter link (append prefix body);
+    let _      := final_jump (buffer elf) 832;
+    let exe    := under work "compact-call";
+    let _      := save_mode exe elf 448;
+    let _      := ensure (is (must_run exe 0 0) "A") "Wrong process return.\n";
+    // PC 8 calls PC 7. Returning past the last record must hit the trap.
+    let last := cat (instruction 12 8) (instruction 15 0) (instruction 14 7);
+    let _    := save_mode exe (run_filter link (append prefix last)) 448;
+    let _    := trapped exe 0;
+    // An invalid original jump may never reach the linker-generated suffix.
+    let table := under work "unit.lrp";
+    let _     := save table (append prefix (instruction 12 7));
+    trapped link table
+  )
+
+// The program ends with status 1 and has written nothing.
+let trapped :=
+  | (exe input : u32) : u32 -> (
+    let _ := ensure (capture_in exe input 0 = 1) "Expected a trap.\n";
+    ensure (length (stream 1) = 0) "Output before a trap.\n"
+  )
+
+let swaps :=
+  | (work tools : u32) : u32 -> (
+    let exe := under work "compact-swap";
+    let _   := swap_case exe (under tools "filter") (literal "LB0\x01");
+    // Drop the descriptor left by select_output before checking underflow.
+    let select := cat (instruction 1 1) (instruction 14 4) (instruction 2 0);
+    let header := append (process_prefix 0) select;
+    swap_case exe (under work "link") header
+  )
+
+// Swap preserves both full words. Subtracting 65536 after the
+// exchange makes a truncated value trap at Write instead of printing A.
+let swap_case :=
+  | (exe lower header : u32) : u32 -> (
+    let left     := instruction 1 65601;
+    let operands := cat left (instruction 1 66) (instruction 4 0);
+    let high     := instruction 1 65536;
+    let subtract := append high (instruction 6 0);
+    let output   := cat (instruction 19 0) (instruction 19 0) (instruction 0 0);
+    let body     := cat operands subtract output;
+    let _        := save_mode exe (run_filter lower (append header body)) 448;
+    let _        := ensure (is (must_run exe 0 0) "AB") "Swap changed a word.\n";
+    let short    := cat (instruction 1 1) (instruction 4 0) (instruction 0 0);
+    let _        := save_mode exe (run_filter lower (append header short)) 448;
+    trapped exe 0
+  )

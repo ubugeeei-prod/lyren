@@ -13,8 +13,7 @@ next-dialect filters only after a client chooses that dialect. A snapshot
 The [native workspace builder](../../../.x/workspace.lyr) stages the host
 and these filters. Each row goes through the
 [wide compiler](../../bootstrap/c0/core/README.md#units-with-more-tokens) and the
-native file filter lowerer. All paths in this table are relative to `lyren/`. The
-next-dialect filters stay out of the tool archive, as the host does, and
+native file filter lowerer. All paths in this table are relative to `lyren/`.
 `fmt_next` is the [formatter of lyren fmt --next](../../fmt/next.lyr).
 `lsp_check` and `lsp_settle` are the [next-dialect checker](../../elaborate/)
 in the order of its README.
