@@ -1,41 +1,153 @@
-// Dependent pairs. The checker calls these for (l, r), whose type can come
-// from outside, and for a projection p.0 or p.1. The type (x : a, b) checks
-// as a quantifier does, since its x is bound in b.
-let env.package.dependent.arena.(first, node, reject_at, second, tag_of)
-let env.package.dependent.check.(applied, checked, infer)
-let env.package.dependent.substitution.(instance, project)
+// Dependent pairs and the structures made of them. (x : a, y : b x, c) is a pair of a
+// value x and a pair, so a structure is a nest of pairs whose components have labels.
+// The parser and the checker call these for (l, r), whose type can come from outside,
+// for a projection p.0 or p.1 and for a component p.x. The type (x : a, b) checks as a
+// quantifier does, since its x is bound in b.
+let env.package.dependent.arena
+let env.package.dependent.arena.(at_pos, first, node, reject_at, second, tag_of)
+let env.package.dependent.arena.(third, token)
+let env.package.dependent.check.(applied, checked, infer, placed, repeated)
+let env.package.dependent.modules
+let env.package.dependent.substitution.(instance, project, subst)
+let env.package.dependent.syntax
 let env.package.dependent.terms
 
-// Against a pair type the first component inhabits its domain and the
-// second its fiber at the first (E37).
+// A component as written: a term, a type behind a label and a colon, or a value behind
+// a label and :=.
+let member := (
+  | bare    u32
+  | typed   (u32, u32)
+  | labeled (u32, u32)
+)
+
+// What stands in parentheses that start with the expression head: head alone, a pair
+// (45) or a pair type (46), which reads like a binder of a quantifier (11).
+let {super} grouped :=
+  | (b : bytes) (start head : u32) : u32 -> (
+    let left := member_of b head;
+    match token b with
+      | 44 -> (
+        let _ := syntax.advance b;
+        paired b start left (further b)
+      )
+      | _  -> match left with
+        | bare term -> term
+        | typed _   -> arena.reject b 31 (arena.here b)
+        | labeled _ -> arena.reject b 31 (arena.here b)
+  )
+
+let member_of :=
+  | (b : bytes) (head : u32) : member -> match token b with
+    | 58 when tag_of b head = 1 -> (
+      let _ := syntax.advance b;
+      typed (head, syntax.expression b true)
+    )
+    | 22 when tag_of b head = 1 -> (
+      let _ := syntax.expect_body b 22;
+      labeled (head, syntax.expression b true)
+    )
+    | _                         -> bare head
+
+// The components behind a comma as one. (a, b, c) is (a, (b, c)), and a comma can stand
+// behind the last one. If that has a label, a record (81, or 82 for a value) keeps it for
+// the pair around it.
+let further :=
+  | (b : bytes) : u32 -> (
+    let _     := arena.nest b;
+    let start := arena.here b;
+    let left  := member_of b (syntax.expression b true);
+    let whole := match token b with
+      | 44 -> (
+        let _ := syntax.advance b;
+        match token b with
+          | 41 -> kept b left
+          | _  -> paired b start left (further b)
+      )
+      | _  -> kept b left;
+    arena.unnest b whole
+  )
+
+let kept :=
+  | (b : bytes) (left : member) : u32 -> match left with
+    | bare term          -> term
+    | typed (id, term)   -> node b 81 (at_pos b id) term id 0
+    | labeled (id, term) -> node b 82 (at_pos b id) term id 0
+
+let paired :=
+  | (b : bytes) (start : u32) (left : member) (rest : u32) : u32 -> match left with
+    | bare term          -> node b 45 start term rest 0
+    | labeled (id, term) -> node b 45 start term rest id
+    | typed (id, term)   -> node b 46 start id   term rest
+
+// The label of the last component of a pair type, which its binder keeps in the place of
+// a usage, or zero. No component from head on has it (E33).
+let {super} last_label :=
+  | (b : bytes) (head fiber : u32) : u32 -> (
+    let id := second b fiber;
+    match tag_of b fiber with
+      | 81 when repeated b head fiber id -> reject_at b 33 id
+      | 81 -> id
+      | _  -> 0
+  )
+
+// The last component of a pair type with a label, whose type the editor shows.
+let {super} ending :=
+  | (b : bytes) (env term expected : u32) : u32 -> (
+    let entry := placed b env (first b term) expected;
+    let _     := terms.remember b (second b term) (first b entry);
+    entry
+  )
+
+// Against a pair type the first component inhabits its domain and the second its fiber at
+// the first (E37). A label must be the one that the type has there.
 let {super} package :=
   | (b : bytes) (env term expected : u32) -> (
+    let key := first b expected;
+    let (rest, id)   := unlabeled b (second b term);
+    let _     := match_label b (third b term) (third b key) (second b expected);
     let left  := checked b env (first b term) (second b expected) 37;
-    let right := checked b env (second b term) (instance b expected left) 37;
+    let fiber := instance b expected left;
+    let _     := match_label b id (second b key) fiber;
+    let right := checked b env rest fiber 37;
     terms.typed b (node b 47 0 left right expected) expected
   )
 
+// The last component without its label.
+let unlabeled :=
+  | (b : bytes) (term : u32) : (u32, u32) -> match tag_of b term with
+    | 81 -> (first b term, second b term)
+    | 82 -> (first b term, second b term)
+    | _  -> (term, 0)
+
+let match_label :=
+  | (b : bytes) (id label ty : u32) : u32 -> match id with
+    | 0 -> 0
+    | _ when syntax.same_name b id label -> terms.remember b id ty
+    | _                                  -> reject_at b 37 id
+
 // Without one the components decide. Two types form the type (a, b), which
-// has no label. Any other two values form a pair of such a type, unless the
+// has the labels that are written. Any other two values form a pair of such a type, unless the
 // sort of a component's type is unknown here (E36).
 let {super} plain :=
   | (b : bytes) (env term : u32) -> (
-    let left  := infer b env (first  b term);
-    let right := infer b env (second b term);
+    let (rest, id) := unlabeled b (second b term);
+    let left  := infer b env (first b term);
+    let right := infer b env rest;
+    let key   := node b 1 0 0 id (third b term);
     let low   := terms.rank_in b (second b left);
     let high  := terms.rank_in b (second b right);
     match true with
-      | _ when low = 0  -> unlabeled b env term left right
-      | _ when high = 0 -> unlabeled b env term left right
+      | _ when low = 0  -> plain_pair b env term key left right
+      | _ when high = 0 -> plain_pair b env term key left right
       | _ -> (
-        let value := node b 46 0 (terms.fresh b) (first b left) (first b right);
-        terms.typed b value (terms.universe b (terms.maximum b low high))
+        let ty := node b 46 0 key (first b left) (first b right);
+        terms.typed b ty (terms.universe b (terms.maximum b low high))
       )
   )
 
-let unlabeled :=
-  | (b : bytes) (env term left right : u32) : u32 -> (
-    let ty := node b 46 0 (terms.fresh b) (second b left) (second b right);
+let plain_pair :=
+  | (b : bytes) (env term key left right : u32) : u32 -> (
+    let ty := node b 46 0 key (second b left) (second b right);
     match terms.sort_of b env ty with
       | 0 -> reject_at b 36 term
       | _ -> terms.typed b (node b 47 0 (first b left) (first b right) ty) ty
@@ -55,4 +167,81 @@ let {super} projected :=
     match tag_of b ty with
       | 46 -> applied b env (terms.typed b body result) (first b entry)
       | _  -> reject_at b 37 term
+  )
+
+// The name x behind a term p: of the module p, or the component of the pair p that has
+// the label x.
+let {super} dotted :=
+  | (b : bytes) (env term : u32) : u32 -> (
+    let whole  := first b term;
+    let id     := second b term;
+    let module := module_of b env whole;
+    match module with
+      | 0 -> labeled_component b env (infer b env whole) id
+      | _ -> modules.named b module id
+  )
+
+// A pair that is known loses its other components here, so this is a transparent call as
+// a projection is. Any other pair stays in the term, where the kernel sees it.
+let labeled_component :=
+  | (b : bytes) (env entry id : u32) : u32 -> (
+    let pair := first b entry;
+    let ty   := second b entry;
+    match tag_of b pair with
+      | 47 -> (
+        let key    := terms.fresh b;
+        let part   := component b id ty key 0;
+        let body   := node b 12 0 key ty (first  b part);
+        let result := node b 11 0 key ty (second b part);
+        applied b env (terms.typed b body result) pair
+      )
+      | _  -> component b id ty pair 0
+  )
+
+// The module that a name stands for, or zero. A local of this name hides it.
+let module_of :=
+  | (b : bytes) (env term : u32) : u32 -> match tag_of b term with
+    | 1 when terms.lookup b env 0 term = 0 -> (
+      let entry := terms.lookup b (arena.load32 b (terms.bucket b term)) 0 term;
+      match tag_of b entry with
+        | 18 -> entry
+        | _  -> 0
+    )
+    | _                                    -> 0
+
+// Walk down the nest. env binds each label that was passed to its component, so the type
+// of the one that is found needs a single substitution.
+let component :=
+  | (b : bytes) (id ty pair env : u32) : u32 -> (
+    let key := first b ty;
+    match tag_of b ty with
+      | _ when arena.failed b   -> 0
+      | 46 when labels b key id -> found b id (project b pair 0) env (second b ty)
+      | 46 -> (
+        let rest := project b pair 1;
+        let next := node b 25 0 key (project b pair 0) env;
+        let last := second b key;
+        match last with
+          | 0 -> component b id (third b ty) rest next
+          | _ when syntax.same_name b last id -> found b id rest next (third b ty)
+          | _                                 -> reject_at b 37 id
+      )
+      | _  -> reject_at b 37 id
+  )
+
+let labels :=
+  | (b : bytes) (key id : u32) : bool -> (
+    let label := third b key;
+    match label with
+      | 0 -> false
+      | _ -> syntax.same_name b label id
+  )
+
+let found :=
+  | (b : bytes) (id value env ty : u32) : u32 -> (
+    let kind := match env with
+      | 0 -> ty
+      | _ -> subst b env ty;
+    let _ := terms.remember b id kind;
+    terms.typed b value kind
   )

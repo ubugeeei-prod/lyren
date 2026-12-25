@@ -15,11 +15,43 @@ let check_source :=
   )
 
 // The shared Lyren filter returns S only before any checking. A failed
-// dependent check is terminal, including in a native S0 package. The filter
-// knows no modules, so it reads the file without what this one imports.
+// dependent check is terminal, including in a native S0 package.
 let specialized :=
-  | (mode : bytes) (path source : u32) : u32 ->
-    invoke ("specialize", append (literal mode) source, path, source)
+  | (mode : bytes) (path source : u32) : u32 -> (
+    let (_, reply) := with_imports mode path source;
+    reply
+  )
+
+// The text of a file alone chooses its grammar (request G). Then the linker joins a
+// dependent one with the modules that it imports, as it does for S0, and the small letter
+// of a request asks about such a unit. The reply comes with that unit.
+let with_imports :=
+  | (mode : bytes) (path source : u32) : (single, u32) -> match source with
+    | _ when spells_env (buffer source) 0 -> match grammar mode path source with
+      | 83 -> (alone path source, literal "S")
+      | _  -> (
+        let one     := single_unit path source;
+        let request := append (literal (joined_mode mode)) (unit_of one);
+        (one, settled one (run_image (tool "specialize") request))
+      )
+    | _ -> (
+      let request := append (literal mode) source;
+      (alone path source, invoke ("specialize", request, path, source))
+    )
+
+let grammar :=
+  | (mode : bytes) (path source : u32) : u32 -> match get (mode, 0) with
+    | 68 -> 68
+    | _  -> (
+      let request := append (literal "G") source;
+      record_byte (invoke ("specialize", request, path, source)) 0
+    )
+
+let joined_mode :=
+  | (mode : bytes) : bytes -> match get (mode, 0) with
+    | 84 -> "t"
+    | 10 -> "l"
+    | _  -> "D"
 
 // Resolve the checker beside this executable. Neither the project nor
 // PATH may supply a missing checker. The tool helper validates its reply, which
@@ -40,10 +72,13 @@ let check_unit :=
 let source_types :=
   | (path : u32) : u32 -> (
     let source := source_file path;
-    let reply  := specialized "T" path source;
+    let (one, reply) := with_imports "T" path source;
     match reply with
-      | _ when matches reply "S"        -> out (single_types (single_unit path source))
-      | _ when record_byte reply 0 = 68 -> out (slice reply 1 (length reply))
+      | _ when matches reply "S" -> out (single_types (single_unit path source))
+      | _ when record_byte reply 0 = 68 -> (
+        let facts := slice reply 1 (length reply);
+        out (own_facts one facts)
+      )
       | _                               -> fail "Invalid type query response."
   )
 

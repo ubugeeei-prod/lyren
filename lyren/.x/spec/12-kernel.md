@@ -229,7 +229,7 @@ their rule. A transport along `ua` stays outside this fragment until then.
 
 ## Dependent pairs
 
-The checker reads [a pair type](09-types.md) with two components. Its stage
+The checker reads [a pair type](09-types.md) as one of two components. Its stage
 contract gives the projections the numbers 0 and 1:
 
 ```text
@@ -252,9 +252,12 @@ p.1          : b p.0
 - The kernel keeps the type with each pair, since the components do not
   determine it. It checks that this type is well formed and that l and r
   inhabit a and `b l`. A projection rechecks the pair that it reduces.
-- A longer product, selection by label, `(x := l, y := r)`, spread and
-  patterns need the full rules of chapter 2 and are rejected here. Nest
-  the second component instead, as in `(x : a, (y : b, x = y))`.
+- A longer product nests to the right: `(a, b, c)` is `(a, (b, c))`, as a type and as
+  a value. The label of the last component belongs to the identity of the type too.
+- `p.x` selects the component with the label x and is the projection, or the
+  projections, that lead to it. `(x := l, y := r)` is `(l, r)` against a type with
+  these labels in this order. The kernel sees no labels in either.
+- Spread and patterns need the full rules of chapter 2 and are rejected here.
 
 ## Declared sums
 
