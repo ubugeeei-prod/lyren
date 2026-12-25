@@ -182,7 +182,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | wide_inputs | A `u64` as the fourteenth input after 13 words. | `value 4294967296` |
 | wide_beyond | A `u64` as the fifteenth. | unsupported input at `x` |
 | wide_piped | An `i64` as the input of each stage of a pipeline. | `value -18000000000` |
-| pattern_numeral | `leaf 0`, `leaf r` and `empty` in order. | `heap+0 heap-0 heap+3 heap-3`, then `value 935` |
+| pattern_numeral | `leaf 0`, `leaf r` and `empty` in order. | `value 935` |
 | pattern_last | `cons (x, nil)` before `cons (_, rest)`, in a function that calls itself. | three requests, one drop, then `value 7` |
 | pattern_fall | Arms that fail deep in their patterns fall to later ones, which take or drop each field once. | `heap-2 heap-5 heap-3` for the first subject, `heap-6 heap-N heap-3 heap-2` for the second, then `value 622` |
 | pattern_failure | A request fails after an arm took one field apart. | `r!9 heap-2 heap-1`, then `fail oom` |
@@ -213,7 +213,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | pattern_spare | An arm that an earlier one covers. | unsupported expression at `cons` |
 | pattern_binders | `cons (x, x)`. | unsupported expression at the second `x` |
 | pattern_payload | `cons` without a payload inside a payload. | unsupported expression at `cons` |
-| pattern_grouped | `(2)`, `(n)` and `both (_)`: parentheses change nothing. | `heap+1 heap-1`, then `value 47` |
+| pattern_grouped | `(2)`, `(n)` and `both (_)`: parentheses change nothing. | `value 47` |
 | pattern_named | A function named `none` hides no constructor in a pattern. | `value 4` |
 | pattern_missed | So `none` alone leaves `some 4` over. | rejected coverage at `match` |
 | pattern_below | `some (-1)` against the guessed `some 3`. | unsupported expression at the numeral |
@@ -244,7 +244,8 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | equal_effect | A guard that logs through a call, which the checker rejects for effect. | unsupported expression at `noisy` |
 | equal_repeats | An operand calls a function that calls itself, whose termination the generator does not check. | unsupported expression at `spin` |
 | equal_moves | An operand that moves an owned local. | unsupported expression at `empty` |
-| equal_sum | A guarded arm of a sum. | unsupported expression at `leaf` |
+| equal_sum | A guarded arm of a sum that copies. | `value 1` |
+| equal_owned | The same of one that names itself. | unsupported expression at `leaf` |
 | equal_named | A guarded name that is also a function's or a sum's, on a word, a bool and an option. | `value 1231213` |
 | equal_wide | Guards on a match of an `i64`, beside the same numeral without one, with orders and equalities of both halves. | `value 123456` |
 | equal_halves | `u64`s that share their low half are not equal. | `value 4294967300231` |
@@ -309,7 +310,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | cell_piped | A pipeline lends a local, lends a cell made for its stage and writes one. | `value 9` |
 | cell_piped_fails | A piped cell waits for an argument that fails, and goes with it. | `empty!3 r-2`, and `r-1` after `log after` |
 | cell_cycle | Two functions that call each other pass a loan on, with `/ state q` after their results, 100,001 times. | `value 8` |
-| cell_hidden | A loan of a declared type named `cell`. | unsupported name at `ref` |
+| cell_hidden | A loan of a declared type named `cell`. | `value 3` |
 | cell_piped_write | A piped write whose target runs a call: the input would run first. | unsupported expression at `made` |
 | cell_wide | New contents that a `u32` does not hold. | rejected type at `4294967296` |
 | cell_guard | A guard that writes a cell. | unsupported expression at `bump` |
@@ -528,8 +529,8 @@ offsets and bool_mixed at its `true`. It accepts bool_flow, whose run gives
 the same value. It does not read the recursion of bool_tail, so the `.out`
 file comes from the rules, worked out by hand.
 The checker accepts equal_words, equal_guards, equal_options and
-equal_joined, whose runs give the same values, and equal_sum and equal_bare,
-whose runs give 1 and `true`. It rejects
+equal_joined, whose runs give the same values, and equal_sum, equal_owned and
+equal_bare, whose runs give 1, 1 and `true`. It rejects
 equal_mixed, equal_number, equal_ready and equal_cover_bool at the same
 offsets, equal_cover for coverage at its `match`, equal_effect for effect
 at `noisy` and equal_truth for type at `true`. equal_plain and equal_moves
@@ -650,5 +651,5 @@ are the generator's own. It rejects enum_cover and enum_other at the same offset
 leaves enum_array and the other four open programs unsupported.
 
 The programs of [results and failures](results.md), of [slices](slices.md), of
-[writes](writes.md), of [futures and tasks](futures.md) and of [pointers](pointers.md)
-stand on pages of their own.
+[writes](writes.md), of [futures and tasks](futures.md), of [pointers](pointers.md)
+and of [sums that copy](variants.md) stand on pages of their own.

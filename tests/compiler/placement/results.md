@@ -37,7 +37,7 @@ evaluator say of them.
 | result_opened | A constructor holds a result, which `x?` opens. | `heap+0 heap-0` to `heap+5 heap-5`, then `value (ok 3, err "bad", ok 5)` |
 | result_fields | Patterns look into results that constructors hold. | `log 12`, 100, 3, 7, 8, 205, 6, 6 and 9 |
 | result_field | A constructor holds a result of an array. | unsupported field at the result |
-| result_tree | `fail` of a sum. | unsupported expression at `fail` |
+| result_tree | `fail` of a sum that names itself. | unsupported expression at `fail` |
 | result_storage | A kept attempt around a request of an arena. | unsupported handler at `with` |
 | result_served | The same through the provider of a caller. | unsupported handler at `with` |
 | result_mixed | A kept attempt around failures of two types. | unsupported handler at `with` |

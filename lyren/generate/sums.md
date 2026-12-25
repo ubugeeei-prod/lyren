@@ -1,0 +1,58 @@
+# Sums
+
+How the [generator](README.md) lays out a value of a declared sum. Matches and
+patterns are in [lowering](lowering.md#lowering).
+
+```lyren
+let hue   := (| red | green)
+let shape := (| dot | circle u32 | rect (u32, u32))
+let list  := (| nil | cons (shape, list))
+```
+
+| Sum | Value | Copies |
+| --- | --- | --- |
+| `hue`, whose constructors all have no payload | One word, the number of the constructor. | yes |
+| `shape`, whose payloads all copy | A tag and the words of the payload. | yes |
+| `list`, which names itself, and any sum that holds an owner | The handle of a slot. | no |
+
+[Chapter 25](../.x/spec/25-placement.md) asks for a handle only where a sum names
+itself, and the checker counts `alloc` and `fail` for the constructors of such a sum
+alone. So `cons (dot, nil)` requests a slot, and `circle 3` requests nothing, also
+under `no_alloc`.
+
+## Fields
+
+A field is a type parameter, a declared sum, applied or not, or what a part of a
+tuple may be, as in `( | dot point | named string | bits (bool, u8) )`. A field of
+a parameter holds one word, so each parameter is instantiated at `u32` only, and a
+written type such as `tree bool` is unsupported. The checker accepts `just true` for
+`( | nothing | just a )`, so the generator leaves it unsupported `instance` and never
+rejects it.
+
+## Sums that copy
+
+- `circle 3` is the row `1 3 0`: the number of the constructor, counted from zero in
+  the order of the sum, the words of what it carries, and zeros up to the words of the
+  longest payload. The type has a record in the table of [products.lyr](products.lyr)
+  with the declaration as its owner, so two sums are never one type. It passes, leaves
+  a group and is printed as a [result](results.md) of the same words is.
+- The collect filter finds these sums in rounds. The first round finds those whose
+  payloads name no other sum, the next one those that hold them, and so on until a
+  round finds none. A sum that reaches itself, by whatever types, is never found.
+- A value takes 15 words at most, as a tuple does. A sum that would need more stays in
+  a slot, although it holds no owner, and requests it.
+- A tuple, a record, an option, a result, an array, a failure, a future and a function
+  value may hold one. An arm may have a guard, may look into two of them at once, as
+  `match (a, b) with | (dot, dot) -> 1 | _ -> 0` does, and may name the whole value.
+- `ref shape` lends a copy, as `ref point` does for a record of words.
+- A box and a cell hold one word or an owner, so they take an enumeration, but neither
+  an option nor a sum with a payload that copies: `cell (circle 3)` is unsupported.
+
+## Sums in slots
+
+A slot has two payload words. The fields of a constructor take them one after the
+other, and where they need more, a field of several words lies in a block of its own.
+A constructor without a payload is an immediate tag and requests no slot. The guide to
+[lowering](lowering.md) says when a value is dropped and what a match consumes. An arm
+with a guard is unsupported here, since its names would take a handle before the guard
+has run.

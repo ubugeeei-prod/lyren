@@ -42,13 +42,15 @@ output and a verdict. These files follow in this order, one LF between files.
 | --- | --- |
 | [lyren/syntax/text.lyr](../syntax/text.lyr) and [fragments.lyr](../syntax/fragments.lyr) decode a literal's fragments. | [emit.lyr](emit.lyr) writes the output, a text as an S0 literal, and counts frame words. |
 | [literals.lyr](literals.lyr) decodes the literals of texts and of `bytes`. | |
-| [collect.lyr](collect.lyr) collects names, reads sums, constructors, their fields and providers, writes the table and is the filter. | |
+| [sums.lyr](sums.lyr) reads the [sums](sums.md), their constructors and fields and finds those that copy. | |
+| [collect.lyr](collect.lyr) collects names, reads providers, writes the table and is the filter. | |
 | | [expressions.lyr](expressions.lyr) lowers names, literals, groups and sequences, and emits the steps that can fail. |
 | | [values.lyr](values.lyr) puts the words of a value in a row and hands on those that a step has no room for. |
 | | [tuples.lyr](tuples.lyr) lowers `(e, f)` and an arm that takes every value of a product, and writes the helper that prints one. |
 | | [records.lyr](records.lyr) constructs a record and reads its fields. |
 | | [options.lyr](options.lyr) lowers `some e` and `none`, finds the type of a `none` and prints an option or a result. |
 | | [results.lyr](results.lyr) lowers `ok e` and `err e` of a [result](results.md). |
+| | [variants.lyr](variants.lyr) lowers and prints a constructor of a sum that copies. |
 | | [failures.lyr](failures.lyr) lowers `fail e`, `x?` and the result of an attempt and tracks what a function raises. |
 | | [applications.lyr](applications.lyr) lowers constructors, calls and integer types. |
 | | [handlers.lyr](handlers.lyr) lowers handler values, scopes, bindings with a handler and `alloc.in`, installs and restores providers and runs what `attempt` protects. |
@@ -380,18 +382,11 @@ functions whose types are read here. A function whose type parameters braces
 name, as `item` in `{item : type} -> item -> item`, waits for a use too, since
 no instance is made of one yet.
 
-Every constructor has no payload, one field or a parenthesized pair of
-them, as in `( | nil | cons (a, list a) )`. A field is a type
-parameter, a declared sum, applied or not, or what a part of a tuple may
-be, as in `( | dot point | named string | bits (bool, u8) )`. A field of
-a parameter holds one word, so each parameter is instantiated at `u32`
-only, and a written type such as `tree bool` is unsupported.
-
-A sum whose constructors all have no payload, as `( | red | green )`, is an
-enumeration. It is one plain word, so a tuple, a record, an option, a result, an
-array, a box and a cell may hold it, `main` may give it, and its constructor's name
-is what the program prints. A match may take two of them at once, as
-`match (a, b) with | (red, red) -> 1 | _ -> 0`.
+Every constructor of a sum has no payload, one field or a parenthesized pair of
+them, as in `( | nil | cons (a, list a) )`. A sum that names itself, or that holds
+one that does, owns a slot. Any other sum copies and requests nothing, so a tuple, a
+record, an option, a result, an array and a failure may hold it, and `main` may give
+it. The page on [sums](sums.md) says what a field may be and how a value lies.
 
 An expression is an integer literal, a text literal, ordinary, multiline or
 raw, whose holes hold an integer or a text, a `string`, `()`, a local, a
@@ -633,7 +628,7 @@ joins](lowering.md) lack, a constructor or a prelude word as a function, other
 instantiations of a sum's type parameter, an
 instance chosen by the type around a call, as `greet (same "Lyren")` for a
 `str` input, a type parameter that stands for a loan, `cell a` before an
-argument gives `a` its type, guarded arms of a sum, `decide`, an equality of
+argument gives `a` its type, guarded arms of a sum that owns a slot, `decide`, an equality of
 anything but integers and bools or as a value, an arm that moves an owned value
 from outside the match, reading a handle field through a loan without consuming
 the value, `==` and `!=`, since
@@ -644,16 +639,16 @@ but numbers and the other operators, `/` of integers, `float 16` and
 names an operation yet, a function that gives a loan of a cell back, a cell in
 a cell or in a field, new contents of a cell that reach a provider which its
 first ones do not, a piped write `e |> cell.set c` to a `c` that is no name, a
-guard that calls a function with a cell of its own, a loan of a sum or a box,
+guard that calls a function with a cell of its own, a loan of a slot or a box,
 explicit region annotations, a direct initializer that names its destination,
 pinning, cancellation and what [arrays](arrays.md) and
 [results](results.md#what-is-missing) lack are missing, and so are an option
-of an array, of a sum or of another value that is owned, a `none` whose type only
+of an array or of another value that is owned, a `none` whose type only
 a later arm or argument tells, a report of a value other than a number, a bool,
-unit, text, an enumeration or an option, a result, a product or an array of these,
+unit, text or an option, a result, a product, an array or a sum of these,
 the other prelude words that the checker reads, as `u128`, an integer with a
 point or an exponent, a box
-of anything but a `u32`, a sum or a box, a match or a sequence checked against
+of anything but a `u32`, an enumeration or an owner, a match or a sequence checked against
 `str`, a hole of another type than an integer or a text, as a bool, and freeing
 a built text. Recursion through a function without a written result type is
 unsupported, as is an effect other than `log`, `state`, `fail e`, `async`,

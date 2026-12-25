@@ -209,8 +209,8 @@ gap passes as one of these rejections.
 | divide | add_tree | `6 / 3`: chapter 16 keeps `/` from integers, which divide by `div` and `quot`. |
 | count_down | recursion | A function that calls itself with `n - 1` builds each leaf before its parent: `r+2 r+1 r+0 r+N r+N`. |
 | match_value | match_leaf | A match owns a call's result and drops it after the arm built its value: `heap+9`, then `heap-N heap-2 heap-1`. |
-| match_option | match_value | A function returns `some 6`, whose word the arm reads: `r+6 r+7 r-6`. |
-| match_none | match_option | `none` is an immediate tag, so the held value takes no slot and drops silently: `r+0`. |
+| match_option | match_value | A function returns `some 6`, whose word the arm reads. A sum that copies takes no slot: `r+7`. |
+| match_none | match_option | `none` takes no slot either: `r+0`. |
 | match_value_failure | arm_failure | A failed arm leaves the match to drop the held value with the rest: `r!9 r-N r-2 r-1`. |
 | arena_loop | local_use | A tail-recursive loop opens and closes one local arena per step, sixteen in all, and each reuses the closed one's number: `a+16 a-16` down to `a+1 a-1`. |
 | providers_fifteen | provider | Fifteen declared providers, r and s among them, fit: `p13+1`. |
