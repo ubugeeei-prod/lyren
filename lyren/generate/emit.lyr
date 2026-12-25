@@ -170,7 +170,7 @@ let emit_operand :=
     )
     | _ when constant_base < operand + 1 -> emit_decimal g (operand - constant_base)
     | _ when 0 < word_place operand            -> emit_part g b operand
-    | _ when node_kind b operand = tree_string -> emit_decimal g operand
+    | _ when node_kind b operand = tree_string -> emit_literal g operand
     | _ when node_kind b operand = tree_array -> emit_decimal g (table_handle g operand)
     | _ when node_kind b operand = tree_name  -> emit_byte g 49
     | _ when wide_type (expected_type g b operand)  -> emit_part     g b operand
@@ -184,23 +184,43 @@ let constant_base := 4294967040
 let constant_operand :=
   | (n : u32) : u32 -> constant_base + n
 
-// The record of the text that node's literal decodes to in the collect
-// filter's table, from record i on, or zero. A record whose bytes leave
-// the table's bytes is none.
+// The record of the text that node's literal decodes to in the collect filter's table,
+// between the records i and stop, or zero.
 let text_record_from :=
-  | (g : bytes) (node i : u32) : u32 -> (
-    let record := generate_text_base + i * 12;
+  | (g : bytes) (node i stop : u32) : u32 -> match i < stop with
+    | false -> 0
+    | true  -> match load_word g (generate_text_base + i * 12) = node with
+      | true  -> generate_text_base + i * 12
+      | false -> text_record_from g node (i + 1) stop
+
+// A unit asks for its texts mostly in their order, so the search starts at the last one
+// that it found. A record whose bytes leave the table's bytes is none.
+let text_record :=
+  | (g : bytes) (node : u32) : u32 -> (
+    let last   := load_word g generate_text_found;
+    let after  := text_record_from g node last (load_word g 116);
+    let record := match after with
+      | 0 -> text_record_from g node 0 last
+      | _ -> after;
     let beyond := load_word g (record + 4) + load_word g (record + 8);
-    let found  := load_word g record = node;
     match true with
-      | _ when opposite (i < load_word g 116) -> 0
-      | _ when opposite found                 -> text_record_from g node (i + 1)
-      | _ when load_word g 120 < beyond       -> 0
-      | _                                     -> record
+      | _ when record = 0                 -> 0
+      | _ when load_word g 120 < beyond   -> 0
+      | _ -> (
+        let _ := store_word g generate_text_found ((record - generate_text_base) / 12);
+        record
+      )
   )
 
-let text_record :=
-  | (g : bytes) (node : u32) : u32 -> text_record_from g node 0
+// The word of a literal's text: its place in the table, behind literal_base of
+// runtime.lyr, so the program finds the text without a search.
+let emit_literal :=
+  | (g : bytes) (node : u32) : u32 -> (
+    let place := (text_record g node - generate_text_base) / 12;
+    emit_decimal g (literal_base + place)
+  )
+
+let literal_base := 65536
 
 // The functions that put the texts of the unit's literals into the machine's table,
 // from text index on. S0 copies a literal each time it evaluates one, so main calls
@@ -229,9 +249,7 @@ let emit_loads :=
     | _ -> (
       let record := generate_text_base + index * 12;
       let start  := generate_text_bytes + load_word g (record + 4);
-      let _      := emit_text g "\n    let _ := load_text m ";
-      let _      := emit_decimal g (load_word g record);
-      let _      := emit_text g " \"";
+      let _      := emit_text g "\n    let _ := load_text m \"";
       let _      := emit_escaped g g start (start + load_word g (record + 8));
       let _      := emit_text g "\";";
       emit_loads g (index + 1) stop

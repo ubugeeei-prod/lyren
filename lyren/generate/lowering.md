@@ -305,16 +305,15 @@ value. Status 1 means it failed and already dropped what it held.
   unsupported, as for a match arm. The requests of `b` count under
   `no_heap` and `no_alloc` whether it runs or not, and a call in `b` is
   checked, so it is no tail call.
-- **Text.** A text value is a word that names its text in the machine,
-  so it copies, and it takes no variable: a literal is the number `N` of its node.
-  S0 copies a literal each time it evaluates one, so `load_text m N "hey"` puts the
-  text into the machine once, before `main` runs. The text is what the
-  collect filter decoded with [fragments.lyr](../syntax/fragments.lyr):
-  escapes read, a multiline literal's framing line breaks and closing
-  indentation gone and a raw literal's bytes kept. The S0 literal spells
-  a quote, a backslash and every byte outside printable ASCII as `\xHH`,
-  which C0 reads as that byte, so `"a\tb"` is loaded by
-  `load_text m N "a\x09b"`.
+- **Text.** A text value is a word that names its text in the machine, so it copies, and
+  it takes no variable: a literal is its place in the table of texts, counted from
+  65,536. S0 copies a literal each time it evaluates one, so `load_text m "hey"` puts
+  the text into the machine once, before `main` runs. The text is what the collect filter
+  decoded with [fragments.lyr](../syntax/fragments.lyr): escapes read, a multiline
+  literal's framing line breaks and closing indentation gone and a raw literal's bytes
+  kept. The S0 literal spells a quote, a backslash and every byte outside printable
+  ASCII as `\xHH`, which C0 reads as that byte, so `"a\tb"` is loaded by
+  `load_text m "a\x09b"`.
 - **Octets.** `bytes "a\xff"` is two words, where its octets start in the machine and
   how many there are, see [slices](arrays.md#slices). The record of the literal holds
   the octets that it names, also those that are no UTF-8. The collect filter
