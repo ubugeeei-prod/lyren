@@ -1,0 +1,159 @@
+// The names of the library that the stages know without its source. The import of one, or
+// a selection such as cpu.find, gives the name a code of words.lyr that no spelling has.
+// So a name without the import keeps the meaning that a unit gives it. A closed module of
+// the unit with the same path wins, see source_of in modules.lyr.
+let library_place := (
+  | other_path
+  | std_sized
+  | std_cpu
+  | env_target
+)
+
+let prelude_len := 90
+
+// find of env.std.cpu and of env.target, the type has f and the feature avx2.
+let prelude_cpu_find    := 92
+
+let prelude_target_find := 93
+
+let prelude_has         := 94
+
+let prelude_avx2        := 95
+
+// A name that the library has and no stage reads.
+let prelude_unread := 96
+
+let prelude_std    := 25
+
+let library_of :=
+  | (b : bytes) (path : u32) : library_place -> (
+    let parent := first_child b path;
+    let last   := next_sibling b parent;
+    let root   := first_child b parent;
+    let target := from_env b path (packed 116 97 114 103) (packed 101 116 0 0);
+    match true with
+      | _ when target -> env_target
+      | _ when opposite (node_kind b path = tree_select)   -> other_path
+      | _ when opposite (node_kind b parent = tree_select) -> other_path
+      | _ when opposite (node_fact b root = prelude_env)   -> other_path
+      | _ when opposite (node_fact b (next_sibling b root) = prelude_std) -> other_path
+      | _ when spells_short b last 3 (packed 99 112 117 0)                -> std_cpu
+      | _ when opposite (spells_short b last 5 (packed 115 105 122 101))  -> other_path
+      | _ when source_byte b (node_start b last + 4) = 100                -> std_sized
+      | _                                                                 -> other_path
+  )
+
+// Whether a name has this length and starts with this word. The word of three letters
+// ends in a zero.
+let spells_short :=
+  | (b : bytes) (name length word : u32) : bool -> (
+    let start := node_start b name;
+    let found := load_word b (syntax_source_base + start);
+    match node_end b name - start = length with
+      | false -> false
+      | true  -> match length with
+        | 3 -> found % 16777216 = word
+        | _ -> found = word
+  )
+
+// The code of a name of the library, or zero for one that it does not have.
+let library_word :=
+  | (b : bytes) (from : library_place) (name : u32) : u32 -> match from with
+    | other_path -> 0
+    | std_sized  -> match spells_short b name 3 (packed 108 101 110 0) with
+      | true  -> prelude_len
+      | false -> prelude_unread
+    | std_cpu    -> match true with
+      | _ when spells_find b name -> prelude_cpu_find
+      | _ when spells_short b name 3 (packed 104 97 115 0)  -> prelude_has
+      | _ when spells_short b name 4 (packed 97 118 120 50) -> prelude_avx2
+      | _ when spells b name (packed 102 101 97 116) (packed 117 114 101 0) ->
+        prelude_unread
+      | _                                                                   -> 0
+    | env_target -> match spells_find b name with
+      | true  -> prelude_target_find
+      | false -> prelude_unread
+
+let spells_find :=
+  | (b : bytes) (name : u32) : bool ->
+    spells_short b name 4 (packed 102 105 110 100)
+
+// Give each name of an import its code. env.std.cpu is known whole, so a name that it
+// does not have gets none and stands for nothing. Of the other two, false says that the
+// import takes a name that no stage reads.
+let marks_names :=
+  | (b : bytes) (from : library_place) (element : u32) : bool -> match from with
+    | other_path -> false
+    | std_sized  -> marks_read b from element
+    | std_cpu    -> marks_read b from element
+    | env_target -> marks_read b from element
+
+let marks_read :=
+  | (b : bytes) (from : library_place) (element : u32) : bool -> match element with
+    | 0 -> true
+    | _ -> (
+      let name := selected_name b element;
+      let code := library_word b from name;
+      let _    := put (b, name + 3, code);
+      match code = prelude_unread with
+        | true  -> false
+        | false -> marks_read b from (next_sibling b element)
+    )
+
+// The number that an import of a whole module of the library has in the table of
+// imports, past those of the closed modules, or zero.
+let whole_library :=
+  | (b : bytes) (path : u32) : u32 -> match library_of b path with
+    | other_path -> 0
+    | std_sized  -> 0
+    | std_cpu    -> library_cpu
+    | env_target -> library_target
+
+let library_cpu    := 256
+
+let library_target := 257
+
+// The member of such a module as a word of the prelude, or zero.
+let library_member :=
+  | (b : bytes) (member number : u32) : u32 -> (
+    let from := match number = library_cpu with
+      | true  -> std_cpu
+      | false -> env_target;
+    let _ := put (b, member + 3, library_word b from member);
+    prelude_word b member
+  )
+
+// env.target.find needs no import, as chapter 35 writes it. Whether a unit selects
+// anything from env.target. One that has the name env anywhere but before a dot, as one
+// that binds it, keeps every use as it is.
+let asks_target :=
+  | (b : bytes) (node names uses : u32) (found : bool) : bool ->
+    match node < load_word b 20 with
+      | false -> match names = uses with
+        | true  -> found
+        | false -> false
+      | true  -> (
+        let next := node + 20;
+        match true with
+          | _ when names_env b node   ->
+            asks_target b next (names + 1) uses found
+          | _ when selects_env b node ->
+            asks_target b next names (uses + 1) found
+          | _ when selects_target b node -> asks_target b next names uses true
+          | _                            -> asks_target b next names uses found
+      )
+
+let names_env :=
+  | (b : bytes) (node : u32) : bool -> match node_kind b node = tree_name with
+    | true  -> node_fact b node = prelude_env
+    | false -> false
+
+let selects_env :=
+  | (b : bytes) (node : u32) : bool -> match node_kind b node = tree_select with
+    | true  -> names_env b (first_child b node)
+    | false -> false
+
+let selects_target :=
+  | (b : bytes) (node : u32) : bool -> match node_kind b node = tree_select with
+    | false -> false
+    | true  -> whole_library b (first_child b node) = library_target

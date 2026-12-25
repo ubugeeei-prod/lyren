@@ -26,7 +26,7 @@ let stand_for :=
   | (b : bytes) (name given : u32) : u32 -> (
     let denoted := denoted_name b given;
     match true with
-      | _ when given = 0            -> set_module b name module_unresolved
+      | _ when given = 0 -> set_module b name module_unresolved
       | _ when alike b name denoted -> (
         let _ := put (b, name + 3, node_fact b denoted);
         set_module b name (name_module b given)
@@ -148,13 +148,16 @@ let link_whole :=
   | (b l : bytes) (declaration select number : u32) : u32 -> (
     let name := next_sibling b (first_child b select);
     let row  := find_module b l select module_row_base;
+    let from := match row with
+      | 0 -> whole_library b select
+      | _ -> row_module row;
     match true with
       | _ when opposite (first_child b declaration = select) -> 0
-      | _ when row = 0                 -> 0
-      | _ when row_module row = number -> mark_misplaced b select
+      | _ when from = 0      -> 0
+      | _ when from = number -> mark_misplaced b select
       | _ when 0 < imported_as b l name sort_module -> mark_misplaced b select
       | _ -> (
-        let _ := add_import b l name (row_module row);
+        let _ := add_import b l name from;
         mark_linked b declaration
       )
   )
@@ -240,14 +243,18 @@ let link_selection :=
     let entry  := match node_kind b owner = tree_name with
       | true  -> imported_as b l owner sort_module
       | false -> 0;
+    let from := match entry with
+      | 0 when load_word l 12 = 0      -> 0
+      | 0 when selects_target b select -> library_target
+      | 0 -> 0
+      | _ -> load_word l (entry + 8);
     match true with
-      | _ when entry = 0 -> link_tree b l owner number
+      | _ when from = 0 -> link_tree b l owner number
       | _ when opposite (node_kind b member = tree_name) ->
         link_tree b l owner number
-      | _ -> (
-        let given := given_name b l member (load_word l (entry + 8));
-        become_name b select member given
-      )
+      | _ when from < library_cpu ->
+        become_name b select member (given_name b l member from)
+      | _ -> become_name b select member (library_member b member from)
   )
 
 // The finding points at the member if the module does not give it.
@@ -279,7 +286,7 @@ let link_body :=
 
 let link_declaration :=
   | (b l : bytes) (declaration bound number : u32) : u32 ->
-    match number + (load_word l 4 - import_base) with
+    match number + (load_word l 4 - import_base) + load_word l 12 with
       | 0 -> 0
       | _ -> (
         let _ := link_tree b l (first_child b declaration) number;
@@ -339,10 +346,13 @@ let link_unit :=
         let l     := alloc link_table_size;
         let _     := store_word l 0 module_row_base;
         let _     := store_word l 8 export_base;
-        let last  := enter_modules b l first module_first;
-        let _     := export_modules b l module_row_base;
-        let _     := link_modules b l module_row_base;
-        let _     := link_module b l last 0 0;
+        let _     := match asks_target b syntax_node_base 0 0 false with
+          | true  -> store_word l 12 1
+          | false -> 0;
+        let last := enter_modules b l first module_first;
+        let _    := export_modules b l module_row_base;
+        let _    := link_modules b l module_row_base;
+        let _    := link_module b l last 0 0;
         drop_linked b (root + 12) first
       )
   )

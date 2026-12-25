@@ -44,6 +44,9 @@ let main :=
   a closed module of the unit has that path. Nothing else of `env.std.sized` is read
   yet, so an import of more than `len` or of the whole module is the missing feature
   `import`.
+- `let env.std.cpu`, `let env.std.cpu.(avx2, has)` and `let env.target` give the names of
+  the [features of the processor](features.md) in the same way.
+  [library.lyr](library.lyr) has the names of all three modules.
 
 Only `{public}` declarations can be imported, and a public sum gives its
 constructors, each under its own name. The last module has no header, and

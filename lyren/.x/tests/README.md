@@ -69,6 +69,7 @@ effects still have to do, and counts them.
 | MEM.RAW | [Places, bits and raw memory](../spec/21-resources.md#places-bits-and-raw-memory) | [Unsafe](ownership/raw/unsafe.lyr), legacy [pointers](ownership/raw/pointers.lyr), [representation](ownership/raw/representation.lyr) |
 | MEM.ATOMIC | [Operations](../spec/22-memory.md#operations), [authority and targets](../spec/22-memory.md#authority-and-targets) | [Cells](ownership/atomics/cells.lyr), [orders](ownership/atomics/orders.lyr), [updates](ownership/atomics/updates.lyr), [fences and comparisons](ownership/atomics/fences.lyr), [order pairs](ownership/atomics/pairs.lyr) |
 | ABI.CALL | [External boundaries](../spec/35-abi.md), [preconditions](../spec/30-execution.md#operation-preconditions) | [Unsafe calls](abi/calls/unsafe.lyr), [foreign bodies](abi/calls/foreign.lyr) |
+| ABI.CPU | [Features of the processor](../spec/35-abi.md#features-of-the-processor) | [Tests and evidence](abi/cpu/features.lyr) |
 | ABI.LINK | [External boundaries](../spec/35-abi.md#binding-and-target-selection) | [Symbols](abi/link/symbols.lyr), [fields](abi/link/fields.lyr), [types](abi/link/types.lyr), [pairs](abi/link/pairs.lyr), [shapes](abi/link/shapes.lyr), [slices](abi/link/spans.lyr), [lengths](abi/link/lengths.lyr), [gaps](abi/link/gaps.lyr) |
 | SYN.GRAMMAR | [Operators and extension scopes](../spec/02-language.md#operators-and-extension-scopes), [editing and conformance](../spec/32-toolchain.md#editing-and-conformance) | Legacy [scope](syntax/grammars/scope.lyr), [expansion](syntax/grammars/expansion.lyr), [parsing](syntax/grammars/parsing.lyr), [runtime](syntax/grammars/runtime.lyr) |
 | SYN.OP | [Tokens and source spans](../spec/03-syntax.md#tokens-and-source-spans), [operators and extension scopes](../spec/02-language.md#operators-and-extension-scopes) | Legacy [names](syntax/operators/names.lyr), [precedence](syntax/operators/precedence.lyr), [resolution](syntax/operators/resolution.lyr) |
@@ -659,8 +660,7 @@ request prints them, as in
 The document runner compares that text with the count of
 [tally.lyr](../runner/tally.lyr) and writes no total down. It pins how many
 [rules have evidence](../../../.x/coverage.md#rules-and-their-evidence).
-Report failed,
-unsupported, missing and interrupted observations separately. Do not
+Report failed, unsupported, missing and interrupted observations separately. Do not
 divide passing examples by examples selected for execution and call that
 language coverage. Keep the [historical report](../../../.x/coverage.md)
 separate until adapter identities and denominators match.

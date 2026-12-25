@@ -46,6 +46,8 @@ it.
 - A value of the running program in `comptime e`, or as the argument of
   a comptime input, is `rejected stage` at that value. Those are the inputs
   of the clauses around it.
+- `cpu.find` in `comptime e` is `rejected stage` too, as the
+  [processor](features.md) that runs the program is no input of a build.
 - A local of the program, as a name in a pattern, or a comptime input in
   `comptime e` is `unsupported expression`, although its value may be known.
   So is an argument without `comptime` that is no number, truth value or

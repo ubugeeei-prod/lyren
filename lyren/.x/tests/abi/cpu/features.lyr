@@ -1,0 +1,385 @@
+// ABI.CPU - 35, Features of the processor: cpu.find and env.target.find give option
+// (has f), and a function that needs a feature asks for that evidence.
+
+// A program chooses with an ordinary match. The reference evaluator has no feature.
+let tested := (
+  id := "ABI.CPU.001",
+  source := raw """
+    let env.std.cpu
+    let env.std.cpu.(avx2, has)
+
+    let wide : has avx2 -> u32 -> u32 :=
+      | _ n -> n * 2
+
+    let main :=
+      | () -> match cpu.find avx2 with
+        | some proof -> wide proof 4
+        | none       -> 5
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "5", native := pending),
+)
+
+// env.target.find needs no import. No profile of this stage guarantees a feature, so the
+// answer is none too.
+let target := (
+  id := "ABI.CPU.002",
+  source := raw """
+    let env.std.cpu
+    let env.std.cpu.(avx2, has)
+
+    let wide : has avx2 -> u32 -> u32 :=
+      | _ n -> n * 2
+
+    let main :=
+      | () -> match env.target.find avx2 with
+        | some proof -> wide proof 4
+        | none       -> 6
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "6", native := pending),
+)
+
+// The example of chapter 35 with bodies.
+let chapter := (
+  id := "ABI.CPU.003",
+  source := raw """
+    let env.std.cpu
+    let env.std.cpu.(avx2, has)
+
+    let sum_avx2 : has avx2 -> ref (slice f32) -> f32 :=
+      | _ xs -> total xs 0 0.0
+
+    let sum_portable : ref (slice f32) -> f32 :=
+      | xs -> total xs 0 0.0
+
+    let total : ref (slice f32) -> u32 -> f32 -> f32 :=
+      | xs i sum when i < slice.len xs -> total xs (i + 1) (sum + xs[i])
+      | _ _ sum                        -> sum
+
+    let sum : ref (slice f32) -> f32 :=
+      | xs -> match cpu.find avx2 with
+        | some proof -> sum_avx2 proof xs
+        | none       -> sum_portable xs
+
+    let main :=
+      | () -> (
+        let xs : array f32 3 := [1.0, 2.0, 3.5];
+        sum xs[0..3]
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "0x1.ap+2", native := pending),
+)
+
+// The evidence may be passed on, kept in a record and used twice.
+let kept := (
+  id := "ABI.CPU.004",
+  source := raw """
+    let env.std.cpu
+    let env.std.cpu.(avx2, has)
+
+    let wide : has avx2 -> u32 -> u32 :=
+      | _ n -> n * 2
+
+    let tools := (
+      vectors : option (has avx2),
+      size : u32
+    )
+
+    let twice : option (has avx2) -> u32 -> u32 :=
+      | (some proof) n -> wide proof n + wide proof n
+      | none n         -> n
+
+    let main :=
+      | () -> (
+        let t := tools (vectors := cpu.find avx2, size := 4);
+        twice t.vectors t.size
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "4", native := pending),
+)
+
+// A function may keep the evidence, so a program chooses once.
+let closure := (
+  id := "ABI.CPU.005",
+  source := raw """
+    let env.std.cpu
+    let env.std.cpu.(avx2, has)
+
+    let wide : has avx2 -> u32 -> u32 :=
+      | _ n -> n * 2
+
+    let pick : () -> (u32 -> u32) :=
+      | () -> match cpu.find avx2 with
+        | some proof -> (| n -> wide proof n)
+        | none       -> (| n -> n + 1)
+
+    let main :=
+      | () -> (
+        let run := pick ();
+        run 3 + run 4
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "9", native := pending),
+)
+
+// No value of a program is evidence.
+let forged := (
+  id := "ABI.CPU.006",
+  source := raw """
+    let env.std.cpu
+    let env.std.cpu.(avx2, has)
+
+    let wide : has avx2 -> u32 -> u32 :=
+      | _ n -> n * 2
+
+    let main :=
+      | () -> wide 1 4
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 8, text := "1"),
+    message := "wide needs evidence of avx2, and 1 is a number.",
+  ),
+)
+
+// An answer is no evidence before a match has read it.
+let untested := (
+  id := "ABI.CPU.007",
+  source := raw """
+    let env.std.cpu
+    let env.std.cpu.(avx2, has)
+
+    let wide : has avx2 -> u32 -> u32 :=
+      | _ n -> n * 2
+
+    let main :=
+      | () -> wide (cpu.find avx2) 4
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 8, text := "(cpu.find avx2)"),
+    message := "wide needs evidence of avx2, and this is an option of it.",
+  ),
+)
+
+// Nothing is proved about the answer, so both cases stay.
+let missing := (
+  id := "ABI.CPU.008",
+  source := raw """
+    let env.std.cpu
+    let env.std.cpu.(avx2, has)
+
+    let wide : has avx2 -> u32 -> u32 :=
+      | _ n -> n * 2
+
+    let main :=
+      | () -> match cpu.find avx2 with
+        | none -> 1
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := missing_case,
+    at := (line := 8, text := "match cpu.find avx2 with"),
+    message := "The processor may have avx2.",
+  ),
+)
+
+// The processor that runs the program is no input of a build.
+let build := (
+  id := "ABI.CPU.009",
+  source := raw """
+    let env.std.cpu
+    let env.std.cpu.(avx2, has)
+
+    let main :=
+      | () -> match comptime (cpu.find avx2) with
+        | some _ -> 1
+        | none   -> 2
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := runtime_value,
+    at := (line := 5, text := "cpu.find"),
+    message := "comptime cannot ask the processor that runs the program.",
+  ),
+)
+
+// What the target guarantees is a constant of the build.
+let build_target := (
+  id := "ABI.CPU.010",
+  source := raw """
+    let env.std.cpu.(avx2)
+
+    let main :=
+      | () -> match comptime (env.target.find avx2) with
+        | some _ -> 1
+        | none   -> 2
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "2", native := pending),
+)
+
+// An unknown feature is a scope error, as any other name.
+let unknown := (
+  id := "ABI.CPU.011",
+  source := raw """
+    let env.std.cpu
+
+    let main :=
+      | () -> match cpu.find cpu.avx3 with
+        | some _ -> 1
+        | none   -> 2
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := unbound_name,
+    at := (line := 4, text := "avx3"),
+    message := "env.std.cpu has no feature avx3.",
+  ),
+)
+
+// So it is in an import.
+let unknown_import := (
+  id := "ABI.CPU.012",
+  source := raw """
+    let env.std.cpu.(avx3)
+
+    let main :=
+      | () -> 1
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := unbound_name,
+    at := (line := 1, text := "avx3"),
+    message := "env.std.cpu has no feature avx3.",
+  ),
+)
+
+// The names need their import.
+let no_import := (
+  id := "ABI.CPU.013",
+  source := raw """
+    let main :=
+      | () -> match cpu.find avx2 with
+        | some _ -> 1
+        | none   -> 2
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := unbound_name,
+    at := (line := 2, text := "cpu"),
+    message := "Nothing binds cpu.",
+  ),
+)
+
+// An import may give the names others, and a module may pass them on.
+let renamed := (
+  id := "ABI.CPU.014",
+  source := raw """
+    let {public} env.std.cpu.(vectors := avx2, find, has)
+
+    let env.module := env.demo.features
+
+    let env.demo.features.(find, has, vectors)
+
+    let wide : has vectors -> u32 :=
+      | _ -> 1
+
+    let main :=
+      | () -> match find vectors with
+        | some proof -> wide proof
+        | none       -> 2
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "2", native := pending),
+)
+
+// Without an import the names are free.
+let own_names := (
+  id := "ABI.CPU.015",
+  source := raw """
+    let has :=
+      | (n : u32) -> n + 1
+
+    let avx2 := u32 4
+
+    let main :=
+      | () -> has avx2
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "5", native := pending),
+)
+
+// A feature is a constructor of the type feature, so a function can take one.
+let variable := (
+  id := "ABI.CPU.016",
+  source := raw """
+    let env.std.cpu
+    let env.std.cpu.(avx2, feature)
+
+    let known : feature -> bool :=
+      | f -> match cpu.find f with
+        | some _ -> true
+        | none   -> false
+
+    let main :=
+      | () -> known avx2
+    """,
+  check := (
+    status := pending,
+    verdict := accept,
+    observation := "false from the reference evaluator",
+  ),
+)
