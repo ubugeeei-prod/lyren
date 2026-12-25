@@ -1,8 +1,8 @@
 // Futures, chapter 28. future e does not run e. It is the value of a clause without
 // an input, which holds a copy of each local that e names, so its type says which e
 // it retains, see closures.lyr. .await runs that e where it stands, under the
-// provider that serves there. Nothing suspends in a program of this generator, so a
-// future runs from its await to its end, as in the reference evaluator.
+// provider that serves there. A future that does not pause runs from its await to its
+// end, and pauses.lyr has those that do.
 let word_future := 20
 
 let word_await  := 21
@@ -70,7 +70,9 @@ let run_code :=
 // and its value holds no word: its record tells the future and, once it ran, the
 // result. What an arm, an attempt or a handler inside the scope runs may not run at
 // all, fail apart from the scope or have another provider. So no task is forked
-// there and none that waits runs there.
+// there and none that waits runs there. Where a task or the body may pause, the order is
+// known only once the program runs. Then the tasks lie in the machine and the value of
+// a task is its place there, see tasks.lyr.
 //
 // The registers and the records start at generate_task_base:
 //
@@ -109,13 +111,20 @@ let tasks_within :=
     let scope  := task_register g 0 + 1;
     let _      := set_task_register g 0 scope;
     let _      := set_task_register g 4 scope;
+    let outer  := pause_register g 28;
+    let kept   := open_tasks g at;
+    let _      := set_pause_register g 28 kept;
     let (ty, operand) := lower_protected g b body rest;
     let held := owned_count ty;
     let _    := match held with
       | 0 -> 0
       | _ -> push_unwind g (drop_action ty) operand at;
-    let _       := run_tasks g b scope 0 at;
+    let _       := match kept with
+      | 0 -> run_tasks g b scope 0 at
+      | _ -> finish_tasks g kept at;
     let _       := pop_unwind g held;
+    let _       := close_tasks g kept at;
+    let _       := set_pause_register g 28 outer;
     let _       := set_task_register g 4 around;
     let escapes := match is_task ty with
       | true  -> load_word g (task_record (ty - type_task_base)) = scope
@@ -133,19 +142,32 @@ let fork_future :=
     let scope  := task_register g 4;
     let task   := task_register g 12;
     let record := task_record task;
+    let lost   := match owned known with
+      | true  -> opposite (moves_futures g)
+      | false -> false;
     match true with
       | _ when generation_failed g -> (0, 0)
       | _ when scope = 0           -> failed_pair (lacking g lacking_handler at)
       | _ when opposite (reaches_scope g scope) ->
         failed_pair (lacking g lacking_expression at)
-      | _ when owned known -> failed_pair (lacking g lacking_expression at)
+      | _ when lost -> failed_pair (lacking g lacking_expression at)
       | _ -> (
+        let held := match keeps_tasks g with
+          | true  -> start_task g b known operand at
+          | false -> operand;
         let _ := store_word g record scope;
-        let _ := keep_record g task task_waits known operand argument at;
+        let _ := keep_record g task task_waits known held argument at;
         let _ := set_task_register g 12 (task + 1);
         (type_task_base + task, 0)
       )
   )
+
+// Only a task in the machine can own what its future holds. Which functions have such
+// tasks is not known while the functions get their types.
+let moves_futures :=
+  | (g : bytes) : bool -> match generation_quiet g with
+    | true  -> true
+    | false -> keeps_tasks g
 
 let keep_record :=
   | (g : bytes) (task state ty operand node at : u32) : u32 -> (
@@ -233,18 +255,34 @@ let await_task :=
     match load_word g (record + 4) with
       | 75 -> join_children g b task at
       | 76 -> race_children g b task at
-      | 1  -> task_result g record
+      | 1  -> task_result g record at
+      | _ when keeps_tasks g -> match reaches_scope g scope with
+        | false -> failed_pair (lacking g lacking_expression at)
+        | true  -> (
+          let ty := child_type g b (load_word g (record + 8)) at;
+          let _  := store_word g (record + 8) ty;
+          let (given, value) := await_kept g record at;
+          let _ := store_word g (record + 4) task_ran;
+          (given, value)
+        )
       | _ when reaches_scope g scope -> (
         let _ := run_tasks g b scope 0 at;
-        task_result g record
+        task_result g record at
       )
       | _                            -> failed_pair (lacking g lacking_expression at)
   )
 
 let task_result :=
-  | (g : bytes) (record : u32) : (u32, u32) -> match generation_failed g with
-    | true  -> (0, 0)
-    | false -> (load_word g (record + 8), load_word g (record + 12))
+  | (g : bytes) (record at : u32) : (u32, u32) -> match true with
+    | _ when generation_failed g -> (0, 0)
+    | _ when keeps_tasks g       -> await_kept g record at
+    | _                          ->
+      (load_word g (record + 8), load_word g (record + 12))
+
+let copies_result :=
+  | (ty : u32) : bool -> match ty = type_never with
+    | true  -> true
+    | false -> printable ty
 
 // join runs its children in their order and gives the product of the results.
 let join_children :=
@@ -342,12 +380,9 @@ let waits_in :=
 let run_task :=
   | (g b : bytes) (record at : u32) : u32 -> (
     let (ty, operand) := run_alone g b record at;
-    let copied := match ty = type_never with
-      | true  -> true
-      | false -> printable ty;
     match true with
       | _ when generation_failed g -> 0
-      | _ when opposite copied     ->
+      | _ when opposite (copies_result ty) ->
         lacking g lacking_expression (node_start b (load_word g (record + 16)))
       | _ -> (
         let _ := store_word g (record + 4) task_ran;
@@ -361,9 +396,13 @@ let run_alone :=
   | (g b : bytes) (record at : u32) : (u32, u32) -> (
     let whole  := load_word g 100;
     let future := load_word g (record + 16);
+    let known  := load_word g (record + 8);
+    let _      := match generation_failed g with
+      | true  -> 0
+      | false -> refuse_kept g (shape_code g known - 1) at;
     let _      := store_word g 100 0;
     let (ty, operand) :=
-      run_code g b (load_word g (record + 8)) (load_word g (record + 12)) future at;
+      run_code g b known (load_word g (record + 12)) future at;
     let _ := store_word g 100 whole;
     (ty, operand)
   )

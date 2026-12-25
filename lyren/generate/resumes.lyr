@@ -1,0 +1,104 @@
+// The functions that go on from the points of the others, those that start a task, and
+// the one that finds them by the number in a frame.
+let emit_resumes :=
+  | (g b : bytes) : u32 -> match pause_register g 32 with
+    | 0 -> 0
+    | _ -> (
+      let _ := lower_points g b 0;
+      let _ := emit_text g "\nlet resume :=\n  | (m : bytes) (f w : u32) : (u32, u32) ";
+      let _ := emit_text g "-> (\n";
+      let _ := match load_word g generate_call_rooms with
+        | 0 -> 0
+        | _ -> emit_resume_room g;
+      let _ := emit_text g "    match f with\n      | 0 -> (w, 0)\n      | _ -> ";
+      let _ := emit_text g "match block_word m f 0 with";
+      let _ := emit_points g 0;
+      let _ := emit_text g "\n        | _ -> (1, 0)\n  )\n";
+      emit_tasks_runtime g
+    )
+
+// Each frame of a chain takes room again, as the calls did, see emit_room.
+let emit_resume_room :=
+  | (g : bytes) : u32 -> (
+    let _ := emit_text g "    let _ := match slack () < 40 with\n";
+    emit_text g "      | true  -> calls_full m\n      | false -> 0;\n"
+  )
+
+let lower_points :=
+  | (g b : bytes) (index : u32) : u32 -> match index < declared_count g with
+    | false -> 0
+    | true  -> (
+      let reached := match main_reaches g index with
+        | true  -> get (g, point_count index)
+        | false -> 0;
+      let _ := lower_from g b index 1 reached;
+      let _ := match has_flag (pause_flags g index) pause_started with
+        | true  -> emit_start g b index
+        | false -> 0;
+      lower_points g b (index + 1)
+    )
+
+let lower_from :=
+  | (g b : bytes) (index point reached : u32) : u32 -> match reached < point with
+    | true  -> 0
+    | false -> (
+      let _ := set_pause_register g 0 point;
+      let _ := set_pause_register g 16 (output_size g);
+      let _ := lower_function g b index;
+      let _ := set_pause_register g 0 0;
+      lower_from g b index (point + 1) reached
+    )
+
+// A task that never started drops what its future holds.
+let emit_start :=
+  | (g b : bytes) (index : u32) : u32 -> (
+    let ty    := clause_type g b index;
+    let words := match ty with
+      | 0 -> 0
+      | _ -> words_of ty;
+    let _ := open_resumed g b index 0;
+    let _ := bind_first g 1 words;
+    let _ := load_kept g 1 words 0;
+    let _ := emit_text g "\n    let _ := block_drop m f;\n    match w with";
+    let _ := emit_text g "\n      | 0 -> ";
+    let _ := emit_callee g b index;
+    let _ := emit_passed g 1 (words + 1);
+    let _ := emit_padding g b index words;
+    let action := match ty with
+      | 0 -> 0
+      | _ -> held_action ty;
+    let _ := match action with
+      | 0 -> emit_text g "\n      | _ -> (1, 0)"
+      | _ -> (
+        let _ := emit_text   g "\n      | _ -> (";
+        let _ := emit_action g action 1;
+        emit_text g " (1, 0))"
+      );
+    emit_text g "\n  )\n"
+  )
+
+let emit_points :=
+  | (g : bytes) (index : u32) : u32 -> match index < declared_count g with
+    | false -> 0
+    | true  -> (
+      let reached := match main_reaches g index with
+        | true  -> get (g, point_count index)
+        | false -> 0;
+      let first := match has_flag (pause_flags g index) pause_started with
+        | true  -> 0
+        | false -> 1;
+      let _ := emit_point g index first reached;
+      emit_points g (index + 1)
+    )
+
+let emit_point :=
+  | (g : bytes) (index point reached : u32) : u32 -> match reached < point with
+    | true  -> 0
+    | false -> (
+      let _ := emit_text g "\n        | ";
+      let _ := emit_decimal g (index * 64 + point);
+      let _ := emit_text g " -> ";
+      let _ := emit_resumed_name g index point;
+      let _ := emit_text g " m f w";
+      emit_point g index (point + 1) reached
+    )
