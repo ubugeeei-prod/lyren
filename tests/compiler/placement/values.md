@@ -389,6 +389,8 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | unit_value | Values of the unit: a call, an octet, and a tuple with a literal that has a hole, which a local of the same name hides. | `log at most 6`, then `value (253, 6, 2)` |
 | unit_other | Names for `u32`, for a record and for a function, where an input has the name of the record. | `value (6, 9)` |
 | unit_doubled | Five values, each twice the one before, so `main` computes 63 of them. | limit 6 at `b` |
+| nominal_passed | Types of their own around a `u32`, an option and a record, in a field, through a function and at a parameter. | `value far trip (far meters 3, days 7, at name none)` |
+| nominal_owner | `new (box u32)`, which owns its box. | unsupported name at `box` |
 | record_tail | 100,000 calls that pass a record on. | `value counter (steps 0, total 200001)` |
 | record_scope | Initializers with calls, beside locals that have the names of the fields. | `log next` four times, then `value ((3, 71, 72), (3, 4, 5))` |
 | record_long | A record of 16 words. | unsupported field at the declaration's `(` |

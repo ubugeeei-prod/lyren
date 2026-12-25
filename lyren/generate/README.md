@@ -275,7 +275,8 @@ describes for options.
 | `let header := (magic : u32, flags : u8 := 0)` | A record, whose fields hold what a part of a tuple may. |
 | `let word := u32`, `let start := next` | Another name for a type, a function or a value. |
 | `let limit : u32 := next 5` | A value without effects, which a use computes where it stands. |
-| `let port := new u16`, `let wire := layout packed header` | A type that a layout query may name. No value of it is lowered yet. |
+| `let port := new u16` | A type of its own around what a part of a tuple may be. |
+| `let wire := layout packed header` | A type that a layout query may name. No value of it is lowered yet. |
 | `let main := \| () -> body` | The entry, a function of no input or of the unit input. |
 
 Any of these may have a [module](../elaborate/modules.md) of its
@@ -568,7 +569,7 @@ final check.
 
 Other handlers, naming a handler's input as in `let x := with h;`, a written
 type of a local provider, as in `let p : provider := arena 3;`, inputs of
-handler type, a value of `new t` or of `layout t`, results kept or returned, several clauses without
+handler type, a value of `layout t`, results kept or returned, several clauses without
 a pattern, what [function values](lowering.md) lack, a tuple or a record with a
 part that is owned, a provider or a function, one of more than 15 words and one
 in an option, a sum or a box, a field whose type only its initializer tells,
