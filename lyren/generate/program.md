@@ -34,7 +34,8 @@ the files of [floats.files](floats.files) if the first
 line of the program says `with floats`, those of [workers.files](workers.files) if it
 ends in `workers`, and the program, and build a
 [process image](../build/native/README.md#write-another-trusted-host) from
-them. The line `let env.memory := 15` of program.lyr must come first.
+them. The line `let env.memory := 15` of program.lyr must come first. The program asks for
+[more](../build/native/README.md#more-than-15-mib) with the constant `host_memory`.
 
 Its status says how it ended, as that of `lyr exec` does:
 
@@ -59,24 +60,38 @@ An arena counts every request and gets no slot back, as
 [chapter 25](../.x/spec/25-placement.md) lets a bump arena do and as in a
 test. The heap serves as long as a slot is left and fails with `oom` then.
 
-The machine takes 15 MiB, the most that a program may ask for, and touches
-only what it uses. It holds 262,144 slots, 262,144 built texts, 65,536
-cells and 256 providers. 8 MiB serve the bytes of the texts from one end and from the
-other the blocks of [arrays](arrays.md), of [vectors](vectors.md#runtime), of
+The machine of a program has 256 MiB and touches only what it uses, so a small program
+takes 1.6 MB of a Mac. The byte behind request `P` of the generator says the size as a
+power of two in bytes, from 24 for 16 MiB to 30 for 1,024. [room.lyr](room.lyr) writes the
+places that depend on it into the program as numbers, so another size costs no
+instruction.
+
+A program that runs tasks on [other workers](turns.md#tasks-on-other-workers) has 15 MiB,
+and its slots and cells are those of 16. Each worker copies the whole memory, and the
+process of such a program takes no larger one.
+
+| | 16 MiB | 256 MiB | 1,024 MiB |
+| --- | --- | --- | --- |
+| Slots, and as many built texts | 262,144 | 4,194,304 | 16,777,216 |
+| Cells | 65,536 | 1,048,576 | 4,194,304 |
+| Room for texts and blocks | 9 MB | 158 MB | 636 MB |
+
+Each program has 256 providers. The bytes of the texts take their room from one end and
+from the other the blocks of [arrays](arrays.md), of [vectors](vectors.md#runtime), of
 [handlers](../elaborate/handlers.md#in-native-code) and of fields that do not fit in a
 slot. So each of the two may take what the other leaves. A full table is a limit, but a
 heap without slots is `oom`, which an `attempt` handles.
 
-Two limits of B0 stay whatever the memory. The
+One limit of B0 stays whatever the memory. The
 [frames of all calls](../.x/spec/s0/nested-calls.md) share 64,512 bytes, so about
 1,900 calls of a small function may wait for one another. A generated function
 with a step that waits for a call first asks how many more calls can nest, and with
 less than 20 the program ends with `Not completed: the call stack is full`. The
 runtime nests 15 to write out a log entry. A tail call takes no frame, see
 [lowering](lowering.md), so a function whose only calls are such ones, as most
-loops are, takes a single frame and counts nothing. And B0 has fuel for 75
-billion instructions, after which the program says `Out of fuel` and has status
-1.
+loops are, takes a single frame and counts nothing. The fuel of B0 grows with the memory,
+five billion instructions for each MiB. After 1,280 billion a program with 256 MiB says
+`Out of fuel` and has status 1.
 
 ## Operations of the host
 
@@ -84,7 +99,7 @@ billion instructions, after which the program says `Out of fuel` and has status
 the [operations of the host](../elaborate/host.md). What it reads goes straight behind
 the built texts, and the text or the bytes that the program gets are a record of it.
 What it writes is written from there without a copy, so `cat` moves each byte once.
-Nothing gives this room back: a program that reads more than 8 MiB in all, less what its
+Nothing gives this room back: a program that reads more than 158 MB in all, less what its
 arrays take, ends with
 `Not completed: the text space is full`. The system reads a path and the words of a
 command from bytes of their own, for which 355,000 bytes are left. Each call takes
@@ -122,7 +137,7 @@ printf K | cat - "$work/image" | "$t/next_run" > "$work/plain"
 "$t/next_collect" < "$work/plain" > "$work/table"
 printf C | cat - "$work/image" | "$t/lsp_check" > "$work/known"
 printf E | cat - "$work/known" "$work/image" | "$t/lsp_settle" >> "$work/table"
-printf P | cat - "$work/plain" "$work/table" | "$t/next_generate" > "$work/text"
+printf 'P\034' | cat - "$work/plain" "$work/table" | "$t/next_generate" > "$work/text"
 runtime=("$t/next_runtime")
 if head -n 1 "$work/text" | grep -q 'with floats'; then runtime+=("$t/next_floats"); fi
 if head -n 1 "$work/text" | grep -q 'workers$'; then runtime+=("$t/next_workers"); fi
