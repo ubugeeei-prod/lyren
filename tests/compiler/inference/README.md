@@ -200,6 +200,8 @@ a rejection.
 | [private_result](cases/private_result.lyr) | inference_export | A result annotation naming the private meters is a scope error too. |
 | [written_signature](cases/written_signature.lyr) | inference_export | So is a written type `meters -> u32`. |
 | [public_alias](cases/public_alias.lyr) | inference_export | A public alias of the private meters would expose meters: a scope error. |
+| [public_record](cases/public_record.lyr) | public_record_type | A public function may build a record through a private helper. The filter once took its body for a type, as it applies the name of one, and rejected the helper. |
+| [public_record_type](cases/public_record_type.lyr) | public_record | The written type names a private record: a scope error. |
 | [sealed_nominal](cases/sealed_nominal.lyr) | inference_export | A public nominal type over a private one may seal it, which nothing reads yet: unsupported, never a rejection. |
 | [inferred_result](cases/inferred_result.lyr) | inference_export | A public clause without a result annotation has an inferred interface: unsupported. |
 | [package_scope](cases/package_scope.lyr) | inference_export | `{package}` names an audience beyond one module: unsupported at the scope. |
