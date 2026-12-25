@@ -88,14 +88,16 @@ let copied_shape :=
     draft
   )
 
-// Only values that copy and reach no provider are held yet, a shared slice and a pointer
-// among them: a held owner would need a drop on every path that ends without a call.
+// Only values that copy and reach no provider are held yet, a loan, a shared slice and a
+// pointer among them: a held owner would need a drop on every path that ends without a
+// call.
 let hold_type :=
   | (g : bytes) (draft name ty at : u32) : u32 -> (
     let count := load_word g (draft + 16);
     let pair  := draft + 20 + count * 8;
     let held  := match true with
       | _ when is_function ty -> true
+      | _ when is_loan ty     -> true
       | _ when is_slice ty    -> opposite (is_exclusive ty)
       | _ when points ty      -> true
       | _                     -> printable ty;
@@ -176,7 +178,10 @@ let hold_names :=
       let _     := match local with
         | 0 -> 0
         | _ when holds_name g b draft node 0 -> 0
-        | _ -> hold_type g draft node (used_type g (local - 1)) (node_start b node);
+        | _ -> (
+          let ty := borrowed_type (used_type g (local - 1));
+          hold_type g draft node ty (node_start b node)
+        );
       hold_names g b draft clause (node + 20)
     )
 
@@ -226,10 +231,22 @@ let push_held :=
       | true  -> count
       | false -> (
         let local := find_local g b (load_word g (record + 20 + i * 8)) - 1;
-        let (ty, operand) := use_local g local at;
+        let (ty, operand) := hold_local g local at;
         let words := push_words g ty operand 0 0 at;
         push_held g b record (i + 1) (count + words) at
       )
+
+// A local that a clause around it, or one inside another, takes. An owner is lent.
+let hold_local :=
+  | (g : bytes) (index at : u32) : (u32, u32) -> (
+    let ty   := used_type g index;
+    let lent := opposite (borrowed_type ty = ty);
+    match true with
+      | _ when local_borrowed g index  -> (ty, local_operand g index)
+      | _ when opposite lent           -> use_local g index at
+      | _ when local_entry g index = 0 -> failed_pair (moved_away g ty at)
+      | _                              -> (borrowed_type ty, local_operand g index)
+  )
 
 // The type of the value of the clause that an instance runs, or zero for any
 // other function.
@@ -260,6 +277,10 @@ let bind_held_from :=
         let name  := load_word g (record + 20 + i * 8);
         let ty    := load_word g (record + 24 + i * 8);
         let words := bind_input g b name name ty count;
+        let place := local_record (local_count g - 1) + 12;
+        let _     := match is_loan ty with
+          | true  -> store_word g place local_borrows
+          | false -> 0;
         bind_held_from g b record (i + 1) (count + words)
       )
 
@@ -320,7 +341,11 @@ let partial_function :=
     let draft := match ty with
       | 0 -> new_shape g code 0
       | _ -> copied_shape g ty;
-    let _     := hold_inputs g b draft types first last at;
+    let _   := hold_inputs g b draft types first last at;
+    let top := unwind_count g;
+    let _   := match lends_made g (top - count) top with
+      | true  -> lacking g lacking_input at
+      | false -> 0;
     let held  := close_shape g draft at;
     let whole := match row with
       | 0 -> held

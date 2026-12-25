@@ -21,3 +21,22 @@ The checker rejects lent_shared at the same offset and accepts the others. The
 evaluator gives the same values, and `value 6`, `value 7` and `value 4` for
 lent_after, lent_letter and lent_place. It does not support the pointer of
 lent_written either.
+
+## Held by functions and futures
+
+| Program | Shows | Observed |
+| --- | --- | --- |
+| held_clause | A clause names two lists, and a function calls it twice. | `value 19` |
+| held_nested | A clause inside another one names a list around both. | `value 24` |
+| held_future | Futures name a list, alone and in a `join`. | `value (2, (3, 4))` |
+| held_kinds | Clauses name a box, a cell and an array, whose elements they read and write. | `value (2, (5, 4, 6), 9)` |
+| held_partial | `head xs` keeps the loan for its second input. | `value 11` |
+| held_given | A function gives a clause back that names its loan. | `value 5` |
+| held_made | A partial application keeps the loan of a list made for it. | unsupported input at `head` |
+| held_moved | A clause lends a list and then consumes it. | unsupported expression at `xs` |
+| held_matched | A clause matches on a list. | unsupported expression at `xs` |
+| held_element | A clause reads `xs[1]` and outlives the array. | unsupported expression at `xs` |
+
+Each list drops once, at the end of the scope that made it. The checker accepts all
+ten. The evaluator gives the same values, and `value 5`, `value 3`, `value 3` and
+`value 4` for the last four.

@@ -362,7 +362,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | closure_failure | A failed request inside a clause drops the caller's tree. | `r+5 r+1 r-1 r!2 r-5`, fail oom |
 | closure_tail | 100,000 tail calls that pass a function on. | `value 100005` |
 | closure_unread | A generic function that a binding names without an arrow. | unsupported instance at `f` |
-| closure_owner | A clause that names an owned tree. | unsupported input at `t` |
+| closure_owner | A clause that consumes an owned tree. | unsupported expression at `t` |
 | closure_provider | A clause that names a handler. | unsupported input at `h` |
 | closure_choice | A match whose arms give two functions. | unsupported expression at the second |
 | closure_wide | A function returns a clause that holds two words. | `value 19` |

@@ -399,9 +399,15 @@ value. Status 1 means it failed and already dropped what it held.
   value holds them until one gives the rest. More arguments apply to the result
   once the call gave it, so they run after it, as in the evaluator.
 - **Held values.** A function value holds at most 8 values in 15 words:
-  integers, bools, texts, unit, options and functions, all of which copy. One
-  that would hold an owner, as a list or a box, a provider or a handler is unsupported
-  `input`, since an owner would need its drop on every path without a call.
+  integers, bools, texts, unit, options, functions and loans, all of which copy. A
+  clause or a future that names an owner around it, as a list, an array or a cell,
+  holds a loan of it, and the owner stays with its scope. Inside, the name may only be
+  lent or indexed: a use that would move it is unsupported `expression`, since a held
+  owner would need its drop on every path without a call. So is `xs[1]`: the checker
+  reads that as a copy of one element, which may outlive `xs`. For the same reason
+  `close (cons (3, nil))` with an input left is unsupported `input`, as is
+  `head (cons (3, nil))`, whose loan would outlive the list. So is a provider or a
+  handler.
 - **Arrows.** A function meets an arrow where one is written: at an input, a
   result or a binding. It is typed there, whether anything calls it or not, and
   the two tell each other what their type parameters stand for. In
