@@ -143,7 +143,8 @@ start with `lyren/syntax/arena.lyr`, [tree.lyr](tree.lyr) and the first six of t
     [duties.lyr](duties.lyr) behind them follows the values of `linear x`.
 43. [atomics.lyr](atomics.lyr) checks atomic cells and the orders of operations.
 44. [vectors.lyr](vectors.lyr) checks the operations on a
-    [vector](vectors.md) and what an element may hold.
+    [vector](vectors.md) and what an element may hold. [general.lyr](general.lyr) checks
+    the [general `len`](slices.md#general-length).
     [cells.lyr](cells.lyr) checks `cell.get` and `cell.replace`, and
     [updates.lyr](updates.lyr) the [writes](updates.md) `x := e;` and
     `p.y := e;`.
@@ -359,6 +360,7 @@ used that way.
 | `let describe := \| (m : meters) -> 1 \| (s : seconds) -> true` | An overload set: one candidate per head of the first input, selected by it. |
 | `let v : t := e` | A value, also where `e` is `(x := 1, y := 2)`, which declares a record without `: t`, see [products](products.md). Top-level initialization has no effect. |
 | `let env.std.default.(default)` | Imports `default`, which no module of the unit has to declare. |
+| `let env.std.sized.(len)` | Imports the [general `len`](slices.md#general-length) of slices, arrays, vectors and texts. |
 | `let env.module := env.std.option` | Closes the module of the declarations before it, see [modules](modules.md). |
 | `let env.std.option.(some, map)`, `let env.std.option` | Import names of a closed module, or the module itself for `option.map`. |
 | `let {public} seconds := new u32` | A public binding. Its interface may name only public declarations, see [binding scopes](#binding-scopes). `{self}` is the scope of a binding without one. |

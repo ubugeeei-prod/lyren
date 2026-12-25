@@ -84,7 +84,9 @@ let main :=
   its array neither moves nor ends while something uses the slice, and the generator
   relies on that. In a test the machine finds a use that comes too late.
 - **Length.** `slice.len s` is the third word. A `slice t n` passes for a `slice t`, and
-  the arms of a match may give two lengths where a `slice t` is expected.
+  the arms of a match may give two lengths where a `slice t` is expected. The
+  [general `len`](../elaborate/slices.md#general-length) costs what the path of its type
+  does, and of an array it is a number. [general.lyr](general.lyr) lowers it.
 - **Lookup.** `slice.get i s` compares `i` with the length and gives an option, whose
   words are those of the element behind a tag.
 - **Bounds.** `xs` is selected, then `a` and `b` run. The checker names each range that

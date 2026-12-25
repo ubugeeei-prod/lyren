@@ -40,6 +40,11 @@ let main :=
 - `env.builtin` stands for the prelude, whose words stay in scope without
   an import.
 
+- `let env.std.sized.(len)` gives the [general `len`](slices.md#general-length), unless
+  a closed module of the unit has that path. Nothing else of `env.std.sized` is read
+  yet, so an import of more than `len` or of the whole module is the missing feature
+  `import`.
+
 Only `{public}` declarations can be imported, and a public sum gives its
 constructors, each under its own name. The last module has no header, and
 `main` is looked up there. A unit without headers is one module.
