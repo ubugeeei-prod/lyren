@@ -112,6 +112,9 @@ a unit that should fail.
   and a `u32` wraps around. Running out of depth or records gives E39, and running out
   of instructions ends the process. None of them accepts anything.
 - **The caller.** It passes on all bytes of the file and waits for the exit status.
+- **The filter for [requests](requests.md).** It has the kernel check the new records of
+  a unit alone. So nothing but the kernel may write into the older ones, which are in an
+  arena of their own.
 - **The system and the hardware** below them.
 
 The kernel is a second look and no second checker. It runs in the same process on the

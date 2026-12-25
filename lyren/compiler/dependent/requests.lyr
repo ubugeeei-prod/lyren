@@ -1,0 +1,173 @@
+// Check many units against one library, for a tool that writes proofs. requests.md
+// describes the requests and the answers.
+//
+// The kernel works in an arena of its own. After a unit that ends, a reused address
+// means another record. So neither side may use what an older application keeps from
+// before, and both number their rounds, as kernel.lyr explains.
+
+// Two arenas and enough instructions for some hundred units.
+let env.memory := 15
+
+let env.package.dependent.arena
+let env.package.dependent.arena.(error_position, failed, load32, store32)
+let env.package.dependent.declarations
+let env.package.dependent.display.(mismatch)
+let env.package.dependent.kernel.(first_round, recheck_from)
+
+let main :=
+  | (_ : u32) : u32 -> (
+    let b      := alloc arena.wide;
+    let kernel := alloc arena.wide;
+    let _      := store32 b      20 65620;
+    let _      := store32 kernel 20 65620;
+    let _      := store32 kernel 52 first_round;
+    answer_all b kernel (alloc 65536) (alloc 4160) first_round
+  )
+
+let answer_all :=
+  | (b kernel places before : bytes) (round : u32) : u32 -> (
+    let low := read 0;
+    match low with
+      | 4294967295 -> 0
+      | _ -> (
+        let _ := match round with
+          | 4294705152 -> write 256
+          | _          -> store32 b 52 round;
+        let start := load32 b 20;
+        let _     := copy b 0 before 0 64;
+        let _     := copy b (arena.buckets b) before 64 4096;
+        let until := life_of (word_after low);
+        let rows  := read_places places 0 (word 0);
+        let said  := answer b kernel places rows start;
+        let _     := match said with
+          | refused  -> take_back b kernel before
+          | accepted -> match until with
+            | ends  -> take_back b kernel before
+            | stays -> 0;
+        answer_all b kernel places before (round + 262144)
+      )
+  )
+
+// Whether later units can use the names of a unit.
+let life := (
+  | stays
+  | ends
+)
+
+let life_of : u32 -> life :=
+  | 0 -> stays
+  | 1 -> ends
+  | _ -> (
+    let _ := write 256;
+    ends
+  )
+
+let word :=
+  | (_ : u32) : u32 -> word_after (read 0)
+
+// One little-endian word of the input. A truncated one traps.
+let word_after :=
+  | (low : u32) : u32 -> (
+    let b := read 0;
+    let c := read 0;
+    let d := read 0;
+    match d with
+      | 4294967295 -> write 256
+      | _          -> low + b * 256 + c * 65536 + d * 16777216
+  )
+
+// Each row is an offset in the text and what the client calls that place.
+let read_places :=
+  | (places : bytes) (row rows : u32) : u32 -> match row with
+    | _ when row = rows -> rows
+    | 8192              -> write 256
+    | _ -> (
+      let _ := store32 places (row * 8) (word 0);
+      let _ := store32 places (row * 8 + 4) (word 0);
+      read_places places (row + 1) rows
+    )
+
+let verdict := (
+  | accepted
+  | refused
+)
+
+// The text follows that of the units that stay, on a line of its own.
+let answer :=
+  | (b kernel places : bytes) (rows start : u32) : verdict -> (
+    let from := load32 b 8 + 1;
+    let _    := put (b, 63 + from, 10);
+    let end  := read_text b from (from + word 0);
+    let _    := declarations.elaborate b from end;
+    let said := match failed b with
+      | true  -> refusal b places rows from
+      | false -> (
+        let _ := give b kernel start;
+        let _ := recheck_from kernel start;
+        match failed kernel with
+          | true  -> refusal kernel places rows from
+          | false -> (
+            let _ := write 75;
+            accepted
+          )
+      );
+    let _ := write 10;
+    said
+  )
+
+// What does not fit the source region is read and dropped. The unit is too long then.
+let read_text :=
+  | (b : bytes) (at end : u32) : u32 -> match at with
+    | _ when at = end -> end
+    | _ -> (
+      let c := read 0;
+      let _ := match c with
+        | 4294967295        -> write 256
+        | _ when at < 65536 -> put (b, 64 + at, c)
+        | _                 -> 0;
+      read_text b (at + 1) end
+    )
+
+let refusal :=
+  | (b places : bytes) (rows from : u32) : verdict -> (
+    let at := place_of places rows (load32 b 32 - from);
+    let _  := error_position (get (b, 28)) at;
+    let _  := mismatch b;
+    refused
+  )
+
+// The last row that starts at the offset or before it. A client without rows gets the
+// offset itself.
+let place_of :=
+  | (places : bytes) (rows offset : u32) : u32 -> match rows with
+    | 0 -> offset
+    | 1 -> load32 places 4
+    | _ when offset < load32 places (rows * 8 - 8) -> place_of places (rows - 1) offset
+    | _                                            -> load32 places (rows * 8 - 4)
+
+// Hand the new records to the kernel, with the end of the text for a limit that it
+// reaches.
+let give :=
+  | (b kernel : bytes) (start : u32) : u32 -> (
+    let end := load32 b 20;
+    let _   := store32 kernel 8 (load32 b 8);
+    let _   := store32 kernel 20 end;
+    copy b start kernel start (end - start)
+  )
+
+// Forget the unit: its records, its names, its place in the text and its error.
+let take_back :=
+  | (b kernel before : bytes) : u32 -> (
+    let _ := copy before 0 b 0 64;
+    let _ := copy before 64 b (arena.buckets b) 4096;
+    put (kernel, 28, 0)
+  )
+
+let copy :=
+  | (source : bytes) (from : u32) (target : bytes) (to count : u32) : u32 ->
+    match count with
+      | 0 -> 0
+      | _ -> (
+        let _ := store32 target to (load32 source from);
+        copy source (from + 4) target (to + 4) (count - 4)
+      )

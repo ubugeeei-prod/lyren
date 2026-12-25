@@ -187,7 +187,7 @@ lines are:
 | U6 | Integers, propositions and eight-bit cases, which the adapter does not state |
 
 `chain_full` cites 15 facts about 16 variables. The costliest row, `chain_full` or one by
-induction, takes 2.6 of the 10 billion fuel units of a process. If a change makes the
+induction, takes 2.6 of the 20 billion fuel units of a process. If a change makes the
 adapter much dearer, a row may end without a line. The input is one little-endian
 frame index followed by the phase B frames.
 

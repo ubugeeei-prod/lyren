@@ -1,0 +1,105 @@
+// Suite 66 asks the filter of lyren/compiler/dependent/requests.lyr about the units in
+// tests/dependent/requests, all in one process, and compares its answers with
+// answers.txt. binders.lyr has the helper that runs a filter.
+let main :=
+  | (_ : u32) -> (
+    let _      := select_output 2;
+    let _      := require (argc 0 = 3) "usage: requests LOWER0 DIR";
+    let dir    := append_bytes (path_arg 2) "/";
+    let tool   := requests_tool dir;
+    let output := append_bytes dir "stdout";
+    let asked  := all_requests 0 "";
+    let _      := require (cli_status dir tool "" asked = 0) "the requests";
+    let _      := expect tool output (read_text (fixture "answers.txt"));
+    let _      := cut_requests dir tool asked;
+    let _      := long_request dir tool;
+    show "Dependent requests passed\n"
+  )
+
+let requests_tool :=
+  | (dir : bytes) : bytes -> (
+    let core := dependent_core dir;
+    let unit := append_bytes dir "requests-unit.lyr";
+    let last := dependent_file "requests.lyr";
+    let _    := join (alloc 65536) unit core "" last;
+    compile_wide dir unit "requests"
+  )
+
+let fixture :=
+  | (leaf : bytes) : bytes -> append_bytes "tests/dependent/requests/" leaf
+
+// The units in order. A lemma stays and the name of a goal ends with it, so a later
+// goal can have it. The unit again declares a name of the library. Those called four and
+// five have the same shape and different numbers, and an old application must not give
+// one what it kept from the other. The kernel has no room for the one before the last.
+let all_requests :=
+  | (i : u32) (before : bytes) : bytes -> (
+    let (kind, leaf) := requested i;
+    match kind with
+      | 2 -> before
+      | _ -> (
+        let rows := match i with
+          | 4 -> places 0
+          | _ -> words 0 "";
+        let text := read_text (fixture leaf);
+        let unit := append_bytes (words kind rows) (words (size text) text);
+        all_requests (i + 1) (append_bytes before unit)
+      )
+  )
+
+// 0 for a unit that stays, 1 for one that ends and 2 after the last one.
+let requested : u32 -> (u32, bytes) :=
+  | 0  -> (0, "library.lyr")
+  | 1  -> (0, "lemma.lyr")
+  | 2  -> (1, "goal.lyr")
+  | 3  -> (1, "cases.lyr")
+  | 4  -> (1, "weak.lyr")
+  | 5  -> (1, "ended.lyr")
+  | 6  -> (0, "again.lyr")
+  | 7  -> (1, "four.lyr")
+  | 8  -> (1, "five.lyr")
+  | 9  -> (1, "four.lyr")
+  | 10 -> (1, "full.lyr")
+  | 11 -> (1, "goal.lyr")
+  | _  -> (2, "")
+
+// Three places of weak.lyr: the goal, its type and its proof.
+let places :=
+  | (_ : u32) : bytes -> (
+    let proof := words 70 (words 2000 "");
+    let type_ := words 24 (words 1500 proof);
+    words 3 (words 0 (words 1000 type_))
+  )
+
+// A word in front of the rest, little-endian.
+let words :=
+  | (n : u32) (rest : bytes) : bytes -> (
+    let first := alloc 4;
+    let _     := put4 (first, 0, n);
+    append_bytes first rest
+  )
+
+// A request that ends too early has no answer, and the process fails.
+let cut_requests :=
+  | (dir tool asked : bytes) : u32 -> (
+    let output := append_bytes dir "stdout";
+    let early  := cli_status dir tool "" (slice asked 0 3);
+    let _      := expect tool output "";
+    let _      := require (early = 1) "a cut word";
+    let later  := cli_status dir tool "" (slice asked 0 100);
+    let _      := expect tool output "";
+    require (later = 1) "a cut text"
+  )
+
+// The source region holds 65,535 bytes. Its first one ends the line before the unit. A
+// refused unit leaves its room to the next one.
+let long_request :=
+  | (dir tool : bytes) : u32 -> (
+    let long  := words 0 (words 0 (words 65535 (spaces 65535)));
+    let short := words 1 (words 0 (words 10 "let a := 1"));
+    let _     := cli_status dir tool long short;
+    expect tool (append_bytes dir "stdout") "E39@65534\nK\n"
+  )
+
+let spaces :=
+  | (n : u32) : bytes -> fill_with (alloc n) " " 0 n
