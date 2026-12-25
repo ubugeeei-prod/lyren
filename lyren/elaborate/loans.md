@@ -32,9 +32,11 @@ keeps. The body is never read.
 - A result that holds no loan, as a number, keeps none.
 
 A name that a pattern binds keeps the loans of the part that it names, and
-another name for a value the same loans. A lent field of a record is a loan
-of the record that owns it, but a path through a field that holds a shared
-loan only passes that loan on. Where an input is a loan of a loan, as in
+another name for a value the same loans. A lent field is a loan of that part of
+the record that owns it, so `swap p.x p.y` and a write of `p.y` under a loan of
+`p.x` conflict with nothing, while `p`, `p.x` and what `p.x` lies in or holds do.
+[spans.lyr](spans.lyr) gives each path its part. A path through a field that holds
+a shared loan only passes that loan on. Where an input is a loan of a loan, as in
 `ref (mut t)`, a name of type `mut t` lends its own place and not what it
 lends itself.
 
