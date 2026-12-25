@@ -61,3 +61,76 @@ for `127.0.0.1` and others for something else. An IPv4 block holds no address of
 IPv6, so a list of allowed clients asks for `unmapped` first. The kind `other`
 is no promise that an address is public. The registries reserve more blocks,
 such as `100.64.0.0/10`.
+
+## URLs
+
+[url.lyr](url.lyr) takes a URL or a link apart, puts parts together and finds where
+a link leads to, all by RFC 3986. [query.lyr](query.lyr) has the names and values
+that forms and queries hold. This program follows the links on a page:
+
+```lyren
+let env.std.io.print
+
+let env.std.net.query
+let env.std.net.url
+
+// Print where the links on a page lead to.
+let follow :=
+  | (page : url.parts) (links : [bytes]) : u32 -> match links with
+    | [] -> 0
+    | [first, ..rest] ->
+      let _ := match url.parse first with
+        | url.parsed link -> url.resolve page link |> url.join |> print.line
+        | url.wrong (flaw := flaw, ..) -> url.explain flaw |> print.line
+      follow page rest
+
+let main :=
+  | (_ : u32) -> match url.parse "https://shop.example/books/list?page=2" with
+    | url.wrong  _    -> 1
+    | url.parsed page ->
+      let words := query.encode [("q", "salt & sea"), ("page", "3")]
+      let url.parts (query := asked, ..) := page
+      let _ := follow page ["../img/a b.png", "//cdn.example", "?page=3#top", "a%"]
+      let _ := print.text "/find?"
+      let _ := print.line words
+      match asked with
+        | url.absent     -> 1
+        | url.given text -> match query.parse text |> query.value_of "page" with
+          | query.missing      -> 1
+          | query.found number -> print.line number
+```
+
+```text
+https://shop.example/img/a%20b.png
+https://cdn.example
+https://shop.example/books/list?page=3#top
+a % without two hexadecimal digits behind it
+/find?q=salt+%26+sea&page=3
+2
+```
+
+| Function | Answer |
+| --- | --- |
+| `url.parse text` | `parsed parts`, or `wrong (at := ..., flaw := ...)`. `explain flaw` says it in a few words. |
+| `url.resolve page link` | The parts of the place that a link on the page leads to |
+| `url.join parts` | The text |
+| `url.port_of parts` | `at_port number` for the given port, or the usual one of `http`, `https`, `ws`, `wss` and `ftp`, or `unknown` |
+| `query.parse text`, `query.encode pairs` | A list of pairs from a text, and the text for one |
+| `query.value_of name pairs` | `found value` for the first pair with the name, or `missing` |
+
+The parts are `scheme`, `server`, `path`, `query` and `fragment`. A part is
+`given text` or `absent`, and a server is `on (user := ..., host := ..., port := ...)`
+or `nowhere`. They hold their text as it stands, with its percent signs, since
+`%2F` in a path is no `/`. [percent.decode](../encoding/README.md#texts-inside-of-other-texts)
+gives the meaning of one segment.
+
+`join` puts a percent sign where a character cannot stand, so a `?` in a path or
+a line break in a query from a user stays inside of its part. For a right text
+`join` gives back what `parse` has read. `parse` accepts a space and a character
+above 127 in the path and behind it, and refuses them in the host. It also
+refuses control characters and a second `@`, with which a text could show one
+host and mean another.
+
+A query has the format of web forms, where `+` is a space. Every text is one, so
+`query.parse` cannot fail. It follows the URL standard of the WHATWG, as browsers
+do.
