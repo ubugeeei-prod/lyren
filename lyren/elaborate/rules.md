@@ -56,7 +56,9 @@ have the rules for [guards and patterns](guards.md) and for
   is `u32`. Full Lyren keeps an exact number there, which this fragment does
   only in a comparison and a hole, see exact integers. So a numeral that no
   `u32` holds, such as `4294967296`, `-1` or `1.5`, is unsupported, and so is
-  an operation such as `1 - 2`, which must not wrap.
+  an operation such as `1 - 2`, which must not wrap. Nor must a later one, so
+  for `let f := | () -> 4294967295` the sum `f () + 1` is unsupported at its
+  right operand, while `f () + u32 1` has the width of that operand.
   All uses of a local, or of a declaration that is a numeral, share one
   type, where full Lyren generalizes it, so a use at a second number type is
   unsupported, as is `n + 1` for an octet beside `u16 n`. Once a use has fixed

@@ -2,7 +2,8 @@
 
 The [judgment replay](README.md) checks these programs with its other adjacent
 cases. They show what `nat` and `int` lack beside a type of a fixed width, how
-numbers convert to them and back, and that no number is a function. The
+numbers convert to them and back, that no number is a function, and that a sum of
+numerals without a width never wraps. The
 [rules](../../../lyren/elaborate/rules.md) say why.
 
 | Case | Next to | Shows |
@@ -22,3 +23,6 @@ numbers convert to them and back, and that no number is a function. The
 | [exact_alias](cases/exact_alias.lyr) | exact_half | `count n` for `let count := nat` is that conversion too. An `int` may be below zero. |
 | [exact_applied](cases/exact_applied.lyr) | applied_parameter | An integer is no function, so `n 1` is a type error at the argument. Before: the checker ended without a verdict. |
 | [exact_callee](cases/exact_callee.lyr) | parameter_piped | `a \|> b` for two `nat` is unsupported, as every stage whose type is no function. Before: no verdict either. |
+| [default_sum](cases/default_sum.lyr) | plus_numerals | `greatest () + 1` for a function that gives the numeral 4294967295 is an exact sum, which this fragment lacks. Before: it ran and wrapped to 0. |
+| [default_word](cases/default_word.lyr) | default_sum | `greatest () + u32 1` wraps at the width of its right operand. |
+| [default_constant](cases/default_constant.lyr) | default_sum | The declaration `let greatest := 4294967295` has no width either. Before: `greatest + 1 < 5` was true. |
