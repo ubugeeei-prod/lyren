@@ -50,6 +50,22 @@ one region of the caller, by the rule for callbacks below. Otherwise the result 
 named region: where they differ, where one lends a place of this computation, and where
 another input names `s` further inside its type, as a function or an option does.
 
+A call may also give a function that takes further loans of `s`. With
+`pick : ref {s} t -> ref {s} t -> ref {s} t` the function `pick y` holds a loan of `s`,
+so a later argument does not choose `s` anew. The type of `pick y` keeps what the
+arguments so far agree on, and `pick y x` and `let f := pick y; f x` mean the same: the
+result has the region `r` if `x` and `y` are both loans of `r`, and otherwise it fits no
+named region. The row names the state of every region that an argument was a loan of.
+Where such a function meets a type that would forget this, the check stops as
+`unsupported region`: a field or a callback of type `ref {z} t -> ref {z} t`, and two
+functions in one `match` or for one type letter that hold loans of different regions.
+
+A clause without a written result promises its callers only the regions that it takes
+itself. In `let give := | (y : ref t) -> last y` the result is a loan of the region of
+`last`, which says nothing about `y`. So its type is `ref t -> ref t`, and the result
+lends whatever went in. Where no input holds a loan, as in `| () -> pick y`, the type
+stays as it is, since the function value itself retains the loans.
+
 ### A callback that names a region
 
 An input such as `g : ref {r} t -> ref {r} t` takes loans of the region `r` alone.
