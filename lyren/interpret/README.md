@@ -531,15 +531,18 @@ A step is a measure of work. An evaluation takes one, and so does each of these:
 - an argument or an input of a function type that the search for a
   [type letter](#ownership-at-run-time) reads
 - a source byte that a capture check scans, or a node that the lending walk visits
+- eight pairs that a walk of a whole value passes, which looks for what moves
 - a step of a [layout query](../elaborate/layouts.md#layout-queries)
 - an operation on two floating numbers, and more for a quotient, for `float 128` and
   for [wide numbers](operators.md#wide-numbers)
 
 Native B0 code runs on a fixed fuel of B0 records, 75 billion for 15 MiB, and stops
-without a line once it is spent. A step takes 20,000 to 35,000 of them. With
-call_budget of the execution suite, a limit of 2,150,000 steps still ends the run and
-one of 2,250,000 writes no trace, so the 2,000,000 steps leave a ninth of the fuel. On
-darwin-01 they take about a second of user time.
+once it is spent. A step of a plain call takes 36,400 of them. With call_budget of the
+execution suite, a limit of 2,050,000 steps still ends the run and one of 2,060,000
+writes no whole trace, so the 2,000,000 steps leave 3% of the fuel. To read the largest
+unit and to write the largest trace can take more than that, so a run that spends its
+steps on calls and has such a trace still ends without its limit. On darwin-01 the
+steps take about a second of user time.
 
 A loop of 100,000 turns ends with its value if a turn takes at most 20 steps, as one
 that tests a number, calls a function and goes on with two arguments does. One that
