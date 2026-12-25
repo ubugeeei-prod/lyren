@@ -417,6 +417,8 @@ parsed
   last byte before its span, and the error node in its fact. A located tree
   prints it as in `(|> a (error |> #5 b))`.
 - A hole of a string stays on one line and has no blocks.
+- A group that lacks its closing sign ends at a line that
+  [leaves it](unclosed.md). `token_unclosed` marks the place.
 
 `hidden` tells such a sign from a token of the source. Several tokens can start
 at one offset, where `token_at` gives the last one, which is the one of the
@@ -437,6 +439,7 @@ before it.
 | `\| x -> (x \| ) \| y -> 0` | `(missing operand)` stays inside the group |
 | `\| x -> \| y -> 1` | the first clause keeps `(missing body)` |
 | `(a` | the group keeps `(missing close)` |
+| `let x := f (a (b)`, then `g x` at the column of the `let` | the group behind `f` ends [in front of `g`](unclosed.md) with `(missing close)`, and `g x` is the next step |
 | `xs[i` | the index keeps its brackets with `(missing close)` |
 | `(x @ : a)` | the usage keeps `(missing quantity)` |
 | `(x := 1)` | the field keeps `(missing comma)` |

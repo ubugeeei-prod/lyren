@@ -13,6 +13,8 @@
 //   9   one while the step holds an open clause list, two once a bar of the
 //       list started a line
 //   10  the head that the step is in the middle of
+//   11  the column of the line that opened a group, counted from one, and in the
+//       first entry that of the current line, both only while a source is read again
 //   12  the column of that list, counted from one
 let block_entry_size := 16
 
@@ -23,6 +25,12 @@ let block_innermost := 40
 let block_armed     := 44
 
 let block_reached   := 52
+
+// The outermost group that is open at the end of its declaration, or zero, and the end
+// of the part of the source that was read again for such a group.
+let block_left_open := 56
+
+let block_repaired  := 60
 
 // A head is a bar up to its arrow, a let up to its := or a match up to its
 // with. A bar in one of them is no sibling, and only the arrow of a clause
@@ -48,7 +56,9 @@ let block_place := (
 // Split the source of n bytes into tokens and lay out its blocks.
 let lex_source :=
   | (b : bytes) (n : u32) : u32 -> (
-    let _ := store_word b block_armed 0;
+    let _ := store_word b block_armed     0;
+    let _ := store_word b block_left_open 0;
+    let _ := store_word b block_repaired  0;
     let _ := block_push b syntax_node_base 0;
     block_tokens b 0 n
   )
@@ -60,10 +70,136 @@ let block_tokens :=
       | 0 -> block_token b kind start end
       | _ when start < end -> block_token b kind start end
       | _                  -> 0;
-    match kind with
-      | 0 -> 0
+    let group := load_word b block_left_open;
+    match group with
       | _ when syntax_failed b -> 0
-      | _                      -> block_tokens b end n
+      | 0 -> match kind with
+        | 0 -> 0
+        | _ -> block_tokens b end n
+      | _ -> block_tokens b (block_reopen b group start) n
+  )
+
+// A group that never closes would take in the rest of its declaration, since no line
+// inside a group is compared with the blocks around it. So the pass goes back to its
+// opening sign and reads up to the token at end once more. This time block_return ends
+// a group where a line leaves it. No part of the source is read a third time.
+let block_reopen :=
+  | (b : bytes) (group end : u32) : u32 -> (
+    let i      := load_word b (group + 4);
+    let place  := token_start b i;
+    let column := block_indent b place place;
+    let _      := store_word b 12 (i + 1);
+    let _      := store_word b block_innermost group;
+    let _      := store_word b block_armed     0;
+    let _      := store_word b block_left_open 0;
+    let _      := store_word b block_repaired (end + 1);
+    let _      := block_clear b group;
+    let _      := put (b, group + 11, column);
+    let _      := put (b, syntax_node_base + 11, column);
+    token_end b i
+  )
+
+// The column, counted from one, of the first token on the line around i. The line may
+// start in a part that was read again before, whose last line has its column already.
+let block_indent :=
+  | (b : bytes) (i first : u32) : u32 -> match i with
+    | 0 -> block_least (first + 1)
+    | _ when i = load_word b block_repaired -> get (b, syntax_node_base + 11)
+    | _ -> match source_byte b (i - 1) with
+      | 10 -> block_least (first - i + 1)
+      | 32 -> block_indent b (i - 1) first
+      | _  -> block_indent b (i - 1) (i - 1)
+
+// Note the outermost open group at the end of a declaration, unless its source was read
+// again already.
+let block_unclosed :=
+  | (b : bytes) (entry : u32) : bool -> match entry with
+    | _ when load_word b block_innermost < entry -> false
+    | _ when block_column b entry = 0 -> (
+      let opening := token_start b (load_word b (entry + 4));
+      match opening < load_word b block_repaired with
+        | true  -> false
+        | false -> (
+          let _ := store_word b block_left_open entry;
+          true
+        )
+    )
+    | _                               -> block_unclosed b (entry + block_entry_size)
+
+// End the open groups that a line leaves.
+let block_return :=
+  | (b : bytes) (kind line : u32) : u32 -> match line with
+    | 0 -> 0
+    | _ when block_tab < line -> 0
+    | _ -> (
+      let column := block_least line;
+      let _      := put (b, syntax_node_base + 11, column);
+      block_give_up b kind column
+    )
+
+let block_give_up :=
+  | (b : bytes) (kind column : u32) : u32 -> (
+    let group  := block_group b (load_word b block_innermost);
+    let around := match group with
+      | _ when group = syntax_node_base -> 0
+      | _                               -> block_group b (group - block_entry_size);
+    match around with
+      | 0 -> 0
+      | _ when block_leaves b kind column group around -> (
+        let last := token_count b - 1;
+        let _    := block_close b (group - block_entry_size);
+        let _    := match around with
+          | _ when around = syntax_node_base -> 0
+          | _                                -> block_hand_over b last;
+        block_give_up b kind column
+      )
+      | _                                              -> 0
+  )
+
+// A line leaves a group if it stands no further right than the line that opened it. A
+// closing sign there ends that group itself, and those inside it are left. At column 0
+// only a let leaves, since each token of an expression can stand on a line of its own.
+let block_leaves :=
+  | (b : bytes) (kind column group around : u32) : bool -> (
+    let opened := get (b, group + 11);
+    match kind with
+      | 0                 -> false
+      | 44                -> false
+      | 59                -> false
+      | 41                -> block_ends b column opened around
+      | 93                -> block_ends b column opened around
+      | 125               -> block_ends b column opened around
+      | 5                 -> column < opened + 1
+      | _ when column = 1 -> false
+      | _                 -> column < opened + 1
+  )
+
+let block_ends :=
+  | (b : bytes) (column opened around : u32) : bool -> match around with
+    | _ when around = syntax_node_base -> false
+    | _ when column < opened           -> column < get (b, around + 11) + 1
+    | _                                -> false
+
+// A separator at the end of the line before belongs to the group around the one that
+// was left, as the comma in x := f (1, does. So the end goes in front of it.
+let block_hand_over :=
+  | (b : bytes) (last : u32) : u32 -> (
+    let kind := token_kind b last;
+    match kind with
+      | 44 -> block_swap b last kind
+      | 59 -> block_swap b last kind
+      | _  -> 0
+  )
+
+let block_swap :=
+  | (b : bytes) (last kind : u32) : u32 -> (
+    let start := token_start b last;
+    let end   := token_end   b last;
+    let place := token_end b (last - 1);
+    let _     := store_word b 12 last;
+    let _     := block_sign b token_unclosed place;
+    let _     := block_add b kind start end 0;
+    block_separate b kind (load_word b block_innermost)
   )
 
 // A token at the start of a line at the column of no block is an error. A line
@@ -72,6 +208,9 @@ let block_tokens :=
 // reads that column at a bar, a pipe and the first token of a body.
 let block_token :=
   | (b : bytes) (kind start end : u32) : u32 -> (
+    let _ := match start < load_word b block_repaired with
+      | true  -> block_return b kind (block_line b start start 0)
+      | false -> 0;
     let entry := load_word b block_innermost;
     let armed := load_word b block_armed;
     let line  := match kind with
@@ -200,7 +339,9 @@ let block_follow :=
       | 0 -> 59
       | _ -> token_kind b (count - 1);
     match kind with
-      | 0 -> block_close b syntax_node_base
+      | 0 -> match block_unclosed b (syntax_node_base + block_entry_size) with
+        | true  -> 0
+        | false -> block_close b syntax_node_base
       | _ when kind - 1 < 4 -> 0
       | 5   -> block_let b entry before place
       | 6   -> block_set_head   b entry head_subject
@@ -219,7 +360,8 @@ let block_follow :=
       | _   -> 0
   )
 
-// A let that starts a step or an element of a sequence binds a local name.
+// A let that starts a step or an element of a sequence binds a local name, and so
+// does one inside a group further right than column 0, which lacks its separator.
 // Any other starts a declaration and ends everything open.
 let block_let :=
   | (b : bytes) (entry before : u32) (place : block_place) : u32 -> match place with
@@ -231,11 +373,28 @@ let block_bind :=
   | (b : bytes) (entry before : u32) : u32 -> match before with
     | 40 -> block_set_head b entry head_binding
     | 59 -> block_set_head b entry head_binding
-    | _  -> (
+    | _ when block_within b entry -> (
+      let group := block_close b (block_group b entry);
+      let _     := block_clear b group;
+      block_set_head b group head_binding
+    )
+    | _ when block_unclosed b (syntax_node_base + block_entry_size) -> 0
+    | _ -> (
       let unit := block_close b syntax_node_base;
       let _    := block_clear b unit;
       block_set_head b unit head_binding
     )
+
+let block_within :=
+  | (b : bytes) (entry : u32) : bool -> (
+    let start := load_word b block_reached;
+    let group := block_group b entry;
+    match group with
+      | _ when group = syntax_node_base -> false
+      | _ -> match block_line b start start 0 with
+        | 1 -> false
+        | _ -> true
+  )
 
 let block_define :=
   | (b : bytes) (entry : u32) : u32 -> (
@@ -417,11 +576,12 @@ let block_push :=
     let _ := store_word b (entry + 4) (token_count b);
     let _ := store_word b (entry + 8)  0;
     let _ := store_word b (entry + 12) 0;
+    let _ := put (b, entry + 11, get (b, syntax_node_base + 11));
     store_word b block_innermost entry
   )
 
 // Close the blocks and groups inside an entry. A group that is still open
-// lacks its closing sign, which the parser reports.
+// lacks its closing sign, and a sign of its own tells the parser where it ends.
 let block_close :=
   | (b : bytes) (entry : u32) : u32 -> (
     let inner := load_word b block_innermost;
@@ -429,6 +589,7 @@ let block_close :=
       | _ when entry < inner -> (
         let last := token_end b (token_count b - 1);
         let _    := match get (b, inner + 8) with
+          | 0 when block_column b inner = 0 -> block_sign b token_unclosed last
           | 0 -> 0
           | _ -> block_sign b 41 (block_tail b last last (block_column b inner));
         let _ := store_word b block_innermost (inner - block_entry_size);
