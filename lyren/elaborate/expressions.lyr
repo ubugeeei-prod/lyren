@@ -45,7 +45,7 @@ let synth_node :=
     | 27 when node_detail b node = 126 -> synth_complement b e node
     | 27 when numeral_node b node      -> open_numeral b e node
     | 28 -> synth_scope b e node how 0
-    | 29 -> synth_array b e node 0
+    | 29 -> array_value b e node
     | 30 -> synth_index b e node how
     | 31 -> propagate b e node
     | _  -> unsupported e missing_expression (node_start b node)
@@ -102,11 +102,13 @@ let synth_closure :=
     let saved_effects := own_effects e;
     let floor         := enter_capture e;
     let base          := loan_count e;
+    let around        := open_body e;
     let ty            := check_function b e node goal;
+    let word          := close_body e around;
     let _             := store_word e 88 floor;
     let _             := end_capture e base 0;
     let _             := restore_effects e saved_effects;
-    ty
+    captured_type b e ty word (node_start b node)
   )
 
 // A parenthesized expression keeps the place it contains. Braces and
@@ -183,6 +185,8 @@ let bind_local :=
         opposite (word_code b (first_child b value) = 10)
       | _                                     -> true;
     let made     := load_word e 12;
+    let around   := open_given e;
+    let at       := node_start b value;
     let deferred := runs_later b e value;
     let _        := match deferred with
       | true  -> (
@@ -193,8 +197,12 @@ let bind_local :=
     let ty := match true with
       | _ when opposite plain -> unsupported e missing_expression (node_start b binding)
       | _ when signature = 0  -> synth b e value use_consume
-      | _ -> checked_local b e value (type_of_tree b e (first_child b signature));
-    let _     := settle_rows e ty rows (node_start b value);
+      | _ -> (
+        let written := type_of_tree b e (first_child b signature);
+        merged b e (checked_as b e value written) at
+      );
+    let _     := close_given e around;
+    let _     := settle_rows e ty rows at;
     let _     := share_numerals b e made;
     let later := match deferred with
       | true  -> (
@@ -213,6 +221,7 @@ let bind_local :=
         let index := push_binding b e name ty;
         let _     := hold_value b e index value base;
         let _     := store_half e (binding_row index + 14) later;
+        let _     := name_arenas b e index at;
         index
       )
   )
@@ -234,7 +243,9 @@ let synth_sequence :=
       | _ when protects -> unsafe_rest b e element trailing expected
       | _ when node_kind b element = tree_binding -> bind_local b e element
       | _ when 0 < next + trailing -> (
+        let around  := open_given e;
         let dropped := synth b e element use_discard;
+        let _       := close_given e around;
         let _       := end_value e base held_by_value false;
         dropped
       )
@@ -276,14 +287,15 @@ let prelude_value :=
       | 1  -> wrapping e type_option 0 at
       | 22 -> wrapping e type_cell   0 at
       | 12 -> new_type e type_arrow (prim type_string) (prim type_unit) effect_log 0
-      | 15 -> failing e
+      | 15 -> raising e
       | _ when code = word_box   ->
         wrapping e type_box (effect_alloc + effect_fail) at
       | _ when code = word_arena ->
-        new_type e type_arrow (prim type_u32) (new_provider e at) 0 at
-      | _ when code = word_alloc ->
-        new_type e type_arrow (new_provider e at)
-          (new_type e type_alloc 0 0 0 at) 0 at
+        new_type e type_arrow (prim type_u32) (new_provider e arena_new at) 0 at
+      | _ when code = word_alloc -> (
+        let given := new_provider e 0 at;
+        new_type e type_arrow given (new_type e type_alloc 0 given 0 at) 0 at
+      )
       | _ when result_word code  -> result_constructor e code at
       | _ when scope_word code   -> unsupported e missing_expression at
       | _ when task_word code    -> unsupported e missing_expression at
@@ -371,8 +383,8 @@ let synth_name :=
       | _ -> (
         let _  := use_binding e (found - 1) how at;
         let _  := use_loans   e (found - 1) how at;
-        let ty := binding_type e (found - 1);
-        type_of_use e ty (renewed e ty at) how at
+        let ty := moved_type b e found how at;
+        bring_type e (type_of_use e ty (renewed e ty at) how at)
       )
   )
 
@@ -427,9 +439,11 @@ let retain :=
     let flow          := own_flow    e;
     let floor         := enter_capture e;
     let base          := loan_count e;
+    let around        := open_body e;
     let ty            := match next_sibling b body with
-      | 0 -> synth b e body use_consume
+      | 0 -> merged b e (synth b e body use_consume) at
       | _ -> unsupported e missing_expression at;
+    let word   := close_body e around;
     let latent := body_effects e;
     let _      := leave_body e base (binding_count e) ty at;
     let _      := end_value e base held_by_body (opposite (loan_free e ty));
@@ -437,7 +451,7 @@ let retain :=
     let _      := end_capture e base loan_owing;
     let _      := store_word e elaborate_flow flow;
     let _      := restore_effects e saved_effects;
-    new_type e type_future ty 0 latent at
+    captured_type b e (new_type e type_future ty 0 latent at) word at
   )
 
 // Whether a member is spelled with the given length and first word. A
@@ -467,18 +481,18 @@ let synth_select :=
         let get_word := packed 103 101 116 0;
         match member_spells b (next_sibling b atom) 3 get_word with
           | true  -> slice_get e at
-          | false -> project_field b e node how
+          | false -> read_field b e node how
       )
       | _ when prelude_head b e atom word_box   -> (
         let init_word := packed 105 110 105 116;
         match member_spells b (next_sibling b atom) 4 init_word with
           | true  -> wrapping e type_box (effect_alloc + effect_fail) at
-          | false -> project_field b e node how
+          | false -> read_field b e node how
       )
       | _ when prelude_head b e atom word_ptr   ->
         ptr_member e (word_code b (next_sibling b atom)) at
       | _ when 0 < query_of b e node -> unsupported e missing_expression at
-      | _                            -> project_field b e node how
+      | _                            -> read_field b e node how
   )
 
 // cell.set : ref (cell a) -> a -> () / state replaces the contents and
@@ -493,34 +507,6 @@ let cell_write :=
     let written  := state_of region;
     let replace  := new_type e type_arrow contents (prim type_unit) written at;
     new_type e type_arrow lent replace 0 at
-  )
-
-// Awaiting consumes a future, kind 14, or a task, 51, runs its latent effects
-// and may suspend. What an unknown, kind 11, stands for is not known yet.
-let await_future :=
-  | (b e : bytes) (atom at : u32) : u32 -> (
-    let base  := loan_count e;
-    let found := resolve e (synth b e atom use_consume);
-    let _     := use_value e base found at;
-    match type_kind e found with
-      | _ when elaborate_failed e -> 0
-      | 11 -> unsupported e missing_expression at
-      | 14 -> awaited e base found 0
-      | 51 -> awaited e base found (task_requests e found)
-      | _  -> reject_rule e rule_type at
-  )
-
-let awaited :=
-  | (e : bytes) (base future requests : u32) : u32 -> (
-    let _     := add_effect_word e (type_effects e future);
-    let _     := add_effect_word e requests;
-    let _     := add_effect_word e effect_async;
-    let _     := check_awaited e (type_effects e future);
-    let ty    := type_first e future;
-    let hides := opposite (free_of e ty a_future);
-    let _     := release_loans e base (loan_retained + loan_owing) hides;
-    let _     := end_value e base held_by_value (opposite (loan_free e ty));
-    ty
   )
 
 // Before its arguments are checked, a call's result meets the type expected
@@ -590,7 +576,7 @@ let synth_apply :=
         (0, text_literal b e argument ty)
       )
       | _ when nominal = 0 -> (
-        let callee := synth b e head use_shared;
+        let callee := hold_head b e head;
         let _      := use_value e rows callee (node_start b head);
         let _      := store_word e 64 top;
         let _      := match expected with

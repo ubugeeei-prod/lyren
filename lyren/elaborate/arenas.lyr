@@ -1,72 +1,365 @@
-// What a value may hold of an arena, by its type, see regions.lyr.
+// Which arena a value may keep, by its type. The type of a provider or a box
+// tells its arena, see regions.lyr, and the parts of a type tell theirs. What a
+// function, a future, a record, a sum or a vector keeps shows in no part, so
+// the bytes above such a type's kind note it.
+//
+// An arena is one word: a number for its end, which grows with the bindings, or
+// zero for one that ends outside of the declaration. A later end comes first.
+// Flags stand above that. arena_loose says that the value only may keep the arena,
+// arena_new that the value owns one which no name holds yet, and arena_kept that
+// the binding of this type is the owner.
+let arena_loose := 2048
 
-// Whether a value of this type holds no storage that an arena may serve. No
-// operation of this fragment requests storage for a string from a provider.
-let storage_free :=
-  | (e : bytes) (ty : u32) : bool -> (
-    let t     := resolve e ty;
-    let kind  := type_kind  e t;
-    let first := type_first e t;
-    match true with
-      | _ when elaborate_failed e  -> true
-      | _ when t = 0               -> false
-      | _ when kind < type_nominal -> true
-      | _ when is_open e t         -> true
-      | _ when integer_type e t    -> true
-      | _ when kind - type_fin < 5 -> true
-      | _ when borrows_literal e t -> true
-      | _ when kind = type_never   -> true
-      | _ when kind - type_provider < 2      -> true
-      | _ when opposite (elaborate_step e 0) -> true
-      | _ when kind = type_nominal           -> storage_free e (type_second e t)
-      | _ when kind = type_layout_of         -> storage_free e first
-      | _ when kind = type_option            -> storage_free e first
-      | _ when kind = type_array             -> storage_free e first
-      | _ when kind = type_product           -> members_free e t
-      | _ when kind = type_result -> match storage_free e first with
-        | true  -> storage_free e (type_second e t)
-        | false -> false
-      | _                         -> false
+let arena_new   := 4096
+
+let arena_kept  := 8192
+
+let arena_ending :=
+  | (word : u32) : u32 -> word % arena_loose
+
+// Where an arena ends that this binding owns, counted from one, and one that a
+// scope owns which began with this many bindings.
+let owner_end :=
+  | (binding : u32) : u32 -> binding * 2
+
+let scope_end :=
+  | (bindings : u32) : u32 -> bindings * 2 + 1
+
+// Where the arena of a word ends as things stand: a new one ends before every
+// place bound so far.
+let ending_now :=
+  | (e : bytes) (word : u32) : u32 -> match mask_has word arena_new with
+    | true  -> scope_end (binding_count e)
+    | false -> arena_ending word
+
+let flag_of :=
+  | (word flag : u32) : u32 -> word / flag % 2 * flag
+
+let loosened :=
+  | (word : u32) : u32 -> match true with
+    | _ when word = 0 -> 0
+    | _ when mask_has word arena_loose -> word
+    | _                                -> word + arena_loose
+
+// The arena of two that ends first is the one to compare with, and a new one
+// ends first of all. Two words for one arena are as sure as either.
+let join_arenas :=
+  | (left right : u32) : u32 -> (
+    let first  := arena_ending left  + flag_of left  arena_new;
+    let second := arena_ending right + flag_of right arena_new;
+    let loose  := match true with
+      | _ when first < second            -> flag_of right arena_loose
+      | _ when second < first            -> flag_of left  arena_loose
+      | _ when mask_has left arena_loose -> flag_of right arena_loose
+      | _                                -> 0;
+    let end := newer (arena_ending left) (arena_ending right);
+    end + loose + joined_flag left right arena_new + joined_flag left right arena_kept
   )
 
-let members_free :=
-  | (e : bytes) (component : u32) : bool -> match component with
-    | 0 -> true
-    | _ -> match storage_free e (type_first e component) with
-      | true  -> members_free e (type_second e component)
-      | false -> false
+let joined_flag :=
+  | (left right flag : u32) : u32 -> match mask_has left flag with
+    | true  -> flag
+    | false -> flag_of right flag
 
-// Whether a loan of this type may reach a cell that can hold such storage. A
-// kind that is not named here may.
+// The word that a type notes. An explicit layout has the code of its modifier
+// there, see layout_code, and lays out a record that keeps no arena.
+let noted_arena :=
+  | (e : bytes) (t : u32) : u32 -> match type_kind e t with
+    | 27 -> 0
+    | _  -> load_word e t / 256
+
+// Whether a type notes what its value keeps, since no part tells: a nominal
+// type, a function, a future, a vector, a sum or a task.
+let notes_arena :=
+  | (kind : u32) : bool -> match kind with
+    | 6  -> true
+    | 10 -> true
+    | 14 -> true
+    | 30 -> true
+    | 43 -> true
+    | 51 -> true
+    | _  -> false
+
+// Whether a value of this kind of type runs later, so that its parts tell what
+// that gives and not what the value keeps.
+let runs_apart :=
+  | (kind : u32) : bool -> match kind with
+    | 10 -> true
+    | 14 -> true
+    | 51 -> true
+    | _  -> false
+
+// The arena that a type shows, in a unit that has one. What a function or a
+// future gives when it runs is not among it.
+let arena_of :=
+  | (e : bytes) (ty : u32) : u32 -> match load_word e region_seen with
+    | 0 -> 0
+    | _ -> shown_arena e ty 0
+
+// The walk takes a level of depth for the ok of a result and for a component of
+// a product and is a loop on the steps for any other part.
+let shown_arena :=
+  | (e : bytes) (ty found : u32) : u32 -> (
+    let t    := resolve e ty;
+    let kind := type_kind e t;
+    let own  := match kind with
+      | _ when t = 0 -> 0
+      | 29           -> region_word e (type_second e t)
+      | 31           -> type_first e t
+      | 32           -> type_first e t
+      | _            -> noted_arena e t;
+    let (part, rest) := shown_parts e t;
+    let word := join_arenas found own;
+    let all  := match part with
+      | 0                 -> word
+      | _ when rest = 0   -> word
+      | _ when branch e 0 -> ascend e (shown_arena e part word)
+      | _                 -> word;
+    match rest + part with
+      | 0 -> all
+      | _ when opposite (elaborate_step e 0) -> all
+      | _ when rest = 0 -> shown_arena e part all
+      | _               -> shown_arena e rest all
+  )
+
+// The parts of a type that show what its value keeps: the one that its first
+// word holds and, beside that, the error of a result or the later components of
+// a product.
+let shown_parts :=
+  | (e : bytes) (t : u32) : (u32, u32) -> match type_kind e t with
+    | _ when t = 0 -> (0, 0)
+    | 7            -> (type_first e t, 0)
+    | 8            -> (type_first e t, 0)
+    | 9            -> (type_first e t, 0)
+    | 15           -> (type_first e t, 0)
+    | 28           -> (type_first e t, 0)
+    | 29           -> (type_first e t, 0)
+    | 30           -> (type_first e t, 0)
+    | 33           -> (type_first e t, type_second e t)
+    | 34           -> (type_first e t, 0)
+    | 35           -> (type_first e t, 0)
+    | 43           -> (type_first e t, 0)
+    | 44           -> (type_first e t, type_second e t)
+    | 46           -> (type_first e t, 0)
+    | _            -> (0, 0)
+
+// What a value may keep: storage that an arena serves, an arena, which a loan
+// lets anyone copy, a cell that can hold storage, or a function or a future, whose
+// captures no type shows. Each has a digit to base four in the byte that
+// region_kept has for a declared sum or record.
+let arena_part := (
+  | part_storage
+  | part_arena
+  | part_cell
+  | part_code
+)
+
+let kept_digit :=
+  | (part : arena_part) : u32 -> match part with
+    | part_storage -> 1
+    | part_arena   -> 4
+    | part_cell    -> 16
+    | part_code    -> 64
+
+// Whether a value of this type may keep storage that an arena serves or the
+// arena itself. No operation of this fragment requests storage for a string
+// from a provider.
+let can_keep :=
+  | (e : bytes) (ty : u32) : bool -> may_keep e ty part_storage
+
+// Whether a value of this type may keep an arena, itself or in a function.
+let can_hold :=
+  | (e : bytes) (ty : u32) : bool -> may_keep e ty part_arena
+
+// Whether a loan of this type, or a value of it, may reach a cell that can hold
+// storage, itself or as a function that writes.
 let reaches_cell :=
-  | (e : bytes) (ty : u32) : bool -> (
-    let t     := resolve e ty;
-    let kind  := type_kind  e t;
-    let first := type_first e t;
-    let inner := match kind with
-      | 6  -> type_second e t
+  | (e : bytes) (ty : u32) : bool -> may_keep e ty part_cell
+
+let can_run :=
+  | (e : bytes) (ty : u32) : bool -> may_keep e ty part_code
+
+let may_keep :=
+  | (e : bytes) (ty : u32) (part : arena_part) : bool -> (
+    let t      := resolve e ty;
+    let kind   := type_kind  e t;
+    let first  := type_first e t;
+    let within := match kind with
       | 7  -> first
       | 8  -> first
       | 9  -> first
+      | 15 -> first
+      | 27 -> first
       | 28 -> first
       | 29 -> first
       | 30 -> first
+      | 34 -> first
+      | 35 -> first
       | 46 -> first
       | _  -> 0;
     match true with
+      | _ when elaborate_failed e    -> false
+      | _ when t = 0                 -> true
+      | _ when kind < type_nominal   -> false
+      | _ when is_open e t           -> false
+      | _ when integer_type e t      -> false
+      | _ when kind - type_fin < 5   -> false
+      | _ when borrows_literal e t   -> false
+      | _ when kind = type_never     -> false
+      | _ when keeps_itself e t part -> true
       | _ when opposite (elaborate_step e 0) -> false
-      | _ when 0 < inner           -> reaches_cell e inner
-      | _ when kind = type_cell    -> opposite (storage_free e first)
-      | _ when kind = type_product -> reaches_among e t
-      | _ when kind = type_result  -> reaches_among e t
-      | _                          -> opposite (storage_free e t)
+      | _ when 0 < within           -> may_keep e within part
+      | _ when kind = type_nominal  -> keeps_declared e t first part
+      | _ when kind = type_sum      -> keeps_sum    e t part
+      | _ when kind = type_product  -> keeps_either e t part
+      | _ when kind = type_result   -> keeps_either e t part
+      | _ when kind = type_provider -> false
+      | _ when kind = type_alloc    -> false
+      | _ when runs_apart kind -> match part with
+        | part_storage -> true
+        | part_arena   -> true
+        | part_cell    -> writes_later e t
+        | part_code    -> true
+      | _                      -> true
   )
 
-// The same for a result, whose two words hold types, and for a product, whose
-// second word holds the rest of its components or zero.
-let reaches_among :=
-  | (e : bytes) (t : u32) : bool -> match reaches_cell e (type_first e t) with
-    | true  -> true
-    | false -> match type_second e t with
+// Whether a function or a future may write once it runs.
+let writes_later :=
+  | (e : bytes) (ty : u32) : bool -> (
+    let t := resolve e ty;
+    match runs_apart (type_kind e t) with
+      | false -> false
+      | true  -> match may_have (type_effects e t) effect_state with
+        | true  -> true
+        | false -> match type_kind e t = type_arrow with
+          | true  -> writes_later e (type_second e t)
+          | false -> false
+  )
+
+// Whether the kind of a type alone tells it.
+let keeps_itself :=
+  | (e : bytes) (t : u32) (part : arena_part) : bool -> match part with
+    | part_storage -> match type_kind e t with
+      | 29 -> true
+      | 30 -> true
+      | 31 -> true
+      | 32 -> true
+      | _  -> false
+    | part_arena   -> type_kind e t - type_provider < 2
+    | part_cell    -> match type_kind e t with
+      | 15 -> can_keep e (type_first e t)
+      | _  -> false
+    | part_code    -> false
+
+// The components of a product, whose second word holds the rest of them or
+// zero, and the two types of a result.
+let keeps_either :=
+  | (e : bytes) (t : u32) (part : arena_part) : bool -> (
+    let first := match branch e 0 with
+      | true  -> ascended e (may_keep e (type_first e t) part)
+      | false -> true;
+    let rest := type_second e t;
+    match rest with
+      | _ when first -> true
+      | 0            -> false
+      | _            -> may_keep e rest part
+  )
+
+// A sum keeps what its argument does or what its payloads do for any argument.
+// Every payload of a recursive one lies in storage, and an open one, which has no
+// payload that can be constructed, tells nothing.
+let keeps_sum :=
+  | (e : bytes) (t : u32) (part : arena_part) : bool -> (
+    let argument := type_first  e t;
+    let index    := type_second e t;
+    let least    := match part with
+      | part_storage -> sum_handle
+      | part_arena   -> sum_open
+      | part_cell    -> sum_open
+      | part_code    -> sum_open;
+    let given := match argument with
+      | _ when least < sum_shape e index + 1 -> true
+      | 0                 -> false
+      | _ when branch e 0 -> ascended e (may_keep e argument part)
+      | _                 -> true;
+    match given with
+      | true  -> true
+      | false -> keeps_declared e t index part
+  )
+
+// The answer for a declared record, representation or sum is kept in its digit:
+// one for no, two for yes. While it is sought it is no, so that a recursive sum
+// adds nothing to itself, and a sum whose constructors are not checked yet has
+// none to keep.
+let keeps_declared :=
+  | (e : bytes) (t index : u32) (part : arena_part) : bool -> (
+    let digit := kept_digit part;
+    let known := get (e, region_kept + index) / digit % 4;
+    match known with
+      | 1 -> false
+      | 2 -> true
+      | _ when opposite (constructors_known e t) -> true
+      | _ when opposite (branch e 0)             -> true
+      | _ -> (
+        let _     := note_kept e index digit;
+        let found := ascended e (keeps_parts e t part);
+        let _     := match found with
+          | true  -> note_kept e index digit
+          | false -> 0;
+        found
+      )
+  )
+
+let note_kept :=
+  | (e : bytes) (index digit : u32) : u32 ->
+    put (e, region_kept + index, get (e, region_kept + index) + digit)
+
+let constructors_known :=
+  | (e : bytes) (t : u32) : bool -> match type_kind e t = type_sum with
+    | false -> true
+    | true  -> (
+      let constructor := first_constructor e (type_second e t);
+      declaration_state e constructor = 2
+    )
+
+// The parts are the payloads of a sum, the fields of a record or the
+// representation of another nominal type.
+let keeps_parts :=
+  | (e : bytes) (t : u32) (part : arena_part) : bool -> (
+    let represented := type_second e t;
+    match type_kind e t with
+      | 43 -> (
+        let index := type_second e t;
+        let mark  := load_word e 12;
+        let whole := new_type e type_sum (prim type_unit) index 0 0;
+        let found := payload_keeps e whole (first_constructor e index) part;
+        let _     := store_word e 12 mark;
+        found
+      )
+      | _ when type_kind e represented = type_record ->
+        field_keeps e (type_first e represented) part
+      | _                                            -> may_keep e represented part
+  )
+
+let field_keeps :=
+  | (e : bytes) (field : u32) (part : arena_part) : bool -> match field with
+    | 0 -> false
+    | _ when may_keep e (field_type e field) part -> true
+    | _ -> field_keeps e (next_field e field) part
+
+// Unit stands for the argument of the sum, which keeps_sum asks itself. The
+// constructors of one sum follow each other.
+let payload_keeps :=
+  | (e : bytes) (sum constructor : u32) (part : arena_part) : bool -> (
+    let payload := payload_type e constructor sum 0;
+    let next    := constructor + 1;
+    let found   := match payload with
       | 0 -> false
-      | _ -> reaches_cell e (type_second e t)
+      | _ -> may_keep e payload part;
+    match true with
+      | _ when found -> true
+      | _ when next = declaration_count e -> false
+      | _ when opposite (declaration_kind e next = kind_constructor) -> false
+      | _ when opposite (constructor_sum e next = type_second e sum) -> false
+      | _ -> payload_keeps e sum next part
+  )

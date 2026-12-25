@@ -1,0 +1,223 @@
+// Failures that carry storage. A failure drops what the frames up to its handler
+// own, so an arena made after the attempt began ends before the payload does, and
+// chapter 25 forbids that escape. Without an attempt in this function a caller
+// handles the failure, or none does. An await is here too, since it raises what
+// the future does.
+
+// Whether a failure raised here ends the arena of the given end, which the program
+// starts to use at the given offset. The arena of a scope that began with as many
+// bindings as the attempt lies on either side of it, so there the offset tells
+// which came first.
+let leaves_arena :=
+  | (e : bytes) (end at : u32) : bool -> (
+    let tried := load_word e region_tried;
+    match true with
+      | _ when end = 0   -> false
+      | _ when tried = 0 -> true
+      | _ when end < scope_end (attempt_floor e) -> false
+      | _ when scope_end (attempt_floor e) < end -> true
+      | _                                        -> tried < at + 2
+  )
+
+// fail : e -> a / fail e, for any payload and any result. region_raises counts the
+// uses of fail that may raise storage to a caller. count_failure takes a call off
+// again whose payload keeps none or that an attempt of this function handles.
+let raising :=
+  | (e : bytes) : u32 -> (
+    let _ := store_word e region_raises (load_word e region_raises + 1);
+    failing e
+  )
+
+let count_failure :=
+  | (b e : bytes) (head : u32) : u32 -> match word_code b head = word_fail with
+    | false -> 0
+    | true  -> (
+      let payload := type_first e (resolve e (load_word e region_callee));
+      let handled := match 0 < load_word e region_tried with
+        | true  -> true
+        | false -> opposite (can_keep e payload);
+      match true with
+        | _ when elaborate_failed e -> 0
+        | _ when opposite (prelude_head b e head word_fail) -> 0
+        | _ when handled -> store_word e region_raises (load_word e region_raises - 1)
+        | _              -> 0
+    )
+
+// fail x raises what x brought. An arena that the payload owns goes with it.
+let check_failure :=
+  | (e : bytes) (at : u32) : u32 -> (
+    let payload := type_first e (resolve e (load_word e region_callee));
+    raise_kept e payload (load_word e region_given) (load_word e region_from) at
+  )
+
+let raise_kept :=
+  | (e : bytes) (payload word region at : u32) : u32 -> (
+    let end    := arena_ending word;
+    let known  := serves_until e region end;
+    let origin := match known with
+      | true  -> type_second e region
+      | false -> at;
+    match true with
+      | _ when end = 0 -> 0
+      | _ when opposite (can_keep e payload) -> 0
+      | _ when opposite (leaves_arena e end origin) ->
+        join_into e region_raised (loosened word)
+      | _ when known -> raise_region e region
+      | _            -> unsupported e missing_region at
+  )
+
+// x? raises the error that x carries.
+let raise_error :=
+  | (e : bytes) (error at : u32) : u32 -> (
+    let kept := match can_keep e error with
+      | true  -> 1
+      | false -> 0;
+    let _ := match load_word e region_tried with
+      | 0 -> store_word e region_raises (load_word e region_raises + kept)
+      | _ -> 0;
+    raise_kept e error (arena_of e error % arena_kept) (held_region e error) at
+  )
+
+// A clause value may run under an attempt within the arena that it captured.
+let raise_region :=
+  | (e : bytes) (region : u32) : u32 -> (
+    let captured := match load_word e region_tried with
+      | 0 -> region_end e region < scope_end (capture_floor e)
+      | _ -> false;
+    match captured with
+      | true  -> unsupported_region e region
+      | false -> escape_at e region (type_second e region)
+  )
+
+// What a call with these effects may raise of an arena past the arena's end. The
+// type of its failures tells whether they can carry storage. One that names no
+// payload may carry some only if a function of the unit raises any, which is known
+// at the end, see check_raised.
+let check_failing :=
+  | (e : bytes) (ran word at : u32) : u32 -> (
+    let payload := payload_of ran;
+    let end     := ending_now e word;
+    let spared  := match payload with
+      | 0 -> opposite (may_have ran effect_fail)
+      | _ -> opposite (can_keep e   payload);
+    match true with
+      | _ when end = 0 -> 0
+      | _ when spared  -> 0
+      | _ when opposite (leaves_arena e end at) ->
+        join_into e region_raised (loosened word)
+      | _ when payload = 0 -> note_risk e at
+      | _                  -> unsupported e missing_region at
+  )
+
+// Note the first call that may raise storage of an arena past the arena's end.
+let note_risk :=
+  | (e : bytes) (at : u32) : u32 -> match load_word e region_risk - 1 < at with
+    | true  -> 0
+    | false -> store_word e region_risk (at + 1)
+
+let check_raised :=
+  | (e : bytes) : u32 -> (
+    let risk := load_word e region_risk;
+    match load_word e region_raises with
+      | 0               -> 0
+      | _ when risk = 0 -> 0
+      | _               -> unsupported e missing_region (risk - 1)
+  )
+
+// The attempt in this computation that starts at the given offset. Return what
+// close_attempt restores.
+let open_attempt :=
+  | (e : bytes) (at : u32) : (u32, u32) -> (
+    let tried  := load_word e region_tried;
+    let raised := load_word e region_raised;
+    let _      := store_word e region_tried (at + 1);
+    let _      := store_word e region_raised 0;
+    (tried, raised)
+  )
+
+// The result of an attempt keeps what the body gave, and its error what the
+// failures in it carried.
+let close_attempt :=
+  | (b e : bytes) (ty at : u32) (around : (u32, u32)) : u32 -> (
+    let (tried, raised) := around;
+    let own  := load_word e region_raised;
+    let _    := store_word e region_tried  tried;
+    let _    := store_word e region_raised raised;
+    let made := merged b e (type_first e ty) at;
+    let _    := bring_word e own;
+    match true with
+      | _ when elaborate_failed e -> ty
+      | _ -> (
+        let error := marked b e (type_second e ty) own at;
+        rebuilt e ty (load_word e ty) made error at
+      )
+  )
+
+// Awaiting a future runs its requests and writes where the await stands.
+let check_awaited :=
+  | (e : bytes) (word : u32) : u32 -> (
+    let region := current_region e;
+    match true with
+      | _ when region_end e region = 0               -> 0
+      | _ when opposite (may_have word effect_alloc) -> 0
+      | _ when may_have word effect_state            -> unsupported_region e region
+      | _                                            -> 0
+  )
+
+// Awaiting consumes a future, kind 14, or a task, 51, runs its latent effects and
+// may suspend. What an unknown, kind 11, stands for is not known yet.
+let await_future :=
+  | (b e : bytes) (atom at : u32) : u32 -> (
+    let base   := loan_count e;
+    let around := open_given e;
+    let found  := resolve e (synth b e atom use_consume);
+    let _      := use_value e base found at;
+    let ty     := match type_kind e found with
+      | _ when elaborate_failed e -> 0
+      | 11 -> unsupported e missing_expression at
+      | 14 -> awaited b e base found 0 at
+      | 51 -> awaited b e base found (task_requests e found) at
+      | _  -> reject_rule e rule_type at;
+    give_type e around ty
+  )
+
+// The future may store what it serves from an arena that a call gave it.
+let awaited :=
+  | (b e : bytes) (base future requests at : u32) : u32 -> (
+    let latent := type_effects e future;
+    let own    := load_word e region_given;
+    let served := match may_have (merge_words e latent requests) effect_alloc with
+      | true  -> region_word e (current_region e)
+      | false -> 0;
+    let all := match mask_has own arena_loose with
+      | true  -> join_arenas own served
+      | false -> served;
+    let stores := match mask_has own arena_loose with
+      | true  -> may_have latent effect_state
+      | false -> false;
+    let _ := add_effect_word e latent;
+    let _ := add_effect_word e requests;
+    let _ := add_effect_word e effect_async;
+    let _ := check_awaited e latent;
+    let _ := match stores with
+      | true  -> unsupported e missing_region at
+      | false -> 0;
+    let _     := check_failing e latent (join_arenas own served) at;
+    let ty    := type_first e future;
+    let hides := opposite (free_of e ty a_future);
+    let _     := release_loans e base (loan_retained + loan_owing) hides;
+    let _     := end_value e base held_by_value (opposite (loan_free e ty));
+    marked b e ty (loosened all) at
+  )
+
+// The scope of a task raises what the task does, whatever attempt stands around the
+// fork.
+let check_forked :=
+  | (b e : bytes) (ty word at : u32) : u32 -> (
+    let ran   := type_effects e (type_second e (resolve e ty));
+    let tried := load_word e region_tried;
+    let _     := store_word e region_tried 0;
+    let _     := check_failing e ran word at;
+    let _     := store_word e region_tried tried;
+    marked b e ty (loosened word) at
+  )

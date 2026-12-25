@@ -99,8 +99,9 @@ files. The second starts with the first six of them.
     futures.
 35. [tasks.lyr](tasks.lyr) checks `with scope (e)` and `fork f` in it.
 36. [regions.lyr](regions.lyr), [storage.lyr](storage.lyr),
-    [writes.lyr](writes.lyr) and [arenas.lyr](arenas.lyr), in this order,
-    reject a box that outlives its [arena](regions.md).
+    [writes.lyr](writes.lyr), [arenas.lyr](arenas.lyr), [owners.lyr](owners.lyr)
+    and [raises.lyr](raises.lyr), in this order, reject a box that outlives its
+    [arena](regions.md). The last one also checks `.await`.
 37. [constants.lyr](constants.lyr) checks `comptime e` and the index of a type.
 38. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
     writes the checked image.

@@ -1,0 +1,432 @@
+// MEM.ALLOC - chapter 25, Placement: a box may not escape the region of a
+// local arena. In these cases the box or its arena is a part of a value that
+// a match takes apart, a call gives, a failure carries or another name takes
+// over. owners.lyr has the values that hold an arena, MEM.ALLOC.056 to 075.
+// Each rejected case has as its place the scope or the call that serves the
+// box, or the pattern that takes it out of a value.
+
+// The pattern takes the box out of the record, and c is older than p.
+let field_taken := (
+  id := "MEM.ALLOC.085",
+  source := raw """
+    let item := (
+      value : box u32,
+      count : u32,
+    )
+
+    let main :=
+      | () -> (
+        let c := cell (box 5);
+        let p := arena 1;
+        let s := item (value := with (alloc p) (box 1), count := 1,);
+        match s with
+          | (value := b, count := _) -> cell.set c b;
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := region,
+    at := (line := 12, text := "(value := b, count := _)"),
+    message := "The box that s held outlives p.",
+  ),
+)
+
+// The same with the payload of a sum.
+let payload_taken := (
+  id := "MEM.ALLOC.086",
+  source := raw """
+    let item := (
+      | item_of (box u32)
+      | nothing
+    )
+
+    let main :=
+      | () -> (
+        let c := cell (box 5);
+        let p := arena 1;
+        let s := item_of (with (alloc p) (box 1));
+        match s with
+          | item_of b -> cell.set c b
+          | nothing   -> ();
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := region,
+    at := (line := 12, text := "item_of b"),
+    message := "The box that s held outlives p.",
+  ),
+)
+
+// A guard before the write changes nothing.
+let payload_guarded := (
+  id := "MEM.ALLOC.087",
+  source := raw """
+    let item := (
+      | item_of (box u32)
+      | nothing
+    )
+
+    let take :=
+      | (t : bool) : u32 -> (
+        let c := cell (box 5);
+        let p := arena 1;
+        let s := item_of (with (alloc p) (box 1));
+        match s with
+          | item_of b when t -> cell.set c b
+          | _                -> ();
+        3
+      )
+
+    let main :=
+      | () -> take true
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := region,
+    at := (line := 12, text := "item_of b"),
+    message := "The box that s held outlives p.",
+  ),
+)
+
+// The attempt takes the box after p has ended.
+let payload_raised := (
+  id := "MEM.ALLOC.088",
+  source := raw """
+    let item := (
+      | item_of (box u32)
+      | nothing
+    )
+
+    let main :=
+      | () -> (
+        with attempt (
+          let p := arena 1;
+          let s := item_of (with (alloc p) (box 1));
+          match s with
+            | item_of b -> fail b
+            | nothing   -> 3;
+          3
+        );
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := region,
+    at := (line := 12, text := "item_of b"),
+    message := "p ends before the attempt takes the box.",
+  ),
+)
+
+// The payload of the failure is what a call gives.
+let raised_result := (
+  id := "MEM.ALLOC.089",
+  source := raw """
+    let build :=
+      | (p : provider) (n : u32) : box u32 -> with (alloc p) (box n)
+
+    let main :=
+      | () -> (
+        with attempt (
+          let p := arena 1;
+          fail (build p 1);
+          3
+        );
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := region,
+    at := (line := 8, text := "build"),
+    message := "p ends before the attempt takes the box.",
+  ),
+)
+
+// The arena that pick makes ends with the scope.
+let returned_scope := (
+  id := "MEM.ALLOC.090",
+  source := raw """
+    let pick :=
+      | () : provider -> arena 1
+
+    let main :=
+      | () -> with (alloc (pick ())) (box 1)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := region,
+    at := (line := 5, text := "with (alloc"),
+    message := "The box is the value of the scope that its arena ends with.",
+  ),
+)
+
+// w takes the arena over from v, and c is older than w.
+let moved_owner := (
+  id := "MEM.ALLOC.091",
+  source := raw """
+    let pack := (
+      store : provider,
+      count : u32 := 2,
+    )
+
+    let main :=
+      | () -> (
+        let v := pack (store := arena 1, count := 2,);
+        let c := cell (box 5);
+        let w := v;
+        with (alloc w.store) (cell.set c (box 1));
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := region,
+    at := (line := 11, text := "with (alloc"),
+    message := "The arena ends with w, before c.",
+  ),
+)
+
+// v served nothing, so its arena goes along into the call.
+let moved_unused := (
+  id := "MEM.ALLOC.092",
+  source := raw """
+    let pack := (
+      store : provider,
+      count : u32,
+    )
+
+    let use :=
+      | (v : pack) : u32 -> v.count
+
+    let main :=
+      | () -> (
+        let v := pack (store := arena 8, count := 1,);
+        use v
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// c is newer than w, which owns the arena.
+let moved_newer := (
+  id := "MEM.ALLOC.093",
+  source := raw """
+    let pack := (
+      store : provider,
+      count : u32 := 2,
+    )
+
+    let main :=
+      | () -> (
+        let v := pack (store := arena 1, count := 2,);
+        let w := v;
+        let c := cell (box 5);
+        with (alloc w.store) (cell.set c (box 1));
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// A text lies in no arena, since no operation requests storage for one.
+let text_out := (
+  id := "MEM.ALLOC.094",
+  source := raw """
+    let name :=
+      | (b : box u32) : string -> "x"
+
+    let main :=
+      | () -> with (alloc (arena 1)) (name (box 1))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// So a text may go into an older cell.
+let text_kept := (
+  id := "MEM.ALLOC.095",
+  source := raw """
+    let main :=
+      | () -> (
+        let c := cell "a";
+        with (alloc (arena 1)) (
+          let b := box 1;
+          cell.set c "b"
+        );
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// A failure with a text carries no storage out of the scratch arena.
+let text_raised := (
+  id := "MEM.ALLOC.096",
+  source := raw """
+    let tree := (
+      | number u32
+      | plus   (tree, tree)
+    )
+
+    let problem := (
+      | expected string
+      | overflow
+    )
+
+    let digit :=
+      | (n : u32) : u32 -> match n with
+        | 0 -> fail (expected "digit")
+        | _ -> n
+
+    let parse :=
+      | (n : u32) : tree -> plus (number (digit n), number 2)
+
+    let size :=
+      | (t : ref tree) : u32 -> 1
+
+    let main :=
+      | () -> (
+        with attempt (
+          with (alloc (arena 64)) (
+            let t := parse 1;
+            size t
+          )
+        );
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// Nor does one with a record of plain values.
+let record_raised := (
+  id := "MEM.ALLOC.097",
+  source := raw """
+    let problem := (
+      at      : u32,
+      message : string,
+    )
+
+    let check :=
+      | (p : provider) (n : u32) : u32 -> match n with
+        | 0 -> fail (problem (at := n, message := "zero",))
+        | m -> (
+          let b := with (alloc p) (box m);
+          m
+        )
+
+    let main :=
+      | () -> (
+        let scratch := arena 4;
+        with (alloc scratch) (check scratch 2)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// The handler that a call computes keeps the arena of the top level.
+let computed_top := (
+  id := "MEM.ALLOC.098",
+  source := raw """
+    let r := arena 1
+
+    let from :=
+      | (p : provider) -> alloc p
+
+    let main :=
+      | () -> with (from r) (box 1)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// c is newer than p, whichever box id gives back.
+let given_back := (
+  id := "MEM.ALLOC.099",
+  source := raw """
+    let id :=
+      | (b : box u32) : box u32 -> b
+
+    let main :=
+      | () -> (
+        let p := arena 1;
+        let c := cell (box 5);
+        cell.set c (id (with (alloc p) (box 1)));
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// v lends a box of p, and both end before p.
+let borrowed_box := (
+  id := "MEM.ALLOC.100",
+  source := raw """
+    let view :=
+      | (b : ref (box u32)) : ref (box u32) -> b
+
+    let size :=
+      | (b : ref (box u32)) : u32 -> 1
+
+    let main :=
+      | () -> (
+        let p := arena 1;
+        let b := with (alloc p) (box 1);
+        let v := view b;
+        size v
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)

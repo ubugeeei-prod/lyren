@@ -569,34 +569,12 @@ first verdict until the native fuel ran out, and the suite stopped with
 still runs out of fuel before the step limit, since each step of that walk costs
 about 3 µs on darwin-01 and 400,000 steps take longer than the fuel lasts.
 
-The scopes of temporary arenas follow, whose accepted and rejected forms
-are MEM.ALLOC.025 to MEM.ALLOC.033 of the
-[conformance suite](../../../lyren/.x/tests/ownership/allocation/storage.lyr):
+Last come the boxes that may outlive their arena, whose cases have a
+[page of their own](regions.md).
 
 ```text
 a value of unknown region out of an arena's scope is unsupported
 ```
-
-In case region_call the scope gives the box that `make` returns, in case
-region_callback one that a callback returns whose effects no type tells, in
-case region_inner a box of the scope around it, in case region_text a text,
-and in case region_provider the provider itself comes from a call. No type
-says which region holds the storage. In case region_discard the box is
-dropped where its arena ends, and no chapter orders the two. All six are
-unsupported, never a rejection.
-
-Nine more cases, from region_write to region_record, leave by a write or by
-the result of a call, as MEM.ALLOC.034 to MEM.ALLOC.055 of the
-[escapes](../../../lyren/.x/tests/ownership/allocation/escapes.lyr) do. In
-these a type hides the region: that of a helper that may store the box, of
-a sum or a record, of a box that a function made or of a future. In
-region_store the cell keeps a provider, and region_later has a function
-below its use, whose own arena must not hide the one in question.
-
-region_made, region_computed, region_consumed and region_replaced are
-correct programs that the checker cannot tell from wrong ones. In the last
-two the box leaves the older cell before the arena ends, as the cell moves
-or another box takes its place.
 
 ## Controls
 

@@ -1,0 +1,539 @@
+// What becomes of an arena where a value goes. A type that a value has from
+// elsewhere, as the result of a call or the type that the arms of a match share,
+// tells no arena by itself. So this file writes types that do, for the reader
+// arenas.lyr. A type may serve other uses, so every change is a copy.
+
+// What a type says of its arenas from here on: another may be among them, a name
+// owns those that none had, the name that owned them gives them up, or they
+// outlast the program.
+let arena_change := (
+  | joins_arena u32
+  | names_arena u32
+  | frees_arena u32
+  | outlasts_all
+)
+
+let changed :=
+  | (change : arena_change) (word : u32) : u32 -> match change with
+    | joins_arena other -> join_arenas word other
+    | names_arena end   -> match mask_has word arena_new with
+      | true  -> end + arena_kept + flag_of word arena_loose
+      | false -> word
+    | frees_arena end   -> match arena_ending word = end with
+      | true  -> arena_new + flag_of word arena_loose
+      | false -> word
+    | outlasts_all -> 0
+
+// The same for a function or a future. One of several that a value may be need not
+// be the one whose parts the type shows, so it is loose. The arenas that it gives
+// later are its own.
+let changed_apart :=
+  | (change : arena_change) (word : u32) : u32 -> match change with
+    | joins_arena other -> match mask_has other arena_loose with
+      | true  -> loosened (join_arenas word other)
+      | false -> join_arenas word other
+    | names_arena _     -> changed change word
+    | frees_arena _     -> changed change word
+    | outlasts_all -> 0
+
+let change_within :=
+  | (e : bytes) (t : u32) (change : arena_change) : arena_change -> match change with
+    | joins_arena other -> match true with
+      | _ when runs_apart (type_kind e t) -> joins_arena 0
+      | _ when holds_two e t              -> joins_arena (loosened other)
+      | _                                 -> change
+    | names_arena _     -> change
+    | frees_arena _     -> change
+    | outlasts_all -> change
+
+// Whether two parts of a type may keep an arena, so that which one does is open.
+let holds_two :=
+  | (e : bytes) (t : u32) : bool -> (
+    let (part, rest) := shown_parts e t;
+    match rest with
+      | 0 -> false
+      | _ when can_keep e part -> can_keep e rest
+      | _                      -> false
+  )
+
+// The type of what a callee gives, now that its arguments are known: a box or a
+// provider of an input is one of the argument there. Without a callee, zero, it is
+// the type of the same value.
+let placed :=
+  | (b e : bytes) (callee argument ty : u32) (change : arena_change) (at : u32)
+    : u32 -> (
+    let t     := resolve e ty;
+    let kind  := type_kind e t;
+    let noted := match true with
+      | _ when opposite (notes_arena kind) -> load_word e t
+      | _ when runs_apart kind ->
+        kind + changed_apart change (noted_arena e t) * 256
+      | _                      -> kind + changed change (noted_arena e t) * 256;
+    let made := match true with
+      | _ when opposite (can_keep e t) -> t
+      | _ when branch e at -> (
+        let within := change_within e t change;
+        ascend e (placed_parts b e callee argument t noted within at)
+      )
+      | _                  -> t;
+    match made = t with
+      | true  -> ty
+      | false -> made
+  )
+
+let placed_parts :=
+  | (b e : bytes) (callee argument t noted : u32) (change : arena_change) (at : u32)
+    : u32 -> (
+    let kind   := type_kind   e t;
+    let first  := type_first  e t;
+    let second := type_second e t;
+    let given  := match kind with
+      | 31 -> given_provider b e callee argument t at
+      | 32 -> given_provider b e callee argument second at
+      | _  -> 0;
+    let before := match kind with
+      | _ when 0 < given -> type_first e given % arena_kept
+      | 31               -> changed change first
+      | 32               -> changed change first
+      | 10               -> first
+      | _ when first = 0 -> 0
+      | _ when holds_part kind -> placed b e callee argument first change at
+      | _                      -> first;
+    let after := match kind with
+      | 29                -> placed_region b e callee argument second change at
+      | _ when second = 0 -> 0
+      | 32 when 0 < given -> given
+      | 32                -> placed b e callee argument second change at
+      | _ when holds_second kind -> placed b e callee argument second change at
+      | _                        -> second;
+    match kind with
+      | 31 when 0 < given -> given
+      | _                 -> rebuilt e t noted before after at
+  )
+
+// A type with these words, which is the type itself if they are its own.
+let rebuilt :=
+  | (e : bytes) (t noted first second at : u32) : u32 -> match true with
+    | _ when opposite (noted = load_word e t)    -> renoted e t noted first second at
+    | _ when opposite (first = type_first e t)   -> renoted e t noted first second at
+    | _ when opposite (second = type_second e t) -> renoted e t noted first second at
+    | _                                          -> t
+
+let renoted :=
+  | (e : bytes) (t noted first second at : u32) : u32 -> (
+    let made := new_type e type_unit first second (type_effects e t) at;
+    match made with
+      | 0 -> t
+      | _ -> (
+        let _ := store_word e made noted;
+        made
+      )
+  )
+
+// The region of a box after a change. That of an input is known to be the
+// argument's, whatever else the call was given.
+let placed_region :=
+  | (b e : bytes) (callee argument region : u32) (change : arena_change) (at : u32)
+    : u32 -> (
+    let input := region_provider e region;
+    let given := given_provider b e callee argument input at;
+    match true with
+      | _ when 0 < given -> region_of e (type_first e given) given at
+      | _ when 0 < argument_for b e callee argument input ->
+        changed_region e 0 change at
+      | _ -> changed_region e region change at
+  )
+
+let changed_region :=
+  | (e : bytes) (region : u32) (change : arena_change) (at : u32) : u32 ->
+    match change with
+      | joins_arena other -> joined_region e region other at
+      | names_arena end   -> match mask_has (region_word e region) arena_new with
+        | true  -> region_until e region end
+        | false -> region
+      | frees_arena end   -> match serves_until e region end with
+        | true  -> region_until e region arena_new
+        | false -> region
+      | outlasts_all -> 0
+
+// The same region of an arena with another end.
+let region_until :=
+  | (e : bytes) (region end : u32) : u32 -> (
+    let provider := type_effects e region;
+    new_type e (type_kind e region) end (type_second e region) provider 0
+  )
+
+// The type of the provider that a call is given for the input of a type, or zero
+// where that is no input, or where the argument tells no type of its own.
+let given_provider :=
+  | (b e : bytes) (callee argument input at : u32) : u32 -> (
+    let source := argument_for b e callee argument input;
+    let given  := local_type b e source;
+    match true with
+      | _ when source = 0 -> 0
+      | _ when 0 < given  -> match type_kind e given = type_provider with
+        | true  -> given
+        | false -> 0
+      | _ when makes_arena b e source -> new_provider e arena_new at
+      | _                             -> 0
+  )
+
+// The argument for the input of the given type, or zero.
+let argument_for :=
+  | (b e : bytes) (callee argument domain : u32) : u32 -> (
+    let f := resolve e callee;
+    match true with
+      | _ when argument = 0 -> 0
+      | _ when domain = 0   -> 0
+      | _ when opposite (type_kind e f = type_arrow) -> 0
+      | _ when resolve e (type_first e f) = domain   -> argument
+      | _ -> argument_for b e (type_second e f) (next_sibling b argument) domain
+  )
+
+// A type whose value may also keep the arena of a word.
+let marked :=
+  | (b e : bytes) (ty word at : u32) : u32 -> match word with
+    | 0 -> ty
+    | _ -> placed b e 0 0 ty (joins_arena word) at
+
+// A value of the top level outlives every scope, and so does what it holds.
+let outlasting :=
+  | (b e : bytes) (ty at : u32) : u32 -> match load_word e region_seen with
+    | 0 -> ty
+    | _ -> placed b e 0 0 ty outlasts_all at
+
+// The type of a value that comes from several places, as from the arms of a match,
+// or that was checked against a type: what its names and calls brought tells its
+// arena.
+let merged :=
+  | (b e : bytes) (ty at : u32) : u32 -> (
+    let word   := load_word e region_given;
+    let region := load_word e region_from;
+    let held   := match region with
+      | 0 -> 0
+      | _ -> held_storage e ty;
+    match held with
+      | 0 -> marked b e ty (loosened word) at
+      | _ -> (
+        let own := with_region e held region at;
+        marked b e (under_options e ty own at) word at
+      )
+  )
+
+// A box or a provider that comes from this region.
+let with_region :=
+  | (e : bytes) (held region at : u32) : u32 -> (
+    let kind  := type_kind e held;
+    let known := match region with
+      | 1 -> 0
+      | _ -> region;
+    match kind with
+      | 29               -> rebuilt e held kind (type_first e held) known at
+      | _ when known = 0 -> new_type e kind 0 0 0 at
+      | _ when type_kind e known = kind -> known
+      | _                               -> new_type e kind 0 0 0 at
+  )
+
+let under_options :=
+  | (e : bytes) (ty held at : u32) : u32 -> (
+    let t := resolve e ty;
+    match type_kind e t with
+      | 7 when elaborate_step e at -> (
+        let inner := under_options e (type_first e t) held at;
+        rebuilt e t (load_word e t) inner (type_second e t) at
+      )
+      | _                          -> held
+  )
+
+// An arm or a clause gives a value and leaves the bindings from mark on. The value
+// may own an arena that it made, but one that such a binding owns has ended.
+let leave_bindings :=
+  | (e : bytes) (ty mark at : u32) : u32 ->
+    match arena_ending (load_word e region_given) < owner_end (mark + 1) with
+      | true  -> 0
+      | false -> match can_keep e ty with
+        | true  -> unsupported e missing_region at
+        | false -> close_given e (0, 0)
+
+// What an arm brings joins what the earlier ones did.
+let add_given :=
+  | (e : bytes) (around : (u32, u32)) : u32 -> (
+    let (word, region) := around;
+    let _ := join_into e region_given word;
+    store_word e region_from (either_region e region (load_word e region_from))
+  )
+
+// A clause gives its result the arenas that its body brought. No type of a
+// constructor or of a field shows them.
+let close_clause :=
+  | (b e : bytes) (inner made mark at : u32) : u32 -> (
+    let result := type_second e inner;
+    let _      := leave_bindings e result mark at;
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when inner = 0          -> 0
+      | _ when 0 < made           -> check_hidden e made at
+      | _                         -> store_word e (inner + 8) (merged b e result at)
+  )
+
+let check_hidden :=
+  | (e : bytes) (ty at : u32) : u32 -> match load_word e region_given with
+    | 0 -> 0
+    | _ when can_keep e ty -> unsupported e missing_region at
+    | _                    -> 0
+
+// Two clauses of one function give the value of either.
+let join_given :=
+  | (b e : bytes) (group arrow at : u32) : u32 -> (
+    let around := open_given e;
+    let result := type_second e group;
+    let _      := bring_type e result;
+    let _      := bring_type e (type_second e arrow);
+    let _      := store_word e (group + 8) (merged b e result at);
+    close_given e around
+  )
+
+// A declaration, a clause value and a future keep apart what they bring and what
+// they capture. No attempt around them handles what they raise. region_raised is
+// what the failures in the innermost attempt may carry to it.
+let open_body :=
+  | (e : bytes) : (u32, u32, u32, u32, u32) -> (
+    let (word, region) := open_given e;
+    let captured := load_word e region_captured;
+    let tried    := load_word e region_tried;
+    let raised   := load_word e region_raised;
+    let _        := store_word e region_captured 0;
+    let _        := store_word e region_tried    0;
+    let _        := store_word e region_raised   0;
+    (word, region, captured, tried, raised)
+  )
+
+// End such a body and give what it captured.
+let close_body :=
+  | (e : bytes) (around : (u32, u32, u32, u32, u32)) : u32 -> (
+    let (word, region, captured, tried, raised) := around;
+    let own := load_word e region_captured;
+    let _   := close_given e (word, region);
+    let _   := store_word e region_captured captured;
+    let _   := store_word e region_tried    tried;
+    let _   := store_word e region_raised   raised;
+    own
+  )
+
+// The type of a clause value or a future that captured the arena of a word. A set
+// of clauses with several types has no place to say so.
+let captured_type :=
+  | (b e : bytes) (ty word at : u32) : u32 -> (
+    let made := match type_kind e (resolve e ty) with
+      | _ when word = 0 -> ty
+      | 12              -> unsupported e missing_region at
+      | _               -> marked b e ty word at;
+    bring_type e made
+  )
+
+// A field of a record or a payload of a sum, whose type notes what it keeps. Where
+// one field alone can keep it, it is there.
+let opened :=
+  | (b e : bytes) (whole part at : u32) : u32 -> (
+    let t    := resolve e whole;
+    let word := noted_arena e t % arena_kept;
+    match word with
+      | 0 -> part
+      | _ when keeping_fields e (fields_of e t) 0 < 2 -> marked b e part word at
+      | _ -> marked b e part (loosened word) at
+  )
+
+let keeping_fields :=
+  | (e : bytes) (field count : u32) : u32 -> match field with
+    | 0 -> count
+    | _ when can_keep e (field_type e field) ->
+      keeping_fields e (next_field e field) (count + 1)
+    | _ -> keeping_fields e (next_field e field) count
+
+// The names that a record pattern bound from index on have the fields of the whole.
+let open_fields :=
+  | (b e : bytes) (whole index at : u32) : u32 -> match index < binding_count e with
+    | false -> 0
+    | true  -> (
+      let slot := binding_row index + 4;
+      let _    := store_word e slot (opened b e whole (load_word e slot) at);
+      open_fields b e whole (index + 1) at
+    )
+
+// A projection takes one part of what the receiver brings. Of a value that no name
+// holds only the part would be left.
+let read_field :=
+  | (b e : bytes) (node how : u32) : u32 -> (
+    let around := open_given e;
+    let ty     := project_field b e node how;
+    let at     := node_start b node;
+    let lost   := mask_has (load_word e region_given) arena_new;
+    let _      := match lost with
+      | true  -> check_hidden e ty at
+      | false -> 0;
+    give_type e around ty
+  )
+
+let array_value :=
+  | (b e : bytes) (node : u32) : u32 -> (
+    let around := open_given e;
+    let ty     := synth_array b e node 0;
+    give_type e around (merged b e ty (node_start b node))
+  )
+
+// The bindings from index on own the arenas in their values that no name had.
+let name_arenas :=
+  | (b e : bytes) (index at : u32) : u32 -> match index < binding_count e with
+    | false -> 0
+    | true  -> (
+      let slot := binding_row index + 4;
+      let ty   := load_word e slot;
+      let _    := match mask_has (arena_of e ty) arena_new with
+        | false -> 0
+        | true  -> (
+          let owned := names_arena (owner_end (index + 1));
+          let _     := put (e, region_used + index + 1, 0);
+          store_word e slot (placed b e 0 0 ty owned at)
+        );
+      name_arenas b e (index + 1) at
+    )
+
+// The place that an expression names may keep the arena of a word from here on.
+let mark_place :=
+  | (b e : bytes) (node word : u32) : u32 -> (
+    let found := find_local b e (projected_place b e (unwrapped b node));
+    let slot  := binding_row (found - 1) + 4;
+    match found with
+      | 0 -> 0
+      | _ -> (
+        let ty := load_word e slot;
+        store_word e slot (marked b e ty (loosened word) (node_start b node))
+      )
+  )
+
+// The type of the value that a use of a local gives. One that owns an arena
+// takes it along when it moves. After an earlier use other values may hold
+// storage of that arena, which would end wherever the value goes.
+let moved_type :=
+  | (b e : bytes) (found how at : u32) : u32 -> (
+    let ty   := binding_type e (found - 1);
+    let word := arena_of e ty;
+    let used := region_used + found;
+    let owns := match mask_has word arena_kept with
+      | true  -> arena_ending word = owner_end found
+      | false -> false;
+    let moves := match how - use_shared < 2 with
+      | true  -> false
+      | false -> opposite (copyable e ty);
+    match true with
+      | _ when opposite owns     -> ty
+      | _ when opposite moves    -> (
+        let _ := put (e, used, 1);
+        ty
+      )
+      | _ when 0 < get (e, used) -> unsupported e missing_region at
+      | _ when found < capture_floor e + 1 -> unsupported e missing_region at
+      | _ -> placed b e 0 0 ty (frees_arena (owner_end found)) at
+  )
+
+// A signature is the type that every use sees, so it tells the arenas of what the
+// declaration gives. A use in the declaration itself did not see them.
+let state_arenas :=
+  | (b e : bytes) (index written found at : u32) : u32 -> (
+    let _ := match load_word e region_seen with
+      | 0 -> 0
+      | _ -> state_result b e written found written found at;
+    match true with
+      | _ when opposite (declaration_state e index = 3) -> 0
+      | _ when opposite (gives_new e written at)        -> 0
+      | _ -> unsupported e missing_region at
+  )
+
+// left and right are the arrows of the two types that come next.
+let state_result :=
+  | (b e : bytes) (written found left right at : u32) : u32 -> (
+    let wanted := resolve e left;
+    let given  := resolve e right;
+    let next   := resolve e (type_second e wanted);
+    let last   := resolve e (type_second e given);
+    let arrows := match type_kind e wanted = type_arrow with
+      | true  -> type_kind e given = type_arrow
+      | false -> false;
+    match true with
+      | _ when opposite arrows                -> 0
+      | _ when opposite (elaborate_step e at) -> 0
+      | _ when type_kind e next = type_arrow -> (
+        let _ := match type_kind e last = type_arrow with
+          | true  -> store_word e next (load_word e last)
+          | false -> 0;
+        state_result b e written found next last at
+      )
+      | _ -> (
+        let around := open_given e;
+        let _      := bring_type e last;
+        let region := load_word e region_from;
+        let _      := store_word e region_from (stated_region e written found region);
+        let made   := merged b e next at;
+        let _      := close_given e around;
+        store_word e (wanted + 8) made
+      )
+  )
+
+// The region of an input of the declaration as one of its signature, whose types
+// for the inputs are its own.
+let stated_region :=
+  | (e : bytes) (written found region : u32) : u32 -> (
+    let input := region_provider e region;
+    let own   := match input with
+      | 0 -> 0
+      | _ -> stated_input e written found input;
+    match type_kind e region with
+      | _ when own = 0     -> region
+      | _ when own = input -> region
+      | 31                 -> own
+      | 32                 -> new_type e type_alloc 0 own 0 0
+      | _                  -> new_type e type_region 0 (type_second e region) own 0
+  )
+
+let stated_input :=
+  | (e : bytes) (written found input : u32) : u32 -> (
+    let left  := resolve e written;
+    let right := resolve e found;
+    match true with
+      | _ when opposite (type_kind e left = type_arrow)  -> 0
+      | _ when opposite (type_kind e right = type_arrow) -> 0
+      | _ when resolve e (type_first e right) = input -> resolve e (type_first e left)
+      | _ when opposite (elaborate_step e 0)          -> 0
+      | _ -> stated_input e (type_second e left) (type_second e right) input
+  )
+
+// Whether a function of this type makes an arena that its result owns.
+let gives_new :=
+  | (e : bytes) (ty at : u32) : bool -> (
+    let t := resolve e ty;
+    match type_kind e t = type_arrow with
+      | false -> mask_has (arena_of e t) arena_new
+      | true  -> match elaborate_step e at with
+        | true  -> gives_new e (type_second e t) at
+        | false -> false
+  )
+
+// The left arrow or future is the expected one. A function whose calls make an
+// arena may not meet a type that would not show it, unless that is still open. Give
+// whether the two disagree so, once the verdict is noted.
+let hides_arena :=
+  | (e : bytes) (left right : u32) : bool -> (
+    let place := match type_kind e left with
+      | 14 -> 4
+      | _  -> 8;
+    let wanted := resolve e (load_word e (left  + place));
+    let found  := resolve e (load_word e (right + place));
+    let hidden := match true with
+      | _ when load_word e region_seen = 0    -> false
+      | _ when type_kind e wanted = type_meta -> false
+      | _ when opposite (mask_has (arena_of e found) arena_new) -> false
+      | _ -> opposite (mask_has (arena_of e wanted) arena_new);
+    match hidden with
+      | true  -> opposite (0 < unsupported e missing_region nowhere)
+      | false -> false
+  )
