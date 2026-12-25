@@ -270,7 +270,14 @@ value. Status 1 means it failed and already dropped what it held.
   decides which divisors may fail. Its evidence does not reach the generator
   yet, so the test also stands where an arm for 0 has excluded zero and the
   chapter asks for none. The input of a pipeline is the divisor and runs
-  before the dividend. The other integer types are unsupported.
+  before the dividend. Two numbers of a signed type go to `signed_div`,
+  `signed_mod`, `signed_quot` or `signed_rem` of
+  [runtime_integers.lyr](runtime_integers.lyr), which divide the sizes and set
+  the signs, and the result is cut to the width, since `div (i8 (-128)) (-1)`
+  is -128. A `u64` or an `i64` is divided by the functions of the same names
+  behind `wide_` and `wide_signed_`. They divide digits of 16 bits, with a
+  quicker way for a divisor of one word, and check the divisor in a step of its
+  own.
 - **Logical demand.** `a && b` and `a || b` match the word of `a`. The
   arm that it decides is `(0, 0)` or `(0, 1)`, and the other one runs `b`
   in a group of its own, as a match arm runs, so nothing of a skipped `b`
