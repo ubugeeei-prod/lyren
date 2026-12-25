@@ -130,40 +130,40 @@ let build :=
     let selector := match kind with
       | native_suite -> literal "T"
       | plain_unit   -> slice plan 0 1;
-    // Key the exact length-framed linker input.
-    // A hit therefore covers file boundaries, direct edges and visibility.
     let linker := match get (b, first) with
       | 0 -> tool "interfaces"
       | _ -> 0;
-    let data  := sources b first planned selector;
-    let stamp := append path (literal ".key");
-    let old   := optional path;
-    // A Darwin key also names the active SDK and the linker by path, which
+    let data := sources b first planned selector;
+    // A Darwin product also depends on the active SDK and the linker, whose paths
     // tool helper operation 47 reports. Selecting another of either relinks.
     let emitter := match mode with
-      | 84 -> cache_key (tool "suite") (suite_runtime 0) 0
-      | _ when mode - 49 < 3 -> tool "wasi"
-      | 87 -> tool "wasm"
-      | 76 -> tool "library"
-      | 73 -> tool "llvm"
-      | 69 -> tool "lower"
-      | 88 -> optimizer_key 0
-      | 77 -> cache_key (tool "darwin_arm64") (call_tools 47 0 0 0) 0
-      | _  -> 0;
+      | 84 -> [tool "suite", suite_runtime 0]
+      | _ when mode - 49 < 3 -> [tool "wasi"]
+      | 87 -> [tool "wasm"]
+      | 76 -> [tool "library"]
+      | 73 -> [tool "llvm"]
+      | 69 -> [tool "lower"]
+      | 88 -> optimizer_tools 0
+      | 77 -> [tool "darwin_arm64", call_tools 47 0 0 0]
+      | _  -> [];
     let frontend := executable_filter mode kind;
-    let compiler := cache_key (tool "c0_wide") frontend 0;
     let backend  := match kind with
-      | native_suite -> cache_key (tool "suite") (suite_runtime 0) emitter
+      | native_suite -> [tool "suite", suite_runtime 0, ..emitter]
       | plain_unit   -> emitter;
-    let driver := cache_key compiler backend linker;
-    let key    := cache_key driver   plan    data;
-    let before := cache_key key      old     0;
-    let state  := match mode with
-      | 68 -> made
-      | _ when is_component mode -> made
-      | _ when old = 0           -> made
-      | _ when same (optional stamp) before -> reused
-      | _                                   -> made;
+    // All that the product depends on: the plan, the exact length-framed linker input
+    // and the tools by the SHA-256 of their files. A hit therefore covers file
+    // boundaries, direct edges and visibility. What a tool of the profile makes is
+    // made each time.
+    let input := match mode with
+      | 68 -> []
+      | _ when is_component mode -> []
+      | _ -> [plan, data, linker, tool "c0_wide", frontend, ..backend];
+    let old := match input with
+      | []       -> 0
+      | [_, .._] -> kept_product path input;
+    let state := match old with
+      | 0 -> made
+      | _ -> reused;
     let flags := match kind with
       | native_suite -> 0
       | plain_unit   -> match mode with
@@ -181,35 +181,88 @@ let build :=
         let linked := match linker with
           | 0 -> data
           | _ -> link_units linker data dir b (first + 1);
-        let input := workspace_source frontend target linked;
-        let core  := match kind with
+        let unit := workspace_source frontend target linked;
+        let core := match kind with
           | native_suite -> (
-            let expanded := suite_unit target input;
+            let expanded := suite_unit target unit;
             compile mode expanded (literal "<expanded suite>")
           )
-          | plain_unit   -> compile mode input target;
+          | plain_unit   -> compile mode unit target;
         let result := match mode with
           // Only an x86-64 ELF executable with file-backed code comes back.
           | 68 -> link_task dir (slice plan 1 end) core
-          | 77 -> link_darwin path core
           | _ when is_component mode -> component dir source mode core
           | _                        -> core;
         let _ := match flags with
           | 0 -> 0
           | _ -> validate_wasm dir source mode result flags;
-        // An executable is published with mode 0700. link_darwin has
-        // already written the Mach-O file.
+        publish_product path mode result input
+      );
+    let _ := report_build path (length image) state;
+    image
+  )
+
+// The product of an earlier build with the same input, or 0. The key beside it has the
+// digest of the product, so a damaged one is made again, and then the whole input. A
+// digest of the input would not do, see tests/next/twins. The lock keeps a build that
+// replaces both away until they are read.
+let kept_product :=
+  | (path : u32) (input : [u32]) : u32 -> (
+    let stamp := append path (literal ".key");
+    let lock  := host_open (0, 0, buffer stamp);
+    match lock with
+      | _ when 2147483647 < lock -> 0
+      | _ -> (
+        let _   := host_lock (lock, 1);
+        let key := optional stamp;
+        let old := match has_fields key 16 input with
+          | true  -> optional path
+          | false -> 0;
+        let _ := host_close lock;
+        match old with
+          | 0 -> 0
+          | _ when same (slice key 0 16) (cache_key old 0 0) -> old
+          | _                                                -> 0
+      )
+  )
+
+// Only one build at a time replaces a product. Its key is empty from before the first
+// write until after the last one, so a product counts for nothing if something stops
+// the build in between.
+let publish_product :=
+  | (path mode result : u32) (input : [u32]) : u32 -> (
+    let stamp := append path (literal ".key");
+    let lock  := own_key stamp;
+    let _     := save stamp (literal "");
+    // An executable is published with mode 0700. The linker of a Mac writes the
+    // Mach-O file itself.
+    let product := match mode with
+      | 77 -> link_darwin path result
+      | _  -> (
         let _ := match mode with
-          | 77 -> 0
           | 68 -> publish_file path result 448
           | 69 -> publish_file path result 448
           | 88 -> publish_file path result 448
           | _  -> save path result;
-        let _ := save stamp (cache_key key result 0);
         result
       );
-    let _ := report_build path (length image) state;
-    image
+    let _ := save stamp (with_fields (cache_key product 0 0) input);
+    let _ := host_close lock;
+    product
+  )
+
+// Wait until nobody else reads or writes the product of this key. 193 makes the file
+// only if there is none, since a reader may be in the middle of it.
+let own_key :=
+  | (stamp : u32) : u32 -> (
+    let _   := ensure_parent stamp;
+    let own := host_open (193, 384, buffer stamp);
+    let _   := match own with
+      | _ when own < 2147483648 -> io_result (host_close own)
+      | _                       -> 0;
+    let lock := io_result (host_open (0, 0, buffer stamp));
+    let _    := host_lock (lock, 2);
+    lock
   )
 
 // //PKG:ID builds into .work/PROFILE/PKG/ID with the backend's suffix. A
