@@ -1,0 +1,60 @@
+# Written usages in the next-dialect checker
+
+An input may say how often its clause uses it, as
+[chapter 4](../.x/spec/04-typed-clauses.md#usage-annotations) writes it.
+[usages.lyr](usages.lyr) counts the uses. An input that says nothing may be used
+as its type allows, and the checker infers no usage for it yet.
+
+| Written | Meaning |
+| --- | --- |
+| `(x @ 0 : t)` | Erased: no use at run time, and no word in the generated program. |
+| `(x @ 1 : t)` | Used exactly once on every path to the end of the clause. |
+| `(x @ q : t)` | Unsupported. |
+
+A signature may write them too, as in `let f : (x @ 0 : u32) -> u32`, and a clause
+under it takes them over. The name in a signature is for its reader: no index of
+the result reads it yet.
+
+## An erased input
+
+The body has no value for `x`, so any use at run time is `rejected usage` at that
+use. `x` may go to an input that is erased itself. An input without a usage is
+`unsupported expression`, since the checker does not infer that its function
+ignores it, and so is an argument that computes with `x`.
+
+A call evaluates what it gives to an erased input and drops the value, so the log
+and a failure of the argument stay. `t` copies and holds no loan, as by
+[chapter 10](../.x/spec/10-elaboration.md#checking-relevance) nothing may skip a
+destruction. Any other `t` is `unsupported binder`.
+
+## An input that is used once
+
+A number copies, and `x @ 1` counts it all the same. A second use is `rejected
+usage` at that use, and a path without one at the name of the input. A borrow is
+no use. `let _ := x;` is one, as it drops the value in so many words, and the end
+of the clause is none.
+
+A name for the value is counted as `x` is, or a `let` would undo the promise:
+
+- `let y := x;`, and `y` for a value that holds `x`, as `(x, 1)` or `some x`.
+- Each name that an arm of `match x with` gives to a part. A wildcard drops its part.
+
+An operator, a text, a conversion and an input that is used once itself take the
+value over, so their result is not counted. These are unsupported:
+
+- An input without a usage, `expression` at the call, as its function may use the
+  value twice.
+- A use of a part as `x.0`, one in a guard and one in a function or a future that
+  runs later, `expression` at the use.
+- A partial call that holds `x`, and a place that stores it, as `xs[0] := x`.
+- A failure or an `await` while `x` may be unused, `binder`.
+- A type that may hold a loan, `binder`.
+
+## In a type
+
+The usage is a part of the function type. `(v @ 0 : u32) -> u32` takes no function
+that says something else or nothing, which is `unsupported binder` at the
+argument. The type is shown as `(_ @ 0 : u32) -> u32`.
+
+[TYP.USAGE](../.x/tests/types/usage/counted.lyr) and
+[TYP.ERASE](../.x/tests/types/erasure/calls.lyr) show each rule.

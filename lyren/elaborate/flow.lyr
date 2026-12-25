@@ -23,16 +23,31 @@ let state_captured := 64
 let name_state :=
   | (e : bytes) (index : u32) : u32 -> get (e, binding_row index + 8)
 
+// An input that the clause says how often it uses, see usages.lyr.
+let state_counted := 128
+
+// Whether a use of a name leaves its value there.
+let stays_usable :=
+  | (e : bytes) (index : u32) : bool -> match name_state e index < state_counted with
+    | true  -> copyable e (binding_type e index)
+    | false -> false
+
 // Whether a name lost its value. A use marks one whose type is not solved
 // yet, and it moved nothing if the solved type copies.
 let binding_moved :=
   | (e : bytes) (index : u32) : bool ->
     match mask_has (name_state e index) state_moved with
-      | true  -> opposite (copyable e (binding_type e index))
+      | true  -> opposite (stays_usable e index)
       | false -> false
 
 let mark_moved :=
-  | (e : bytes) (index : u32) : u32 -> put (e, binding_row index + 8, state_moved)
+  | (e : bytes) (index : u32) : u32 -> (
+    let noted := name_state e index / state_counted * state_counted;
+    let _     := match noted with
+      | 0 -> 0
+      | _ -> put (e, carried_duty, newer duty_held (get (e, carried_duty)));
+    put (e, binding_row index + 8, noted + state_moved)
+  )
 
 let with_flag :=
   | (flags bit : u32) : u32 -> match mask_has flags bit with
@@ -173,6 +188,7 @@ let leave_early :=
   | (e : bytes) : u32 -> (
     let row  := load_word e elaborate_flow / 2;
     let from := scope_floor e;
+    let _    := leave_counted e (newer from (attempt_floor e));
     match row with
       | 0 -> 0
       | _ when flow_ended e -> 0
@@ -187,6 +203,7 @@ let leave_early :=
 let end_flow :=
   | (e : bytes) : u32 -> (
     let bound := newer (scope_floor e) (attempt_floor e);
+    let _     := leave_counted e bound;
     let _     := drop_stale e (newer bound (capture_floor e)) (binding_count e);
     store_word e elaborate_flow (load_word e elaborate_flow / 2 * 2 + 1)
   )

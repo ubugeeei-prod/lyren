@@ -84,7 +84,7 @@ inferred, since another type may fit.
   an owner that the body dropped. So it may be rejected where it could run again.
 - A function that calls itself and gives a function that runs once is unsupported
   `recursion`.
-- `(f @ 1 : t -> u)`, which demands exactly one call, is not read yet.
+- `(f @ 1 : t -> u)`, which demands exactly one call, is [unsupported](usages.md).
 - The call of a function that runs once out of a field, as `r.run ()`, is
   unsupported `expression`. A match may take it out first.
 - A sum whose constructors are still being checked counts as an owner.

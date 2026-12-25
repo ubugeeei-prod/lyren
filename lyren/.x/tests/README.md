@@ -97,8 +97,8 @@ effects still have to do, and counts them.
 | TYP.PROD | [Products, sums and nominal identity](../spec/02-language.md#products-sums-and-nominal-identity), [labels, spread and assignment](../spec/02-language.md#labels-spread-and-assignment), [pattern annotations](../spec/04-typed-clauses.md#pattern-annotations), [products](../spec/07-defaults.md#products) | [Components](types/products/components.lyr), [patterns](types/products/patterns.lyr), legacy [labels](types/products/labels.lyr), [defaults](types/products/defaults.lyr), [spreads](types/products/spreads.lyr), [assignment](types/products/assignment.lyr), [scopes](types/products/scopes.lyr) |
 | TYP.MATCH | [Grouping and evaluation](../spec/02-language.md#grouping-and-evaluation), [labels](../spec/02-language.md#labels-spread-and-assignment) | [Options](types/matches/options.lyr), [records](types/matches/records.lyr), [Booleans](types/matches/booleans.lyr), [integers](types/matches/integers.lyr), [declared sums](types/matches/sums.lyr), [their parameters](types/matches/parameters.lyr), [records with parameters](types/matches/families.lyr), [their payloads](types/matches/payloads.lyr), [their fields](types/matches/fields.lyr), [results](types/matches/results.lyr) |
 | TYP.CLAUSE | [One lexical overload set](../spec/04-typed-clauses.md#one-lexical-overload-set) | [Matches](types/clauses/matches.lyr), [coverage](types/clauses/coverage.lyr), [guards](types/clauses/guarded.lyr), [types](types/clauses/types.lyr), [numbers](types/clauses/numbers.lyr), [several inputs](types/clauses/inputs.lyr), [owners](types/clauses/owners.lyr), [values](types/clauses/values.lyr) |
-| TYP.USAGE | [Usage annotations](../spec/04-typed-clauses.md#usage-annotations) | [Annotations](types/usage/annotations.lyr), [rejections](types/usage/rejections.lyr) |
-| TYP.ERASE | [Inferred erasure](../spec/10-elaboration.md#inferred-erasure-and-explicit-zero) | [Inputs](types/erasure/inputs.lyr), [evidence](types/erasure/evidence.lyr), [interfaces](types/erasure/interfaces.lyr) |
+| TYP.USAGE | [Usage annotations](../spec/04-typed-clauses.md#usage-annotations) | [Annotations](types/usage/annotations.lyr), [rejections](types/usage/rejections.lyr), [counted](types/usage/counted.lyr) |
+| TYP.ERASE | [Inferred erasure](../spec/10-elaboration.md#inferred-erasure-and-explicit-zero) | [Inputs](types/erasure/inputs.lyr), [calls](types/erasure/calls.lyr), [evidence](types/erasure/evidence.lyr), [interfaces](types/erasure/interfaces.lyr) |
 | TYP.INDEX | [Runtime indices](../spec/10-elaboration.md#runtime-indices), [closed indices](../spec/42-inference.md#closed-indices) | [Reads](types/indices/reads.lyr), [closed](types/indices/closed.lyr) |
 | TYP.TERM | [From source to an explicit term](../spec/10-elaboration.md#from-source-to-an-explicit-term) | [Steps](types/terms/steps.lyr) |
 | TYP.IDENT | [Binding and identity](../spec/10-elaboration.md#binding-and-identity) | [Openings](types/identity/openings.lyr), [origins](types/identity/origins.lyr), [unit](types/identity/unit.lyr) |
@@ -383,7 +383,10 @@ fails shows its exit status, never a verdict.
   arms leave a value of its subject uncovered is `coverage` at the match,
   so `missing_case` is coverage, as RUN.UNIT.009 observes. A clause that
   only names what an earlier one took is `coverage` at its bar, so
-  `unreached_clause` is coverage, as TYP.CLAUSE.022 observes. An effect that
+  `unreached_clause` is coverage, as TYP.CLAUSE.022 observes. A use at run time
+  of `x @ 0`, a second use of `x @ 1` and a path without one are `usage`, so
+  `erased_use`, `repeated_linear` and `unused_linear` are usage, as
+  TYP.ERASE.026 and TYP.USAGE.021 and 023 observe. An effect that
   a signature does not admit is `effect`, as EFF.FAIL.146 observes, and so
   is `unhandled_failure`, as EFF.FAIL.132 observes. A guard that states an
   equality with no decision procedure is `decision` at the equality, so

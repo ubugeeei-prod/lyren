@@ -449,20 +449,45 @@ let effects_slot :=
 
 let type_arrow_of :=
   | (b e : bytes) (node : u32) : u32 -> (
-    let left   := first_child b node;
-    let right  := next_sibling b left;
-    let at     := node_start b node;
-    let domain := domain_type b e left;
-    match effects_slot b right with
-      | false ->
-        hold_result e (new_type e type_arrow domain (type_of_tree b e right) 0 at)
+    let left  := first_child b node;
+    let right := next_sibling b left;
+    let at    := node_start b node;
+    let (domain, named) := match node_kind b (input_place b left) with
+      | 11 -> named_domain b e left
+      | _  -> (domain_type b e left, 0);
+    let (codomain, word) := match effects_slot b right with
+      | false -> (type_of_tree b e right, 0)
       | true  -> (
-        let result   := first_child b right;
-        let codomain := type_of_tree b e result;
-        let word     := effect_row b e (next_sibling b result);
-        hold_result e (new_type e type_arrow domain codomain word at)
-      )
+        let result := first_child b right;
+        let given  := type_of_tree b e result;
+        (given, effect_row b e (next_sibling b result))
+      );
+    let _     := close_domain e named at;
+    let arrow := new_type e type_arrow domain codomain word at;
+    let _     := note_usage e arrow (input_usage b left) at;
+    hold_result e arrow
   )
+
+// (x : t) in the place of an input. x is in scope in the result, where no index reads
+// it yet. Return t and where x is among the bindings, counted from one.
+let named_domain :=
+  | (b e : bytes) (left : u32) : (u32, u32) -> (
+    let name   := written_name b left;
+    let domain := domain_type b e (input_type b left);
+    match true with
+      | _ when opposite (node_kind b name = tree_name) ->
+        (unsupported e missing_type_form (node_start b name), 0)
+      | _ when wildcard b name -> (domain, 0)
+      | _                      -> (domain, push_binding b e name domain + 1)
+  )
+
+// The end of the scope of x. What the result bound behind it, as the {q} of a loan, is
+// for the clause too, so that is unsupported.
+let close_domain :=
+  | (e : bytes) (named at : u32) : u32 -> match named with
+    | 0 -> 0
+    | _ when named = binding_count e -> pop_bindings e (named - 1)
+    | _                              -> unsupported e missing_type_form at
 
 // slice.get : index, ref (slice A) -> option (ref A) looks up an element
 // and adds no failure effect. The index is still the default u32, as the
