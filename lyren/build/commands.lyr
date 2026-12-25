@@ -2,11 +2,12 @@
 let check_source :=
   | (path : u32) (mode : bytes) : u32 -> (
     let source := source_file path;
-    match is (basename path) ".config.lyr" with
-      | true  -> located (module_program source) path source
-      | false -> (
+    match path with
+      | _ when is (basename path) ".config.lyr" ->
+        located (module_program source) path source
+      | _ -> (
         let reply := specialized mode path source;
-        match true with
+        match reply with
           | _ when matches reply "D" -> 0
           | _ when matches reply "S" -> check_unit (single_unit path source)
           | _                        -> fail "Invalid checker response."
@@ -40,7 +41,7 @@ let source_types :=
   | (path : u32) : u32 -> (
     let source := source_file path;
     let reply  := specialized "T" path source;
-    match true with
+    match reply with
       | _ when matches reply "S"        -> out (single_types (single_unit path source))
       | _ when record_byte reply 0 = 68 -> out (slice reply 1 (length reply))
       | _                               -> fail "Invalid type query response."
@@ -51,16 +52,16 @@ let program_unit :=
   | (path : u32) : single -> (
     let source  := source_file path;
     let program := checked_source (specialized "\n" path source) source;
-    match program = source with
-      | true  -> single_unit path source
-      | false -> alone path program
+    match program with
+      | _ when program = source -> single_unit path source
+      | _                       -> alone path program
   )
 
 // Only S delegates to C0. A failed dependent check is terminal.
 let checked_source :=
   | (reply input : u32) : u32 -> (
     let prefix := "let main :=";
-    match true with
+    match reply with
       | _ when matches reply "S"          -> input
       | _ when length reply < size prefix -> fail "Short specialization response."
       | _ when equal_literal prefix 0     -> reply
@@ -74,20 +75,21 @@ let compiled :=
     let single (unit, _, files) := one;
     let path  := load_word files 0;
     let text  := c0_text unit;
-    let image := match text = unit with
-      | true  -> settled one (run_image (tool "c0_wide") unit)
-      | false -> c0_unit path text;
+    let image := match text with
+      | _ when text = unit -> settled one (run_image (tool "c0_wide") unit)
+      | _                  -> c0_unit path text;
     (text, image)
   )
 
 // A library starts with the names of its functions, and test suites need their
 // own expansion.
 let executable_filter :=
-  | (mode : u32) (native_suite : bool) : u32 -> match mode with
-    | 76 -> 0
-    | 84 -> 0
-    | _ when native_suite -> 0
-    | _                   -> tool "specialize"
+  | (mode : u32) (kind : unit_kind) : u32 -> match kind with
+    | native_suite -> 0
+    | plain_unit   -> match mode with
+      | 76 -> 0
+      | 84 -> 0
+      | _  -> tool "specialize"
 
 // The first LF doubles as the executable request byte. Only diagnostics
 // need a separate source record with that separator removed. A unit that
@@ -99,13 +101,9 @@ let workspace_source :=
       let request := match record_byte input 0 with
         | 10 -> input
         | _  -> append (lf 0) input;
-      let reply := run_image image request;
-      match reply < 2147483648 with
-        | true  -> checked_source reply input
-        | false -> (
-          let source := slice request 1 (length request);
-          fatal target source (reply - 2147483648)
-        )
+      match end_of (run_image image request) with
+        | finished reply -> checked_source reply input
+        | stopped text   -> fatal target (slice request 1 (length request)) text
     )
 
 // A file suite needs the rows of the root alone, so the module of a member
@@ -131,30 +129,31 @@ let workspace :=
     // --frozen may come first or last, around one flag or a pair of an option
     // and its value.
     let leading := matches (option base) "--frozen";
-    let offset  := match leading with
-      | true  -> base + 1
-      | false -> base;
+    let offset  := match base with
+      | _ when leading -> base + 1
+      | _              -> base;
     let flag := option offset;
-    let tail := match true with
+    let tail := match flag with
       | _ when matches flag "--profile" -> offset + 2
       | _ when matches flag "--jobs"    -> offset + 2
       | _ when flag = 0                 -> offset
       | _                               -> offset + 1;
     let trailing := is (option tail) "--frozen";
-    let end      := match trailing with
-      | true  -> tail + 1
-      | false -> tail;
-    let _      := ensure (option end = 0) "Unexpected workspace option.\n";
-    let frozen := match leading with
-      | true  -> true
-      | false -> trailing;
-    let _ := match frozen with
-      | true  -> verify_packages dir graph
-      | false -> 0;
-    let result := match true with
+    let end      := match tail with
+      | _ when trailing -> tail + 1
+      | _               -> tail;
+    let _    := ensure (option end = 0) "Unexpected workspace option.\n";
+    let lock := match end with
+      | _ when leading  -> frozen
+      | _ when trailing -> frozen
+      | _               -> writable;
+    let _ := match lock with
+      | frozen   -> verify_packages dir graph
+      | writable -> 0;
+    let result := match cmd with
       | _ when matches cmd "pkg"   -> (
         let _ := ensure (flag = 0) "Expected only --frozen after pkg action.\n";
-        packages dir graph target frozen
+        packages dir graph target lock
       )
       | _ when matches cmd "tasks" -> (
         let request := append (lf 0) source;
@@ -162,7 +161,7 @@ let workspace :=
       )
       | _ when matches cmd "run"   -> (
         let usage := "Expected --dry-run, --explain or --jobs N.";
-        let _     := match true with
+        let _     := match flag with
           | _ when runs_steps flag          -> 0
           | _ when matches flag "--explain" -> 0
           | _                               -> ensure (matches flag "--dry-run") usage;
@@ -184,17 +183,17 @@ let workspace :=
         out (execute ("plan", append (literal "@plan\n") graph))
       )
       | _ when matches cmd "lint"  ->
-        lint_workspace dir graph false 0 (own_turns from_machine)
+        lint_workspace dir graph whole_command (own_turns from_machine)
       | _                          -> fail "Unknown command. Try lyren --help.\n";
 
     // A dry run, an explanation and every command but run and build leave the
     // cache alone.
-    let update := match true with
-      | _ when matches cmd "run" -> runs_steps flag
-      | _                        -> matches cmd "build";
-    let _ := match update with
-      | true  -> commit inputs
-      | false -> 0;
+    let _ := match cmd with
+      | _ when matches cmd "build" -> commit inputs
+      | _ when matches cmd "run"   -> match flag with
+        | _ when runs_steps flag -> commit inputs
+        | _                      -> 0
+      | _                          -> 0;
     result
   )
 
@@ -233,15 +232,15 @@ let tasks :=
   | (dir source : u32) (inputs : planning) (id flag : u32) (choice : lane_choice)
     : u32 -> (
     let request := cat id (lf 0) source;
-    let marked  := match runs_steps flag with
-      | true  -> append (literal "!") request
-      | false -> request;
+    let marked  := match flag with
+      | _ when runs_steps flag -> append (literal "!") request
+      | _                      -> request;
     let plan  := invoke ("tasks", marked, config_path dir, source);
     let b     := buffer plan;
     let list  := step_list (dir, source, inputs, plan, b);
     let rows  := step_rows b (alloc (step_count b 0 0 * 4)) 0 0;
     let plans := plan_steps list rows;
-    match true with
+    match flag with
       | _ when matches flag "--explain" -> (
         let query := append (literal "?") request;
         out (invoke ("tasks", query, config_path dir, source))
@@ -252,9 +251,9 @@ let tasks :=
 
 // The option --jobs N at argument i, if it is there.
 let lanes_option :=
-  | (i : u32) : lane_choice -> match matches (option i) "--jobs" with
-    | true  -> lanes_given (lane_count (option (i + 1)))
-    | false -> from_machine
+  | (i : u32) : lane_choice -> match i with
+    | _ when matches (option i) "--jobs" -> lanes_given (lane_count (option (i + 1)))
+    | _                                  -> from_machine
 
 // Without a label, build every binary of the graph. Each one uses the plan
 // slot, key and product of its own label, so a labeled request for the same
@@ -277,9 +276,9 @@ let build_all :=
         let work  := builds (inputs, source, profile);
         let lanes := lanes_for choice count;
         let (results, built) := run_lanes work targets plans count lanes;
-        match built = count with
-          | true  -> 0
-          | false -> (
+        match built with
+          | _ when built = count -> 0
+          | _ -> (
             let at     := built * result_size;
             let target := load_word targets (built * 4);
             let text   := load_word results (at + 4);
@@ -289,7 +288,7 @@ let build_all :=
   )
 
 let binaries :=
-  | (b : bytes) (i n : u32) : u32 -> match true with
+  | (b : bytes) (i n : u32) : u32 -> match i with
     | _ when get (b, i) = 0         -> n
     | _ when column_is b i "binary" -> binaries b (line_end b i + 1) (n + 1)
     | _                             -> binaries b (line_end b i + 1) n
@@ -300,7 +299,7 @@ let request_binaries :=
     : u32 -> (
     let rest := (b, targets, requests);
     let end  := line_end b i;
-    match true with
+    match i with
       | _ when get (b, i) = 0 -> n
       | _ when column_is b i "package" ->
         request_binaries rest profile (end + 1) (column b (stop b i + 1)) n
@@ -339,7 +338,7 @@ let says_why :=
   | (text : u32) : bool -> (
     let line := ": Out of fuel\n";
     let n    := length text;
-    match true with
+    match n with
       | _ when n = 0         -> false
       | _ when n < size line -> true
       | _ when matches (slice text (n - size line) n) line -> false

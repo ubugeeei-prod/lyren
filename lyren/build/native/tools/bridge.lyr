@@ -20,34 +20,44 @@ let run_task :=
 let call_tools :=
   | (op a b c : u32) : u32 -> (
     let request := tool_request op a b;
-    let _      := ensure (length request < 32768) "Argument list too long (os error 7)";
-    let direct := match op with
-      | 12 -> true
-      | 30 -> true
-      | 36 -> true
-      | 49 -> true
-      | _  -> false;
-    let src := match direct with
-      | true  -> 0
-      | false -> input_fd c;
-    let dst := match direct with
-      | true  -> 1
-      | false -> io_result (host_memfd "response\x00");
+    let _ := ensure (length request < 32768) "Argument list too long (os error 7)";
+    let streams := streams_of op;
+    let src     := match streams with
+      | inherited -> 0
+      | captured  -> input_fd c;
+    let dst := match streams with
+      | inherited -> 1
+      | captured  -> io_result (host_memfd "response\x00");
     let err := io_result (host_memfd "error\x00");
     let pid := io_result (host_fork  0);
     match pid with
       | 0 -> tool_child (buffer request) src dst err
       | _ -> (
         let status := io_result (host_wait pid);
-        let data   := match direct with
-          | true  -> 0
-          | false -> (
+        let data   := match streams with
+          | inherited -> 0
+          | captured  -> (
             let _ := io_result (host_close src);
             read_fd dst
           );
         tool_status op status (read_fd err) data
       )
   )
+
+// Whether an operation talks to the streams of this process, or takes its input
+// from a record and gives its answer back as one.
+let tool_streams := (
+  | inherited
+  | captured
+)
+
+let streams_of :=
+  | (op : u32) : tool_streams -> match op with
+    | 12 -> inherited
+    | 30 -> inherited
+    | 36 -> inherited
+    | 49 -> inherited
+    | _  -> captured
 
 let tool_request :=
   | (op a b : u32) : u32 -> (
@@ -81,9 +91,9 @@ let lookup_child :=
     | 0 -> 0
     | _ -> (
       let row := buffer h;
-      match same key (load_word row 4) with
-        | true  -> load_word row 8
-        | false -> lookup_child key (load_word row 0)
+      match key with
+        | _ when same key (load_word row 4) -> load_word row 8
+        | _                                 -> lookup_child key (load_word row 0)
     )
 
 // Convert separators only in a task record, before substituting argv[0].
@@ -115,7 +125,7 @@ let tool_child :=
 // A module's rejection (48) is a result for the caller, like that of a
 // filter. Any other exit without a diagnostic is a failure.
 let tool_status :=
-  | (op status err data : u32) : u32 -> match true with
+  | (op status err data : u32) : u32 -> match op with
     | _ when 0 < length err -> fatal 0 0 err
     | _ when op = 30    -> match status % 128 with
       | 0 -> process_exit (status / 256)
@@ -130,9 +140,9 @@ let tool_reply :=
       | 0 -> 0
       | _ -> slice data 1 (length data)
     | 27 -> record_byte data 0
-    | 28 -> match same data (driver_path 0) with
-      | true  -> 1
-      | false -> 0
+    | 28 -> match data with
+      | _ when same data (driver_path 0) -> 1
+      | _                                -> 0
     | _  -> data
 
 let filter_task :=
