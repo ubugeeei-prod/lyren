@@ -349,7 +349,9 @@ value. Status 1 means it failed and already dropped what it held.
   parameter the type `u32`, two integer types that differ are unsupported
   `expression` and no type error. The same holds for `str` and `string` once a
   parameter took `string`, since the text may be a literal, which the checker
-  lends as a `str`. A loan gives no parameter its type: the
+  lends as a `str`. In `ref a` the letter stands for what a copied loan lends, so
+  `ref a -> ref a -> bool` takes a function of two `ref point`. A loan of a
+  cell or an array gives no parameter its type: the
   type of a loan holds no region here, so two loans that the checker tells
   apart in `(x : a) (y : a)` would pass as one type.
   A call that needs a further instance of a function while one of its
