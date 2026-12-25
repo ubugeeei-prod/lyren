@@ -1,0 +1,399 @@
+// env.std.math.angle: the sine, cosine and tangent of an angle in radians, their
+// inverses, and the angle toward a point.
+//
+// An angle may have any size. The quarter turns in it are taken out with as many
+// digits of pi as it needs, so sin 1e22 is as good as sin 1. Every function answers
+// for every number, and NaN stands where no angle or no sine exists. Nothing here
+// owns, allocates or fails. The error stays below one unit in the last place, and
+// the README lists what was measured.
+let env.std.math
+let env.std.num.float
+let env.std.num.wide
+
+let infinite : f64 := 1e999
+
+let nothing := bits.f64 0x7ff8000000000000
+
+// The quarter turns in the size of an angle, up to whole turns, and what is left of
+// it, at most an eighth of a turn to either side. The rest is a pair of num.wide.
+let {public} quarters : f64 -> (u32, (f64, f64)) :=
+  | x -> match size x with
+    | a when a ≤ 0x1.921fb54442d18p-1 -> (0, (a, 0))
+    | a when a < infinite ->
+      far_quarters (u32 (bits.u64 a >> 52 & 2047) - 1013) (bits.u64 a)
+    | _                   -> (0, (nothing, 0))
+
+let size : f64 -> f64 :=
+  | x -> float.signed float.plus x
+
+// After Payne and Hanek a product with 2 / pi needs only the digits of it that
+// neither make whole turns nor fall below what is wanted. The angle is m * 2^k for
+// its 53 bits m. Here n is k + 62, so n / 32 tells the first word of 2 / pi and the
+// rest of n moves m, which then takes three words.
+let far_quarters : u32 -> u64 -> (u32, (f64, f64)) :=
+  | n bits_of -> (
+    let by   := power_word (n & 31);
+    let low  := (bits_of & 0xffffffff) * by;
+    let high := ((bits_of >> 32 & 0xfffff) + 0x100000) * by + (low >> 32);
+    multiplied (n >> 5) (low & 0xffffffff) (high & 0xffffffff) (high >> 32)
+  )
+
+// 2^n for an n below 32.
+let power_word : u32 -> u64 :=
+  | n -> bits.u64 (float.scale (i32 (n & 31)) 1 + 0x1p52) & 0xfffffffffffff
+
+// Five words of the product of a, b and c, from the lowest up. Each keeps in its
+// upper half what it carries to the next.
+let multiplied : u32 -> u64 -> u64 -> u64 -> (u32, (f64, f64)) :=
+  | i a b c -> (
+    let s3 := column (i + 3) a b c (lows (i + 4) a b c);
+    let s2 := column (i + 2) a b c s3;
+    let s1 := column (i + 1) a b c s2;
+    let s0 := column i a b c s1;
+    quartered (u32 (s0 & 0xffffffff)) s1 s2 s3
+  )
+
+let column : u32 -> u64 -> u64 -> u64 -> u64 -> u64 :=
+  | i a b c next -> lows i a b c + highs (i + 1) a b + (next >> 32)
+
+let lows : u32 -> u64 -> u64 -> u64 -> u64 :=
+  | i a b c ->
+    (a * word i & 0xffffffff) + (b * word (i + 1) & 0xffffffff) + c * word (i + 2)
+
+// The words of 2 / pi, after two that are zero.
+let word : u32 -> u64 :=
+  | i -> match i with
+    | n when n < 38 -> u64 two_over_pi[n]
+    | _             -> 0
+
+let highs : u32 -> u64 -> u64 -> u64 :=
+  | i a b -> (a * word i >> 32) + (b * word (i + 1) >> 32)
+
+// The upper two bits of the first word count quarter turns, and what follows is
+// what is left of one. From a half on it counts back from the next.
+let quartered : u32 -> u64 -> u64 -> u64 -> (u32, (f64, f64)) :=
+  | s t u v -> match s & 0x20000000 with
+    | 0 -> (s >> 30, angle_left (of_u32 (s & 0x1fffffff)) t u v)
+    | _ -> ((s >> 30) + 1, angle_left (of_u32 (s & 0x1fffffff) - 0x1p29) t u v)
+
+let angle_left : f64 -> u64 -> u64 -> u64 -> (f64, f64) :=
+  | s t u v ->
+    wide.sum (s * 0x1p-30) (of_word t * 0x1p-62)
+      |> wide.plus (wide.sum (of_word u * 0x1p-94) (of_word v * 0x1p-126))
+      |> wide.times quarter
+
+let of_word : u64 -> f64 :=
+  | n -> float.of_i64 (i64 (n & 0xffffffff))
+
+let of_u32 : u32 -> f64 :=
+  | n -> float.of_i64 (i64 n)
+
+// A quarter turn, half of pi.
+let quarter : (f64, f64) := (0x1.921fb54442d18p+0, 0x1.1a62633145c07p-54)
+
+let two_over_pi : array u32 38 := [
+  0,
+  0,
+  0xa2f9836e,
+  0x4e441529,
+  0xfc2757d1,
+  0xf534ddc0,
+  0xdb629599,
+  0x3c439041,
+  0xfe5163ab,
+  0xdebbc561,
+  0xb7246e3a,
+  0x424dd2e0,
+  0x06492eea,
+  0x09d1921c,
+  0xfe1deb1c,
+  0xb129a73e,
+  0xe88235f5,
+  0x2ebb4484,
+  0xe99c7026,
+  0xb45f7e41,
+  0x3991d639,
+  0x835339f4,
+  0x9c845f8b,
+  0xbdf9283b,
+  0x1ff897ff,
+  0xde05980f,
+  0xef2f118b,
+  0x5a0a6d1f,
+  0x6d367ecf,
+  0x27cb09b7,
+  0x4f463f66,
+  0x9e5fea2d,
+  0x7527bac7,
+  0xebe5f17b,
+  0x3d0739f7,
+  0x8a5292ea,
+  0x6bfb5fb1,
+  0x1f8d5d08,
+]
+
+// The sine, the cosine and the tangent of an angle in radians. They hold for an
+// angle of any size, and an infinite one gives NaN.
+let {public} sin : f64 -> f64 :=
+  | x -> match size x with
+    | a when a < 0x1p-30  -> x
+    | a when a < infinite -> (
+      let y := sine_at (quarters a);
+      flipped x y
+    )
+    | _                   -> nothing
+
+// The sine of q quarter turns and r.
+let sine_at : (u32, (f64, f64)) -> f64 :=
+  | (q, r) -> match q & 3 with
+    | 0 -> wide.near (sine   r)
+    | 1 -> wide.near (cosine r)
+    | 2 -> 0 - wide.near (sine   r)
+    | _ -> 0 - wide.near (cosine r)
+
+// Taylor's series for an r up to an eighth of a turn, up to r^21 and r^22.
+let sine : (f64, f64) -> (f64, f64) :=
+  | r -> (
+    let z := wide.times r r;
+    let s := sine_of z;
+    s |> wide.times r
+  )
+
+let sine_of : (f64, f64) -> (f64, f64) :=
+  | z -> (
+    let tail := sine_tail (wide.near z);
+    let s1 := (tail, 0) |> wide.step z (-0x1.5555555555555p-3, -0x1.5555555555555p-57);
+    s1 |> wide.step z (1, 0)
+  )
+
+let sine_tail : f64 -> f64 :=
+  | z -> (
+    let s1 :=
+      0x1.71b8ef6dcf572p-66
+        |> onto z (-0x1.2f49b46814157p-57)
+        |> onto z 0x1.952c77030ad4ap-49
+        |> onto z (-0x1.ae7f3e733b81fp-41);
+    let s2 :=
+      s1
+        |> onto z 0x1.6124613a86d09p-33
+        |> onto z (-0x1.ae64567f544e4p-26)
+        |> onto z 0x1.71de3a556c734p-19;
+    s2
+      |> onto z (-0x1.a01a01a01a01ap-13)
+      |> onto z 0x1.1111111111111p-7
+  )
+
+// One step of Horner's rule.
+let onto : f64 -> f64 -> f64 -> f64 :=
+  | z c s -> c + z * s
+
+let cosine : (f64, f64) -> (f64, f64) :=
+  | r -> (
+    let z    := wide.times r r;
+    let tail := 0 - cosine_rest (wide.near z);
+    let s2   := (tail, 0) |> wide.step z (0x1.5555555555555p-5, 0x1.5555555555555p-59);
+    let s1   := s2 |> wide.step z (-0.5, 0);
+    s1 |> wide.step z (1, 0)
+  )
+
+let cosine_rest : f64 -> f64 :=
+  | z -> (
+    let s1 :=
+      0x1.0ce396db7f853p-70
+        |> onto z (-0x1.e542ba4020225p-62)
+        |> onto z 0x1.6827863b97d97p-53
+        |> onto z (-0x1.ae7f3e733b81fp-45);
+    let s2 :=
+      s1
+        |> onto z 0x1.93974a8c07c9dp-37
+        |> onto z (-0x1.1eed8eff8d898p-29)
+        |> onto z 0x1.27e4fb7789f5cp-22;
+    s2
+      |> onto z (-0x1.a01a01a01a01ap-16)
+      |> onto z 0x1.6c16c16c16c17p-10
+  )
+
+// y, or 0 - y for an x below zero.
+let flipped : f64 -> f64 -> f64 :=
+  | x y -> match x with
+    | _ when x < 0 -> 0 - y
+    | _            -> y
+
+let {public} cos : f64 -> f64 :=
+  | x -> match size x with
+    | a when a < infinite -> (
+      let turned := quarters a;
+      turned
+        |> ahead
+        |> sine_at
+    )
+    | _                   -> nothing
+
+let ahead : (u32, (f64, f64)) -> (u32, (f64, f64)) :=
+  | (q, r) -> (q + 1, r)
+
+let {public} tan : f64 -> f64 :=
+  | x -> match size x with
+    | a when a < 0x1p-30  -> x
+    | a when a < infinite -> (
+      let y := tangent_at (quarters a);
+      flipped x y
+    )
+    | _                   -> nothing
+
+let tangent_at : (u32, (f64, f64)) -> f64 :=
+  | (q, r) -> (
+    let s := sine r;
+    let c := cosine r;
+    match q & 1 with
+      | 0 ->
+        s
+          |> wide.over c
+          |> wide.near
+      | _ -> 0 - wide.near (c |> wide.over s)
+  )
+
+// The inverse of the sine, the cosine and the tangent, in radians. No angle has a
+// sine or a cosine beyond 1, so that gives NaN.
+let {public} asin : f64 -> f64 :=
+  | x -> match size x with
+    | a when a < 0x1p-30 -> x
+    | a when a < 1       -> asin_near a |> like x
+    | a when a ≤ 1       -> like x (0.5 * math.pi)
+    | _                  -> nothing
+
+let asin_near : f64 -> f64 :=
+  | a -> (
+    let z := wide.times (wide.sum 1 (0 - a)) (wide.sum 1 a);
+    let c := wide.root z;
+    let t := (a, 0) |> wide.over c;
+    arc t |> wide.near
+  )
+
+// The inverse tangent of a pair that is not below zero.
+let arc : (f64, f64) -> (f64, f64) :=
+  | t -> match wide.near t with
+    | a when 1 < a -> quarter |> wide.less (arc_low ((1, 0) |> wide.over t))
+    | _            -> arc_low t
+
+let arc_low : (f64, f64) -> (f64, f64) :=
+  | t -> arc_from (math.round (8 * wide.near t)) t
+
+// The angle whose tangent is n / 8 and the angle from there on.
+let arc_from : f64 -> (f64, f64) -> (f64, f64) :=
+  | n t -> (
+    let u := between (0.125 * n) t;
+    arc_near u |> wide.plus (eighth n)
+  )
+
+// (t - c) / (1 + c * t), which is the tangent of the difference of two angles.
+let between : f64 -> (f64, f64) -> (f64, f64) :=
+  | c t -> wide.plus (0 - c, 0) t |> wide.over (wide.times (c, 0) t |> wide.plus (1, 0))
+
+// The series of the inverse tangent up to u^17 for a u up to a 16th.
+let arc_near : (f64, f64) -> (f64, f64) :=
+  | u -> wide.plus (wide.near u * arc_tail (wide.near u * wide.near u), 0) u
+
+let arc_tail : f64 -> f64 :=
+  | z -> 0 - z * arc_rest z
+
+let arc_rest : f64 -> f64 :=
+  | z -> (
+    let s1 :=
+      -0x1.e1e1e1e1e1e1ep-5
+        |> onto z 0x1.1111111111111p-4
+        |> onto z (-0x1.3b13b13b13b14p-4)
+        |> onto z 0x1.745d1745d1746p-4;
+    let s2 :=
+      s1
+        |> onto z (-0x1.c71c71c71c71cp-4)
+        |> onto z 0x1.2492492492492p-3
+        |> onto z (-0x1.999999999999ap-3);
+    s2 |> onto z 0x1.5555555555555p-2
+  )
+
+// The angle whose tangent is n / 8 for a whole n up to 8.
+let eighth : f64 -> (f64, f64) :=
+  | n -> match bits.u64 (n + 0x1p52) & 15 with
+    | 0 -> (0, 0)
+    | 1 -> (0x1.fd5ba9aac2f6ep-4, -0x1.cd37686760c17p-59)
+    | 2 -> (0x1.f5b75f92c80ddp-3, 0x1.8ab6e3cf7afbdp-57)
+    | 3 -> (0x1.6f61941e4def1p-2, -0x1.c63aae6f6e918p-56)
+    | 4 -> (0x1.dac670561bb4fp-2, 0x1.a2b7f222f65e2p-56)
+    | 5 -> (0x1.1e00babdefeb4p-1, -0x1.928df287a668fp-58)
+    | 6 -> (0x1.4978fa3269ee1p-1, 0x1.2419a87f2a458p-56)
+    | 7 -> (0x1.700a7c5784634p-1, -0x1.8c34d25aadef6p-56)
+    | _ -> (0x1.921fb54442d18p-1, 0x1.1a62633145c07p-55)
+
+// y with the sign of x.
+let like : f64 -> f64 -> f64 :=
+  | x y -> float.signed (float.sign_of x) y
+
+let {public} acos : f64 -> f64 :=
+  | x -> match x with
+    | _ when size x < 1        -> acos_near x
+    | _ when ieee.equal x 1    -> 0
+    | _ when ieee.equal x (-1) -> math.pi
+    | _                        -> nothing
+
+let acos_near : f64 -> f64 :=
+  | x -> (
+    let z := wide.sum 1 (0 - x) |> wide.over (wide.sum 1 x);
+    let t := wide.root z;
+    let h := arc t;
+    2 * wide.near h
+  )
+
+let {public} atan : f64 -> f64 :=
+  | x -> match size x with
+    | a when a < 0x1p-30 -> x
+    | a when a < 0x1p60  ->
+      arc (a, 0)
+        |> wide.near
+        |> like x
+    | a when 0x1p60 ≤ a  -> like x (0.5 * math.pi)
+    | _                  -> x
+
+// The angle between the way to (1, 0) and the way to (x, y), from -pi to pi. It has
+// the sign of y. A zero and an infinite number count as the end of their axis.
+let {public} toward : f64 -> f64 -> f64 :=
+  | x y -> match (size x, size y) with
+    | (a, b) when (infinite ≤ a) ∧ (infinite ≤ b) -> angle_of (like x 1) 1 |> like y
+    | (a, b) when (infinite ≤ a) ∧ (b < infinite) -> angle_of (like x 1) 0 |> like y
+    | (a, b) when (a < infinite) ∧ (infinite ≤ b) -> angle_of 0 1 |> like y
+    | (a, b) when (a < infinite) ∧ (b < infinite) -> angle_of x b |> like y
+    | _                                           -> nothing
+
+let angle_of : f64 -> f64 -> f64 :=
+  | x b -> match (float.split (size x), float.split b) with
+    | (some (c, m), some (d, n)) -> angle_at x (n - m) ((d, 0) |> wide.over (c, 0))
+    | (none, some _)             -> 0.5 * math.pi
+    | _                          -> level_angle x
+
+// The angle of a point whose y is t * 2^n times the size of its x.
+let angle_at : f64 -> i32 -> (f64, f64) -> f64 :=
+  | x n t -> match n with
+    | _ when 60 < n              -> 0.5 * math.pi
+    | _ when (n < -60) ∧ (0 < x) -> wide.rounded n t
+    | _ when n < -60             -> math.pi
+    | _ -> (
+      let a := arc (wide.by (float.scale n 1) t);
+      half_plane x a
+    )
+
+// The angle a, or a half turn less a on the left.
+let half_plane : f64 -> (f64, f64) -> f64 :=
+  | x a -> match x with
+    | _ when 0 < x -> wide.near a
+    | _ ->
+      (0x1.921fb54442d18p+1, 0x1.1a62633145c07p-53)
+        |> wide.less a
+        |> wide.near
+
+// The angle of a point on the axis of x.
+let level_angle : f64 -> f64 :=
+  | x -> match float.sign_of x with
+    | float.plus  -> 0
+    | float.minus -> math.pi
+
+let env.module := env.std.math.angle
