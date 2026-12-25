@@ -16,16 +16,16 @@ let text_member := (
 
 let text_member_of :=
   | (b : bytes) (atom : u32) : text_member -> match family_code b atom with
-    | 7  -> match label_is b atom "view" with
+    | 7  -> match label_is b atom 4 (packed 118 105 101 119) 0 with
       | true  -> lends_text
       | false -> no_operation
     | 27 -> match true with
-      | _ when label_is b atom "len"       -> counts_bytes
-      | _ when label_is b atom "get"       -> reads_byte
-      | _ when label_is b atom "slice"     -> cuts_part
-      | _ when label_is b atom "bytes"     -> gives_octets
-      | _ when label_is b atom "from_utf8" -> checks_octets
-      | _                                  -> no_operation
+      | _ when label_is b atom 3 (packed 108 101 110 0) 0    -> counts_bytes
+      | _ when label_is b atom 3 (packed 103 101 116 0) 0    -> reads_byte
+      | _ when label_is b atom 5 (packed 115 108 105 99) 101 -> cuts_part
+      | _ when label_is b atom 5 (packed 98 121 116 101) 115 -> gives_octets
+      | _ when spells_from_utf8 b (next_sibling b atom)      -> checks_octets
+      | _                                                    -> no_operation
     | _  -> no_operation
 
 // The operations on slices, chapter 43. slice.len counts the elements, slice.get looks
@@ -40,10 +40,10 @@ let slice_member := (
 let slice_member_of :=
   | (b : bytes) (atom : u32) : slice_member -> match family_code b atom with
     | 44 -> match true with
-      | _ when label_is b atom "len" -> counts_elements
-      | _ when label_is b atom "get" -> finds_element
-      | _ when label_is b atom "at"  -> lends_element
-      | _                            -> no_slice_operation
+      | _ when label_is b atom 3 (packed 108 101 110 0) 0 -> counts_elements
+      | _ when label_is b atom 3 (packed 103 101 116 0) 0 -> finds_element
+      | _ when label_is b atom 2 (packed 97 116 0 0) 0    -> lends_element
+      | _                                                 -> no_slice_operation
     | _  -> no_slice_operation
 
 // The operations on a cell, chapter 21. cell.get copies the contents, cell.replace
@@ -58,10 +58,10 @@ let cell_member := (
 let cell_member_of :=
   | (b : bytes) (atom : u32) : cell_member -> match family_code b atom with
     | 22 -> match true with
-      | _ when label_is b atom "get"     -> copies_contents
-      | _ when label_is b atom "replace" -> swaps_contents
-      | _ when label_is b atom "set"     -> stores_contents
-      | _                                -> no_cell_operation
+      | _ when label_is b atom 3 (packed 103 101 116 0) 0 -> copies_contents
+      | _ when spells_replace b atom -> swaps_contents
+      | _ when label_is b atom 3 (packed 115 101 116 0) 0 -> stores_contents
+      | _                                                 -> no_cell_operation
     | _  -> no_cell_operation
 
 // The operations that keep a place filled, chapter 21. mem.replace gives the old
@@ -75,9 +75,9 @@ let exchange_member := (
 let exchange_member_of :=
   | (b : bytes) (atom : u32) : exchange_member -> match family_code b atom with
     | 97 -> match true with
-      | _ when label_is b atom "replace" -> replaces_contents
-      | _ when label_is b atom "swap"    -> exchanges_contents
-      | _                                -> no_exchange
+      | _ when spells_replace b atom -> replaces_contents
+      | _ when label_is b atom 4 (packed 115 119 97 112) 0 -> exchanges_contents
+      | _                                                  -> no_exchange
     | _  -> no_exchange
 
 let names_exchange :=
@@ -92,11 +92,27 @@ let family_code :=
     | true  -> node_fact b (denoted_name b atom)
     | false -> 0
 
+// Whether the word after the dot has this length and these bytes, see text_is. A string
+// literal would allocate on every call, and a run of the evaluator asks for each call.
 let label_is :=
-  | (b : bytes) (atom : u32) (word : bytes) : bool -> (
+  | (b : bytes) (atom length first second : u32) : bool -> (
     let label := next_sibling b atom;
-    let from  := syntax_source_base + node_start b label;
     match node_kind b label = tree_name with
-      | true  -> spells_query b from (node_end b label - node_start b label) word 0
+      | true  -> text_is b label length first second
       | false -> false
   )
+
+let spells_replace :=
+  | (b : bytes) (atom : u32) : bool ->
+    label_is b atom 7 (packed 114 101 112 108) (packed 97 99 101 0)
+
+// from_utf8 has a byte more than text_is compares.
+let spells_from_utf8 :=
+  | (b : bytes) (label : u32) : bool -> match node_kind b label = tree_name with
+    | false -> false
+    | true  -> (
+      let begins := text_is b label 9 (packed 102 114 111 109) (packed 95 117 116 102);
+      match begins with
+        | true  -> source_byte b (node_end b label - 1) = 56
+        | false -> false
+    )
