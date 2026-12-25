@@ -1,7 +1,8 @@
 // Write a random module of Wire v1 behind a request for its export `f0`,
 // as the interpreter reads them. The input is `KIND SEED`: `tame` gives
 // functions whose loops have one entry, and `wild` lets an edge lead to
-// any segment.
+// any segment. `crowded` is tame and has many more values at once, which
+// live across calls and take up to 15 places in them.
 //
 // Every run ends. A segment starts with a block whose first input is a
 // budget. It takes one from it, and an edge to a segment is behind a test
@@ -37,14 +38,14 @@ let results := 32
 let main :=
   | (_ : u32) -> (
     let b     := alloc 65536;
-    let kind  := read 0;
+    let first := read 0;
     let _     := skip_word (read 0);
     let seed  := number (read 0) 0;
     let _     := store b random (seed * 7919 + 17);
-    let _     := store b way kind;
+    let _     := store b way first;
     let count := pick b 3 + 1;
     let _     := store b functions count;
-    let _     := types b results (pick b 3 + 1);
+    let _     := some b 3 8 + 1 |> types b results;
     let _     := put (b, results + 1, 0);
     let _     := signatures b 0 (count + 1);
     let _     := show "20000 f0 ";
@@ -74,6 +75,26 @@ let store :=
     x
   )
 
+// How many there are of something: fewer than the first number, or than the
+// second one in a crowded module.
+let some :=
+  | (b : bytes) (few many : u32) : u32 -> match kind_of b with
+    | tame    -> pick b few
+    | wild    -> pick b few
+    | crowded -> pick b many
+
+let kind := (
+  | tame
+  | wild
+  | crowded
+)
+
+let kind_of :=
+  | (b : bytes) : kind -> match load b way with
+    | 119 -> wild
+    | 99  -> crowded
+    | _   -> tame
+
 let pick :=
   | (b : bytes) (n : u32) : u32 ->
     store b random (load b random * 1664525 + 1013904223) / 65536 % n
@@ -102,7 +123,7 @@ let signatures :=
   | (b : bytes) (f count : u32) : u32 -> match f with
     | _ when f = count -> 0
     | _ -> (
-      let _ := pick b 3 + 1 |> types b (signature f);
+      let _ := some b 3 15 + 1 |> types b (signature f);
       let _ := put (b, signature f + 1, 0);
       signatures b (f + 1) count
     )
@@ -141,7 +162,7 @@ let functions_from :=
     let exit := plan b 0 many 1;
     let _    := first_block b f;
     let _    := spend b 0;
-    let _    := pick b 4 |> instructions b f;
+    let _    := some b 4 24 |> instructions b f;
     let _    := use b 0 |> mix b;
     let _    := show "],\"end\":[\"jump\",";
     let _    := edge b (segment 0);
@@ -194,10 +215,10 @@ let plan :=
       let form  := pick b 4;
       let _     := store b at first;
       let _     := store b (at + 4) form;
-      let _     := pick b 3 + 2 |> types b (at + 8);
+      let _     := some b 3 9 + 2 |> types b (at + 8);
       let _     := put (b, at + 9,  0);
       let _     := put (b, at + 10, 0);
-      let _     := pick b 3 + 1 |> types b (at + 20);
+      let _     := some b 3 10 + 1 |> types b (at + 20);
       let _     := put (b, at + 21, 0);
       let count := match form with
         | 0 -> 1
@@ -469,7 +490,7 @@ let segments :=
       let given := load b value - get (b, at + 8);
       let _     := store b sum (given + 1);
       let _     := spend b given;
-      let _     := pick b 6 |> instructions b f;
+      let _     := some b 6 16 |> instructions b f;
       let _     := load b budget |> mix b;
       let inner := load b scope;
       let total := load b sum;
@@ -532,14 +553,18 @@ let go_on :=
 // A tame edge leads back to its own segment or the first one, which are
 // the ones that come before it on every path, or else forward.
 let target :=
-  | (b : bytes) (k many : u32) : u32 -> match load b way with
-    | 119 -> pick b many
-    | _   -> match pick b 4 with
-      | 0 -> 0
-      | 1 -> k
-      | _ -> match many - k - 1 with
-        | 0 -> k
-        | _ -> k + 1 + pick b (many - k - 1)
+  | (b : bytes) (k many : u32) : u32 -> match kind_of b with
+    | tame    -> pick b 4 |> tame_target b k many
+    | crowded -> pick b 4 |> tame_target b k many
+    | wild    -> pick b many
+
+let tame_target :=
+  | (b : bytes) (k many choice : u32) : u32 -> match choice with
+    | 0 -> 0
+    | 1 -> k
+    | _ -> match many - k - 1 with
+      | 0 -> k
+      | _ -> k + 1 + pick b (many - k - 1)
 
 let onward :=
   | (b : bytes) (k many exit : u32) : u32 -> match many - k with

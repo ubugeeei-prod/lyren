@@ -29,6 +29,7 @@ hold.
 | [calls](modules/calls.json) | Calls with several results, tail calls, both types and a switch |
 | [moves](modules/moves.json) | An edge that swaps two values, recursion, and division |
 | [basics](modules/basics.json) | One operation in each function, and a call |
+| [late](modules/late.json) | A function with 17 inputs behind the one that calls it |
 | [names](modules/names.json) | Two names with the same place in the table of names |
 | [literals](modules/literals.json) | The numbers on both sides of each length that WebAssembly has for a literal |
 | [memory](modules/memory.json) | Loads and stores on both sides of the end of the memory |
@@ -183,13 +184,14 @@ kind and a seed, and the same two always give the same module. Every run
 of such a module ends, since each block that a loop can come back to takes
 one from a budget. The last function of a module is a small leaf, so that
 `inline` has calls to replace. The interpreter and the compiled code have to
-agree on 40 modules of each kind, before and after the passes. The passes
+agree on 40 tame and 40 wild modules, before and after the passes. The passes
 may not add a step to any of them.
 
 | Kind | Loops |
 | --- | --- |
 | `tame` | Each has one entry, so the compiler has to support the module |
 | `wild` | An edge may lead to any segment, so some modules are unsupported |
+| `crowded` | As in a tame one, but many more values live at once, also across calls, and a function has up to 15 inputs. [Suite 55](../machine/README.md) uses it |
 
 To look for faults with more seeds, build `grow`, `run`, `compile`, `optimize`
 and `engine` as the suite does and repeat its steps. A seed that shows a fault
