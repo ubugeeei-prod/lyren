@@ -1,0 +1,455 @@
+// What changes from one text to another, line by line, with as few lines removed
+// and added as possible. Lines that only one text has are set aside, and the search
+// of Myers goes over the others with linear room. It owns about 40 bytes for each
+// line, and its time grows with those lines times the changes among them. A line
+// holds its break, so a last line without one differs from the same line with it.
+// unified writes the format that patch and git read. Words inside a line, moved
+// lines and three texts at once are not in here.
+let env.package.checksum.fnv
+
+let env.package.cmp.(larger, same_run, smaller)
+
+let env.package.encoding.little
+
+let env.package.num.digits
+
+let env.package.text.copy
+let env.package.text.list
+let env.package.text.scan
+
+// Some lines in a row. The number of the first one counts from 0. A span without
+// lines stands in front of that line.
+let {public} span := new (line : u32, count : u32)
+
+// The lines of the first text that go away and those of the second one that come
+// in their place. One of the two can be without lines, but not both.
+let {public} change := new (before : span, after : span)
+
+// All changes from the first text to the second, in their order. Between two of them
+// is at least one line that stays, and equal texts have none.
+let {public} changes :=
+  | (before after : bytes) : [change] ->
+    between (lines_of before) (lines_of after)
+
+// A text with the number of its lines and the places where they start. One more
+// place is the end of the text.
+let side := new (text : bytes, count : u32, starts : bytes)
+
+let lines_of :=
+  | (text : bytes) : side ->
+    let count  := count_lines text 0 0
+    let starts := alloc (4 * (count + 1))
+    let _      := note_starts text starts 0 0
+    side (text := text, count := count, starts := starts)
+
+let count_lines :=
+  | (text : bytes) (at sum : u32) : u32 -> match at with
+    | _ when at < size text -> count_lines text (scan.next_line text at) (sum + 1)
+    | _                     -> sum
+
+let note_starts :=
+  | (text starts : bytes) (line at : u32) : u32 ->
+    let _ := little.store starts at (4 * line)
+    match at with
+      | _ when at < size text ->
+        note_starts text starts (line + 1) (scan.next_line text at)
+      | _                     -> line
+
+// stays has a byte for each line of the first text, and behind them one for each
+// line of the second text. The search sets it to 1 for a line that stays.
+let between :=
+  | (one two : side) : [change] ->
+    let height := count_of one
+    let stays  := alloc (height + count_of two)
+    let _      := shared_lines one two |> keep_common stays
+    gathered stays height 0 0 []
+
+let count_of :=
+  | (side (count := count, ..) : side) : u32 -> count
+
+// The lines that both texts have. The indices from 2 up to rows are for those of the
+// first text and the ones from rows up to count for those of the second one. Two
+// lines are the same if their names are. The place of a line is its byte in stays.
+let shared := new (names : bytes, places : bytes, rows : u32, count : u32)
+
+// The name of a line is the number of the first line of the first text that is the
+// same, or none if there is no such line.
+let shared_lines :=
+  | (one two : side) : shared ->
+    let none   := count_of one
+    let count  := none + count_of two
+    let table  := alloc (4 * slots_for none 16)
+    let names  := alloc (4 * (count + 2))
+    let _      := enter_lines table one names 0
+    let _      := look_up_lines table one two names 0
+    let wanted := alloc (none + 1)
+    let _      := want names wanted (none + 2) (count + 2)
+    let _      := put (wanted, none, 0)
+    let places := alloc (4 * (count + 2))
+    let rows   := pick names wanted places 2 (none + 2) 2
+    let kept   := pick names wanted places (none + 2) (count + 2) rows
+    shared (names := names, places := places, rows := rows, count := kept)
+
+// The slots are a power of two, so the low bits of a hash choose one. At least half
+// of them stay empty.
+let slots_for :=
+  | (lines slots : u32) : u32 -> match slots with
+    | _ when slots / 2 < lines -> slots_for lines (2 * slots)
+    | _                        -> slots
+
+let enter_lines :=
+  | (table : bytes) (one : side) (names : bytes) (line : u32) : u32 -> match line with
+    | _ when line = count_of one -> line
+    | _ ->
+      let slot := slot_of table one one line
+      let name := match little.load table slot with
+        | 0 -> line
+        | _ -> little.load table slot - 1
+      let _ := little.store table (name + 1) slot
+      let _ := little.store names name (4 * line + 8)
+      enter_lines table one names (line + 1)
+
+let look_up_lines :=
+  | (table : bytes) (one two : side) (names : bytes) (line : u32) : u32 ->
+    match line with
+      | _ when line = count_of two -> line
+      | _ ->
+        let slot := slot_of table one two line
+        let name := match little.load table slot with
+          | 0 -> count_of one
+          | _ -> little.load table slot - 1
+        let _ := little.store names name (4 * (count_of one + line) + 8)
+        look_up_lines table one two names (line + 1)
+
+// The slot that holds this line of a text, or the empty one where it belongs.
+let slot_of :=
+  | (table : bytes) (one : side) (from : side) (line : u32) : u32 ->
+    let side (text := text, starts := starts, ..) := from
+    let start := little.load starts (4 * line)
+    let stop  := little.load starts (4 * line + 4)
+    let hash  := fnv.extend text start stop fnv.empty
+    probe table one text start (stop - start) (4 * hash % size table)
+
+let probe :=
+  | (table : bytes) (one : side) (text : bytes) (start width slot : u32) : u32 ->
+    match little.load table slot with
+      | 0 -> slot
+      | _ -> match is_line one (little.load table slot - 1) text start width with
+        | true  -> slot
+        | false -> probe table one text start width ((slot + 4) % size table)
+
+let is_line :=
+  | (one : side) (line : u32) (text : bytes) (start width : u32) : bool ->
+    let side (text := other, starts := starts, ..) := one
+    let place := little.load starts (4 * line)
+    match little.load starts (4 * line + 4) - place = width with
+      | true  -> same_run width text start other place
+      | false -> false
+
+let want :=
+  | (names wanted : bytes) (at stop : u32) : u32 -> match at with
+    | _ when at = stop -> stop
+    | _ ->
+      let _ := put (wanted, little.load names (4 * at), 1)
+      want names wanted (at + 1) stop
+
+// Move the names of wanted lines together. The answer is the index behind them.
+let pick :=
+  | (names wanted places : bytes) (at stop to : u32) : u32 -> match at with
+    | _ when at = stop -> to
+    | _ ->
+      let name := little.load names (4 * at)
+      match get (wanted, name) with
+        | 0 -> pick names wanted places (at + 1) stop to
+        | _ ->
+          let _ := little.store names name (4 * to)
+          let _ := little.store places (at - 2) (4 * to)
+          pick names wanted places (at + 1) stop (to + 1)
+
+// The changes that lie between the lines that stay.
+let gathered :=
+  | (stays : bytes) (height row column : u32) (done : [change]) : [change] ->
+    let bottom := gone_until stays height row
+    let right  := gone_until stays (size stays) (height + column) - height
+    match bottom - row + right - column with
+      | 0 -> match row with
+        | _ when row = height -> turned [] done
+        | _                   -> gathered stays height (row + 1) (column + 1) done
+      | _ ->
+        let next := change (
+          before := span (line := row,    count := bottom - row),
+          after  := span (line := column, count := right - column),
+        )
+        gathered stays height bottom right [next, ..done]
+
+let turned :=
+  | (later done : [change]) : [change] -> match done with
+    | []              -> later
+    | [first, ..rest] -> turned [first, ..later] rest
+
+let gone_until :=
+  | (stays : bytes) (stop at : u32) : u32 -> match at with
+    | _ when at = stop -> stop
+    | _ -> match get (stays, at) with
+      | 0 -> gone_until stays stop (at + 1)
+      | _ -> at
+
+// Rows of the first text from top up to bottom, and columns, which are lines of the
+// second one, from left up to right, for which the changes are still to find. Both
+// are indices of shared names. The first row is 2, so the search has row 1 for all in
+// front of a box and row 0 where it has not come yet.
+let box := new (top : u32, bottom : u32, left : u32, right : u32)
+
+// reached has two words for each diagonal: the row that the way from the start has
+// come to, and the row that the way from the end has come to. A row on a diagonal
+// has the column row + base - diagonal, with a base for each box. The search is one
+// loop for each round with few words, since each call of itself copies them.
+let keep_common :=
+  | (stays : bytes) (lines : shared) : u32 ->
+    let shared (names := names, places := places, rows := rows, count := count) := lines
+    let whole   := box (top := 2, bottom := rows, left := rows, right := count)
+    let reached := alloc (8 * (count + 3))
+    solve names places stays reached (count - rows + 1) [whole]
+
+// Keep the lines that a box has in common at its start and at its end. A shortest
+// way through the rest has a point in its middle, which gives two smaller boxes.
+let solve :=
+  | (names places stays reached : bytes) (middle : u32) (left_over : [box]) : u32 ->
+    match left_over with
+      | [] -> 0
+      | [first, ..rest] ->
+        let box (top := top, bottom := bottom, left := left, right := right) := first
+        let row  := slide_down names top left bottom right
+        let _    := keep stays places top left (row - top)
+        let low  := left + row - top
+        let last := slide_up names bottom right row low
+        let high := right + last - bottom
+        let _    := keep stays places last high (bottom - last)
+        match 0 with
+          | _ when row = last -> solve names places stays reached middle rest
+          | _ when low = high -> solve names places stays reached middle rest
+          | _ ->
+            let part  := box (top := row, bottom := last, left := low, right := high)
+            let boxes := halves names reached middle part rest
+            solve names places stays reached middle boxes
+
+let keep :=
+  | (stays places : bytes) (row column count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ ->
+      let _ := put (stays, little.load places (4 * row),    1)
+      let _ := put (stays, little.load places (4 * column), 1)
+      keep stays places (row + 1) (column + 1) (count - 1)
+
+// The row where the same lines end, down from a row and a column or up from them.
+let slide_down :=
+  | (names : bytes) (row column bottom right : u32) : u32 -> match row < bottom with
+    | false -> row
+    | true  -> match column < right with
+      | false -> row
+      | true  -> match little.load names (4 * row) = little.load names (4 * column) with
+        | true  -> slide_down names (row + 1) (column + 1) bottom right
+        | false -> row
+
+let slide_up :=
+  | (names : bytes) (row column top left : u32) : u32 -> match top < row with
+    | false -> row
+    | true  -> match left < column with
+      | false -> row
+      | true  ->
+        let name := little.load names (4 * row - 4)
+        match name = little.load names (4 * column - 4) with
+          | true  -> slide_up names (row - 1) (column - 1) top left
+          | false -> row
+
+// The two parts of a box, in front of the other boxes. No diagonal has been reached
+// yet, which is row 0 from the start and a row behind all others from the end. The
+// first step of both ways comes from the diagonal beside the one where it goes.
+let halves :=
+  | (names reached : bytes) (middle : u32) (part : box) (rest : [box]) : [box] ->
+    let box (top := top, bottom := bottom, left := left, right := right) := part
+    let last := middle + bottom - top
+    let far  := last - (right - left)
+    let _    := clear reached (middle - (right - left) - 1) (last + 2)
+    let _    := little.store reached top (8 * middle + 8)
+    let _    := little.store reached bottom (8 * far - 4)
+    let (row, column) := meet names reached part middle far 0
+    let above := box (top := top, bottom := row,    left := left,   right := column)
+    let below := box (top := row, bottom := bottom, left := column, right := right)
+    [above, below, ..rest]
+
+let clear :=
+  | (reached : bytes) (diagonal stop : u32) : u32 -> match diagonal with
+    | _ when diagonal = stop -> stop
+    | _ ->
+      let _ := little.store reached 0 (8 * diagonal)
+      let _ := little.store reached (size reached) (8 * diagonal + 4)
+      clear reached (diagonal + 1) stop
+
+let meeting := (
+  | met (u32, u32)
+  | apart
+)
+
+// A row and a column on a shortest way through a box. Each round takes one change
+// more, first from the start and then from the end, until the two ways meet. They
+// meet in the middle, so both parts are smaller than the box.
+let meet :=
+  | (names reached : bytes) (part : box) (middle far round : u32) : (u32, u32) ->
+    let box (top := top, bottom := bottom, left := left, right := right) := part
+    let base  := left + middle - top
+    let first := lowest middle (right - left) round
+    let last  := highest middle (bottom - top) round
+    match sweep_down names reached base bottom right last first with
+      | met place -> place
+      | apart     ->
+        let low  := lowest far (bottom - top) round
+        let high := highest far (right - left) round
+        match sweep_up names reached base top left high low with
+          | met place -> place
+          | apart     -> meet names reached part middle far (round + 1)
+
+// The diagonals around a center that a round can reach inside of the box, which ends
+// some diagonals away from the center.
+let lowest :=
+  | (center reach round : u32) : u32 -> match reach < round with
+    | true  -> center + round - 2 * reach
+    | false -> center - round
+
+let highest :=
+  | (center reach round : u32) : u32 -> match reach < round with
+    | true  -> center + 2 * reach - round
+    | false -> center + round
+
+// Take one more change to every second diagonal, from the neighbor that has come
+// further, and all lines behind it that are the same.
+let sweep_down :=
+  | (names reached : bytes) (base bottom right last diagonal : u32) : meeting ->
+    match last < diagonal with
+      | true  -> apart
+      | false ->
+        let down   := little.load reached (8 * diagonal - 8) + 1
+        let across := little.load reached (8 * diagonal + 8)
+        let start  := match down < across with
+          | true  -> across
+          | false -> down
+        let row := slide_down names start (start + base - diagonal) bottom right
+        let _   := little.store reached row (8 * diagonal)
+        match row < little.load reached (8 * diagonal + 4) with
+          | true  -> sweep_down names reached base bottom right last (diagonal + 2)
+          | false -> met (row, row + base - diagonal)
+
+let sweep_up :=
+  | (names reached : bytes) (base top left last diagonal : u32) : meeting ->
+    match last < diagonal with
+      | true  -> apart
+      | false ->
+        let below  := little.load reached (8 * diagonal + 12)
+        let across := little.load reached (8 * diagonal - 4)
+        let start  := match across < below with
+          | true  -> across
+          | false -> larger below 2 - 1
+        let row := slide_up names start (start + base - diagonal) top left
+        let _   := little.store reached row (8 * diagonal + 4)
+        match little.load reached (8 * diagonal) < row with
+          | true  -> sweep_up names reached base top left last (diagonal + 2)
+          | false -> met (row, row + base - diagonal)
+
+// The changes as the unified format of diff -u, with some lines around them that
+// stay. Each text comes with a name for the head, such as ("a/main.lyr", text). Equal
+// texts give an empty one. A last line without a break has a remark behind it. A name
+// stands in one line, so it must not hold a break.
+let {public} unified :=
+  | (context : u32) (before after : (bytes, bytes)) : bytes ->
+    let (old_name, old_text) := before
+    let (new_name, new_text) := after
+    let one := lines_of old_text
+    let two := lines_of new_text
+    match between one two with
+      | [] -> ""
+      | [first, ..rest] ->
+        let head := ["\n", new_name, "+++ ", "\n", old_name, "--- "]
+        hunks_from context one two [first, ..rest] head
+
+// Changes with few lines between them share a hunk. Those lines and the ones around
+// the hunk stay.
+let hunks_from :=
+  | (context : u32) (one two : side) (left : [change]) (done : [bytes])
+      : bytes -> match left with
+    | [] -> list.reversed done |> copy.concat
+    | [first, ..rest] ->
+      let (last, others) := hunk_of context first rest
+      let lead  := smaller context (line_of (before_of first))
+      let stop  := line_after (before_of last)
+      let tail  := smaller context (count_of one - stop)
+      let above := grown (before_of first) lead (stop + tail)
+      let below := grown (after_of first) lead (line_after (after_of last) + tail)
+      let head  := [" @@\n", ranged below, " +", ranged above, "@@ -", ..done]
+      let body  := body_from one two (line_of above) (stop + tail) left head
+      hunks_from context one two others body
+
+let before_of :=
+  | (change (before := it, ..) : change) : span -> it
+
+let after_of :=
+  | (change (after := it, ..) : change) : span -> it
+
+let line_after :=
+  | (span (line := line, count := count) : span) : u32 -> line + count
+
+let line_of :=
+  | (span (line := line, ..) : span) : u32 -> line
+
+let grown :=
+  | (it : span) (lead stop : u32) : span ->
+    let start := line_of it - lead
+    span (line := start, count := stop - start)
+
+// The last change of a hunk and the changes behind it.
+let hunk_of :=
+  | (context : u32) (last : change) (rest : [change]) : (change, [change]) ->
+    match rest with
+      | [] -> (last, [])
+      | [next, ..later] ->
+        let gap := line_of (before_of next) - line_after (before_of last)
+        match context < gap - gap / 2 with
+          | true  -> (last, rest)
+          | false -> hunk_of context next later
+
+// A span as a hunk names it. Lines count from 1 there, and a span without lines
+// has the number of the line in front of it.
+let ranged :=
+  | (span (line := line, count := count) : span) : bytes -> match count with
+    | 0 -> copy.append (digits.decimal line) ",0"
+    | 1 -> digits.decimal (line + 1)
+    | _ -> copy.concat [digits.decimal (line + 1), ",", digits.decimal count]
+
+let body_from :=
+  | (one two : side) (line stop : u32) (left : [change]) (done : [bytes]) : [bytes] ->
+    match left with
+      | [] -> put_lines " " one line stop done
+      | [first, ..rest] ->
+        let old := before_of first
+        let now := after_of first
+        match stop < line_of old with
+          | true  -> put_lines " " one line stop done
+          | false ->
+            let kept := put_lines " " one line (line_of old) done
+            let gone := put_lines "-" one (line_of old) (line_after old) kept
+            put_lines "+" two (line_of now) (line_after now) gone
+              |> body_from one two (line_after old) stop rest
+
+let put_lines :=
+  | (sign : bytes) (from : side) (line stop : u32) (done : [bytes]) : [bytes] ->
+    match line with
+      | _ when line = stop -> done
+      | _ -> put_lines sign from (line + 1) stop [line_text from line, sign, ..done]
+
+let line_text :=
+  | (side (text := text, starts := starts, ..) : side) (line : u32) : bytes ->
+    let start := little.load starts (4 * line)
+    let stop  := little.load starts (4 * line + 4)
+    let own   := copy.slice start stop text
+    match get (text, stop - 1) with
+      | 10 -> own
+      | _  -> copy.append own "\n\\ No newline at end of file\n"
