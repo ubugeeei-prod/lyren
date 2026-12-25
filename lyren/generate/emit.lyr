@@ -111,19 +111,6 @@ let emit_spelling :=
   | (g b : bytes) (node : u32) : u32 ->
     emit_source g b (node_start b node) (node_end b node)
 
-// A numeral that a word holds. S0 has no hex one.
-let emit_numeral :=
-  | (g b : bytes) (node : u32) : u32 -> (
-    let start := node_start b node;
-    let stop  := node_end   b node;
-    match source_byte b (start + 1) with
-      | 120 when start + 2 < stop -> (
-        let (_, value) := literal_value b start stop 0;
-        emit_decimal g value
-      )
-      | _                         -> emit_source g b start stop
-  )
-
 // A name in a comment or between quotes. S0 reads only ASCII in both.
 let emit_name :=
   | (g b : bytes) (name : u32) : u32 -> (
@@ -179,25 +166,41 @@ let emit_on_line :=
 // the handle of a constant table, see tables.lyr. A numeral of several
 // words has an operand for each of them, see wide.lyr.
 let emit_operand :=
-  | (g b : bytes) (operand : u32) : u32 -> match true with
-    | _ when operand = 0 -> emit_byte g 48
-    | _ when operand < syntax_node_base  -> (
+  | (g b : bytes) (operand : u32) : u32 -> (
+    let (word, literal) := aliased_word g b operand;
+    emit_named g word literal
+  )
+
+let emit_named :=
+  | (g : bytes) (word literal : u32) : u32 -> match true with
+    | _ when word = alias_literal -> emit_decimal g literal
+    | _ when word = alias_table   -> emit_table   g literal
+    | _ when word = operand_left  -> exceeded     g exceeded_groups 0
+    | _ -> (
       let _ := emit_byte g 118;
-      emit_decimal g operand
+      emit_decimal g word
     )
-    | _ when constant_base < operand + 1 -> emit_decimal g (operand - constant_base)
-    | _ when 0 < word_place operand            -> emit_part g b operand
-    | _ when node_kind b operand = tree_string -> emit_literal g operand
-    | _ when node_kind b operand = tree_array -> (
-      let _ := emit_byte    g 40;
-      let _ := emit_decimal g (table_handle g operand);
-      emit_text g " + block_zero)"
+
+let emit_table :=
+  | (g : bytes) (handle : u32) : u32 -> (
+    let _ := emit_byte    g 40;
+    let _ := emit_decimal g handle;
+    emit_text g " + block_zero)"
+  )
+
+let literal_number :=
+  | (g b : bytes) (operand : u32) : u32 -> match true with
+    | _ when operand < syntax_node_base             -> 0
+    | _ when constant_base < operand + 1            -> operand - constant_base
+    | _ when 0 < word_place operand                 -> numeral_part g b operand
+    | _ when node_kind b operand = tree_string      -> literal_word g operand
+    | _ when node_kind b operand = tree_name        -> 1
+    | _ when wide_type  (expected_type g b operand) -> numeral_part g b operand
+    | _ when float_type (expected_type g b operand) -> numeral_part g b operand
+    | _ -> (
+      let (_, word) := numeral_bits b operand;
+      word
     )
-    | _ when node_kind b operand = tree_name  -> emit_byte g 49
-    | _ when wide_type (expected_type g b operand)  -> emit_part     g b operand
-    | _ when float_type (expected_type g b operand) -> emit_part     g b operand
-    | _ when node_kind b operand = tree_prefix      -> emit_negative g b operand
-    | _                                             -> emit_numeral  g b operand
 
 // A number that the program itself needs, as the tag of an option.
 let constant_base := 4294967040
@@ -236,10 +239,11 @@ let text_record :=
 // The word of a literal's text: its place in the table, behind literal_base of
 // runtime.lyr, so the program finds the text without a search.
 let emit_literal :=
-  | (g : bytes) (node : u32) : u32 -> (
-    let place := (text_record g node - generate_text_base) / 12;
-    emit_decimal g (literal_base + place)
-  )
+  | (g : bytes) (node : u32) : u32 -> emit_decimal g (literal_word g node)
+
+let literal_word :=
+  | (g : bytes) (node : u32) : u32 ->
+    literal_base + (text_record g node - generate_text_base) / 12
 
 let literal_base := 65536
 

@@ -51,7 +51,7 @@ output and a verdict. These files follow.
 | | [expressions.lyr](expressions.lyr) lowers names, literals, groups and sequences, and emits the steps that can fail. |
 | | [locals.lyr](locals.lyr) lowers the elements of a sequence and binds its names, and [openings.lyr](openings.lyr) a binding by pattern. |
 | | [parts.lyr](parts.lyr) goes on with a long sequence in [another function](parts.md). |
-| | [values.lyr](values.lyr) puts the words of a value in a row and hands on those that a step has no room for. |
+| | [values.lyr](values.lyr) makes one value of the words that wait and hands on those that a step has no room for. [aliases.lyr](aliases.lyr) numbers words that stand elsewhere, so a value of them takes no names. |
 | | [tuples.lyr](tuples.lyr) lowers `(e, f)` and an arm that takes every value of a product, and writes the helper that prints one. [owners.lyr](owners.lyr) drops and takes apart those that [own something](owners.md). |
 | | [records.lyr](records.lyr) constructs a record and reads its fields. |
 | | [room.lyr](room.lyr) writes the places in the [machine](program.md) that the size of its memory decides. |

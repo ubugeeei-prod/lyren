@@ -40,6 +40,9 @@ them runs, so its widest arm counts. A step that can fail takes two words
 and two levels, its binding and the group behind its failure arm. A call that
 [cannot fail](lowering.md) takes two words and one level. So a sum of 14 calls that can
 fail fits, and one of 19 that cannot.
+A value takes the names of its words once, also where they lie apart. A record of 30
+words that is made and boxed fits one function, but two of them that calls gave do not
+live in one at a time.
 A comparison or `!` takes one variable and `&&` or `||` two and a group,
 so a function that only joins names with `&&` fits twenty of them, or
 thirteen comparisons. The [guards](guards.md) of a match share their words, so any

@@ -13,7 +13,7 @@ The [value programs](values.md) of what the generator's guide says about
 | runs_moved | A long block that is the value of a binding takes a leaf from outside. | limit 7 at the `let` that starts the part |
 | runs_products | Two boxes in a pair that no name takes, and a record with three, live over the end of a part. | the names go first, then the pair, then `value 51` |
 | words_past | Five values of 14 words that all live to the end. | limit 6 at `row` |
-| last_reads | The last element makes five values, and each read in it can fail. | `value (5000000001, 5000000009, 10, 5000000010, 8)`, in parts |
+| last_reads | The last element makes seven values, and each read in it can fail. | `value (5000000001, 5000000009, 10, 5000000010, 5000000011, 10000000010, 8)`, in parts |
 | last_kept | A box lives over seven reads that can fail, the most that fit. | `heap+50 heap-50`, then `value 42`, without a part |
 | last_owner | One read more, so the last element goes to a part, which drops the box. | `heap+50 heap-50`, then `value 52`, in parts |
 | last_fails | The last read fails in the part. | `heap+50 heap-50`, then `fail bounds`, in parts |
@@ -24,7 +24,12 @@ The [value programs](values.md) of what the generator's guide says about
 | sure_self | A function calls itself in an inner match and fails in a later step, and one that calls itself never fails. | the boxes of each depth, the innermost first, then `value (19, 900, 55)` |
 | sure_option | A result whose first word is the tag of an option comes from a call without a check. | `heap+9 heap-9`, then `value (9, 4, none, some 4)` |
 | sure_sum | 19 calls in one sum, the most that fit where none can fail. | `value 209` |
-| literal_names | Five arrays of two `option u64`, which give the names of their elements back. | `value (5000000001, 0)` |
+| rows_wide | A record of 30 words whose last one is a box goes into a box, and an arena refuses it once. | each box and record dropped once, `r!N`, then `value (44, 900, 50)` |
+| rows_turned | Records and tuples made of the words of each other, of numbers, a text and a `none`. | `value ((8, 5000000000, 7), (8, 6000000000, 5), 11, 7000000000, "low", some 3)` |
+| rows_dropped | Options and results that hold numbers beside a box, dropped as a whole, also by a failure. | the newer box first each time, then `value (6, 900, 1)` |
+| rows_grid | A grid of two rows of 30 words moves in one arm and stays in the other, beside words that change. | `value (139, 34, 5000000000, 1, 112, 8, 6000000000)` |
+| literal_names | Five arrays of two `option u64`, whose words are numbers, which take no names. | `value (5000000001, 0)` |
+| literal_calls | Three arrays of three records of eight words that a call gives. Each array gives the names of its elements back, and a sum has no part for them. | `value 54` |
 | literal_around | An array holds values from before it, and both are read behind it. | `value (7, 9, 9000000000, 9)` |
 | literal_fails | Arrays whose elements can fail. | `value (3, 3)` |
 

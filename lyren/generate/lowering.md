@@ -139,15 +139,16 @@ value. Status 1 means it failed and already dropped what it held.
   value of three words. Drops at the end of a group come before `keep` and
   nothing runs between it and `kept`, so one place in the machine is enough, a
   failure stays `(1, 0)`, and a tail call passes its callee's pair on
-  untouched. The value of a match whose arms made variables is copied, so that
-  its words are neighbors: `let v9 := v4;`.
+  untouched. The words of a value need not be neighbors, see
+  [aliases.lyr](aliases.lyr): the generator notes which operand each one is and
+  writes that operand wherever the word is used, so no line copies them.
 - **Tuples.** The value of `(e, f)` is the words of its parts in a row, so making
   one, passing it and taking it apart request nothing. The parts run left to
   right, and the words of each wait on the unwind stack, as those of a call's
   arguments do. Then the tuple is an argument and its words are the next
-  parameters, `lr_turn m 3 v1 1`, or they get variables in a row, unless they lie
-  in one. A tuple that ends a body leaves at once as `(0, v2 + keep m 0 v4)` and
-  needs none. A pattern `(x, y)` of an input or an arm names these words and copies
+  parameters, `lr_turn m 3 v1 1`, or the generator keeps where each word
+  stands, and the tuple takes no variable of its own. A tuple that ends a body
+  leaves as `(0, v2 + keep m 0 v4)`. A pattern `(x, y)` of an input or an arm names these words and copies
   none. So an arm that takes every value tests nothing, and its body stands where
   the match does: `match split 47 with | (tens, ones) -> ones * 10 + tens` is
   `let v4 := v3 * 10; let v5 := v4 + v2;` after the call. Any other arm tests its
