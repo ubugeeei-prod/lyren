@@ -1,0 +1,267 @@
+// Run what a Mac can check of the native tools. The arguments are the directory
+// of a boot, a fresh directory and the names of some suites, or none for all of
+// them. Start this from the root of the checkout. Each suite is a program, and
+// all of them run at the same time.
+
+// The directories of the boot, of a copy of its tools and of all that is made
+// here.
+let place := new (
+  boot  : u32,
+  tools : u32,
+  dir   : u32,
+)
+
+let suite_count := 9
+
+let main :=
+  | (_ : u32) -> (
+    let _      := initialize_driver 0;
+    let _      := ensure (2 < argc 0) "Usage: replay BOOT DIRECTORY [SUITE...]\n";
+    let boot   := physical (arg 1);
+    let dir    := physical (arg 2);
+    let tools  := under dir "workspace-tools";
+    let at     := place (boot := boot, tools := tools, dir := dir);
+    let _      := known_names at 3;
+    let _      := prepare at;
+    let _      := fixtures at;
+    let failed := run_suites at 0;
+    let _      := ensure (failed = 0) "A suite failed.\n";
+    out (literal "Darwin suites passed.\n")
+  )
+
+// The absolute path of a directory without a link in it, as a report has it. The
+// one of mktemp has a link on a Mac.
+let physical :=
+  | (dir : u32) : u32 -> (
+    let row := finished (cat (literal "-C\t") dir (literal "\t/bin/pwd\t-P")) 0;
+    slice row 0 (length row - 1)
+  )
+
+let known_names :=
+  | (at : place) (i : u32) : u32 -> match argc 0 - i with
+    | 0 -> 0
+    | _ -> (
+      let _ := ensure (has_suite at (arg i) 0) "No suite has this name.\n";
+      known_names at (i + 1)
+    )
+
+let has_suite :=
+  | (at : place) (name i : u32) : bool -> match suite_count - i with
+    | 0 -> false
+    | _ -> (
+      let (id, _, _) := suite_at at i;
+      match is name id with
+        | true  -> true
+        | false -> has_suite at name (i + 1)
+    )
+
+// The name of a suite, the files of its program and its arguments. The results
+// come from the last one to the first, so the slowest is the first.
+let suite_at :=
+  | (at : place) (i : u32) : (bytes, u32, u32) -> (
+    let place (boot := boot, tools := tools, dir := dir) := at;
+    let driver := under boot "lyren";
+    match i with
+      | 0 -> ("warm", hosts_files 0, fields tools (under dir "build-warm\twarm"))
+      | 1 -> ("cold", hosts_files 0, fields tools (under dir "build-cold\tcold"))
+      | 2 -> ("cli", cli_files 0, fields driver (own_directory at "cli"))
+      | 3 -> wasi_suite at "native"
+      | 4 -> wasi_suite at "manifest"
+      | 5 -> wasi_suite at "linker"
+      | 6 -> (
+        let files := literal "tests/compiler/workers/replay.lyr";
+        ("workers", files, fields (literal "none") (own_directory at "workers"))
+      )
+      | 7 -> (
+        let paths := fields boot dir;
+        ("tables", darwin_files "tables.lyr", fields paths (own_directory at "tables"))
+      )
+      | _ -> (
+        let paths := fields tools dir;
+        ("loaded", darwin_files "loaded.lyr", fields paths (own_directory at "loaded"))
+      )
+  )
+
+let hosts_files :=
+  | (_ : u32) : u32 -> (
+    let steps := literal ".x/build_steps.lyr\t.x/workspace.lyr\t";
+    host_files (append steps (literal "lyren/build/tests/hosts.lyr"))
+  )
+
+let host_files :=
+  | (files : u32) : u32 -> (
+    let records := literal "lyren/build/native/records.lyr\t";
+    cat records (literal ".x/native_host.lyr\t") files
+  )
+
+let cli_files :=
+  | (_ : u32) : u32 -> (
+    let tests := "lyren/build/tests/check.lyr\tlyren/build/tests/transcript.lyr\t";
+    shell_files (append (literal tests) (literal ".x/cli_tests.lyr"))
+  )
+
+let shell_files :=
+  | (files : u32) : u32 -> host_files (append (literal ".x/test_shell.lyr\t") files)
+
+let darwin_files :=
+  | (leaf : bytes) : u32 -> (
+    let base := literal "tests/compiler/darwin/";
+    shell_files (cat base (literal "programs.lyr\t") (append base (literal leaf)))
+  )
+
+let wasi_suite :=
+  | (at : place) (mode : bytes) : (bytes, u32, u32) -> (
+    let place (boot := boot, ..) := at;
+    let tests := literal "lyren/build/tests/linker.lyr\t.x/wasi_tests.lyr";
+    let paths := fields (under boot "lyren") (own_directory at mode);
+    let flag  := cat (literal "\t--") (literal mode) (literal "-only");
+    (mode, shell_files tests, append paths flag)
+  )
+
+let own_directory :=
+  | (at : place) (name : bytes) : u32 -> (
+    let place (dir := dir, ..) := at;
+    under (under dir "runs") name
+  )
+
+let fields :=
+  | (first second : u32) : u32 -> cat first (literal "\t") second
+
+// The suites that were written for Linux expect that a linker and a lowerer
+// write a program. The worker suite also expects the binder and the linker in the
+// root of the checkout, so it gets a root of links.
+let prepare :=
+  | (at : place) : u32 -> (
+    let place (boot := boot, tools := tools, dir := dir) := at;
+    let root    := under dir "root";
+    let _       := system_call "/bin/mkdir\t" (under dir "runs");
+    let copied  := fields (under boot "workspace-tools") dir;
+    let _       := system_call "/bin/cp\t-R\t" copied;
+    let object  := native_object at "linked" (darwin_files "linked.lyr");
+    let lowerer := under tools "darwin_arm64";
+    let _       := stand_in at object (under tools "filter") lowerer;
+    let _       := builder at object (under dir "build-warm");
+    let _       := builder at object (under dir "build-cold");
+    let _       := builder at object root;
+    let parts   := "for f in .config.lyr .x lyren tests; ";
+    let linked  := "do ln -s \"$PWD/$f\" \"$0\"; done";
+    let script  := append (literal parts) (literal linked);
+    system_call "/bin/sh\t-c\t" (fields script root)
+  )
+
+// A new directory with a binder and a linker. A suite writes its units there.
+let builder :=
+  | (at : place) (object path : u32) : u32 -> (
+    let place (boot := boot, ..) := at;
+    let _ := system_call "/bin/mkdir\t" path;
+    let _ := system_call "/bin/ln\t-s\t" (fields (under boot "bind") path);
+    stand_in at object (under path "link") (under boot "link")
+  )
+
+// Bind and link a unit. The table and the object stay beside the program.
+let native_object :=
+  | (at : place) (name : bytes) (paths : u32) : u32 -> (
+    let place (boot := boot, dir := dir, ..) := at;
+    let path  := under dir name;
+    let unit  := append path (literal ".lyr");
+    let _     := save unit (system_call "/bin/bash\t.x/join.sh\t" paths);
+    let table := append path (literal ".lrp");
+    let _     := save table (finished (under boot "bind") unit);
+    finished (under boot "link") table
+  )
+
+let stand_in :=
+  | (at : place) (object path tool : u32) : u32 -> (
+    let place (tools := tools, ..) := at;
+    let helper := under tools "lyren-tools";
+    let _      := publish_object helper path object;
+    let link   := "/bin/ln\t-s\t";
+    let _      := system_call link (fields tool (append path (literal ".object")));
+    system_call link (fields helper (append path (literal ".helper")))
+  )
+
+// The programs that tables.lyr and loaded.lyr start. The ordinary compiler
+// makes the last two.
+let fixtures :=
+  | (at : place) : u32 -> (
+    let calls := "lyren/compiler/backends/native/";
+    let first := cat (literal calls) (literal "process.lyr\t") (literal calls);
+    let clock := cat first (literal "host_process.lyr\t") (darwin_file "clock.lyr");
+    let store := literal "lyren/build/native/records.lyr\t";
+    let _     := native_program at "host" (darwin_file "host.lyr");
+    let _     := native_program at "clock" clock;
+    let _     := native_program at "report" (append store (darwin_file "report.lyr"));
+    let _     := plain_program at "images" "images.lyr";
+    plain_program at "words" "words.lyr"
+  )
+
+let darwin_file :=
+  | (leaf : bytes) : u32 -> append (literal "tests/compiler/darwin/") (literal leaf)
+
+let native_program :=
+  | (at : place) (name : bytes) (paths : u32) : u32 ->
+    published at name (native_object at name paths)
+
+let published :=
+  | (at : place) (name : bytes) (object : u32) : u32 -> (
+    let place (tools := tools, dir := dir, ..) := at;
+    publish_object (under tools "lyren-tools") (under dir name) object
+  )
+
+let plain_program :=
+  | (at : place) (name leaf : bytes) : u32 -> (
+    let place (tools := tools, dir := dir, ..) := at;
+    let image := append (under dir name) (literal ".b0");
+    let _     := save image (finished (under tools "c0") (darwin_file leaf));
+    published at name (finished (under tools "darwin_arm64") image)
+  )
+
+// Start every suite before the first one is waited for. Return how many failed.
+let run_suites :=
+  | (at : place) (i : u32) : u32 -> match suite_count - i with
+    | 0 -> 0
+    | _ -> (
+      let (name, files, paths) := suite_at at i;
+      match wanted name 3 with
+        | false -> run_suites at (i + 1)
+        | true  -> (
+          let program := native_program at name files;
+          let child   := begin_suite at name (fields program paths);
+          let failed  := run_suites at (i + 1);
+          failed + end_suite name child
+        )
+    )
+
+let wanted :=
+  | (name : bytes) (i : u32) : bool -> match argc 0 - i with
+    | 0 -> i = 3
+    | _ when is (arg i) name -> true
+    | _                      -> wanted name (i + 1)
+
+let begin_suite :=
+  | (at : place) (name : bytes) (argv : u32) : (u32, u32, u32) -> (
+    let place (dir := dir, ..) := at;
+    let _    := system_call "/bin/mkdir\t" (own_directory at name);
+    let null := io_result (host_open (0, 0, "/dev/null\x00"));
+    let root := match is (literal name) "workers" with
+      | true  -> under dir "root"
+      | false -> 0;
+    begin_child (arguments argv root) null
+  )
+
+let end_suite :=
+  | (name : bytes) (child : (u32, u32, u32)) : u32 -> (
+    let status := end_child child;
+    let shown  := append (stream 1) (stream 2);
+    match status with
+      | 0 -> (
+        let _ := log (cat (literal "ok      ") (literal name) (lf 0));
+        0
+      )
+      | _ -> (
+        let _    := log shown;
+        let tail := cat (literal " ends with ") (digits status) (lf 0);
+        let _    := log (cat (literal "FAILED  ") (literal name) tail);
+        1
+      )
+  )

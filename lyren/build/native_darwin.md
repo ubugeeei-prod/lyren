@@ -485,5 +485,6 @@ same objects from files and from memory.
 The [command shim](native/tools/darwin_sys.lyr) changes directory and calls
 `execv` with the selected path and original arguments.
 
-Run the [Darwin replay](../../tests/compiler/darwin/#workspace-commands)
-to test diagnostics, configurations, projects and custom linkers.
+Run the [Darwin replay](../../tests/compiler/darwin/#run-it) to test the
+diagnostics, configurations, projects, custom linkers and the language server of
+a boot. The job [mac](../../.github/CONTRIBUTING.md#a-mac-in-ci) does it for main.

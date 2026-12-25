@@ -1,0 +1,170 @@
+// Run the programs of this directory and compare what they do with the tables
+// in README.md. The arguments are the directory of a boot, the one with the
+// programs and a fresh one, all absolute.
+
+// The process linker, the tool helper, the programs and the fresh directory.
+let place := new (
+  linker : u32,
+  helper : u32,
+  dir    : u32,
+  own    : u32,
+)
+
+let main :=
+  | (_ : u32) -> (
+    let _      := initialize_driver 0;
+    let _      := ensure (argc 0 = 4) "Usage: tables BOOT PROGRAMS DIRECTORY\n";
+    let linker := under (arg 1) "link";
+    let helper := under (arg 1) "workspace-tools/lyren-tools";
+    let at := place (linker := linker, helper := helper, dir := arg 2, own := arg 3);
+    let _  := table at "host"   "LRP2" 63;
+    let _  := table at "clock"  "LRP3" 67;
+    let _  := table at "report" "LRP4" 87;
+    let _  := processes at;
+    let _  := locations at;
+    let _  := refusals at 0;
+    let _  := images at 65;
+    let _  := words at 0;
+    out (literal "Darwin tables passed.\n")
+  )
+
+// The linker refuses a table that ends before the header of its image and one
+// with a tag that says something else.
+let table :=
+  | (at : place) (name tag : bytes) (header : u32) : u32 -> (
+    let place (dir := dir, ..) := at;
+    let whole := file (join dir (append (literal name) (literal ".lrp")));
+    let _     := expect (slice whole 0 4) (literal tag) name;
+    let _     := refused at (slice whole 0 header) "a table without an image";
+    let body  := slice whole 4 (length whole);
+    let _     := refused at (append (literal "LRP9") body) "an unknown tag";
+    refused at (append (literal "LRP5") body) "a table with the tag of another"
+  )
+
+let refused :=
+  | (at : place) (input : u32) (name : bytes) : u32 -> (
+    let place (linker := linker, ..) := at;
+    expect (observed linker (saved at input) 0) (literal "1\n\n") name
+  )
+
+let saved :=
+  | (at : place) (input : u32) : u32 -> (
+    let place (own := own, ..) := at;
+    let path := under own "input";
+    let _    := save path input;
+    path
+  )
+
+// The report runs with 16 descriptors. Only LYREN_MARK is in its environment.
+let processes :=
+  | (at : place) : u32 -> (
+    let place (dir := dir, own := own, ..) := at;
+    let _    := finished (append (literal "/bin/ln\t-s\tin\t") (under own "alias")) 0;
+    let host := cat (literal "-i\t") (under dir "host") (literal "\tparent");
+    let _    := expect (observed host 0 own) (literal "0\n<>\n") "host parent";
+    let _    := silent at "clock" "exec env -i \"$0\"" 0;
+    let few  := "ulimit -n 16; exec env -i LYREN_MARK=ok \"$0\"";
+    let _    := silent at "report" few 0;
+    silent at "report" "ulimit -n 16; exec env -i \"$0\" pressure" 0
+  )
+
+// Run a shell script whose $0 is a program. Both streams stay empty.
+let silent :=
+  | (at : place) (name script : bytes) (code : u32) : u32 -> (
+    let place (dir := dir, own := own, ..) := at;
+    let shell  := cat (literal "/bin/sh\t-c\t") (literal script) (literal "\t");
+    let actual := observed (append shell (join dir (literal name))) 0 own;
+    expect actual (append (digits code) (literal "\n\n")) script
+  )
+
+// A program finds its own file, also when a link in this directory or on PATH
+// starts it.
+let locations :=
+  | (at : place) : u32 -> (
+    let place (dir := dir, own := own, ..) := at;
+    let link  := "ln -s \"$0\" report-alias; real=$(cd \"${0%/*}\" && pwd -P)/report; ";
+    let here  := "env -i ./report-alias location \"$real\" && ";
+    let found := "exec env -i PATH=\"$PWD\" report-alias location \"$real\"";
+    let shell := cat (literal "/bin/sh\t-c\t") (literal link) (literal here);
+    let argv  := cat shell (literal found) (append (lf 0) (literal "\t"));
+    expect (observed (append argv (under dir "report")) 0 own)
+      (literal "0\n\n") "the location of the report"
+  )
+
+// These arguments end the program with status 1 before it writes.
+let refusals :=
+  | (at : place) (i : u32) : u32 -> match i with
+    | 8 -> 0
+    | _ -> (
+      let (name, script) := refusal_at i;
+      let _ := silent at name script 1;
+      refusals at (i + 1)
+    )
+
+let refusal_at : u32 -> (bytes, bytes) :=
+  | 0 -> ("host", "exec env -i \"$0\" offset")
+  | 1 -> ("host", "exec env -i \"$0\" count")
+  | 2 -> ("host", "exec env -i \"$0\" empty")
+  | 3 -> ("host", "exec env -i \"$0\" nul")
+  | 4 -> ("host", "exec env -i \"$0\" large")
+  | 5 -> ("report", "exec env -i \"$0\" overflow")
+  | 6 -> ("report", "exec env -i \"$0\" command")
+  | _ -> ("report", "exec env -i \"$0\" name")
+
+// What the linker or the program does with an image of images.lyr.
+let answer := (
+  | rejected
+  | ends u32
+)
+
+// The selectors are the letters A to N.
+let images :=
+  | (at : place) (letter : u32) : u32 -> match letter with
+    | 79 -> 0
+    | _  -> (
+      let place (linker := linker, helper := helper, dir := dir, own := own) := at;
+      let name  := alloc 1;
+      let _     := put (name, 0, letter);
+      let input := saved at (literal name);
+      let image := finished (under dir "images") input;
+      let _     := match answer_at letter with
+        | rejected -> refused at image name
+        | ends n   -> (
+          let object := finished linker (saved at image);
+          let path   := publish_object helper (join own (literal name)) object;
+          let wanted := append (digits n) (literal "\n\n");
+          expect (observed path 0 0) wanted name
+        );
+      images at (letter + 1)
+    )
+
+let answer_at : u32 -> answer :=
+  | 71 -> ends 1
+  | 72 -> ends 1
+  | 73 -> ends 1
+  | 74 -> ends 1
+  | 75 -> ends 1
+  | 76 -> ends 0
+  | 77 -> ends 0
+  | _  -> rejected
+
+// The word that words.lyr reads at a depth and an offset.
+let words :=
+  | (at : place) (i : u32) : u32 -> match i with
+    | 7 -> 0
+    | _ -> (
+      let place (dir := dir, ..) := at;
+      let (input, expected) := word_at i;
+      let actual := observed (under dir "words") (saved at (literal input)) 0;
+      let _      := expect actual (literal expected) input;
+      words at (i + 1)
+    )
+
+let word_at : u32 -> (bytes, bytes) :=
+  | 0 -> ("0 0 ", "0\nX\x01\x02\x00\x00\n")
+  | 1 -> ("0 4 ", "0\nX\x05\x00\x00\x08\n")
+  | 2 -> ("0 5 ", "1\nX\n")
+  | 3 -> ("0 4294967293 ", "1\nX\n")
+  | 4 -> ("1 3 ", "0\nX\x01\x05\x00\x00\n")
+  | 5 -> ("1000 1 ", "0\nX\xea\x03\x00\x05\n")
+  | _ -> ("4033 1 ", "1\nX\n")
