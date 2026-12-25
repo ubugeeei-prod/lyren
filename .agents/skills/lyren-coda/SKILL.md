@@ -44,7 +44,14 @@ behavior a line there:
 | The choice of registers | [refused.txt](../../../tests/compiler/coda/machine/README.md#wrong-allocators), with a mistake that the witness has to refuse |
 | An instruction of arm64 | [words.txt](../../../tests/compiler/coda/machine/README.md#instructions), and a case of the [model](../../../tests/compiler/coda/machine/processor.lyr) from the manual of the processor |
 | The lowering | [wrong.txt](../../../tests/compiler/coda/machine/README.md#wrong-lowerers), with a mistake that a run notices |
+| How a program starts, ends, or uses memory and streams | [programs.txt](../../../tests/compiler/coda/machine/README.md#programs), and a mistake in wrong_programs.txt |
 | The [lifter](../../../coda/lift/README.md) | [runs.txt](../../../tests/compiler/coda/lift/README.md#tables), with a program of C0 whose image and module have to agree |
+
+A new file needs a target in the [configuration](../../../coda/.config.lyr).
+The suites join files by their imports and never read it, so build one program
+with the driver, `"$lyren" build //coda:program --profile dev`. If it answers
+`The configuration stopped without a package.`, the graph of the targets grew
+too large: drop dependencies that others bring along.
 
 A change of a rule starts in the page of the format and in the execution rules.
 Then change every producer, the verifier, the interpreter, the compiler and the

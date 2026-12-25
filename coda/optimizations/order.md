@@ -11,15 +11,15 @@ the tables ([S, C, K](values.md), [M](memory.md), [L, V](loops.md),
 Today Coda has a verifier, a reference interpreter and a Wasm compiler for
 [Wire v1](../graph/README.md), which has the blocks of step 3, 64-bit words and
 tail calls. Of step 8 it has [loads and stores](../graph/README.md#actions) in
-one memory without owners, which only the verifier, the interpreter and the
-passes know. The [passes](../graph/README.md#optimize-a-module) have the driver
+one memory without owners, which the Wasm compiler does not know yet. The
+[passes](../graph/README.md#optimize-a-module) have the driver
 of step 1. Of step 2 they do S1, S2, S4, S5 and I1 for small leaves, of step 3
 C1 to C3, and C4 and K1 for conditions with literals, of step 4 the self calls
 of C9, and of step 7 the intervals inside one function (S7, S12). The suite runs
 every rule on all 8-bit inputs. The proofs for 32 bits are open, since
 [Tono](../../tono/README.md) has no theory of machine words. Step 6
-[has arm64](../machine/README.md) with a witness for the registers. x86-64
-and the rules for choosing instructions are open.
+[has arm64](../machine/README.md) with a witness for the registers, up to whole
+programs. x86-64 and the rules for choosing instructions are open.
 
 | Step | Adds | Rows and facts | Done when |
 | --- | --- | --- | --- |
@@ -67,7 +67,8 @@ threshold, but they show where the time is.
 | --- | ---: | ---: | --- |
 | Loop in B0 machine code, against the same loop in Rust | 49.64 ms | 1.21 ms | [Linux, 63037e4](../../.x/bench/performance.md#linux-measurements--2026-12-21) |
 | Checks per segment, operands in registers | 0.49 s | 0.31 s | [Darwin lowerer](../../lyren/compiler/backends/native/darwin_arm64.md#native-comparison) |
-| One function of C0 through Coda instead of B0 | 64.3 ms | 45.9 ms | [Coda on arm64](../machine/README.md#measurement), the whole compiler |
+| One function of C0 through Coda instead of B0 | 64.3 ms | 45.9 ms | [Coda on arm64](../machine/README.md#one-function), the whole compiler |
+| All of C0 through Coda instead of B0 | 119.0 M cycles | 24.6 M cycles | [Coda on arm64](../machine/README.md#whole-programs), C0 compiles itself |
 | Small leaves inlined in C0 | 0.48 s | 0.31 s | [Inliner](../../lyren/compiler/inspect/README.md#inlining) |
 | Constants folded in B0 | 1,026 µs | 1,007 µs | [Folder](../../lyren/compiler/README.md#measurement), 218,791 µs for the pass |
 

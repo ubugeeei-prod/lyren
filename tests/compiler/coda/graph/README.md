@@ -34,6 +34,10 @@ hold.
 | [memory](modules/memory.json) | Loads and stores on both sides of the end of the memory |
 | [effects](modules/effects.json) | Input, output, units and nested calls |
 | [room](modules/room.json) | What is left of the room for frames |
+| [charges](modules/charges.json) | Units and room in each size that an instruction of arm64 can hold, and those that it cannot |
+| [places](modules/places.json) | Addresses that are literals, checks behind a comparison, and a routine for a byte with all registers in use |
+| [spent](modules/spent.json), [pages](modules/pages.json) | All units of a program, with no memory and with 17 pages |
+| [deep](modules/deep.json), [long](modules/long.json) | Many open calls, and more output than a buffer holds |
 | [unknown](modules/unknown.json) | An instruction that does not exist |
 
 A refusal tells little unless the same module without the fault is valid,
@@ -64,7 +68,8 @@ each round and two after it.
 
 The lines of [actions.txt](actions.txt) have the same form. Their modules have
 [actions](../../../../coda/graph/README.md#actions), which only the interpreter
-runs. A request there can end with `< TEXT` for what the module reads, and then
+runs here. [Suite 64](../machine/README.md#programs) starts them as programs. A
+request there can end with `< TEXT` for what the module reads, and then
 with `> TEXT` for what it writes. An answer has a second line behind `; ` if
 the module spent units:
 

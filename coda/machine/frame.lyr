@@ -1,7 +1,8 @@
 // The part of the stack that a function uses. The registers that it has to
 // restore are at the bottom, the one with the return address first, and the
 // slots are above them. x29 stays on the frame of the entry, whose word 13
-// has the lowest place that the stack may reach.
+// has the lowest place that the stack may reach. The entry keeps x29 and x30
+// in the first two words and x19 to x28 of its caller behind them.
 let env.package.graph.cells
 
 let env.package.machine.registers
@@ -57,7 +58,7 @@ let {public} enter :=
         | 0 -> next
         | _ -> arm64.load b 16 29 limit next
           |> arm64.compare_stack b 16
-          |> jumps.to_known b (arm64.jump_if arm64.below) tables.room;
+          |> jumps.to_known b (arm64.jump_if arm64.below) tables.crowded;
       each b saving registers.first_kept (held b) 0 more
     )
 
@@ -90,14 +91,25 @@ let each :=
       | 0 -> each b way (spot + 1) waiting k to
       | _ -> match waiting with
         | 0 -> each b way (spot + 1) spot k to
-        | _ -> two b way waiting spot k to |> each b way (spot + 1) 0 (k + 2)
+        | _ ->
+          two b way (waiting - 1) (spot - 1) k to |> each b way (spot + 1) 0 (k + 2)
 
 let one :=
   | (b : bytes) (way : direction) (spot k to : u32) : u32 -> match way with
     | saving    -> arm64.store b (spot - 1) arm64.stack k to
     | restoring -> arm64.load  b (spot - 1) arm64.stack k to
 
-let two :=
-  | (b : bytes) (way : direction) (spot other k to : u32) : u32 -> match way with
-    | saving    -> arm64.store_two b (spot - 1) (other - 1) k to
-    | restoring -> arm64.load_two  b (spot - 1) (other - 1) k to
+// Two registers and the words from k on.
+let {public} two :=
+  | (b : bytes) (way : direction) (x y k to : u32) : u32 -> match way with
+    | saving    -> arm64.store_two b x y arm64.stack k to
+    | restoring -> arm64.load_two  b x y arm64.stack k to
+
+// Save or restore the registers of the caller of an entry.
+let {public} callers :=
+  | (b : bytes) (way : direction) (to : u32) : u32 -> from b way 19 to
+
+let from :=
+  | (b : bytes) (way : direction) (x to : u32) : u32 -> match x with
+    | 29 -> to
+    | _  -> two b way x (x + 1) (x - 17) to |> from b way (x + 2)

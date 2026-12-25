@@ -64,6 +64,9 @@ let {public} multiply_subtract :=
   | (b : bytes) (type d x y z to : u32) : u32 ->
     word b (on_three (sized type 453017600 + 1024 * z) d x y) to
 
+let {public} add :=
+  | (b : bytes) (type d x y to : u32) : u32 -> operation b words.add type d x y to
+
 // `add d, x, #n` for a number below 4096.
 let {public} add_number :=
   | (b : bytes) (type d x n to : u32) : u32 ->
@@ -73,18 +76,32 @@ let {public} sub_number :=
   | (b : bytes) (type d x n to : u32) : u32 ->
     word b (on_two (sized type 1358954496 + 1024 * n) d x) to
 
-// `sub d, x, #n, lsl #12`, so n counts pages of 4096.
+// Behind this number an instruction counts pages of 4096: `#n, lsl #12` for
+// `pages + n`.
+let {public} pages := 4096
+
+// `sub d, x, #n, lsl #12`, so n counts pages.
 let {public} sub_pages :=
-  | (b : bytes) (d x n to : u32) : u32 -> sub_number b 1 d x (n + 4096) to
+  | (b : bytes) (d x n to : u32) : u32 -> sub_number b 1 d x (pages + n) to
+
+let {public} add_pages :=
+  | (b : bytes) (d x n to : u32) : u32 -> add_number b 1 d x (pages + n) to
+
+// `subs d, x, y` and `subs d, x, #n`, which also compare the operands.
+let {public} take :=
+  | (b : bytes) (type d x y to : u32) : u32 ->
+    word b (on_three (sized type comparison) d x y) to
+
+let {public} take_number :=
+  | (b : bytes) (type d x n to : u32) : u32 ->
+    word b (on_two (sized type 1895825408 + 1024 * n) d x) to
 
 // `cmp x, y`, and `cmp x, #n` for a number below 4096.
 let {public} compare :=
-  | (b : bytes) (type x y to : u32) : u32 ->
-    word b (on_three (sized type comparison) 31 x y) to
+  | (b : bytes) (type x y to : u32) : u32 -> take b type 31 x y to
 
 let {public} compare_number :=
-  | (b : bytes) (type x n to : u32) : u32 ->
-    word b (on_two (sized type 1895825408 + 1024 * n) 31 x) to
+  | (b : bytes) (type x n to : u32) : u32 -> take_number b type 31 x n to
 
 // `cmp sp, y`.
 let {public} compare_stack :=
@@ -95,6 +112,8 @@ let {public} equal     := 0
 
 let {public} different := 1
 
+let {public} not_below := 2
+
 let {public} below     := 3
 
 let {public} less      := 11
@@ -102,6 +121,8 @@ let {public} less      := 11
 let {public} above     := 8
 
 let {public} greater   := 12
+
+let {public} at_most   := 13
 
 let {public} opposite :=
   | (condition : u32) : u32 -> match condition % 2 with
@@ -194,27 +215,60 @@ let insert :=
     | 0 -> to
     | _ -> word b (on_two (4068474880 + 2097152 * quarter) d n) to
 
-// `ldr d, [x, #8 * k]` and `str`. The one for a half loads an i32.
+// `ldr d, [x, #8 * k]` and `str`. A half is an i32 at `[x, #4 * k]`.
 let {public} load :=
   | (b : bytes) (d x k to : u32) : u32 ->
     word b (on_two (4181721088 + 1024 * k) d x) to
 
 let {public} load_half :=
   | (b : bytes) (d x k to : u32) : u32 ->
-    word b (on_two (3107979264 + 2048 * k) d x) to
+    word b (on_two (3107979264 + 1024 * k) d x) to
 
 let {public} store :=
   | (b : bytes) (d x k to : u32) : u32 ->
     word b (on_two (4177526784 + 1024 * k) d x) to
 
-// `ldp c, d, [sp, #8 * k]` and `stp`, where c and d differ.
+let {public} store_half :=
+  | (b : bytes) (d x k to : u32) : u32 ->
+    word b (on_two (3103784960 + 1024 * k) d x) to
+
+let {public} load_byte :=
+  | (b : bytes) (d x n to : u32) : u32 ->
+    word b (on_two (960495616 + 1024 * n) d x) to
+
+let {public} store_byte :=
+  | (b : bytes) (d x n to : u32) : u32 ->
+    word b (on_two (956301312 + 1024 * n) d x) to
+
+// `ldr wd, [x, y]` and so on, for an offset in y that has 64 bits.
+let {public} load_half_at :=
+  | (b : bytes) (d x y to : u32) : u32 -> word b (on_three 3093325824 d x y) to
+
+let {public} store_half_at :=
+  | (b : bytes) (d x y to : u32) : u32 -> word b (on_three 3089131520 d x y) to
+
+let {public} load_byte_at :=
+  | (b : bytes) (d x y to : u32) : u32 -> word b (on_three 945842176 d x y) to
+
+let {public} store_byte_at :=
+  | (b : bytes) (d x y to : u32) : u32 -> word b (on_three 941647872 d x y) to
+
+// `ldrb wd, [x], #1` and `strb`, which move x to the next byte.
+let {public} load_next :=
+  | (b : bytes) (d x to : u32) : u32 -> word b (on_two 943723520 d x) to
+
+let {public} store_next :=
+  | (b : bytes) (d x to : u32) : u32 -> word b (on_two 939529216 d x) to
+
+// `ldp c, d, [x, #8 * k]` and `stp`. The two registers of a load differ. A k
+// may also be less than zero, down to -64.
 let {public} load_two :=
-  | (b : bytes) (c d k to : u32) : u32 ->
-    word b (2839544800 + 32768 * k + 1024 * d + c) to
+  | (b : bytes) (c d x k to : u32) : u32 ->
+    word b (on_two (2839543808 + 32768 * (k % 128) + 1024 * d) c x) to
 
 let {public} store_two :=
-  | (b : bytes) (c d k to : u32) : u32 ->
-    word b (2835350496 + 32768 * k + 1024 * d + c) to
+  | (b : bytes) (c d x k to : u32) : u32 ->
+    word b (on_two (2835349504 + 32768 * (k % 128) + 1024 * d) c x) to
 
 // `stp c, d, [sp, #-8 * k]!` takes k words from the stack for both, and
 // `ldp c, d, [sp], #8 * k` gives them back.
@@ -229,8 +283,13 @@ let {public} pop_two :=
 let {public} return :=
   | (b : bytes) (to : u32) : u32 -> word b 3596551104 to
 
+// `adr d, target`, once a branch to the target is aimed.
+let {public} address :=
+  | (d : u32) : u32 -> 268435456 + d
+
 // Branches without a distance yet. Those with a condition or a register
-// have it in bits 5 to 23, the others in the lowest 26.
+// have it in bits 5 to 23, and so has `adr`. The others have it in the
+// lowest 26.
 let {public} jump := 335544320
 
 let {public} call := 2483027968

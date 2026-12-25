@@ -1,6 +1,8 @@
 # Machine code of Coda
 
-[Suite 55](replay.lyr) checks the parts of the [path to arm64](../../../../coda/machine/README.md).
+[Suite 55](replay.lyr) checks the parts of the
+[path to arm64](../../../../coda/machine/README.md), and
+[suite 64](programs.lyr) starts whole [programs](#programs).
 
 ## Spots
 
@@ -75,14 +77,16 @@ it waits.
 The suite runs on Linux and x86-64, so it cannot start the code.
 [processor.lyr](processor.lyr) is a model of arm64 for the instructions that
 the lowerer writes. It takes a word apart as the manual of the processor does
-and shares nothing with the encoder. The arithmetic is that of the
-interpreter, whose results
-[suite 3](../graph/README.md#runs) compares with Python.
+and shares nothing with the encoder. [state.lyr](state.lyr) has the registers
+and [memory.lyr](memory.lyr) the loads and stores. The arithmetic is that of the
+interpreter, whose results [suite 3](../graph/README.md#runs) compares with
+Python.
 
 The model stops at any word that it does not know, and at a load or store
-outside of the inputs, the results and the stack in use. Registers and the
-stack start with odd numbers. At the end the caller's registers have to be as
-they were, and an i32 has to have zeros above it.
+outside of the inputs, the results, the stack in use and the memory that the
+program asked for. Registers and the stack start with odd numbers. At the end
+the caller's registers have to be as they were, and an i32 has to have zeros
+above it.
 
 [simulate.lyr](simulate.lyr) lowers a module and runs a
 [request](../../../../coda/graph/README.md#run-a-module) on the model. Its answer
@@ -107,8 +111,9 @@ NAME | MODULE | EXPORT RESULTS HALF... | ANSWER
 
 The file knows no types, so the request has the number of results and both
 halves of each input. ANSWER is what the entry returned, and after a 0 both
-halves of each result. [start.lyr](start.lyr) reads the file as its format
-says. It refuses a relocation, an unknown command and a wrong size.
+halves of each result. [file.lyr](file.lyr) reads the file as its format says
+and refuses an unknown command and a wrong size. [start.lyr](start.lyr) calls
+the entry. It refuses a file that needs a function of the system.
 
 ## Wrong lowerers
 
@@ -122,3 +127,46 @@ NAME | OLD => NEW | MODULE | REQUEST | ANSWER
 ANSWER is a wrong result, a refusal of the
 [witness](../../../../coda/machine/README.md#witness), or the reason why the model
 stopped. It shows that a run notices the mistake.
+
+## Programs
+
+[system.lyr](system.lyr) starts a [program](../../../../coda/machine/README.md#programs)
+from its object file. It does what macOS does for the six functions that a
+program calls: memory, input, output, the signal and the line for the user. Each
+call changes all registers that the system may change, and has to find room on
+the stack. The input arrives in pieces of 7 bytes and the output leaves in
+pieces of 5, so a program that takes a part for the whole is noticed.
+
+The first line for the model names its way and the size of the file.
+
+| Way | What happens |
+| --- | --- |
+| `usual` | Every call succeeds |
+| `asking` | The model writes `<` when the program waits for input |
+| `full`, `deaf`, `torn`, `closed` | The call for memory, the signal, the input or the output fails |
+
+The answer has the output and the end, in the words of the interpreter:
+`return`, `trap`, `exhausted` or `inconclusive room`. A status without the right
+line for the user is no answer.
+
+[Suite 64](programs.lyr) runs four kinds of programs:
+
+- The [runs of suite 51](../graph/README.md#runs) that end with a result or a
+  trap. [wrap.lyr](wrap.lyr) gives the module a `main` that calls the export of
+  the request and writes the results as bytes. The interpreter runs the same
+  module, before and after all passes.
+- [programs.txt](programs.txt) has runs that need another way, all units or much
+  of the stack. The interpreter's answer stands in place of a `-`.
+- [refused_programs.txt](refused_programs.txt) changes a module so that the
+  lowerer has to refuse it.
+- The [programs of the lifter](../lift/README.md) go from C0 over the lifter and
+  the passes to the model.
+
+```text
+NAME | MODULE | REQUEST | ANSWER
+NAME | OLD => NEW | MODULE | REQUEST | ANSWER
+```
+
+The first form is that of programs.txt, where the request starts with the way.
+[wrong_programs.txt](wrong_programs.txt) has the second form and puts a mistake
+into the lowerer, as [above](#wrong-lowerers).

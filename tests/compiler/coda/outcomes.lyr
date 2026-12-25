@@ -1,0 +1,66 @@
+// What the suites share that run one program in several forms: how a run ended,
+// and the programs of C0 that the lifter reads.
+let lift_file :=
+  | (leaf : bytes) : bytes -> append_bytes "tests/compiler/coda/lift/" leaf
+
+let program :=
+  | (name : bytes) : bytes ->
+    append_bytes "programs/" (append_bytes name ".lyr") |> lift_file
+
+let make_image :=
+  | (dir path : bytes) : u32 -> (
+    let unit := append_bytes dir "unit.lyr" |> join_unit path;
+    let _    := run dir (append_bytes dir "c0-wide") unit (image_path dir) 0;
+    image_path dir |> load_within 262144 |> size
+  )
+
+let image_path :=
+  | (dir : bytes) : bytes -> append_bytes dir "image.b0"
+
+// What a program wrote, how it ended and what it spent.
+let outcome := new (bytes, bytes, u32)
+
+// Give a tool a line and the two files behind it.
+let outcome_of :=
+  | (dir tool line file input : bytes) : outcome -> (
+    let path   := append_bytes dir "request";
+    let fd     := checked (open_file path 577 384) path;
+    let _      := write_part fd line 0 (size line);
+    let _      := source_part fd (alloc 4096) file;
+    let _      := source_part fd (alloc 4096) input;
+    let _      := checked (host_close fd) path;
+    let output := append_bytes dir "output";
+    let _      := run dir (append_bytes dir tool) path output 0;
+    load output |> parts_of
+  )
+
+// The last lines are the end and what was spent, if that is not 0. The text
+// of the program stands before them with a line break of its own.
+let parts_of :=
+  | (output : bytes) : outcome -> (
+    let stop := size output - 1;
+    let last := line_start output stop;
+    match get (output, last) with
+      | 115 -> number_from output (last + 6) 0 |> with_end output (last - 1)
+      | _   -> with_end output stop 0
+  )
+
+let with_end :=
+  | (output : bytes) (stop spent : u32) : outcome -> (
+    let start := line_start output stop;
+    let how   := slice output start stop;
+    match start with
+      | 0 -> outcome (alloc 0, how, spent)
+      | _ -> outcome (slice output 0 (start - 1), how, spent)
+  )
+
+// Where the line begins that ends at a place.
+let line_start :=
+  | (text : bytes) (i : u32) : u32 -> match i with
+    | 0 -> 0
+    | _ when get (text, i - 1) = 10 -> i
+    | _                             -> line_start text (i - 1)
+
+let demand :=
+  | (words text : bytes) (ok : bool) : u32 ->
+    append_bytes words text |> require ok

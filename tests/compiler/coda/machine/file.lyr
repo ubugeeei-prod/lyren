@@ -1,0 +1,159 @@
+// Read an object file as its format says. This shares nothing with the writer.
+// The file may only have what a linker needs: one section of code, the names
+// that it defines, those that it needs, and where it calls them.
+let env.deps.coda.graph.places
+
+let env.deps.coda.graph.cells
+
+let env.deps.coda.graph.text
+
+let code_at    := 128
+
+let code_size  := 132
+
+let calls_at   := 136
+
+let call_count := 140
+
+let symbols_at := 144
+
+let names_at   := 148
+
+let own_count  := 152
+
+let need_count := 156
+
+// Where a tool puts the file.
+let {public} start := 1024
+
+let word :=
+  | (b : bytes) (at : u32) : u32 -> cells.load4 b (start + at)
+
+let expect :=
+  | (found wanted : u32) (reason : bytes) : u32 -> match found with
+    | _ when found = wanted -> 0
+    | _                     -> text.stop reason
+
+// Check the file up to this place, copy its code and return the end of that.
+let {public} open :=
+  | (b : bytes) (stop : u32) : u32 -> (
+    let _     := expect (word b 0) 4277009103 "not an object file";
+    let _     := expect (word b 4) 16777228   "not for arm64";
+    let _     := expect (word b 12) 1 "not for a linker";
+    let head  := word b 16 |> commands b 32;
+    let _     := expect head (32 + word b 20) "a wrong size of the commands";
+    let from  := cells.load4 b code_at;
+    let after := from + cells.load4 b code_size;
+    let _     := match calls b with
+      | 0 -> expect (cells.load4 b calls_at) 0     "a place without calls"
+      | _ -> expect (cells.load4 b calls_at) after "a gap behind the code";
+    let table := cells.load4 b symbols_at;
+    let _     := expect (word b (table + 8)) (after + 8 * calls b) "no table there";
+    let count := cells.load4 b own_count + cells.load4 b need_count;
+    let _     := expect (word b (table + 12)) count "another count of symbols";
+    let last  := cells.load4 b names_at + word b (table + 20);
+    let _     := expect last (stop - start) "a wrong end";
+    let _     := kinds b (word b (table + 8)) 0 count;
+    cells.copy b (start + from) (start + after) places.other_code
+  )
+
+let commands :=
+  | (b : bytes) (at left : u32) : u32 -> match left with
+    | 0 -> at
+    | _ -> (
+      let _ := match word b at with
+        | 25 -> segment b at
+        | 2  -> symbols b at
+        | 11 -> counts b at
+        | 50 -> 0
+        | _  -> text.stop "unknown command";
+      commands b (at + word b (at + 4)) (left - 1)
+    )
+
+// The only section is described behind the segment. It starts at address 0
+// and fills the segment.
+let segment :=
+  | (b : bytes) (at : u32) : u32 -> (
+    let section := at + 72;
+    let place   := word b (section + 48);
+    let length  := word b (section + 40);
+    let _       := expect (word b (at      + 64)) 1      "more than one section";
+    let _       := expect (word b (at      + 40)) place  "two places for the code";
+    let _       := expect (word b (at      + 32)) length "two sizes in memory";
+    let _       := expect (word b (at      + 48)) length "two sizes in the file";
+    let _       := expect (word b (section + 32)) 0      "a section with an address";
+    let _       := word b (section + 56) |> cells.store4 b calls_at;
+    let _       := word b (section + 60) |> cells.store4 b call_count;
+    let _       := cells.store4 b code_at place;
+    cells.store4 b code_size length
+  )
+
+let symbols :=
+  | (b : bytes) (at : u32) : u32 -> (
+    let _ := cells.store4 b symbols_at at;
+    cells.store4 b names_at (word b (at + 16))
+  )
+
+// No symbol is local. Those that the file defines come before those that it
+// needs.
+let counts :=
+  | (b : bytes) (at : u32) : u32 -> (
+    let own := word b (at + 20);
+    let _   := expect (word b (at + 8) + word b (at + 12)) 0 "a local symbol";
+    let _   := expect (word b (at + 16)) 0   "a wrong first symbol";
+    let _   := expect (word b (at + 24)) own "a wrong first need";
+    let _   := cells.store4 b own_count own;
+    cells.store4 b need_count (word b (at + 28))
+  )
+
+// A symbol that the file defines is in section 1, and the others have no
+// address. All are visible from outside.
+let kinds :=
+  | (b : bytes) (at k count : u32) : u32 -> match k with
+    | _ when k = count -> 0
+    | _ -> (
+      let _ := match k < cells.load4 b own_count with
+        | true  -> expect (word b (at + 4)) 271 "another kind of symbol"
+        | false -> expect (word b (at + 4) + word b (at + 8)) 1 "an address for a need";
+      let _ := expect (get (b, spelling b at)) 95 "a name without an underscore";
+      kinds b (at + 16) (k + 1) count
+    )
+
+let spelling :=
+  | (b : bytes) (at : u32) : u32 -> start + cells.load4 b names_at + word b at
+
+let row :=
+  | (b : bytes) (k : u32) : u32 -> word b (cells.load4 b symbols_at + 8) + 16 * k
+
+// The offset in the code of the symbol for a name that ends with a zero. The
+// symbol has an underscore in front of it.
+let {public} find :=
+  | (b : bytes) (name : u32) : u32 -> cells.load4 b own_count |> find_from b name 0
+
+let find_from :=
+  | (b : bytes) (name k count : u32) : u32 -> match k with
+    | _ when k = count -> text.stop "no such symbol"
+    | _ when cells.is_same b (spelling b (row b k) + 1) name -> word b (row b k + 8)
+    | _ -> find_from b name (k + 1) count
+
+let {public} calls :=
+  | (b : bytes) : u32 -> cells.load4 b call_count
+
+// Where call k stands in the code, and the place of the name that it needs.
+// The last call of the code comes first.
+let {public} call :=
+  | (b : bytes) (k : u32) : (u32, u32) -> (
+    let at     := cells.load4 b calls_at + 8 * k;
+    let kind   := word b (at + 4);
+    let symbol := kind % 16777216;
+    let own    := cells.load4 b own_count;
+    let _      := expect (kind / 16777216) 45 "another kind of relocation";
+    let _      := match symbol with
+      | _ when symbol - own < cells.load4 b need_count -> 0
+      | _ -> text.stop "a call without a need";
+    let _ := match k with
+      | 0 -> 0
+      | _ when word b at < word b (at - 8) -> 0
+      | _                                  -> text.stop "calls without order";
+    (word b at, spelling b (row b symbol) + 1)
+  )

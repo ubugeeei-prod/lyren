@@ -1,0 +1,154 @@
+// How a program starts and how it ends. One region has all that it needs, and
+// x28 stands where the memory of the module begins:
+//
+//   8 MiB     the stack, which grows down
+//   64 KiB    the buffers of streams.lyr
+//   x28       the pages of the module
+//
+// The run ends with a status. That is 0 after a return, 1 after a trap or if
+// the input or the output fails, 1 with a line if no units are left, and 2
+// with a line if the stack is full.
+let env.package.graph.places
+
+let env.package.graph.cells
+
+let env.package.machine.registers
+
+let env.package.machine.tables
+
+let env.package.machine.arm64
+
+let env.package.machine.jumps
+
+let env.package.machine.frame
+
+let env.package.machine.library
+
+let env.package.machine.streams
+
+let size_of_frame := 14
+
+// The region in units of 65,536 bytes, up to the memory.
+let below_memory := 129
+
+let stack_pages  := 16
+
+// The library runs on the same stack, which has 32 KiB left for it when the
+// functions of the program find no more room.
+let spare_pages := 8
+
+// The ways out that all functions share, and the routines for the streams.
+let {public} exits :=
+  | (b : bytes) (to : u32) : u32 -> (
+    let _      := cells.store4 b tables.leave to;
+    let broken := arm64.add_number b 1 arm64.stack 29 0 to
+      |> frame.callers b frame.restoring
+      |> arm64.pop_two b 29 30 size_of_frame
+      |> arm64.return b;
+    let _    := cells.store4 b tables.broken broken;
+    let trap := status b 1 broken |> streams.routines b;
+    let _    := cells.store4 b tables.trap trap;
+    jumps.to_known b arm64.call tables.flush trap
+      |> jumps.to_known b arm64.jump tables.broken
+      |> complaints b
+  )
+
+let status :=
+  | (b : bytes) (n to : u32) : u32 ->
+    arm64.literal b 0 n 0 to |> jumps.to_known b arm64.jump tables.leave
+
+// These two print a line behind the output. The program is over, so x19 and
+// x20 can keep the text and the status.
+let complaints :=
+  | (b : bytes) (say : u32) : u32 -> (
+    let fuel := jumps.to_known b arm64.call tables.flush say
+      |> arm64.add_number b 1 arm64.stack 29 0
+      |> library.call b library.getprogname
+      |> arm64.push_two b 0 0 2
+      |> arm64.literal b 0 2 0
+      |> arm64.move b 1 19
+      |> library.call b library.dprintf
+      |> arm64.move b 0 20
+      |> jumps.to_known b arm64.jump tables.leave;
+    let stack     := text b "%s: Out of fuel\n"  0 fuel;
+    let exhausted := text b "%s: Out of stack\n" 0 stack;
+    let _         := cells.store4 b tables.exhausted exhausted;
+    let crowded   := complain b fuel 1 say exhausted;
+    let _         := cells.store4 b tables.crowded crowded;
+    complain b stack 2 say crowded
+  )
+
+let complain :=
+  | (b : bytes) (line answer say to : u32) : u32 ->
+    jumps.back b (arm64.address 19) line to
+      |> arm64.literal b 20 answer 0
+      |> jumps.back b arm64.jump say
+
+// A text ends with a zero, and more of them fill up the last word.
+let text :=
+  | (b : bytes) (line : bytes) (i to : u32) : u32 -> match i with
+    | _ when size line < i -> to
+    | _ -> (
+      let low  := letter line i + 256 * letter line (i + 1);
+      let high := letter line (i + 2) + 256 * letter line (i + 3);
+      arm64.word b (low + 65536 * high) to |> text b line (i + 4)
+    )
+
+let letter :=
+  | (line : bytes) (i : u32) : u32 -> match i with
+    | _ when i < size line -> get (line, i)
+    | _                    -> 0
+
+// The function that the system calls. It runs function f.
+let {public} main :=
+  | (b : bytes) (f to : u32) : u32 -> (
+    let pages := cells.load b places.memory;
+    arm64.push_two b 29 30 size_of_frame to
+      |> frame.callers b frame.saving
+      |> arm64.add_number b 1 29 arm64.stack 0
+      |> arm64.literal b 0 1 0
+      |> arm64.literal b 1 (65536 * (below_memory + pages)) 0
+      |> library.call b library.calloc
+      |> jumps.to_known b (arm64.jump_if_zero 1 0) tables.broken
+      |> arm64.add_pages b registers.memory 0 (16 * below_memory)
+      |> arm64.add_pages b 16 0 spare_pages
+      |> arm64.store b 16 29 frame.limit
+      |> buffers b
+      |> careful b
+      |> budget b pages
+      |> arm64.literal b registers.room (cells.load4 b places.room) 0
+      |> arm64.sub_pages b arm64.stack registers.memory stack_pages
+      |> jumps.to_function b arm64.call f
+      |> jumps.to_known b arm64.call tables.flush
+      |> status b 0
+  )
+
+// Both buffers are empty.
+let buffers :=
+  | (b : bytes) (to : u32) : u32 ->
+    arm64.sub_pages b 16 registers.memory streams.input_pages to
+      |> arm64.store_two b 16 16 registers.memory streams.input_state
+      |> arm64.sub_pages b 17 registers.memory streams.output_pages
+      |> arm64.store_two b 17 16 registers.memory streams.output_state
+
+// The system would stop a program that writes to a closed pipe. Without the
+// signal the write fails, and the program ends as after any other failure.
+let careful :=
+  | (b : bytes) (to : u32) : u32 ->
+    arm64.literal b 0 13 0 to
+      |> arm64.literal b 1 1 0
+      |> library.call b library.signal
+      |> arm64.add_number b 1 0 0 1
+      |> jumps.to_known b (arm64.jump_if_zero 1 0) tables.broken
+
+// A program has 312,500,000 units for each page, as many as one of C0 with
+// the same memory, and at least those for 16 pages.
+let budget :=
+  | (b : bytes) (pages to : u32) : u32 -> match pages with
+    | _ when pages < 16 -> budget b 16 to
+    | _ -> (
+      let low := 24352 * pages;
+      let mid := 4768 * pages + low / 65536;
+      arm64.literal b registers.budget
+        (mid % 65536 * 65536 + low % 65536) (mid / 65536) to
+    )

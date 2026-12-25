@@ -12,6 +12,8 @@ let env.package.graph.code
 
 let env.package.graph.flow
 
+let env.package.graph.work
+
 let env.package.machine.operands
 
 let env.package.machine.tables
@@ -36,19 +38,20 @@ let {public} function :=
     let _     := cells.store b tables.use_count  1;
     let _     := cells.store b tables.list_count 1;
     let _     := look b reached 0 1;
-    let steps := cells.load4 b tables.steps |> values b 0 total;
-    cells.store4 b tables.steps steps
+    let left  := cells.load4 b tables.steps |> values b 0 total;
+    cells.store4 b tables.steps left
   )
 
 // Each step goes from an entry to one block that leads to the block of the
 // entry. The lists cost the parts of the lowerer that follow a fifth of a
-// unit of work for each step, see work.lyr. More steps in all functions
-// than are left after the work could spend the budget of a native tool,
-// which then ends without an answer.
-let {public} most_work := 60000
-
+// unit of work for each step, see work.lyr. A tool says how much work it can
+// do, and what the module leaves of that is there for steps. Else a tool could
+// spend its budget and end without an answer.
 let {public} begin :=
-  | (b : bytes) (sum : u32) : u32 -> cells.store4 b tables.steps (5 * sum)
+  | (b : bytes) (most : u32) : u32 -> (
+    let sum := work.within b most;
+    cells.store4 b tables.steps (5 * (most - sum))
+  )
 
 // Note the uses of values from above and the ways into each block.
 let look :=
@@ -135,16 +138,14 @@ let add_use :=
   )
 
 // One value after the other, so a mark on a block says whether its list
-// already has the value. Return the number of steps so far.
+// already has the value. Return the number of steps that are left.
 let values :=
-  | (b : bytes) (v stop steps : u32) : u32 -> match v with
-    | _ when v = stop -> steps
+  | (b : bytes) (v stop left : u32) : u32 -> match v with
+    | _ when v = stop -> left
     | _ -> (
       let first := cells.load b tables.list_count;
       let _     := cells.load b (tables.newest + 2 * v) |> start b v;
-      let more  := climb b v first steps;
-      let _     := fits more (5 * most_work + 1);
-      values b (v + 1) stop more
+      climb b v first left |> values b (v + 1) stop
     )
 
 let start :=
@@ -157,20 +158,22 @@ let start :=
 
 // Every new entry sends the need on, also to entries behind it.
 let climb :=
-  | (b : bytes) (v entry steps : u32) : u32 ->
-    match entry with
-      | _ when entry = cells.load b tables.list_count -> steps
-      | _ -> (
-        let n := cells.load b (tables.origins + 2 * entry);
-        up b v (first_way b n) steps |> climb b v (entry + 1)
-      )
+  | (b : bytes) (v entry left : u32) : u32 -> match entry with
+    | _ when entry = cells.load b tables.list_count -> left
+    | _ -> (
+      let n := cells.load b (tables.origins + 2 * entry);
+      up b v (first_way b n) left |> climb b v (entry + 1)
+    )
 
 let up :=
-  | (b : bytes) (v way steps : u32) : u32 -> match way with
-    | 0 -> steps
+  | (b : bytes) (v way left : u32) : u32 -> match way with
+    | 0 -> left
     | _ -> (
+      let _ := match left with
+        | 0 -> text.stop "unsupported size"
+        | _ -> 0;
       let _ := cells.load b (tables.ways + 4 * way) |> need b v;
-      up b v (cells.load b (tables.ways + 4 * way + 2)) (steps + 1)
+      up b v (cells.load b (tables.ways + 4 * way + 2)) (left - 1)
     )
 
 let need :=
