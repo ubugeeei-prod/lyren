@@ -1,0 +1,234 @@
+// Remove a tree 1,000 times while another process swaps folders in it for links to a
+// folder with files of the same names. host_drop_tree of the generator's runtime may
+// never remove one of those. This unit is that runtime with this file behind it, so all
+// names have one scope.
+//
+// The directory that the argument names gets:
+//
+//   watched/a to watched/c   what has to stay
+//   tree/0/a to tree/7/c     what goes in every round
+//   aside                    where a folder is while the link stands in its place
+//   stop                     the sign for the other process to end
+//
+// The names of a tree are read at once and its folders opened one after another. So
+// most of them are still to come when a link takes the place of one.
+let swap_rounds := 1000
+
+// The generator writes these numbers and this function for each program, see
+// lyren/generate/room.lyr. The numbers are those for 15 MiB, and nothing here has a block.
+let machine_slot_limit  := 262144
+
+let machine_cell_base   := 4341392
+
+let machine_cell_limit  := 65536
+
+let machine_built_base  := 4865680
+
+let machine_built_limit := 262144
+
+let machine_block_base  := 6962832
+
+let block_first         := 6962836
+
+let block_second        := 6962840
+
+let block_third         := 6962844
+
+let machine_built_bytes := 6962960
+
+let machine_block_words := 2075067
+
+let machine_size        := 15263104
+
+let drop_row :=
+  | (_ : bytes) (_ : u32) : u32 -> 0
+
+let main :=
+  | (_ : u32) : u32 -> (
+    let m       := machine_new 0;
+    let room    := alloc 4096;
+    let dir     := slice_name room (host_arg (1, room));
+    let _       := host_monotonic 0;
+    let watched := swap_path dir "watched";
+    let _       := host_make_folder (448, watched);
+    let _       := fill_folder (swap_path dir "watched/?") 97;
+    let child   := host_fork 0;
+    match child with
+      | 0 -> swap_until_stopped dir watched
+      | _ -> (
+        let whole := drop_rounds m dir (tree_text m dir);
+        let _     := save_empty (swap_path dir "stop");
+        let _     := match whole = swap_rounds with
+          | true  -> swap_line "the folder behind the links is whole\n"
+          | false -> swap_line "the folder behind the links lost a file\n";
+        match host_wait child with
+          | 0 -> swap_line "the other process put links into the tree\n"
+          | _ -> swap_line "the other process never came between\n"
+      )
+  )
+
+let slice_name :=
+  | (room : bytes) (length : u32) : bytes -> (
+    let name := alloc length;
+    let _    := copy_out room name 0 0 length;
+    name
+  )
+
+let swap_path :=
+  | (dir name : bytes) : bytes -> (
+    let path := alloc (size dir + size name + 1);
+    let _    := copy_out dir path 0 0 (size dir);
+    let _    := copy_in path name 0 (size dir) (size name);
+    path
+  )
+
+// dir/tree as a text of the machine.
+let tree_text :=
+  | (m dir : bytes) : u32 -> (
+    let path   := swap_path dir "tree";
+    let length := size path - 1;
+    let start  := built_room m length;
+    let _      := copy_in m path 0 start length;
+    text_over m (built_octets m length) length
+  )
+
+let swap_line :=
+  | (text : bytes) : u32 -> host_write (2, 0, size text, text) - size text
+
+// Make a to c with this path, which ends with the letter and a zero octet.
+let fill_folder :=
+  | (path : bytes) (letter : u32) : u32 -> match letter with
+    | 100 -> 0
+    | _   -> (
+      let _ := put (path, size path - 2, letter);
+      let _ := save_empty path;
+      fill_folder path (letter + 1)
+    )
+
+let save_empty :=
+  | (path : bytes) : u32 -> host_close (host_open (577, 384, path))
+
+// How many rounds left all files in place.
+let drop_rounds :=
+  | (m dir : bytes) (tree : u32) : u32 -> (
+    let inner := swap_path dir "tree/?/?";
+    let outer := swap_path dir "tree";
+    drop_with m outer inner (swap_path dir "watched/?") tree 0
+  )
+
+let drop_with :=
+  | (m outer inner watched : bytes) (tree whole : u32) : u32 ->
+    match whole = swap_rounds with
+      | true  -> whole
+      | false -> (
+        let _ := host_make_folder (448, outer);
+        let _ := make_folders inner 48;
+        let _ := host_drop_tree m tree;
+        match count_files watched 97 0 with
+          | 3 -> drop_with m outer inner watched tree (whole + 1)
+          | _ -> whole
+      )
+
+// The folders 0 to 7 with their files. The path ends where the name of a folder does
+// while that is made.
+let make_folders :=
+  | (inner : bytes) (digit : u32) : u32 -> match digit with
+    | 56 -> 0
+    | _  -> (
+      let slash := size inner - 3;
+      let _     := put (inner, slash - 1, digit);
+      let _     := put (inner, slash, 0);
+      let _     := put (inner, slash + 1, 0);
+      let _     := host_make_folder (448, inner);
+      let _     := put (inner, slash, 47);
+      let _     := fill_folder inner 97;
+      make_folders inner (digit + 1)
+    )
+
+let count_files :=
+  | (path : bytes) (letter count : u32) : u32 -> match letter with
+    | 100 -> count
+    | _   -> (
+      let _    := put (path, size path - 2, letter);
+      let file := host_open (0, 0, path);
+      match host_failed file with
+        | true  -> count_files path (letter + 1) count
+        | false -> (
+          let _ := host_close file;
+          count_files path (letter + 1) (count + 1)
+        )
+    )
+
+// Another folder and another moment in every turn. The answer is the exit status.
+let swap_until_stopped :=
+  | (dir watched : bytes) : u32 -> (
+    let inner := swap_path dir "tree/?";
+    let away  := swap_paths inner (swap_path dir "aside");
+    let links := swap_paths watched inner;
+    let stop  := swap_path dir "stop";
+    match swap_on inner away links (swap_path dir "aside/?") stop 0 0 with
+      | 0 -> process_exit 1
+      | _ -> process_exit 0
+  )
+
+// Two paths in one region, as a rename takes them.
+let swap_paths :=
+  | (first second : bytes) : bytes -> (
+    let paths := alloc (size first + size second);
+    let _     := copy_out first paths 0 0 (size first);
+    let _     := copy_in paths second 0 (size first) (size second);
+    paths
+  )
+
+let swap_on :=
+  | (inner away links file stop : bytes) (turn found : u32) : u32 -> (
+    let end := host_open (0, 0, stop);
+    match host_failed end with
+      | false -> found
+      | true  -> (
+        let place := size inner - 2;
+        let digit := 48 + turn % 8;
+        let _     := put (inner, place, digit);
+        let _     := put (away,  place, digit);
+        let _     := put (links, size links - 2, digit);
+        let _     := wait_turns (turn * 7919 % 10000);
+        let more  := match host_rename (size inner, away) with
+          | 0 -> swap_once inner links file (size links - size inner)
+          | _ -> 0;
+        swap_on inner away links file stop (turn + 1) (found + more)
+      )
+  )
+
+// The link stands for a while. Then it goes, and so does what was in the folder.
+let swap_once :=
+  | (inner links file : bytes) (second : u32) : u32 -> (
+    let there := host_symlink (second, links);
+    let _     := wait_turns 20000;
+    let _     := host_remove_file inner;
+    let _     := empty_folder file 97;
+    match there with
+      | 0 -> 1
+      | _ -> 0
+  )
+
+// Remove a to c and then the folder itself, whose path ends before the slash.
+let empty_folder :=
+  | (path : bytes) (letter : u32) : u32 -> match letter with
+    | 100 -> (
+      let slash := size path - 3;
+      let _     := put (path, slash, 0);
+      let _     := put (path, slash + 1, 0);
+      let gone  := host_remove_folder path;
+      let _     := put (path, slash, 47);
+      gone
+    )
+    | _   -> (
+      let _ := put (path, size path - 2, letter);
+      let _ := host_remove_file path;
+      empty_folder path (letter + 1)
+    )
+
+let wait_turns :=
+  | (n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ -> wait_turns (n - 1)

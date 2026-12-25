@@ -48,7 +48,7 @@ backup: absent.txt: there is no such file
 | `create_dir path` | `fs.write` | Makes a directory |
 | `create_dir_all path` | both | Makes it and what is missing above it, and is content with one that is there |
 | `remove_dir path` | `fs.write` | Removes an empty directory |
-| `remove_dir_all path` | both, `diverge` | Removes a directory and all that is in it. It goes along no link that it finds |
+| `remove_dir_all path` | both | Removes a directory and all that is in it. It goes along no link, also if [another program](#another-program-in-the-same-tree) puts one there meanwhile |
 | `read_dir path` | `fs.read` | The names in a directory, for `entries` |
 | `entries step made found` | that of `step` | Gives the kind and the name of each entry to `step`, one after another |
 | `metadata path` | `fs.read` | The `facts` of what stands there or where a link leads |
@@ -92,8 +92,26 @@ it only reads, which is an effect error.
 - What a program reads and the names in its directories stay in its memory until it ends,
   [6 MiB in all](../../generate/program.md#operations-of-the-host). `copy` takes none of
   it, so it can copy a file of any size.
-- Neither system locks a tree. Another program can change it between two calls, also
-  between those of `remove_dir_all`. If it puts a link where a directory was, the
-  directory behind that link is emptied. So a program with more rights than others must
-  not remove a tree that they can write to, see
-  [the issue](https://github.com/ubugeeei-prod/lyren/issues/3007).
+- Neither system locks a tree. Another program can change it between two calls.
+
+## Another program in the same tree
+
+`remove_dir_all` is one operation of the host. It opens the directory that `path` names,
+and each other one below the open directory that holds it, never along a link. It reads
+the names from the open directory and removes them there. If another program puts a link
+where a directory was, the link goes, and what it leads to stays. So a program may empty a
+directory to which others can write, as a cleaner of `/tmp` does.
+
+- A link at `path` itself gives `no_directory`, unless a `/` behind it names what it leads
+  to. The directories above it are those that the path names, with their links. So take a
+  path whose upper part others cannot change.
+- What has gone in the meantime counts as removed. A directory that another program fills
+  all the time ends with `occupied`.
+- Each directory on the way down stays open until it is empty. A tree that is deeper than
+  the system lets a program open files ends with `failed`, and so does one whose names
+  have no room. What was removed until then is gone.
+- The names take none of the memory of the program.
+
+Linux on x86-64 and macOS on arm64 have `openat` and `unlinkat` for it, see
+[tree_process.lyr](../../compiler/backends/native/tree_process.lyr). No other target runs
+programs that use files yet.

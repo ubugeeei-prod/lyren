@@ -225,18 +225,20 @@ group, put a wrong check into the generator, to see that the suite finds it.
 ## Files and folders on Linux x86-64
 
 [linux_files.lyr](linux_files.lyr) has the system calls of
-[file_process.lyr](file_process.lyr) for LRP6 to LRPD programs, the one of
+[file_process.lyr](file_process.lyr) for LRP6 to LRPE programs, the one of
 [signal_process.lyr](signal_process.lyr) from LRP8 on and the one of
 [poll_process.lyr](poll_process.lyr) from LRP9 on, the one of
 [queue_process.lyr](queue_process.lyr) from LRPA on, the one of
-[ring_process.lyr](ring_process.lyr) from LRPB on and the one of
-[socket_process.lyr](socket_process.lyr) from LRPC on, one slot of 128 bytes for each. The [guide for macOS](../../../build/native_darwin.md#files-and-folders) says what
-both systems have in common.
+[ring_process.lyr](ring_process.lyr) from LRPB on, the one of
+[socket_process.lyr](socket_process.lyr) from LRPC on and the three of
+[tree_process.lyr](tree_process.lyr) from LRPD on, one slot of 128 bytes for each. The
+[guide for macOS](../../../build/native_darwin.md#files-and-folders) says what both
+systems have in common.
 
 ## Worker threads on Linux x86-64
 
 [linux_threads.lyr](linux_threads.lyr) keeps the [rules for workers](workers.md)
-in LRP5 and LRPD programs. A worker is a thread that the program makes with `clone`. It
+in LRP5 and LRPE programs. A worker is a thread that the program makes with `clone`. It
 runs on one mapping of its own, its block.
 
 ### Why a thread
@@ -272,7 +274,7 @@ All threads run the same code. The base of FS holds the distance of the block,
 which is zero in the caller, and each access to the memory or a stack has the FS
 prefix. `rsp` is an address in the block itself, so a check of the return stack
 reads its edges from the block. This makes the code of our tools 10 to 18 percent
-longer, so only LRP5 and LRPD programs have it.
+longer, so only LRP5 and LRPE programs have it.
 
 ### From spawn to join
 
