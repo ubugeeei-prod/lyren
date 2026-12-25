@@ -13,7 +13,8 @@ Their normative statements and accepted decisions govern the proposal only.
 
 **To see what Lyren needs from Coda, read [chapter 43](43-lyren.md) first.** It
 selects from the other chapters, puts the selection on the upstream JSON format
-and gives the order of work.
+and gives the order of work. The forms themselves stand in one table of
+[instructions](instructions.md), which replaces the chapters 05 to 08 and 10.
 
 ## Reading order
 

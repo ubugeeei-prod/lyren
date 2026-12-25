@@ -1,0 +1,292 @@
+# Instructions
+
+[Contents](README.md) · [Reasons](35-decisions-10.md) · [Order of work](43-lyren.md#9-order-of-work)
+
+Status: proposed. This page has every instruction that Coda needs for Lyren.
+It replaces chapters 05 to 08, 10 and sections 5 to 7 of chapter 36.
+
+The column **In** says where a form exists. `main` is [upstream Wire v1][graph],
+whose text decides. F1 to F3 and P2 are steps of the
+[order of work](43-lyren.md#9-order-of-work). No tool reads those forms yet and
+upstream answers P8.
+
+## 1. Rules for all of them
+
+1. An operand is the number of an earlier value that dominates its use.
+2. The table gives all inputs. Another number of them is G3, another type G2.
+3. Each input has exactly one outcome: the results, or a trap where the table names
+   one. A trap comes before any effect of its instruction.
+4. All integers are words without a sign. The suffix `_u` or `_s` says how an
+   operation reads them.
+5. A value of type `state` or `own` is linear: each path uses it exactly once.
+6. Instructions of sections 2 and 3 can move freely if they cannot trap. Actions of
+   section 5 keep their order, and so do calls.
+
+`T` is `i32` or `i64`, `F` is `f32` or `f64`. Letters `a b c` are values, `p q`
+pointers, `s t` states, `n` a word for a length. Both operands of a pair have
+one type.
+
+## 2. Words
+
+| Form | Result | Meaning | Trap | In |
+| --- | --- | --- | --- | --- |
+| `["const","i32",n]` | `i32` | The word n, −2^31 to 2^31 − 1 | | main |
+| `["const","i64",low,high]` | `i64` | The word of two halves | | main |
+| `["add",a,b]` `sub` `mul` | `T` | Modulo the width | | main |
+| `["div_u",a,b]` `rem_u` | `T` | Quotient and remainder | b is 0 | main |
+| `["div_s",a,b]` `rem_s` | `T` | Toward zero. Minimum by −1 gives the minimum, remainder 0 | b is 0 | main |
+| `["and",a,b]` `or` `xor` | `T` | Each bit | | main |
+| `["shl",a,b]` `shr_u` `shr_s` | `T` | Count b modulo the width. `shr_s` copies the sign | | main |
+| `["eq",a,b]` `ne` `lt_u` `lt_s` | `i32` | 1 or 0 | | main |
+| `["wrap",a]` | `i32` | Low half of an `i64` | | main |
+| `["extend_u",a]` `extend_s` | `i64` | The number of an `i32` | | main |
+
+Lyren fails for a zero divisor and for a shift by the width or more. The lowering
+[compares first](43-lyren.md#4-how-lyren-reaches-words-calls-and-branches), so
+no Lyren program reaches the trap or the modulo.
+
+## 3. Floats
+
+| Form | Result | Meaning | Trap | In |
+| --- | --- | --- | --- | --- |
+| `["const","f32",bits]`, `["const","f64",low,high]` | `F` | The float with these bits | | F1 |
+| `["fadd",a,b]` `fsub` `fmul` `fdiv` | `F` | Exact result rounded once | | F1 |
+| `["fsqrt",a]` | `F` | The same. −0 stays −0 | | F1 |
+| `["fma",a,b,c]` | `F` | a · b + c rounded once | | F1 |
+| `["fmuladd",a,b,c]` | `F` | One or two roundings, chosen by the target. Only for `fast` scopes | | F1 |
+| `["feq",a,b]` `flt` `fle` | `i32` | 1 or 0. 0 if a or b is a NaN. −0 equals 0 | | F1 |
+| `["bits",a]`, `["from_bits",a]` | `T`, `F` | The same bits. 32 with 32, 64 with 64 | | F1 |
+| `["from_u",F,a]` `from_s` | `F` | The nearest float of a word | | F1 |
+| `["widen",a]`, `["narrow",a]` | `f64`, `f32` | Exact, and the nearest float | | F1 |
+| `["to_u",T,a]` `to_s` | `T` | Toward zero | NaN, or outside `T` | F1 |
+
+Rounding is to nearest, ties to even. A NaN that an operation produces is the
+positive quiet NaN with only the high fraction bit set. A division by zero gives an
+infinity or a NaN and never traps. The two choices of `fmuladd` are the only place
+where two targets may differ.
+
+## 4. Calls
+
+| Form | Result | Meaning | Refused | In |
+| --- | --- | --- | --- | --- |
+| `["call","f",a...]` | Results of f | Calls a function of the module or of the import list | Unknown name P5 | main |
+| `["ref","f"]` | `["fn",[in],[out]]` | A reference to f, never null | Unknown name P5 | P2 |
+| `["call_ref",r,a...]` | Results of the type | Calls it | r is no reference G2 | P2 |
+
+A reference comes only from `ref`, so its signature is always right and the call
+adds no trap of its own. Nothing turns a word into a reference.
+
+## 5. Flat memory and other actions
+
+Addresses are `i32` without a sign. All bytes have a value from the start. A
+module without the field `memory` or `room` that one of these needs is G7.
+
+| Form | Result | Meaning | Trap | In |
+| --- | --- | --- | --- | --- |
+| `["load8",a]` `load32` | `i32` | The byte, or four bytes, lowest first | Outside the memory | main |
+| `["store8",a,b]` `store32` | | Writes them | Outside the memory | main |
+| `["read"]` | `i32` | Next byte of the input, −1 at its end | | main |
+| `["write",a]` | | Low byte of a to the output | | main |
+| `["check",a]` | | Nothing if a is not 0 | a is 0 | main |
+| `["spend",n]` | | Takes n units of the budget. If they are missing the run is *exhausted*, which is no trap | | main |
+| `["enter",n]`, `["leave",n]` | | Takes and gives back n bytes of the room for frames | Fewer are left | main |
+| `["room"]` | `i32` | Bytes that are left | | main |
+
+## 6. Owned memory
+
+A separate space of objects. The [model](43-lyren.md#7-owned-memory) explains it.
+Nothing here traps: whatever is not proved is refused, and data without a proof
+lives in flat memory.
+
+| Form | Result | Meaning | Needs from s | In |
+| --- | --- | --- | --- | --- |
+| `["slot",size,align,s]` | `ptr` `own` `state` | An object in the frame, bytes without a value | | F2 |
+| `["free",o,s]` | `state` | Ends the object of o | All grants of the object | F2 |
+| `["offset",p,n]` | `ptr` | p plus n modulo 2^64, same object, no check | | F2 |
+| `["address",p]` | `i64` | The address. Nothing leads back | | F2 |
+| `["load_at",W,align,p,s]` | word, `state` | Reads. `i8` and `i16` give an `i32` with zeros above | `r`, bytes with values | F2 |
+| `["store_at",W,align,p,a,s]` | `state` | Writes the low bits of a. The bytes have values now | `w` | F2 |
+| `["copy_at",to,from,n,s]` | `state` | n bytes as through a buffer, so an overlap is harmless | `r` and `w` | F2 |
+| `["fill_at",p,a,n,s]` | `state` | n times the low byte of a | `w` | F2 |
+| `["split",s,p,n]` | `state` `state` | The grants for n bytes from p on, and the rest | Those bytes | F2 |
+| `["merge",s,t]` | `state` | The union | No overlap | F2 |
+
+`W` is `i8`, `i16`, `i32`, `i64`, `f32`, `f64` or `ptr`. `size` and `align` are
+literals, and `align` is a power of two. `alloc` can fail and is therefore an
+[ending](#8-endings).
+
+For each access the verifier shows that the object lives, that the range is
+granted, that a read finds values and that the address is aligned. A bound is a
+constant or a comparison on a dominating edge.
+
+## 7. Atomic, volatile and device access
+
+| Form | Result | Meaning | Orders | In |
+| --- | --- | --- | --- | --- |
+| `["atomic_load",W,order,p,s]` | word, `state` | | `relaxed` `acquire` `seq_cst` | F3 |
+| `["atomic_store",W,order,p,a,s]` | `state` | | `relaxed` `release` `seq_cst` | F3 |
+| `["atomic_rmw",op,W,order,p,a,s]` | old word, `state` | op is `xchg` `add` `sub` `and` `or` `xor` `min_u` `max_u` `min_s` `max_s` | all five | F3 |
+| `["atomic_cas",W,yes,no,p,a,b,s]` | old word, `i32`, `state` | Writes b and gives 1 if the old word is a. Else only reads and gives 0 | Pairs below | F3 |
+| `["fence",order,s]` | `state` | | all but `relaxed` | F3 |
+| `["share",s]`, `["unshare",s]` | `state` | Makes the grants of s shared, and exclusive again | | F3 |
+| `["volatile_load",W,p,s]` | word, `state` | Observable, in order, never joined or dropped | none | F3 |
+| `["volatile_store",W,p,a,s]` | `state` | The same | none | F3 |
+
+- The five orders are `relaxed`, `acquire`, `release`, `acq_rel` and `seq_cst`. What
+  they mean is the [memory model of Lyren][l22].
+- An atomic `W` is `i8`, `i16`, `i32`, `i64` or `ptr`, aligned to its size. On a
+  `ptr` only load, store, cas and `xchg` work. A narrow result has zeros above.
+- `no` is the order after a failure: `relaxed` always, `acquire` if `yes` is
+  `acquire`, `acq_rel` or `seq_cst`, and `seq_cst` only with `seq_cst`.
+- `atomic_cas` never fails for equal words. It does not notice a word that was
+  changed and changed back.
+- Atomic access needs a shared grant, and a shared grant allows nothing else. So
+  valid modules have no data race.
+- Volatile access goes to a mapping that the module declares with its address,
+  size and widths. It orders nothing between threads. A fault of the device is
+  a trap.
+
+## 8. Endings
+
+| Form | Meaning | Refused | In |
+| --- | --- | --- | --- |
+| `["return",a...]` | Leaves with the results | | main |
+| `["jump",[block,a...]]` | Continues there. All operands are read before an input is set | No such block, or block 0, G4 | main |
+| `["switch",a,[[n,block,a...]...],[block,a...]]` | The edge whose n is the `i32` a, else the last | Cases do not ascend G5 | main |
+| `["tail","f",a...]` | Calls f in the same frame, always | Other results G6 | main |
+| `["tail_ref",r,a...]` | The same through a reference | Other results G6 | P2 |
+| `["alloc",n,align,s,[ok,a...],[none,a...]]` | Asks for n bytes. The first edge adds `ptr`, `own`, `state` behind its operands, the second `state`. An object of 0 bytes is allowed | | F2 |
+| `["trap"]` | Stops the run | | main |
+
+A branch is a `switch` with one case. Different edges are different paths, so
+each of them passes the `state` on.
+
+## 9. What is refused
+
+The codes P1 to P9 and G1 to G9 are [upstream's][refusals]. The new forms need these
+reasons besides. Upstream gives them their codes. The number is the one of the
+old registry.
+
+| Reason | Old code |
+| --- | --- |
+| A linear value is used twice, or on some path never | V603, V604, V605 |
+| Two states at a `merge` overlap, or edges bring other grants than the block says | V606 |
+| The access is not proved to be: aligned, | V608 |
+| on bytes with values, | V610 |
+| inside its object, | V611 |
+| granted by the state, | V612 |
+| to a living object | V613 |
+| `free` without the whole object | V615 |
+| Volatile access outside of a declared mapping, or of another width | V618 |
+| An order, type or operation that section 7 does not list | V619, V620, V621 |
+
+A second `free` needs no reason of its own, since `own` is linear.
+
+## 10. What has no instruction
+
+A form exists only if others cannot say the same without loss. These operations
+of the old chapters are written with the forms above. The [recipes](#recipes)
+have been compared with the definition in the upstream interpreter.
+
+| Old instruction | Written as |
+| --- | --- |
+| `udiv` `urem` `sdiv` `srem`, `lshr` `ashr` | `div_u` `rem_u` `div_s` `rem_s`, `shr_u` `shr_s` |
+| `icmp` with `eq` `ne` `ult` `slt` | `eq` `ne` `lt_u` `lt_s`. Pointers are compared by `address` |
+| `not`, `icmp` with `ule` `sle` `ugt` `uge` `sgt` `sge` | Recipes |
+| `select`, `umin` `umax` `smin` `smax` | A `switch` with both edges to one block |
+| `rotl` `rotr`, `bswap` | Recipes |
+| `uadd_with_overflow` `usub_with_overflow` `umul_with_overflow` `sadd_with_overflow` `ssub_with_overflow` `smul_with_overflow` | The operation and a recipe |
+| `ctlz` `cttz` `ctpop` `bitreverse` | Shifts and masks. See [open points](#12-open-points) |
+| `trunc` `zext` `sext`, `bitcast` | `wrap`, `extend_u`, `extend_s`, masks. `bits` and `from_bits` |
+| `fneg` `fabs` `copysign` | `xor`, `and`, `or` on the bits |
+| `fcmp`, 14 predicates | `feq`, `flt`, `fle` with operands swapped or the result inverted |
+| `frem` `fceil` `ffloor` `ftrunc` `froundeven` | Library code |
+| `fptrunc` `fpext` `fptoui` `fptosi` `uitofp` `sitofp` | `narrow` `widen` `to_u` `to_s` `from_u` `from_s` |
+| `struct_make` `struct_extract` `struct_insert`, `array_make` `array_extract` `array_insert` | One value for each field |
+| `enum_make` `enum_tag` `enum_payload` | A tag and the payload words. A `switch` on the tag |
+| `addr_of` | `ref` for a function. An address in flat memory for data |
+| `ptr_add` `ptr_sub`, `ptr_diff`, `ptrtoint` | `offset`, `address` and `sub` |
+| `inttoptr`, `addrspacecast` | Nothing. There is one kind of pointer and no way from a word to it |
+| `alloc` of kind heap, stack, arena | `alloc`, `slot`, library code over one large object |
+| `load` `store` `copy` `fill` `cmpxchg` | `load_at` `store_at` `copy_at` `fill_at` `atomic_cas` |
+| `cert_disjoint` `state_split` `state_merge` | `split`, `merge` |
+| `state_split_sync` | `share`, with a declared [protocol](12-effects.md) |
+| `trace` | `write`, or a foreign call |
+| `call_indirect` `tailcall` `tailcall_indirect` | `call_ref` `tail` `tail_ref` |
+| `br` `jmp` | `switch` `jump` |
+| `unreachable`, `diverge` | `trap`, a block that jumps to itself |
+
+### Recipes
+
+`x > y` is `y < x`. `x <= y` is `(y < x) ^ 1`.
+
+| Value | Recipe |
+| --- | --- |
+| `~a` | `a ^ -1` |
+| Rotate left by b | `(a << b) \| (a >>u (0 - b))`. Counts are modulo the width, so 0 works too |
+| Rotate right by b | `(a >>u b) \| (a << (0 - b))` |
+| Swap the bytes of an `i32` | `(a << 24) \| (a >>u 24) \| ((a << 8) & 0xff0000) \| ((a >>u 8) & 0xff00)` |
+| Overflow of r = a + b | Unsigned `r <u a`. Signed `(r <s a) != (b <s 0)` |
+| Overflow of r = a − b | Unsigned `a <u b`. Signed `(r <s a) != (0 <s b)` |
+| Overflow of a · b in 32 bits | Multiply as `i64`. Unsigned: the high half is not 0. Signed: extending the low half gives another number |
+
+### Features
+
+Instructions 102 to 229 of the old registry belong to
+[features](43-lyren.md#3-the-features-sorted) that Lyren's lowering does not need.
+
+| Old instructions | Instead |
+| --- | --- |
+| `range_from_int` `range_to_int` | Comparisons on a word |
+| `alloc_try` | `alloc`, which always has the second edge |
+| `slice_*` `span_*` `owned_span_*` `view_read`, `tuple_*` | A pointer and a length, one value for each element |
+| `vec_*` | Library code |
+| `thread_*`, `blocking_point`, `channel_*`, `tls_get` `tls_set` | Foreign calls, and library code with atomics |
+| `future_*` `task_*`, `wake`, `suspend`, `cancel_checkpoint` | State machines |
+| `handler_*`, `perform`, `resume`, `abort` | Direct calls, references, state machines |
+| `fail`, `try` | A tag in the results and a `switch` |
+| `region_*` | `split` and `merge` |
+| `feature_test` | A foreign call and a `switch` |
+| `v_*`, `mask_*` | Later: vectors |
+| `dynamic_*` | Later: dynamic linking |
+| `gc_*`; `throw`, `try_exc`, `landingpad`, `exception_tag` `exception_payload`, `resume_unwind` | Not used |
+
+## 11. Traps
+
+A run has one kind of trap. Its reason is a diagnostic that no program can read.
+All sources are in the tables above:
+
+| Source | Old code |
+| --- | --- |
+| Division by zero | T1 |
+| Flat access outside the memory | T4 |
+| `to_u`, `to_s` | T13 |
+| Fault of a device | T16 |
+| `enter` with too little room | T19 |
+| `check` of 0, and the ending `trap` | T0, T22 |
+| A trap in a foreign function | T17 |
+
+The other old codes have no place any more.
+
+| Old code | Now |
+| --- | --- |
+| T2, T3, T21, T38 | The operation has a result, or a comparison stands in front |
+| T5 to T11, T14, T15, T23, T31 | The module is refused |
+| T12 | A `switch` on the tag decides |
+| T18 | The second edge of `alloc` |
+| T20, T34, T35 | *Exhausted*, or the fuel of a tool |
+| T24 to T30, T32, T33, T36, T37 | Belong to the features above |
+
+## 12. Open points
+
+| Question | State |
+| --- | --- |
+| Counting bits | A processor has one instruction, the masks take a dozen. Add `clz`, `ctz` and `popcnt` once a program shows the cost |
+| Loads of 16 and 64 bits in flat memory | Two instructions and an `or` today. The same condition |
+| Several threads with one shared grant | `split` divides by bytes. A form that gives both threads the same bytes is missing |
+| Constants and globals as owned objects | No form yet. They live in flat memory |
+| A pointer that is stored in memory | [Section 7.5](43-lyren.md#75-open-pointers-in-memory) |
+
+[graph]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/graph/README.md#instructions
+[refusals]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/graph/README.md#refusals
+[l22]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/lyren/.x/spec/22-memory.md#operations
