@@ -68,6 +68,8 @@ Each case changes one thing next to a scenario row.
 | [nesting](cases/nesting.lyr) | skip | A ninth ends with `limit nesting` instead of a native trap. |
 | [nesting_within](cases/nesting_within.lyr) | nesting | Four nested checks whose calls stand three operators deep are accepted. |
 | [nesting_deep](cases/nesting_deep.lyr) | nesting_within | Six whose calls stand four deep end with `limit depth` instead of a native trap. |
+| [bindings_within](cases/bindings_within.lyr) | bindings_past | 250 bindings by pattern in a row are accepted, since a run of them nests nothing. |
+| [bindings_past](cases/bindings_past.lyr) | bindings_within | 300 bind more names than the checker keeps: `limit bindings`, where it said unsupported `expression`. |
 | [closures_within](cases/closures_within.lyr) | nesting | Three nested checks whose calls stand three clause values deep are accepted. |
 | [closures_deep](cases/closures_deep.lyr) | closures_within | With six clause values they end with `limit depth` too. |
 | [sums_deep](cases/sums_deep.lyr) | nesting_deep | So do five whose calls stand eight sums deep. |

@@ -37,6 +37,13 @@ let emit_action :=
 let emit_word_drop :=
   | (g : bytes) (action operand : u32) : u32 -> (
     let _ := emit_text g "let _ := ";
+    let _ := emit_undoing g action operand;
+    emit_byte g 59
+  )
+
+// The call that drops or undoes something, which gives a word.
+let emit_undoing :=
+  | (g : bytes) (action operand : u32) : u32 -> (
     let _ := match action with
       | 2  -> emit_text g "provider_select m "
       | 3  -> emit_text g "provider_close m "
@@ -51,8 +58,7 @@ let emit_word_drop :=
       | 13 -> emit_text g "link_close m "
       | 14 -> emit_text g "settle_drop m "
       | _  -> emit_text g "slot_drop m ";
-    let _ := emit_variable g operand;
-    emit_byte g 59
+    emit_variable g operand
   )
 
 // Count the live entries from entry down to the floor. A moved handle
@@ -72,29 +78,51 @@ let count_entries :=
       | 0 -> count_entries g floor (entry - 1) count
       | _ -> count_entries g floor (entry - 1) (count + 1)
 
-// Drop what is still live from entry down to the floor, newest first, as
-// the end of a scope does.
-let drop_live :=
-  | (g : bytes) (entry at : u32) : u32 -> match unwind_floor g < entry with
-    | false -> 0
-    | true  -> (
-      let action := unwind_action g entry;
-      let _      := match action with
-        | 0 -> 0
-        | _ -> emit_statement g action (unwind_operand g entry) at;
-      drop_live g (entry - 1) at
-    )
-
-// Emit the live actions from entry down to the floor, newest first.
+// Emit the live actions from entry down to the floor, newest first. Each of a few has
+// a line of its own. C0 gives a function few names, so many stand in one sum, which
+// calls them in the same order.
 let emit_undo :=
+  | (g : bytes) (entry : u32) : u32 -> match few_undone < live_entries g entry 0 with
+    | true  -> (
+      let _ := emit_on_line g 4 "let _ := ";
+      let _ := emit_undoings g entry (unwind_floor g) 6;
+      emit_byte g 59
+    )
+    | false -> undo_each g entry
+
+let undo_each :=
   | (g : bytes) (entry : u32) : u32 -> match unwind_floor g < entry with
     | false -> 0
     | true  -> match unwind_action g entry with
-      | 0 -> emit_undo g (entry - 1)
+      | 0 -> undo_each g (entry - 1)
       | _ -> (
         let _ := emit_line g 4;
         let _ := emit_action g (unwind_action g entry) (unwind_operand g entry);
-        emit_undo g (entry - 1)
+        undo_each g (entry - 1)
+      )
+
+let few_undone := 8
+
+// The names that the undoing of so many values takes.
+let undo_words :=
+  | (live : u32) : u32 -> match few_undone < live with
+    | true  -> 1
+    | false -> live
+
+let emit_undoings :=
+  | (g : bytes) (entry floor extra : u32) : u32 -> match floor < entry with
+    | false -> 0
+    | true  -> match unwind_action g entry with
+      | 0 -> emit_undoings g (entry - 1) floor extra
+      | _ -> (
+        let _ := emit_undoing g (unwind_action g entry) (unwind_operand g entry);
+        let _ := match count_entries g floor (entry - 1) 0 with
+          | 0 -> 0
+          | _ -> (
+            let _ := emit_text g " +";
+            emit_line g extra
+          );
+        emit_undoings g (entry - 1) floor extra
       )
 
 // What an attempt holds from outside stays with the code around it when a step of
@@ -123,10 +151,11 @@ let emit_failure_arm :=
         let _ := emit_line g 2;
         emit_byte g 41
       );
-    let words := load_word g 36 + live;
+    let undo  := undo_words live;
+    let words := load_word g 36 + undo;
     match true with
       | _ when generate_variable_limit < words + 1 -> exceeded g exceeded_variables at
-      | _ when generate_level_limit < levels_taken g + live ->
+      | _ when generate_level_limit < levels_taken g + undo ->
         exceeded g exceeded_groups at
       | _                                                   -> 0
   )
@@ -289,7 +318,8 @@ let literal_operand :=
   )
 
 // Search the locals from the innermost down to the floor. Return the
-// local index plus one, or zero.
+// local index plus one, or zero. No name finds a local whose words stayed behind in an
+// earlier part, see parts.lyr.
 let find_local_from :=
   | (g b : bytes) (name i : u32) : u32 -> match i = local_floor g with
     | true  -> 0
@@ -298,7 +328,17 @@ let find_local_from :=
       | false -> find_local_from g b name (i - 1)
 
 let find_local :=
-  | (g b : bytes) (name : u32) : u32 -> find_local_from g b name (local_count g)
+  | (g b : bytes) (name : u32) : u32 -> (
+    let found := find_local_from g b name (local_count g);
+    match found with
+      | 0 -> 0
+      | _ -> match local_operand g (found - 1) = operand_left with
+        | false -> found
+        | true  -> (
+          let _ := exceeded g exceeded_groups (node_start b name);
+          0
+        )
+  )
 
 // A u32 local copies. An owned local moves to its consumer: its unwind
 // entry goes, and a second use is rejected. A clause borrows an owner around it
@@ -491,159 +531,4 @@ let checked_type :=
       | _ when kind = tree_match    -> lacking g lacking_expression at
       | _ when kind = tree_sequence -> lacking g lacking_expression at
       | _                           -> mismatched g b node ty expected
-  )
-
-// Each element is bound or discarded in turn, and the last one is the
-// value of the sequence.
-let lower_sequence :=
-  | (g b : bytes) (element : u32) : (u32, u32) -> (
-    let rest    := next_sibling b element;
-    let binding := node_kind b element = tree_binding;
-    match true with
-      | _ when generation_failed g -> (0, 0)
-      | _ when rest = 0 -> match binding with
-        | true  -> not_lowered g (node_start b element)
-        | false -> lower g b element
-      | _ when binding  -> nested_binding g b element rest
-      | _ -> (
-        let (ty, operand) := lower_unused g b element;
-        let _ := discard g ty operand (node_start b element);
-        lower_sequence g b rest
-      )
-  )
-
-let lower_unused :=
-  | (g b : bytes) (node : u32) : (u32, u32) -> (
-    let outer := discard_next g node;
-    let (ty, operand) := lower g b node;
-    let _ := discard_next g outer;
-    (ty, operand)
-  )
-
-// A binding scopes over the rest of its sequence, so the rest nests one
-// level deeper.
-let nested_binding :=
-  | (g b : bytes) (binding rest : u32) : (u32, u32) ->
-    match generation_descend g (node_start b binding) with
-      | false -> (0, 0)
-      | true  -> (
-        let (ty, operand) := lower_binding g b binding rest;
-        let _ := generation_ascend g 0;
-        (ty, operand)
-      )
-
-// let x := e; binds one name or the wildcard, let x : t := e; does so with
-// the type t, and let _ := with h; hands the rest of the sequence to a
-// handler. A local function is not read yet, nor is a type before with h.
-let lower_binding :=
-  | (g b : bytes) (binding rest : u32) : (u32, u32) -> (
-    let patterns := first_child b binding;
-    let pattern  := first_child b patterns;
-    let after    := next_sibling b patterns;
-    let typed    := node_kind b after = tree_signature;
-    let at       := node_start b binding;
-    let handled  := node_detail b binding = binding_with;
-    match true with
-      | _ when handled -> match typed with
-        | true  -> not_lowered g at
-        | false -> handled_rest g b binding pattern after rest at
-      | _ when 0 < next_sibling b pattern -> not_lowered g at
-      | _ when opposite (node_kind b pattern = tree_name) ->
-        not_lowered g at
-      | _ when typed -> bind_typed g b pattern after rest
-      | _            -> bind_value g b pattern after rest
-  )
-
-// let a := arena n; opens a local provider. Any other value is lowered
-// and bound.
-let bind_value :=
-  | (g b : bytes) (pattern written rest : u32) : (u32, u32) -> (
-    let unnamed := unnamed_arena g b written;
-    let (arena, kind) := match unnamed with
-      | 0 when arena_value b written -> (written, type_provider)
-      | _                            -> (unnamed, type_alloc);
-    match arena with
-      | 0 -> (
-        let (value, marks) := initial_value g b written;
-        let _      := note_guess g b value;
-        let unused := match wildcard_name b pattern with
-          | true  -> marks = 0
-          | false -> false;
-        let (ty, operand) := match unused with
-          | true  -> lower_unused g b value
-          | false -> lower_initial g b value marks;
-        bind_lowered g b pattern ty operand marks rest
-      )
-      | _ -> open_local g b pattern arena kind rest
-  )
-
-// let x : t := e; checks e against the written type t, as a body is checked
-// against a written result, so x : str lends the text of a literal. A local
-// provider takes no written type yet.
-let bind_typed :=
-  | (g b : bytes) (pattern signature rest : u32) : (u32, u32) -> (
-    let (value, marks) := initial_value g b (next_sibling b signature);
-    let written := written_type g b (first_child b signature) lacking_expression;
-    match true with
-      | _ when generation_failed g -> (0, 0)
-      | _ when arena_value b value -> not_lowered g (node_start b value)
-      | _ -> (
-        let _ := expect g b value written;
-        let (found, first) := lower_initial g b value marks;
-        let (ty, operand)  := as_octets g b found first written (node_start b value);
-        let bound := match generation_failed g with
-          | true  -> 0
-          | false -> checked_type g b value ty written;
-        bind_lowered g b pattern bound operand marks rest
-      )
-  )
-
-let bind_lowered :=
-  | (g b : bytes) (pattern ty operand marks rest : u32) : (u32, u32) -> match true with
-    | _ when generation_failed g   -> (0, 0)
-    | _ when changes_in_place ty   -> bind_kept g b pattern ty operand marks rest
-    | _ when marks < local_storage -> bind_kept g b pattern ty operand 0     rest
-    | _                            -> not_lowered g (node_start b pattern)
-
-let bind_kept :=
-  | (g b : bytes) (pattern ty operand marks rest : u32) : (u32, u32) -> (
-    let at := node_start b pattern;
-    match true with
-      | _ when wildcard_name b pattern -> (
-        let _ := discard g ty operand at;
-        lower_sequence g b rest
-      )
-      | _ when is_result ty   -> failed_pair (lacking g lacking_handler at)
-      | _ when is_function ty -> (
-        let known := known_function g b ty at;
-        scope_local g b pattern known operand 0 rest
-      )
-      | _                     -> scope_local g b pattern ty operand marks rest
-  )
-
-// An owned local is on the unwind stack while it lives. One still held
-// when its scope ends is dropped there, after the value of the scope is
-// computed.
-let scope_local :=
-  | (g b : bytes) (pattern found value marks rest : u32) : (u32, u32) -> (
-    let at   := node_start b pattern;
-    let mark := local_count g;
-    let (ty, operand) := kept_local g b pattern found value rest;
-    let holds := match owned ty with
-      | true  -> true
-      | false -> is_place ty;
-    let entry := match holds with
-      | true  -> push_unwind g (drop_action ty) operand at
-      | false -> 0;
-    let _ := push_local g pattern ty operand (entry + marks) at;
-    let (result_type, result) := lower_sequence g b rest;
-    let held := local_entry g mark;
-    let _    := match held with
-      | 0 -> 0
-      | _ -> emit_statement g (drop_action ty) operand at;
-    let _ := store_word g 20 mark;
-    let _ := match entry with
-      | 0 -> 0
-      | _ -> pop_unwind g 1;
-    (result_type, result)
   )

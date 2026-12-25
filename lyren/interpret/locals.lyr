@@ -48,12 +48,17 @@ let evaluate_sequence :=
 
 // The value that an element of a sequence gives, which the sequence then
 // discards: that of let _ := e; is e's own, so it is dropped before the
-// next element, and a named local keeps its value and gives unit. Several
-// names, a pattern and let _ := with h; for any h but unsafe are unsupported here,
-// as they are for the checker. evaluate_sequence runs one with attempt. The written type of let x : u8 := 3; gives the
+// next element, and a named local keeps its value and gives unit. A pattern
+// goes to evaluate_opening. let _ := with h; for any h but unsafe is unsupported here,
+// as it is for the checker. evaluate_sequence runs one with attempt. The written type of let x : u8 := 3; gives the
 // number its width, see written_as. let x := mut (e); introduces a place that
 // holds e. An initializer that goes on after a pause has its value already, which is given.
 let evaluate_local :=
+  | (b v : bytes) (binding given : u32) : u32 -> match opens_value b binding with
+    | true  -> evaluate_opening b v binding given
+    | false -> evaluate_named   b v binding given
+
+let evaluate_named :=
   | (b v : bytes) (binding given : u32) : u32 -> (
     let at       := node_start b binding;
     let patterns := first_child b binding;
@@ -88,6 +93,63 @@ let evaluate_local :=
       | _ -> (
         let _ := name_local v name value at;
         let _ := keep_arenas v before;
+        shared_value shared_unit
+      )
+  )
+
+// let (a, b) := e; opens the value of e as match e with | (a, b) -> does for the rest
+// of the sequence: a hidden owner has the value, its names view the parts, and each
+// takes what it names with a resource. A value that owns nothing needs no such owner,
+// so a long run of these bindings takes no more places than it has names.
+let evaluate_opening :=
+  | (b v : bytes) (binding given : u32) : u32 -> match given with
+    | _ when opposite (given = not_given) -> bind_opening b v binding given 0
+    | _ -> (
+      let source := last_sibling b (first_child b binding);
+      let before := load_word v 76;
+      let _      := hand_open v (open_node v binding) source;
+      let made   := evaluate b v source take_consume;
+      match paused v made with
+        | true  -> pause_step v step_local binding made (node_start b binding)
+        | false -> bind_opening b v binding made (load_word v 76 - before)
+    )
+
+// arenas tells whether the value made an arena: how far word 76 moved. A pause never
+// holds one.
+let bind_opening :=
+  | (b v : bytes) (binding made arenas : u32) : u32 -> (
+    let patterns := first_child b binding;
+    let at       := node_start b patterns;
+    let after    := next_sibling b patterns;
+    let written  := match node_kind b after = tree_signature with
+      | true  -> first_child b after
+      | false -> 0;
+    let before := load_word v 76 - arenas;
+    let value  := written_as b v written made;
+    let plain  := match true with
+      | _ when run_halted v                    -> false
+      | _ when 0 < arenas                      -> false
+      | _ when value_kind v value = value_loan -> false
+      | _ when bears_resource v value          -> false
+      | _                                      -> opposite (holds_future v value);
+    let hidden := match true with
+      | _ when run_halted v -> 0
+      | _ when plain        -> 0
+      | _                   -> bind_argument v value held_owner at;
+    let _       := keep_arenas v before;
+    let tested  := still_stored v (viewed_value v value) at;
+    let mark    := run_binding_count v;
+    let matched := match run_halted v with
+      | true  -> false
+      | false -> bind_arm b v patterns tested;
+    match true with
+      | _ when run_halted v     -> 0
+      | _ when opposite matched -> broken v broken_uncovered at
+      | _ -> (
+        let fields := fields_pattern b v patterns;
+        let _      := match plain with
+          | true  -> 0
+          | false -> commit_arm v mark hidden fields at;
         shared_value shared_unit
       )
   )

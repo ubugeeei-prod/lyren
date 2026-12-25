@@ -1,0 +1,503 @@
+// A function that goes on in another one. C0 gives the names of a function 62 words and
+// reads 48 levels of nested expressions, and each let of a generated function stands
+// inside the one before it. So a long sequence is written in parts: where its elements
+// have filled the function, that one ends with a call of the next part,
+//
+//   part_1 m v3 v9
+//
+// whose inputs are the words that the rest still needs. Those are the words of each
+// local that the rest names and of each value that a part has to drop or to undo. The
+// part owns such a value from its start on, as a callee owns its arguments, so the
+// order of the drops is that of one function.
+//
+// The body of a function ends with its last part, and so does each part. So the text of
+// a function closes with the call and the next one opens, in a loop. This call takes no
+// frame. In an arm the text after the arm follows, so the part waits until the function
+// around it is written, and its status and value are those of the arm. Any other
+// sequence calls its part as a step, which owns only what the sequence acquired.
+//
+// The registers at generate_part_base:
+//
+//   0    the first element of the sequence that ends what is being lowered, or zero
+//   4    1 if that is the body of a function and 2 if it is an arm or a member
+//   8    how many parts there are
+//   12   how many bytes of parts wait at the end of the room of the output
+//   16   where the question for the room of the calls starts and 20 where it ends
+//   24   for each variable its number in the next part, or zero
+let part_word :=
+  | (g : bytes) (register : u32) : u32 -> load_word g (generate_part_base + register)
+
+let set_part :=
+  | (g : bytes) (register value : u32) : u32 ->
+    store_word g (generate_part_base + register) value
+
+// The operand of a local whose words did not go to the part, since the rest of its
+// sequence does not spell its name. A lookup that finds one ends the run, see
+// find_local.
+let operand_left := 4294967039
+
+// Note the sequence that ends a body, which may go on in a part of its own.
+let mark_tail :=
+  | (g b : bytes) (body place : u32) : u32 -> (
+    let _ := set_part g 0 (tail_elements b body);
+    set_part g 4 place
+  )
+
+let tail_elements :=
+  | (b : bytes) (body : u32) : u32 -> (
+    let inner := child_of b body;
+    match true with
+      | _ when inner = 0                                 -> 0
+      | _ when node_with b body tree_sequence 0          -> inner
+      | _ when opposite (node_with b body tree_group 40) -> 0
+      | _                                                -> tail_elements b inner
+  )
+
+// The place of the sequence that starts with an element.
+let take_tail :=
+  | (g : bytes) (first : u32) : u32 -> match part_word g 0 = first with
+    | false -> 0
+    | true  -> (
+      let _ := set_part g 0 0;
+      part_word g 4
+    )
+
+// Whether the elements from this one on should go to a part, since what is there has
+// taken so much of the function. A function that has begun with a part, whose place is
+// 1, takes one element at least, so parts come to an end. A last element ends its
+// function as well as a part, unless it is a match, whose arms need room. A future of
+// several and a task keep their words in records of their own, see futures.lyr, so
+// they stay.
+let fills_function :=
+  | (g b : bytes) (element place start : u32) : bool -> (
+    let levels := levels_taken g;
+    let own    := levels - start;
+    let last   := match next_sibling b element with
+      | 0 -> opposite (node_kind b element = tree_match)
+      | _ -> false;
+    let begun  := match place with
+      | 1 -> own = 0
+      | _ -> false;
+    match true with
+      | _ when last                           -> false
+      | _ when begun                          -> false
+      | _ when 0 < task_register g 4          -> false
+      | _ when holds_task g (local_count g)   -> false
+      | _ when 31 < levels                    -> true
+      | _ when 39 < load_word g 36            -> true
+      | _ when levels < 20                    -> false
+      | _ when place = 0                      -> false
+      | _                                     -> 7 < own
+  )
+
+let holds_task :=
+  | (g : bytes) (i : u32) : bool -> match local_floor g < i with
+    | false -> false
+    | true  -> match is_task (local_type g (i - 1)) with
+      | true  -> true
+      | false -> holds_task g (i - 1)
+
+// Close the function that is being written with a call of the part that goes on with
+// the elements from element on.
+let turn_page :=
+  | (g b : bytes) (element : u32) : u32 -> (
+    let count  := plan_part g b element (unwind_floor g);
+    let number := part_word g 8;
+    let _      := emit_line g 0;
+    let _      := emit_next g number;
+    let _      := rename_words g (unwind_floor g);
+    let _      := close_groups g (load_word g 40) 0;
+    let _      := close_text g;
+    open_text g b number count (node_start b element)
+  )
+
+// The rest of any other sequence, from element on, as a function of its own. The part
+// takes over the values whose entries lie above first. An arm that moves another value
+// is lowered again with that value among its own, see given.lyr. In a sequence that is
+// no arm such a move ends with a limit, since nobody would drop the value if the part
+// failed before it.
+let lower_apart :=
+  | (g b : bytes) (element place entry : u32) : (u32, u32) ->
+    match generation_descend g (node_start b element) with
+      | false -> (0, 0)
+      | true  -> (
+        let first := match place with
+          | 0 -> entry
+          | _ -> unwind_floor g;
+        let (ty, operand) := lower_part g b element first (0 < place);
+        let _ := generation_ascend g 0;
+        (ty, operand)
+      )
+
+let lower_part :=
+  | (g b : bytes) (element first : u32) (direct : bool) : (u32, u32) -> (
+    let at     := node_start b element;
+    let held   := count_entries g 0 first 0;
+    let (status, value) := open_step g direct at;
+    let kept   := keep_words g;
+    let count  := plan_part g b element first;
+    let number := part_word g 8;
+    let _      := emit_next g number;
+    let start  := output_size g;
+    let _      := rename_words g first;
+    let floor  := unwind_floor g;
+    let marked := load_word g 100;
+    let _      := store_word g 32 first;
+    let _      := match direct with
+      | true  -> 0
+      | false -> (
+        let _ := store_word g 112 0;
+        store_word g 100 (last_step b (last_sibling b element))
+      );
+    let _ := open_text g b number count at;
+    let (ty, operand) := lower_steps g b element 1 first 0;
+    let _       := drop_down g (unwind_count g) first at;
+    let _       := finish_group g b ty operand 0;
+    let _       := close_text g;
+    let regions := region_of g operand;
+    let _       := restore_words g kept;
+    let _       := lay_text g start;
+    let _       := forget_above g first;
+    let _       := store_word g 32  floor;
+    let _       := store_word g 100 marked;
+    let _       := match true with
+      | _ when generation_failed g                  -> 0
+      | _ when is_result ty                         -> exceeded g exceeded_groups at
+      | _ when direct                               -> 0
+      | _ when count_entries g 0 first 0 = held     -> 0
+      | _                                           -> exceeded g exceeded_groups at;
+    let _ := close_step g direct status at;
+    let _ := set_region g value regions;
+    landed_value g ty status value direct at
+  )
+
+// The part has dropped or undone these.
+let forget_above :=
+  | (g : bytes) (first : u32) : u32 -> forget_entries g (first + 1) (unwind_count g + 1)
+
+let forget_entries :=
+  | (g : bytes) (entry stop : u32) : u32 -> match entry < stop with
+    | false -> 0
+    | true  -> (
+      let _ := forget_entry g entry;
+      forget_entries g (entry + 1) stop
+    )
+
+// Number the words that go to the next part, in the order that they have. Return how
+// many there are.
+let plan_part :=
+  | (g b : bytes) (element first : u32) : u32 -> (
+    let words := generate_part_base + 24;
+    let _     := set_part g 8 (part_word g 8 + 1);
+    let _     := clear_registers g words generate_local_base;
+    let _     := clear_registers g generate_newest_base generate_earlier_base;
+    let _     := mark_locals g b (local_floor g) first;
+    let _     := mark_names g b element;
+    let _     := mark_entries g (first + 1);
+    number_words g 1 0
+  )
+
+let mark_names :=
+  | (g b : bytes) (node : u32) : u32 -> match node with
+    | 0 -> 0
+    | _ -> (
+      let at    := node_start  b node;
+      let child := first_child b node;
+      let _     := match node_kind b node = tree_name with
+        | true  -> mark_named g b node
+        | false -> mark_below g b child at;
+      mark_names g b (next_sibling b node)
+    )
+
+let mark_below :=
+  | (g b : bytes) (child at : u32) : u32 -> match generation_step g at with
+    | false -> 0
+    | true  -> match generation_descend g at with
+      | false -> 0
+      | true  -> generation_ascend g (mark_names g b child)
+
+// The innermost local of a name.
+let mark_named :=
+  | (g b : bytes) (name : u32) : u32 ->
+    mark_among g b name (load_word g (newest_place b name))
+
+let mark_among :=
+  | (g b : bytes) (name local : u32) : u32 -> match local with
+    | 0 -> 0
+    | _ -> match same_spelling b name (local_name g (local - 1)) with
+      | true  -> mark_local g (local - 1)
+      | false ->
+        mark_among g b name (load_word g (generate_earlier_base + (local - 1) * 4))
+
+let mark_local :=
+  | (g : bytes) (index : u32) : u32 ->
+    mark_words g (local_operand g index) (kept_words (local_type g index))
+
+let newest_place :=
+  | (b : bytes) (name : u32) : u32 -> generate_newest_base + bucket_of b name * 4
+
+// Note the names of the locals and mark the words of those that hold a value which the
+// part takes over.
+let mark_locals :=
+  | (g b : bytes) (index first : u32) : u32 -> match index < local_count g with
+    | false -> 0
+    | true  -> (
+      let entry := local_entry g index;
+      let given := match first < entry with
+        | true  -> 0 < unwind_action g entry
+        | false -> false;
+      let _ := match given with
+        | true  -> mark_local g index
+        | false -> 0;
+      let place := newest_place b (local_name g index);
+      let _ := store_word g (generate_earlier_base + index * 4) (load_word g place);
+      let _ := store_word g place (index + 1);
+      mark_locals g b (index + 1) first
+    )
+
+// A provider and a place are one word each.
+let kept_words :=
+  | (ty : u32) : u32 -> match words_of ty with
+    | _ when is_place ty -> 1
+    | 0                  -> 1
+    | _                  -> words_of ty
+
+let is_variable :=
+  | (operand : u32) : bool -> operand - 1 < generate_variable_limit
+
+let mark_words :=
+  | (g : bytes) (operand count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let last := operand + count - 1;
+      let _    := match is_variable operand with
+        | true  -> put (g, generate_part_base + 24 + last, 1)
+        | false -> 0;
+      mark_words g operand (count - 1)
+    )
+
+let mark_entries :=
+  | (g : bytes) (entry : u32) : u32 -> match unwind_count g < entry with
+    | true  -> 0
+    | false -> (
+      let _ := match unwind_action g entry with
+        | 0 -> 0
+        | _ -> mark_words g (unwind_operand g entry) 1;
+      mark_entries g (entry + 1)
+    )
+
+let number_words :=
+  | (g : bytes) (i count : u32) : u32 -> match load_word g 36 < i with
+    | true  -> count
+    | false -> match new_number g i with
+      | 0 -> number_words g (i + 1) count
+      | _ -> (
+        let _ := put (g, generate_part_base + 24 + i, count + 1);
+        number_words g (i + 1) (count + 1)
+      )
+
+let new_number :=
+  | (g : bytes) (variable : u32) : u32 -> get (g, generate_part_base + 24 + variable)
+
+// The call of the part, whose inputs keep the order of the variables.
+let emit_next :=
+  | (g : bytes) (number : u32) : u32 -> (
+    let _ := emit_text g "part_";
+    let _ := emit_decimal g number;
+    let _ := emit_text g " m";
+    emit_planned g 1
+  )
+
+let emit_planned :=
+  | (g : bytes) (i : u32) : u32 -> match load_word g 36 < i with
+    | true  -> 0
+    | false -> (
+      let _ := match new_number g i with
+        | 0 -> 0
+        | _ -> (
+          let _ := emit_byte g 32;
+          emit_variable g i
+        );
+      emit_planned g (i + 1)
+    )
+
+// From here on the tables speak of the words by their numbers in the part. A new number
+// is never greater than the old one, so the regions move in place.
+let rename_words :=
+  | (g : bytes) (first : u32) : u32 -> (
+    let _ := move_regions g 1;
+    let _ := rename_locals g (local_floor g);
+    rename_entries g (first + 1)
+  )
+
+let move_regions :=
+  | (g : bytes) (i : u32) : u32 -> match load_word g 36 < i with
+    | true  -> 0
+    | false -> (
+      let number := new_number g i;
+      let _      := match number with
+        | 0 -> 0
+        | _ -> set_region g number (region_of g i);
+      move_regions g (i + 1)
+    )
+
+let rename_locals :=
+  | (g : bytes) (index : u32) : u32 -> match index < local_count g with
+    | false -> 0
+    | true  -> (
+      let operand := local_operand g index;
+      let place   := local_record index + 8;
+      let _       := match is_variable operand with
+        | false -> 0
+        | true  -> match new_number g operand with
+          | 0 -> store_word g place operand_left
+          | _ -> store_word g place (new_number g operand)
+        ;
+      rename_locals g (index + 1)
+    )
+
+let rename_entries :=
+  | (g : bytes) (entry : u32) : u32 -> match unwind_count g < entry with
+    | true  -> 0
+    | false -> (
+      let place := unwind_record entry + 4;
+      let _     := match unwind_action g entry with
+        | 0 -> 0
+        | _ -> match is_variable (load_word g place) with
+          | false -> 0
+          | true  -> store_word g place (new_number g (load_word g place))
+        ;
+      rename_entries g (entry + 1)
+    )
+
+// The text of a part, whose inputs are its first variables and take no level.
+let open_text :=
+  | (g b : bytes) (number count at : u32) : u32 -> (
+    let _ := emit_text g "\n// The rest of ";
+    let _ := emit_name g b (declared_name g (load_word g 92 - 1));
+    let _ := emit_text g ".\nlet part_";
+    let _ := emit_decimal g number;
+    let _ := emit_text g " :=\n  | (m : bytes)";
+    let _ := emit_parameters g 0 count;
+    let _ := emit_text g " : (u32, u32) -> (";
+    let _ := store_word g 36 count;
+    let _ := store_word g 40 0;
+    let _ := store_word g generate_flat_words count;
+    ask_room g at
+  )
+
+let ask_room :=
+  | (g : bytes) (at : u32) : u32 -> (
+    let start := output_size g;
+    let _     := emit_room g at;
+    let _     := set_part g 16 start;
+    set_part g 20 (output_size g)
+  )
+
+let answer_room :=
+  | (g : bytes) : u32 -> spare_room g (part_word g 16) (part_word g 20)
+
+let close_text :=
+  | (g : bytes) : u32 -> (
+    let _ := answer_room g;
+    emit_text g "\n  )\n"
+  )
+
+// The registers of the function around a part, the operands of the locals and the
+// regions of the variables.
+let keep_words :=
+  | (g : bytes) : bytes -> (
+    let count := local_count g;
+    let kept  := alloc (292 + count * 4);
+    let _     := store_word kept 0  (load_word g 36);
+    let _     := store_word kept 4  (load_word g 40);
+    let _     := store_word kept 8  (load_word g generate_flat_words);
+    let _     := store_word kept 12 (load_word g generate_call_rooms);
+    let _     := store_word kept 16 (part_word g 16);
+    let _     := store_word kept 20 (part_word g 20);
+    let _     := store_word kept 24 (load_word g 112);
+    let _     := store_word kept 28 count;
+    let _     := keep_regions g kept 0;
+    let _     := keep_operands g kept 0 count;
+    kept
+  )
+
+let keep_regions :=
+  | (g kept : bytes) (i : u32) : u32 -> match i with
+    | 64 -> 0
+    | _  -> (
+      let _ := store_word kept (32 + i * 4) (load_word g (region_record g i));
+      keep_regions g kept (i + 1)
+    )
+
+let keep_operands :=
+  | (g kept : bytes) (i count : u32) : u32 -> match i < count with
+    | false -> 0
+    | true  -> (
+      let _ := store_word kept (288 + i * 4) (local_operand g i);
+      keep_operands g kept (i + 1) count
+    )
+
+let restore_words :=
+  | (g kept : bytes) : u32 -> (
+    let _ := store_word g 36 (load_word kept 0);
+    let _ := store_word g 40 (load_word kept 4);
+    let _ := store_word g generate_flat_words (load_word kept 8);
+    let _ := store_word g generate_call_rooms (load_word kept 12);
+    let _ := set_part g 16 (load_word kept 16);
+    let _ := set_part g 20 (load_word kept 20);
+    let _ := store_word g 112 (load_word kept 24);
+    let _ := restore_regions g kept 0;
+    restore_operands g kept 0 (load_word kept 28)
+  )
+
+let restore_regions :=
+  | (g kept : bytes) (i : u32) : u32 -> match i with
+    | 64 -> 0
+    | _  -> (
+      let _ := store_word g (region_record g i) (load_word kept (32 + i * 4));
+      restore_regions g kept (i + 1)
+    )
+
+let restore_operands :=
+  | (g kept : bytes) (i count : u32) : u32 -> match i < count with
+    | false -> 0
+    | true  -> (
+      let _ := store_word g (local_record i + 8) (load_word kept (288 + i * 4));
+      restore_operands g kept (i + 1) count
+    )
+
+// Take the text of a part, which is whole, out of the unfinished one of the function
+// around it. It waits at the end of the room of the output until that function is
+// whole too.
+let lay_text :=
+  | (g : bytes) (start : u32) : u32 -> (
+    let end  := output_size g;
+    let laid := part_word g 12;
+    match generate_output_limit < end + laid + (end - start) with
+      | true  -> exceeded g exceeded_output 0
+      | false -> (
+        let _ := move_up g (generate_output_limit - laid) end start;
+        let _ := set_part g 12 (laid + (end - start));
+        store_word g 12 start
+      )
+  )
+
+let move_up :=
+  | (g : bytes) (to from start : u32) : u32 -> match start < from with
+    | false -> 0
+    | true  -> (
+      let c := get (g, generate_output_base + from - 1);
+      let _ := put (g, generate_output_base + to - 1, c);
+      move_up g (to - 1) (from - 1) start
+    )
+
+// Write the parts behind their function. S0 lets a function call a later one.
+let write_laid :=
+  | (g : bytes) : u32 -> (
+    let laid := part_word g 12;
+    let used := output_size g;
+    let _    := move_output g used (generate_output_limit - laid) generate_output_limit;
+    let _    := set_part g 12 0;
+    store_word g 12 (used + laid)
+  )

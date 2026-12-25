@@ -446,7 +446,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | clauses_guarded | Clauses that only guards tell apart, with several, owned, generic and captured inputs. | `value ((true, false, false), (2, 8, 5), (ticket 1, ticket 12), 4, (true, false))` |
 | nominal_opened | Patterns that open types of their own around numerals, a text, a tuple and a record. | `value ((10, 9), ("none", "Ada"), (2, 7), 56)` |
 | words_held | Three values of 14 words, and a tuple that leaves `main` where its words are. | `value ((1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13), 16)` |
-| words_many | A fourth such value. | limit 6 at `row` |
+| words_many | A fourth such value, after two that are gone. | `value ((1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13), 17)` |
 | tuple_ends | Tuples that end a body, also one where a list waits for its drop, which comes first. | `heap-N`, then `value (4, (5, 5), (0, false, 1))` |
 | enum_main | A constructor of an enumeration, whose name the program prints. | `value bright` |
 | enum_arms | A match on two of them at once, and guards beside constructors. | `value ((true, false, true), (1, 3, 2, 4))` |
@@ -634,9 +634,9 @@ rejects array_outside, length, element, mixed and word at the same offsets and
 leaves the others unsupported.
 
 It accepts the programs of options, marks and fields, nominal_opened,
-clauses_guarded, words_held, tuple_ends, enum_main, enum_arms, enum_held,
+clauses_guarded, words_held, words_many, tuple_ends, enum_main, enum_arms, enum_held,
 and open_told, whose runs give the same values and logs, and also option_guessed,
-option_array, option_wider, marks_past, words_many and unit_doubled, whose verdicts
+option_array, option_wider, marks_past and unit_doubled, whose verdicts
 are the generator's own. It rejects enum_cover and enum_other at the same offsets and
 leaves the other four open programs unsupported. Its verdict on enum_array is that of
 enum_main, and so is the run.
@@ -646,5 +646,5 @@ The programs of [functions that call each other](cycles.md), of
 [wide integers](integers.md), of [writes](writes.md), of [storage](storage.md), of
 [vectors](vectors.md), of [futures and tasks](futures.md), of [pointers](pointers.md), of
 [sums that copy](variants.md), of [sums with type parameters](applied.md), of
-[functions in places](stored.md), of [polymorphic inputs](polymorphic.md) and of
+[functions in places](stored.md), of [long runs of bindings](runs.md), of [polymorphic inputs](polymorphic.md) and of
 [lent owners](loans.md) stand on pages of their own.

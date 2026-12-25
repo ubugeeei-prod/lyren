@@ -236,7 +236,7 @@ value. Status 1 means it failed and already dropped what it held.
   two bits: digits `a` and `b` have the product 0, 1, 2, 3, 4, 6 or 9,
   and `177 % (a * b + 1) % 4` is the digit of `a & b` for each. `a | b` is
   `a + b - word_and a b`, and `a ^ b` takes the shared bits off twice.
-  See their [cost](README.md#limits-and-cost). A smaller type wraps `<<` as it
+  See their [cost](limits.md). A smaller type wraps `<<` as it
   does a product, `~a` of a `u8` is `255 - a`, and the copies of a sign join like
   other bits. A longer number joins word by word, so `a & 0x7ff0000000000000` of a
   `u64` is `(0, word_and v2 2146435072)`, and its shift takes bits from the word

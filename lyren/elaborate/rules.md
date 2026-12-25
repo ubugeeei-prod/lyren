@@ -630,16 +630,17 @@ of a `mut` input, `ptr.from_mut x`, a range `mut xs[a..b]`, and `xs[i] := e;`.
 
 ## Bindings of a pattern
 
-`let (a, b) := e; body` is `match e with | (a, b) -> body`, as
-[chapter 02](../.x/spec/02-language.md#declarations-and-scope) says. The parse
-filter writes that match, see [apart.lyr](apart.lyr), so the checker, the
-[evaluator](../interpret/) and the [generator](../generate/) read one form and none
-has a rule of its own for it.
+`let (a, b) := e; body` means `match e with | (a, b) -> body`, as
+[chapter 02](../.x/spec/02-language.md#declarations-and-scope) says. The body is the
+rest of the sequence, so the names stand in the scope of the sequence as those of any
+other `let` do. The checker, the [evaluator](../interpret/) and the
+[generator](../generate/) read it there, see [openings.lyr](openings.lyr), and no
+stage nests what follows.
 
 - Any pattern of an arm may stand there: a product in a product, a record by its
   labels as `(x := a, y := b)`, `_`, a part with its type as `(a : u8, b)`, and the
   constructor of a type of one shape, as `handle n`.
-- `let (a, b) : t := e;` checks `e` against `t` before a name is bound. The match
+- `let (a, b) : t := e;` checks `e` against `t` before a name is bound. The pattern
   then opens the checked value, so `(300, 3)` against `(u8, u32)` is a type error at
   `300`.
 - Each part that owns something moves to its name and is dropped once. What `_`
@@ -649,11 +650,11 @@ has a rule of its own for it.
   [RUN.UNIT](../.x/tests/evaluation/units/openings.lyr) shows these rules.
 - The names keep the sizes that [recursion](recursion.md) reads, also under a type.
 
-Each such binding nests the rest of its sequence one match deeper. Twenty of them in
-a row pass every stage, and so do ten with a plain `let` between each two. Far more
-reach the `depth` limit of a stage. A binding whose rest is higher than `opened_height`
-of apart.lyr stays as it is, unsupported `expression`. Not yet: the pattern `()`, a
-pattern that binds a name twice, `box p`, a pattern after `:= with h`, and one at the
-top of a unit, which the parser refuses. The generator has no tuple with a box, a cell
-or a sum that owns a slot yet, see its [gaps](../generate/README.md#not-yet), so only
-the evaluator takes such a pair apart.
+A run of bindings is as long as the [limit](limits.md) `bindings` allows, 512 names in
+scope, whether plain or by pattern: 250 patterns of two names pass every stage, and 300
+end with `limit bindings`.
+
+Not yet: the pattern `()`, a pattern that binds a name twice, `box p`, a pattern after
+`:= with h`, and one at the top of a unit, which the parser refuses. The generator has
+no tuple with a box, a cell or a sum that owns a slot yet, see its
+[gaps](../generate/README.md#not-yet), so only the evaluator takes such a pair apart.
