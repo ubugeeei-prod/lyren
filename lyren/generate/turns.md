@@ -1,7 +1,8 @@
 # Turns of tasks in native code
 
-A task that calls `give_turn`, `pass_time` or a `run_command`, `take_file` or
-`take_text` with `async` in its row, see
+A task that calls `give_turn`, `pass_time`, an operation of a
+[connection](../elaborate/host.md#connections) that waits, or a `run_command`, `take_file`
+or `take_text` with `async` in its row, see
 [operations of the host](../elaborate/host.md), pauses in the order that the
 [evaluator](../interpret/ownership.md#turns-of-tasks) has too. A unit without them has none of what follows, and neither has a function that never pauses.
 
@@ -70,6 +71,8 @@ the generated code:
 | `driver_submit` | Reads the clock for a new deadline |
 | `driver_command` | Starts the program of a request |
 | `driver_file` | Starts to read the file of a request |
+| `driver_net` | Starts what a connection is asked for |
+| `driver_ready` | Whether a request has its answer, asked at the turn of its task |
 | `driver_wait` | Finds the requests that are complete, and blocks first if every task waits |
 | `driver_finish` | Gives the answer of a request that is complete |
 | `driver_cancel` | Gives up a request, and does not wait for it |
@@ -116,6 +119,25 @@ its writer later: where the driver reads at once, the program would wait forever
 
 If the request is given up, the driver asks the system to stop and does not wait for it.
 The place for the pieces stays taken until the system has answered.
+
+### Connections beside the tasks
+
+A connection does not block the program, see
+[socket_process.lyr](../compiler/backends/native/socket_process.lyr). The driver of
+[program_net.lyr](program_net.lyr) tries what a request asks for, and waits for the
+descriptor as for that of a program if there is nothing yet. Once it is ready, the driver
+tries again at the turn of the task, and waits once more if another task was faster. So
+two tasks can wait for callers of one port. A given-up request took no caller and no
+bytes, and the next task that asks gets them.
+
+`epoll` takes a descriptor once, but one task may read a connection while another one
+writes to it. So each wait has a copy of the descriptor, which goes with the request.
+
+`tell_peer` writes when it is submitted, since a text can move until later. If there is
+no room, its answer is 0 as soon as there is some, and the library writes again.
+
+This way waits alike with `epoll` and `poll`. A driver that hands accept, read and write
+to io_uring can take its place, since the requests stay the same.
 
 ## What is unsupported
 

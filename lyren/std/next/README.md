@@ -26,6 +26,7 @@ header of its module, and a program imports it by that path.
 | [fmt.lyr](fmt.lyr) | `env.std.fmt`, see [numbers as texts](fmt.md) |
 | [fs.lyr](fs.lyr) | `env.std.fs`, see [files and directories](fs.md) |
 | [fs/path.lyr](fs/path.lyr) | `env.std.fs.path`, see [paths of files](path.md) |
+| [net/tcp.lyr](net/tcp.lyr) | `env.std.net.tcp`, see [connections over TCP](tcp.md) |
 | [cmp.lyr](cmp.lyr) | `env.std.cmp` |
 | [algebra.lyr](algebra.lyr) | `env.std.algebra`, see [monoids](algebra.md) |
 | [num/f64.lyr](num/f64.lyr) | `env.std.num.f64`, see [floating numbers](#floating-numbers) |

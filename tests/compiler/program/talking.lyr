@@ -1,0 +1,185 @@
+// Tasks that talk to each other over connections of this machine. A task that is given up
+// takes no caller along, two tasks wait for one port, and more octets than a connection
+// holds go through while the other end reads.
+let open_port : string -> u32 -> result u32 u32 / net
+
+let read_port : u32 -> result u32 u32 / net
+
+let drop_peer : u32 -> result () u32 / net
+
+let take_peer : u32 -> result u32 u32 / async, net
+
+let call_peer : string -> u32 -> result u32 u32 / async, net
+
+let hear_peer : u32 -> u32 -> result bytes u32 / async, net
+
+let tell_peer : u32 -> bytes -> result u32 u32 / async, net
+
+let pass_time : u32 -> u32 -> () / async
+
+let put_text : string -> string -> result () u32 / fs.write
+
+let take_file : string -> result bytes u32 / fs.read
+
+let drop_file : string -> result () u32 / fs.write
+
+let main :=
+  | () -> (
+    let port   := number_of (open_port "127.0.0.1" 0);
+    let number := number_of (read_port port);
+    tasks port number;
+    let echo := (join (future (answer port), future (ask number))).await;
+    wrong port number;
+    echo
+  )
+
+let tasks :=
+  | (port number : u32) -> (
+    log "given up ${given_up port}";
+    log "two callers ${two port number}";
+    much port number
+  )
+
+let much :=
+  | (port number : u32) -> (
+    let (heard, told) := (join (future (reads port), future (sends number))).await;
+    log "lost ${told - heard}, ${amount told}"
+  )
+
+let amount : u32 -> string :=
+  | n when 1000000 < n -> "more than a million came"
+  | _                  -> "few came"
+
+let number_of : result u32 u32 -> u32 :=
+  | ok n  -> n
+  | err e -> e + 100000
+
+// Nobody calls within three milliseconds.
+let given_up :=
+  | (port : u32) -> (
+    race (
+      future (took port),
+      future (
+        pass_time 0 3000000;
+        u32 7
+      )
+    )
+  ).await
+
+let took :=
+  | (port : u32) -> match take_peer port with
+    | err e   -> e
+    | ok peer -> (
+      let _ := hear_peer peer 1;
+      let _ := drop_peer peer;
+      1
+    )
+
+let visit :=
+  | (number : u32) -> match call_peer "127.0.0.1" number with
+    | err e   -> e
+    | ok peer -> (
+      let told := number_of (tell_peer peer (bytes "x"));
+      let _    := drop_peer peer;
+      told * 10
+    )
+
+let answer : u32 -> result bytes u32 / async, net :=
+  | port -> match take_peer port with
+    | err e   -> err e
+    | ok peer -> match hear_peer peer 100 with
+      | err e    -> err e
+      | ok heard -> (
+        let _    := tell_peer peer heard;
+        let more := hear_peer peer 5;
+        let _    := drop_peer peer;
+        more
+      )
+
+let ask : u32 -> result bytes u32 / async, net :=
+  | number -> match call_peer "127.0.0.1" number with
+    | err e   -> err e
+    | ok peer -> (
+      let _     := tell_peer peer (bytes "hello");
+      let heard := hear_peer peer 100;
+      let _     := drop_peer peer;
+      heard
+    )
+
+// Two tasks wait for one port, and two others call it later.
+let two :=
+  | (port number : u32) -> (
+    let ((a, b), (c, d)) := (
+      join (
+        future ((join (future (took  port),   future (took  port))).await),
+        future ((join (future (later number), future (visit number))).await),
+      )
+    ).await;
+    a + b + c + d
+  )
+
+let later :=
+  | (number : u32) -> (
+    pass_time 0 5000000;
+    visit number
+  )
+
+let reads :=
+  | (port : u32) -> match take_peer port with
+    | err e   -> e
+    | ok peer -> (
+      pass_time 0 20000000;
+      let n := sum peer 0;
+      let _ := drop_peer peer;
+      n
+    )
+
+let sum : u32 -> u32 -> u32 / async, net, diverge :=
+  | peer n -> match hear_peer peer 65536 with
+    | err e   -> e
+    | ok part -> match u32 (slice.len part) with
+      | 0 -> n
+      | k -> sum peer (n + k)
+
+let sends :=
+  | (number : u32) -> match call_peer "127.0.0.1" number with
+    | err e   -> e
+    | ok peer -> (
+      let n := push peer (many ()) 16 0;
+      let _ := drop_peer peer;
+      n
+    )
+
+// 262,144 octets, by way of a file.
+let many :=
+  | () -> (
+    let _    := put_text ".work/program-talking.txt" (doubled 16 "talk");
+    let data := take_file ".work/program-talking.txt";
+    let _    := drop_file ".work/program-talking.txt";
+    match data with
+      | ok part -> part
+      | err _   -> bytes ""
+  )
+
+let doubled : u32 -> string -> string :=
+  | 0 text -> text
+  | n text -> doubled (n - 1) "${text}${text}"
+
+// The same octets over and over, whatever the connection takes at once.
+let push : u32 -> bytes -> u32 -> u32 -> u32 / async, net, diverge :=
+  | peer data 0 n -> n
+  | peer data k n -> match tell_peer peer data with
+    | err e -> e
+    | ok 0  -> push peer data k n
+    | ok m  -> push peer data (k - 1) (n + m)
+
+let wrong :=
+  | (port number : u32) -> (
+    let odd  := number_of (call_peer "127.0.0.256" 1);
+    let far  := number_of (call_peer "127.0.0.1"   65536);
+    let used := number_of (open_port "127.0.0.1"   number);
+    let _    := drop_peer port;
+    let none := number_of (call_peer "127.0.0.1" number);
+    let gone := number_of (take_peer 77);
+    log "wrong ${odd} ${far} ${used} ${none} ${gone}"
+  )

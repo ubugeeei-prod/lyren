@@ -144,7 +144,8 @@ an effect error at the declaration. Each effect of the host admits itself alone:
 | `process` | Another program, which may do anything that the system lets it do |
 | `clock` | The time |
 | `random` | Bytes that nobody can guess |
-| `async` | A turn for the other tasks of the scope, with `give_turn`, or until a time, with `pass_time`. The scheduler answers both, see [chapter 29](29-concurrency.md). Beside `process`, that the other tasks run while a program does, and beside `fs.read`, that they run while the system reads a file |
+| `net` | A connection to another program, or a port where one can call |
+| `async` | A turn for the other tasks of the scope, with `give_turn`, or until a time, with `pass_time`. The scheduler answers both, see [chapter 29](29-concurrency.md). Beside `process`, that the other tasks run while a program does, and beside `fs.read`, that they run while the system reads a file, and beside `net`, that they run while a connection waits for the other end |
 
 The [program entry](30-execution.md#program-entry)
 says which requests may reach the host.

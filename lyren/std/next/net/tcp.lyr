@@ -1,0 +1,97 @@
+// env.std.net.tcp: connections over TCP, with addresses of IPv4 as numbers.
+//
+// This is a first version. A connection is the number that the system gives it, and a
+// function takes what the program does with it: listen and connect close it once that
+// function comes back, so no program forgets that. The final form is an owned value
+// that closes itself, as TcpStream of Rust, see tcp.md.
+//
+// What waits for another program has the effect async, so the other tasks run then.
+//
+// The functions with a type and no value are operations of chapter 28.
+let env.std.host.(io_error, named)
+
+// A port that takes connections.
+let {public} listener := (
+  | listening u32
+)
+
+// One end of a connection.
+let {public} stream := (
+  | connected u32
+)
+
+// Listen at an address of this machine, as "127.0.0.1", while the function runs. The
+// port 0 stands for one that is free, which port_of tells.
+let {public} listen :
+  string -> u32 -> (listener -> a / e) -> result a io_error / (net, e) :=
+  | host port body -> match open_port host port with
+    | err cause -> err (named cause)
+    | ok number -> (
+      let answer := body (listening number);
+      let _      := drop_peer number;
+      ok answer
+    )
+
+let open_port : string -> u32 -> result u32 u32 / net
+
+let drop_peer : u32 -> result () u32 / net
+
+// The number of the port.
+let {public} port_of : listener -> result u32 io_error / net :=
+  | (listening number) -> match read_port number with
+    | err cause -> err (named cause)
+    | ok port   -> ok port
+
+let read_port : u32 -> result u32 u32 / net
+
+// Wait for the next caller, and close the connection once the function comes back.
+let {public} accept :
+  listener -> (stream -> a / e) -> result a io_error / (async, net, e) :=
+  | (listening number) body -> match take_peer number with
+    | err cause -> err (named cause)
+    | ok peer   -> served peer body
+
+let take_peer : u32 -> result u32 u32 / async, net
+
+let served : u32 -> (stream -> a / e) -> result a io_error / (net, e) :=
+  | peer body -> (
+    let answer := body (connected peer);
+    let _      := drop_peer peer;
+    ok answer
+  )
+
+// Call a port, and close the connection once the function comes back.
+let {public} connect :
+  string -> u32 -> (stream -> a / e) -> result a io_error / (async, net, e) :=
+  | host port body -> match call_peer host port with
+    | err cause -> err (named cause)
+    | ok peer   -> served peer body
+
+let call_peer : string -> u32 -> result u32 u32 / async, net
+
+// The next bytes, at least one and at most so many or 65,536. No bytes mean that the
+// other end sends no more.
+let {public} read : stream -> u32 -> result bytes io_error / async, net :=
+  | (connected peer) most -> match hear_peer peer most with
+    | err cause -> err (named cause)
+    | ok data   -> ok data
+
+let hear_peer : u32 -> u32 -> result bytes u32 / async, net
+
+// Send all bytes. The task waits while the other end has no room for them.
+let {public} write : stream -> bytes -> result () io_error / async, net, diverge :=
+  | (connected peer) data -> match send peer data 0 with
+    | err cause -> err (named cause)
+    | ok _      -> ok ()
+
+let send : u32 -> bytes -> u32 -> result () u32 / async, net, diverge :=
+  | peer data at when at < slice.len data -> (
+    match tell_peer peer data[at..slice.len data] with
+      | err cause -> err cause
+      | ok sent   -> send peer data (at + sent)
+  )
+  | _ _ _ -> ok ()
+
+let tell_peer : u32 -> bytes -> result u32 u32 / async, net
+
+let env.module := env.std.net.tcp

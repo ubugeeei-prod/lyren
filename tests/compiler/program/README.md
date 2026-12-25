@@ -35,6 +35,7 @@ An output of 4,096 bytes or more shows its length.
 | [started](started.lyr) | Other programs with their status, a clock and random bytes. |
 | [beside](beside.lyr) | Other programs that run at the same time, one of which waits for another. |
 | [aside](aside.lyr) | Files that tasks read while another one writes to a pipe with a name. |
+| [talking](talking.lyr) | Tasks that talk to each other over TCP, one that gives up, and errors. |
 | [constants](constants.lyr) | Two [constant tables](../../../lyren/generate/arrays.md#constant-tables) stay as they are while arrays and texts come and go. |
 | [texts](texts.lyr) | A limit of the program, with status 3. |
 | [unwritten](unwritten.lyr) | An element of `stack.array` that nothing wrote is 0, also where the block was that of an array before it. |
