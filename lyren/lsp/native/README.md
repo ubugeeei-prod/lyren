@@ -143,8 +143,8 @@ edit, which must leave nothing to format. As a control one edit repeats its
 version. The server ignores it, and every kind of request must show the old
 text.
 
-Check that each binding table starts with `LRP4`. Older binders can produce
-`LRP2` and leave the scratch and anonymous-file calls as traps. Build the
+Check that each binding table starts with `LRP7`. Older binders can produce
+`LRP2` or `LRP4` and leave the calls for files as traps. Build the
 binder from [the core sources](../../bootstrap/c0/core/) followed by
 `lyren/compiler/backends/native/process_entry.lyr`. Build the
 [process linker](../../compiler/backends/native/README.md#compact-linux-programs)

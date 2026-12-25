@@ -70,7 +70,7 @@ process imports of the first one in front, see [join.sh](../../../.x/join.sh).
 3. `build/templates/{stage,driver,diagnostic,program}.lyr`
 
 Use the [process binder and linker](../native_darwin.md) for your host.
-Expect LRP4. Name the executable `macro-check`. The driver trusts the
+Expect LRP7. Name the executable `macro-check`. The driver trusts the
 launcher's path and the fixed tools next to it. Keep them stable.
 
 ## How locations survive checking

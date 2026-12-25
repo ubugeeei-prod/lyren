@@ -528,7 +528,7 @@ The probe passes the linker input straight to `workspace-tools/lower`
 and appends a marker to its output.
 Use `--native-only` with a fresh directory to exercise a new project's
 executable, task, native tests, explicit profile, B0 and Wasm builds.
-Both focused modes run offline. This LRP4 test driver currently requires
+Both focused modes run offline. This LRP7 test driver currently requires
 Linux, so the Darwin-specific assertions remain untested here.
 
 ## WebAssembly profiles

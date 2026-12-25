@@ -103,7 +103,7 @@ du -k "$w"/{source.lyr,body.lyr,program}
 ## Linux report
 
 The [probe driver](../../probes.lyr) links [report.lyr](report.lyr) as a separate
-LRP4 process. It builds the standalone compiler once and shares it between
+LRP7 process. It builds the standalone compiler once and shares it between
 the native comparison and specialization cases.
 
 Run the integrated probes’ `native` command with a fresh absolute

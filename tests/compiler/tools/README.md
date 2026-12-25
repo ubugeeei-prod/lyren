@@ -8,7 +8,7 @@ fixture expectations. It needs no legacy driver, interpreter or network.
 
 ## Integration
 
-In the workspace fixture builder, concatenate the LRP4 common prefix,
+In the workspace fixture builder, concatenate the LRP7 common prefix,
 `.x/native_host.lyr`, `.x/build_steps.lyr`, `.x/workspace.lyr` and the
 existing workspace test files. The latter are `diagnostics.lyr`,
 `cache.lyr`, `contracts.lyr`, `filter_io.lyr` and `workspace.lyr` under
@@ -30,8 +30,8 @@ For independent builds concatenate the following in order.
 | Unit | Inputs |
 | --- | --- |
 | Policy checks | `lyren/build/native/tools/fields.lyr`, `lyren/build/native/tools/policy.lyr`, then this directory's `policy.lyr`. Use C0 and the native filter lowerer. The program emits one LF on success and traps on a failed assertion. It also runs on Darwin using the native Darwin lowerer. |
-| Probe | LRP4 common prefix followed by `probe.lyr`. |
-| Runner | LRP4 common prefix, `.x/native_host.lyr`, then `fixture.lyr`, `selection.lyr`, `rejection.lyr`, `filter.lyr`, `main.lyr`. |
+| Probe | LRP7 common prefix followed by `probe.lyr`. |
+| Runner | LRP7 common prefix, `.x/native_host.lyr`, then `fixture.lyr`, `selection.lyr`, `rejection.lyr`, `filter.lyr`, `main.lyr`. |
 
 Invoke the runner as `toolchain PACKAGE PROBE FRESH_DIRECTORY`. All
 three arguments must be absolute physical paths on the same filesystem.
