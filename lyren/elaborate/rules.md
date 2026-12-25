@@ -157,8 +157,8 @@ have the rules for [guards and patterns](guards.md) and for
   `decide_bool ready` for a truth value, a number, a text or unit. An
   argument of `decide_bool` that moves a place or has an effect is
   unsupported, since a decision is total and pure and a proposition
-  consumes nothing. So are an order such as `a < b`, which chapter 10
-  states propositions with and this fragment reads as a truth value,
+  consumes nothing. So are orders alone such as `a < b`, which chapter 10
+  states propositions with and this fragment reads as a truth value there,
   `decide`, whose value holds a witness, and `x = y` as any other value.
   `==` and `!=` belong to the first dialect: they are operator errors at
   the operator, in a guard and anywhere else.
