@@ -1,6 +1,6 @@
 // Declared sums: their declarations, the constructors as names of the unit
-// and construction. The fragment has at most one type parameter, and a
-// constructor has no payload or one, which may be a product. The group
+// and construction. A sum may have type parameters, and a constructor has
+// no payload or one, which may be a product. The group
 // filter, which runs first, checks positivity, termination and stated
 // results. types.lyr holds the type of a sum and variants.lyr reads the
 // patterns. See declarations.md, Sums.
@@ -51,32 +51,59 @@ let collect_constructors :=
       collect_constructors b e (index + 1) stop
     )
 
-// The one name that a sum's clause binds, as a in | a -> ( ... ), which its
-// payloads name. More parameters, one with a sort and a stated result are
-// not read here. Neither is one spelled as a prelude word that a type could
-// mean, as option.
-let sum_parameter :=
+// The names that a sum's clause binds, as in | a b -> ( ... ), which its
+// payloads name: one parameter as it is and several as a product, see
+// families.lyr. A stated result and a guard are not read here.
+let sum_parameters :=
   | (b e : bytes) (clause : u32) : u32 -> (
     let patterns := first_child b clause;
-    let name     := first_child b patterns;
-    let at       := node_start b clause;
-    let word     := word_code b name;
-    let hides    := match word with
+    let slot     := next_sibling b patterns;
+    match node_kind b slot with
+      | _ when first_child b patterns = 0     ->
+        unsupported e missing_binder_type (node_start b clause)
+      | _ when node_kind b slot = tree_result ->
+        unsupported e missing_binder_type (node_start b slot)
+      | _ when node_kind b slot = tree_guard  ->
+        unsupported e missing_binder_type (node_start b slot)
+      | _ -> parameters_from b e (first_child b patterns) 0
+  )
+
+// The parameters from name on, where alone is zero for the first one.
+let parameters_from :=
+  | (b e : bytes) (name before : u32) : u32 -> (
+    let own   := sum_parameter b e name;
+    let later := next_sibling b name;
+    match before + later with
+      | _ when own = 0 -> 0
+      | 0              -> own
+      | _ -> (
+        let rest := match later with
+          | 0 -> 0
+          | _ -> parameters_from b e later 1;
+        new_type e type_product own rest 0 (node_start b name)
+      )
+  )
+
+// One with a sort is not read here. Neither is one spelled as a prelude word that
+// a type could mean, as option. Each name but _ stands for one parameter.
+let sum_parameter :=
+  | (b e : bytes) (name : u32) : u32 -> (
+    let at    := node_start b name;
+    let word  := word_code b name;
+    let hides := match word with
       | _ when relation_word word -> false
       | 83 -> false
       | _  -> 0 < word;
+    let earlier := match wildcard b name with
+      | true  -> 0
+      | false -> find_parameter b e name (load_word e 120);
     match true with
-      | _ when name = 0 -> unsupported e missing_binder_type at
-      | _ when 0 < next_sibling b name ->
-        unsupported e missing_generic (node_start b (next_sibling b name))
+      | _ when opposite (has_room e at) -> 0
       | _ when opposite (node_kind b name = tree_name) ->
-        unsupported e missing_binder_type (node_start b name)
-      | _ when hides -> unsupported e missing_binder_type (node_start b name)
-      | _ when node_kind b (next_sibling b patterns) = tree_result ->
-        unsupported e missing_binder_type (node_start b (next_sibling b patterns))
-      | _ when node_kind b (next_sibling b patterns) = tree_guard  ->
-        unsupported e missing_binder_type (node_start b (next_sibling b patterns))
-      | _ -> store_word e 120 (new_type e type_parameter name 0 0 at)
+        unsupported e missing_binder_type at
+      | _ when hides       -> unsupported e missing_binder_type at
+      | _ when 0 < earlier -> reject_rule e rule_scope at
+      | _                  -> introduce e name sort_type at
   )
 
 // The parameter of the sum being checked that a type name spells, or zero.
@@ -121,14 +148,37 @@ let applied_sum :=
       | _ when load_word e 96 = 0 -> 0
       | _ when sum_shape e index = sum_open -> meet_sum e index
       | _                                   -> 0;
-    let bare := type_first e (declaration_type e index) = 0;
+    match elaborate_failed e with
+      | true  -> 0
+      | false -> (
+        let own := type_first e (declaration_type e index);
+        new_type e type_sum (type_arguments b e argument own at) index 0 at
+      )
+  )
+
+// The types that a use writes for the parameters own of its head, in the form of
+// families.lyr. A head with too few of them or with too many is no type.
+let type_arguments :=
+  | (b e : bytes) (argument own at : u32) : u32 -> (
+    let joined := type_kind e own = type_product;
+    let later  := match joined with
+      | true  -> type_second e own
+      | false -> 0;
     match argument with
       | _ when elaborate_failed e -> 0
-      | 0 when bare               -> new_type e type_sum 0 index 0 at
-      | 0           -> unsupported e missing_type_form at
-      | _ when bare -> unsupported e missing_type_form at
-      | _ when 0 < next_sibling b argument -> unsupported e missing_type_form at
-      | _ -> new_type e type_sum (type_of_tree b e argument) index 0 at
+      | 0 when own = 0            -> 0
+      | 0              -> reject_rule e rule_type at
+      | _ when own = 0 -> reject_rule e rule_type (node_start b argument)
+      | _ -> (
+        let given := type_of_tree b e argument;
+        let more  := next_sibling b argument;
+        let rest  := match later + more with
+          | 0 -> 0
+          | _ -> type_arguments b e more later at;
+        match joined with
+          | true  -> new_type e type_product given rest 0 at
+          | false -> given
+      )
   )
 
 // A name the unit declares heads a type application as a sum or as an alias
@@ -233,14 +283,14 @@ let type_constructors :=
 // type stands before its payloads are read, since they may name it.
 let sum_type :=
   | (b e : bytes) (index value : u32) : u32 -> (
-    let clause    := only_clause b value;
-    let first     := first_child b (declared_sum b value);
-    let parameter := match clause with
+    let clause := only_clause b value;
+    let first  := first_child b (declared_sum b value);
+    let own    := match clause with
       | 0 -> 0
-      | _ -> sum_parameter b e clause;
+      | _ -> sum_parameters b e clause;
     let constructor := find_declaration b e (constructor_name b first);
     let at          := node_start b value;
-    let ty          := new_type e type_sum parameter index (constructor * 4) at;
+    let ty          := new_type e type_sum own index (constructor * 4) at;
     let _           := set_declaration e index 1 kind_sum ty;
     let saved       := load_word e 96;
     let level       := load_word e 100;
