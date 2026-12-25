@@ -49,10 +49,10 @@ value "4/9"
 - Denominators grow quickly. The sum of `1/n` for the `n` up to 46 fits, and the one
   up to 47 does not. A long sum of measured numbers wants an `f64`.
 - The functions take loans, so a ratio serves for several steps.
-- A program can also write a ratio by its parts, as `rational.ratio (top := 1, low := 2)`.
-  The functions reduce one with a common divisor and call one with `low := 0` a
-  division by zero. Two of them have no cause to give: `near` answers NaN for it, and
-  `order` puts it behind all others of its sign.
+- A program can also write a ratio by its parts, as
+  `rational.ratio (top := 1, low := 2)`. The functions reduce one with a common
+  divisor and call one with `low := 0` a division by zero. Two of them have no cause to
+  give: `near` answers NaN for it, and `order` puts it behind all others of its sign.
 
 [many.lyr](../../../tests/next/rational/many.lyr) compares 2,500 answers with those of
 Python's `fractions`, on parts from one bit up to 63, and

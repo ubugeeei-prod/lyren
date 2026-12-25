@@ -1,0 +1,116 @@
+// env.std.num.complex: numbers with a real and an imaginary part, both an f64.
+//
+// Products, quotients and roots work on the pairs of env.std.num.wide and round each
+// part once, so two parts that nearly cancel keep their digits. This holds while the
+// parts are zero or between 2^-400 and 2^400. Beyond that a step can answer with an
+// infinite part or a NaN, as f64 does, and so does a quotient by zero. Nothing owns or
+// allocates. Powers go through log and exp. There is no text of a number here, since
+// a text takes no f64 yet.
+let env.std.math
+let env.std.math.angle
+let env.std.num.float
+let env.std.num.wide
+
+let {public} complex := (
+  re : f64,
+  im : f64,
+)
+
+// The number x + y i.
+let {public} of : f64 -> f64 -> complex :=
+  | x y -> complex (re := x, im := y)
+
+// The number of this size at this angle to the real axis.
+let {public} of_polar : f64 -> f64 -> complex :=
+  | r t -> of (r * angle.cos t) (r * angle.sin t)
+
+// a + b, as in a |> plus b, and likewise a - b, a * b and a / b.
+let {public} plus : ref complex -> ref complex -> complex :=
+  | b a -> of (a.re + b.re) (a.im + b.im)
+
+let {public} less : ref complex -> ref complex -> complex :=
+  | b a -> of (a.re - b.re) (a.im - b.im)
+
+let {public} times : ref complex -> ref complex -> complex :=
+  | b a -> (
+    let re := along a (mirrored b);
+    let im := across a (mirrored b);
+    of (wide.near re) (wide.near im)
+  )
+
+let {public} over : ref complex -> ref complex -> complex :=
+  | b a -> (
+    let square := along b b;
+    let re     := along a b |> wide.over square;
+    let im     := across a b |> wide.over square;
+    of (wide.near re) (wide.near im)
+  )
+
+// The parts of a times the mirrored b.
+let along : ref complex -> ref complex -> (f64, f64) :=
+  | a b -> wide.product a.re b.re |> wide.plus (wide.product a.im b.im)
+
+let across : ref complex -> ref complex -> (f64, f64) :=
+  | a b -> wide.product a.im b.re |> wide.less (wide.product a.re b.im)
+
+// The number mirrored at the real axis, its conjugate.
+let {public} mirrored : ref complex -> complex :=
+  | a -> of a.re (0 - a.im)
+
+// The distance to zero.
+let {public} size : ref complex -> f64 :=
+  | a -> math.hypot a.re a.im
+
+// The angle to the real axis, from -pi to pi.
+let {public} direction : ref complex -> f64 :=
+  | a -> angle.toward a.re a.im
+
+// The root to the right of the imaginary axis, or on its upper half.
+let {public} sqrt : ref complex -> complex :=
+  | a -> match size a ≤ 0 with
+    | true  -> of 0 a.im
+    | false -> rooted a (half_way a)
+
+// The root of half the size and half of the real part without its sign, which is the
+// greater part of the root.
+let half_way : ref complex -> (f64, f64) :=
+  | a -> (
+    let r := along a a |> wide.root;
+    r
+      |> wide.plus (float.signed float.plus a.re, 0)
+      |> wide.by 0.5
+      |> wide.root
+  )
+
+let rooted : ref complex -> (f64, f64) -> complex :=
+  | a t -> (
+    let u :=
+      (a.im, 0)
+        |> wide.over (wide.by 2 t)
+        |> wide.near;
+    match (a.re < 0, a.im < 0) with
+      | (false, _)    -> of (wide.near t) u
+      | (true, false) -> of u (wide.near t)
+      | (true, true)  -> of (0 - u) (0 - wide.near t)
+  )
+
+// e^a
+let {public} exp : ref complex -> complex :=
+  | a -> of_polar (math.exp a.re) a.im
+
+// The logarithm whose imaginary part is the direction. That of zero is -infinite.
+let {public} log : ref complex -> complex :=
+  | a -> of (log_size a (size a)) (direction a)
+
+// The logarithm of the size r. Near 1 it comes from what the square of the size
+// has beyond 1, since the size itself has lost that.
+let log_size : ref complex -> f64 -> f64 :=
+  | a r -> match (0.6 < r) ∧ (r < 1.6) with
+    | true  -> 0.5 * math.log1p (
+      along a a
+        |> wide.less (1, 0)
+        |> wide.near
+    )
+    | false -> math.log r
+
+let env.module := env.std.num.complex
