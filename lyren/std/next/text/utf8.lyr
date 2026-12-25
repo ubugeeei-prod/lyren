@@ -1,0 +1,99 @@
+// env.std.text.utf8: the characters of a text.
+//
+// A text is always valid UTF-8, so reading its characters cannot fail. A character here
+// is one Unicode scalar value, given as its number: 97 for a and 233 for é. What a
+// reader sees as one letter can be several of them, as an e with an accent of its own.
+//
+// Nothing here copies a byte. The module does not make a text of a number, and it does
+// not read bytes that may be no UTF-8.
+
+// The number of the first character and the text behind it, or none for an empty text.
+let {public} next : str -> option (u32, str) :=
+  | text when str.len text = 0 -> none
+  | text -> some (code 0 text, between (width 0 text) (str.len text) text)
+
+// What step makes of the numbers of all characters, one after another. An empty text
+// leaves what is made as it is.
+let {public} fold : (b -> u32 -> b / e) -> b -> str -> b / e :=
+  | step made text -> fold_on (str.len text) 0 step made text
+
+// How many characters a text has.
+let {public} count : str -> u32 :=
+  | text -> fold (| (n : u32) (_ : u32) -> n + 1) 0 text
+
+// The first n characters and the rest. A text with fewer goes to the first part whole.
+let {public} cut : u32 -> str -> (str, str) :=
+  | n text -> halves (behind n 0 text) text
+
+// The longest start of a text that takes at most n bytes and ends behind a whole
+// character, and the rest.
+let {public} within : u32 -> str -> (str, str) :=
+  | n text when n < str.len text -> halves (start 3 n text) text
+  | _ text -> (text, "")
+
+// left counts bytes, which are at least as many as the characters.
+let fold_on : u32 -> u32 -> (b -> u32 -> b / e) -> b -> str -> b / e :=
+  | left at step made text -> match (left, str.get at text) with
+    | (0, _)    -> made
+    | (_, none) -> made
+    | _ -> fold_on (left - 1) (at + width at text) step (step made (code at text)) text
+
+// The offset behind n more characters, or the end.
+let behind : u32 -> u32 -> str -> u32 :=
+  | 0 at _    -> at
+  | n at text -> match str.get at text with
+    | none   -> at
+    | some _ -> behind (n - 1) (at + width at text) text
+
+// The offset at which the character of the byte at an offset starts. It is at most
+// three bytes before.
+let start : u32 -> u32 -> str -> u32 :=
+  | 0 at _    -> at
+  | n at text -> match byte at text with
+    | c when c & 192 = 128 -> start (n - 1) (at - 1) text
+    | _                    -> at
+
+// How many bytes the character at an offset takes, which its first byte tells.
+let width : u32 -> str -> u32 :=
+  | at text -> match byte at text with
+    | c when c < 128 -> 1
+    | c when c < 224 -> 2
+    | c when c < 240 -> 3
+    | _              -> 4
+
+// The number of the character at an offset: the low bits of its first byte, and then
+// six bits of each other one.
+let code : u32 -> str -> u32 :=
+  | at text -> match byte at text with
+    | c when c < 128 -> c
+    | c when c < 224 -> c & 31 |> more (at + 1) text
+    | c when c < 240 ->
+      c & 15
+        |> more (at + 1) text
+        |> more (at + 2) text
+    | c ->
+      c & 7
+        |> more (at + 1) text
+        |> more (at + 2) text
+        |> more (at + 3) text
+
+let more : u32 -> str -> u32 -> u32 :=
+  | at text high -> high * 64 + (byte at text & 63)
+
+// The byte at an offset within the text. The second arm never runs.
+let byte : u32 -> str -> u32 :=
+  | at text -> match str.get at text with
+    | some c -> u32 c
+    | none   -> 0
+
+let halves : u32 -> str -> (str, str) :=
+  | at text -> (between 0 at text, between at (str.len text) text)
+
+// The part between two offsets, at each of which a character starts or the text ends.
+// So the last arm never runs.
+let between : u32 -> u32 -> str -> str :=
+  | from to text -> match str.slice from to text with
+    | ok part -> part
+    | err _   -> ""
+
+let env.module := env.std.text.utf8
