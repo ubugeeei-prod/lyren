@@ -450,11 +450,11 @@ Two limits stay open next to these steps:
   [what the kernel lacks](../../../tono/kernel.md#what-the-kernel-lacks).
   Such proofs leave the obligation open until that changes.
 - **Host.** The next-dialect checker asks the solver about
-  [each index](30-execution.md#operation-preconditions) of an array, each divisor and
-  each conversion to a type that does not hold every number of the source. Its
-  [prover](../../prove/README.md) sends naturals alone and trusts the replay of the
-  solver, since no kernel checks these proofs yet. The count of a shift and a range
-  still have rules of their own.
+  [each index](30-execution.md#operation-preconditions) of an array, each divisor, each
+  count of a shift and each conversion to a type that does not hold every number of the
+  source. Its [prover](../../prove/README.md) sends naturals alone and trusts the replay
+  of the solver, since no kernel checks these proofs yet. A range still has a rule of
+  its own.
 
 Suite 33 and `lyren build` compile Tono with the
 [wide compiler](../../bootstrap/c0/core/README.md#units-with-more-tokens), which

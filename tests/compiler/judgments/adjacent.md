@@ -124,7 +124,9 @@ The programs beside the scenarios of the [replay](README.md).
 | [applied_parameter](cases/applied_parameter.lyr) | argument | A value of a type parameter is no function, so `x 1` is a type error at the argument. Before: the checker ended without a verdict. |
 | [less_truths](cases/less_truths.lyr) | less | No chapter orders truth values, so `false < true` is unsupported. |
 | [both_unknown](cases/both_unknown.lyr) | both | `fail "stop"` on the left leaves the reading of `∧` open: unsupported. |
-| [shift_dynamic](cases/shift_dynamic.lyr) | difference | A count that is no numeral needs the check of [chapter 30](../../../lyren/.x/spec/30-execution.md#operation-preconditions), whose failure this fragment cannot name. |
+| [shift_dynamic](cases/shift_dynamic.lyr) | difference | A count that nothing bounds needs the check of [chapter 30](../../../lyren/.x/spec/30-execution.md#operation-preconditions), whose failure this fragment cannot name. |
+| [shift_near](cases/shift_near.lyr) | shift_dynamic | Below `n ≤ 32` the count can be 32, so it stays unsupported. |
+| [shift_never](cases/shift_never.lyr) | shift_near | The guard lets no count below the width through: a type error at the count. |
 | [shift_signed](cases/shift_signed.lyr) | difference | No chapter says whether `>>` copies the sign bit of a signed number. |
 | [shift_signed_width](cases/shift_signed_width.lyr) | shift_signed | A count of the whole width is a type error on a signed number too. |
 | [shift_fraction](cases/shift_fraction.lyr) | shift_signed_width | No integer count is 1.5. |

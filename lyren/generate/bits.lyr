@@ -125,8 +125,8 @@ let emit_scaled :=
   )
 
 // A numeral of the width or more is no count of a shift: a type error, as in the
-// checker. Any other count needs the check that chapter 30 asks for and is not read
-// yet. Neither is >> of a signed number, since no chapter says what it shifts in.
+// checker. Any other count is lowered by lower_moved. >> of a signed number is not read
+// yet, since no chapter says what it shifts in.
 let lower_shift :=
   | (g b : bytes) (node : u32) : (u32, u32) -> (
     let left  := first_child b node;
@@ -144,7 +144,7 @@ let lower_shift :=
     match true with
       | _ when generation_failed g        -> (0, 0)
       | _ when opposite (integer_type ty) -> not_lowered g (node_start b left)
-      | _ when status = 2     -> not_lowered g (node_start b right)
+      | _ when status = 2     -> lower_moved g b node ty first
       | _ when opposite valid -> failed_pair (outside_type g b right ty)
       | _ when unread         -> not_lowered g (node_start b left)
       | _ -> (
@@ -157,6 +157,166 @@ let lower_shift :=
         let _ := emit_byte g 59;
         (ty, result)
       )
+  )
+
+// A count that is no numeral has a proof that it is below the width, see mark_places,
+// or the shift is not read. A shift of one word is a product with a power of two or a
+// quotient by it. A helper moves the bits of a longer number.
+let lower_moved :=
+  | (g b : bytes) (node ty first : u32) : (u32, u32) -> (
+    let left     := first_child b node;
+    let right    := sibling_of  b left;
+    let leftward := node_detail b node = operator_shift_left;
+    let unread   := match leftward with
+      | true  -> false
+      | false -> signed_integer ty;
+    let (counted, count) := lower g b right;
+    match true with
+      | _ when generation_failed g         -> (0, 0)
+      | _ when node_height b right < 128   -> not_lowered g (node_start b right)
+      | _ when opposite (counts_bits counted) -> not_lowered g (node_start b right)
+      | _ when unread                      -> not_lowered g (node_start b left)
+      | _ -> (
+        let words  := words_of ty;
+        let result := begin_words g words (node_start b node);
+        let _      := match words with
+          | 1 -> emit_moved g b ty first count leftward
+          | _ -> (
+            let _ := match leftward with
+              | true  -> call_helper g helper_up   (integer_form ty)
+              | false -> call_helper g helper_down (integer_form ty);
+            let _ := emit_values g b first words;
+            emit_values g b count 1
+          );
+        let _ := emit_byte g 59;
+        (ty, result)
+      )
+  )
+
+let counts_bits :=
+  | (ty : u32) : bool -> match is_fin ty with
+    | true  -> true
+    | false -> integer_type ty
+
+let emit_moved :=
+  | (g b : bytes) (ty operand count : u32) (leftward : bool) : u32 -> (
+    let cuts := match leftward with
+      | true  -> 0 < type_span ty
+      | false -> false;
+    let _ := match cuts with
+      | true  -> emit_byte g 40
+      | false -> 0;
+    let _ := emit_operand g b operand;
+    let _ := match leftward with
+      | true  -> emit_text g " * "
+      | false -> emit_text g " / ";
+    let _ := call_helper  g helper_power 1;
+    let _ := emit_byte    g 32;
+    let _ := emit_operand g b count;
+    match cuts with
+      | true  -> emit_cut g ty
+      | false -> 0
+  )
+
+// 2^n for an n below 32: a factor for each bit of n, 2, 4, 16, 256 or 65,536.
+let emit_power :=
+  | (g : bytes) : u32 -> (
+    let _ := emit_text   g "n : u32) : u32 -> (\n    (n % 2 + 1) *";
+    let _ := emit_factor g 2 4;
+    emit_text g "\n  )\n"
+  )
+
+let emit_factor :=
+  | (g : bytes) (weight factor : u32) : u32 -> (
+    let _ := emit_text    g "\n    (n / ";
+    let _ := emit_decimal g weight;
+    let _ := emit_text    g " % 2 * ";
+    let _ := emit_decimal g (factor - 1);
+    let _ := emit_text    g " + 1)";
+    match weight with
+      | 16 -> 0
+      | _  -> (
+        let _ := emit_text g " *";
+        emit_factor g (weight * 2) (factor * factor)
+      )
+  )
+
+// The number a0, a1 and so on moved by n bits, which is below its width. As long as n
+// is 32 or more, whole words move. Then each word takes the bits that leave the one
+// beside it: a quotient by 2^(31 - n) and by 2 stands for one by 2^(32 - n), which no
+// word holds for an n of 0, and so does such a product.
+let emit_mover :=
+  | (g : bytes) (ty kind : u32) : u32 -> (
+    let words := words_of ty;
+    let _     := emit_letters    g " " 97 words 0;
+    let _     := emit_text       g " n : u32) : ";
+    let _     := emit_word_types g words 0;
+    let _     := emit_text g " -> match n < 32 with\n    | false -> ";
+    let _     := emit_helper_name g kind (integer_form ty);
+    let _     := match kind with
+      | 18 -> emit_text g " 0"
+      | _  -> 0;
+    let _ := emit_kept g kind words 0;
+    let _ := match kind with
+      | 18 -> 0
+      | _  -> emit_text g " 0";
+    let _ := emit_text   g " (n - 32)\n    | true  -> (\n      let p := ";
+    let _ := call_helper g helper_power 1;
+    let _ := emit_text   g " n;\n      let q := ";
+    let _ := call_helper g helper_power 1;
+    let _ := emit_text   g " (31 - n);\n      ";
+    let _ := emit_moved_words g ty kind words 0;
+    emit_text g "\n    )\n"
+  )
+
+// The words that stay when all move by one: all but the last or all but the first.
+let emit_kept :=
+  | (g : bytes) (kind words i : u32) : u32 -> match i + 1 = words with
+    | true  -> 0
+    | false -> (
+      let _ := emit_byte g 32;
+      let _ := match kind with
+        | 18 -> emit_letter g 97 i
+        | _  -> emit_letter g 97 (i + 1);
+      emit_kept g kind words (i + 1)
+    )
+
+let emit_moved_words :=
+  | (g : bytes) (ty kind words i : u32) : u32 -> match i = words with
+    | true  -> end_list g words
+    | false -> (
+      let _    := emit_comma g words i;
+      let up   := kind = helper_up;
+      let last := i + 1 = words;
+      let cuts := match last with
+        | false -> false
+        | true  -> match up with
+          | true  -> 0 < type_span ty
+          | false -> false;
+      let _ := match cuts with
+        | true  -> emit_byte g 40
+        | false -> 0;
+      let _ := emit_letter g 97 i;
+      let _ := match up with
+        | true  -> emit_text g " * p"
+        | false -> emit_text g " / p";
+      let _ := match true with
+        | _ when up -> match i with
+          | 0 -> 0
+          | _ -> emit_beside g (i - 1) " / q / 2"
+        | _ when last -> 0
+        | _           -> emit_beside g (i + 1) " * q * 2";
+      let _ := match cuts with
+        | true  -> emit_cut g ty
+        | false -> 0;
+      emit_moved_words g ty kind words (i + 1)
+    )
+
+let emit_beside :=
+  | (g : bytes) (i : u32) (part : bytes) : u32 -> (
+    let _ := emit_text   g " + ";
+    let _ := emit_letter g 97 i;
+    emit_text g part
   )
 
 // A shift by k is a product with 2^k, which wraps off the bits that leave a word, or a

@@ -187,10 +187,12 @@ have the rules for [guards and patterns](guards.md) and for
 - **Shifts.** `a << n` and `a >> n` have the type of `a`.
   [Chapter 30](../.x/spec/30-execution.md#operation-preconditions) asks
   for a nonnegative count below the width, so a numeral that is none, as
-  in `u8 1 << 8`, is a type error at the count, as law R131 asks. Any
-  other count is unsupported: without a proof it needs a check that
-  requests `fail invalid_shift`, and this fragment has neither proofs nor
-  that name. `>>` on a signed type is unsupported, since no chapter says
+  in `u8 1 << 8`, is a type error at the count, as law R131 asks. For any
+  other count, an integer of any type or a `fin`, the [prover](../prove/README.md)
+  looks for a proof, as for both shifts of `(x << n) | (x >> (32 - n))` after an arm
+  for 0 and `when n < 32`. A count that is never below the width is a type error too.
+  Without a proof either way it needs a check that requests `fail invalid_shift`, and
+  is unsupported. `>>` on a signed type is unsupported, since no chapter says
   whether it copies the sign bit. A numeral on the left is unsupported. At
   a width that is no power of two a count close to it is read only when
   it is spelled in decimal digits.

@@ -205,8 +205,9 @@ zero, all as little-endian words. Every value of that type that reaches the
 argument fits the type that the conversion names. The type is its width, with
 65,536 more for a sign and 262,144 more for a floating one. A numeral of a `fin`
 or of a fast type has no row. Then come the elements `xs[i]` with an index that is no
-numeral and the names of the divisions whose divisor needed a proof, and a zero. Each
-index is below the length, and each divisor is no zero. Last comes what each use of a
+numeral, the names of the divisions whose divisor needed a proof and the shifts whose
+count is no numeral, and a zero. Each index is below the length, each divisor is no zero
+and each count is below the width. Last comes what each use of a
 declaration gave its inputs `{n : nat}`, four words each, and a zero: where the name of
 the use starts, the name node of `n`, and either a zero and the number or the name node
 of an input of the declaration around the use and a zero. Any other unit makes `E`
@@ -384,7 +385,7 @@ An expression is a name, a number, a string, an application, also with
 [type arguments](declarations.md#higher-kinds) in braces, a pipeline
 `x |> f a`, a sum, difference or product `a + b`, `a - b` or `a * b`, a
 quotient `a / b` of floating numbers, a bit operation `a & b`, `(a | b)`,
-`a ^ b` or `~a`, a shift `a << 3` or `a >> 3` by a numeral, a division
+`a ^ b` or `~a`, a shift `a << 3` or `a >> n`, a division
 `div a 3`, `mod a 3`, `quot a 3` or `rem a 3` by one that is not zero or by
 [an input](rules.md), an array `[7, 5, 12]`, its element `xs[i]`, its slice
 `xs[a..b]`, or `mut xs[a..b]` for an exclusive one, a comparison
