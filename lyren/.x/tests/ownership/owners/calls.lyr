@@ -1,0 +1,636 @@
+// MEM.OWN - 28, Functions, and 21, Usage and lifetime. A function that consumes
+// what it captured, or a prefix that holds an owner, runs once at most. An input
+// that some path calls again takes no such function. The checker finds both in the
+// bodies, since no written type tells.
+
+// A call of f consumes h, so f runs once.
+let called_twice := (
+  id := "MEM.OWN.027",
+  source := raw """
+    let handle := new u32
+
+    let shut :=
+      | (h : handle) : () -> ()
+
+    let main :=
+      | () -> (
+        let h := handle 1;
+        let f := | () -> shut h;
+        f ();
+        f ();
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 11, text := "f ()"),
+    message := "The first call of f consumed h.",
+  ),
+)
+
+// One call is what it allows.
+let called_once := (
+  id := "MEM.OWN.028",
+  source := raw """
+    let handle := new u32
+
+    let shut :=
+      | (h : handle) : () -> ()
+
+    let main :=
+      | () -> (
+        let h := handle 1;
+        let f := | () -> shut h;
+        f ();
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "3"),
+)
+
+// A clause value that only reads h may run again.
+let reads_twice := (
+  id := "MEM.OWN.029",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let main :=
+      | () -> (
+        let h := handle 1;
+        let f := | () -> size h;
+        f () + f ()
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "6"),
+)
+
+// A second name does not make a second function.
+let copied := (
+  id := "MEM.OWN.030",
+  source := raw """
+    let handle := new u32
+
+    let shut :=
+      | (h : handle) : () -> ()
+
+    let main :=
+      | () -> (
+        let h := handle 1;
+        let f := | () -> shut h;
+        let g := f;
+        g ();
+        f ();
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 12, text := "f ()"),
+    message := "f moved into g.",
+  ),
+)
+
+// Each arm may call it once.
+let called_in_arms := (
+  id := "MEM.OWN.031",
+  source := raw """
+    let handle := new u32
+
+    let shut :=
+      | (h : handle) : () -> ()
+
+    let main :=
+      | () -> (
+        let h := handle 1;
+        let f := | () -> shut h;
+        match u32 1 with
+          | 0 -> f ()
+          | _ -> f ();
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "3"),
+)
+
+// twice calls its input again, so the input takes no function that runs once.
+let passed_to_two_calls := (
+  id := "MEM.OWN.032",
+  source := raw """
+    let handle := new u32
+
+    let shut :=
+      | (h : handle) : () -> ()
+
+    let twice :=
+      | (f : () -> ()) : () -> (
+        f ();
+        f ()
+      )
+
+    let main :=
+      | () -> (
+        let h := handle 1;
+        twice (| () -> shut h);
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 15, text := "(| () -> shut h)"),
+    message := "twice calls a function again that consumes h.",
+  ),
+)
+
+// Each path through either calls it once at most, and either takes both kinds.
+let passed_to_one_call := (
+  id := "MEM.OWN.033",
+  source := raw """
+    let handle := new u32
+
+    let shut :=
+      | (h : handle) : () -> ()
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let either :=
+      | (n : u32) (f : () -> ()) : u32 -> match n with
+        | 0 -> 3
+        | _ -> (
+          f ();
+          4
+        )
+
+    let main :=
+      | () -> (
+        let h := handle 1;
+        let k := handle 2;
+        let g := | () -> (
+          size k;
+          ()
+        );
+        either 1 (| () -> shut h) + either 1 g + either 1 g
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "12"),
+)
+
+// The body tells how often an input runs, also below a written signature.
+let signature_counts := (
+  id := "MEM.OWN.034",
+  source := raw """
+    let handle := new u32
+
+    let shut :=
+      | (h : handle) : () -> ()
+
+    let twice : (() -> ()) -> () :=
+      | f -> (
+        f ();
+        f ()
+      )
+
+    let main :=
+      | () -> (
+        let h := handle 1;
+        twice (| () -> shut h);
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 15, text := "(| () -> shut h)"),
+    message := "twice calls a function again that consumes h.",
+  ),
+)
+
+// once passes its input on to a function that calls it once.
+let passed_on := (
+  id := "MEM.OWN.035",
+  source := raw """
+    let handle := new u32
+
+    let shut :=
+      | (h : handle) : () -> ()
+
+    let run :=
+      | (f : () -> ()) : () -> f ()
+
+    let once :=
+      | (f : () -> ()) : () -> run f
+
+    let main :=
+      | () -> (
+        let h := handle 1;
+        once (| () -> shut h);
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "3"),
+)
+
+// A prefix holds the owner that it was given.
+let prefix_twice := (
+  id := "MEM.OWN.036",
+  source := raw """
+    let handle := new u32
+
+    let close :=
+      | (h : handle) (n : u32) : u32 -> n
+
+    let main :=
+      | () -> (
+        let p := close (handle 1);
+        p 2 + p 3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 9, text := "p 3"),
+    message := "The first call of p consumed the handle.",
+  ),
+)
+
+// A prefix of numbers may run again.
+let prefix_copies := (
+  id := "MEM.OWN.037",
+  source := raw """
+    let add :=
+      | (a b : u32) : u32 -> a + b
+
+    let main :=
+      | () -> (
+        let p := add 1;
+        p 2 + p 3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "7"),
+)
+
+// The future has one owner, and the first call awaits it.
+let captured_future := (
+  id := "MEM.OWN.038",
+  source := raw """
+    let main :=
+      | () -> (
+        let t := future (u32 2);
+        let f := | () -> t.await;
+        let n := f ();
+        n + f ()
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 6, text := "f ()"),
+    message := "The first call of f awaited t.",
+  ),
+)
+
+// An inner clause value consumes h, so the outer one does too.
+let nested := (
+  id := "MEM.OWN.039",
+  source := raw """
+    let handle := new u32
+
+    let shut :=
+      | (h : handle) : () -> ()
+
+    let main :=
+      | () -> (
+        let h := handle 1;
+        let f := | () -> (
+          let g := | () -> shut h;
+          g ()
+        );
+        f ();
+        f ();
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 14, text := "f ()"),
+    message := "The first call of f consumed h.",
+  ),
+)
+
+// What a generic function captured counts as what it is given.
+let returned := (
+  id := "MEM.OWN.040",
+  source := raw """
+    let handle := new u32
+
+    let shut :=
+      | (h : handle) : () -> ()
+
+    let later :=
+      | (x : a) -> (| () -> x)
+
+    let main :=
+      | () -> (
+        let n := later (u32    3);
+        let f := later (handle 1);
+        shut (f ());
+        n () + n ()
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// Here the same function was given an owner.
+let returned_twice := (
+  id := "MEM.OWN.041",
+  source := raw """
+    let handle := new u32
+
+    let shut :=
+      | (h : handle) : () -> ()
+
+    let later :=
+      | (x : a) -> (| () -> x)
+
+    let main :=
+      | () -> (
+        let f := later (handle 1);
+        shut (f ());
+        shut (f ());
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 13, text := "f ()"),
+    message := "The first call of f gave the handle away.",
+  ),
+)
+
+// Each call of loop runs f and passes it on.
+let repeated := (
+  id := "MEM.OWN.042",
+  source := raw """
+    let handle := new u32
+
+    let shut :=
+      | (h : handle) : () -> ()
+
+    let loop : (() -> ()) -> u32 -> u32 / diverge :=
+      | f n -> match n with
+        | 0 -> 3
+        | _ -> (
+          f ();
+          loop f (n - 1)
+        )
+
+    let main :=
+      | () -> (
+        let h := handle 1;
+        loop (| () -> shut h) 2
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 17, text := "(| () -> shut h)"),
+    message := "loop calls a function again that consumes h.",
+  ),
+)
+
+// A match moves the function out of the option, and an arm may call it once.
+let optional := (
+  id := "MEM.OWN.043",
+  source := raw """
+    let handle := new u32
+
+    let shut :=
+      | (h : handle) : () -> ()
+
+    let main :=
+      | () -> (
+        let h := handle 1;
+        match some (| () -> shut h) with
+          | some f -> (
+            f ();
+            3
+          )
+          | none   -> 0
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "3", native := pending),
+)
+
+// The arm calls it again.
+let optional_twice := (
+  id := "MEM.OWN.044",
+  source := raw """
+    let handle := new u32
+
+    let shut :=
+      | (h : handle) : () -> ()
+
+    let main :=
+      | () -> (
+        let h := handle 1;
+        match some (| () -> shut h) with
+          | some f -> (
+            f ();
+            f ();
+            3
+          )
+          | none   -> 0
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 12, text := "f ()"),
+    message := "The first call of f consumed h.",
+  ),
+)
+
+// A clause value that calls f once stands for f, here under a name.
+let captured_once := (
+  id := "MEM.OWN.045",
+  source := raw """
+    let handle := new u32
+
+    let shut :=
+      | (h : handle) : () -> ()
+
+    let once :=
+      | (f : () -> ()) : () -> (
+        let g := | () -> f ();
+        g ()
+      )
+
+    let main :=
+      | () -> (
+        let h := handle 1;
+        once (| () -> shut h);
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// So a second call of g is one of f.
+let captured_twice := (
+  id := "MEM.OWN.046",
+  source := raw """
+    let handle := new u32
+
+    let shut :=
+      | (h : handle) : () -> ()
+
+    let twice :=
+      | (f : () -> ()) : () -> (
+        let g := | () -> f ();
+        g ();
+        g ()
+      )
+
+    let main :=
+      | () -> (
+        let h := handle 1;
+        twice (| () -> shut h);
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 16, text := "(| () -> shut h)"),
+    message := "twice calls a function again that consumes h.",
+  ),
+)
+
+// What compose gives calls both of its inputs, so it runs as often as they do.
+let composed := (
+  id := "MEM.OWN.047",
+  source := raw """
+    let handle := new u32
+
+    let close :=
+      | (h : handle) (n : u32) : u32 -> n
+
+    let compose :=
+      | (f : u32 -> u32) (g : u32 -> u32) -> (| (n : u32) -> f (g n))
+
+    let main :=
+      | () -> (
+        let next := | (n : u32) -> n + 1;
+        let more := compose next next;
+        let last := compose (close (handle 1)) next;
+        more 1 + more 2 + last 3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// With a prefix that holds an owner it runs once.
+let composed_twice := (
+  id := "MEM.OWN.048",
+  source := raw """
+    let handle := new u32
+
+    let close :=
+      | (h : handle) (n : u32) : u32 -> n
+
+    let compose :=
+      | (f : u32 -> u32) (g : u32 -> u32) -> (| (n : u32) -> f (g n))
+
+    let main :=
+      | () -> (
+        let next := | (n : u32) -> n + 1;
+        let last := compose (close (handle 1)) next;
+        last 2 + last 3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 13, text := "last 3"),
+    message := "The first call of last consumed the handle.",
+  ),
+)

@@ -44,6 +44,20 @@ counts across branches and loops. A suspended call retains its receiver
 loan until completion or cleanup. Derive send and sync from all retained
 fields and the invocation protocol.
 
+A partial application consumes the owners that it holds, so it runs at most
+once. A result, sum, product or array that a function gives away counts by its
+parts, and a value of a type parameter by what an application puts there.
+
+The permission is no part of a written type. `t -> u` tells the shape alone, as
+[usage belongs to the binder](04-typed-clauses.md#usage-annotations).
+Infer it for a function value from its body and for an input from the body that
+receives it. An input that each path calls at most once, or passes once to such
+an input, accepts a function that runs at most once. Reject that function where
+a path may call the input again. Without a body to look at, as for the input of
+a callback or the field of a record, the function may be called again. Write
+`(f @ 1 : t -> u)` to demand exactly one call. An interface records what was
+inferred for its inputs and results, so a caller never reads the body.
+
 Use direct application for known code and inline storage for a known
 environment. A statically known finite choice can use a tagged sum.
 An abstract escaping closure with one hidden concrete representation

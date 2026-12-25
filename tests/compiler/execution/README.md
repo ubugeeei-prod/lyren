@@ -129,7 +129,7 @@ Each case changes one thing next to a row or another case.
 | [future_capture](cases/future_capture.lyr) | capture_escape | A future runs its body with its capture only when awaited, after main's earlier log. |
 | [capture_unused](cases/capture_unused.lyr) | capture | A handle the clause never names stays with its frame, which drops it. |
 | [capture_resource](cases/capture_resource.lyr) | capture_unused | A clause that consumes a handle of its surroundings owns it from where it is made, so the frame that drops the never-called clause, `ignore`'s, drops the handle. |
-| [capture_future](cases/capture_future.lyr) | capture_resource | A clause that awaits a future of its surroundings owns it, so the second call finds it moved: `invalid 1`, where sharing it once let the call await it again. The checker accepts it. |
+| [capture_future](cases/capture_future.lyr) | capture_resource | A clause that awaits a future of its surroundings owns it, so the second call finds it moved: `invalid 1`, where sharing it once let the call await it again. The checker rejects it. |
 | [partial_once](cases/partial_once.lyr) | argument_order | A partial application runs its supplied argument once, though it is called twice. |
 | [partial_clause](cases/partial_clause.lyr) | partial_once | A clause value can be applied partially too. |
 | [partial_chain](cases/partial_chain.lyr) | partial_once | A partial application of a partial application keeps both arguments in order. |
@@ -189,7 +189,7 @@ Each case changes one thing next to a row or another case.
 | [capture_text_budget](cases/capture_text_budget.lyr) | capture_text | 72 such calls walk the names of the unit each time, and the steps end inside a walk: `limit 6` at that clause value, never a call that a missed reader lets start. |
 | [lend_frames](cases/lend_frames.lyr) | depth_within | The walk at the depth limit fits in B0's native frames, and the call then ends with `limit 7`. |
 | [capture_consume](cases/capture_consume.lyr) | capture_resource | A called clause moves its owned handle into `use`. |
-| [capture_twice](cases/capture_twice.lyr) | capture_consume | A second call finds the owned handle moved out: `invalid 1`. The checker accepts it. |
+| [capture_twice](cases/capture_twice.lyr) | capture_consume | A second call finds the owned handle moved out: `invalid 1`. The checker rejects it. |
 | [capture_owner_escape](cases/capture_owner_escape.lyr) | capture_consume | A returned clause takes its maker's handle along, so the maker drops nothing. |
 | [future_own](cases/future_own.lyr) | future_lend | A future owns the handle its body consumes, and awaiting it moves the handle on. |
 | [future_unawaited](cases/future_unawaited.lyr) | future_own | An unstarted future still owns its handle and drops it when it is dropped. |
@@ -210,7 +210,7 @@ Each case changes one thing next to a row or another case.
 | [add_alias_octet](cases/add_alias_octet.lyr) | add_alias | Two aliases unfold to u8, so 255 + 1 is 0, not 256. |
 | [add_result](cases/add_result.lyr) | add_input | A call of a function whose result is written `u8` adds as an octet. |
 | [add_signature](cases/add_signature.lyr) | add_input | A declared value whose signature is `u8` adds as an octet. |
-| [partial_owned_twice](cases/partial_owned_twice.lyr) | partial_resource | A second call of an owning partial application finds its handle moved: `invalid 1`. The checker accepts it. |
+| [partial_owned_twice](cases/partial_owned_twice.lyr) | partial_resource | A second call of an owning partial application finds its handle moved: `invalid 1`. The checker rejects it. |
 | [partial_unapplied](cases/partial_unapplied.lyr) | partial_resource | A never-applied owning partial application drops its handle when it is dropped. |
 | [letter_lend](cases/letter_lend.lyr) | loan_return | The letter `a` of `(a -> b) -> a -> b` stands for a loan when the function takes a `ref`, and that of `a -> a -> a` when the first argument is one. So the call lends the place: `value 15`. Before: `invalid 1`. |
 | [letter_apart](cases/letter_apart.lyr) | letter_lend | Of two letters only one stands for a loan, so the call lends one handle and takes the other: `value 11`. Before: `invalid 1`. |

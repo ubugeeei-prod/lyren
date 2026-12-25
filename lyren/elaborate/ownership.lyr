@@ -75,6 +75,7 @@ let use_binding :=
           | true  -> perhaps_taking
           | false -> taking;
         let _ := use_place e index use at;
+        let _ := note_move e index;
         mark_moved e index
       )
   )
@@ -334,6 +335,7 @@ let use_loans :=
 // The type of a local, or that of what some of its elements are selected from.
 let use_local :=
   | (b e : bytes) (index : u32) (part : elements) (how at : u32) : u32 -> (
+    let _  := note_use e index how at;
     let _  := use_binding e index part how at;
     let _  := use_loans   e index part how at;
     let ty := moved_type b e (index + 1) how at;
@@ -362,11 +364,13 @@ let apply_call :=
   | (b e : bytes) (head callee payload input : u32) : u32 -> (
     let base := loan_count e;
     let _    := store_word e region_callee callee;
-    let (made, lent) := match input with
+    let _    := start_calls e callee;
+    let (given, lent) := match input with
       | 0 -> apply_arguments b e head callee payload 0 0 1
       | _ -> apply_input b e head callee payload input;
-    let _ := start_loans e base;
-    let _ := end_loans e lent (keeping e callee made);
+    let made := end_calls e given;
+    let _    := start_loans e base;
+    let _    := end_loans e lent (keeping e callee made);
     match true with
       | _ when opposite (effect_bits (type_effects e callee) = effect_fail) -> made
       | _ when opposite (prelude_head b e (unwrapped b head) word_fail)     -> made
@@ -384,19 +388,12 @@ let apply_call :=
 let apply_all :=
   | (b e : bytes) (head callee argument : u32) : u32 -> (
     let base := loan_count e;
+    let _    := start_calls e callee;
     let (result, lent) := apply_arguments b e head callee argument 0 0 1;
     let _ := start_loans e base;
     let _ := end_loans e lent result;
-    result
+    end_calls e result
   )
-
-// The type that decides whether the loans of a call outlast it: its result, or
-// a function, which may keep any, for a callee that may store or raise them.
-let keeping :=
-  | (e : bytes) (callee result : u32) : u32 -> match true with
-    | _ when stores_loans e callee -> callee
-    | _ when raises_loans e callee -> callee
-    | _                            -> result
 
 // Apply a callee to the arguments up to stop, or to all of them for zero.
 // An argument's loan lasts while the later ones and the call are checked.
@@ -447,9 +444,9 @@ let apply_argument :=
       | _ when elaborate_failed e -> 0
       | 11 -> unsupported e missing_expression (node_start b head)
       | 12 -> apply_candidate b e f argument
-      | 10 when pass_argument b e (type_first e f) argument ->
+      | 10 when pass_argument b e f argument ->
         pass_arrow e f (node_start b head)
-      | _ when node_start b argument < node_start b head    ->
+      | _ when node_start b argument < node_start b head ->
         reject_rule e rule_type (node_start b head)
       | _ -> reject_rule e rule_type (node_start b argument)
   )
@@ -464,7 +461,7 @@ let pass_arrow :=
 
 // The domain decides how the argument is used: a shared loan for ref,
 // kind 8, an exclusive loan for mut, kind 9, or a consuming use.
-let pass_argument :=
+let take_argument :=
   | (b e : bytes) (domain argument : u32) : bool -> (
     let d := resolve e domain;
     match type_kind e d with
@@ -621,15 +618,17 @@ let apply_input :=
     let at    := node_start b head;
     let _     := match true with
       | _ when elaborate_failed e -> 0
-      | _ when opposite (type_kind e arrow = type_arrow)    ->
+      | _ when opposite (type_kind e arrow = type_arrow) ->
         unsupported e missing_expression at
-      | _ when pass_argument b e (type_first e arrow) input -> 0
-      | _ -> reject_rule e rule_type at;
+      | _ when pass_argument b e arrow input -> 0
+      | _                                    -> reject_rule e rule_type at;
+    let kept := load_word e calls_kept;
     let lent := end_argument b e arrow input 0 number base;
     let _    := match find_local b e head with
       | 0 -> 0
       | _ -> hold_head b e head 0;
     let (_, all) := apply_arguments b e head callee argument input lent 1;
+    let _ := store_word e calls_kept (newer kept (load_word e calls_kept));
     match elaborate_failed e with
       | true  -> (0, all)
       | false -> (pass_arrow e arrow at, all)

@@ -1,0 +1,389 @@
+// What the type of a function says of how often it runs, see calls.md: where two types
+// meet, and while the value of a type that is written or inferred is being checked.
+
+// types.lyr has the numbers of a finished type, and these are for one being checked.
+// The input of a function that is being checked. So far each path calls it once at
+// most, and it ends as runs_once if that stays so.
+let runs_counted := 4
+
+// The same, but the function calls itself with a function that runs once. So a second
+// call of the input is an error.
+let runs_given := 5
+
+// The type of a value that is being checked and tells how often it runs. No part of
+// the value has told yet, or one that may be called again has.
+let runs_open  := 6
+
+let runs_shown := 7
+
+// What a type parameter stands for by its shape alone, or by what a function takes in
+// its place. A function that runs once fits so far. The first value tells, or the first
+// use that calls it again.
+let runs_shape := 8
+
+// The result of a function whose own body calls it, which took that result to run again.
+// So every arm has to give such a function.
+let runs_assumed := 9
+
+// The left arrow is the expected one. Its result and the one found hold what an input
+// of the expected domain supplies, unless both say no more than that. An unknown
+// result stands for what is found.
+let results_agree :=
+  | (e : bytes) (left right : u32) : bool -> (
+    let wanted := resolve e (type_second e left);
+    let found  := resolve e (type_second e right);
+    let asks   := match runs_of e wanted with
+      | 1 when opposite (holds_supplied (runs_of e found)) ->
+        rerun e wanted (newer (runs_brought e left wanted) (known_runs e left))
+      | _                                                  -> type_second e left;
+    let gives := match runs_of e wanted with
+      | 1 -> type_second e right
+      | 6 -> type_second e right
+      | 7 -> type_second e right
+      | 9 -> type_second e right
+      | _ when holds_supplied (runs_of e found) ->
+        rerun e found (newer (runs_brought e left wanted) (known_runs e right))
+      | _                                       -> type_second e right;
+    unify e asks gives
+  )
+
+// How often a function may run that holds what an input of the left arrow supplies,
+// where its result is wanted. A parameter that is still open settles on that.
+let runs_brought :=
+  | (e : bytes) (left wanted : u32) : u32 -> (
+    let input := resolve e (type_first e left);
+    match true with
+      | _ when opposite (runs_of e input = runs_shape) -> runs_supplied e input 0
+      | _ when runs_of e wanted = runs_again           -> set_runs e input runs_again
+      | _                                              -> runs_once
+  )
+
+// Whether what is found may be called as often as what is expected, the left arrow.
+let runs_agree :=
+  | (e : bytes) (left right : u32) : bool ->
+    match compares_shapes e with
+      | true  -> true
+      | false -> (
+        let wanted := runs_of e left;
+        let given  := runs_of e right;
+        let _      := match wanted with
+          | _ when opposite (given = runs_shape) -> 0
+          | _ when counting wanted               -> 0
+          | 3 -> 0
+          | 8 -> 0
+          | _ -> set_runs e right runs_again;
+        let found := match true with
+          | _ when given = runs_shape -> runs_again
+          | _ when untold given       -> runs_held
+          | _                         -> given;
+        let _ := note_direction e wanted found;
+        let _ := match load_word e calls_domain / 16 * 16 = left with
+          | true  -> note_taken e (known_runs e right)
+          | false -> 0;
+        match true with
+          | _ when wanted = found     -> true
+          | _ when untold wanted      -> takes_runs e left found
+          | _ when found = runs_again -> true
+          | _ when counting wanted    -> gives_runs e left found
+          | _ when wanted = runs_once -> true
+          | _ when counting found     -> frees_runs e right
+          | _ when found < wanted     -> true
+          | _                         -> refuses_runs e left found
+      )
+
+// The arms of a match may each give the argument, and any of them counts.
+let note_taken :=
+  | (e : bytes) (runs : u32) : u32 ->
+    store_word e calls_taken (newer (load_word e calls_taken) (runs + 1))
+
+// A type that is still open takes over what is found.
+let takes_runs :=
+  | (e : bytes) (ty found : u32) : bool -> (
+    let _ := match found with
+      | _ when runs_of e ty = runs_shape   -> set_runs e ty (found % runs_counted)
+      | _ when runs_of e ty = runs_assumed -> keeps_assumed e found
+      | 0 -> set_runs e ty runs_shown
+      | 4 -> set_runs e ty runs_shown
+      | 5 -> set_runs e ty runs_shown
+      | _ -> set_runs e ty found;
+    true
+  )
+
+let keeps_assumed :=
+  | (e : bytes) (found : u32) : u32 -> match found with
+    | _ when found - 1 < runs_once -> unsupported e missing_recursion nowhere
+    | _                            -> 0
+
+// The function being checked calls itself with what is found.
+let gives_runs :=
+  | (e : bytes) (ty found : u32) : bool -> match found with
+    | 3 -> (
+      let _ := set_runs e ty runs_given;
+      true
+    )
+    | _ when counting found -> true
+    | _                     -> refuses_runs e ty found
+
+// A function that is expected to run more than once calls its input as often.
+let frees_runs :=
+  | (e : bytes) (ty : u32) : bool -> match runs_of e ty with
+    | 5 -> (
+      let _ := reject_rule e rule_ownership nowhere;
+      false
+    )
+    | _ -> (
+      let _ := set_runs e ty runs_again;
+      true
+    )
+
+// An input that was written to take a function which may be called again rejects one
+// that runs once. Whether a type that was inferred could be another one is open, and so
+// is what an input takes that the checker lost.
+let refuses_runs :=
+  | (e : bytes) (wanted found : u32) : bool -> (
+    let _ := match get (e, wanted + 3) with
+      | _ when opposite (found = runs_once) -> unsupported e missing_generic nowhere
+      | 0 when load_word e calls_domain = wanted + 1 ->
+        reject_rule e rule_ownership nowhere
+      | _ -> unsupported e missing_generic nowhere;
+    false
+  )
+
+// The type of a value that is about to be checked. A signature, the annotation of a
+// result or of a local and the goal of a clause tell the shape alone, and the value
+// tells how often it and the functions that it gives run. Its inputs are counted.
+let open_value :=
+  | (e : bytes) (ty : u32) : u32 -> (
+    let t := resolve e ty;
+    let _ := match is_arrow e t with
+      | true  -> set_runs e t runs_open
+      | false -> 0;
+    open_function e ty
+  )
+
+let open_function :=
+  | (e : bytes) (ty : u32) : u32 -> (
+    let _ := open_spine e ty;
+    ty
+  )
+
+let open_spine :=
+  | (e : bytes) (ty : u32) : u32 -> (
+    let t := resolve e ty;
+    match is_arrow e t with
+      | false -> 0
+      | true  -> (
+        let input  := resolve e (type_first  e t);
+        let result := resolve e (type_second e t);
+        let _      := match is_arrow e input with
+          | true  -> set_runs e input runs_counted
+          | false -> 0;
+        let _ := match is_arrow e result with
+          | true  -> set_runs e result runs_open
+          | false -> 0;
+        match elaborate_step e 0 with
+          | true  -> open_spine e result
+          | false -> 0
+      )
+  )
+
+// The value has been checked. An input that no body called twice runs once, and a
+// result that no part of the value told holds what its call supplied.
+let close_value :=
+  | (e : bytes) (ty : u32) : u32 -> (
+    let _ := close_spine e (resolve e ty);
+    close_top e ty
+  )
+
+let close_top :=
+  | (e : bytes) (ty : u32) : u32 -> (
+    let t := resolve e ty;
+    let _ := match untold (runs_of e t) with
+      | true  -> set_runs e t runs_again
+      | false -> 0;
+    ty
+  )
+
+let close_spine :=
+  | (e : bytes) (ty : u32) : u32 -> match is_arrow e ty with
+    | false -> 0
+    | true  -> (
+      let result := resolve e (type_second e ty);
+      let _      := close_count e (type_first e ty);
+      let _      := match runs_of e result with
+        | 6 -> set_runs e result runs_held
+        | 7 -> set_runs e result runs_again
+        | _ -> 0;
+      match elaborate_step e 0 with
+        | true  -> close_spine e result
+        | false -> 0
+    )
+
+let close_count :=
+  | (e : bytes) (domain : u32) : u32 -> (
+    let t := resolve e domain;
+    match runs_of e t with
+      | 4 -> set_runs e t runs_once
+      | 5 -> set_runs e t runs_once
+      | _ -> 0
+  )
+
+// A signature stands for the declaration in its own body. A use there took what a
+// call gives to run as often as the inputs allow, which has to be so.
+let close_signature :=
+  | (e : bytes) (index written at : u32) : u32 -> (
+    let _ := match declaration_state e index with
+      | 3 -> match gives_limited e written with
+        | true  -> unsupported e missing_recursion at
+        | false -> 0
+      | _ -> 0;
+    close_value e written
+  )
+
+let gives_limited :=
+  | (e : bytes) (ty : u32) : bool -> (
+    let t := resolve e ty;
+    match runs_of e t with
+      | _ when opposite (is_arrow e t) -> false
+      | 2 -> true
+      | 3 -> true
+      | _ -> match elaborate_step e 0 with
+        | true  -> gives_limited e (type_second e t)
+        | false -> false
+  )
+
+// A clause has been checked against a goal. What the goal shares with other clauses
+// or with a signature stays open.
+let close_goal :=
+  | (e : bytes) (own inner goal : u32) : u32 -> (
+    let t := resolve e own;
+    match true with
+      | _ when elaborate_failed e            -> 0
+      | _ when opposite (is_arrow e t)       -> 0
+      | _ when opposite (elaborate_step e 0) -> 0
+      | _ -> (
+        let (accepted, given) := arrow_parts e (resolve e goal);
+        let result := type_second e t;
+        let _      := match resolve e (type_first e t) = resolve e accepted with
+          | true  -> 0
+          | false -> close_count e (type_first e t);
+        match t = inner with
+          | false -> close_goal e result inner given
+          | true  -> match resolve e result = resolve e given with
+            | true  -> 0
+            | false -> close_top e result
+      )
+  )
+
+// The result is what a goal states of it, if anything. It writes no effect bound here,
+// since the signature is compared later. That of a function type which others share
+// tells the shape alone.
+let take_result :=
+  | (e : bytes) (result stated : u32) : u32 -> (
+    let t    := resolve e stated;
+    let goal := match true with
+      | _ when opposite (is_arrow e t) -> stated
+      | _ when untold (runs_of e t)    -> stated
+      | _                              -> rerun e t runs_open;
+    let _ := match stated with
+      | 0 -> true
+      | _ -> unify e result goal;
+    0
+  )
+
+// The type of the arms of a match or of the body of a clause, which the first value
+// solves and a later one may limit. A mark on the unknown says so.
+let open_result :=
+  | (e : bytes) (at : u32) : u32 -> (
+    let made := fresh_meta e at;
+    let _    := match made with
+      | 0 -> 0
+      | _ -> set_runs e made runs_open;
+    made
+  )
+
+// A comparison of the shapes alone comes before the arguments have told anything.
+let solution_of :=
+  | (e : bytes) (unknown ty : u32) : u32 -> (
+    let opens := get (e, unknown + 3) = runs_open;
+    match true with
+      | _ when opposite (is_arrow e ty) -> ty
+      | _ when compares_shapes e -> match opens with
+        | true  -> rerun e ty runs_open
+        | false -> rerun e ty runs_shape
+      | _ when opposite opens    -> ty
+      | _ when 0 < runs_of e ty  -> ty
+      | _                        -> rerun e ty runs_shown
+  )
+
+// What an unknown stands for whose values go where one of type ty is expected.
+let bound_of :=
+  | (e : bytes) (ty : u32) : u32 -> (
+    let t := resolve e ty;
+    match runs_of e t with
+      | 3 -> rerun e t runs_shape
+      | _ -> ty
+  )
+
+// Whether two unknowns meet by their shape alone, which says nothing yet. The result
+// of the arms stays apart from the type parameter of a call in one of them.
+let meets_unknown :=
+  | (e : bytes) (ty : u32) : bool -> match compares_shapes e with
+    | true  -> stands_free e (resolve e ty)
+    | false -> false
+
+let compares_shapes :=
+  | (e : bytes) : bool -> load_word e 72 % any_region = 1
+
+// Guards may lead to any clause of a group, whose first arrow stands for all.
+let join_runs :=
+  | (e : bytes) (group arrow : u32) : u32 -> (
+    let left  := resolve e group;
+    let right := resolve e arrow;
+    let both  := match is_arrow e left with
+      | true  -> is_arrow e right
+      | false -> false;
+    match true with
+      | _ when opposite both                 -> 0
+      | _ when opposite (elaborate_step e 0) -> 0
+      | _ -> (
+        let input := resolve e (type_first e left);
+        let other := resolve e (type_first e right);
+        let _     := match runs_of e input with
+          | 3 when runs_of e other = runs_again -> set_runs e input runs_again
+          | _                                   -> 0;
+        let rest := resolve e (type_second e left);
+        let more := runs_of e (resolve e (type_second e right));
+        let _    := match is_arrow e rest with
+          | true  -> set_runs e rest (newer (runs_of e rest) more)
+          | false -> 0;
+        join_runs e rest (type_second e right)
+      )
+  )
+
+// The result of an arrow holds what the arrow was given, if it is a function.
+let hold_result :=
+  | (e : bytes) (arrow : u32) : u32 -> (
+    let _ := hold_prefix e (type_second e arrow);
+    arrow
+  )
+
+// So does what the goal of a clause gives to its later inputs. A body that calls its
+// own function finds that told.
+let hold_given :=
+  | (e : bytes) (arrow given : u32) : u32 -> (
+    let _ := match given with
+      | 0 -> 0
+      | _ -> hold_prefix e given;
+    hold_result e arrow
+  )
+
+let hold_prefix :=
+  | (e : bytes) (ty : u32) : u32 -> (
+    let t := resolve e ty;
+    match runs_of e t with
+      | _ when opposite (is_arrow e t) -> 0
+      | 0 -> set_runs e t runs_held
+      | 6 -> set_runs e t runs_held
+      | _ -> 0
+  )

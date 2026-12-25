@@ -1,0 +1,629 @@
+// How often a call may run a function, see calls.md. The head of a call uses up a
+// function that runs once, a clause value notes what its body consumes, an input that
+// is a function has its calls counted and a prefix holds its arguments. types.lyr
+// names the numbers and limits.lyr compares them.
+let set_runs :=
+  | (e : bytes) (ty runs : u32) : u32 -> put (e, ty + 3, runs)
+
+let known_runs :=
+  | (e : bytes) (ty : u32) : u32 -> match limited e ty with
+    | true  -> runs_of e ty
+    | false -> runs_again
+
+// Whether the result of an arrow is only known by what the call supplied.
+let holds_supplied :=
+  | (runs : u32) : bool -> match runs with
+    | 1 -> true
+    | _ -> untold runs
+
+let untold :=
+  | (runs : u32) : bool -> runs_given < runs
+
+let counting :=
+  | (runs : u32) : bool -> runs - runs_counted < 2
+
+let is_arrow :=
+  | (e : bytes) (ty : u32) : bool -> type_kind e ty = type_arrow
+
+// The same arrow with another number of calls.
+let rerun :=
+  | (e : bytes) (ty runs : u32) : u32 -> match runs_of e ty = runs with
+    | true  -> ty
+    | false -> (
+      let first  := type_first  e ty;
+      let second := type_second e ty;
+      let made   := renoted e ty (load_word e ty) first second 0;
+      let _      := set_runs e made runs;
+      made
+    )
+
+// How often a function may be called that owns a value of this type: runs_again if
+// the value copies, runs_held if that depends on a type parameter and runs_once for
+// an owner. Sums, results and arrays copy when their parts do, as the evaluator has
+// it, and a value whose type is still open holds nothing of that type.
+let runs_owning :=
+  | (e : bytes) (ty : u32) : u32 -> (
+    let t := resolve e ty;
+    match type_kind e t with
+      | _ when t = 0        -> runs_again
+      | _ when limited e t  -> runs_of e t
+      | _ when copyable e t -> runs_again
+      | 11 -> runs_again
+      | 42 -> runs_held
+      | 55 -> runs_again
+      | 7 when elaborate_step e 0  -> runs_owning e (type_first e t)
+      | 27 when elaborate_step e 0 -> runs_owning e (type_first e t)
+      | 46 when elaborate_step e 0 -> runs_owning e (type_first e t)
+      | 33 when branch e 0 -> (
+        let first := ascend e (runs_owning e (type_first e t));
+        newer first (runs_owning e (type_second e t))
+      )
+      | 44 when branch e 0 -> (
+        let first := ascend e (runs_owning e (type_first e t));
+        newer first (runs_owning e (type_second e t))
+      )
+      | 43 when branch e 0 -> ascend e (runs_of_sum e t)
+      | _                  -> runs_once
+  )
+
+// A recursive sum is a unique handle, and chapter 25 leaves open which of a mutual
+// group is one. The argument of a sum stands for the parameter in its payloads.
+let runs_of_sum :=
+  | (e : bytes) (sum : u32) : u32 -> (
+    let index := type_second e sum;
+    match sum_shape e index with
+      | 0 -> (
+        let own := runs_of_payloads e index (first_constructor e index) runs_again;
+        match own with
+          | 1 -> runs_owning e (type_first e sum)
+          | _ -> own
+      )
+      | 1 -> runs_once
+      | _ -> runs_perhaps
+  )
+
+let runs_of_payloads :=
+  | (e : bytes) (index constructor found : u32) : u32 -> (
+    let ty   := declaration_type e constructor;
+    let next := later_constructor e index constructor;
+    let runs := match type_kind e ty with
+      | _ when opposite (declaration_state e constructor = 2) -> runs_perhaps
+      | 10 -> newer found (runs_owning e (type_first e ty))
+      | _  -> found;
+    match next with
+      | 0 -> runs
+      | _ when elaborate_step e 0 -> runs_of_payloads e index next runs
+      | _                         -> runs
+  )
+
+// The clause value being checked captures the bindings below calls_floor. Of the
+// bindings that moved in it the oldest tell what a call of it consumes, each counted
+// from one: an owner, a value that may copy and one whose type parameter an input
+// brought. A future runs once, so it captures nothing for this.
+let calls_floor   := 147744
+
+let calls_owner   := 147748
+
+let calls_perhaps := 147752
+
+let calls_held    := 147756
+
+let enter_calls :=
+  | (e : bytes) : (u32, u32, u32, u32) -> (
+    let floor   := load_word e calls_floor;
+    let owner   := load_word e calls_owner;
+    let perhaps := load_word e calls_perhaps;
+    let held    := load_word e calls_held;
+    let _       := store_word e calls_floor (binding_count e);
+    let _       := clear_words e calls_owner (calls_held + 4);
+    (floor, owner, perhaps, held)
+  )
+
+// The clause value of type ty has been checked. What it consumed from beyond the one
+// around it, that one consumes too.
+let leave_calls :=
+  | (e : bytes) (ty : u32) (around : (u32, u32, u32, u32)) : u32 -> (
+    let (floor, owner, perhaps, held) := around;
+    let last := load_word e calls_floor;
+    let runs := match true with
+      | _ when load_word e calls_owner - 1 < last   -> runs_once
+      | _ when load_word e calls_perhaps - 1 < last -> runs_perhaps
+      | _ when load_word e calls_held - 1 < last    -> runs_held
+      | _                                           -> runs_again;
+    let _ := store_word e calls_floor floor;
+    let _ := keep_oldest e calls_owner   owner;
+    let _ := keep_oldest e calls_perhaps perhaps;
+    let _ := keep_oldest e calls_held    held;
+    match runs with
+      | 0 -> 0
+      | _ -> mark_runs e (resolve e ty) runs
+  )
+
+let keep_oldest :=
+  | (e : bytes) (word binding : u32) : u32 ->
+    match binding - 1 < load_word e word - 1 with
+      | true  -> store_word e word binding
+      | false -> 0
+
+let mark_runs :=
+  | (e : bytes) (ty runs : u32) : u32 -> match type_kind e ty with
+    | 10 -> set_runs e ty runs
+    | 12 -> (
+      let _ := set_runs e ty runs;
+      let _ := set_runs e (type_first e ty) runs;
+      mark_runs e (type_second e ty) runs
+    )
+    | _  -> 0
+
+// The binding of the given index gives its value away.
+let note_move :=
+  | (e : bytes) (index : u32) : u32 -> match index < load_word e calls_floor with
+    | false -> 0
+    | true  -> match runs_owning e (binding_type e index) with
+      | 0 -> 0
+      | 1 when 0 < input_word e index -> keep_oldest e calls_held    (index + 1)
+      | 3 -> keep_oldest e calls_owner   (index + 1)
+      | _ -> keep_oldest e calls_perhaps (index + 1)
+
+// For each binding a word, which counts only while that has the same name: zero, or
+// for an input one, or for a function whose calls
+// are counted the record of its type and, in the upper half, that of its type in the
+// signature, both as sixteenths.
+let input_word :=
+  | (e : bytes) (index : u32) : u32 -> (
+    let row := elaborate_inputs + index * 8;
+    match load_word e row = load_word e (binding_row index) with
+      | true  -> load_word e (row + 4)
+      | false -> 0
+  )
+
+let set_input_word :=
+  | (e : bytes) (index word : u32) : u32 -> (
+    let row := elaborate_inputs + index * 8;
+    let _   := store_word e row (load_word e (binding_row index));
+    store_word e (row + 4) word
+  )
+
+// The bindings from mark on are those of an input whose type is domain, where the
+// goal accepts another one. An input that is a function has its calls counted,
+// unless the goal says how often it runs.
+let count_input :=
+  | (e : bytes) (domain accepted mark : u32) : u32 -> (
+    let own    := resolve e domain;
+    let stated := resolve e accepted;
+    let asked  := match is_arrow e stated with
+      | true  -> runs_of e stated
+      | false -> runs_counted;
+    let linked := match stated with
+      | _ when counting asked -> stated / 16 * 65536
+      | _                     -> 0;
+    let word := match true with
+      | _ when opposite (is_arrow e own)             -> 1
+      | _ when opposite (binding_count e = mark + 1) -> 1
+      | _ when opposite (counting asked)             -> 1
+      | _                                            -> own / 16 + linked;
+    let _ := match true with
+      | _ when elaborate_failed e        -> 0
+      | _ when opposite (is_arrow e own) -> 0
+      | _ when own = stated              -> 0
+      | _                                -> set_runs e own asked;
+    mark_inputs e word mark
+  )
+
+let mark_inputs :=
+  | (e : bytes) (word index : u32) : u32 -> match index < binding_count e with
+    | false -> 0
+    | true  -> (
+      let _ := set_input_word e index word;
+      mark_inputs e word (index + 1)
+    )
+
+let counted_type :=
+  | (e : bytes) (index : u32) : u32 -> input_word e index % 65536 * 16
+
+let counts_calls :=
+  | (e : bytes) (index : u32) : bool -> match input_word e index with
+    | 0 -> false
+    | 1 -> false
+    | _ -> counting (runs_of e (counted_type e index))
+
+// A counted input that some path uses twice or gives to a function that may call it
+// again.
+let call_again :=
+  | (e : bytes) (index at : u32) : u32 -> (
+    let ty := counted_type e index;
+    match runs_of e ty with
+      | 5 -> reject_rule e rule_ownership at
+      | _ -> set_runs e ty runs_again
+  )
+
+// A counted input whose use here tells nothing of its calls. So a function that runs
+// once is unsupported as the argument, and no error.
+let lose_calls :=
+  | (e : bytes) (index at : u32) : u32 -> (
+    let ty := counted_type e index;
+    match runs_of e ty with
+      | 5 -> unsupported e missing_expression at
+      | _ -> set_runs e ty (runs_again + runs_lost)
+  )
+
+// The one call of a counted input. A guard may run again, and so may a clause value,
+// but for one whose own calls count for the input, see takes_input.
+let call_once :=
+  | (e : bytes) (index at : u32) : u32 -> (
+    let state := name_state e index;
+    match true with
+      | _ when mask_has state state_spent     -> call_again e index at
+      | _ when opposite (takes_input e index) -> lose_calls e index at
+      | _ -> put (e, binding_row index + 8, state + state_spent)
+  )
+
+// How a call uses its head. A local function that runs once goes with the call.
+let use_of_head :=
+  | (b e : bytes) (head : u32) : u32 -> (
+    let found := find_local b e (unwrapped b head);
+    let index := found - 1;
+    match true with
+      | _ when found = 0 -> use_shared
+      | _ when counts_calls e index -> (
+        let ty := binding_type e index;
+        let _  := match ends_call b e ty (next_sibling b head) with
+          | true  -> call_once e index (node_start b head)
+          | false -> lose_calls e index (node_start b head);
+        use_shared
+      )
+      | _ when limited e (resolve e (binding_type e index)) -> use_consume
+      | _                                                   -> use_shared
+  )
+
+// A name, an argument or a result may take the count over from the inputs that a clause
+// value calls. calls_claim holds that clause value twice, and one more for a result.
+// calls_through tells what the one being checked may count: nothing, one input, any
+// that is bound from calls_reach on, or from counts_input on the input that it called.
+let calls_claim   := 147780
+
+let calls_through := 147784
+
+let calls_reach   := 147788
+
+// Then the input that the latest clause value counts, counted from one, and its type.
+let calls_counted := 147792
+
+let calls_made    := 147796
+
+let counts_none   := 0
+
+let counts_one    := 1
+
+let counts_any    := 2
+
+let counts_input  := 3
+
+// The value is about to be checked, for a name or an argument, 0, or as a result, 1.
+let claim_calls :=
+  | (b e : bytes) (value result : u32) : u32 -> (
+    let place := unwrapped b value;
+    let claim := match node_kind b place = tree_clauses with
+      | true  -> place * 2 + result
+      | false -> 0;
+    let _ := store_word e calls_counted 0;
+    store_word e calls_claim claim
+  )
+
+// What calls_through and calls_reach were around the clause value node. As a result it
+// reaches as far as the clause value whose result it is.
+let enter_counts :=
+  | (e : bytes) (node : u32) : (u32, u32) -> (
+    let claim   := load_word e calls_claim;
+    let through := load_word e calls_through;
+    let reach   := load_word e calls_reach;
+    let own     := match true with
+      | _ when opposite (claim / 2 = node) -> counts_none
+      | _                                  -> claim % 2 + counts_one;
+    let far := match through with
+      | 2 -> reach
+      | _ -> load_word e calls_floor;
+    let _ := store_word e calls_claim   0;
+    let _ := store_word e calls_through own;
+    let _ := store_word e calls_reach   far;
+    (through, reach)
+  )
+
+let leave_counts :=
+  | (e : bytes) (ty : u32) (around : (u32, u32)) : u32 -> (
+    let (through, reach) := around;
+    let own   := load_word e calls_through;
+    let found := match own < counts_input with
+      | true  -> 0
+      | false -> own - counts_input + 1;
+    let _ := store_word e calls_through through;
+    let _ := store_word e calls_reach   reach;
+    let _ := store_word e calls_made    ty;
+    store_word e calls_counted found
+  )
+
+// Whether the use of a counted input here keeps its count. A result that calls it holds
+// it, as it holds what a call supplies.
+let takes_input :=
+  | (e : bytes) (index : u32) : bool -> (
+    let through := load_word e calls_through;
+    match true with
+      | _ when index < guard_floor e -> false
+      | _ when opposite (index < load_word e calls_floor) -> true
+      | _ when through = counts_one -> (
+        let _ := store_word e calls_through (counts_input + index);
+        true
+      )
+      | _ when through = counts_any ->
+        match index < load_word e calls_reach with
+          | true  -> false
+          | false -> (
+            let _ := keep_oldest e calls_held (index + 1);
+            true
+          )
+      | _                           -> through = counts_input + index
+  )
+
+// The name of the clause value that has been checked stands for the input that it
+// counts. The word of that input, or zero without one.
+let take_count :=
+  | (e : bytes) (at : u32) : u32 -> (
+    let index := end_claim e - 1;
+    match true with
+      | _ when index = most_word               -> 0
+      | _ when opposite (counts_calls e index) -> 0
+      | _ when takes_input e index             -> input_word e index
+      | _ -> (
+        let _ := lose_calls e index at;
+        0
+      )
+  )
+
+let end_claim :=
+  | (e : bytes) : u32 -> (
+    let found := load_word e calls_counted;
+    let _     := store_word e calls_claim   0;
+    let _     := store_word e calls_counted 0;
+    found
+  )
+
+// Whether the arguments from this one on leave no function to call.
+let ends_call :=
+  | (b e : bytes) (ty argument : u32) : bool -> (
+    let t := resolve e ty;
+    match true with
+      | _ when type_kind e t = type_candidate -> false
+      | _ when opposite (is_arrow e t)        -> true
+      | _ when argument = 0 -> false
+      | _ when opposite (elaborate_step e 0) -> false
+      | _ -> ends_call b e (type_second e t) (next_sibling b argument)
+  )
+
+// A function that runs once may be called where a name or a new value gives it. No
+// call may take it out of a declaration or a part of a value.
+let check_head :=
+  | (b e : bytes) (head callee : u32) : u32 -> (
+    let t     := resolve e callee;
+    let place := unwrapped b head;
+    let at    := node_start b head;
+    match true with
+      | _ when opposite (limited e t) -> 0
+      | _ when projects b place       -> unsupported e missing_expression at
+      | _ when opposite (node_kind b place = tree_name) -> 0
+      | _ when 0 < find_local b e place                 -> 0
+      | _                                               -> uncopied e t at
+  )
+
+// Each argument may bring what the function that is left then holds. calls_kept says
+// how often that may be called, and calls_taken how often the function that is the
+// argument, counted from one. calls_domain is the type of its input, and one more if
+// that was written and not inferred.
+let calls_kept   := 147760
+
+let calls_taken  := 147764
+
+let calls_domain := 147768
+
+// The counted input, counted from one, that the argument passes on.
+let calls_passed := 147772
+
+let start_calls :=
+  | (e : bytes) (callee : u32) : u32 ->
+    store_word e calls_kept (known_runs e (resolve e callee))
+
+// An argument goes into the first input of the callee, see take_argument.
+let pass_argument :=
+  | (b e : bytes) (callee argument : u32) : bool -> (
+    let domain := type_first e callee;
+    let around := open_input e domain;
+    let _      := pass_on b e callee argument;
+    let _      := claim_calls b e argument 0;
+    let fits   := take_argument b e domain argument;
+    let _      := pass_clauses b e callee argument;
+    let _      := supply e callee (close_input e around);
+    fits
+  )
+
+let open_input :=
+  | (e : bytes) (domain : u32) : (u32, u32, u32) -> (
+    let kept   := load_word e calls_kept;
+    let taken  := load_word e calls_taken;
+    let around := load_word e calls_domain;
+    let ty     := resolve e domain;
+    let stated := match ty with
+      | _ when ty = domain -> 1
+      | _                  -> 0;
+    let _ := store_word e calls_taken 0;
+    let _ := store_word e calls_domain (ty + stated);
+    (kept, taken, around)
+  )
+
+let close_input :=
+  | (e : bytes) (around : (u32, u32, u32)) : u32 -> (
+    let (kept, taken, domain) := around;
+    let own := load_word e calls_taken;
+    let _   := store_word e calls_kept   kept;
+    let _   := store_word e calls_taken  taken;
+    let _   := store_word e calls_domain domain;
+    let _   := store_word e calls_passed 0;
+    own
+  )
+
+// The argument went into the callee, which leaves its result.
+let supply :=
+  | (e : bytes) (callee taken : u32) : u32 -> (
+    let rest := runs_of e (resolve e (type_second e callee));
+    let held := runs_supplied e (type_first e callee) taken;
+    let runs := match holds_supplied rest with
+      | true  -> newer held (load_word e calls_kept)
+      | false -> known_runs e (resolve e (type_second e callee));
+    store_word e calls_kept runs
+  )
+
+// What a prefix holds of an input of this type. A loan ends with the prefix, and of
+// a function the argument tells more than the type.
+let runs_supplied :=
+  | (e : bytes) (domain taken : u32) : u32 -> (
+    let ty := resolve e domain;
+    match type_kind e ty with
+      | 8                 -> runs_again
+      | 9                 -> runs_again
+      | 10 when 0 < taken -> taken - 1
+      | _                 -> runs_owning e ty
+  )
+
+// A field of a record is declared, so its type takes a function as an input does.
+let fits_field :=
+  | (b e : bytes) (value ty : u32) : bool -> (
+    let around := open_input e ty;
+    let fits   := check_against b e value ty use_consume;
+    let _      := close_input e around;
+    fits
+  )
+
+// The type of what the call gives.
+let end_calls :=
+  | (e : bytes) (ty : u32) : u32 -> (
+    let t    := resolve e ty;
+    let kept := load_word e calls_kept;
+    let runs := runs_of e t;
+    match runs with
+      | _ when opposite (holds_supplied runs)  -> ty
+      | _ when opposite (kept - 1 < runs_once) -> rerun e t kept
+      | 6 -> assumed_again e t
+      | 7 -> assumed_again e t
+      | 9 -> assumed_again e t
+      | _ -> rerun e t kept
+  )
+
+// The body of a function calls it before each arm has told how often its result runs,
+// and what the call supplied does not run again. So the result has to be free of that.
+let assumed_again :=
+  | (e : bytes) (ty : u32) : u32 -> (
+    let _ := set_runs e ty runs_assumed;
+    rerun e ty runs_again
+  )
+
+// A counted input may go on, once, to an input that calls it once at most, also to
+// that of the declaration being checked, which has the same count.
+let pass_on :=
+  | (b e : bytes) (callee argument : u32) : u32 -> (
+    let found := find_local b e (unwrapped b argument);
+    match true with
+      | _ when found = 0 -> 0
+      | _ when opposite (counts_calls e (found - 1)) -> 0
+      | _ when passes_once b e callee argument (found - 1) -> (
+        let _ := store_word e calls_passed found;
+        call_once e (found - 1) (node_start b argument)
+      )
+      | _ -> pass_again e callee (found - 1) (node_start b argument)
+  )
+
+let passes_once :=
+  | (b e : bytes) (callee argument index : u32) : bool ->
+    fits_once b e callee argument index (binding_type e index)
+
+// Whether the callee calls an argument of type ty once at most, which counts for the
+// input index.
+let fits_once :=
+  | (b e : bytes) (callee argument index ty : u32) : bool -> (
+    let domain := resolve e (type_first e callee);
+    let linked := input_word e index / 65536 * 16;
+    let once   := match domain with
+      | _ when domain = counted_type e index -> true
+      | _ when domain = linked               -> true
+      | _                                    -> runs_of e domain = runs_once;
+    match true with
+      | _ when opposite once -> false
+      | _ when opposite (as_long e ty domain) -> false
+      | _ -> ends_call b e (type_second e callee) (next_sibling b argument)
+  )
+
+// The same for an argument that is a clause value.
+let pass_clauses :=
+  | (b e : bytes) (callee argument : u32) : u32 -> (
+    let index := load_word e calls_counted - 1;
+    let at    := node_start b argument;
+    match true with
+      | _ when index = most_word -> end_claim e
+      | _ when fits_once b e callee argument index (load_word e calls_made) ->
+        take_count e at
+      | _ -> (
+        let _ := end_claim e;
+        pass_again e callee index at
+      )
+  )
+
+// The callee may call a counted input again, or that is not known, as where its own
+// input is a type parameter.
+let pass_again :=
+  | (e : bytes) (callee index at : u32) : u32 -> (
+    let domain := type_first e callee;
+    match true with
+      | _ when opposite (counts_calls e index)  -> 0
+      | _ when opposite (is_arrow e domain)     -> lose_calls e index at
+      | _ when get (e, domain + 3) = runs_again -> call_again e index at
+      | _                                       -> lose_calls e index at
+  )
+
+// Whether calls of the domain leave no function of a value of type ty. An input of
+// type a -> b takes one of type u32 -> u32 -> u32, but calls a prefix of it.
+let as_long :=
+  | (e : bytes) (ty domain : u32) : bool -> (
+    let own   := resolve e ty;
+    let other := resolve e domain;
+    match true with
+      | _ when type_kind e own = type_candidate -> false
+      | _ when opposite (is_arrow e own)        -> true
+      | _ when opposite (is_arrow e other)      -> false
+      | _ when opposite (elaborate_step e 0)    -> false
+      | _ -> as_long e (type_second e own) (type_second e other)
+  )
+
+// A local that is bound to a counted input takes the count over: what it is for, or
+// zero for any other value.
+let rename_input :=
+  | (b e : bytes) (value signature : u32) : u32 -> (
+    let found := find_local b e (unwrapped b value);
+    let index := found - 1;
+    match true with
+      | _ when 0 < signature -> 0
+      | _ when found = 0     -> 0
+      | _ when opposite (counts_calls e index) -> 0
+      | _ -> (
+        let word := input_word e index;
+        let _    := store_word e calls_passed found;
+        let _    := call_once e index (node_start b value);
+        word
+      )
+  )
+
+// Any use of a counted input but as the head of a call, as such an argument or for
+// another name may lead to further calls.
+let note_use :=
+  | (e : bytes) (index how at : u32) : u32 -> match true with
+    | _ when how = use_shared -> 0
+    | _ when load_word e calls_passed = index + 1      -> store_word e calls_passed 0
+    | _ when opposite (counts_calls e index)           -> 0
+    | _ when mask_has (name_state e index) state_spent -> call_again e index at
+    | _                                                -> lose_calls e index at
