@@ -15,6 +15,7 @@ caller.
 | `print text`, `print_error text` | `result () io_error / io` | The same for a text, without a line break of its own |
 | `run command` | `result u8 io_error / process` | Runs a program to its end and gives its status |
 | `output command` | `result finished io_error / process` | The same, but takes what the program writes to its output, as `text` beside its `status` |
+| `variable name` | `result (option string) io_error / process` | A variable of the environment, or `none` if it is not set. It runs `printenv` |
 | `now ()` | `u64 / clock` | Nanoseconds of a clock that never goes back, for the difference of two times |
 | `random_bytes n` | `result bytes io_error / random` | `n` bytes that nobody can guess |
 | `reason cause` | `string` | What to say about an `io_error` |
@@ -55,6 +56,24 @@ let tracked : () -> result string io_error / process :=
     | ok ended  -> ok ended.text
     | err cause -> err cause
 ```
+
+More of these functions change a command before it runs:
+
+| Function | What the program gets |
+| --- | --- |
+| `with_environment` | The environment of this program |
+| `with_variable name value` | One more variable |
+| `in_directory path` | Another working directory. The path of the program counts from there too |
+| `with_input text` | The text as its whole input, instead of the input of this program |
+
+```lyren
+let sorted : string -> result finished io_error / process :=
+  | text -> tool "sort" |> with_variable "LC_ALL" "C" |> with_input text |> output
+```
+
+A variable, a directory and `tool` go through `/usr/bin/env`. So a program that is not
+there is no `missing` then, but the status 127, and a directory that is not there gives
+another status from 125 on. [fed.lyr](../../../tests/next/host/fed.lyr) shows them all.
 
 `output` waits until every process that holds the output has closed it. A text that is
 no UTF-8 is `no_text`, and what is taken counts for the memory of the program.
