@@ -3,8 +3,6 @@ let standalone :=
     let dir      := join tmp (literal "native-lyren");
     let _        := command (append (literal "mkdir\t") dir);
     let image    := compiler_image 0;
-    let core     := compiler_source "layout.lyr\t";
-    let entry    := file (literal "lyren/bootstrap/c0/core/b0_entry.lyr");
     let backend  := native_source "linux_x64.lyr";
     let src      := append backend (native_source "lower_entry.lyr");
     let unit     := stage_file dir "lower.lyr" src;
@@ -13,13 +11,15 @@ let standalone :=
     let emitter  := run (stage_exe dir "lower" (run (native_seed 0) ir)) ir;
     let lower    := stage_exe dir "lower" emitter;
     let _        := rebuild_tool lower ir emitter;
-    let c0       := stage_exe  dir "c0"     (run    lower image);
-    let self     := stage_file dir "c0.lyr" (append core  entry);
+    let c0       := stage_exe dir "c0" (run lower image);
+    let source   := append (core_inputs 0) (literal "\t");
+    let core     := append source (core_file "b0_entry.lyr");
+    let self     := stage_file dir "c0.lyr" (joined_in 0 core);
     let rebuilt  := run c0 self;
     let _        := ensure_same (file image) rebuilt "C0 image changed.\n";
     let expected := file (literal "tests/bootstrap/lower.b0");
     let _        := ensure_same expected (file ir) "Backend image changed.\n";
-    let lyren    := stage_driver dir c0 lower core backend;
+    let lyren    := stage_driver dir c0 lower;
     let _        := stage_smoke dir lyren;
     lyren
   )
@@ -31,17 +31,6 @@ let native_seed :=
 
 let compiler_image :=
   | (_ : u32) : u32 -> literal "lyren/bootstrap/c0/core/compiler.b0"
-
-// The compiler with the limits of one layout. The seed's image and the binder
-// have those of layout.lyr. The driver has the wide ones, like the lyren that
-// users get, so that it can read the dependent checker.
-let compiler_source :=
-  | (layout : bytes) : u32 -> command (append (code_lines 0) (core_laid layout))
-
-// C0 with the limits of layout.lyr reads at most 122,879 source bytes. This
-// drops the comment lines.
-let code_lines :=
-  | (_ : u32) : u32 -> literal "sed\t/^[[:space:]]*\\/\\//d\t"
 
 let native_source :=
   | (leaf : bytes) : u32 -> file (native_path leaf)
@@ -85,21 +74,20 @@ let ensure_same :=
   )
 
 let stage_driver :=
-  | (dir c0 lower core backend : u32) : u32 -> (
-    let bind_src  := append core (native_source "process_entry.lyr");
+  | (dir c0 lower : u32) : u32 -> (
+    let bind_src  := wide_source (native_path "process_entry.lyr");
     let bind_file := stage_file dir "bind.lyr" bind_src;
-    let link_file := stage_file dir "link.lyr" (linker_source dir);
+    let link_file := stage_file dir "link.lyr" (linker_source 0);
     let bind_ir   := stage_file dir "bind.b0" (run c0 bind_file);
     let link_ir   := stage_file dir "link.b0" (run c0 link_file);
     let bind_elf  := run lower bind_ir;
     let link_elf  := run lower link_ir;
     let bind      := stage_exe dir "bind" bind_elf;
     let link      := stage_exe dir "link" link_elf;
-    let imports   := native_source "process.lyr";
-    let cli       := file (literal "lyren/build/native.lyr");
-    let wide      := compiler_source "layout_wide.lyr\t";
-    let src       := append (cat wide backend imports) cli;
-    let unit      := standalone_input dir c0 lower src;
+    let calls     := native_path "process.lyr\t";
+    let cli       := append calls (literal "lyren/build/native.lyr");
+    let src       := wide_source (append (native_path "linux_x64.lyr\t") cli);
+    let unit      := stage_file dir "single file.lyr" src;
     let table     := stage_file dir "lyren.link" (run bind unit);
     let exe       := run link table;
     let lyren     := stage_exe dir "lyren" exe;
@@ -113,10 +101,16 @@ let stage_driver :=
     lyren
   )
 
-// The linker asks for memory. The script puts that line in front of the unit,
-// which stays in dir with its comments.
+// A program with the wide limits of the compiler. The seed's image has those of
+// layout.lyr. The binder and the driver have the wide ones, like the lyren that
+// users get, so that they can read the driver and the dependent checker.
+let wide_source :=
+  | (rest : u32) : u32 ->
+    joined_in 0 (cat (core_laid "layout_wide.lyr\t") (literal "\t") rest)
+
+// The linker asks for memory. The script puts that line in front of the unit.
 let linker_source :=
-  | (dir : u32) : u32 -> (
+  | (_ : u32) : u32 -> (
     let table    := native_path "process_table.lyr\t";
     let encoding := native_path "linux_x64.lyr\t";
     let code     := native_path "linux_code.lyr\t";
@@ -126,9 +120,7 @@ let linker_source :=
     let shared   := cat encoding code (append records segments);
     let files    := native_path "linux_files.lyr\t";
     let process  := cat threads files (native_path "linux_process.lyr");
-    let paths    := cat table shared process;
-    let unit     := stage_file dir "whole link.lyr" (joined_in 0 paths);
-    command (append (code_lines 0) unit)
+    joined_in 0 (cat table shared process)
   )
 
 // The text of a unit in the tree at dir, or in this one for 0. The paths stand
@@ -140,18 +132,6 @@ let joined_in :=
     let _      := log (stream 2);
     let _      := ensure (status = 0) "The files of a unit do not join.\n";
     stream 1
-  )
-
-// The replay binds this exact file a second time, and the corpus runner
-// binds its unit the same way. Only private compiler inputs pass through
-// the filter, never a user's source.
-let standalone_input :=
-  | (dir c0 lower source : u32) : u32 -> (
-    let filter := literal "lyren/build/native/bind_input.lyr";
-    let image  := stage_file dir "trim.b0" (run c0    filter);
-    let trim   := stage_exe  dir "trim"    (run lower image);
-    let raw    := stage_file dir "driver.lyr" source;
-    stage_file dir "single file.lyr" (run trim raw)
   )
 
 let stage_replay :=

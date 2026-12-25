@@ -1,6 +1,6 @@
 ---
 name: lyren-profiling
-description: Use to profile a native Lyren process such as the seed, c0, bind, link, a trimmed filter or lyren with hyperfine, valgrind, cachegrind or massif, or to compare those costs between revisions.
+description: Use to profile a native Lyren process such as the seed, c0, bind, link, a packaged filter or lyren with hyperfine, valgrind, cachegrind or massif, or to compare those costs between revisions.
 ---
 
 # Profile native processes
@@ -14,7 +14,7 @@ instructions or tokens of a unit. Those are build limits, checked by the
 
 ## Know what can be attributed
 
-A tool that the seed lowers, such as c0, bind, link or a trimmed filter,
+A tool that the seed lowers, such as c0, bind, link or a packaged filter,
 is a static x86-64 ELF with no sections and no symbols. Code moves between
 blocks with `jmp *%rax`, never `call` or `ret`, so callgrind charges the
 whole run to the entry point 0x400120. Every B0 record still owns one
@@ -110,21 +110,19 @@ and one check through it. Keep `$PROFILE_DIR` outside tracked paths.
 seed=lyren/bootstrap/b0/native/linux0.static s=lyren/syntax e=lyren/elaborate
 n=lyren/compiler/backends/native in="$PROFILE_DIR/inputs"
 mkdir -p "$in"
-"$work/c0" < lyren/build/native/bind_input.lyr | "$seed" > "$work/trim"
 # The seed refuses the wide compiler, which asks for 5 MiB of memory.
 cat "$n"/{linux_x64,lower_entry}.lyr | "$work/c0" | "$seed" > "$work/lower"
 chmod 700 "$work/lower"
 c=lyren/bootstrap/c0/core
-sed '/^[[:space:]]*\/\//d' "$c"/{layout_wide,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
+bash .x/join.sh "$c"/{layout_wide,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
   "$c/b0_entry.lyr" | "$work/c0" > "$in/c0_wide.b0"
 "$work/lower" < "$in/c0_wide.b0" > "$work/c0_wide"
-chmod 700 "$work/trim" "$work/c0_wide"
+chmod 700 "$work/c0_wide"
 bash .x/join.sh "$e/check.files" > "$in/check.lyr"
-"$work/trim" < "$in/check.lyr" > "$in/check-trimmed.lyr"
-"$work/c0_wide" < "$in/check-trimmed.lyr" > "$in/check.b0"
+"$work/c0_wide" < "$in/check.lyr" > "$in/check.b0"
 "$work/lower" < "$in/check.b0" > "$work/check"
 bash .x/join.sh "$e/parse.files" |
-  "$work/trim" | "$work/c0" > "$in/parse.b0"
+  "$work/c0_wide" > "$in/parse.b0"
 "$seed" < "$in/parse.b0" > "$work/parse"
 chmod 700 "$work/check" "$work/parse"
 (printf I; cat tests/compiler/defaults/cases/identity.lyr) > "$in/parse-request"
@@ -146,8 +144,7 @@ for the profile below.
 
 ```bash
 printf 'label\tbytes\texit\tdigest\tIr\tpeak_KiB\trss_KiB\twall_ms\n'
-profile trim "$work/trim" "$in/check.lyr"
-profile c0_wide "$work/c0_wide" "$in/check-trimmed.lyr"
+profile c0_wide "$work/c0_wide" "$in/check.lyr"
 profile lower "$work/lower" "$in/check.b0"
 profile seed "$seed" "$in/parse.b0"
 profile parse "$work/parse" "$in/parse-request"
@@ -193,7 +190,7 @@ attribute() {
     sort -t "$(printf '\t')" -k2,2nr
 }
 valgrind --tool=callgrind --dump-instr=yes --callgrind-out-file="$PROFILE_DIR/c0.cl" \
-  "$work/c0_wide" < "$in/check-trimmed.lyr" > /dev/null
+  "$work/c0_wide" < "$in/check.lyr" > /dev/null
 attribute "$in/c0_wide.b0" "$PROFILE_DIR/c0.cl" | head
 ```
 

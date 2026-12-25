@@ -25,8 +25,10 @@ module is a file in the next dialect, the target language.
    its type and what a name denotes. The writer, the prover and later the
    kernel read this table. Nobody computes a type again.
 4. **The source trimmer is the first whole tool.** It takes comments and blanks
-   out of each source. It is small, it runs in each build, and a proof can say
-   that it never writes behind its buffer.
+   out of a source. It is small, each boot runs it over the runtime of native
+   tests, and a proof can say that it never writes behind its buffer. No unit
+   needs it before C0 reads it, so the units of the trimmer itself can have
+   modules of the next dialect.
 5. **The generator of whole programs goes on with what needs its machine**:
    tasks, cells, arenas and handlers. The writer takes plain functions, module
    by module, and later the two become one.
@@ -43,7 +45,7 @@ dialect of a file, and the first ports. All else runs beside it.
 | --- | --- | --- | --- |
 | C0 | Done: room for one unit of 1.3 MB, tail calls between two functions, and an evaluator with room for loops | use.2 | A state of a scanner is a function that calls the next state, and `lyren exec --next` ends a loop of 100,000 turns with its value |
 | Marks and writer | The table of marks, and a filter that prints one next module as S0 | use.1 | `text/ascii` in the next dialect, used by the formatter |
-| Build | Units join without the trimmer. A library says `dialect := next` in its `.config.lyr`, and no tool guesses it from the text | use.1 | `./x boot` builds a tool with a next module, and nobody sees a second copy |
+| Build | A library says `dialect := next` in its `.config.lyr`, and no tool guesses it from the text | use.1 | `./x boot` builds a tool with a next module, and nobody sees a second copy |
 | Ports | `text/ascii`, the words of `cmp`, the registers of Coda, `num/digits`, `time/calendar`, then the trimmer. Each port deletes its S0 file | use.1, use.2 | `lyren fmt`, `lint`, `docs` and the editor run code of the next dialect |
 | Plain values | A value copies when all its parts copy. `let` takes a value apart | own.5, own.6 | `calendar` and `digits` take pairs apart with `let` |
 | Loans | Numbers and patterns look through a loan. `cell.get` and `cell.replace` | own.2, own.3, own.4 | A list is summed without giving it away |

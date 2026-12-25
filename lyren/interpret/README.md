@@ -518,12 +518,12 @@ makes a record anew in each turn takes 30 and stops after 66,000 turns.
 Asking whether the run has halted reads one byte, which every
 evaluation does several times.
 
-Trimmed as the replays build them, the run filter takes 324,600 of the
-655,359 bytes and about 86,000 of the 163,838 tokens that the
-[wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens) reads, and the observer, with
-the lexer's text decoder, 70,800 bytes and about 19,200 tokens. A written byte
-takes a system call, and the run filter writes the tree again for the
-observer, so lookup_cost's run took 0.28 s and its report 0.03 s on darwin-01.
+Joined, the run filter takes 481,400 of the 1,310,719 bytes and about 98,900 of
+the 327,678 tokens that the
+[wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens) reads, and
+the observer, with the lexer's text decoder, 102,200 bytes and about 21,200 tokens.
+A written byte takes a system call, and the run filter writes the tree again for
+the observer, so lookup_cost's run took 0.28 s and its report 0.03 s on darwin-01.
 
 ## Not yet
 

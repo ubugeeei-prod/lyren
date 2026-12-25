@@ -38,11 +38,10 @@ Both may run five billion instructions.
 Run these commands in order from the repository root in a fresh shell.
 Follow the [native handoff](../compiler/standalone/#bootstrap-without-the-harness).
 All subsequent compiler and linker invocations run native code.
-The [binder input filter](native/bind_input.lyr) removes comments, spaces
-that separate no two tokens and the indentation
-[outside of blocks](native/README.md#prepare-the-source-units) from the
-private driver unit to stay within C0's
-122,879-byte limit. Save that unit for the second bind during replay.
+[join.sh](../../.x/join.sh) empties the lines that hold only a comment. The driver
+is still longer than the 122,879 bytes that C0 reads, so the binder here has the
+[wide limits](../bootstrap/c0/core/README.md#units-with-more-tokens). Save the
+driver unit for the second bind during replay.
 
 ```
 set -e
@@ -57,18 +56,14 @@ chmod 700 "$work/c0"
 cmp tests/bootstrap/lower.b0 "$work/lower.b0"
 "$seed" < "$work/lower.b0" > "$work/lower"
 chmod 700 "$work/lower"
-sed '/^[[:space:]]*\/\//d' "$core"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$core/b0_entry.lyr" > "$work/core.lyr"
+bash .x/join.sh "$core"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses,b0_entry}.lyr > "$work/core.lyr"
 "$work/c0" < "$work/core.lyr" > "$work/rebuilt.b0"
 cmp "$core/compiler.b0" "$work/rebuilt.b0"
 
-sed '/^[[:space:]]*\/\//d' "$core"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$native/process_entry.lyr" > "$work/bind.lyr"
-bash .x/join.sh "$native"/{process_table,linux_{x64,code,records,segments,threads,files,process}}.lyr | sed '/^[[:space:]]*\/\//d' > "$work/link.lyr"
-cat "$core"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
-  "$native"/{linux_x64,process}.lyr lyren/build/native.lyr > "$work/driver.lyr"
-"$work/c0" < lyren/build/native/bind_input.lyr > "$work/trim.b0"
-"$work/lower" < "$work/trim.b0" > "$work/trim"
-chmod 700 "$work/trim"
-"$work/trim" < "$work/driver.lyr" > "$work/lyren.lyr"
+bash .x/join.sh "$core"/{layout_wide,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$native/process_entry.lyr" > "$work/bind.lyr"
+bash .x/join.sh "$native"/{process_table,linux_{x64,code,records,segments,threads,files,process}}.lyr > "$work/link.lyr"
+bash .x/join.sh "$core"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
+  "$native"/{linux_x64,process}.lyr lyren/build/native.lyr > "$work/lyren.lyr"
 "$work/c0" < "$work/bind.lyr" > "$work/bind.b0"
 "$work/c0" < "$work/link.lyr" > "$work/link.b0"
 "$work/lower" < "$work/bind.b0" > "$work/bind"

@@ -36,11 +36,11 @@ to `lyren/build/`.
 
 Paths with `cli/` or `build/` and the command modules are relative to `lyren/`.
 
-The combined listing exceeds the C0 input limit. Before binding, run the
-concatenation through [bind_input.lyr](../bind_input.lyr). It drops comments,
-spaces that separate no two tokens and the leading spaces outside of blocks
-from the staged input. Diagnostics retain the same line numbers
-but byte offsets refer to that intermediate file.
+Join the listing with [join.sh](../../../../.x/join.sh), which empties the lines
+that hold only a comment, and bind it with the
+[wide limits](../../../bootstrap/c0/core/README.md#units-with-more-tokens) of C0.
+Diagnostics retain the same line numbers, but byte offsets refer to that
+intermediate file.
 
 The driver stores its directory and kernel-reported executable path at
 scratch offsets 4 and 8. The bridge keeps the head of the child binding

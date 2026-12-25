@@ -56,7 +56,7 @@ do
   bash .x/join.sh "$f" | "$work/c0" > "$work/$name.b0"
   "$work/wasm1" < "$work/$name.b0" > "$work/$name.wasm"
 done
-bash .x/join.sh lyren/fmt/{table,align,fmt}.lyr | sed '/^[[:space:]]*\/\//d' |
+bash .x/join.sh lyren/fmt/{table,align,fmt}.lyr |
   "$work/c0" > "$work/format.b0"
 "$work/wasm1" < "$work/format.b0" > "$work/format.wasm"
 for f in codes worker_main scripts page

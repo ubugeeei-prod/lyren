@@ -22,7 +22,7 @@ The self-test requires these files, with the exact names shown.
 
 | File | Contents in concatenation order |
 | --- | --- |
-| `bind.lyr` | [C0 sources](../../bootstrap/c0/core/), `process_entry.lyr`, without their comment lines |
+| `bind.lyr` | [C0 sources](../../bootstrap/c0/core/) with `layout_wide.lyr`, `process_entry.lyr` |
 | `link.lyr` | The [process linker](../../compiler/backends/native/README.md#compact-linux-programs) |
 | `single file.lyr` | [C0 sources](../../bootstrap/c0/core/), `linux_x64.lyr`, `process.lyr`, `lyren/build/native.lyr` |
 | `lyren` | LRP1 executable built from `single file.lyr` |
@@ -48,37 +48,32 @@ chunks at a time. As with lyren, runtime traps can also exit 1.
 ## Prepare the source units
 
 Start from the repository root. Run each command only after the previous
-one succeeds. C0 reads at most 122,879 bytes, so the binder loses its comment
-lines here. The [input filter](bind_input.lyr) removes comments, indentation
-and spaces that separate no two tokens from the driver before binding. Lines
-keep their indentation from one that can open a
-[block](../../.x/spec/s0/blocks.md) on, up to the next declaration,
-because their columns tell its steps apart. Replay uses the same
-filtered file to reproduce the executable.
+one succeeds. [join.sh](../../../.x/join.sh) empties the lines that hold only a
+comment. The driver is still longer than the 122,879 bytes that C0 reads, so the
+binder has the [wide limits](../../bootstrap/c0/core/README.md#units-with-more-tokens).
+Replay uses the same file to reproduce the executable.
 
 ```
 dir=$(mktemp -d)
 n=lyren/compiler/backends/native
 c=lyren/bootstrap/c0/core
 h=lyren/build/native
-sed '/^[[:space:]]*\/\//d' "$c"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$n/process_entry.lyr" > "$dir/bind.lyr"
-bash .x/join.sh "$n"/{process_table,linux_{x64,code,records,segments,threads,files,process}}.lyr | sed '/^[[:space:]]*\/\//d' > "$dir/link.lyr"
-cat "$c"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
-  "$n"/{linux_x64,process}.lyr lyren/build/native.lyr > "$dir/driver.lyr"
-cp "$h/bind_input.lyr" "$dir/trim.lyr"
+bash .x/join.sh "$c"/{layout_wide,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$n/process_entry.lyr" > "$dir/bind.lyr"
+bash .x/join.sh "$n"/{process_table,linux_{x64,code,records,segments,threads,files,process}}.lyr > "$dir/link.lyr"
+bash .x/join.sh "$c"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
+  "$n"/{linux_x64,process}.lyr lyren/build/native.lyr > "$dir/single file.lyr"
 bash .x/join.sh "$h/replay.lyr" > "$dir/replay.lyr"
 ```
 
 ### Build the tools on Linux
 
 With `lyren` set to the path of an existing native single-file driver, build
-the binder, linker and private input filter directly.
+the binder and the linker directly.
 
 ```
 "$lyren" build "$dir/bind.lyr" > "$dir/bind"
 "$lyren" build "$dir/link.lyr" > "$dir/link"
-"$lyren" build "$dir/trim.lyr" > "$dir/trim"
-chmod 700 "$dir/bind" "$dir/link" "$dir/trim"
+chmod 700 "$dir/bind" "$dir/link"
 ```
 
 ### Build the tools on Apple silicon
@@ -86,7 +81,7 @@ chmod 700 "$dir/bind" "$dir/link" "$dir/trim"
 Use the native Mac C0 compiler and Darwin lowerer described in
 [Darwin ARM64](../../compiler/backends/native/darwin_arm64.md).
 Set `mac` to their directory, containing `compiler` and `lower`.
-Run the following for `tool=bind`, `tool=link` and `tool=trim`.
+Run the following for `tool=bind` and `tool=link`.
 
 ```
 "$mac/compiler" < "$dir/$tool.lyr" > "$dir/$tool.b0"
@@ -101,7 +96,6 @@ after these commands, preserving execute permission on lyren and replay.
 The final header inspection is optional.
 
 ```
-"$dir/trim" < "$dir/driver.lyr" > "$dir/single file.lyr"
 "$dir/bind" < "$dir/single file.lyr" > "$dir/driver.lrp"
 "$dir/link" < "$dir/driver.lrp" > "$dir/lyren"
 "$dir/bind" < "$dir/replay.lyr" > "$dir/host.lrp"

@@ -31,9 +31,10 @@ ln -s "$boot/darwin_arm64" "$work/lower"
 
 Keep the standalone Darwin lowerer's declarations up to its plain B0
 entry. Append the host module and process entry in that order. The binder
-and driver use the same nine core files as Linux.
-Use the [binder input filter](native/bind_input.lyr) only on the private
-driver unit. It keeps the source within C0's 122,879-byte limit.
+and driver use the same core files as Linux. [join.sh](../../.x/join.sh) empties
+the lines that hold only a comment. The driver is still longer than the 122,879
+bytes that C0 reads, so the binder has the
+[wide limits](../bootstrap/c0/core/README.md#units-with-more-tokens).
 
 ```
 set -e
@@ -41,25 +42,15 @@ tools=$work
 core=lyren/bootstrap/c0/core
 native=lyren/compiler/backends/native
 sdk=$(xcrun --sdk macosx --show-sdk-path)
-cat "$core"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
-  > "$work/core.lyr"
 cat "$native"/{darwin_macho,darwin_helpers,darwin_segment}.lyr > "$work/arm64.lyr"
 sed '/^let main :/,$d' "$native/darwin_arm64.lyr" >> "$work/arm64.lyr"
 cat "$native/darwin_host.lyr" >> "$work/arm64.lyr"
-# C0 reads at most 122,879 bytes, so these two drop their comment lines.
-# The header in memory.lyr asks for 4 MiB. It has to stay on top.
-code() { sed '/^[[:space:]]*\/\//d' "$@"; }
-code "$work/core.lyr" "$native/process_entry.lyr" > "$work/bind.lyr"
-code "$native/memory.lyr" "$work/arm64.lyr" \
+bash .x/join.sh "$core"/{layout_wide,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
+  "$native/process_entry.lyr" > "$work/bind.lyr"
+bash .x/join.sh "$native/memory.lyr" "$work/arm64.lyr" \
   "$native"/{process_table,darwin_threads,darwin_files,darwin_process}.lyr > "$work/link.lyr"
-cat "$work/core.lyr" "$native"/{linux_x64,process}.lyr lyren/build/native.lyr \
-  > "$work/driver.lyr"
-
-PATH= "$tools/compiler" < lyren/build/native/bind_input.lyr > "$work/trim.b0"
-PATH= "$tools/lower" < "$work/trim.b0" > "$work/trim.o"
-/usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
-  -syslibroot "$sdk" -lSystem -o "$work/trim" "$work/trim.o"
-PATH= "$work/trim" < "$work/driver.lyr" > "$work/lyren.lyr"
+bash .x/join.sh "$core"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
+  "$native"/{linux_x64,process}.lyr lyren/build/native.lyr > "$work/lyren.lyr"
 
 PATH= "$tools/compiler" < "$work/bind.lyr" > "$work/bind.b0"
 PATH= "$tools/lower" < "$work/bind.b0" > "$work/bind.o"
@@ -107,7 +98,8 @@ Neither tool needs arguments. This optional step leaves the ordinary
 lowerer's input format and the resulting program's I/O unchanged.
 
 ```
-code "$native/process.lyr" "$work/core.lyr" "$core/b0_entry.lyr" \
+bash .x/join.sh "$native/process.lyr" \
+  "$core"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses,b0_entry}.lyr \
   > "$work/fast-c0.lyr"
 cat "$native"/{process,darwin_macho,darwin_helpers,darwin_segment,darwin_arm64}.lyr \
   > "$work/fast-lower.lyr"
@@ -321,7 +313,7 @@ unit with the wide layout, and its own first line asks for memory.
 ```bash
 package=$(mktemp -d)
 cp "$work"/{link,arm64.lyr} "$package/"
-code "$core"/{layout_wide,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
+bash .x/join.sh "$core"/{layout_wide,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
   "$native"/{process_entry,process}.lyr > "$package/bind.lyr"
 bash .x/join.sh lyren/cli/memory.lyr lyren/build/native/records.lyr \
   .x/{native_host,build_steps,workspace}.lyr \
@@ -347,11 +339,10 @@ buffered native processes. It reproduces the checked-in compiler image,
 then builds the [shared filters](../../.x/workspace.lyr), editor, toolchain
 and workspace driver. Their [list](../../.x/darwin_units.lyr) gives the text
 of each unit, which a [suite](tests/darwin_units.lyr) also compiles on Linux
-in CI. Each filter is also a buffered LRP1 process, as on Linux, after the
-[input filter](native/bind_input.lyr) keeps it within C0's source limit.
+in CI. Each filter is also a buffered LRP1 process, as on Linux.
 Plain lowering would read and write one byte per system call. On a busy Mac
-a plain input filter took 3.7 seconds for the driver's source, and the
-buffered one takes 0.03 seconds.
+a plain [input filter](native/bind_input.lyr) took 3.7 seconds for the driver's
+source, and the buffered one takes 0.03 seconds.
 
 ### Filters through Coda
 
