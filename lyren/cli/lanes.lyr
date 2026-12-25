@@ -12,7 +12,7 @@ let test_command :=
     let _ := ensure (0 < count) test_usage;
     let (source, planned) := scope_of targets count lock;
     let mode  := test_mode (source, planned, runs);
-    let plans := plan_targets mode targets (alloc (count * 4)) count;
+    let plans := plan_targets mode targets count;
     let _     := match count with
       | 1 -> run_target mode (load_word targets 0) (load_word plans 0)
       | _ -> test_lanes mode targets plans count (lanes_for lanes count);
@@ -147,25 +147,44 @@ let test_mode := new (u32, planning, run_choice)
 
 // Plan every target before one runs, so an unknown label stops all.
 let plan_targets :=
-  | (mode : test_mode) (targets plans : bytes) (count : u32) : bytes ->
-    match count with
+  | (mode : test_mode) (targets : bytes) (count : u32) : bytes -> (
+    let test_mode (_, planned, _) := mode;
+    let requests := target_requests targets (alloc (count * 4)) 0;
+    target_plans mode targets requests (plans_ahead planned requests) 0
+  )
+
+let target_requests :=
+  | (targets requests : bytes) (i : u32) : bytes -> match size requests - i with
+    | 0 -> requests
+    | _ -> (
+      let target  := load_word targets i;
+      let request := match kind_of target with
+        | labeled           -> label_request target
+        | suite_file        -> 0
+        | development_scope -> 0;
+      let _ := store_word requests i request;
+      target_requests targets requests (i + 4)
+    )
+
+let target_plans :=
+  | (mode : test_mode) (targets requests plans : bytes) (i : u32) : bytes ->
+    match size requests - i with
       | 0 -> plans
       | _ -> (
-        let rest   := plan_targets mode targets plans (count - 1);
-        let target := load_word targets (count * 4 - 4);
-        let _      := store_word rest (count * 4 - 4) (plan_target mode target);
-        rest
-      )
+        let test_mode (_, planned, runs) := mode;
+        let target := load_word targets i;
+        let plan   := match kind_of target with
+          | development_scope -> 0
+          | labeled    ->
+            target_plan planned to_test (load_word requests i) (load_word plans i)
 
-// Only a run of a suite file in a file of its own has a plan.
-let plan_target :=
-  | (test_mode (_, planned, runs) : test_mode) (target : u32) : u32 ->
-    match kind_of target with
-      | development_scope -> 0
-      | labeled           -> test_plan planned target
-      | suite_file -> match runs with
-        | plain_runs    -> suite_plan planned target
-        | profiled_runs -> 0
+          // Only a run of a suite file in a file of its own has a plan.
+          | suite_file -> match runs with
+            | plain_runs    -> suite_plan planned target
+            | profiled_runs -> 0;
+        let _ := store_word plans i plan;
+        target_plans mode targets requests plans (i + 4)
+      )
 
 let run_target :=
   | (test_mode (source, planned, runs) : test_mode) (target plan : u32) : u32 -> (

@@ -78,6 +78,13 @@ No field depends on a target outside of the plan. So a change in the
 configuration of one package leaves the products of all targets that do not
 reach it alone.
 
+One run can plan many targets. Every further line that starts with `!` before the
+rows of the root is a request too, and then each request gets the output of a run
+of its own and a zero byte. A wrong request fails the whole run without saying
+which one it was. The driver sends all requests of a command that have no stored
+plan together. After a failure it plans them one by one, so the report is that of
+the first wrong target.
+
 ## Print the whole plan
 
 `lyren plan` sends the request line `@plan` and prints one row per target of
