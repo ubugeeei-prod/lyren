@@ -122,8 +122,10 @@ value. Status 1 means it failed and already dropped what it held.
   that nothing types is a `u32`, as is `1 + 2`, and a negative one is
   unsupported. The checker does not read `let n := 3;` and `1 + 2`, since
   full Lyren solves their types from their uses. The generator reads them
-  as words, and once it did, two integer types that differ are unsupported
-  instead of rejected, as in `u8 1 + n`, and so are a numeral that a `u32`
+  as words, and so it does an arm `1` before an arm `i64 3`, the subject of
+  `match 126 with` and the payload of `some 1`. Once it did, two integer types
+  that differ are unsupported in the rest of the program instead of rejected,
+  as in `u8 1 + n`, even where both are written, and so are a numeral that a `u32`
   does not hold, as in `n + (-1)`, and a count that it does not shift by, as
   in `n << 40`. The conversion of another integer type, as in `u32 n` for a
   `u8`, is unsupported as well: that the value fits is evidence which the
