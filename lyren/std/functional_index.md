@@ -18,7 +18,7 @@ the design, not as a survey.
 | --- | --- | --- | --- |
 | [base 4.22.1.0](https://hackage.haskell.org/package/base-4.22.1.0), `Semigroup` and `Monoid` | One small interface combines sums, texts, orders and settings | Records and proofs | `algebra`. Structures are named, so `Sum` and `Product` wrappers go away. |
 | base, `Foldable` | One set of summaries for every collection | `iter` over each collection | `fold.gather` and folds |
-| base, `Functor`, `Applicative`, `Traversable` | Map with any effect and keep the shape | Effect variables, as in `a -> b / e` | `focus.container`. Its `map` is `fmap` and `traverse` in one. |
+| base, `Functor`, `Applicative`, `Traversable` | Map with any effect and keep the shape | Effect variables, as in `a -> b / e` | `container`. Its `map` is `fmap` and `traverse` in one. |
 | base, `Monad`, `do` | Steps in order, with failure or state handled out of sight | Effects, direct style, `?` | No module. `option` and `result` have `and_then`. |
 | [containers 0.8.1](https://hackage.haskell.org/package/containers-0.8.1) | Sorted maps, sets and sequences that keep old versions | Ownership, so an update can happen in place | `map`, `set`, `deque`. The type of a set names its order. |
 | [vector 0.13.2.0](https://hackage.haskell.org/package/vector-0.13.2.0) | Flat arrays, and pipelines that fuse into one loop | Slices, layouts, `iter` | `vector`, `slice`. Fusion follows from [laws](functional.md#how-laws-pay-off). |
@@ -44,7 +44,7 @@ the design, not as a survey.
 | [`Relation.Binary`](https://agda.github.io/agda-stdlib/v2.4.1/Relation.Binary.Bundles.html) | Orders and equivalences with their proofs | [Relation laws](../.x/spec/10-elaboration.md#partial-and-full-equality) | `cmp.ranking`, `cmp.order` |
 | [`Relation.Nullary.Decidable`](https://agda.github.io/agda-stdlib/v2.4.1/Relation.Nullary.Decidable.html) | A test that returns a proof | [`decide`, `yes`, `no`](../.x/spec/09-types.md#propositions-and-equality) | The language |
 | [Reasoning](https://agda.github.io/agda-stdlib/v2.4.1/Relation.Binary.Reasoning.Setoid.html) | Proofs that read like a calculation on paper | `\|>` | `path.start`, `path.to` |
-| [`Data.Container`](https://agda.github.io/agda-stdlib/v2.4.1/Data.Container.html) | All strictly positive types at once | Positivity check | No module. `focus.container` is the everyday half. |
+| [`Data.Container`](https://agda.github.io/agda-stdlib/v2.4.1/Data.Container.html) | All strictly positive types at once | Positivity check | No module. `container` is the everyday half. |
 | [`Tactic.RingSolver`](https://agda.github.io/agda-stdlib/v2.4.1/Tactic.RingSolver.html) | Boring equations prove themselves | [Proof search](../.x/spec/12-kernel.md#search-profile-1), Tono | A later function of `algebra` that returns a checked proof |
 | [Cubical library 0.9](https://agda.github.io/cubical/Cubical.Everything.html), [set quotients](https://agda.github.io/cubical/Cubical.HITs.SetQuotients.html) | Equality fits the meaning of the data | Paths, [three higher inductive forms](../.x/spec/12-kernel.md#cubical-core) | [Quotients](functional.md#quotients), once the kernel admits them |
 | Cubical, [finite multisets](https://agda.github.io/cubical/Cubical.HITs.FiniteMultiset.html) and [finite sets](https://agda.github.io/cubical/Cubical.HITs.ListedFiniteSet.html) | Collections without an order, by type | – | `bag` |

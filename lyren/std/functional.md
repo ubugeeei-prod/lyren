@@ -474,7 +474,8 @@ more:
 | `algebra` | laws, `semigroup`, `monoid`, `group` and what follows from them | `dictionaries`, `proofs` | 6 | [Library](algebra/README.md#operations-with-laws) for the dependent checker, without `group` |
 | `cmp` | `ranking`, `order`, `by`, `then` | `dictionaries`, `proofs` | 6 | None |
 | `fold` | `gather`, `fold`, `both`, `run`, `count` | `dictionaries`, `closures` | 6 | None |
-| `focus` | `focus`, `container`, `lens` | `effects`, `closures` | 6 | None |
+| `focus` | `focus`, `lens` | `effects`, `closures` | 6 | None |
+| `container` | `container`, `both`, `via` and the laws of a `map` | `effects`, `dictionaries`, `proofs` | 6 | [Functions](next/README.md#containers) that take the `map`, in the next dialect |
 | `iter` | sources, stages and sinks | see the [plan](surface.md#collections-iteration-and-sorting) | 6 | [Word traversals](iter/README.md) in S0 |
 | `parser` | `parser`, tokens, `many`, `chain`, `within` | `failure`, `views`, `closures` | 8 | None |
 | `testing.sample` | `sample`, `check`, `outcome` | `random` of step 8, `proofs` for the refutation | 9 | None |
@@ -501,6 +502,12 @@ What works on 2026-12-25:
   the operation as two inputs runs in the evaluator and as native code. So does
   `value` over `u32`. `value` as written, over `nat`, runs in the evaluator, and
   so does a `map` with `/ alloc, fail`.
+- **For any container.** The next checker reads `{f : type -> type}` and an
+  input such as `{a b : type} -> (a -> b) -> f a -> f b / e`, and the evaluator
+  runs them. So [env.std.container](next/README.md#containers) takes the `map` of
+  any `f` and writes both sides of `keeps` and `fuses` for a value. The record
+  `container f` itself is `unsupported type`, and so is an input that binds an
+  effect, as in `{e : effect}`. That stops `focus` too.
 
 ## How laws pay off
 

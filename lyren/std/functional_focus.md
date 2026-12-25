@@ -72,6 +72,9 @@ let container :=
   )
 ```
 
+Today [env.std.container](next/README.md#containers) has functions that take the
+`map` alone, and a test program compares the two sides of its laws.
+
 `fuses` speaks about pure `g` and `h`. With effects the left side runs every
 `h` before the first `g`, so the two sides differ.
 
