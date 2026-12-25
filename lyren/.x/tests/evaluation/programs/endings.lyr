@@ -1,0 +1,304 @@
+// RUN.PROG - 21, Usage and lifetime: what runs at the end of a scope, and
+// what a handler in the middle of a sequence protects.
+
+// drop beside a type is its destructor, which runs as the owner ends.
+let closed_file := (
+  id := "RUN.PROG.142",
+  source := raw """
+    let file := new u32
+
+    let drop : file -> () / log :=
+      | _ -> log "closed"
+
+    let main :=
+      | () ->
+        let f := file 1
+        log "opened"
+        u32 3
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pending,
+    trace := ("opened", "closed"),
+    native := pending,
+  ),
+)
+
+let silent_close := (
+  id := "RUN.PROG.143",
+  source := raw """
+    let file := new u32
+
+    let drop : file -> () / log :=
+      | _ -> log "closed"
+
+    let main : () -> u32 :=
+      | () ->
+        let f := file 1
+        3
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := effect,
+    at := (line := 9, text := "3"),
+    message := "What a destructor does is an effect of the function whose owner ends.",
+  ),
+)
+
+// A linear value is given to somebody on each path.
+let spent_ticket := (
+  id := "RUN.PROG.144",
+  source := raw """
+    let ticket := new u32
+
+    let spend : ticket -> u32 :=
+      | (ticket n) -> n
+
+    let main :=
+      | () -> match linear (ticket 3) with
+        | (linear t) -> spend t
+    """,
+  check := (
+    status := pending,
+    verdict := accept,
+  ),
+  execute := (
+    status := pending,
+    value := "3",
+    native := pending,
+  ),
+)
+
+let forgotten_ticket := (
+  id := "RUN.PROG.145",
+  source := raw """
+    let ticket := new u32
+
+    let main :=
+      | () ->
+        let one := linear (ticket 1)
+        u32 3
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := unused_linear,
+    at := (line := 6, text := "u32 3"),
+    message := "The scope ends, and nobody took the ticket.",
+  ),
+)
+
+// defer runs its work at the end of the sequence.
+let later_work := (
+  id := "RUN.PROG.146",
+  source := raw """
+    let main :=
+      | () ->
+        let _ := with defer (log "last")
+        log "first"
+        u32 3
+    """,
+  check := (
+    status := pending,
+    verdict := accept,
+  ),
+  execute := (
+    status := pending,
+    trace := ("first", "last"),
+    native := pending,
+  ),
+)
+
+// The work that came last runs first.
+let last_first := (
+  id := "RUN.PROG.147",
+  source := raw """
+    let main :=
+      | () ->
+        let _ := with defer (log "first")
+        let _ := with defer (log "second")
+        u32 3
+    """,
+  check := (
+    status := pending,
+    verdict := accept,
+  ),
+  execute := (
+    status := pending,
+    trace := ("second", "first"),
+    native := pending,
+  ),
+)
+
+// A handler in a sequence protects what follows it.
+let rest_handled := (
+  id := "RUN.PROG.311",
+  source := raw """
+    let risky : () -> u32 / fail u32 :=
+      | () -> fail (u32 7)
+
+    let safe : () -> result u32 u32 :=
+      | () ->
+        let _ := with attempt
+        risky ()
+
+    let main :=
+      | () -> match safe () with
+        | ok n  -> n + 100
+        | err n -> n
+    """,
+  check := (
+    status := pending,
+    verdict := accept,
+  ),
+  execute := (
+    status := pending,
+    value := "7",
+    native := pending,
+  ),
+)
+
+let handled_late := (
+  id := "RUN.PROG.312",
+  source := raw """
+    let risky : () -> u32 / fail u32 :=
+      | () -> fail (u32 7)
+
+    let safe : () -> result u32 u32 :=
+      | () ->
+        let n := risky ()
+        let _ := with attempt
+        n
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := effect,
+    at := (line := 6, text := "risky ()"),
+    message := "The handler protects only what follows it.",
+  ),
+)
+
+// defer runs on the way out of a failure too.
+let closed_after_failure := (
+  id := "RUN.PROG.313",
+  source := raw """
+    let risky : () -> u32 / log, fail u32 :=
+      | () ->
+        let _ := with defer (log "closed")
+        log "work"
+        fail (u32 7)
+
+    let main :=
+      | () -> match with attempt (risky ()) with
+        | ok n  -> n
+        | err n -> n
+    """,
+  check := (
+    status := pending,
+    verdict := accept,
+  ),
+  execute := (
+    status := pending,
+    trace := ("work", "closed"),
+    native := pending,
+  ),
+)
+
+// So does the destructor of an owner.
+let owner_after_failure := (
+  id := "RUN.PROG.314",
+  source := raw """
+    let file := new u32
+
+    let drop : file -> () / log :=
+      | _ -> log "closed"
+
+    let risky : () -> u32 / log, fail u32 :=
+      | () ->
+        let f := file 1
+        log "work"
+        fail (u32 7)
+
+    let main :=
+      | () -> match with attempt (risky ()) with
+        | ok n  -> n
+        | err n -> n
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pending,
+    trace := ("work", "closed"),
+    native := pending,
+  ),
+)
+
+let silent_defer := (
+  id := "RUN.PROG.315",
+  source := raw """
+    let quiet : () -> u32 :=
+      | () ->
+        let _ := with defer (log "last")
+        3
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := effect,
+    at := (line := 3, text := "log \"last\""),
+    message :=
+      "The work that defer keeps has its effects in the function that keeps it.",
+  ),
+)
+
+// A lazy input runs where it is forced, and here one of two calls does.
+let forced_once := (
+  id := "RUN.PROG.316",
+  source := raw """
+    let pick : bool -> lazy (u32 / log) -> u32 / log :=
+      | true x  -> force x
+      | false _ -> 0
+
+    let loud : () -> u32 / log :=
+      | () ->
+        log "asked"
+        3
+
+    let main :=
+      | () -> pick false (loud ()) + pick true (loud ())
+    """,
+  check := (
+    status := pending,
+    verdict := accept,
+  ),
+  execute := (
+    status := pending,
+    trace := ("asked",),
+    native := pending,
+  ),
+)
+
+let silent_force := (
+  id := "RUN.PROG.317",
+  source := raw """
+    let pick : bool -> lazy (u32 / log) -> u32 :=
+      | true x  -> force x
+      | false _ -> 0
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := effect,
+    at := (line := 2, text := "force x"),
+    message := "Whoever forces the input has its effects.",
+  ),
+)

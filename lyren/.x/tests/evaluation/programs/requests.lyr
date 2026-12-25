@@ -1,0 +1,247 @@
+// RUN.PROG - 28, Operations, and 30, Operation preconditions: the names of
+// failures, and rows with more than one.
+
+// attempt u8 catches one failure and lets the other one through.
+let chosen_failure := (
+  id := "RUN.PROG.301",
+  source := raw """
+    let risky : u32 -> u32 / fail u8, fail bool :=
+      | 0 -> fail (u8 7)
+      | 1 -> fail true
+      | n -> n
+
+    let inner : u32 -> result u32 u8 / fail bool :=
+      | n -> with (attempt u8) (risky n)
+
+    let main :=
+      | () -> match with attempt (inner 0) with
+        | ok (ok  n) -> n
+        | ok (err e) -> u32 e + 2
+        | err _      -> 0
+    """,
+  check := (
+    status := pending,
+    verdict := accept,
+  ),
+  execute := (
+    status := pending,
+    value := "9",
+    native := pending,
+  ),
+)
+
+// The other failure reaches the attempt around it.
+let other_failure := (
+  id := "RUN.PROG.302",
+  source := raw """
+    let risky : u32 -> u32 / fail u8, fail bool :=
+      | 0 -> fail (u8 7)
+      | 1 -> fail true
+      | n -> n
+
+    let inner : u32 -> result u32 u8 / fail bool :=
+      | n -> with (attempt u8) (risky n)
+
+    let main :=
+      | () -> match with attempt (inner 1) with
+        | ok _      -> 0
+        | err true  -> 5
+        | err false -> 6
+    """,
+  check := (
+    status := pending,
+    verdict := accept,
+  ),
+  execute := (
+    status := pending,
+    value := "5",
+    native := pending,
+  ),
+)
+
+let left_failure := (
+  id := "RUN.PROG.303",
+  source := raw """
+    let risky : u32 -> u32 / fail u8, fail bool :=
+      | 0 -> fail (u8 7)
+      | 1 -> fail true
+      | n -> n
+
+    let inner : u32 -> result u32 u8 :=
+      | n -> with (attempt u8) (risky n)
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := unhandled_failure,
+    at := (line := 7, text := "risky"),
+    message := "A pure type has no room for the failure that stays.",
+  ),
+)
+
+// A division names its failure.
+let divided := (
+  id := "RUN.PROG.304",
+  source := raw """
+    let part : u32 -> u32 -> u32 / fail zero_divisor :=
+      | x y -> div x y
+
+    let or_ten : u32 -> u32 -> u32 :=
+      | x y -> match with attempt (part x y) with
+        | ok n  -> n
+        | err _ -> 10
+
+    let main :=
+      | () -> or_ten 7 2 + or_ten 7 0
+    """,
+  check := (
+    status := pending,
+    verdict := accept,
+  ),
+  execute := (
+    status := pending,
+    value := "13",
+    native := pending,
+  ),
+)
+
+let wrong_name := (
+  id := "RUN.PROG.305",
+  source := raw """
+    let part : u32 -> u32 -> u32 / fail bounds :=
+      | x y -> div x y
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := effect,
+    at := (line := 2, text := "div x y"),
+    message := "The failure of a division is zero_divisor.",
+  ),
+)
+
+// So does a shift past the width.
+let shifted := (
+  id := "RUN.PROG.306",
+  source := raw """
+    let moved : u32 -> u32 -> u32 / fail invalid_shift :=
+      | x n -> x << n
+
+    let main :=
+      | () -> match with attempt (moved 1 32) with
+        | ok n  -> n
+        | err _ -> 10
+    """,
+  check := (
+    status := pending,
+    verdict := accept,
+  ),
+  execute := (
+    status := pending,
+    value := "10",
+    native := pending,
+  ),
+)
+
+// And a number that its new type cannot hold.
+let narrowed := (
+  id := "RUN.PROG.307",
+  source := raw """
+    let narrow : u32 -> u8 / fail out_of_range :=
+      | n -> u8 n
+
+    let main :=
+      | () -> match with attempt (narrow 256) with
+        | ok n  -> u32 n
+        | err _ -> 10
+    """,
+  check := (
+    status := pending,
+    verdict := accept,
+  ),
+  execute := (
+    status := pending,
+    value := "10",
+    native := pending,
+  ),
+)
+
+// A function that builds a tree says that it needs room.
+let grown := (
+  id := "RUN.PROG.308",
+  source := raw """
+    let list := (
+      | nil
+      | cons (u32, list)
+    )
+
+    let up_to : u32 -> list / alloc, fail oom :=
+      | 0 -> nil
+      | n -> cons (n, up_to (n - 1))
+
+    let head : list -> u32 :=
+      | nil         -> 0
+      | cons (x, _) -> x
+
+    let main :=
+      | () -> head (up_to 2)
+    """,
+  check := (
+    status := pending,
+    verdict := accept,
+  ),
+  execute := (
+    status := pending,
+    value := "2",
+    native := pending,
+  ),
+)
+
+let silent_growth := (
+  id := "RUN.PROG.309",
+  source := raw """
+    let list := (
+      | nil
+      | cons (u32, list)
+    )
+
+    let one : u32 -> list :=
+      | n -> cons (n, nil)
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := effect,
+    at := (line := 7, text := "cons (n, nil)"),
+    message := "A cell of the list needs room, and the type does not say so.",
+  ),
+)
+
+// An arena with one slot is full at the second box, and the failure has a
+// name.
+let full_arena := (
+  id := "RUN.PROG.310",
+  source := raw """
+    let r := arena 1
+
+    let two : () -> u32 / alloc, fail oom :=
+      | () ->
+        let a := box (u32 1)
+        let b := box (u32 2)
+        3
+
+    let main :=
+      | () -> match with attempt (with (alloc r) (two ())) with
+        | ok n  -> n
+        | err _ -> 10
+    """,
+  check := (
+    status := pending,
+    verdict := accept,
+  ),
+  execute := (
+    status := pending,
+    value := "10",
+    native := pending,
+  ),
+)
