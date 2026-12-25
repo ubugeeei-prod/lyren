@@ -1,4 +1,5 @@
-// The routines of file_process.lyr, signal_process.lyr and poll_process.lyr on Linux.
+// The routines of file_process.lyr, signal_process.lyr, poll_process.lyr and
+// queue_process.lyr on Linux.
 // Each takes its path from the arena, as linux_open does, and leaves the answer of the system in the last word.
 let linux_file_routine :=
   | (b : bytes) (routine : u32) : u32 -> match routine with
@@ -16,10 +17,11 @@ let linux_file_routine :=
     | 11 -> linux_folder   b
     | 12 -> linux_signal   b
     | 13 -> linux_poll     b
+    | 14 -> linux_queue    b
     | _  -> write 256
 
 // The routines of LRP6 follow the 16 imports of LRP3 and those of LRP7 the 21 of
-// LRP4. LRP8 and LRP9 have one more each. Give them the numbers from 36 on in all, and
+// LRP4. LRP8, LRP9 and LRPA have one more each. Give them the numbers from 36 on in all, and
 // any other its own.
 let linux_routine_number :=
   | (slot end : u32) : u32 -> match end with
@@ -27,6 +29,7 @@ let linux_routine_number :=
     | 36 when 23 < slot -> slot + 12
     | 37 when 23 < slot -> slot + 12
     | 38 when 23 < slot -> slot + 12
+    | 39 when 23 < slot -> slot + 12
     | _                 -> slot
 
 let linux_path_call :=
@@ -158,4 +161,27 @@ let linux_poll :=
     let time  := linux_access b 139 83 244;
     let call  := linux_kernel 7;
     check + records + (count + time + call) + linux_result b 3
+  )
+
+// epoll_ctl takes the request as it is: 1 adds and 2 drops. It has the record last, and
+// epoll_wait has it second and the time last.
+let linux_queue :=
+  | (b : bytes) : u32 -> (
+    let place := elf_require 5 + linux_literal b;
+    // push r10, which keeps the trap / mov r10, rdi
+    let record := elf_two 65 82 + elf_three 73 137 250;
+    let words  := linux_access b 139 123 240 + linux_access b 139 83 244;
+    let kind   := linux_access b 139 115 236;
+    // mov eax, 232 / cmp esi, 3 / je wait / inc eax / test esi, esi / jne call
+    let wait := elf_immediate 184 232 + elf_three 131 254 3 + elf_two 116 16;
+    let edit := elf_two 255 192 + elf_two 133 246 + elf_two 117 21;
+    // add eax, 58 / mov edi, close at exec / jmp call
+    let make := elf_three 131 192 58 + elf_immediate 191 524288 + elf_two 235 11;
+    // wait: mov rsi, r10 / mov r10d, edx / mov edx, ecx / shr edx, 4
+    let order := elf_three 76 137 214 + elf_three 65 137 210;
+    let count := elf_two 137 202 + elf_three 193 234 4;
+    // call: syscall / pop r10
+    let call := elf_two 15 5 + elf_two 65 90;
+    place + record + (words + kind) + (wait + edit + make) + (order + count + call) +
+      linux_result b 5
   )

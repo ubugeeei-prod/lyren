@@ -245,6 +245,7 @@ separate from these process tests.
 | LRP7 | 33 | LRP4 and all of `file_process.lyr` |
 | LRP8 | 34 | LRP7 and `signal_process.lyr` |
 | LRP9 | 35 | LRP8 and `poll_process.lyr` |
+| LRPA | 36 | LRP9 and `queue_process.lyr` |
 
 [darwin_host.lyr](../compiler/backends/native/darwin_host.lyr) emits the extra
 routines before B0 layout and records each libSystem call for relocation.
@@ -316,6 +317,11 @@ systems. It blocks until a descriptor can go on or a time is over, so an event l
 needs no other wait. The programs of users have it, see
 [turns](../generate/turns.md#tasks-that-wait-for-the-host). It does not retry after a
 signal, because the caller knows how much of the time is left.
+
+LRPA adds `host_queue` of
+[queue_process.lyr](../compiler/backends/native/queue_process.lyr), which keeps the
+descriptors between two waits. It is epoll on Linux. Here each request answers ENOSYS,
+78, and the program goes on with `host_poll`.
 
 ### Worker threads
 

@@ -80,8 +80,12 @@ There are two drivers:
 
 | Driver | Where | How it waits |
 | --- | --- | --- |
-| [program_loop.lyr](program_loop.lyr) | A program of a user | It sleeps in `poll` of the system until a descriptor is ready or the monotonic clock reaches the deadline, see [poll_process.lyr](../compiler/backends/native/poll_process.lyr) |
+| [program_loop.lyr](program_loop.lyr) | A program of a user | It sleeps in the system until a descriptor is ready or the monotonic clock reaches the deadline: in `epoll_wait` on Linux, see [queue_process.lyr](../compiler/backends/native/queue_process.lyr), and elsewhere in `poll`, see [poll_process.lyr](../compiler/backends/native/poll_process.lyr) |
 | [runtime_events.lyr](runtime_events.lyr) | A test, as in the evaluator | Its clock is a number, which moves to the deadline at once. A program has the answer of the recorded run when it is submitted |
+
+The driver of a program makes its queue for epoll with the first descriptor. If the
+system has none or refuses a descriptor, the driver closes the queue and uses `poll` from
+then on. It can do so at any time, since the requests themselves name what they wait for.
 
 ### Programs beside the tasks
 

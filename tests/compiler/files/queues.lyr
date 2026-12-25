@@ -1,0 +1,82 @@
+// Ask for host_queue with pipes and write a line for each answer. LRPA needs the calls
+// for files, signals and the wait too, so this unit declares them.
+let env.memory := 1
+
+let env.deps.compiler.backends.native.file_process.(host_folder)
+let env.deps.compiler.backends.native.host_process.(host_close, host_fork, host_pipe)
+let env.deps.compiler.backends.native.host_process.(host_wait, host_write)
+let env.deps.compiler.backends.native.poll_process.(host_poll)
+let env.deps.compiler.backends.native.process.(process_exit)
+let env.deps.compiler.backends.native.queue_process.(host_queue)
+let env.deps.compiler.backends.native.report_process.(host_monotonic)
+let env.deps.compiler.backends.native.signal_process.(host_signal)
+let env.package.compiler.native.checks.(digits, show)
+
+let main :=
+  | (_ : u32) : u32 -> (
+    let queue := host_queue (0, 0, 0, "");
+    match queue < 4294963200 with
+      | true  -> with_queue queue
+      | false -> (
+        let _ := line "no queue" (0 - queue);
+        let _ := line "add"      (0 - host_queue (1, 0, 0, alloc 12));
+        line "wait" (0 - host_queue (3, 0, 0, alloc 16))
+      )
+  )
+
+let with_queue :=
+  | (queue : u32) : u32 -> (
+    let (from, to)    := host_pipe 0;
+    let (other, full) := host_pipe 0;
+    let records       := alloc 32;
+    let _ := line "nothing asked" (host_queue (3, queue, 0, records));
+    let _ := line "add from"      (host_queue (1, queue, from, record 1 7));
+    let _ := line "add other"     (host_queue (1, queue, other, record 1 8));
+    let _ := line "add twice" (0 - host_queue (1, queue, from, record 1 9));
+    let _ := line "empty pipes"   (host_queue (3, queue, 10, records));
+    let _ := line "add full"      (host_queue (1, queue, full, record 4 9));
+    let _ := line "full"          (host_queue (3, queue, 0, records));
+    let _ := line "answer"        (get (records, 0));
+    let _ := line "mark"          (get (records, 4));
+    let _ := line "drop full"     (host_queue (2, queue, full, record 0 0));
+    let pid := later to;
+    let _ := line "written later" (host_queue (3, queue, 4294967295, records));
+    let _ := line "answer"        (get (records, 0));
+    let _ := line "mark"          (get (records, 4));
+    let _ := host_wait pid;
+    let _ := host_close full;
+    let _ := line "two at once" (host_queue (3, queue, 0, records));
+    let _ := line "room for one" (host_queue (3, queue, 0, alloc 16));
+    let _ := line "no room" (0 - host_queue (3, queue, 0, "123456789012345"));
+    line "no such request" (0 - host_queue (4, queue, from, record 1 1))
+  )
+
+// What is asked and a mark of eight octets, of which the first one is not zero.
+let record :=
+  | (kind mark : u32) : bytes -> (
+    let b := alloc 12;
+    let _ := put (b, 0, kind);
+    let _ := put (b, 4, mark);
+    b
+  )
+
+// A child writes one octet while this program waits without an end.
+let later :=
+  | (to : u32) : u32 -> (
+    let pid := host_fork 0;
+    match pid with
+      | 0 -> (
+        let _ := host_poll  (50, "");
+        let _ := host_write (to, 0, 1, "x");
+        process_exit 0
+      )
+      | _ -> pid
+  )
+
+let line :=
+  | (name : bytes) (answer : u32) : u32 -> (
+    let _ := show name;
+    let _ := show ": ";
+    let _ := show (digits answer);
+    show "\n"
+  )

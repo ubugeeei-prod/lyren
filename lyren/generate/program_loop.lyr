@@ -1,10 +1,24 @@
-// The driver of the event loop in a program of a user, see loops.lyr of the generator. It
-// waits with poll, which Linux and macOS have. Another driver may take the place of this
-// file: nothing else knows how the program waits.
+// The driver of the event loop in a program of a user, see loops.lyr of the generator.
+// Another driver may take the place of this file: nothing else knows how the program
+// waits.
+//
+// On Linux it keeps the descriptors in a queue of the system, epoll. Where that is
+// missing or refuses one of them, it names all of them to poll at each wait. Word 6 of
+// the requests tells what they wait for in both cases, so it can change to poll at any
+// time.
 //
 // The words of the loop follow the texts: the first request, the seconds and the
 // nanoseconds of the last reading of the clock, the number of the round and whether it
-// moved anything on.
+// moved anything on. The last two belong to the driver: the queue and the number of
+// descriptors for which requests wait.
+let loop_queue := machine_loop_base + 20
+
+let loop_waits := machine_loop_base + 24
+
+// The word of the queue is zero before the first descriptor, two more than the one of
+// the queue, or this once the driver uses poll.
+let uses_poll := 1
+
 let driver_submit :=
   | (_ : bytes) (_ : u32) : (u32, u32) -> host_monotonic 0
 
@@ -22,9 +36,9 @@ let driver_command :=
         block_put m request 8 child
       )
       | _ -> (
-        let _ := block_put m request 6 (tag - 1);
         let _ := block_put m request 7 child;
-        block_put m request 8 file
+        let _ := block_put m request 8 file;
+        begin_wait m request (tag - 2)
       )
   )
 
@@ -96,8 +110,53 @@ let driver_cancel :=
         let _ := close_pipe (block_word m request 8) 0;
         match waits with
           | 0 -> host_wait child
-          | _ -> host_close (waits - 1)
+          | _ -> end_wait m request
       )
+  )
+
+// The request waits until file can be read.
+let begin_wait :=
+  | (m : bytes) (request file : u32) : u32 -> (
+    let _ := block_put m request 6 (file + 1);
+    let _ := set_word m loop_waits (word_at m loop_waits + 1);
+    let _ := match word_at m loop_queue with
+      | 0 -> set_word m loop_queue (made_queue (host_queue (0, 0, 0, "")))
+      | _ -> 0;
+    let queue := word_at m loop_queue;
+    match queue with
+      | 1 -> 0
+      | _ -> (
+        let record := waiting_records 2;
+        let _      := set_word record 0 1;
+        let _      := set_word record 4 request;
+        let _      := set_word record 8 0;
+        match host_queue (1, queue - 2, file, record) with
+          | 0 -> 0
+          | _ -> (
+            let _ := host_close (queue - 2);
+            set_word m loop_queue uses_poll
+          )
+      )
+  )
+
+let made_queue :=
+  | (queue : u32) : u32 -> match host_failed queue with
+    | true  -> uses_poll
+    | false -> queue + 2
+
+// The descriptor is ready or the request is given up. A program that starts at this
+// moment can hold the descriptor for a while, so closing alone would not take it from
+// the queue.
+let end_wait :=
+  | (m : bytes) (request : u32) : u32 -> (
+    let file  := block_word m request 6 - 1;
+    let queue := word_at m loop_queue;
+    let _     := match queue with
+      | 1 -> 0
+      | _ -> host_queue (2, queue - 2, file, waiting_records 2);
+    let _     := host_close file;
+    let _     := set_word m loop_waits (word_at m loop_waits - 1);
+    block_put m request 6 0
   )
 
 // Look what the system has for the requests, and block first if nothing else can go on.
@@ -106,7 +165,7 @@ let driver_cancel :=
 let driver_wait :=
   | (m : bytes) (seconds nanos idle : u32) : u32 -> (
     let (now, part) := host_monotonic 0;
-    let count := count_waiting m (word_at m machine_loop_base) 0;
+    let count := word_at m loop_waits;
     let left  := match idle with
       | 0 -> 0
       | 1 -> time_left now part seconds nanos
@@ -114,26 +173,64 @@ let driver_wait :=
     match count with
       | 0 when idle = 2 -> note_time m now part
       | 0 when left = 0 -> note_time m now part
-      | 0 -> (
-        let _ := host_poll (left, "");
-        driver_wait m seconds nanos idle
-      )
       | _ -> (
-        let records := waiting_records count;
-        let _     := enter_waiting m records (word_at m machine_loop_base) 0;
-        let ready := host_poll (left, records) - 1 < count;
-        let _     := match ready with
-          | true  -> note_ready m records (word_at m machine_loop_base) 0
-          | false -> 0;
+        let ready := ask_system m count left;
         match ready with
-          | true -> (
+          | 0 when left = 0 -> note_time m now part
+          | 0               -> driver_wait m seconds nanos idle
+          | _ -> (
             let (later, after) := host_monotonic 0;
             note_time m later after
           )
-          | false -> match left with
-            | 0 -> note_time m now part
-            | _ -> driver_wait m seconds nanos idle
       )
+  )
+
+// The number of requests that go on, or zero. Without a request it is a sleep.
+let ask_system :=
+  | (m : bytes) (count left : u32) : u32 -> (
+    let queue := word_at m loop_queue;
+    match queue with
+      | _ when count = 0 -> (
+        let _ := host_poll (left, "");
+        0
+      )
+      | 1 -> ask_poll  m count left
+      | _ -> ask_queue m (queue - 2) left
+  )
+
+// What does not fit into the records comes with the next wait.
+let ask_queue :=
+  | (m : bytes) (queue left : u32) : u32 -> (
+    let records := waiting_records 64;
+    let count   := host_queue (3, queue, left, records);
+    match host_failed count with
+      | true  -> 0
+      | false -> (
+        let _ := end_marked m records count;
+        count
+      )
+  )
+
+let end_marked :=
+  | (m records : bytes) (count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let request := word_at records (count * 12 - 8);
+      let _       := end_marked m records (count - 1);
+      end_wait m request
+    )
+
+let ask_poll :=
+  | (m : bytes) (count left : u32) : u32 -> (
+    let records := waiting_records count;
+    let _       := enter_waiting m records (word_at m machine_loop_base) 0;
+    let ready   := host_poll (left, records);
+    match ready - 1 < count with
+      | true  -> (
+        let _ := note_ready m records (word_at m machine_loop_base) 0;
+        ready
+      )
+      | false -> 0
   )
 
 let note_time :=
@@ -157,14 +254,7 @@ let milliseconds :=
     | true  -> seconds * 1000 + (nanos + 999999) / 1000000 - 1000
     | false -> 1000000000
 
-let count_waiting :=
-  | (m : bytes) (request count : u32) : u32 -> match request with
-    | 0 -> count
-    | _ -> match block_word m request 6 with
-      | 0 -> count_waiting m (block_word m request 4) count
-      | _ -> count_waiting m (block_word m request 4) (count + 1)
-
-// Room for the records of poll, at least count. The room only grows, and each time to
+// Room for the records of a wait, at least count of eight octets. The room only grows, and each time to
 // twice its size, so all of it takes less than twice as much as the last.
 let waiting_records :=
   | (count : u32) : bytes -> (
@@ -212,10 +302,7 @@ let note_ready :=
         | _ -> (
           let _ := match word_at records (at + 4) / 65536 with
             | 0 -> 0
-            | _ -> (
-              let _ := host_close (waits - 1);
-              block_put m request 6 0
-            );
+            | _ -> end_wait m request;
           note_ready m records next (at + 8)
         )
     )
