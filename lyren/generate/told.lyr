@@ -1,0 +1,308 @@
+// The types that the checker found for uses. The s of get : () -> s / get s is
+// the type of no argument, so a call of get () does not tell it. Request E of the
+// settling filter hands over what each use gave a type parameter that an entry names,
+// and what a handler gave one of an operation that it answers, see write_type in
+// lyren/elaborate/answers.lyr. The words lie behind those of pauses.lyr:
+//
+//   0   how many words the rows take
+//   4   for each row where the name of the use starts, or the node of the name if a
+//       handler answers it, the name of the parameter and the word behind the row, then
+//       the type: three words for each part of it, a part before those that it has
+let generate_told_limit := 2048
+
+let generate_told_size  := 8196
+
+let told_base :=
+  | (_ : u32) : u32 -> generate_arena_size + generate_pause_size
+
+let told_words :=
+  | (g : bytes) : u32 -> load_word g (told_base 0)
+
+let told_place :=
+  | (i : u32) : u32 -> told_base 0 + 4 + i * 4
+
+let told_at :=
+  | (g : bytes) (i : u32) : u32 -> load_word g (told_place i)
+
+// The rows end with a zero, which is the end of the input.
+let load_told :=
+  | (g b : bytes) : bool -> (
+    let row  := told_words g;
+    let from := read_image_word 0;
+    match from with
+      | 0 -> read 0 = 4294967295
+      | _ -> (
+        let name := read_image_word 0;
+        let kept := match told_name b name with
+          | true  -> keep_told g from name 0
+          | false -> false;
+        let read_all := match kept with
+          | true  -> load_part g b 64
+          | false -> false;
+        match read_all with
+          | false -> false
+          | true  -> (
+            let _ := store_word g (told_place (row + 2)) (told_words g);
+            load_told g b
+          )
+      )
+  )
+
+let told_name :=
+  | (b : bytes) (name : u32) : bool -> match image_place b name with
+    | true  -> node_kind b name = tree_name
+    | false -> false
+
+let keep_told :=
+  | (g : bytes) (first second third : u32) : bool -> (
+    let count := told_words g;
+    match generate_told_limit < count + 3 with
+      | true  -> 0 < exceeded g exceeded_instances 0
+      | false -> (
+        let _ := store_word g (told_place count) first;
+        let _ := store_word g (told_place (count + 1)) second;
+        let _ := store_word g (told_place (count + 2)) third;
+        let _ := store_word g (told_base 0) (count + 3);
+        true
+      )
+  )
+
+let load_part :=
+  | (g b : bytes) (left : u32) : bool -> (
+    let kind  := read_image_word 0;
+    let own   := read_image_word 0;
+    let parts := read_image_word 0;
+    let named := match kind with
+      | 2 -> told_name b own
+      | 3 -> told_name b own
+      | _ -> kind < 8;
+    let kept := match true with
+      | _ when left = 0       -> false
+      | _ when 64 < parts     -> false
+      | _ when opposite named -> false
+      | _                     -> keep_told g kind own parts;
+    match kept with
+      | true  -> load_parts g b parts (left - 1)
+      | false -> false
+  )
+
+let load_parts :=
+  | (g b : bytes) (parts left : u32) : bool -> match parts with
+    | 0 -> true
+    | _ -> match load_part g b left with
+      | true  -> load_parts g b (parts - 1) left
+      | false -> false
+
+// Whether each part of a type from i up to stop has a type here.
+let told_known :=
+  | (g b : bytes) (i stop : u32) : bool -> match i < stop with
+    | false -> true
+    | true  -> (
+      let own   := told_at g (i + 1);
+      let known := match told_at g i with
+        | 0 -> false
+        | 1 -> opposite (formed_type own = type_unit)
+        | 2 -> 0 < letter_told   g b own
+        | 3 -> 0 < find_declared g b own
+        | _ -> true;
+      match known with
+        | true  -> told_known g b (i + 3) stop
+        | false -> false
+    )
+
+// What a type parameter around the use stands for in the instance being lowered.
+let letter_told :=
+  | (g b : bytes) (name : u32) : u32 ->
+    found_type g b (environment g % environment_open) name
+
+// The type whose words start at i, and the word behind it. All its parts are known.
+let told_type :=
+  | (g b : bytes) (i at : u32) : (u32, u32) -> (
+    let own   := told_at g (i + 1);
+    let parts := told_at g (i + 2);
+    let next  := i + 3;
+    match told_at g i with
+      | _ when generation_failed g -> (0, next)
+      | 1 -> (formed_type own, next)
+      | 2 -> (letter_told g b own, next)
+      | 3 -> told_declared g b (find_declared g b own - 1) parts next at
+      | 4 -> (told_word own, next)
+      | 5 -> (
+        let (payload, after) := told_type g b next at;
+        (option_type g payload lacking_instance at, after)
+      )
+      | 6 -> (
+        let (value, middle) := told_type g b next at;
+        let (cause, after)  := told_type g b middle at;
+        match generation_failed g with
+          | true  -> (0, after)
+          | false -> (outcome_type g value cause lacking_instance at, after)
+      )
+      | _ -> (
+        let after := wait_told g b next parts at;
+        (close_product g 0 parts lacking_instance at, after)
+      )
+  )
+
+let told_word :=
+  | (kind : u32) : u32 -> match kind with
+    | 1 -> type_bool
+    | 3 -> type_string
+    | 4 -> type_unit
+    | _ -> type_str
+
+// The parts of a tuple wait as those that a source writes do.
+let wait_told :=
+  | (g b : bytes) (i parts at : u32) : u32 -> match parts with
+    | 0 -> i
+    | _ -> (
+      let (ty, next) := told_type g b i at;
+      let _ := match generation_failed g with
+        | true  -> 0
+        | false -> hold_part g ty lacking_instance at;
+      wait_told g b next (parts - 1) at
+    )
+
+let told_declared :=
+  | (g b : bytes) (index parts next at : u32) : (u32, u32) -> match parts with
+    | 0 -> (declared_type g b index 0 lacking_instance at, next)
+    | _ -> match is_template g index with
+      | false -> (lacking g lacking_instance at, next)
+      | true  -> (
+        let row   := take_row g at;
+        let after := fill_parameters g b row (declared_meaning g index) next parts at;
+        (applied_at g b index row at, after)
+      )
+
+let fill_parameters :=
+  | (g b : bytes) (row parameter i parts at : u32) : u32 -> match true with
+    | _ when generation_failed g   -> i
+    | _ when parameter + parts = 0 -> i
+    | _ when parameter * parts = 0 -> lacking g lacking_instance at
+    | _ -> (
+      let (ty, next) := told_type g b i at;
+      let _ := match generation_failed g with
+        | true  -> false
+        | false -> fill_row g (row_record row) parameter ty at 0;
+      fill_parameters g b row (next_sibling b parameter) next (parts - 1) at
+    )
+
+// Give a row what the use whose name starts at from gives its parameters. Return how
+// many of them have a type here that no letter can stand for or that is not known.
+let fill_told :=
+  | (g b : bytes) (record from at i left : u32) : u32 -> match true with
+    | _ when generation_failed g  -> left
+    | _ when told_words g < i + 1 -> left
+    | _ -> (
+      let next  := told_at g (i + 2);
+      let ours  := told_at g i = from;
+      let known := match ours with
+        | true  -> told_known g b (i + 3) next
+        | false -> false;
+      let (ty, _) := match known with
+        | true  -> told_type g b (i + 3) at
+        | false -> (0, 0);
+      let fits := match ty with
+        | 0 -> false
+        | _ -> stands_for_letter ty;
+      let filled := match fits with
+        | true  -> fill_row g record (told_at g (i + 1)) ty at 0
+        | false -> false;
+      let more := match true with
+        | _ when filled -> 0
+        | _ when ours   -> 1
+        | _             -> 0;
+      fill_told g b record from at next (left + more)
+    )
+
+// Whether the checker gave a type to a parameter of the use whose name starts at from.
+let has_told :=
+  | (g : bytes) (from i : u32) : bool -> match i < told_words g with
+    | false -> false
+    | true  -> match told_at g i = from with
+      | true  -> true
+      | false -> has_told g from (told_at g (i + 2))
+
+// The operation that a use stands for, counted from one: the instance for the types of
+// its entry there, or the declaration itself without parameters. That of one that never
+// comes back is no function, since its result has any type.
+let told_operation :=
+  | (g b : bytes) (declared from at : u32) : u32 -> match has_told g from 0 with
+    | false -> declared
+    | true  -> (
+      let row  := take_row g at;
+      let left := match generation_failed g with
+        | true  -> 0
+        | false -> fill_told g b (row_record row) from at 0 0;
+      let _ := match left with
+        | 0 -> 0
+        | _ -> lacking g lacking_instance at;
+      let index := close_row g b declared row at;
+      match true with
+        | _ when generation_failed g -> 0
+        | _ when operation_word g b index = word_lost -> (
+          let _ := declare_meaning g index kind_template 0;
+          index + 1
+        )
+        | _                                           -> index + 1
+    )
+
+// The function with which a handler answers an operation. A clause does not write what
+// the types of the inputs are if the operation has parameters, so the inputs of the
+// handler and those of the operation tell them.
+let told_function :=
+  | (g b : bytes) (operation ty states at : u32) : u32 -> match chosen g ty with
+    | true  -> ty
+    | false -> (
+      let code  := shape_code g ty;
+      let row   := filled_row g code ty at;
+      let first := input_after b (first_input g b code) (supplied_count g ty);
+      let count := match states with
+        | 0 -> 0
+        | _ -> part_count g states;
+      let asked := tell_states g b row first states 0 count at;
+      let _     := match generation_failed g with
+        | true  -> 0
+        | false -> (
+          let input := first_input g b (operation + 1);
+          tell_asked g b row asked input operation at
+        );
+      let found := settle_function g b ty row at;
+      match true with
+        | _ when generation_failed g -> 0
+        | _ when resolved g b found  -> found
+        | _                          -> lacking g lacking_instance at
+    )
+
+// The inputs that the handler has, from this one on. Return the first one of the
+// operation.
+let tell_states :=
+  | (g b : bytes) (row pattern states i count at : u32) : u32 -> match i = count with
+    | true  -> pattern
+    | false -> (
+      let _ := tell_open g b row pattern (part_type g states i) at;
+      tell_states g b row (next_sibling b pattern) states (i + 1) count at
+    )
+
+let tell_asked :=
+  | (g b : bytes) (row pattern input operation at : u32) : u32 -> match true with
+    | _ when pattern = 0 -> 0
+    | _ when input = 0   -> 0
+    | _ -> (
+      let outer := enter_row g (instance_row g operation);
+      let (_, ty) := typed_input g b input;
+      let _    := enter_row g outer;
+      let _    := tell_open g b row pattern ty at;
+      let next := next_sibling b pattern;
+      tell_asked g b row next (next_sibling b input) operation at
+    )
+
+let tell_open :=
+  | (g b : bytes) (row pattern ty at : u32) : u32 -> match true with
+    | _ when generation_failed g -> 0
+    | _ when pattern = 0         -> 0
+    | _ when opposite (open_input b pattern) -> 0
+    | _ -> (
+      let _ := fill_row g (row_record row) (pattern + 2) ty at 0;
+      0
+    )

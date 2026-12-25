@@ -79,6 +79,7 @@ output and a verdict. These files follow.
 | | [bits.lyr](bits.lyr) lowers `&`, `\|`, `^`, `~`, `<<` and `>>` of integers and writes the helpers they call. |
 | | [integers.lyr](integers.lyr) gives a numeral the type it is checked against and lowers what integers beside `u32` need. |
 | | [conversions.lyr](conversions.lyr) lowers an integer type applied to a number, as the checker proved it. |
+| | [told.lyr](told.lyr) keeps the types that the checker found for the parameters of operations and makes their instances. |
 | | [wide.lyr](wide.lyr) reads the numerals of numbers of more than one word and lowers what these numbers need. |
 | | [helpers.lyr](helpers.lyr) lists the functions that the operations of long integers call, and writes each once. |
 | | [bounds.lyr](bounds.lyr) writes those that add, subtract and multiply. |
@@ -517,7 +518,8 @@ leaves the code of its prelude word with each name, so a new word is
 unsupported here without a list to extend. Only a word that means nothing
 where it stands, as `add` alone or `some` as a type, stays out of scope.
 A type parameter that no argument gives a type, as `a` in
-`let empty := | () : option a -> none`, is unsupported `instance`, and so
+`let empty := | () : option a -> none`, is unsupported `instance`, unless an
+[entry names it](../elaborate/handlers.md#entries-with-parameters), and so
 is an argument that does not fit what earlier ones gave, as `true` in
 `unwrap none true`: the checker may know the type from what surrounds the
 call, so the generator does not reject it. A function that an
@@ -541,7 +543,8 @@ the bounds and what the generated operations cost.
 
 ## Not yet
 
-Other handlers, naming a handler's input as in `let x := with h;`, a written type of a
+What the [handlers](../elaborate/handlers.md) of a program do not take, naming a
+handler's input as in `let x := with h;`, a written type of a
 local provider, as in `let p : provider := arena 3;`, inputs of handler type, a value
 of `layout t`, a type with constructor clauses, as in `new u8 with | (n : u8) -> n`,
 several clauses without a pattern, what [function values](lowering.md) and

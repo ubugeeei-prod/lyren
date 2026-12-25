@@ -552,9 +552,9 @@ type letter whose loan only a signature, a function's result or a part of
 an argument shows, whose place then moves, the exclusivity of a `mut` loan
 taken as a value or by a type letter, patterns of products
 with labels that no record declares, moving a field that does not copy out by value, the
-leading-dot projection function `.name`, effects other than `log` and `fail`, handlers
-other than `attempt`, `alloc`, `scope` and `unsafe`, destructors with effects and
-constructor clauses are missing, and so is the checker's choice between heads that one
+leading-dot projection function `.name`, what the
+[handlers](../elaborate/handlers.md) of a program do not take, destructors with effects
+and constructor clauses are missing, and so is the checker's choice between heads that one
 value class does not tell apart, as `u8` and `u32` inputs, for a numeral that no written
 type reached. So are a comparison chain, an integer written with a point or an exponent,
 a choice between heads by any other integer type, and the loan that a clause value bound

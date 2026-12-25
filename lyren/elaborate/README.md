@@ -231,7 +231,7 @@ parameter that no binder in it makes, two effects without an order or
 anything else without a faithful spelling, see [spelling.lyr](spelling.lyr),
 leaves `accepted` alone, so a line never shows part of a type. Its request `E`
 writes, for a unit that `C` accepts, what the reference evaluator reads after the
-tree image and the generator after its table: `LTR6`, the number of `default`
+tree image and the generator after its table: `LTR7`, the number of `default`
 calls, then each call's node and the name node of the nominal declaration whose
 unit entry it runs, then the node and the type of each numeral that was checked
 against a type or got one from its uses or by default, and a zero, then each product
@@ -245,13 +245,17 @@ numeral, the names of the divisions whose divisor needed a proof and the shifts 
 count is no numeral, and a zero. Each index is below the length, each divisor is no zero
 and each count is below the width. A place that the program has to check is not among
 them. For a conversion it is the other way round: the name at its head is among them if
-the program has to check that the number fits, and any other number fits. Last comes
+the program has to check that the number fits, and any other number fits. Then comes
 what each use of a
 declaration gave its inputs `{n : nat}`, four words each, and a zero: where the name of
 the use starts and the name node of `n`, then the name node of an input of the
 declaration around the use and how often it is taken. One row for each such input comes
-first, and a row with a zero and the number to add ends each index. Any other unit makes
-`E` write nothing and trap.
+first, and a row with a zero and the number to add ends each index. After the zero come
+the types that uses gave the type parameters which an
+[entry names](handlers.md#entries-with-parameters), and a zero: where the name of the
+use starts, the name node of the parameter and the type. `write_type` in
+[answers.lyr](answers.lyr) lists the three words of each part of a type. Any other unit
+makes `E` write nothing and trap.
 
 ```text
 $ printf I | cat - lyren/.x/tests/guards/log.lyr | parse > log.image

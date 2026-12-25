@@ -30,7 +30,7 @@ unit gets wrong.
 | An operation that never comes back, `stop : u32 -> a / stop` | Yes | Yes |
 | An [operation of the host](host.md), `(give_text _ _ k)`, but `give_turn` and `pass_time` | Yes | Yes |
 | A clause that stores `k` or hands it on | No | No |
-| An [entry with parameters](#entries-with-parameters), `get s` | Yes | No |
+| An [entry with parameters](#entries-with-parameters), `get s` | Yes | Yes |
 | An operation with `async` | No | No |
 | `let _ := with h;` for any handler but `defer e` | Yes | Yes |
 
@@ -169,6 +169,14 @@ stand in one if the type of a declaration shows it in an entry. Each use has a r
 of its own then. If a generic function answers the entry itself, no use tells what the
 parameter is, so `| x -> with caught (stop x)` is `unsupported` for an `x : t`. So is a
 handler that keeps a value of such a type, as the `keep : s -> ...` of the chapter.
+
+A native program has a function for each type that an operation is used at, as for any
+generic function. The `()` of `get ()` does not tell the type, so the checker does: `E`
+of the [settling filter](README.md) hands over what each use gave the parameters that an
+entry names, and [told.lyr](../generate/told.lyr) makes the instances from it. A clause
+of a handler has no written type for the inputs of such an operation, see `type_open` in
+[arena.lyr](../syntax/arena.lyr). Its handler tells the generator what they are. Uses of
+other functions hand over nothing.
 
 ## In native code
 
