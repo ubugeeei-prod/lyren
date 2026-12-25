@@ -163,9 +163,11 @@ start with `lyren/syntax/arena.lyr`, [tree.lyr](tree.lyr) and the first six of t
 
 The settling filter begins with [reading.lyr](reading.lyr), which imports the
 [prover](../prove/README.md) and tells it what a unit computes and compares. All other
-files of the filter are in one module with it. [declared.lyr](declared.lyr) reads the
-name of a constant for it. [measured.lyr](measured.lyr) follows the lengths of slices,
-vectors and texts, [sized.lyr](sized.lyr) that of a vector which may change, and
+files of the filter are in one module with it. [asking.lyr](asking.lyr) asks for the
+proofs of a unit and gives it the verdict `internal` if they are in doubt.
+[declared.lyr](declared.lyr) reads the name of a constant for it.
+[measured.lyr](measured.lyr) follows the lengths of slices, vectors and texts,
+[sized.lyr](sized.lyr) that of a vector which may change, and
 [predicates.lyr](predicates.lyr) says what a refinement tells of a value. After
 masks.lyr come these.
 
@@ -483,13 +485,14 @@ projection of a text to its octets, `=` and a pattern on `bytes` are missing.
 
 The first verdict wins and carries the source offset where it arose.
 A rejection names the violated rule. A recovered tree, a missing feature
-or an exhausted limit is never a rejection.
+or an exhausted limit is never a rejection, and neither is an internal error.
 
 | Verdict | Detail |
 | --- | --- |
 | `rejected` | `effect`, `ownership`, `type`, `scope`, `coverage`, `positivity`, `literal`, `termination`, `ambiguous`, `productivity`, `region`, `decision`, `operator`, `stage`, `usage`, `storage` or `evidence` |
 | `unsupported` | `tree`, `binder`, `recursion`, `clauses`, `pattern`, `expression`, `type`, `effects`, `sync`, `import`, `generic`, `visibility` or `region` |
 | `limit` | `declarations`, `bindings`, `types`, `steps`, `depth`, `snapshots`, `nesting`, `solutions`, `resolutions`, `references`, `calls`, `candidates`, `checks` or `loans` |
+| `internal` | `proof`: the two [replays](../audit/README.md) of a proof disagree, which is a bug in Lyren |
 
 ## Limits and cost
 
