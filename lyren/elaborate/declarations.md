@@ -110,15 +110,17 @@ overload sets. The [other rules](rules.md) hold inside them.
   `/ alloc, fail oom`. In a guard the request is an effect error too. A value of the
   top level has no row to write, so it is unsupported `effects`.
 
-  A box or a vector already breaks the cycle. So a sum that names itself only in one of
-  them, as `cons (u32, box list)` does, stays in line: `cons` requests nothing, and
-  `box` does. Mutually recursive sums, also those that a box joins, and a sum that
-  recurs only behind a function or another type may be declared and matched.
-  Constructing a payload of one is unsupported `recursion`.
+  Each sum of a mutual group is a handle too, as `tree` and `forest` are when `tree`
+  has `node forest` and `forest` has `more (tree, forest)`. The outermost check of the
+  group finds its sums once it has read all payloads.
+
+  A box or a vector already breaks the cycle. So a sum that leads back to itself only in
+  one of them, as `cons (u32, box list)` does, stays in line: `cons` requests nothing,
+  and `box` does. A sum that recurs behind a function or a record with type parameters
+  may be declared and matched. Constructing a payload of one is unsupported `recursion`.
 
   A sum that is recursive or may hold an owner moves when it is used, so a
-  second use is an ownership error, and so is one of a sum in a mutual group. Any
-  other sum [copies](../.x/spec/21-resources.md#copying). A match moves the payloads that
+  second use is an ownership error. Any other sum [copies](../.x/spec/21-resources.md#copying). A match moves the payloads that
   its arm binds out of the subject, and what the arm does not bind is
   dropped there.
 - **Results.** `result t e` has the constructors `ok` and `err` and matches

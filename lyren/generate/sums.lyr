@@ -63,11 +63,14 @@ let mark_recursive :=
     | true  -> (
       let (list, _) := sum_parts b (declared_value g index);
       let holds := match declared_kind g index = kind_sum with
-        | true  -> holds_itself g b (first_child b list) index
+        | true  -> match holds_itself g b (first_child b list) index with
+          | true  -> true
+          | false -> leads_back g b index 0
         | false -> false;
       let _ := match holds with
         | true  -> declare_fields g index 0 1
         | false -> 0;
+      let _ := forget_met g 0;
       mark_recursive g b (index + 1)
     )
 
@@ -93,18 +96,61 @@ let declare_sum :=
     declare_alternatives g b index parameter 0 (first_child b list)
   )
 
+// Whether a sum that the walk met, and so on, names this one. Chapter 25 makes each sum
+// of such a group a handle. The state of a sum, which nothing has settled yet, notes in
+// one digit that the walk met it and in the next one that its payloads were read.
+let leads_back :=
+  | (g b : bytes) (sum index : u32) : bool -> match index < declared_count g with
+    | false -> false
+    | true  -> (
+      let state := declared_state g index;
+      let left  := state / met_sum = 1;
+      let _     := match left with
+        | true  -> declare_state g index (state + read_sum)
+        | false -> 0;
+      let (list, _) := match left with
+        | true  -> sum_parts b (declared_value g index)
+        | false -> (0, 0);
+      match left with
+        | false -> leads_back g b sum (index + 1)
+        | true  -> match holds_itself g b (first_child b list) sum with
+          | true  -> true
+          | false -> leads_back g b sum 0
+    )
+
+let met_sum  := 16
+
+let read_sum := 32
+
+let meet_sum :=
+  | (g : bytes) (index : u32) : u32 -> match declared_kind g index = kind_sum with
+    | false -> 0
+    | true  -> match declared_state g index < met_sum with
+      | true  -> declare_state g index (declared_state g index + met_sum)
+      | false -> 0
+
+let forget_met :=
+  | (g : bytes) (index : u32) : u32 -> match index < declared_count g with
+    | false -> 0
+    | true  -> (
+      let state := declared_state g index;
+      let _     := match state < met_sum with
+        | true  -> 0
+        | false -> declare_state g index (state % met_sum);
+      forget_met g (index + 1)
+    )
+
 // Whether a payload from this alternative on names the sum, so that chapter 25 makes
-// it a handle and a constructor asks for storage. The checker does not build a sum
-// that holds itself through another sum.
+// it a handle and a constructor asks for storage.
 let holds_itself :=
   | (g b : bytes) (alternative sum : u32) : bool -> match alternative with
     | 0 -> false
     | _ when names_sum g b (payload_of b alternative) sum 8 -> true
     | _ -> holds_itself g b (next_sibling b alternative) sum
 
-// Whether the types from this node on name the sum. An alias or a record between them
-// hides nothing, and names follow at most hops of these. A box or a vector is a slot of
-// its own, so what it holds asks for none.
+// Whether the types from this node on name the sum, where the walk meets the others. An
+// alias or a record between them hides nothing, and names follow at most hops of these.
+// A box or a vector is a slot of its own, so what it holds asks for none.
 let names_sum :=
   | (g b : bytes) (node sum hops : u32) : bool -> match node with
     | 0               -> false
@@ -117,7 +163,10 @@ let names_sum :=
         | false -> 0;
       let within := match named with
         | 0 -> false
-        | _ -> names_sum g b (named_contents g b (named - 1)) sum (hops - 1);
+        | _ -> (
+          let _ := meet_sum g (named - 1);
+          names_sum g b (named_contents g b (named - 1)) sum (hops - 1)
+        );
       let inner := match true with
         | _ when breaks_cycle g b node  -> 0
         | _ when kind = tree_ascription -> next_sibling b (first_child b node)

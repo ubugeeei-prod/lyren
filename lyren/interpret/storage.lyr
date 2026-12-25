@@ -1,8 +1,7 @@
 // Storage of chapter 25: boxes, the arenas that grant their slots and the
 // scopes that select an arena. Register 72 holds the provider that serves
 // the next request, or zero for the heap, which the resource table bounds.
-// A payload of a directly recursive sum takes a slot too, as the checker
-// types it.
+// A payload of a recursive sum takes a slot too, as the checker types it.
 let storage_word :=
   | (word : u32) : bool -> match word with
     | 41 -> true
@@ -241,16 +240,81 @@ let end_arenas :=
 let arena_closed :=
   | (v : bytes) (provider : u32) : bool -> value_third v provider = 1
 
-// The payload of a directly recursive sum takes a slot, and any other sum
+// The payload of a recursive sum takes a slot, and any other sum
 // holds its payload in line. The bytes 2 and 3 of the value's first word
 // then number the record of the arena that granted the slot, zero for none.
+//
+// A sum has no value to share, so that word of its declaration keeps the answer in its
+// low digit, 2 for no and 3 for yes. Above it stand a digit that is one while a walk has
+// the sum still to read, and the number of the last sum whose walk met it.
 let takes_node :=
   | (b v : bytes) (sum : u32) : bool -> match load_word v 72 with
     | 0 -> false
     | _ -> (
-      let declared := sum_declared b (run_declaration_value v (sum - 1));
-      names_sum b v sum (first_child b declared)
+      let known := run_declaration_shared v (sum - 1) % 4;
+      let nodes := match known with
+        | 0 -> match names_sum b v sum (sum_alternatives b v (sum - 1)) with
+          | true  -> true
+          | false -> leads_back b v sum 0
+        | _ -> known = 3;
+      let _ := match known with
+        | 0 -> keep_nodes v (sum - 1) nodes
+        | _ -> 0;
+      nodes
     )
+
+let keep_nodes :=
+  | (v : bytes) (index : u32) (nodes : bool) : u32 -> (
+    let met    := run_declaration_shared v index;
+    let answer := match nodes with
+      | true  -> 3
+      | false -> 2;
+    share_declaration v index (met - met % 4 + answer)
+  )
+
+let sum_alternatives :=
+  | (b v : bytes) (index : u32) : u32 -> (
+    let declared := sum_declared b (run_declaration_value v index);
+    match declared with
+      | 0 -> 0
+      | _ -> first_child b declared
+  )
+
+// Whether a sum that the walk met, and so on, names the sum. In a mutual group each of
+// them takes slots. The walk reads a sum once and then looks from the first one on.
+let leads_back :=
+  | (b v : bytes) (sum index : u32) : bool -> match index with
+    | _ when run_halted v                    -> false
+    | _ when index = run_declaration_count v -> false
+    | _ -> (
+      let word := run_declaration_shared v index;
+      let left := word / 8 = sum * 2 + 1;
+      let _    := match left with
+        | true  -> share_declaration v index (word - 8)
+        | false -> 0;
+      match left with
+        | false -> leads_back b v sum (index + 1)
+        | true  -> match names_sum b v sum (sum_alternatives b v index) with
+          | true  -> true
+          | false -> leads_back b v sum 0
+    )
+
+// The walk for sum meets the name of another one.
+let meet_sum :=
+  | (b v : bytes) (sum name : u32) : u32 -> (
+    let found := lookup_declaration b v name;
+    let other := match found with
+      | 0 -> false
+      | _ -> 0 < sum_alternatives b v (found - 1);
+    match other with
+      | false -> 0
+      | true  -> (
+        let word := run_declaration_shared v (found - 1);
+        match word / 16 = sum with
+          | true  -> 0
+          | false -> share_declaration v (found - 1) (word % 4 + 8 + sum * 16)
+      )
+  )
 
 // Whether the types from this node on name the sum. A box or a vector is a slot of its
 // own, so what it holds asks for none.
@@ -260,7 +324,12 @@ let names_sum :=
     let name := run_declaration_name v (sum - 1);
     let here := match node with
       | 0 -> false
-      | _ when node_kind b node = tree_name -> same_name b name node
+      | _ when node_kind b node = tree_name -> match same_name b name node with
+        | true  -> true
+        | false -> (
+          let _ := meet_sum b v sum node;
+          false
+        )
       | _ when breaks_cycle b v node        -> false
       | _                                   -> names_sum b v sum (first_child b node);
     match true with

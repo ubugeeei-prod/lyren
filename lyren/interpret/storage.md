@@ -49,10 +49,10 @@ entries 0 body - drops main,main,main,main destroys second,box,first,box value 3
   the run ends as `failed oom@315` in case box_full. The slot of a dropped
   box stays spent, since chapter 25 lets a bump arena keep it and the
   [generator](../generate/lowering.md) counts the same way.
-- **Recursive sums.** A constructor with a payload of a directly recursive
-  sum requests one slot after its payload ran, so `node (leaf 1, leaf 2)`
-  takes three. Any other sum holds its payload in line, and so does one that names
-  itself only in a box or a vector, as `cons (u32, box list)`. A node is no
+- **Recursive sums.** A constructor with a payload of a recursive sum requests one slot
+  after its payload ran, so `node (leaf 1, leaf 2)` takes three. Sums that hold each
+  other are recursive too. Any other sum holds its payload in line, and so does one that
+  leads back to itself only in a box or a vector, as `cons (u32, box list)`. A node is no
   resource, so its slot shows only when an arena runs out.
 - **Regions.** An arena ends with the first place that holds the value it
   was made for: a local, an input of a function or of a constructor clause,

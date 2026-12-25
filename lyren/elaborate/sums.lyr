@@ -123,7 +123,8 @@ let innermost_sum :=
     | false -> 0
 
 // A payload that names its own sum makes it recursive. One that names a
-// sum whose check goes on further out closes a mutual group.
+// sum whose check goes on further out may close a mutual group. Which sums belong to
+// it is known at the end of the outermost check, and they stay open until then.
 let meet_sum :=
   | (e : bytes) (index at : u32) : u32 -> (
     let enclosing := load_word e 96;
@@ -132,9 +133,116 @@ let meet_sum :=
       | _ when enclosing = 0               -> 0
       | _ -> (
         let _ := raise_shape e index sum_open at;
-        raise_shape e (enclosing - 1) sum_open at
+        let _ := raise_shape e (enclosing - 1) sum_open at;
+        store_word e sums_together group_met
       )
   )
+
+// How far the check of a group of sums that name each other is, then a byte for each
+// declaration, which tells how the walk of one has met it.
+let sums_together := 39132
+
+let sums_walked   := 39136
+
+let group_met    := 1
+
+let group_walked := 2
+
+// The check of the sum index ends. Within another check it stays open if a group does.
+// The outermost check gives each open sum its shape.
+let close_group :=
+  | (e : bytes) (index outer : u32) : u32 -> match load_word e sums_together with
+    | _ when elaborate_failed e -> 0
+    | 0                         -> 0
+    | _ when 0 < outer          -> match family_record e index with
+      | true  -> 0
+      | false -> raise_shape e index sum_open 0
+    | _ -> (
+      let _ := store_word e sums_together group_walked;
+      let _ := shape_group e 0;
+      store_word e sums_together 0
+    )
+
+// Chapter 25 gives a handle to each payload position whose type leads back into its
+// group. So a sum is a handle when a chain of payloads that hold the next one in line
+// leads from it back to it. One that a function stands in stays open.
+let shape_group :=
+  | (e : bytes) (index : u32) : u32 -> match index < declaration_count e with
+    | false -> 0
+    | true  -> (
+      let open := match declaration_kind e index = kind_sum with
+        | true  -> sum_shape e index = sum_open
+        | false -> false;
+      let _ := match open with
+        | true  -> shape_member e index
+        | false -> 0;
+      shape_group e (index + 1)
+    )
+
+let shape_member :=
+  | (e : bytes) (index : u32) : u32 -> (
+    let _     := clear_words e sums_walked (sums_walked + elaborate_declaration_limit);
+    let first := first_constructor e index;
+    let shape := payloads_ask e index first index false;
+    let _     := store_word e (declaration_type e index + 12) (first * 4 + 4 + shape);
+    match shape with
+      | 1 -> ask_storage e index first
+      | _ -> 0
+  )
+
+// The constructors were typed before their sum was known to be a handle.
+let ask_storage :=
+  | (e : bytes) (index constructor : u32) : u32 -> (
+    let ty := declaration_type e constructor;
+    let _  := match type_kind e ty = type_arrow with
+      | true  -> store_word e (ty + 12) (storage_row e)
+      | false -> 0;
+    let next := later_constructor e index constructor;
+    match next with
+      | 0 -> 0
+      | _ -> ask_storage e index next
+  )
+
+// What the payloads of sum ask of the sum index, see shape_asked.
+let payloads_ask :=
+  | (e : bytes) (sum constructor index : u32) (behind : bool) : u32 -> (
+    let ty    := declaration_type e constructor;
+    let asked := match type_kind e ty = type_arrow with
+      | true  -> shape_asked e (type_first e ty) index behind
+      | false -> sum_inline;
+    let next := later_constructor e sum constructor;
+    match next with
+      | 0 -> asked
+      | _ -> newer asked (payloads_ask e sum next index behind)
+  )
+
+// The same for a sum in a payload, whose own payloads count only while a group is
+// walked. Each is read once in line and once behind another type. The fields of a
+// record with type parameters count as behind one.
+let member_asks :=
+  | (e : bytes) (sum index : u32) (behind : bool) : u32 -> (
+    let met  := get (e, sums_walked + sum);
+    let bit  := match behind with
+      | true  -> 2
+      | false -> 1;
+    match true with
+      | _ when load_word e sums_together < group_walked -> sum_inline
+      | _ when mask_has met bit                         -> sum_inline
+      | _ when opposite (elaborate_step e 0)            -> sum_inline
+      | _ -> (
+        let _ := put (e, sums_walked + sum, met + bit);
+        match family_record e sum with
+          | true  -> fields_ask e (declared_first e sum) index
+          | false -> payloads_ask e sum (first_constructor e sum) index behind
+      )
+  )
+
+let fields_ask :=
+  | (e : bytes) (field index : u32) : u32 -> match field with
+    | 0 -> sum_inline
+    | _ ->
+      newer (shape_asked e (field_type e field) index true)
+        (fields_ask e (next_field e field) index)
 
 // The declared sum index applied to argument, or bare for zero.
 let applied_sum :=
@@ -148,9 +256,7 @@ let applied_sum :=
       | _ when elaborate_failed e -> 0
       | _ when opposite known     -> unsupported e missing_recursion at
       | _ when state = 1          -> meet_sum e index at
-      | _ when load_word e 96 = 0 -> 0
-      | _ when sum_shape e index = sum_open -> meet_sum e index at
-      | _                                   -> 0;
+      | _                         -> 0;
     match elaborate_failed e with
       | true  -> 0
       | false -> (
@@ -226,8 +332,11 @@ let shape_asked :=
         let second := match holds_second kind with
           | true  -> shape_asked e (type_second e t) index inner
           | false -> sum_inline;
+        let member := match kind = type_sum with
+          | true  -> member_asks e (type_second e t) index behind
+          | false -> sum_inline;
         let _ := ascend e 0;
-        newer first second
+        newer (newer first second) member
       )
   )
 
@@ -327,6 +436,7 @@ let sum_type :=
     let _           := store_word e 100 level;
     let _           := settle_shape b e index (constructor - 1) first;
     let _           := type_constructors b e index (constructor - 1) first;
+    let _           := close_group e index saved;
     ty
   )
 
@@ -353,6 +463,7 @@ let family_type :=
     let _     := match ty with
       | 0 -> 0
       | _ -> store_word e (ty + 12) (first * 4 + sum_fields);
+    let _ := close_group e index saved;
     ty
   )
 

@@ -54,11 +54,13 @@ show the boxes alone.
 | owning_boxed | A sum names itself in a box only, so its constructor asks for nothing. | `heap+N` three times, `heap-N` three times, then `value 1` |
 | owning_boxes_refused | An arena of two slots refuses the third box of such a sum. | `r+N` twice, `r!N`, `r-N` twice, then `value 100` |
 | owning_boxed_region | Such a sum outlives the arena of its box. | rejected region at the arena |
+| owning_mutual | Two sums hold each other, and each payload takes a slot. | Six requests and six drops, a node before its fields, then `value 2` |
+| owning_mutual_region | Such a sum outlives the arena of its slots. | rejected region at the arena |
 | owning_region | The sum outlives the arena of its box. | rejected region at the arena |
 
 The checker accepts these but owning_kinds and owning_cell, whose cell in a field is an
-unsupported `type` there, and owning_region and owning_boxed_region, unsupported
-`region`. The evaluator gives the same values.
+unsupported `type` there, and owning_region, owning_boxed_region and
+owning_mutual_region, unsupported `region`. The evaluator gives the same values.
 
 ## Fields with a default
 
