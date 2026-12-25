@@ -206,7 +206,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | pattern_missed | So `none` alone leaves `some 4` over. | rejected coverage at `match` |
 | pattern_below | `some (-1)`. | rejected type at the numeral |
 | pattern_deep | Seven list cells with their numerals in one pattern. | 13 requests, as many drops, then `value 10` |
-| pattern_deeper | An eighth cell. | limit 7 at `match` |
+| pattern_deeper | Fourteen successors inside one another. | limit 7 at `match` |
 | pattern_steps | Fourteen arms that each test other places of a tree of three levels. | limit 4 at an arm |
 | pattern_subject | `match (a) with` reads the input `a` where it is, as `match a with` does. | `heap-4 heap-N heap-3 heap-2`, then `value 2` |
 | clause_numeral | `fact` by the clauses `0` and `n`. | `value 120` |
@@ -390,7 +390,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | tuple_float | A tuple of an `f64`, an `f32` and an order, whose numerals take the types of the parts. | `value ((0x1.999999999999ap-4, false), -0, 0x1.99999ap-4)` |
 | unit_value | Values of the unit: a call, an octet, and a tuple with a literal that has a hole, which a local of the same name hides. | `log at most 6`, then `value (253, 6, 2)` |
 | unit_other | Names for `u32`, for a record and for a function, where an input has the name of the record. | `value (6, 9)` |
-| unit_doubled | Five values, each twice the one before, so `main` computes 63 of them. | limit 6 at `b` |
+| unit_doubled | Six values, each twice the one before, so `main` computes 127 of them. | limit 7 at `b` |
 | nominal_passed | Types of their own around a `u32`, an option and a record, in a field, through a function and at a parameter. | `value far trip (far meters 3, days 7, at name none)` |
 | nominal_owner | `new (box u32)`, which owns its box. | unsupported name at `box` |
 | record_tail | 100,000 calls that pass a record on. | `value counter (steps 0, total 200001)` |
@@ -448,6 +448,9 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | fields_refused | A request that an arena refuses after the block was filled. | `value 8` |
 | clauses_guarded | Clauses that only guards tell apart, with several, owned, generic and captured inputs. | `value ((true, false, false), (2, 8, 5), (ticket 1, ticket 12), 4, (true, false))` |
 | nominal_opened | Patterns that open types of their own around numerals, a text, a tuple and a record. | `value ((10, 9), ("none", "Ada"), (2, 7), 56)` |
+| words_held | Three values of 14 words, and a tuple that leaves `main` where its words are. | `value ((1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13), 16)` |
+| words_many | A fourth such value. | limit 6 at `row` |
+| tuple_ends | Tuples that end a body, also one where a list waits for its drop, which comes first. | `heap-N`, then `value (4, (5, 5), (0, false, 1))` |
 
 The checker rejects unit_word, word_unit and option_word for type,
 option_cover and option_twice for coverage and unknown_call for scope at
@@ -632,8 +635,9 @@ and whose verdicts are the generator's own. It rejects array_outside, length,
 element, mixed and word at the same offsets and leaves the others
 unsupported.
 
-It accepts the programs of options, marks and fields, nominal_opened and
-clauses_guarded, whose runs give the same values, and also option_guessed,
-option_array, option_wider and marks_past, whose verdicts are the generator's own.
+It accepts the programs of options, marks and fields, nominal_opened,
+clauses_guarded, words_held and tuple_ends, whose runs give the same values, and
+also option_guessed, option_array, option_wider, marks_past, words_many and
+unit_doubled, whose verdicts are the generator's own.
 
 The programs of results and failures stand on [a page of their own](results.md).
