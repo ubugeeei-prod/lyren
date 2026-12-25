@@ -1,0 +1,366 @@
+// RUN.PTR - 23, Addresses and access authority, and 18, Raw access model: pointers to an
+// element, to a field, to a whole record, option or array and to a name in a pattern.
+// The runs that must stop are the ptr_ cases of tests/compiler/execution.
+
+// A pointer to an element leaves the other elements alone.
+let element_written := (
+  id := "RUN.PTR.019",
+  source := raw """
+    let main :=
+      | () -> (
+        let xs : array u32 3 := mut [1, 2, 3];
+        let p := ptr.from_mut xs[0];
+        let q := ptr.from_mut xs[2];
+        with unsafe (ptr.write p 7);
+        with unsafe (ptr.write q (xs[1] + 1));
+        with unsafe (ptr.write p 8);
+        (xs[0], xs[1], xs[2])
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(8, 2, 3)",
+  ),
+)
+
+// So does one to a field, whatever the program does with another field.
+let field_written := (
+  id := "RUN.PTR.020",
+  source := raw """
+    let pair := (left : u32, right : u32)
+
+    let main :=
+      | () -> (
+        let p := mut (pair (left := 1, right := 2));
+        let a := ptr.from_mut p.left;
+        p.right := 5;
+        with unsafe (ptr.write a (p.right + 1));
+        (p.left, p.right)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(6, 5)",
+    native := pass,
+  ),
+)
+
+// The way to a place may be of any length.
+let nested_written := (
+  id := "RUN.PTR.021",
+  source := raw """
+    let pair := (left : u32, right : u32)
+
+    let deep := (name : u32, rows : array pair 2)
+
+    let main :=
+      | () -> (
+        let one := pair (left := 1, right := 2);
+        let two := pair (left := 3, right := 4);
+        let q := mut (deep (name := 5, rows := [one, two]));
+        let p := ptr.from_mut q.rows[1].left;
+        with unsafe (ptr.write p 9);
+        let r := ptr.from_ref q.rows[0];
+        let s := with unsafe (ptr.read r);
+        (q.rows[1].left, q.rows[0].left, s.right, q.name)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(9, 1, 2, 5)",
+  ),
+)
+
+// A read of a whole record copies it, and a write replaces each field.
+let record_written := (
+  id := "RUN.PTR.022",
+  source := raw """
+    let pair := (left : u32, right : u32)
+
+    let main :=
+      | () -> (
+        let p := mut (pair (left := 1, right := 2));
+        let old := with unsafe (ptr.read (ptr.from_ref p));
+        let w := ptr.from_mut p;
+        with unsafe (ptr.write w (pair (left := old.right, right := 9)));
+        (p.left, p.right, old.left, old.right)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(2, 9, 1, 2)",
+  ),
+)
+
+// An option is a whole value too.
+let option_written := (
+  id := "RUN.PTR.023",
+  source := raw """
+    let main :=
+      | () -> (
+        let o := mut (some (u32 4));
+        let old := with unsafe (ptr.read (ptr.from_ref o));
+        with unsafe (ptr.write (ptr.from_mut o) none);
+        let gone := with unsafe (ptr.read (ptr.from_ref o));
+        with unsafe (ptr.write (ptr.from_mut o) (some 6));
+        (old, gone, o)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(some 4, none, some 6)",
+  ),
+)
+
+// And so is an array.
+let array_written := (
+  id := "RUN.PTR.024",
+  source := raw """
+    let main :=
+      | () -> (
+        let xs : array u32 3 := mut [1, 2, 3];
+        let old := with unsafe (ptr.read (ptr.from_ref xs));
+        with unsafe (ptr.write (ptr.from_mut xs) [7, 8, 9]);
+        xs[0] := 6;
+        (old, xs)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "([1, 2, 3], [6, 8, 9])",
+  ),
+)
+
+// An element of a vector is a place until something changes the vector.
+let vector_written := (
+  id := "RUN.PTR.025",
+  source := raw """
+    let r := arena 400
+
+    let of : u32 -> u32 -> vector u32 / alloc, fail oom, state :=
+      | a b -> (
+        let xs := mut (vector.empty_in r ());
+        let _ := vector.push a xs;
+        let _ := vector.push b xs;
+        xs
+      )
+
+    let main :=
+      | () -> (
+        let v := mut (of 1 2);
+        let p := ptr.from_mut v[1];
+        with unsafe (ptr.write p 7);
+        let _ := vector.push 3 v;
+        let q := ptr.from_ref v[2];
+        (with unsafe (ptr.read q), v[1])
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(3, 7)",
+  ),
+)
+
+// A name in a pattern is a copy with a scope of its own, so a write of the option leaves
+// it.
+let name_kept := (
+  id := "RUN.PTR.026",
+  source := raw """
+    let main :=
+      | () -> (
+        let o := mut (some (u32 4));
+        let s := mut (u32 0);
+        match o with
+          | some n -> (
+            let p := ptr.from_ref n;
+            o := some 9;
+            s := with unsafe (ptr.read p);
+          )
+          | none -> ();
+        (s, o)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(4, some 9)",
+    native := pass,
+  ),
+)
+
+// A write through a pointer copies what it writes, so both places stay apart.
+let records_apart := (
+  id := "RUN.PTR.027",
+  source := raw """
+    let pair := (left : u32, right : u32)
+
+    let main :=
+      | () -> (
+        let a := mut (pair (left := 1, right := 2));
+        let b := mut (pair (left := 3, right := 4));
+        let w := ptr.from_mut a;
+        with unsafe (ptr.write w b);
+        b.left := 9;
+        let x := ptr.from_mut b.right;
+        with unsafe (ptr.write x 8);
+        (a.left, a.right, b.left, b.right)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(3, 4, 9, 8)",
+  ),
+)
+
+// It never changes a top-level value either.
+let constant_kept := (
+  id := "RUN.PTR.028",
+  source := raw """
+    let pair := (left : u32, right : u32)
+
+    let origin : pair := pair (left := 1, right := 2)
+
+    let main :=
+      | () -> (
+        let a := mut (pair (left := 5, right := 6));
+        with unsafe (ptr.write (ptr.from_mut a) origin);
+        let q := ptr.from_mut a.left;
+        with unsafe (ptr.write q 9);
+        a.right := 8;
+        let c := mut origin;
+        with unsafe (ptr.write (ptr.from_mut c.left) 7);
+        (a.left, a.right, c.left, origin.left, origin.right)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(9, 8, 7, 1, 2)",
+  ),
+)
+
+// An index past the length fails before there is a pointer.
+let index_checked := (
+  id := "RUN.PTR.029",
+  source := raw """
+    let put : u32 -> array u32 3 / fail bounds :=
+      | n -> (
+        let xs : array u32 3 := mut [1, 2, 3];
+        let p := ptr.from_mut xs[n];
+        with unsafe (ptr.write p 5);
+        xs
+      )
+
+    let main :=
+      | () -> (with (attempt bounds) (put 1), with (attempt bounds) (put 3))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(ok [1, 5, 3], err bounds)",
+  ),
+)
+
+// The right side of a write may give an array other rows. The write goes to those.
+let right_side_first := (
+  id := "RUN.PTR.030",
+  source := raw """
+    let main :=
+      | () -> (
+        let g : array (array u32 2) 2 := mut [[1, 2], [3, 4]];
+        let p := ptr.from_ref g[0];
+        let first := with unsafe (ptr.read p);
+        g[1][1] := (g := [[1, 1], [2, 2]]; 6);
+        let xs : array u32 3 := mut [1, 2, 3];
+        xs[1] := (xs := [7, 8, 9]; 5);
+        (first, g, xs)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "([1, 2], [[1, 1], [2, 6]], [7, 5, 9])",
+  ),
+)
+
+// The pointer may go to a function.
+let function_writes := (
+  id := "RUN.PTR.031",
+  source := raw """
+    let fill : ptr_mut u32 -> u32 -> () / unsafe :=
+      | p n -> ptr.write p n
+
+    let main :=
+      | () -> (
+        let xs : array u32 4 := mut [0, 0, 0, 0];
+        with unsafe (fill (ptr.from_mut xs[1]) 6);
+        with unsafe (fill (ptr.from_mut xs[3]) 7);
+        xs
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "[0, 6, 0, 7]",
+  ),
+)

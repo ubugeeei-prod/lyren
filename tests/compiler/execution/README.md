@@ -426,7 +426,16 @@ Each case changes one thing next to a row or another case.
 | [ptr_kept_loan](cases/ptr_kept_loan.lyr) | ptr_kept_loan_first | The write ends the loan that a partial application keeps: `invalid 6`. The checker rejects it. |
 | [ptr_kept_loan_first](cases/ptr_kept_loan_first.lyr) | ptr_kept_loan | Called before the write, it gives 4 + 1, and `x` is then 5. |
 | [ptr_captured](cases/ptr_captured.lyr) | ptr_kept_loan_first | `f` holds a loan of `x`, by [chapter 28](../../../lyren/.x/spec/28-computation.md#functions), so the checker rejects the write. The run cannot tell it from a copy: `unsupported 5`. |
-| [ptr_bound_payload](cases/ptr_bound_payload.lyr) | ptr_live_input | A pointer to a name that a pattern bound is not followed yet: `unsupported 1`. |
+| [ptr_bound_payload](cases/ptr_bound_payload.lyr) | ptr_live_input | `n` is a place that lasts as long as its arm, which reads 4. |
+| [ptr_part_array](cases/ptr_part_array.lyr) | ptr_other_element | `xs := e;` writes each element, so it ends `p`: `invalid 9`. |
+| [ptr_other_element](cases/ptr_other_element.lyr) | ptr_part_array | A write of `xs[2]` leaves `p` to `xs[1]` alone. |
+| [ptr_part_moved](cases/ptr_part_moved.lyr) | ptr_part_array | `v` moves with its elements, so `p` names none any more: `invalid 9`. |
+| [ptr_part_pushed](cases/ptr_part_pushed.lyr) | ptr_part_moved | A push may grow the vector and move its elements: `invalid 9`. |
+| [ptr_part_record](cases/ptr_part_record.lyr) | ptr_part_array | `p := e;` writes the field too: `invalid 9`. |
+| [ptr_part_lent](cases/ptr_part_lent.lyr) | ptr_part_record | The `mut` loan of the record takes its field along: `invalid 9`. |
+| [ptr_part_ended](cases/ptr_part_ended.lyr) | ptr_part_array | The array ends with its group: `invalid 8`. |
+| [ptr_payload_ended](cases/ptr_payload_ended.lyr) | ptr_bound_payload | The copy `n` ends with its arm: `invalid 8`. |
+| [ptr_box](cases/ptr_box.lyr) | ptr_bound_payload | A pointer to a value with an owner in it is not followed yet: `unsupported 1`. |
 
 ## Controls
 

@@ -5,7 +5,7 @@
 // it was derived from, or zero for the owner, and the next older node. Its
 // first word's bytes 1 and 2 hold its permission and whether an access of
 // another node ended it. Only a unit that names ptr or ptr_mut has nodes, see
-// mark_pointers, and only numbers and truth values are reached so far.
+// mark_pointers. For what is no number or truth value see part_places.lyr.
 let value_pointer := 48
 
 let reads_only    := 1
@@ -102,14 +102,15 @@ let owner_of :=
     )
 
 let owned_storage :=
-  | (v : bytes) (storage : u32) : bool -> 0 < owner_of v storage (run_binding_count v)
+  | (v : bytes) (storage : u32) : bool ->
+    0 < owner_of v (root_of v storage) (run_binding_count v)
 
 // Whether the node, or the owner for zero, may write. A temporary lent to a ref
 // input may not.
 let may_write :=
   | (v : bytes) (node storage : u32) : bool -> match node with
     | 0 -> (
-      let owner := owner_of v storage (run_binding_count v);
+      let owner := owner_of v (root_of v storage) (run_binding_count v);
       opposite (get (v, run_binding_row (owner - 1) + 10) = reads_only)
     )
     | _ -> node_permission v node = reads_writes
@@ -138,7 +139,7 @@ let end_conflicts :=
     | _ -> (
       let _     := take_steps v 1;
       let other := match true with
-        | _ when opposite (value_first v at = storage) -> false
+        | _ when opposite (overlaps v (value_first v at) storage) -> false
         | _ when ancestor v at node -> false
         | _ when writes             -> true
         | _                         -> node_permission v at = reads_writes;
@@ -200,6 +201,9 @@ let lent_argument :=
     let at         := node_start b argument;
     let node       := loan_node v value;
     let permission := input_permission b pattern;
+    let _ := match permission = reads_writes with
+      | true  -> note_change b v argument
+      | false -> 0;
     match true with
       | _ when run_halted v -> 0
       | _ when whole_array v value -> lend_array b v permission argument value at
@@ -234,9 +238,30 @@ let bind_passed :=
       bind_argument v (new_place v value at) state at
     | _ when run_marked v mark_updates ->
       bind_argument v (lend_temporary b v pattern value state at) state at
+    | _ when run_marked v mark_pointers -> bind_followed b v pattern value state at
+    | _                        -> bind_argument v value state at
+
+let bind_followed :=
+  | (b v : bytes) (pattern value state at : u32) : u32 -> match true with
     | _ when reachable v value ->
       bind_place v 0 value state (input_permission b pattern) at
-    | _                        -> bind_argument v value state at
+    | _ when opposite (state = held_owner) -> bind_argument v value state at
+    | _ when traced_value v value          -> bind_traced v 0 value state at
+    | _                                    -> bind_argument v value state at
+
+// Whether a place holds a number or a truth value in a unit with pointers. The use of
+// any other value there may end pointers to its parts, see note_use. This is asked at
+// each use of a name, so in any other unit it costs one test.
+let reads_place :=
+  | (v : bytes) (index : u32) (moves : bool) : bool ->
+    match run_marked v mark_pointers with
+      | false -> false
+      | true  -> match reached_kind v (run_binding_value v index) with
+        | true  -> true
+        | false -> (
+          let _ := note_use v index moves;
+          false
+        )
 
 // A use of a place that holds a reachable value reads it, and a consuming one
 // gives a copy. A lent temporary has the type of its loan, so a consuming use
@@ -260,6 +285,7 @@ let use_captured :=
   | (v : bytes) (value how at : u32) : u32 -> match true with
     | _ when run_marked v mark_updates        -> use_changing v value how at
     | _ when loan_node v value                -> lacking v lacking_capture at
+    | _ when names_part v value               -> lacking v lacking_capture at
     | _ when opposite (reachable v value)     -> value
     | _ when has_node v (newest_node v) value -> lacking v lacking_capture at
     | _ when how = take_consume               -> fresh_copy v value at
@@ -268,8 +294,8 @@ let use_captured :=
 let has_node :=
   | (v : bytes) (node storage : u32) : bool -> match true with
     | _ when node = 0 -> false
-    | _ when value_first v node = storage -> true
-    | _                                   -> has_node v (value_third v node) storage
+    | _ when overlaps v (value_first v node) storage -> true
+    | _ -> has_node v (value_third v node) storage
 
 // The value in a place that a loan lends, for a use that keeps it, as the hole
 // of a text does. A later write of the place replaces what its record says, so the use
@@ -293,8 +319,10 @@ let read_node :=
   | (v : bytes) (node at : u32) : u32 -> (
     let storage := value_first v node;
     match admits_access v node storage false at with
-      | true  -> fresh_copy v storage at
       | false -> 0
+      | true  -> match held_at v storage with
+        | 0 -> broken v broken_pointer at
+        | _ -> copied_whole v (held_at v storage) at
   )
 
 // Whether atom.label is a member of the prelude's ptr.
@@ -328,20 +356,22 @@ let apply_member :=
       | _                 -> lacking v lacking_call at
   )
 
-// ptr.from_ref x and ptr.from_mut x. x is a local or an input, or a call,
-// whose value is a temporary that ends with this call unless it is a loan. A
-// field, an element, a capture and a name that a pattern bound are not reached
-// yet.
+// ptr.from_ref x and ptr.from_mut x. x is a local or an input, or a field or an
+// element of one, see part_places.lyr, or a call, whose value is a temporary that ends
+// with this call unless it is a loan. A capture is not reached yet.
 let make_pointer :=
   | (b v : bytes) (argument permission at : u32) : u32 -> (
     let source := read_place b v argument;
     let base   := run_binding_count v;
+    let parts  := traced_path b v source;
     let value  := match node_kind b source with
+      | _ when parts -> pointed_place b v source
       | 1 -> evaluate b v argument take_loan
       | 7 -> temporary v (evaluate b v argument take_consume) at
       | _ -> lacking v lacking_expression (node_start b source);
     let made := match true with
       | _ when run_halted v      -> 0
+      | _ when parts             -> derive_node v value value_pointer permission at
       | _ when loan_node v value -> derive_node v value value_pointer permission at
       | _ when opposite (reachable v value) ->
         lacking v lacking_expression (node_start b source)
@@ -374,8 +404,12 @@ let write_pointer :=
       | _ when run_halted v -> 0
       | _ when value_kind v pointer = value_pointer -> value_first v pointer
       | _                                           -> lacking v lacking_call at;
+    let traced := match storage with
+      | 0 -> false
+      | _ -> opposite (reached_kind v storage);
     let scalar := match storage with
       | 0 -> 0
+      | _ when traced -> 0
       | _ -> shown_scalar v storage;
     let value := match true with
       | _ when scalar = 0               -> given
@@ -383,6 +417,7 @@ let write_pointer :=
       | _                               -> given;
     match true with
       | _ when run_halted v -> 0
+      | _ when traced       -> write_part v pointer storage given at
       | _ when opposite (value_kind v value = value_kind v storage) ->
         lacking v lacking_expression (node_start b contents)
       | _ when opposite (admits_access v pointer storage true at)   -> 0
