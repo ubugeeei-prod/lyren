@@ -185,9 +185,17 @@ value. Status 1 means it failed and already dropped what it held.
   that differ are unsupported in the rest of the program instead of rejected,
   as in `u8 1 + n`, even where both are written, and so are a numeral that a `u32`
   does not hold, as in `n + (-1)`, and a count that it does not shift by, as
-  in `n << 40`. The conversion of another integer type, as in `u32 n` for a
-  `u8`, is unsupported as well: that the value fits is evidence which the
-  checker finds and does not hand on yet.
+  in `n << 40`.
+- **Conversions.** `u32 n` for a `u8`, or `u8 n` below a guard, is a number of
+  another integer type. The checker alone finds the
+  [evidence](../elaborate/conversions.lyr) that the number fits and names the
+  conversion and the type of `n` in its answer to request `E`. The numerals that
+  give `n` its value take that type. Without a row, and where `n` has another
+  type here, as a `u32` that a numeral became, the conversion is unsupported. So
+  none ever changes a number, and a number that two types hold has the same word
+  in both, a signed one with copies of its sign. Only a word that becomes a
+  `u64` or an `i64` takes a step, for its high half:
+  `let (v5, v6) := (v4, 0);`, or `0 - v4 / 2147483648` for a signed one.
 - **Bits.** S0 has no operator on bits, so they become its arithmetic.
   `~a` is `4294967295 - a`, `a << 3` is `a * 8`, `a >> 3` is `a / 8` and a
   mask of low bits such as `a & 255` is `a % 256`. Any other `a & b`,

@@ -61,6 +61,7 @@ output and a verdict. These files follow in this order, one LF between files.
 | | [comparisons.lyr](comparisons.lyr) lowers `<`, `>`, `<=` and `>=` of integers, `&&`, `\|\|` and `!`, `decide_bool` of an equality and the guards of match arms. |
 | | [bits.lyr](bits.lyr) lowers `&`, `\|`, `^`, `~`, `<<` and `>>` of words and writes the helpers they call. |
 | | [integers.lyr](integers.lyr) gives a numeral the type it is checked against and lowers what integers beside `u32` need. |
+| | [conversions.lyr](conversions.lyr) lowers an integer type applied to a number, as the checker proved it. |
 | | [wide.lyr](wide.lyr) lowers what a `u64` and an `i64` need, whose values are two words. |
 | | [floats.lyr](floats.lyr) rounds the numerals of an `f32` and an `f64` with [literals.lyr](../interpret/literals.lyr) of the evaluator, which joins after it, and lowers `+`, `-`, `*`, `/`, the orders, `ieee.equal` and `bits.equal`. |
 | | [division.lyr](division.lyr) lowers `div`, `mod`, `quot` and `rem` of `u32`s. |
@@ -79,9 +80,12 @@ declarations and of declared providers as words, the declaration
 records, the name buckets, the numbers of texts and of their bytes as
 words, the text records and the text bytes, as they lie in the
 generator's arena. A recovered tree or one without declarations gives an
-empty table, so the generator reports it. The generator reads a request byte, the image and
-the table, and prints the program. Either filter prints one verdict line
-instead and traps, so no partial table or program escapes, and a verdict
+empty table, so the generator reports it. The generator reads a request byte,
+the image and the table, and prints the program. What request `E` of the
+[settling filter](../elaborate/settle.lyr) wrote for the same unit may follow
+the table. It names the conversions of integers whose numbers fit, and without
+it only a conversion of a number to its own type runs. Either filter prints one
+verdict line instead and traps, so no partial table or program escapes, and a verdict
 of the collect filter is the generator's: the first verdict wins, as in
 one filter. The request names the build restriction: `G` none, `H`
 `no_heap`, `A` `no_alloc`. `V` has none, and its program also prints
@@ -93,14 +97,16 @@ between them and compile the result with C0. If the first line of the program
 ends in `with floats`, also join [runtime_floats.lyr](runtime_floats.lyr)
 after runtime_integers.lyr. `P` has no restriction either
 and writes the program of a user, which joins
-[another runtime](program.md). A malformed image or table is an
+[another runtime](program.md). A malformed image, table or answer of `E` is an
 unsupported tree, and a table's links are not checked, as an image's are
 not.
 
 ```text
 $ printf I | cat - unit.lyr | parse > unit.image
 $ collect < unit.image > unit.table
-$ printf G | cat - unit.image unit.table | generate > program.lyr
+$ printf C | cat - unit.image | elaborate > unit.checked
+$ printf E | cat - unit.checked unit.image | settle > unit.solved
+$ printf G | cat - unit.image unit.table unit.solved | generate > program.lyr
 ```
 
 A unit whose group line ends in ` comptime` first goes through request `K`

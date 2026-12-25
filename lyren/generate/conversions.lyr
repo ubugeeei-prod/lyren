@@ -1,0 +1,114 @@
+// Conversions of integers: the name of an integer type applied to a number, as
+// u64 n or u8 (n & 255). Chapter 30 lets one run without a check when evidence
+// shows that the destination holds the value. The checker finds the evidence, see
+// lyren/elaborate/conversions.lyr, and its request E names each conversion that it
+// proved and the type of the argument there. This filter looks for none itself. A
+// conversion that the table does not name, or whose argument has another type here,
+// is unsupported. So no conversion ever changes a number, only its words.
+
+// What request E of the settling filter writes may follow the declarations: the
+// bytes "LTR3", at most 256 default calls and the types of numerals, which this
+// filter passes over, and the conversions. Without it there are none. Anything
+// else, and a byte after it, is malformed.
+let load_conversions :=
+  | (b : bytes) : bool -> match read 0 with
+    | 4294967295 -> true
+    | 76 -> (
+      let magic := read 0 + read 0 * 256 + read 0 * 65536;
+      match true with
+        | _ when opposite (magic = packed 84 82 51 0)      -> false
+        | _ when opposite (pass_calls (read_image_word 0)) -> false
+        | _ when opposite (pass_rows b) -> false
+        | _                             -> mark_conversions b
+    )
+    | _  -> false
+
+let pass_calls :=
+  | (count : u32) : bool -> match count with
+    | 0 -> true
+    | _ when 256 < count -> false
+    | _ -> (
+      let _ := read_image_word 0;
+      let _ := read_image_word 0;
+      pass_calls (count - 1)
+    )
+
+// The argument of a conversion keeps the type that the checker proved for it in
+// the byte that expect uses for a numeral, see expected_type: 128 more than the
+// type, where any other node has a height of at most 65. No numeral is such an
+// argument, since its type is the one that the conversion names.
+let mark_conversions :=
+  | (b : bytes) : bool -> (
+    let node := read_image_word 0;
+    match true with
+      | _ when node = 0 -> read 0 = 4294967295
+      | _ when opposite (image_place b node) -> false
+      | _ -> (
+        let _ := put (b, node + 2, 128 + formed_type (read_image_word 0));
+        mark_conversions b
+      )
+  )
+
+// The type of an integer_form, see lyren/elaborate/types.lyr: its bits, and 65,536
+// more for a sign. No number here has another form, so its type is that of no
+// number.
+let formed_type :=
+  | (form : u32) : u32 -> match form with
+    | 8     -> type_u8
+    | 16    -> type_u16
+    | 32    -> type_word
+    | 64    -> type_u64
+    | 65544 -> type_i8
+    | 65552 -> type_i16
+    | 65568 -> type_i32
+    | 65600 -> type_i64
+    | _     -> type_unit
+
+// The type that the checker proved for the argument of a conversion, or the type
+// that the conversion names, which needs no proof.
+let source_type :=
+  | (b : bytes) (argument named : u32) : u32 -> (
+    let mark := node_height b argument;
+    match mark with
+      | _ when mark < 128 -> named
+      | _                 -> mark - 128
+  )
+
+// u8 e, i32 e and so on. The numerals that give the value of e take the type that
+// the checker found for it. Another type than that one is a number that nothing
+// proved, or a u32 that a numeral became without a written type.
+let lower_integer :=
+  | (g b : bytes) (argument named : u32) : (u32, u32) -> (
+    let source := source_type b argument named;
+    let _      := expect g b argument (noted_type g source);
+    let (ty, operand) := lower g b argument;
+    let at := node_start b argument;
+    match true with
+      | _ when generation_failed g -> (0, 0)
+      | _ when ty = source         -> converted g b source named operand at
+      | _ when number_type ty      -> not_lowered g at
+      | _                          -> failed_pair (mismatched g b argument ty named)
+  )
+
+// A number that both types hold has the same word in each, a signed one with
+// copies of its sign, and that word is the low half of a number of 64 bits. So
+// only a new high half takes a step: zero, or the copies of a sign. A numeral
+// stands for both of its halves already.
+let converted :=
+  | (g b : bytes) (source named operand at : u32) : (u32, u32) -> match true with
+    | _ when wide_type source               -> (named, operand)
+    | _ when opposite (wide_type named)     -> (named, operand)
+    | _ when syntax_node_base - 1 < operand -> (named, operand)
+    | _ -> (
+      let low := begin_words g 2 at;
+      let _   := emit_byte g 40;
+      let _   := emit_operand g b operand;
+      let _   := match signed_integer source with
+        | true  -> (
+          let _ := emit_text g ", 0 - ";
+          let _ := emit_operand g b operand;
+          emit_text g " / 2147483648);"
+        )
+        | false -> emit_text g ", 0);";
+      (named, low)
+    )

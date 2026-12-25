@@ -163,12 +163,14 @@ parameter or anything else without a faithful spelling, see
 [spelling.lyr](spelling.lyr), leaves `accepted` alone, so a line never
 shows part of a type. Its request `E` writes,
 for a unit that `C` accepts, what the reference evaluator reads after the
-tree image: `LTR2`, the number of `default` calls, then each call's node and
-the name node of the nominal declaration whose unit entry it runs, then the
-node and the type of each numeral that got one from its uses or by default,
-and a zero, all as little-endian words. The type is its width, with 65,536 more
-for a sign and 262,144 more for a floating one. Any other unit makes `E` write
-nothing and trap.
+tree image and the generator after its table: `LTR3`, the number of `default`
+calls, then each call's node and the name node of the nominal declaration whose
+unit entry it runs, then the node and the type of each numeral that got one from
+its uses or by default, and a zero, then the argument of each conversion of an
+integer and the type that it has there, and a zero, all as little-endian words.
+Every value of that type that reaches the argument fits the type that the
+conversion names. The type is its width, with 65,536 more for a sign and 262,144
+more for a floating one. Any other unit makes `E` write nothing and trap.
 
 ```text
 $ printf I | cat - lyren/.x/tests/guards/log.lyr | parse > log.image

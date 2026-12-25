@@ -429,11 +429,11 @@ breaks in its output would become spaces, so each run stays one line.
 ## Compiled code
 
 The [generator](../../generate/README.md) writes an S0 program for the
-same image and the table of its declarations, which the generator's
-collect filter writes, with request `V`, again only once the checker
-accepts the unit. C0 compiles it after the generator's runtime, the
-native lowerer links it, and it runs on no input. Its lines, joined by
-spaces, are the fourth line, as in
+same image, the table of its declarations, which the generator's
+collect filter writes, and what request `E` solved, with request `V`,
+again only once the checker accepts the unit. C0 compiles it after the
+generator's runtime, the native lowerer links it, and it runs on no input.
+Its lines, joined by spaces, are the fourth line, as in
 `native heap 0 success value 3, native pass` for RUN.UNIT.001. A unit
 that the collect filter or the generator refuses shows its verdict, as
 `native unsupported name at 3:16` at the `fail` of RUN.UNIT.010. A
@@ -560,8 +560,8 @@ cat "$g/memory.lyr" lyren/syntax/arena.lyr "$e/tree.lyr" \
   "$g"/{emit,expressions,values,tuples,records,applications}.lyr \
   "$g"/{handlers,functions}.lyr \
   "$g"/{recursion,instances,closures,arrows,futures,regions,boxes}.lyr \
-  "$g"/{matches,patterns,decisions,comparisons,bits,integers,wide}.lyr \
-  "$g"/{division,overflow,cells,arrays,evidence,queries,floats}.lyr \
+  "$g"/{matches,patterns,decisions,comparisons,bits,integers,conversions}.lyr \
+  "$g"/{wide,division,overflow,cells,arrays,evidence,queries,floats}.lyr \
   lyren/interpret/literals.lyr \
   lyren/compiler/layout/extents.lyr "$e/layouts.lyr" "$g/main.lyr" |
   "$work/trim" | "$work/c0_wide" | "$work/lower" > "$work/generate"
