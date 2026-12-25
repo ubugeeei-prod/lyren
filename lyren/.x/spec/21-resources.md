@@ -252,6 +252,13 @@ where its constructor is visible.
   declarations. In such a group each payload position whose type leads back into the
   group holds a [handle](25-placement.md#finite-representation-and-costs), whichever
   member declares it.
+- A function that uses a value of a type parameter twice needs a type that copies, in
+  one arm or in all. Nobody writes that. It follows from the body and from the functions
+  that the body uses, in groups of functions too, and each use of the name keeps to it,
+  as `twice (box 3)` and `map twice boxes` do not. Such a use is an error at its place,
+  and not in the function. An operation that a
+  [handler](28-computation.md#handlers-by-clauses) answers takes the types of its uses in
+  the same way.
 - An interface records whether an exported type copies, and which type parameters of
   a function have to. A payload that owns something, added to a type that copied,
   changes the interface, and the comparison of two versions reports it.

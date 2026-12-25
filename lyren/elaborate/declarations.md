@@ -153,9 +153,8 @@ overload sets. The [other rules](rules.md) hold inside them.
   `self : option a -> (option a -> a) -> a`: a type error. A call checked
   against a type meets it first, so `same 255` in the body of
   `| () : u8 -> same 255` is an octet and `same 256` a type error there.
-  Using a moved value of a parameter's type again is unsupported
-  `generic`, since chapter 10 copies it under an obligation on the
-  parameter, as INF.USE.014 says, which this fragment does not infer. A
+  Using a moved value of a parameter's type again asks that the
+  [parameter copies](#copies-of-a-type-parameter). A
   new letter anywhere else but in the type of a
   [local function](#local-functions) stays unsupported `generic`: in a clause under
   a signature, which full Lyren compares with it up to the names of the
@@ -295,6 +294,48 @@ overload sets. The [other rules](rules.md) hold inside them.
   would have to check field by field, and a subject that is no record, a
   loan of one or still unknown, as
   [TYP.MATCH](../.x/tests/types/matches/records.lyr) shows.
+
+## Copies of a type parameter
+
+```lyren
+let twice : a -> (a, a) :=
+  | x -> (x, x)
+```
+
+By [chapter 21](../.x/spec/21-resources.md#copying) `twice 3` is fine and
+`twice (box 3)` is not. [copied.lyr](copied.lyr) keeps a note about that:
+
+| Step | What happens |
+| --- | --- |
+| The body uses `x` again after its move. | The parameter `a` gets the note. So does each parameter in the type of `x`, if the type copies once they do. |
+| Somebody uses the name `twice`, with or without a call. | The unknown for `a` gets the note. |
+| The unknown stands for a type, at once or later. | The type has to copy. If it is a parameter of the function around the use, that one gets the note. |
+| The use comes before the note, as in a group of functions. | The use leaves a link, and the note follows it. |
+
+So the note reaches a use through other functions, arguments, fields, payloads, partial
+applications, closures and [entries](handlers.md). MEM.OWN.117–126 and
+the programs `copied_*` in [tests/soundness](../../tests/soundness/README.md) go these
+ways. A refused use is `rejected copy` at its place, and the editor says that
+the function uses the value twice.
+
+- A mutable place, an exclusive use and an input with `@ 1` get no note.
+- What a use puts there may be a shared loan or a text. The type of the function tells
+  what its result lends, so the loan is followed as in `pair s s`. In the body
+  itself a second use of a value whose type holds a parameter and a loan is unsupported
+  `generic`.
+- A function without owners and an array of values that copy are unsupported `generic`
+  where a note asks for a copy. A `string` moves there, as chapter 21 says.
+- A parameter of a [local function](#local-functions) or of an input
+  `{a : type} -> a -> a` gets no note, since no use would see it: unsupported `generic`.
+- A function that uses itself and has no signature gets no note either: unsupported
+  `recursion`.
+- Reading a cell `cell a` with `cell.get` still needs a type that copies by itself, as
+  EFF.STATE.042 says.
+- Nothing of this is left in the program that runs. An instance copies the words of a
+  type that is known, and needs no flag and no clone.
+- Nobody sees the note in the type of a function yet, since hover shows no types
+  of this dialect and nothing compares the interfaces of two versions. Until then an
+  exported function that starts to copy breaks its users without a warning.
 
 ## Higher kinds
 

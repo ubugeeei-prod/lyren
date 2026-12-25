@@ -121,7 +121,7 @@ The programs beside the scenarios of the [replay](README.md).
 | [decided_mixed](cases/decided_mixed.lyr) | decided_joined | An order of integers beside an equality is a proposition, too: `true`. |
 | [float_order_beside](cases/float_order_beside.lyr) | decided_mixed | An order of floating numbers beside one is unsupported: no chapter calls it a proposition. |
 | [decided_truths](cases/decided_truths.lyr) | decided | A conjunction of truth values is unsupported, since orders are truth values and chapter 10 states propositions with them. |
-| [unsolved_guard](cases/unsolved_guard.lyr) | unsolved_twice | A guard copies a payload of `none`, whose type nothing solved yet: unsupported, never an ownership error. |
+| [unsolved_guard](cases/unsolved_guard.lyr) | unsolved_twice | A guard copies a payload of `none`, whose type nothing solved yet. It has to copy then, and a number does. |
 | [unsolved_twice](cases/unsolved_twice.lyr) | decided | The first use solves the type of the payload, which copies, so the second one is fine. |
 | [applied_parameter](cases/applied_parameter.lyr) | argument | A value of a type parameter is no function, so `x 1` is a type error at the argument. Before: the checker ended without a verdict. |
 | [less_truths](cases/less_truths.lyr) | less | No chapter orders truth values, so `false < true` is unsupported. |

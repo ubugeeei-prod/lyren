@@ -260,9 +260,28 @@ let names_erased :=
       | _ when erased_input e (find_local b e node - 1) -> true
       | _ -> names_erased b e (node - 20) first
 
-// A second use of a moved value is an ownership error, unless the value
-// has a type parameter's type. Chapter 10 then copies it under a copy
-// obligation, which this fragment does not infer: unsupported generic.
+// A second use of a moved value whose type parameters all get a note that they copy,
+// see copied.lyr, is a copy, and so the first one was. A place that may be written
+// needs the rules of a type that is known, and so does an exclusive loan.
+let asks_again :=
+  | (e : bytes) (index how : u32) : bool -> match true with
+    | _ when mask_has (name_state e index) state_counted -> false
+    | _ when how = use_exclusive      -> false
+    | _ when is_mutable e (index + 1) -> false
+    | _                               -> asks_copy e (binding_type e index)
+
+// Whether a use leaves the place as it is: a loan, a copy, or a use of what must stay,
+// as what a guard reads, whose type parameters get a note.
+let leaves_value :=
+  | (e : bytes) (index how : u32) (read_only : bool) : bool -> match how with
+    | 1 -> true
+    | 2 -> false
+    | _ when stays_usable e index -> true
+    | _ when read_only            -> asks_again e index how
+    | _                           -> false
+
+// A second use of a moved value is an ownership error. If the value has the type of a
+// parameter that gets no note, as one of a local function, it is unsupported.
 let moved_again :=
   | (e : bytes) (index at : u32) : u32 -> (
     let ty := binding_type e index;
@@ -272,3 +291,57 @@ let moved_again :=
       | _ when holds_kind e ty type_parameter -> unsupported e missing_generic at
       | _                                     -> uncopied e ty at
   )
+
+// A use of a function has the parameters from the given one on, each with its unknown.
+// What a parameter owes goes to the unknown. Where the check of the function may still
+// find more, a link stays, see copied.lyr.
+let note_uses :=
+  | (e : bytes) (parameter at : u32) : u32 -> match parameter with
+    | 0 -> 0
+    | _ -> (
+      let own := type_effects e parameter;
+      let _   := match true with
+        | _ when opposite (type_kind e parameter = type_parameter) -> 0
+        | _ when has_note e parameter note_copies -> demand_copy e own at
+        | _ when load_word e 76 = 0 -> 0
+        | _ -> link_notes e parameter own at;
+      note_uses e (type_second e parameter) at
+    )
+
+let demand_copy :=
+  | (e : bytes) (ty at : u32) : u32 -> match gives_copy e ty with
+    | true  -> 0
+    | false -> refuse_copy e ty at
+
+// A type that a note asks to copy does not. One that holds a parameter whose uses see no
+// note may stand for a type that does.
+let refuse_copy :=
+  | (e : bytes) (ty at : u32) : u32 -> match holds_kind e ty type_parameter with
+    | true  -> unsupported e missing_generic at
+    | false -> uncopied e (ty + 1) at
+
+let link_notes :=
+  | (e : bytes) (parameter follower at : u32) : u32 ->
+    store_word e copy_links
+      (new_type e 0 parameter (load_word e copy_links) follower at)
+
+// A use inside of a function without a signature had other parameters, those of the
+// types that the clause writes, see interfaces.lyr. So it saw no note of these, which
+// begin with the given one.
+let owe_nothing :=
+  | (e : bytes) (parameter at : u32) : u32 -> match parameter with
+    | 0 -> 0
+    | _ when has_note e parameter note_copies -> unsupported e missing_recursion at
+    | _ -> (
+      let _ := add_note e parameter note_hidden;
+      owe_nothing e (type_second e parameter) at
+    )
+
+// No use sees a note of the parameters from the newest one to the end.
+let hide_notes :=
+  | (e : bytes) (newest end : u32) : u32 -> match newest = end with
+    | true  -> 0
+    | false -> (
+      let _ := add_note e newest note_hidden;
+      hide_notes e (type_second e newest) end
+    )
