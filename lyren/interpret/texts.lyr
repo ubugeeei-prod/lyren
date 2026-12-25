@@ -1,0 +1,487 @@
+// Read the bytes of texts, for the operations of chapters 14 and 43 on them.
+//
+// A text literal keeps its node and the values of its holes until something reads
+// it, since most texts are only printed. Then its bytes go to a space of their own
+// at the end of the trace, once for each value, and the value tells where they are.
+// A part of a text is a value of the same kind that shares them. Bytes never change
+// and stay until the run ends.
+//
+//   0   bytes in use
+//   4   a word that the decoder sets when its room is full, which never happens
+//   8   the bytes
+let byte_place :=
+  | (offset : u32) : u32 -> run_text_base + 8 + offset
+
+let text_used :=
+  | (v : bytes) : u32 -> load_word v run_text_base
+
+// A text holds its literal and the value of each hole, in source order, which the
+// observer renders between the literal's fragments, or read_text when the program
+// reads the text. Each hole runs once, left to right, and reads its places through
+// shared loans, as chapter 14 infers a hole's expression like any other.
+let string_value :=
+  | (b v : bytes) (node : u32) : u32 -> (
+    let holes := hole_values b v (first_child b node) 0 0;
+    let at    := node_start b node;
+    let text  := match run_halted v with
+      | true  -> 0
+      | false -> new_value v value_string node holes 0 at;
+    match text with
+      | 0 -> 0
+      | _ -> layered_text b v text at
+  )
+
+// The values of the holes from hole on, each in a record that holds it and
+// the next one, appended after last to the chain that starts at first. The
+// loop calls only itself, so a literal of many holes takes no native frame
+// for each.
+let hole_values :=
+  | (b v : bytes) (hole first last : u32) : u32 -> match true with
+    | _ when hole = 0     -> first
+    | _ when run_halted v -> 0
+    | _ -> (
+      let held  := evaluate b v (first_child b hole) take_loan;
+      let value := read_loan v held (node_start b hole);
+      let _     := match value_kind v value with
+        | 25 -> lacking v lacking_expression (node_start b hole)
+        | _  -> 0;
+      let link := new_value v value_hole value 0 0 (node_start b hole);
+      let _    := match last with
+        | 0 -> 0
+        | _ -> store_word v (last + 8) link;
+      let head := match first with
+        | 0 -> link
+        | _ -> first;
+      hole_values b v (next_sibling b hole) head link
+    )
+
+// Where the bytes of a text that was read start, and how many it has.
+let known_span :=
+  | (v : bytes) (text : u32) : (u32, u32) ->
+    (load_word v text / 256, value_third v text - 1)
+
+let text_known :=
+  | (v : bytes) (text : u32) : bool -> 0 < value_third v text
+
+let mark_known :=
+  | (v : bytes) (text start length : u32) : u32 -> (
+    let _ := store_word v text (value_string + start * 256);
+    store_word v (text + 12) (length + 1)
+  )
+
+// Take room for count more bytes. The run ends with a limit without it.
+let take_room :=
+  | (v : bytes) (count at : u32) : bool -> match true with
+    | _ when run_text_room - text_used v < count -> (
+      let _ := exceeded v exceeded_texts at;
+      false
+    )
+    | _                                          -> opposite (run_halted v)
+
+// Give the bytes of a text. The texts with holes inside it that were not read are
+// read first, the innermost ones before the others, without a nested call for each.
+let read_text :=
+  | (b v : bytes) (text at : u32) : (u32, u32) -> match true with
+    | _ when run_halted v      -> (0, 0)
+    | _ when text_known v text -> known_span v text
+    | _ when run_step_limit < load_word v 24 -> (
+      let _ := exceeded v exceeded_steps at;
+      (0, 0)
+    )
+    | _ -> (
+      let _ := decode_text b v (innermost v text) at;
+      read_text b v text at
+    )
+
+// This text or one inside it whose own holes hold no text that waits for its turn.
+let innermost :=
+  | (v : bytes) (text : u32) : u32 -> (
+    let inner := waiting_text v (value_second v text);
+    match inner with
+      | 0 -> text
+      | _ -> innermost v inner
+  )
+
+let waiting_text :=
+  | (v : bytes) (link : u32) : u32 -> match link with
+    | 0 -> 0
+    | _ -> (
+      let value := value_first v link;
+      let _     := take_steps v 1;
+      let waits := match value_kind v value with
+        | 3 when text_known v value -> false
+        | 3 -> 0 < value_second v value
+        | _ -> false;
+      match waits with
+        | true  -> value
+        | false -> waiting_text v (value_second v link)
+    )
+
+// How deep the texts nest that a text holds and that nobody read, itself counted.
+let text_levels :=
+  | (v : bytes) (text : u32) : u32 -> match value_third v text with
+    | 0 -> get (v, text + 1)
+    | _ -> 0
+
+// The levels of a new text over the values of its holes.
+let levels_over :=
+  | (v : bytes) (link deepest : u32) : u32 -> match link with
+    | 0 -> deepest + 1
+    | _ -> (
+      let value  := value_first v link;
+      let levels := match value_kind v value with
+        | 3 -> text_levels v value
+        | _ -> 0;
+      match deepest < levels with
+        | true  -> levels_over v (value_second v link) levels
+        | false -> levels_over v (value_second v link) deepest
+    )
+
+// A new text knows its levels. The observer follows text_depth of them, so a text
+// that would have more is read here.
+let layered_text :=
+  | (b v : bytes) (text at : u32) : u32 -> (
+    let levels := levels_over v (value_second v text) 0;
+    let _      := put (v, text + 1, levels);
+    let _      := match text_depth < levels with
+      | true  -> (
+        let _ := read_text b v text at;
+        0
+      )
+      | false -> 0;
+    text
+  )
+
+// Write the bytes of a text whose holes hold none that waits. A text that starts with
+// a hole goes on where the text in that hole ends, if nothing was written since, so
+// a loop that adds to the end of a text copies only what it adds.
+let decode_text :=
+  | (b v : bytes) (text at : u32) : u32 -> (
+    let node  := value_first v text;
+    let hole  := first_child b node;
+    let link  := value_second v text;
+    let _     := take_steps v 1;
+    let grown := match hole with
+      | 0 -> 0
+      | _ when node_start b hole = node_start b node + 1 -> growing_text v link
+      | _                                                -> 0;
+    match grown with
+      | 0 -> (
+        let start := text_used v;
+        let _     := write_parts b v node (node_start b node) hole link at;
+        mark_known v text start (text_used v - start)
+      )
+      | _ -> (
+        let (start, _) := known_span v grown;
+        let _ := write_parts b v node (node_end b hole) (next_sibling b hole)
+          (value_second v link) at;
+        mark_known v text start (text_used v - start)
+      )
+  )
+
+// The text in a hole if its bytes are the last ones in use, or zero.
+let growing_text :=
+  | (v : bytes) (link : u32) : u32 -> (
+    let value := value_first v link;
+    match value_kind v value with
+      | 3 when text_known v value -> (
+        let (start, length) := known_span v value;
+        match start + length = text_used v with
+          | true  -> value
+          | false -> 0
+      )
+      | _                         -> 0
+  )
+
+// The fragment of a literal from a place to the next hole or the end, then that
+// hole and the rest, as the observer renders them.
+let write_parts :=
+  | (b v : bytes) (node from hole link at : u32) : u32 -> (
+    let end  := node_end b node;
+    let stop := match hole with
+      | 0 -> end
+      | _ -> node_start b hole;
+    match take_room v (stop - from) at with
+      | false -> 0
+      | true  -> (
+        let _ := write_fragment b v node from stop at;
+        match hole with
+          | _ when run_halted v -> 0
+          | 0 -> 0
+          | _ -> (
+            let _ := write_hole b v (value_first v link) at;
+            write_parts b v node (node_end b hole) (next_sibling b hole)
+              (value_second v link) at
+          )
+      )
+  )
+
+// The decoder keeps where it writes in the first two words of its output. Those are
+// registers here, so they are put back after it. A fragment has no more bytes than
+// its source spells, which take_room asked for.
+let write_fragment :=
+  | (b v : bytes) (node from stop at : u32) : u32 -> (
+    let start  := node_start b node;
+    let first  := load_word v 0;
+    let second := load_word v 4;
+    let _      := take_steps v ((stop - from) / 16);
+    let _      := store_word v 0 (byte_place (text_used v));
+    let _      := store_word v 4 0;
+    let (reason, _) := syntax_fragment b v start (node_end b node) from stop;
+    let last := load_word v 0;
+    let _    := store_word v 0 first;
+    let _    := store_word v 4 second;
+    let _    := store_word v run_text_base (last - byte_place 0);
+    match reason with
+      | 0 -> 0
+      | _ -> lacking v lacking_expression at
+  )
+
+// A literal in a hole that nobody read is written where it belongs.
+let write_hole :=
+  | (b v : bytes) (value at : u32) : u32 -> match value_kind v value with
+    | 2 -> write_number v value at
+    | 3 when opposite (text_known v value) -> (
+      let node := value_first v value;
+      match take_room v (node_end b node - node_start b node) at with
+        | false -> 0
+        | true  -> write_fragment b v node (node_start b node) (node_end b node) at
+    )
+    | 3 -> (
+      let (start, length) := known_span v value;
+      match take_room v length at with
+        | false -> 0
+        | true  -> (
+          let used := text_used v;
+          let _    := take_steps v (length / 16);
+          let _    := copy_text v (byte_place start) (byte_place used) length;
+          store_word v run_text_base (used + length)
+        )
+    )
+    | _ -> lacking v lacking_expression at
+
+let copy_text :=
+  | (v : bytes) (from to count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let _ := put (v, to, get (v, from));
+      copy_text v (from + 1) (to + 1) (count - 1)
+    )
+
+// A number in decimal. Its magnitude goes behind the room of the digits, ten for
+// each word, and loses its last digit until nothing is left, so the digits come from
+// the last to the first and then move to their place.
+let write_number :=
+  | (v : bytes) (value at : u32) : u32 -> (
+    let words := number_count v value;
+    let room  := words * 10 + 1;
+    let used  := text_used v;
+    let _     := take_steps v (words * words / 4);
+    match take_room v (room + words * 4) at with
+      | false -> 0
+      | true  -> (
+        let scratch  := byte_place (used + room);
+        let negative := number_negative v value;
+        let _        := match negative with
+          | true  -> flipped_words v value scratch 0 words 1
+          | false -> same_words v value scratch 0 words;
+        let first := write_digits v scratch words (scratch - 1);
+        let from  := match negative with
+          | false -> first
+          | true  -> (
+            let _ := put (v, first - 1, 45);
+            first - 1
+          );
+        let length := scratch - from;
+        let _      := copy_text v from (byte_place used) length;
+        store_word v run_text_base (used + length)
+      )
+  )
+
+let same_words :=
+  | (v : bytes) (value to i words : u32) : u32 -> match words - i with
+    | 0 -> 0
+    | _ -> (
+      let _ := store_word v (to + i * 4) (number_word v value i);
+      same_words v value to (i + 1) words
+    )
+
+// The two's complement of a negative number: each word flipped, and one more.
+let flipped_words :=
+  | (v : bytes) (value to i words carry : u32) : u32 -> match words - i with
+    | 0 -> 0
+    | _ -> (
+      let word := 4294967295 - number_word v value i + carry;
+      let next := match word with
+        | 0 -> carry
+        | _ -> 0;
+      let _ := store_word v (to + i * 4) word;
+      flipped_words v value to (i + 1) words next
+    )
+
+// Write the digits of the number of so many words at a place, the last one at to
+// and the others before it, and give where the first one is.
+let write_digits :=
+  | (v : bytes) (number words to : u32) : u32 -> (
+    let digit := tenth_part v number words 0;
+    let _     := put (v, to, 48 + digit);
+    let left  := words_beyond v number words;
+    match left with
+      | 0 -> to
+      | _ -> write_digits v number left (to - 1)
+  )
+
+// Divide by ten from the highest word on, each in 16-bit halves with the remainder
+// before it, so no step leaves a word, and give the remainder.
+let tenth_part :=
+  | (v : bytes) (number words rest : u32) : u32 -> match words with
+    | 0 -> rest
+    | _ -> (
+      let place := number + words * 4 - 4;
+      let word  := load_word v place;
+      let upper := rest * 65536 + word / 65536;
+      let lower := upper % 10 * 65536 + low_half word;
+      let _     := store_word v place (upper / 10 * 65536 + lower / 10);
+      tenth_part v number (words - 1) (lower % 10)
+    )
+
+let words_beyond :=
+  | (v : bytes) (number words : u32) : u32 -> match words with
+    | 0 -> 0
+    | _ -> match load_word v (number + words * 4 - 4) with
+      | 0 -> words_beyond v number (words - 1)
+      | _ -> words
+
+// The word that stands for an operation on texts as a value, which keeps the name
+// before the dot. No prelude word has it, nor is it word_init.
+let word_text := 2049
+
+// Whether a selection names an operation of the prelude's str or string, which a
+// local or a declaration may hide.
+let names_text :=
+  | (b v : bytes) (atom : u32) : bool -> match text_member_of b atom with
+    | no_operation -> false
+    | counts_bytes -> hides_nothing b v atom
+    | reads_byte   -> hides_nothing b v atom
+    | cuts_part    -> hides_nothing b v atom
+    | lends_text   -> hides_nothing b v atom
+
+let hides_nothing :=
+  | (b v : bytes) (atom : u32) : bool -> match local_place b v atom with
+    | true  -> false
+    | false -> lookup_declaration b v atom = 0
+
+// The operations. A call takes all of its arguments at once, and the text comes last.
+let apply_text :=
+  | (b v : bytes) (call : text_member) (argument at : u32) : u32 -> match call with
+    | counts_bytes -> (
+      let (_, length) := last_text b v argument at;
+      number_of v length word_u32 at
+    )
+    | reads_byte   -> (
+      let index := bound_value b v argument;
+      let (start, length) := last_text b v (after_argument b argument) at;
+      match true with
+        | _ when run_halted v   -> 0
+        | _ when index < length -> (
+          let byte := get (v, byte_place (start + index));
+          plain_value v value_some (number_of v byte word_u8 at) at
+        )
+        | _                     -> shared_value shared_none
+    )
+    | cuts_part    -> cut_text b v argument at
+    | lends_text   -> (
+      let given := evaluate b v argument take_loan;
+      let text  := read_loan v given (node_start b argument);
+      match argument_last b v argument at with
+        | false -> 0
+        | true  -> text
+    )
+    | no_operation -> lacking v lacking_expression at
+
+let number_of :=
+  | (v : bytes) (number word at : u32) : u32 ->
+    new_value v value_u32 number word 0 at
+
+// The text that the last argument of a call gives, as its span.
+let last_text :=
+  | (b v : bytes) (argument at : u32) : (u32, u32) ->
+    match argument_last b v argument at with
+      | false -> (0, 0)
+      | true  -> read_text b v (given_text b v argument) at
+
+let given_text :=
+  | (b v : bytes) (argument : u32) : u32 -> (
+    let at    := node_start b argument;
+    let value := read_loan v (evaluate b v argument take_consume) at;
+    match value_kind v value with
+      | 3 -> value
+      | _ -> lacking v lacking_expression at
+  )
+
+// Whether an argument is there and is the last one. A call with fewer arguments or
+// more is unsupported.
+let argument_last :=
+  | (b v : bytes) (argument at : u32) : bool -> (
+    let last := match argument with
+      | 0 -> false
+      | _ -> next_sibling b argument = 0;
+    match true with
+      | _ when run_halted v -> false
+      | _ when last         -> true
+      | _ -> (
+        let _ := lacking v lacking_call at;
+        false
+      )
+  )
+
+let after_argument :=
+  | (b : bytes) (argument : u32) : u32 -> match argument with
+    | 0 -> 0
+    | _ -> next_sibling b argument
+
+// Whether a part of a text has both ends in order and before a scalar or at the end,
+// or the offset that breaks the first of these rules, see chapter 14.
+let cut := (
+  | cut_fits
+  | cut_breaks u32
+)
+
+let cut_of :=
+  | (v : bytes) (start length first last : u32) : cut -> match true with
+    | _ when length < last -> cut_breaks last
+    | _ when last < first  -> cut_breaks first
+    | _ when inside_scalar v start length first -> cut_breaks first
+    | _ when inside_scalar v start length last  -> cut_breaks last
+    | _                                         -> cut_fits
+
+let cut_text :=
+  | (b v : bytes) (from at : u32) : u32 -> (
+    let to    := after_argument b from;
+    let first := bound_value b v from;
+    let last  := match to with
+      | 0 -> lacking v lacking_call at
+      | _ -> bound_value b v to;
+    let text := match argument_last b v (after_argument b to) at with
+      | false -> 0
+      | true  -> given_text b v (next_sibling b to);
+    let (start, length) := read_text b v text at;
+    match run_halted v with
+      | true  -> 0
+      | false -> match cut_of v start length first last with
+        | cut_breaks offset -> (
+          let place := number_of v offset word_u32 at;
+          made_result v word_err place at
+        )
+        | cut_fits -> (
+          let kind := value_string + (start + first) * 256;
+          let part := new_value v kind (value_first v text) 0 (last - first + 1) at;
+          made_result v word_ok part at
+        )
+  )
+
+// Whether an offset of a text stands before a byte that continues a scalar.
+let inside_scalar :=
+  | (v : bytes) (start length offset : u32) : bool -> match offset < length with
+    | false -> false
+    | true  -> get (v, byte_place (start + offset)) - 128 < 64

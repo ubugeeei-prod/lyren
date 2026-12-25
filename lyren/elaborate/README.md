@@ -298,7 +298,9 @@ and `fs.read`, and a row names several, as in `a -> b / log, fail`. No operation
 requests `io` or `fs.read` [yet](../std/surface.md#open-questions). The prelude
 supplies `true`, `false`, `some`, `none`, `ok : t -> result t e`,
 `err : e -> result t e`, `cell : a -> cell a`,
-`cell.set : ref (cell a) -> a -> () / state`, `atomic.new`, `atomic.load` and
+`cell.set : ref (cell a) -> a -> () / state`, `str.len`, `str.get`, `str.slice`
+and `string.view` on [texts](../.x/spec/14-data.md#operations-of-the-prelude),
+`atomic.new`, `atomic.load` and
 the other operations on [atomic cells](atomics.md),
 `log : string -> () / log`, `fail : a -> b / fail a`, which raises its
 input and never returns, a constructor for each integer type, such

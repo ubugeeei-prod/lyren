@@ -14,6 +14,28 @@ literal, so escapes decode, a multiline literal loses its framing line
 breaks and its closing indentation, and a raw literal keeps every byte.
 A number renders in decimal and a text through its own literal and holes.
 
+## How a program reads a text
+
+Most texts are only printed, so the run keeps a literal and its holes and decodes
+nothing. `str.len`, `str.get` and `str.slice` need the bytes. The first of them on a
+value decodes it with the same [fragments.lyr](../syntax/fragments.lyr) and keeps the
+bytes at the end of the trace, and the value says from then on where they are.
+`string.view` gives the value itself. A part of a text is a value of its own over the
+same bytes, so no read copies any, and a text that starts with a hole goes on behind
+the text in that hole if nothing was written since:
+
+```lyren
+let stars : u32 -> string -> string :=
+  | n made -> match n with
+    | 0 -> made
+    | _ -> stars (n - 1) "${made}*"
+```
+
+The bytes stay until the run ends, and all of them together have 262,144 bytes of
+room. A read that needs more ends the run with `limit 8`, as in
+[text_room](../../tests/compiler/execution/cases/text_room.lyr). Sixteen bytes that
+are written count as one step.
+
 ## How a text prints
 
 The observer prints a text value as a literal of its bytes spells it, in
@@ -53,8 +75,9 @@ A text renders at most 65,536 bytes and holds texts in its holes at most
 work without end. A text beyond either limit, a fragment that does not
 decode or a hole of another value prints `other`, never part of a text,
 since the observer renders each text once unseen before it prints it.
-A hole may hold a text that a call made, so RUN.UNIT.024 nests 16 texts
-and renders, and RUN.UNIT.025 nests 17 and prints `other`. The checker
+A hole may hold a text that a call made, so RUN.UNIT.024 nests 16 texts. A text that
+would nest deeper gets its bytes when it is made, as if the program had read it, so
+RUN.UNIT.025 nests 17 and renders too. The checker
 accepts neither a content line short of the closing indentation nor a
 truth value in a hole. The evaluator shares a text like a number, so the
 new text that holes make takes no allocation and no drop that a run

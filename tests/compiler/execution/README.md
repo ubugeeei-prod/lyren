@@ -323,6 +323,7 @@ Each case changes one thing next to a row or another case.
 | [text_budget](cases/text_budget.lyr) | wide_unprinted | Ten logs of 4,096 nested empty texts: the observer renders five and prints `other` for the rest. Before: it stopped in the middle of the line. |
 | [value_budget](cases/value_budget.lyr) | text_budget | The value of `main` has a share of the observer's work that no log takes: a product of 32 texts prints six of them and then `other`, though the log before it spent the rest. |
 | [text_bytes](cases/text_bytes.lyr) | text_budget | A text of 65,516 bytes and then -2^64, whose digits and minus take 21: past 65,536 bytes it prints `other`. |
+| [text_room](cases/text_room.lyr) | text_bytes | A program that reads a text of 524,288 bytes: `limit 8` at the read, since the evaluator keeps 262,144. |
 | [bound_value](cases/bound_value.lyr) | sequence_complete | `let x := u32 3; x + 1` gives 4. Before: `unsupported 1`, as for every `bound_` case below. |
 | [bound_width](cases/bound_width.lyr) | bound_value | The `u8` that the local writes gives 255 its width: 255 + 1 is 0. |
 | [bound_wide](cases/bound_wide.lyr) | bound_width | A local written `u128` gives 3 its width: 3 - 4 is past 2^64 - 1. Before: `unsupported 1`. |

@@ -19,8 +19,10 @@ For either, concatenate `lyren/syntax/arena.lyr`, then `tree.lyr`,
 [arena.lyr](arena.lyr), which holds the registers, tables, limits,
 outcomes, events and value records that both filters read, and
 [numbers.lyr](numbers.lyr), which reads the words of an integer and names
-the scalars, with one LF between files. For the run filter, then join
-these files in this order.
+the scalars, and [trace.lyr](trace.lyr), which lays out what the run leaves for the
+observer, with one LF between files. [memory.lyr](memory.lyr) stands before all
+of them and asks for the memory that either filter needs. For the run filter, then
+join these files in this order.
 
 1. [values.lyr](values.lyr) makes values, resources, captures and texts
    with the values of their holes, and wraps integers.
@@ -87,8 +89,11 @@ these files in this order.
     [layouts.lyr](../elaborate/layouts.lyr) compute the layout of a written
     type, and [queries.lyr](queries.lyr) answers `mem.size_of`,
     `mem.align_of` and `mem.offset_of` with them.
-33. [run.lyr](run.lyr) calls `main` and checks that nothing leaked.
-34. [main.lyr](main.lyr) is the run filter.
+33. [text.lyr](../syntax/text.lyr) and [fragments.lyr](../syntax/fragments.lyr)
+    decode a literal, and [texts.lyr](texts.lyr) runs `str.len`, `str.get`,
+    `str.slice` and `string.view` on the [bytes](texts.md#how-a-program-reads-a-text).
+34. [run.lyr](run.lyr) calls `main` and checks that nothing leaked.
+35. [main.lyr](main.lyr) is the run filter.
 
 For the observer, join [text.lyr](../syntax/text.lyr) and
 [fragments.lyr](../syntax/fragments.lyr) of lyren/syntax, which decode a
@@ -110,10 +115,10 @@ the table a `default` call and an operation on two such numerals are
 unsupported 1.
 
 The run filter writes the request, the tree it loaded and the trace:
-the arena's registers, declarations, events and value records, as
-`trace_region` in arena.lyr lays them out. The observer reads them back
-at the same places, so both filters must come from the same arena.lyr. It
-prints as the request asks, and `unsupported tree` when the run filter
+the arena's registers, declarations, events, value records and the bytes of the
+texts that the program read, as `trace_region` in trace.lyr lays them out. The
+observer reads them back at the same places, so both filters must come from the
+same arena.lyr and trace.lyr. It prints as the request asks, and `unsupported tree` when the run filter
 had no tree or resolutions to run, which it shows by writing the request
 alone. Requests `P` and `N` print [reports for lyren](#reports-for-lyren).
 A trace that ends early, goes on or counts more records than
