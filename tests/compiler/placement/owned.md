@@ -19,7 +19,7 @@ evaluator say of them.
 | owned_record | A record has an option of a box as a field. | `heap-4`, then `value 3` |
 | owned_region | The option outlives the arena of its box. | rejected region at the arena |
 | owned_field | A sum that holds itself has a field of such a type. | `heap-N heap-3`, then `value 1` |
-| owned_lent | A loan of such an option. | unsupported name at `ref` |
+| owned_lent | Two calls borrow such an option. | `heap+5 heap-5`, then `value 2` |
 | owned_guard | An arm for such an option has a guard, which looks at the pair and moves nothing. | `heap-5` once, then `value 3` |
 | owned_shown | main gives such an option. | unsupported result at `main` |
 | owned_raised | `x?` where `err` carries a box. | unsupported expression |
@@ -28,8 +28,8 @@ evaluator say of them.
 
 The checker accepts all but two. It leaves owned_region unsupported `region` and
 owned_raised unsupported `effects`. Where a program passes the evaluator gives the same
-value, except that it runs neither owned_captured nor owned_state. It runs owned_lent,
-owned_raised and owned_shown too: 2, `err (box 7)` and `some (box 5)`.
+value, except that it runs neither owned_captured nor owned_state. It runs
+owned_raised and owned_shown too: `err (box 7)` and `some (box 5)`.
 
 ## Declared sums
 

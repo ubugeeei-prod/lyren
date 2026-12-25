@@ -21,19 +21,17 @@ let drop_action :=
     | _ when is_vector ty   -> unwind_vector
     | _                     -> unwind_drop
 
-// The values that a call may be lent.
-let lendable :=
-  | (ty : u32) : bool -> match true with
-    | _ when is_cell ty   -> true
-    | _ when is_array ty  -> true
-    | _ when is_vector ty -> true
-    | _                   -> in_slot ty
+// The type of an input that takes a loan of an owner.
+let takes_loan :=
+  | (ty : u32) : bool -> match is_loan ty with
+    | true  -> true
+    | false -> shows_product ty
 
 // The loan of a cell or an array, which no function gives back.
 let stays_lent :=
   | (ty : u32) : bool -> match is_loan ty with
     | true  -> opposite (in_slot (lent_inside ty))
-    | false -> false
+    | false -> shows_product ty
 
 // A cell owns a word, a bool, a string, a sum or a box, but no cell.
 let lower_cell :=
@@ -88,7 +86,7 @@ let lend_local :=
       | _ when 0 < held  -> (local_type g (held - 1), local_operand g (held - 1))
       | _ when local = 0 -> lower g b argument
       | _ when local_entry g index = 0 -> failed_pair (moved_away g ty at)
-      | _                              -> (loan_type ty, local_operand g index)
+      | _                              -> (loan_of ty, local_operand g index)
   )
 
 // The local around a clause that an argument names inside it, as named_owner gives one.
@@ -105,22 +103,24 @@ let borrowed_local :=
   )
 
 // The type that a clause holds a local by. An owner stays where it is, so the clause
-// has a loan of it, which the checker has seen to be alone where it must be. That of a
-// tuple or a record is a copy of its words, whose type no longer has the mark.
+// has a loan of it, which the checker has seen to be alone where it must be.
 let borrowed_type :=
   | (ty : u32) : u32 -> match true with
     | _ when is_cell ty  -> loan_type ty
+    | _ when in_line ty  -> loan_of ty
     | _ when lendable ty -> exclusive_type ty
-    | _ when in_line ty  -> match holds_owner ty with
-      | true  -> ty - owner_mark
-      | false -> ty
     | _                  -> ty
 
 // What a call, a write or an index has been lent may not move while the rest
 // of the arguments runs, as in f c (close c).
 let still_lent :=
   | (g b : bytes) (argument : u32) : bool -> (
-    let local := named_owner g b argument;
+    let base  := find_local g b (path_start b argument);
+    let local := match true with
+      | _ when 0 < named_owner g b argument          -> named_owner g b argument
+      | _ when base = 0                              -> 0
+      | _ when holds_owner (local_type g (base - 1)) -> base
+      | _                                            -> 0;
     match local with
       | 0 -> true
       | _ -> 0 < local_entry g (local - 1)
@@ -258,7 +258,7 @@ let store_contents :=
 // is unsupported if the drop of the cell can be seen. That of an array never can.
 let waiting_action :=
   | (g : bytes) (found expected count at : u32) : u32 -> (
-    let lent := match is_loan expected with
+    let lent := match takes_loan expected with
       | true  -> lendable found
       | false -> false;
     let top := unwind_count g;
@@ -270,6 +270,7 @@ let waiting_action :=
       | _ when owned_waiting g (top - count) top -> lacking g lacking_expression at
       | _ when is_cell found   -> unwind_lent
       | _ when is_vector found -> unwind_vector_lent
+      | _ when in_line found   -> found + lent_mark
       | _                      -> unwind_slot_lent
   )
 
@@ -289,7 +290,9 @@ let owned_waiting :=
       | 9  -> owned_waiting g floor (entry - 1)
       | 10 -> owned_waiting g floor (entry - 1)
       | 12 -> owned_waiting g floor (entry - 1)
-      | _  -> true
+      | _  -> match shows_product (unwind_action g entry) with
+        | true  -> owned_waiting g floor (entry - 1)
+        | false -> true
 
 // Whether an entry from entry down to floor is such a cell or array.
 let lends_made :=
@@ -300,6 +303,7 @@ let lends_made :=
       | 9  -> true
       | 10 -> true
       | 12 -> true
+      | _ when shows_product (unwind_action g entry) -> true
       | _  -> lends_made g floor (entry - 1)
 
 // A call that gives a loan back may lend no value made for it, which would be gone.
@@ -314,10 +318,12 @@ let keeps_owner :=
 // it passes as that loan. An exclusive loan passes as a shared one.
 let passed_type :=
   | (found expected : u32) : u32 -> match is_loan expected with
-    | false -> found
+    | false -> match shows_product expected with
+      | true  -> loan_of found
+      | false -> found
     | true  -> match true with
       | _ when opposite (is_exclusive expected) -> match lendable found with
-        | true  -> loan_type found
+        | true  -> loan_of found
         | false -> shared_type found
       | _ when lendable found -> exclusive_type found
       | _                     -> found
@@ -332,7 +338,7 @@ let loans_held :=
     | _ when argument = 0        -> true
     | _ -> (
       let expected := expected_input g b (instance_row g index) pattern;
-      let held     := match is_loan expected with
+      let held     := match takes_loan expected with
         | true  -> still_lent g b argument
         | false -> true;
       let after := next_sibling b argument;
@@ -354,11 +360,13 @@ let keep_lent :=
       kept
     )
     | true  -> (
-      let drop := match unwind_action g (entry + 1) with
+      let action := unwind_action g (entry + 1);
+      let drop   := match action with
         | 7  -> unwind_cell
         | 9  -> unwind_block
         | 10 -> unwind_drop
         | 12 -> unwind_vector
+        | _ when shows_product action -> action - lent_mark
         | _  -> 0;
       let record := unwind_record (base + kept + 1);
       match drop with
