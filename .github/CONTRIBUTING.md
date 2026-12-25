@@ -69,6 +69,16 @@ Check every commit on the branch. A compliant PR title alone is insufficient.
    Do not squash-merge or create merge commits. If rebase is unavailable,
    resolve the blocker before landing. Authorized direct updates must
    fast-forward with a linear series of commits. Never force-push to main.
+4. Name yourself in commits that an AI wrote. A rebase keeps the author of a
+   commit and makes whoever merges its committer. If the author is an AI, main
+   shows only the person who merged, and nothing counts for you. End each
+   message with this line, beside its other trailers:
+
+   ```text
+   Co-authored-by: NAME <ID+LOGIN@users.noreply.github.com>
+   ```
+
+   `gh api users/LOGIN --jq .id` prints the ID.
 
 ### What CI runs
 
