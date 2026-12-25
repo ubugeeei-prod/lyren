@@ -41,14 +41,6 @@ let capture_kind :=
 let captures_array :=
   | (v : bytes) (capture : u32) : bool -> get (v, capture + 2) = 1
 
-// Once a mut input took a loan, taken_apart copies the array.
-let use_array :=
-  | (v : bytes) (value how at : u32) : u32 -> match true with
-    | _ when opposite (how = take_consume) -> value
-    | _ when array_loan v value            -> value
-    | _ when run_marked v mark_lent        -> value
-    | _                                    -> copied_array v value at
-
 // Whether a mut input takes a value with an array in it that no place holds.
 let lends_new_array :=
   | (b v : bytes) (pattern value state : u32) : bool -> match true with
@@ -65,18 +57,6 @@ let copied_element :=
       | _ when run_marked v mark_lent -> copied_whole v value at
       | _ when value = 0              -> 0
       | _                             -> own_arrays v value at
-  )
-
-// What xs[i] gives. An element that is an array is copied where it is used by value.
-// Once a mut input took a loan, taken_apart does that.
-let taken_element :=
-  | (b v : bytes) (node how : u32) : u32 -> (
-    let value := evaluate_index b v node;
-    let at    := node_start b node;
-    match true with
-      | _ when run_halted v                   -> 0
-      | _ when opposite (whole_array v value) -> value
-      | _                                     -> use_array v value how at
   )
 
 let copied_array :=
@@ -121,6 +101,39 @@ let claim_elements :=
       claim_elements v array (row + 16) (count - 1) at
     )
 
+// One more mark of a run, see mark_lent: the unit names mut, without which it writes no
+// place.
+let mark_writes := 128
+
+// Whether the unit names mut, from node on.
+let names_mut :=
+  | (b : bytes) (node : u32) : bool -> match true with
+    | _ when node = load_word b 20              -> false
+    | _ when opposite (node_kind b node = tree_name) -> names_mut b (node + 20)
+    | _ when word_code b node = word_mut        -> true
+    | _                                         -> names_mut b (node + 20)
+
+// A use by value is a read that ends before its call starts, chapter 21, so what the
+// call writes through the loan of another argument does not show in it. The record that
+// such a loan names may lie anywhere in the value, as that of a.x in take a.x a. So
+// once a mut input took a loan, a use copies every record that a write may replace.
+//
+// A write replaces the elements of an array in place. So a use of a value that holds an
+// array copies it in any unit that writes, however the value got its array. Numbers,
+// texts and truth values, the kinds below 5, hold none.
+let taken_apart :=
+  | (b v : bytes) (node how value : u32) : u32 -> match true with
+    | _ when run_halted v -> 0
+    | _ when opposite (how = take_consume)       -> value
+    | _ when opposite (run_marked v mark_writes) -> value
+    | _ when run_marked v mark_lent -> match bears_resource v value with
+      | true  -> value
+      | false -> copied_whole v value (node_start b node)
+    | _ when value_kind v value < 5         -> value
+    | _ when opposite (holds_array v value) -> value
+    | _ when bears_resource v value         -> value
+    | _ -> copied_whole v value (node_start b node)
+
 // p.xs[i] := e; writes the rows of the array that the place p holds. So a value that
 // goes into a place gets arrays that nothing else holds. An owner has one holder, and the
 // arrays go into the records that it is made of.
@@ -136,9 +149,11 @@ let own_arrays :=
     )
     | _ -> copied_whole v value at
 
-// A loan of an array is none that the value holds.
+// Whether a value has an array that it does not only lend. A copy of the value has its
+// own array, wherever the array stands in it.
 let holds_array :=
   | (v : bytes) (value : u32) : bool -> match value_kind v value with
+    | _ when run_halted v -> false
     | 0  -> false
     | 5  -> holds_array  v (value_second v value)
     | 7  -> holds_array  v (value_first  v value)
@@ -151,8 +166,12 @@ let holds_array :=
 let links_arrays :=
   | (v : bytes) (link : u32) : bool -> match link with
     | 0 -> false
-    | _ when holds_array v (value_first v link) -> true
-    | _ -> links_arrays v (value_second v link)
+    | _ -> (
+      let _ := take_steps v 1;
+      match holds_array v (value_first v link) with
+        | true  -> true
+        | false -> links_arrays v (value_second v link)
+    )
 
 let own_parts :=
   | (v : bytes) (value at : u32) : u32 -> match value_kind v value with
