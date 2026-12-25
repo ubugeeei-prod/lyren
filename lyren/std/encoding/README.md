@@ -90,8 +90,8 @@ let print_notes :=
     | [] -> 0
     | [cells, ..rest] ->
       let _ := match csv.under "note" names cells with
-        | csv.holds note -> print.line note
-        | csv.absent     -> 0
+        | csv.found note -> print.line note
+        | csv.missing    -> 0
       print_notes names rest
 
 let main :=
@@ -113,7 +113,7 @@ c;
 | --- | --- |
 | `parse separator text` | `rows table` with a list of cells for each row, or `wrong (at := ..., flaw := ...)`. `explain flaw` says in a few words what is wrong. |
 | `next separator text at` | One row with the index after it, `ended` or `fails (at := ..., flaw := ...)`, for a text whose rows have different widths |
-| `under name names cells` | `holds cell` for the cell below a name, or `absent` |
+| `under name names cells` | `found cell` for the cell below a name, or `missing` |
 | `encode separator table` | The text, with quotes only where a cell needs them |
 
 A separator is `comma`, `semicolon`, `tab` or `bar`. A line ends at CR LF or
