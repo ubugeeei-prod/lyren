@@ -1,0 +1,268 @@
+// Unsigned numbers of w bits. numbers.lyr comes before this file.
+//
+// Such a number is a natural number below two w, and each operation gives the exact
+// result modulo two w. The laws whose names start with exact say when nothing is lost.
+let two :=
+  | (w : nat) : nat -> elim (| (w : nat) -> nat) 1 (| (w r : nat) -> 2 * r) w
+
+let positive : ∀ (w : nat) -> 1 ≤ two w :=
+  elim (| (w : nat) -> 1 ≤ two w) refl (| (w : nat) (h : 1 ≤ two w) -> 2 * h)
+
+let wrap :=
+  | (w n : nat) : nat -> remainder n (two w)
+
+let wrap_below := opaque
+  | (w n : nat) : wrap w n < two w -> remainder_below n (two w) (positive w)
+
+let wrap_most := opaque
+  | (w n : nat) : wrap w n ≤ n -> remainder_most n (two w) (positive w)
+
+let wrap_same := opaque
+  | (w n : nat) (h : n < two w) : wrap w n = n -> only_remainder n (two w) 0 n refl h
+
+let add :=
+  | (w x y : nat) : nat -> wrap w (x + y)
+
+let mul :=
+  | (w x y : nat) : nat -> wrap w (x * y)
+
+let sub :=
+  | (w x y : nat) : nat -> wrap w (minus (x + two w) y)
+
+let shift_left :=
+  | (w x s : nat) : nat -> wrap w (x * two s)
+
+let shift_right :=
+  | (x s : nat) : nat -> quotient x (two s)
+
+// A result as the difference of two numbers without a width: v is m less t. So a chain
+// of operations has one such pair, which the laws below build from the inside out.
+let means :=
+  | (v m t : nat) : type 0 -> (
+    | meant (v + t = m)
+  )
+
+let meaning := opaque
+  | {v m t : nat} (h : means v m t) : v + t = m ->
+    elim (| (h : means v m t) -> v + t = m) (| (e : v + t = m) -> e) h
+
+let itself :=
+  | (v : nat) : means v v 0 -> meant refl
+
+// Two results compare as their pairs do.
+let judged := opaque
+  | {x m t : nat} (a : means x m t) {y n u : nat} (b : means y n u) (h : m + u ≤ n + t)
+    : x ≤ y -> at_most (meaning a) + at_least (meaning b) + h
+
+// A result r that is v has the pair of v.
+let passed :=
+  | (m t : nat) {r v : nat} (e : r = v) (h : v + t = m) : means r m t -> elim (
+    | (z : nat) (q : v = z) -> means z m t
+  ) (meant h) (back e)
+
+let exact_wrap := opaque
+  | (w : nat) {x m t : nat} (a : means x m t) (fits : m < two w + t)
+    : means (wrap w x) m t ->
+      passed m t (wrap_same w x (at_most (meaning a) + fits)) (meaning a)
+
+let exact_add := opaque
+  | (w : nat) {x m t : nat} (a : means x m t) {y n u : nat} (b : means y n u)
+    (fits : m + n < two w + (t + u)) : means (add w x y) (m + n) (t + u) ->
+      passed (m + n) (t + u)
+        (wrap_same w (x + y) (at_most (meaning a) + at_most (meaning b) + fits))
+        (joined (meaning a) (meaning b))
+
+// The product of m less t and n less u, in the two parts of its pair.
+let gained :=
+  | (m t n u : nat) : nat -> m * n + t * u
+
+let lost :=
+  | (m t n u : nat) : nat -> m * u + t * n
+
+let multiplied :=
+  | (w v m t n u : nat) : type 0 ->
+    (gained m t n u < two w + lost m t n u -> means v (gained m t n u) (lost m t n u))
+
+let product := opaque
+  | (w x t y u : nat) : multiplied w (mul w x y) (x + t) t (y + u) u -> (
+    | less -> passed (gained (x + t) t (y + u) u) (lost (x + t) t (y + u) u)
+      (wrap_same w (x * y) less) refl
+  )
+
+let exact_mul := opaque
+  | (w : nat) {x m t : nat} (a : means x m t) {y n u : nat} (b : means y n u)
+    : multiplied w (mul w x y) m t n u -> elim (
+      | (k : nat) (e : x + t = k) -> multiplied w (mul w x y) k t n u
+    ) (elim (
+      | (k : nat) (e : y + u = k) -> multiplied w (mul w x y) (x + t) t k u
+    ) (product w x t y u) (meaning b)) (meaning a)
+
+// sub adds two w first, so that the difference exists. Here that comes off again.
+let lifted :=
+  | (w x y : nat) (less : y ≤ x) : minus (x + two w) y + y = x + two w ->
+    minus_law (x + two w) y (less + positive w)
+
+let nothing_borrowed := opaque
+  | (w x y : nat) (less : y ≤ x) (h : x < two w) : sub w x y = minus x y ->
+    only_remainder (minus (x + two w) y) (two w) 1 (minus x y) (
+      same_number (two w + minus x y) (minus (x + two w) y)
+        (at_most (minus_law x y less) + at_least (lifted w x y less))
+        (at_least (minus_law x y less) + at_most (lifted w x y less))
+    ) (at_most (minus_law x y less) + h)
+
+let difference := opaque
+  | {x m t : nat} (a : means x m t) {y n u : nat} (b : means y n u) (less : y ≤ x)
+    : means (minus x y) (m + u) (t + n) -> meant (
+      same_number (minus x y + (t + n)) (m + u) (
+        at_most (minus_law x y less) + at_most (meaning a) + at_least (meaning b)
+      ) (at_least (minus_law x y less) + at_least (meaning a) + at_most (meaning b))
+    )
+
+let exact_sub := opaque
+  | (w : nat) {x m t : nat} (a : means x m t) {y n u : nat} (b : means y n u)
+    (less : t + n ≤ m + u) (h : m < two w + t) : means (sub w x y) (m + u) (t + n) ->
+      passed (m + u) (t + n)
+        (nothing_borrowed w x y (judged b a less) (at_most (meaning a) + h))
+        (meaning (difference a b (judged b a less)))
+
+// A shift to the left multiplies by two s, and one to the right divides by it.
+let exact_shift := opaque
+  | (w s : nat) {x m t : nat} (a : means x m t) (fits : m * two s < two w + t * two s)
+    : means (shift_left w x s) (m * two s) (t * two s) ->
+      exact_mul w a (itself (two s)) fits
+
+let shift_most := opaque
+  | (x s : nat) : two s * shift_right x s ≤ x -> quotient_most x (two s) (positive s)
+
+let shift_least := opaque
+  | (x s : nat) : x < two s * shift_right x s + two s ->
+    quotient_least x (two s) (positive s)
+
+// z has the bits that x and y share among the last w ones. a and b are x and y
+// without their last bits c and d, and c * d is one if both are.
+let halving :=
+  | (x y a b c d : nat) : type 0 -> (part x 2 a c, part y 2 b d)
+
+let sharing : nat -> nat -> nat -> nat -> type 0 := (
+  | no_bits {x y : nat} : sharing 0 x y 0
+  | next_bit {w x y z a b c d : nat} (halving x y a b c d, sharing w a b z)
+    : sharing (w + 1) x y (2 * z + c * d)
+)
+
+let shared_first := opaque
+  | {w x y z : nat} (s : sharing w x y z) : z ≤ x -> elim (
+    | (w x y z : nat) (s : sharing w x y z) -> z ≤ x
+  ) (| {x y : nat} -> refl) (
+    | {w x y z a b c d : nat} (h : (halving x y a b c d, sharing w a b z))
+      (r : z ≤ a) -> 2 * r + c * h.0.1.1 + at_most h.0.0.0
+  ) s
+
+let shared_second := opaque
+  | {w x y z : nat} (s : sharing w x y z) : z ≤ y -> elim (
+    | (w x y z : nat) (s : sharing w x y z) -> z ≤ y
+  ) (| {x y : nat} -> refl) (
+    | {w x y z a b c d : nat} (h : (halving x y a b c d, sharing w a b z))
+      (r : z ≤ b) -> 2 * r + h.0.0.1 * d + at_most h.0.1.0
+  ) s
+
+// Two bits are at most one and what they share.
+let two_bits := opaque
+  | (a b : nat) (h : a < 2) (k : b < 2) : a + b ≤ 1 + a * b -> elim (
+    | (c : compared a 0) -> a + b ≤ 1 + a * b
+  ) (| (low_bit : a ≤ 0) -> low_bit + k) (| (high_bit : 0 < a) -> high_bit * b + h)
+    (compare a 0)
+
+let half_below := opaque
+  | (x a c m : nat) (e : part x 2 a c) (h : x < 2 * m) : a < m -> otherwise (a + 1) m (
+    | (no : m < a + 1) -> 2 * no + at_most e.0 + h
+  )
+
+let roomy :=
+  | (w x y z : nat) : type 0 -> (
+    | room (x < two w -> y < two w -> x + y < two w + z)
+  )
+
+let room_for := opaque
+  | {w x y z : nat} (r : roomy w x y z) (h : x < two w) (k : y < two w)
+    : x + y < two w + z -> elim (| (r : roomy w x y z) -> x + y < two w + z) (
+      | (all : x < two w -> y < two w -> x + y < two w + z) -> all h k
+    ) r
+
+let next_room := opaque
+  | (w x y z a b c d : nat) (e : part x 2 a c) (f : part y 2 b d) (r : roomy w a b z)
+    : roomy (w + 1) x y (2 * z + c * d) -> room (
+      | h k ->
+        2 * room_for r (half_below x a c (two w) e h) (half_below y b d (two w) f k)
+          + two_bits c d e.1 f.1 + at_least e.0 + at_least f.0
+    )
+
+let shared_room := opaque
+  | {w x y z : nat} (s : sharing w x y z) : roomy w x y z -> elim (
+    | (w x y z : nat) (s : sharing w x y z) -> roomy w x y z
+  ) (| {x y : nat} -> room (| h k -> h + k)) (
+    | {w x y z a b c d : nat} (e : (halving x y a b c d, sharing w a b z))
+      (r : roomy w a b z) -> next_room w x y z a b c d e.0.0 e.0.1 r
+  ) s
+
+let shares :=
+  | (w x y : nat) : type 0 -> (z : nat, sharing w x y z)
+
+let halves := opaque
+  | (x : nat) : part x 2 (quotient x 2) (remainder x 2) -> (divide x 2).1.1 refl
+
+let next_share := opaque
+  | (w x y : nat) (r : shares w (quotient x 2) (quotient y 2)) : shares (w + 1) x y -> (
+    2 * r.0 + remainder x 2 * remainder y 2,
+    next_bit ((halves x, halves y), r.1)
+  )
+
+let share := opaque
+  | (w : nat) : (∀ (x y : nat) -> shares w x y) -> elim (
+    | (w : nat) -> ∀ (x y : nat) -> shares w x y
+  ) (| (x y : nat) -> (0, no_bits)) (
+    | (w : nat) (r : ∀ (x y : nat) -> shares w x y) (x y : nat) ->
+      next_share w x y (r (quotient x 2) (quotient y 2))
+  ) w
+
+let both :=
+  | (w x y : nat) : nat -> (share w x y).0
+
+let both_shares :=
+  | (w x y : nat) : sharing w x y (both w x y) -> (share w x y).1
+
+let both_first := opaque
+  | (w x y : nat) : both w x y ≤ x -> shared_first (both_shares w x y)
+
+let both_second := opaque
+  | (w x y : nat) : both w x y ≤ y -> shared_second (both_shares w x y)
+
+// Each bit of x or y once, and those of only one of them.
+let any :=
+  | (w x y : nat) : nat -> minus (x + y) (both w x y)
+
+let one :=
+  | (w x y : nat) : nat -> minus (any w x y) (both w x y)
+
+let any_law := opaque
+  | (w x y : nat) : any w x y + both w x y = x + y ->
+    minus_law (x + y) (both w x y) (both_first w x y)
+
+let any_first := opaque
+  | (w x y : nat) : x ≤ any w x y -> at_least (any_law w x y) + both_second w x y
+
+let any_second := opaque
+  | (w x y : nat) : y ≤ any w x y -> at_least (any_law w x y) + both_first w x y
+
+let any_most := opaque
+  | (w x y : nat) : any w x y ≤ x + y -> at_most (any_law w x y)
+
+let any_below := opaque
+  | (w x y : nat) (h : x < two w) (k : y < two w) : any w x y < two w ->
+    at_most (any_law w x y) + room_for (shared_room (both_shares w x y)) h k
+
+let one_law := opaque
+  | (w x y : nat) : one w x y + both w x y = any w x y ->
+    minus_law (any w x y) (both w x y) (both_first w x y + any_first w x y)
+
+let one_most := opaque
+  | (w x y : nat) : one w x y ≤ any w x y -> at_most (one_law w x y)
