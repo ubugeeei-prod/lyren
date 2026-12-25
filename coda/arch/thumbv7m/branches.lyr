@@ -1,0 +1,147 @@
+// Branches of a Cortex-M3 as words without a distance, and how such a word gets one. All
+// have 32 bits, and the word has the first half of the instruction in its lower half, as
+// the code has it.
+let env.package.graph.places
+
+let env.package.graph.cells
+
+let env.package.graph.text
+
+let env.package.arch.encoder
+
+// The code of a module is counted in steps of so many bytes.
+let {public} step := 2
+
+let {public} jump := 2415980544
+
+let {public} call := 3489722368
+
+let {public} jump_if :=
+  | (condition : u32) : u32 -> 2147545088 + 64 * condition
+
+// The same branch for the opposite condition, whose lowest bit differs.
+let {public} unless :=
+  | (w : u32) : u32 -> match w / 64 % 2 with
+    | 0 -> w + 64
+    | _ -> w - 64
+
+// No branch has a form that is shorter, see nearby.lyr.
+let {public} short_reach := 0
+
+let {public} short_form :=
+  | (w : u32) : u32 -> w
+
+// How far a branch gets: one with a condition has 20 bits for its distance, and any other
+// one has 24. Bit 28 of the word says which one it is.
+let reach := (
+  | near
+  | far
+)
+
+let reach_of :=
+  | (w : u32) : reach -> match w / 268435456 % 2 with
+    | 0 -> near
+    | _ -> far
+
+// Put a distance of so many steps into the word. Its lowest 11 bits stand in the second
+// half and the next 6 or 10 in the first one. The highest one is bit 10 of the first half.
+// Bits 13 and 11 of the second half have the two between them, the lower one first for a
+// branch with a condition. The others have them the other way around, and turned over if
+// the highest one is not set.
+let with_distance :=
+  | (w n : u32) : u32 -> match reach_of w with
+    | near ->
+      w + n / 2048 % 64 + 1024 * (n / 524288 % 2)
+        + 65536 * (n % 2048)
+        + 536870912 * (n / 131072 % 2)
+        + 134217728 * (n / 262144 % 2)
+    | far  -> (
+      let sign := n / 8388608 % 2;
+      w + n / 2048 % 1024 + 1024 * sign
+        + 65536 * (n % 2048)
+        + 536870912 * ((n / 4194304 + sign + 1) % 2)
+        + 134217728 * ((n / 2097152 + sign + 1) % 2)
+    )
+
+// The count in a branch that waits. It has less than 21 bits, so the upper three of a
+// branch without a condition are never set.
+let count_of :=
+  | (w : u32) : u32 -> (
+    let lowest := w / 65536 % 2048;
+    match reach_of w with
+      | far  -> lowest + 2048 * (w % 1024)
+      | near ->
+        lowest + 2048 * (w % 64)
+          + 131072 * (w / 536870912 % 2)
+          + 262144 * (w / 134217728 % 2)
+          + 524288 * (w / 1024 % 2)
+  )
+
+// Whether a branch gets from one place to another by itself. It counts from the place
+// four bytes after its own. The code of a module is shorter than 16 MiB, but it can be
+// longer than 1 MiB.
+let way := (
+  | direct
+  | too_long
+)
+
+let way_of :=
+  | (w from to : u32) : way -> match reach_of w with
+    | far  -> direct
+    | near -> match (to - from - 4 + 1048576) / 2097152 with
+      | 0 -> direct
+      | _ -> too_long
+
+let aimed :=
+  | (w from to : u32) : u32 -> match way_of w from to with
+    | direct   -> with_distance w ((to - from - 4) / 2)
+    | too_long -> text.stop "unsupported size"
+
+// Until a branch has its target, it holds a count in the place of the distance: how many
+// steps back the branch stands that waits for the same target in front of it, or 0. All
+// code has 2,000,000 steps, which is too many for a branch with a condition.
+let with_count :=
+  | (w n : u32) : u32 -> match reach_of w with
+    | far  -> with_distance w n
+    | near -> match n / 1048576 with
+      | 0 -> with_distance w n
+      | _ -> text.stop "unsupported size"
+
+// The places of the code as numbers from 1 on.
+let number :=
+  | (at : u32) : u32 -> (at - places.other_code) / step + 1
+
+let count_to :=
+  | (at link : u32) : u32 -> match link with
+    | 0 -> 0
+    | _ -> number at - link
+
+// Write a branch that waits for its target with a number.
+let {public} wait :=
+  | (b : bytes) (w link to : u32) : u32 ->
+    encoder.word b (count_to to link |> with_count w) to
+
+// Give the branch whose distance stands here its target, and return the number that it
+// had.
+let {public} aim :=
+  | (b : bytes) (at target : u32) : u32 -> (
+    let w     := cells.load4 b at;
+    let count := count_of w;
+    let bare  := match reach_of w with
+      | far  -> match w / 1073741824 % 2 with
+        | 0 -> jump
+        | _ -> call
+      | near -> jump_if (w / 64 % 16);
+    let _ := aimed bare at target |> cells.store4 b at;
+    match count with
+      | 0 -> 0
+      | _ -> number at - count
+  )
+
+// The target is code that is already there. If a branch with a condition does not get so
+// far, the opposite one goes around a branch that does.
+let {public} back :=
+  | (b : bytes) (w target to : u32) : u32 -> match way_of w to target with
+    | direct   -> encoder.word b (aimed w to target) to
+    | too_long ->
+      encoder.word b (aimed (unless w) to (to + 8)) to |> back b jump target

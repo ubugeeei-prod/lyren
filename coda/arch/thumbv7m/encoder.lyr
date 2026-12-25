@@ -1,0 +1,323 @@
+// The instructions of a Cortex-M3 that the lowerer writes, all from the Thumb set of
+// ARMv7-M. Every function here takes the place to write to last and returns the one after
+// it. A register is a number from 0 to 15 and has 32 bits, so no function takes a type.
+//
+// Many instructions have a form of 16 bits for the registers 0 to 7 and small numbers, and
+// a function takes it where the operands allow that. Most of these forms change the flags.
+// The lowerer may bring values to their places between a comparison and the branch that
+// looks at it. So what only moves a value never changes them: move, literal, load, store,
+// push, pop, add_number and sub_number.
+let env.package.graph.places
+
+let env.package.graph.cells
+
+let env.package.graph.words
+
+let env.package.graph.text
+
+let {public} stack := 13
+
+let {public} half :=
+  | (b : bytes) (w to : u32) : u32 -> match to with
+    | _ when to < places.other_stop - 4 -> (
+      let _ := cells.store b to w;
+      to + 2
+    )
+    | _                                 -> text.stop "unsupported size"
+
+// An instruction of 32 bits is two halves, the first one at the lower address.
+let {public} pair :=
+  | (b : bytes) (upper lower to : u32) : u32 -> half b upper to |> half b lower
+
+// The same as one number, as four bytes of the code hold it.
+let {public} word :=
+  | (b : bytes) (w to : u32) : u32 -> pair b (w % 65536) (w / 65536) to
+
+// Which registers an instruction names: only those that its short form can.
+let reach := (
+  | low
+  | high
+)
+
+let reach_of :=
+  | (x : u32) : reach -> match x with
+    | _ when x < 8 -> low
+    | _            -> high
+
+let reach_of_two :=
+  | (x y : u32) : reach -> match reach_of x with
+    | low  -> reach_of y
+    | high -> high
+
+let reach_of_three :=
+  | (x y z : u32) : reach -> match reach_of x with
+    | low  -> reach_of_two y z
+    | high -> high
+
+let on_three :=
+  | (b : bytes) (op lower d x y to : u32) : u32 ->
+    pair b (op + x) (lower + 256 * d + y) to
+
+// `mov d, x`.
+let {public} move :=
+  | (b : bytes) (d x to : u32) : u32 ->
+    half b (17920 + 128 * (d / 8) + 8 * x + d % 8) to
+
+// The instruction of an operation: `add d, x, y`. A shift looks at the lowest eight bits
+// of y, a remainder needs a division first, and a comparison only sets the flags.
+let {public} operation :=
+  | (b : bytes) (op : words.arithmetic) (d x y to : u32) : u32 -> match op with
+    | words.add   -> match reach_of_three d x y with
+      | low  -> half b (6144 + 64 * y + 8 * x + d) to
+      | high -> on_three b 60160 0 d x y to
+    | words.sub   -> match reach_of_three d x y with
+      | low  -> half b (6656 + 64 * y + 8 * x + d) to
+      | high -> on_three b 60320 0 d x y to
+    | words.mul   -> on_three b 64256 61440 d x y to
+    | words.div_u -> on_three b 64432 61680 d x y to
+    | words.rem_u -> on_three b 64432 61680 d x y to
+    | words.div_s -> on_three b 64400 61680 d x y to
+    | words.rem_s -> on_three b 64400 61680 d x y to
+    | words.and   -> in_place b 16384 59904 0     d x y to
+    | words.or    -> in_place b 17152 59968 0     d x y to
+    | words.xor   -> in_place b 16448 60032 0     d x y to
+    | words.shl   -> in_place b 16512 64000 61440 d x y to
+    | words.shr_u -> in_place b 16576 64032 61440 d x y to
+    | words.shr_s -> in_place b 16640 64064 61440 d x y to
+    | words.eq    -> compare b x y to
+    | words.ne    -> compare b x y to
+    | words.lt_u  -> compare b x y to
+    | words.lt_s  -> compare b x y to
+
+// These have a short form only if the result replaces x.
+let in_place :=
+  | (b : bytes) (short op lower d x y to : u32) : u32 -> match d with
+    | _ when d = x -> match reach_of_two x y with
+      | low  -> half b (short + 8 * y + x) to
+      | high -> on_three b op lower d x y to
+    | _            -> on_three b op lower d x y to
+
+// `mls d, x, y, z`, which is z - x * y.
+let {public} multiply_subtract :=
+  | (b : bytes) (d x y z to : u32) : u32 -> on_three b 64256 (4096 * z + 16) d x y to
+
+// `cmp x, y`.
+let {public} compare :=
+  | (b : bytes) (x y to : u32) : u32 -> match reach_of_two x y with
+    | low  -> half b (17024 + 8 * y + x) to
+    | high -> half b (17664 + 128 * (x / 8) + 8 * y + x % 8) to
+
+// `subs d, x, y` compares and subtracts, and `sbcs d, x, y` goes on with the upper half of
+// a number of 64 bits.
+let {public} take :=
+  | (b : bytes) (d x y to : u32) : u32 -> on_three b 60336 0 d x y to
+
+let {public} take_on :=
+  | (b : bytes) (d x y to : u32) : u32 -> on_three b 60272 0 d x y to
+
+// Which numbers an instruction can hold as an operand, with its 12 bits for that: a byte,
+// a byte that stands in two or four places of the word, or eight bits at any place.
+let {public} number := (
+  | held u32
+  | wide
+)
+
+let {public} number_of :=
+  | (n : u32) : number -> (
+    let lowest := n % 256;
+    let second := n / 256 % 256;
+    match n with
+      | _ when n < 256               -> held n
+      | _ when n = 65537 * lowest    -> held (256 + lowest)
+      | _ when n = 16777472 * second -> held (512 + second)
+      | _ when n = 16843009 * lowest -> held (768 + lowest)
+      | _                            -> turned n 0
+  )
+
+// The highest of the eight bits is set, so there is one way at most.
+let turned :=
+  | (n by : u32) : number -> match n with
+    | _ when n < 256 -> held (128 * (32 - by) + n % 128)
+    | _ -> match n % 2 with
+      | 0 -> turned (n / 2) (by + 1)
+      | _ -> wide
+
+// The 12 bits stand in three places, and so do those of a plain number below 4096.
+let on_bits :=
+  | (b : bytes) (op d x bits to : u32) : u32 ->
+    pair b (op + 1024 * (bits / 2048) + x)
+      (4096 * (bits / 256 % 8) + 256 * d + bits % 256) to
+
+// `and d, x, #n` and so on, `subs d, x, #n`, and `cmp x, #n`, for the bits of a number that
+// an instruction can hold.
+let {public} and_bits :=
+  | (b : bytes) (d x bits to : u32) : u32 -> on_bits b 61440 d x bits to
+
+let {public} or_bits :=
+  | (b : bytes) (d x bits to : u32) : u32 -> on_bits b 61504 d x bits to
+
+let {public} xor_bits :=
+  | (b : bytes) (d x bits to : u32) : u32 -> on_bits b 61568 d x bits to
+
+let {public} take_bits :=
+  | (b : bytes) (d x bits to : u32) : u32 -> on_bits b 61872 d x bits to
+
+let {public} take_on_bits :=
+  | (b : bytes) (d x bits to : u32) : u32 -> on_bits b 61808 d x bits to
+
+let {public} compare_bits :=
+  | (b : bytes) (x bits to : u32) : u32 -> match bits with
+    | _ when bits < 256 -> match reach_of x with
+      | low  -> half b (10240 + 256 * x + bits) to
+      | high -> take_bits b 15 x bits to
+    | _                 -> take_bits b 15 x bits to
+
+// `add d, x, #n` and `sub d, x, #n` for a number below 4096. Neither changes the flags.
+let {public} add_number :=
+  | (b : bytes) (d x n to : u32) : u32 -> on_bits b 61952 d x n to
+
+let {public} sub_number :=
+  | (b : bytes) (d x n to : u32) : u32 -> on_bits b 62112 d x n to
+
+// A number in a register, with one instruction or two.
+let {public} literal :=
+  | (b : bytes) (d n to : u32) : u32 -> match number_of n with
+    | held bits -> on_bits b 61519 d 0 bits to
+    | wide -> match number_of (4294967295 - n) with
+      | held bits -> on_bits b 61551 d 0 bits to
+      | wide -> match n / 65536 with
+        | 0 -> sixteen b 62016 d n to
+        | _ ->
+          sixteen b 62016 d (n % 65536) to |> sixteen b 62144 d (n / 65536)
+
+// `movw d, #n` and `movt d, #n`, which changes the upper half only.
+let sixteen :=
+  | (b : bytes) (op d n to : u32) : u32 -> on_bits b op d (n / 4096) (n % 4096) to
+
+// `lsl d, x, #n`, `lsr` and `asr` for a number from 1 to 31, and `ubfx d, x, #0, #n`, which
+// keeps the lowest n bits.
+let {public} shl_number :=
+  | (b : bytes) (d x n to : u32) : u32 -> shifted b 0 d x n to
+
+let {public} shr_u_number :=
+  | (b : bytes) (d x n to : u32) : u32 -> shifted b 1 d x n to
+
+let {public} shr_s_number :=
+  | (b : bytes) (d x n to : u32) : u32 -> shifted b 2 d x n to
+
+let shifted :=
+  | (b : bytes) (kind d x n to : u32) : u32 -> match reach_of_two d x with
+    | low  -> half b (2048 * kind + 64 * n + 8 * x + d) to
+    | high -> pair b 59983 (4096 * (n / 4) + 256 * d + 64 * (n % 4) + 16 * kind + x) to
+
+let {public} keep_bits :=
+  | (b : bytes) (d x n to : u32) : u32 -> pair b (62400 + x) (256 * d + n - 1) to
+
+// The conditions after a comparison of x and y that have another one for y and x. Below
+// and above are for numbers without a sign, less and greater for those with one.
+let {public} below   := 3
+
+let {public} above   := 8
+
+let {public} less    := 11
+
+let {public} greater := 12
+
+let {public} opposite :=
+  | (condition : u32) : u32 -> match condition % 2 with
+    | 0 -> condition + 1
+    | _ -> condition - 1
+
+// The condition for the same operands in the other order.
+let {public} mirrored :=
+  | (condition : u32) : u32 -> match condition with
+    | _ when condition = below -> above
+    | _ when condition = less  -> greater
+    | _                        -> condition
+
+// `ite condition`, `mov d, #1` and `mov d, #0` make 1 or 0. The first one says which of
+// the other two runs.
+let {public} set_if :=
+  | (b : bytes) (d condition to : u32) : u32 ->
+    half b (48896 + 16 * condition + 12 - 8 * (condition % 2)) to
+      |> literal b d 1
+      |> literal b d 0
+
+// `ldr d, [x, #n]` and so on. The number of bytes is below 4096.
+let {public} load :=
+  | (b : bytes) (d x n to : u32) : u32 -> word_at b 26624 38912 63696 d x n to
+
+let {public} store :=
+  | (b : bytes) (d x n to : u32) : u32 -> word_at b 24576 36864 63680 d x n to
+
+let word_at :=
+  | (b : bytes) (short on_stack op d x n to : u32) : u32 -> match n % 4 with
+    | 0 -> match reach_of_two d x with
+      | low  -> match n / 128 with
+        | 0 -> half b (short + 16 * n + 8 * x + d) to
+        | _ -> on_number b op d x n to
+      | high -> match reach_of d with
+        | low  -> above_stack b on_stack op d x n to
+        | high -> on_number b op d x n to
+    | _ -> on_number b op d x n to
+
+// The short form for the stack pointer counts up to 255 words.
+let above_stack :=
+  | (b : bytes) (on_stack op d x n to : u32) : u32 -> match x with
+    | _ when x < stack -> on_number b op d x n to
+    | _ when n < 1024  -> half b (on_stack + 256 * d + n / 4) to
+    | _                -> on_number b op d x n to
+
+let {public} load_byte :=
+  | (b : bytes) (d x n to : u32) : u32 -> byte_at b 30720 63632 d x n to
+
+let {public} store_byte :=
+  | (b : bytes) (d x n to : u32) : u32 -> byte_at b 28672 63616 d x n to
+
+let byte_at :=
+  | (b : bytes) (short op d x n to : u32) : u32 -> match reach_of_two d x with
+    | low  -> match n / 32 with
+      | 0 -> half b (short + 64 * n + 8 * x + d) to
+      | _ -> on_number b op d x n to
+    | high -> on_number b op d x n to
+
+let on_number :=
+  | (b : bytes) (op d x n to : u32) : u32 -> pair b (op + x) (4096 * d + n) to
+
+// `ldr d, [x, y]` and so on. No address has to be a multiple of 4.
+let {public} load_at :=
+  | (b : bytes) (d x y to : u32) : u32 -> on_sum b 22528 63568 d x y to
+
+let {public} store_at :=
+  | (b : bytes) (d x y to : u32) : u32 -> on_sum b 20480 63552 d x y to
+
+let {public} load_byte_at :=
+  | (b : bytes) (d x y to : u32) : u32 -> on_sum b 23552 63504 d x y to
+
+let {public} store_byte_at :=
+  | (b : bytes) (d x y to : u32) : u32 -> on_sum b 21504 63488 d x y to
+
+let on_sum :=
+  | (b : bytes) (short op d x y to : u32) : u32 -> match reach_of_three d x y with
+    | low  -> half b (short + 64 * y + 8 * x + d) to
+    | high -> pair b (op + x) (4096 * d + y) to
+
+// `push {...}` and `pop {...}` for at least two registers, given as the sum of a bit for
+// each. The lowest register gets the lowest address. A pop into the program counter
+// returns.
+let {public} push :=
+  | (b : bytes) (set to : u32) : u32 -> pair b 59693 set to
+
+let {public} pop :=
+  | (b : bytes) (set to : u32) : u32 -> pair b 59581 set to
+
+// `bx lr`.
+let {public} return :=
+  | (b : bytes) (to : u32) : u32 -> half b 18288 to
+
+// `dsb` waits until all writes are done, and `wfi` until something happens.
+let {public} settle :=
+  | (b : bytes) (to : u32) : u32 -> pair b 62399 36687 to
+
+let {public} pause :=
+  | (b : bytes) (to : u32) : u32 -> half b 48944 to
