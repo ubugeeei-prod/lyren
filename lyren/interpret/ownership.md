@@ -87,7 +87,8 @@ frame ends, in reverse order of acquisition, and a view never does.
   only the first one starts. It drops both in input order, as [chapter 29](../.x/spec/29-concurrency.md#closing-and-publication)
   orders the reports of independent children. A scope that nothing awaits
   drops its children as a product does, the last one first.
-- `fork f` in `with scope (e)` makes a task that waits, and `e` goes on. The
+- `fork f` in `with scope (e)` makes a task that waits, and `e` goes on.
+  `with (scope n) (e)` evaluates `n` and then does the same with one worker. The
   await of a task that waits runs all waiting tasks of its scope, in the order
   of their forks, and then gives the result of that one. When `e` has given its
   value and its locals are gone, the scope runs the tasks that are left. The

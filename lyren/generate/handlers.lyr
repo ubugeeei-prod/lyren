@@ -112,7 +112,7 @@ let protected_scope :=
     let at      := node_start b node;
     let named   := named_handler g b handler;
     let (ty, value) := match named with
-      | runs_tasks   -> (0, 0)
+      | runs_tasks   -> lower_count g b (worker_count b handler)
       | trusts       -> (0, 0)
       | opens_arena  -> (0, 0)
       | made_handler -> lower_handler g b handler;
@@ -135,6 +135,40 @@ let protected_scope :=
         | _                     -> protect g b ty value node body false at
   )
 
+// The number n of a handler scope n, or zero.
+let worker_count :=
+  | (b : bytes) (handler : u32) : u32 -> (
+    let place := unwrapped b handler;
+    match node_kind b place = tree_apply with
+      | false -> 0
+      | true  -> (
+        let count := sibling_of b (first_child b place);
+        match next_sibling b count with
+          | 0 -> count
+          | _ -> 0
+      )
+  )
+
+// n runs before the body. A program has one worker, which any n allows, so nothing
+// reads the number.
+let lower_count :=
+  | (g b : bytes) (count : u32) : (u32, u32) -> match count with
+    | 0 -> (0, 0)
+    | _ -> (
+      let _ := expect g b count type_word;
+      let (ty, _) := lower g b count;
+      match true with
+        | _ when generation_failed g -> (0, 0)
+        | _ when ty = type_word      -> (0, 0)
+        | _                          -> mistyped g b count
+    )
+
+// The scope that a handler scope or scope n names.
+let named_scope :=
+  | (g b : bytes) (handler : u32) : bool -> match worker_count b handler with
+    | 0 -> stands_for g b handler word_scope
+    | _ -> stands_for g b (first_child b (unwrapped b handler)) word_scope
+
 // scope waits for tasks, and unsafe takes the obligations of its body, which runs as
 // it would without it. alloc (arena n) opens its provider for the body. Any other
 // handler is a value.
@@ -147,7 +181,7 @@ let handler_name := (
 
 let named_handler :=
   | (g b : bytes) (node : u32) : handler_name -> match true with
-    | _ when stands_for g b node word_scope  -> runs_tasks
+    | _ when named_scope g b node            -> runs_tasks
     | _ when stands_for g b node word_unsafe -> trusts
     | _ when 0 < unnamed_arena g b node      -> opens_arena
     | _                                      -> made_handler

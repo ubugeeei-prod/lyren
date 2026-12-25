@@ -58,10 +58,31 @@ let main :=
   )
 ```
 
-* A scope uses the worker of its parent unless the program asks for more. How it
-  asks is [open](39-open.md). `fork` allows parallel work and never promises it,
-  so a program has the same permitted outcomes with one worker. A target without
-  threads has only one.
+* A scope uses the worker of its parent unless it states a number of workers.
+  `with (scope n) (e)` lets the tasks of `e` run on up to `n` of them, and the
+  worker of the parent is one of the `n`. So 0 and 1 ask for no other worker.
+  `n` is a `u32` and is known before `e` starts:
+
+```lyren
+let total : u32 -> u32 / async :=
+  | workers -> with (scope workers) (
+    let left  := fork (future (u32 20));
+    let right := fork (future (u32 22));
+    let sum   := left.await;
+    sum + right.await
+  )
+
+let main :=
+  | () -> total 4
+```
+
+* The number belongs to its scope alone. A scope inside `e`, one in a function that
+  `e` calls and one in a task state their own. The body `e` and the children of its
+  `join` and `race` stay on the worker of the parent.
+* `fork` allows parallel work and never promises it, so a program has the same
+  permitted outcomes with one worker, whatever `n` is. A target without threads
+  has only one. The values that cross at a `fork` are checked in every scope, so
+  a number added to a scope makes no `fork` in it wrong.
 * A task that does not suspend holds up every other task of its worker. No rule
   interrupts it.
 * The worker of the parent decides for a scope. Another worker sends it the

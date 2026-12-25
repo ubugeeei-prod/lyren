@@ -378,7 +378,9 @@ runs its `e`, as in `let later := future (log "body"; k + 1); later.await`. See
 run, as in `with scope (let a := fork (future (f 1)); a.await)`. The awaits of tasks
 and the end of their scope run them, one after the other. `join (f, g)` and
 `race (f, g)` make one future of several futures and tasks. See
-[tasks and joins](lowering.md) for which ones are unsupported.
+[tasks and joins](lowering.md) for which ones are unsupported. In
+`with (scope n) (e)` the number `n` of workers runs first. A program still has one
+worker, so the rest is the same.
 
 `with unsafe (e)` runs `e`, which may read and write through pointers, as `ptr.read p`
 and `ptr.write p 7`. See [pointers](lowering.md).
