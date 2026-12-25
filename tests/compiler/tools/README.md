@@ -43,10 +43,8 @@ its bytes with the expected tool directories in order. The absence probe
 uses a nonblocking open without following a final symlink on either host.
 The target of each exec test passes through the driver's own launcher.
 
-On Apple silicon, bind the probe and runner with the same binder and
-linker as the [Darwin fixtures](../darwin/#bind-and-link). Use the
-package's physical `workspace-tools` directory as the first argument.
-The runner expects the probe and fixture paths to share that volume.
+On Apple silicon the [Darwin replay](../darwin/#run-it) does all of this
+as `cold`.
 
 ## Acceptance
 
