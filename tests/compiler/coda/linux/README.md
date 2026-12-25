@@ -39,7 +39,9 @@ for a long input or output of one byte. The module [edges](../graph/modules/edge
 writes a word and reads its bytes, and divides the smallest numbers by -1. The module
 [streaks](../graph/modules/streaks.json) moves [several bytes at
 once](../../../../coda/arch/x64/README.md#streaks) until the units end between two of them, and
-goes over the ends of both buffers. Another program writes to a pipe that nobody reads.
+goes over the ends of both buffers. A module `limit EDIT` comes from
+[limits.lyr](../graph/limits.lyr). It is large in one way, and a lowerer has to come to its end
+within its own budget. Another program writes to a pipe that nobody reads.
 
 ```text
 NAME | MODULE | REQUEST | END
