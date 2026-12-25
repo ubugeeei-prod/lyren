@@ -1,0 +1,88 @@
+// Which elements of a vector take storage, see vectors.lyr, and the value of one that
+// takes none.
+
+// How many words of an element the buffer holds: none for a type that has no size by
+// chapter 24, which asks its provider for nothing.
+let stored_words :=
+  | (g : bytes) (ty : u32) : u32 -> match takes_nothing g ty with
+    | true  -> 0
+    | false -> words_of ty
+
+// Whether a type has one value at most. A sum drops the alternatives without a value,
+// and one alone needs no tag.
+let takes_nothing :=
+  | (g : bytes) (ty : u32) : bool -> match true with
+    | _ when words_of ty = 0  -> true
+    | _ when is_fin ty        -> fin_bound g ty < 2
+    | _ when enum_kind ty     -> variants g (ty - type_enum_base) 0 0 = 1
+    | _ when is_product ty    -> many_parts g ty 0 (part_count g ty) 0 = 0
+    | _ when ty = type_option -> false
+    | _ when is_option ty     -> has_no_value g (part_type g ty 0)
+    | _ when in_line ty       -> (
+      let place := lone_part g ty 0 (part_count g ty);
+      match place with
+        | 0 -> false
+        | _ -> takes_nothing g (part_type g ty (place - 1))
+    )
+    | _                       -> false
+
+let has_no_value :=
+  | (g : bytes) (ty : u32) : bool -> match true with
+    | _ when ty = type_never -> true
+    | _ when is_fin ty       -> fin_bound g ty = 0
+    | _                      -> false
+
+// How many parts of a product take storage.
+let many_parts :=
+  | (g : bytes) (ty index stop count : u32) : u32 -> match index = stop with
+    | true  -> count
+    | false -> match takes_nothing g (part_type g ty index) with
+      | true  -> many_parts g ty (index + 1) stop count
+      | false -> many_parts g ty (index + 1) stop (count + 1)
+
+// The one part of a sum that has a value, counted from one, or zero where more parts
+// have one or none does.
+let lone_part :=
+  | (g : bytes) (ty index stop : u32) : u32 -> (
+    let place := valued_part g ty index stop;
+    match place with
+      | 0 -> 0
+      | _ -> match valued_part g ty place stop with
+        | 0 -> place
+        | _ -> 0
+  )
+
+// The first part from index on that has a value, counted from one, or zero.
+let valued_part :=
+  | (g : bytes) (ty index stop : u32) : u32 -> match index = stop with
+    | true  -> 0
+    | false -> match has_no_value g (part_type g ty index) with
+      | true  -> valued_part g ty (index + 1) stop
+      | false -> index + 1
+
+// The word i of the only value of a type that takes nothing. The value of a sum has the
+// tag of its one part, the words of that part and then zeros.
+let sole_word :=
+  | (g : bytes) (ty i : u32) : u32 -> match true with
+    | _ when is_product ty            -> sole_inside g ty 0 (part_count g ty) i
+    | _ when is_option ty             -> 0
+    | _ when opposite (in_line ty)    -> 0
+    | _ -> (
+      let place := lone_part g ty 0 (part_count g ty);
+      match i with
+        | _ when place = 0 -> 0
+        | 0                -> place - 1
+        | _                -> sole_inside g ty (place - 1) place (i - 1)
+    )
+
+// The word i of the parts from index up to stop, or zero after them.
+let sole_inside :=
+  | (g : bytes) (ty index stop i : u32) : u32 -> match index = stop with
+    | true  -> 0
+    | false -> (
+      let part  := part_type g ty index;
+      let words := words_of part;
+      match i < words with
+        | true  -> sole_word   g part i
+        | false -> sole_inside g ty (index + 1) stop (i - words)
+    )

@@ -13,6 +13,8 @@ say of them. The expected events and values come from the rules of
 | vector_moves | Vectors of cells as results, inputs, arms and values without a name, each dropped once. | each `r+[2]` has its `r-[2]`, `value 222` |
 | vector_failure | An index past the end fails in a call that owns one vector and borrows another. The owned one goes, the borrowed one keeps its push. | `heap-2`, `heap-1`, `r-[2]`, `value (err bounds, 5, 6)` |
 | vector_empty | A record of `()` and `fin 1` and a sum of one constructor take no slots, and an `option ()` does. | `value (0, 2, 4294967295, some (), true)` |
+| vector_marks | A sum of three constructors, each with `()`, takes a slot for its tag. | `value (some (green ()), green (), blue (), 4)` |
+| vector_sole | An element that has one value takes no slot, and a read and a pop give that value with its tags. | `value (((), err 0, ok 0), some ((), err 0, ok 0), none)` |
 | vector_index | Indexes of 64 bits and with a sign, past the end and before the start. | `value (ok 8, err bounds, err bounds, ok 7, err bounds)` |
 | vector_picked | `attempt bounds` and `attempt zero_divisor` around a call that may fail with either. | `value (ok (err bounds), err zero_divisor, err bounds, ok (err zero_divisor))` |
 | vector_loop | 2,000 pushes in a loop. | `value 2001000` |
