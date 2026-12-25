@@ -282,6 +282,11 @@ The result `mut {r} u32` of `| p -> p.y` or `| xs i -> xs[i]` is such a loan as 
 checker tells where, and without its answers such a result is unsupported, since a copy
 would lose the writes.
 
+The record that such a loan names stays in the root, so in `take a.x a` the second
+argument would share it and see what the call writes. Chapter 21 lets that read end before
+the call. So once a `mut` input took a loan, each use by value of a name, a field or an
+element copies all the records in it that a write may replace, see `taken_apart`.
+
 Such a run trusts the checker that no loan conflicts. A unit that names pointers checks
 each access instead, and there only a number or a truth value is written.
 

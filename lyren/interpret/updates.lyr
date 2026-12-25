@@ -107,8 +107,53 @@ let lend_temporary :=
     | _                       -> value
 
 let exclusive_node :=
-  | (v : bytes) (storage at : u32) : u32 ->
+  | (v : bytes) (storage at : u32) : u32 -> (
+    let _ := mark_run v mark_lent;
     new_value v (value_loan + reads_writes * 256) storage 0 0 at
+  )
+
+// A use by value is a read that ends before its call starts, chapter 21, so what the
+// call writes through the loan of another argument does not show in it. The record that
+// such a loan names may lie anywhere in the value, as that of a.x in take a.x a. So
+// once a mut input took a loan, a use copies every record that a write may replace.
+let taken_apart :=
+  | (b v : bytes) (node how value : u32) : u32 -> match true with
+    | _ when run_halted v -> 0
+    | _ when opposite (how = take_consume)      -> value
+    | _ when opposite (run_marked v mark_lent)  -> value
+    | _ when bears_resource v value             -> value
+    | _ -> copied_whole v value (node_start b node)
+
+// An array is no such record, and what holds one does not copy yet.
+let copied_whole :=
+  | (v : bytes) (value at : u32) : u32 -> match value_kind v value with
+    | _ when run_halted v          -> 0
+    | _ when reached_kind v value  -> fresh_copy v value at
+    | 5  -> with_word v value 8 (copied_whole v (value_second v value) at) at
+    | 7  -> with_word v value 4 (copied_whole v (value_first v value) at) at
+    | 14 -> with_word v value 4 (copied_links v (value_first v value) at) at
+    | 22 when 0 < value_second v value ->
+      with_word v value 8 (copied_whole v (value_second v value) at) at
+    | 23 -> copied_links v value at
+    | _  -> value
+
+// The fields of a record or the components of a product.
+let copied_links :=
+  | (v : bytes) (link at : u32) : u32 -> match true with
+    | _ when run_halted v -> 0
+    | _ when link = 0     -> 0
+    | _ -> (
+      let _    := take_steps v 1;
+      let part := copied_whole v (value_first v link) at;
+      let made := with_word v link 4 part at;
+      let rest := copied_links v (value_second v link) at;
+      match run_halted v with
+        | true  -> 0
+        | false -> (
+          let _ := store_word v (made + 8) rest;
+          made
+        )
+    )
 
 // e runs first. A write that nobody could follow, as to what a pattern bound, is
 // unsupported.
