@@ -76,8 +76,10 @@ a sum can stand below them.
   its first checked body supplies the result. Annotate forward references
   and recursive calls that precede inference. The entry contract selects
   main's u32 group and requires a u32 result.
-* Parenthesize a match used as a matrix body. Ordinary single S0 functions
-  retain ungrouped matches, products, currying and their existing syntax.
+* Parenthesize a match used as a matrix body, also where it is the only step
+  of a [block](../../.x/spec/s0/blocks.md). Behind another step it needs no
+  parentheses. Ordinary single S0 functions retain ungrouped matches,
+  products, currying and their existing syntax.
   The rows of a function with a written type, as in
   `let f : shape -> u32 := | small -> 1 | circle r -> r`, are the arms of a
   match on its input and follow the rules of that match.
@@ -95,7 +97,9 @@ As in C0, a rejection writes one Ecode@offset line and traps with status
 source. Ordinary errors retain C0's lookahead convention. E11 covers
 incompatible patterns, results and annotations. E24 covers a payload after a
 name that is no variant. E25 covers duplicates.
-E28 requests an unavailable result type.
+E28 requests an unavailable result type. The body of a row can stand in a
+block, which has [errors](../../.x/spec/s0/blocks.md#errors) of its own, as
+E65 for a line at the column of no block.
 
 | Code | Meaning |
 | --- | --- |
@@ -112,13 +116,17 @@ E28 requests an unavailable result type.
 
 Build C0 using the [bootstrap instructions](../../bootstrap/c0/core/).
 Compile [report.lyr](report.lyr) with C0, lower it with the native backend
-and feed it one diagnostic followed by the source. See the
-[expected display](../../../tests/compiler/clauses/unused.txt).
+and feed it one diagnostic followed by the source. See the expected display
+of a [wrong type](../../../tests/compiler/clauses/unused.txt), of a
+[misplaced line](../../../tests/compiler/clauses/column.txt) and of a
+[missing value](../../../tests/compiler/clauses/last.txt).
 
 Native replay checks [dispatch](../../../tests/compiler/clauses/dispatch.lyr)
 against the [explicit implementation](../../../tests/compiler/clauses/direct.lyr)
 byte for byte in B0 and ELF. The [checked program](../../../tests/compiler/clauses/checked.lyr)
 covers all 256 inputs, forward references, aliasing and 50,000 tail calls.
+The [same program in blocks](../../../tests/compiler/clauses/checked_steps.lyr)
+gives the same executable.
 The [negative manifest](../../../tests/compiler/clauses/rejections.txt)
 pins status 1 and the exact diagnostic for each invalid source.
 
