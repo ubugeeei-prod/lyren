@@ -8,10 +8,11 @@ value. Status 1 means it failed and already dropped what it held.
 
 - **Order.** Evaluate a constructor's fields once, left to right, then
   request one slot from the selected provider and move the fields into
-  it. A field is a word or a handle, so nothing larger is staged. A
-  constructor without a payload requests no slot: its value is an
-  immediate tag, as chapter 25 permits, so `cons (1, nil)` costs one
-  slot and `nil` alone none, even under `no_alloc`.
+  it. A slot has two payload words, which the fields take one after the
+  other, so nothing larger is staged. A constructor without a payload
+  requests no slot: its value is an immediate tag, as chapter 25 permits,
+  so `cons (1, nil)` costs one slot and `nil` alone none, even under
+  `no_alloc`.
 - **Unwinding.** An owned field, an owned local and an installed
   provider each push an entry. A request or a call that fails opens a
   group whose first arm undoes the live entries newest first: it drops
@@ -106,7 +107,8 @@ value. Status 1 means it failed and already dropped what it held.
   high ones by 2147483648 first. S0 matches one word, so a wide subject first
   becomes the number of its arm, as a subject beside guards does:
   `let v3 := match true with | _ when wide_same v1 v2 7 0 -> 0 | _ -> 1;`.
-  Places of one word hold no wide value: a field of a constructor and a box stay
+  A field of a constructor may hold one, and a name copies its two words, but no
+  numeral tests it there. A box holds one word, so one of a wide integer stays
   unsupported.
 - **Values of several words.** An option uses the status and the value of a
   group for its two words. A wide integer and a function value that holds more

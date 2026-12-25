@@ -65,14 +65,14 @@ let open_arm :=
 // Whether a fact from fact on excludes the arm. The facts above a place
 // come before its own, so an arm is asked for its pattern at a place only
 // once it has the constructor above. Each walk down to a place costs what
-// four steps cost for every pattern on its way, so it counts as those.
+// eight steps cost for every pattern on its way, so it counts as those.
 let excluded :=
   | (g b : bytes) (clause fact : u32) : bool -> match fact < decision_word g 0 with
     | false -> false
     | true  -> (
       let record := fact_record fact;
       let place  := decision_word g record;
-      let _      := spend_steps g (place_depth g place * 4);
+      let _      := spend_steps g (place_depth g place * 8);
       let (ty, head) := pattern_head g b (pattern_at g b clause place);
       let found := match decision_word g (record + 4) with
         | 1 -> head = decision_word g (record + 8)
@@ -92,13 +92,32 @@ let pattern_at :=
     let upper := match above with
       | 0 -> child_of b clause
       | _ -> pattern_at g b clause above;
-    let (_, payload) := pattern_parts b upper;
-    let (left, right) := pattern_fields b payload;
-    match word with
+    match true with
       | _ when upper = 0 -> 0
       | _ when above = 0 -> pattern_of_word g b upper (decision_word g 4) word
-      | 0                -> left
-      | _                -> right
+      | _                -> pattern_of_payload g b upper word
+  )
+
+// The pattern for a payload word of the constructor that a pattern names, or zero.
+let pattern_of_payload :=
+  | (g b : bytes) (pattern word : u32) : u32 -> (
+    let (own, index) := pattern_head g b pattern;
+    let first := declared_field g index 1;
+    let words := payload_words first;
+    let (left, right) := constructor_fields g b index pattern;
+    match true with
+      | _ when own = 0      -> 0
+      | _ when word < words -> pattern_of_word g b left first word
+      | _ -> pattern_of_word g b right (declared_field g index 2) (word - words)
+  )
+
+// The patterns of a constructor's fields. One of a single field may be a product.
+let constructor_fields :=
+  | (g b : bytes) (index pattern : u32) : (u32, u32) -> (
+    let (_, payload) := pattern_parts b pattern;
+    match declared_field g index 2 with
+      | 0 -> (payload, 0)
+      | _ -> pattern_fields b payload
   )
 
 // The pattern for a word of a value of type ty. An option's payload is the word
@@ -175,7 +194,6 @@ let open_place :=
   | (g b : bytes) (pattern ty above word : u32) : u32 -> (
     let (own, index) := pattern_head g b pattern;
     let (_, payload) := pattern_parts b pattern;
-    let (left, right) := pattern_fields b payload;
     let place := match own with
       | 0 -> 0
       | _ -> place_at g above word;
@@ -187,9 +205,12 @@ let open_place :=
       | _ when own = type_option   ->
         open_place g b payload (option_payload g ty) above (word + 1)
       | _ when sum_kind own -> (
-        let found := open_place g b left (declared_field g index 1) place 0;
+        let (left, right) := constructor_fields g b index pattern;
+        let first := declared_field g index 1;
+        let next  := payload_words first;
+        let found := open_place g b left first place 0;
         match found with
-          | 0 -> open_place g b right (declared_field g index 2) place 1
+          | 0 -> open_place g b right (declared_field g index 2) place next
           | _ -> found
       )
       | _                   -> 0

@@ -313,15 +313,12 @@ let check_arm_patterns :=
   | (g b : bytes) (ty clause index : u32) (nested : bool) : bool -> (
     let patterns := child_of b clause;
     let at       := node_start b patterns;
-    let (_, payload) := pattern_parts b patterns;
-    let (left, right) := pattern_fields b payload;
-    let guarded := 0 < arm_guard b clause;
-    let deeper  := match sibling_of b clause with
-      | _ when nested                -> true
-      | _ when is_product ty         -> true
-      | _ when guarded               -> true
-      | _ when names_value g b left  -> true
-      | _ when names_value g b right -> true
+    let guarded  := 0 < arm_guard b clause;
+    let deeper   := match sibling_of b clause with
+      | _ when nested        -> true
+      | _ when is_product ty -> true
+      | _ when guarded       -> true
+      | _ when tests_payload g b patterns -> true
       | 0 -> false
       | _ -> opposite (names_value g b patterns);
     match true with
@@ -342,6 +339,25 @@ let check_arm_patterns :=
         check_arm_patterns g b ty (sibling_of b clause) (index + 1) deeper
       )
   )
+
+// Whether an arm's pattern tests more than the head of the value.
+let tests_payload :=
+  | (g b : bytes) (pattern : u32) : bool -> (
+    let (own, index) := pattern_head g b pattern;
+    let (_, payload) := pattern_parts b pattern;
+    let (left, right) := match sum_kind own with
+      | true  -> constructor_fields g b index pattern
+      | false -> (payload, 0);
+    match true with
+      | _ when own = 0             -> false
+      | _ when tests_part g b left -> true
+      | _                          -> tests_part g b right
+  )
+
+let tests_part :=
+  | (g b : bytes) (pattern : u32) : bool -> match pattern with
+    | 0 -> false
+    | _ -> opposite (takes_all g b pattern)
 
 // The word at a place of the value whose own words start at base.
 let emit_word :=
@@ -381,8 +397,8 @@ let consumes :=
 let names_handle :=
   | (g b : bytes) (ty pattern : u32) : bool -> (
     let (own, index) := pattern_head g b pattern;
-    let (head, payload) := pattern_parts b pattern;
-    let (left, right) := pattern_fields b payload;
+    let (head, _) := pattern_parts b pattern;
+    let (left, right) := constructor_fields g b index pattern;
     match true with
       | _ when pattern = 0            -> false
       | _ when opposite (sum_kind ty) -> false
@@ -448,8 +464,9 @@ let bind_copy :=
 let bind_owned :=
   | (g b : bytes) (pattern ty handle : u32) : u32 -> (
     let (own, index) := pattern_head g b pattern;
-    let (head, payload) := pattern_parts b pattern;
-    let (left, right) := pattern_fields b payload;
+    let (head, _) := pattern_parts b pattern;
+    let (left, right) := constructor_fields g b index pattern;
+    let first := declared_field g index 1;
     let at    := node_start b head;
     let whole := place_at g 0 0;
     let takes := names_handle g b ty pattern;
@@ -462,46 +479,93 @@ let bind_owned :=
       | _ when own = 0 ->
         push_local g head ty handle (push_unwind g unwind_drop handle at) at
       | _ -> (
-        let _ := take_field g b left  (declared_field g index 1) handle 0;
-        let _ := take_field g b right (declared_field g index 2) handle 1;
+        let _ := take_field g b left first handle 0;
+        let _ := take_field g b right (declared_field g index 2) handle
+          (payload_words first);
         emit_statement g unwind_free handle at
       )
   )
 
-// A field that the arm takes, by its number. A taken handle reaches what the
-// subject reached.
+// A field that the arm takes, by its first payload word. A taken handle reaches what
+// the subject reached.
 let take_field :=
-  | (g b : bytes) (pattern ty handle number : u32) : u32 -> (
-    let place := place_at g (place_at g 0 0) number;
+  | (g b : bytes) (pattern ty handle word : u32) : u32 -> (
+    let above := place_at g 0 0;
     match sum_kind ty with
-      | false -> bind_place g b pattern ty handle place
+      | false -> bind_field g b pattern ty handle above word
       | true  -> (
+        let place := place_at g above word;
         let value := read_word g b handle place (node_start b pattern);
         let _     := set_region g value (region_of g handle);
         bind_owned g b pattern ty value
       )
   )
 
-// Bind copies of the words that a pattern names in the value at a place of
-// the one in handle, which stays where it is.
+// Bind copies of what a pattern names in the sum at a place of the value in handle,
+// which stays where it is.
 let bind_place :=
   | (g b : bytes) (pattern ty handle place : u32) : u32 -> (
     let (own, index) := pattern_head g b pattern;
+    let (left, right) := constructor_fields g b index pattern;
+    let first := declared_field g index 1;
+    match true with
+      | _ when pattern = 0 -> 0
+      | _ when own = 0     -> 0
+      | _ -> (
+        let _ := bind_field g b left first handle place 0;
+        bind_field g b right (declared_field g index 2) handle place
+          (payload_words first)
+      )
+  )
+
+// The same in a value of type ty whose words start at a word of the slot at the
+// place above: a sum, an option, a product or what a name copies whole.
+let bind_field :=
+  | (g b : bytes) (pattern ty handle above word : u32) : u32 -> (
     let (head, payload) := pattern_parts b pattern;
-    let (left, right) := pattern_fields b payload;
+    let (own, _) := pattern_head g b pattern;
+    let part := match is_product ty with
+      | true  -> pattern_tuple g b pattern
+      | false -> 0;
     let at := node_start b head;
     match true with
-      | _ when pattern = 0  -> 0
-      | _ when sum_kind own -> (
-        let first  := place_at g place 0;
-        let second := place_at g place 1;
-        let _      := bind_place g b left (declared_field g index 1) handle first;
-        bind_place g b right (declared_field g index 2) handle second
-      )
+      | _ when pattern = 0 -> 0
+      | _ when sum_kind ty -> bind_place g b pattern ty handle (place_at g above word)
+      | _ when 0 < part    -> bind_field_parts g b part ty 0 handle above word
+      | _ when own = type_option ->
+        bind_field g b payload (option_payload g ty) handle above (word + 1)
       | _ when 0 < own              -> 0
       | _ when wildcard_name b head -> 0
-      | _ -> push_local g head type_word (read_word g b handle place at) 0 at
+      | _ when opposite (node_kind b head = tree_name) -> 0
+      | _ -> (
+        let held := match ty = type_parameter with
+          | true  -> type_word
+          | false -> ty;
+        let value := read_field g b handle above word (words_of held) at;
+        push_local g head held value 0 at
+      )
   )
+
+let bind_field_parts :=
+  | (g b : bytes) (part ty index handle above word : u32) : u32 -> match part with
+    | 0 -> 0
+    | _ -> (
+      let own  := part_type g ty index;
+      let _    := bind_field g b part own handle above word;
+      let next := word + words_of own;
+      bind_field_parts g b (next_sibling b part) ty (index + 1) handle above next
+    )
+
+// The words of a slot from word on, in variables one after the other. Return the
+// first of them, or zero for no words.
+let read_field :=
+  | (g b : bytes) (handle above word words at : u32) : u32 -> match words with
+    | 0 -> 0
+    | _ -> (
+      let first := read_word g b handle (place_at g above word) at;
+      let _     := read_field g b handle above (word + 1) (words - 1) at;
+      first
+    )
 
 // The word at a place of the value in handle, in a variable of its own.
 let read_word :=
