@@ -165,16 +165,16 @@ adapts its module with the listed tasks `adapt_wasip2` or `adapt_wasip3` and
 `component_wit`, each a [`run` task](../../build/wasm.md#webassembly-profiles)
 that waits for none.
 
-A profile for `native` or `x64_linux ()` can ask for faster programs:
+A profile for `native`, `aarch64_macos` or `x64_linux ()` can ask for faster programs:
 
 ```lyren
 let release := profile (name := "release", backend := native, optimize := true)
 ```
 
 Then [Coda](../../../coda/arch/x64/README.md#programs-of-lyren-build) makes the
-binaries for Linux, which often run two or three times as fast. A program for a Mac
-is the same as without it. Suites do not change either. With any other backend, or
-with a linker of the profile, `optimize := true` is refused (C5).
+binaries for Linux and [macOS](../../../coda/arch/aarch64/README.md#programs),
+which often run several times as fast. Suites do not change. With any other backend,
+or with a linker of the profile, `optimize := true` is refused (C5).
 
 `x64_linux ()` uses the built-in linker. A profile can name another one, a
 program and its arguments:

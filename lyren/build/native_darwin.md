@@ -506,8 +506,10 @@ The private `lyren` symlink appears last. Keep it with
 `workspace-tools/`. Rebuild into a new directory when the tools change.
 The adjacent `.id` files supply cache keys for trusted executables.
 
-The host selects arm64 Mach-O for native profiles. Explicit Linux profiles
-still cross-compile to ELF.
+The host selects arm64 Mach-O for native profiles, and routes `native` and
+`aarch64_macos` profiles with `optimize := true` through Coda (`lift`,
+`optimize`, and `aarch64_macos`), falling back to `darwin_arm64` on refusal.
+Explicit Linux profiles still cross-compile to ELF.
 
 ### Programs in memory
 
