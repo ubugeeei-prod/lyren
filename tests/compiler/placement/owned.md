@@ -189,5 +189,10 @@ gives the same values and the same failure, and 2 for exchanged_field.
 | refilled_refused | An arena refuses the box for an empty place. | `r-1` before `r!4`, then `r-3` and `fail oom` |
 | refilled_record | A record moves into a call and comes back, and a whole new one replaces it. | Six boxes, each once, then `value (3, 4)` |
 | refilled_input | A callee writes the box of its caller, before and after a move. | `heap-1` and `heap-2` in the callee, then `value (8, 3)` |
+| handed_deep | A box is handed on through two functions to the one that writes it. | Four boxes, each once, then `value (64, 2)` |
+| handed_failed | The write fails in the innermost function, which leaves the box from before. | `heap+2`, then the box 90 of the function between and `heap-2` |
+| handed_refused | An arena refuses the box behind a call that handed the place on. | `r!4`, then `r-3` and `fail oom` |
+| handed_value | A function value that only reads takes a place, as another function writes one. | `heap-1` in the writer, then `value 4` |
+| handed_exchange | `mem.replace` and `mem.swap` of inputs. | Nothing drops before the end, then `value (1, 2, 6)` |
 
 The checker and the evaluator give the same values and the same failure.
