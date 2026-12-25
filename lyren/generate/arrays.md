@@ -67,6 +67,12 @@ let main :=
   drops it with `block_drop`. It is no slot of a provider: making one requests
   nothing, prints nothing and counts under neither `no_heap` nor `no_alloc`. An
   array that main gives prints as its literal, as in `value [7, 5, 12]`.
+- **The last call.** Giving a block back is no event, so an array ends before the call
+  that ends its body or arm, and a loop that makes one in each turn keeps no frame. It
+  ends after the call if an owner with an event, as a box, lives beside it, or if the
+  call takes what may lead into a block: a loan, a slice, a text, or a function that
+  holds one. `reaches_block` in [pointers.lyr](pointers.lyr) lists the types that lead
+  nowhere, and any other type counts as one that may.
 - **Loans.** An input `ref (array t n)` takes the same word as the array itself.
   The rules are those of the [loan of a cell](lowering.md): the local stays
   where it is and may not move while the later arguments run, and an array made

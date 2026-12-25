@@ -17,6 +17,9 @@ say of them.
 | place_owner | A box that lives across the match goes after the last call, so its turns keep their frames. | `heap+3 heap+2 heap+1 heap+0 heap-0 heap-1 heap-2 heap-3`, then `value 12` |
 | place_lent | A last call takes a loan of a field, the address of a place or a function that holds it. The place ends after the call. | `value (7, 4, 4, (7, 6))` |
 | place_tries | A match and a call end an attempt, and the place around it is written later. | `value (11100, 16004, 18007)` |
+| array_ends | 20,000 turns each: an array with a lent element, around a match, passed on and copied. | `value (200030000, 3, 180001, 12)` |
+| array_ends_views | A last call takes a loan, a slice, a text, a function or an element of an array, which ends after it. | `value (1326, 1326, 218, 892, 100)` |
+| array_ends_owner | A box beside the array goes after the last call, so its turns keep their frames. | `heap+3 heap+2 heap+1 heap+0 heap-0 heap-1 heap-2 heap-3`, then `value 12` |
 | pointer_wide | A write to a `u64`. | unsupported expression at `x` |
 | pointer_held | A pointer in a tuple. | unsupported expression at `ptr.from_ref x` |
 | pointer_unnamed | A pointer to a value without a name. | unsupported expression at `(u32 3)` |
@@ -28,3 +31,7 @@ pointer_unnamed ends there as invalid, since the place ended before the access.
 The checker accepts the six about places too. The evaluator gives the same values for
 place_owner and place_tries. It does not write fields yet, and place_turns, place_kept
 and place_moved reach its limits, so the values of these four are worked out by hand.
+
+The checker accepts the three about arrays that end. The evaluator gives the same values
+for array_ends_views and array_ends_owner and reaches its limits in array_ends, so the
+values there are worked out by hand.

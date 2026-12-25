@@ -332,17 +332,19 @@ let emit_place_drop :=
 
 // A call that ends a body or an arm is the last to use what these hold. A place of words
 // alone has no destructor, so it ends before such a call, which then takes no frame.
-// The arguments were read by then. This holds back as soon as something else is still
-// live from entry down, which has to drop after the call, or if the call takes the
-// record of a place.
+// The arguments were read by then. So does an array, whose drop gives a block back and
+// is no event. This holds back as soon as something else is still live from entry down,
+// which has to drop after the call, or if the call takes the record of a place or what
+// may lead into a block.
 let end_places :=
   | (g b : bytes) (index pattern argument entry at : u32) : u32 -> match true with
     | _ when opposite (load_word g 100 = argument)              -> 0
     | _ when live_entries g entry 0 = 0                         -> 0
-    | _ when opposite (live_entries g entry 0 = live_places g 0) -> 0
+    | _ when opposite (ends_silently g entry)                   -> 0
     | _ when pattern = 0                                        -> 0
     | _ when holds_record g (clause_type g b index)             -> 0
     | _ when takes_record g b (instance_row g index) pattern    -> 0
+    | _ when reaches_block g b index pattern                    -> 0
     | _ -> (
       let _ := drop_down g entry (unwind_floor g) at;
       forget_live g entry
@@ -355,6 +357,67 @@ let forget_live :=
       let _ := forget_entry g entry;
       forget_live g (entry - 1)
     )
+
+// Whether every live entry from entry down is a place of words alone or an array.
+let ends_silently :=
+  | (g : bytes) (entry : u32) : bool ->
+    live_entries g entry 0 = live_places g 0 + live_blocks g 0
+
+// How many locals from the index on own an array.
+let live_blocks :=
+  | (g : bytes) (index : u32) : u32 -> match index < local_count g with
+    | false -> 0
+    | true  -> (
+      let entry := local_entry g index;
+      let live  := match true with
+        | _ when opposite (is_array (local_type g index)) -> 0
+        | _ when entry < unwind_floor g + 1               -> 0
+        | _ when unwind_action g entry = 0                -> 0
+        | _                                               -> 1;
+      live + live_blocks g (index + 1)
+    )
+
+// Whether the call may take something that leads into the block of a live array, as a
+// loan of it, a slice and the text of its octets do.
+let reaches_block :=
+  | (g b : bytes) (index pattern : u32) : bool -> (
+    let held := clause_type g b index;
+    match true with
+      | _ when live_blocks g 0 = 0 -> false
+      | _ when held = 0            -> takes_view g b (instance_row g index) pattern
+      | _ when leads_nowhere g held -> takes_view g b (instance_row g index) pattern
+      | _                          -> true
+  )
+
+let takes_view :=
+  | (g b : bytes) (row pattern : u32) : bool -> match pattern with
+    | 0 -> false
+    | _ -> match leads_nowhere g (expected_input g b row pattern) with
+      | true  -> takes_view g b row (next_sibling b pattern)
+      | false -> true
+
+// Whether a value holds all that it says and leads nowhere. Any other type says no.
+let leads_nowhere :=
+  | (g : bytes) (ty : u32) : bool -> match true with
+    | _ when ty = 0           -> false
+    | _ when number_type ty   -> true
+    | _ when ty = type_bool   -> true
+    | _ when ty = type_unit   -> true
+    | _ when ty = type_option -> true
+    | _ when is_fin ty        -> true
+    | _ when enum_kind ty     -> true
+    | _ when fixed_failure ty -> true
+    | _ when is_array ty      -> leads_nowhere g (array_element g ty)
+    | _ when is_function ty   -> parts_lead_nowhere g ty 0
+    | _ when in_line ty       -> parts_lead_nowhere g ty 0
+    | _                       -> false
+
+let parts_lead_nowhere :=
+  | (g : bytes) (ty index : u32) : bool -> match true with
+    | _ when index = part_count g ty -> true
+    | _ when leads_nowhere g (part_type g ty index) ->
+      parts_lead_nowhere g ty (index + 1)
+    | _                              -> false
 
 // How many locals from the index on have a place of words alone that is still live.
 let live_places :=
