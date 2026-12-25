@@ -1,7 +1,7 @@
 // Suite 60 runs workers.lyr, which has a mode for each rule about the workers
 // of an LRP5 program, teams.lyr, which has one for each law of a team, and the
-// example primes.lyr. The same files run on both systems. Only the errno of a full table differs, and
-// only Linux can limit the address space.
+// examples primes.lyr and copy.lyr. The same files run on both systems. Only the
+// errno of a full table differs, and only Linux can limit the address space.
 let env.memory := 4
 
 let env.deps.compiler.backends.native.host_process.(host_close)
@@ -15,6 +15,7 @@ let env.package.compiler.native.elf.(inspect, word)
 let env.package.compiler.native.run.(make_program, run)
 let env.package.compiler.native.texts.(slice)
 let env.package.compiler.native.units.(append_files, join_unit, path_args)
+let env.std.text.copy
 
 let system := (
   | on_linux
@@ -299,6 +300,8 @@ let check_teams :=
     let primes := link_team dir "primes";
     let _      := check_primes dir primes "1 6";
     let _      := check_primes dir primes "4 6";
+    let copier := link_team dir "copy";
+    let _      := check_copy dir copier 0;
     match system_of exe with
       | on_linux -> check_scarce dir exe
       | on_macos -> 0
@@ -308,6 +311,76 @@ let check_teams :=
 let check_primes :=
   | (dir exe mode : bytes) : u32 ->
     run_mode dir (arg (exe, path_args mode 0)) mode 0 (output_of "primes") ""
+
+let check_copy :=
+  | (dir exe : bytes) (row : u32) : u32 -> match row with
+    | 4 -> 0
+    | _ -> (
+      let (script, code, output) := copy_at row;
+      let args := shell script (arg (exe, arg (dir, no_args)));
+      let _    := run_mode dir args script code output "";
+      check_copy dir exe (row + 1)
+    )
+
+// A script that copies files in a new directory, its exit code and its output.
+//
+// 0 compares what one worker and four copy. The first file takes several buffers.
+// 1 has a source that is missing, a target that exists and a directory as source.
+// 2 reads its first source from a pipe that gets its bytes from the second target.
+// So both files are open at once, or the first target stays empty.
+// 3 has a source without a target.
+let copy_at : u32 -> (bytes, u32, bytes) :=
+  | 0 -> (
+    copy.join "\n" [
+      "mkdir \"$1/copies\" && cd \"$1/copies\" || exit 9",
+      "cat \"$0\" \"$0\" \"$0\" \"$0\" \"$0\" | head -c 100000 > a",
+      "echo b > b",
+      ": > c",
+      "for n in 1 4; do",
+      "  \"$0\" $n a a$n b b$n c c$n || exit 9",
+      "  cmp a a$n && cmp b b$n && cmp c c$n || exit 9",
+      "done",
+    ],
+    0,
+    copy.join "\n" [
+      "a1: 100000 bytes",
+      "b1: 2 bytes",
+      "c1: 0 bytes",
+      "a4: 100000 bytes",
+      "b4: 2 bytes",
+      "c4: 0 bytes",
+      "",
+    ]
+  )
+  | 1 -> (
+    copy.join "\n" [
+      "cd \"$1/copies\"",
+      "\"$0\" 4 none x a b . y b z",
+      "status=$?",
+      "cat b",
+      "exit $status",
+    ],
+    1,
+    "x: error 2\nb: error 17\ny: error 21\nz: 2 bytes\nb\n"
+  )
+  | 2 -> (
+    copy.join "\n" [
+      "cd \"$1/copies\" && mkfifo p || exit 9",
+      "{",
+      "  i=0",
+      "  while [ ! -s r ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done",
+      "  cat r > p",
+      "} &",
+      "\"$0\" 2 p q b r",
+    ],
+    0,
+    "q: 2 bytes\nr: 2 bytes\n"
+  )
+  | _ -> (
+    "\"$0\" 4 a",
+    2,
+    "Usage: copy WORKERS SOURCE TARGET [SOURCE TARGET]...\n"
+  )
 
 // The binder wants all calls of a program with workers, and these two leave out
 // those of the reports.

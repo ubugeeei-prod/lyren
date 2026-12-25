@@ -77,6 +77,9 @@ every number of workers gives the same results.
 A worker has the fuel of a whole program, but no input, output or arguments and
 no workers of its own. It can open files. If a job lets the program run on to
 its end instead of calling `finish`, it is done with an empty result.
+[copy.lyr](../../../tests/compiler/workers/copy.lyr) copies files this way. It
+reads its arguments before the first job, and each job closes what it has opened,
+since the workers share the descriptors of the program.
 
 ## Faults
 
