@@ -1,0 +1,108 @@
+# Attacks on the soundness of Lyren
+
+Each program here tries to get something wrong past a checker, mostly in a way that
+once worked in another language. Suite 70 runs all of them in the job `native`.
+
+## The promise
+
+1. What the [dependent checker](../../lyren/compiler/dependent/README.md) or
+   [Tono](../../tono/README.md) accepts is a proof. No closed term has the empty type,
+   under the assumptions of the
+   [trusted base](../../lyren/compiler/dependent/trusted.md).
+2. A program that the [next-dialect checker](../../lyren/elaborate/README.md) accepts
+   never gets stuck. It uses no value after its move, frees nothing twice, leaks no
+   owner, reads nothing outside of its storage, divides by zero only with a declared
+   failure, keeps its refinements and has no effect that its type does not name.
+3. The [evaluator](../../lyren/interpret/README.md), the
+   [generator](../../lyren/generate/README.md) and Coda give one answer.
+4. A function of [lyren/std](../../lyren/std/README.md) keeps its contract for every
+   input, also for one that somebody made to break it.
+
+In doubt a stage says `unsupported`. It never says `accepted`.
+
+## An attack
+
+One program is one file, `AREA/NAME.lyr`. The areas are `kernel`, `types`, `ownership`,
+`effects`, `numbers`, `code` and `library`. The first comments say what it is about:
+
+```lyren
+// attack: an owner that is given away twice
+// source: rust-lang/rust#25860
+// expect: rejected ownership
+let one := new u32
+```
+
+| Key | Value |
+| --- | --- |
+| `attack` | The mechanism in one line |
+| `source` | The bugs of other systems that it comes from, or `own` |
+| `expect` | What has to become of the program, see below |
+| `with` | For a program that imports modules: their files, from the root of the repository, in the order in which `lyren exec --next` takes them. There can be several such lines |
+
+Other comments can stand between and behind them.
+
+| Expectation | The program passes if |
+| --- | --- |
+| `refused` | a checker rejects it or does not support it |
+| `rejected RULE`, `unsupported FEATURE`, `limit NAME` | the verdict has these words, as in `rejected ownership`. For the dependent checker the rule is its code, as in `rejected E58` |
+| `value V` | it is accepted, the evaluator gives V, and if the generator takes it, the native program gives V, too |
+| `failed V` | the same for a run that ends with the failure V, as `failed zero_divisor` |
+| `accepted` | the dependent checker accepts it. Only the area `kernel` has this one |
+
+Next to each attack stands its twin, a program as near to it as possible that has to
+work. It shows that the refusal comes from the rule and not from a feature that is
+missing. If one file has the name `moved_twice`, call the other one `moved_once` and
+say in its first line whose twin it is.
+
+`refused` does not take every refusal. A text that does not parse, a name that nothing
+declares and a limit say nothing about an attack: `unsupported tree`, `rejected scope`,
+`limit`, and E30, E31, E32, E39 and E65 of the dependent checker. If one of them is
+meant, write it out, as `rejected scope`.
+
+The area `kernel` goes to the dependent checker. All others go through the filters
+`groups` and `check` of the next dialect. An attack on a library of S0 is a case for the
+suite of its package instead.
+
+## Run them
+
+One attack, with the message that a user sees:
+
+```text
+$ lyren check --next tests/soundness/ownership/moved_twice.lyr
+$ lyren exec --next tests/soundness/ownership/moved_once.lyr
+$ lyren exec --next --native tests/soundness/ownership/moved_once.lyr
+$ lyren check --dependent tests/soundness/kernel/universe_in_itself.lyr
+```
+
+The [suite](../compiler/soundness/replay.lyr) looks for the files itself, so a new one
+needs no entry in a list. A file at any other place below this directory fails, except
+for a `README.md` and the pages of `sources/`. Run it as the other
+[native suites](../compiler/native/README.md), with `--only 70`.
+
+## Read a failure
+
+The suite goes through all programs and then names each one that is wrong:
+
+```text
+tests/soundness/types/variance.lyr: HOLE: it is accepted. The evaluator says ...
+```
+
+| Message | Meaning |
+| --- | --- |
+| `HOLE: it is accepted` | An attack came through. The promise is broken. Never change the expectation to make this go away |
+| `the checker says ...` | A twin is refused, or an attack for another rule than the one in its head. A stricter checker can do this. Look whether it is right, then change the head or the program |
+| `it is refused, but not for the attack` | The program has a slip, so it shows nothing |
+| `the evaluator says ...`, `the native program says ...` | The run has another end. `invalid N@I` means that a rule was broken at run time, and so does a `fault` |
+| `C0 refuses the generated program` | The generator wrote a program that does not compile |
+
+Then come the counts:
+
+```text
+ownership: 1 refused by a rule, 0 as unsupported, 2 run natively, ...
+only unsupported: tests/soundness/...
+not native yet: tests/soundness/...
+```
+
+An attack that is only `unsupported` waits for a feature. When the feature comes, it
+has to be refused by a rule, and this is the first place to look. A twin that is not
+native yet has no program from the generator, so only the evaluator has run it.

@@ -1,0 +1,55 @@
+// The filters and the runtime that suite 70 runs its programs with.
+let env.deps.compiler.backends.native.host_process.(host_fork)
+let env.deps.compiler.backends.native.process.(process_exit)
+let env.deps.driver.native.host.(append_bytes)
+let env.package.compiler.native.checker.(next_filter, trimmed_tool)
+let env.package.compiler.native.checks.(checked, expect_exit)
+let env.package.compiler.native.run.(compile)
+let env.package.compiler.native.units.(join_unit, source_paths)
+
+// Build in a child, so that its buffers stay out of this arena.
+let {super} built :=
+  | (dir : bytes) : u32 -> (
+    let pid := checked (host_fork 0) "tools fork";
+    match pid with
+      | 0 -> (
+        let _ := filters dir;
+        let _ := runtimes dir;
+        process_exit 0
+      )
+      | _ -> expect_exit pid 0 "soundness tools"
+  )
+
+let filters :=
+  | (dir : bytes) : u32 -> (
+    let trim := compile dir "lyren/build/native/bind_input.lyr" "soundness-trim";
+    let _    := filter dir trim "parse"    "elaborate/parse";
+    let _    := filter dir trim "groups"   "elaborate/groups";
+    let _    := filter dir trim "check"    "elaborate/check";
+    let _    := filter dir trim "settle"   "elaborate/settle";
+    let _    := filter dir trim "evaluate" "interpret/run";
+    let _    := filter dir trim "observe"  "interpret/observe";
+    let _    := filter dir trim "collect"  "generate/collect";
+    let _    := filter dir trim "generate" "generate/generate";
+    let unit := append_bytes dir "soundness-prove-full.lyr";
+    let full := join_unit "lyren/compiler/dependent/executable.lyr" unit;
+    trimmed_tool dir trim full "soundness-prove"
+  )
+
+let filter :=
+  | (dir trim name list : bytes) : u32 -> (
+    let tool := append_bytes "soundness-" name;
+    let full := next_filter dir (append_bytes tool "-full.lyr") list;
+    trimmed_tool dir trim full tool
+  )
+
+// What every generated program follows, then what one with floating numbers adds.
+let runtimes :=
+  | (dir : bytes) : u32 -> (
+    let shared := "runtime runtime_integers runtime_quotients runtime_events";
+    let files  := source_paths "lyren/generate/" shared;
+    let _      := join_unit files (append_bytes dir "soundness-runtime");
+    let floats := "lyren/generate/runtime_floats.lyr";
+    let _      := join_unit floats (append_bytes dir "soundness-floats");
+    0
+  )
