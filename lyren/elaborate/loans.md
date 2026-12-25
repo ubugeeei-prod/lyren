@@ -87,6 +87,12 @@ and the result of `run k h` has the region of `k`. A region that a callback of t
 signature names stays the same in such a call, since the callback at hand takes loans of
 that region alone.
 
+A call reads the region of a loan that an argument is, not of one inside it. So with
+`same : option (ref {s} t) -> option (ref {s} t)` the result of `same x` has no region
+that the checker knows. A body whose signature asks for one is `unsupported region`
+there. In a call of the function itself such a region stays that of the signature if the
+result or a row names it, so `run h (n - 1)` may give its own option on.
+
 ## Functions and futures
 
 A partial application retains the loans it was given, a clause value those
