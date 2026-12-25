@@ -170,6 +170,33 @@ reduces during conversion. A member whose written signature names no
 group that cannot be certified rejects it for `termination` at the call
 that starts a failing loop or at the escaping use.
 
+### Without a signature
+
+One clause that writes the type of each input and of its result says as much as a
+signature, so it may call itself, alone or in a circle:
+
+```lyren
+let sum :=
+  | {n @ 0 : nat} (xs : ref (array u32 n)) (stop i total : u32) {h @ 0 : stop ≤ n}
+    : u32 -> match i with
+      | k when k < stop -> sum xs stop (k + 1) (total + xs[k])
+      | _               -> total
+```
+
+[annotated.lyr](annotated.lyr) finds such a clause. The filter reads the inputs from it
+and certifies the group as any other. The checker takes the type of the inner call from
+it, see [interfaces.lyr](interfaces.lyr). A call in the body cannot know what the body
+does, so what the clause leaves out is unsupported `recursion`:
+
+- a loop that nothing certifies, at the call, unless the clause writes `/ diverge`,
+- an effect of the body that the clause does not write, at the name of the function,
+- an input that holds a function, or a result that keeps a loan, an arena or a function.
+
+Any other function without a signature is unsupported `recursion` in the checker, at its
+name. The filter says whether its group is total or diverges.
+
+### Sizes and guards
+
 - **Sizes.** An input has its own size. Decomposing it with a
   constructor of an inductive sum gives payloads that are strictly
   smaller, in a match arm, a clause's input pattern and a local `let`
@@ -188,7 +215,7 @@ that starts a failing loop or at the escaping use.
 - **Numbers.** An argument that brings an input of an integer type closer to a
   bound shrinks it too, by the table of
   [chapter 08](../.x/spec/08-recursion.md#recursion-on-numbers). The type comes
-  from the written signature, also through an alias. The facts come from clauses
+  from the written signature or the clause, also through an alias. The facts come from clauses
   and arms that took or refused a numeral, `true` or `false`, from a guard that
   holds or fails and from the left side of `∧` and `∨`. They compare an input with a
   numeral in decimal digits or with another input. A local keeps the size of a

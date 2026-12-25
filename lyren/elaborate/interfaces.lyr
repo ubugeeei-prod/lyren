@@ -1,0 +1,116 @@
+// The type of a call that a function without a signature makes to itself, alone or
+// through others. A clause that writes the type of each input and of its result has
+// written the type of the function too, see annotated.lyr. It is read from the clause
+// where the first such call needs it, as a signature is, with parameters of its own.
+//
+// The effects, the regions and how often an input runs are found in the body, which a
+// call in it cannot know yet. So the type must leave nothing of that open: no input
+// holds a function, the result keeps no loan, no arena and no function, and a body
+// with effects writes its row.
+let interface_type :=
+  | (b e : bytes) (index at : u32) : u32 -> (
+    let value := declaration_value e index;
+    match writes_interface b value with
+      | false -> unsupported e missing_recursion at
+      | true  -> (
+        let floor      := scope_floor e;
+        let bindings   := binding_count e;
+        let guard      := guard_floor e;
+        let variables  := load_word e 56;
+        let parameters := load_word e 120;
+        let introduces := load_word e 124;
+        let _          := store_word e 20  bindings;
+        let _          := store_word e 24  outside_guard;
+        let _          := store_word e 120 0;
+        let _          := store_word e 124 1;
+        let patterns   := first_child b (first_child b (first_child b value));
+        let side       := turn_side e gives_side;
+        let _          := introduce_indexes b e patterns at;
+        let ty         := interface_arrows b e patterns (interface_result b value) at;
+        let _          := leave_input e side;
+        let _          := set_declaration e index 1 (function_kind e index) ty;
+        let _          := pop_bindings e bindings;
+        let _          := store_word e 20  floor;
+        let _          := store_word e 24  guard;
+        let _          := store_word e 56  variables;
+        let _          := store_word e 120 parameters;
+        let _          := store_word e 124 introduces;
+        ty
+      )
+  )
+
+// {n : nat} and {a : type}, wherever they stand. A row of effects belongs to a function
+// that the call passes, and there is none.
+let introduce_indexes :=
+  | (b e : bytes) (pattern at : u32) : u32 -> match pattern with
+    | 0 -> 0
+    | _ when elaborate_failed e -> 0
+    | _ -> (
+      let sorted := word_code b (binder_sort b pattern);
+      let _      := match braced b pattern with
+        | false -> 0
+        | true  -> match proof_claim b pattern with
+          | 0 when sorted = word_effect -> unsupported e missing_recursion at
+          | 0 -> bind_group b e pattern
+          | _ -> 0;
+      introduce_indexes b e (next_sibling b pattern) at
+    )
+
+let interface_arrows :=
+  | (b e : bytes) (pattern result at : u32) : u32 -> match pattern with
+    | 0 -> 0
+    | _ when elaborate_failed e -> 0
+    | _ when braced b pattern -> interface_arrows b e (next_sibling b pattern) result at
+    | _ -> (
+      let place  := node_start b pattern;
+      let next   := explicit_from b (next_sibling b pattern);
+      let domain := match unit_group b pattern with
+        | true  -> prim type_unit
+        | false -> type_of_tree b e (input_type b pattern);
+      let (codomain, word) := match next with
+        | 0 -> interface_end b e result at
+        | _ -> (interface_arrows b e next result at, 0);
+      let arrow := new_type e type_arrow domain codomain word place;
+      let _     := note_usage e arrow (input_usage b pattern) place;
+      match can_run e domain with
+        | true  -> unsupported e missing_recursion at
+        | false -> arrow
+    )
+
+let interface_end :=
+  | (b e : bytes) (written at : u32) : (u32, u32) -> (
+    let slot   := effects_slot b written;
+    let result := match slot with
+      | true  -> first_child b written
+      | false -> written;
+    let ty   := type_of_tree b e result;
+    let word := match slot with
+      | true  -> effect_row b e (next_sibling b result)
+      | false -> 0;
+    match true with
+      | _ when elaborate_failed e        -> (0, 0)
+      | _ when can_run e ty              -> (unsupported e missing_recursion at, 0)
+      | _ when can_hold e ty             -> (unsupported e missing_recursion at, 0)
+      | _ when opposite (loan_free e ty) -> (unsupported e missing_recursion at, 0)
+      | _                                -> (ty, word)
+  )
+
+// The body of a function whose clause wrote its type for a call in it has no effect
+// that the clause does not write. lent is what check_signature reads too: one more than
+// the place that ends an exclusive loan of a number, or zero.
+let close_interface :=
+  | (b e : bytes) (index found lent : u32) : u32 -> (
+    let value    := declaration_value e index;
+    let at       := node_start b (declaration_name e index);
+    let patterns := first_child b (first_child b (first_child b value));
+    let arrow    := saturated_arrow b e patterns found;
+    let effects  := type_effects e arrow;
+    match true with
+      | _ when elaborate_failed e -> found
+      | _ when opposite (declaration_state e index = 3) -> found
+      | _ when row_has effects effect_diverge           -> found
+      | _ when 0 < lent -> unsupported e missing_recursion (lent - 1)
+      | _ when effects_slot b (interface_result b value) -> found
+      | _ when effects = 0 -> found
+      | _                  -> unsupported e missing_recursion at
+  )

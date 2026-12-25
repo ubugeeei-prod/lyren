@@ -540,7 +540,8 @@ filter links them and what it refuses.
 
 ## Not yet
 
-Effect rows of several variables, recursion without a signature, sums and
+Effect rows of several variables, recursion without [written
+types](recursion.md#without-a-signature), sums and
 records over a [constructor](declarations.md#higher-kinds), type parameters of
 several clauses without a pattern, of clause values and of values other than
 functions, copy and drop obligations on a parameter, the group filter's
