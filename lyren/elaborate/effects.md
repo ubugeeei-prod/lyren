@@ -210,6 +210,12 @@ of its value: `| (i : u32) -> xs[i]` has `fail bounds` in its row, and
 other place there without a proof is unsupported, and so is one beside a value that has
 to be used.
 
+`with (attempt bounds) (xs[ys[i]])` has the type `result t bounds` whether or not the
+index is proved, by [chapter 21](../.x/spec/21-resources.md#effects-and-handlers). So the body of `attempt e` may fail with `e`, and with
+what the row of the clause around it names, and a place there gets its check. The body of
+an `attempt` without a type tells nothing, since the failures in it fix the type of the
+result.
+
 An index fails with `bounds`, a divisor with `zero_divisor`, a count with
 `invalid_shift` and a conversion with `out_of_range`. RUN.PROG shows the
 [checks](../.x/tests/evaluation/programs/checks.lyr) in the evaluator and the program.

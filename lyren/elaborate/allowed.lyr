@@ -9,6 +9,42 @@
 // on what the prover finds later, so a place there that is not proved is unsupported.
 let no_row := 4294967295
 
+// The body of attempt e may fail with e, whatever stands around it, and chapter 21 fixes
+// the type of the result by that alone. The word is then attempt_row, and the failures
+// that a place in the body may have are in caught_row: those of each such attempt around
+// it and of the row that a clause wrote around them.
+let attempt_row := 4294967294
+
+let caught_row  := 41200
+
+// Start the body of an attempt, whose effect to catch names a payload for attempt e.
+// Return the two words of the computation around it.
+let tell_caught :=
+  | (e : bytes) (caught : u32) : (u32, u32) -> (
+    let around := load_word e allowed_row;
+    let outer  := load_word e caught_row;
+    let known  := match around with
+      | 4294967295 -> 0
+      | 4294967294 -> outer
+      | _ -> match next_open e (names_of around) with
+        | 0 -> around
+        | _ -> 0;
+    let _ := match names_of caught with
+      | 0 -> store_word e allowed_row no_row
+      | _ -> (
+        let _ := store_word e allowed_row attempt_row;
+        store_word e caught_row (merge_words e known caught)
+      );
+    (around, outer)
+  )
+
+let forget_caught :=
+  | (e : bytes) (around : (u32, u32)) : u32 -> (
+    let (row, outer) := around;
+    let _ := store_word e caught_row outer;
+    store_word e allowed_row row
+  )
+
 // Start a computation whose row is the given one. Return that of the computation around
 // it, which tell_row puts back.
 let tell_row :=
@@ -53,15 +89,24 @@ let prospect := (
 let standing_of :=
   | (e : bytes) (failure : u32) (ahead : prospect) : standing -> (
     let row  := load_word e allowed_row;
-    let told := match row = no_row with
-      | true  -> false
-      | false -> next_open e (names_of row) = 0;
-    match told with
-      | true  -> ruled_by e row failure
-      | false -> match ahead with
+    let told := match row < attempt_row with
+      | false -> false
+      | true  -> next_open e (names_of row) = 0;
+    match true with
+      | _ when told                -> ruled_by e row failure
+      | _ when catches e row failure -> permitted
+      | _ -> match ahead with
         | proof_open   -> unruled
         | proof_barred -> permitted
   )
+
+// Whether an attempt e around the place takes this failure, or lets it go to a clause
+// whose row names it, and no value waits there that something has to use.
+let catches :=
+  | (e : bytes) (row failure : u32) : bool -> match true with
+    | _ when opposite (row = attempt_row) -> false
+    | _ when leaves_behind e              -> false
+    | _ -> covers e (load_word e caught_row) (names_of (raised_failure failure))
 
 // A failure that would lose a value which something has to use has to be ruled out by a
 // proof as well.

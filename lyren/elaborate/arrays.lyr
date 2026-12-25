@@ -323,9 +323,21 @@ let check_access :=
     | read_only_loan -> reject_because e reason_read_only 0 rule_type start
     | unstated       -> unsupported e missing_expression at
 
+// The same where a field lies on the way from the local to xs, as in p.xs[i] := e;.
+let access_inside :=
+  | (b e : bytes) (operand root owner found : u32) : place_access -> match owner with
+    | 0 -> access_of b e root owner found
+    | _ -> match type_kind e found with
+      | 8  -> read_only_loan
+      | 28 -> read_only_loan
+      | 9  -> free_place e operand root owner
+      | 11 -> unstated
+      | _ when is_mutable e owner -> free_place e operand root owner
+      | _  -> fixed_place
+
 // xs[i] := e; updates an element of a local or through an exclusive loan that a
-// local holds, and g[i][j] := e; one of an array in it. Any other target is unsupported.
-// For a vector see store_element.
+// local holds. g[i][j] := e; and p.xs[i] := e; update one of an array in it. Any other
+// target is unsupported. For a vector see store_element.
 let assign_element :=
   | (b e : bytes) (node : u32) : u32 -> (
     let place   := unwrapped b (first_child b node);
@@ -334,8 +346,8 @@ let assign_element :=
     let indexes := match node_kind b place = tree_index with
       | true  -> opposite (selects_range b place)
       | false -> false;
-    let inner := selects_row b operand;
-    let root  := row_holder b operand;
+    let inner := selects_part b operand;
+    let root  := part_holder b operand;
     let owner := match indexes with
       | true  -> named_local b e root
       | false -> 0;
@@ -349,8 +361,9 @@ let assign_element :=
       | _ when grows   -> match inner with
         | true  -> unstated
         | false -> mutable_place
-      | _ when indexes -> access_of b e root owner found
-      | _              -> unstated;
+      | _ when opposite indexes           -> unstated
+      | _ when passes_field b operand -> access_inside b e operand root owner found
+      | _                             -> access_of b e root owner found;
     let _ := check_access e access (node_start b operand) at;
     match true with
       | _ when elaborate_failed e -> 0
@@ -358,43 +371,57 @@ let assign_element :=
       | _                         -> write_element b e node place owner found
   )
 
-// Whether xs in xs[i] := e; is an element itself, as g[0] or g[0][1], of what a name or
-// another expression holds.
-let selects_row :=
+// Whether xs in xs[i] := e; is a part itself, as g[0], g[0][1] or p.xs, of what a name
+// or another expression holds.
+let selects_part :=
   | (b : bytes) (operand : u32) : bool -> (
     let place := unwrapped b operand;
-    match node_kind b place = tree_index with
-      | true  -> opposite (selects_range b place)
-      | false -> false
+    match node_kind b place with
+      | 26 -> true
+      | 30 -> opposite (selects_range b place)
+      | _  -> false
   )
 
-let row_holder :=
-  | (b : bytes) (operand : u32) : u32 -> match selects_row b operand with
-    | true  -> row_holder b (first_child b (unwrapped b operand))
+let part_holder :=
+  | (b : bytes) (operand : u32) : u32 -> match selects_part b operand with
+    | true  -> part_holder b (first_child b (unwrapped b operand))
     | false -> operand
 
-// Whether each step of such a path gives an array. An element that is a loan or a slice
-// leads out of what the root holds, so the access of the root says nothing about it.
-let rows_inside :=
-  | (b e : bytes) (operand : u32) : bool -> match selects_row b operand with
-    | false -> true
+let passes_field :=
+  | (b : bytes) (operand : u32) : bool -> match selects_part b operand with
+    | false -> false
+    | true  -> match node_kind b (unwrapped b operand) with
+      | 26 -> true
+      | _  -> passes_field b (first_child b (unwrapped b operand))
+
+// Whether a step of the path has a refinement as its type. A write of one element would
+// have to prove the predicate for all of them.
+let passes_refined :=
+  | (b e : bytes) (operand : u32) : bool -> match selects_part b operand with
+    | false -> false
     | true  -> (
       let place := unwrapped b operand;
-      match type_kind e (selected_type b e place) = 46 with
-        | true  -> rows_inside b e (first_child b place)
-        | false -> false
+      match marked_refinement e place with
+        | 0 -> passes_refined b e (first_child b place)
+        | _ -> true
     )
 
-// The type of such an element, whose indices are checked here from the left.
-let checked_row :=
-  | (b e : bytes) (operand owner : u32) : u32 -> (
-    let base := loan_count e;
-    let row  := resolve e (synth_operand b e operand owner whole_place use_shared);
-    let _    := end_value e base held_by_value false;
+// The type of such a part, whose indices are checked here from the left. A part that is
+// a loan or a slice leads out of what the root holds, so the access of the root says
+// nothing about it.
+let checked_part :=
+  | (b e : bytes) (place owner : u32) : u32 -> (
+    let operand := first_child b place;
+    let base    := loan_count e;
+    let part    := resolve e (synth_operand b e operand owner whole_place use_shared);
+    let _       := end_value e base held_by_value false;
     match true with
-      | _ when elaborate_failed e        -> 0
-      | _ when rows_inside b e operand   -> row
-      | _ -> unsupported e missing_expression (node_start b operand)
+      | _ when elaborate_failed e              -> 0
+      | _ when opposite (names_own_part b e place) ->
+        unsupported e missing_expression (node_start b operand)
+      | _ when passes_refined b e operand ->
+        unsupported e missing_expression (node_start b operand)
+      | _ -> part
   )
 
 // The index is checked, then e, and the write follows, as chapter 10 reads the
@@ -402,13 +429,12 @@ let checked_row :=
 // is an exclusive use of its element, which ends the loans that share it. One
 // through a loan updates the region of that loan, which is the effect state by
 // chapter 21. An element that holds a loan would keep it past the write, and one
-// that does not copy would have to drop what it held. The part is that of the last
-// index alone, as in lend_element: any longer path has to take span_of first.
+// that does not copy would have to drop what it held.
 let write_element :=
   | (b e : bytes) (node place owner whole : u32) : u32 -> (
     let operand := first_child b place;
-    let found   := match selects_row b operand with
-      | true  -> checked_row b e operand owner
+    let found   := match selects_part b operand with
+      | true  -> checked_part b e place owner
       | false -> whole;
     match elaborate_failed e with
       | true  -> 0
@@ -419,14 +445,16 @@ let write_element :=
 let write_inside :=
   | (b e : bytes) (node place owner whole found : u32) : u32 -> (
     let operand := first_child b place;
-    let root    := row_holder b operand;
+    let root    := part_holder b operand;
     let index   := first_child b (next_sibling b operand);
     let at      := node_start b node;
     let held    := lent_type e found;
     let element := type_first e held;
-    let part    := span_of b e place;
     let base    := loan_count e;
-    let _       := match type_kind e held with
+    let (part, use) := match passes_field b operand with
+      | true  -> written_part b e place root
+      | false -> (span_of b e place, claiming);
+    let _ := match type_kind e held with
       | 28 -> check_index b e place owner held
       | 46 -> check_index b e place owner held
       | _  -> unsupported e missing_expression at;
@@ -445,7 +473,7 @@ let write_inside :=
     let _ := mark_type e (unwrapped b root) whole;
     let _ := mark_type e (unwrapped b operand) found;
     let _ := mark_type e place element;
-    let _ := use_elements e (owner - 1) part claiming at;
+    let _ := use_elements e (owner - 1) part use at;
     let _ := end_value e base held_by_value false;
     let _ := add_effect_word e (lent_state b e operand found);
     prim type_unit

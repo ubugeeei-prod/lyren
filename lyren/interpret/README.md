@@ -246,7 +246,9 @@ elements that were reached later, and each is a step.
 An array copies if its elements do ([chapter 21](../.x/spec/21-resources.md#copying)).
 Only a place that `let xs := mut e;` made or that a `mut` input lends is ever written. So
 a use of such a place by value copies, and so do the binding of `mut e` and a new array
-for a `mut` input. Any other use shares the records, which nobody can tell. Each element
+for a `mut` input. An array in a record, an option or a sum that goes into a place is
+copied, too, also into an element or a vector, see `own_arrays`: `p.xs[0] := e;` writes
+the records of the array that `p` holds. Any other use shares the records, which nobody can tell. Each element
 of a copy is a step. [array_copies.lyr](array_copies.lyr) makes the copies.
 An element that is an array itself is copied with the array around it, where `xs[i]` is
 used by value and where `xs[i] := e;` takes it, so no two arrays share such an element.
@@ -317,8 +319,8 @@ each access instead, and there only a number or a truth value is written.
 A whole array keeps its record and its rows, as slices share them. `a := e;`,
 `mem.replace` and `mem.swap` copy the new elements into the rows, see `fill_array`. An
 array in a field has no name of its own, so `p.xs := e;` gives the field a copy of `e`.
-`e` in `g[i][j] := e;` may write `g`, which gives it other rows. So the way to the element
-is walked once for the indices and once more after `e`, see
+`e` in `g[i][j] := e;` or `p.xs[i] := e;` may write `g` or `p`, which gives it other
+arrays. So the way to the element is walked once for the indices and once more after `e`, see
 [array_paths.lyr](array_paths.lyr).
 
 Of any other place `mem.replace` and `mem.swap` copy the record of the old contents and
