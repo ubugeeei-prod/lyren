@@ -125,6 +125,12 @@ or a result. The work for a module can be up to 1,150,000.
 
 A program ends with a [status and a line](../../system/README.md#how-a-program-ends).
 
+A `lyren build` profile with `optimize := true` and backend `native` (on macOS)
+or `aarch64_macos` sends the C0 image through `lift`, `optimize`, and
+`aarch64_macos` in [optimize.lyr](../../../lyren/build/optimize.lyr), falling back
+to `darwin_arm64` if any step refuses the image, matching
+[Linux builds](../x64/README.md#programs-of-lyren-build).
+
 ### For Linux
 
 `//coda:aarch64_linux` writes a program that needs no linker and no library:

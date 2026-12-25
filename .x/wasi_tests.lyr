@@ -219,19 +219,22 @@ let require_executable :=
 // Coda makes another program than the plain lowerer, which prints the same.
 let optimized_tests :=
   | (dir plain : u32) : u32 -> (
-    let made  := optimized dir "Built";
+    let made  := optimized dir "fast" "Built";
     let _     := never (contains (buffer made) 0 "Plain") "Coda refused main.";
     let path  := join dir (literal ".work/fast/app/main");
     let _     := never (same (file path) plain) "Coda changed nothing.";
     let _     := linux_output dir path "Hello, linkcase!\n";
-    let again := optimized dir "Reused";
+    let again := optimized dir "fast" "Reused";
+    let _     := mac_optimized dir "Hello, linkcase!\n";
+    let _     := host_optimized dir path "Hello, linkcase!\n";
     refused_by_coda dir path
   )
 
-// The text that a build with the profile fast writes for the user.
+// The text that a build with the profile writes for the user.
 let optimized :=
-  | (dir : u32) (state : bytes) : u32 -> (
-    let args   := lyren "build\t//app:main\t--profile\tfast";
+  | (dir : u32) (profile state : bytes) : u32 -> (
+    let query  := append (literal "build\t//app:main\t--profile\t") (literal profile);
+    let args   := cat (arg 1) (literal "\t") query;
     let status := capture_in args 0 dir;
     let text   := stream 2;
     let _      := match status with
@@ -240,6 +243,32 @@ let optimized :=
     let _ := ensure (status = 0) "The build through Coda failed.";
     let _ := ensure (contains (buffer text) 0 state) "Wrong report through Coda.";
     text
+  )
+
+// On a Mac, aarch64_macos with optimize goes through Coda; Linux refuses it.
+let mac_optimized :=
+  | (dir : u32) (expected : bytes) : u32 -> match darwin 0 with
+    | false -> reject dir "build\t//app:main\t--profile\tmac"
+      "aarch64_macos needs a Mac with Apple silicon" ".work/mac/app/main"
+    | true  -> (
+      let made := optimized dir "mac" "Built";
+      let _    := never (contains (buffer made) 0 "Plain") "Coda refused mac main.";
+      let path := join dir (literal ".work/mac/app/main");
+      let _    := ensure (is (command dir path) expected) "Wrong mac output.";
+      optimized dir "mac" "Reused"
+    )
+
+// native with optimize routes through the host's Coda backend.
+let host_optimized :=
+  | (dir linux_path : u32) (expected : bytes) : u32 -> (
+    let made := optimized dir "host_fast" "Built";
+    let _    := never (contains (buffer made) 0 "Plain") "Coda refused host main.";
+    let path := join dir (literal ".work/host_fast/app/main");
+    let _    := match darwin 0 with
+      | true  -> 0
+      | false -> ensure (same (file path) (file linux_path)) "Host Coda ELF differs.";
+    let _ := ensure (is (command dir path) expected) "Wrong host Coda output.";
+    optimized dir "host_fast" "Reused"
   )
 
 // The words that a function holds while it builds a long list are more than the
@@ -254,11 +283,23 @@ let refused_by_coda :=
     let ends  := literal "  | (_ : u32) : u32 -> write (sum ones - 123)\n";
     let unit  := cat items adds (append goes ends);
     let _     := save (join dir (literal "app/main.lyr")) unit;
-    let made  := optimized dir "Built";
+    let made  := optimized dir "fast" "Built";
     let named := contains (buffer made) 0 "Plain  //app:main  lift unsupported record";
     let _     := ensure named "Missing refusal of Coda.";
-    linux_output dir path "M"
+    let _     := linux_output dir path "M";
+    refused_mac dir
   )
+
+let refused_mac :=
+  | (dir : u32) : u32 -> match darwin 0 with
+    | false -> 0
+    | true  -> (
+      let made := optimized dir "mac" "Built";
+      let why  := "Plain  //app:main  lift unsupported record";
+      let _    := ensure (contains (buffer made) 0 why) "Missing mac refusal of Coda.";
+      let path := join dir (literal ".work/mac/app/main");
+      ensure (is (command dir path) "M") "Wrong mac fallback output."
+    )
 
 // Only Linux can run the program. A Mac makes the same one.
 let linux_output :=

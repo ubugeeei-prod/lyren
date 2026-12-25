@@ -295,7 +295,8 @@ with a tab and the features in the spelling of the validator, such as
 `-simd,-relaxed-simd,-threads,-shared-everything-threads,-acquire-release-atomics`
 after forbidding simd and threads. The row of a `x64_linux` profile with a
 linker ends with that program and its arguments, each after a tab. With
-`optimize := true` the backend is `native_optimized` or `x64_linux_optimized`.
+`optimize := true` the backend is `native_optimized`, `aarch64_macos_optimized` or
+`x64_linux_optimized`.
 Before writing anything, the host checks every name, path and argument
 (C5) and refuses a name listed twice in one list (C6). The profile of a
 build must be listed under its name with the same value. A task that
