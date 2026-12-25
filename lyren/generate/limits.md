@@ -17,7 +17,7 @@
 | 11 | 16 local providers per function |
 | 12 | 256 decoded text literals with 16,384 bytes of text |
 | 13 | 256 arms of a match on a bool, an option, a result or a sum, whose patterns look at 128 places |
-| 14 | 64 instances of functions and sums and calls choosing one, with 8 type parameters and functions each, 128 kinds of function values, 128 functions in places and 2,048 words for the types of tuples and records |
+| 14 | 192 instances of functions and sums and calls choosing one, with 8 type parameters and functions each, 128 kinds of function values, 128 functions in places and 2,048 words for the types of tuples and records |
 | 15 | 96 types of options, results, [arrays and `fin`s](arrays.md#limits) that a `none` and literals are checked against |
 
 A level of depth nests at most six calls and a nested typing about eight, so the depth

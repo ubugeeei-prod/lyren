@@ -325,7 +325,8 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | generic_field | `tree a` at a bool. | `heap+1 heap-1`, then `value 1` |
 | generic_turn | A call of `turn` with its inputs' types exchanged, inside `turn`. | unsupported recursion at `turn` |
 | generic_growth | A call whose type grows each time. | unsupported recursion at `grow` |
-| generic_many | 65 sets of types for one function. | limit 14 |
+| generic_key | A loan of a value with two parameters, where the call around tells the first one before the argument does. | `value (3, 4)` |
+| generic_many | 193 sets of types for one function. | limit 14 |
 | generic_foreign | A field of a letter that is no parameter of its sum. | unsupported instance at `b` |
 | generic_cycle | Generic functions that call each other 100,001 times at a `u64`, and one in a cycle with a plain function. | `log a`, `log 8`, then `value 4294967299` |
 | generic_guessed | `u8 (unwrap (some 3) 4)`, whose `u8` tells the instance. | `value 3` |
