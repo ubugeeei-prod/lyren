@@ -24,7 +24,16 @@ binary prints the exact `value <result>\n` format of `lyren exec`. Any
 missing or non-unit entry refuses with `unsupported entry@<offset>`. A `main`
 that may fail refuses with `unsupported effects@<offset>`: a failure is a trap
 here, and the program would end without the `main failed with zero_divisor` of the
-evaluator.
+evaluator. A unit that needs flat memory refuses with `unsupported memory@<offset>`.
+
+The allocator of flat memory only moves a cursor through 1 MiB and never frees. The
+program traps at the end of that memory, without a word, after 262,143 cells of one
+word in all, also when only one of them is in use at a time. Program mode may take
+these units once
+
+1. a call that ends gives back what it allocated, as in the S0 generator, and
+2. the end of the memory has a name: `fail oom` where the row has it, and a line on
+   standard error with a status of its own where it does not, as for a full stack.
 
 Any construct outside the supported fragment exits with status 1 and prints one
 refusal line (`unsupported <reason>@<offset>`) with no partial JSON on stdout.
