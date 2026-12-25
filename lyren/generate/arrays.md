@@ -132,6 +132,23 @@ let main :=
   `mut (slice u8)` stays a slice of a block, since a write goes through its header.
 - **Captures.** A clause value and a future may hold a shared slice.
 
+## Inner arrays
+
+The elements of an array may be arrays. They lie flat in the block of the outer one, so an
+`array (array u8 3) 2` is a block of six bytes. [nested.lyr](nested.lyr) lowers them.
+
+- **Copies and drops.** A copy of the outer block copies all of it, and one drop gives all
+  of it back.
+- **Elements of elements.** `g[i][j]` lowers `g[i]` as a slice of the inner elements, which
+  is three words, and copies one element. An element for a `mut` input goes the same way,
+  so what the call writes reaches the block.
+- **By value.** `g[i]` alone is `block_part`, a block with a copy of the inner array.
+- **Stores.** A literal and `g[i] := e;` make the inner array first. `block_fill` then puts
+  its bytes into the outer block and nothing behind them, since an inner array of small
+  elements may end inside a word.
+- **Loans.** A call that borrows `g[i]` gets a copy, which ends after it. The checker lets
+  the result lead into `g`, so a result that may lead into the copy is unsupported.
+
 ## Writes
 
 `xs[i] := e;` replaces an element in the block of the array, so every loan of it reads
@@ -379,7 +396,9 @@ limit 14.
   its result, see [the last call](#values). So a loop that lends its next turn a new
   array is as deep as it has turns.
 - An index in hex.
-- Arrays of arrays and of owned elements.
+- Arrays of owned elements, and `slice.at` and `slice.get` of an element that is an array.
+- A whole inner array for a `mut` input, and a call that borrows one and gives back what
+  may lead into it, as a slice, see [inner arrays](#inner-arrays).
 - `stack.array` of anything but integers, a move of one, and one that no `let` binds.
 - `mut xs[0]`, and a write through a slice that a clause captures or any in a future.
 - A range of an array that no local holds and that is no constant table, as the
