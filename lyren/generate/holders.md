@@ -45,7 +45,8 @@ let first_or : u32 -> option (box u32) -> box u32 / alloc, fail oom :=
 
 ## Not yet
 
-- A `mut` loan of such a value, and a function that gives a loan of it back.
+- A `mut` loan of such a value in a unit that writes a local, and a function that gives a
+  loan of it back.
 - `x?` where `err` carries an owner, and an owner that `fail` raises: unsupported
   `expression`.
 - A handler that leaves with an owner: unsupported `handler`.

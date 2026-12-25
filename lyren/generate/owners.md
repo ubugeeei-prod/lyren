@@ -72,6 +72,13 @@ field of a local that owns `p`. A clause holds the value in the same way.
 A value made for the loan waits with that mark on its action. The caller drops it after
 the call, and if a later argument fails, before the failure goes on.
 
+A `mut` loan of a tuple or a record is the same copy where the unit writes no local.
+Elsewhere it is a [place](places.lyr), whose words each have a record in the table of the
+cells. The numbers beside an owner may change there, but not the owner. So the entry on
+the unwind stack keeps the words that the value had when it was made, and what reads the
+place has a loan. A use that would take the whole value is unsupported, since that entry
+does not know the new words.
+
 ## What it reaches
 
 Each word has its own [region](README.md). Of two boxes from different arenas in one
@@ -82,7 +89,8 @@ so if it leaves an arena of that set, the program is unsupported and not rejecte
 
 ## Not yet
 
-A `mut` loan of the whole value, a function that gives a loan of it back, `ref a` for
-one, one made for a loan behind an owned argument, a function with owners in one of
-these, in a sum, a tuple, an option or a result, one that `main` gives, and a value of
-more than 15 words are unsupported. An attempt that a sequence discards may give one.
+A new owner in a field, a move or a match of a local whose fields change, a function
+that gives a loan of it back, `ref a` for one, one made for a loan behind an owned
+argument, a function with owners in one of these, in a sum, a tuple, an option or a
+result, one that `main` gives, and a value of more than 15 words are unsupported. An
+attempt that a sequence discards may give one.
