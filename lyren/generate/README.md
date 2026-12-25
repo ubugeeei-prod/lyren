@@ -5,9 +5,8 @@ This library translates a complete next-dialect unit from the
 the native backends to machine code. It covers the fragment that
 [construction in place](../.x/spec/25-placement.md) needs: recursive
 sums, constructors, functions of typed inputs that may call
-themselves, local bindings, integers of at most 64 bits, `bool`, unit,
-providers as values,
-preallocated providers and the
+themselves, local bindings, integers of 8, 16, 32 and 64 bits, `bool`,
+unit, providers as values, preallocated providers and the
 [first-class handlers](../.x/spec/28-computation.md#handler-values)
 `alloc p` and `attempt` with their scopes `with h (e)` and
 `let _ := with h;`. The generated program requests each payload slot
