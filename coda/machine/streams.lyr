@@ -41,7 +41,10 @@ let input_start  := 0 - 32768
 let output_start := 0 - 49152
 
 // Two words for each stream, counted from the memory: the place of its next byte and the
-// end. Both are 0 once the input has ended.
+// end. Both are 0 once the input has ended. One more word has the first byte that still
+// waits while the output goes out.
+let waiting     := 0 - 40
+
 let input_next  := 0 - 32
 
 let input_end   := 0 - 24
@@ -82,7 +85,9 @@ let {public} routines :=
   | (b : bytes) (to : u32) : u32 -> flush b to |> input b |> output b
 
 // Write all bytes that wait. It may change all registers in bank.lost. If the system does
-// not take the bytes, the program ends at once.
+// not take the bytes, the program ends at once. A system can take a part of them, and it can
+// change every register but the stack and those that a function restores. So the place where
+// the rest begins is kept in memory.
 let flush :=
   | (b : bytes) (done : u32) : u32 -> (
     let start := start_of b bank.spare output_start done
@@ -90,13 +95,15 @@ let flush :=
       |> encoder.return b;
     let _     := cells.store4 b tables.flush start;
     let again := start_of b second output_start start;
-    get_word b third output_next again
+    put_word b second waiting again
+      |> get_word b third output_next
       |> encoder.take b 1 third third second
       |> back_if_zero b third done
       |> calls.choose b calls.write_some
       |> encoder.literal b first 1 0
       |> calls.enter b calls.write_some
       |> refused b first
+      |> get_word b second waiting
       |> encoder.add b 1 second second first
       |> branches.back b branches.jump again
   )
