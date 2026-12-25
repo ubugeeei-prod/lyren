@@ -77,10 +77,9 @@ function and 48 levels of expressions.
 
 ## Files
 
-Concatenate [memory.lyr](memory.lyr), `lyren/syntax/arena.lyr`, `tree.lyr` and the files
-from `arena.lyr` to `marks.lyr` in the [order of the checker](../elaborate/README.md),
-then `marked.lyr`, `scope.lyr` and `report.lyr` from there and these files.
-[.x/workspace.lyr](../../.x/workspace.lyr) builds the filter from the same list.
+[module.files](module.files) names the files of the filter in their order: what the
+filters of the [checker](../elaborate/README.md#add-a-file) share, some more files from
+there and these.
 
 1. [output.lyr](output.lyr) holds the written text and counts what the module needs.
 2. [names.lyr](names.lyr) chooses a name for each binder and declaration.

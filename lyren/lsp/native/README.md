@@ -13,7 +13,8 @@ next-dialect filters only after a client chooses that dialect. A snapshot
 The [native workspace builder](../../../.x/workspace.lyr) stages the host
 and these filters. Each row goes through the
 [wide compiler](../../bootstrap/c0/core/README.md#units-with-more-tokens) and the
-native file filter lowerer. All paths in this table are relative to `lyren/`.
+native file filter lowerer. All paths in this table are relative to `lyren/`. A file
+`*.files` is a list, which names the sources in their order.
 `fmt_next` is the [formatter of lyren fmt --next](../../fmt/next.lyr).
 `lsp_check` and `lsp_settle` are the [next-dialect checker](../../elaborate/)
 in the order of its README.
@@ -22,16 +23,16 @@ in the order of its README.
 | --- | --- |
 | `lsp_server` | `lsp/server.lyr` and the modules that it imports |
 | `lsp_render` | `lsp/common.lyr`, `lsp/response.lyr`, [checker sources][checker], `lsp/render.lyr` |
-| `lsp_parse` | `syntax/arena.lyr`, `syntax/tokens.lyr`, `syntax/lexer.lyr`, `syntax/names.lyr`, `syntax/blocks.lyr`, `syntax/kinds.lyr`, `syntax/expressions.lyr`, `syntax/groups.lyr`, `syntax/clauses.lyr`, `syntax/integers.lyr`, `elaborate/modules.lyr`, `elaborate/link.lyr`, `elaborate/columns.lyr`, `elaborate/arms.lyr`, `elaborate/stages.lyr`, `elaborate/parse.lyr` |
-| `lsp_syntax` | `syntax/arena.lyr`, `elaborate/tree.lyr`, `lsp/query.lyr`, `lsp/syntax.lyr`, `lsp/error_tokens.lyr`, `lsp/verdicts.lyr`, `lsp/outline.lyr`, `lsp/fixes.lyr` |
-| `lsp_hover` | `syntax/arena.lyr`, `elaborate/tree.lyr`, `lsp/query.lyr`, `syntax/text.lyr`, `syntax/integers.lyr`, `syntax/numerals.lyr`, `syntax/decimal.lyr`, `lsp/literals.lyr` |
-| `lsp_check` | `syntax/arena.lyr`, `elaborate/tree.lyr`, then the files up to `main.lyr` in the [checker's order](../../elaborate/README.md) |
-| `lsp_settle` | the same up to `masks.lyr`, then the files up to `settle.lyr` in that order |
-| `next_groups` | `syntax/arena.lyr`, then `tree`, `words`, `print`, `nodes`, `arena`, `scope`, `report`, `groups`, `references`, `facts`, `steps`, `phases`, `components`, `positivity`, `termination` and `recursion` from `elaborate/`, for `lyren check --next` alone |
-| `next_run`, `next_observe` | the two filters of the [reference evaluator](../../interpret/), for `lyren exec --next` alone |
-| `next_collect`, `next_generate` | the two filters of the [generator](../../generate/), for `lyren build --next` alone |
-| `next_module` | the [writer](../../modules/) of S0 modules, for the build of a tool that has a module of the next dialect |
-| `fmt_next` | `fmt/table.lyr`, `fmt/labels.lyr`, `fmt/lines.lyr` and `fmt/align.lyr` with the modules of `std` that they import, then behind `--` as one module `fmt/memory.lyr`, the [syntax sources](../../syntax/) except `syntax/observe.lyr`, `fmt/width.lyr` and `fmt/next.lyr` |
+| `lsp_parse` | `elaborate/parse.files` |
+| `lsp_syntax` | `lsp/syntax.files` |
+| `lsp_hover` | `lsp/hover.files` |
+| `lsp_check` | `elaborate/check.files` |
+| `lsp_settle` | `elaborate/settle.files` |
+| `next_groups` | `elaborate/groups.files`, for `lyren check --next` alone |
+| `next_run`, `next_observe` | `interpret/run.files` and `interpret/observe.files`, the two filters of the [reference evaluator](../../interpret/), for `lyren exec --next` alone |
+| `next_collect`, `next_generate` | `generate/collect.files` and `generate/generate.files`, the two filters of the [generator](../../generate/), for `lyren build --next` alone |
+| `next_module` | `modules/module.files`, the [writer](../../modules/) of S0 modules, for the build of a tool that has a module of the next dialect |
+| `fmt_next` | `fmt/next.files` with the modules of `std` that these import. What stands behind `--` is one module, the [syntax sources](../../syntax/) except `syntax/observe.lyr` among them |
 | `check` | [C0 sources](../../bootstrap/c0/core/), `compiler/check_entry.lyr` |
 | `types` | [C0 sources](../../bootstrap/c0/core/), `compiler/types.lyr` |
 | `configure` | [C0 sources](../../bootstrap/c0/core/), `compiler/build/root.lyr` |

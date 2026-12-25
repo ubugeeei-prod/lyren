@@ -167,8 +167,8 @@ darwin_cache() {
         /usr/bin/shasum -a 256 "$linker" "$seed" "$c/compiler.b0" .x/boot.sh
         (cd "$w" && /usr/bin/shasum -a 256 *.lyr)
     } > "$w/toolchain"
-    find .config.lyr lyren -name .x -prune -o -name '*.lyr' -exec /usr/bin/shasum -a 256 {} + |
-        LC_ALL=C sort > "$w/sources"
+    find .config.lyr lyren -name .x -prune -o \( -name '*.lyr' -o -name '*.files' \) \
+        -exec /usr/bin/shasum -a 256 {} + | LC_ALL=C sort > "$w/sources"
     [[ ${LYREN_BOOT_REBUILD:-0} != 1 ]] || return 0
     current=$(current_install)
     name=${current##*/}

@@ -554,35 +554,21 @@ sed '/^[[:space:]]*\/\//d' "$c"/{layout_wide,lexer,modules,image,signatures,expr
   "$c"/{variants,emit,clauses,b0_entry}.lyr |
   "$work/c0" | "$work/lower" > "$work/c0_wide"
 chmod 700 "$work/c0_wide"
-lexer=(lyren/syntax/{arena,tokens,lexer,names}.lyr)
-common=("${lexer[@]}" lyren/syntax/{blocks,kinds,expressions,groups,clauses}.lyr
-  lyren/syntax/{output,observe}.lyr)
+common=(lyren/syntax/parser.files lyren/syntax/{output,observe}.lyr)
 helpers=(tests/compiler/syntax/{checks,trees}.lyr)
-cat "${lexer[@]}" lyren/syntax/{output,text}.lyr tests/compiler/syntax/checks.lyr \
+bash .x/join.sh lyren/syntax/lexer.files lyren/syntax/{output,text}.lyr \
+  tests/compiler/syntax/checks.lyr \
   lyren/.x/runner/{summary,ir,claims,cases,lists,runs,pairs}.lyr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/cases"
-cat "${common[@]}" "${helpers[@]}" \
+bash .x/join.sh "${common[@]}" "${helpers[@]}" \
   lyren/.x/runner/{ir,graphemes,operators,storage,resources,replay}.lyr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/replay"
-cat "${common[@]}" "${helpers[@]}" lyren/.x/runner/matrix.lyr |
+bash .x/join.sh "${common[@]}" "${helpers[@]}" lyren/.x/runner/matrix.lyr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/matrix"
 t=$(dirname "$(cat .work/boot-path)")/workspace-tools
-e=lyren/elaborate
-g=lyren/generate
-cat lyren/syntax/arena.lyr "$e/tree.lyr" \
-  "$g"/{arena,names,declarations,products,composed,letters,report}.lyr \
-  lyren/syntax/{text,fragments}.lyr "$g/"{literals,collect}.lyr |
+bash .x/join.sh lyren/generate/collect.files |
   "$work/trim" | "$work/c0" | "$seed" > "$work/collect"
-cat "$g/memory.lyr" lyren/syntax/arena.lyr "$e/tree.lyr" \
-  "$g"/{arena,names,declarations,products,composed,letters,report}.lyr \
-  "$g"/{emit,expressions,values,tuples,records,options,results,failures}.lyr \
-  "$g"/{applications,handlers,functions,entry}.lyr \
-  "$g"/{recursion,instances,closures,arrows,futures,regions,boxes}.lyr \
-  "$g"/{matches,patterns,decisions,comparisons,bits,integers,conversions}.lyr \
-  "$g"/{wide,division,overflow,cells,arrays,slices,writes,evidence}.lyr \
-  "$g"/{queries,floats,texts,pointers,host}.lyr \
-  lyren/interpret/literals.lyr \
-  lyren/compiler/layout/extents.lyr "$e/layouts.lyr" "$g/main.lyr" |
+bash .x/join.sh lyren/generate/generate.files |
   "$work/trim" | "$work/c0_wide" | "$work/lower" > "$work/generate"
 d=lyren/compiler/dependent
 bash .x/join.sh "$d"/{dialect,arena,syntax,terms,faces,substitution,kernel}.lyr \

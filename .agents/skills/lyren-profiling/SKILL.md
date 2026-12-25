@@ -119,21 +119,11 @@ sed '/^[[:space:]]*\/\//d' "$c"/{layout_wide,lexer,modules,image,signatures,expr
   "$c/b0_entry.lyr" | "$work/c0" > "$in/c0_wide.b0"
 "$work/lower" < "$in/c0_wide.b0" > "$work/c0_wide"
 chmod 700 "$work/trim" "$work/c0_wide"
-cat "$e/memory.lyr" "$s/arena.lyr" \
-  "$e"/{tree,arena,words,print,types,families,nodes,masks,marks,unify}.lyr \
-  "$e"/{numerals,candidates,literals,scope,flow,loan_types,loans,uses}.lyr \
-  "$e"/{usages,parts,passing,stores,payloads,ownership,effects}.lyr \
-  "$e"/{expressions,operators,exact,bits,division,lanes,conversions}.lyr \
-  "$e"/{arrays,slices,guards,forms,calls,limits,kinds,polymorphic}.lyr \
-  "$e"/{patterns,arguments,binders,declarations,records,sums,variants}.lyr \
-  "$e"/{results,products,futures,tasks,atomics,vectors,regions,storage}.lyr \
-  "$e"/{writes,arenas,owners,raises,constants,indices,host,main}.lyr > "$in/check.lyr"
+bash .x/join.sh "$e/check.files" > "$in/check.lyr"
 "$work/trim" < "$in/check.lyr" > "$in/check-trimmed.lyr"
 "$work/c0_wide" < "$in/check-trimmed.lyr" > "$in/check.b0"
 "$work/lower" < "$in/check.b0" > "$work/check"
-cat "$s"/{arena,tokens,lexer,names,blocks,kinds,expressions}.lyr \
-  "$s"/{groups,clauses,integers}.lyr \
-  "$e"/{modules,link,columns,arms,stages,parse}.lyr |
+bash .x/join.sh "$e/parse.files" |
   "$work/trim" | "$work/c0" > "$in/parse.b0"
 "$seed" < "$in/parse.b0" > "$work/parse"
 chmod 700 "$work/check" "$work/parse"
@@ -145,9 +135,9 @@ bash .x/join.sh "$n"/{process,host_process}.lyr lyren/build/native/host.lyr \
 "$work/bind" < "$in/adapter.lyr" > "$in/adapter.lrp"
 ```
 
-The files of the checker are those of `next_checker` in
-[workspace.lyr](../../../.x/workspace.lyr). If the wide compiler reports E19,
-this copy of the list misses a new one. The checker has about 83,000
+The lists [check.files](../../../lyren/elaborate/check.files) and
+[parse.files](../../../lyren/elaborate/parse.files) name the files of both filters, for
+a boot too. The checker has about 83,000
 [instructions](../../../lyren/bootstrap/b0/README.md#length), more than the
 65,536 that the seed takes, so `$work/lower` lowers it.
 

@@ -9,9 +9,10 @@ recursive groups, checks that each group of types is strictly positive
 and decides whether each group of functions terminates or, when it
 returns a stream, is productive. It checks the
 [binding scopes](README.md#binding-scopes) first. A unit goes on
-to the checker only once the filter accepts it. Concatenate
-`lyren/syntax/arena.lyr`, `tree.lyr`, `words.lyr`, `print.lyr`, `arena.lyr`,
-`nodes.lyr`, `scope.lyr` and `report.lyr`, which give it the checker's declaration
+to the checker only once the filter accepts it. The list
+[groups.files](groups.files) names its files: `lyren/syntax/arena.lyr`,
+`tree.lyr`, `words.lyr`, `print.lyr`, `arena.lyr`, `nodes.lyr`,
+`scope.lyr` and `report.lyr`, which give it the checker's declaration
 table, scope rules, limits and verdicts without any type, then these
 files and [recursion.lyr](recursion.lyr) for the filter. The checker's
 effect sets, moved states and default resolutions stay in its own files,
