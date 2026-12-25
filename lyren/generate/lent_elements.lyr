@@ -4,8 +4,10 @@
 // After the call, and also where it fails, the block gets what the records hold, and
 // these go back. Nothing else uses the part meanwhile, which the checker proves, so
 // nobody sees the difference. Other fields of the element may be lent at the same time.
-// An element of a vector lies in its buffer. The checker lets nothing push or pop
-// meanwhile, so the buffer stays where it is.
+// An element of a vector lies in its buffer, or in a block of its own where it owns
+// something. The checker lets nothing push, pop or replace it meanwhile, so both stay
+// where they are. An owner is a word like any other here: the element has it before and
+// after the call, and a callee that replaces it has dropped the old one.
 //
 // The entry on the unwind stack has the number of the first record as its operand. The
 // two variables after the records are the block and the place of the first word in it.
@@ -103,27 +105,7 @@ let held_element :=
 let pass_element :=
   | (g b : bytes) (row pattern argument expected : u32) (named : bool) (at : u32)
     : u32 -> (
-    let node    := rooted b argument;
-    let operand := first_child b node;
-    let index   := child_of b (sibling_of b operand);
-    let start   := node_start b operand;
-    let plain   := match true with
-      | _ when 0 < next_sibling b index       -> false
-      | _                                     -> true;
-    let access := match true with
-      | _ when opposite plain           -> unstated_place
-      | _ when names_vector g b operand -> writable_place
-      | _                               -> holder_access g b operand;
-    let local := find_local g b (path_start b (outer_holder g b operand));
-    let held  := match local with
-      | 0 -> true
-      | _ -> may_change g (local - 1);
-    let (action, record) := match access with
-      | unstated_place -> not_lowered g (node_start b node)
-      | shared_loan    -> failed_pair (refuse g violated_type start)
-      | writable_place -> match held with
-        | false -> failed_pair (refuse g violated_ownership start)
-        | true  -> copy_element g b argument index expected named;
+    let (action, record) := copy_element g b argument expected named;
     let taken := match generation_failed g with
       | true  -> 0
       | false -> fit_argument g b row pattern argument expected expected;
@@ -176,24 +158,27 @@ let place_in_array :=
   )
 
 // The index is checked against the length that the vector has now, as a write does it.
-// An element that owns something may have a block of its own, which no loan names here.
+// An element that owns something lies there, or in a block of its own whose first word
+// tells its drop, see stage_owner.
 let place_in_buffer :=
   | (g b : bytes) (operand index at : u32) : (u32, u32, u32, u32) -> (
     let element := named_element g b operand;
-    let direct  := match element with
-      | 0 -> false
-      | _ -> match printable element with
-        | true  -> stored_words g element = words_of element
-        | false -> false;
+    let direct  := match true with
+      | _ when element = 0       -> false
+      | _ when in_block element  -> true
+      | _ when printable element -> stored_words g element = words_of element
+      | _                        -> slot_in_place element;
     let (_, vector) := match direct with
       | false -> not_lowered g at
       | true  -> lend_changing g b operand element;
     let word := match generation_failed g with
       | true  -> 0
       | false -> lower_place_word g b operand index;
-    match generation_failed g with
-      | true  -> (0, 0, 0, 0)
-      | false -> (
+    match true with
+      | _ when generation_failed g -> (0, 0, 0, 0)
+      | _ when in_block element    ->
+        (element, check_place g b element vector word at, 0, 0)
+      | _ -> (
         let place := check_place g b 0 vector word at;
         let block := count_through g b "vector_buffer m " vector at;
         (element, block, 0, place)
@@ -221,33 +206,53 @@ let words_named :=
       words_named g b block start place width (i + 1) (left - 1) at
     )
 
-// An element that a function gives back, or a part of one.
+// An element that a function gives back or a write names, or a part of one.
 let name_element :=
   | (g b : bytes) (node : u32) : (u32, u32) -> (
-    let place   := rooted b node;
-    let operand := first_child b place;
-    let index   := child_of b (sibling_of b operand);
     let storage := place_of_type (element_named g b node);
-    let (action, first) := copy_element g b node index storage true;
+    let (action, first) := copy_element g b node storage true;
     match action with
       | 0 -> (storage, first)
       | _ -> not_lowered g (node_start b node)
   )
 
 let copy_element :=
-  | (g b : bytes) (argument index expected : u32) (named : bool) : (u32, u32) -> (
+  | (g b : bytes) (argument expected : u32) (named : bool) : (u32, u32) -> (
     let node    := rooted b argument;
     let operand := first_child b node;
+    let index   := child_of b (sibling_of b operand);
     let at      := node_start b node;
-    let (element, block, start, place) := match names_vector g b operand with
-      | true  -> place_in_buffer g b operand index at
-      | false -> place_in_array  g b node operand index;
-    let (ty, skipped) := match generation_failed g with
+    let begins  := node_start b operand;
+    let vector  := names_vector g b operand;
+    let access  := match true with
+      | _ when 0 < next_sibling b index -> unstated_place
+      | _ when vector                   -> writable_place
+      | _                               -> holder_access g b operand;
+    let local := find_local g b (path_start b (outer_holder g b operand));
+    let held  := match local with
+      | 0 -> true
+      | _ -> may_change g (local - 1);
+    let _ := match access with
+      | unstated_place -> lacking g lacking_expression at
+      | shared_loan    -> refuse g violated_type begins
+      | writable_place -> match held with
+        | false -> refuse g violated_ownership begins
+        | true  -> 0;
+    let (element, block, start, place) := match true with
+      | _ when generation_failed g -> (0, 0, 0, 0)
+      | _ when vector              -> place_in_buffer g b operand index at
+      | _                          -> place_in_array  g b node operand index;
+    let (ty, before) := match generation_failed g with
       | true  -> (0, 0)
       | false -> part_of_element g b argument element;
+    let skipped := match vector with
+      | false -> before
+      | true  -> match in_block element with
+        | true  -> before + 1
+        | false -> before;
     match true with
       | _ when generation_failed g         -> (0, 0)
-      | _ when opposite (holds_words g ty) -> not_lowered g at
+      | _ when opposite (has_records g ty) -> not_lowered g at
       | _ when words_of ty = 0             -> not_lowered g at
       | _ when opposite (place_of_type ty = expected) ->
         failed_pair (refuse g violated_type at)

@@ -182,7 +182,8 @@ let lower_write :=
       | true  -> whole_array_type g b target
       | false -> 0;
     match true with
-      | _ when opposite named -> lower_element_write g b node
+      | _ when writes_part b node target -> write_local g b node target
+      | _ when opposite named            -> lower_element_write g b node
       | _ when whole = 0      -> write_named g b node target
       | _ -> (
         let written := sibling_of b (first_child b node);
@@ -200,6 +201,22 @@ let write_named :=
       | false -> write_local g b node target
   )
 
+// Whether a write names a field of an element, as xs[i].y does. The places of its words
+// lie in the block of the element, see name_element. The index runs and is checked first.
+// An array in a field of a local is left out, since e may put another block there.
+let writes_part :=
+  | (b : bytes) (node target : u32) : bool ->
+    match node_with b node tree_assignment role_update with
+      | false -> false
+      | true  -> match node_kind b target = tree_select with
+        | false -> false
+        | true  -> (
+          let element := rooted b target;
+          match selects_element b element with
+            | true  -> node_kind b (outer_array b element) = tree_name
+            | false -> false
+        )
+
 // x := e; and p.y := e; of a value each of whose words has a record in the table of the
 // cells, see pointers.lyr. e runs first. An owner that lay there drops once the new one
 // stands in its place, so a failure of e leaves it. A place whose value moved away, which
@@ -209,9 +226,11 @@ let write_local :=
     let written := sibling_of b (first_child b node);
     let at      := node_start b node;
     let local   := find_local g b (path_start b target);
-    let (ty, record) := match gave_away g local with
-      | true  -> not_lowered g at
-      | false -> named_place g b target;
+    let inside  := selects_element b (rooted b target);
+    let (ty, record) := match true with
+      | _ when gave_away g local -> not_lowered g at
+      | _ when inside            -> name_element g b target
+      | _                        -> named_place g b target;
     match is_storage ty with
       | false -> not_lowered g at
       | true  -> (
