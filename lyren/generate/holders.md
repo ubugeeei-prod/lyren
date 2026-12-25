@@ -24,6 +24,9 @@ let first_or : u32 -> option (box u32) -> box u32 / alloc, fail oom :=
   names, and drops it before the parts that it leaves without a name, which chapter 26
   keeps for [after the arm](../.x/spec/26-destruction.md). An arm that names no owner
   leaves the whole value to the match. A guard looks at the value and moves nothing.
+- **Loans.** `ref (option (box u32))` is a copy of the words, as the loan of a
+  [product](owners.md) is, and a match on it lends what the value holds. `keep` in
+  `| (some b) _ -> b` may give that loan of the box back.
 - **Vectors.** `vector.pop xs` of an element that owns something gives `some` with the
   element, which the vector has forgotten. `vector.push x xs` gives `err (x, oom)` with
   the element where the provider refuses.
@@ -35,7 +38,7 @@ let first_or : u32 -> option (box u32) -> box u32 / alloc, fail oom :=
 
 ## Not yet
 
-- A loan of such a value, as `ref (option (box u32))`: unsupported `name`.
+- A `mut` loan of such a value, and a function that gives a loan of it back.
 - `x?` where `err` carries an owner, and an owner that `fail` raises: unsupported
   `expression`.
 - A handler that leaves with an owner: unsupported `handler`.

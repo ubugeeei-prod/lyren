@@ -53,6 +53,18 @@ let later :=
 - A clause that only reads `p.x` holds a copy of the words of `p` and drops nothing. `p`
   stays with its scope, and the checker refuses to move it before the last call.
 
+## Loans
+
+The loan of such a value, as `ref (box u32, u32)` has it, is a copy of its words, and
+that of an [option or a result](holders.md) with owners is one too. The owner keeps
+the entry, so the call drops nothing. The type has `lent_mark` in the place of
+`owner_mark`, and `part_type` gives a loan for each part that owns something. So a
+pattern or `p.x` names a loan of the part, which moves nowhere, and `f p.x` lends a
+field of a local that owns `p`. A clause holds the value in the same way.
+
+A value made for the loan waits with that mark on its action. The caller drops it after
+the call, and if a later argument fails, before the failure goes on.
+
 ## What it reaches
 
 Each word has its own [region](README.md). Of two boxes from different arenas in one
@@ -63,7 +75,8 @@ so if it leaves an arena of that set, the program is unsupported and not rejecte
 
 ## Not yet
 
-A loan of such a value or of an owned field, one in a box or a vector, a function with
-owners in one of these, in a sum, a tuple, an option or a result, one that `main` gives,
-an owned field with a value of its own in the declaration, and a value of more than 15
-words are unsupported. An attempt that a sequence discards may give one.
+A `mut` loan of the whole value, a function that gives a loan of it back, `ref a` for
+one, one made for a loan behind an owned argument, one in a box or a vector, a function
+with owners in one of these, in a sum, a tuple, an option or a result, one that `main`
+gives, an owned field with a value of its own in the declaration, and a value of more
+than 15 words are unsupported. An attempt that a sequence discards may give one.

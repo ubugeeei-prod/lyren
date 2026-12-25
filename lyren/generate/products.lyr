@@ -29,6 +29,28 @@ let holds_owner :=
     | _ when is_function ty -> owned_function_step < ty - type_function_base + 1
     | _                     -> false
 
+// The loan of a product with owners, as ref (box u32, u32) has it. It is a copy of the
+// words, so whoever owns the value keeps its entry. The type has this mark in the place
+// of owner_mark, and what it tells of a part that owns something is a loan of it.
+let lent_mark := 1048576
+
+// The codes that may have the mark. Those of leaving.lyr stand above them.
+let lent_span := 535822336
+
+let shows_product :=
+  | (ty : u32) : bool -> match ty - type_product_base < lent_span with
+    | true  -> (ty - type_product_base) / lent_mark % 2 = 1
+    | false -> false
+
+// What a loan of such a value is. A value that copies is lent as a copy.
+let loan_of :=
+  | (ty : u32) : u32 -> match true with
+    | _ when in_line ty -> match holds_owner ty with
+      | true  -> ty - owner_mark + lent_mark
+      | false -> ty
+    | _ when owned ty -> loan_type ty
+    | _               -> ty
+
 // The option of what a part of a product may be. Its value is a tag and the words of
 // what some holds, which are zero in none. Its entry has the owner option_owner and
 // one part. option u32 is type_option, whose two words fit a status and its value.
@@ -124,7 +146,12 @@ let part_count :=
 let part_type :=
   | (g : bytes) (ty index : u32) : u32 -> match is_function ty with
     | true  -> load_word g (shape_of ty + 24 + index * 8)
-    | false -> load_word g (product_entry ty + 8 + index * 4)
+    | false -> (
+      let part := load_word g (product_entry ty + 8 + index * 4);
+      match shows_product ty with
+        | true  -> loan_of part
+        | false -> part
+    )
 
 let record_owner :=
   | (g : bytes) (ty : u32) : u32 -> load_word g (product_entry ty + 4)
@@ -153,10 +180,7 @@ let product_entry :=
   | (ty : u32) : u32 -> product_word (product_place ty)
 
 let product_place :=
-  | (ty : u32) : u32 -> (
-    let span := type_result_base - type_variant_base;
-    (ty - type_product_base) % span / 32
-  )
+  | (ty : u32) : u32 -> (ty - type_product_base) % lent_mark / 32
 
 // The values that lie in a row of variables, whose type tells how many.
 let in_line :=
@@ -177,6 +201,7 @@ let printable :=
     | _ when ty = type_option -> true
     | _ when is_text ty       -> true
     | _ when ty = type_bytes  -> true
+    | _ when shows_product ty -> false
     | _ when in_line ty       -> opposite (holds_owner ty)
     | _ when fixed_failure ty -> true
     | _                       -> ty = type_unit
@@ -506,6 +531,15 @@ let changed_type :=
       | _                            -> type_place_base + ty
   )
 
+// The values that a call may be lent.
+let lendable :=
+  | (ty : u32) : bool -> match true with
+    | _ when is_cell ty    -> true
+    | _ when is_array ty   -> true
+    | _ when is_vector ty  -> true
+    | _ when in_line ty    -> holds_owner ty
+    | _                    -> in_slot ty
+
 // The loan of a cell or an array names its owner. Nothing changes a value while it
 // is lent, so the loan of one that copies is a copy, as ref point is for a record
 // of words.
@@ -514,10 +548,7 @@ let lent_type :=
     let ty := value_type g b lent feature;
     match true with
       | _ when generation_failed g -> 0
-      | _ when is_cell ty          -> loan_type ty
-      | _ when is_array ty         -> loan_type ty
-      | _ when is_vector ty        -> loan_type ty
-      | _ when in_slot ty          -> loan_type ty
+      | _ when lendable ty         -> loan_of ty
       | _                          -> copied_loan g ty at
   )
 

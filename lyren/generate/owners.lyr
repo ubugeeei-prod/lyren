@@ -38,14 +38,6 @@ let owners_of :=
     | _ when holds_owner ty -> count_owners g ty 0
     | _                     -> owned_count ty
 
-// Whether the words are those of a loan that a clause holds, see borrowed_type.
-let lends_parts :=
-  | (g : bytes) (ty : u32) : bool -> match in_line ty with
-    | false -> false
-    | true  -> match holds_owner ty with
-      | true  -> false
-      | false -> 0 < places_of g (ty + owner_mark)
-
 // The call that drops what a product owns. One owner goes as it does alone, and more of
 // them take a helper, so that each entry of the unwind stack is one call.
 let emit_product_drop :=
@@ -242,3 +234,38 @@ let drop_above :=
       let _ := pop_unwind g 1;
       drop_above g base at
     )
+
+// The place that a path of fields starts with, as p in p.a.b.
+let path_start :=
+  | (b : bytes) (node : u32) : u32 -> (
+    let place := unwrapped b node;
+    match node_kind b place = tree_select with
+      | true  -> path_start b (child_of b place)
+      | false -> place
+  )
+
+// The words of a path of fields in a local that owns something or is lent, which
+// stays where it is. No type is an answer for any other expression.
+let lent_path :=
+  | (g b : bytes) (node : u32) : (u32, u32) -> (
+    let place := unwrapped b node;
+    match true with
+      | _ when node_kind b place = tree_select -> (
+        let (ty, operand) := lent_path g b (child_of b place);
+        let label := sibling_of b (child_of b place);
+        match is_product ty with
+          | true  -> field_words g b ty 0 (first_field g b ty) label operand
+          | false -> (0, 0)
+      )
+      | _ when opposite (node_kind b place = tree_name) -> (0, 0)
+      | _ -> (
+        let local := find_local g b place;
+        match true with
+          | _ when local = 0 -> (0, 0)
+          | _ when shows_product (local_type g (local - 1)) ->
+            (local_type g (local - 1), local_operand g (local - 1))
+          | _ when stays_whole g (local - 1) ->
+            read_owner g (local - 1) (node_start b place)
+          | _ -> (0, 0)
+      )
+  )

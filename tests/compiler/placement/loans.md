@@ -12,15 +12,26 @@ evaluator say of them.
 | lent_made | A list made for a recursive call. The caller drops it after the call. | `heap+N heap-N`, then `value 8` |
 | lent_box | `box list` as an input, a result, a written type and a loan. | `value 12` |
 | lent_after | A list made for a loan beside an owned argument. | unsupported expression at `(cons (2, nil))` |
+| lent_record | Calls borrow a record, a record in it and its fields. One is made for its call. | after `heap+7`: `heap-7 heap-6 heap-5 heap-3 heap-2 heap-1`, then `value (5, 5, 30, 19)` |
+| lent_failing | The argument after a lent tuple fails. A tuple of the scope stays, and one made for the call goes. | `heap+3 heap+4 a+8 a!9 a-8 heap-4 heap-3`, then `heap-6 heap-5` and `value 3` |
+| lent_turns | 200,000 turns pass the loan of a record on. | `value 800000` |
+| lent_clause | A clause holds the loan of a record and lends it and its fields. | `heap-2 heap-1`, then `value 43` |
+| lent_holder | Matches on loans of an option, a result and a sum in a part, with a guard and with a binder for the sum inside. | Six slots, each once, then `value (272, 7, 4, 10)` |
+| lent_late | The argument after a lent option fails. An option of the scope stays, and one made for the call goes. | `heap+3 a+8 a!9 a-8 heap-3`, then `value 8` |
+| lent_sum | Loans of declared sums with a box, by themselves and in a part. | `heap-9 heap-1 heap-5 heap-4`, then `value 1328` |
+| lent_generic | The loan of a record with type parameters, opened by a pattern. | `heap-5 heap-1`, then `value 24` |
+| lent_returned | A function gives the loan of a tuple back. | unsupported expression at `p` |
+| lent_behind | A tuple made for a loan behind an owned argument. | unsupported expression at its first `box` |
 | lent_letter | `ref a` takes an owner. | unsupported instance at `xs` |
 | lent_shared | A shared loan where an exclusive one is asked for. | rejected type at `xs` |
 | lent_written | A pointer that would write a list. | unsupported expression at `xs` |
 | lent_place | A function gives a `mut u32` back. | unsupported expression at `n` |
 
 The checker rejects lent_shared at the same offset and accepts the others. The
-evaluator gives the same values, and `value 6`, `value 7` and `value 4` for
-lent_after, lent_letter and lent_place. It does not support the pointer of
-lent_written either.
+evaluator gives the same values, and `value 6`, `value 7`, `value 4`, `value 3` and
+`value 3` for lent_after, lent_letter, lent_place, lent_returned and lent_behind. It
+reaches limit 6 at lent_turns, and it does not support the clause of lent_clause or the
+pointer of lent_written.
 
 ## Held by functions and futures
 
