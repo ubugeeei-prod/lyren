@@ -315,13 +315,14 @@ that uses a law would carry the proofs of all laws below it. So a declaration ca
 close its body:
 
 ```lyren
-let start : ∀ (n : nat) -> n = n := opaque
-  | n -> refl
+let start := opaque
+  | (n : nat) : n = n -> refl
 ```
 
 `opaque` has this meaning only right after the `:=` of a top-level declaration and
 in front of a body, as [`new`](10-elaboration.md#binding-and-identity) has its own.
-Anywhere else it is a name like any other.
+Anywhere else it is a name like any other. A bar after it there starts the clauses of
+a body, so group the bits of a name, as in `let y := (opaque | 4)`.
 
 - Check the body against its type like any other. From then on the name is a
   constant of that type. It has no rule of computation, so `start 3` converts to
