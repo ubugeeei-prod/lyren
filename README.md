@@ -274,3 +274,10 @@ The language arrives in three parts, which are still separate:
 
 The name joins *lyre* with the end of *seven*, for the seven languages it started from:
 Rust, OCaml, Lean, Cubical Agda, Haskell, MoonBit and Go.
+
+## License
+
+Lyren is under the [Apache License 2.0](LICENSE). Data of the Unicode Character Database,
+in the [tables](lyren/std/text/unicode/README.md#licence) of the standard library and in
+its tests, is under the [Unicode License
+V3](lyren/std/text/unicode/tables/LICENSE.txt).

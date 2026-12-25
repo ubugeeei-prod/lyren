@@ -53,6 +53,13 @@ Recheck the diff after rebasing and renew approval if the substance changed.
 The [independent human review requirement](ENGINEERING.md) for stronger
 assurance claims still applies even when an AI approved landing.
 
+## License of contributions
+
+Lyren is under the [Apache License 2.0](../LICENSE). By its section 5, what you submit
+for inclusion is under the same terms, unless you state otherwise. Add material from
+elsewhere only if its license allows that, and put its license text beside it, as the
+[Unicode tables](../lyren/std/text/unicode/tables/LICENSE.txt) do.
+
 ## Commit and merge policy
 
 Write every commit in English using [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/).
