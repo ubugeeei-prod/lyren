@@ -13,13 +13,13 @@ let path_kind :=
     let n      := without_trailing_slash (buffer path) (length path);
     let target := slice path 0 n;
     let probe  := host_open (133120, 0, buffer target);
-    match true with
+    match probe with
       | _ when missing (0 - probe) -> 0
       | _ when 2147483647 < probe  -> 3
       | _ -> (
         let _   := io_result (host_close probe);
         let cmd := literal "/usr/bin/stat\x00-f\x00%u %p %z\x00";
-        let (status, row) := inspect (append cmd target) false;
+        let (status, row) := inspect (append cmd target) empty_env;
         match status with
           | 0 -> classify row
           | _ -> invalid target "Cannot inspect tool metadata."
@@ -27,15 +27,21 @@ let path_kind :=
   )
 
 let without_trailing_slash :=
-  | (b : bytes) (n : u32) : u32 -> match true with
+  | (b : bytes) (n : u32) : u32 -> match n with
     | _ when n < 2               -> n
     | _ when get (b, n - 1) = 47 -> without_trailing_slash b (n - 1)
     | _                          -> n
 
+// Only printenv, xcrun and the linker see the variables of this process.
+let child_env := (
+  | same_env
+  | empty_env
+)
+
 // The driver reserves fd 3 for helper diagnostics. Keep it out of every
-// external command. Only printenv and the linker inherit it.
+// external command.
 let inspect :=
-  | (request : u32) (inherit : bool) : (u32, u32) -> (
+  | (request : u32) (given : child_env) : (u32, u32) -> (
     let dst := io_result (host_memfd "query\x00");
     let pid := io_result (host_fork  0);
     match pid with
@@ -43,9 +49,9 @@ let inspect :=
         let _    := io_result (host_dup (dst, 1));
         let _    := io_result (host_close 3);
         let args := buffer request;
-        let _    := match inherit with
-          | true  -> host_command args
-          | false -> host_exec    args;
+        let _    := match given with
+          | same_env  -> host_command args
+          | empty_env -> host_exec    args;
         (process_exit 127, 0)
       )
       | _ -> (
@@ -58,7 +64,7 @@ let inspect :=
 // accepting a pin. A symbolic link must never inherit its target's mode.
 let classify :=
   | (row : u32) : u32 -> (
-    let (status, user) := inspect (literal "/usr/bin/id\x00-u") false;
+    let (status, user) := inspect (literal "/usr/bin/id\x00-u") empty_env;
     let _ := io_ensure (status = 0) "Cannot identify current user.\n";
     let (uid, _) := number (buffer user) 0 10 0;
     let b := buffer row;
@@ -70,15 +76,15 @@ let classify :=
 let number :=
   | (b : bytes) (i radix value : u32) : (u32, u32) -> (
     let digit := get (b, i) - 48;
-    match digit < radix with
-      | true  -> number b (i + 1) radix (value * radix + digit)
-      | false -> (value, i + 1)
+    match digit with
+      | _ when digit < radix -> number b (i + 1) radix (value * radix + digit)
+      | _                    -> (value, i + 1)
   )
 
 let query_realpath :=
   | (path : u32) -> (
     let cmd := separate (literal "/usr/bin/readlink\x00-fn") path;
-    let (status, data) := inspect cmd false;
+    let (status, data) := inspect cmd empty_env;
     match status with
       | 0 -> out data
       | _ -> invalid path "Cannot resolve tool path."
@@ -98,12 +104,12 @@ let link_object :=
     let flags  := append ld (sdk_dir 0);
     let files  := separate staged object;
     let args   := cat flags (literal "\x00-lSystem\x00-o\x00") files;
-    let (linked, _) := inspect args true;
+    let (linked, _) := inspect args same_env;
     let _ := match linked with
       | 0 -> macho_path staged 2
       | _ -> invalid staged "The linker failed.";
     let cmd := append (literal "/bin/mv\x00-f\x00") (separate staged program);
-    let (moved, _) := inspect cmd false;
+    let (moved, _) := inspect cmd empty_env;
     match moved with
       | 0 -> 0
       | _ -> invalid program "Cannot publish the linked program."
@@ -115,23 +121,23 @@ let macho_path :=
   | (path kind : u32) : u32 -> (
     let fd     := host_open (133120, 0, buffer path);
     let header := alloc 33;
-    let n      := match fd < 2147483648 with
-      | false -> 0
-      | true  -> (
+    let n      := match fd with
+      | _ when fd < 2147483648 -> (
         let count := host_read (fd, 0, 33, header);
         let _     := host_close fd;
         count
-      );
-    let arm64 := "\xcf\xfa\xed\xfe\x0c\x00\x00\x01";
-    let valid := match n = 33 with
-      | false -> false
-      | true  -> match equal_chunk header 0 arm64 0 8 with
-        | false -> false
-        | true  -> load_word header 12 = kind;
-    match valid with
-      | true  -> 0
-      | false -> invalid path "Expected an arm64 Mach-O file of the requested type."
+      )
+      | _                      -> 0;
+    match n with
+      | 33 when is_macho header kind -> 0
+      | _ -> invalid path "Expected an arm64 Mach-O file of the requested type."
   )
+
+let is_macho :=
+  | (header : bytes) (kind : u32) : bool -> match kind with
+    | _ when load_word header 12 = kind ->
+      equal_chunk header 0 "\xcf\xfa\xed\xfe\x0c\x00\x00\x01" 0 8
+    | _                                 -> false
 
 // LYREN_LD replaces Apple's linker with one that takes the same arguments.
 // Unset and empty mean the default. Any other value must be absolute and
@@ -145,13 +151,10 @@ let linker_path :=
     match chosen with
       | 0 -> literal "/usr/bin/ld"
       | _ -> (
-        let b     := buffer path;
-        let valid := match get (b, 0) = 47 with
-          | true  -> sdk_end b 0 = chosen
-          | false -> false;
-        match valid with
-          | true  -> path
-          | false -> failure (literal "Expected an absolute path in LYREN_LD.")
+        let b := buffer path;
+        match get (b, 0) with
+          | 47 when sdk_end b 0 = chosen -> path
+          | _ -> failure (literal "Expected an absolute path in LYREN_LD.")
       )
   )
 
@@ -159,7 +162,7 @@ let inherited :=
   | (key : bytes) : u32 -> (
     let name := slice (literal key) 0 (size key - 1);
     let cmd  := separate (literal "/usr/bin/printenv") name;
-    let (status, data) := inspect cmd true;
+    let (status, data) := inspect cmd same_env;
     match status with
       | 256 -> 0
       | 0   -> slice data 0 (length data - 1)
@@ -171,22 +174,18 @@ let inherited :=
 let sdk_dir :=
   | (_ : u32) : u32 -> (
     let query := literal "/usr/bin/xcrun\x00--sdk\x00macosx\x00--show-sdk-path";
-    let (status, reply) := inspect query true;
+    let (status, reply) := inspect query same_env;
     let b     := buffer reply;
     let end   := sdk_end b 0;
     let count := match get (b, end) with
       | 10 -> end + 1
       | _  -> end;
-    let absolute := match status with
-      | 0 -> get (b, 0) = 47
-      | _ -> false;
-    let single := match absolute with
-      | true  -> count = length reply
-      | false -> false;
-    let _ := match single with
-      | true  -> 0
-      | false -> failure (literal "Expected an absolute macOS SDK path from xcrun.");
-    slice reply 0 end
+    let first := match status with
+      | 0 when count = length reply -> get (b, 0)
+      | _                           -> 0;
+    match first with
+      | 47 -> slice reply 0 end
+      | _  -> failure (literal "Expected an absolute macOS SDK path from xcrun.")
   )
 
 // What operation 47 reports for the key of a linked program.
@@ -198,31 +197,37 @@ let entry_names :=
   | (path : u32) : u32 -> (
     let cmd     := separate (literal "/usr/bin/find\x00-s") path;
     let options := literal "-mindepth\x001\x00-maxdepth\x001\x00-print0";
-    let (status, data) := inspect (separate cmd options) false;
+    let (status, data) := inspect (separate cmd options) empty_env;
     let _ := match status with
       | 0 -> 0
       | _ -> invalid path "Cannot list tool directory.";
     let b    := alloc (length data);
     let _    := read_all (data_fd 0) b 0 (size b);
     let rows := io_result (host_memfd "names\x00");
-    let _    := inventory b 0 0 true rows;
+    let _    := inventory b 0 0 one_line rows;
     read_fd rows
   )
+
+// A name with a newline gets no row.
+let listed_name := (
+  | one_line
+  | broken_line
+)
 
 // Consume whole NUL-delimited names. A newline in a name invalidates
 // the entire entry, including any valid-looking version on its last line.
 let inventory :=
-  | (b : bytes) (start i : u32) (clean : bool) (fd : u32) : u32 ->
-    match i = size b with
-      | true  -> 0
-      | false -> match get (b, i) with
-        | 47 -> inventory b (i + 1) (i + 1) true fd
-        | 10 -> inventory b start (i + 1) false fd
+  | (b : bytes) (start i : u32) (name : listed_name) (fd : u32) : u32 ->
+    match i with
+      | _ when i = size b -> 0
+      | _ -> match get (b, i) with
+        | 47 -> inventory b (i + 1) (i + 1) one_line fd
+        | 10 -> inventory b start (i + 1) broken_line fd
         | 0  -> (
           let _ := put (b, i, 10);
-          let _ := match clean with
-            | false -> 0
-            | true  -> write_all fd b start (i + 1 - start);
-          inventory b (i + 1) (i + 1) true fd
+          let _ := match name with
+            | broken_line -> 0
+            | one_line    -> write_all fd b start (i + 1 - start);
+          inventory b (i + 1) (i + 1) one_line fd
         )
-        | _  -> inventory b start (i + 1) clean fd
+        | _  -> inventory b start (i + 1) name fd

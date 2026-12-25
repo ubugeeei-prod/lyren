@@ -26,9 +26,9 @@ let {public} argument :=
   | (index : u32) : (u32, bytes) -> (
     let empty := alloc 0;
     let n     := host_arg (index, empty);
-    match host_error n with
-      | true  -> (n, empty)
-      | false -> (
+    match n with
+      | _ when host_error n -> (n, empty)
+      | _ -> (
         let value  := alloc n;
         let copied := host_arg (index, value);
         (copied, value)
@@ -36,9 +36,9 @@ let {public} argument :=
   )
 
 let {public} copy_into :=
-  | (dst : bytes) (at : u32) (src : bytes) (i : u32) : u32 -> match i = size src with
-    | true  -> at
-    | false -> (
+  | (dst : bytes) (at : u32) (src : bytes) (i : u32) : u32 -> match i with
+    | _ when i = size src -> at
+    | _ -> (
       let _ := put (dst, at, get (src, i));
       copy_into dst (at + 1) src (i + 1)
     )
@@ -52,13 +52,13 @@ let {public} append_bytes :=
   )
 
 let {public} open_file :=
-  | (path : bytes) (flags mode : u32) : u32 -> match true with
+  | (path : bytes) (flags mode : u32) : u32 -> match size path with
     | _ when 4095 < size path    -> 0 - 36
     | _ when contains_nul path 0 -> 0 - 22
     | _                          -> host_open (flags, mode, append_bytes path (alloc 1))
 
 let contains_nul :=
-  | (s : bytes) (i : u32) : bool -> match true with
+  | (s : bytes) (i : u32) : bool -> match i with
     | _ when i = size s     -> false
     | _ when get (s, i) = 0 -> true
     | _                     -> contains_nul s (i + 1)
@@ -67,37 +67,37 @@ let contains_nul :=
 // with data outstanding is an I/O error, not a reason to spin.
 let {public} transfer :=
   | (input : bool) (fd : u32) (buf : bytes) (at : u32) : u32 ->
-    match at = size buf with
-    | true  -> at
-    | false -> (
-      let left := size buf - at;
-      let n    := match input with
-        | true  -> host_read  (fd, at, left, buf)
-        | false -> host_write (fd, at, left, buf);
-      match n with
-        | 0 when input -> at
-        | 0            -> 0 - 5
-        | _ when host_error n -> n
-        | _                   -> transfer input fd buf (at + n)
-    )
+    match at with
+      | _ when at = size buf -> at
+      | _ -> (
+        let left := size buf - at;
+        let n    := match input with
+          | true  -> host_read  (fd, at, left, buf)
+          | false -> host_write (fd, at, left, buf);
+        match n with
+          | 0 when input -> at
+          | 0            -> 0 - 5
+          | _ when host_error n -> n
+          | _                   -> transfer input fd buf (at + n)
+      )
 
 // Return EFBIG on truncation, including a nonempty file with no space.
 let {public} read_file :=
   | (path buf : bytes) : u32 -> (
     let fd := open_file path 0 0;
-    match host_error fd with
-      | true  -> fd
-      | false -> (
+    match fd with
+      | _ when host_error fd -> fd
+      | _ -> (
         let n      := transfer true fd buf 0;
-        let result := match n = size buf with
-          | false -> n
-          | true  -> (
+        let result := match n with
+          | _ when n = size buf -> (
             let extra := host_read (fd, 0, 1, alloc 1);
             match extra with
               | 0 -> n
               | 1 -> 0 - 27
               | _ -> extra
-          );
+          )
+          | _                   -> n;
         close_file fd result
       )
   )
@@ -105,7 +105,7 @@ let {public} read_file :=
 let close_file :=
   | (fd result : u32) : u32 -> (
     let closed := host_close fd;
-    match true with
+    match result with
       | _ when host_error result -> result
       | _ when host_error closed -> closed
       | _                        -> result
@@ -115,9 +115,9 @@ let close_file :=
 let {public} write_file :=
   | (path buf : bytes) : u32 -> (
     let fd := open_file path 577 384;
-    match host_error fd with
-      | true  -> fd
-      | false -> close_file fd (transfer false fd buf 0)
+    match fd with
+      | _ when host_error fd -> fd
+      | _                    -> close_file fd (transfer false fd buf 0)
   )
 
 let {public} equal_prefix :=
@@ -130,14 +130,14 @@ let {public} compare_chunks :=
   | (left right : u32) (a b : bytes) : u32 -> (
     let n := transfer true left  a 0;
     let m := transfer true right b 0;
-    match true with
+    match n with
       | _ when host_error n -> n
       | _ when host_error m -> m
-      | _ when n = m -> match equal_prefix a b n with
-        | false -> 1
-        | true  -> match n < size a with
-          | true  -> 0
-          | false -> compare_chunks left right a b
+      | _ when n = m -> match m with
+        | _ when equal_prefix a b n -> match n with
+          | _ when n < size a -> 0
+          | _                 -> compare_chunks left right a b
+        | _                         -> 1
       | _            -> 1
   )
 
@@ -146,13 +146,13 @@ let {public} compare_chunks :=
 let {public} compare_files :=
   | (a b : bytes) : u32 -> (
     let left := open_file a 0 0;
-    match host_error left with
-      | true  -> left
-      | false -> (
+    match left with
+      | _ when host_error left -> left
+      | _ -> (
         let right  := open_file b 0 0;
-        let result := match host_error right with
-          | true  -> right
-          | false -> (
+        let result := match right with
+          | _ when host_error right -> right
+          | _ -> (
             let compared := compare_chunks left right (alloc 8192) (alloc 8192);
             close_file right compared
           );
@@ -163,7 +163,7 @@ let {public} compare_files :=
 let {public} argv_size :=
   | (args : argv) (n : u32) : u32 -> match args with
     | no_args -> n
-    | arg (s, rest) -> match true with
+    | arg (s, rest) -> match n with
       | _ when 32768 < n + size s + 1 -> 0 - 7
       | _ when contains_nul s 0       -> 0 - 22
       | _                             -> argv_size rest (n + size s + 1)
@@ -184,9 +184,9 @@ let {public} redirect :=
       | 0 -> 0
       | _ -> 577;
     let fd := open_file path flags mode;
-    match host_error fd with
-      | true  -> fd
-      | false -> close_file fd (host_dup (fd, to))
+    match fd with
+      | _ when host_error fd -> fd
+      | _                    -> close_file fd (host_dup (fd, to))
   )
 
 // Set executable for compiler stdout (0700 on creation). Supply distinct
@@ -209,7 +209,7 @@ let {public} spawn :=
 let start_child :=
   | (args input output error : bytes) (mode : u32) : u32 -> (
     let (reader, writer) := host_pipe 0;
-    match true with
+    match reader with
       | _ when host_error reader -> reader
       | _ when reader < 3        -> close_file reader (close_file writer (0 - 9))
       | _ -> (
@@ -272,12 +272,12 @@ let child_started :=
   )
 
 let {public} wait_process :=
-  | (pid : u32) : process_result -> match true with
+  | (pid : u32) : process_result -> match pid with
     | _ when host_error pid -> failed (0 - pid)
     | _ when pid = 0        -> failed 22
     | _ -> (
       let status := host_wait pid;
-      match true with
+      match status with
         | _ when host_error status -> failed (0 - status)
         | _ when status % 128 = 0  -> exited (status / 256 % 256)
         | _                        -> signaled (status % 128)

@@ -18,9 +18,10 @@ let find_key :=
       | 0 -> 0
       | _ -> (
         let (i, matched) := scan_key key b 0 n j;
-        match matched = size key with
-          | false -> find_key fd key b matched
-          | true  -> read_value fd b i n (io_result (host_memfd "value\x00"))
+        match matched with
+          | _ when matched = size key ->
+            read_value fd b i n (io_result (host_memfd "value\x00"))
+          | _                         -> find_key fd key b matched
       )
   )
 
@@ -28,9 +29,9 @@ let read_value :=
   | (fd : u32) (b : bytes) (i n dst : u32) : u32 -> (
     let end := scan_value b i n;
     let _   := write_all dst b i (end - i);
-    match end < n with
-      | true  -> read_fd dst
-      | false -> (
+    match end with
+      | _ when end < n -> read_fd dst
+      | _ -> (
         let count := io_result (host_read (fd, 0, size b, b));
         let _     := io_ensure (0 < count) "Incomplete environment.\n";
         read_value fd b 0 count dst
@@ -53,7 +54,7 @@ let path_kind :=
   )
 
 let without_slash :=
-  | (b : bytes) (i : u32) : u32 -> match true with
+  | (b : bytes) (i : u32) : u32 -> match i with
     | _ when i < 2               -> i
     | _ when get (b, i - 1) = 47 -> without_slash b (i - 1)
     | _                          -> i
@@ -108,28 +109,34 @@ let entry_names :=
         let b    := alloc (length data);
         let _    := read_all (data_fd 0) b 0 (size b);
         let rows := io_result (host_memfd "names\x00");
-        let _    := inventory_rows b 0 0 true rows;
+        let _    := inventory_rows b 0 0 one_line rows;
         read_fd rows
       )
       | _ -> invalid path "Cannot list tool directory."
   )
 
+// A name with a newline gets no row.
+let listed_name := (
+  | one_line
+  | broken_line
+)
+
 // ls --zero in the C locale sorts names by byte. Skip the entire
 // entry if it contains a newline, even when the suffix is a valid pin.
 let inventory_rows :=
-  | (b : bytes) (i start : u32) (clean : bool) (fd : u32) : u32 ->
-    match i = size b with
-      | true  -> 0
-      | false -> match get (b, i) with
-        | 10 -> inventory_rows b (i + 1) start false fd
+  | (b : bytes) (i start : u32) (name : listed_name) (fd : u32) : u32 ->
+    match i with
+      | _ when i = size b -> 0
+      | _ -> match get (b, i) with
+        | 10 -> inventory_rows b (i + 1) start broken_line fd
         | 0  -> (
           let _ := put (b, i, 10);
-          let _ := match clean with
-            | false -> 0
-            | true  -> write_all fd b start (i + 1 - start);
-          inventory_rows b (i + 1) (i + 1) true fd
+          let _ := match name with
+            | broken_line -> 0
+            | one_line    -> write_all fd b start (i + 1 - start);
+          inventory_rows b (i + 1) (i + 1) one_line fd
         )
-        | _  -> inventory_rows b (i + 1) start clean fd
+        | _  -> inventory_rows b (i + 1) start name fd
 
 let query_realpath :=
   | (path : u32) -> (

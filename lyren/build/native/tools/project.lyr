@@ -11,21 +11,29 @@
 let project_command :=
   | (_ : u32) : u32 -> (
     let dir := arg 2;
-    let ai  := arg_is (3, "--ai");
-    let at  := match ai with
-      | true  -> 4
-      | false -> 3;
+    let who := match argc 0 with
+      | _ when arg_is (3, "--ai") -> nobody
+      | _                         -> a_person;
+    let at := match who with
+      | nobody   -> 4
+      | a_person -> 3;
     let id := arg (at + 1);
-    match true with
+    match at with
       | _ when arg_is (at, "init") -> (
         let _ := ensure (arg (at + 2) = 0) "Unexpected project option.";
         match id with
-          | 0 -> created dir (basename dir) false false
-          | _ -> created dir id false false
+          | 0 -> created dir (basename dir) this_folder app_files
+          | _ -> created dir id this_folder app_files
       )
-      | _ when id = 0 -> asked_project dir ai
-      | _             -> created dir id true (template_option (at + 2))
+      | _ when id = 0 -> asked_project dir who
+      | _             -> created dir id new_folder (template_option (at + 2))
   )
+
+// Who can answer a question.
+let answering := (
+  | a_person
+  | nobody
+)
 
 let ensure :=
   | (ok : bool) (message : bytes) : u32 -> match ok with
@@ -36,13 +44,23 @@ let fail :=
   | (message : bytes) : u32 -> failure (literal message)
 
 // lyren new creates the directory NAME. lyren init fills the working directory.
+let project_place := (
+  | new_folder
+  | this_folder
+)
+
+let template := (
+  | app_files
+  | minimal_files
+)
+
 let created :=
-  | (dir id : u32) (fresh minimal : bool) : u32 -> (
-    let data := scaffolded id minimal;
-    let (project, flag) := match fresh with
-      | true  -> (join dir id, 1)
-      | false -> (dir, 0);
-    let _ := create_project project data flag;
+  | (dir id : u32) (place : project_place) (files : template) : u32 -> (
+    let data    := scaffolded id files;
+    let project := match place with
+      | new_folder  -> join dir id
+      | this_folder -> dir;
+    let _ := create_project project data place;
     out (append project (literal "\n"))
   )
 
@@ -50,11 +68,11 @@ let created :=
 // reply holds path LF contents NUL per file. A leading NUL in the request
 // selects the minimal template.
 let scaffolded :=
-  | (id : u32) (minimal : bool) : u32 -> (
-    let template := match minimal with
-      | true  -> append (literal "\x00") id
-      | false -> id;
-    let (status, data) := filtered ("scaffold", append template (literal "\n"));
+  | (id : u32) (files : template) : u32 -> (
+    let request := match files with
+      | app_files     -> id
+      | minimal_files -> append (literal "\x00") id;
+    let (status, data) := filtered ("scaffold", append request (literal "\n"));
     let n := length data;
     match status with
       | 0 -> (
@@ -72,10 +90,10 @@ let scaffolded :=
   )
 
 let create_project :=
-  | (dir data fresh : u32) : u32 -> (
-    let _ := match fresh with
-      | 0 -> 0
-      | _ -> match path_status dir with
+  | (dir data : u32) (place : project_place) : u32 -> (
+    let _ := match place with
+      | this_folder -> 0
+      | new_folder  -> match path_status dir with
         | absent_path  -> 0
         | present_path -> invalid dir "Project already exists."
         | blocked_path -> invalid dir "Cannot access project folder.";
@@ -84,21 +102,21 @@ let create_project :=
     let files := alloc (length data / 3 * 8);
     let end   := project_files dir data (buffer data) 0 files 0;
     let _     := ensure (0 < end) "Empty project template.";
-    let _     := match fresh with
-      | 0 -> 0
-      | _ -> run_mkdir (append (literal "/bin/mkdir\x00--\x00") dir);
+    let _     := match place with
+      | this_folder -> 0
+      | new_folder  -> run_mkdir (append (literal "/bin/mkdir\x00--\x00") dir);
     create_files files 0 end
   )
 
 let project_files :=
   | (dir data : u32) (b : bytes) (i : u32) (files : bytes) (n : u32) : u32 ->
-    match i = length data with
-      | true  -> n
-      | false -> (
+    match i with
+      | _ when i = length data -> n
+      | _ -> (
         let split := line_end b i;
-        let named := match i < split with
-          | true  -> get (b, split) = 10
-          | false -> false;
+        let named := match i with
+          | _ when i < split -> get (b, split) = 10
+          | _                -> false;
         let _    := ensure named "Missing project file name.";
         let end  := project_end b (split + 1);
         let path := join dir (slice data i split);
@@ -139,9 +157,9 @@ let run_mkdir :=
 // O_CREAT | O_EXCL keeps a competing creator's file intact. A failed
 // write may leave the files already created by this invocation.
 let create_files :=
-  | (files : bytes) (i end : u32) : u32 -> match i = end with
-    | true  -> 0
-    | false -> (
+  | (files : bytes) (i end : u32) : u32 -> match i with
+    | _ when i = end -> 0
+    | _ -> (
       let path := load_word files i;
       let _    := make_parent path;
       let fd   := io_result (host_open (193, 384, buffer path));
@@ -163,17 +181,17 @@ let make_parent :=
 // Without a name lyren new asks for one and for the template. With --ai
 // there is nobody to ask.
 let asked_project :=
-  | (dir : u32) (ai : bool) : u32 -> (
-    let _ := match ai with
-      | true  -> fail "Expected lyren new NAME."
-      | false -> 0;
-    let id      := project_prompt "Project name: ";
-    let _       := ensure (0 < length id) "Expected a project name.";
-    let mode    := project_prompt "Template (app or minimal) [app]: ";
-    let minimal := match length mode with
-      | 0 -> false
-      | _ -> minimal_template mode;
-    let _ := created dir id true minimal;
+  | (dir : u32) (who : answering) : u32 -> (
+    let _ := match who with
+      | nobody   -> fail "Expected lyren new NAME."
+      | a_person -> 0;
+    let id    := project_prompt "Project name: ";
+    let _     := ensure (0 < length id) "Expected a project name.";
+    let mode  := project_prompt "Template (app or minimal) [app]: ";
+    let files := match length mode with
+      | 0 -> app_files
+      | _ -> template_named mode;
+    let _ := created dir id new_folder files;
     log (cat (literal "Next: cd ") id (literal " && lyren run check\n"))
   )
 
@@ -200,21 +218,21 @@ let project_answer :=
       | _             -> project_answer b (i + 1)
   )
 
-let minimal_template :=
-  | (mode : u32) : bool -> match true with
-    | _ when is mode "minimal" -> true
-    | _ when is mode "app"     -> false
+let template_named :=
+  | (name : u32) : template -> match name with
+    | _ when is name "minimal" -> minimal_files
+    | _ when is name "app"     -> app_files
     | _ -> (
       let _ := fail "Expected app or minimal.";
-      false
+      app_files
     )
 
 // After the name: nothing, or --template followed by app or minimal.
 let template_option :=
-  | (at : u32) : bool -> match arg at with
-    | 0 -> false
+  | (at : u32) : template -> match arg at with
+    | 0 -> app_files
     | _ -> (
       let _ := ensure (arg_is (at, "--template")) "Expected --template.";
       let _ := ensure (arg (at + 2) = 0) "Unexpected project option.";
-      minimal_template (arg (at + 1))
+      template_named (arg (at + 1))
     )
