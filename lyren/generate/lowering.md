@@ -112,9 +112,9 @@ value. Status 1 means it failed and already dropped what it held.
   high ones by 2147483648 first. S0 matches one word, so a wide subject first
   becomes the number of its arm, as a subject beside guards does:
   `let v3 := match true with | _ when wide_same v1 v2 7 0 -> 0 | _ -> 1;`.
-  A field of a constructor may hold one, and a name copies its two words, but no
-  numeral tests it there. A box holds at most two words, so one of a `u128` stays
-  unsupported.
+  In a field, a part or an option a name copies its two words. A numeral there tests
+  one word after the other, as `some 4294967296` does with 0 and then 1. A box holds at
+  most two words, so one of a `u128` stays unsupported.
 - **Longer integers.** A `u128` or an `i128` is four words of its bits, the lowest
   first, and passes as a `u64` does. A program writes the functions that it needs
   after its own, one for each type or number of words, as `sum_u128`, `below_4`
