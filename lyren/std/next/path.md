@@ -4,6 +4,7 @@
 
 `env.std.fs.path` takes the path of a file apart and puts one together. It reads the
 text alone and never asks the disk, so it answers for files that do not exist.
+[`env.std.fs`](fs.md) asks it.
 
 ```text
 $ cat outputs.lyr

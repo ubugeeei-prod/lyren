@@ -62,7 +62,7 @@ n=lyren/compiler/backends/native
 c=lyren/bootstrap/c0/core
 h=lyren/build/native
 sed '/^[[:space:]]*\/\//d' "$c"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$n/process_entry.lyr" > "$dir/bind.lyr"
-bash .x/join.sh "$n"/{process_table,linux_{x64,code,records,segments,threads,process}}.lyr | sed '/^[[:space:]]*\/\//d' > "$dir/link.lyr"
+bash .x/join.sh "$n"/{process_table,linux_{x64,code,records,segments,threads,files,process}}.lyr | sed '/^[[:space:]]*\/\//d' > "$dir/link.lyr"
 cat "$c"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
   "$n"/{linux_x64,process}.lyr lyren/build/native.lyr > "$dir/driver.lyr"
 cp "$h/bind_input.lyr" "$dir/trim.lyr"
@@ -160,3 +160,11 @@ returning seconds modulo 2^32 and nanoseconds. A failed read traps.
 The [fold benchmark](../../../tests/compiler/fold/measure.lyr) measures
 intervals shorter than an hour. Units without this declaration retain
 the LRP1 or LRP2 format and original routine layout.
+
+### Folders, links and facts about files
+
+A unit that also has the declarations of
+[file_process.lyr](../../compiler/backends/native/file_process.lyr) gets LRP6 if it has
+the clock and LRP7 if it has all of
+[report_process.lyr](../../compiler/backends/native/report_process.lyr). See the
+[table of tags](../native_darwin.md#process-boundary).

@@ -1,5 +1,5 @@
-// Alternate entry for darwin_arm64.lyr plus darwin_host.lyr, process_table.lyr
-// and darwin_threads.lyr. Behind memory.lyr it takes the longest images. Only
+// Alternate entry for darwin_arm64.lyr plus darwin_host.lyr, process_table.lyr,
+// darwin_threads.lyr and darwin_files.lyr. Behind memory.lyr it takes the longest images. Only
 // this linker accepts LRP. All call offsets are relative to __text.
 
 // Indices 1..7 belong to the shared runtime. Only declare the prefix
@@ -32,14 +32,28 @@ let host_imports :=
   | 16 -> 15
   | 21 -> 22
   | 25 -> 26
+  | 28 -> 27
+  | 33 -> 34
   | _  -> write 256
+
+// Where the twelve names of files start, the last ones of LRP6 and LRP7.
+let first_file :=
+  | (last : u32) -> match last with
+    | 27 -> 16
+    | 34 -> 23
+    | _  -> last + 3
 
 // Every version ends with the two names of the report about fuel.
 let import_name :=
   | (last index : u32) -> match index - last with
     | 1 -> "_getprogname\x00"
     | 2 -> "_dprintf\x00"
-    | _ -> host_name index
+    | _ -> (
+      let file := index - first_file last;
+      match file < 12 with
+        | true  -> file_name file
+        | false -> host_name index
+    )
 
 let host_names :=
   | (names : bytes) (index last at : u32) : u32 ->
@@ -331,15 +345,28 @@ let exit_path :=
     | _  -> 340
 
 let routine_offset :=
-  | (host : bytes) (slot slots : u32) -> match true with
+  | (host : bytes) (slot slots : u32) : u32 -> match true with
     | _ when slots = 25 -> thread_routine host slot
     | _ when slot < 5   -> process_target slot
+    | _ when slots = 28 -> named_routine host slot 16 16
+    | _ when slots = 33 -> named_routine host slot 21 23
     | _ -> (
       let start := host_position host;
       let _     := match slot with
         | 5 when slots = 21 -> executable_query host
         | _                 -> 0;
       let _ := host_routine host slot;
+      start
+    )
+
+// A slot of LRP6 or LRP7, whose files start at the slot own. The first one has the
+// call index. The rest is that of LRP3 or LRP4.
+let named_routine :=
+  | (host : bytes) (slot own index : u32) : u32 -> match slot < own with
+    | true  -> routine_offset host slot own
+    | false -> (
+      let start := host_position host;
+      let _     := file_routine host (slot - own) index;
       start
     )
 
@@ -403,7 +430,7 @@ let main :=
     let (image, end) := read_image 0;
     let n       := count image end;
     let t       := alloc table_size;
-    let offsets := alloc (4 * (2 * n + 32));
+    let offsets := alloc (4 * (2 * n + 40));
     let codes   := alloc n;
     let _       := prepare_image image t offsets codes;
     let mib     := get (image, 3);
@@ -414,7 +441,7 @@ let main :=
     let length  := plan_image image t offsets codes start;
     let padding := length % 8;
     let imports := host_imports slots;
-    let names   := alloc 208;
+    let names   := alloc 360;
     let used    := 57 + host_names names 8 imports 0;
     let strings := (used + 7) / 8 * 8;
     let calls   := 12 + load_word host 4;

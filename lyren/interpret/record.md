@@ -19,7 +19,8 @@ request is the operation as a program calls it, and a value is spelled as the
 [observer](README.md#outcomes) prints it. A literal may use the escapes of the
 language for a line break, a return, a tab, a zero octet, a quote, a backslash and
 a dollar sign, and `\xHH` for any octet in bytes. Any other character of a text
-stands as it is. There is no comment and no empty line.
+stands as it is. There is no comment and no empty line. `take_facts` answers
+as in `take_facts 0 "a" = ok (33188, 0, 12, 0, 1766600000, 0)`.
 
 ## A request without an answer
 

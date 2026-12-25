@@ -140,7 +140,7 @@ an effect error at the declaration. Each effect of the host admits itself alone:
 | Effect | What a call asks for |
 | --- | --- |
 | `io` | An argument of the program, or bytes of a standard stream |
-| `fs.read`, `fs.write` | What a file holds, or that it holds something else |
+| `fs.read`, `fs.write` | What a file or a directory holds and what stands at a path, or that it changes |
 | `process` | Another program, which may do anything that the system lets it do |
 | `clock` | The time |
 | `random` | Bytes that nobody can guess |

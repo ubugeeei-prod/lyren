@@ -89,6 +89,8 @@ let above           := 1409286152
 
 let signed_at_least := 1409286154
 
+let signed_below    := 1409286155
+
 let trap            := 108
 
 // Require flattened operands before decoding any fields. A pair result
@@ -213,14 +215,17 @@ let copy_argument :=
 // never become different filesystem operations on Darwin.
 let open_flags :=
   | (b : bytes) -> (
-    // Preserve RDONLY, WRONLY and RDWR. Translate 193 (exclusive create)
-    // and 577 (truncate or create) to 0xa01 and 0x601 respectively.
+    // Preserve RDONLY, WRONLY and RDWR. Translate 193 (exclusive create),
+    // 577 (truncate or create) and 1089 (append or create) to 0xa01, 0x601
+    // and 0x209 respectively.
     let _         := arm b "\xe1\x03\x09\x2a\x3f\x0d\x00\x71";
     let access    := pending b below;
     let _         := arm b "\x21\x40\x81\x52\x3f\x05\x03\x71";
     let exclusive := pending b equal;
     let _         := arm b "\x21\xc0\x80\x52\x3f\x05\x09\x71";
     let truncate  := pending b equal;
+    let _         := arm b "\x21\x41\x80\x52\x3f\x05\x11\x71";
+    let extending := pending b equal;
 
     // 133120 adds O_NOFOLLOW and O_NONBLOCK to a read.
     let _     := arm b "\x81\x20\x80\x52\x0a\x00\x81\x52\x4a\x00\xa0\x72";
@@ -236,6 +241,7 @@ let open_flags :=
     let _     := resolve b access;
     let _     := resolve b exclusive;
     let _     := resolve b truncate;
+    let _     := resolve b extending;
     let _     := resolve b probe;
     let _     := resolve b cache;
 
@@ -257,18 +263,24 @@ let open_path :=
     checked_result b 4 retry
   )
 
-let file_slice :=
-  | (b : bytes) (index : u32) -> (
-    let retry := host_position b;
-    let _     := region (b, 5);
+// The descriptor, the place and the length of a slice in x0, x1 and x2.
+let slice_place :=
+  | (b : bytes) -> (
+    let _ := region (b, 5);
 
     // ldp offset,count. Check offset <= size and count <= size - offset.
     let _ := arm b "\x81\x0a\x7e\x29\x8c\x01\x01\x6b";
     let _ := condition b below trap;
     let _ := arm b "\x5f\x00\x0c\x6b";
     let _ := condition b above trap;
-    let _ := arm b "\x61\x01\x01\x8b\x80\xc2\x5e\xb8";
-    let _ := library_call b index;
+    arm b "\x61\x01\x01\x8b\x80\xc2\x5e\xb8"
+  )
+
+let file_slice :=
+  | (b : bytes) (index : u32) -> (
+    let retry := host_position b;
+    let _     := slice_place b;
+    let _     := library_call b index;
     checked_result b 5 retry
   )
 

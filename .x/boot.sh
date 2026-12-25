@@ -44,7 +44,7 @@ binder() {
 # --mac-units and compiles them on Linux.
 darwin_units() {
     local linker
-    linker=("$1/arm64.lyr" "$n"/{process_table,darwin_threads,darwin_process}.lyr)
+    linker=("$1/arm64.lyr" "$n"/{process_table,darwin_threads,darwin_files,darwin_process}.lyr)
     {
         cat "$n"/{darwin_macho,darwin_helpers,darwin_segment}.lyr
         sed '/^let main :/,$d' "$n/darwin_arm64.lyr"
@@ -236,7 +236,7 @@ darwin_lyre() {
 linux_units() {
     binder layout | code > "$w/bind.lyr"
     join "$n"/{linux_x64,lower_entry}.lyr > "$w/lower.lyr"
-    join "$n"/{process_table,linux_{x64,code,records,segments,threads,process}}.lyr |
+    join "$n"/{process_table,linux_{x64,code,records,segments,threads,files,process}}.lyr |
         code > "$w/link.lyr"
     join "${api[@]}" .x/{build_steps,workspace,coda_tools,tool_sizes,pack,workers}.lyr |
         code > "$w/pack.lyr"
