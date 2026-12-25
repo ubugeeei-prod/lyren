@@ -116,8 +116,9 @@ file stops the join. C0 refuses a name that a unit misses or declares twice, and
 a line that asks for memory behind another one.
 
 [coda_tools.lyr](coda_tools.lyr) sends the filters of that list through
-[Coda](../../../coda/README.md). CI starts it after `./x build`. If Coda refuses a
-filter, it stops with the name and the reason. Put that line into
+[Coda](../../../coda/README.md), lowering each one to `aarch64_macos` and on Linux
+to `aarch64_linux` and `x64_linux` as well. CI starts it after `./x build`. If Coda
+refuses a filter, it stops with the name and the reason. Put that line into
 [refused.txt](coda_tools/refused.txt) if the filter is right and only too large.
 
 Then [coda_native.lyr](coda_native.lyr) compares each program of Coda with one that
