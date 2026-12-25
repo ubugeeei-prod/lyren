@@ -542,6 +542,7 @@ A step is a measure of work. An evaluation takes one, and so does each of these:
   [type letter](#ownership-at-run-time) reads
 - a source byte that a capture check scans, or a node that the lending walk visits
 - eight pairs that a walk of a whole value passes, which looks for what moves
+- half of a `mem.replace` or a `mem.swap`, beside the step of its call
 - a step of a [layout query](../elaborate/layouts.md#layout-queries)
 - an operation on two floating numbers, and more for a quotient, for `float 128` and
   for [wide numbers](operators.md#wide-numbers)
