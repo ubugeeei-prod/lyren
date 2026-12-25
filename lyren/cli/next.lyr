@@ -90,7 +90,7 @@ let accepted_unit :=
   | (files source : u32) : (u32, u32, u32) -> (
     let image := match ask "lsp_parse" "I" source with
       | finished tree -> tree
-      | stopped line  -> explain files (framed "f" line source);
+      | stopped line  -> refuse files (framed "f" line source) "";
     let line  := accept files image (ask "next_groups" "G" image);
     let known := match ask "lsp_check" "C" image with
       | finished types -> types
@@ -256,19 +256,41 @@ let ask :=
 
 // The line of a filter that accepts the unit. Only next_groups writes more
 // than the word: the groups that it decided, and comptime. A filter that
-// stopped without a line gave no verdict. Its row ends with LF. The one of an
-// import tells the user what to do behind a TAB.
+// stopped without a line gave no verdict.
 let accept :=
   | (files image : u32) (verdict : filter_end) : u32 -> match verdict with
     | stopped _     -> explain files (framed "v" 0 image)
     | finished line -> match line with
       | _ when starts line "accepted" -> line
-      | _ when starts line "unsupported import" -> (
-        let hint := "\tName the file of this module too, before the last file.\n";
-        let row  := framed "v" line image;
-        explain files (append (slice row 0 (length row - 1)) (literal hint))
-      )
-      | _                                       -> explain files (framed "v" line image)
+      | _ when starts line "unsupported import" ->
+        refuse files (framed "v" line image)
+          "\tName this module's file before the last one. a/b.lyr is env.a.b."
+      | _ -> refuse files (framed "v" line image) ""
+
+// The first row tells what to do behind a TAB: hint, or that the file is S0.
+let refuse :=
+  | (files rows : u32) (hint : bytes) : u32 -> match length rows with
+    | 0 -> explain files 0
+    | _ -> (
+      let end  := stop (buffer rows) 0;
+      let told := match files with
+        | _ when reads_s0 files ->
+          "\tS0 accepts this file. Run it with lyren exec, without --next."
+        | _                     -> hint;
+      let rest := slice rows end (length rows);
+      explain files (cat (slice rows 0 end) (literal told) rest)
+    )
+
+// Whether the unit is one file and C0 compiles it.
+let reads_s0 :=
+  | (files : u32) : bool -> match unit_file (files + 1) with
+    | 0 -> (
+      let source := source_file (unit_file files);
+      match end_of (run_image (tool "c0_wide") source) with
+        | finished _ -> true
+        | stopped _  -> false
+    )
+    | _ -> false
 
 // lsp_syntax reads a line of at most 32 bytes after its length.
 let framed :=
