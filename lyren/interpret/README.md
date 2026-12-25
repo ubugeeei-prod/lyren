@@ -226,54 +226,7 @@ they run, and how an addition finds the width at which it wraps, are on
 
 ## Arrays
 
-`[x, y, z]` runs its elements from left to right into records that stand
-one after another, so `xs[i]` reaches one without passing the others. `xs`
-is selected before `i` runs, and an index that is not below the length raises
-`bounds`. The evaluator checks each index, also one that the checker proved. The elements
-share one type, so a numeral beside `f32 1.5` rounds to that format. A report
-spells an array as its literal, `value [7, 5, 12]`. An element that is an
-owner or holds a loan or a future is unsupported.
-
-`xs[i] := e` selects the element, then runs `e` and writes the value into the
-record of the element. A `mut` binding, a loan and a slice share the records of
-their owner, so each of them sees the write. A number that shows no scalar takes
-that of the element before it, and without one the run ends as unsupported.
-
-The array of `stack.array u8 16` starts with a length and no records. The first
-read or write of an element allocates the 16-element leaf and branch path along a
-sparse 16-way trie ([stored_arrays.lyr](stored_arrays.lyr)), starting each
-element as the default of its type, so large arrays pay only for reached chunks
-and reach any element in at most one step per branch level.
-
-An array copies if its elements do ([chapter 21](../.x/spec/21-resources.md#copying)).
-Only a place that `let xs := mut e;` made or that a `mut` input lends is ever written. So
-a use of such a place by value copies, and so do the binding of `mut e` and a new array
-for a `mut` input. An array in a record, an option or a sum that goes into a place is
-copied, too, also into an element or a vector, see `own_arrays`: `p.xs[0] := e;` writes
-the records of the array that `p` holds. Any other use shares the records, which nobody can tell. Each element
-of a copy is a step. [array_copies.lyr](array_copies.lyr) makes the copies.
-An element that is an array itself is copied with the array around it, where `xs[i]` is
-used by value and where `xs[i] := e;` takes it, so no two arrays share such an element.
-Once a `mut` input took a loan, a copy has records of its own in the elements too, see
-`copied_element`.
-
-A slice `xs[a..b]` is a loan of an array value that shares the records of
-`xs` from `a` up to `b`, so making one copies no element, and `mut` changes
-nothing about it. `xs` is selected first, then `a` and `b` run. Bounds that
-are out of order or past the length end the run as unsupported, although the
-checker accepts none. As other loans, a slice inside an option, a cell or a
-record, or as the result of `main`, is unsupported.
-
-`bytes` are a slice whose octets the run [decodes](texts.md) when it first needs
-them. `slice.len xs`, `xs[i]`, `xs[a..b]` and `slice.get` read them like the elements
-of an array. [general.lyr](general.lyr) runs the
-[general `len`](../elaborate/slices.md#general-length), which the value chooses.
-
-`slice.get i xs` runs `i` and then `xs`, and never fails: an index past the
-slice gives `none`. Its option holds the element itself and no loan of it, which
-shows no difference, since an element owns nothing and the checker lets nobody
-write to it while the option lives. `slice.at i xs` gives the element itself. Without
-its slice, as in `slice.get 1`, each is unsupported.
+How arrays and slices run, and when an array is copied, is on [a page of its own](arrays.md).
 
 ## Text
 
@@ -295,47 +248,8 @@ run as invalid 7, 8 or 9.
 
 ## Places that change
 
-Values are shared, so `let j := i;` and a tuple with `i` hold the record of `i`. In a
-unit that writes `x := e;` or `p.y := e;` each local of `mut` has a record of its own,
-and a consuming use copies it. The write replaces what that record says. Nothing below
-it changes: a write of a field makes the records on the way to it anew, so an older copy
-of `p` keeps its fields. A function in a place is such a record too. A place whose value moved away gets a new record and drops
-nothing. So does a place whose value owns nothing, as a function value may have taken
-that along. A `mut` input takes a loan that names the record. A field that
-goes to one gets a record of its own first, which `p` then has too. So does an element
-`xs[i]` of what a write may replace, a field in it and an element of a field. An element
-or a field that owns something keeps its record, since no copy may have the same
-resource, and the loan names that. `xs[i].y := e;` gives the element a new record with
-the other field. The result `mut {r} u32` of `| p -> p.y` or `| xs i ->
-xs[i].y` is such a loan as well. The checker tells where, and without its answers such a
-result is unsupported, since a copy would lose the writes.
-
-The record that such a loan names stays in the root, so in `take a.x a` the second
-argument would share it and see what the call writes. Chapter 21 lets that read end before
-the call. So once a `mut` input took a loan, each use by value of a name, a field or an
-element copies all the records in it that a write may replace, see `taken_apart`.
-
-Such a run trusts the checker that no loan conflicts. A unit that names pointers checks
-each access instead, and there only a number or a truth value is written.
-
-A whole array keeps its record and its rows, as slices share them. `a := e;`,
-`mem.replace` and `mem.swap` copy the new elements into the rows, see `fill_array`. An
-array in a field has no name of its own, so `p.xs := e;` gives the field a copy of `e`.
-`e` in `g[i][j] := e;`, `p.xs[i] := e;` or `p.xs[i].y := e;` may write `g` or `p`, which
-gives it other arrays. So the way to the element is walked once for the indices and once
-more after `e`, see [array_paths.lyr](array_paths.lyr). The checker lets no `e` change a
-vector in a field, and the write drops the old element there.
-
-Of any other place `mem.replace` and `mem.swap` copy the record of the old contents and
-then write as above, also where an input lends an element or a field. Where a call gives
-the place, as in `mem.swap (row xs 0) n`, they write the record that its loan names. They
-may move an owner. The copy has the same resource, and the place has another one from
-then on, so each drops once. `x := e;` does the same where either value is an owner, and
-drops the copy after the write. A vector and a cell are such owners as a box is. A field
-may own something only before or only after the write. Unsupported are an owner in an
-element or behind such a call for the first two, and all three in a unit that names
-pointers. A `ref` input that takes the loan of an owner from a call only views it, and
-the owner stays with its place.
+Assignments, `mem.replace`, `mem.swap` and the loans that `mut` inputs take are on
+[a page of their own](places.md).
 
 ## Captures
 

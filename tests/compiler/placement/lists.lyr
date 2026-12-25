@@ -1,0 +1,176 @@
+// The lists of the value programs, one file for each first word of their names. So two
+// changes that add programs of different kinds write different files. A program stands
+// in the list of its word, and the names in a list rise, so none stands there twice.
+
+let list_folder := "tests/compiler/placement/lists"
+
+// Observe every program again and compare all lists at once, so that a run shows each
+// line that differs. The number of programs tells whether a file went missing.
+let replay_lists :=
+  | (dir generator buffer : bytes) : u32 -> (
+    let folder := append_bytes dir "placement-lists";
+    let paths  := append_bytes dir "placement-paths";
+    let names  := append_bytes dir "placement-names";
+    let _ := tool dir (arg ("/bin/mkdir", arg ("-p", arg (folder, no_args)))) "/dev/null"
+      (append_bytes dir "stdout") 0;
+    let _ := files_in dir list_folder "*.txt" "%p\\n" paths;
+    let fd := checked (open_file names 577 384) names;
+    let _  := replay_paths dir generator buffer (read_text paths 16384) folder fd 0;
+    let _  := checked (host_close fd) names;
+    let _  := none_missing dir names;
+    let _  := same_folders dir folder;
+    let _  := show (digits (lines_in (read_text names 65536) 0 0));
+    show " value programs passed\n"
+  )
+
+// Each list has a child, whose buffers leave with it.
+let replay_paths :=
+  | (dir generator buffer paths folder : bytes) (names i : u32) : u32 -> match i with
+    | _ when i < size paths -> (
+      let stop := line_stop paths i;
+      let pid  := checked (host_fork 0) "list fork";
+      let _    := match pid with
+        | 0 -> (
+          let path := span_bytes paths i stop;
+          let _    := replay_path dir generator buffer path folder names;
+          process_exit 0
+        )
+        | _ -> expect_exit pid 0 "value list";
+      replay_paths dir generator buffer paths folder names (stop + 1)
+    )
+    | _                     -> 0
+
+let replay_path :=
+  | (dir generator buffer path folder : bytes) (names : u32) : u32 -> (
+    let listing  := read_text path 65536;
+    let leaf     := span_bytes path (size list_folder) (size path);
+    let observed := append_bytes folder leaf;
+    let first     := span_bytes leaf 1 (size leaf - 4);
+    let _        := names_rise listing first names 0 0;
+    let written  := checked (open_file observed 577 384) observed;
+    let _        := replay_values dir generator buffer listing written 0;
+    checked (host_close written) observed
+  )
+
+// Whether each name begins with the word of the list and stands behind the one before.
+// It also goes to the file of all names.
+let names_rise :=
+  | (listing first : bytes) (names before i : u32) : u32 -> match i with
+    | _ when i < size listing -> (
+      let stop  := name_stop listing i;
+      let ruled := match i with
+        | 0 -> true
+        | _ -> name_after listing before i;
+      let kept := match has_word listing first i stop with
+        | true  -> ruled
+        | false -> false;
+      let _ := match kept with
+        | true  -> 0
+        | false -> out_of_place (span_bytes listing i stop) first;
+      let line := append_bytes (span_bytes listing i stop) ".lyr\n";
+      let _    := write_part names line 0 (size line);
+      names_rise listing first names i (line_stop listing i + 1)
+    )
+    | _                       -> 0
+
+// A name is the word alone or goes on with an underscore.
+let has_word :=
+  | (listing first : bytes) (i stop : u32) : bool -> (
+    let behind := i + size first;
+    match i with
+      | _ when stop < behind                             -> false
+      | _ when opposite_of (spells_at listing first i 0) -> false
+      | _ when behind = stop                             -> true
+      | _ -> get (listing, behind) = 95
+  )
+
+let opposite_of :=
+  | (yes : bool) : bool -> match yes with
+    | true  -> false
+    | false -> true
+
+// The blank behind a name comes before each letter, digit and underscore.
+let name_after :=
+  | (listing : bytes) (before i : u32) : bool -> (
+    let old := get (listing, before);
+    let new := get (listing, i);
+    match old with
+      | _ when old < new -> true
+      | _ when new < old -> false
+      | _ when old = 32  -> false
+      | _                -> name_after listing (before + 1) (i + 1)
+  )
+
+let out_of_place :=
+  | (name first : bytes) : u32 -> (
+    let _ := show name;
+    let _ := show " has another first word or stands behind a later name in lists/";
+    let _ := show first;
+    fail ".txt"
+  )
+
+// A program that no list names.
+let none_missing :=
+  | (dir names : bytes) : u32 -> (
+    let found := append_bytes dir "placement-found";
+    let lost  := append_bytes dir "placement-lost";
+    let _     := files_in dir "tests/compiler/placement/values" "*.lyr" "%f\\n" found;
+    let words := arg ("/usr/bin/grep", arg ("-vxFf", arg (names, no_args)));
+    let error := append_bytes dir "stderr";
+    let pid   := spawn words found lost error false;
+    let _     := match exit_code pid with
+      | 0 -> show "tests/compiler/placement/lists leaves out:\n"
+      | 1 -> 0
+      | _ -> fail "grep did not read the names of the value programs";
+    match size (read_text lost 65536) with
+      | 0 -> 0
+      | _ -> fail (read_text lost 65536)
+  )
+
+// What a list says and what the replay saw, with each line that differs.
+let same_folders :=
+  | (dir folder : bytes) : u32 -> (
+    let output := append_bytes dir "placement-lists.diff";
+    let error  := append_bytes dir "stderr";
+    let sides  := arg (list_folder, arg (folder, no_args));
+    let pid    := spawn (arg ("/usr/bin/diff", arg ("-r", sides))) "/dev/null" output
+      error false;
+    match exit_code pid with
+      | 0 -> 0
+      | 1 -> (
+        let _ := show (read_text output 65536);
+        fail "the value programs differ from tests/compiler/placement/lists"
+      )
+      | _ -> fail "diff did not compare the lists of the value programs"
+  )
+
+// The exit code of a tool, or 255 if it did not exit by itself.
+let exit_code :=
+  | (pid : u32) : u32 -> match wait_process pid with
+    | failed _   -> 255
+    | signaled _ -> 255
+    | exited n   -> n
+
+// The files of a folder whose names have this form, one a line, in the order of the
+// bytes. Those that begin with a dot belong to the tools.
+let files_in :=
+  | (dir folder form line output : bytes) : u32 -> (
+    let found := append_bytes dir "placement-unsorted";
+    let named := arg ("-name", arg (form, arg ("!", arg ("-name", arg (".*",
+      arg ("-printf", arg (line, no_args)))))));
+    let words := arg ("/usr/bin/find", arg (folder, named));
+    let _     := tool dir words "/dev/null" found 0;
+    let order := arg ("/usr/bin/env", arg ("LC_ALL=C", arg ("sort", no_args)));
+    tool dir order found output 0
+  )
+
+let tool :=
+  | (dir : bytes) (words : argv) (input output : bytes) (code : u32) : u32 -> (
+    let pid := spawn words input output (append_bytes dir "stderr") false;
+    expect_exit pid code output
+  )
+
+let lines_in :=
+  | (text : bytes) (i n : u32) : u32 -> match i with
+    | _ when i < size text -> lines_in text (line_stop text i + 1) (n + 1)
+    | _                    -> n
