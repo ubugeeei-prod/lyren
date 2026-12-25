@@ -44,8 +44,8 @@ let start_job :=
   and Write still fail there, and a program that this one starts finds the
   descriptor closed again. If `/dev/null` is missing too, the program ends with
   status 1 at its start. A caller that closes one of the three itself leaves the
-  number to the next file. If a worker opens that file, it gets EPERM for its
-  reads, writes and closes.
+  number to the next file, and its stream uses that file from then on. If a worker
+  opens the file, the worker gets EPERM for its reads, writes and closes.
 - Halt, a trap, `process_exit`, spent fuel and an I/O error in the caller first
   join every unjoined worker and release its result. The line on stderr about
   fuel or I/O comes before that wait. No worker outlives the image, and none is
