@@ -120,7 +120,9 @@ An import must meet these conditions.
 The linker checks this before C0 and reports `E26` at the name in its file.
 Then it closes each file with a header that names its module, as
 [S0](../.x/spec/s0/README.md#modules-and-imports) says, and C0 resolves the
-names. The file of a program comes last and gets a header only if another file
+names. Each file comes right after those that it imports, in the order of its
+imports, so the order of `deps` never changes the image. A file that no import
+reaches is checked, too. The file of a program comes last and gets a header only if another file
 imports from it. The own file of a suite gets none, because the code that runs its
 cases is added to it. That code imports from the module
 `env.deps.test.test_runtime`.

@@ -47,14 +47,16 @@ let {super} join_modules :=
     let _ := match mode with
       | 76 -> print_functions b (load b (root + 18))
       | _  -> 0;
-    let _    := scan.print_memory b;
-    let open := match mode with
+    let _     := scan.print_memory b;
+    let _     := order_files b root;
+    let first := load b 0;
+    let open  := match mode with
       | 84 -> root
-      | _  -> open_file b 12 root;
-    let _ := print_files b open 12;
+      | _  -> open_file b first root;
+    let _ := print_files b open first;
     match mode with
       | 84 -> (
-        let start := 2 + lines_above b 12 root 0;
+        let start := 2 + lines_above b first root 0;
         scan.mark_suite b root start start
       )
       | _  -> 0
@@ -513,6 +515,68 @@ let declaration :=
       declaration b (name_row b (load b (row + 10)) (load b row)) (left - 1)
     )
     | _ -> load b row
+
+// A function that is used before its file needs a written result type. So put
+// every file behind those that it imports, as far as they do not import each
+// other. The places follow from the imports of root alone, and no list of
+// dependencies can change the unit. A file that no import reaches is not in the
+// program. Those stand together in front of root. Field 6 links the files in the
+// new order from the record at 0 on. The checks before need fields 3 and 6.
+let {super} order_files :=
+  | (b : bytes) (root : u32) : u32 -> (
+    let _      := clear_places b (load b 0);
+    let _      := store b (root + 3) 1;
+    let used   := place_imports b 0 root (load b (root + 9));
+    let before := place_others b used (load b 0);
+    let _      := store b (before + 6) root;
+    let _      := store b (root   + 6) 0;
+    relink b 0
+  )
+
+let clear_places :=
+  | (b : bytes) (p : u32) : u32 -> match p with
+    | 0 -> 0
+    | _ -> (
+      let _ := store b (p + 3) 0;
+      clear_places b (load b p)
+    )
+
+let place_imports :=
+  | (b : bytes) (last p i : u32) : u32 -> (
+    let path := import_at b i;
+    match path with
+      | 0 -> last
+      | _ -> (
+        let end  := path_end b path;
+        let from := file_at b p path end 12;
+        place_imports b (place_file b last from) p (import_end b end)
+      )
+  )
+
+// Field 3 is 1 for a file that has a place. Return the last file so far.
+let place_file :=
+  | (b : bytes) (last p : u32) : u32 -> match load b (p + 3) with
+    | 0 -> (
+      let _      := store b (p + 3) 1;
+      let before := place_imports b last p (load b (p + 9));
+      let _      := store b (before + 6) p;
+      p
+    )
+    | _ -> last
+
+let place_others :=
+  | (b : bytes) (last p : u32) : u32 -> match p with
+    | 0 -> last
+    | _ -> place_others b (place_file b last p) (load b p)
+
+let relink :=
+  | (b : bytes) (p : u32) : u32 -> (
+    let next := load b (p + 6);
+    let _    := store b p next;
+    match next with
+      | 0 -> 0
+      | _ -> relink b next
+  )
 
 // Return the root file if it stays open, else 0. The path of a program can hold
 // a word that names no module, as in tools/read.lyr. So its file gets a header
