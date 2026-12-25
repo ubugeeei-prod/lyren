@@ -40,6 +40,11 @@ unit gets wrong.
   texts, bytes, and products, options, results, records and sums of them. No loan, no
   function, no box, no sum that holds itself and no type parameter crosses to a handler
   yet.
+- A `str` or `bytes` is a loan that no table shows once it is an input. So an operation
+  that never comes back takes none. The work after `k` names nothing of its clause whose
+  type has room for a loan, and neither does the clause of an operation that answers with
+  such a type name anything around it. `lending_name` in [settled.lyr](settled.lyr) looks
+  for these names. Send a `string` instead.
 - The inputs that a handler keeps hold no loan.
 - A value that must be consumed is no input of a handler by clauses.
 - What a clause requests is known. A callback that may do anything, as one with the row
