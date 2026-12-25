@@ -294,7 +294,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | generic_names | Names of a unit that look like an instance's. | `value 2` |
 | generic_unused | A generic function that nothing calls. | `value 3` |
 | generic_unread | Generic functions whose types hold a product and an option in an option, and which nothing calls. | `value 3` |
-| generic_product | A call of one of them. | unsupported input at `uncurry` |
+| generic_product | A call of one of them. | `value 7` |
 | generic_deep | Thirteen nested calls. | `value 1` |
 | generic_lent | `greet (same "hey")` for a `str` input. | unsupported instance at `same` |
 | generic_none | `unwrap none true`, an option of a bool. | unsupported instance at `true` |
@@ -500,11 +500,11 @@ read the recursion of cell_cycle.
 The checker leaves generic_tail, turn, growth and cycle unsupported, whose
 recursion nothing certifies, and generic_moved, region and foreign, and
 accepts every other generic program. The evaluator gives the values and logs
-above for generic_same, signed, unit, option, names, unused, unread, deep,
-piped, cell and plain, and values for generic_product, lent, none, result,
-field, many, guessed and loan, whose verdicts are the generator's own. It
-gives 9 for generic_owned and fails with `oom` for generic_failure, as the
-programs do. The events of both come from the rules of
+above for generic_same, signed, unit, option, names, unused, unread, product,
+deep, piped, cell and plain, and values for generic_lent, none, result, field,
+many, guessed and loan, whose verdicts are the generator's own. It gives 9 for
+generic_owned and fails with `oom` for generic_failure, as the programs do.
+The events of both come from the rules of
 [lowering](../../../lyren/generate/lowering.md).
 
 The checker accepts arena_hex and arena_hex_local, and the evaluator gives 3
