@@ -111,7 +111,7 @@ seed=lyren/bootstrap/b0/mlir/linux0.static s=lyren/syntax e=lyren/elaborate
 n=lyren/compiler/backends/native in="$PROFILE_DIR/inputs"
 mkdir -p "$in"
 "$work/c0" < lyren/build/native/bind_input.lyr | "$seed" > "$work/trim"
-# The seed refuses the wide compiler, which asks for 4 MiB of memory.
+# The seed refuses the wide compiler, which asks for 5 MiB of memory.
 cat "$n"/{linux_x64,lower_entry}.lyr | "$work/c0" | "$seed" > "$work/lower"
 chmod 700 "$work/lower"
 c=lyren/bootstrap/c0/core

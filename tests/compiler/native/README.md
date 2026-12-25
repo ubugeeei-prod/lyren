@@ -163,6 +163,7 @@ reported phase there and the retained files in `DIR/suite-65`.
 | 36 | Test the wide compiler at 163,838 and 163,839 tokens. |
 | 37 | Run a program of about 100,300 instructions from the wide compiler, more than the seed takes. |
 | 38 | Compile a unit to 259,300 instructions with the wide compiler, and reject one that passes its limit of 260,000. |
+| 39 | Test the wide compiler at 8,192 and 8,193 names. |
 
 The existing darwin_cases.lyr and darwin_frame_cases.lyr are portable B0
 fixture generators. On Linux the runner builds and runs them as Linux
