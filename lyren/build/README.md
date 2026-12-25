@@ -624,11 +624,11 @@ The next 15 tags encode forward jumps of 1 through 15 records
 relative to the current instruction. The last 15 do the same for
 conditional jumps. Longer jumps keep their 16-bit absolute target.
 
-The catalog covers the shared filters, Darwin lowerer and Linux
-driver. Each entry contains two little-endian u32 values for payload
-length and instruction count, two 32-byte SHA-256 digests for the source
-key and expanded image, then the payload. Only the driver has an 88-byte
-LRP4 prefix. The replay verifies the expanded bytes and cached handles,
-rejects malformed input and enforces a 448 KiB limit on the catalog.
+The catalog covers the shared filters and the Darwin lowerer. The replay links
+the driver without packing it, since 16-bit targets leave it no room to grow.
+Each entry contains two little-endian u32 values for payload length and
+instruction count, two 32-byte SHA-256 digests for the source key and expanded
+image, then the payload. The replay verifies the expanded bytes and cached
+handles, rejects malformed input and enforces a 448 KiB limit on the catalog.
 
 See the [native workspace regression suite](tests/).
