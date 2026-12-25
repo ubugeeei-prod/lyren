@@ -14,6 +14,10 @@ profiles use the .wasm suffix. Select one by its name in .config.lyr.
 | wasip2 | Component exporting wasi:cli/run@0.2.x | Preview 2 adapter and WIT inspector |
 | wasip3 | Component exporting wasi:cli/run@0.3.x | Preview 3 adapter and WIT inspector |
 
+A `wasip1` profile with `optimize := true` lowers through Coda (`lift`,
+`optimize` and `compile_wasi`) and falls back to the plain `wasi` lowerer
+if Coda refuses the image.
+
 Component profiles require two listed `run` tasks that wait for none. For
 example, provide a compatible Preview 1 command adapter file for Preview 2
 and install wasm-tools on the build host, then list these

@@ -410,7 +410,7 @@ let dev := profile (name := "dev", backend := native)
 | `wasm1`, `wasip1`, `wasip2`, `wasip3` | `main.wasm` with the selected profile |
 
 See [WebAssembly profiles](wasm.md#webassembly-profiles) for adapter selection.
-`optimize := true` in a profile for Linux, macOS or the host
+`optimize := true` in a profile for Linux, macOS, WASI Preview 1 or the host
 [makes faster programs](../std/build/README.md#backends).
 
 `native` supports Darwin arm64 and Linux x86-64. Other hosts
