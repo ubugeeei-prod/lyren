@@ -245,8 +245,8 @@ of an array. [general.lyr](general.lyr) runs the
 `slice.get i xs` runs `i` and then `xs`, and never fails: an index past the
 slice gives `none`. Its option holds the element itself and no loan of it, which
 shows no difference, since an element owns nothing and the checker lets nobody
-write to it while the option lives. Without its slice, as in `slice.get 1`, it is
-unsupported.
+write to it while the option lives. `slice.at i xs` gives the element itself. Without
+its slice, as in `slice.get 1`, each is unsupported.
 
 ## Text
 

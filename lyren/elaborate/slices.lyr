@@ -344,3 +344,87 @@ let synth_exclusive :=
     let _     := start_loans e base;
     new_type e type_mut slice (type_effects e slice) 0 (node_start b argument)
   )
+
+// slice.at : fin n -> ref (slice t n) -> ref t lends an element that is there, so it
+// asks for no proof and no failure. n stands in the type of the slice, which the call
+// needs before the index: a name tells it, and so does a range whose length its bounds
+// tell. No stage has a slice whose length is an input yet, and one that hides its length
+// has no n.
+let lends_at :=
+  | (b e : bytes) (head : u32) : bool -> match node_kind b head = tree_select with
+    | false -> false
+    | true  -> (
+      let atom := first_child b head;
+      match prelude_head b e atom word_slice with
+        | false -> false
+        | true  -> match slice_member_of b atom with
+          | lends_element      -> true
+          | counts_elements    -> false
+          | finds_element      -> false
+          | no_slice_operation -> false
+    )
+
+let synth_at :=
+  | (b e : bytes) (node expected : u32) : u32 -> (
+    let head     := first_child b node;
+    let argument := next_sibling b head;
+    let at       := node_start b head;
+    let extent   := match count_arguments b argument 0 with
+      | 2 -> named_extent b e (next_sibling b argument)
+      | _ -> 0;
+    match extent with
+      | 0 -> unsupported e missing_expression at
+      | _ -> (
+        let element := fresh_meta e at;
+        let index   := new_type e type_fin   (extent - 1) 0      0 at;
+        let held    := new_type e type_slice element      extent 0 at;
+        let lent    := new_type e type_ref   held         0      0 at;
+        let given   := new_type e type_ref   element      0      0 at;
+        let callee  := new_type e type_arrow lent given 0 at |> arrow_from e index at;
+        let _       := match expected with
+          | 0 -> false
+          | _ -> meet_result b e callee argument expected 64;
+        match elaborate_failed e with
+          | true  -> 0
+          | false -> apply_call b e head callee argument (earlier_input b e node)
+      )
+  )
+
+let arrow_from :=
+  | (e : bytes) (domain at result : u32) : u32 ->
+    new_type e type_arrow domain result 0 at
+
+// The length of a slice that a name or a range states, counted from one, or zero.
+let named_extent :=
+  | (b e : bytes) (operand : u32) : u32 -> (
+    let place := unwrapped b operand;
+    let found := named_local b e operand;
+    let held  := match found with
+      | 0 -> 0
+      | _ -> resolve e (lent_type e (binding_type e (found - 1)));
+    match true with
+      | _ when selects_range b place -> (
+        let (from, to) := range_bounds b place;
+        range_extent b from to
+      )
+      | _ when held = 0                 -> 0
+      | _ when type_kind e held = type_slice -> type_second e held
+      | _                               -> 0
+  )
+
+// A range that runs backwards is a type error of its own, see checked_range.
+let range_extent :=
+  | (b : bytes) (from to : u32) : u32 -> (
+    let step := range_step b from to;
+    match true with
+      | _ when 0 < step                      -> digits_of b step + 1
+      | _ when opposite (plain_bound b from) -> 0
+      | _ when opposite (plain_bound b to)   -> 0
+      | _ -> (
+        let first := digits_of b (unwrapped b from);
+        let last  := digits_of b (unwrapped b to);
+        match last < first with
+          | true  -> 1
+          | false -> last - first + 1
+      )
+  )
