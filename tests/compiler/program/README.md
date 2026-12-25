@@ -27,6 +27,7 @@ An output of 4,096 bytes or more shows its length.
 | [let_parts](let_parts.lyr) | Arms of a match in a let that each tell a part: floats, a wide number, a sum with type parameters, boxes and the letter of a local function. |
 | [mut_results](mut_results.lyr) | Writes through a `mut` loan that a function gives back: of a field, a record in a record, one of two inputs, and through functions as values. |
 | [lent_results](lent_results.lyr) | Uses of the `mut` loan that a function gives back: a field of it, its value for a `ref` input, a type letter in between, and elements of arrays, also from a search. |
+| [lent_exchanges](lent_exchanges.lyr) | `mem.replace` and `mem.swap` of places that a function gives back: elements, fields, whole records and one of two inputs. |
 | [mut_parts](mut_parts.lyr) | 100,000 rounds that write parts which a pattern names with a type `mut t`: in a record, an option, a box and a list, whose old owners serve again. |
 | [mut_blocks](mut_blocks.lyr) | Writes, pushes and pops through a name with a type `mut t` for an array or a vector, in a record, a tuple, an option, a result and a sum. In 100,000 rounds the old boxes serve again. |
 | [written_texts](written_texts.lyr) | Texts in locals, fields, elements and options that assignments, `mem.replace` and `mem.swap` change, and what read them before. |

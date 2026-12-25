@@ -444,8 +444,8 @@ by a numeral below the width,
 `bits.u32 x`, `bits.u64 x`, `bits.f32 n` and `bits.f64 n`, `true`,
 `false`, `a && b`, `a || b` and `!a` of bools, `decide_bool (a = b)` of two
 integers of one type or two bools, `cell e`, `cell.set c e`, `cell.replace c e`,
-`mem.replace x e` and `mem.swap x y` of words, of arrays and of options and results with
-owners,
+`mem.replace x e` and `mem.swap x y` of words, also where a call gives the place, of
+arrays and of options and results with owners,
 `cell.get c` of one word, `box e`, `box.init e`, the handler `alloc p` for
 any provider expression `p`, the handler `attempt`, a scope `with h (e)`
 for any handler expression `h`, `alloc.in p e`, a parenthesized
