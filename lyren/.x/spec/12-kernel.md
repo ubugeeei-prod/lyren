@@ -139,6 +139,9 @@ p 0 converts to x, p 1 to y and (| i -> t) r to t at r
   type of the paths over a line that is one type everywhere.
 - A dimension is neither a value nor a type and has no usage. One where a value
   belongs is rejected, and so is a value where a dimension belongs (E37).
+- A path does not use its ends, so `refl` can join an erased value to itself. Whoever
+  reads an end uses it: for `p : x = y`, `p 0` uses p and x, and `p 1` uses p and y. Any
+  other point uses p alone (E49).
 - Two terms r convert if they have one normal form in the free De Morgan algebra of
   the [cubical core](#cubical-core). So `¬(i ∧ j)` is `¬i ∨ ¬j`, but `i ∧ ¬i` is not 0.
 - The ends of a clause must convert to those of the path type that is expected (E38).
@@ -221,6 +224,8 @@ tr {| i -> (y : b i, c i y)} [f] (x, z)
   one type at every i. Such a line is not known to be constant, as `| i -> x`
   [is not refl](#paths-by-points). `elim` proves that both paths are equal, and
   [an example](../../compiler/examples/dependent/constant.lyr) shows how.
+- **Usage.** One that stays uses x and each path whose points are in the line. All else
+  in the line is a type.
 - **Faces.** Where the face of a path holds everywhere, the path is refl. The kernel
   asks for each cell of a face whether the point at i converts to the point at 0, with
   the endpoints of the cell in place of its dimensions.

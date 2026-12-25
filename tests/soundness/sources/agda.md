@@ -50,7 +50,8 @@ induction, never calls itself, and has no univalence.
 | --- | --- | --- |
 | An erased input is used through a name, a projection, an instance or a solved hole | #543, #551, #2170, #2301, #2595, #2640, #2819, #4390, #7193, #8557, #8686, #8834, #4986, #5341 | The usage is part of a function type and takes part in conversion: `erased_input_by_alias`, `erased_input_as_argument` |
 | An erased path moves a value | #4784, #5448 | Refused: `erased_path_moves` |
-| A sum has erased parts | #4638, #5079, #5920, #6413 | Absent. Such a part has to stay erased in each method and may decide no branch |
+| A sum has erased parts | #4638, #5079, #5920, #6413 | A constructor can take them in braces, and each method takes them erased: `erased_part_of_a_sum`, `path_end_of_an_erased_part`, `path_end_of_a_constructor` |
+| An erased value is an end of a path | own | It was accepted here, since `refl` uses no end and nobody counted the reader of one. Now the reader uses it: `path_end_*`, `erased_proof_in_an_implicit_input` |
 
 ## Ends of functions
 
