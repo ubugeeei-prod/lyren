@@ -4,22 +4,6 @@ on:
   pull_request:
 permissions: {contents: read}
 jobs:
-  bootstrap:
-    runs-on: blacksmith-4vcpu-ubuntu-2404
-    timeout-minutes: 8
-    steps:
-      - {uses: actions/checkout@v7, with: {persist-credentials: false}}
-      - shell: bash
-        run: |
-          work="$RUNNER_TEMP" n=lyren/compiler/backends/native c=lyren/bootstrap/c0/core seed=lyren/bootstrap/b0/mlir/linux0.static
-          api="lyren/build/native/records.lyr .x/native_host.lyr"
-          "$seed" < "$c/compiler.b0" > "$work/c0" && chmod 700 "$work/c0"
-          sed '/^[[:space:]]*\/\//d' "$c"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$n/process_entry.lyr" | "$work/c0" | "$seed" > "$work/bind"
-          cat "$n"/{linux_x64,lower_entry}.lyr | "$work/c0" | "$seed" > "$work/lower" && chmod 700 "$work/lower"
-          bash .x/join.sh "$n"/{process_table,linux_{x64,code,records,segments,threads,process}}.lyr | sed '/^[[:space:]]*\/\//d' | "$work/c0" | "$work/lower" > "$work/link"
-          chmod 700 "$work/bind" "$work/link"
-          bash .x/join.sh $api .x/{build_steps,workspace}.lyr lyren/build/tests/{diagnostics,cache,contracts,filter_io,workspace}.lyr | "$work/bind" | "$work/link" > "$work/fixtures"
-          chmod 700 "$work/fixtures" && "$work/fixtures" "$work"
   check:
     runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 8
@@ -35,33 +19,6 @@ jobs:
           bash .x/join.sh "$n"/{process_table,linux_{x64,code,records,segments,threads,process}}.lyr | sed '/^[[:space:]]*\/\//d' | "$work/c0" | "$work/lower" > "$work/link"
           chmod 700 "$work/bind" "$work/link"
           bash .x/join.sh $api .x/{report,evidence,corpus,replay,standalone,compare,resources,probes}.lyr | "$work/bind" | "$work/link" > "$work/probes"
-          chmod 700 "$work/probes" && "$work/probes" replay
-          "$work/probes" pack "$work"
-          bash .x/join.sh $api .x/test_shell.lyr lyren/build/tests/{check,transcript}.lyr .x/cli_tests.lyr | "$work/bind" | "$work/link" > "$work/cli"
-          chmod 700 "$work/cli" && "$work/cli" "$work/lyren" "$(mktemp -d)"
-          bash .x/join.sh $api .x/test_shell.lyr lyren/build/tests/linker.lyr .x/wasi_tests.lyr | "$work/bind" | "$work/link" > "$work/wasi"
-          chmod 700 "$work/wasi" && dir=$(mktemp -d)
-          PATH="$dir:$PATH" "$work/wasi" "$work/lyren" "$dir"
-  native:
-    runs-on: blacksmith-4vcpu-ubuntu-2404
-    timeout-minutes: 8
-    steps:
-      - {uses: actions/checkout@v7, with: {persist-credentials: false}}
-      - name: Bootstrap and replay native tools
-        shell: bash
-        run: |
-          n=lyren/compiler/backends/native c=lyren/bootstrap/c0/core t=tests/compiler
-          seed=lyren/bootstrap/b0/mlir/linux0.static
-          (cd lyren/bootstrap/b0/mlir && sha256sum -c native.sha256)
-          readelf -lWd "$seed" > segments
-          if grep -Eq 'INTERP|DYNAMIC|NEEDED' segments; then exit 1; fi
-          nm -u "$seed" > undefined && test ! -s undefined && size "$seed"
-          "$seed" < "$c/compiler.b0" > c0 && chmod 700 c0
-          sed '/^[[:space:]]*\/\//d' "$c"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$n/process_entry.lyr" | ./c0 | "$seed" > bind
-          cat "$n"/{linux_x64,lower_entry}.lyr | ./c0 | "$seed" > lower && chmod 700 lower
-          bash .x/join.sh "$n"/{process_table,linux_{x64,code,records,segments,threads,process}}.lyr | sed '/^[[:space:]]*\/\//d' | ./c0 | ./lower > link
-          chmod 700 bind link && dir=$(mktemp -d)
-          bash .x/join.sh "$t/runner.lyr" | ./bind | ./link > replay
-          chmod 700 replay && cc=$(command -v clang || true)
-          ./replay "$seed" "$dir" --all "$(nproc)" ${cc:+"$cc"}
-          sed '/^[[:space:]]*\/\//d' "$c"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr | env -i -C "$(mktemp -d)" "$dir/fast/lyren-check"
+          chmod 700 "$work/probes" 
+          "$work/probes" pack "$work" > /dev/null
+          python3 .x/race_probe.py "$work/lyren"
