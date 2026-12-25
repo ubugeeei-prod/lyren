@@ -196,14 +196,15 @@ value. Status 1 means it failed and already dropped what it held.
   their value, through parentheses, the end of a sequence, the body of a
   scope and the arms of a match. Of two operands one that is no numeral
   gives the type, as `u8` in `256 - u8 1`, a type error at `256`. A later
-  arm of a match is checked against the type of the earlier ones. A numeral
-  that nothing types is a `u32`, as is `1 + 2`, and a negative one is
-  unsupported. The checker does not read `let n := 3;` and `1 + 2`, since
-  full Lyren solves their types from their uses. The generator reads them
-  as words, and so it does an arm `1` before an arm `i64 3`, the subject of
-  `match 126 with` and the payload of `some 1`. Once it did, two integer types
+  arm of a match is checked against the type of the earlier ones. Where no such
+  type meets a numeral, it has the one that the checker found from its uses and
+  names in its answer to request `E`: the `0` of `let n := 0; u8 1 + n` is a `u8`,
+  and the arm `1` before an arm `i64 3` an `i64`. The answer has no row for a `fin`
+  or for an `int`, which only a comparison or a hole of numerals alone computes
+  with. Without a row a numeral is a word, as is `1 + 2`, and a negative one is
+  unsupported. Once the generator took one for a word, two integer types
   that differ are unsupported in the rest of the program instead of rejected,
-  as in `u8 1 + n`, even where both are written, and so are a numeral that a `u32`
+  even where both are written, and so are a numeral that a `u32`
   does not hold, as in `n + (-1)`, and a count that it does not shift by, as
   in `n << 40`.
 - **Conversions.** `u32 n` for a `u8`, or `u8 n` below a guard, is a number of
@@ -338,8 +339,8 @@ value. Status 1 means it failed and already dropped what it held.
   `(a, u8, str)` tells `a`, and the others check their literals. An input
   whose type is written nowhere is a parameter of its own, so `let id := | x -> x`
   is a template as well.
-  A numeral that no written type meets is a word here, while the checker may
-  take `same 3` as a `u8` from what surrounds it. So once a call gave a
+  A numeral without a row in the answer to request `E` is a word here, while the
+  checker may take `same 3` as a `fin 5` from what surrounds it. So once a call gave a
   parameter the type `u32`, two integer types that differ are unsupported
   `expression` and no type error. The same holds for `str` and `string` once a
   parameter took `string`, since the text may be a literal, which the checker
