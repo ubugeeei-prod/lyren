@@ -152,10 +152,63 @@ let read_forms :=
     let signature := declaration_signature b (declaration_name e index);
     let _         := clear_words g group_form_base (group_form_base + 16);
     let _         := keep_facts g 0;
+    let value     := declaration_value e index;
     match signature with
+      | 0 when writes_interface b value ->
+        read_input b e g (first_child b (first_child b (first_child b value))) 0
       | 0 -> 0
       | _ -> read_form b e g (after_binders b (first_child b signature)) 0
   )
+
+// The inputs of a clause that writes their types, from this one on.
+let read_input :=
+  | (b e g : bytes) (pattern input : u32) : u32 -> match true with
+    | _ when input = 4        -> 0
+    | _ when pattern = 0      -> 0
+    | _ when braced b pattern -> read_input b e g (next_sibling b pattern) input
+    | _ -> (
+      let _ := keep_form b e g (input_type b pattern) input;
+      read_input b e g (next_sibling b pattern) (input + 1)
+    )
+
+let keep_form :=
+  | (b e g : bytes) (written input : u32) : u32 -> (
+    let form := match written with
+      | 0 -> 0
+      | _ when keeps_length b e written 0 -> form_length
+      | _                                 -> number_form b e written 0;
+    store_word g (group_form_base + input * 4) form
+  )
+
+// A group that nobody asked to be total retains diverge, which a signature says and
+// otherwise the row that the checker finds. It takes the type of a call from a clause
+// that writes one, whose row then has no diverge, so such a group is unsupported.
+let keep_diverge :=
+  | (b e g : bytes) (root failing : u32) : u32 -> (
+    let start := member_start g root;
+    match hides_diverge b e g start (start + member_count g root) with
+      | true  -> unsupported e missing_recursion (node_start b failing)
+      | false -> set_group_status g root group_diverge
+  )
+
+let hides_diverge :=
+  | (b e g : bytes) (i stop : u32) : bool -> match i < stop with
+    | false -> false
+    | true  -> (
+      let member := group_member g i;
+      let value  := declaration_value e member;
+      let result := interface_result b value;
+      let row    := next_sibling b (first_child b result);
+      let hides  := match true with
+        | _ when 0 < declaration_signature b (declaration_name e member) -> false
+        | _ when opposite (writes_interface b value) -> false
+        | _ when effects_slot b result ->
+          opposite (names_diverge b e (row_entries b row))
+        | _                            -> true;
+      match hides with
+        | true  -> true
+        | false -> hides_diverge b e g (i + 1) stop
+    )
 
 let read_form :=
   | (b e g : bytes) (arrow input : u32) : u32 -> match true with
@@ -163,10 +216,7 @@ let read_form :=
     | _ when opposite (node_with b arrow tree_infix 10) -> 0
     | _ -> (
       let domain := first_child b arrow;
-      let form   := match keeps_length b e domain 0 with
-        | true  -> form_length
-        | false -> number_form b e domain 0;
-      let _ := store_word g (group_form_base + input * 4) form;
+      let _      := keep_form b e g domain input;
       read_form b e g (next_sibling b domain) (input + 1)
     )
 
