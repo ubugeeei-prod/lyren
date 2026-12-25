@@ -375,8 +375,9 @@ evaluated once, in source order, in the caller's scope. Then each field
 in declaration order either keeps its explicit value or runs its
 initializer, in a frame of the record's declaration that sees only the
 fields bound before it, so an overridden initializer never runs. The
-record holds the field values. Its own resource drops first, where a
-custom destructor would run, and then its fields from the last one
+record holds the field values. It owns something while a field does, so a
+write can begin or end that, also through a loan. Such a record drops first,
+where a custom destructor would run, and then its fields from the last one
 declared to the first, as
 [partial moves and destruction](../.x/spec/26-destruction.md#exit-paths)
 orders them, so a field that owns fields drops them the same way.
