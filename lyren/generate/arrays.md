@@ -44,8 +44,8 @@ let main :=
   on the unwind stack until the last one ran, and only then `block_new` makes
   the array and `block_put` fills it, so a failure never finds half an array.
   Where the type of the array is known, its elements have that type, and another
-  number of them is a type error. Without one, the first element that is more
-  than numerals tells the type of all.
+  number of them is a type error. Without one, the first element that leaves
+  nothing open tells the type of all. A numeral, `none` and `some 1` leave a part open.
 - **Ownership.** An array is owned as a leaf is. It moves, and its last owner
   drops it with `block_drop`. It is no slot of a provider: making one requests
   nothing, prints nothing and counts under neither `no_heap` nor `no_alloc`. An
