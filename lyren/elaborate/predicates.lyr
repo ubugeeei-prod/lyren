@@ -1,0 +1,78 @@
+// What a refinement says of a value, in the steps of the prover. Its predicate is read
+// anew for each value, whose step then stands for the input of the predicate. A value
+// that enters the type asks whether the statement holds, and one that has the type
+// already brings it as a fact: from an input, a payload, a field, an element or a call.
+// All of those got their value where it was proved.
+
+// The note of a value that waits for the proof of a refinement: this and the number of
+// its row among the checks. The notes of reading.lyr are steps below it and answers
+// above every row.
+let note_refined := 32768
+
+// The row of the value, counted from one, or zero.
+let refined_row :=
+  | (e : bytes) (node : u32) : u32 -> (
+    let row := note_of e node - note_refined;
+    match row < unsettled_limit with
+      | true  -> row + 1
+      | false -> 0
+  )
+
+let state_predicate :=
+  | (b e p : bytes) (refined step : u32) : u32 -> (
+    let inputs := first_child b (first_child b (type_second e refined));
+    let _      := note e (first_child b inputs |> written_name b) step;
+    read_value b e p (next_sibling b inputs)
+  )
+
+// The type of a value may say what holds for it. While its own proof is still asked
+// for, that would prove itself.
+let know_refined :=
+  | (b e p : bytes) (written step : u32) : u32 -> (
+    let node := unwrapped b written;
+    let ty   := stated_type b e node;
+    let _    := match true with
+      | _ when ty = 0 -> 0
+      | _ when opposite (type_kind e ty = type_refined) -> 0
+      | _ when 0 < refined_row e node -> 0
+      | _                             -> state_predicate b e p ty step |> steps.hold p;
+    step
+  )
+
+let ask_refined :=
+  | (b e p : bytes) (node step : u32) : u32 -> (
+    let row := refined_row e node;
+    let _   := match row with
+      | 0 -> 0
+      | _ -> (
+        let ty := load_word b (unsettled_base + row * 12 - 4);
+        steps.ask p steps.valid (state_predicate b e p ty step) 0 node
+      );
+    step
+  )
+
+// Each input of a refinement in a pattern, from the given part on, is a value from
+// here on. So what holds for it does so in every arm, and not only where it is used
+// first.
+let know_inputs :=
+  | (b e p : bytes) (part : u32) : u32 -> match part with
+    | 0 -> 0
+    | _ when slack () < reading_calls -> 0
+    | _ -> (
+      let _ := match binds_refined b e part with
+        | false -> know_inputs b e p (first_child b part)
+        | true  -> know_input b e p part;
+      know_inputs b e p (next_sibling b part)
+    )
+
+let know_input :=
+  | (b e p : bytes) (name : u32) : u32 -> match steady b e name with
+    | true  -> some_value b e p name |> note e name
+    | false -> 0
+
+let binds_refined :=
+  | (b e : bytes) (node : u32) : bool -> match node_kind b node = tree_name with
+    | false -> false
+    | true  -> match stated_type b e node with
+      | 0 -> false
+      | _ -> type_kind e (stated_type b e node) = type_refined

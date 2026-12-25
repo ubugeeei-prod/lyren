@@ -8,14 +8,15 @@
 // question in an arm that never runs is proved.
 let env.deps.tono.session.(run_words)
 let env.package.facts
-let env.package.facts.(affirmed, exact, in_doubt, no_scope, not_asked, refused)
+let env.package.facts.(affirmed, exact, in_doubt, no_scope, not_asked, refused, side)
 let env.package.facts.(scope_opened)
 let env.package.steps
 let env.package.steps.(
-  answer, asks, below, closes, computed, crossed, difference, fails, fit, free, halved,
-  holds, index, joined, masked, no_operand, nonzero, number, one_operand, open, opens,
-  pair, product, proved, quiet, quotient, refuted, remainder, shifted, sum,
-  two_operands, unread,
+  answer, asks, atmost, below, both, closes, computed, crossed, denied, difference,
+  either, equal, fails, fit, free, halved, holds, index, joined, less, masked,
+  no_operand, nonzero, number, one_operand, open, opens, pair, product, proved, quiet,
+  quotient, refuted, related, remainder, shifted, sum, truth, two_operands, unread,
+  unstated, valid,
 )
 let env.package.terms
 let env.package.terms.(choice, every, linked)
@@ -48,6 +49,8 @@ let goal := (
   | below_number u32 // the subject is below the number
   | below_value  u32 // it is below the value of a step
   | from_value   u32 // it is at least the value of a step
+  | upto_value   u32 // it is at most the value of a step
+  | above_value  u32 // it is above the value of a step
   | below_power  u32 // it is below the power of two
   | from_power   u32 // it is at least the power of two
   | above_power  u32 // it is at least the power of two less than zero
@@ -64,20 +67,22 @@ let stated :=
     let value := match about with
       | value_at step    -> terms.value_of    p c step
       | computed_at step -> terms.exact_value p c step;
-    let less := terms.is_less;
-    let most := terms.is_most;
+    let lower := terms.is_less;
+    let most  := terms.is_most;
     match g with
-      | below_number end -> terms.ordered p c less value (terms.constant p c end, 0)
-      | below_value  end -> terms.ordered p c less value (terms.value_of p c end)
+      | below_number end -> terms.ordered p c lower value (terms.constant p c end, 0)
+      | below_value  end -> terms.ordered p c lower value (terms.value_of p c end)
       | from_value end   -> terms.ordered p c most (terms.value_of p c end) value
-      | below_power bits -> terms.ordered p c less value (terms.power p c bits, 0)
+      | upto_value end   -> terms.ordered p c most value (terms.value_of p c end)
+      | above_value end  -> terms.ordered p c lower (terms.value_of p c end) value
+      | below_power bits -> terms.ordered p c lower value (terms.power p c bits, 0)
       | from_power bits  -> terms.ordered p c most (terms.power p c bits, 0) value
       | above_power bits -> terms.ordered p c most (0, terms.power p c bits) value
-      | under_power bits -> terms.ordered p c less value (0, terms.power p c bits)
-      | natural          -> terms.ordered p c most (0, 0) value
-      | positive         -> terms.ordered p c less (0, 0) value
-      | negative         -> terms.ordered p c less value (0, 0)
-      | absurd           -> terms.relation p c less 0 0
+      | under_power bits -> terms.ordered p c lower value (0, terms.power p c bits)
+      | natural          -> terms.ordered p c most  (0, 0) value
+      | positive         -> terms.ordered p c lower (0, 0) value
+      | negative         -> terms.ordered p c lower value (0, 0)
+      | absurd           -> terms.relation p c lower 0 0
   )
 
 // What a search says: that the goal follows, that some values satisfy the facts but
@@ -386,6 +391,73 @@ let discharged :=
         | false -> match is_natural p step with
           | true  -> false
           | false -> proves tools about negative
+      | valid   -> shows tools step affirmed
+  )
+
+// Whether a statement holds, or does not hold for refused. Of two statements that
+// are joined by an or it is enough that the second one holds where the first one does
+// not, and by the rules of De Morgan an and that does not hold is such a pair.
+let shows :=
+  | (tools : prover) (step : u32) (way : side) : bool -> (
+    let prover (p, _, _, _) := tools;
+    let left  := steps.first  p step;
+    let right := steps.second p step;
+    match slack () < 32 with
+      | true  -> false
+      | false -> match steps.statement_kind p step with
+        | unstated -> false
+        | truth    -> match way with
+          | affirmed -> left = 1
+          | refused  -> left = 0
+        | related  -> shows_relation tools step way
+        | denied   -> shows tools left (facts.turned way)
+        | both     -> match way with
+          | affirmed -> shows_two tools left right way
+          | refused  -> shows_one tools left right way
+        | either   -> match way with
+          | affirmed -> shows_one tools left right way
+          | refused  -> shows_two tools left right way
+  )
+
+let shows_two :=
+  | (tools : prover) (left right : u32) (way : side) : bool ->
+    match shows tools left way with
+      | false -> false
+      | true  -> shows tools right way
+
+let shows_one :=
+  | (tools : prover) (left right : u32) (way : side) : bool ->
+    match shows tools left way with
+      | true  -> true
+      | false -> (
+        let prover (p, _, _, _) := tools;
+        match facts.open_scope p with
+          | no_scope     -> false
+          | scope_opened -> (
+            let _     := facts.know p left (facts.turned way);
+            let found := shows tools right way;
+            let _     := facts.close_scope p;
+            found
+          )
+      )
+
+let shows_relation :=
+  | (tools : prover) (step : u32) (way : side) : bool -> (
+    let prover (p, _, _, _) := tools;
+    let left  := steps.first  p step;
+    let right := steps.second p step;
+    match steps.relation_of p step with
+      | less   -> match way with
+        | affirmed -> proves tools (value_at left) (below_value right)
+        | refused  -> proves tools (value_at left) (from_value  right)
+      | atmost -> match way with
+        | affirmed -> proves tools (value_at right) (from_value  left)
+        | refused  -> proves tools (value_at right) (below_value left)
+      | equal  -> match way with
+        | affirmed ->
+          fits_both tools (value_at left) (from_value right) (upto_value right)
+        | refused  ->
+          fails_one tools (value_at left) (below_value right) (above_value right)
   )
 
 let contradicted :=
@@ -407,6 +479,7 @@ let contradicted :=
       | nonzero -> match proves tools about (below_number 1) with
         | true  -> counts_up tools about step
         | false -> false
+      | valid   -> shows tools step refused
   )
 
 let fails_one :=
@@ -427,6 +500,16 @@ let ask :=
       | _ -> steps.settle p question (steps.answer_of p earlier)
   )
 
+// The number that a question is about, or the first one that its statement compares.
+let compared :=
+  | (p : bytes) (step : u32) : u32 -> match steps.statement_kind p step with
+    | unstated -> step
+    | truth    -> step
+    | related  -> steps.first p step
+    | both     -> compared p (steps.first p step)
+    | either   -> compared p (steps.first p step)
+    | denied   -> compared p (steps.first p step)
+
 let search_answer :=
   | (tools : prover) (question : u32) : u32 -> (
     let prover (p, _, _, _) := tools;
@@ -435,7 +518,7 @@ let search_answer :=
       | true  -> proved
       | false -> match contradicted tools question with
         | false -> open
-        | true  -> match consistent tools (steps.first p question) with
+        | true  -> match consistent tools (compared p (steps.first p question)) with
           | true  -> refuted
           | false -> open;
     steps.settle p question said

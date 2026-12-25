@@ -52,7 +52,8 @@ start with `lyren/syntax/arena.lyr`, [tree.lyr](tree.lyr) and the first six of t
    [record_families.lyr](record_families.lyr) the records among them.
    [copies.lyr](copies.lyr) tells which values copy.
    [lengths.lyr](lengths.lyr) reads the index of an array or a `fin`: a number,
-   or an input `n` of a declaration.
+   or an input `n` of a declaration, and [carriers.lyr](carriers.lyr) the type that a
+   refinement selects from.
 5. [nodes.lyr](nodes.lyr) reads numerals, patterns and records in a tree,
    which needs no type.
 6. [masks.lyr](masks.lyr) holds effect sets and what the other files read and
@@ -100,6 +101,8 @@ start with `lyren/syntax/arena.lyr`, [tree.lyr](tree.lyr) and the first six of t
 25. [lanes.lyr](lanes.lyr) checks [vectors and masks](lanes.md).
 26. [conversions.lyr](conversions.lyr) converts between integer types and
     finds in the guards around a conversion that the value fits.
+    [refinements.lyr](refinements.lyr) checks a [refinement](refinements.md) and what
+    enters and leaves it.
 27. [arrays.lyr](arrays.lyr) checks the type of an array, its literal, the
     element `xs[i]` and `stack.array t n`.
 28. [slices.lyr](slices.lyr) checks the type of a slice and the range `xs[a..b]`.
@@ -149,7 +152,8 @@ start with `lyren/syntax/arena.lyr`, [tree.lyr](tree.lyr) and the first six of t
 The settling filter begins with [reading.lyr](reading.lyr), which imports the
 [prover](../prove/README.md) and tells it what a unit computes and compares. All other
 files of the filter are in one module with it. [measured.lyr](measured.lyr) follows the
-lengths of slices and texts for it. After masks.lyr come these.
+lengths of slices and texts for it, and [predicates.lyr](predicates.lyr) says what a
+refinement tells of a value. After masks.lyr come these.
 
 1. [scope.lyr](scope.lyr), the eleventh file above, finds the declaration that a
    name in a layout query refers to.
@@ -194,7 +198,7 @@ image `LTC1`, which [settle.lyr](settle.lyr) describes. Request `M` writes the
 same image under the name `LTM1` and behind it the [marks](marks.lyr): for each
 node its type and what a name denotes, so a filter that comes later computes no
 type again. A unit with a verdict has no marks, and `M` gives it the image of `C`.
-Where an index is no numeral, both requests write the marks, since the prover reads
+Where an index is no numeral or a value enters a refinement, both requests write the marks, since the prover reads
 them, also beside a verdict.
 The settling filter reads either checked image, then the tree image. Its request `C` prints
 `accepted` or the verdict and its source offset. Its request `T` prints the
@@ -325,6 +329,7 @@ used that way.
 | `let retry_count := new u8 with \| () -> 3 \| (n : u8) -> n` | A nominal type built only by its constructor clauses. |
 | `let alias := retry_count` | The same nominal type and constructors. |
 | `let word := u32`, `let maybe := option` | A transparent alias of a scalar type, so `word 3` is `u32 3`, or of a [constructor](declarations.md#higher-kinds), so `maybe u8` is `option u8`. |
+| `let small := refine u32 (\| x -> x < 10)` | A [refinement](refinements.md): the `u32` values for which the predicate has a proof. |
 | `let step := u32 -> u32` | A transparent alias of a function type, effects included. It names no type parameter and no region, which are unsupported `generic` and `region`, and as a value it is unsupported `type`. One such as `{a : type} -> a -> a` is the type of a [polymorphic input](declarations.md#polymorphic-inputs). |
 | `let f := \| (x : t) : r -> body` | One clause with typed inputs. |
 | `let subtract := \| (x y : u32) -> x - y` | One clause with two inputs of the same type. |
@@ -555,7 +560,8 @@ where full Lyren would give the match the type that may log. The loans that
 values keep are followed inside one clause. Each is a loan of a whole name, or
 of some of its elements, and not of a field in it, and a call's result keeps
 loans by its type alone, see [kept loans](loans.md), which lists the uses that
-are unsupported. A clause value that owns a future and never runs still ends
+are unsupported. [Refinements](refinements.md) of anything but integers are missing
+too. A clause value that owns a future and never runs still ends
 that future's loan unchecked. The checker never runs a program. The [reference
 evaluator](../interpret/), which runs what the checker accepted, cannot run
 every pointer operation. The [guard
