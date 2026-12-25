@@ -1,0 +1,85 @@
+// A call or a jump to a function that has no place yet is short, since nobody knows how far
+// it is. Before one of them gets out of reach, an island gives it a target: a far jump that
+// waits in its stead. The code never runs into an island, since it stands between two
+// functions. A module whose code is not that long has none.
+let env.package.graph.places
+
+let env.package.graph.cells
+
+let env.package.graph.code
+
+let env.package.graph.flow
+
+let env.package.machine.tables
+
+let env.package.machine.jumps
+
+let env.package.arch.distances
+
+let env.package.arch.far
+
+// Write an island in front of the function at this place if its code could be too long for
+// a branch that waits. Nothing waits from before the last island, apart from its own
+// jumps. The distances are checked in the end, so a guess that is too low cannot give
+// wrong code.
+let {public} before :=
+  | (b : bytes) (at to : u32) : u32 -> (
+    let count := cells.load4 b places.name_count;
+    let most  := to - last_end b + code_of b at + island count;
+    match most < distances.reach_of distances.jump with
+      | true  -> to
+      | false -> (
+        let stop := jumps_from b 0 count to;
+        let _    := cells.store4 b tables.islands stop;
+        stop
+      )
+  )
+
+let last_end :=
+  | (b : bytes) : u32 -> (
+    let at := cells.load4 b tables.islands;
+    match at with
+      | 0 -> places.other_code
+      | _ -> at
+  )
+
+// The code of a function, in bytes. In December 2026 no kind of module had more than 10
+// bytes for a cell of two.
+let code_of :=
+  | (b : bytes) (at : u32) : u32 -> (
+    let count := code.blocks b at |> cells.load b;
+    let next  := flow.ending b (count - 1) |> code.after_ending b;
+    (next - at) / 2 * 16
+  )
+
+// An island has at most one jump for each name.
+let island :=
+  | (count : u32) : u32 -> 8 * count
+
+let jumps_from :=
+  | (b : bytes) (f count to : u32) : u32 -> match count - f with
+    | 0 -> to
+    | _ -> jump_for b f to |> jumps_from b (f + 1) count
+
+// The short branches that wait for a function go to a far jump here, which waits with
+// those of the islands before. Without a short one there is no need for another jump.
+let jump_for :=
+  | (b : bytes) (f to : u32) : u32 -> (
+    let last := jumps.last_for b f;
+    let link := short_ones b last to;
+    match link with
+      | _ when link = last -> to
+      | _ -> (
+        let next := far.wait b link to;
+        let _    := jumps.wait_for b f (next - 4);
+        next
+      )
+  )
+
+// Aim them, and return the number of the far jump behind them, or 0.
+let short_ones :=
+  | (b : bytes) (n target : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ -> match jumps.place n |> far.form_of b with
+      | far.far   -> n
+      | far.short -> short_ones b (far.aim b (jumps.place n) target) target

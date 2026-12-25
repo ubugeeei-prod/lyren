@@ -13,7 +13,7 @@ flags.
 | x8 to x22 | Values, and the inputs and results of calls. A call may change them all |
 | x23 to x29 | Values that live across a call. A function restores those that it uses |
 | Slots | Values that found no register |
-| x7, x30, x31 | Free for the lowerer inside of one operation or move |
+| x7, x30, x31 | Free for the lowerer inside of one operation or move. A far jump changes x7 |
 | x3 to x6 | The frame of the entry, the memory, the units and the room of a program |
 | x0, x1, x2 | Zero, the return address and the stack |
 
@@ -25,8 +25,25 @@ instruction has 12 bits with a sign. The
 [suite](../../../tests/compiler/coda/machine/README.md#instructions) compares the words
 with those of an assembler, which takes no part in a build.
 
-A branch with a condition gets 4 KiB far, and a jump or a call 1 MiB. A module whose code
-needs more than that for a jump or a call is refused with `unsupported size`.
+### Branches
+
+| Branch | Reach | Bytes |
+| --- | --- | --- |
+| With a condition | 4 KiB | 4 |
+| Jump or call | 1 MiB | 4 |
+| [Far](far.lyr) jump or call | 2 GiB | 8 |
+| With a condition, beyond its reach | That of the jump behind it | 8 or 12 |
+
+A branch to code that already stands takes the shortest form that gets there. A call of a
+function that comes later cannot know how far it is, so it is always short. Before such
+calls get out of reach, the lowerer writes an [island](islands.lyr) between two functions.
+It has one far jump for each function that calls wait for, and they go there. There is no
+island as long as the code and the next function are surely shorter than 1 MiB together, so
+most programs have none.
+
+One function can still be too large. If a jump inside of it goes forward by more than
+1 MiB, the answer is `unsupported size`. The same happens if a call waits in front of a
+function that long.
 
 ## Programs
 
