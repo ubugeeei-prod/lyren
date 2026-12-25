@@ -124,8 +124,16 @@ value. Status 1 means it failed and already dropped what it held.
   the match does: `match split 47 with | (tens, ones) -> ones * 10 + tens` is
   `let v4 := v3 * 10; let v5 := v4 + v2;` after the call. Any other arm tests its
   parts left to right, as [decisions](#lowering) do the fields of a sum. Each tuple
-  type has one record with the types of its parts, so two that are written apart
+  type has one entry with the types of its parts, so two that are written apart
   are equal words. A program that prints one ends with its own `report_product`.
+- **Records.** A record is a tuple whose entry names its declaration too, so its
+  value is the words of its fields in the order of the declaration. `p.x` names the
+  words of `x` and copies none: `p.x + p.y` is `let v3 := v1 + v2;`. A construction
+  that gives every field is the tuple of its values. Otherwise the explicit values
+  run first. Then each field becomes a local under its label, and an initializer
+  runs where its field is omitted and sees the fields before it alone. The checker
+  has proved who owns the record and that nothing changes it while it is lent, so a
+  record of plain fields has no drop and `ref point` takes a copy of the words.
 - **Floating numbers.** S0 has none, so the program computes on the bits of
   IEEE 754. An `f32` is a word and an `f64` is two, which pass, return and land
   as the halves of a `u64` do. The generator rounds the exact value of a

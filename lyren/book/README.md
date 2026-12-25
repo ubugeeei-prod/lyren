@@ -46,8 +46,7 @@ index and requires the observer's line to spell exactly the 269 items of
 run keeps at most 4,096 values, which a main of all 269 items passes,
 and records at most 512 events, two per rule. Nothing escapes HTML here:
 no field of the index needs a character reference, and the next dialect
-has no text operation yet. The generator reads no record yet, so no native
-rule item runs.
+has no text operation yet.
 
 ## Migrating the draft
 

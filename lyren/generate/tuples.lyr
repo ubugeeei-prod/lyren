@@ -14,11 +14,18 @@ let lower_tuple :=
 // no variables of its own then.
 let lower_onto :=
   | (g b : bytes) (node : u32) : (u32, u32) -> (
-    let at   := node_start b node;
-    let part := first_part b node;
+    let at    := node_start b node;
+    let part  := first_part b node;
+    let built := constructed_record g b node;
     match true with
       | _ when opposite (generation_descend g at) -> (0, 0)
-      | _ when part = 0 -> (
+      | _ when 0 < built -> (
+        let argument := next_sibling b (first_child b (unwrapped b node));
+        let (ty, words) := record_onto g b (built - 1) argument;
+        let _ := generation_ascend g 0;
+        (ty, words)
+      )
+      | _ when part = 0  -> (
         let _ := note_guess g b node;
         let (ty, operand) := lower g b node;
         let _     := generation_ascend g 0;
@@ -30,7 +37,7 @@ let lower_onto :=
       | _ -> (
         let (parts, words) := lower_parts g b part 0 0;
         let _ := generation_ascend g 0;
-        (close_product g parts lacking_expression at, words)
+        (close_product g 0 parts lacking_expression at, words)
       )
   )
 
@@ -164,28 +171,29 @@ let lower_only_arm :=
 
 // The helper that a program needs to print main's value of the type.
 let emit_shown :=
-  | (g : bytes) (ty : u32) : u32 -> match is_product ty with
-    | true  -> emit_product_report g ty
+  | (g b : bytes) (ty : u32) : u32 -> match is_product ty with
+    | true  -> emit_product_report g b ty
     | false -> 0
 
 // What main gives as a product prints as the evaluator prints it, the parts between
 // their parentheses. The text between two words follows the first of them, so the
 // program has a line for each word.
 let emit_product_report :=
-  | (g : bytes) (ty : u32) : u32 -> (
+  | (g b : bytes) (ty : u32) : u32 -> (
     let _ := emit_text g "\nlet report_product :=\n  | (m : bytes) (outcome result";
     let _ := emit_text g " : u32) : u32 -> match outcome with\n    | 0 -> (";
     let _ := emit_text g "\n      let _ := say m \"value ";
-    let _ := say_value g ty 0;
+    let _ := say_value g b ty 0;
     emit_text g "\\n\";\n      0\n    )\n    | _ -> 0\n"
   )
 
 let say_value :=
-  | (g : bytes) (ty word : u32) : u32 -> match true with
+  | (g b : bytes) (ty word : u32) : u32 -> match true with
     | _ when ty = type_unit -> emit_text g "()"
     | _ when is_product ty  -> (
+      let _ := say_owner g b ty;
       let _ := emit_byte g 40;
-      let _ := say_parts g ty 0 word;
+      let _ := say_parts g b ty (first_field g b ty) 0 word;
       emit_byte g 41
     )
     | _ -> (
@@ -195,19 +203,40 @@ let say_value :=
       emit_text g " \""
     )
 
+// The name of a record stands before its fields.
+let say_owner :=
+  | (g b : bytes) (ty : u32) : u32 -> match record_owner g ty with
+    | 0 -> 0
+    | _ -> (
+      let _ := emit_name g b (declared_name g (record_owner g ty - 1));
+      emit_byte g 32
+    )
+
+// Each part from index on, after its label in a record. A tuple of one part ends
+// with a comma.
 let say_parts :=
-  | (g : bytes) (ty index word : u32) : u32 -> (
+  | (g b : bytes) (ty field index word : u32) : u32 -> (
     let part := part_type g ty index;
     let next := index + 1;
-    let _    := say_value g part word;
-    match part_count g ty with
-      | 1 -> emit_byte g 44
-      | _ when next = part_count g ty -> 0
+    let last := next = part_count g ty;
+    let _    := say_label g b field;
+    let _    := say_value g b part word;
+    match field with
+      | 0 when part_count g ty = 1 -> emit_byte g 44
+      | _ when last                -> 0
       | _ -> (
         let _ := emit_text g ", ";
-        say_parts g ty next (word + words_of part)
+        say_parts g b ty (sibling_of b field) next (word + words_of part)
       )
   )
+
+let say_label :=
+  | (g b : bytes) (field : u32) : u32 -> match field with
+    | 0 -> 0
+    | _ -> (
+      let _ := emit_name g b (field_label b field);
+      emit_byte g 32
+    )
 
 let saying :=
   | (ty : u32) : bytes -> match true with

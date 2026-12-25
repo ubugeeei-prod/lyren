@@ -1,27 +1,39 @@
-// Products. A tuple (t, u) keeps its parts in line: a value is the words of its
-// parts, one after another in consecutive variables, and making one requests
-// nothing. A part is a value that copies and reaches no provider.
+// Products. A tuple (t, u) and a record of the unit keep their parts in line: a
+// value is the words of its parts, one after another in consecutive variables, and
+// making one requests nothing. A part is a value that copies and reaches no
+// provider.
 //
-// Each product type has one record, in both filters, so equal types are equal
-// words: the place of the record times 32 and how many words a value takes. The
-// table starts at generate_product_base:
+// Each product type has one entry, in both filters, so equal types are equal
+// words: the place of the entry times 32 and how many words a value takes. A
+// record is a type of its own, so its entry names its declaration. The table
+// starts at generate_product_base:
 //
-//   0    how many words the records take
+//   0    how many words the entries take
 //   4    how many types of parts wait at the far end, see keep_part
-//   8    the records: how many parts, then the type of each
+//   8    the entries: how many parts, the declaration of a record as its index
+//        plus one or zero for a tuple, then the type of each part
 let type_product_base := 536870912
 
 let is_product :=
   | (ty : u32) : bool -> ty - type_product_base < type_result_base - type_product_base
 
 let part_count :=
-  | (g : bytes) (ty : u32) : u32 -> load_word g (product_record ty)
+  | (g : bytes) (ty : u32) : u32 -> load_word g (product_entry ty)
 
 let part_type :=
   | (g : bytes) (ty index : u32) : u32 ->
-    load_word g (product_record ty + 4 + index * 4)
+    load_word g (product_entry ty + 8 + index * 4)
 
-let product_record :=
+let record_owner :=
+  | (g : bytes) (ty : u32) : u32 -> load_word g (product_entry ty + 4)
+
+// The first field of the declaration of a record type, or zero for a tuple.
+let first_field :=
+  | (g b : bytes) (ty : u32) : u32 -> match record_owner g ty with
+    | 0 -> 0
+    | _ -> first_part b (declared_value g (record_owner g ty - 1))
+
+let product_entry :=
   | (ty : u32) : u32 -> product_word ((ty - type_product_base) / 32)
 
 let product_word :=
@@ -67,9 +79,72 @@ let product_type :=
       | false -> 0
       | true  -> (
         let count := written_parts g b (first_part b node) feature 0;
-        let ty    := close_product g count feature at;
+        let ty    := close_product g 0 count feature at;
         generation_ascend g ty
       )
+  )
+
+// The type of the record that the unit declares under index. Its fields may name
+// later declarations, so they are read when something first needs the type.
+let record_type :=
+  | (g b : bytes) (index : u32) : u32 -> (
+    let value := declared_value g index;
+    let at    := node_start b value;
+    let known := find_record g index 0;
+    match known with
+      | 0 when generation_descend g at -> (
+        let count := field_types g b (first_part b value) 0;
+        let ty    := close_product g (index + 1) count lacking_field at;
+        generation_ascend g ty
+      )
+      | _                              -> known
+  )
+
+let find_record :=
+  | (g : bytes) (index place : u32) : u32 -> (
+    let next := place + 2 + load_word g (product_word place);
+    match true with
+      | _ when place = load_word g generate_product_base -> 0
+      | _ when load_word g (product_word (place + 1)) = index + 1 ->
+        type_product_base + place * 32 + words_between g (place + 2) next 0
+      | _ -> find_record g index next
+  )
+
+let words_between :=
+  | (g : bytes) (place stop words : u32) : u32 -> match place = stop with
+    | true  -> words
+    | false -> (
+      let more := words_of (load_word g (product_word place));
+      words_between g (place + 1) stop (words + more)
+    )
+
+// A field is x : t, or that with := and the value that it has where a construction
+// omits it. One that only its value types is not read yet.
+let field_types :=
+  | (g b : bytes) (field count : u32) : u32 -> match true with
+    | _ when field = 0           -> count
+    | _ when generation_failed g -> count
+    | _ -> (
+      let place := written_field b field;
+      let at    := node_start b field;
+      let ty    := match node_kind b place = tree_ascription with
+        | true  -> written_type g b (next_sibling b (first_child b place)) lacking_field
+        | false -> lacking g lacking_field at;
+      let _ := keep_part g ty lacking_field at;
+      field_types g b (next_sibling b field) (count + 1)
+    )
+
+let written_field :=
+  | (b : bytes) (field : u32) : u32 -> match node_kind b field = tree_assignment with
+    | true  -> first_child b field
+    | false -> field
+
+let field_label :=
+  | (b : bytes) (field : u32) : u32 -> (
+    let place := written_field b field;
+    match node_kind b place = tree_ascription with
+      | true  -> first_child b place
+      | false -> place
   )
 
 let written_parts :=
@@ -127,21 +202,23 @@ let keep_part :=
       )
   )
 
-// The product of the last count types that wait. Its record is written after the
-// others, then found among them or kept.
+// The product of the last count types that wait, a tuple's or the record's that
+// owner tells. Its entry is written after the others, then found among them or
+// kept.
 let close_product :=
-  | (g : bytes) (count feature at : u32) : u32 -> (
+  | (g : bytes) (owner count feature at : u32) : u32 -> (
     let used    := load_word g generate_product_base;
     let waiting := load_word g (generate_product_base + 4) - count;
     let _       := store_word g (generate_product_base + 4) waiting;
-    let end     := used + 1 + count;
+    let end     := used + 2 + count;
     match true with
       | _ when generation_failed g -> 0
       | _ when generate_product_words - waiting < end + count ->
         exceeded g exceeded_instances at
       | _ -> (
         let _     := store_word g (product_word used) count;
-        let words := take_parts g (used + 1) waiting count 0;
+        let _     := store_word g (product_word (used + 1)) owner;
+        let words := take_parts g (used + 2) waiting count 0;
         let place := find_product g used 0;
         let _     := spend_steps g (used / 8);
         let _     := match place = used with
@@ -166,7 +243,7 @@ let take_parts :=
 // The draft equals itself, so the search ends there.
 let find_product :=
   | (g : bytes) (draft place : u32) : u32 -> (
-    let words := 1 + load_word g (product_word place);
+    let words := 2 + load_word g (product_word place);
     match same_words g (product_word draft) (product_word place) 0 (words * 4) with
       | true  -> place
       | false -> find_product g draft (place + words)
@@ -178,3 +255,29 @@ let same_words :=
     | _ when load_word g (first + i) = load_word g (second + i) ->
       same_words g first second (i + 4) stop
     | _                                                         -> false
+
+// The type that ref t or ref {r} t lends, or zero. The region has no meaning here:
+// the checker compares the regions of loans.
+let lent_node :=
+  | (b : bytes) (head argument : u32) : u32 -> (
+    let target := match true with
+      | _ when argument = 0 -> 0
+      | _ when node_with b argument tree_group 123 -> next_sibling b argument
+      | _                                          -> argument;
+    match true with
+      | _ when opposite (spelled b head 3 (packed 114 101 102 0) 0) -> 0
+      | _ when 0 < sibling_of b target -> 0
+      | _                              -> target
+  )
+
+// The loan of a cell names the cell. Nothing changes a value while it is lent, so
+// the loan of one that copies is a copy, as ref point is for a record of words.
+let lent_type :=
+  | (g b : bytes) (lent feature at : u32) : u32 -> (
+    let ty := value_type g b (unwrapped b lent) feature;
+    match true with
+      | _ when generation_failed g -> 0
+      | _ when is_cell ty          -> loan_type ty
+      | _ when printable ty        -> ty
+      | _                          -> lacking g lacking_name at
+  )
