@@ -7,7 +7,12 @@
 //   - i1..i32: 1 i32 (sign-extended in high bits)
 //   - u33..u64: 1 i64 (zero-extended in high bits)
 //   - i33..i64: 1 i64 (sign-extended in high bits)
-//   - flat unlabeled tuple (t1, t2, ...): concatenation of component words
+//   - tuple / labeled product: concatenation of component words
+//   - new t: same words as t (zero-cost wrapper)
+//   - record: concatenation of field words in declaration order
+//   - option t: (i32 tag, <t words>) where 0 = none, 1 = some
+//   - result t e: (i32 tag, <t words>, <e words>) where 0 = err, 1 = ok
+//   - non-recursive copy sum: (i32 tag, <ctor_0 words>, <ctor_1 words>, ...)
 
 let coda_i32 := 0
 
@@ -31,6 +36,27 @@ let coda_is_function_ty :=
     | 49 -> true
     | _  -> false
 
+// Return (tag_index, payload_word_offset, payload_word_count) for constructor
+// target in inline sum t.
+let coda_ctor_info :=
+  | (e : bytes) (t target at : u32) : (u32, u32, u32) ->
+    coda_ctor_scan e t (first_constructor e (type_second e t)) target 0 1 at
+
+let coda_ctor_scan :=
+  | (e : bytes) (t ctor target tag off at : u32) : (u32, u32, u32) ->
+    match ctor with
+      | 0 -> (0, 0, 0)
+      | _ -> (
+        let payload := coda_ctor_payload e ctor t at;
+        let words   := match payload with
+          | 0 -> 0
+          | _ -> coda_flat_count e payload at;
+        match ctor = target with
+          | true  -> (tag, off, words)
+          | false -> coda_ctor_scan e t (later_constructor e (type_second e t) ctor)
+            target (tag + 1) (off + words) at
+      )
+
 // Count flattened Coda words for type ty, reporting unsupported type if outside
 // the supported fragment.
 let coda_flat_count :=
@@ -45,9 +71,16 @@ let coda_flat_count :=
 
 let coda_flat_count_in :=
   | (e : bytes) (t at : u32) : u32 -> match type_kind e t with
-    | 1 -> 1
-    | 4 -> 0
-    | 44 when 0 < component_label e t -> unsupported e missing_type_form at
+    | 1  -> 1
+    | 4  -> 0
+    | 6  -> coda_flat_count_nominal e t at
+    | 7  -> 1 + coda_flat_count e (type_first e t) at
+    | 33 -> (
+      let n1 := coda_flat_count e (type_first  e t) at;
+      let n2 := coda_flat_count e (type_second e t) at;
+      1 + n1 + n2
+    )
+    | 43 -> coda_flat_count_sum e t at
     | 44 -> (
       let first := coda_flat_count e (type_first e t) at;
       let rest  := match type_second e t with
@@ -57,6 +90,42 @@ let coda_flat_count_in :=
     )
     | _ when coda_is_int e t -> 1
     | _                      -> unsupported e missing_type_form at
+
+let coda_flat_count_nominal :=
+  | (e : bytes) (t at : u32) : u32 -> match true with
+    | _ when 0 < constructors_of e t -> unsupported e missing_clause_set at
+    | _ when 0 < fields_of e t       -> coda_flat_count_fields e (fields_of e t) at
+    | _                              -> coda_flat_count e (type_second e t) at
+
+let coda_flat_count_sum :=
+  | (e : bytes) (t at : u32) : u32 -> (
+    let index := type_second e t;
+    match true with
+      | _ when family_record e index -> coda_flat_count_fields e (fields_of e t) at
+      | _ when 0 < sum_shape e index -> unsupported e missing_type_form at
+      | _ -> 1 + coda_flat_count_ctors e t (first_constructor e index) at
+  )
+
+let coda_flat_count_fields :=
+  | (e : bytes) (field at : u32) : u32 -> match field with
+    | 0 -> 0
+    | _ -> (
+      let own  := coda_flat_count e (field_type e field) at;
+      let rest := coda_flat_count_fields e (next_field e field) at;
+      own + rest
+    )
+
+let coda_flat_count_ctors :=
+  | (e : bytes) (t ctor at : u32) : u32 -> match ctor with
+    | 0 -> 0
+    | _ -> (
+      let payload := coda_ctor_payload e ctor t at;
+      let own     := match payload with
+        | 0 -> 0
+        | _ -> coda_flat_count e payload at;
+      let next := later_constructor e (type_second e t) ctor;
+      own + coda_flat_count_ctors e t next at
+    )
 
 // Append flattened Coda word kinds (0 = i32, 1 = i64) for ty into f's arg_types
 // buffer via ir_push_atype (declared in builder.lyr). Check total <= 128 in caller.
@@ -72,9 +141,20 @@ let coda_flatten_type :=
 
 let coda_flatten_in :=
   | (e f : bytes) (t at : u32) : u32 -> match type_kind e t with
-    | 1 -> ir_push_atype e f coda_i32 at
-    | 4 -> 0
-    | 44 when 0 < component_label e t -> unsupported e missing_type_form at
+    | 1  -> ir_push_atype e f coda_i32 at
+    | 4  -> 0
+    | 6  -> coda_flatten_nominal e f t at
+    | 7  -> (
+      let n0 := ir_push_atype e f coda_i32 at;
+      n0 + coda_flatten_type e f (type_first e t) at
+    )
+    | 33 -> (
+      let n0 := ir_push_atype e f coda_i32 at;
+      let n1 := coda_flatten_type e f (type_first  e t) at;
+      let n2 := coda_flatten_type e f (type_second e t) at;
+      n0 + n1 + n2
+    )
+    | 43 -> coda_flatten_sum e f t at
     | 44 -> (
       let n1 := coda_flatten_type e f (type_first e t) at;
       let n2 := match type_second e t with
@@ -84,6 +164,82 @@ let coda_flatten_in :=
     )
     | _ when coda_is_int e t -> ir_push_atype e f (coda_word_of_scalar e t) at
     | _                      -> unsupported e missing_type_form at
+
+let coda_flatten_nominal :=
+  | (e f : bytes) (t at : u32) : u32 -> match true with
+    | _ when 0 < constructors_of e t -> unsupported e missing_clause_set at
+    | _ when 0 < fields_of e t       -> coda_flatten_fields e f (fields_of   e t) at
+    | _                              -> coda_flatten_type   e f (type_second e t) at
+
+let coda_flatten_sum :=
+  | (e f : bytes) (t at : u32) : u32 -> (
+    let index := type_second e t;
+    match true with
+      | _ when family_record e index -> coda_flatten_fields e f (fields_of e t) at
+      | _ when 0 < sum_shape e index -> unsupported e missing_type_form at
+      | _ -> (
+        let n0 := ir_push_atype e f coda_i32 at;
+        n0 + coda_flatten_ctors e f t (first_constructor e index) at
+      )
+  )
+
+let coda_flatten_fields :=
+  | (e f : bytes) (field at : u32) : u32 -> match field with
+    | 0 -> 0
+    | _ -> (
+      let n1 := coda_flatten_type   e f (field_type e field) at;
+      let n2 := coda_flatten_fields e f (next_field e field) at;
+      n1 + n2
+    )
+
+let coda_flatten_ctors :=
+  | (e f : bytes) (t ctor at : u32) : u32 -> match ctor with
+    | 0 -> 0
+    | _ -> (
+      let payload := coda_ctor_payload e ctor t at;
+      let n1      := match payload with
+        | 0 -> 0
+        | _ -> coda_flatten_type e f payload at;
+      let next := later_constructor e (type_second e t) ctor;
+      n1 + coda_flatten_ctors e f t next at
+    )
+
+// Whether t is a non-recursive copy sum (neither a record family nor recursive).
+let coda_is_inline_sum :=
+  | (e : bytes) (t : u32) : bool -> match type_kind e t = type_sum with
+    | false -> false
+    | true  -> (
+      let index := type_second e t;
+      match family_record e index with
+        | true  -> false
+        | false -> sum_shape e index = sum_inline
+    )
+
+// Zero-based tag index of constructor target in sum t.
+let coda_ctor_tag :=
+  | (e : bytes) (t target : u32) : u32 ->
+    coda_ctor_tag_from e t (first_constructor e (type_second e t)) target 0
+
+let coda_ctor_tag_from :=
+  | (e : bytes) (t ctor target tag : u32) : u32 -> match ctor with
+    | 0 -> 0
+    | _ when ctor = target -> tag
+    | _ -> coda_ctor_tag_from e t (later_constructor e (type_second e t) ctor)
+      target (tag + 1)
+
+// Payload type of constructor ctor in sum t, or 0 for a nullary constructor.
+let coda_ctor_payload :=
+  | (e : bytes) (ctor t at : u32) : u32 -> (
+    let ty := declaration_type e ctor;
+    match type_kind e ty with
+      | 10 -> (
+        let own := type_first e (declaration_type e (type_second e t));
+        match own with
+          | 0 -> resolve e (type_first e ty)
+          | _ -> resolve e (payload_type e ctor t at)
+      )
+      | _  -> 0
+  )
 
 let coda_is_int :=
   | (e : bytes) (t : u32) : bool -> match type_kind e t with
@@ -120,11 +276,11 @@ let coda_int_width :=
     )
 
 // Check that an arrow's effect word is allowed by next_coda:
-// pure, diverge, fail zero_divisor, and fail invalid_shift.
+// pure, log, diverge, fail zero_divisor, and fail invalid_shift.
 let coda_check_effects :=
   | (e : bytes) (arrow at : u32) : u32 -> (
     let word    := type_effects e arrow;
-    let allowed := effect_diverge + effect_fail;
+    let allowed := effect_log + effect_diverge + effect_fail;
     match true with
       | _ when word = 0 -> type_second e arrow
       | _ when opposite (mask_within (effect_bits word) allowed 1) ->

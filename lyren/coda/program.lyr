@@ -81,16 +81,20 @@ let coda_rt_prefix :=
 // Find and validate the root `main` function for Program mode.
 // Returns (decl_index, result_type, result_word_count).
 let coda_find_program_entry :=
-  | (b e : bytes) (node : u32) : (u32, u32, u32) -> match node with
+  | (b e : bytes) (node own_mod : u32) : (u32, u32, u32) -> match node with
     | 0 -> (
       let _ := unsupported e missing_entry 0;
       (0, 0, 0)
     )
     | _ -> (
       let name := coda_bound_name b node;
-      match coda_is_main b name with
-        | false -> coda_find_program_entry b e (next_sibling b node)
-        | true  -> coda_found_main b e name (node_start b name)
+      match true with
+        | _ when selects b name ->
+          coda_find_program_entry b e (next_sibling b node) own_mod
+        | _ when opposite (name_module b name = own_mod) ->
+          coda_find_program_entry b e (next_sibling b node) own_mod
+        | _ when coda_is_main b name -> coda_found_main b e name (node_start b name)
+        | _ -> coda_find_program_entry b e (next_sibling b node) own_mod
     )
 
 let coda_found_main :=
@@ -124,9 +128,13 @@ let coda_check_entry_clause :=
   | (b e : bytes) (index ty clause at : u32) : (u32, u32, u32) -> (
     let pats   := first_child b (first_child b clause);
     let res_ty := coda_entry_result_type b e ty pats at;
-    match elaborate_failed e with
-      | true  -> (0, 0, 0)
-      | false -> (
+    match true with
+      | _ when elaborate_failed e -> (0, 0, 0)
+      | _ when opposite (coda_can_print e res_ty) -> (
+        let _ := unsupported e missing_entry at;
+        (0, 0, 0)
+      )
+      | _ -> (
         let rcount := coda_flat_count e res_ty at;
         match true with
           | _ when elaborate_failed e -> (0, 0, 0)
@@ -151,6 +159,23 @@ let coda_entry_result_type :=
       | _ when opposite (type_kind e (resolve e (type_first e ty)) = type_unit) ->
         unsupported e missing_entry at
       | _ -> coda_check_effects e ty at
+
+let coda_can_print :=
+  | (e : bytes) (ty : u32) : bool -> (
+    let t := resolve e ty;
+    match type_kind e t with
+      | 1  -> true
+      | 4  -> true
+      | 44 -> coda_can_print_tuple e t
+      | _  -> coda_is_int e t
+  )
+
+let coda_can_print_tuple :=
+  | (e : bytes) (t : u32) : bool -> match true with
+    | _ when 0 < component_label e t -> false
+    | _ when opposite (coda_can_print e (type_first e t)) -> false
+    | _ when type_second e t = 0 -> true
+    | _                          -> coda_can_print e (type_second e t)
 
 // Emit only the runtime printing helpers required by `res_ty`, followed by the
 // exported Wire v1 `main : () -> ()` wrapper function.
