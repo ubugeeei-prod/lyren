@@ -99,8 +99,8 @@ have the rules for [guards and patterns](guards.md) and for
   an ownership error. A sequence that binds a local gives a truth value, a
   number, a text, unit or a product of these, and any other value, such as
   a loan or a function, is unsupported, as are several names or a pattern,
-  `let x := mut e;` of anything but an [array](arrays.md#writes) and
-  `let _ := with h;` for any handler but `unsafe`.
+  `let x := mut e;` of anything but an [array](arrays.md#writes) or a
+  [vector](vectors.md) and `let _ := with h;` for any handler but `unsafe`.
 - **Arithmetic.** Both operands of `+`, `-` and `*` have one integer
   type, any of `u8` to `u128`, `i8` to `i128` and the other widths, which
   the result has too, and it wraps at that width, as
@@ -387,8 +387,8 @@ have the rules for [guards and patterns](guards.md) and for
   a second consuming use of a place is an ownership error. `box e` and
   `box.init e` give a box of the payload's type and add the `alloc` and
   `fail` effects, so a pure signature does not admit them. Here the
-  direct initializer `box.init` has the same type as `box`. `vector t` has
-  no construction form yet. `arena n` makes a `provider` from a `u32`
+  direct initializer `box.init` has the same type as `box`. A
+  [vector](vectors.md) grows instead. `arena n` makes a `provider` from a `u32`
   capacity, and `alloc p` makes a handler from a provider. A `with` scope
   of that handler checks its body as it is, as
   [construction in place](../.x/spec/25-placement.md) asks. So an argument
@@ -397,7 +397,7 @@ have the rules for [guards and patterns](guards.md) and for
   MEM.OWN.024 shows. `attempt` consumes what its body gives instead. The
   [placement replay](../../tests/compiler/placement/README.md) owns those
   rules in the generator.
-- **Storage regions.** A box may not outlive the arena that serves it.
+- **Storage regions.** No box or vector may outlive the arena that serves it.
   [Storage regions](regions.md) says which ways out are rejected, which are
   unsupported and which are still open.
 - **Pointers.** `ptr t` is a raw pointer that only reads and `ptr_mut t`

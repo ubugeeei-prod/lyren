@@ -1,0 +1,82 @@
+# Vectors in the next-dialect checker
+
+What the [checker](README.md) asks of `vector t`, beside the [other
+rules](rules.md). [vectors.lyr](vectors.lyr) checks the part of
+[collection storage](../.x/spec/43-operations.md#collection-storage) that this
+page names, and the [evaluator](../interpret/storage.md#vectors) runs it.
+
+```lyren
+let r := arena 9
+
+let main :=
+  | () -> (
+    let xs : vector u8 := mut (vector.empty_in r ());
+    vector.push 250 xs;
+    xs[0] := 7;
+    xs[0]
+  )
+```
+
+- **Making one.** `vector.empty_in r ()` gives an empty vector, and the
+  provider `r` will serve its slots. That requests nothing yet. The arena must
+  outlive the vector, so `r` is a place. The one of
+  `vector.empty_in (arena 3) ()` ends with the call, which is rejected for
+  `region`. A provider that a call or a match gives may be any that these were
+  given. The type of a vector records its region, as that of a box does, see
+  [storage regions](regions.md).
+- **Places.** `let xs := mut (e);` introduces a place that may change, by
+  [chapter 2](../.x/spec/02-language.md#declarations-and-scope). A plain `let`
+  does not, so a push into its vector is rejected for `ownership`. No chapter
+  says whether an input that owns its vector, or a name of a pattern, may
+  change, so a push into it is unsupported. So is `mut` before anything but a
+  call that gives a vector.
+- **Growing.** `vector.push e xs` takes `e` first and then lends `xs`
+  exclusively. It adds the effect `alloc` and gives a
+  `result () (t, alloc_error)`. A push that the provider refuses hands `e` back
+  with the cause and raises nothing. The type of `xs` decides the type of `e`,
+  so 250 is an octet above, and the first element decides it for a vector
+  without a written type.
+- **Reading.** `vector.len xs` and `vector.capacity xs` are `u32`, which stands
+  for the index type of the target. `xs[i]` gives an element by value where its
+  type copies and lends it anywhere else. A loan of an element, or of a part of
+  one, is a loan of `xs`, so a push or a write while it lives is an ownership
+  error.
+- **Writing.** `xs[i] := e;` in a sequence replaces an element. It lends `xs`
+  exclusively before the index runs, so `i` and `e` may read `xs` and not change
+  it. A push, `xs[i]` and a write take the vector of a name or of a loan, and
+  that in a field of a record is unsupported.
+- **Effects.** A push and a write change storage. Where a caller lent the vector
+  they have the effect `state`, as `cell.set` has, since the caller observes the
+  change by [chapter 21](../.x/spec/21-resources.md#effects-and-handlers). A
+  function of type `mut (vector u8) -> () / alloc` therefore cannot push. The
+  change of a vector that no one else sees adds nothing.
+- **Bounds.** No type tells the length of a vector, so `xs[i]` adds the effect
+  `fail` for the failure `bounds`, by
+  [chapter 30](../.x/spec/30-execution.md#indexing). An index that a proof
+  settles must not request it, and nothing proves a bound on a length yet. So
+  the access is unsupported where the scope may tell the length: after a guard,
+  in an arm, and in a `let` that was not lent exclusively before. An index that
+  is no integer, or a negative one, is a type error. A numeral above the greatest
+  `u32` is unsupported.
+- **Elements.** An element stays in the vector past the call that put it there.
+  One that may hold a loan, a function, a future, a provider or another vector,
+  also in a record, a sum or a cell, is unsupported, since the type of the
+  vector has no place for its region.
+
+## Not yet
+
+`reserve`, `try_push`, `pop`, `fixed`, `view`, `spare`, `write`, `put`,
+`finish`, `collect_in`, `empty` with the default provider, a member with fewer
+arguments or as a value and an import from `env.std.vector` are unsupported. No
+chapter lists the alternatives of `alloc_error` or says whether it copies, so
+nothing but a name or `_` matches one, and a second use of it is unsupported.
+
+Two indexes request `fail` although the scope refutes them. The length itself
+is never an index, as in `xs[vector.len xs]`. And an arm that pushes makes the
+length open in the arms after it too. Both accesses raise `bounds` when they
+run.
+
+[MEM.ALLOC](../.x/tests/ownership/allocation/vectors.lyr) shows each case from
+101 on, and its cases of
+[regions](../.x/tests/ownership/allocation/vector_regions.lyr) show what outlives
+an arena.

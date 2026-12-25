@@ -35,8 +35,9 @@ let evaluate_sequence :=
 // discards: that of let _ := e; is e's own, so it is dropped before the
 // next element, and a named local keeps its value and gives unit. Several
 // names, a pattern and let _ := with h; for any h but unsafe are unsupported,
-// as they are for the checker. The written type of let x : u8 := 3; gives the number its
-// width, see written_as.
+// as they are for the checker. The written type of let x : u8 := 3; gives the
+// number its width, see written_as. let x := mut (e); introduces a place that
+// holds e.
 let evaluate_local :=
   | (b v : bytes) (binding : u32) : u32 -> (
     let at       := node_start b binding;
@@ -265,6 +266,7 @@ let evaluate_apply :=
     let division := division_named b v head;
     let relates  := relates_floats b v head;
     let atomics  := names_atomic b v head;
+    let grows    := selects_member b v head;
     let result   := match resolved with
       | _ when run_halted v -> 0
       | 0 when writes_loan b (next_sibling b head) -> lacking v lacking_call at
@@ -276,8 +278,9 @@ let evaluate_apply :=
       | 0 when relates          -> evaluate_relation b v head argument at
       | 0 when argument = 0     -> evaluate b v head take_consume
       | 0 when byte_literal b v head argument -> new_value v value_bytes argument 0 0 at
-      | 0 when reserves_storage b v head      -> evaluate_storage b v argument at
-      | 0 when lends_slice b v head argument  -> evaluate b v argument take_loan
+      | 0 when grows -> apply_vector b v head argument at
+      | 0 when reserves_storage b v head     -> evaluate_storage b v argument at
+      | 0 when lends_slice b v head argument -> evaluate b v argument take_loan
       | 0 -> apply_value b v (evaluate b v head take_loan) argument at
       | _ -> construct b v (resolved - 1) argument at;
     let _ := store_word v 68 outer;
@@ -304,22 +307,29 @@ let early_input :=
 
 // Run the input of a pipeline, or none for zero. Its value waits as a
 // hidden owner, which evaluate gives to the call in its turn, and which
-// drops with the call's bindings when the stage fails first. The same
-// pipeline may run again inside the stage, so the call puts back the input
-// that waited before, which this gives.
+// drops with the call's bindings when the stage fails first. An element
+// stays with its vector and only waits as a loan. The same pipeline may run
+// again inside the stage, so the call puts back the input that waited before,
+// which this gives.
 let run_input :=
   | (b v : bytes) (input : u32) : u32 -> (
     let outer  := load_word v 68;
     let _      := store_word v 68 0;
     let before := load_word v 76;
-    let value  := match input with
+    let stays  := match input with
+      | 0 -> false
+      | _ -> stays_put b v input;
+    let (mode, state) := match stays with
+      | true  -> (take_loan, held_pending)
+      | false -> (take_consume, held_owner);
+    let value := match input with
       | 0 -> 0
-      | _ -> evaluate b v input take_consume;
+      | _ -> evaluate b v input mode;
     let _ := match input with
       | _ when run_halted v -> 0
       | 0 -> 0
       | _ -> (
-        let holder := bind_value v 0 value held_owner (node_start b input);
+        let holder := bind_value v 0 value state (node_start b input);
         let _      := keep_arenas v before;
         store_word v 68 (input * run_binding_limit + holder)
       );

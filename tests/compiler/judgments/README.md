@@ -308,6 +308,7 @@ changes once the evaluator can run it.
 | [octet_set](cases/octet_set.lyr) | octet_slice | So is a set with a clause for `bytes` and one for `slice u8`, which would be one head if they were one type. |
 | [octet_twice](cases/octet_twice.lyr) | array_twice | Whether `bytes` copies is open: a second use by value is unsupported. |
 | [octet_hole](cases/octet_hole.lyr) | octet_twice | No chapter says what a hole in a `bytes` literal holds: unsupported at the hole. |
+| [vector_below](cases/vector_below.lyr) | taken | An index of -2 ** 64 ends the read with `bounds`. Before: its lowest 64 bits, which are zero, read the first element. |
 
 The cases of `nat` and `int` have [a page of their own](integers.md), and so do
 those of [atomic cells](atomics.md) and of

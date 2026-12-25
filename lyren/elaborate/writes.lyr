@@ -1,4 +1,5 @@
-// Calls and writes that may let a box outlive its arena, see regions.lyr.
+// Calls and writes that may let a box or a vector outlive its arena, see
+// regions.lyr.
 
 // How the place that an expression names lasts beside an arena that ends at
 // the given binding. A local bound later is dropped first, unless it is a
@@ -145,9 +146,15 @@ let sets_cell :=
         | _  -> false
     )
 
-// A write moves a value into a cell, which may outlast the arena that the value
-// keeps. The word that the target brings is one that it outlasts already.
+// cell.set moves its value into the cell once it has one.
 let check_write :=
+  | (b e : bytes) (target : u32) : u32 -> match next_sibling b target with
+    | 0 -> 0
+    | _ -> check_move b e target
+
+// A write moves a value into a cell or a vector, which may outlast the arena that
+// the value keeps. The word that the target brings is one that it outlasts already.
+let check_move :=
   | (b e : bytes) (target : u32) : u32 -> (
     let word   := load_word e region_given;
     let region := load_word e region_from;
@@ -156,15 +163,14 @@ let check_write :=
       | 0 -> lasts_shorter
       | _ -> lasting b e target end;
     match true with
-      | _ when next_sibling b target = 0 -> 0
-      | _ when lasts = lasts_shorter     -> mark_place b e target word
+      | _ when lasts = lasts_shorter -> mark_place b e target word
       | _ when opposite (serves_until e region end) ->
         unsupported e missing_region (node_start b target)
       | _ when lasts = lasts_unknown -> unsupported_region e region
       | _                            -> check_kept b e target region
   )
 
-// The box escapes with the older cell that takes it, unless the cell may give
+// The box escapes with the older cell or vector that takes it, unless that may give
 // it up before the arena ends.
 let check_kept :=
   | (b e : bytes) (target region : u32) : u32 -> match used_again b e target with
@@ -294,13 +300,15 @@ let inputs_remain :=
 
 // A call takes over an arena that no name holds. No chapter says whether it ends
 // with that call when the result may keep it. A box that the callee requests from
-// the input that takes arena n escapes.
+// the input that takes arena n escapes, and so does a vector, which the callee
+// makes without a request.
 let check_given :=
   | (b e : bytes) (head ty word : u32) : u32 -> (
     let kept := match true with
       | _ when opposite (mask_has word arena_new) -> false
       | _ when applies_part b e head ty           -> false
       | _ when call_requests e effect_alloc       -> can_keep e ty
+      | _ when opposite (free_of e ty a_vector)   -> true
       | _                                         -> can_hold e ty;
     let region := held_region e ty;
     let known  := mask_has (region_word e region) arena_new;
@@ -402,6 +410,7 @@ let place_call :=
         let _ := check_write b e (next_sibling b head);
         ty
       )
+      | _ when vector_head b e head -> place_member b e head ty at
       | _ when making = word_future -> ty
       | _ when making = word_fork   -> check_forked b e ty given at
       | _ when 0 < making -> marked b e ty (loosened given) at

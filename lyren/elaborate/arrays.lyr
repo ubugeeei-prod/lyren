@@ -1,4 +1,5 @@
-// Arrays: the type array t n, the literal [x, y, z] and the element xs[i].
+// Arrays: the type array t n, the literal [x, y, z] and the element xs[i], also
+// of a vector, see vectors.lyr.
 // The length is part of the type, as chapter 21 records a shape, so a
 // literal of another length is a type error. What only reads finished types
 // waits for the settling filter, see bounds.lyr.
@@ -148,11 +149,11 @@ let synth_operand :=
       | _                -> synth b e operand how
   )
 
-// xs[i] selects an element in place, also through a loan of the array or from
-// a slice. Read by value the element must copy, and a shared use, as a hole of
-// a text or an input that takes a ref, reads it where it is, as a field is
-// read, see project_field. An element lies in a packed record if its array
-// does, whatever the index projects meanwhile.
+// xs[i] selects an element in place, also through a loan of the array or the
+// vector or from a slice. Read by value the element must copy, and a shared use,
+// as a hole of a text or an input that takes a ref, reads it where it is, as a
+// field is read, see project_field. An element lies in a packed record if its
+// array does, whatever the index projects meanwhile.
 let synth_index :=
   | (b e : bytes) (node how : u32) : u32 -> (
     let operand := first_child b node;
@@ -169,6 +170,7 @@ let synth_index :=
     let _       := note_packed b e node found held field;
     let _       := match type_kind e held with
       | 28 -> read_element b e base operand found element how
+      | 30 -> read_element b e base operand found element how
       | 46 -> read_element b e base operand found element how
       | _  -> unsupported e missing_expression at;
     let _ := lend_environment e base owner element;
@@ -186,7 +188,9 @@ let synth_index :=
   )
 
 // Check the index of xs[i] against the array or slice held, which belongs to
-// the local owner, counted from one. xs is lent while the index runs.
+// the local owner, counted from one. xs is lent while the index runs. The bound
+// of an array waits for the types to be finished, and that of a vector is checked
+// here, as the program checks it when it runs.
 let check_index :=
   | (b e : bytes) (node owner held : u32) : u32 -> (
     let operand := first_child b node;
@@ -195,13 +199,21 @@ let check_index :=
     let base    := loan_count e;
     let noted   := load_word e elaborate_packed_place;
     let _       := lend_operand b e operand owner;
-    let ty      := match true with
+    let _       := match type_kind e held with
       | _ when index = 0 -> unsupported e missing_expression at
-      | _ when numeral_node b (unwrapped b index) -> held
-      | _                                         -> known_index b e index held;
+      | 30               -> check_bounds b e operand index at
+      | _                -> prove_bounds b e node index held;
     let _ := store_word e elaborate_packed_place noted;
-    let _ := defer b e (reads_array node) (new_type e type_arrow held ty 0 at);
     end_value e base held_by_value false
+  )
+
+let prove_bounds :=
+  | (b e : bytes) (node index held : u32) : u32 -> (
+    let ty := match numeral_node b (unwrapped b index) with
+      | true  -> held
+      | false -> known_index b e index held;
+    defer b e (reads_array node)
+      (new_type e type_arrow held ty 0 (node_start b node))
   )
 
 // The place that elements are read from is lent to the value being computed
@@ -236,10 +248,10 @@ let lend_element :=
       borrow_elements e (owner - 1) (named_element b index) loan_taken
     )
 
-// The byte of a local in the open table, see division.lyr, says of an array
-// whether a write may name it. let x := mut e; makes a mutable place, by
+// The byte of a local in the open table, see division.lyr, says of an array or a
+// vector whether a write may name it. let x := mut e; makes a mutable place, by
 // chapter 2, and a plain let does not. No chapter says whether an input that
-// owns its array, or a name of a pattern, is one.
+// owns it, or a name of a pattern, is one.
 let place_mutable := 4
 
 let place_fixed   := 8
@@ -262,15 +274,16 @@ let initial_value :=
       | _                                                -> (written, place_fixed)
   )
 
-// Give a new local its byte. Only an array is a mutable place yet.
+// Give a new local its byte. Only an array and a vector are mutable places yet.
 let set_access :=
   | (e : bytes) (index state at : u32) : u32 -> (
     let kind := type_kind e (resolve e (binding_type e index));
-    match kind = type_array with
-      | true  -> put (e, elaborate_open + index + 1, state)
-      | false -> match state = place_mutable with
-        | true  -> unsupported e missing_expression at
-        | false -> 0
+    match state with
+      | _ when elaborate_failed e -> 0
+      | _ when kind = type_array  -> put (e, elaborate_open + index + 1, state)
+      | _ when kind = type_vector -> put (e, elaborate_open + index + 1, state)
+      | 4 -> unsupported e missing_expression at
+      | _ -> 0
   )
 
 // What a write may do with the place that it names.
@@ -309,7 +322,7 @@ let check_access :=
     | unstated       -> unsupported e missing_expression at
 
 // xs[i] := e; updates an element of a local or through an exclusive loan that a
-// local holds. Any other target is unsupported.
+// local holds. Any other target is unsupported. For a vector see store_element.
 let assign_element :=
   | (b e : bytes) (node : u32) : u32 -> (
     let place   := unwrapped b (first_child b node);
@@ -324,14 +337,18 @@ let assign_element :=
     let found := match owner with
       | 0 -> 0
       | _ -> resolve e (binding_type e (owner - 1));
+    let held   := lent_type e found;
+    let grows  := type_kind e held = type_vector;
     let access := match true with
       | _ when opposite (node_detail b node = role_update) -> unstated
+      | _ when grows   -> mutable_place
       | _ when indexes -> access_of b e operand owner found
       | _              -> unstated;
     let _ := check_access e access (node_start b operand) at;
-    match elaborate_failed e with
-      | true  -> 0
-      | false -> write_element b e node place owner found
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when grows              -> store_element b e node operand held
+      | _                         -> write_element b e node place owner found
   )
 
 // The index is checked, then e, and the write follows, as chapter 10 reads the

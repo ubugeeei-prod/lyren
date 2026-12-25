@@ -3,15 +3,15 @@
 // the value of a with scope, writes.lyr the writes and calls that an arena
 // reaches and raises.lyr the failures. arenas.lyr tells which arena a value of
 // another type keeps and owners.lyr what becomes of it where the value goes.
-// This file tells which arena served a box.
+// This file tells which arena served a box, or serves a vector.
 //
 // A provider's type holds the word of its arena, see arenas.lyr, or zero when
 // that outlives the declaration or is unknown. A place bound before the arena
 // is dropped after it. An alloc type holds the same and then the type of the
 // provider. A region is a record of kind type_region: the word of the arena, the
 // offset that a verdict names and the provider's type. The second word of a
-// box's type is the region that served it, or zero when that is unknown. A
-// record of kind type_reachable is a region that may have served it.
+// type of a box or a vector is the region that serves it, or zero when that is
+// unknown. A record of kind type_reachable is a region that may serve it.
 let type_region    := 63
 
 let type_reachable := 62
@@ -144,33 +144,42 @@ let joined_region :=
       | _                                                 -> given
   )
 
-// The box or the provider that a type holds, itself or under options.
+// The box, the vector or the provider that a type holds, itself or under
+// options.
 let held_storage :=
   | (e : bytes) (ty : u32) : u32 -> (
     let t := resolve e ty;
     match type_kind e t with
       | 7 when elaborate_step e 0 -> held_storage e (type_first e t)
       | 29 -> t
+      | 30 -> t
       | 31 -> t
       | 32 -> t
       | _  -> 0
   )
 
+// Whether a type is that of a box or of a vector, whose second word is a region.
+let has_region :=
+  | (e : bytes) (held : u32) : bool -> type_kind e held - type_box < 2
+
 // The region of what a type holds so, or zero for a type that holds neither. A
 // box ends no later than what it holds may stay, so box b has the region of b
-// if that ends first. A provider in it is no storage.
+// if that ends first, and a vector that of its elements. A provider in either is
+// no storage.
 let held_region :=
   | (e : bytes) (ty : u32) : u32 -> (
     let held := held_storage e ty;
     match held with
       | 0 -> 0
-      | _ when opposite (type_kind e held = type_box) -> held
+      | _ when opposite (has_region e held) -> held
       | _ -> (
         let inner  := held_storage e (type_first e held);
         let within := match type_kind e inner with
-          | _ when inner = 0           -> 0
-          | 29 when elaborate_step e 0 -> held_region e inner
-          | _                          -> 0;
+          | _ when inner = 0 -> 0
+          | 31               -> 0
+          | 32               -> 0
+          | _ when elaborate_step e 0 -> held_region e inner
+          | _                         -> 0;
         let served := type_second e held;
         let own    := match served with
           | 0 -> region_several
@@ -236,7 +245,7 @@ let give_type :=
     bring_type e ty
   )
 
-// Whether a region is one that served or may have served a box, of an arena
+// Whether a region is one that serves or may serve a box or a vector, of an arena
 // with this end.
 let serves_until :=
   | (e : bytes) (region end : u32) : bool -> match region_end e region = end with

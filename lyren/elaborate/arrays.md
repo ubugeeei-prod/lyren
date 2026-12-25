@@ -58,7 +58,7 @@ is open, and the checker accepts it, as it accepts `mut h` of a plain `h`.
 Writing to an owned input, a name of a pattern or what a clause value or a future
 captured is unsupported, and so are an element that is a loan or keeps storage of
 an arena, `xs[a..b] := e`, `xs[0][1] := e`, `r.xs[0] := e`, `x := e`, and
-`mut e` of a value that is no array.
+`mut e` of a value that is no array or [vector](vectors.md).
 [TYP.ARRAY](../.x/tests/types/arrays/writes.lyr) shows each case.
 
 ## Storage in a frame
