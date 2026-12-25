@@ -23,7 +23,7 @@ hold once it comes.
 | A projection from another type, or with a number too large | #12746, #13602, #14576, #14631, #16648, #16649, #16730 | A number is 0 or 1 and nothing is cut to fewer bits (E31): `component_number_wraps`, `component_number_wraps_to_zero`, `projection_of_other_place` |
 | Two constants with one name | #8695, #16735 | Refused (E33): `constructor_twice`, `constructor_named_as_its_sum`, `constructor_of_two_sums`, `definition_twice` |
 | Which sums eliminate into every type | #14615, #14807, #15704 | Absent: no sum lives in a universe of propositions |
-| The number of parameters is cut to 32 bits | #16279, #16489 | The parser counts what it reads. More than some 255 inputs end the checker without a verdict, which accepts nothing |
+| The number of parameters is cut to 32 bits | #16279, #16489 | The parser counts what it reads. More inputs than the checker has room for end in E39 |
 
 ## Conversion
 
