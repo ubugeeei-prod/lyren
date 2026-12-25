@@ -112,7 +112,8 @@ Ordinary `lyren check`, `lyren types` and editor snapshots use the same
 [token scan](dialect.lyr). The scan skips line comments, escaped
 quoted bytes and whitespace. It recognizes a ranked `type`, a `: level`
 annotation, `∀ (` or `forall (`. S0 has no `@` or braces, so either one selects
-dependent checking at once. S0 has no `nat` or `usage` type either, so
+dependent checking at once. So does `:= opaque` in front of a clause.
+S0 has no `nat` or `usage` type either, so
 `: nat` and `: usage` count like `: level`. S0 declarations can bind these
 names, including forward references. For example, `let level := u32`
 keeps `: level` an S0 annotation and a function called `type` can still
@@ -167,7 +168,7 @@ only proof [primitives](paths.md).
 ```text
 unit        = declaration*
 declaration = "let" name [":" (expr | "level")] ":=" initializer
-initializer = expr | sum | "|" group+ ":" result "->" sum
+initializer = ["opaque"] expr | sum | "|" group+ ":" result "->" sum
 sum         = "(" alternative+ ")"
 alternative = "|" name implicit* [atom] [":" equality]
 clause      = "|" (group+ [":" result] | name+) "->" expr
@@ -226,8 +227,9 @@ means nothing.
   stands further down, and a file can read from top to bottom. Each is checked
   after those that it uses, and the kernel sees them in that order. A
   declaration hides the built-in name in the whole unit, also above it.
-- Definitions are transparent and nonrecursive. Only [sums](sums.md#groups) can
-  need themselves or each other. In any other cycle the use that closes it has
+- Definitions are transparent, unless they are [opaque](#opaque-definitions), and
+  nonrecursive. Only [sums](sums.md#groups) can need themselves or each other. In any
+  other cycle the use that closes it has
   no value yet (E32). For `let f := g` above `let g := f` that is the `f` in
   the second line. Two declarations that use each other through a type are such
   a cycle too.
@@ -339,6 +341,31 @@ equality on `u32`, deducing `same 2 3` from `same 1 2` and `same 1 3`.
 The fragment has no `prop`, so a relation takes its values in `type u`.
 `elim` gives induction over a [declared sum](sums.md), but not over `nat`.
 Each `∀` needs a type.
+
+## Opaque definitions
+
+`opaque` in front of a body [closes it](../../.x/spec/12-kernel.md#opaque-definitions).
+Conversion then knows the name by its type alone:
+
+```lyren
+let idle := opaque
+  | (n : u32) -> n
+
+let four : u32 := idle 4
+```
+
+`four` is a `u32`, but `refl` does not prove `idle 4 = 4`. Close the laws of a library.
+An open law puts its whole proof into each proof that uses it, and the checker compares
+such terms again and again:
+
+| [Laws about an order](../examples/dependent/bounds.lyr) | Instructions of the budget of 5 billion |
+| --- | --- |
+| All proofs open | 7.0 billion, so the check does not end |
+| `trans` and `cong` open, the laws opaque | 2.1 billion |
+| All proofs opaque | 1.1 billion |
+
+A sum, a level or two clauses behind `opaque` give E31 at the body.
+[Generated code](specialize.md) runs the body of an opaque function.
 
 ## Implicit inputs
 
@@ -542,7 +569,7 @@ not inhabit.
 It uses the remaining arena as scratch and releases those records before
 the editor or specializer reads the result. Invalid evidence reports E38
 at the definition name, or at offset zero if a record itself is wrong.
-Exhausting the arena or depth budget reports E39.
+Exhausting the arena or the calls that can nest reports E39.
 Either failure suppresses all occurrences and generated code. See the
 [mutation tests](../../../tests/compiler/evidence/mutations.md) for the limits of
 this check and the [trusted base](trusted.md) for the code that it rests on.
@@ -584,8 +611,9 @@ The maximum source size is 65,535 bytes. The 964,096-byte arena holds up to
 inserted levels and the 16-byte [goal probe](goals.md), followed by the open
 blocks and 1,024 buckets for global names. Hash collisions compare the full spelling.
 Display uses ellipses for large terms, long names and long numerals.
-Conversion retains the full values. Parsing, checking and conversion share
-a depth guard of 40 nested operations. A `u32` literal must fit 32 bits.
+Conversion retains the full values. An expression nests 40 times at most. Every walk
+over a term asks how many of the [255 calls](../../.x/spec/s0/README.md#nested-calls)
+of a program are left and stops with E39 while 40 are. A `u32` literal must fit 32 bits.
 Neither `nat` literals nor universe levels have a fixed ceiling. Offsets below one billion are
 immediate. Larger offsets use base 10^9 limbs in the same bounded arena.
 Normalization can consume substantial space, and native programs also

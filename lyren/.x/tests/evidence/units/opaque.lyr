@@ -1,0 +1,302 @@
+// PRF.OPAQUE - 10, Opaque definitions: opaque in front of a body closes it. Its name
+// is then a constant of its type, for conversion as well as for the kernel. These
+// sources use the explicit binders that the dependent checker reads.
+//
+// Each source is a fresh module, and a check covers its entire unit. A rejection
+// names the use that needs the closed body, a body that cannot be closed, or a
+// definition that needs itself.
+
+// Only the type of an opaque proof matters to those that use it. The sum of two
+// numbers does not depend on their order, shown by laws that stay closed.
+let laws := (
+  id := "PRF.OPAQUE.001",
+  source := raw """
+    let num : type 0 := (
+      | zero
+      | succ num
+    )
+
+    let plus :=
+      | (m n : num) : num ->
+        elim (| (k : num) -> num) n (| (k r : num) -> succ r) m
+
+    let symm :=
+      | {a : type 0} {x y : a} (h : x = y) : y = x ->
+        elim (| (z : a) (q : x = z) -> z = x) refl h
+
+    let trans :=
+      | {a : type 0} {x y : a} (h : x = y) {z : a} (k : y = z) : x = z ->
+        elim (| (w : a) (q : y = w) -> x = w) h k
+
+    let up :=
+      | {x y : num} (h : x = y) : succ x = succ y ->
+        elim (| (z : num) (q : x = z) -> succ x = succ z) refl h
+
+    let plus_zero : ∀ (m : num) -> plus m zero = m := opaque
+      | m ->
+        elim (| (m : num) -> plus m zero = m) refl
+          (| (m : num) (r : plus m zero = m) -> up r) m
+
+    let plus_succ : ∀ (m n : num) -> plus m (succ n) = succ (plus m n) := opaque
+      | m n ->
+        elim (| (m : num) -> plus m (succ n) = succ (plus m n)) refl
+          (| (m : num) (r : plus m (succ n) = succ (plus m n)) -> up r) m
+
+    let plus_comm : ∀ (m n : num) -> plus m n = plus n m := opaque
+      | m n ->
+        elim (| (m : num) -> plus m n = plus n m) (symm (plus_zero n)) (
+          | (m : num) (r : plus m n = plus n m) -> trans (up r) (symm (plus_succ n m))
+        ) m
+    """,
+  check := (
+    status := pass,
+    checker := dependent,
+    verdict := accept,
+  ),
+)
+
+// A call of an opaque function is a term that conversion compares by its parts.
+let neutral := (
+  id := "PRF.OPAQUE.002",
+  source := raw """
+    let idle := opaque
+      | (n : nat) -> n
+
+    let four : nat := 4
+
+    let same : idle four = idle 4 := refl
+
+    let eta : (| (n : nat) -> idle n) = idle := refl
+    """,
+  check := (
+    status := pass,
+    checker := dependent,
+    verdict := accept,
+  ),
+)
+
+// The word closes a body only where one follows it. Else it is a name.
+let name := (
+  id := "PRF.OPAQUE.003",
+  source := raw """
+    let opaque : u32 := 3
+
+    let three : u32 := opaque
+
+    let four := opaque 4
+
+    let same : three = 3 := refl
+    """,
+  check := (
+    status := pass,
+    checker := dependent,
+    verdict := accept,
+  ),
+)
+
+// The body of idle is closed, so a call does not compute.
+let call := (
+  id := "PRF.OPAQUE.004",
+  source := raw """
+    let idle := opaque
+      | (n : nat) -> n
+
+    let same : idle 4 = 4 := refl
+    """,
+  check := (
+    status := pass,
+    checker := dependent,
+    verdict := reject,
+    rule := endpoint_mismatch,
+    at := (line := 4, text := "refl"),
+    message := "idle 4 does not compute, since idle is opaque.",
+  ),
+)
+
+// Two definitions with one body are two constants.
+let twins := (
+  id := "PRF.OPAQUE.005",
+  source := raw """
+    let one : nat := opaque 5
+
+    let other : nat := opaque 5
+
+    let same : one = other := refl
+    """,
+  check := (
+    status := pass,
+    checker := dependent,
+    verdict := reject,
+    rule := endpoint_mismatch,
+    at := (line := 5, text := "refl"),
+    message := "one and other are two constants.",
+  ),
+)
+
+// An opaque proof is not refl, even if its body is.
+let proof := (
+  id := "PRF.OPAQUE.006",
+  source := raw """
+    let start : ∀ (n : nat) -> n = n := opaque
+      | n -> refl
+
+    let same : start 3 = refl :=
+      refl
+    """,
+  check := (
+    status := pass,
+    checker := dependent,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 5, text := "refl"),
+    message := "start 3 is opaque and refl is not.",
+  ),
+)
+
+// A value of an opaque type is no value of the type behind it.
+let sealed := (
+  id := "PRF.OPAQUE.007",
+  source := raw """
+    let wrap : type 0 -> type 0 := opaque
+      | a -> a
+
+    let open :=
+      | (x : wrap nat) : nat ->
+        x
+    """,
+  check := (
+    status := pass,
+    checker := dependent,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 6, text := "x"),
+    message := "x has the type wrap nat, which is not nat.",
+  ),
+)
+
+// Nobody can see that wrap takes its input to the left of an arrow, so a sum
+// cannot stand in it.
+let positivity := (
+  id := "PRF.OPAQUE.008",
+  source := raw """
+    let wrap : type 0 -> type 0 := opaque
+      | a -> a -> nat
+
+    let bad : type 0 := (
+      | mk (wrap bad)
+    )
+    """,
+  check := (
+    status := pass,
+    checker := dependent,
+    verdict := reject,
+    rule := positivity,
+    at := (line := 5, text := "wrap bad"),
+    message := "wrap is opaque, so bad can stand to the left of an arrow in it.",
+  ),
+)
+
+// An opaque definition is no evidence for itself.
+let itself := (
+  id := "PRF.OPAQUE.009",
+  source := raw """
+    let absurd : ∀ (a : type 0) -> a :=
+      opaque absurd
+    """,
+  check := (
+    status := pass,
+    checker := dependent,
+    verdict := reject,
+    rule := unbound_name,
+    at := (line := 2, text := "absurd"),
+    message := "absurd needs itself.",
+  ),
+)
+
+// Nor are two of them for each other.
+let circle := (
+  id := "PRF.OPAQUE.010",
+  source := raw """
+    let left : ∀ (a : type 0) -> a := opaque right
+
+    let right : ∀ (a : type 0) -> a := opaque left
+    """,
+  check := (
+    status := pass,
+    checker := dependent,
+    verdict := reject,
+    rule := unbound_name,
+    at := (line := 3, text := "left"),
+    message := "left and right need each other.",
+  ),
+)
+
+// The body of an opaque definition is checked like any other.
+let body := (
+  id := "PRF.OPAQUE.011",
+  source := raw """
+    let same : ∀ (m n : nat) -> m = n := opaque
+      | m n -> refl
+    """,
+  check := (
+    status := pass,
+    checker := dependent,
+    verdict := reject,
+    rule := endpoint_mismatch,
+    at := (line := 2, text := "| m n -> refl"),
+    message := "m and n are two inputs.",
+  ),
+)
+
+// The constructors of a sum are there to be seen.
+let sum := (
+  id := "PRF.OPAQUE.012",
+  source := raw """
+    let num : type 0 := opaque (
+      | zero
+      | succ num
+    )
+    """,
+  check := (
+    status := pass,
+    checker := dependent,
+    verdict := reject,
+    rule := opaque_body,
+    at := (line := 2, text := "| zero"),
+    message := "A sum cannot be opaque.",
+  ),
+)
+
+// A call has to see which of the two clauses takes its argument.
+let overloaded := (
+  id := "PRF.OPAQUE.013",
+  source := raw """
+    let same := opaque
+      | (n : u32)  -> n
+      | (b : bool) -> b
+    """,
+  check := (
+    status := pass,
+    checker := dependent,
+    verdict := reject,
+    rule := opaque_body,
+    at := (line := 2, text := "|"),
+    message := "Two clauses cannot be opaque.",
+  ),
+)
+
+// A level stands in types, which have to compute with it.
+let rank := (
+  id := "PRF.OPAQUE.014",
+  source := raw """
+    let one : level := opaque 1
+    """,
+  check := (
+    status := pass,
+    checker := dependent,
+    verdict := reject,
+    rule := opaque_body,
+    at := (line := 1, text := "1"),
+    message := "A level cannot be opaque.",
+  ),
+)

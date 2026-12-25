@@ -105,6 +105,7 @@ as covered. Cases from tests/cases keep their IDs and observations as
 | PRF.PAIR | [Dependent pairs](../spec/12-kernel.md#dependent-pairs) | [Pairs](evidence/pairs/dependent.lyr) |
 | PRF.SUM | [Declared sums](../spec/12-kernel.md#declared-sums) | [Sums](evidence/sums/declared.lyr), [induction](evidence/sums/induction.lyr), [families](evidence/sums/families.lyr), [groups](evidence/sums/groups.lyr), [functions](evidence/sums/functions.lyr) |
 | PRF.UNIT | [Declarations and scope](../spec/02-language.md#declarations-and-scope) | [Order](evidence/units/order.lyr) |
+| PRF.OPAQUE | [Opaque definitions](../spec/12-kernel.md#opaque-definitions) | [Bodies](evidence/units/opaque.lyr) |
 | LIB.MOD | [Discovery and scope](../spec/17-library.md#discovery-and-scope), [binding visibility](../spec/18-interfaces.md#binding-visibility) | [Imports](library/modules/imports.lyr), [order](library/modules/order.lyr), [patterns](library/modules/patterns.lyr), [renames](library/modules/renames.lyr) |
 
 Start with the first pending observation you can independently check.
@@ -500,8 +501,9 @@ the exit status, the reply and an empty line, as in
   convert is E38 at it, so `endpoint_mismatch` is E38, as TYP.TERM.010
   observes. `type_mismatch`, a type where a value belongs, is E38 too, as
   SYN.BIND.004 observes. A payload that breaks strict positivity is E58
-  at it, so `positivity` is E58, as PRF.SUM.004 observes. A rule without a
-  code stays `pending`.
+  at it, so `positivity` is E58, as PRF.SUM.004 observes. A body that cannot be
+  opaque is E31 at it, so `opaque_body` is E31, as the PRF.OPAQUE cases observe.
+  A rule without a code stays `pending`.
 - A pending check shows the reply and claims nothing, and so does a check
   that names the next-dialect checker.
 

@@ -103,13 +103,40 @@ let read_declaration :=
       )
       | _  -> 0;
     let _    := expect_body b 22;
+    let shut := opaque_body b;
     let term := syntax.initializer b;
-    let _    := store32 b (item + 8)  signature;
-    let _    := store32 b (item + 12) term;
-    let _    := match arena.failed b with
+    let sum  := sums.of b term;
+    let _    := match shut with
+      | 1 when 0 < sum -> arena.reject_at   b 31   term
+      | _              -> arena.mark_braces b item shut;
+    let _ := store32 b (item + 8)  signature;
+    let _ := store32 b (item + 12) term;
+    let _ := match arena.failed b with
       | true  -> 0
-      | false -> introduce b item id (sums.of b term);
+      | false -> introduce b item id sum;
     item
+  )
+
+// The word opaque in front of a body closes it (spec 12). Like new it is a word
+// only there. If no body follows, it is a name.
+let opaque_body :=
+  | (b : bytes) : u32 -> (
+    let start := arena.here b;
+    let word  := load32 b (64 + start);
+    let ends  := load32 b (68 + start) % 65536;
+    match arena.token b with
+      | 1 when word = 1902211183 -> match load32 b 12 - start with
+        | 6 when ends = 25973 -> (
+          let _ := expect_body b 1;
+          match syntax.starts_term (arena.token b) with
+            | true  -> 1
+            | false -> (
+              let _ := syntax.start_at b start;
+              0
+            )
+        )
+        | _                   -> 0
+      | _                        -> 0
   )
 
 // Names are unique in a unit (E33). The first one in the text keeps the
@@ -203,7 +230,10 @@ let settle :=
       | _  -> first b members;
     let _ := store32 b 8 (arena.at_pos b id);
     let _ := match arena.tag_of b members with
-      | 60 -> declare b id (definition b 0 (first b members) (second b members))
+      | 60 -> (
+        let entry := definition b 0 (first b members) (second b members);
+        declare b id (sealed b members id entry)
+      )
       | _  -> (
         let _ := within_limit b members 64;
         sums.define_group b members
@@ -215,6 +245,20 @@ let settle :=
         set_aside b
       );
     settled b members result
+  )
+
+// A record of its own (67) stands for the name of an opaque definition, with the
+// value, the type and the name. Conversion never looks into it. A level and two
+// clauses have no single type for it (E31).
+let sealed :=
+  | (b : bytes) (item id entry : u32) : u32 -> (
+    let ty := second b entry;
+    match arena.tag_of b ty with
+      | _ when arena.braces b item = 0 -> entry
+      | _ when arena.failed b          -> 0
+      | 4  -> arena.reject_at b 31 (second b item)
+      | 29 -> arena.reject_at b 31 (second b item)
+      | _  -> typed b (node b 67 0 (first b entry) ty id) ty
   )
 
 // The kernel compares the sums of a group with each other, so a larger one

@@ -53,7 +53,7 @@ conformance case already notice the fault.
 
 ## Code of the kernel alone
 
-The other 660 lines, in kernel.lyr, [kernel_paths.lyr](kernel_paths.lyr) and
+The other 670 lines, in kernel.lyr, [kernel_paths.lyr](kernel_paths.lyr) and
 kernel_sums.lyr. The elaborator has the same rules in code of its own. So a fault here
 lets damaged records pass, but no source.
 
@@ -64,6 +64,7 @@ lets damaged records pass, but no source.
 | `call_scope`, `verify_input`, `replay_reduction` | Do function, argument and result of a call match in the scope of the call? |
 | `derive_step` and the rules below it | Which type has the term? There is one rule for each kind of term. |
 | `extend_scope`, `assumption`, `verify_cells` | Is each variable, level and dimension in scope, and each key there once? |
+| `verify_chain`, `derive_step` | Has an opaque definition its type, and was it verified before the term that uses it? |
 | `verify_sum`, `derive_induction` | Is the sum well formed, and has an induction one motive for each sum and one method for each constructor? |
 
 ## What the kernel cannot see

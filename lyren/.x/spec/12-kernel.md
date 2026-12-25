@@ -308,6 +308,39 @@ r           : (∀ (x : t a) -> p x, ∀ (y : s a) -> q y)
   mentions a younger one that is not in it. So groups depend only on older
   groups.
 
+## Opaque definitions
+
+A law is used for its type. If conversion could still see its proof, each proof
+that uses a law would carry the proofs of all laws below it. So a declaration can
+close its body:
+
+```lyren
+let start : ∀ (n : nat) -> n = n := opaque
+  | n -> refl
+```
+
+`opaque` has this meaning only right after the `:=` of a top-level declaration and
+in front of a body, as [`new`](10-elaboration.md#binding-and-identity) has its own.
+Anywhere else it is a name like any other.
+
+- Check the body against its type like any other. From then on the name is a
+  constant of that type. It has no rule of computation, so `start 3` converts to
+  itself alone and not to `refl`. Two opaque definitions with the same body are two
+  constants.
+- An opaque definition is no evidence for itself, also not through others. The
+  kernel takes its type only after it has verified the body.
+- The body is still there for the code. Closing it changes what conversion sees,
+  not what the program does.
+- A sum has constructors that must be seen, a level stands in types that compute
+  with it, and two clauses need the type of their argument. None of them can be
+  opaque.
+
+Leave the word out where a type computes with the definition, as with a function in
+an index or a path along which a value moves. The type of the result cannot decide
+this. A path type can have more than one element, and `cong f refl` is `refl` only
+as long as `cong` is open. The checker could close a definition on its own if it knew
+that any two elements of the result type are equal. It has no such types yet.
+
 ## Soundness obligations
 
 The trusted mathematical judgment is a small, independently specified
