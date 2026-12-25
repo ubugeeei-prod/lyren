@@ -25,6 +25,10 @@ An output of 4,096 bytes or more shows its length.
 | [floats](floats.lyr) | Floating numbers, whose program joins their runtime. |
 | [nested](nested.lyr) | The last call that has room, with the longest chain of the runtime below it, and one call more. |
 | [leaf](leaf.lyr) | The same for a call of a function that asks for no room itself. |
+| [exit](exit.lyr), [finished](finished.lyr) | The status that an `exit` says, without a value. |
+| [raised](raised.lyr) | A failure that leaves such a `main`. |
+| [streams](streams.lyr) | A program without an argument and with an empty input that writes to both streams, and to one that it does not have. |
+| [files](files.lyr) | A [file](short.txt), one that is missing and a directory. |
 | [texts](texts.lyr) | A limit of the program, with status 3. |
 
 The checker accepts all of them. The

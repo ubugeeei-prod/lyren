@@ -1,0 +1,182 @@
+// What the program of a user asks of the system, see lyren/elaborate/host.md. The
+// octets that the system gives become a built text of the machine, and an error is
+// the number that the system has for it.
+let host_failed :=
+  | (answer : u32) : bool -> 4294963200 < answer
+
+// An argument of the program, without its own name, as the words of an option. A
+// string holds UTF-8, so an argument that is none ends the program.
+let host_argument :=
+  | (m : bytes) (index : u32) : (u32, u32) -> match index < argc 0 - 1 with
+    | false -> (0, 0)
+    | true  -> (
+      let length := host_arg (index + 1, alloc 0);
+      let copy   := name_bytes m length;
+      let _      := host_arg (index + 1, copy);
+      let start  := built_room m length;
+      let _      := copy_label m copy start 0;
+      match is_utf8 m start (start + length) with
+        | true  -> (2, built_octets m length)
+        | false -> machine_stop_pair m "An argument is not text" 1
+    )
+
+// The program ends here, so the pair is only a type.
+let machine_stop_pair :=
+  | (m reason : bytes) (status : u32) : (u32, u32) ->
+    (machine_stop m reason "" "" status, 0)
+
+// Where the next octets of a built text go. A program that has no room for them
+// reached a limit.
+let built_room :=
+  | (m : bytes) (count : u32) : u32 -> (
+    let used := word_at m 28;
+    match machine_built_capacity < used + count with
+      | true  -> machine_full m "text space"
+      | false -> machine_built_bytes + used
+  )
+
+// A text of the count octets that lie there now.
+let built_octets :=
+  | (m : bytes) (count : u32) : u32 -> (
+    let _ := text_open m;
+    let _ := set_word m 28 (word_at m 28 + count);
+    text_close m
+  )
+
+// The system reads a name from bytes of its own, which nothing gives back. Word 60
+// of the machine counts them, and there is room for 400,000 behind the machine.
+let name_bytes :=
+  | (m : bytes) (count : u32) : bytes -> (
+    let used := word_at m 60 + count + 16;
+    let _    := match 400000 < used with
+      | true  -> machine_full m "space for names"
+      | false -> set_word m 60 used;
+    alloc count
+  )
+
+// Whether the octets from i to stop are UTF-8 as chapter 14 has it: the shortest
+// form of a scalar value.
+let is_utf8 :=
+  | (m : bytes) (i stop : u32) : bool -> match i < stop with
+    | false -> i = stop
+    | true  -> (
+      let first := get (m, i);
+      match second_fits first (get (m, i + 1)) with
+        | false -> false
+        | true  -> match first with
+          | _ when first < 128      -> is_utf8 m (i + 1) stop
+          | _ when first - 194 < 30 -> tail_utf8 m (i + 1) stop 1
+          | _ when first - 224 < 16 -> tail_utf8 m (i + 1) stop 2
+          | _ when first - 240 < 5  -> tail_utf8 m (i + 1) stop 3
+          | _                       -> false
+    )
+
+let tail_utf8 :=
+  | (m : bytes) (i stop count : u32) : bool -> match count with
+    | 0 -> is_utf8 m i stop
+    | _ when stop < i + 1          -> false
+    | _ when get (m, i) - 128 < 64 -> tail_utf8 m (i + 1) stop (count - 1)
+    | _                            -> false
+
+// After these four the second octet has a shorter range than 128 to 191.
+let second_fits :=
+  | (first second : u32) : bool -> match first with
+    | 224 -> second - 160 < 32
+    | 237 -> second - 128 < 32
+    | 240 -> second - 144 < 48
+    | 244 -> second - 128 < 16
+    | _   -> true
+
+// The next octets of the standard input, as the words of a result with an option.
+let host_input :=
+  | (m : bytes) : (u32, u32, u32) -> (
+    let at    := built_room m 1;
+    let left  := machine_built_bytes + machine_built_capacity - at;
+    let count := match left < 65536 with
+      | true  -> left
+      | false -> 65536;
+    let n := host_read (0, at, count, m);
+    match n with
+      | 0 -> (0, 0, 0)
+      | _ when host_failed n -> (1, 0 - n, 0)
+      | _                    -> (0, 2, built_octets m n)
+  )
+
+let host_file :=
+  | (m : bytes) (path : u32) : (u32, u32) -> (
+    let file := open_named m path;
+    match host_failed file with
+      | true  -> (1, 0 - file)
+      | false -> (
+        let count := read_whole m file 0;
+        let _     := host_close file;
+        match host_failed count with
+          | true  -> (1, 0 - count)
+          | false -> (0, built_octets m count)
+      )
+  )
+
+// The system would end a path at a zero octet and open another file, so such a path
+// is EINVAL.
+let open_named :=
+  | (m : bytes) (path : u32) : u32 -> (
+    let record := text_record m path;
+    let start  := word_at m record;
+    let length := word_at m (record + 4);
+    match holds_zero m start (start + length) with
+      | true  -> 0 - 22
+      | false -> (
+        let name := name_bytes m (length + 1);
+        let _    := copy_out m name start 0 length;
+        host_open (0, 0, name)
+      )
+  )
+
+let holds_zero :=
+  | (m : bytes) (i stop : u32) : bool -> match i < stop with
+    | false -> false
+    | true  -> match get (m, i) with
+      | 0 -> true
+      | _ -> holds_zero m (i + 1) stop
+
+let copy_out :=
+  | (m to : bytes) (from i count : u32) : u32 -> match i < count with
+    | false -> 0
+    | true  -> (
+      let _ := put (to, i, get (m, from + i));
+      copy_out m to from (i + 1) count
+    )
+
+// Read the rest of a file behind the built texts. Return how many octets it has, or
+// an error.
+let read_whole :=
+  | (m : bytes) (file count : u32) : u32 -> (
+    let at   := built_room m (count + 1) + count;
+    let left := machine_built_bytes + machine_built_capacity - at;
+    let n    := host_read (file, at, left, m);
+    match n with
+      | 0 -> count
+      | _ when host_failed n -> n
+      | _                    -> read_whole m file (count + n)
+  )
+
+// Write a text or octets to the output, 1, or the error stream, 2. Each log entry is
+// out by now. Another stream is EBADF, and a system that takes nothing EIO.
+let host_give :=
+  | (m : bytes) (stream text : u32) : (u32, u32) -> (
+    let record := text_record m text;
+    match stream - 1 < 2 with
+      | true  -> give_rest m stream (word_at m record) (word_at m (record + 4))
+      | false -> (1, 9)
+  )
+
+let give_rest :=
+  | (m : bytes) (stream at rest : u32) : (u32, u32) -> match rest with
+    | 0 -> (0, 0)
+    | _ -> (
+      let n := host_write (stream, at, rest, m);
+      match n with
+        | 0 -> (1, 5)
+        | _ when host_failed n -> (1, 0 - n)
+        | _                    -> give_rest m stream (at + n) (rest - n)
+    )

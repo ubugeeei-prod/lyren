@@ -18,7 +18,11 @@ let main :=
   )
 ```
 
-Join [program.lyr](program.lyr), `process.lyr` and `host_process.lyr` of the
+If `main` gives an `exit` as [chapter 30](../.x/spec/30-execution.md#program-entry)
+has it, the program prints no value. The entry ends with
+`machine_exit m outcome result` then, and the status is the one that `main` says.
+
+Join [program.lyr](program.lyr), [program_host.lyr](program_host.lyr), `process.lyr` and `host_process.lyr` of the
 [native backends](../compiler/backends/native/), runtime.lyr,
 runtime_integers.lyr, [runtime_floats.lyr](runtime_floats.lyr) if the first
 line of the program ends in `with floats`, and the program, and build a
@@ -29,9 +33,11 @@ Its status says how it ended, as that of `lyren exec --next` does:
 
 | Status | Standard error | The program |
 | --- | --- | --- |
-| 0 | | completed |
+| 0 | | completed, or gave the exit `success` |
+| n | | gave the exit `failure n` |
 | 1 | `main failed with oom`, `main failed with zero_divisor` or the value that it fails with, as in `main failed with "too large"` | main failed |
 | 1 | `The output could not be written` | lost its output |
+| 1 | `An argument is not text` | asked for an argument that is no UTF-8 |
 | 1 | `Broken rule: use of a cell that is not live` | broke a rule of the machine, which only a mistake of the generator does |
 | 3 | `Not completed: the text space is full` | reached a limit |
 
@@ -61,6 +67,16 @@ runtime nests 15 to write out a log entry. A tail call takes no frame, see
 loops are, takes a single frame and counts nothing. And B0 has fuel for 75
 billion instructions, after which the program says `Out of fuel` and has status
 1.
+
+## Operations of the host
+
+[program_host.lyr](program_host.lyr) answers the
+[operations of the host](../elaborate/host.md). What it reads goes straight behind
+the built texts, and the text or the bytes that the program gets are a record of it.
+What it writes is written from there without a copy, so `cat` moves each byte once.
+Nothing gives this room back: a program that reads more than 6 MiB in all ends with
+`Not completed: the text space is full`. The system reads a path from bytes of their
+own, for which 400,000 bytes are left.
 
 ## Packaged tools
 

@@ -36,6 +36,34 @@ insufficient. No new keyword or user-selectable safety switch is involved.
   a stage trap. It grants no permission to lower a safe failed check to
   that trap. See the [target observations](../tests/execution.jsonl).
 
+## Program entry
+
+A program starts at `main : () -> t / e` of its root module. What `main` still
+requests goes to the host, so the row `e` may name only what a host can answer:
+
+| In the row | What the host does |
+| --- | --- |
+| `io`, `fs.read` and the effects of its other [operations](28-computation.md#operations) | It performs the operation and answers with a value. An error is an answer too. |
+| `log` | It writes each entry on a line of the output. |
+| `fail`, `fail t` | It names the failure on the error stream and leaves with status 1. |
+| `alloc`, `state`, `async`, `diverge` | Nothing to answer: the program has its heap, its cells and its tasks for itself, and it may run without an end. |
+
+Any other request has nobody behind it, so it is an error at `main`.
+
+A program ends with a status, which is a number from 0 to 255. If the result of
+`main` is this type, it says the status:
+
+```lyren
+let exit := (
+  | success
+  | failure u8
+)
+```
+
+`success` is 0 and `failure n` is `n`, and the program prints nothing of its own. A
+`main` with any other result is a computation whose value the host shows, as
+`value 42`, before it leaves with 0.
+
 ## Operation preconditions
 
 In full Lyren, an operation can declare a decidable precondition, a

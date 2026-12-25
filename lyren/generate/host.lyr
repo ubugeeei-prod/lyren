@@ -1,0 +1,94 @@
+// Calls of the operations of the host, see lyren/elaborate/host.md. The body of the
+// function that declares one is such a call. The runtime of a user's program has a
+// function for each operation, see program_host.lyr, and that of a test has none.
+let calls_host :=
+  | (b : bytes) (head : u32) : bool -> prelude_code b head - 200 < 32
+
+// The inputs wait on the unwind stack, a word for each word of theirs, and the answer
+// lands in new variables. An operation cannot fail: its answer says what went wrong.
+let lower_operation :=
+  | (g b : bytes) (node : u32) : (u32, u32) -> (
+    let head  := first_child b node;
+    let at    := node_start b node;
+    let asked := asked_operation (prelude_code b head);
+    let count := lower_inputs g b (next_sibling b head) 0;
+    let ty    := match load_word g generate_call_rooms with
+      | 0 -> lacking g lacking_expression at
+      | _ -> answer_type g asked at;
+    match generation_failed g with
+      | true  -> (0, 0)
+      | false -> (
+        let last  := unwind_count g;
+        let _     := note_effect g;
+        let value := begin_words g (words_of ty) at;
+        let _     := emit_text g (operation_function asked);
+        let _     := emit_arguments g b (last - count) last;
+        let _     := emit_byte g 59;
+        let _     := pop_unwind g count;
+        (ty, value)
+      )
+  )
+
+let lower_inputs :=
+  | (g b : bytes) (input count : u32) : u32 -> match true with
+    | _ when input = 0           -> count
+    | _ when generation_failed g -> count
+    | _ -> (
+      let (ty, operand) := lower g b input;
+      let words := push_words g ty operand 0 0 (node_start b input);
+      lower_inputs g b (next_sibling b input) (count + words)
+    )
+
+let operation_function :=
+  | (asked : host_operation) : bytes -> match asked with
+    | op_argument   -> "host_argument m"
+    | op_take_input -> "host_input m"
+    | op_take_file  -> "host_file m"
+    | op_give_bytes -> "host_give m"
+    | op_give_text  -> "host_give m"
+    | op_none       -> ""
+
+let answer_type :=
+  | (g : bytes) (asked : host_operation) (at : u32) : u32 -> match asked with
+    | op_argument   -> option_type g type_string lacking_instance at
+    | op_take_input -> (
+      let next := option_type g type_bytes lacking_instance at;
+      outcome_type g next type_word lacking_instance at
+    )
+    | op_take_file  -> outcome_type g type_bytes type_word lacking_instance at
+    | op_give_bytes -> outcome_type g type_unit  type_word lacking_instance at
+    | op_give_text  -> outcome_type g type_unit  type_word lacking_instance at
+    | op_none -> 0
+
+// Whether a type is let exit := ( | success | failure u8 ), with which main says how
+// the program ends. It lies in line, a tag and the number.
+let tells_exit :=
+  | (g b : bytes) (ty : u32) : bool -> match is_variant ty with
+    | false -> false
+    | true  -> (
+      let sum   := variant_sum g ty;
+      let first := first_constructor g sum 0;
+      match true with
+        | _ when opposite (part_count g ty = 2)        -> false
+        | _ when opposite (nullary g first)            -> false
+        | _ when opposite (part_type g ty 1 = type_u8) -> false
+        | _ when opposite (names_exit g b sum)         -> false
+        | _ when opposite (names_success g b first)    -> false
+        | _                                            -> names_failure g b (first + 1)
+    )
+
+let names_exit :=
+  | (g b : bytes) (sum : u32) : bool ->
+    spelled b (declared_name g sum) 4 (packed 101 120 105 116) 0
+
+let names_success :=
+  | (g b : bytes) (index : u32) : bool -> (
+    let name := declared_name g index;
+    spelled b name 7 (packed 115 117 99 99) (packed 101 115 115 0)
+  )
+
+let names_failure :=
+  | (g b : bytes) (index : u32) : bool -> (
+    let name := declared_name g index;
+    spelled b name 7 (packed 102 97 105 108) (packed 117 114 101 0)
+  )

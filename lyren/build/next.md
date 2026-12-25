@@ -104,10 +104,18 @@ changed is `Reused`. Builds at the same time do not disturb each other, also
 those of one unit: the first one makes the program, and the others wait for it.
 You can delete the directory when no build runs.
 
-`lyren exec --next --native FILE...` builds the unit in the same way and runs
-the program from there.
+`lyren exec --next --native FILE... [-- ARGUMENT...]` builds the unit in the same
+way and runs the program from there with these arguments. Only a native program
+reads arguments, its input and files, through the [host module](../std/next/README.md#the-host):
 
-The program ends with the status that the table above gives a run. A failure
+```text
+$ lyren exec --next --native lyren/std/next/host.lyr tests/next/cat.lyr -- notes.txt
+some notes
+```
+
+A `main` that gives an [exit](../.x/spec/30-execution.md#program-entry) says the
+status of the program itself. Any other program ends with the status that the table
+above gives a run. A failure
 that reaches the caller of `main` is 1 with `main failed with oom`, and a full
 table of its [machine](../generate/program.md) is 3 with
 `Not completed: the text space is full`. It names no place, since a program
@@ -138,8 +146,8 @@ sum, boxes, cells, arenas and `attempt`. It does not compile these yet, see the
   chooses between two functions
 - results, `fail` and futures
 - options and fields of other types, and constructors with three fields
-- a `main` that gives anything but an integer, a bool, a text, `()` or an
-  option of a `u32`
+- a `main` that gives anything but an integer, a bool, a text, `()`, an
+  `exit` or an option of a `u32`
 - a function with more than about 25 steps in a row, which is N39
 
 [cli/program.lyr](../cli/program.lyr) joins the filters, and
