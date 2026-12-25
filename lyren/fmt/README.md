@@ -29,9 +29,10 @@ tests](../../tests/compiler/fmt/) run both through `lyren`.
 ## S0
 
 [fmt.lyr](fmt.lyr) is a standalone Lyren program. It imports
-[table.lyr](table.lyr) and [align.lyr](align.lyr), and all three import
-modules of the [standard library](../std/README.md#modules), which
-`.x/join.sh` puts in front of them. Follow the
+[steps.lyr](steps.lyr) and the modules of the [alignment
+pass](#one-pass-for-both-dialects), and all of them import modules of the
+[standard library](../std/README.md#modules), which `.x/join.sh` puts in front of
+them. Follow the
 [native build instructions](../../.x/checks.md) through `probes pack`. The
 resulting `workspace-tools/fmt` filter takes a source file on stdin and writes
 the formatted bytes to stdout.
@@ -153,15 +154,17 @@ table. Words outside a table are one space apart.
 
 ### One pass for both dialects
 
-[align.lyr](align.lyr) and [table.lyr](table.lyr) read the layout as text, line
-by line, and only add spaces before an operator and between words. S0 has
-strings on one line, which the pass reads itself. In the next dialect only the
-lexer knows where a string ends, so [next.lyr](next.lyr) puts a byte 255
-before and after each one. UTF-8 never holds that byte. The pass takes all that
-stands between two of them for one word, never changes it, and does not write
-the marks. A string that goes on over more lines ends the list of its first
-line. Each token of a declaration that did not parse stands between two marks
-as well, with the spaces before it, so the declaration keeps its bytes.
+[lines.lyr](lines.lyr) reads the layout as text and describes each line.
+[table.lyr](table.lyr) finds the words that stand in columns and
+[align.lyr](align.lyr) the operators, and the pass only adds spaces before an
+operator and between words. S0 has strings on one line, which the pass reads
+itself. In the next dialect only the lexer knows where a string ends, so
+[next.lyr](next.lyr) puts a byte 255 before and after each one. UTF-8 never holds
+that byte. The pass takes all that stands between two of them for one word, never
+changes it, and does not write the marks. A string that goes on over more lines
+ends the list of its first line. Each token of a declaration that did not parse
+stands between two marks as well, with the spaces before it, so the declaration
+keeps its bytes.
 
 Text that lays out to 256 KiB or more, or to 8,192 lines or more, is written
 without this step. So is a layout of the next dialect that alignment would
