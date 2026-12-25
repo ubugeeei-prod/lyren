@@ -1,13 +1,6 @@
 // Write generator input without holding a module in memory. A frame is
 // the decimal byte count, LF and the file's bytes. Pass a positive extra
 // count to declare more bytes than the file holds.
-let file_size :=
-  | (path chunk : bytes) -> (
-    let fd := checked (open_file path 0 0) path;
-    let n  := measure fd chunk 0;
-    let _  := checked (host_close fd) path;
-    n
-  )
 
 // The bytes of an example, measured through the reusable chunk so the
 // arena keeps only the program. The harness's whole_file would take a
@@ -19,6 +12,61 @@ let example_program :=
     program
   )
 
+let file_size :=
+  | (path chunk : bytes) : u32 -> (
+    let fd := checked (open_file path 0 0) path;
+    let n  := measure fd chunk 0;
+    let _  := checked (host_close fd) path;
+    n
+  )
+
+// Paths of the code table, the worker script and the page script.
+let page_texts := new (bytes, bytes, bytes)
+
+// The complete input for a page from these modules and texts.
+let page_frames :=
+  | (path chunk : bytes) (modules : page_modules) (texts : page_texts) -> (
+    let first := example_file 0;
+    write_frames path chunk first modules texts example_count_expected 0 ""
+  )
+
+// The seven modules, the code table, both scripts, then count example
+// programs and the tail bytes, which the generator must reject when they
+// are not empty.
+let write_frames :=
+  | (path chunk first : bytes) (modules : page_modules) (texts : page_texts)
+    (count extra : u32) (tail : bytes) : u32 -> (
+    let fd := checked (open_file path 577 384) path;
+    let _  := write_modules fd chunk modules;
+    let _  := write_texts   fd chunk texts;
+    let _  := write_examples fd chunk first 0 count extra;
+    let _  := write_part fd tail 0 (size tail);
+    checked (host_close fd) path
+  )
+
+let write_modules :=
+  | (fd : u32) (chunk : bytes) (modules : page_modules) : u32 -> (
+    let page_modules (
+      compiled, backend, locator, inspector, sharer, linter, formatter
+    ) := modules;
+    let _ := write_frame fd chunk compiled  0;
+    let _ := write_frame fd chunk backend   0;
+    let _ := write_frame fd chunk locator   0;
+    let _ := write_frame fd chunk inspector 0;
+    let _ := write_frame fd chunk sharer    0;
+    let _ := write_frame fd chunk linter    0;
+    write_frame fd chunk formatter 0
+  )
+
+let write_frame :=
+  | (fd : u32) (chunk path : bytes) (extra : u32) : u32 -> (
+    let count  := append_bytes (digits (file_size path chunk + extra)) "\n";
+    let _      := write_part fd count 0 (size count);
+    let source := checked (open_file path 0 0) path;
+    let _      := copy_stream source fd chunk;
+    checked (host_close source) path
+  )
+
 let copy_stream :=
   | (from to : u32) (chunk : bytes) : u32 -> (
     let n := checked (transfer true from chunk 0) "frame source";
@@ -28,13 +76,12 @@ let copy_stream :=
       | _                     -> copy_stream from to chunk
   )
 
-let write_frame :=
-  | (fd : u32) (chunk path : bytes) (extra : u32) -> (
-    let count  := append_bytes (digits (file_size path chunk + extra)) "\n";
-    let _      := write_part fd count 0 (size count);
-    let source := checked (open_file path 0 0) path;
-    let _      := copy_stream source fd chunk;
-    checked (host_close source) path
+let write_texts :=
+  | (fd : u32) (chunk : bytes) (texts : page_texts) : u32 -> (
+    let page_texts (codes, worker, scripts) := texts;
+    let _ := write_frame fd chunk codes  0;
+    let _ := write_frame fd chunk worker 0;
+    write_frame fd chunk scripts 0
   )
 
 // The first program comes from first, the rest from the catalog. The
@@ -52,49 +99,3 @@ let write_examples :=
       let _ := write_frame fd chunk program more;
       write_examples fd chunk first (i + 1) count extra
     )
-
-// Paths of the code table, the worker script and the page script.
-let page_texts := new (bytes, bytes, bytes)
-
-let write_modules :=
-  | (fd : u32) (chunk : bytes) (modules : page_modules) -> (
-    let page_modules (
-      compiled, backend, locator, inspector, sharer, linter, formatter
-    ) := modules;
-    let _ := write_frame fd chunk compiled  0;
-    let _ := write_frame fd chunk backend   0;
-    let _ := write_frame fd chunk locator   0;
-    let _ := write_frame fd chunk inspector 0;
-    let _ := write_frame fd chunk sharer    0;
-    let _ := write_frame fd chunk linter    0;
-    write_frame fd chunk formatter 0
-  )
-
-let write_texts :=
-  | (fd : u32) (chunk : bytes) (texts : page_texts) -> (
-    let page_texts (codes, worker, scripts) := texts;
-    let _ := write_frame fd chunk codes  0;
-    let _ := write_frame fd chunk worker 0;
-    write_frame fd chunk scripts 0
-  )
-
-// The seven modules, the code table, both scripts, then count example
-// programs and the tail bytes, which the generator must reject when they
-// are not empty.
-let write_frames :=
-  | (path chunk first : bytes) (modules : page_modules) (texts : page_texts)
-    (count extra : u32) (tail : bytes) -> (
-    let fd := checked (open_file path 577 384) path;
-    let _  := write_modules fd chunk modules;
-    let _  := write_texts   fd chunk texts;
-    let _  := write_examples fd chunk first 0 count extra;
-    let _  := write_part fd tail 0 (size tail);
-    checked (host_close fd) path
-  )
-
-// The complete input for a page from these modules and texts.
-let page_frames :=
-  | (path chunk : bytes) (modules : page_modules) (texts : page_texts) -> (
-    let first := example_file 0;
-    write_frames path chunk first modules texts example_count_expected 0 ""
-  )
