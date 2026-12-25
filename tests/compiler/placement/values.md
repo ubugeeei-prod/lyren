@@ -413,10 +413,10 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | array_attempt | An array moves into `attempt` after a request that can fail. | unsupported expression at the protected call |
 | array_guessed | A numeral that a binding names indexes as a `fin 3`. | unsupported expression at `i` |
 | array_widths | `[3]` that a binding names is lent as an `array u8 1`. | unsupported expression at `xs` |
-| array_unproved | `xs[i]` where nothing bounds `i`. | unsupported expression at `i` |
-| array_guard_wide | A guard `n <= 4` for four elements. | unsupported expression at `n` |
-| array_shadow | A binding hides the name that the guard bounds. | unsupported expression at `n` |
-| array_signed | `n < 4` leaves an `i32` below zero open. | unsupported expression at `n` |
+| array_unproved | `xs[i]` where nothing bounds `i`, so the program checks it. | `value 3` |
+| array_guard_wide | A guard `n ≤ 4` for four elements lets 4 through. | `fail bounds` |
+| array_shadow | A binding of 9 hides the name that the guard bounds. | `fail bounds` |
+| array_signed | `n < 4` lets an `i32` below zero through. | `fail bounds` |
 | array_twice | A second use of an array that a call took. | unsupported expression at `xs` |
 | array_lent | One call takes an array and a loan of it. | unsupported expression at `xs` |
 | array_nested | An array of arrays. | unsupported expression at `array` |

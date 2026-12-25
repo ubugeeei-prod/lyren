@@ -17,7 +17,7 @@ let main :=
   )
 ```
 
-`main` gives 24. Each `xs[k]` reads the array without a check at run time.
+`main` gives 24. The guard proves each `k`, so `xs[k]` reads the array without a check.
 
 ## Types
 
@@ -122,8 +122,8 @@ let main :=
 `main` gives 78. [writes.lyr](writes.lyr) lowers the write.
 
 - **Order.** `i` runs, then `e`, and the write comes last, as one `let _ := block_put`
-  for all words of the element. `i` needs the evidence that a read needs. Elements
-  copy, so the old one needs no drop.
+  for all words of the element. `i` is proved or checked as that of a read, before `e`
+  runs. Elements copy, so the old one needs no drop.
 - **Places.** `xs` is a local that `let xs := mut e;` bound to an array, or an
   exclusive loan. The first is marked in its local's record. A write
   to another array that a local owns is an ownership error, and one through a shared
@@ -167,10 +167,12 @@ let main :=
 
 The checker proves that an index is below the length and names each element with such
 an index, see [the table](../elaborate/README.md) that request `E` writes. So
-[conversions.lyr](conversions.lyr) marks these elements, and no program checks an index
-while it runs. It names the ranges `xs[a..b]` that it proved in the same way. Without
-the table [evidence.lyr](evidence.lyr) looks for a proof of an index, and it takes less
-than the checker. One of these proves it:
+[conversions.lyr](conversions.lyr) marks these elements, and the program does not check
+them. It names the ranges `xs[a..b]` that it proved in the same way. Any other index is
+checked before the element is formed: `match v2 < 4 with | false -> bounds_failed m |
+true -> (0, v2)` is a step that fails as one of a division does. The upper words of a
+wider index have to be zero. Without the table [evidence.lyr](evidence.lyr) looks for a
+proof of an index, and it takes less than the checker. One of these proves it:
 
 - It is a numeral. One from the length on is a type error, as is a negative
   one.

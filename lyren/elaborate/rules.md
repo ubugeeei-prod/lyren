@@ -190,8 +190,9 @@ have the rules for [guards and patterns](guards.md) and for
   other count, an integer of any type or a `fin`, the [prover](../prove/README.md)
   looks for a proof, as for both shifts of `(x << n) | (x >> (32 - n))` after an arm
   for 0 and `when n < 32`. A count that is never below the width is a type error too.
-  Without a proof either way it needs a check that requests `fail invalid_shift`, and
-  is unsupported. `>>` on a signed type is unsupported, since no chapter says
+  Without a proof either way it needs a [check](effects.md#checks) that requests
+  `fail invalid_shift`. That is an effect error where the row does not name it, and
+  unsupported anywhere else. `>>` on a signed type is unsupported, since no chapter says
   whether it copies the sign bit. A numeral on the left is unsupported. At
   a width that is no power of two a count close to it is read only when
   it is spelled in decimal digits.
@@ -213,11 +214,11 @@ have the rules for [guards and patterns](guards.md) and for
   program computes and compares around it, as for `u8 (b - a)` after
   `b - a < 200`. If it shows that no number which comes there fits, as in `u8 n`
   after `when 255 < n`, the conversion is a type error. Without a proof either
-  way it needs a check that requests `fail out_of_range`, a name that
-  this fragment lacks, so it is unsupported, as is one of a `fin` or a
-  floating number. An operand whose type is open, as a match of numerals or
-  a name for one, takes the type that the conversion names, or `u32` where a
-  guard, a mask or the numeral of `mod x 7` proves that the value fits. By law
+  way it needs a [check](effects.md#checks) that requests `fail out_of_range`. That is
+  an effect error where the row does not name it, and unsupported anywhere else, as is a
+  conversion of a `fin` or a floating number. An operand whose type is open, as a match
+  of numerals or a name for one, takes the type that the conversion names, or `u32` where
+  a guard, a mask or the numeral of `mod x 7` proves that the value fits. By law
   R126 no conversion is implicit. `widen x` of the
   [design example](../.x/spec/00-design.md) is no prelude name yet.
 - **Evidence after a loan.** A proof about one read authorizes no other
@@ -247,8 +248,9 @@ have the rules for [guards and patterns](guards.md) and for
   `n` is unsupported, as after a conversion. For every other divisor the
   [prover](../prove/README.md) looks for a proof: `div x n` after `when 0 < n` needs
   no check, `div x (n + 1)` after `when n < 9` neither, and a divisor that is always
-  zero there, as in the arm for 0, is a type error. Without a proof either way the
-  division is unsupported. So are the names without two operands. `/` and `%`
+  zero there, as in the arm for 0, is a type error. Without a proof either way the row
+  has to let the division [fail](effects.md#checks). The names without two operands are
+  unsupported. `/` and `%`
   between integers are operator errors at the operator.
 - **Other operators.** `%` of other numbers and `**` are unsupported.
 - **Bounded results.** `checked.add x y`, `overflowing.add x y` and

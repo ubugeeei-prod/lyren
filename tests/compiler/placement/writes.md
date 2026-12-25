@@ -16,7 +16,7 @@ evaluator say of them.
 | write_past | `xs[4] := 9` of four elements. | rejected type at `4` |
 | write_type | `xs[0] := true` of words. | rejected type at `true` |
 | write_reader | A shared slice for a `mut (slice u32 2)`. | rejected type at `s` |
-| write_unproved | `a[i] := 1` where nothing bounds `i`. | unsupported expression at `i` |
+| write_unproved | `a[i] := 1` where nothing bounds `i`, so the program checks it. | `value 1` |
 | write_closed | A clause value that writes through a loan that it captured. | unsupported input at `s` |
 | write_place | `mut xs[0]`, which could ask for a loan of the element. | unsupported name at `mut` |
 
@@ -24,5 +24,6 @@ The checker accepts write_elements, kinds, loans, failure and loop. The first, t
 third and the fourth run there and give the same values, the same log and the same
 failure. The evaluator does not store a tuple yet, and write_loop reaches its limit of
 values, so these two values come from the rules. The checker gives the same verdicts as
-the generator, at the same offsets, for the rejected programs and for write_unproved. It
+the generator, at the same offsets, for the rejected programs. It accepts
+write_unproved, whose clause without a result gets `fail bounds` from its body, and
 leaves the last two unsupported as well.

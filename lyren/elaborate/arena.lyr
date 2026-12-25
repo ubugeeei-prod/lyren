@@ -196,7 +196,10 @@ let proof_clause := 33924
 
 let proof_head   := 33928
 
-// The bytes from 33932 to 99456 are free. The type records stand behind all other
+// The row of effects that the computation being checked has to keep to, see allowed.lyr.
+let allowed_row  := 33932
+
+// The bytes from 33936 to 99456 are free. The type records stand behind all other
 // tables, and behind them a byte for each, the latest walk that saw it, see kinds.lyr.
 let elaborate_type_base  := 153984
 
@@ -447,10 +450,49 @@ let unsettled_words :=
     | constructs_type tuple  -> (18, tuple)
     | owes_proofs head       -> (19, head)
 
+// What becomes of a place without a proof, see allowed.lyr. The first word of its row
+// has it above the code of the check.
+let standing := (
+  | unruled  // unsupported, since no row tells
+  | forbidden // an effect error, since the row does not name the failure
+  | permitted // a check stands there
+  | gated  // so does one, since the prover found no proof
+)
+
+let standing_step := 256
+
+let unsettled_row :=
+  | (index : u32) : u32 -> unsettled_base + index * 12
+
+// Which check a row holds, as unsettled_words has it.
+let row_code :=
+  | (b : bytes) (row : u32) : u32 -> load_word b row % standing_step
+
+let set_standing :=
+  | (b : bytes) (index : u32) (how : standing) : u32 -> (
+    let row  := unsettled_row index;
+    let code := match how with
+      | unruled   -> 0
+      | forbidden -> 1
+      | permitted -> 2
+      | gated     -> 3;
+    store_word b row (row_code b row + code * standing_step)
+  )
+
+let standing_at :=
+  | (b : bytes) (index : u32) : standing -> (
+    let code := load_word b (unsettled_row index) / standing_step;
+    match code with
+      | 0 -> unruled
+      | 1 -> forbidden
+      | 2 -> permitted
+      | _ -> gated
+  )
+
 let defer :=
   | (b e : bytes) (check : unsettled) (about : u32) : u32 -> (
     let index := load_word e elaborate_checks;
-    let row   := unsettled_base + index * 12;
+    let row   := unsettled_row index;
     match index with
       | _ when elaborate_failed e      -> 0
       | _ when index = unsettled_limit -> exhausted e limit_checks 0
