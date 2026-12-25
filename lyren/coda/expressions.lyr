@@ -1,0 +1,313 @@
+// Expression lowering: literals, variables, tuples, blocks/sequences, local
+// let bindings, direct calls, tail calls, pipelines, decide_bool, and match.
+
+let lower_expr :=
+  | (b e f : bytes) (node : u32) (tail : bool) : (u32, u32) -> (
+    let at := node_start b node;
+    match true with
+      | _ when elaborate_failed e           -> (0, 0)
+      | _ when opposite (descend_by e 6 at) -> (0, 0)
+      | _ -> (
+        let res := lower_node b e f node tail at;
+        let _   := ascend_by e 6 0;
+        res
+      )
+  )
+
+let lower_node :=
+  | (b e f : bytes) (node : u32) (tail : bool) (at : u32) : (u32, u32) ->
+    match node_kind b node with
+      | 1  -> lower_name b e f node tail at
+      | 2  -> finish_tail e f (ir_vlist_one e f (lower_numeral b e f node 0 at) at) tail
+      | 6  -> finish_tail e f (lower_infix b e f node at) tail
+      | 7  -> lower_apply b e f node tail at
+      | 8  -> lower_group b e f node tail at
+      | 9  -> finish_tail e f (lower_tuple b e f node at) tail
+      | 10 -> lower_sequence b e f (first_child b node) (node_detail b node) tail
+      | 17 -> lower_match b e f node tail at
+      | 27 -> finish_tail e f (lower_prefix b e f node at) tail
+      | _  -> (
+        let _ := unsupported e missing_expression at;
+        (0, 0)
+      )
+
+let lower_name :=
+  | (b e f : bytes) (node : u32) (tail : bool) (at : u32) : (u32, u32) ->
+    match marked_meaning e node with
+      | means_prelude -> match word_code b node with
+        | 3 -> finish_tail e f (ir_vlist_one e f (emit_const32 e f 1 at) at) tail
+        | 4 -> finish_tail e f (ir_vlist_one e f (emit_const32 e f 0 at) at) tail
+        | _ -> (
+          let _ := unsupported e missing_expression at;
+          (0, 0)
+        )
+      | means_local binder -> match coda_is_function_ty e (coda_node_type b e node) with
+        | true  -> (
+          let _ := unsupported e missing_expression at;
+          (0, 0)
+        )
+        | false -> finish_tail e f (ir_lookup_node f binder) tail
+      | means_declared index -> match declaration_kind e index with
+        | 3 -> lower_direct_call e f index 0 0 (coda_node_type b e node) tail at
+        | _ -> (
+          let _ := unsupported e missing_expression at;
+          (0, 0)
+        )
+      | means_nothing -> (
+        let _ := unsupported e missing_expression at;
+        (0, 0)
+      )
+
+let lower_group :=
+  | (b e f : bytes) (node : u32) (tail : bool) (at : u32) : (u32, u32) -> (
+    let inner := first_child b node;
+    match true with
+      | _ when opposite (node_detail b node = 40) -> (
+        let _ := unsupported e missing_expression at;
+        (0, 0)
+      )
+      | _ when 0 < node_fact b node -> (
+        let _ := unsupported e missing_expression at;
+        (0, 0)
+      )
+      | _ when inner = 0 -> finish_tail e f (0, 0) tail
+      | _                -> lower_expr b e f inner tail
+  )
+
+let lower_tuple :=
+  | (b e f : bytes) (node at : u32) : (u32, u32) -> (
+    let first := first_child b node;
+    match true with
+      | _ when first = 0 -> (
+        let _ := unsupported e missing_expression at;
+        (0, 0)
+      )
+      | _ when node_kind b first = tree_assignment -> (
+        let _ := unsupported e missing_expression at;
+        (0, 0)
+      )
+      | _ -> (
+        let (tmp_s, tmp_c) := lower_tuple_parts b e f first 0 0 at;
+        let out_s := ir_vlist_start f;
+        let _     := ir_vlist_push_range e f tmp_s tmp_c at;
+        (out_s, tmp_c)
+      )
+  )
+
+// Evaluate each tuple component in left-to-right order, gathering their
+// flattened value slices cleanly into one contiguous range.
+// Because lowering a later component appends to ir_vlists, we lower each part
+// first and copy all collected words contiguously afterwards using a small
+// recursive helper that carries each part's (start, count).
+let lower_tuple_parts :=
+  | (b e f : bytes) (part acc_s acc_c at : u32) : (u32, u32) -> match part with
+    | 0 -> (acc_s, acc_c)
+    | _ when node_kind b part = tree_assignment -> (
+      let _ := unsupported e missing_expression (node_start b part);
+      (0, 0)
+    )
+    | _ -> (
+      let (ps, pc) := lower_expr b e f part false;
+      let merged_s := ir_vlist_start f;
+      let _        := ir_vlist_push_range e f acc_s acc_c at;
+      let _        := ir_vlist_push_range e f ps    pc    at;
+      lower_tuple_parts b e f (next_sibling b part) merged_s (acc_c + pc) at
+    )
+
+let lower_sequence :=
+  | (b e f : bytes) (step trailing : u32) (tail : bool) : (u32, u32) -> (
+    let next := next_sibling b step;
+    let at   := node_start b step;
+    match true with
+      | _ when elaborate_failed e -> (0, 0)
+      | _ when node_kind b step = tree_binding -> match true with
+        | _ when opposite (node_detail b step = 0) -> (
+          let _ := unsupported e missing_expression at;
+          (0, 0)
+        )
+        | _ when next = 0 -> (
+          let _ := unsupported e missing_expression at;
+          (0, 0)
+        )
+        | _ -> (
+          let _ := lower_let_binding b e f step at;
+          lower_sequence b e f next trailing tail
+        )
+      | _ when next = 0 -> match trailing with
+        | 1 -> (
+          let _ := lower_expr b e f step false;
+          finish_tail e f (0, 0) tail
+        )
+        | _ -> lower_expr b e f step tail
+      | _ -> (
+        let _ := lower_expr b e f step false;
+        lower_sequence b e f next trailing tail
+      )
+  )
+
+let lower_let_binding :=
+  | (b e f : bytes) (step at : u32) : u32 -> (
+    let patterns := first_child b step;
+    let pat      := first_child b patterns;
+    let after    := next_sibling b patterns;
+    let value    := match node_kind b after = tree_signature with
+      | true  -> next_sibling b after
+      | false -> after;
+    match true with
+      | _ when 0 < next_sibling b pat -> unsupported e missing_pattern at
+      | _ when opposite (coda_plain_pattern b e pat) ->
+        unsupported e missing_pattern (node_start b pat)
+      | _ -> (
+        let (vs, _) := lower_expr b e f value false;
+        let ty := coda_node_type b e value;
+        match elaborate_failed e with
+          | true  -> 0
+          | false -> coda_bind_pattern b e f pat ty vs at
+      )
+  )
+
+// Applications: divisions, decide_bool, scalar conversions, and user calls.
+let lower_apply :=
+  | (b e f : bytes) (node : u32) (tail : bool) (at : u32) : (u32, u32) -> (
+    let head := first_child b node;
+    let arg  := next_sibling b head;
+    let ty   := coda_node_type b e node;
+    match true with
+      | _ when coda_is_function_ty e ty -> (
+        let _ := unsupported e missing_expression at;
+        (0, 0)
+      )
+      | _ when opposite (node_kind b head = tree_name) -> (
+        let _ := unsupported e missing_expression at;
+        (0, 0)
+      )
+      | _ -> match marked_meaning e head with
+        | means_declared index -> lower_declared_call b e f node index arg ty tail at
+        | means_prelude        -> lower_prelude_call  b e f node head  arg ty tail at
+        | means_local _ -> (
+          let _ := unsupported e missing_expression at;
+          (0, 0)
+        )
+        | means_nothing -> (
+          let _ := unsupported e missing_expression at;
+          (0, 0)
+        )
+  )
+
+let lower_prelude_call :=
+  | (b e f : bytes) (node head arg ty : u32) (tail : bool) (at : u32)
+    : (u32, u32) -> (
+    let code    := word_code b head;
+    let divides := match code with
+      | 0 -> division_word b head
+      | _ -> 0;
+    match true with
+      | _ when 0 < divides ->
+        finish_tail e f (lower_division b e f node divides arg at) tail
+      | _ when code = 66   -> finish_tail e f (lower_expr b e f arg false) tail
+      | _ when coda_is_scalar_word code ->
+        finish_tail e f (lower_convert b e f ty arg at) tail
+      | _ when code = 0 -> match integer_scalar b head with
+        | true  -> finish_tail e f (lower_convert b e f ty arg at) tail
+        | false -> (
+          let _ := unsupported e missing_expression at;
+          (0, 0)
+        )
+      | _ -> (
+        let _ := unsupported e missing_expression at;
+        (0, 0)
+      )
+  )
+
+let coda_is_scalar_word :=
+  | (code : u32) : bool -> match code with
+    | 6  -> true
+    | 18 -> true
+    | 28 -> true
+    | 33 -> true
+    | 34 -> true
+    | 35 -> true
+    | 36 -> true
+    | 37 -> true
+    | _  -> false
+
+let lower_declared_call :=
+  | (b e f : bytes) (node index arg ty : u32) (tail : bool) (at : u32)
+    : (u32, u32) -> (
+    let kind := declaration_kind e index;
+    let dty  := resolve e (declaration_type e index);
+    match kind with
+      | 1 when opposite (type_kind e dty = type_nominal) ->
+        finish_tail e f (lower_convert b e f ty arg at) tail
+      | 9 -> finish_tail e f (lower_convert b e f ty arg at) tail
+      | 2 -> (
+        let (as_, ac) := lower_call_args b e f node arg at;
+        lower_direct_call e f index as_ ac ty tail at
+      )
+      | _ -> (
+        let _ := unsupported e missing_expression at;
+        (0, 0)
+      )
+  )
+
+// Lower call arguments, evaluating the last argument first if call_piped.
+let lower_call_args :=
+  | (b e f : bytes) (node first_arg at : u32) : (u32, u32) ->
+    match node_detail b node = call_piped with
+      | false -> lower_args_lr b e f first_arg 0 0 0 at
+      | true  -> (
+        let last := last_sibling b first_arg;
+        match last = first_arg with
+          | true  -> lower_args_lr b e f first_arg 0 0 0 at
+          | false -> (
+            let (ls, lc) := lower_expr b e f last false;
+            let (es, ec) := lower_args_lr b e f first_arg last 0 0 at;
+            let out_s := ir_vlist_start f;
+            let _     := ir_vlist_push_range e f es ec at;
+            let _     := ir_vlist_push_range e f ls lc at;
+            (out_s, ec + lc)
+          )
+      )
+
+let lower_args_lr :=
+  | (b e f : bytes) (arg stop acc_s acc_c at : u32) : (u32, u32) ->
+    match true with
+      | _ when arg = stop         -> (acc_s, acc_c)
+      | _ when elaborate_failed e -> (0, 0)
+      | _ -> (
+        let (ps, pc) := lower_expr b e f arg false;
+        let merged_s := ir_vlist_start f;
+        let _        := ir_vlist_push_range e f acc_s acc_c at;
+        let _        := ir_vlist_push_range e f ps    pc    at;
+        lower_args_lr b e f (next_sibling b arg) stop merged_s (acc_c + pc) at
+      )
+
+let lower_direct_call :=
+  | (e f : bytes) (index args_s args_c ty : u32) (tail : bool) (at : u32)
+    : (u32, u32) -> match elaborate_failed e with
+    | true  -> (0, 0)
+    | false -> match tail with
+      | true  -> (
+        let _ := ir_end_tail f index args_s args_c;
+        (0, 0)
+      )
+      | false -> (
+        let rc  := coda_flat_count e ty at;
+        let vs  := emit_call e f index args_s args_c rc at;
+        let res := ir_vlist_start f;
+        let _   := ir_vlist_push_seq e f vs rc at;
+        (res, rc)
+      )
+
+// Finish a tail expression that produced a value slice (not already ended by
+// a tail call or match).
+let finish_tail :=
+  | (e f : bytes) (res : (u32, u32)) (tail : bool) : (u32, u32) -> match true with
+    | _ when opposite tail                 -> res
+    | _ when elaborate_failed e            -> (0, 0)
+    | _ when ir_blk_ended f (ir_cur_blk f) -> (0, 0)
+    | _ -> (
+      let (vs, vc) := res;
+      let _ := ir_end_return f vs vc;
+      (0, 0)
+    )

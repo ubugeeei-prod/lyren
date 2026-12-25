@@ -1,0 +1,101 @@
+// 64-bit integer numeral parsing and constant emission.
+// Reads decimal, 0x hex, 0b binary and 0o octal integer literals with optional
+// '_' separators and leading '-', returning (ok, low, high) in two's complement.
+
+// Emit a Coda constant for a numeral node at integer/fin type ty.
+let lower_numeral :=
+  | (b e f : bytes) (node ty at : u32) : u32 -> (
+    let t := match ty with
+      | 0 -> coda_node_type b e node
+      | _ -> resolve e ty;
+    let ok_ty := match t with
+      | 0 -> true
+      | _ -> coda_is_int e t;
+    let (ok, low, high) := coda_parse_numeral b node;
+    match true with
+      | _ when opposite ok_ty -> unsupported e missing_expression at
+      | _ when opposite ok    -> unsupported e missing_expression at
+      | _ when 0 < t -> match coda_is_wide e t with
+        | true  -> emit_const64 e f low high at
+        | false -> emit_const32 e f low at
+      | _            -> emit_const32 e f low at
+  )
+
+// Parse a numeral node (possibly with a leading minus prefix) into (ok, low, high).
+let coda_parse_numeral :=
+  | (b : bytes) (node : u32) : (bool, u32, u32) -> (
+    let neg    := node_kind b node = tree_prefix;
+    let number := unsigned_number b node;
+    let (ok, low, high) := coda_parse_unsigned b number;
+    match ok with
+      | false -> (false, 0, 0)
+      | true  -> match neg with
+        | false -> (true, low, high)
+        | true  -> (
+          let (nl, nh) := coda_negate64 low high;
+          (true, nl, nh)
+        )
+  )
+
+let coda_negate64 :=
+  | (low high : u32) : (u32, u32) -> match low with
+    | 0 -> (0, 0 - high)
+    | _ -> (0 - low, 0 - high - 1)
+
+let coda_parse_unsigned :=
+  | (b : bytes) (number : u32) : (bool, u32, u32) -> (
+    let start := node_start b number;
+    let stop  := node_end   b number;
+    let bits  := number_size b number;
+    match true with
+      | _ when 64 < bits -> (false, 0, 0)
+      | _ when start + 2 < stop -> match source_byte b start = 48 with
+        | false -> coda_parse_digits b start stop 10 0 0
+        | true  -> match source_byte b (start + 1) with
+          | 120 -> coda_parse_digits b (start + 2) stop 16 0 0
+          | 88  -> coda_parse_digits b (start + 2) stop 16 0 0
+          | 98  -> coda_parse_digits b (start + 2) stop 2  0 0
+          | 66  -> coda_parse_digits b (start + 2) stop 2  0 0
+          | 111 -> coda_parse_digits b (start + 2) stop 8  0 0
+          | 79  -> coda_parse_digits b (start + 2) stop 8  0 0
+          | _   -> coda_parse_digits b start stop 10 0 0
+      | _                       -> coda_parse_digits b start stop 10 0 0
+  )
+
+let coda_parse_digits :=
+  | (b : bytes) (i stop base low high : u32) : (bool, u32, u32) ->
+    match i < stop with
+      | false -> (true, low, high)
+      | true  -> (
+        let c := source_byte b i;
+        match c with
+          | 95 -> coda_parse_digits b (i + 1) stop base low high
+          | _  -> (
+            let d := coda_digit_in_base c base;
+            match d with
+              | 255 -> (false, 0, 0)
+              | _   -> (
+                let (nl, nh) := coda_mul_add64 low high base d;
+                coda_parse_digits b (i + 1) stop base nl nh
+              )
+          )
+      )
+
+let coda_digit_in_base :=
+  | (c base : u32) : u32 -> (
+    let d := hex_value c;
+    match d < base with
+      | true  -> d
+      | false -> 255
+  )
+
+let coda_mul_add64 :=
+  | (low high base digit : u32) : (u32, u32) -> (
+    let lo0 := low % 65536;
+    let lo1 := low / 65536;
+    let t0  := lo0 * base + digit;
+    let t1  := lo1 * base + t0 / 65536;
+    let nl  := t0 % 65536 + t1 % 65536 * 65536;
+    let nh  := high * base + t1 / 65536;
+    (nl, nh)
+  )

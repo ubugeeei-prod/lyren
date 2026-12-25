@@ -12,6 +12,7 @@ with one case in a line, so most new cases need no code.
 | 62 | [lift/replay.lyr](lift/replay.lyr) | Programs of C0 as images and as the modules that the lifter makes of them |
 | 64 | [machine/programs.lyr](machine/programs.lyr) | Whole programs on a model of aarch64 and macOS, and the same modules in the interpreter |
 | 69, 74 | [linux/programs.lyr](linux/programs.lyr) | Whole programs for Linux, on x86-64 and on aarch64, and the same modules in the interpreter |
+| 75 | [next/replay.lyr](next/replay.lyr) | Next-dialect modules lowered directly to Wire v1 by `next_coda`, compared with the evaluator, optimizer, Wasm and Linux x86-64 |
 
 The pages of the [graph](graph/README.md), the [machine](machine/README.md), the
 [lifter](lift/README.md) and [programs for Linux](linux/README.md) describe their tables. A name in a table is unique,

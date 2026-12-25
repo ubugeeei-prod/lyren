@@ -1,0 +1,619 @@
+// Per-function Coda Wire v1 CFG/SSA builder.
+//
+// Each function is lowered into an in-memory pool of blocks, instructions,
+// value lists and switch cases, recording blocks in emit_order as they are
+// entered. Because every dominating block is entered before any block it
+// dominates, Pass 1 assigns sequential Wire v1 block and value numbers in
+// emit_order and Pass 2 prints valid Wire v1 JSON to the output buffer.
+
+let ir_blk_count_off   := 0
+
+let ir_emit_count_off  := 4
+
+let ir_cur_blk_off     := 8
+
+let ir_atype_count_off := 12
+
+let ir_inst_count_off  := 16
+
+let ir_vid_count_off   := 20
+
+let ir_vlist_count_off := 24
+
+let ir_case_count_off  := 28
+
+let ir_fres_start_off  := 32
+
+let ir_fres_count_off  := 36
+
+let ir_scratch_top_off := 40
+
+let ir_block_limit     := 1024
+
+let ir_atype_limit     := 8192
+
+let ir_inst_limit      := 8192
+
+let ir_vlist_limit     := 32768
+
+let ir_case_limit      := 2048
+
+let ir_vid_limit       := 16384
+
+let ir_block_base      := 64
+
+let ir_emit_base       := 49216
+
+let ir_bnum_base       := 53312
+
+let ir_atype_base      := 57408
+
+let ir_inst_base       := 65600
+
+let ir_vlist_base      := 294976
+
+let ir_case_base       := 426048
+
+let ir_vnum_base       := 458816
+
+let ir_binder_base     := 524352
+
+let ir_scratch_base    := 720960
+
+let ir_arena_size      := 737344
+
+// Instruction opcodes.
+let op_const32  := 1
+
+let op_const64  := 2
+
+let op_add      := 3
+
+let op_sub      := 4
+
+let op_mul      := 5
+
+let op_div_u    := 6
+
+let op_rem_u    := 7
+
+let op_div_s    := 8
+
+let op_rem_s    := 9
+
+let op_and      := 10
+
+let op_or       := 11
+
+let op_xor      := 12
+
+let op_shl      := 13
+
+let op_shr_u    := 14
+
+let op_shr_s    := 15
+
+let op_eq       := 16
+
+let op_ne       := 17
+
+let op_lt_u     := 18
+
+let op_lt_s     := 19
+
+let op_wrap     := 20
+
+let op_extend_u := 21
+
+let op_extend_s := 22
+
+let op_call     := 23
+
+// Block ending kinds.
+let end_open   := 0
+
+let end_return := 1
+
+let end_jump   := 2
+
+let end_switch := 3
+
+let end_tail   := 4
+
+let end_trap   := 5
+
+let ir_reset :=
+  | (f : bytes) : u32 -> (
+    let _ := store_word f ir_blk_count_off   0;
+    let _ := store_word f ir_emit_count_off  0;
+    let _ := store_word f ir_cur_blk_off     0;
+    let _ := store_word f ir_atype_count_off 0;
+    let _ := store_word f ir_inst_count_off  0;
+    let _ := store_word f ir_vid_count_off   0;
+    let _ := store_word f ir_vlist_count_off 0;
+    let _ := store_word f ir_case_count_off  0;
+    let _ := store_word f ir_fres_start_off  0;
+    let _ := store_word f ir_fres_count_off  0;
+    store_word f ir_scratch_top_off 0
+  )
+
+let ir_blk_ended :=
+  | (f : bytes) (blk : u32) : bool -> 0 < load_word f (ir_blk_row blk + 20)
+
+let ir_push_atype :=
+  | (e f : bytes) (kind at : u32) : u32 -> (
+    let n := load_word f ir_atype_count_off;
+    match n < ir_atype_limit with
+      | false -> exhausted e limit_steps at
+      | true  -> (
+        let _ := put (f, ir_atype_base + n, kind);
+        let _ := store_word f ir_atype_count_off (n + 1);
+        1
+      )
+  )
+
+let ir_vlist_start :=
+  | (f : bytes) : u32 -> load_word f ir_vlist_count_off
+
+let ir_vlist_one :=
+  | (e f : bytes) (vid at : u32) : (u32, u32) -> (
+    let s := ir_vlist_push e f vid at;
+    (s, 1)
+  )
+
+let ir_vlist_push_range :=
+  | (e f : bytes) (start count at : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let _ := ir_vlist_push e f (ir_vlist_at f start) at;
+      ir_vlist_push_range e f (start + 1) (count - 1) at
+    )
+
+let ir_vlist_push_seq :=
+  | (e f : bytes) (vstart count at : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let _ := ir_vlist_push e f vstart at;
+      ir_vlist_push_seq e f (vstart + 1) (count - 1) at
+    )
+
+let ir_bind_node :=
+  | (f : bytes) (node vstart vcount : u32) : u32 -> (
+    let row := ir_binder_row node;
+    let _   := store_word f row vstart;
+    store_word f (row + 4) vcount
+  )
+
+let ir_lookup_node :=
+  | (f : bytes) (node : u32) : (u32, u32) -> (
+    let row := ir_binder_row node;
+    (load_word f row, load_word f (row + 4))
+  )
+
+let ir_blk_args_vstart :=
+  | (f : bytes) (blk : u32) : u32 -> load_word f (ir_blk_row blk + 8)
+
+let ir_blk_args_count :=
+  | (f : bytes) (blk : u32) : u32 -> load_word f (ir_blk_row blk + 4)
+
+let emit_const32 :=
+  | (e f : bytes) (n at : u32) : u32 -> ir_emit e f op_const32 n 0 0 1 at
+
+let emit_const64 :=
+  | (e f : bytes) (low high at : u32) : u32 -> ir_emit e f op_const64 low high 0 1 at
+
+let emit_unary :=
+  | (e f : bytes) (op a at : u32) : u32 -> ir_emit e f op a 0 0 1 at
+
+let emit_binary :=
+  | (e f : bytes) (op a b at : u32) : u32 -> ir_emit e f op a b 0 1 at
+
+let emit_call :=
+  | (e f : bytes) (decl args_start args_count res_count at : u32) : u32 ->
+    ir_emit e f op_call decl args_start args_count res_count at
+
+// Append an instruction to the current block, returning its first virtual vid.
+let ir_emit :=
+  | (e f : bytes) (op a b c vcount at : u32) : u32 -> (
+    let used := load_word f ir_inst_count_off;
+    match true with
+      | _ when elaborate_failed e              -> 0
+      | _ when opposite (used < ir_inst_limit) -> exhausted e limit_steps at
+      | _ -> (
+        let idx    := used + 1;
+        let row    := ir_inst_row idx;
+        let vstart := ir_alloc_vids e f vcount at;
+        let blk    := ir_cur_blk f;
+        let brow   := ir_blk_row blk;
+        let tail   := load_word f (brow + 16);
+        let _      := store_word f ir_inst_count_off idx;
+        let _      := store_word f row 0;
+        let _      := store_word f (row + 4)  op;
+        let _      := store_word f (row + 8)  a;
+        let _      := store_word f (row + 12) b;
+        let _      := store_word f (row + 16) c;
+        let _      := store_word f (row + 20) vstart;
+        let _      := store_word f (row + 24) vcount;
+        let _      := match tail with
+          | 0 -> store_word f (brow + 12) idx
+          | _ -> store_word f (ir_inst_row tail) idx;
+        let _ := store_word f (brow + 16) idx;
+        vstart
+      )
+  )
+
+let ir_end_return :=
+  | (f : bytes) (vstart vcount : u32) : u32 -> (
+    let row := ir_blk_row (ir_cur_blk f);
+    let _   := store_word f (row + 20) end_return;
+    let _   := store_word f (row + 24) vstart;
+    store_word f (row + 28) vcount
+  )
+
+let ir_end_jump :=
+  | (f : bytes) (target vstart vcount : u32) : u32 -> (
+    let row := ir_blk_row (ir_cur_blk f);
+    let _   := store_word f (row + 20) end_jump;
+    let _   := store_word f (row + 24) target;
+    let _   := store_word f (row + 28) vstart;
+    store_word f (row + 32) vcount
+  )
+
+let ir_end_tail :=
+  | (f : bytes) (decl vstart vcount : u32) : u32 -> (
+    let row := ir_blk_row (ir_cur_blk f);
+    let _   := store_word f (row + 20) end_tail;
+    let _   := store_word f (row + 24) decl;
+    let _   := store_word f (row + 28) vstart;
+    store_word f (row + 32) vcount
+  )
+
+let ir_case_start :=
+  | (f : bytes) : u32 -> load_word f ir_case_count_off
+
+let ir_push_case :=
+  | (e f : bytes) (val target vstart vcount at : u32) : u32 -> (
+    let n := load_word f ir_case_count_off;
+    match n < ir_case_limit with
+      | false -> exhausted e limit_steps at
+      | true  -> (
+        let row := ir_case_row n;
+        let _   := store_word f row val;
+        let _   := store_word f (row + 4)  target;
+        let _   := store_word f (row + 8)  vstart;
+        let _   := store_word f (row + 12) vcount;
+        let _   := store_word f ir_case_count_off (n + 1);
+        n
+      )
+  )
+
+let ir_end_switch :=
+  | (f : bytes) (scrut cstart ccount def_blk dvstart dvcount : u32) : u32 -> (
+    let row := ir_blk_row (ir_cur_blk f);
+    let _   := store_word f (row + 20) end_switch;
+    let _   := store_word f (row + 24) scrut;
+    let _   := store_word f (row + 28) cstart;
+    let _   := store_word f (row + 32) ccount;
+    let _   := store_word f (row + 36) def_blk;
+    let _   := store_word f (row + 40) dvstart;
+    store_word f (row + 44) dvcount
+  )
+
+// Create and immediately populate a dedicated trap block.
+let ir_make_trap_block :=
+  | (e f : bytes) (at : u32) : u32 -> (
+    let saved := ir_cur_blk f;
+    let blk   := ir_new_block e f 0 0 at;
+    let _     := ir_enter_block f blk;
+    let _     := ir_end_trap f;
+    let _     := store_word f ir_cur_blk_off saved;
+    blk
+  )
+
+// Create a block with args_count argument types starting at args_start in
+// ir_atype_base. Does not add it to emit_order until ir_enter_block is called.
+let ir_new_block :=
+  | (e f : bytes) (args_start args_count at : u32) : u32 -> (
+    let blk := load_word f ir_blk_count_off;
+    match blk < ir_block_limit with
+      | false -> exhausted e limit_steps at
+      | true  -> (
+        let row    := ir_blk_row blk;
+        let vstart := ir_alloc_vids e f args_count at;
+        let _      := store_word f ir_blk_count_off (blk + 1);
+        let _      := store_word f row args_start;
+        let _      := store_word f (row + 4)  args_count;
+        let _      := store_word f (row + 8)  vstart;
+        let _      := store_word f (row + 12) 0;
+        let _      := store_word f (row + 16) 0;
+        let _      := store_word f (row + 20) end_open;
+        let _      := store_word f (row + 24) 0;
+        let _      := store_word f (row + 28) 0;
+        let _      := store_word f (row + 32) 0;
+        let _      := store_word f (row + 36) 0;
+        let _      := store_word f (row + 40) 0;
+        let _      := store_word f (row + 44) 0;
+        blk
+      )
+  )
+
+let ir_alloc_vids :=
+  | (e f : bytes) (count at : u32) : u32 -> (
+    let start := load_word f ir_vid_count_off;
+    match ir_vid_limit < start + count with
+      | true  -> exhausted e limit_steps at
+      | false -> (
+        let _ := store_word f ir_vid_count_off (start + count);
+        start
+      )
+  )
+
+let ir_enter_block :=
+  | (f : bytes) (blk : u32) : u32 -> (
+    let pos := load_word f ir_emit_count_off;
+    let _   := store_word f (ir_emit_base + pos * 4) blk;
+    let _   := store_word f ir_emit_count_off (pos + 1);
+    store_word f ir_cur_blk_off blk
+  )
+
+let ir_end_trap :=
+  | (f : bytes) : u32 -> store_word f (ir_blk_row (ir_cur_blk f) + 20) end_trap
+
+// Pass 2: print the current function as Wire v1 JSON into output buffer o.
+let ir_print_func :=
+  | (b e o f : bytes) (decl : u32) : u32 -> (
+    let _ := ir_number_func f;
+    let _ := out_say o "{\"name\":";
+    let _ := out_quoted_fn b e o decl;
+    let _ := out_say o ",\"results\":[";
+    let _ := ir_print_types o f (load_word f ir_fres_start_off)
+      (load_word f ir_fres_count_off) 0;
+    let _ := out_say o "],\"blocks\":[";
+    let _ := ir_print_blocks b e o f 0 (load_word f ir_emit_count_off);
+    out_say o "]}"
+  )
+
+// Pass 1: assign final Wire v1 block numbers and value numbers in emit_order.
+let ir_number_func :=
+  | (f : bytes) : u32 -> ir_number_blocks f 0 (load_word f ir_emit_count_off) 0
+
+let ir_number_blocks :=
+  | (f : bytes) (k count next_val : u32) : u32 -> match k < count with
+    | false -> next_val
+    | true  -> (
+      let blk := load_word f (ir_emit_base + k * 4);
+      let _   := store_word f (ir_bnum_base + blk * 4) k;
+      let row := ir_blk_row blk;
+      let ac  := load_word f (row + 4);
+      let av  := load_word f (row + 8);
+      let nv1 := ir_number_range f av ac next_val;
+      let nv2 := ir_number_insts f (load_word f (row + 12)) nv1;
+      ir_number_blocks f (k + 1) count nv2
+    )
+
+let ir_number_insts :=
+  | (f : bytes) (idx next_val : u32) : u32 -> match idx with
+    | 0 -> next_val
+    | _ -> (
+      let row  := ir_inst_row idx;
+      let next := load_word f row;
+      let vs   := load_word f (row + 20);
+      let vc   := load_word f (row + 24);
+      let nv   := ir_number_range f vs vc next_val;
+      ir_number_insts f next nv
+    )
+
+let ir_number_range :=
+  | (f : bytes) (vid count next_val : u32) : u32 -> match count with
+    | 0 -> next_val
+    | _ -> (
+      let _ := store_word f (ir_vnum_base + vid * 4) next_val;
+      ir_number_range f (vid + 1) (count - 1) (next_val + 1)
+    )
+
+let ir_print_types :=
+  | (o f : bytes) (start count i : u32) : u32 -> match i < count with
+    | false -> 0
+    | true  -> (
+      let _ := match i with
+        | 0 -> 0
+        | _ -> out_put o 44;
+      let _ := match get (f, ir_atype_base + start + i) with
+        | 0 -> out_say o "\"i32\""
+        | _ -> out_say o "\"i64\"";
+      ir_print_types o f start count (i + 1)
+    )
+
+let ir_print_blocks :=
+  | (b e o f : bytes) (k count : u32) : u32 -> match k < count with
+    | false -> 0
+    | true  -> (
+      let _ := match k with
+        | 0 -> 0
+        | _ -> out_put o 44;
+      let blk := load_word f (ir_emit_base + k * 4);
+      let row := ir_blk_row blk;
+      let _   := out_say o "{\"args\":[";
+      let _   := ir_print_types o f (load_word f row) (load_word f (row + 4)) 0;
+      let _   := out_say o "],\"body\":[";
+      let _   := ir_print_insts b e o f (load_word f (row + 12)) 0;
+      let _   := out_say o "],\"end\":";
+      let _   := ir_print_ending b e o f row;
+      let _   := out_put o 125;
+      ir_print_blocks b e o f (k + 1) count
+    )
+
+let ir_print_insts :=
+  | (b e o f : bytes) (idx k : u32) : u32 -> match idx with
+    | 0 -> 0
+    | _ -> (
+      let _ := match k with
+        | 0 -> 0
+        | _ -> out_put o 44;
+      let row  := ir_inst_row idx;
+      let next := load_word f row;
+      let op   := load_word f (row + 4);
+      let a    := load_word f (row + 8);
+      let bv   := load_word f (row + 12);
+      let c    := load_word f (row + 16);
+      let _    := match op with
+        | 1  -> (
+          let _ := out_say    o "[\"const\",\"i32\",";
+          let _ := out_signed o a;
+          out_put o 93
+        )
+        | 2  -> (
+          let _ := out_say    o "[\"const\",\"i64\",";
+          let _ := out_signed o a;
+          let _ := out_put    o 44;
+          let _ := out_signed o bv;
+          out_put o 93
+        )
+        | 23 -> (
+          let _ := out_say o "[\"call\",";
+          let _ := out_quoted_fn b e o a;
+          let _ := ir_print_vlist o f bv c;
+          out_put o 93
+        )
+        | _ when 19 < op -> (
+          let _ := out_say o "[\"";
+          let _ := out_say o (ir_op_name op);
+          let _ := out_say o "\",";
+          let _ := out_decimal o (ir_final_val f a);
+          out_put o 93
+        )
+        | _ -> (
+          let _ := out_say o "[\"";
+          let _ := out_say o (ir_op_name op);
+          let _ := out_say o "\",";
+          let _ := out_decimal o (ir_final_val f a);
+          let _ := out_put o 44;
+          let _ := out_decimal o (ir_final_val f bv);
+          out_put o 93
+        );
+      ir_print_insts b e o f next 1
+    )
+
+let ir_op_name :=
+  | (op : u32) : bytes -> match op with
+    | 3  -> "add"
+    | 4  -> "sub"
+    | 5  -> "mul"
+    | 6  -> "div_u"
+    | 7  -> "rem_u"
+    | 8  -> "div_s"
+    | 9  -> "rem_s"
+    | 10 -> "and"
+    | 11 -> "or"
+    | 12 -> "xor"
+    | 13 -> "shl"
+    | 14 -> "shr_u"
+    | 15 -> "shr_s"
+    | 16 -> "eq"
+    | 17 -> "ne"
+    | 18 -> "lt_u"
+    | 19 -> "lt_s"
+    | 20 -> "wrap"
+    | 21 -> "extend_u"
+    | _  -> "extend_s"
+
+let ir_print_ending :=
+  | (b e o f : bytes) (row : u32) : u32 -> match load_word f (row + 20) with
+    | 1 -> (
+      let _ := out_say o "[\"return\"";
+      let _ := ir_print_vlist o f (load_word f (row + 24)) (load_word f (row + 28));
+      out_put o 93
+    )
+    | 2 -> (
+      let _ := out_say o "[\"jump\",";
+      let _ := ir_print_edge o f (load_word f (row + 24)) (load_word f (row + 28))
+        (load_word f (row + 32));
+      out_put o 93
+    )
+    | 3 -> (
+      let _ := out_say o "[\"switch\",";
+      let _ := out_decimal o (ir_final_val f (load_word f (row + 24)));
+      let _ := out_say o ",[";
+      let _ := ir_print_cases o f (load_word f (row + 28)) (load_word f (row + 32)) 0;
+      let _ := out_say o "],";
+      let _ := ir_print_edge o f (load_word f (row + 36)) (load_word f (row + 40))
+        (load_word f (row + 44));
+      out_put o 93
+    )
+    | 4 -> (
+      let _ := out_say o "[\"tail\",";
+      let _ := out_quoted_fn b e o (load_word f (row + 24));
+      let _ := ir_print_vlist o f (load_word f (row + 28)) (load_word f (row + 32));
+      out_put o 93
+    )
+    | _ -> out_say o "[\"trap\"]"
+
+let ir_print_cases :=
+  | (o f : bytes) (start count i : u32) : u32 -> match i < count with
+    | false -> 0
+    | true  -> (
+      let _ := match i with
+        | 0 -> 0
+        | _ -> out_put o 44;
+      let row := ir_case_row (start + i);
+      let _   := out_put o 91;
+      let _   := out_signed o (load_word f row);
+      let _   := out_put o 44;
+      let _   := out_decimal o (ir_final_blk f (load_word f (row + 4)));
+      let _   := ir_print_vlist o f (load_word f (row + 8)) (load_word f (row + 12));
+      let _   := out_put o 93;
+      ir_print_cases o f start count (i + 1)
+    )
+
+let ir_print_edge :=
+  | (o f : bytes) (target vstart vcount : u32) : u32 -> (
+    let _ := out_put o 91;
+    let _ := out_decimal o (ir_final_blk f target);
+    let _ := ir_print_vlist o f vstart vcount;
+    out_put o 93
+  )
+
+let ir_print_vlist :=
+  | (o f : bytes) (start count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let _ := out_put o 44;
+      let _ := out_decimal o (ir_final_val f (ir_vlist_at f start));
+      ir_print_vlist o f (start + 1) (count - 1)
+    )
+
+let ir_vlist_push :=
+  | (e f : bytes) (vid at : u32) : u32 -> (
+    let n := load_word f ir_vlist_count_off;
+    match n < ir_vlist_limit with
+      | false -> exhausted e limit_steps at
+      | true  -> (
+        let _ := store_word f (ir_vlist_base + n * 4) vid;
+        let _ := store_word f ir_vlist_count_off (n + 1);
+        n
+      )
+  )
+
+let ir_vlist_at :=
+  | (f : bytes) (idx : u32) : u32 -> load_word f (ir_vlist_base + idx * 4)
+
+let ir_final_val :=
+  | (f : bytes) (vid : u32) : u32 -> load_word f (ir_vnum_base + vid * 4)
+
+let ir_final_blk :=
+  | (f : bytes) (blk : u32) : u32 -> load_word f (ir_bnum_base + blk * 4)
+
+let ir_cur_blk :=
+  | (f : bytes) : u32 -> load_word f ir_cur_blk_off
+
+let ir_blk_row :=
+  | (blk : u32) : u32 -> ir_block_base + blk * 48
+
+let ir_inst_row :=
+  | (idx : u32) : u32 -> ir_inst_base + (idx - 1) * 28
+
+let ir_case_row :=
+  | (idx : u32) : u32 -> ir_case_base + idx * 16
+
+let ir_binder_row :=
+  | (node : u32) : u32 -> ir_binder_base + (node - syntax_node_base) / 20 * 8

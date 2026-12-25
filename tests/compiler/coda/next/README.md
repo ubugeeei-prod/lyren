@@ -1,0 +1,21 @@
+# Next-dialect lowering to Coda Wire v1
+
+Suite 75 tests [`next_coda`](../../../../lyren/coda/README.md) end-to-end.
+
+1. Every program in [programs.txt](programs.txt) runs through `lsp_parse` (`I`),
+   `lsp_check` (`M`), `lsp_settle` (`C`), `next_coda`, and `//coda:verify`. Its
+   `main` value in `//coda:evaluate` is compared directly against the Lyren
+   reference evaluator (`next_run` + `next_observe`).
+2. Every row in [cases.txt](cases.txt) is checked in `//coda:evaluate`, after
+   `//coda:optimize` (re-verified with `//coda:verify`), and in compiled
+   WebAssembly (`//coda:compile` + the Wasm reference engine).
+3. Selected cases are wrapped with [`wrap.lyr`](../machine/wrap.lyr), lowered
+   to standalone Linux x86-64 binaries with `//coda:program_x64`, executed
+   natively, and compared with `//coda:evaluate`.
+4. Every module in [refusals.txt](refusals.txt) is accepted by `lsp_settle` and
+   refused cleanly by `next_coda` with exit 1 and the expected verdict and
+   source offset.
+5. The `semantics_shift` negative control mutates `next_coda` to drop the
+   dynamic shift count guard (`ir_end_switch` -> `ir_end_jump`) and verifies
+   that `shift_left 1 32` stops trapping and returns `1` instead, confirming
+   that the test detects a missing shift guard.
