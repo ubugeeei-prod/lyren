@@ -15,6 +15,7 @@ Agreement beyond chance, on the tune cases and then on the held cases:
 | 4 | 1.00, 1.00 | 0.84, 1.00 | 0.89, 1.00 | 1.00, 0.89 | 1.00, 1.00 | 1.00, - | 0 |
 | 5 | 0.94, 0.78 | 1.00, 1.00 | 0.78, 0.83 | 0.94, 0.79 | 1.00, 0.91 | 1.00, -0.02 | 0 |
 | 6 | 1.00, 1.00 | 0.90, 1.00 | 0.91, 1.00 | 0.94, 0.79 | 1.00, 1.00 | 1.00, -0.02 | 0 |
+| 7 | 1.00, 1.00 | 0.82, 1.00 | 0.91, 0.91 | 0.93, 1.00 | 1.00, 1.00 | 1.00, -0.02 | 0 |
 
 Mean score of the messages on the tune cases, in the order compiler, clear and wrong:
 
@@ -26,6 +27,7 @@ Mean score of the messages on the tune cases, in the order compiler, clear and w
 | 4 | 0.83, 2.00, 0.00 | 1.83, 1.91, 1.50 | 0.20, 1.54, 0.00 | 1.41, 2.00, 0.00 | 0.08, 2.00, 0.00 | 1.66, 1.91, 2.00 |
 | 5 | 1.79, 2.00, 0.00 | 1.91, 1.91, 1.41 | 1.20, 1.58, 0.00 | 1.75, 1.95, 0.00 | 1.08, 2.00, 0.00 | 2.00, 1.91, 2.00 |
 | 6 | 2.00, 2.00, 0.00 | 2.00, 1.91, 1.45 | 1.54, 1.62, 0.00 | 1.95, 1.91, 0.00 | 2.00, 2.00, 0.00 | 2.00, 1.91, 2.00 |
+| 7 | 2.00, 2.00, 0.00 | 1.95, 1.91, 1.45 | 1.54, 1.62, 0.00 | 1.95, 2.00, 0.00 | 2.00, 2.00, 0.00 | 2.00, 1.91, 2.00 |
 
 The clear message had more than the wrong one in every case of every round.
 
@@ -258,3 +260,58 @@ Next: `unclosed_group` is by far the worst case, and it needs a change of the
 line. `missing_field` could name the fields that the type has. The other cases are close
 to what this rubric can tell apart, so the next gain is more likely in new cases, best of
 all from real sessions, than in new words for these 18.
+
+## Round 7, 25 December 2026
+
+One message changed, that of `unclosed_group`. The parser used to end the open group at
+the end of the function and to report the block around it, a line too early. Now a line
+that leaves a group [ends it](../../lyren/syntax/unclosed.md), and the message stands at
+the sign that nothing closes:
+
+```text
+main.lyr:4:20  error[N5] This ( has no ) that closes it. Write ) behind the last thing that it should hold
+  |     let sum := add (times 2 3 (times 4 5)
+  |                    ^
+```
+
+The other 17 messages are the same as in round 6, byte for byte, so this round also shows
+how far the judges move by themselves. Expected, written down before the judges ran:
+
+| Expected of the messages of the compiler | What happened |
+| --- | --- |
+| `unclosed_group` has 20 or more, with 4 of 4 for *place* | 22, with 4 of 4 |
+| The other 17 keep their mean within 1.0, and none moves by more than 4 | 22.9 in both rounds. None moved by more than 2 |
+| The mean total is 22.5 or more | 22.9 |
+| On the held cases *cause* is 1.90, *truth* 1.85 and *action* 1.25 or more | 2.00, 2.00 and 1.41 |
+| At least 34 of 36 repairs work, both of `unclosed_group` among them | 34 do, but only one of the two |
+
+`unclosed_group` went from 12 to 22 and the mean from 22.3 to 22.9. The clear messages
+have 23.0. What the round shows:
+
+- The two points that `unclosed_group` still lacks are both of *action*, for one reason:
+  the reader has to find where the group should end. The failed repair shows that this
+  counts. It wrote `add (times 2 3 (times 4 5))`, which has a `)` for each `(` and is the
+  wrong program. A parser cannot know better, since both places give a tree. The checker
+  could: only one of them gives `add` two numbers.
+- The better means on the held cases come from this case. Only `capital_type` also gained
+  there, by two points.
+- The other failed repair is of `escaped_task`, whose message is the old one. It awaited
+  the task outside of the scope, although the message says inside.
+
+Eight new repairers tried every message twice:
+
+| Message | Round 6, of 36 | Round 7, of 36 |
+| --- | --- | --- |
+| None | 27 repaired | 25 repaired |
+| Wrong | 14 repaired, 5 detours | 11 repaired, 4 detours |
+| Compiler | 36 repaired | 34 repaired |
+| Clear | 35 repaired | 36 repaired |
+
+All rows but the last fell by two or three, so these repairers were not better than the
+last ones, and 36 and 34 do not differ by more than luck. In both rounds
+`unclosed_group` was also repaired twice without any message. So its repairs cannot show
+a gain, and the reason to change it is what the judges and a reader see: the line.
+
+Next: no message is far behind the clear ones any more. `missing_field` is the lowest,
+with 20, and could name the fields that the type has. For more than that the 18 programs
+are used up. New ones should come from real sessions.
