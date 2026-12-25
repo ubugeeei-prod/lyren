@@ -191,7 +191,7 @@ A sum and its constructors are records that conversion compares by identity.
 Both hold a closed type, whose first inputs are the parameters. `elim p`
 elaborates to a function over the methods, the indices and the element, so
 partial application works as for any other function. [The
-mutations](../../../tests/compiler/evidence/README.md#rechecking-closed-evidence)
+mutations](../../../tests/compiler/evidence/mutations.md)
 122 to 188 break each premise of the kernel's rules. The cases of
 [sums](../../.x/tests/evidence/sums/declared.lyr),
 [families](../../.x/tests/evidence/sums/families.lyr),

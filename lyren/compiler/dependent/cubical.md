@@ -209,7 +209,7 @@ h            : ... -> path {| j -> path {| i -> p (flat j i)} k l} m n
 Each step has its cases, an example in the package and the rows of
 [kernel.jsonl](../../.x/tests/kernel.jsonl) and
 [transport.jsonl](../../.x/tests/transport.jsonl) that it decides. The kernel's
-[mutations](../../../tests/compiler/evidence/README.md#rechecking-closed-evidence)
+[mutations](../../../tests/compiler/evidence/mutations.md)
 change every field of each new record. For each premise above, one of them must
 print K once that premise is taken out. The generator of damaged evidence for
 [#12](https://github.com/ubugeeei-prod/lyren/issues/12) learns the record in the
