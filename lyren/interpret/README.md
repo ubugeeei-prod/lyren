@@ -284,11 +284,11 @@ Such a run trusts the checker that no loan conflicts. A unit that names pointers
 each access instead, and there only a number or a truth value is written.
 
 `mem.replace` and `mem.swap` copy the record of the old contents and then write as
-above. They may move an owner, which `x := e;` never replaces, as nobody would drop it.
-The copy has the same resource, and the place has another one from then on, so each
-drops once. Unsupported are an owner in an element, a field that owns something only
-before or only after the call if a value around it has a resource of its own, and both
-operations in a unit that names pointers.
+above, also where an input lends an element or a field. They may move an owner, which
+`x := e;` never replaces, as nobody would drop it. The copy has the same resource, and
+the place has another one from then on, so each drops once. Unsupported are an owner in
+an element, a field that owns something only before or only after the call if a value
+around it has a resource of its own, and both operations in a unit that names pointers.
 
 ## Captures
 
