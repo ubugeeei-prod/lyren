@@ -1,0 +1,340 @@
+// EFF.HANDLE - 28, Handlers by clauses: operations that never come back, and what they
+// leave on their way to the handler.
+
+// An early exit from a loop, which gives the number that it found.
+let early_exit := (
+  id := "EFF.HANDLE.044",
+  source := raw """
+    let stop : u32 -> a / stop
+
+    let found : (() -> u32 / (stop, e)) -> option u32 / e :=
+      | (stop n _) -> some n
+      | _          -> none
+
+    let square_above : u32 -> u32 -> u32 / stop :=
+      | limit 0 -> 0
+      | limit n when limit < n * n -> stop n
+      | limit n -> square_above limit (n - 1)
+
+    let main : () -> (option u32, option u32) :=
+      | () -> (with found (square_above 30 7), with found (square_above 90 7))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(some 7, none)",
+    native := pending,
+  ),
+)
+
+// One handler answers an operation that comes back and two that never do.
+let three_operations := (
+  id := "EFF.HANDLE.045",
+  source := raw """
+    let next : () -> u32 / next
+
+    let stop : u32 -> a / stop
+
+    let quit : string -> a / quit
+
+    let run : u32 -> (() -> a / (next, stop, quit, e)) -> (string, u32) / e :=
+      | s (next () k) -> k (s + 1) s
+      | s (stop n _)  -> ("stop", s + n)
+      | s (quit t _)  -> (t, s)
+      | s x           -> ("done", s)
+
+    let work : u32 -> u32 / next, stop, quit :=
+      | 0 -> stop 10
+      | 1 -> (
+        next ();
+        next ();
+        quit "bye"
+      )
+      | n -> next ()
+
+    let both : u32 -> (string, u32) :=
+      | n -> with (run 1) (work n)
+
+    let main : () -> ((string, u32), (string, u32), (string, u32)) :=
+      | () -> (both 0, both 1, both 2)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "((\"stop\", 11), (\"bye\", 3), (\"done\", 2))",
+    native := pending,
+  ),
+)
+
+// attempt catches a failure and lets a request pass, which ends what follows it too.
+let past_an_attempt := (
+  id := "EFF.HANDLE.046",
+  source := raw """
+    let stop : u32 -> a / stop
+
+    let caught : (() -> a / (stop, e)) -> result a u32 / e :=
+      | (stop cause _) -> err cause
+      | x              -> ok x
+
+    let half : u32 -> u32 / stop, fail bool :=
+      | 0 -> fail true
+      | n -> stop n
+
+    let main : () -> result u32 u32 :=
+      | () -> with caught (
+        with attempt (half 0);
+        with attempt (half 1);
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "err 1",
+    native := pending,
+  ),
+)
+
+// What the computation holds drops on the way, here two boxes of work, and what stands
+// around the handler stays.
+let owned_on_the_way := (
+  id := "EFF.HANDLE.047",
+  source := raw """
+    let stop : u32 -> a / stop
+
+    let caught : (() -> a / (stop, e)) -> result a u32 / e :=
+      | (stop cause _) -> err cause
+      | x              -> ok x
+
+    let r := arena 8
+
+    let work :=
+      | (n : u32) : u32 -> (
+        let a := box 5;
+        let b := box 6;
+        stop n
+      )
+
+    let main :=
+      | () -> with (alloc r) (with caught (work 3))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "err 3",
+    drops := ("work", "work"),
+    destroys := ("box", "box"),
+    native := pending,
+  ),
+)
+
+// A clause runs outside its handler, so it may leave to the next one.
+let sent_on := (
+  id := "EFF.HANDLE.048",
+  source := raw """
+    let stop : u32 -> a / stop
+
+    let caught : (() -> a / (stop, e)) -> result a u32 / e :=
+      | (stop cause _) -> err cause
+      | x              -> ok x
+
+    let louder : (() -> a / (stop, e)) -> a / (stop, e) :=
+      | (stop cause _) -> stop (cause + 1)
+      | x              -> x
+
+    let work : u32 -> u32 / stop :=
+      | n -> stop n
+
+    let main : () -> result u32 u32 :=
+      | () -> with caught (with louder (work 3))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "err 4",
+    native := pending,
+  ),
+)
+
+// A task leaves its scope and not the handler of an await.
+let left_by_a_task := (
+  id := "EFF.HANDLE.049",
+  source := raw """
+    let stop : u32 -> a / stop
+
+    let caught : (() -> a / (stop, e)) -> result a u32 / e :=
+      | (stop cause _) -> err cause
+      | x              -> ok x
+
+    let work : u32 -> u32 / stop :=
+      | n -> stop n
+
+    let main : () -> result u32 u32 / async :=
+      | () -> with caught (
+        with scope (
+          let t := fork (future (work 1));
+          let u := fork (future (work 2));
+          t.await + u.await
+        )
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "err 1",
+    native := pending,
+  ),
+)
+
+// What another handler keeps outside survives, and what one keeps inside is lost.
+let state_that_stays := (
+  id := "EFF.HANDLE.050",
+  source := raw """
+    let stop : u32 -> a / stop
+
+    let caught : (() -> a / (stop, e)) -> result a u32 / e :=
+      | (stop cause _) -> err cause
+      | x              -> ok x
+
+    let ask : () -> u32 / ask
+
+    let count : u32 -> (() -> a / (ask, e)) -> a / e :=
+      | n (ask () k) -> k (n + 1) n
+      | _ x          -> x
+
+    let main : () -> (result u32 u32, u32) :=
+      | () -> with (count 3) (
+        let left := with caught (
+          with (count 100) (
+            ask ();
+            stop (ask ())
+          )
+        );
+        (left, ask ())
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(err 101, 3)",
+    native := pending,
+  ),
+)
+
+// ask promises to come back, so its clause may not leave either.
+let left_by_a_clause := (
+  id := "EFF.HANDLE.051",
+  source := raw """
+    let ask : () -> u32 / ask
+
+    let stop : u32 -> a / stop
+
+    let give : (() -> a / (ask, e)) -> a / (stop, e) :=
+      | (ask () k) -> k (stop 3)
+      | x          -> x
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 6, text := "k (stop 3)"),
+    message := "Whoever calls ask relies on an answer.",
+  ),
+)
+
+// A value that must be consumed may not wait while stop leaves.
+let lost_duty := (
+  id := "EFF.HANDLE.052",
+  source := raw """
+    let stop : u32 -> a / stop
+
+    let work : linear u32 -> linear u32 / stop :=
+      | n -> (
+        stop 3;
+        n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := unused_linear,
+    at := (line := 5, text := "stop 3;"),
+    message := "Nobody would consume n.",
+  ),
+)
+
+// An attempt around the request does not keep such a value.
+let lost_past_an_attempt := (
+  id := "EFF.HANDLE.053",
+  source := raw """
+    let stop : u32 -> a / stop
+
+    let half : u32 -> u32 / stop, fail u32 :=
+      | 0 -> fail 3
+      | n -> stop n
+
+    let work : linear u32 -> linear u32 / stop :=
+      | n -> (
+        let _ := with attempt (half 3);
+        n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := unused_linear,
+    at := (line := 9, text := "half 3);"),
+    message := "attempt catches fail and not stop, so nobody would consume n.",
+  ),
+)
+
+// The clauses of an operation cover all of its inputs.
+let open_clause := (
+  id := "EFF.HANDLE.054",
+  source := raw """
+    let stop : u32 -> a / stop
+
+    let caught : (() -> a / (stop, e)) -> result a string / e :=
+      | (stop 0 _) -> err "none"
+      | x          -> ok x
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := missing_case,
+    at := (line := 4, text := "| (stop 0 _)"),
+    message := "No clause answers stop 1.",
+  ),
+)

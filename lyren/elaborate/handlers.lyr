@@ -275,8 +275,8 @@ let name_columns :=
   )
 
 // A set of clauses for each operation that comes back, linked at slot as the next
-// argument, and the name of each operation below the word. Return the first set, or
-// zero.
+// argument, and the name of each operation below the word. The fact of a name is
+// word_lost for one that never comes back. Return the first set, or zero.
 let open_functions :=
   | (b : bytes) (i slot names : u32) : u32 -> match i < answered b with
     | false -> 0
@@ -286,7 +286,10 @@ let open_functions :=
       let name := copy_node b (load_word b row);
       let _    := store_word b names name;
       match never_returns b row with
-        | true  -> open_functions b (i + 1) slot (name + 16)
+        | true  -> (
+          let _ := put (b, name + 3, word_lost);
+          open_functions b (i + 1) slot (name + 16)
+        )
         | false -> (
           let set := new_node b tree_clauses 0 0 0;
           let _   := store_word b slot set;
@@ -366,6 +369,28 @@ let outcome :=
     grouped b tree_apply word
   )
 
+// No pattern reads err () or err (s, ()), so a copy of the hole, which the clause has
+// for the rest, stands for each () of the columns linked at slot.
+let open_units :=
+  | (b : bytes) (slot hole : u32) : u32 -> (
+    let column := load_word b slot;
+    let empty  := match column with
+      | 0 -> false
+      | _ when opposite (node_kind b column = tree_group) -> false
+      | _                                                 -> first_child b column = 0;
+    let kept := match empty with
+      | false -> column
+      | true  -> (
+        let made := copy_node b hole;
+        let _    := store_word b (made + 16) (next_sibling b column);
+        let _    := store_word b slot made;
+        made
+      );
+    match kept with
+      | 0 -> 0
+      | _ -> open_units b (kept + 16) hole
+  )
+
 let outcomes :=
   | (b : bytes) (code pattern count : u32) : u32 -> match count with
     | 0 -> pattern
@@ -419,6 +444,7 @@ let place_lost :=
   | (b : bytes) (clause own rest : u32) : u32 -> (
     let patterns := first_child b clause;
     let number   := load_word b (own + 8);
+    let _        := open_units b (patterns + 12) rest;
     let whole    := joined b tree_tuple (first_child b patterns);
     let inner    := match number + 1 = lost_answers b with
       | true  -> whole
