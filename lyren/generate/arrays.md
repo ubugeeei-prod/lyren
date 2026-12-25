@@ -136,11 +136,11 @@ let main :=
   own and the same words as the shared loans. Such an input takes an array that a local
   owns, a new one, another exclusive loan or a range of these, with `mut` before the
   range or without. An exclusive loan passes for a shared one and never the other way.
-- **One element.** For a `mut` input `xs[i]` goes to a record of its own, as a
-  [local that is written](lowering.md) has one, and back into the block after the call,
-  also where the call fails, see [lent_elements.lyr](lent_elements.lyr). Unsupported are
-  an element of more than one word, a call that may pause, `xs[i] |> f`, and a partial
-  application that keeps the loan.
+- **One element.** For a `mut` input the words of `xs[i]` go to records of their own,
+  as a [local that is written](lowering.md) has them, and back into the block after the
+  call, also where the call fails, see [lent_elements.lyr](lent_elements.lyr).
+  Unsupported are an element that owns or borrows something, a call that may pause, and
+  a partial application that keeps the loan.
 - **What the checker proves.** Two exclusive loans never share an element, an exclusive
   loan moves where it is bound again, and only a `ref` input reads through one. The
   generator relies on this and does not look for it again.
