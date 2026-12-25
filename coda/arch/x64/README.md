@@ -52,6 +52,32 @@ narrow it down to an input.
 | `unsupported size` | The code does not fit into its space, or a function passes more than 488 values |
 | `unsupported number of debts` | A function would need more than 64 [stubs](#units) |
 
+## Programs of lyren build
+
+A profile with `optimize := true` and the backend `native` or `linux_x64 ()` makes
+its binaries this way. The profile `release` of this repository is one.
+
+```sh
+lyren build //tono:solver --profile release
+```
+
+[optimize.lyr](../../../lyren/build/optimize.lyr) runs the three tools of the
+package. If one of them refuses the image, `lower` makes the program, and a line
+says why. Here a list with 200 numbers needs more
+[words of the stack](../../lift/README.md#answers) than the lifter follows:
+
+```text
+   Plain  //app:main  lift unsupported record 375
+   Built  /home/user/demo/.work/release/app/main  42755 bytes
+```
+
+With `lyren --ai` it is `{"plain":"lift unsupported record 375"}`.
+
+The program computes the same as one of `lower`, which calls the system for each
+byte of output. Here the bytes wait until the program reads more input, ends or has
+filled its buffer. So leave `optimize` out if another process has to follow the
+progress of a long computation.
+
 ## Registers
 
 | Registers | Use |

@@ -218,3 +218,58 @@ let require_executable :=
 
 let darwin : u32 -> bool :=
   | _ -> is (command 0 (literal "uname\t-s")) "Darwin\n"
+
+// Coda makes another program than the plain lowerer, which prints the same.
+let optimized_tests :=
+  | (dir plain : u32) : u32 -> (
+    let made  := optimized dir "Built";
+    let _     := never (contains (buffer made) 0 "Plain") "Coda refused main.";
+    let path  := join dir (literal ".work/fast/app/main");
+    let _     := never (same (file path) plain) "Coda changed nothing.";
+    let shown := command dir path;
+    let _     := ensure (is shown "Hello, linkcase!\n") "Wrong output through Coda.";
+    let again := optimized dir "Reused";
+    refused_by_coda dir path
+  )
+
+// The text that a build with the profile fast writes for the user.
+let optimized :=
+  | (dir : u32) (state : bytes) : u32 -> (
+    let args   := lyren "build\t//app:main\t--profile\tfast";
+    let status := capture_in args 0 dir;
+    let text   := stream 2;
+    let _      := match status with
+      | 0 -> 0
+      | _ -> log text;
+    let _ := ensure (status = 0) "The build through Coda failed.";
+    let _ := ensure (contains (buffer text) 0 state) "Wrong report through Coda.";
+    text
+  )
+
+// The words that a function holds while it builds a long list are more than the
+// lifter follows. The build says so and takes the plain lowerer.
+let refused_by_coda :=
+  | (dir path : u32) : u32 -> (
+    let ones  := repeated (literal "1, ") 200;
+    let items := append (literal "let ones : [u32] := [") ones;
+    let adds  := literal
+      "]\n\nlet sum :=\n  | (left : [u32]) : u32 -> match left with\n    | [] -> 0\n";
+    let goes  := literal "    | [n, ..more] -> n + sum more\n\nlet main :=\n";
+    let ends  := literal "  | (_ : u32) : u32 -> write (sum ones - 123)\n";
+    let unit  := cat items adds (append goes ends);
+    let _     := save (join dir (literal "app/main.lyr")) unit;
+    let made  := optimized dir "Built";
+    let named := contains (buffer made) 0 "Plain  //app:main  lift unsupported record";
+    let _     := ensure named "Missing refusal of Coda.";
+    ensure (is (command dir path) "M") "Wrong output of the plain program."
+  )
+
+let repeated :=
+  | (text count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> append text (repeated text (count - 1))
+
+let never :=
+  | (wrong : bool) (text : bytes) : u32 -> match wrong with
+    | true  -> fail text
+    | false -> 0

@@ -381,6 +381,14 @@ line inputs fold share ranges line inputs fold share ranges dead line
 The [passes on calls](#passes-on-calls) come before all of these, as
 `inline inline loop uncalled`.
 
+A program of C0 needs fewer of them. The line `all` stands for `some` with these:
+
+```text
+ranges share inputs line inline ranges share inputs line uncalled dead
+```
+
+`./x boot` and [`lyren build`](../arch/x64/README.md#programs-of-lyren-build) use it.
+
 A line of the report has the pass, the function and how many values and
 switches it changed. The last line has the cells before and after.
 

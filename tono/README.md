@@ -77,7 +77,9 @@ lists replay alone. Those dependencies and theirs hold every file that the
 library reads, so each library compiles with them alone. A library of std stands
 in the list of each one that imports it. In a workspace with the members `tono`
 and `std`, `lyren build //tono:solver` writes the
-image that the recipe above lowers. `lyren build //tono:session` writes a B0
+image that the recipe above lowers. On Linux `--profile release` makes the fastest
+solver, [with Coda](../coda/arch/x64/README.md#measurements). `lyren build
+//tono:session` writes a B0
 library whose header names `run_session` and `run_words`. The
 [prover](../lyren/prove/README.md) of the next-dialect checker is such a client.
 

@@ -1,0 +1,60 @@
+// A profile with optimize sends the image of C0 through Coda. lift reads it as a
+// module, optimize runs the usual passes on it and program_x64 writes the program,
+// see coda/arch/x64/README.md. If one of them refuses the image, lower takes it, and
+// a line says so.
+let optimized :=
+  | (target image : u32) : u32 -> (
+    let program := through_coda target "lift" image
+      |> improved target
+      |> through_coda target "program_x64";
+    match program with
+      | 0 -> execute ("lower", image)
+      | _ -> program
+  )
+
+let optimizer_key :=
+  | (_ : u32) : u32 -> (
+    let coda := cache_key (tool "lift") (tool "optimize") (tool "program_x64");
+    cache_key (tool "lower") coda 0
+  )
+
+// All passes in one run are too much work for a large module. Then the answer is
+// the request for the rest of them. A module starts with a brace.
+let improved :=
+  | (target module : u32) : u32 -> match module with
+    | 0 -> 0
+    | _ -> all_improved target (append (literal "all\n") module)
+
+let all_improved :=
+  | (target request : u32) : u32 -> (
+    let answer := through_coda target "optimize" request;
+    match answer with
+      | 0 -> 0
+      | _ when starts answer "{" -> answer
+      | _                        -> all_improved target answer
+  )
+
+// What a program of Coda makes of its input, or 0 if it refuses it. Without an input
+// it is 0, too.
+let through_coda :=
+  | (target : u32) (program : bytes) (input : u32) : u32 -> match input with
+    | 0 -> 0
+    | _ -> match end_of (run_image (tool program) input) with
+      | finished answer -> answer
+      | stopped why     -> (
+        let _ := report_plain target program why;
+        0
+      )
+
+let report_plain :=
+  | (target : u32) (program : bytes) (why : u32) : u32 -> (
+    let end    := chunk (stop (buffer why) 0, 80);
+    let reason := cat (literal program) (literal " ") (slice why 0 end);
+    match read_by 0 with
+      | person -> (
+        let _ := note "   Plain  ";
+        let _ := log target;
+        log (cat (literal "  ") reason (lf 0))
+      )
+      | agent  -> log (cat (literal "{\"plain\":\"") reason (literal "\"}\n"))
+  )

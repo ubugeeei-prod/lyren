@@ -95,7 +95,7 @@ module was building [when it stopped](../compiler/build/README.md#when-a-program
 | --- | --- |
 | C1 | A request names an unknown architecture |
 | C4 | A profile names an unknown WebAssembly proposal |
-| C5 | Invalid name, path, label, version or program |
+| C5 | Invalid name, path, label, version or program, or `optimize` with a backend that has none |
 | C6 | A list holds the same name twice |
 | C8 | A value uses a library, task or profile that is not listed |
 | C12 | The module exports no `package` or `workspace` |
@@ -404,6 +404,8 @@ let dev := profile (name := "dev", backend := native)
 | `wasm1`, `wasip1`, `wasip2`, `wasip3` | `main.wasm` with the selected profile |
 
 See [WebAssembly profiles](wasm.md#webassembly-profiles) for adapter selection.
+`optimize := true` in a profile for Linux or the host
+[makes faster programs](../std/build/README.md#backends).
 
 `native` supports Darwin arm64 and Linux x86-64. Other hosts
 fail during planning. To request bytecode explicitly, run
@@ -505,7 +507,7 @@ backends. The planner hands the command only to the CLI's extended plan.
 The program runs on every build. A launch error, nonzero status or rejected
 output stops publication before the CLI writes the executable or cache key.
 The [focused replay](tests/linker.lyr) runs in the native Linux x86-64 WASI
-test driver. First run `./x boot` from the repository root and set
+test driver, and tries a profile with `optimize` too. First run `./x boot` from the repository root and set
 [`$work`](../../.x/checks.md) to its directory. In that same Bash
 session, use the driver of the boot and a fresh private directory.
 

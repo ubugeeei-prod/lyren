@@ -72,7 +72,7 @@ to them:
 | Answer | Meaning |
 | --- | --- |
 | `malformed image` | The header is wrong, a record is cut off or unknown, or a branch leaves the image |
-| `unsupported record N` | C0 does not write record N there, or the lifter does not follow it. For N = 0 the first 246 records are not the ones that it knows |
+| `unsupported record N` | C0 does not write record N there, or the lifter does not follow it, such as the 129th word of a function on the stack. For N = 0 the first 246 records are not the ones that it knows |
 | `unsupported size` | More than 262,144 records or 4,000 functions, or a function with more than 4,000 joins, 4,095 blocks, 16,000 segments or 60,000 values |
 
 Each of these is the last line, and the tool ends with status 1. A part of the
