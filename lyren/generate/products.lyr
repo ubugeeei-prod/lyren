@@ -16,7 +16,38 @@
 let type_product_base := 536870912
 
 let is_product :=
-  | (ty : u32) : bool -> ty - type_product_base < type_result_base - type_product_base
+  | (ty : u32) : bool -> ty - type_product_base < type_option_base - type_product_base
+
+// The option of what a part of a product may be. Its value is a tag and the words of
+// what some holds, which are zero in none. Its entry has the owner option_owner and
+// one part. option u32 is type_option, whose two words fit a status and its value.
+let type_option_base := 805306368
+
+let option_owner     := 65535
+
+let is_option :=
+  | (ty : u32) : bool -> match true with
+    | _ when ty = type_option -> true
+    | _ -> ty - type_option_base < type_result_base - type_option_base
+
+let option_payload :=
+  | (g : bytes) (ty : u32) : u32 -> match ty = type_option with
+    | true  -> type_word
+    | false -> part_type g ty 0
+
+let option_type :=
+  | (g : bytes) (payload feature at : u32) : u32 -> match true with
+    | _ when generation_failed g          -> 0
+    | _ when payload = type_word          -> type_option
+    | _ when 14 < words_of payload        -> lacking g feature at
+    | _ when opposite (printable payload) -> lacking g feature at
+    | _ -> (
+      let _  := keep_part g payload feature at;
+      let ty := close_product g option_owner 1 feature at;
+      match generation_failed g with
+        | true  -> 0
+        | false -> ty + type_option_base - type_product_base + 1
+    )
 
 let part_count :=
   | (g : bytes) (ty : u32) : u32 -> load_word g (product_entry ty)
@@ -43,23 +74,26 @@ let is_nominal :=
       | _ -> first_field g b ty = 0
 
 let product_entry :=
-  | (ty : u32) : u32 -> product_word ((ty - type_product_base) / 32)
+  | (ty : u32) : u32 -> (
+    let span := type_option_base - type_product_base;
+    product_word ((ty - type_product_base) % span / 32)
+  )
 
 let product_word :=
   | (place : u32) : u32 -> generate_product_base + 8 + place * 4
 
 // What a product or an array may hold and a program prints: a number, a fin, a bool,
-// unit, text, an option of a word or a product of these. They copy and reach no
+// unit, text, an option or a product of these. They copy and reach no
 // provider, so a function value may hold them too.
 let printable :=
   | (ty : u32) : bool -> match true with
-    | _ when number_type ty   -> true
-    | _ when is_fin ty        -> true
-    | _ when ty = type_bool   -> true
-    | _ when ty = type_option -> true
-    | _ when is_text ty       -> true
-    | _ when is_product ty    -> true
-    | _                       -> ty = type_unit
+    | _ when number_type ty -> true
+    | _ when is_fin ty      -> true
+    | _ when ty = type_bool -> true
+    | _ when is_option ty   -> true
+    | _ when is_text ty     -> true
+    | _ when is_product ty  -> true
+    | _                     -> ty = type_unit
 
 // The first part of a product that is written as a value, a type or a pattern, or
 // zero for any other node.

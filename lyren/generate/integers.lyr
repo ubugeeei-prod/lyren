@@ -132,6 +132,7 @@ let tells_literals :=
     | _ when number_type ty -> true
     | _ when is_product ty  -> true
     | _ when is_array ty    -> true
+    | _ when is_option ty   -> true
     | _                     -> is_fin ty
 
 let expectable :=
@@ -154,6 +155,7 @@ let expect_within :=
       | _ when is_product ty -> match kind = tree_tuple with
         | true  -> expect_parts g b first ty 0
         | false -> 0
+      | _ when is_option ty  -> expect_option g b node ty
       | _ when is_array ty   -> match kind = tree_array with
         | true  -> put (b, node + 2, type_mark g ty (node_start b node))
         | false -> 0
@@ -249,16 +251,22 @@ let note_guess :=
     | true  -> guess_type g type_word
     | false -> 0
 
-// Note a type that no written one asks for: 1 for the u32 of a numeral and 2
-// for the string of a text literal, or both.
+// Note a type that no written one asks for: 1 for the u32 of a numeral, 2 for the
+// string of a text literal and 4 for the option u32 of none, or a sum of these.
 let guess_type :=
-  | (g : bytes) (ty : u32) : u32 -> (
-    let guessed := get (g, 125);
-    match true with
-      | _ when ty = type_word   -> put (g, 125, guessed / 2 * 2 + 1)
-      | _ when ty = type_string -> put (g, 125, guessed % 2 + 2)
-      | _                       -> 0
-  )
+  | (g : bytes) (ty : u32) : u32 -> match true with
+    | _ when ty = type_word   -> note_bit g 1
+    | _ when ty = type_string -> note_bit g 2
+    | _ when ty = type_option -> note_bit g 4
+    | _                       -> 0
+
+let note_bit :=
+  | (g : bytes) (bit : u32) : u32 -> match noted_bit g bit with
+    | 0 -> put (g, 125, get (g, 125) + bit)
+    | _ -> 0
+
+let noted_bit :=
+  | (g : bytes) (bit : u32) : u32 -> get (g, 125) / bit % 2
 
 // Whether neither operand of an operator has a type of its own, as in 3 < 4.
 let untyped_operands :=
@@ -330,6 +338,7 @@ let mismatched :=
 // the numerals and the literals that gave them.
 let guessed_apart :=
   | (g : bytes) (ty expected : u32) : bool -> match true with
+    | _ when noted_bit g 4 = 1 -> true
     | _ when is_loan ty    -> match is_loan expected with
       | true  -> guessed_apart g (ty - type_loan_base) (expected - type_loan_base)
       | false -> false
@@ -338,10 +347,10 @@ let guessed_apart :=
       | false -> false
     | _ when is_product ty -> is_product expected
     | _ when numbered ty   -> match numbered expected with
-      | true  -> get (g, 125) % 2 = 1
+      | true  -> noted_bit g 1 = 1
       | false -> false
     | _ when is_text ty    -> match is_text expected with
-      | true  -> 1 < get (g, 125)
+      | true  -> noted_bit g 2 = 1
       | false -> false
     | _                    -> false
 

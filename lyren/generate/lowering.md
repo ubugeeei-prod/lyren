@@ -68,6 +68,14 @@ value. Status 1 means it failed and already dropped what it held.
   2. `(1, 0)` still ends every failed group, and the runtime counts any
   status but 1 as a success. A match reads the tag in S0, and `some x`
   binds `x` to the payload's variable.
+- **Options of more words.** An option of any other type that copies is its tag
+  and then the words of what it holds, so `some (u64 3)` takes three. The words
+  of `none` are all zero. It passes and leaves a group as a tuple of the same
+  words does, with 0 as the status, and its tag is the first word. The arms of a
+  match compare the tag and then the words behind it, so `some (some 7)` tests
+  three words. `some e` tells `e` the type that is expected of it, and a `none`
+  keeps its own type as an array literal does. One without any is an
+  `option u32`, and where that turns out wrong the program is unsupported.
 - **Bools.** A bool is the word 0 or 1, since S0's own `bool` cannot be a
   generated function's value. `true` and `false` stand for `1` and `0` and
   take no variable. S0 compares unsigned words with `<` alone, so
@@ -98,8 +106,8 @@ value. Status 1 means it failed and already dropped what it held.
   high ones by 2147483648 first. S0 matches one word, so a wide subject first
   becomes the number of its arm, as a subject beside guards does:
   `let v3 := match true with | _ when wide_same v1 v2 7 0 -> 0 | _ -> 1;`.
-  Places of one word hold no wide value: the payload of an option, a field and
-  a box stay unsupported.
+  Places of one word hold no wide value: a field of a constructor and a box stay
+  unsupported.
 - **Values of several words.** An option uses the status and the value of a
   group for its two words. A wide integer and a function value that holds more
   have no word that is free to mean a failure, and the type of a group is not
