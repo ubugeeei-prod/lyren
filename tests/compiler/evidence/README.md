@@ -32,10 +32,11 @@ with the third-generation compiler and lowerer. The editor tests share the
 Each unit goes through [join.sh](../../../.x/join.sh), which closes every file as a
 module, and then through the
 [wide compiler](../../../lyren/bootstrap/c0/core/README.md#units-with-more-tokens).
-Under `lyren/compiler/dependent/`, core consists of `arena.lyr`, `syntax.lyr`, `terms.lyr`, `substitution.lyr`,
-`kernel.lyr`, `kernel_sums.lyr`, `paths.lyr`, `pairs.lyr`, `sums.lyr`, `groups.lyr`,
-`check.lyr`, `declarations.lyr`, `facts.lyr` and `display.lyr` in that order. The
-pass adds `specialize.lyr`.
+Under `lyren/compiler/dependent/`, core consists of `arena.lyr`, `syntax.lyr`,
+`terms.lyr`, `faces.lyr`, `substitution.lyr`, `kernel.lyr`, `kernel_paths.lyr`,
+`kernel_sums.lyr`, `paths.lyr`, `pairs.lyr`, `sums.lyr`, `groups.lyr`, `check.lyr`,
+`declarations.lyr`, `facts.lyr` and `display.lyr` in that order. The pass adds
+`specialize.lyr`.
 
 | Filter | Files in order |
 | --- | --- |
@@ -147,7 +148,7 @@ Then [goals.lyr](goals.lyr) sends every row of
 [cases.jsonl](../../dependent/goals/cases.jsonl). A row
 names a fixture or carries its source, gives the cursor byte offset and
 ends with the exact JSON object that the reporter must write. Each run
-must exit 0 with empty stderr. All 39 rows must pass. With the acceptance
+must exit 0 with empty stderr. All 40 rows must pass. With the acceptance
 rows these checks would pass the 81,919 bytes that C0 once bound, so
 [reports.lyr](reports.lyr) runs them in a unit of their own, with the row
 helpers of [binders.lyr](binders.lyr).
@@ -160,6 +161,7 @@ helpers of [binders.lyr](binders.lyr).
 | `declared`, `signed_binder`, `introduced` | A written signature is the declaration's goal. Each binder of its clause expects the rest of it. |
 | `group_body`, `usage`, `shadowed`, `second_arm` | Grouped lines, written usage, a hidden outer binder and a fresh clause scope |
 | `used_before`, `used_above`, `read_ahead` | A name that stands further down has its type at a use above it. |
+| `dimension` | A dimension stands in the context with the type `dimension`. Its term can have ASCII signs. |
 | `mismatch`, `within_error`, `unparsed`, `comment` | Partial state after E38, E31 and E30 in the cursor's own declaration |
 | `skipped`, `cascade`, `unparsed_before`, `skipped_byte`, `skipped_depth` | A declaration rejected before the cursor's one, with E38, E32 for a rejected name, E31, E30 and nesting E39, leaves the goal complete. |
 | `later_error`, `duplicate`, `unread_name` | A rejected declaration after the cursor, a second one of the same name (E33) and an unknown name next to a part that was not read |
@@ -299,7 +301,7 @@ imports `sums.lyr`, `groups.lyr` and `functions.lyr` for the others,
 [cases.records.lyr](../../../lyren/compiler/dependent/tests/cases.records.lyr)
 has the evidence that no source leads to and
 [cases.paths.lyr](../../../lyren/compiler/dependent/tests/cases.paths.lyr) that of
-paths between functions. First the source must elaborate and pass
+paths. First the source must elaborate and pass
 [the rechecker](../../../lyren/compiler/dependent/kernel.lyr). Then the probe
 can change the resulting graph before checking it again. Each rejection hides all
 occurrences and every run must restore the original arena cursor.
@@ -559,8 +561,9 @@ sum of two could wrap around, which case 3 needs for its small type. A rule that
 takes a value and its type from a record asks whether it is an entry. Each case
 from 3 on gives K without the one check that it is for.
 
-Another filter holds [a path between two functions](../../../lyren/compiler/dependent/tests/cases.paths.lyr).
-It leads from f to the clause `| (n : nat) -> f n`.
+Another filter holds the
+[evidence of paths](../../../lyren/compiler/dependent/tests/cases.paths.lyr). Its
+first cases are about a path from f to the clause `| (n : nat) -> f n`.
 
 | Byte | Evidence | Exit and stdout |
 | --- | --- | --- |
@@ -572,6 +575,47 @@ It leads from f to the clause `| (n : nat) -> f n`.
 Case 1 gives K if a clause converts to every function, case 2 if both are
 compared at 0 instead of a fresh input and case 3 without the check of the
 declared type, since conversion does not look at the domain of the clause.
+
+The others are about [paths by points](../../../lyren/.x/spec/12-kernel.md#paths-by-points)
+and lines of types. Each accepted case stands before the changes to it.
+
+| Byte | Evidence | Exit and stdout |
+| --- | --- | --- |
+| 4 | The path `\| i -> p i` from x to y along a path p | 0, K |
+| 5 | Let the point `p i` keep the ends y and x, and claim a path from y to x | 1, E38@4 and LF |
+| 6 | Let it keep the clause `\| (z : x) -> ends z` in place of its ends, and claim the path that this gives | 1, E38@0 and LF |
+| 7 | Let the path claim to be constant | 1, E38@4 and LF |
+| 8 | Compare the dimension of the point with a third end | 1, E38@0 and LF |
+| 9–10 | Put a link in place of the first atom or the first cell of the dimension | 1, E38@0 and LF |
+| 11–12 | Let another atom or another cell follow that is a link | 1, E38@0 and LF |
+| 13 | Let a cell name an atom that is younger than it | 1, E38@0 and LF |
+| 14 | A call that discards the point `p i` | 0, K |
+| 15 | Let nothing bind the dimension of that point | 1, E38@4 and LF |
+| 16 | The type `path {\| i -> w i} x y` of the paths over a line w from a to b | 0, K |
+| 17–18 | Let both ends be y, or both x | 1, E38@4 and LF |
+| 19 | The same type over a line w from `type 0` to `type 0` | 0, K |
+| 20 | Claim that it is in `type 0` and not in `type 1` | 1, E38@4 and LF |
+| 21 | Give back a path from x to x over a line w | 0, K |
+| 22 | Give refl for it | 1, E38@4 and LF |
+| 23 | Induction along a path from x to x in one type | 0, K |
+| 24 | Follow the path over the line w with it | 1, E38@4 and LF |
+| 25 | The diagonal `\| i -> s i i` of a square s, a path from x to z | 0, K |
+| 26 | Let its left end `p i` keep a wrong left end, and claim a path from there | 1, E38@4 and LF |
+
+A dimension is a list of cells, each a list of atoms, as in
+[faces.md](../../../lyren/compiler/dependent/faces.md). The first walk over the
+records checks the kind of each part, and that it is older than the record that names
+it. Otherwise a list could lead back into itself.
+
+A point keeps the two ends of its path, since a substitution for the dimension takes
+one of them. The kernel compares them with the ends in the type of the path, which
+case 5 is for. In case 6 a clause converts to the ends by eta, although its first two
+fields are z and x. So the walk asks for real ends. Case 26 gives K if conversion
+compares two points by their paths and dimensions alone and not by their ends.
+
+The path of case 7 is x at both ends and p in between. Only transport will use such a
+claim, so the kernel accepts none yet. A kernel that put each line in `type 0` would
+refuse case 19. Every other rejected case gives K without the check that it is for.
 
 The kernel checks both arms before comparing their signatures. It opens
 the right prefix under the left binder identities, including named levels.

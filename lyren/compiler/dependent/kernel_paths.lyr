@@ -1,0 +1,137 @@
+// The kernel's rules for paths (spec 12). A path type (36) has a carrier, which is
+// a type or a line of types (64), and two ends. A path is refl, a variable or
+// another neutral term, or it is given by its points: | i -> t (64) has the point t
+// at the dimension i. p r (65) is the point of a neutral path at r.
+//
+// The key of a dimension has the domain 56 in a scope. This is no type and converts
+// to nothing, so no rule accepts a dimension as a value.
+let env.package.dependent.arena.(first, node, second, tag_of, third)
+let env.package.dependent.faces.(true_face)
+let env.package.dependent.kernel
+let env.package.dependent.kernel.(derive, invalid_evidence, sort_rank, verify_value)
+let env.package.dependent.substitution.(apply, convertible, ends_of, instance)
+let env.package.dependent.terms.(carrier_at, fresh, universe)
+
+// A path type lives in the universe of its carrier, and each endpoint
+// inhabits the carrier there. refl at x, with no right endpoint, has the type
+// path x x, which must be formed the same way. A line of types has two ends
+// that can differ, so refl needs one type.
+let {super} derive_path :=
+  | (b : bytes) (scope term : u32) : u32 -> (
+    let carrier := first b term;
+    let left    := second b term;
+    let right   := third b term;
+    let rank    := carrier_rank b scope carrier;
+    let _       := verify_value b scope left (carrier_at b term 0);
+    match right with
+      | 0 when tag_of b carrier = 64 -> invalid_evidence b
+      | 0 -> node b 36 0 carrier left left
+      | _ -> (
+        let _ := verify_value b scope right (carrier_at b term (true_face b));
+        universe b rank
+      )
+  )
+
+let carrier_rank :=
+  | (b : bytes) (scope carrier : u32) : u32 -> match tag_of b carrier with
+    | 64 -> (
+      let inner := below_dimension b scope carrier;
+      sort_rank b (derive b inner (third b carrier))
+    )
+    | _  -> sort_rank b (derive b scope carrier)
+
+// The scope of what | i -> t (64) binds. Its second field is the face where the
+// path is constant. Only transport gives a path one, so it must be false (0).
+let below_dimension :=
+  | (b : bytes) (scope line : u32) : u32 -> match second b line with
+    | 0 -> kernel.extend_scope b scope (first b line) (node b 56 0 0 0 0)
+    | _ -> invalid_evidence b
+
+// A path by its points runs over the line of the types that they have, from the
+// point at 0 to the point at 1.
+let {super} derive_points :=
+  | (b : bytes) (scope term : u32) : u32 -> (
+    let ty   := derive b (below_dimension b scope term) (third b term);
+    let line := node b 64 0 (first b term) 0 ty;
+    node b 36 0 line (instance b term 0) (instance b term (true_face b))
+  )
+
+// The point of a path at r inhabits the carrier at r. A substitution for r takes an
+// end of the path from the point, so the point must keep the ends of the path's type.
+let {super} derive_point :=
+  | (b : bytes) (scope term : u32) : u32 -> (
+    let ty := derive b scope (first b term);
+    let r  := third b term;
+    let _  := verify_cells b scope r;
+    match tag_of b ty with
+      | 36 when convertible b (ends_of b ty) (second b term) -> carrier_at b ty r
+      | _                                                    -> invalid_evidence b
+  )
+
+// Every dimension of a dimension term must be in scope. The normal form of the
+// term needs no check: another list of cells only makes two equal terms differ.
+let verify_cells :=
+  | (b : bytes) (scope cell : u32) : u32 -> match cell with
+    | 0 -> 0
+    | _ -> (
+      let _ := verify_atoms b scope (first b cell);
+      verify_cells b scope (second b cell)
+    )
+
+let verify_atoms :=
+  | (b : bytes) (scope atom : u32) : u32 -> match atom with
+    | 0 -> 0
+    | _ -> match tag_of b (kernel.assumption b scope (first b atom)) with
+      | 56 -> verify_atoms b scope (third b atom)
+      | _  -> invalid_evidence b
+
+// Path induction (spec 12). Let the proof h inhabit path x y at the
+// carrier a. The motive p must map every z and every path from x to z to
+// one universe, whose level is all that its own type supplies here. The
+// method must inhabit p x refl. Then the term inhabits p y h. A term
+// whose proof is refl never gets here, since it reduced to its method.
+let {super} derive_elimination :=
+  | (b : bytes) (scope term : u32) : u32 -> (
+    let motive := first b term;
+    let proof  := third b term;
+    let goal   := in_one_type b (derive b scope proof);
+    let family := derive b scope motive;
+    let rank   := sort_rank b (third b (third b family));
+    let start  := second b goal;
+    let refl   := node b 36 0 (first b goal) start 0;
+    match tag_of b goal with
+      | 36 when convertible b family (motive_type b goal rank) -> (
+        let base := motive_at b motive start refl;
+        let _    := verify_value b scope (second b term) base;
+        motive_at b motive (third b goal) proof
+      )
+      | _                                                      -> invalid_evidence b
+  )
+
+// A path type whose carrier is a type, or zero. A line of types that does not vary
+// gives the type that it has everywhere.
+let {super} in_one_type :=
+  | (b : bytes) (ty : u32) : u32 -> match tag_of b ty with
+    | 36 -> (
+      let start := carrier_at b ty 0;
+      match convertible b (carrier_at b ty (fresh b)) start with
+        | true  -> node b 36 0 start (second b ty) (third b ty)
+        | false -> 0
+    )
+    | _  -> 0
+
+// The type of a motive at the given level for the paths that start where
+// goal, a path type from x at the carrier a, starts:
+// forall (z : a) -> path x z -> type rank.
+let {super} motive_type :=
+  | (b : bytes) (goal rank : u32) : u32 -> (
+    let carrier := first b goal;
+    let end     := fresh b;
+    let domain  := node b 36 0 carrier (second b goal) end;
+    let family  := node b 11 0 (fresh b) domain (universe b rank);
+    node b 11 0 end carrier family
+  )
+
+// What the motive gives at an end of a path and a proof that leads there.
+let {super} motive_at :=
+  | (b : bytes) (motive end proof : u32) : u32 -> apply b (apply b motive end) proof

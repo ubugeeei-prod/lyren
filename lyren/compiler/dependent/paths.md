@@ -1,11 +1,11 @@
-# Path types, refl and elim
+# Path types, refl, points and elim
 
-The [dependent checker](README.md) has one path former, one proof of it and
-one way to use a proof.
-`x = y`, or `path x y`, is the type of paths from `x` to `y`, as in
+In the [dependent checker](README.md) `x = y`, or `path x y`, is the type of paths
+from `x` to `y`, as in
 [chapter 10](../../.x/spec/10-elaboration.md#binding-update-and-equality).
-Conversion alone decides whether [`refl`](../../.x/spec/09-types.md#propositions-and-equality)
-inhabits it.
+A path is `refl` or is given by [its points](#points-of-a-path), and
+[`elim`](#path-induction) uses it. Conversion alone decides whether
+[`refl`](../../.x/spec/09-types.md#propositions-and-equality) inhabits a path type.
 
 ```lyren
 let id :=
@@ -30,7 +30,7 @@ let id_path :=
 - **Introduction.** `refl` takes the left endpoint of the expected path
   type, and its own type `x = x` must convert to that type (E38, or E37
   as an argument). Any other expected type, or none, gives it no type (E38).
-- **Conversion.** Paths compare carrier and endpoints. A path between `x`
+- **Conversion.** Path types compare carrier and endpoints. A path between `x`
   and `y` makes neither convertible to the other, and two proofs of one
   path stay apart.
 - **Implicit inputs.** An argument of type `x = y` fixes the implicit
@@ -43,6 +43,65 @@ let id_path :=
 The [kernel](kernel.lyr) derives `type u` for a path type from its carrier's
 universe and `x = x` for `refl`, and checks every endpoint against the
 carrier. A checker that gave `refl` its expected type would still be caught.
+
+## Points of a path
+
+A path has a point at each place between its ends. A clause gives a path by its
+points, with a dimension `i` for the place. [Chapter 12](../../.x/spec/12-kernel.md#paths-by-points)
+has the contract.
+
+```lyren
+let fun_ext :
+  ∀ {a : type 0} ->
+    ∀ {b : a -> type 0} ->
+    ∀ {f g : ∀ (x : a) -> b x} -> (∀ (x : a) -> f x = g x) -> f = g :=
+  | h i x -> h x i
+
+let back : ∀ {a : type 0} -> ∀ {x y : a} -> x = y -> y = x :=
+  | p i -> p (¬i)
+
+let along :
+  ∀ {a : type 0} ->
+    ∀ {b : a -> type 0} ->
+    ∀ (f : ∀ (x : a) -> b x) ->
+    ∀ {x y : a} -> ∀ (p : x = y) -> path {| i -> b (p i)} (f x) (f y) :=
+  | f p i -> f (p i)
+```
+
+- **Clause.** Where a path is expected, the next name of a clause is a dimension.
+  In `| h i x -> h x i` the name `h` is an input, `i` a dimension and `x` an input of
+  the functions f and g. At 0 the clause gives `| x -> f x` and at 1 `| x -> g x`.
+  These must convert to the ends of the path type, or E38 names `i`.
+- **Point.** `p r` is the point of the path p at r. `p 0` and `p 1` are its ends by
+  conversion, whatever p is.
+- **Dimensions.** r is `0`, `1`, a dimension or made of others with `¬`, `∧` and `∨`,
+  which can also be written `!`, `&&` and `||`. They bind as in the
+  [next dialect](../../syntax/README.md#grammar).
+  A dimension is no value, so `| x i -> i` is rejected, and so is `p n` for a nat n
+  (E37).
+- **Line.** `path {| i -> a} x y` goes from `x : a` at 0 to `y : a` at 1, and the type
+  a can differ in between. `refl` and `elim` take a path in one type. They reject a
+  line that varies, even if its ends agree.
+- **Conversion.** Two clauses are equal if their points are. A path p that is a
+  variable is not equal to `| i -> p i`, and `refl` not to `| i -> x`.
+- **Implicit inputs.** An argument of a path type over a line fixes both ends and the
+  type at 0, but not the line.
+- **Usage.** A dimension has no usage. A clause is one value, so it uses `x @ 1` once
+  in `| i -> x`.
+- **Code.** The point of `refl` or of a clause is computed. An induction along a clause
+  stays, since this stage has no transport yet, so it has no code (E47).
+
+A clause converts to a function by [its values](../../.x/spec/12-kernel.md#eta-for-functions),
+so the ends of `fun_ext` are f and g. Without that rule they would be `| x -> f x`
+and `| x -> g x`.
+
+The kernel's rules are in [kernel_paths.lyr](kernel_paths.lyr). A clause is a record
+with the key of its dimension and the point, and a dimension term is a list as in
+[faces.md](faces.md#terms-and-faces). The cases for
+[points](../../.x/tests/evidence/paths/points.lyr) and
+[lines](../../.x/tests/evidence/paths/lines.lyr) pin what the checker accepts. The
+[damaged evidence](../../../tests/compiler/evidence/README.md#rechecking-closed-evidence)
+breaks each premise of the kernel once.
 
 ## Path induction
 

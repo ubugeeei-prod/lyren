@@ -27,15 +27,17 @@ from a later one, and all share the same arena. Other packages can import the
 1. [arena.lyr](arena.lyr) holds the registers, the first error and the records.
 2. [syntax.lyr](syntax.lyr) contains the lexer, parser and natural numbers.
 3. [terms.lyr](terms.lyr) resolves names, records types, compares levels
-   and reads implicit inputs off an argument's type.
+   and reads implicit inputs off an argument's type. The next file,
+   [faces.lyr](faces.lyr), computes with [dimension terms](faces.md#terms-and-faces).
 4. [substitution.lyr](substitution.lyr) instantiates binders, reduces applications
    and checks conversion. Substitution keys are neutral identities. Opening a
    binder creates a fresh identity even for repeated partial applications.
 5. [kernel.lyr](kernel.lyr) derives types from closed normal values and
    rechecks arguments and results of transparent calls in their lexical scopes.
-   It shares substitution and conversion with the checker. Its rules for
-   declared sums are in [kernel_sums.lyr](kernel_sums.lyr), the next file.
-6. [paths.lyr](paths.lyr) reads `x = y` and types [path and elim](paths.md).
+   It shares substitution and conversion with the checker. Its rules for paths
+   and for declared sums are in the next two files,
+   [kernel_paths.lyr](kernel_paths.lyr) and [kernel_sums.lyr](kernel_sums.lyr).
+6. [paths.lyr](paths.lyr) reads `x = y` and types [path, points and elim](paths.md).
 7. [pairs.lyr](pairs.lyr) types [dependent pairs](pairs.md) and projections,
    then [sums.lyr](sums.lyr) declares [sums](sums.md) and types induction.
    [groups.lyr](groups.lyr) gives the order in which declarations are checked.
@@ -57,7 +59,7 @@ grammar with [dialect.lyr](dialect.lyr). The renderer uses `common.lyr`,
 joins `dialect.lyr`, the checker and `overload_tests.lyr`. It locates the selected
 function through the same checked occurrences used by hover. The [goal
 reporter](goals.md) joins `dialect.lyr`, the checker, `display.lyr`,
-`goals.lyr` and `goals_main.lyr`. No tool links the [faces and systems](faces.md)
+`goals.lyr` and `goals_main.lyr`. No tool links the [systems](faces.md#systems)
 of the cubical core yet.
 
 The packaged [CLI entry](executable.lyr) links `dialect.lyr`, the checker sources
@@ -70,8 +72,8 @@ source byte is at offset zero. Only this entry prints a rejection as a line of
 its own and the expanded preview, so it defines both printers itself. The
 renderer and the goal reporter link `display.lyr` without them.
 
-The units that join the checker hold up to 35,834 tokens, and the plain C0
-reads 33,097. So the [wide compiler](../../bootstrap/c0/core/README.md#units-with-more-tokens)
+The units that join the checker hold more tokens than the 33,097 that the plain C0
+reads. So the [wide compiler](../../bootstrap/c0/core/README.md#units-with-more-tokens)
 builds each of them: the editor's `lsp_render`, the CLI's `specialize`, the
 goal reporter, the solver's kernel adapter and the programs of the native
 suites. The adapter joins `arena.lyr` through `declarations.lyr` with the
@@ -148,7 +150,8 @@ a polymorphic identity at `p n`. Changing the index of the witness
 [breaks the result](../../../tests/dependent/reject/proof.lyr). A separate
 [negative example](../../../tests/dependent/reject/result.lyr) checks the
 outer signature even when the body satisfies its local annotation.
-Path types, `refl` and `elim` are the only proof [primitives](paths.md).
+Path types, `refl`, [paths by points](paths.md#points-of-a-path) and `elim` are the
+only proof [primitives](paths.md).
 
 ## Grammar
 
@@ -166,9 +169,12 @@ quantity    = "0" | "1" | name | "(" quantity ")"
 expr        = clause [clause] | "∀" group+ "->" expr | equality ["->" expr]
 result      = "∀" group+ "->" result | equality
 equality    = pipeline ["=" pipeline]
-pipeline    = application ("|>" application)*
+pipeline    = join ("|>" application)*
+join        = meet ("∨" meet)*
+meet        = negation ("∧" negation)*
+negation    = "¬" negation | application
 application = atom argument*
-argument    = atom | "{" name ":=" expr "}"
+argument    = atom | "{" name ":=" expr "}" | "{" clause "}"
 atom        = name | decimal | "true" | "false" | "u32" | "bool"
             | "type" rank | "(" expr ")" | rank | pair | atom "." ("0" | "1")
 pair        = "(" [name ":"] expr "," expr ")"
@@ -179,7 +185,9 @@ decimal     = [0-9]+
 
 Use non-NUL ASCII and `//` comments. A comment ends at LF, CRLF or a lone CR, where
 editors start a new line too. The word `forall` reads as `∀` and `→` as
-`->`. No rule of this stage needs `∃`, `≤`, `≥`, `∧`, `∨` or `¬` yet (E30).
+`->`. `!`, `&&` and `||` read as `¬`, `∧` and `∨`, which are operations on
+[dimensions](paths.md#points-of-a-path) here, and a clause in braces is the line of
+types behind `path`. No rule of this stage needs `∃`, `≤` or `≥` yet (E30).
 Keywords and a lone `_` are reserved. Newlines have no grammatical role.
 `x |> f a` is `f a x`. Application and pipes associate left, arrows right.
 Parenthesize an arrow in a clause result, as in `: (a -> a) -> f`.
@@ -238,8 +246,9 @@ Use `(u + 1)` for a successor and `max u v` for a maximum, as in
   `let first : ∀ {a : type 0} -> a -> a -> a := | x y -> x`. A name takes the
   type, the usage or the level of its input from the function that is expected
   there. The signature of a declaration, the domain of an argument, a pair type
-  and the motive of `elim` give one. A name that has no explicit input is an error
-  (E36). Without an arrow the names start [a sum](sums.md).
+  and the motive of `elim` give one. Where a path is expected, a name is
+  [a dimension](paths.md#points-of-a-path). A name that has no explicit input is an
+  error (E36). Without an arrow the names start [a sum](sums.md).
 - A clause passes over each [implicit input](#implicit-inputs) that it does not
   bind. The names of these inputs stay in scope, unless the clause uses them for
   other inputs. The body must meet their [usage](#usage-annotations) too, or E49
