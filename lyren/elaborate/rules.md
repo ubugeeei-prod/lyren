@@ -390,7 +390,9 @@ have the rules for [guards and patterns](guards.md) and for
   one that also writes. `ptr.from_ref` derives the first from a `ref`
   origin and `ptr.from_mut` the second from a `mut` origin, as
   [addresses and access authority](../.x/spec/23-provenance.md) asks.
-  Neither has an effect. `ptr.read` reads through `ptr`, `ptr.write`
+  Neither has an effect. An input `x : mut u16` is a shared origin too, whose
+  pointer is a `ptr u16`: a `ref` input of an unknown type reads through an
+  exclusive loan. `ptr.read` reads through `ptr`, `ptr.write`
   writes through `ptr_mut`, and both request `unsafe`. A `ptr` where
   `ptr_mut` is expected is a type error, since a write may not recover
   permission from a shared view, and a `ptr_mut` does not narrow to a
