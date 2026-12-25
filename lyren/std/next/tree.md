@@ -89,4 +89,4 @@ wants [a place](../../../tests/next/tree/unplaced.lyr).
 There is no walk over a part of the order yet. A native program has trees of any item,
 as [maps](map.md) use them. A pipeline may start from an empty tree, as in
 `tree.empty () |> tree.insert order x`, and its stages tell the type of the items. The
-reference evaluator stops at trees of more than a few items, the depth of its calls.
+reference evaluator runs trees of 31 items, and larger ones until its limits.

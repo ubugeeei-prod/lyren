@@ -41,8 +41,8 @@ Each of these changes made the replay fail when its cases were added.
   ends `invalid 3`, since nobody drops the handle of hold.
 - Keeping only the written type of the last call in last position. Cases
   letter_held and letter_named then stop as `unsupported 1`.
-- Not counting a construction as a level. Case depth_records then traps
-  the same way.
+- Not counting a construction as a level. Case depth_records then ends with its
+  limit later, at 339. With a limit of 31 levels and larger native frames it trapped.
 - Building the chain of a record's fields from the last one back, in the
   checker or in the evaluator. Case record_wide then traps in either.
 - Letting a capture share a future. Case capture_future then completes
@@ -198,9 +198,8 @@ Each of these changes made the replay fail when its cases were added.
 - Naming the argument after the first clause's binder alone. In case
   group_fallback the second clause's `y` then names nothing, and the run
   stops as unsupported.
-- Running a guard without a level of its own. Case group_frames then
-  traps natively, and the evaluator's filter exits 1 with no line; 20
-  such groups still complete.
+- Running a guard without a level of its own. Case group_frames then completes.
+  With larger native frames it trapped.
 - Counting a clause as its group's only when its head reads as one, as
   a first draft did. Case group_implicit then does not complete, nor
   does the guard replay's poly, whose apply starts with an implicit
