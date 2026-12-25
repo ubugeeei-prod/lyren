@@ -88,14 +88,15 @@ let copied_shape :=
     draft
   )
 
-// Only values that copy and reach no provider are held yet, a loan, a shared slice and a
-// pointer among them: a held owner would need a drop on every path that ends without a
-// call.
+// A function value may hold one owner beside values that copy and reach no provider, a
+// loan, a shared slice and a pointer among them. The owner comes first, so the first
+// word of the value is the owner's and drops as it does on each path without a call.
 let hold_type :=
   | (g : bytes) (draft name ty at : u32) : u32 -> (
     let count := load_word g (draft + 16);
-    let pair  := draft + 20 + count * 8;
+    let owner := owned ty;
     let held  := match true with
+      | _ when owner          -> takes_owner g draft name
       | _ when is_function ty -> true
       | _ when is_loan ty     -> true
       | _ when is_slice ty    -> opposite (is_exclusive ty)
@@ -105,11 +106,31 @@ let hold_type :=
       | _ when opposite held              -> lacking g lacking_input at
       | _ when count = generate_row_limit -> exceeded g exceeded_instances at
       | _ -> (
+        let pair := match owner with
+          | false -> draft + 20 + count * 8
+          | true  -> first_pair g draft count;
         let _ := store_word g pair name;
         let _ := store_word g (pair + 4) ty;
         store_word g (draft + 16) (count + 1)
       )
   )
+
+// What a clause names may change its place, but arguments wait in their order.
+let takes_owner :=
+  | (g : bytes) (draft name : u32) : bool -> match load_word g (draft + 16) with
+    | 0 -> true
+    | _ when owned (load_word g (draft + 24)) -> false
+    | _                                       -> 0 < name
+
+// Move the pairs one place back.
+let first_pair :=
+  | (g : bytes) (draft count : u32) : u32 -> match count with
+    | 0 -> draft + 20
+    | _ -> (
+      let pair := draft + 20 + count * 8;
+      let _    := copy_words g (pair - 8) pair 0 8;
+      first_pair g draft (count - 1)
+    )
 
 let shape_words :=
   | (g : bytes) (record i : u32) : u32 -> match i = load_word g (record + 16) with
@@ -130,14 +151,19 @@ let close_shape :=
     let count  := load_word g generate_shape_base;
     let number := find_shape g draft 0;
     let words  := shape_words g draft 0;
+    let first  := load_word g (draft + 24);
+    let action := match owned first with
+      | true  -> drop_action first
+      | false -> 0;
+    let base := type_function_base + action * owned_function_step + words;
     match true with
       | _ when generation_failed g -> 0
       | _ when 15 < words          -> lacking g lacking_input at
-      | _ when number < count      -> type_function_base + number * 16 + words
+      | _ when number < count      -> base + number * 16
       | _ when count = generate_shape_limit -> exceeded g exceeded_instances at
       | _ -> (
         let _ := store_word g generate_shape_base (count + 1);
-        type_function_base + number * 16 + words
+        base + number * 16
       )
   )
 
@@ -146,13 +172,13 @@ let named_function :=
   | (g : bytes) (code at : u32) : u32 -> close_shape g (new_shape g code 0) at
 
 // Each word of a value waits on the unwind stack. The k-th one lies in the
-// k-th variable from its operand on.
+// k-th variable from its operand on. Of an owned value the first one is the owner.
 let push_words :=
   | (g : bytes) (ty operand action k at : u32) : u32 -> match k = words_of ty with
     | true  -> k
     | false -> (
       let _ := push_unwind g action (operand + k) at;
-      push_words g ty operand action (k + 1) at
+      push_words g ty operand 0 (k + 1) at
     )
 
 // A clause as a value.
@@ -179,7 +205,10 @@ let hold_names :=
         | 0 -> 0
         | _ when holds_name g b draft node 0 -> 0
         | _ -> (
-          let ty := borrowed_type (used_type g (local - 1));
+          let used := used_type g (local - 1);
+          let ty   := match takes_name g clause node with
+            | true  -> used
+            | false -> borrowed_type used;
           hold_type g draft node ty (node_start b node)
         );
       hold_names g b draft clause (node + 20)
@@ -230,13 +259,16 @@ let push_held :=
     match i = load_word g (record + 12) with
       | true  -> count
       | false -> (
-        let local := find_local g b (load_word g (record + 20 + i * 8)) - 1;
-        let (ty, operand) := hold_local g local at;
-        let words := push_words g ty operand 0 0 at;
+        let name  := load_word g (record + 20 + i * 8);
+        let local := find_local g b name - 1;
+        let (ty, operand) := match takes_name g (load_word g record) name with
+          | true  -> use_local g local at
+          | false -> hold_local g local at;
+        let words := push_words g ty operand (held_action ty) 0 at;
         push_held g b record (i + 1) (count + words) at
       )
 
-// A local that a clause around it, or one inside another, takes. An owner is lent.
+// A local that a clause holds. An owner is lent.
 let hold_local :=
   | (g : bytes) (index at : u32) : (u32, u32) -> (
     let ty   := used_type g index;
@@ -251,16 +283,15 @@ let hold_local :=
 // The type of the value of the clause that an instance runs, or zero for any
 // other function.
 let clause_type :=
-  | (g b : bytes) (index : u32) : u32 -> (
-    let row    := instance_row g index;
-    let record := row_record row;
-    let clause := match row with
-      | 0 -> 0
-      | _ -> clause_key g b record;
-    match clause with
-      | 0 -> 0
-      | _ -> load_word g (record + 4)
-  )
+  | (g b : bytes) (index : u32) : u32 -> match held_code g b index with
+    | 0 -> 0
+    | _ -> load_word g (row_record (instance_row g index) + 4)
+
+// The clause that an instance runs, or zero.
+let held_code :=
+  | (g b : bytes) (index : u32) : u32 -> match instance_row g index with
+    | 0 -> 0
+    | _ -> clause_key g b (row_record (instance_row g index))
 
 // What a clause holds are the first parameters of its instance, bound under
 // their names. Return how many words they take.

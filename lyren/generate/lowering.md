@@ -400,15 +400,18 @@ value. Status 1 means it failed and already dropped what it held.
   value holds them until one gives the rest. More arguments apply to the result
   once the call gave it, so they run after it, as in the evaluator.
 - **Held values.** A function value holds at most 8 values in 15 words:
-  integers, bools, texts, unit, options, functions and loans, all of which copy. A
-  clause or a future that names an owner around it, as a list, an array or a cell,
-  holds a loan of it, and the owner stays with its scope. Inside, the name may only be
-  lent or indexed: a use that would move it is unsupported `expression`, since a held
-  owner would need its drop on every path without a call. So is `xs[1]`: the checker
-  reads that as a copy of one element, which may outlive `xs`. For the same reason
-  `close (cons (3, nil))` with an input left is unsupported `input`, as is
-  `head (cons (3, nil))`, whose loan would outlive the list. So is a provider or a
-  handler.
+  integers, bools, texts, unit, options, functions and loans, all of which copy, and
+  at most one owner. A clause or a future that names an owner around it, as a list, an
+  array or a cell, holds a loan of it, and the owner stays with its scope. When the
+  body moves the owner, as `close xs` does, the function value takes it instead. Only
+  that body tells, so the unit is lowered again then, see [taken.lyr](taken.lyr). The
+  owner is the first word of the value, and the type says how it drops where nothing
+  calls the function. A second owner is unsupported `input`, as are a provider, a
+  handler and an owner behind another argument, `f 3 (box 1)` with an input left. So
+  is `head (cons (3, nil))`, whose loan would outlive the list. A task or a child of
+  `join` that holds an owner is unsupported `expression`. So is `xs[1]` of an array
+  that is only lent: the checker reads that as a copy of one element, which may outlive
+  `xs`.
 - **Arrows.** A function meets an arrow where one is written: at an input, a
   result or a binding. It is typed there, whether anything calls it or not, and
   the two tell each other what their type parameters stand for. In

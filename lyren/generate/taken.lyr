@@ -1,0 +1,94 @@
+// Owners that clauses and futures take. A clause holds a loan of an owner that it
+// names, see closures.lyr, but one whose body moves the owner takes it, as
+// | () -> close h does. Only that body tells which, and it is lowered after the clause.
+// So a move out of such a loan ends the run, and the unit is lowered again from the
+// tables as they were loaded, with a clause that takes the owner.
+//
+// What the runs found lies at generate_taken_base, and no run clears it:
+//
+//   0    how many owners clauses take
+//   4    the function, as its index plus one, and the name whose move ended the run,
+//        or zero
+//   12   the clause and the name of each, the first node in the clause that names it
+let taken_record :=
+  | (row : u32) : u32 -> generate_taken_base + 12 + row * 8
+
+// A use that moves a local which its clause only borrowed.
+let move_borrowed :=
+  | (g : bytes) (index at : u32) : (u32, u32) -> (
+    let _ := match generation_failed g with
+      | true  -> 0
+      | false -> (
+        let _ := store_word g (generate_taken_base + 4) (load_word g 92);
+        store_word g (generate_taken_base + 8) (local_name g index)
+      );
+    not_lowered g at
+  )
+
+// Whether the clause takes the owner that the node in it names first.
+let takes_name :=
+  | (g : bytes) (clause name : u32) : bool -> taken_among g clause name 0
+
+let taken_among :=
+  | (g : bytes) (clause name row : u32) : bool -> match true with
+    | _ when row = load_word g generate_taken_base -> false
+    | _ when opposite (load_word g (taken_record row) = clause) ->
+      taken_among g clause name (row + 1)
+    | _ when load_word g (taken_record row + 4) = name -> true
+    | _ -> taken_among g clause name (row + 1)
+
+// Lower the loaded unit. Before that, keep what a second run needs: the tables, and
+// the nodes, which lowering marks with the types of numerals.
+let lower_unit :=
+  | (g b : bytes) (last : ending) : u32 -> (
+    let nodes  := load_word b 20;
+    let tables := alloc generate_taken_base;
+    let tree   := alloc nodes;
+    let _      := copy_between g tables 0 generate_taken_base;
+    let _      := copy_between b tree syntax_node_base nodes;
+    let _      := clear_registers g generate_taken_base generate_output_base;
+    run_again g b tables tree last
+  )
+
+let run_again :=
+  | (g b tables tree : bytes) (last : ending) : u32 -> (
+    let _ := lower_loaded g b last;
+    match note_taken g b with
+      | false -> 0
+      | true  -> (
+        let _ := copy_between tables g 0 generate_taken_base;
+        let _ := copy_between tree b syntax_node_base (load_word b 20);
+        run_again g b tables tree last
+      )
+  )
+
+// Whether the run ended with a move that the next one may allow. Each run adds a row,
+// so the limit ends the runs too.
+let note_taken :=
+  | (g b : bytes) : bool -> (
+    let function := load_word g (generate_taken_base + 4);
+    let name     := load_word g (generate_taken_base + 8);
+    let count    := load_word g generate_taken_base;
+    let clause   := match function with
+      | 0 -> 0
+      | _ -> held_code g b (function - 1);
+    let _ := clear_registers g (generate_taken_base + 4) (generate_taken_base + 12);
+    match true with
+      | _ when opposite (generation_failed g) -> false
+      | _ when clause = 0 -> false
+      | _ when count = generate_taken_limit -> false
+      | _ when takes_name g clause name     -> false
+      | _ -> (
+        let _ := store_word g (taken_record count) clause;
+        let _ := store_word g (taken_record count + 4) name;
+        0 < store_word g generate_taken_base (count + 1) + 1
+      )
+  )
+
+let copy_between :=
+  | (from to : bytes) (i stop : u32) : u32 -> match i < stop with
+    | false -> 0
+    | true  -> (
+      let _ := store_word to i (load_word from i);
+      copy_between from to (i + 4) stop
+    )
