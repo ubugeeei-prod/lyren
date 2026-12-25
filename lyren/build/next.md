@@ -136,9 +136,18 @@ let {public} app := package (
 
 `lyr build //app:hello`, `lyr build` and `lyr test //app:hello` make a
 [native program](#native-programs) of the host at `.work/PROFILE/app/hello`. Its profile
-needs `backend := native`, with or without `optimize`, which changes nothing here. A
-target in S0 cannot depend on a library in the full dialect yet, and a library in the
-full dialect has no product of its own.
+needs `backend := native`, with or without `optimize`, which changes nothing here.
+
+An S0 `binary`, `library` or `suite` can depend on a `lib` in a `dialect := full`
+package, and single-file S0 commands (`lyr check`, `exec`, `types`, `test`) can import
+its modules. Before interface linking, the driver checks each full-dialect module with
+`lsp_parse`, `next_groups`, `lsp_check` (`M`) and `lsp_settle` (`W`) and lowers it to S0
+with [`next_module`](../modules/README.md). A `lib` in a `dialect := full` package also
+builds standalone to `.b0lib` under a `b0` profile. The product cache key covers each
+full-dialect source, its transitive full-dialect imports and the identities of those
+five filters, so warm builds skip lowering while edits or filter updates rebuild. A
+module that `next_module` refuses stops the build with `N38` (unsupported form, exit 2)
+or `N39` (limit reached, exit 3) at its source place.
 
 ### Tests
 
