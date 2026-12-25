@@ -45,7 +45,10 @@ let vector_call :=
     let result := match elaborate_failed e with
       | true  -> 0
       | false -> apply_call b e head callee argument (earlier_input b e node);
-    let _ := finish_member e member (type_first e held) (node_start b argument);
+    let element := type_first e held;
+    let _       := match carries_nothing b e (unwrapped b argument) element with
+      | true  -> 0
+      | false -> finish_member e member element (node_start b argument);
     result
   )
 
@@ -142,6 +145,62 @@ let keeps_element :=
     | _ when elaborate_failed e            -> 0
     | _ when free_of e element an_outsider -> 0
     | _                                    -> unsupported e missing_region at
+
+// Whether a pushed value is a function that brings no loan and no storage into the
+// vector, whatever its type could hide: a declared function, or a clause that runs
+// without effects and names no local but numbers and the like, which it copies. No other
+// value tells here what it captured.
+let carries_nothing :=
+  | (b e : bytes) (node element : u32) : bool -> match true with
+    | _ when elaborate_failed e                         -> false
+    | _ when opposite (holds_kind e element type_arrow) -> false
+    | _ when 0 < find_local b e node                    -> false
+    | _ when opposite (node_kind b node = tree_clauses) ->
+      declares_clauses b e (find_declaration b e node)
+    | _ when pure_arrow e element -> copies_names b e (first_child b node)
+    | _                           -> false
+
+let declares_clauses :=
+  | (b e : bytes) (found : u32) : bool -> match found with
+    | 0 -> false
+    | _ -> node_kind b (declaration_value e (found - 1)) = tree_clauses
+
+let pure_arrow :=
+  | (e : bytes) (ty : u32) : bool -> (
+    let t := resolve e ty;
+    match true with
+      | _ when opposite (holds_kind e t type_arrow) -> true
+      | _ when 0 < type_effects e t                 -> false
+      | _                                           -> pure_arrow e (type_second e t)
+  )
+
+// Whether each local around a clause that a node, a later sibling or a node below them
+// names holds a plain value for good, since a clause lends a place that may change. A
+// name that the clause binds itself counts too if a local outside is spelled so.
+let copies_names :=
+  | (b e : bytes) (node : u32) : bool -> match true with
+    | _ when node = 0                           -> true
+    | _ when opposite (elaborate_step e 0)      -> false
+    | _ when opposite (plain_name b e node)     -> false
+    | _ when opposite (branch e 0)              -> false
+    | _ when ascended e (copies_names b e (first_child b node)) ->
+      copies_names b e (next_sibling b node)
+    | _                                         -> false
+
+let plain_name :=
+  | (b e : bytes) (node : u32) : bool -> (
+    let found := find_local b e node;
+    match true with
+      | _ when found = 0          -> true
+      | _ when is_mutable e found -> false
+      | _                         -> keeps_plain e (binding_type e (found - 1))
+  )
+
+let keeps_plain :=
+  | (e : bytes) (ty : u32) : bool -> match true with
+    | _ when opposite (copyable e ty) -> false
+    | _ when can_keep e ty            -> false
+    | _                               -> loan_free e ty
 
 // The first word of a question about elements, which is no type.
 let asks_elements := 4294967295

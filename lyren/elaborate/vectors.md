@@ -68,9 +68,15 @@ let main :=
   `vector.capacity xs` as an index of the same `xs`, since no element stands
   there. A numeral above the greatest `u32` is unsupported.
 - **Elements.** An element stays in the vector past the call that put it there.
-  One that may hold a loan, a function, a future, a provider or another vector,
-  also in a record, a sum or a cell, is unsupported, since the type of the
-  vector has no place for its region.
+  One that may hold a loan, a future, a provider or another vector, also in a
+  record, a sum or a cell, is unsupported, since the type of the vector has no
+  place for its region.
+- **Functions.** The type `u32 -> u32` does not tell what a function captured. So
+  `vector.push f xs` takes a function only where the program shows that it holds
+  nothing of the kind: `f` is a declared function, or a clause without effects whose
+  outer names are numbers and other values that copy and never change. A local that
+  holds a function, a function with some of its arguments and `xs[i] := f;` are
+  unsupported.
 - **Generic functions.** A type parameter may be such an element, so
   `add : a -> mut (vector a) -> ()` may push its `a`. Each use of a function whose type
   names a `vector a`, or an `f a` where `f` may be `vector`, asks what `a` is once the
@@ -115,5 +121,6 @@ accesses raise `bounds` when they run.
 [MEM.ALLOC](../.x/tests/ownership/allocation/vectors.lyr) shows each case from
 101 on, and its cases of
 [regions](../.x/tests/ownership/allocation/vector_regions.lyr) show what outlives
-an arena. Those of [bounds](../.x/tests/ownership/allocation/vector_bounds.lyr)
+an arena. Those of [functions](../.x/tests/ownership/allocation/vector_functions.lyr)
+show which one may be an element. Those of [bounds](../.x/tests/ownership/allocation/vector_bounds.lyr)
 show which index is refuted.
