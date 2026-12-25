@@ -444,7 +444,7 @@ source offset, as in `invalid 2@318`.
 | Outcome | Detail |
 | --- | --- |
 | `invalid` | 1 a moved value was used, 2 a resource was dropped twice, 3 one leaked, 4 no arm matched, 5 a view was used after what it lends was dropped, 6 a loan conflict: a call would start with an exclusive loan of a resource that another input holds, or a resource would move while a call that has not started holds a loan of it |
-| `unsupported` | 1 an expression, 2 a call, also of a function that an [import](../elaborate/bindings.md#calls) binds or whose body is `foreign`, 3 a loan that another value would keep, 4 no `main` of unit or an imported or foreign one, 5 a capture or a supplied argument that owns a resource or holds a future, 6 an [operation of the host](record.md) that no recorded run answers |
+| `unsupported` | 1 an expression, 2 a call, also of a function whose body is [foreign](../elaborate/bindings.md#foreign-functions), 3 a loan that another value would keep, 4 no `main` of unit or a foreign one, 5 a capture or a supplied argument that owns a resource or holds a future, 6 an [operation of the host](record.md) that no recorded run answers |
 | `limit` | 1 declarations, 2 bindings, 3 events, 4 resources, 5 values, 6 steps, 7 depth |
 
 An invalid outcome means the checker accepted a unit it should have

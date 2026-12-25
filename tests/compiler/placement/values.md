@@ -400,9 +400,9 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | tail_typed | The literals at the end of a function lend their texts to its `str`, and those of a match that a binding names stay strings. | `log one more` and four more entries, then `value "more"` |
 | tail_owned | A leaf that the arm still holds goes after the call that ends the arm. | `heap+3 heap+2 heap+1 heap-1 heap-2 heap-3`, then `value 5` |
 | name_letters | Functions, constructors and an arena with letters that no name of S0 has. | `Größe+3 Größe+4 Größe+N Größe-3 Größe-4`, `log 7`, then `value 14` |
-| foreign_call | A call of a function that an import binds. | unsupported expression at `twice` |
-| foreign_export | The same function under an export. | `value 6` |
-| foreign_value | The imported function as an argument. | unsupported expression at `twice` |
+| foreign_call | A call of a function whose body is `foreign`. | unsupported expression at `twice` |
+| foreign_export | A function under an export. | `value 6` |
+| foreign_value | The foreign function as an argument. | unsupported expression at `twice` |
 | array_index | An index by a numeral, a mask and a guard, through a loan. | `value 12905` |
 | array_bounds | Guards of a signed local with both sides, of two comparisons and of an equality. | `value ((12, 1, 1), (7, 2, 5), 3)` |
 | array_kinds | Elements of 64 and 8 bits, text, bools and options, and an index of `fin 2`. | `log b\n -4294967297`, `log 0 -128`, then `value 3` |

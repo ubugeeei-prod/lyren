@@ -331,23 +331,6 @@ let codomain_of :=
       | _                                      -> 0
   )
 
-// The same for a declared function, whose row its signature or its only clause writes.
-let declared_asks_nobody :=
-  | (b e : bytes) (index arrow at : u32) : u32 -> (
-    let signature := declaration_signature b (declaration_name e index);
-    let value     := declaration_value e index;
-    let slot      := match node_kind b value = tree_clauses with
-      | true  -> next_sibling b (first_child b (first_child b value))
-      | false -> 0;
-    match true with
-      | _ when 0 < signature ->
-        asks_nobody b e (codomain_of b (first_child b signature)) arrow at
-      | _ when slot = 0 -> asks_nobody b e 0 arrow at
-      | _ when writes_result b slot ->
-        asks_nobody b e 0 arrow (row_start b (first_child b slot) at)
-      | _                           -> asks_nobody b e 0 arrow at
-  )
-
 // Where the row of a written type starts, or at without one.
 let row_start :=
   | (b : bytes) (written at : u32) : u32 -> match written with
@@ -400,8 +383,8 @@ let binding_direction :=
       | _                                                   -> 0
   )
 
-// Which way a binding goes. A function with the body foreign comes in, as the
-// subject of an import does.
+// Which way a binding goes. A function with the body foreign comes in, and the record
+// of chapter 35 always exports its subject.
 let binds_nothing := 0
 
 let binds_out     := 1
@@ -429,14 +412,8 @@ let bound_way :=
         | true  -> binds_in
         | false -> binds_nothing
       | _ when binding_direction b value = 0 -> binds_nothing
-      | _                                    -> way_of b direction
+      | _                                    -> binds_out
   )
-
-let way_of :=
-  | (b : bytes) (direction : u32) : u32 ->
-    match denotes b (bound_value b direction) "import" with
-      | true  -> binds_in
-      | false -> binds_out
 
 let same_value :=
   | (b : bytes) (left right : u32) : bool ->
@@ -503,26 +480,10 @@ let check_binding :=
   | (b e : bytes) (index field direction : u32) : u32 -> (
     let symbol  := next_sibling b direction;
     let subject := bound_value b (field_element e field);
-    let way     := way_of b direction;
-    let _       := match way = binds_in with
-      | true  -> check_outside b e subject (field_type e field)
-      | false -> 0;
+    // An import is refused before its subject, which no longer matters then.
+    let _ := one_of b e (bound_value b direction) "export" "export";
     let _ := check_subject b e subject (field_type e field) (names_board b symbol);
-    let _ := one_of b e (bound_value b direction) "export" "import";
-    check_symbol_fields b e index way symbol
-  )
-
-// The subject of an import stands for the function that comes from outside.
-let check_outside :=
-  | (b e : bytes) (subject ty : u32) : u32 -> (
-    let arrow := resolve e ty;
-    let named := match node_kind b subject with
-      | 1 -> declaration_named b e (denoted_name b subject) (declaration_count e)
-      | _ -> 0;
-    match true with
-      | _ when named = 0 -> 0
-      | _ when opposite (type_kind e arrow = type_arrow) -> 0
-      | _ -> declared_asks_nobody b e (named - 1) arrow (node_start b subject)
+    check_symbol_fields b e index binds_out symbol
   )
 
 // Whether a value of this type has a raw pointer in it, whose validity depends on the
@@ -563,11 +524,12 @@ let check_obligation :=
 // The metadata of foreign is that of a binding without its first two fields.
 let check_foreign :=
   | (b e : bytes) (index value ty : u32) : u32 -> (
-    let argument := foreign_argument b value;
-    let symbol   := record_elements b argument;
-    let arrow    := resolve e ty;
-    let at       := node_start b (declaration_signature b (declaration_name e index));
-    let known    := match true with
+    let argument  := foreign_argument b value;
+    let symbol    := record_elements b argument;
+    let arrow     := resolve e ty;
+    let signature := declaration_signature b (declaration_name e index);
+    let at        := node_start b signature;
+    let known     := match true with
       | _ when symbol = 0 -> false
       | _ when 0 < next_sibling b argument -> false
       | _ when labels b symbol "symbol"    -> documented_rest b symbol
@@ -576,7 +538,7 @@ let check_foreign :=
       | _ when elaborate_failed e -> 0
       | _ when opposite known -> unsupported e missing_type_form (node_start b value)
       | _ -> (
-        let _ := declared_asks_nobody b e index arrow at;
+        let _ := asks_nobody b e (codomain_of b (first_child b signature)) arrow at;
         let _ := check_c_signature e arrow 0 at (names_board b symbol);
         let _ := check_obligation e arrow at false;
         check_symbol_fields b e index binds_in symbol
