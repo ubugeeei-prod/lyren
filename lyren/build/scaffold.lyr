@@ -2,11 +2,59 @@
 // Validate the full name before writing the first path. A file is a list of
 // its lines, in which % stands for the project's name.
 
-// portable adds profiles for bytecode, other machines and WebAssembly.
+// app has a module of its own and a suite, and minimal one file, both in the full
+// dialect. s0 is a program in S0, with profiles for bytecode, other machines and
+// WebAssembly, which the full dialect does not have yet.
 let template := (
+  | app
   | minimal
-  | portable
+  | s0
 )
+
+let full_package : [bytes] := [
+  "let env.std.build.(binary, package)",
+  "",
+  "// The app package: the binary //app:main, built from main.lyr.",
+  "let {public} app := package (targets := [binary (name := \"main\")],)",
+]
+
+let greeting_lines : [bytes] := [
+  "// What the program says to a name.",
+  "let {public} greeting : str -> string :=",
+  "  | name -> \"Hello, ${name}!\"",
+]
+
+let app_program : [bytes] := [
+  "let env.package.greeting.(greeting)",
+  "let env.std.host.(success)",
+  "",
+  "let main :=",
+  "  | () -> (",
+  "    log (greeting \"%\");",
+  "    success",
+  "  )",
+]
+
+let app_suite : [bytes] := [
+  "let env.deps.app.greeting.(greeting)",
+  "let env.std.testing.(expect, it, suite)",
+  "",
+  "let main :=",
+  "  | () -> with suite (",
+  "    with (it \"greets a person\")  (expect (greeting \"Ada\")   \"Hello, Ada!\");",
+  "    with (it \"greets the world\") (expect (greeting \"world\") \"Hello, world!\")",
+  "  )",
+]
+
+let minimal_program : [bytes] := [
+  "let env.std.host.(success)",
+  "",
+  "let main :=",
+  "  | () -> (",
+  "    log \"Hello, %!\";",
+  "    success",
+  "  )",
+]
 
 let package_lines : [bytes] := [
   "let env.std.build.(binary, package)",
@@ -42,20 +90,38 @@ let suite_lines : [bytes] := [
 
 let main :=
   | (_ : u32) : u32 -> (
-    // A leading NUL selects the minimal template. argv cannot contain NUL.
+    // A leading NUL selects the minimal template and a byte 1 that in S0. No name
+    // starts with either.
     let first := read 0;
     let (chosen, start) := match first with
       | 0 -> (minimal, read 0)
-      | _ -> (portable, first);
+      | 1 -> (s0, read 0)
+      | _ -> (app, first);
     let buffer := alloc 64;
     let own    := prefix (buffer, read_name buffer 0 start);
     let _      := file own ".config.lyr" (root_lines chosen);
-    let _      := file own "app/.config.lyr"   package_lines;
-    let _      := file own "app/main.lyr"      program_lines;
-    let _      := file own "tests/example.lyr" suite_lines;
+    let _      := package_files own chosen;
     let _      := file own "README.md" (readme_lines chosen);
     file own ".gitignore" [".work/"]
   )
+
+let package_files :=
+  | (own : bytes) (chosen : template) : u32 -> match chosen with
+    | app     -> (
+      let _ := file own "app/.config.lyr"  full_package;
+      let _ := file own "app/main.lyr"     app_program;
+      let _ := file own "app/greeting.lyr" greeting_lines;
+      file own "tests/greeting.lyr" app_suite
+    )
+    | minimal -> (
+      let _ := file own "app/.config.lyr" full_package;
+      file own "app/main.lyr" minimal_program
+    )
+    | s0 -> (
+      let _ := file own "app/.config.lyr" package_lines;
+      let _ := file own "app/main.lyr"    program_lines;
+      file own "tests/example.lyr" suite_lines
+    )
 
 // The bytes of b before n.
 let prefix :=
@@ -131,22 +197,49 @@ let print_lines :=
       print_lines own rest
     )
 
-let minimal_root : [bytes] := [
+let app_root : [bytes] := [
   "let env.std.build.(",
-  "  build, lint, member, native, profile, task, test, workspace,",
+  "  build, full, lint, member, native, profile, task, test, workspace,",
   ")",
   "",
-  "// The workspace of %: its app package, one profile and the tasks that",
-  "// lyr run can start. lyr run check runs the steps in their order.",
-  "let dev     := profile (name := \"dev\", backend := native)",
-  "",
-  ..root_end [
-    "  profiles := [dev],",
-    "  tasks    := [task (name := \"check\", after := steps), ..steps],",
+  ..full_root [
+    "  task (name := \"test\",  action := test \"tests/greeting.lyr\"),",
   ]
 ]
 
-let portable_root : [bytes] := [
+let minimal_root : [bytes] := [
+  "let env.std.build.(build, full, lint, member, native, profile, task, workspace)",
+  "",
+  ..full_root []
+]
+
+// The rest of the root with the steps that follow the build.
+let full_root :=
+  | (later : [bytes]) : [bytes] -> [
+      "// The workspace of %: its app package, one profile and the tasks that",
+      "// lyr run can start. lyr run check runs the steps in their order.",
+      "let dev     := profile (name := \"dev\", backend := native)",
+      "",
+      "let product := build (target := \"//app:main\", profile := dev)",
+      "",
+      "let steps   := [",
+      "  task (name := \"lint\",  action := lint),",
+      "  task (name := \"build\", action := product),",
+      ..joined later full_settings
+    ]
+
+let full_settings : [bytes] := [
+  "]",
+  "",
+  "let {public} root := workspace (",
+  "  members  := [member (name := \"app\", path := \"app\")],",
+  "  profiles := [dev],",
+  "  tasks    := [task (name := \"check\", after := steps), ..steps],",
+  "  dialect  := full,",
+  ")",
+]
+
+let s0_root : [bytes] := [
   "let env.std.build.(",
   "  aarch64_macos, b0, build, forbid, lint, member, native, profile, task, test,",
   "  wasip1, wasip2, wasip3, wasm1, workspace, x64_linux,",
@@ -158,10 +251,10 @@ let portable_root : [bytes] := [
   "",
   "let dev     := profile (name := \"dev\", backend := native)",
   "",
-  ..root_end portable_profiles
+  ..root_end
 ]
 
-let portable_profiles : [bytes] := [
+let s0_settings : [bytes] := [
   "  profiles := [",
   "    dev,",
   "    profile (name := \"release\",       backend := native),",
@@ -178,41 +271,48 @@ let portable_profiles : [bytes] := [
 
 let root_lines :=
   | (chosen : template) : [bytes] -> match chosen with
-    | minimal  -> minimal_root
-    | portable -> portable_root
+    | app     -> app_root
+    | minimal -> minimal_root
+    | s0      -> s0_root
 
 let readme_lines :=
-  | (chosen : template) : [bytes] -> [
-      "# %",
-      "",
-      "Run lyr run check to lint, build and test the workspace.",
-      "Run lyr build //app:main and then .work/dev/app/main on Darwin arm64 or",
-      "Linux x86-64. Run lyr test //app:main to build and run the native greeting,",
-      "or lyr test tests/example.lyr to run the suite.",
-      ..bytecode_lines chosen
-    ]
+  | (chosen : template) : [bytes] -> ["# %", "", ..commands chosen]
 
-let root_end :=
-  | (settings : [bytes]) : [bytes] -> [
-      "let product := build (target := \"//app:main\", profile := dev)",
-      "",
-      "let steps   := [",
-      "  task (name := \"lint\",  action := lint),",
-      "  task (name := \"build\", action := product),",
-      "  task (name := \"test\",  action := test \"tests/example.lyr\"),",
-      "]",
-      "",
-      "let {public} root := workspace (",
-      "  members  := [member (name := \"app\", path := \"app\")],",
-      ..joined settings [")"]
-    ]
+let commands :=
+  | (chosen : template) : [bytes] -> match chosen with
+    | app     -> [
+        "Run `lyr exec app/main.lyr` to try the program and `lyr run check` to lint,",
+        "build and test it. `.work/dev/app/main` is the built program, which needs",
+        "nothing else to run. `lyr test tests/greeting.lyr` runs one suite.",
+      ]
+    | minimal -> [
+        "Run `lyr exec app/main.lyr` to try the program and `lyr run check` to lint",
+        "and build it. `.work/dev/app/main` is the built program, which needs nothing",
+        "else to run.",
+      ]
+    | s0 -> [
+        "Run lyr run check to lint, build and test the workspace.",
+        "Run lyr build //app:main and then .work/dev/app/main on Darwin arm64 or",
+        "Linux x86-64. Run lyr test //app:main to build and run the native greeting,",
+        "or lyr test tests/example.lyr to run the suite.",
+        "Use lyr build //app:main --profile b0 for bytecode.",
+      ]
+
+let root_end : [bytes] := [
+  "let product := build (target := \"//app:main\", profile := dev)",
+  "",
+  "let steps   := [",
+  "  task (name := \"lint\",  action := lint),",
+  "  task (name := \"build\", action := product),",
+  "  task (name := \"test\",  action := test \"tests/example.lyr\"),",
+  "]",
+  "",
+  "let {public} root := workspace (",
+  "  members  := [member (name := \"app\", path := \"app\")],",
+  ..joined s0_settings [")"]
+]
 
 let joined :=
   | (lines after : [bytes]) : [bytes] -> match lines with
     | []             -> after
     | [line, ..rest] -> [line, ..joined rest after]
-
-let bytecode_lines :=
-  | (chosen : template) : [bytes] -> match chosen with
-    | minimal  -> []
-    | portable -> ["Use lyr build //app:main --profile b0 for bytecode."]

@@ -3,8 +3,9 @@
 `lyr check FILE...` checks a unit of the
 [full dialect](../syntax/), and `lyr exec FILE...` runs one that the
 checks accept. `lyr build FILE...` makes a
-[native program](#native-programs) of it. Many texts call this dialect the next one,
-since the toolchain itself is still written in S0.
+[native program](#native-programs) of it. `lyr new NAME` starts a
+[project](README.md#native-binaries-in-new-projects) in this dialect. Many texts call it
+the next one, since the toolchain itself is still written in S0.
 
 ## Dialects
 

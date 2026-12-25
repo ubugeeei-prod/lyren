@@ -239,7 +239,7 @@ The language arrives in three parts, which are still separate:
 
 | Part | Try it with | Today |
 | --- | --- | --- |
-| The [language of the design](lyren/build/next.md), as above | `dialect := full` in a [package](lyren/build/next.md#dialects) | Checks, runs and compiles small programs. It says `Not checked yet` about the rest. |
+| The [language of the design](lyren/build/next.md), as above | `lyr new`, or `dialect := full` in a [package](lyren/build/next.md#dialects) | Checks, runs and compiles small programs. It says `Not checked yet` about the rest. |
 | [Dependent types and proofs](lyren/compiler/dependent/README.md) | `check --dependent` | Checks proofs, also with cubical paths. It is not joined with the part above yet. |
 | [S0](lyren/.x/spec/s0/README.md), a small subset | `dialect := s0` | The compiler and its tools are written in it and rebuild themselves. |
 
