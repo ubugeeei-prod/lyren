@@ -177,7 +177,8 @@ overload sets. The [other rules](rules.md) hold inside them.
   admits. A letter has one role in a signature: one that is a type and an
   effect, or a region and either, is a type error at its second role, and so
   is one that names a declaration, an input or a local of the body. A longer
-  name, as in `/ noise`, is unsupported `effects`, and so is a new letter in
+  name, as in `/ noise`, is a scope error, unless a [declaration](effects.md)
+  names a row. Unsupported `effects` is what a new letter gives in
   any place where a type parameter is unsupported. Several clauses may stand
   under a signature whose parameters are all effects.
 - **Binders.** Braces name type parameters at the start of a signature, as
