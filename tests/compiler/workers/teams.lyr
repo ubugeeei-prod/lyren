@@ -1,0 +1,272 @@
+// Teams of env.std.thread with workers, one mode for each law. A mode writes a
+// line for each step that the program gets. README.md lists the modes.
+let env.deps.compiler.backends.native.host_process.(host_arg, host_pipe)
+let env.deps.compiler.backends.native.host_process.(host_read, host_write)
+let env.deps.compiler.backends.native.process.(arg_is, argc, process_exit)
+let env.deps.compiler.backends.native.thread_process.(host_finish, host_join)
+let env.deps.compiler.backends.native.thread_process.(host_spawn)
+let env.std.collections.words
+let env.std.io.print
+let env.std.num.digits
+let env.std.text.copy
+let env.std.thread
+
+let main :=
+  | () : () -> match argc 0 with
+    | 4 when arg_is (1, "mixed")    -> listen (number 2) (number 3) mixed
+    | 3 when arg_is (1, "backward") -> all_at_once (number 2)
+    | 4 when arg_is (1, "marked")   -> in_turn (number 2) (number 3)
+    | 2 when arg_is (1, "closed")   -> closed ()
+    | 2 when arg_is (1, "crowded")  -> crowded ()
+    | 2 when arg_is (1, "nested")   -> listen 2 5 nested
+    | 2 when arg_is (1, "spent")    -> listen 2 3 spent
+    | 2 when arg_is (1, "outside")  -> thread.finish (thread.team_of 1 "" 1) 0
+    | _ -> (
+      let _ := process_exit 2;
+      ()
+    )
+
+let number :=
+  | (index : u32) : u32 -> (
+    let text := alloc (host_arg (index, ""));
+    let _    := host_arg (index, text);
+    match digits.read_decimal text 0 with
+      | digits.spells (word := word, ..) -> word
+      | digits.no_digit  _               -> process_exit 2
+      | digits.too_large _               -> process_exit 2
+  )
+
+// What the jobs of a mode do.
+let task := (
+  | mixed
+  | backward bytes
+  | marked   u32
+  | nested
+  | spent
+)
+
+let listen :=
+  | (workers count : u32) (kind : task) : () -> (
+    let region := alloc 8;
+    heard (thread.team_of workers region count) region kind
+  )
+
+let heard :=
+  | (team : thread.team) (region : bytes) (kind : task) : () ->
+    match thread.next team with
+      | thread.work job -> perform kind team region job
+      | thread.done (job := job, stop := stop)     -> (
+        let _ := print.decimal job;
+        let _ := print.text    ":";
+        let _ := print.part region 0 stop;
+        let _ := print.line "";
+        heard team region kind
+      )
+      | thread.failed (job := job, fault := fault) -> (
+        let _ := print.decimal job;
+        let _ := print.text    " ";
+        let _ := said fault;
+        heard team region kind
+      )
+      | thread.over -> (
+        let _ := print.line "over";
+        ()
+      )
+
+let said :=
+  | (fault : thread.fault) : u32 -> match fault with
+    | thread.stopped    -> print.line "stopped"
+    | thread.no_streams -> print.line "had no streams"
+    | thread.no_thread  -> print.line "had no thread"
+    | thread.exited status -> (
+      let _ := print.text    "exited ";
+      let _ := print.decimal status;
+      print.line ""
+    )
+
+// The result of most jobs is a run of one letter.
+let perform :=
+  | (kind : task) (team : thread.team) (region : bytes) (job : u32) : () ->
+    match kind with
+      | mixed          -> mix region job |> thread.finish team
+      | backward pipes -> pass region pipes job |> thread.finish team
+      | marked writer -> (
+        let _    := note writer job;
+        let stop := copy.fill region (65 + job) 1 0;
+        let _    := note writer (128 + job);
+        thread.finish team stop
+      )
+      | nested -> nest team region job
+      | spent  -> match job with
+        | 1 -> forever 0 |> thread.finish team
+        | _ -> copy.fill region (65 + job) 1 0 |> thread.finish team
+
+// Every way in which a job can end.
+let mix :=
+  | (region : bytes) (job : u32) : u32 -> match job % 8 with
+    | 3 -> write 256
+    | 5 -> process_exit (100 + job)
+    | 6 -> write 65
+    | _ -> copy.fill region (65 + job) (job % 8) 0
+
+let forever :=
+  | (count : u32) : u32 -> forever (count + 1)
+
+// All jobs run at the same time and end one after the other, the last one
+// first. A job waits for a letter in its pipe, which is its result, and gives
+// the next letter to the job before it.
+let all_at_once :=
+  | (count : u32) : () -> (
+    let pipes := alloc (8 * count);
+    let _     := opened pipes count 0;
+    let _     := host_write (writer_of pipes (count - 1), 0, 1, "a");
+    listen count count (backward pipes)
+  )
+
+let opened :=
+  | (pipes : bytes) (count job : u32) : u32 -> match count - job with
+    | 0 -> count
+    | _ -> (
+      let (reader, writer) := host_pipe 0;
+      let _ := words.store pipes reader (2 * job);
+      let _ := words.store pipes writer (2 * job + 1);
+      opened pipes count (job + 1)
+    )
+
+let writer_of :=
+  | (pipes : bytes) (job : u32) : u32 -> words.load pipes (2 * job + 1)
+
+let pass :=
+  | (region pipes : bytes) (job : u32) : u32 -> (
+    let _      := host_read (reader_of pipes job, 0, 1, region);
+    let letter := copy.take 1 region;
+    let _      := put (letter, 0, get (letter, 0) + 1);
+    match job with
+      | 0 -> 1
+      | _ -> host_write (writer_of pipes (job - 1), 0, 1, letter)
+  )
+
+let reader_of :=
+  | (pipes : bytes) (job : u32) : u32 -> words.load pipes (2 * job)
+
+// A job writes a mark when it starts and another one when it ends. No more
+// jobs than the team has workers may run at the same time, so a job starts
+// after the end of the one that is this many before it.
+let in_turn :=
+  | (workers count : u32) : () -> (
+    let (reader, writer) := host_pipe 0;
+    let _     := listen workers count (marked writer);
+    let marks := alloc (2 * count);
+    let _     := host_read (reader, 0, size marks, marks);
+    let early := early_jobs marks workers count 0;
+    let _     := print.decimal early;
+    let _     := print.line    " jobs too early";
+    ()
+  )
+
+let note :=
+  | (writer byte : u32) : u32 -> (
+    let text := copy.filled byte 1;
+    host_write (writer, 0, 1, text)
+  )
+
+let early_jobs :=
+  | (marks : bytes) (workers job sum : u32) : u32 -> match job with
+    | _ when job = workers -> sum
+    | _ -> (
+      let start := place_of marks (job - 1) 0;
+      let end   := place_of marks (127 + job - workers) 0;
+      match start with
+        | _ when start < end -> early_jobs marks workers (job - 1) (sum + 1)
+        | _                  -> early_jobs marks workers (job - 1) sum
+    )
+
+// Each mark is there, so this ends.
+let place_of :=
+  | (marks : bytes) (mark at : u32) : u32 -> match at with
+    | _ when get (marks, at) = mark -> at
+    | _                             -> place_of marks mark (at + 1)
+
+// The program closes its team after the job 2, while three others run or have
+// ended. Six jobs have started then, and each of them ends. The result of the
+// job 2 stays, and all handles are free again.
+let closed :=
+  | () : () -> (
+    let (reader, writer) := host_pipe 0;
+    let region := alloc 8;
+    let team   := thread.team_of 4 region 100;
+    let _      := until_two team region writer;
+    thread.close team;
+    let _     := heard team region (marked writer);
+    let _     := print.part region 0 1;
+    let marks := host_read (reader, 0, 200, alloc 200);
+    let _     := print.decimal marks;
+    let _     := print.line    " marks";
+    all_at_once 16
+  )
+
+let until_two :=
+  | (team : thread.team) (region : bytes) (writer : u32) : () ->
+    match thread.next team with
+      | thread.work job -> perform (marked writer) team region job
+      | thread.done (job := job, ..) -> match job with
+        | 2 -> ()
+        | _ -> until_two team region writer
+      | thread.failed (..) -> ()
+      | thread.over        -> ()
+
+// Other workers hold fourteen of the handles, so a team has two jobs at a time.
+// Then they hold all of them, and no job gets a thread.
+let crowded :=
+  | () : () -> (
+    let (reader, writer) := host_pipe 0;
+    let _ := held reader 14;
+    listen 4 6 mixed;
+    let _ := held reader 2;
+    listen 4 2 mixed;
+    let _ := host_write (writer, 0, 16, alloc 16);
+    let _ := released 16;
+    all_at_once 16
+  )
+
+let held :=
+  | (reader count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> match host_spawn 0 with
+      | 0 -> (
+        let _ := host_read (reader, 0, 1, alloc 1);
+        host_finish ""
+      )
+      | _ -> held reader (count - 1)
+
+let released :=
+  | (handle : u32) : u32 -> match handle with
+    | 0 -> 0
+    | _ -> (
+      let _ := host_join (handle, "");
+      released (handle - 1)
+    )
+
+// A worker has no workers. The jobs of a team of its own get no thread, and it
+// stops when it asks the team of the program. The last job lets the program go
+// on to its end, which is the end of the worker.
+let nest :=
+  | (team : thread.team) (region : bytes) (job : u32) : () -> match job with
+    | 0 -> (
+      let inner := thread.team_of 2 "" 5;
+      digits.put_decimal region (without_thread inner 0) 0 |> thread.finish team
+    )
+    | 1 -> heard team region mixed
+    | 2 -> thread.close team
+    | _ -> ()
+
+let without_thread :=
+  | (team : thread.team) (sum : u32) : u32 -> match thread.next team with
+    | thread.work _    -> 100
+    | thread.done (..) -> 100
+    | thread.over      -> sum
+    | thread.failed (fault := fault, ..) -> match fault with
+      | thread.no_thread  -> without_thread team (sum + 1)
+      | thread.stopped    -> 100
+      | thread.no_streams -> 100
+      | thread.exited _   -> 100

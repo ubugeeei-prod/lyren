@@ -1,11 +1,12 @@
 // Suite 60 runs workers.lyr, which has a mode for each rule about the workers
-// of an LRP5 program. The same file runs on both systems. Only the errno of a
-// full table differs, and only Linux can limit the address space.
+// of an LRP5 program, and teams.lyr, which has one for each law of a team. The
+// same files run on both systems. Only the errno of a full table differs, and
+// only Linux can limit the address space.
 let env.memory := 4
 
 let env.deps.compiler.backends.native.host_process.(host_close)
 let env.deps.compiler.backends.native.process.(select_output)
-let env.deps.driver.native.host.(append_bytes, open_file, transfer)
+let env.deps.driver.native.host.(append_bytes, open_file, read_file, transfer)
 let env.deps.driver.native.host.(arg, argv, no_args)
 let env.deps.driver.native.host.(exited, failed, signaled, spawn, wait_process)
 let env.package.compiler.native.checks.(checked, require, show, unexpected, digits)
@@ -13,7 +14,7 @@ let env.package.compiler.native.checks.(expect, path_arg, save)
 let env.package.compiler.native.elf.(word)
 let env.package.compiler.native.run.(build, run)
 let env.package.compiler.native.texts.(slice)
-let env.package.compiler.native.units.(append_files, join_unit)
+let env.package.compiler.native.units.(append_files, join_unit, path_args)
 
 let system := (
   | on_linux
@@ -39,6 +40,7 @@ let main :=
     let _ := check_table dir "LRP5" 99;
     let _ := check_table dir "LRP5" 100;
     let _ := check_table dir "LRP6" 104;
+    let _ := check_teams dir;
     show "the workers of LRP5 programs kept their rules\n"
   )
 
@@ -205,7 +207,7 @@ let check_linux :=
   | (dir exe : bytes) : u32 -> (
     let _ := check_mode dir exe "bound" 0 "16 11\ndone\n" "";
     let _ := check_shells dir exe 0;
-    check_denied dir exe
+    check_denied dir exe "denied" "11\ndone\n"
   )
 
 let check_shells :=
@@ -242,13 +244,14 @@ let check_shell :=
 // The address space has room for three blocks, so a hundred spawns must not
 // keep any. Root has no limit on threads.
 let check_denied :=
-  | (dir exe : bytes) : u32 -> match exit_of dir "test \"$(id -u)\" = 0" with
-    | 0 -> show "skipped the spawns that fail in clone, which root can do\n"
-    | _ -> (
-      let limits := "/usr/bin/prlimit --nproc=1 --as=5222400 ";
-      let script := append_bytes "exec " (append_bytes limits "\"$0\" denied");
-      check_shell dir exe script 0 "11\ndone\n"
-    )
+  | (dir exe mode output : bytes) : u32 ->
+    match exit_of dir "test \"$(id -u)\" = 0" with
+      | 0 -> show "skipped the spawns that fail in clone, which root can do\n"
+      | _ -> (
+        let limits := "exec /usr/bin/prlimit --nproc=1 --as=5222400 ";
+        let script := append_bytes limits (append_bytes "\"$0\" " mode);
+        check_shell dir exe script 0 output
+      )
 
 let exit_of :=
   | (dir script : bytes) : u32 -> (
@@ -276,4 +279,76 @@ let check_table :=
     let _     := save table (append_bytes tag (alloc zeros));
     let _     := run dir "./link" table exe 1;
     expect table exe ""
+  )
+
+let check_teams :=
+  | (dir : bytes) : u32 -> (
+    let exe := link_teams dir;
+    let _   := check_team dir exe 0;
+    let _   := check_mode dir exe "outside" 1 "" "";
+    match system_of exe with
+      | on_linux -> check_scarce dir exe
+      | on_macos -> 0
+  )
+
+// The binder wants all calls of a program with workers, and teams.lyr leaves out
+// those of the reports.
+let link_teams :=
+  | (dir : bytes) : bytes -> (
+    let report := "lyren/compiler/backends/native/report_process.lyr ";
+    let files  := append_bytes report "tests/compiler/workers/teams.lyr";
+    let unit   := join_unit files (append_bytes dir "teams.lyr");
+    let table  := append_bytes dir "teams.lrp";
+    let exe    := append_bytes dir "teams";
+    let _      := run dir "./bind" unit table 0;
+    let _      := build dir "./link" table exe;
+    exe
+  )
+
+let check_team :=
+  | (dir exe : bytes) (row : u32) : u32 -> match row with
+    | 13 -> 0
+    | _  -> (
+      let (mode, file, error) := team_at row;
+      let args := arg (exe, path_args mode 0);
+      let _    := run_mode dir args mode 0 (output_of file) error;
+      check_team dir exe (row + 1)
+    )
+
+// The arguments of a run, the file with its output and what it writes to
+// stderr. The number of workers never changes the output.
+let team_at : u32 -> (bytes, bytes, bytes) :=
+  | 0  -> ("mixed 0 24",  "mixed", stream_errors)
+  | 1  -> ("mixed 1 24",  "mixed", stream_errors)
+  | 2  -> ("mixed 2 24",  "mixed", stream_errors)
+  | 3  -> ("mixed 5 24",  "mixed", stream_errors)
+  | 4  -> ("mixed 16 24", "mixed", stream_errors)
+  | 5  -> ("mixed 4294967295 24", "mixed", stream_errors)
+  | 6  -> ("mixed 4 0",   "over",     "")
+  | 7  -> ("backward 16", "backward", "")
+  | 8  -> ("marked 3 20", "marked",   "")
+  | 9  -> ("closed",      "closed",   "")
+  | 10 -> ("crowded",     "crowded",  "")
+  | 11 -> ("nested",      "nested",   "")
+  | _  -> ("spent", "spent", "teams: Out of fuel\n")
+
+// Three of the 24 jobs write to a stream.
+let stream_errors : bytes := "lyren: IO error\nlyren: IO error\nlyren: IO error\n"
+
+let output_of :=
+  | (name : bytes) : bytes -> (
+    let stem := append_bytes "tests/compiler/workers/teams/" name;
+    let path := append_bytes stem ".out";
+    let text := alloc 1024;
+    slice text 0 (checked (read_file path text) path)
+  )
+
+// Below this limit there is memory for two workers, so a team of four goes on
+// with two. A user with one thread gets no worker at all.
+let check_scarce :=
+  | (dir exe : bytes) : u32 -> (
+    let script := "ulimit -v 4000 && exec \"$0\" mixed 4 24";
+    let args   := shell script (arg (exe, no_args));
+    let _      := run_mode dir args script 0 (output_of "mixed") stream_errors;
+    check_denied dir exe "mixed 4 2" (output_of "refused")
   )
