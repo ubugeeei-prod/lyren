@@ -29,7 +29,8 @@ several, all lend or all take their input, an argument of
 `cell.set`, which lends the cell and consumes the contents, or the
 future of `.await`, which consumes it. That callee
 must be the one the body calls at run time: no local or capture of the
-maker and no input of the clause value may spell it. An input that a type
+maker, no input of the clause value and no pattern of the body before that use
+may spell it. An input that a type
 letter types lends when the letter stands for a loan, as in
 [calls](README.md#ownership-at-run-time). The body did not run yet, so the
 walk reads the arguments before that one as they are written, as `size` in
@@ -39,9 +40,11 @@ Any other argument that may show the loan, as `view r` in
 `(| () -> left (view r) h)`, a loan that the call writes in braces and a
 name that a pattern of the body binds leave the use untold. The walk goes past
 a local of the body, as `n` in `(| () -> (let n := size h; n + 1))`,
-unless its name is the owner's, a declaration's or `cell`. It stops at
-any other pattern inside the body, which could bind the callee, and at a
-fifth nested expression that has parts, parentheses aside, so that it
+unless its name is the owner's, a declaration's or `cell`. It goes past any
+other pattern that does not spell the owner, so clauses by pattern, a handler
+and the arms of a `match` may lend an owner or consume it. When one arm consumes
+it, the clause value owns it, whichever arm runs. The walk stops at a
+twelfth nested expression that has parts, parentheses aside, so that it
 stays within B0's native frames at the depth limit. Where it stops, an
 owner whose name the body never spells still stays with its place.
 A use of a name finds the newest binding of that name, so a binding that a newer one hides, as the arm's

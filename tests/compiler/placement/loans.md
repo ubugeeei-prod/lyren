@@ -63,7 +63,7 @@ then, and drops it where nothing calls the function.
 
 Each box drops once. The checker accepts all but taken_escapes, whose region it leaves
 unsupported. The evaluator gives the same values and `value 5` for taken_forked. It
-leaves taken_arm, taken_inner and taken_field unsupported.
+leaves taken_field unsupported.
 
 ## Guards beside a loan
 

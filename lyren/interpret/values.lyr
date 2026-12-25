@@ -308,14 +308,13 @@ let spelled_in :=
 // an argument of a declared function of one clause, which a ref or mut
 // input lends and any other input consumes, or an argument of cell.set,
 // which lends the cell and consumes the contents. That callee must be the
-// same at run time: no local or capture of the maker and no input of the
-// clause value spells it. The walk stops, as at a use it cannot place, at
-// any pattern inside the body, which could bind the callee's name, and
-// beyond five nested expressions, parentheses aside, so that a clause
-// value made at the depth limit stays within B0's native frames. It
-// takes a step per node. A use is 1 when it lends, 2 when it consumes
-// and 0 when the walk cannot tell.
-let lend_depth := 5
+// same at run time: no local or capture of the maker, no input of the clause
+// value and no pattern of the body before the use spells it. The walk stops, as at a
+// use it cannot place, at a pattern that spells the owner, and beyond twelve nested
+// expressions, parentheses aside, so that a clause value made at the depth limit
+// stays within B0's native frames. It takes a step per node. A use is 1 when it
+// lends, 2 when it consumes and 0 when the walk cannot tell.
+let lend_depth := 12
 
 // The use of a whole, from the uses of two parts: any use the walk cannot
 // tell, then any consuming one, decides.
@@ -360,6 +359,7 @@ let named_input :=
       | _ when opposite (takes_alike b clause) -> 0
       | _ when local_place b v head            -> 0
       | _ when binds_name b node head          -> 0
+      | _ when bound_in_body b v head node     -> 0
       | _                                      -> input_at b (first_input b clause) k
   )
 
@@ -404,6 +404,7 @@ let prelude_set :=
       | _ when opposite lends       -> false
       | _ when local_place b v atom -> false
       | _ when 0 < lookup_declaration b v atom -> false
+      | _ when bound_in_body b v atom node     -> false
       | _                                      -> opposite (binds_name b node atom)
   )
 
@@ -441,7 +442,7 @@ let use_here :=
 // so far. Each level of nesting takes one native frame, and the siblings
 // none. When head is an application's head, each argument may be in
 // parentheses, and one in braces is a type, which has no position. A
-// pattern, kind 14, stops the walk.
+// pattern, kind 14, uses nothing unless it spells the name.
 let use_walk :=
   | (b v : bytes) (at name node head k depth seen : u32) : u32 -> (
     let _        := take_steps v 1;
@@ -458,7 +459,10 @@ let use_walk :=
     let found := match true with
       | _ when at = 0 -> 1
       | _ when typed  -> 1
-      | _ when node_kind b place = 14 -> 0
+      | _ when node_kind b place = 14 -> match spelled_in b name (node_start b place)
+        (node_end b place) with
+          | true  -> 0
+          | false -> 1
       | _ when node_kind b place = tree_name -> match same_name b name place with
         | false -> 1
         | true  -> use_here b v head k node
