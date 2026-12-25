@@ -85,8 +85,9 @@ the last file. `--out` never replaces a source file, neither one whose name ends
 in `.lyr` nor one of the unit.
 `.work/next/.cache` keeps the program of each unit under the digest of its
 source, the tools and, on a Mac, the SDK and its linker. So a unit that has not
-changed is `Reused`, and builds of two units at the same time do not disturb
-each other. You can delete the directory at any time.
+changed is `Reused`. Builds at the same time do not disturb each other, also
+those of one unit: the first one makes the program, and the others wait for it.
+You can delete the directory when no build runs.
 
 `lyren exec --next --native FILE...` builds the unit in the same way and runs
 the program from there.
