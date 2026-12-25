@@ -495,6 +495,9 @@ let uses_read  := 2
 
 let uses_swap  := 4
 
+// Some places of the program lie in slots and blocks, see lent_parts.lyr.
+let uses_inner := 8
+
 let note_cell_use :=
   | (g : bytes) (part : u32) : u32 -> (
     let whole := mask_union (get (g, 127)) uses_cells 1;
@@ -517,6 +520,9 @@ let emit_cell_helpers :=
   | (g : bytes) : u32 -> match get (g, 127) with
     | 0 -> 0
     | _ -> (
+      let _ := match places_inside g with
+        | true  -> emit_inner_helpers g
+        | false -> 0;
       let _ := emit_cell_free    g;
       let _ := emit_cell_new     g;
       let _ := emit_cell_replace g;
@@ -568,8 +574,14 @@ let emit_cell_replace :=
 let emit_cell_uses :=
   | (g : bytes) : u32 -> (
     let _ := emit_text g "\nlet cell_set :=\n";
-    let _ := emit_text g "  | (m : bytes) (cell contents : u32) : u32 ->\n";
-    let _ := emit_text g "    cell_replace m cell 1 contents\n";
+    let _ := emit_text g "  | (m : bytes) (cell contents : u32) : u32 ->";
+    let _ := match places_inside g with
+      | false -> 0
+      | true  -> (
+        let _ := emit_text g " match cell < inner_base with\n    | false -> ";
+        emit_text g "set_word m (word_place cell) contents\n    | true  ->"
+      );
+    let _ := emit_text g "\n    cell_replace m cell 1 contents\n";
     let _ := match load_word g generate_writers with
       | 2 -> emit_cell_read g
       | _ when mask_has (get (g, 127)) uses_read -> emit_cell_read g
@@ -587,14 +599,18 @@ let emit_cell_read :=
   | (g : bytes) : u32 -> (
     let _ := emit_text g "\nlet cell_read :=\n";
     let _ := emit_text g "  | (m : bytes) (cell : u32) : u32 ->\n";
-    emit_text g "    word_at m (cell_record cell + 4)\n"
+    let _ := emit_text g "    word_at m (";
+    let _ := emit_word_place g;
+    emit_text g ")\n"
   )
 
 let emit_cell_swap :=
   | (g : bytes) : u32 -> (
     let _ := emit_text g "\nlet cell_swap :=\n";
     let _ := emit_text g "  | (m : bytes) (cell contents : u32) : u32 -> (\n";
-    let _ := emit_text g "    let place := cell_record cell + 4;\n";
+    let _ := emit_text g "    let place := ";
+    let _ := emit_word_place g;
+    let _ := emit_text g ";\n";
     let _ := emit_text g "    let old := word_at m place;\n";
     let _ := emit_text g "    let _ := set_word m place contents;\n";
     emit_text g "    old\n  )\n"
