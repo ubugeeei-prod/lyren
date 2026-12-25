@@ -17,7 +17,7 @@ header of its module, and a program imports it by that path.
 | [queue.lyr](queue.lyr) | `env.std.queue`, see [queues](queue.md) |
 | [tree.lyr](tree.lyr) | `env.std.tree`, see [trees in order](tree.md) |
 | [num.lyr](num.lyr) | `env.std.num` |
-| [num/u8.lyr](num/u8.lyr) and its neighbors | `env.std.num.u8` to `u64` and `env.std.num.i8` to `i64` |
+| [num/u8.lyr](num/u8.lyr) and its neighbors | `env.std.num.u8` to `u64`, also for [bits](#bits-of-a-word), and `env.std.num.i8` to `i64` |
 | [num/arithmetic.lyr](num/arithmetic.lyr) | `env.std.num.arithmetic`, see [steps that fail](#steps-that-fail) |
 | [text.lyr](text.lyr) and [three below it](text/) | `env.std.text`, and in it `ascii`, `place` and `utf8`, see [texts](text.md) |
 | [parse.lyr](parse.lyr) | `env.std.parse`, see [numbers from texts](parse.md) |
@@ -26,8 +26,7 @@ header of its module, and a program imports it by that path.
 | [fs/path.lyr](fs/path.lyr) | `env.std.fs.path`, see [paths of files](path.md) |
 | [cmp.lyr](cmp.lyr) | `env.std.cmp` |
 | [algebra.lyr](algebra.lyr) | `env.std.algebra`, see [monoids](algebra.md) |
-| [num/bits.lyr](num/bits.lyr) and three neighbors | `env.std.num.bits`, `bits8`, `bits16` and `bits64` |
-| [num/float.lyr](num/float.lyr) | `env.std.num.float` |
+| [num/f64.lyr](num/f64.lyr) | `env.std.num.f64`, see [floating numbers](#floating-numbers) |
 | [math.lyr](math.lyr) and [math/angle.lyr](math/angle.lyr) | `env.std.math` and `env.std.math.angle`, see [mathematics](math.md) |
 | [num/rational.lyr](num/rational.lyr) and [num/decimal.lyr](num/decimal.lyr) | `env.std.num.rational` and `env.std.num.decimal`, see [exact numbers](exact.md) |
 | [num/u128.lyr](num/u128.lyr) | `env.std.num.u128`, sizes of 128 bits for the two |
@@ -360,7 +359,7 @@ let main :=
     log "${10 |> u64.clamp 12 53} teeth, root ${u64.root 2000000}";
     (ratio 48 18, u64.lcm 48 18, 10 |> u64.power 20)
   )
-$ lyren exec --next lyren/std/next/num.lyr lyren/std/next/num/u64.lyr gear.lyr
+$ lyren exec --next lyren/std/next/num.lyr lyren/std/next/num/u32.lyr lyren/std/next/num/u64.lyr gear.lyr
 12 teeth, root 1414
 value ((8, 3), ok 144, err too_large)
 ```
@@ -494,27 +493,26 @@ tuples in Python. An order of teams does not compare
 
 ## Bits of a word
 
-The functions take a `u32`, answer for every word and request no effect.
-Their names and argument order are those of the
-[S0 module](../num/README.md#bits-of-a-word), so the word comes last.
+These functions of `env.std.num.u32` answer for every word and request no effect. The
+word comes last, as in the [S0 module](../num/README.md#bits-of-a-word).
 
 ```text
 $ cat turn.lyr
-let env.std.num.bits
+let env.std.num.u32
 
 let main :=
-  | () -> bits.rotate_left 1 2147483648 + bits.count 7
-$ lyren exec --next lyren/std/next/num/bits.lyr turn.lyr
+  | () -> u32.rotate_left 1 2147483648 + u32.count_ones 7
+$ lyren exec --next lyren/std/next/num.lyr lyren/std/next/num/u32.lyr turn.lyr
 value 4
 ```
 
 | Function | Answer |
 | --- | --- |
-| `count` | How many bits are 1 |
+| `count_ones` | How many bits are 1 |
 | `width` | How many bits the word needs, 0 for zero |
 | `leading_zeros`, `trailing_zeros` | Zeros above the highest 1 and below the lowest 1, 32 for zero |
 | `rotate_left by`, `rotate_right by` | The bits moved in a circle, by any count |
-| `reverse`, `reverse_bytes` | The bits or the bytes in the other order |
+| `reverse_bits`, `reverse_bytes` | The bits or the bytes in the other order |
 
 The operators `&`, `|`, `^`, `~`, `<<` and `>>` are the rest of the S0 module.
 Only a count that is no numeral has no operator yet.
@@ -524,14 +522,14 @@ each function on edge words. Suite 41 runs it as a native program, and the
 [transcript](../../../tests/next/transcript.txt) runs it in the reference
 evaluator.
 
-`env.std.num.bits8`, `bits16` and `bits64` have the same functions for a `u8`, a
-`u16` and a `u64`, with 8, 16 or 64 in the place of 32. They work on the halves or
-the word around the number, so [bits.lyr](num/bits.lyr) stands before them. A byte
-has no order of bytes, so `bits8` lacks `reverse_bytes`.
+`env.std.num.u8`, `u16` and `u64` have the same functions with 8, 16 or 64 in the place
+of 32. They work on the halves or the word around the number, so
+[num/u32.lyr](num/u32.lyr) stands before them. A byte has no order of bytes, so `u8`
+lacks `reverse_bytes`.
 
 ```text
 $ cat rook.lyr
-let env.std.num.bits64
+let env.std.num.u64
 
 // The squares of a chessboard that a rook on a1 attacks: its file and its rank.
 let rook : u64 :=
@@ -539,12 +537,12 @@ let rook : u64 :=
 
 let main :=
   | () -> (
-    bits64.count rook,
-    bits64.trailing_zeros rook,
-    bits64.reverse rook |> bits64.leading_zeros,
-    rook |> bits64.rotate_left 1 |> bits64.count
+    u64.count_ones rook,
+    u64.trailing_zeros rook,
+    u64.reverse_bits rook |> u64.leading_zeros,
+    rook |> u64.rotate_left 1 |> u64.count_ones
   )
-$ lyren exec --next lyren/std/next/num/bits.lyr lyren/std/next/num/bits64.lyr rook.lyr
+$ lyren exec --next lyren/std/next/num.lyr lyren/std/next/num/u32.lyr lyren/std/next/num/u64.lyr rook.lyr
 value (14, 1, 1, 14)
 ```
 
@@ -553,23 +551,23 @@ more tries six laws on every `u16`.
 
 ## Floating numbers
 
-`env.std.num.float` tells what an `f64` is made of. It answers for every number,
+`env.std.num.f64` tells what an `f64` is made of. It answers for every number,
 and what has no answer gives `none`.
 
 ```text
 $ cat sum.lyr
-let env.std.num.float
+let env.std.num.f64
 
 let sum := f64 0.1 + 0.2
 
 let main :=
   | () -> (
-    float.split 10,
-    sum |> float.near 1 0.3,
-    2.5 |> float.to_i64,
-    sum |> float.to_f32
+    f64.split 10,
+    sum |> f64.near 1 0.3,
+    2.5 |> f64.to_i64,
+    sum |> f64.to_f32
   )
-$ lyren exec --next lyren/std/next/num/float.lyr sum.lyr
+$ lyren exec --next lyren/std/next/num/f64.lyr sum.lyr
 value (some (0x1.4p+0, 3), true, none, 0x1.333334p-2)
 ```
 
