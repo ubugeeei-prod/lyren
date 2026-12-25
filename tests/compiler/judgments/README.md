@@ -75,6 +75,15 @@ parameter, an unknown type, an overload set, a layout, a bound, a floating
 format, a type as a value, a prelude word that the unit declares itself, or
 no `target`. The last five are refused and give the line of request `C`.
 
+## Marks
+
+[marked.lyr](marked.lyr) reads what request `M` of the checker adds to its
+image, see [marks.lyr](../../../lyren/elaborate/marks.lyr).
+[names.txt](marks/names.txt) lists each name of
+[names.lyr](marks/names.lyr) that denotes something, with its binder or
+declaration and its type. The settling filter has to read that image too, and
+a unit with a verdict has no marks.
+
 ## Numeral matrix
 
 Before the rows, the suite checks 37 spellings of numerals at `u8`, at

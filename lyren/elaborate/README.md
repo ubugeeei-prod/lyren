@@ -27,7 +27,7 @@ types, effects and ownership and writes a *checked image*. The second,
 the settling filter, reads that image with the tree image, makes the
 checks that need only finished types and prints the verdict.
 
-For the first, concatenate `lyren/syntax/arena.lyr`,
+For the first, concatenate [memory.lyr](memory.lyr), `lyren/syntax/arena.lyr`,
 [tree.lyr](tree.lyr), then these files in this order with one LF between
 files. The second starts with the first six of them.
 
@@ -45,7 +45,8 @@ files. The second starts with the first six of them.
 5. [nodes.lyr](nodes.lyr) reads numerals, patterns and records in a tree,
    which needs no type.
 6. [masks.lyr](masks.lyr) holds effect sets and what the other files read and
-   make them with.
+   make them with. [marks.lyr](marks.lyr) notes the type and the meaning of
+   each node for the filters behind the checker. The settling filter goes without.
 7. [unify.lyr](unify.lyr) copies and unifies types.
 8. [numerals.lyr](numerals.lyr) solves the type of a numeral from what uses
    it, and gives it the default last.
@@ -161,8 +162,11 @@ The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
 writes the image of its source, and request `C` of the checker the checked
-image `LTC1`, which [settle.lyr](settle.lyr) describes. The settling filter
-reads the checked image, then the tree image. Its request `C` prints
+image `LTC1`, which [settle.lyr](settle.lyr) describes. Request `M` writes the
+same image under the name `LTM1` and behind it the [marks](marks.lyr): for each
+node its type and what a name denotes, so a filter that comes later computes no
+type again. A unit with a verdict has no marks, and `M` gives it the image of `C`.
+The settling filter reads either checked image, then the tree image. Its request `C` prints
 `accepted` or the verdict and its source offset. Its request `T` prints the
 same line and, after `accepted`, the type of the declaration `target`, as
 in `accepted : u8 -> u8 / fail u16`. A type that holds a region, a type
