@@ -22,7 +22,9 @@ let env.package.text.copy
 
 // The terms for a match that starts at a place, for one that starts there or
 // later and for one read backwards, the place of the first list, and the number of
-// the slots for groups. The second list is the spare one of the states.
+// the slots for groups. The second list is the spare one of the states. Behind the
+// slots for groups there is one for the start of the whole match, which a mark in front
+// of the term for later ones writes, and a free one.
 let {super} onward   := 512
 
 let {super} anywhere := 516
@@ -45,18 +47,26 @@ let most_terms := 12288
 
 let most_words := 10000
 
-// Make the engine of a tree with a table of some size. Each way of a search can carry
-// some words with it.
+// Make the engine of an expression with a table of some size. Its marks have two slots
+// for each group.
 let {super} engine_of :=
-  | (load : u32) (wanted : states.capacity) (top : tree.tree) : making ->
+  | (wanted : states.capacity) (made_of : tree.pattern) : making ->
+    let tree.pattern (tree := top, groups := groups, ..) := made_of
     let tree.tree (extent := measure, ..) := top
     let tree.extent (stops := stops, ..) := measure
     match terms_in measure with
-      | _ when most_terms < terms_in measure       -> too_large
-      | _ when most_words / (load + 1) < stops + 3 -> too_large
+      | _ when most_terms < terms_in measure -> too_large
+      | _ when most_words / (wide (2 * groups) + 1) < stops + 3 -> too_large
       | _ -> match alphabet.alphabet_of top with
         | alphabet.too_many  -> too_large
-        | alphabet.made sets -> ready (filled load wanted top sets)
+        | alphabet.made sets -> ready (filled (2 * groups) wanted top sets)
+
+// A way carries the start of its match and the end of the one before it, or what the
+// groups have.
+let wide :=
+  | (load : u32) : u32 -> match load with
+    | 0 -> 2
+    | _ -> load
 
 let filled :=
   | (load : u32) (wanted : states.capacity) (top : tree.tree) (sets : alphabet.alphabet)
@@ -66,8 +76,9 @@ let filled :=
     let layout (rows := rows, ..) := parts
     let room  := room_of load measure sets parts
     let ahead := build.term_of sets rows room build.onward top
+    let begun := terms.in_front room terms.is_mark load 0 ahead
     let _     := little.store room ahead onward
-    let _     := little.store room (build.anywhere sets rows room ahead) anywhere
+    let _     := little.store room (build.anywhere sets rows room begun) anywhere
     let _     := little.store room (build.term_of sets rows room build.back top) back
     room
 
@@ -97,8 +108,8 @@ let layout_of :=
     let tree.extent (stops := stops, ..) := measure
     let length := stops + 2
     let lists  := terms_in measure |> terms.bytes_for
-    let draft  := lists + 2 * length * (4 + 4 * load)
-    let start  := draft + 8 * load
+    let draft  := lists + 2 * length * (4 + 4 * wide load)
+    let start  := draft + 8 * wide load
     let middle := start + letters.bytes_for known
     layout (
       lists   := lists,
@@ -110,12 +121,12 @@ let layout_of :=
     )
 
 // Both ways have terms of their own, and only the one onward has marks. Two terms are
-// always there, and three look for a match that starts later: any character, the loop
-// over it, and the first one in front of the second one.
+// always there, and four look for a match that starts later: any character, the loop
+// over it, the first one in front of the second one, and a mark for the start.
 let {super} terms_in :=
   | (tree.extent (made := made, alone := alone, marks := marks, ..) : tree.extent)
       : u32 ->
-    5 + 2 * (made + alone) - marks
+    6 + 2 * (made + alone) - marks
 
 let room_of :=
   | (load : u32) (measure : tree.extent)
@@ -128,7 +139,7 @@ let room_of :=
     let other := lists + (draft - lists) / 2
     let _     := little.store room length walk.most
     let _     := little.store room draft  walk.draft
-    let _     := little.store room (draft + 4 * load) walk.best
+    let _     := little.store room (draft + 4 * wide load) walk.best
     let _     := little.store room lists now
     let _     := little.store room load  slots
     let _     := little.store room other states.spare
@@ -138,12 +149,20 @@ let room_of :=
       | _                    -> states.ready_for middle stop room
 
 // Let all ways of a list read a letter between two neighbors. The answer is the
-// length of the other list. What a list has room for is all that an expression
-// can ask for, and a mistake about that stops the program here.
+// length of the other list.
 let {super} advance :=
   | (room : bytes) (load list later left right letter count : u32) : u32 ->
-    let _    := little.store room left walk.before |> little.store room right
-    let made := walk.step room load letter list count later
-    match made with
-      | _ when get4 (room, walk.most) < made -> get (room, size room)
-      | _                                    -> made
+    let _ := little.store room left walk.before |> little.store room right
+    walk.step room load letter list count later |> counted room
+
+// What a list has room for is all that an expression can ask for, and a mistake about
+// that stops the program here.
+let counted :=
+  | (room : bytes) (made : u32) : u32 -> match made with
+    | _ when get4 (room, walk.most) < made -> get (room, size room)
+    | _                                    -> made
+
+// Let one more way read the same letter, behind all that are in the other list.
+let {super} join :=
+  | (room : bytes) (load later letter term made : u32) : u32 ->
+    walk.join room load letter later term made |> counted room

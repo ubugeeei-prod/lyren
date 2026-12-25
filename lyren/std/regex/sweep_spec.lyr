@@ -1,0 +1,170 @@
+// All matches of a text take the time of a few searches through it. One pass does that,
+// and it has to find what one search after the other finds.
+let env.memory := 15
+
+let env.package.regex
+
+let env.package.regex.drawn
+
+let env.package.regex.engine
+
+let env.package.regex.opening
+
+let env.package.regex.search
+
+let env.package.regex.states
+
+let env.package.regex.sweep
+
+let env.package.regex.syntax
+
+let env.package.regex.tree
+
+let env.package.text.characters
+
+let env.package.text.copy
+
+// The number of the first drawn case in which one pass finds other matches than one
+// search after the other, or 0.
+let other_matches :=
+  | (die : bytes) (goal : drawn.aim) (cases at : u32) : u32 -> match at with
+    | _ when at = cases -> 0
+    | _ ->
+      let words := drawn.expression die goal
+      let text  := drawn.text die goal
+      match same_matches words text 0 search.no_place with
+        | true  -> other_matches die goal cases (at + 1)
+        | false -> at + 1
+
+let same_matches :=
+  | (words text : bytes) (at last : u32) : bool ->
+    let this := pattern_of words
+    let word := word_of this
+    let room := engine_for word this
+    let one  := one_by_one room word text at last []
+    sweep.from_index room text at last |> flat [] |> same_places one
+
+// All that is drawn or written here is an expression.
+let pattern_of :=
+  | (words : bytes) : tree.pattern -> match syntax.parse words with
+    | tree.wrong  _    -> pattern_of ""
+    | tree.parsed made -> made
+
+let word_of :=
+  | (tree.pattern (tree := top, ..) : tree.pattern) : bytes -> opening.word_of top
+
+let engine_for :=
+  | (word : bytes) (this : tree.pattern) : bytes ->
+    match engine.engine_of states.usual this with
+      | engine.too_large  -> pattern_of "" |> engine_for ""
+      | engine.ready room -> engine.with_word word room
+
+// The places of all matches, the last one first.
+let one_by_one :=
+  | (room word text : bytes) (at last : u32) (done : [u32]) : [u32] ->
+    let stop := match at with
+      | _ when size text < at -> search.no_place
+      | _                     -> search.end_of room word text search.last_end at
+    match stop with
+      | 4294967295 -> done
+      | _ ->
+        let start := search.start_of room text at stop
+        let more  := match stop - start with
+          | 0 when start = last -> done
+          | _                   -> [stop, start, ..done]
+        let next := match stop - start with
+          | 0 -> after_character text stop
+          | _ -> stop
+        one_by_one room word text next stop more
+
+let after_character :=
+  | (text : bytes) (at : u32) : u32 -> match at with
+    | _ when at = size text -> at + 1
+    | _ ->
+      let (_, after) := characters.decode text at
+      after
+
+let flat :=
+  | (done : [u32]) (spans : [sweep.span]) : [u32] -> match spans with
+    | [] -> done
+    | [sweep.span (start := start, stop := stop), ..rest] ->
+      flat [stop, start, ..done] rest
+
+let same_places :=
+  | (one other : [u32]) : bool -> match one with
+    | [] -> match other with
+      | []       -> true
+      | [_, .._] -> false
+    | [first, ..rest] -> match other with
+      | [] -> false
+      | [second, ..more] -> match first with
+        | _ when first = second -> same_places rest more
+        | _                     -> false
+
+// How many matches an expression has in a text, and how many bytes stay if they all go.
+let matches_in :=
+  | (words text : bytes) : u32 -> match regex.parse words with
+    | regex.wrong  _   -> search.no_place
+    | regex.parsed one -> regex.all one text |> number 0
+
+let number :=
+  | (sum : u32) (hits : [regex.hit]) : u32 -> match hits with
+    | []          -> sum
+    | [_, ..rest] -> number (sum + 1) rest
+
+let left_without :=
+  | (words text : bytes) : u32 -> match regex.parse words with
+    | regex.wrong  _   -> search.no_place
+    | regex.parsed one -> size (regex.replace one [] text)
+
+// The length of a text of many b with something in place of each match.
+let replaced :=
+  | (words : bytes) (pieces : [regex.piece]) (count : u32) : u32 ->
+    match regex.parse words with
+      | regex.wrong  _   -> search.no_place
+      | regex.parsed one ->
+        many count "b" |> regex.replace one pieces |> size
+
+// The index up to which a search for the first match has read.
+let read_by :=
+  | (words text : bytes) (at : u32) : u32 ->
+    let this := pattern_of words
+    let room := engine_for "" this
+    let _    := search.end_of room "" text search.last_end at
+    get4 (room, search.reached)
+
+let told :=
+  | (answer : bool) : u32 -> match answer with
+    | true  -> 1
+    | false -> 0
+
+let many :=
+  | (count : u32) (piece : bytes) : bytes -> copy.repeat count piece
+
+env.test (
+  let env.test.(expect, to_be);
+
+  | it "finds in one pass what one search after the other finds"
+    | expect (other_matches (drawn.die_of 4) drawn.ordinary 300 0) to_be 0
+    | expect (other_matches (drawn.die_of 5) drawn.loops    200 0) to_be 0
+    | expect (same_matches "a|a??b*?" "babc" 0 search.no_place |> told) to_be 1
+    | expect (same_matches "a*"     "baac" 3 3 |> told) to_be 1
+    | expect (same_matches "\\bb|x" "abb"  1 1 |> told) to_be 1
+    | expect (same_matches "x[^\\s\\S]" "xx" 0 search.no_place |> told) to_be 1
+    | expect (same_matches "(a?){9}" (many 30 "a") 0 search.no_place |> told) to_be 1
+
+  | it "goes on in one pass right behind the last match"
+    | expect (matches_in "[ab]*c|a|" (copy.append "aaaaa" (many 40 "b"))) to_be 45
+    | expect (replaced ".*c|(b)" [regex.copied 1, regex.plain "-"] 40) to_be 80
+
+  | it "knows how far a search has read"
+    | expect (read_by "a|b*c" "bbax" 0) to_be 3
+    | expect (read_by "a|b*c" "abbx" 0) to_be 1
+    | expect (read_by ".*c|b" "abbx" 0) to_be 4
+
+  | it "finds all matches in the time of a few searches"
+    | expect (matches_in   ".*a|b"       (many 40000 "b"))  to_be 40000
+    | expect (matches_in   "((a|b)*c)|a" (many 10000 "a"))  to_be 10000
+    | expect (left_without "[ab]*c|a"    (many 9000  "ab")) to_be 9000
+    | expect (matches_in ".*a|b" (copy.append "bba" (many 9000 "b"))) to_be 9001
+)

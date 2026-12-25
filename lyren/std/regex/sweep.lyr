@@ -1,0 +1,110 @@
+// The rest of the matches of a text in one pass. Searches one after the other can read
+// the same part of a text again and again: .*a|b looks for an a behind each b. Here the
+// text is one match of (?:E|any)*, where E is the expression and any is any character.
+// E comes first, so at each place the best way is that of the next search. Whatever
+// follows, the rest of the text is a match of the loop. So a way that comes to the end
+// of E beats all ways behind it, as in a single search. Those in front of it may still
+// win, and then the match that ended here is none.
+//
+// Each way carries where its match has started and where the one before it has stopped.
+// No two matches that count stop at one place, so that place leads to the start of
+// the match and to the one before it.
+let env.package.encoding.little
+
+let env.package.regex.engine
+
+let env.package.regex.letters
+
+let env.package.regex.states
+
+let env.package.regex.terms
+
+let env.package.regex.walk
+
+// Where a match starts and stops.
+let {super} span := new (start : u32, stop : u32)
+
+// All matches from an index on. The last one before it has stopped at a place, and an
+// empty match there is none. An expression that matches nothing has no term to go on
+// with.
+let {super} from_index :=
+  | (room text : bytes) (at last : u32) : [span] ->
+    let term := get4 (room, engine.anywhere)
+    match term with
+      | 64 -> []
+      | _  ->
+        let stops := alloc (8 * (size text - at + 1))
+        let end   := ready_with room term at last |> swept text stops at
+        spans stops at end last []
+
+// The first list has the term for a match that starts later.
+let ready_with :=
+  | (room : bytes) (term at last : u32) : bytes ->
+    let _ := little.store room walk.first_wins walk.rule
+    let _ := little.store room 2 walk.slots
+    let _ := little.store room (get4 (room, engine.slots)) walk.low_slot
+    let _ := little.store room term (get4 (room, engine.now))
+      |> little.store room at
+      |> little.store room last
+    room
+
+let swept :=
+  | (text stops : bytes) (at : u32) (room : bytes) : u32 ->
+    let left  := letters.before room text at
+    let list  := get4 (room, engine.now)
+    let other := get4 (room, states.spare)
+    sweep room text stops at list other left at 1
+
+let sweep :=
+  | (room text stops : bytes) (base list other left at count : u32) : u32 ->
+    let (letter, after) := letters.at_index room text at
+    let right := letters.neighbor room letter
+    let _     := little.store room at walk.index
+    let made  := engine.advance room 2 list other left right letter count
+    let (more, last) := match get4 (room, walk.accepted) with
+      | 0 -> (made, get4 (room, list + 12 * count - 4))
+      | _ -> ended room stops base letter other at made
+    match at with
+      | _ when at = size text -> last
+      | _ ->
+        sweep room text stops base other list right after more
+
+// The best way in front of all that are left has come to its end at an index. The next
+// match can start here, but an empty one here is none. Then it starts behind the next
+// character. The way that starts here can go through the terms of the one that has
+// ended here, so it needs a new walk.
+let ended :=
+  | (room stops : bytes) (base letter other at made : u32) : (u32, u32) ->
+    let place := get4 (room, walk.best)
+    let term  := get4 (room, engine.anywhere)
+    let _     := little.store stops (get4 (room, place)) (8 * (at - base))
+      |> little.store stops (get4 (room, place + 4))
+    let _    := walk.renew room 2 other made
+    let ways := carry at room |> joined other letter term made
+    let more := match get4 (room, walk.accepted) with
+      | 0 -> ways
+      | _ ->
+        // The second way of the term is behind the one that has ended.
+        carry at room |> joined other letter (terms.right_of room term) ways
+    (more, at)
+
+// The next way has no start yet, and the last match stops at an index. A mark writes
+// the start.
+let carry :=
+  | (last : u32) (room : bytes) : bytes ->
+    let _ := little.store room last (get4 (room, walk.draft) + 4)
+    room
+
+let joined :=
+  | (other letter term made : u32) (room : bytes) : u32 ->
+    engine.join room 2 other letter term made
+
+// Go back from the last match to the first one.
+let spans :=
+  | (stops : bytes) (base end last : u32) (later : [span]) : [span] -> match end with
+    | _ when end = last -> later
+    | _ ->
+      let place := 8 * (end - base)
+      let start := little.load stops place
+      let one   := span (start := start, stop := end)
+      spans stops base (little.load stops (place + 4)) last [one, ..later]
