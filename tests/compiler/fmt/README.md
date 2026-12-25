@@ -402,7 +402,8 @@ per scan two variants scans in one process stopped the same way. At 2,230 source
 the list of the paths and what a scan keeps for each child filled the one MiB of the
 runner again, and the last sources of the second scan failed without a word: a new
 process had no room for its arguments. So each runner of the workspace suite now has
-the four MiB of [memory.lyr](../memory.lyr).
+the four MiB of [memory.lyr](../memory.lyr). At the end of a pass, and where a child
+failed, the runner asks for 512 KiB and names the full memory if it gets none.
 
 Each scan keeps up to four of those children running at once. Child n
 saves its layouts through the scratch files of lane n mod 4, and the scan

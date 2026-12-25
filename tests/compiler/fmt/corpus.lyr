@@ -82,7 +82,7 @@ let corpus_slot :=
     | _ -> fail "The checker printed an unknown verdict.\n"
 
 // Wait for the child that judged a source and count its verdict. A child
-// that failed has already explained itself on stderr.
+// that failed has already explained itself on stderr, unless its memory was full.
 let corpus_count :=
   | (pid : u32) (counts : bytes) : u32 -> (
     let status := io_result (host_wait pid);
@@ -90,10 +90,33 @@ let corpus_count :=
     let judged := match status % 128 with
       | 0 -> slot < 6
       | _ -> false;
-    let _ := ensure judged "A formatter check failed.\n";
+    let _ := match judged with
+      | true  -> 0
+      | false -> (
+        let _ := fmt_ensure_room 0;
+        fail "A formatter check failed.\n"
+      );
     match slot with
       | 5 -> 0
       | _ -> store_word counts (slot * 4) (load_word counts (slot * 4) + 1)
+  )
+
+// A program whose memory is full ends without a word. The child that judges a source
+// starts with the memory that its parent has left and needs less than this. So a pass
+// asks for it at its end, and where a child failed. Each path takes about 50 bytes. In
+// December 2026 a pass over 2,225 of them had 3,234 KiB before it and 3,124 behind it.
+let fmt_room := 524288
+
+let fmt_ensure_room :=
+  | (_ : u32) : u32 -> (
+    let pid := io_result (host_fork 0);
+    match pid with
+      | 0 -> (
+        let _ := alloc fmt_room;
+        process_exit 0
+      )
+      | _ -> ensure (io_result (host_wait pid) = 0)
+        "The corpus fills the memory of this suite, see tests/compiler/memory.lyr.\n"
   )
 
 let corpus_tally :=
