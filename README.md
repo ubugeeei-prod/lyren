@@ -48,8 +48,16 @@ reproduction path. On Linux x86-64 both commands enter the same shell.
 
 Without Nix, follow the prerequisites for [Linux x86-64](.x/checks.md)
 or [Apple silicon](lyren/build/native_darwin.md#workspace-integration).
-On Windows, run `./x.ps1` in place of `./x`. It runs the same commands in
-the default WSL distribution, which needs the Linux prerequisites.
+
+On Windows x86-64, run `wsl --install` as administrator, restart, and open Ubuntu
+once to choose a user. This [WSL](https://learn.microsoft.com/windows/wsl/install)
+distribution has all that a boot needs. Then run `./x.ps1` in PowerShell in place
+of `./x`. It runs the same commands in the default distribution, which must use
+WSL 2. If PowerShell refuses scripts, allow those of your own computer with
+`Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`. With a checkout in the home
+directory of Ubuntu, start `./x` there: a check takes 3 seconds instead of about a
+minute on a Windows drive. [CI](.github/workflows/windows.yml) runs `./x.ps1`.
+
 Rerun `./x boot` to refresh the toolchain or set `LYREN` to an existing
 driver's absolute path.
 

@@ -144,9 +144,8 @@ gh release download bootstrap-v1 -R ubugeeei-prod/lyren -D "$w"
 (cd "$w" && shasum -a 256 -c "$sums")
 ```
 
-Restore execute permission on Unix. Use binary redirection on Windows. The
-set was built from `70b2abd6`, which still used the extension `.lr`. At that
-revision, concatenate the sources in
+Restore execute permission on Unix. The set was built from `70b2abd6`, which
+still used the extension `.lr`. At that revision, concatenate the sources in
 `lyren/bootstrap/c0/core/` in this order and compare the C0 output byte for
 byte with `compiler.b0` after checking the exit status.
 
@@ -155,4 +154,12 @@ cat lexer.lr image.lr signatures.lr expressions.lr variants.lr \
   emit.lr clauses.lr b0_entry.lr > "$w/core.lr"
 "$w/c0" < "$w/core.lr" > "$w/rebuilt.b0"
 cmp compiler.b0 "$w/rebuilt.b0"
+```
+
+PowerShell has no `<` and may change the bytes behind `>`, so let `cmd.exe`
+redirect them. [CI](../../../../.github/workflows/windows.yml) does this each week
+with both programs for Windows and compares the image with `compiler.b0`.
+
+```powershell
+cmd.exe /c 'c0-windows-x86_64.exe < core.lr > rebuilt.b0'
 ```
