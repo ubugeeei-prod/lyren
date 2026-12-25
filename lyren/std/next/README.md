@@ -26,6 +26,7 @@ header of its module, and a program imports it by that path.
 | [math.lyr](math.lyr) and [math/angle.lyr](math/angle.lyr) | `env.std.math` and `env.std.math.angle`, see [mathematics](math.md) |
 | [num/rational.lyr](num/rational.lyr) and [num/decimal.lyr](num/decimal.lyr) | `env.std.num.rational` and `env.std.num.decimal`, see [exact numbers](exact.md) |
 | [num/u128.lyr](num/u128.lyr) | `env.std.num.u128`, sizes of 128 bits for the two |
+| [num/complex.lyr](num/complex.lyr) | `env.std.num.complex`, see [complex numbers](math.md#complex-numbers) |
 | [num/wide.lyr](num/wide.lyr) | `env.std.num.wide`, see [pairs](math.md#pairs) |
 | [stats.lyr](stats.lyr) | `env.std.stats`, see [statistics](stats.md) |
 | [hash.lyr](hash.lyr) | `env.std.hash`, see [hashes](hash.md) |
