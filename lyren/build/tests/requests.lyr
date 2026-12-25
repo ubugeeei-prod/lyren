@@ -89,15 +89,15 @@ let replace :=
 
 // Return the first offset of s in b from i on, or size b when absent.
 let offset :=
-  | (b s : bytes) (i : u32) : u32 -> match true with
+  | (b s : bytes) (i : u32) : u32 -> match i with
     | _ when size b < i + size s          -> size b
     | _ when equal_chunk b i s 0 (size s) -> i
     | _                                   -> offset b s (i + 1)
 
 let expect_text :=
-  | (h : u32) (s : bytes) : u32 -> match contains h s with
-    | true  -> 0
-    | false -> (
+  | (h : u32) (s : bytes) : u32 -> match h with
+    | _ when contains h s -> 0
+    | _ -> (
       let _ := log h;
       let _ := log (cat (literal "Expected: ") (literal s) (lf 0));
       fail "Unexpected lyren diagnostics.\n"
@@ -116,9 +116,9 @@ let build_app :=
 // Return stderr if lyren exited as expected. Otherwise name the case.
 let checked_status :=
   | (dir : u32, (status, err) : (u32, u32), expected : u32) : u32 -> (
-    match status = expected with
-      | true  -> err
-      | false -> (
+    match status with
+      | _ when status = expected -> err
+      | _ -> (
         let _ := log (append dir (lf 0));
         let _ := log err;
         fail "Unexpected lyren status.\n"
@@ -177,9 +177,9 @@ let development_member :=
     let _      := save root (replace (file root) last (record_text listed));
     let err    := build_app driver dir 1;
     let _      := expect_text err "outside .x";
-    let _      := match contains err ".x/.config.lyr" with
-      | true  -> fail "Read a development configuration.\n"
-      | false -> 0;
+    let _      := match err with
+      | _ when contains err ".x/.config.lyr" -> fail "Read a development configuration.\n"
+      | _ -> 0;
     untouched dir
   )
 
@@ -219,7 +219,7 @@ let development :=
     let _       := set_mode "/bin/chmod\t700\t" dir "app/.x";
     let reused  := checked_status (dir, second, 0);
     let _       := expect_text reused "Reused";
-    let _       := planned first reused false;
+    let _       := planned first reused left_alone;
     let changed := rewritten dir;
     let _       := ensure (length changed = 0) "The second build replanned or wrote.\n";
     let kept    := same before (build_record dir);
@@ -254,19 +254,23 @@ let set_mode :=
   | (mode : bytes) (dir : u32) (scope : bytes) : u32 ->
     system_call mode (under dir scope)
 
+// What the second of two builds does about the plan.
+let second_plan := (
+  | made_again
+  | left_alone
+)
+
 // The trace driver logs every planner run. The quiet package logs none,
 // so the files under .work are its only observation there.
 let planned :=
-  | (first second : u32) (expected : bool) : u32 -> (
-    let seen := contains second "#plan";
-    match contains first "#plan" with
-      | false -> 0
-      | true  -> match expected with
-        | true  -> ensure seen "The second build did not plan.\n"
-        | false -> match seen with
-          | true  -> fail "The second build ran the planner.\n"
-          | false -> 0
-  )
+  | (first second : u32) (expected : second_plan) : u32 -> match first with
+    | _ when contains first "#plan" -> match expected with
+      | made_again ->
+        ensure (contains second "#plan") "The second build did not plan.\n"
+      | left_alone -> match second with
+        | _ when contains second "#plan" -> fail "The second build ran the planner.\n"
+        | _                              -> 0
+    | _                             -> 0
 
 let rewritten :=
   | (dir : u32) : u32 -> (
@@ -384,14 +388,14 @@ let reuse :=
     let _       := save config renamed;
     let second  := build_app driver dir 0;
     let _       := expect_text second "Reused";
-    let _       := planned first second true;
+    let _       := planned first second made_again;
     let _       := ensure (same action (action_record dir)) "Reran the action.\n";
     let changed := rewritten dir;
     let _       := ensure (contains changed ".work/.config/app")   "Kept the rows.\n";
     let _       := ensure (contains changed ".work/.config/plan.") "Did not replan.\n";
-    match contains changed ".work/dev" with
-      | true  -> fail "Rewrote a product.\n"
-      | false -> 0
+    match changed with
+      | _ when contains changed ".work/dev" -> fail "Rewrote a product.\n"
+      | _                                   -> 0
   )
 
 // lyren check reads a member's module without running it. The product prints
@@ -412,7 +416,7 @@ let ordinary_member :=
     let _      := backdate dir;
     let warm   := build_app driver dir 0;
     let _      := expect_text warm "Reused";
-    let _      := planned first warm false;
+    let _      := planned first warm left_alone;
     let quiet  := length (rewritten dir) = 0;
     let _      := ensure quiet "A warm module build rewrote .work.\n";
     expect_text (build_app driver (under dir "app") 0) "Reused"
@@ -484,9 +488,9 @@ let first_broken :=
 let names_app :=
   | (err : u32) : u32 -> (
     let _ := expect_text err "app/.config.lyr:";
-    match contains err "shared/.config.lyr" with
-      | true  -> fail "Reported a later member.\n"
-      | false -> 0
+    match err with
+      | _ when contains err "shared/.config.lyr" -> fail "Reported a later member.\n"
+      | _                                        -> 0
   )
 
 // A program that stops early prints no row. The driver says what happened and
