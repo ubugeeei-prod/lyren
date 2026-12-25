@@ -46,12 +46,11 @@ let use_array :=
     | _ when run_marked v mark_lent        -> value
     | _                                    -> copied_array v value at
 
-// Whether a mut input takes an array that no place holds.
+// Whether a mut input takes a value with an array in it that no place holds.
 let lends_new_array :=
   | (b v : bytes) (pattern value state : u32) : bool -> match true with
     | _ when opposite (state = held_lent)   -> false
-    | _ when opposite (whole_array v value) -> false
-    | _ when array_loan v value             -> false
+    | _ when opposite (holds_array v value) -> false
     | _ -> input_permission b pattern = reads_writes
 
 // A loan of an element names what its record holds, so a copy may not share that. Nor
@@ -62,9 +61,7 @@ let copied_element :=
     match true with
       | _ when run_marked v mark_lent -> copied_whole v value at
       | _ when value = 0              -> 0
-      | _ when array_loan v value     -> value
-      | _ when whole_array v value    -> copied_array v value at
-      | _                             -> value
+      | _                             -> own_arrays v value at
   )
 
 // What xs[i] gives. An element that is an array is copied where it is used by value.
@@ -132,6 +129,65 @@ let claim_elements :=
       let held := copied_element v row at;
       let _    := store_element v array row held;
       claim_elements v array (row + 16) (count - 1) at
+    )
+
+// p.xs[i] := e; writes the rows of the array that the place p holds. So a value that
+// goes into a place gets arrays that nothing else holds. An owner has one holder, and the
+// arrays go into the records that it is made of.
+let own_arrays :=
+  | (v : bytes) (value at : u32) : u32 -> match true with
+    | _ when run_halted v                   -> 0
+    | _ when opposite (holds_array v value) -> value
+    | _ when bears_resource v value -> (
+      let _ := own_parts v value at;
+      match run_halted v with
+        | true  -> 0
+        | false -> value
+    )
+    | _ -> copied_whole v value at
+
+// A loan of an array is none that the value holds.
+let holds_array :=
+  | (v : bytes) (value : u32) : bool -> match value_kind v value with
+    | 0  -> false
+    | 5  -> holds_array  v (value_second v value)
+    | 7  -> holds_array  v (value_first  v value)
+    | 14 -> links_arrays v (value_first  v value)
+    | 22 -> holds_array  v (value_second v value)
+    | 23 -> links_arrays v value
+    | _ when whole_array v value -> opposite (array_loan v value)
+    | _                          -> false
+
+let links_arrays :=
+  | (v : bytes) (link : u32) : bool -> match link with
+    | 0 -> false
+    | _ when holds_array v (value_first v link) -> true
+    | _ -> links_arrays v (value_second v link)
+
+let own_parts :=
+  | (v : bytes) (value at : u32) : u32 -> match value_kind v value with
+    | 5  -> own_part  v (value + 8) at
+    | 7  -> own_part  v (value + 4) at
+    | 14 -> own_links_of v (value_first v value) at
+    | 22 -> own_part  v (value + 8) at
+    | 23 -> own_links_of v value at
+    | _  -> 0
+
+let own_part :=
+  | (v : bytes) (word at : u32) : u32 -> (
+    let own := own_arrays v (load_word v word) at;
+    match run_halted v with
+      | true  -> 0
+      | false -> store_word v word own
+  )
+
+let own_links_of :=
+  | (v : bytes) (link at : u32) : u32 -> match true with
+    | _ when run_halted v -> 0
+    | _ when link = 0     -> 0
+    | _ -> (
+      let _ := own_part v (link + 4) at;
+      own_links_of v (value_second v link) at
     )
 
 // The array that the name of a local or of a mut input holds, or zero.

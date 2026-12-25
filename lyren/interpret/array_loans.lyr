@@ -31,14 +31,52 @@ let lend_array :=
     | _ when permission = reads_writes  -> lacking v lacking_loan at
     | _                                 -> value
 
-// A mut input may take an array that no place holds. It is a place of its own then.
-let new_array_loan :=
+// A mut input may take a value with an array in it that no place holds. It is a place of
+// its own then.
+let new_place :=
   | (v : bytes) (value at : u32) : u32 -> (
-    let own := copied_array v value at;
-    match run_halted v with
-      | true  -> 0
-      | false -> lent_array v own at
+    let own := own_arrays v value at;
+    match true with
+      | _ when run_halted v      -> 0
+      | _ when whole_array v own -> lent_array v own at
+      | _ -> (
+        let _ := follow_arrays v own;
+        match writable v own with
+          | true  -> exclusive_node v own at
+          | false -> own
+      )
   )
+
+// The value that a vector keeps. A slot is a place, too.
+let placed_value :=
+  | (v : bytes) (value at : u32) : u32 -> (
+    let own := own_arrays v value at;
+    match run_halted v with
+      | true  -> value
+      | false -> (
+        let _ := follow_arrays v own;
+        own
+      )
+  )
+
+// A unit that writes no whole place may write an array in a record, or lend it to a mut
+// input. The place of such a record is then one that a write may change.
+let follow_arrays :=
+  | (v : bytes) (value : u32) : u32 -> match true with
+    | _ when run_marked v mark_pointers     -> 0
+    | _ when run_marked v mark_updates      -> 0
+    | _ when opposite (holds_array v value) -> 0
+    | _ when opposite (whole_array v value) -> mark_run v mark_updates
+    | _ when shows_elements v value         -> follow_elements v value 0
+    | _                                     -> 0
+
+let follow_elements :=
+  | (v : bytes) (array i : u32) : u32 -> match i < value_second v array with
+    | false -> 0
+    | true  -> (
+      let _ := follow_arrays v (value_first v (element_row v array i));
+      follow_elements v array (i + 1)
+    )
 
 // A write and a loan for a mut input need a place that let xs := mut e; made, a loan or
 // what one of them holds.

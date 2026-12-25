@@ -18,9 +18,12 @@ An element may be an array, as in `let g := [[u8 1, 2], [3, 4]]` of type
 `array (array u8 2) 2`. `g[1][0]` checks each index against its own length, `g[1]` by
 value is a copy of that row, and `f g[1][0]` lends one element of it to a `mut` input.
 `g[1][0] := e;` writes one: it checks the indices from the left and then `e`, and it is
-an exclusive use of these elements of `g`. Each step has to be an array, since an element
-that is a loan leads out of `g`, so such a write is unsupported. So are a loan of a whole row for a `mut` input, a
-slice of a row, `mem.replace` of one and a path through a field, as `p.xs[1] := e;`.
+an exclusive use of these elements of `g`. `p.xs[1] := e;` does the same for an array that
+a field holds, in a record in a record or an array, too. Each step has to be a part of
+what the local holds or lends. An element that is a loan leads out of it, so such a write
+is unsupported, and so is one behind a vector, a slice of a row and a field that has a
+refinement. `f g[1]` and `f p.xs` lend a whole array to a `mut` input, and `mem.replace`
+and `mem.swap` take one.
 
 `xs[i]` reads an element in place, also through a `ref` or `mut` loan, and
 lends `xs` while the index runs. An element that is a loan itself is no loan
@@ -74,7 +77,7 @@ A clause value or a future may write an element of an array around it, see
 [writes in a function value](updates.md#writes-in-a-function-value).
 
 Writing to an owned input or a name of a pattern is unsupported, and so are an element that is a loan or keeps storage of
-an arena, `xs[a..b] := e`, `xs[0][1] := e` and `r.xs[0] := e`.
+an arena and `xs[a..b] := e`.
 For `x := e` see [writes of a place](updates.md).
 [TYP.ARRAY](../.x/tests/types/arrays/writes.lyr) shows each case.
 
