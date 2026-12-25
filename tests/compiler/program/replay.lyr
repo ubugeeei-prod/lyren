@@ -1,7 +1,7 @@
 // Programs of a user, from request P of the generator, as native programs. A
-// line `$ NAME` of transcript.txt runs NAME.lyr of this directory. The lines up
-// to the next one are its stdout, its stderr and its exit status in brackets.
-// The packaged tools build them.
+// line `$ NAME` of transcript.txt runs NAME.lyr of this directory with 16 MiB, and
+// `$ NAME 256` with 256 MiB. The lines up to the next one are its stdout, its stderr and
+// its exit status in brackets. The packaged tools build them.
 
 let main :=
   | (_ : u32) -> (
@@ -30,7 +30,7 @@ let main :=
 // zero ends in, or one that reads an element or checks its index.
 let expect_call :=
   | (tools : u32) (leaf function : bytes) (called : bool) : u32 -> (
-    let text  := generated tools (file (program_path (literal leaf)));
+    let text  := generated tools (file (program_path (literal leaf))) "\x18";
     let found := holds (buffer text) (literal function |> buffer) 0;
     let other := match found with
       | true  -> match called with
@@ -52,7 +52,7 @@ let expect_call :=
 // that needs all of them.
 let expect_joined :=
   | (tools runtime : u32) : u32 -> (
-    let text   := generated tools (file (program_path (literal "bits.lyr")));
+    let text   := generated tools (file (program_path (literal "bits.lyr"))) "\x18";
     let known  := length (linked tools (append runtime text));
     let other  := change_digit (buffer text) (buffer (literal "177 % (")) 0;
     let others := length (linked tools (append runtime other));
@@ -64,10 +64,10 @@ let expect_joined :=
 // How many tasks of spread may go to another worker. Its output does not tell.
 let expect_leaving :=
   | (tools : u32) : u32 -> (
-    let text := generated tools (file (program_path (literal "spread.lyr")));
+    let text := generated tools (file (program_path (literal "spread.lyr"))) "\x18";
     match count_of (buffer text) (buffer (literal "(away_frame m v")) 0 0 with
       | 10 -> 0
-      | _ -> fail "Other tasks of spread may go to another worker.\n"
+      | _  -> fail "Other tasks of spread may go to another worker.\n"
   )
 
 let count_of :=
@@ -106,9 +106,13 @@ let transcribe :=
   | (tools work runtime want : u32) (b : bytes) (i : u32) : u32 -> match get (b, i) with
     | 0  -> 0
     | 36 -> (
-      let end    := line_end b i;
-      let leaf   := append (slice want (i + 2) end) (literal ".lyr");
-      let path   := built tools work runtime (file (program_path leaf));
+      let end   := line_end b i;
+      let large := is (slice want (end - 4) end) " 256";
+      let (stop, memory) := match large with
+        | true  -> (end - 4, "\x1c")
+        | false -> (end, "\x18");
+      let leaf   := append (slice want (i + 2) stop) (literal ".lyr");
+      let path   := built tools work runtime (file (program_path leaf)) memory;
       let code   := capture_in path 0 0;
       let output := cat (slice want i (end + 1)) (shown (stream 1)) (stream 2);
       let status := cat (literal "[") (digits code) (literal "]\n");
@@ -119,8 +123,8 @@ let transcribe :=
 
 // The native program of a source.
 let built :=
-  | (tools work runtime source : u32) : u32 -> (
-    let text   := generated tools source;
+  | (tools work runtime source : u32) (memory : bytes) : u32 -> (
+    let text   := generated tools source memory;
     let titled := "// Generated from a full-dialect unit with floats";
     let floats := match is (slice text 0 49) titled with
       | true  -> append (file (under tools "next_floats")) (lf 0)
@@ -150,14 +154,16 @@ let linked :=
   | (tools unit : u32) : u32 ->
     run_filter (under tools "link") (run_filter (under tools "bind") unit)
 
-// The generated program of a source, which every filter must accept.
+// The generated program of a source, which every filter must accept. The memory is the
+// power of two of its bytes.
 let generated :=
-  | (tools source : u32) : u32 -> (
+  | (tools source : u32) (memory : bytes) : u32 -> (
     let parse   := under tools "lsp_parse";
     let collect := under tools "next_collect";
     let image   := run_filter parse (append (literal "I") source);
     let table   := append (run_filter collect image) (solved tools image);
-    run_filter (under tools "next_generate") (cat (literal "P") image table)
+    let request := append (literal "P") (literal memory);
+    run_filter (under tools "next_generate") (cat request image table)
   )
 
 // What the checker solved for the generator.
