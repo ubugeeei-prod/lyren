@@ -26,9 +26,11 @@ are steps of the [order of work](overview.md). What each form does stands in the
 The two are different spaces. An owned pointer is no flat address, and a flat access
 cannot reach an owned object. The number that `address` gives is of no use to `load32`.
 
-Flat memory can hold every Lyren program that fits, and a first lowering should use it.
-But it does not say who owns which bytes. So a pass cannot move a load past a store to
-other data, and every access is checked. Owned memory adds that knowledge.
+A first lowering should use flat memory. It can hold the data of a Lyren program that
+has one thread, passes no address to native C code and fits. The
+[gaps](overview.md#10-what-is-missing-for-all-of-lyren) say what other programs need.
+Flat memory does not say who owns which bytes. So a pass cannot move a load past a store
+to other data, and every access is checked. Owned memory adds that knowledge.
 
 Data for which a proof is missing stays in flat memory
 ([ADR-074](decisions.md#adr-074)). Nothing is checked at run time in its place: there is
@@ -383,7 +385,7 @@ lengths, the shared mode, grants in results and live tokens at `["trap"]`.
 | Objects of foreign functions | An `own` in a list means `alloc`. An object that a foreign function made has to go back to a foreign function, and no type says so yet |
 | A `slot` in a loop | It must not be made again while the object of the turn before lives |
 | Alignment in a list | A grant does not say it. So a callee can only prove 1 |
-| Comparisons that prove a bound | The exact forms are not listed. An index times a size needs one more rule against wrapping |
+| Comparisons that prove a bound | The exact forms are not listed. Suggested: (1) a < b and b ≤ c give a < c, over all dominating comparisons. (2) a + k ≤ n for a literal k if the sum does not wrap. (3) i < n gives i · s + s ≤ n · s if n · s does not wrap. (4) A block input keeps a bound that holds for its first value and after each turn |
 | Flat memory and threads | No form orders two threads there. Suggested: only one thread may use it until one exists |
 | `room` and threads | `room` is one count for a run, but each thread has a stack |
 | Protocols and mappings | They have no JSON form. It is also open where the direction, the order and the care for the cache of a device are written |

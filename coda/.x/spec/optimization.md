@@ -17,9 +17,10 @@ implementation and claims no speed.
    checks again. Knowledge that Lyren had and the module does not show is lost.
 2. A failure of Lyren is a value and an edge. It is no trap. It never joins with a trap
    or with another failure, and the first failure stays the first.
-3. Traps may change places or become one if no observable event stands between them,
-   since a trap is one outcome ([ADR-071](decisions.md#adr-071)). This needs an answer
-   to main's question Q4. Until then a pass keeps their order. *Exhausted* is no trap.
+3. Traps may change places or become one if no observable event and no call or loop that
+   may run forever stands between them, since a trap is one outcome
+   ([ADR-071](decisions.md#adr-071)). This needs an answer to main's question Q4. Until
+   then a pass keeps their order. *Exhausted* is no trap.
 4. Charges join only by the [rules of main][charges]. A pass never changes how many
    nested calls a program admits ([ADR-073](decisions.md#adr-073)).
 5. Instructions on [owned memory](instructions.md#6-owned-memory) cannot trap. The state
@@ -121,7 +122,7 @@ names. A new pass needs [decision A](#7-decisions-that-are-needed).
 
 | Pass | Rows |
 | --- | --- |
-| `fold` | S1, S2, S8, S9, S10, S11, S15, S16, I16 |
+| `fold` | S1, S2, S8, S9, S10, S11, S15, S16 |
 | `share` | S3, S4 |
 | `dead` | S5, S6 |
 | `ranges` | S7, S12, C4, K1, K7 |
@@ -141,7 +142,7 @@ names. A new pass needs [decision A](#7-decisions-that-are-needed).
 | Lowering to a target | G1 to G19, C11, K6, S17, I15, J2 |
 | Front end | M13, I17, I18, I19, J10, J12 |
 | Build layer | I6, I11, I22, I23, J1 |
-| Waits for a question or a need | M4 and M5 (Q9), M17 (Q11), V7 (Q1), J13 |
+| Waits for a question or a need | M4 and M5 (Q9), M17 (Q11), V7 (Q1), I16 for whole calls (Q14), J13 |
 | Nothing to act on | S18, K4, M14, M15, V8, V9, V10, I21, J6, J7, J8, J9 |
 
 Scheduling (G6, G7, G17 to G19) follows the choice of instructions in the lowering.
@@ -161,11 +162,11 @@ hold. All other checks belong to the validation of the rewrite.
 | S4 | Operations without a trap | An equal operation dominates. Two divisions may share, two loads only by M6 | Operands and dominance |
 | S7, S12, C4, K1 | Comparisons on edges, the [overflow recipes](instructions.md#recipes) | The edge dominates the use | The bounds computed again |
 | S10 | – | `i32` multiplies as `i64`. For `i64` no instruction gives the high half, so that is work of the lowering | All 8-bit inputs, then a proof for each divisor rule |
-| S13 | Total operations | Both sides have no trap, no action and no call. There is no `select`, so the module keeps the `switch` and the lowering picks a conditional move (G18) | Operations of both sides |
+| S13 | Total operations | Both sides have no trap, no action and no call. There is no `select`, so the module keeps the `switch` and nothing changes there. The lowering picks a conditional move (G18), which the [x86-64 tables](machine.md#4-instructions) do not have yet | Operations of both sides |
 | S15 | Shift counts modulo the width | The recipes for rotate and byte swap match without a condition. Counting bits has no instruction | The recipe |
 | S16 | `fmuladd` | Only a `fast` scope writes it. A pass never makes `fma` or `fmuladd` from `fmul` and `fadd`, since the rounding differs | No such rewrite |
 | S17 | One NaN pattern ([ADR-076](decisions.md#adr-076)) | The lowering may leave out its correction where nothing reads the bits | Uses of the value |
-| C5 | The tag of a failure is a literal on each edge | The block that is skipped has no action, or a copy of it on the edge keeps the action | Edge values |
+| C5 | The tag of a failure is a literal on each edge | The block that is skipped has no trap, call or action, or the edge gets a copy of the whole block. Values of the block that are used further down become block inputs | Edge values |
 | C6 | `switch` | A table needs a comparison with its size, unless `ranges` proves the word | The last edge |
 | C9 | `tail` always reuses the frame ([ADR-072](decisions.md#adr-072)) | A call becomes `tail` only if no live `slot`, no cleanup and no `leave` stands behind it | Verifier for tokens |
 | C10 | `add`, `mul`, `and`, `or`, `xor` can be regrouped | Not for a function that charges `enter` for the recursion: a pass may not take less room than the producer asked for | Charges on each path |
@@ -182,10 +183,10 @@ exists in main today, and its rows can start now with weaker conditions.
 | --- | --- | --- |
 | M1, M2 | A `slot` whose address does not leave the function becomes values, one for each field. A `slot` cannot fail, so only [decision B](#7-decisions-that-are-needed) is missing | – |
 | M3 | An `alloc` that is freed in the function becomes values or a `slot`. Its failure edge disappears with it, so it also needs Q9 | – |
-| M6, L2 | Two `load_at` with the same pointer, offset and type, and no write to these bytes on the token between them. After a `store_at` the stored word takes the place of the load | Two equal loads with no store and no call between them. The first one did not trap, so the second cannot. A load leaves a loop only if the loop has no store and no call, and the load runs in the first turn before any other trap or action |
-| M7, M21 | Bytes that are written again or freed before a read. The grants at a join and in the results have to stay the same | A second store to the same bytes with no other action and no call between |
+| M6, L2 | Two `load_at` with the same pointer, offset and type, and no write to these bytes on the token between them. After a `store_at` of the same type the stored word takes the place of the load, for `i8` and `i16` only its low bits | Two equal loads with no store and no call between them. The first one did not trap, so the second cannot. A load leaves a loop only if the loop has no store and no call, and the load runs in the first turn before any other trap or action |
+| M7, M21 | Bytes that are written again or freed before a read. The grants at a join and in the results have to stay the same | Every path reaches a second store to the same bytes. Between the two stands no other action, call or trap and no loop that may run forever |
 | M8, S14 | The wide access covers exactly the bytes of its parts, all with values, and its alignment is proved | Exactly the same bytes. `load32` needs no alignment |
-| M9 | A `copy_at` goes if the source is freed or unchanged and nobody uses the address of the copy | – |
+| M9 | A `copy_at` goes if nobody uses the address of the copy, and neither the source nor the copy is written or freed while the other one is still read | – |
 | M10 | The caller passes `ptr` and a grant of mode `w` | – |
 | M11 | Two slots of one frame whose lives do not overlap. Also F1, inside one provider (Q13) | – |
 | M12 | A destructor or a `free` that a program can see keeps its place | – |
@@ -221,7 +222,7 @@ the module would be refused.
 | L2 | Rule 5 | A word operation moves if it cannot trap. A division moves with a divisor that is proved not 0. A `load_at` needs the object and its values before the loop |
 | L4 | `offset` cannot fail | The new counter gives the same addresses in the same order |
 | L7 | – | The comparison is total, so it may run early |
-| L8 | A certificate or summary that the loop ends | No action, no used result. Without the evidence the loop stays, because running forever is a behaviour |
+| L8 | The loop ends: a certificate, a summary, or a counter with a bound that is computed again (L1) | No action, no trap, no call that may do either or run forever, no used result. Without the evidence the loop stays, because running forever is a behaviour |
 | L9, L10, L11 | Grants of the loop | No dependence is turned around. L11 also proves that n · m does not wrap |
 | L13 | `copy_at`, `fill_at` | The same bytes, and no trap or action in the loop. `copy_at` acts as through a buffer, so a loop over overlapping ranges is no copy |
 | L14 | Two loops behind a comparison of the ranges | The fast loop gets the split state |
@@ -232,7 +233,7 @@ the module would be refused.
 
 | Rows | Made possible by | Condition |
 | --- | --- | --- |
-| I1 | – | The body keeps its `enter` and `leave`. Growth and depth have limits that are part of the build key |
+| I1 | – | The body keeps its `enter` and `leave`. Growth and depth have limits that are part of the build key. A body that makes the frame of a charged function larger is refused if the reserve would grow past the limit, since the [reserve](memory.md#10-stack-capacity) is the largest frame times the depth. The same holds for M3 |
 | I3 | Summaries | A copy for the constant. The other calls keep the old function |
 | I4, I5 | Summaries | The function is not exported and no `ref` names it. Every call changes with it |
 | I7 | – | Exports, functions named by `ref`, and those registered with foreign code stay |
@@ -240,7 +241,7 @@ the module would be refused.
 | I10 | `call_ref` on the result of `ref` | On every path the reference is a `ref` to the same function. The type is always right, so the direct call is equal |
 | I16 | The interpreter | Literal inputs, no action, a fixed amount of fuel that is part of the build key. If it ends in a trap or without an answer, the call stays (Q14) |
 | I15 | – | Constant data has no form yet |
-| I2, I12 to I14, J3 to J5 | A `switch` on the guess | The edge for a wrong guess leads to the complete ordinary code. The choice of the guess waits for decision D |
+| I2, I12 to I14, J3 to J5 | A `switch` on the guess, if it is a word. A reference cannot be compared, so guessing a callee needs a form first | The edge for a wrong guess leads to the complete ordinary code. The choice of the guess waits for decision D |
 
 ### 5.5 Lowering to a target
 
@@ -250,6 +251,7 @@ points concern the plan.
 | Rows | Condition |
 | --- | --- |
 | G1 to G5 | A pattern reads no byte that the source did not read. A folded address wraps as before |
+| K1, S7 inside an instruction | A flat access and a division have their test inside. The module has no form without it, so the lowering leaves out the part whose trap is impossible. It computes the bound again from dominating comparisons and constants and takes no mark from a pass |
 | G4 | Always for words. For floats only from `fma` or `fmuladd` |
 | G6, G7, G17 | Tokens, actions, calls and traps keep their order by section 1. A load of a later turn needs proof that the turn happens |
 | G8 to G12 | The method is free. A witness places every live value at every boundary. Tokens have no place, since they are nothing at run time |
@@ -264,7 +266,7 @@ in this proposal. Steps P, M and F are those of the [order of work](overview.md)
 
 | Step of main | Waits here for |
 | --- | --- |
-| 1 to 3. Driver, clean-up, control flow | Nothing. C5, S13, K5 and K6 can start |
+| 1 to 3. Driver, clean-up, control flow | Nothing for K6. Decision A for C5, S13 and K5 |
 | 4. Summaries | The record of section 3 |
 | 5. A real producer | Step P1. I10 also step P2 |
 | 6. Machine path | Step M1 for x86-64, step M2 for the stack |
@@ -278,9 +280,19 @@ in this proposal. Steps P, M and F are those of the [order of work](overview.md)
 | 14. Vectors | Vector forms, steps 8 and 9 |
 | 15. Large single items | A design for each |
 
-Start with `ranges`. Today it works on `i32` and compares a value with literals. A bound
-in owned memory compares an `i64` offset with a length, and both vary. Then come
-`sroa-and-slot-reuse` with decision B, `load-elimination`, and `loop-opt`.
+The programs of step P1 have failures as tags and all data in flat memory. For them this
+order gives the most:
+
+1. The registers of x86-64, with more [results in registers](machine.md#7-open-points).
+2. `inline` for bodies of several blocks.
+3. C5, then the clean-up again. This removes the tags of failures after inlining.
+4. `ranges` for `i64` and for two values that both vary. Today it works on `i32` and
+   compares with literals. The lowering then leaves out tests.
+5. `load-elimination` in flat memory.
+
+After step F2 come the [rules for bounds](memory.md#12-open-points), then
+`sroa-and-slot-reuse` with decision B, then `loop-opt`. Without those rules the verifier
+refuses what K2, K3, L4, L5, L11 and V1 to V6 write for owned memory.
 
 Main has the [numbers and the rule][measure] that decides whether a pass stays. This
 proposal adds what to count in the output, because each number shows a fact that was
@@ -338,6 +350,12 @@ Main lists the texts behind each question and four places where the texts disagr
 | --- | --- |
 | Last edge of an exhaustive match (F15) | It leads to a `trap` block today, which costs a comparison. A producer could give the edge to the last variant instead. Then a wrong tag takes that variant and no trap shows the mistake |
 | Names of passes | Main has nine short words, the old text eleven other names and nine candidates. Section 4 uses main's where they exist |
+| When a pass is worth it | No text has a formula or a threshold for the benefit of inlining, unrolling, a table or a larger slot. [Verification](verification.md#6-duties-of-each-pass) has only upper limits. Each contract under decision A has to bring one |
+| Fields of a summary | Ranges and constants of inputs and results, "this result is that input" and whether a pointer escapes are missing in section 3. Without them checks return in every callee |
+| Calls with a `state` | Section 3 lets no such call go or be shared, also if it only reads |
+| Tail construction | Lyren's rule [R045][l38] asks for lists built without extra allocations. The hole that is filled later needs a pointer in memory, so it works in flat memory only |
+| `room` behind `enter` | `room` after `enter n` is the earlier `room` less n. No rule says so, so an inlined callee compares again |
+| Workloads | Names, inputs, commands, the spread and a limit for growth are not fixed, and none is written in the next dialect |
 | Charges and removed calls | Main lets a pass drop an action only if no run can tell. A call with `enter` can tell. Whether `enter` and `leave` around nothing may go is not said |
 
 ## 10. What other representations gave
@@ -364,6 +382,7 @@ One row for each one. "Left" names what the proposal does not take and the reaso
 [charges]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/.x/spec/semantics.md#charges
 [cost]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/coda/machine/README.md#what-the-charges-cost
 [placement]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/lyren/.x/spec/25-placement.md#destination-passing
+[l38]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/lyren/.x/spec/38-rules.md
 [llvm]: https://llvm.org/docs/LangRef.html
 [ub]: https://llvm.org/docs/UndefinedBehavior.html
 [clif]: https://github.com/bytecodealliance/wasmtime/blob/main/cranelift/docs/ir.md

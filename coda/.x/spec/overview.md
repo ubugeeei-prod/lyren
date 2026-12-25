@@ -179,7 +179,8 @@ cover the operations of the released language, and all of this holds:
 5. Images have no hidden dependency, such as a C library or a loader.
 6. The bootstrap still works without Coda, from the seed to C0.
 
-Owned memory is no condition. It makes programs faster and the compiler safer.
+Owned memory is no condition for programs without threads and native C code. For others
+the [gaps](#10-what-is-missing-for-all-of-lyren) come first.
 
 | Step | Rule |
 | --- | --- |
@@ -204,7 +205,38 @@ Owned memory is no condition. It makes programs faster and the compiler safer.
 | Coda Wire alpha | The working name of this proposal. Older text says “Wire v1” for it |
 | Plectra | The old name of Coda. It appears only in old issues and commits |
 
-## 10. Open questions
+## 10. What is missing for all of Lyren
+
+The forms are not sufficient yet. Words, floats, failures, matches, cleanup, closures
+that are known and tail calls work. The gaps are at the borders between functions,
+memories, threads and foreign code. The first three stop the most programs.
+
+| # | What cannot be written | Why | Suggestion |
+| --- | --- | --- | --- |
+| 1 | An object that is lent to a call and used or freed afterwards. A `slot` cannot go to any call | A grant in a result cannot name an input, so the caller gets rights for another pointer | A result may name an input. For a call, `r` may come from `rw`, and `r` ranges may overlap |
+| 2 | Literals, trees and tables for native C code. Data that two threads use | Flat memory has no address for C and no atomics. Owned memory has no constants and no owner in a structure. Nothing connects them | All access widths, `copy`, `fill` and atomics on flat addresses. An import can take a flat range, which the lowering tests and turns into an address |
+| 3 | `box x` with `fail oom`, `pop`, "transfer only on success" | A function has one list of results, and an `own` cannot be absent | Several lists of results. A call then ends its block with one edge for each, as `alloc` does |
+| 4 | A library that keeps something between two calls, a callback into the program | Each call of an export is a run, and flat memory starts at 0 | Define an instance that lives as long as the image |
+| 5 | Files, clocks, arguments, exit status, a failure of `read` or `write` that the program handles | Imports have no JSON and no step. Lyren links no libc, and no form reaches a system call | Imports first, with a convention for system calls. `main` with arguments and a status |
+| 6 | A function pointer from or to C | The type `fn` has no convention | A convention in the type |
+| 7 | A function in a data structure without a `switch` over all candidates | No access has the type `fn` | A number of a reference, and a checked way back |
+| 8 | Units that are compiled apart | An import never has the internal convention, and two units choose the same flat addresses | That convention inside of one build, and flat data with a movable base |
+| 9 | Tables and texts of more than about 140 KB. Constants of a library | Code stores each word, within the limits of a module | A field with bytes at flat addresses |
+| 10 | An index that Lyren has proved, without a comparison. Lyren [demands that][l30p] | Only comparisons are evidence | Certificates (decision C). A length that is needed for the proof is kept |
+| 11 | An array that is filled in a loop, without filling it before | At a loop head a grant cannot say "the first i have values, the rest not" | A start in a grant, beside pointer and length |
+| 12 | An empty vector without a request, two providers of storage, a leak that Lyren permits, an alignment above 16 on arm64 | No form | One small form or rule for each |
+
+`["mul_high_u",a,b]` for 64 bits is no gap in what can be written, but wide integers and
+`checked.mul` cost a dozen words without it. The other direction: Lyren never needs
+`spend` and `check`, which are main's, nor `fmuladd`, because the front end knows the
+target and can choose. Atomic access to a `ptr` has no user before protocols exist.
+
+The order of work above lacks imports, exports with C signatures, objects for C on
+Linux, owned memory in the native lowering, and references in the reader and verifier.
+P2 needs the last one, P3 needs F2, and M3 needs F1 to F3. Gaps 2, 5 and 9 are suggested
+before floats, because nearly every program opens a file and few compute with floats.
+
+## 11. Open questions
 
 | Question | Suggestion |
 | --- | --- |
@@ -220,4 +252,5 @@ Owned memory is no condition. It makes programs faster and the compiler safer.
 [spec]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/lyren/.x/spec/README.md
 [l22]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/lyren/.x/spec/22-memory.md#operations
 [l26]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/lyren/.x/spec/26-destruction.md#exit-paths
+[l30p]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/lyren/.x/spec/30-execution.md#operation-preconditions
 [l30]: https://github.com/ubugeeei-prod/lyren/blob/1a84ed0f6/lyren/.x/spec/30-execution.md#panic-free-safe-code

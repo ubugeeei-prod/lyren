@@ -25,7 +25,8 @@ x86-64 needs. "Main" in a table marks a rule of that path or design.
 5. `state` and `own` have no code, no register and no place in a signature.
 6. The verifier has proved every access to owned memory
    ([ADR-074](decisions.md#adr-074)). The code has no check for them, no table of
-   objects and no bitmap. Flat memory keeps its comparison with the size.
+   objects and no bitmap. Flat memory keeps its comparison with the size, unless the
+   lowering [shows itself](optimization.md#55-lowering-to-a-target) that it holds.
 7. The lowerer adds no allocator, no libc and no call that the module does not show. Its
    own routines are private code in the image.
 8. A failure publishes nothing. Output goes to a temporary file that gets its name at

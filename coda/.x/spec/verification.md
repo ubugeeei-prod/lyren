@@ -271,8 +271,8 @@ has no time, host path, worker or random number.
 These hold for all of them:
 
 - Every use of a replaced value sees the same value, and the types stay.
-- No trap, action, call or failure edge is added, dropped or moved past another one,
-  except where [main][order] and [ADR-071](decisions.md#adr-071) permit it. A failure
+- In no run is a trap, action, call or failure edge added, dropped or moved past another
+  one, except where [main][order] and [ADR-071](decisions.md#adr-071) permit it. A failure
   edge never merges with a trap or with another failure.
 - Each `state` and `own` is still used once on every path, and no grant grows.
 - Clean-up of a source program runs exactly once on each path, as before.
