@@ -21,10 +21,12 @@ the evaluator say of them.
 | quad_joined | `i128 1 + u128 2`. | rejected type at `u128` |
 | quad_count | `u128 1 << 128`. | rejected type at `128` |
 | quad_right | `i128 1 >> 1`: no chapter says what enters a signed number on the left. | unsupported expression at `i128` |
-| quad_divided | `div (u128 4) 2`: the evaluator divides at most 64 bits too. | unsupported expression at `div` |
+| quad_divided | The four divisions of `u128` and `i128` by inputs: digits that the highest words overestimate, every mix of signs, the least number by -1 and random pairs. | the lines that Python's integers give |
+| quad_proved | Divisors that a numeral, an arm for zero or a guard keeps from zero in functions without an effect, and an attempt around another one. | seven logs, then `value (true, false)` |
+| quad_zero | A divisor of zero after a log. | `log before`, then `fail zero_divisor` |
 
-The numbers in the `.out` files of quad_unsigned and quad_signed come from
-Python, whose integers have any size. The programs hold the pairs as numerals,
+The numbers in the `.out` files of quad_unsigned, quad_signed, quad_divided and
+quad_proved come from Python, whose integers have any size. The programs hold the pairs as numerals,
 so nothing computes them on the way.
 
 The checker accepts every program here that passes but quad_failed, which it
@@ -33,4 +35,4 @@ accepts quad_past, whose limit is the generator's own, and rejects quad_over,
 quad_hex_over, quad_under, quad_negative, quad_joined and quad_count as the
 generator does, or at the parenthesis before the sign. It leaves quad_right
 unsupported at the same offset. The evaluator gives the same values and logs for
-all that pass and 25 for quad_past, and leaves quad_divided unsupported.
+all that pass and 25 for quad_past.

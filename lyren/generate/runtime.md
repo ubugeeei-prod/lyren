@@ -2,7 +2,9 @@
 
 Every program joins [runtime.lyr](runtime.lyr), which keeps the words, the texts
 and the providers of a machine and prints a value, and
-[runtime_integers.lyr](runtime_integers.lyr). A program that names `f32` or `f64`
+[runtime_integers.lyr](runtime_integers.lyr), and
+[runtime_quotients.lyr](runtime_quotients.lyr), which divides numbers of 128 bits.
+A program that names `f32` or `f64`
 says so in its first line and joins [runtime_floats.lyr](runtime_floats.lyr), too.
 C0 leaves out the functions that a program does not reach, so the condition saves
 the others no instruction, but 13,700 of the bytes and 4,100 of the tokens that C0

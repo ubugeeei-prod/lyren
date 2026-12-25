@@ -65,7 +65,8 @@ join these files in this order.
     `saturating.add`, and the same forms of `sub` and `mul`.
 17. [bits.lyr](bits.lyr) runs the bit operations and the shifts.
 18. [division.lyr](division.lyr) runs `div`, `mod`, `quot` and `rem`.
-19. [wide.lyr](wide.lyr) runs numbers of more than 64 bits.
+19. [wide.lyr](wide.lyr) runs numbers of more than 64 bits, and
+    [quotients.lyr](quotients.lyr) divides them.
 20. [quadruple.lyr](quadruple.lyr) rounds to `float 128` and runs its
     operators, with whole numbers of any size.
 21. [lanes.lyr](lanes.lyr) runs [vectors and masks](operators.md#lanes).

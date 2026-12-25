@@ -24,7 +24,7 @@ has it, the program prints no value. The entry ends with
 
 Join [program.lyr](program.lyr), [program_host.lyr](program_host.lyr), `process.lyr` and `host_process.lyr` of the
 [native backends](../compiler/backends/native/), runtime.lyr,
-runtime_integers.lyr, [runtime_floats.lyr](runtime_floats.lyr) if the first
+runtime_integers.lyr, runtime_quotients.lyr, [runtime_floats.lyr](runtime_floats.lyr) if the first
 line of the program ends in `with floats`, and the program, and build a
 [process image](../build/native/README.md#write-another-trusted-host) from
 them. The line `let env.memory := 15` of program.lyr must come first.

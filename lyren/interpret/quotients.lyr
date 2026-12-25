@@ -1,0 +1,251 @@
+// Divide numbers of more than 64 bits, as on paper. The work lies in the value records
+// behind the words of the result and is free again afterwards:
+//
+//   rest       the size of the dividend and one word more, then what is left of it
+//   divisor    the size of the divisor
+//   quotient   as many words as the dividend has
+//
+// The dividend counts as no shorter than the divisor. A digit has 16 bits, so no step
+// leaves a word. The divisor is not zero.
+//
+// divide counts the operations as division_word does: 1 is div, 2 mod, 3 quot and 4
+// rem.
+let wide_division :=
+  | (v : bytes) (divide first second width at : u32) : u32 -> (
+    let y := size_count v second;
+    let x := match size_count v first < y with
+      | true  -> y
+      | false -> size_count v first;
+    let words := wide_words width (x + 1);
+    let work  := (x - y + 1) * y * 4 + words * 8;
+    let place := wide_room v (words + x * 2 + y + 1) work at;
+    match place with
+      | 0 -> 0
+      | _ -> (
+        let rest := place + words * 4;
+        let (count, scale) := long_division v first second rest x y;
+        let signs    := (number_negative v first, number_negative v second);
+        let quotient := rest + (x + 1 + y) * 4;
+        let _        := match divide % 2 with
+          | 1 -> (
+            let less := match divide with
+              | 1 -> rounds_down v rest count signs
+              | _ -> false;
+            signed_result v quotient x place words (signs_differ signs) less
+          )
+          | _ -> (
+            let less := match divide with
+              | 2 -> rounds_down v rest count signs
+              | _ -> false;
+            let divisor := rest + (x + 1) * 4;
+            let _       := match less with
+              | true  -> lack_digits v rest divisor 0 count 0
+              | false -> 0;
+            let _ := lower_digits v rest count scale 0;
+            signed_result v rest (x + 1) place words (rest_sign divide signs) false
+          );
+        wide_wrapped v place words width at
+      )
+  )
+
+// The quotient of the sizes and the scaled rest. Return the digits of the divisor and
+// the scale of both.
+let long_division :=
+  | (v : bytes) (first second rest x y : u32) : (u32, u32) -> (
+    let divisor  := rest + (x + 1) * 4;
+    let quotient := divisor + y * 4;
+    let _        := size_words v first rest (x + 1);
+    let _        := size_words v second divisor y;
+    let count    := digits_kept v divisor (y * 2);
+    let scale    := digit_scale (half_at v divisor (count - 1)) 1;
+    let _        := scale_digits v rest 0 (x * 2 + 1) scale 0;
+    let _        := scale_digits v divisor 0 count scale 0;
+    let _        := wide_fill v quotient 0 x 0;
+    let _        := quotient_digits v rest divisor quotient count (x * 2 - count);
+    (count, scale)
+  )
+
+// The words that the size of a number may need. Those of -2^64 are zero, and its size
+// has one more.
+let size_count :=
+  | (v : bytes) (value : u32) : u32 -> match number_negative v value with
+    | true  -> number_count v value + 1
+    | false -> number_count v value
+
+let signs_differ :=
+  | (signs : (bool, bool)) : bool -> (
+    let (below, other) := signs;
+    match below with
+      | true  -> opposite other
+      | false -> other
+  )
+
+// Whether div is one below quot, and mod what the rest lacks to the divisor.
+let rounds_down :=
+  | (v : bytes) (rest count : u32) (signs : (bool, bool)) : bool ->
+    match signs_differ signs with
+      | true  -> 0 < digits_kept v rest count
+      | false -> false
+
+// mod has the sign of the divisor and rem that of the dividend.
+let rest_sign :=
+  | (divide : u32) (signs : (bool, bool)) : bool -> (
+    let (below, other) := signs;
+    match divide with
+      | 2 -> other
+      | _ -> below
+  )
+
+let half_at :=
+  | (v : bytes) (place i : u32) : u32 ->
+    get (v, place + i * 2) + get (v, place + i * 2 + 1) * 256
+
+let store_half :=
+  | (v : bytes) (place i digit : u32) : u32 -> (
+    let _ := put (v, place + i * 2, digit % 256);
+    put (v, place + i * 2 + 1, digit / 256)
+  )
+
+// The size of a number in so many words, at least as many as it keeps.
+let size_words :=
+  | (v : bytes) (value place words : u32) : u32 ->
+    copy_size v value place 0 words (number_negative v value) 1
+
+// The words of a number, or for a flipped one their other bits plus the carry.
+let copy_size :=
+  | (v : bytes) (value place i words : u32) (flips : bool) (carry : u32) : u32 ->
+    match i < words with
+      | false -> 0
+      | true  -> (
+        let (word, next) := turned_word (number_word v value i) flips carry;
+        let _ := store_word v (place + i * 4) word;
+        copy_size v value place (i + 1) words flips next
+      )
+
+let turned_word :=
+  | (word : u32) (flips : bool) (carry : u32) : (u32, u32) -> match flips with
+    | false -> (word, carry)
+    | true  -> (
+      let sum := 4294967295 - word + carry;
+      (sum, carried sum carry)
+    )
+
+// Give the result the words of a size, which has length of them, and its sign. less
+// asks for one less than a number below zero, whose bits are the others of the size.
+let signed_result :=
+  | (v : bytes) (from length place words : u32) (negative less : bool) : u32 -> (
+    let carry := match less with
+      | true  -> 0
+      | false -> 1;
+    copy_result v from length place 0 words negative carry
+  )
+
+let copy_result :=
+  | (v : bytes) (from length place i words : u32)
+    (flips : bool) (carry : u32) : u32 -> match i < words with
+    | false -> 0
+    | true  -> (
+      let own := match i < length with
+        | true  -> load_word v (from + i * 4)
+        | false -> 0;
+      let (word, next) := turned_word own flips carry;
+      let _ := store_word v (place + i * 4) word;
+      copy_result v from length place (i + 1) words flips next
+    )
+
+// How many of the first count digits are left without the zeros above them.
+let digits_kept :=
+  | (v : bytes) (place count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> match half_at v place (count - 1) with
+      | 0 -> digits_kept v place (count - 1)
+      | _ -> count
+
+// The power of two that sets the highest bit of a digit.
+let digit_scale :=
+  | (digit scale : u32) : u32 -> match digit < 32768 with
+    | true  -> digit_scale (digit * 2) (scale * 2)
+    | false -> scale
+
+let scale_digits :=
+  | (v : bytes) (place i count scale carry : u32) : u32 -> match i < count with
+    | false -> 0
+    | true  -> (
+      let whole := half_at v place i * scale + carry;
+      let _     := store_half v place i (whole % 65536);
+      scale_digits v place (i + 1) count scale (whole / 65536)
+    )
+
+// Digit i of the quotient and those below it. The divisor has count digits.
+let quotient_digits :=
+  | (v : bytes) (rest divisor quotient count i : u32) : u32 -> (
+    let place := rest + i * 2;
+    let top   := half_at v place count * 65536 + half_at v place (count - 1);
+    let guess := top / half_at v divisor (count - 1);
+    let digit := match guess < 65536 with
+      | true  -> guess
+      | false -> 65535;
+    let taken := take_digits v place divisor digit 0 count 0;
+    let above := half_at v place count - taken;
+    let _     := store_half v place count 0;
+    let found := give_digits v place divisor count digit above;
+    let _     := store_half v quotient i found;
+    match i with
+      | 0 -> 0
+      | _ -> quotient_digits v rest divisor quotient count (i - 1)
+  )
+
+// Take so many times the divisor from the rest and return what the digit above lacks
+// then.
+let take_digits :=
+  | (v : bytes) (place divisor times i count carry : u32) : u32 -> match i < count with
+    | false -> carry
+    | true  -> (
+      let whole := half_at v divisor i * times + carry;
+      let own   := half_at v place i;
+      let part  := whole % 65536;
+      let _     := store_half v place i ((own + 65536 - part) % 65536);
+      let next  := match own < part with
+        | true  -> whole / 65536 + 1
+        | false -> whole / 65536;
+      take_digits v place divisor times (i + 1) count next
+    )
+
+// The highest digits gave the digit of the quotient or up to two more. The one above
+// the rest is zero unless too much was taken, and then the divisor comes back.
+let give_digits :=
+  | (v : bytes) (place divisor count digit above : u32) : u32 -> match above with
+    | 0 -> digit
+    | _ -> (
+      let carry := add_digits v place divisor 0 count 0;
+      give_digits v place divisor count (digit - 1) (above + carry)
+    )
+
+let add_digits :=
+  | (v : bytes) (place divisor i count carry : u32) : u32 -> match i < count with
+    | false -> carry
+    | true  -> (
+      let whole := half_at v place i + half_at v divisor i + carry;
+      let _     := store_half v place i (whole % 65536);
+      add_digits v place divisor (i + 1) count (whole / 65536)
+    )
+
+// What the rest lacks to the divisor.
+let lack_digits :=
+  | (v : bytes) (rest divisor i count borrow : u32) : u32 -> match i < count with
+    | false -> 0
+    | true  -> (
+      let whole := half_at v divisor i + 65536 - half_at v rest i - borrow;
+      let _     := store_half v rest i (whole % 65536);
+      lack_digits v rest divisor (i + 1) count (1 - whole / 65536)
+    )
+
+// The rest without the scale, from its highest digit down.
+let lower_digits :=
+  | (v : bytes) (rest count scale above : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let whole := above * 65536 + half_at v rest (count - 1);
+      let _     := store_half v rest (count - 1) (whole / scale);
+      lower_digits v rest (count - 1) scale (whole % scale)
+    )

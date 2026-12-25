@@ -77,7 +77,7 @@ output and a verdict. These files follow.
 | | [helpers.lyr](helpers.lyr) lists the functions that the operations of long integers call, and writes each once. |
 | | [bounds.lyr](bounds.lyr) writes those that add, subtract and multiply. |
 | | [floats.lyr](floats.lyr) rounds the numerals of an `f32` and an `f64` with [literals.lyr](../interpret/literals.lyr) of the evaluator, which joins after it, and lowers `+`, `-`, `*`, `/`, the orders, `ieee.equal` and `bits.equal`. `bits.u64 x` and its siblings give the variables of the number another type. |
-| | [division.lyr](division.lyr) lowers `div`, `mod`, `quot` and `rem` of integers of at most 64 bits. |
+| | [division.lyr](division.lyr) lowers `div`, `mod`, `quot` and `rem` of integers. |
 | | [overflow.lyr](overflow.lyr) lowers `checked.add`, `overflowing.add` and `saturating.add` of integers and the same forms of `sub` and `mul`. |
 | | [cells.lyr](cells.lyr) lowers `cell e`, `cell.set` and the loans of a cell, and writes the helpers they call. |
 | | [host.lyr](host.lyr) calls the [operations of the host](../elaborate/host.md), which [host_words.lyr](../elaborate/host_words.lyr) lists, and finds the `exit` of a `main`. |
@@ -112,15 +112,15 @@ one filter. The request names the build restriction: `G` none, `H`
 main's value after the outcome, see [Values](#values). These four write
 the program of a test. Join [runtime.lyr](runtime.lyr),
 [runtime_integers.lyr](runtime_integers.lyr),
+[runtime_quotients.lyr](runtime_quotients.lyr),
 [runtime_events.lyr](runtime_events.lyr) and the program with one LF
 between them and compile the result with C0. If the first line of the program
 says `with floats`, also join [runtime_floats.lyr](runtime_floats.lyr)
-after runtime_integers.lyr, and if it ends in `with host` the files of a
-[recorded run](../interpret/record.md#who-reads-it) before the program. `P` has no restriction either
-and writes the program of a user, which joins
-[another runtime](program.md). A malformed image, table or answer of `E` is an
-unsupported tree, and a table's links are not checked, as an image's are
-not.
+after runtime_quotients.lyr, and if it ends in `with host` the files of a
+[recorded run](../interpret/record.md#who-reads-it) before the program. `P` has no
+restriction either and writes the program of a user, which joins [another
+runtime](program.md). A malformed image, table or answer of `E` is an unsupported
+tree, and a table's links are not checked, as an image's are not.
 
 ```text
 $ printf I | cat - unit.lyr | parse > unit.image
@@ -410,7 +410,7 @@ and `a * b` of two integers of one type, which wrap at its width as
 chapter 14 asks, so `0 - 1` is 4294967295 and `i8 100 + 100` is -56,
 `checked.add a b`, `overflowing.add a b` and `saturating.add a b` of two
 integers of one type and the same forms of `sub` and `mul`, `div a b`,
-`mod a b`, `quot a b` and `rem a b` of at most 64 bits, whose `b` is no numeral 0, a
+`mod a b`, `quot a b` and `rem a b`, whose `b` is no numeral 0, a
 [layout query](../elaborate/layouts.md#layout-queries) as `mem.size_of t`,
 which is a `u64` numeral in the program, `a & b`, `(a | b)`, `a ^ b` and
 `~a` of two integers of one type, `a << 3` and, where they have no sign, `a >> 3`
@@ -640,7 +640,7 @@ type around a call, as `greet (same "Lyren")` for a `str` input, a type paramete
 stands for a loan, `cell a` before an argument gives `a` its type, guarded arms of a
 sum that owns a slot, `decide`, an equality of anything but integers and bools or as a
 value, an arm that moves an owned value from outside the match where another arm keeps
-it for what follows, a division of 128 bits, `>>` of a signed integer, `==` and `!=`, since [chapter
+it for what follows, `>>` of a signed integer, `==` and `!=`, since [chapter
 10](../.x/spec/10-elaboration.md#binding-update-and-equality) gives this dialect no
 default `==`, a chain such as `a < b < c`, an order on anything but numbers and the
 other operators, `/` of integers, `float 16` and `float 128`, a floating number in a

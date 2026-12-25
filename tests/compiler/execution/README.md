@@ -311,7 +311,7 @@ Each case changes one thing next to a row or another case.
 | [wide_sums](cases/wide_sums.lyr) | wide_bits | Sums, differences, products, clamped sums and order at `i65`, `u128`, `i256` and `u1000`, against Python's integers. |
 | [wide_bounds](cases/wide_bounds.lyr) | bounded_widths | `checked`, `saturating` and `overflowing` with `sub` and `mul` at `i65`, `u128` and `i256`: products at each end of the range and one past it, against Python's integers. |
 | [wide_conversions](cases/wide_conversions.lyr) | convert_widths | Conversions to and from `u65`, `i65`, `u128`, `i128`, `i129`, `u256` and `i300` keep the number, and a guard lets the ends of `i8`, `u64` and `u65` through. |
-| [wide_division](cases/wide_division.lyr) | division_widths | A `u128` does not divide yet: `unsupported 1`, never the quotient of its low 64 bits. |
+| [wide_division](cases/wide_division.lyr) | division_widths | `div`, `mod`, `quot` and `rem` at seven widths from 65 to 300 bits, also by -1 and by -2^64, whose words are zero, against Python's integers. |
 | [wide_mixed](cases/wide_mixed.lyr) | wide_sums | Numerals of one, two, three and seven words at one `u256`, and an arm for 2^64: 7. |
 | [wide_float](cases/wide_float.lyr) | float_literals | Integer numerals of more than 64 bits round once at `f32` and `f64`, at a tie and beside it, in a unit that also runs a `u128`. |
 | [wide_steps](cases/wide_steps.lyr) | call_budget | A product of two `u65535` near 2^65535 ends with `limit 6` before it starts. |
