@@ -1,12 +1,11 @@
 // Slices: xs[a..b], which lends the elements of an array or of a slice from a up to
-// but without b. Its value is two words, the block that holds the elements and the
-// place of its first one, counted in elements. It copies, owns nothing and drops
+// but without b. Its value is three words: the block that holds the elements, the
+// place of its first one, counted in elements, and how many there are. It copies, owns nothing and drops
 // nothing. The checker keeps the array alive and unmoved as long as something uses
 // the slice, see lyren/elaborate/loans.lyr, and in a test the machine finds a use
 // that comes too late.
-//
-// The length is in the type alone. That of a slice t is hidden, and no operation asks
-// for it yet, so the value does not carry it.
+// So a slice t, whose type hides the length, still knows it. A slice of u8 with such
+// a type is bytes, see octets.lyr.
 
 // The token of the operator .. in a tree.
 let operator_range := 23
@@ -15,36 +14,51 @@ let operator_range := 23
 // bounds run in their order. An array that no local holds, as a value of the unit,
 // would have to last as long as the slice, so it is unsupported.
 let lower_range :=
-  | (g b : bytes) (operand range found place at : u32) : (u32, u32) -> (
+  | (g b : bytes) (node range found place at : u32) : (u32, u32) -> (
+    let operand := first_child b node;
+    let from    := first_child b range;
     let (_, element, extent, start) := viewed g found place;
-    let from := first_child b range;
-    let (first, length) := match true with
-      | _ when is_array found -> not_lowered g at
-      | _ when extent = 0     -> not_lowered g (node_start b from)
-      | _                     -> lower_bounds g b from extent;
+    let (first, last, length) := match true with
+      | _ when is_array found -> unranged g at
+      | _ when index_proved b node -> (
+        let (low, high) := proved_bounds g b from;
+        (low, high, 0)
+      )
+      | _ when extent = 0 -> unranged g (node_start b from)
+      | _                 -> lower_bounds g b from extent;
     match true with
       | _ when generation_failed g -> (0, 0)
       | _ when opposite (still_lent g b operand) ->
         failed_pair (refuse g violated_ownership (node_start b operand))
       | _ -> (
-        let value := begin_words g 2 at;
+        let value := begin_words g 3 at;
         let _     := emit_byte     g 40;
         let _     := emit_variable g place;
         let _     := emit_text     g ", ";
         let _     := match start with
           | 0 -> emit_operand g b first
           | _ -> emit_sum g b start first;
+        let _ := emit_text g ", ";
+        let _ := match length with
+          | 0 -> emit_difference g b last first
+          | _ -> emit_decimal g (length - 1);
         let _ := emit_text g ");";
         (slice_type g element length at, value)
       )
   )
 
-// The operand of the first bound and the length of the slice, counted from one, or
+let unranged :=
+  | (g : bytes) (at : u32) : (u32, u32, u32) -> (
+    let _ := lacking g lacking_expression at;
+    (0, 0, 0)
+  )
+
+// The operands of both bounds and the length of the slice, counted from one, or
 // zero where it is hidden. extent is the length of what the range selects from,
 // counted from one. The checker proves two numerals, 0..n for an n up to the length
 // and i..c for an i up to the numeral c, and so does this, see lower_place.
 let lower_bounds :=
-  | (g b : bytes) (from extent : u32) : (u32, u32) -> (
+  | (g b : bytes) (from extent : u32) : (u32, u32, u32) -> (
     let to   := next_sibling b from;
     let low  := unwrapped b from;
     let high := unwrapped b to;
@@ -53,21 +67,18 @@ let lower_bounds :=
       | false -> (0, 1);
     match numeral_node b high with
       | true  -> (
-        let _ := lower_place g b to extent;
+        let last := lower_place g b to extent;
         let (_, most) := numeral_bits b high;
         let first := match generation_failed g with
           | true  -> 0
           | false -> lower_place g b from (most + 1);
         match numeral_node b low with
-          | true  -> (first, most - least + 1)
-          | false -> (first, 0)
+          | true  -> (first, last, most - least + 1)
+          | false -> (first, last, 0)
       )
       | false -> match least with
-        | 0 -> (
-          let _ := lower_place g b to extent;
-          (low, 0)
-        )
-        | _ -> not_lowered g (node_start b from)
+        | 0 -> (low, lower_place g b to extent, 0)
+        | _ -> unranged g (node_start b from)
   )
 
 // A slice where another type is expected, or another value where a slice is. The two
@@ -89,8 +100,9 @@ let checked_slice :=
       | false -> false;
     let at := node_start b node;
     match true with
-      | _ when holds         -> lacking g lacking_expression at
-      | _ when opposite both -> refuse g violated_type at
+      | _ when holds -> lacking g lacking_expression at
+      | _ when octets_apart g ty expected -> lacking g lacking_expression at
+      | _ when opposite both              -> refuse g violated_type at
       | _ when opposite (slice_element g ty = slice_element g expected) ->
         mismatched g b node ty expected
       | _ when gains -> refuse g violated_type at
@@ -99,6 +111,14 @@ let checked_slice :=
       | _ when slice_extent g ty = 0 -> lacking g lacking_expression at
       | _                            -> refuse g violated_type at
   )
+
+// bytes where a slice of an array is, or the other way around. The two agree in the
+// language, and only an input and a let take one for the other here, see as_octets.
+let octets_apart :=
+  | (g : bytes) (ty expected : u32) : bool -> match true with
+    | _ when ty = type_bytes       -> lends_octets g expected
+    | _ when expected = type_bytes -> lends_octets g ty
+    | _                            -> false
 
 // The type that two arms of a match have where nothing says which one is expected:
 // that of the earlier arms, but a slice t when both give slices whose lengths differ.
