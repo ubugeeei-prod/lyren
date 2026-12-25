@@ -51,10 +51,9 @@ unit gets wrong.
 - A handler by clauses has a signature, which says what the last column is.
 - In native code the inputs that a handler keeps are plain data or
   [own something](../generate/owners.md), alone or in a tuple or a record. `keep a b`
-  without its computation is a function value, which holds one box or vector, so a
-  handler with more of them takes all its arguments at once: `keep a b work`. A generic
-  handler has all of its arguments where it is written, as in `with (give 21) (e)`, but
-  not in `let h := give 21;`.
+  without its computation is a function value, which holds them until the computation
+  comes. A generic handler has all of its arguments where it is written, as in
+  `with (give 21) (e)`, but not in `let h := give 21;`.
 - With an operation that never comes back, the inputs and what the computation gives are
   plain data in native code. They take at most 14 words with the request. Such
   an operation has all inputs where it is used, so it is no function value. A generic
