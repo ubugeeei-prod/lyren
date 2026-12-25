@@ -147,6 +147,7 @@ The first line for the model names its way and the size of the file.
 | --- | --- |
 | `usual` | Every call succeeds |
 | `asking` | The model writes `<` when the program waits for input |
+| `telling` | The model writes what the line for a spent budget says |
 | `full`, `deaf`, `torn`, `closed` | The call for memory, the signal, the input or the output fails |
 
 The answer has the output and the end, in the words of the interpreter:

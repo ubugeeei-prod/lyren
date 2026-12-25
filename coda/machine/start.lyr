@@ -65,7 +65,7 @@ let complaints :=
       |> library.call b library.dprintf
       |> arm64.move b 0 20
       |> jumps.to_known b arm64.jump tables.leave;
-    let stack     := text b "%s: Out of fuel\n"  0 fuel;
+    let stack     := text b (fuel_line (pages_of b)) 0 fuel;
     let exhausted := text b "%s: Out of stack\n" 0 stack;
     let _         := cells.store4 b tables.exhausted exhausted;
     let crowded   := complain b fuel 1 say exhausted;
@@ -78,6 +78,48 @@ let complain :=
     jumps.back b (arm64.address 19) line to
       |> arm64.literal b 20 answer 0
       |> jumps.back b arm64.jump say
+
+// How much the program could spend, in billions of units. A step is a unit.
+let fuel_line :=
+  | (pages : u32) : bytes -> (
+    let line  := alloc 56;
+    let start := copy line "%s: Out of fuel after " 0;
+    let end   := digits line (5 * pages / 16) start |> fraction line (5 * pages % 16);
+    let _     := copy line " billion steps\n" end;
+    line
+  )
+
+let copy :=
+  | (line part : bytes) (at : u32) : u32 -> copy_from line part 0 at
+
+let copy_from :=
+  | (line part : bytes) (i at : u32) : u32 -> match size part - i with
+    | 0 -> at
+    | _ -> (
+      let _ := put (line, at, get (part, i));
+      copy_from line part (i + 1) (at + 1)
+    )
+
+let digits :=
+  | (line : bytes) (n at : u32) : u32 -> (
+    let next := match n / 10 with
+      | 0 -> at
+      | _ -> digits line (n / 10) at;
+    let _ := put (line, next, 48 + n % 10);
+    next + 1
+  )
+
+// Four digits for some sixteenths. A program of C0 has none.
+let fraction :=
+  | (line : bytes) (sixteenths at : u32) : u32 -> match sixteenths with
+    | 0 -> at
+    | _ -> (
+      let n := 625 * sixteenths;
+      let _ := put (line, at, 46);
+      match n < 1000 with
+        | true  -> copy line "0" (at + 1) |> digits line n
+        | false -> digits line n (at + 1)
+    )
 
 // A text ends with a zero, and more of them fill up the last word.
 let text :=
@@ -108,7 +150,7 @@ let {public} main :=
       |> arm64.store b 16 29 frame.limit
       |> buffers b
       |> careful b
-      |> budget b pages
+      |> budget b (pages_of b)
       |> arm64.literal b registers.room (cells.load4 b places.room) 0
       |> arm64.sub_pages b arm64.stack registers.memory stack_pages
       |> jumps.to_function b arm64.call f
@@ -136,12 +178,18 @@ let careful :=
 
 // A program has 312,500,000 units for each page, as many as one of C0 with
 // the same memory, and at least those for 16 pages.
+let pages_of :=
+  | (b : bytes) : u32 -> (
+    let pages := cells.load b places.memory;
+    match pages with
+      | _ when pages < 16 -> 16
+      | _                 -> pages
+  )
+
 let budget :=
-  | (b : bytes) (pages to : u32) : u32 -> match pages with
-    | _ when pages < 16 -> budget b 16 to
-    | _ -> (
-      let low := 24352 * pages;
-      let mid := 4768 * pages + low / 65536;
-      arm64.literal b registers.budget
-        (mid % 65536 * 65536 + low % 65536) (mid / 65536) to
-    )
+  | (b : bytes) (pages to : u32) : u32 -> (
+    let low := 24352 * pages;
+    let mid := 4768 * pages + low / 65536;
+    arm64.literal b registers.budget
+      (mid % 65536 * 65536 + low % 65536) (mid / 65536) to
+  )

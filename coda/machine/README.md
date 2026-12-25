@@ -226,7 +226,7 @@ or a result. The work for a module can be up to 500,000.
 | --- | --- | --- |
 | 0 | | `main` returned |
 | 1 | | A trap, or the system refused memory, input or output |
-| 1 | `NAME: Out of fuel` | The [budget](../graph/README.md#actions) has too few units left |
+| 1 | `NAME: Out of fuel after 5 billion steps` | The [budget](../graph/README.md#actions) has too few units left. A step is a unit, and the number is the budget |
 | 2 | `NAME: Out of stack` | The stack is full. The interpreter calls this `inconclusive room` |
 
 The output so far is written in each case, before the line. A program has
