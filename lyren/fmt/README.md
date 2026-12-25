@@ -191,24 +191,12 @@ that somebody wrote by hand stays.
 
 ### One pass for both dialects
 
-[lines.lyr](lines.lyr) reads the layout as text and describes each line.
-[table.lyr](table.lyr) finds the words that stand in columns and
-[align.lyr](align.lyr) the operators, and the pass only adds spaces before an
-operator and between words. S0 has strings on one line, which the pass reads
-itself. In the next dialect only the lexer knows where a string ends, so
-[next.lyr](next.lyr) puts a byte 255 before and after each one. UTF-8 never holds
-that byte. The pass takes all that stands between two of them for one word, never
-changes it, and does not write the marks. A string that goes on over more lines
-ends the list of its first line. Each token of a declaration that did not parse
-stands between two marks as well, with the spaces before it, so the declaration
-keeps its bytes. A byte 254 at the end of a line says that a step or an element
-starts on the next one, since a [block](../syntax/README.md#blocks) leaves out the
-signs that would show it.
-
-Text that lays out to 256 KiB or more, or to 8,192 lines or more, is written
-without this step. So is a layout of the next dialect that alignment would
-take past the 65,535 bytes that `lyren fmt --next` reads, and one with a zero
-byte in a comment or a byte 254 or 255 in a declaration that did not parse.
+One [pass](passes.md#one-pass-for-both-dialects) over the text of the layout adds
+the spaces in both dialects. Text that lays out to 256 KiB or more, or to 8,192
+lines or more, is written without this step. So is a layout of the next dialect
+that alignment would take past the 65,535 bytes that `lyren fmt --next` reads, and
+one with a zero byte in a comment or a byte 254 or 255 in a declaration that did
+not parse.
 
 ## Next dialect
 
@@ -312,6 +300,8 @@ that would take more fails with `Next-dialect layout exceeds 65535
 bytes`, even when its source is short: indentation can make a layout
 much longer than its source. Alignment never fails this way, since a layout
 that fits only without it comes without it.
+
+[Time and size](passes.md#time-and-size) tells what the filter costs.
 
 ### Imports in a group
 
@@ -584,31 +574,3 @@ A singleton such as `(port := 80,)`, a positional product such as
 function but `new` and a record inside an expression keep the line rules
 above. Representative sources write their records this way: with the
 rule, 486 of them already equal their layout instead of 449.
-
-On Apple silicon the packaged filter took 0.095 s for
-[lexer.lyr](../syntax/lexer.lyr), 22,657 bytes, and 0.23 s for it joined with
-expressions.lyr and numerals.lyr into 58,533 bytes, whose 59,726-byte layout
-formats to itself. Without the width pass these took 0.081 s and 0.20 s, and the
-layout kept 9 lines over 88 columns instead of none. Its trimmed unit is about
-143,000 of the 655,359 bytes that the [wide
-compiler](../bootstrap/c0/core/README.md#units-with-more-tokens) reads, since
-the trim drops the spaces that separate no two tokens. The alignment pass, the
-modules of `std` that it imports and the third reading of the layout that it
-needs are 45,000 of them. With it lexer.lyr, now 24,606 bytes, takes 0.059 s of
-processor time instead of 0.040 s, and 60,005 bytes of local bindings 0.18 s
-instead of 0.11 s. Measured as each
-landed, the width pass took 7,204 bytes, the record rule 2,250, the local groups
-1,049, the step budget 1,009, wide columns in the layout 350, the clause inputs
-1,829, the groups inside patterns 771 and the lines that open a multiline string
-1,130, which also took lexer.lyr and expressions.lyr, 43,304 bytes, from 0.185 s
-to 0.19 s. Omitting 3,000 groups from 1,000 declarations in 28 KB took 0.30 s
-instead of 0.24 s, the second parse included, and a source without such a group
-costs no second parse. Moving multiline strings took 420 bytes and no token, as
-the change also reused the lexer's line ends and byte search and compared new and
-raw as packed words. Its second read and write took lexer.lyr and
-expressions.lyr, 43,207 bytes, from 0.21 s to 0.26 s, and 2,800 strings in
-61,633 bytes take 0.17 s. The unit binds about 40,700 of 163,838 tokens, its
-process prefix included. The syntax library, which every next-dialect filter
-starts with, takes most of them, so a change there changes this count too.
-Measure it as the bound unit's tokens, `trim` output plus the 68 of the process
-prefix, before adding to any of these sources.
