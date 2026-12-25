@@ -253,6 +253,8 @@ let await_task :=
     let record := task_record task;
     let scope  := load_word g record;
     match load_word g (record + 4) with
+      | 75 when joins_pause g task -> join_paused g b task at
+      | 76 when joins_pause g task -> race_paused g b task at
       | 75 -> join_children g b task at
       | 76 -> race_children g b task at
       | 1  -> task_result g record at
@@ -316,26 +318,37 @@ let await_child :=
   | (g b : bytes) (child at : u32) : (u32, u32) -> (
     let record := task_record child;
     let ty     := load_word g (record + 8);
-    match is_task ty with
-      | true  -> await_task g b (ty - type_task_base) at
-      | false -> run_alone g b record at
+    match true with
+      | _ when opposite (is_task ty)                  -> run_alone g b record at
+      | _ when joins_pause g (ty - type_task_base) ->
+        failed_pair (lacking g lacking_expression at)
+      | _ -> await_task g b (ty - type_task_base) at
   )
 
-// The first child of a race reports before the others start. All of them have one type,
-// which a numeral of the first one may have from another one, so any that differs is
-// unsupported.
+// The first child of a race reports before the others start, unless it is a task that
+// may have its turns after theirs. All of them have one type, which a numeral of the
+// first one may have from another one, so any that differs is unsupported.
 let race_children :=
   | (g b : bytes) (task at : u32) : (u32, u32) -> (
     let count := load_word g (task_record task + 8);
     match count with
       | 0 -> failed_pair (lacking g lacking_expression at)
+      | _ when takes_turns g (task + 1) -> failed_pair (lacking g lacking_expression at)
       | _ -> (
         let (ty, operand) := await_child g b (task + 1) at;
         match others_give g b (task + 2) (task + 1 + count) ty at with
-          | true  -> (ty, operand)
+          | true  -> (
+            let _ := note_losers g (task + 2) (task + 1 + count) at;
+            (ty, operand)
+          )
           | false -> failed_pair (lacking g lacking_expression at)
       )
   )
+
+let takes_turns :=
+  | (g : bytes) (child : u32) : bool -> match keeps_tasks g with
+    | false -> false
+    | true  -> is_task (load_word g (task_record child + 8))
 
 let others_give :=
   | (g b : bytes) (child stop ty at : u32) : bool -> match true with

@@ -1,0 +1,227 @@
+// The children of join and race, chapter 29. They take turns: in each round every child
+// that has no result yet runs in the order of the product until it is done or pauses,
+// see pauses.lyr. The first one that fails ends a join, and the first one that is done
+// or fails ends a race. No later child runs then. What is left drops in the order of
+// the product. Between two rounds the running code gives its turn, so a join in a task
+// pauses that task, and one in the body of a scope lets the tasks run.
+//
+// A child waits in a slot, which holds its future, its pause or its result and the next
+// slot or zero. The byte after its kind tells whether the result is there.
+let value_slot := 55
+
+let slot_done  := 1
+
+// What a round gives when no child ended the scope: whether one of them paused.
+// Otherwise it gives the slot that won the race.
+let round_waits := 1
+
+let run_scope :=
+  | (b v : bytes) (scope open at : u32) : u32 -> (
+    let children := value_first v scope;
+    match true with
+      | _ when value_kind v children = value_unit -> children
+      | _ when names_task v children -> run_beside_tasks b v scope children at
+      | _ -> run_slots b v scope (make_slots v children at) open at
+    )
+
+let names_task :=
+  | (v : bytes) (component : u32) : bool -> match true with
+    | _ when component = 0 -> false
+    | _ when value_kind v (value_first v component) = value_task -> true
+    | _ -> names_task v (value_second v component)
+
+let make_slots :=
+  | (v : bytes) (component at : u32) : u32 -> match component with
+    | 0 -> 0
+    | _ -> (
+      let later := make_slots v (value_second v component) at;
+      new_value v value_slot (value_first v component) 0 later at
+    )
+
+// The hidden binding shows what the children keep, see awaits_loan.
+let run_slots :=
+  | (b v : bytes) (scope slots open at : u32) : u32 -> (
+    let base    := run_binding_count v;
+    let _       := bind_value v 0 slots held_owner at;
+    let turns   := load_word v run_turns;
+    let _       := match turns with
+      | 0 -> store_word v run_turns turns_task
+      | _ -> 0;
+    let round   := run_children b v (value_second v scope) slots 0 at;
+    let _       := store_word v run_turns turns;
+    let _       := match round with
+      | 1 -> give_turn b v open at
+      | _ -> 0;
+    let _ := store_word v 16 base;
+    match true with
+      | _ when run_halted v -> (
+        let _ := drop_slots v slots at;
+        0
+      )
+      | _ when opposite (round = round_waits) -> end_slots v scope slots round at
+      | _ when 0 < open -> pause_step v step_scope scope slots at
+      | _                                       -> run_slots b v scope slots open at
+  )
+
+let run_children :=
+  | (b v : bytes) (word slot waits at : u32) : u32 -> match true with
+    | _ when slot = 0           -> waits
+    | _ when is_done v slot     -> run_children b v word (value_third v slot) waits at
+    | _ -> (
+      let _ := run_slot b v slot at;
+      match true with
+        | _ when run_halted v              -> 0
+        | _ when opposite (is_done v slot) ->
+          run_children b v word (value_third v slot) round_waits at
+        | _ when word = 76 -> slot
+        | _                -> run_children b v word (value_third v slot) waits at
+    )
+
+let is_done :=
+  | (v : bytes) (slot : u32) : bool -> get (v, slot + 1) = slot_done
+
+// A slot is empty while its child runs. An arena that a child made before its pause
+// has no owner yet, as in run_task.
+let run_slot :=
+  | (b v : bytes) (slot at : u32) : u32 -> (
+    let before := load_word v 76;
+    let held   := value_first v slot;
+    let _      := store_word v (slot + 4) 0;
+    let result := match paused v held with
+      | true  -> resume_pause b v held at
+      | false -> run_future b v held in_open at;
+    let _ := match run_halted v with
+      | true  -> 0
+      | false -> store_word v (slot + 4) result;
+    match true with
+      | _ when run_halted v                  -> 0
+      | _ when opposite (paused v result)    -> put (v, slot + 1, slot_done)
+      | _ when load_word v 76 = before       -> 0
+      | _                                    -> lacking v lacking_call at
+  )
+
+// The results of a join wait as hidden owners until the product takes them.
+let end_slots :=
+  | (v : bytes) (scope slots won at : u32) : u32 -> match won with
+    | 0 -> (
+      let base    := run_binding_count v;
+      let _       := bind_results v slots at;
+      let results := chain_components v (run_binding_count v) base 0 0 at;
+      let _       := store_word v 16 base;
+      let _       := match run_halted v with
+        | true  -> 0
+        | false -> copy_labels v (value_first v scope) results;
+      results
+    )
+    | _ -> (
+      let result := value_first v won;
+      let _      := store_word v (won + 4) 0;
+      let _      := drop_slots v slots at;
+      result
+    )
+
+let bind_results :=
+  | (v : bytes) (slot at : u32) : u32 -> match slot with
+    | 0 -> 0
+    | _ -> (
+      let _ := bind_field v 0 (value_first v slot) at;
+      bind_results v (value_third v slot) at
+    )
+
+// Children do not depend on each other, so what a scope drops of them goes in their
+// order, as chapter 29 orders their reports. One that never started gives up what it
+// captured.
+let drop_slots :=
+  | (v : bytes) (slot at : u32) : u32 -> match slot with
+    | 0 -> 0
+    | _ -> (
+      let held := value_first v slot;
+      let _    := store_word v (slot + 4) 0;
+      let _    := match held with
+        | 0 -> 0
+        | _ -> drop_value v held at;
+      drop_slots v (value_third v slot) at
+    )
+
+let slots_keep :=
+  | (b v : bytes) (slot value : u32) : bool -> match true with
+    | _ when slot = 0                -> false
+    | _ when value_first v slot = 0  -> slots_keep b v (value_third v slot) value
+    | _ when awaits_loan b v (value_first v slot) value -> true
+    | _ -> slots_keep b v (value_third v slot) value
+
+// Beside a task the children run one after another, each to its end, so none of them
+// may give its turn. The tasks of a join of tasks alone have their turns with the others
+// of their scope.
+let run_beside_tasks :=
+  | (b v : bytes) (scope children at : u32) : u32 -> (
+    let turns := load_word v run_turns;
+    let joins := match value_second v scope with
+      | 75 -> only_tasks v children
+      | _  -> false;
+    let _ := match joins with
+      | true  -> 0
+      | false -> store_word v run_turns turns_kept;
+    let result := match value_second v scope with
+      | 75 -> (
+        let results := join_children b v children (run_binding_count v) at;
+        let _       := match run_halted v with
+          | true  -> 0
+          | false -> copy_labels v children results;
+        results
+      )
+      | _ -> (
+        let first := run_future b v (value_first v children) 0 at;
+        let _     := release_children v (value_second v children) at;
+        first
+      );
+    let _ := store_word v run_turns turns;
+    result
+  )
+
+let only_tasks :=
+  | (v : bytes) (component : u32) : bool -> match true with
+    | _ when component = 0 -> true
+    | _ when opposite (value_kind v component = value_product) -> false
+    | _ when value_kind v (value_first v component) = value_task ->
+      only_tasks v (value_second v component)
+    | _                    -> false
+
+// The results wait from base on as hidden owners. The first failure ends the
+// scope before a later child starts, and drops the results that it has.
+let join_children :=
+  | (b v : bytes) (component base at : u32) : u32 -> match component with
+    | 0 -> (
+      let made := chain_components v (run_binding_count v) base 0 0 at;
+      let _    := store_word v 16 base;
+      made
+    )
+    | _ -> (
+      let result := run_future b v (value_first v component) 0 at;
+      let later  := value_second v component;
+      let _      := bind_field v 0 result at;
+      match run_halted v with
+        | false -> join_children b v later base at
+        | true  -> (
+          let _ := drop_results v base at;
+          let _ := store_word v 16 base;
+          release_children v later at
+        )
+    )
+
+let drop_results :=
+  | (v : bytes) (index at : u32) : u32 -> match index = run_binding_count v with
+    | true  -> 0
+    | false -> (
+      let _ := drop_value v (run_binding_value v index) at;
+      drop_results v (index + 1) at
+    )
+
+// A child that never starts gives up what it captured.
+let release_children :=
+  | (v : bytes) (component at : u32) : u32 -> match component with
+    | 0 -> 0
+    | _ -> (
+      let _ := drop_value v (value_first v component) at;
+      release_children v (value_second v component) at
+    )

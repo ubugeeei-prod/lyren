@@ -79,13 +79,12 @@ frame ends, in reverse order of acquisition, and a view never does.
   own and gives its value. An owner that the future took and its run did
   not use, as `h` in `future (false ∧ close h)`, drops as the run ends.
 - `join` and `race` keep the futures of a product. `.await` runs these
-  children in input order, each one to its end, so none of them may give its
-  turn. `join` holds each result until all children have one. The first
-  failure ends the scope, which then drops the results that it holds and what
-  the children after the failing one captured. The first child of a `race`
-  reports before any other could, with its value or its failure, so no other
-  one starts, and the scope drops what they captured. It drops both in input
-  order, as [chapter 29](../.x/spec/29-concurrency.md#closing-and-publication)
+  children in input order, each one to its end or to its
+  [turn](#turns-of-children). `join` holds each result until all children have
+  one. The first failure ends the scope, which then drops the results that it
+  holds and what the other children keep. The first child of a `race` that
+  reports, with its value or its failure, ends the scope, so where none pauses
+  only the first one starts. It drops both in input order, as [chapter 29](../.x/spec/29-concurrency.md#closing-and-publication)
   orders the reports of independent children. A scope that nothing awaits
   drops its children as a product does, the last one first.
 - `fork f` in `with scope (e)` makes a task that waits, and `e` goes on. The
@@ -193,6 +192,19 @@ hold: a body, a sequence, the initializer of a local, an arm of a match, a call 
 await of a future. A turn is `unsupported` elsewhere:
 
 - in an operand, an argument, a guard, the subject of a match and under a handler,
-- in a child of `join` or `race` that is no task, and in a scope inside a task, where
-  others that no queue has would have to run too,
-- while a binding of the task holds an arena.
+- in a scope inside a task or a child, where others that no queue has would have to run
+  too,
+- beside a task in a `race`, or in a `join` that has other children too,
+- while a binding of the task or the child holds an arena.
+
+### Turns of children
+
+The children of a `join` or a `race` run in rounds, see [joins.lyr](joins.lyr). In each
+round every child without a result runs in input order until it is done or pauses, as
+[RUN.UNIT.217](../.x/tests/evaluation/units/turns.lyr) shows. The first one that
+decides the scope ends the round, and no later child runs in it.
+
+A round is one turn of whoever awaits the scope. In a task the task pauses after it. In
+the body of a scope the waiting tasks then have one turn each, as after `give_turn`. A
+child that is a `join` or a `race` itself has one of its own rounds as its turn. A
+`join` of tasks alone awaits them one after another.

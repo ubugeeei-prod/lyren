@@ -266,8 +266,7 @@ let turn_in_operand := (
   ),
 )
 
-// The second child reports first. The evaluator runs the children one after another,
-// so it cannot tell.
+// The second child reports first.
 let turn_in_race := (
   id := "RUN.UNIT.177",
   source := raw """
@@ -282,8 +281,9 @@ let turn_in_race := (
     verdict := accept,
   ),
   execute := (
-    status := pending,
+    status := pass,
     value := "2",
+    native := pass,
   ),
 )
 
@@ -422,6 +422,191 @@ let turn_of_scopes := (
   execute := (
     status := pass,
     trace := ("in", "b1", "b2", "six", "end"),
+    native := pass,
+  ),
+)
+
+// The children of a join and of a race take turns, and a round of them is one turn of
+// their task.
+let turns_of_children := (
+  id := "RUN.UNIT.217",
+  source := raw """
+    let give_turn : () -> () / async
+
+    let step :=
+      | (name : string) (n : u8) -> (log name; give_turn (); log name; n)
+
+    let both :=
+      | (n : u8) -> (
+        let (x, y) := (join (future (step "a" n), future (step "b" 2))).await;
+        let z := (race (
+          future (give_turn (); give_turn (); u8 7),
+          future (step "w" 4),
+        )).await;
+        x + y + z
+      )
+
+    let main :=
+      | () -> with scope (
+        let t := fork (future (both 3));
+        let u := fork (future (log "u1"; give_turn (); log "u2"));
+        t.await
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    trace := ("a", "b", "u1", "a", "b", "w", "u2", "w"),
+    native := pass,
+  ),
+)
+
+// Where the body of a scope awaits a join, its tasks have a turn after each round.
+let turns_beside_children := (
+  id := "RUN.UNIT.218",
+  source := raw """
+    let give_turn : () -> () / async
+
+    let step :=
+      | (name : string) (n : u8) -> (log name; give_turn (); log name; n)
+
+    let main :=
+      | () -> with scope (
+        let t := fork (future (
+          log "t1"; give_turn (); log "t2"; give_turn (); log "t3"; u8 9
+        ));
+        let (x, y) := (join (future (step "a" 1), future (step "b" 2))).await;
+        log "body";
+        t.await + x + y
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    trace := ("a", "b", "t1", "a", "b", "body", "t2", "t3"),
+    native := pass,
+  ),
+)
+
+// The failure of the second child drops what the others hold at their pauses, in the
+// order of the product. The race then drops its loser.
+let dropped_children := (
+  id := "RUN.UNIT.219",
+  source := raw """
+    let give_turn : () -> () / async
+
+    let early := new u32
+
+    let late := new u32
+
+    let hold_early :=
+      | (n : u8) -> (
+        let k := early 5;
+        log "early";
+        give_turn ();
+        give_turn ();
+        log "never";
+        n
+      )
+
+    let hold_late :=
+      | (n : u8) -> (let k := late 6; log "late"; give_turn (); give_turn (); n)
+
+    let run :=
+      | (x : result u8 u8) -> with attempt (
+        let (a, b, c) := (join (
+          future (hold_early 1),
+          future (give_turn (); log "fails"; x?),
+          future (hold_late 3),
+        )).await;
+        a + b + c
+      )
+
+    let main :=
+      | () -> (
+        let n := match run (err 9) with
+          | ok n  -> n
+          | err e -> e;
+        let m := (race (future (hold_late 1), future (give_turn (); u8 2))).await;
+        log "won";
+        n + m
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    trace := ("early", "late", "fails", "late", "won"),
+    drops := ("hold_early", "hold_late", "hold_late"),
+    destroys := ("early", "late", "late"),
+    native := pass,
+  ),
+)
+
+// A join is a child itself, and a round of it is its turn. The generator leaves it.
+let children_of_children := (
+  id := "RUN.UNIT.220",
+  source := raw """
+    let give_turn : () -> () / async
+
+    let step :=
+      | (name : string) (n : u8) -> (log name; give_turn (); log name; n)
+
+    let main :=
+      | () -> (
+        let ((x, y), z) := (join (
+          join (future (step "a" 1), future (step "b" 2)),
+          race (future (step "c" 3), future (step "d" 4)),
+        )).await;
+        x + y + z
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    trace := ("a", "b", "c", "d", "a", "b", "c"),
+    native := pending,
+  ),
+)
+
+// The initializer of a pattern pauses more than once.
+let opening_paused_twice := (
+  id := "RUN.UNIT.221",
+  source := raw """
+    let give_turn : () -> () / async
+
+    let two :=
+      | (n : u8) -> (give_turn (); give_turn (); (n, n + 1))
+
+    let main :=
+      | () -> with scope (
+        let a := fork (future (let (x, y) := two 1; x + y));
+        a.await
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "3",
     native := pass,
   ),
 )

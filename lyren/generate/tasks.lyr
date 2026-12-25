@@ -21,9 +21,10 @@
 // of their forks.
 let emit_tasks_runtime :=
   | (g : bytes) : u32 -> (
-    let _ := emit_frame_runtime g;
-    let _ := emit_queue_runtime g;
-    let _ := emit_turn_runtime  g;
+    let _ := emit_frame_runtime  g;
+    let _ := emit_queue_runtime  g;
+    let _ := emit_result_runtime g;
+    let _ := emit_turn_runtime   g;
     emit_scope_runtime g
   )
 
@@ -94,6 +95,17 @@ let emit_queue_runtime :=
     emit_text g "      task_kept m task (i + 1)\n    )\n"
   )
 
+let emit_result_runtime :=
+  | (g : bytes) : u32 -> (
+    let _ := emit_text g "\nlet task_end :=\n";
+    let _ := emit_text g "  | (m : bytes) (task status value : u32) : u32 -> (\n";
+    let _ := emit_text g "    let _ := block_put m task 1 2;\n";
+    let _ := emit_text g "    let _ := block_put m task 6 status;\n";
+    let _ := emit_text g "    let _ := block_put m task 7 value;\n";
+    let _ := emit_text g "    match status with\n      | 1 -> 1\n";
+    emit_text g "      | _ -> task_keep m task 0\n  )\n"
+  )
+
 let emit_turn_runtime :=
   | (g : bytes) : u32 -> (
     let _ := emit_text g "\nlet task_run :=\n";
@@ -116,12 +128,7 @@ let emit_turn_runtime :=
     let _ := emit_text g "        let _ := block_put m task 0 value;\n";
     let _ := emit_text g "        let _ := block_put m task 1 1;\n";
     let _ := emit_text g "        let _ := task_queue m scope task;\n        0\n";
-    let _ := emit_text g "      )\n      | _ -> (\n";
-    let _ := emit_text g "        let _ := block_put m task 1 2;\n";
-    let _ := emit_text g "        let _ := block_put m task 6 status;\n";
-    let _ := emit_text g "        let _ := block_put m task 7 value;\n";
-    let _ := emit_text g "        match status with\n          | 1 -> 1\n";
-    let _ := emit_text g "          | _ -> task_keep m task 0\n      )\n  )\n\n";
+    let _ := emit_text g "      )\n      | _ -> task_end m task status value\n  )\n\n";
     let _ := emit_text g "let tasks_count :=\n";
     let _ := emit_text g "  | (m : bytes) (task count : u32) : u32 -> match task ";
     let _ := emit_text g "with\n";
@@ -216,10 +223,26 @@ let finish_tasks :=
     end_step g status at
   )
 
-// A frame holds the words of the future, and its task owns them from here on. Return
-// the variable of the task.
+// The task owns the frame from here on. Return its variable.
 let start_task :=
   | (g b : bytes) (known operand at : u32) : u32 -> (
+    let (frame, given) := start_frame g b known operand at;
+    let task := fresh_variable g at;
+    let _    := emit_binding g task;
+    let _    := emit_text    g "task_fork m ";
+    let _    := emit_variable g (pause_register g 28);
+    let _    := emit_byte     g 32;
+    let _    := emit_variable g frame;
+    let _    := emit_byte     g 32;
+    let _    := emit_decimal g (further_words given);
+    let _    := emit_byte g 59;
+    task
+  )
+
+// A frame that starts the code of a future holds the words of the future. Return its
+// variable and the type of the result.
+let start_frame :=
+  | (g b : bytes) (known operand at : u32) : (u32, u32) -> (
     let index := shape_code g known - 1;
     let given := function_type g b index at;
     let _     := note_call g index at;
@@ -246,17 +269,8 @@ let start_task :=
         let _ := emit_future_words g b frame count 0;
         emit_byte g 59
       );
-    let _    := pop_unwind g count;
-    let task := fresh_variable g at;
-    let _    := emit_binding g task;
-    let _    := emit_text    g "task_fork m ";
-    let _    := emit_variable g (pause_register g 28);
-    let _    := emit_byte     g 32;
-    let _    := emit_variable g frame;
-    let _    := emit_byte     g 32;
-    let _    := emit_decimal g (further_words given);
-    let _    := emit_byte g 59;
-    task
+    let _ := pop_unwind g count;
+    (frame, given)
   )
 
 let emit_future_words :=
