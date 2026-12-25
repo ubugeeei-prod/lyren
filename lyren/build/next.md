@@ -241,14 +241,13 @@ option does not go through Coda, whose programs have a size of their own. A prog
 `--memory`.
 
 A `main` that gives an [exit](../.x/spec/30-execution.md#program-entry) says the
-status of the program itself. Any other program ends with the status that the table
-above gives a run. A failure
-that reaches the caller of `main` is 1 with `main failed with oom`, and a full
-table of its [machine](../generate/program.md) is 3 with
-`Not completed: the text space is full`. It names no place, since a program
+status of the program itself, also in the evaluator. Any other program ends with the
+status that the table above gives a run. A failure that reaches the caller of `main` is 1
+with `main failed with oom`, and a full table of its [machine](../generate/program.md)
+is 3 with `Not completed: the text space is full`. It names no place, since a program
 does not know its source. About 1,900 calls of a small function may wait for one
-another, and one more is 3 with `Not completed: the call stack is full`. A function that calls
-itself last is a loop and waits for nothing. After 1,280 billion instructions the
+another, and one more is 3 with `Not completed: the call stack is full`. A function that
+calls itself last is a loop and waits for nothing. After 1,280 billion instructions the
 program ends with 1 and `Out of fuel`.
 
 A program of the direct Coda way ends as any

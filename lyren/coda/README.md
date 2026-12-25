@@ -21,7 +21,9 @@ function of `()` returning a supported value type, renames the user's `main`
 internally, emits only `"main"` (`() -> ()`) as the module's export, and wraps
 it with Wire v1 `write` actions and decimal-printing helpers so the compiled
 binary prints the exact `value <result>\n` format of `lyr exec`. Any
-missing or non-unit entry refuses with `unsupported entry@<offset>`. A `main`
+missing or non-unit entry refuses with `unsupported entry@<offset>`, and so does a
+`main` that gives an [exit](../.x/spec/30-execution.md#program-entry), since a program
+of Coda has no way to end with a status of its choice. A `main`
 that may fail refuses with `unsupported effects@<offset>`: a failure is a trap
 here, and the program would end without the `main failed with zero_divisor` of the
 evaluator. A unit that needs flat memory refuses with `unsupported memory@<offset>`.
