@@ -10,7 +10,7 @@ frames=0
 lyre_unit() {
     local n=lyren/compiler/backends/native
     cat $n/{process,host_process,report_process,thread_process}.lyr \
-        .x/lyre/{strings,picture,painter,main}.lyr
+        .x/lyre/{strings,camera,model,solid,picture,cells,painter,main}.lyr
 }
 
 # Tell whether the window, the strings and the locale have room for it. A
@@ -18,21 +18,24 @@ lyre_unit() {
 lyre_fits() {
     [[ ${LYREN_MOTION-} != reduced && ${#thin} == 1 && -x .work/lyre ]] &&
         ((late < 3)) &&
-        ((width >= 80 && height > rows + 5 && column < 18)) &&
+        ((width >= 80 && height > 19 && column < 18)) &&
         ((${#names[@]} > 2 && ${#names[@]} < 11))
 }
 
 # Take the lines of the picture below the cursor and tell how to fill them.
 lyre_room() {
-    local depth=0 line i
+    local depth=0 wide=$((width - left > 56 ? 56 : width - left)) line i
+    # The picture is about twice as wide as high, and room for the summary stays.
+    rows=$((height - 6 < wide / 2 ? height - 6 : wide / 2))
+    if ((rows > 27)); then rows=27; fi
     if ((${#brass})); then depth=1; fi
     if [[ ${COLORTERM-} == truecolor || ${COLORTERM-} == 24bit ]]; then depth=2; fi
     printf -v line '%*s' "$((rows - 1))" ''
     printf '%s\033[?2026h%s\033[%dA' "$clear" "${line// /$'\n'}" "$((rows - 1))" >&2
     told=() panel=() heard=$plucks strung=${#names[@]}
     for ((i = 0; i < rows; i++)); do panel[i]=; done
-    printf 'r\nc %d %d %d %d %d\n' \
-        "$((column + 4))" "$cells" "$left" "$strung" "$depth" >&5
+    printf 'r\nc %d %d %d %d %d %d %d\n' "$((column + 4))" "$cells" \
+        "$left" "$strung" "$depth" "$rows" "$wide" >&5
     play_origin
 }
 
@@ -73,17 +76,19 @@ lyre_try() {
 }
 
 # End the music before the picture stops: let the lines finish their turn into
-# the lyre, run a hand over all strings, let them ring and lay the hand on them.
-# After 24 frames under the hand no string swings by half a dot. The first words
-# of the summary stand in the picture at once. The work is done, so a command
-# that was typed meanwhile does not wait, and Ctrl-C skips the rest.
+# the lyre, turn it around once while a hand runs over all strings, let them ring
+# and lay the hand on them. After 24 frames under the hand no string swings by
+# half a dot. The first words of the summary stand in the picture at once. The
+# work is done, so a command that was typed meanwhile does not wait, and Ctrl-C
+# skips the rest.
 lyre_fade() {
     local i=0 swept=$((2 * strung)) rung cut=
     # A short run gets a short ending.
-    rung=$((swept + (SECONDS > 5 ? 10 : 0))) below=${1%%.*}
+    rung=$((swept + (SECONDS > 5 ? 20 : 0))) below=${1%%.*}
     trap 'cut=yes' INT
     while [[ -n $lyre && -z $cut && ${typed-} != *$'\n'* ]] && ((i < rung + 24)); do
         if ((frames >= 24)); then
+            if ((i == 0)); then strums="${strums}e $((rung + 20))"$'\n'; fi
             if ((i < swept && i % 2 == 0)); then
                 strums="${strums}p $((i / 2)) 24 40"$'\n'
             elif ((i == rung)); then
@@ -91,6 +96,19 @@ lyre_fade() {
             fi
             i=$((i + 1))
         fi
+        draw
+        idle
+    done
+    trap - INT
+}
+
+# Show for a moment how a string breaks and the color leaves the lyre. The plain
+# strings come back then, because they leave room for the messages.
+lyre_break() {
+    local i cut=
+    trap 'cut=yes' INT
+    for ((i = 0; i < 18; i++)); do
+        if [[ -z $lyre || -n $cut ]]; then break; fi
         draw
         idle
     done

@@ -442,30 +442,51 @@ Once the binder and the linker work, the boot compiles the program in
 the strings as a lyre, for the boot and for tasks with three to ten strings.
 [lyre.sh](../../.x/lyre.sh) sends it the state of the strings, one command per
 line, and waits for each frame. For the tasks
-[lyre.lyr](../../.x/display/lyre.lyr) does so. The window needs 80 columns and 20 rows. The
-display draws the plain strings until the painter has finished a trial run,
-because macOS can hold up the first start of a program for seconds. It goes
-back to them if there is no room, if the locale has no braille dots or if the
-painter ends or gives no answer for three seconds.
+[lyre.lyr](../../.x/display/lyre.lyr) does so. The window needs 80 columns and 20 rows, and
+the picture grows with it up to 27 rows. The display draws the plain strings until
+the painter has finished a trial run, because macOS can hold up the first start of a
+program for seconds. It goes back to them if there is no room, if the locale has no
+braille dots or if the painter ends or gives no answer for three seconds.
 
 Each string is a loop of 96 samples that solves the wave equation. Tools pluck
 it at different places, and the bridge passes a part of the wave on to the
 neighbors. A run of the painter needs [worker threads](#worker-threads), because
-a process has fuel for a few hundred frames only.
+a process has fuel for some twenty frames only.
+
+The lyre is a solid that the painter turns and lights in each frame:
+
+| File | Content |
+| --- | --- |
+| [strings.lyr](../../.x/lyre/strings.lyr) | The region with its parts, and the wave on each string |
+| [camera.lyr](../../.x/lyre/camera.lyr) | Numbers with a sign, sines, and how the lyre stands |
+| [model.lyr](../../.x/lyre/model.lyr) | Balls for horns, yoke and rim, lines of wood for the board, points for the shell |
+| [solid.lyr](../../.x/lyre/solid.lyr) | Samples with a light and a depth, one for each braille dot |
+| [picture.lyr](../../.x/lyre/picture.lyr) | Strings, dust and rings as dots, in front of the solid or behind it |
+| [cells.lyr](../../.x/lyre/cells.lyr) | The character and the two colors of each cell |
+| [painter.lyr](../../.x/lyre/painter.lyr) | The commands, the frame and the bytes for the terminal |
+
+The light of a surface depends only on its normal, so each material is a table that
+is made once. A full cell shows a letter as dense as its light on a ground of its
+color. A cell at the edge shows the quarters that the lyre covers. The strings are
+braille and keep the ground behind them. A terminal with 256 colors gets four lights
+of five hues, and one with fewer the letters alone. A frame costs 2 to 3 ms on an M5.
+While the lyre sways, every second frame keeps the samples of the last one.
 
 A run that succeeds plays to its end: the lines finish their turn into the lyre,
-a hand runs over all strings, they ring, and the hand comes to rest on them. This
-takes about a second and a half. A line of input or Ctrl-C skips the rest, and the
-status stays 0. After a failure, or with `LYREN_MOTION=reduced`, there is no such
-ending.
+it turns around once while a hand runs over all strings, they ring, and the hand
+comes to rest on them. This takes about a second and a half. A line of input or
+Ctrl-C skips the rest, and the status stays 0. After a failure the string breaks and
+the color leaves the lyre within half a second. Then the plain strings come back,
+because they leave room for the messages. `LYREN_MOTION=reduced` never shows a lyre.
 
 [test.lyr](../../.x/lyre/test.lyr) checks the wave, the output against a small
 terminal and the picture at rest. Use `$native`, `$sdk` and `$work` with the
 binder and the linker from [Build lyren](#build-lyren).
 
 ```
-cat "$native"/{process,host_process,report_process,thread_process}.lyr \
-  .x/lyre/{strings,picture,painter,test}.lyr |
+{ echo 'let env.memory := 8'
+  cat "$native"/{process,host_process,report_process,thread_process}.lyr \
+    .x/lyre/{strings,camera,model,solid,picture,cells,painter,test}.lyr; } |
   "$work/bind" | "$work/link" > "$work/lyre.o"
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
   -syslibroot "$sdk" -lSystem -o "$work/lyre" "$work/lyre.o"

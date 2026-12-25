@@ -1,0 +1,229 @@
+// Draw the solid into samples, one for each dot of braille. A sample keeps its light,
+// from 1 to 255 with 170 for full light and 0 for nothing, and how near it is.
+
+// What a surface shows depends only on where its normal points, so each material is a
+// table of 64 by 64 lights for the normals of a ball.
+let of_metal := 0
+
+let of_rim   := 4096
+
+let of_shell := 8192
+
+let of_board := 12288
+
+let polish :=
+  | (m : bytes) (i : u32) : u32 -> match i with
+    | 4096 -> 0
+    | _    -> (
+      let x    := i % 64 * 2 - 63;
+      let y    := 63 - i / 64 * 2;
+      let flat := x * x + y * y;
+      let z    := root (above 4096 flat);
+      let _    := put (m, rounds + i, z);
+      let _    := shine m i x y z;
+      polish m (i + 1)
+    )
+
+// One light stands high on the left and one behind on the right. Metal also shows a
+// bright sky above a dark ground. 256 is one until the end.
+let shine :=
+  | (m : bytes) (i x y z : u32) : u32 -> (
+    let front  := lit (y * 41 + z * 39 - x * 29);
+    let half   := lit (y * 23 + z * 58 - x * 16);
+    let back   := lit (x * 59 + y * 7 - z * 24) * (64 - z) / 64;
+    let two    := half * half / 256;
+    let four   := two * two / 256;
+    let eight  := four * four / 256;
+    let point  := eight * eight / 256 * four / 256 * two / 256;
+    let soft   := eight * four / 256;
+    let sky    := y * z * 6 + 118 * 64;
+    let mirror := match below_zero sky with
+      | true  -> 0
+      | false -> least 256 (sky / 64);
+    let glitter := mirror * (64 + front) / 256 * 87 / 256
+      + front * 108 / 256 + point * 294 / 256 + back * 205 / 256;
+    let _ := keep_light m (of_metal + i) (26 + glitter);
+    let _ := keep_light m (of_rim   + i) (61 + glitter);
+    let _ := keep_light m (of_shell + i)
+      (28 + front * 118 / 256 + soft * 90 / 256 + back * 166 / 256);
+    keep_light m (of_board + i) (20 + front * 96 / 256 + soft * 90 / 256)
+  )
+
+// The part of a light that reaches the surface.
+let lit :=
+  | (n : u32) : u32 -> match below_zero n with
+    | true  -> 0
+    | false -> least 256 (n / 16)
+
+let keep_light :=
+  | (m : bytes) (at light : u32) : u32 ->
+    put (m, metal + at, most 1 (least 255 (light * 170 / 256)))
+
+// Everything of the model below a level, which rises while the lyre comes in.
+let raise :=
+  | (m : bytes) (heat : u32) : u32 -> (
+    let _     := look m;
+    let _     := fill m lights 12544 0;
+    let level := 850 + get (m, clock) * 52;
+    let _     := roll_balls m balls (load_long m ball_end) level;
+    let _     := match 8192 < load m (eye + 16) with
+      | true  -> lay_board m 0 level heat
+      | false -> 0;
+    scatter m grains (load_long m grain_end) level
+  )
+
+let roll_balls :=
+  | (m : bytes) (at end level : u32) : u32 -> match end - at with
+    | 0 -> 0
+    | _ -> (
+      let y := load m (at + 2);
+      let _ := match y < level with
+        | false -> 0
+        | true  -> (
+          let (cx, cy, near, unit) := project m (load m at) y (load m (at + 4));
+          let r     := most 12 (load m (at + 6) * unit / 256);
+          let round := load m (at + 6) * 4;
+          let edge  := edge_glow level y;
+          let table := metal + load m (at + 8);
+          let from  := (cy + 7 - r) / 16;
+          disc m from ((cy + r + 8) / 16) cx cy r near round table edge
+        );
+      roll_balls m (at + 10) end level
+    )
+
+// The edge that rises shines.
+let edge_glow :=
+  | (level y : u32) : u32 -> match level - y with
+    | _ when 3340 < level   -> 0
+    | _ when level - y < 90 -> 110 - (level - y)
+    | _                     -> 0
+
+let disc :=
+  | (m : bytes) (y end cx cy r near round table shade : u32) : u32 -> match y < end with
+    | false -> 0
+    | true  -> (
+      let row := y - 256;
+      let _   := match row < rows m * 4 with
+        | false -> 0
+        | true  -> (
+          let v    := (y * 16 + 8 + r - cy) * (32767 / r) / 1024 * 64;
+          let from := (cx + 7 - r) / 16;
+          let stop := least ((cx + r + 8) / 16) (columns m * 2 + 256);
+          let line := row * 112 - 256;
+          across m (most from 256) stop (r - cx + 8) (32767 / r) v line near round table
+            shade
+        );
+      disc m (y + 1) end cx cy r near round table shade
+    )
+
+let across :=
+  | (m : bytes) (x end shift inverse v line near round table shade : u32) : u32 ->
+    match x < end with
+      | false -> 0
+      | true  -> (
+        let i     := v + (x * 16 + shift) * inverse / 1024;
+        let bulge := get (m, rounds + i % 4096);
+        let _     := match bulge with
+          | 0 -> 0
+          | _ -> (
+            let front := near + bulge * round / 64;
+            sample m (line + x) front (get (m, table + i) + shade)
+          );
+        across m (x + 1) end shift inverse v line near round table shade
+      )
+
+let sample :=
+  | (m : bytes) (at near light : u32) : u32 -> (
+    let hidden := match get (m, lights + at) with
+      | 0 -> false
+      | _ -> near < load m (depths + at * 2);
+    match hidden with
+      | true  -> 0
+      | false -> (
+        let _ := store m (depths + at * 2) near;
+        put (m, lights + at, least light 255)
+      )
+  )
+
+// The light is known at both ends of a line and changes evenly between them.
+let lay_board :=
+  | (m : bytes) (line level heat : u32) : u32 -> match line with
+    | 48 -> 0
+    | _  -> (
+      let x := load m (planks + line * 4);
+      let y := load m (planks + line * 4 + 2);
+      let _ := match y < level with
+        | false -> 0
+        | true  -> (
+          let (ax, ay, near, _) := project m (4000 - x) y 2120;
+          let (bx, by, nigh, _) := project m x y 2120;
+          let up    := floor (y - 1320) 24;
+          let out   := floor (x - 2000) 32;
+          let edge  := edge_glow level y + heat;
+          let one   := edge + reflect m of_board (0 - out) up 60;
+          let two   := edge + reflect m of_board out up 60;
+          let steps := most (far ax bx) (far ay by) / 16 + 1;
+          lay_line m (woods + line * 48) 0 steps (ax, ay, near, one) (bx, by, nigh, two)
+        );
+      lay_board m (line + 1) level heat
+    )
+
+// The light that a material shows for a normal of the model.
+let reflect :=
+  | (m : bytes) (stuff nx ny nz : u32) : u32 -> (
+    let u := least 63 (32 + floor (turn_by m 0 nx ny nz) 8192);
+    let v := least 63 (32 - floor (turn_by m 6 nx ny nz) 8192);
+    get (m, metal + stuff + v * 64 + u)
+  )
+
+let lay_line :=
+  | (m : bytes) (row i steps : u32)
+    ((ax, ay, near, one) : (u32, u32, u32, u32))
+    ((bx, by, nigh, two) : (u32, u32, u32, u32)) : u32 ->
+    match i with
+      | _ when steps < i -> 0
+      | _ -> (
+        let j     := steps - i;
+        let x     := (ax * j + bx * i) / steps / 16;
+        let y     := (ay * j + by * i) / steps / 16;
+        let there := (near * j + nigh * i) / steps;
+        let light := (one  * j + two  * i) / steps;
+        let shade := get (m, row + i * 47 / steps);
+        let tone  := match shade with
+          | 0 -> 3
+          | _ -> most 130 (light + shade) - 128;
+        let _ := speck m x y there tone;
+        let _ := speck m x (y + 1) there tone;
+        lay_line m row (i + 1) steps (ax, ay, near, one) (bx, by, nigh, two)
+      )
+
+let speck :=
+  | (m : bytes) (x y near light : u32) : u32 -> match true with
+    | _ when columns m * 2 - 1 < x - 256 -> 0
+    | _ when rows m * 4 - 1 < y - 256    -> 0
+    | _ -> sample m ((y - 256) * 112 + x - 256) near light
+
+let scatter :=
+  | (m : bytes) (at end level : u32) : u32 -> match end - at with
+    | 0 -> 0
+    | _ -> (
+      let nx    := get (m, at + 6) - 64;
+      let ny    := get (m, at + 7) - 64;
+      let nz    := get (m, at + 8) - 64;
+      let y     := load m (at + 2);
+      let faces := match below_zero (turn_by m 12 nx ny nz) with
+        | true  -> false
+        | false -> y < level;
+      let _ := match faces with
+        | false -> 0
+        | true  -> (
+          let light := reflect m of_shell nx ny nz + edge_glow level y;
+          let tone  := most 130 (light + get (m, at + 9)) - 128;
+          let (cx, cy, near, _) := project m (load m at) y (load m (at + 4));
+          let _ := speck m (cx / 16) (cy / 16) near tone;
+          let _ := speck m (cx / 16 + 1) (cy / 16) near tone;
+          let _ := speck m (cx / 16) (cy / 16 + 1) near tone;
+          speck m (cx / 16 + 1) (cy / 16 + 1) near tone
+        );
+      scatter m (at + 10) end level
+    )

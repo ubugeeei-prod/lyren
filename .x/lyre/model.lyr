@@ -1,0 +1,189 @@
+// The lyre as a solid. Balls make what is round: two horns that end in scrolls, the
+// yoke with its knobs, the rim and the bridge. Lines of wood make the sound board, and
+// points with a normal make the shell behind it. A length of 1000 is about half of the
+// height, and each coordinate is stored with 2000 added, so that none is negative.
+
+let build :=
+  | (m : bytes) : u32 -> (
+    let from := horns m balls 0;
+    let next := yoke m from 0;
+    let last := frame_rim m next 0;
+    let _    := store_long m ball_end (bridge m last 0);
+    let _    := board m 0 0;
+    store_long m grain_end (shell m grains 0 0)
+  )
+
+// A horn is a curve through twelve points with five balls between two of them.
+let horns :=
+  | (m : bytes) (at i : u32) : u32 -> match i with
+    | 55 -> pair m at 2840 3030 2070 52
+    | _  -> (
+      let k := i % 5 * 3;
+      let (ax, ay, az, ar) := horn_point (above (i / 5) 1);
+      let (bx, by, bz, br) := horn_point (i / 5);
+      let (cx, cy, cz, cr) := horn_point (i / 5 + 1);
+      let (dx, dy, dz, dr) := horn_point (least 11 (i / 5 + 2));
+      let next := pair m at
+        (spline ax bx cx dx k)
+        (spline ay by cy dy k)
+        (spline az bz cz dz k)
+        (spline ar br cr dr k);
+      horns m next (i + 1)
+    )
+
+// The same ball on both sides.
+let pair :=
+  | (m : bytes) (at x y z r : u32) : u32 -> (
+    let next := ball m at x y z r of_metal;
+    ball m next (4000 - x) y z r of_metal
+  )
+
+// A ball takes ten bytes: its place, its radius and the table of its material.
+let ball :=
+  | (m : bytes) (at x y z r stuff : u32) : u32 -> (
+    let _ := store m at x;
+    let _ := store m (at + 2) y;
+    let _ := store m (at + 4) z;
+    let _ := store m (at + 6) r;
+    let _ := store m (at + 8) stuff;
+    at + 10
+  )
+
+let horn_point :=
+  | (i : u32) : (u32, u32, u32, u32) -> match i with
+    | 0  -> (2400, 1300, 1900, 100)
+    | 1  -> (2700, 1560, 1960, 112)
+    | 2  -> (2900, 1920, 2030, 104)
+    | 3  -> (2840, 2300, 2100, 86)
+    | 4  -> (2620, 2620, 2140, 70)
+    | 5  -> (2500, 2880, 2130, 60)
+    | 6  -> (2560, 3120, 2090, 54)
+    | 7  -> (2780, 3240, 2060, 49)
+    | 8  -> (2960, 3120, 2050, 43)
+    | 9  -> (2940, 2950, 2050, 37)
+    | 10 -> (2820, 2920, 2060, 32)
+    | _  -> (2790, 3020, 2070, 28)
+
+// The curve of Catmull and Rom from b to c, k sixteenths of the way.
+let spline :=
+  | (a b c d k : u32) : u32 -> (
+    let straight := (c - a) * k * 256;
+    let square   := (a * 2 - b * 5 + c * 4 - d) * k * k * 16;
+    let cube     := (b * 3 - a - c * 3 + d) * k * k * k;
+    (b * 8192 + straight + square + cube + 4096) / 8192
+  )
+
+let yoke :=
+  | (m : bytes) (at i : u32) : u32 -> match i with
+    | 36 -> pair m at 2840 2730 2150 80
+    | _  -> (
+      let x    := far (i * 46) 805;
+      let y    := 2790 - x * x / 10667;
+      let next := ball m at (1195 + i * 46) y 2150 46 of_metal;
+      yoke m next (i + 1)
+    )
+
+let frame_rim :=
+  | (m : bytes) (at i : u32) : u32 -> match i with
+    | 64 -> at
+    | _  -> (
+      let (x, y) := outline m (i * 16) 1000;
+      let next := ball m at (2000 + x) (1320 + y) 2100 52 of_rim;
+      frame_rim m next (i + 1)
+    )
+
+// The edge of the body at an angle, part thousandths of the way from its center. It is
+// a little wider above than below. The result can be negative.
+let outline :=
+  | (m : bytes) (angle part : u32) : (u32, u32) -> (
+    let c := fuller (sine m (angle + 256));
+    let s := fuller (sine m angle);
+    let x := floor (c * 10) 64 * (1000 + floor (s * 25) 1024);
+    (floor (floor x 1000 * part) 1000, floor (floor (s * 38) 410 * part) 1000)
+  )
+
+// A cosine whose curve is nearer to a square than to a circle. 4096 is one.
+let fuller :=
+  | (c : u32) : u32 -> (
+    let square := floor (c * c) 4096;
+    floor (c * (4588 - square * 492 / 4096)) 4096
+  )
+
+let bridge :=
+  | (m : bytes) (at i : u32) : u32 -> match i with
+    | 15 -> at
+    | _  -> bridge m (ball m at (1702 + i * 42) 1180 2200 36 of_metal) (i + 1)
+
+// The board is 48 lines from its left edge to the right one, the lowest first. Each has
+// its end on the right, which takes four bytes, and 48 bytes of wood.
+let board :=
+  | (m : bytes) (line i : u32) : u32 -> (
+    let (x, y) := outline m (784 + line * 480 / 47) 960;
+    match i with
+      | _ when line = 48 -> 0
+      | 48 -> (
+        let _ := store m (planks + line * 4) (x + 2000);
+        let _ := store m (planks + line * 4 + 2) (y + 1320);
+        board m (line + 1) 0
+      )
+      | _  -> (
+        let shade := wood m (floor (x * (i * 2 - 47)) 47) y;
+        let _     := put (m, woods + line * 48 + i, shade);
+        board m line (i + 1)
+      )
+  )
+
+// The board has a hole with a bright ring around it, and lines of wood. A shade is
+// added to the light with 128 taken away, and 0 is the dark of the hole.
+let wood :=
+  | (m : bytes) (x y : u32) : u32 -> (
+    let up    := y - 130;
+    let near  := x * x + up * up * 6 / 5;
+    let curve := floor (sine m (y / 2)) 64;
+    match near with
+      | _ when near < 15600 -> 0
+      | _ when near < 29000 -> 213
+      | _ -> match below_zero (sine m (x * 5 + curve)) with
+        | true  -> 120
+        | false -> 136
+  )
+
+// The shell is a bowl behind the board, with dark ribs.
+let shell :=
+  | (m : bytes) (at ring i : u32) : u32 -> (
+    let deep  := sine m (ring * 256 / 30);
+    let girth := sine m (ring * 256 / 30 + 256);
+    let many  := girth / 32 + 6;
+    match i with
+      | _ when ring = 30 -> at
+      | _ when i = many  -> shell m at (ring + 1) 0
+      | _ -> (
+        let angle := i * 1024 / many;
+        let (x, y) := outline m angle (girth * 1000 / 4096);
+        let z     := 80 - deep * 46 / 410;
+        let nx    := floor (x * 10) 38;
+        let ny    := floor (y * 10) 17;
+        let nz    := 0 - deep * 10 / 188;
+        let long  := root (nx * nx + ny * ny + nz * nz) + 1;
+        let rib   := far (sine m (angle * 9 + 256) + 8192) 8192;
+        let shade := match rib with
+          | _ when 3500 < rib -> 100
+          | _                 -> 128;
+        let next := grain m at x (y - 680) z
+          (divide (nx * 63) long) (divide (ny * 63) long) (divide (nz * 63) long) shade;
+        shell m next ring (i + 1)
+      )
+  )
+
+// A point takes ten bytes: its place, a normal of length 63 and its shade.
+let grain :=
+  | (m : bytes) (at x y z nx ny nz shade : u32) : u32 -> (
+    let _ := store m at (x + 2000);
+    let _ := store m (at + 2) (y + 2000);
+    let _ := store m (at + 4) (z + 2000);
+    let _ := put (m, at + 6, nx + 64);
+    let _ := put (m, at + 7, ny + 64);
+    let _ := put (m, at + 8, nz + 64);
+    let _ := put (m, at + 9, shade);
+    at + 10
+  )

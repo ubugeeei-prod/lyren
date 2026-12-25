@@ -1,13 +1,14 @@
 // Tests of the painter. Append them to painter.lyr in place of main.lyr. They
 // print the picture at rest, which still.txt holds.
 
-let screen := 40960
+// The end of the output has room for the cells of the terminal.
+let screen := sink + 180000
 
 let main :=
   | (_ : u32) -> (
     let m := fresh 0;
     let _ := fill m screen area 32;
-    let _ := tell m "c 20 33 44 5 2\ns 0 d\ns 1 r\ns 2 w\ns 3 w\ns 4 b\n";
+    let _ := tell m "c 20 33 44 5 2 18 36\ns 0 d\ns 1 r\ns 2 w\ns 3 w\ns 4 r\n";
     let _ := tell m "t 0 2 0 First\nt 1 2 0 Second\nt 2 2 1 Third\n";
 
     // Half of 32 eighths of a dot, in units of 1/1024.
@@ -22,7 +23,7 @@ let main :=
     let _ := tell m "p 1 10 40\n";
     let _ := watch m 20;
     let _ := expect (0 < loud m 2) "the neighbor is silent\n";
-    let _ := tell m "m 50 5\nm 78 6\nt 1 2 3 A line\nr\n";
+    let _ := tell m "m 46 5\nm 78 6\nt 1 2 3 A line\nr\n";
     let _ := expect (2000 < loud m 4) "the mouse strums nothing\n";
     let _ := watch m 30;
     let _ := ring_out m 0 400;
@@ -33,7 +34,17 @@ let main :=
     let _ := watch m 24;
     let _ := expect (sum m 5 0 < 2500) "the hand is too light\n";
     let _ := ring_out m 0 400;
-    let _ := watch m 1;
+
+    // The lyre turns around once and stands as before. A broken string stops it.
+    let _    := tell m "e 20\n";
+    let _    := watch m 24;
+    let _    := tell m "s 4 b\n";
+    let _    := watch m 2;
+    let time := load m beats;
+    let _    := watch m 2;
+    let _    := expect (load m beats = time) "a broken lyre moves\n";
+    let _    := still m;
+    let _    := watch m 2;
     show m 0
   )
 
@@ -119,9 +130,13 @@ let play :=
         play m (from + 1) end next
       )
       | 226 -> (
-        let high := get (m, at + 1) - 160;
-        let low  := get (m, at + 2) - 128;
-        let _    := put (m, screen + cursor, high * 64 + low);
+        let low := get (m, at + 2);
+        let _   := match get (m, at + 1) with
+          | 150 -> put (m, screen + cursor, low)
+          | _   -> (
+            let high := get (m, at + 1) - 160;
+            put (m, screen + cursor, high * 64 + low - 128)
+          );
         play m (at + 3) end (advance cursor)
       )
       | _   -> (
@@ -146,21 +161,27 @@ let skip :=
 // The cursor stays in the last column until the next move.
 let advance :=
   | (cursor : u32) : u32 -> match cursor % wide with
-    | 79 -> cursor
-    | _  -> cursor + 1
+    | 100 -> cursor
+    | _   -> cursor + 1
 
-// Count the cells that show something else than their dots, or than their
-// letter if they have none.
+// Count the cells of the picture that show something else than they should.
 let wrong :=
-  | (m : bytes) (i n : u32) : u32 -> match i - area with
-    | 0 -> n
+  | (m : bytes) (i n : u32) : u32 -> match i with
+    | _ when i = rows m * wide -> n
+    | _ when margin m + columns m - 1 < i % wide -> wrong m (i + 1) n
     | _ -> (
-      let want := match get (m, dots + i) with
-        | 0 -> get (m, glyphs + i)
-        | _ -> get (m, dots   + i);
       let seen := get (m, screen + i);
-      wrong m (i + 1) (n + least 1 (far want seen))
+      wrong m (i + 1) (n + least 1 (far (wanted m i) seen))
     )
+
+// The letter, the dots or the last byte of the character for quarters.
+let wanted :=
+  | (m : bytes) (i : u32) : u32 -> (
+    let what := get (m, woven + i * 6 + 1);
+    match get (m, woven + i * 6) with
+      | 2 -> get (m, signs + 16 + what)
+      | _ -> what
+  )
 
 // Move the strings without drawing them.
 let ring_out :=
@@ -179,19 +200,24 @@ let sum :=
     | _ -> sum m (n - 1) (total + loud m (n - 1))
 
 let show :=
-  | (m : bytes) (i : u32) : u32 -> match i - area with
-    | 0 -> 0
+  | (m : bytes) (i : u32) : u32 -> match i with
+    | _ when i = rows m * wide -> 0
     | _ -> (
-      let braille := get (m, dots + i);
-      let _       := match braille with
-        | 0 -> write (get (m, glyphs + i))
-        | _ -> (
-          let _ := write 226;
-          let _ := write (160 + braille / 64);
-          write (128 + braille % 64)
-        );
-      let _ := match i % wide with
-        | 79 -> write 10
-        | _  -> 0;
+      let what := wanted m i;
+      let _    := match i % wide with
+        | 100 -> write 10
+        | _ when margin m + columns m - 1 < i % wide -> 0
+        | _ -> match get (m, woven + i * 6) with
+          | 0 -> write what
+          | 1 -> (
+            let _ := write 226;
+            let _ := write (160 + what / 64);
+            write (128 + what % 64)
+          )
+          | _ -> (
+            let _ := write 226;
+            let _ := write 150;
+            write what
+          );
       show m (i + 1)
     )

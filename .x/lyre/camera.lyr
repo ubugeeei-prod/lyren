@@ -1,0 +1,118 @@
+// Numbers with a sign, angles and the place of the eye. A negative number is the one
+// that wraps to it, so sums and products need no care. A turn has 1024 steps.
+
+let above :=
+  | (a b : u32) : u32 -> match a with
+    | _ when a < b -> 0
+    | _            -> a - b
+
+let root :=
+  | (n : u32) : u32 -> root_from n 32768 0
+
+let root_from :=
+  | (n bit found : u32) : u32 -> match bit with
+    | 0 -> found
+    | _ -> (
+      let next := found + bit;
+      match n with
+        | _ when n < next * next -> root_from n (bit / 2) found
+        | _                      -> root_from n (bit / 2) next
+    )
+
+// Bhaskara's formula gives a half wave as 16p / (5 - 4p) for p = u(1 - u).
+let tune_sines :=
+  | (m : bytes) (i : u32) : u32 -> match i with
+    | 512 -> 0
+    | _   -> (
+      let p    := i * (512 - i);
+      let high := p * 32768 / (1310720 - p * 4) * 2;
+      let _    := store m (sines + i * 2) (4096 + high);
+      let _    := store m (sines + 1024 + i * 2) (4096 - high);
+      tune_sines m (i + 1)
+    )
+
+// Where a place of the model is on the screen, in sixteenths of a sample and with 4096
+// added, how near it is, and how large a length of one is there.
+let project :=
+  | (m : bytes) (x y z : u32) : (u32, u32, u32, u32) -> (
+    let (px, py, pz) := (x - 2000, y - 2170, z - 2000);
+    let near  := floor (turn_by m 12 px py pz) 1024;
+    let scale := rows m * 105;
+    let away  := 18400 - near;
+    let right := divide (floor (turn_by m 0 px py pz) 1024 * scale) away;
+    let high  := divide (floor (turn_by m 6 px py pz) 1024 * scale) away;
+    let cx    := columns m * 16 + 4096 + right;
+    let cy    := rows m * 32 + 4096 - high;
+    (cx, cy, near + 8192, scale * 1024 / away)
+  )
+
+// Divide by k and round toward the lower number, for a k that is a power of two or
+// small.
+let floor :=
+  | (n k : u32) : u32 -> match below_zero n with
+    | false -> n / k
+    | true  -> 0 - (k - 1 - n) / k
+
+let below_zero :=
+  | (n : u32) : bool -> 2147483647 < n
+
+let turn_by :=
+  | (m : bytes) (row x y z : u32) : u32 -> (
+    let a := load m (eye + row) - 8192;
+    let b := load m (eye + row + 2) - 8192;
+    let c := load m (eye + row + 4) - 8192;
+    a * x + b * y + c * z
+  )
+
+// Divide and round toward zero.
+let divide :=
+  | (n k : u32) : u32 -> match below_zero n with
+    | false -> n / k
+    | true  -> 0 - (0 - n) / k
+
+// How the lyre stands in this frame. It comes in with a turn, sways while the work
+// runs and turns around once at the end. It never faces the eye.
+let look :=
+  | (m : bytes) : u32 -> (
+    let left  := 48 - get (m, clock);
+    let time  := load m beats;
+    let spun  := get (m, spin);
+    let whole := get (m, spin_end) + 1;
+    let part  := spun * 256 / whole;
+    let round := part * part / 64 * (768 - part * 2) / 256;
+    let calm  := 256 - least 256 part;
+    let swing := floor (sine m (time * 3) * calm) 23302;
+    let yaw   := 923 - left * left * 300 / 2304 + swing + round;
+    let pitch := 33 + floor (sine m (time * 2) * calm) 131072;
+    aim m (yaw + 1024) (pitch + 1024) 994
+  )
+
+// 4096 is one.
+let sine :=
+  | (m : bytes) (angle : u32) : u32 -> load m (sines + angle % 1024 * 2) - 4096
+
+// The nine numbers that turn the lyre, each with 8192 added: first around its own
+// axis, then toward the eye, then to its side.
+let aim :=
+  | (m : bytes) (yaw pitch roll : u32) : u32 -> (
+    let sy := sine m yaw;
+    let cy := sine m (yaw + 256);
+    let sp := sine m pitch;
+    let cp := sine m (pitch + 256);
+    let sr := sine m roll;
+    let cr := sine m (roll + 256);
+    let a  := times sr sp;
+    let b  := times cr sp;
+    let _  := store m eye (8192 + times cr cy - times a sy);
+    let _  := store m (eye + 2) (8192 - times sr cp);
+    let _  := store m (eye + 4) (8192 + times cr sy + times a cy);
+    let _  := store m (eye + 6) (8192 + times sr cy + times b sy);
+    let _  := store m (eye + 8) (8192 + times cr cp);
+    let _  := store m (eye + 10) (8192 + times sr sy - times b cy);
+    let _  := store m (eye + 12) (8192 - times cp sy);
+    let _  := store m (eye + 14) (8192 + sp);
+    store m (eye + 16) (8192 + times cp cy)
+  )
+
+let times :=
+  | (a b : u32) : u32 -> floor (a * b) 4096
