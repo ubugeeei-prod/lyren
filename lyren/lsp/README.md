@@ -157,13 +157,15 @@ the checker never rejects one.
 
 | Code | Severity | Verdict |
 | --- | --- | --- |
-| N30 | Error | A rule rejects the unit, as in `Rejected by the type check`, with a hint for `==` as in `Rejected by the operator check: write x = y, or !(x = y) for !=` and for `/` and `%` between integers as in `Rejected by the operator check: write div x y or quot x y`, or no candidate is chosen, as in `Rejected as ambiguous` |
+| N30 | Error | A rule rejects the unit, as in `Rejected by the type check`, with a hint for `==` as in `Rejected by the operator check: write x = y, or !(x = y) for !=` and for `/` and `%` between integers as in `Rejected by the operator check: write div x y or quot x y`, and one for a name that an import cannot bring, `Rejected by the scope check: import {public} names of the module, each once`, or no candidate is chosen, as in `Rejected as ambiguous` |
 | N31 | Hint | The checker does not support a form yet, as in `Not checked yet: unsupported binder` for `\| x -> x` |
 | N32 | Warning | A [checker limit](../elaborate/README.md#limits-and-cost) stopped it, as in `Not checked: the checker's nesting limit was reached` |
 | N33 | Warning | The checker gave no verdict, as after a trap |
 
 `lyren check --next` shows the same items with the same codes, as errors or
-warnings.
+warnings. It also asks the [group filter](../elaborate/README.md#recursive-groups),
+whose N31 for `let {public} n := 3` is
+`Not checked yet: unsupported visibility without a written type`.
 
 A missing `)`, `]` or `}` also carries related information at the token
 that opened its group, which may lie lines before the end of the group.
