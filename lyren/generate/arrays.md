@@ -152,12 +152,12 @@ let main :=
   requests nothing. A slice of it, a loan and a write are those of any array.
 - **It stays.** The array may not leave its scope, so a move of the local is unsupported
   `expression`, as in the evaluator. A shared slice, an index and a `ref` read it.
-- **Elements that nothing wrote.** No chapter says what they hold. The book calls the
-  array initialized and names no value. [Chapter 30](../.x/spec/30-execution.md) lets no
-  uninitialized read give a value, and the checker accepts a read before any write. So
-  the block keeps a mark for each word, and a read of an unmarked one ends the program
-  with status 3 and `Not completed: an element was read that nothing wrote`. In a test it
-  is a fault. The evaluator answers unsupported there.
+- **Elements that nothing wrote.** They hold the default of their type, 0 for an integer
+  ([chapter 21](../.x/spec/21-resources.md#placement-and-costs)), and the evaluator
+  gives it. Native code does not do so yet. Its block keeps a mark for each word, and a
+  read of an unmarked one ends the program with status 3 and `Not completed: an element
+  was read that nothing wrote`. In a test it is a fault. Once the block starts as zeros,
+  the marks can go.
 - **Cost.** Only a program that names `stack.array` looks at marks, and it does so at each
   read and write of any array.
 
