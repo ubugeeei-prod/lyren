@@ -162,19 +162,20 @@ let lower_index :=
       | _ when extent = 0     -> not_lowered g (node_start b index)
       | _ when is_array found -> (
         let _ := push_unwind g unwind_block place at;
-        let (element, value) := lower_element g b operand index found place at;
+        let (element, value) := lower_element g b node index found place at;
         let _ := emit_statement g unwind_block place at;
         let _ := pop_unwind g 1;
         (element, value)
       )
-      | _                     -> lower_element g b operand index found place at
+      | _                     -> lower_element g b node index found place at
   )
 
 // The element once its array or slice is selected and the index is a single one.
 let lower_element :=
-  | (g b : bytes) (operand index found place at : u32) : (u32, u32) -> (
+  | (g b : bytes) (node index found place at : u32) : (u32, u32) -> (
+    let operand := first_child b node;
     let (_, element, extent, first) := viewed g found place;
-    let picked := lower_place g b index (extent - 1);
+    let picked := lower_proved g b node index (extent - 1);
     let _      := match still_lent g b operand with
       | true  -> 0
       | false -> refuse g violated_ownership (node_start b operand);
@@ -204,9 +205,24 @@ let unindexed :=
     | _ when printable ty     -> failed_pair (refuse g violated_type at)
     | _                       -> not_lowered g at
 
-// The word of an index that is below the length, by its numeral, its type fin n or
+// The word of the index of an element. The checker names each one that it proved, see
+// conversions.lyr, and this filter looks for no other proof. Any integer that is below
+// a length fits a word, the low one of a number of 64 bits, which comes first.
+let lower_proved :=
+  | (g b : bytes) (node index length : u32) : u32 -> match index_proved b node with
+    | false -> lower_place g b index length
+    | true  -> (
+      let (ty, operand) := lower g b index;
+      match true with
+        | _ when generation_failed g -> 0
+        | _ when is_fin ty           -> operand
+        | _ when integer_type ty     -> operand
+        | _                          -> refuse g violated_type (node_start b index)
+    )
+
+// The word of a bound that is below the length, by its numeral, its type fin n or
 // the guards and the mask that evidence.lyr reads. A numeral that is not, is a type
-// error, and an index that nothing proves is unsupported.
+// error, and a bound that nothing proves is unsupported.
 let lower_place :=
   | (g b : bytes) (index length : u32) : u32 -> (
     let whole := unwrapped b index;
@@ -217,7 +233,7 @@ let lower_place :=
         let (ty, operand) := lower g b index;
         let known := match is_fin ty with
           | true  -> opposite (length < fin_bound g ty)
-          | false -> index_proved g b whole ty length;
+          | false -> bound_proved g b whole ty length;
         let fits := match is_fin ty with
           | true  -> true
           | false -> integer_type ty;

@@ -306,11 +306,20 @@ proves:
 | `d := len - at` | `d + at <= len`, `len <= d + at` | `at <= len` |
 | `q := n / k`, `r := n % k` with a constant k above zero | `k * q + r <= n`, `n <= k * q + r`, `r < k` | None |
 | `r := x & c` | `r <= x`, `r <= c` | None |
+| `r := x \| c` | `x <= r`, `c <= r`, `r <= x + c` | None |
+| `r := x ^ c` | `r <= x + c` | None |
 | `s := x + y` in w bits | `s <= x + y`, `x + y <= s` | `x + y < 2^w` in naturals |
+| `d := x - y` in w bits | `d + y <= x`, `x <= d + y` | `y <= x` |
+| `p := x * y` in w bits | `p <= x * y`, `x * y <= p` | `x * y < 2^w` in naturals |
 
-Each fact needs checked evidence like any other assumption. These parts stay
-with the host as well:
+Each fact needs checked evidence like any other assumption. If what an operation needs
+first has no proof at a place, the host sends its result there as some number of its
+type, which is true of every result.
 
+These parts stay with the host as well:
+
+- It keeps each value apart from the later ones of the same place. A name that a write
+  can change is another number at each read.
 - It decides which facts hold at a point and keeps them valid across
   [mutation](26-destruction.md#evidence-across-mutation).
 - It states loop invariants. The solver can prove that a step preserves one
@@ -440,7 +449,11 @@ Two limits stay open next to these steps:
   gives the reasons under
   [what the kernel lacks](../../../tono/kernel.md#what-the-kernel-lacks).
   Such proofs leave the obligation open until that changes.
-- **Host.** The next-dialect checker does not call the solver yet.
+- **Host.** The next-dialect checker asks the solver about
+  [each index](30-execution.md#operation-preconditions) of an array. Its
+  [prover](../../prove/README.md) sends naturals alone and trusts the replay of the
+  solver, since no kernel checks these proofs yet. A divisor, a shift, a conversion and a
+  range still have rules of their own.
 
 Suite 33 and `lyren build` compile Tono with the
 [wide compiler](../../bootstrap/c0/core/README.md#units-with-more-tokens), which

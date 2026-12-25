@@ -1,0 +1,337 @@
+// What a program computes, compares and knows on its way to the places that need
+// a proof. reading.lyr writes these steps in the order in which the program runs
+// them, and goals.lyr follows them. So a step names earlier ones alone.
+//
+// A step is a number, a statement about numbers or an event, which changes what the
+// program knows from there on. Each number is one value: a place that a write can
+// change has another step for each time that the program reads it. Every step is
+// total. If the program skips one, as the right operand of &&, it still stands for a
+// value of its type, about which nobody claims anything.
+
+// The region of the prover. Registers come first, 64 bytes, and then a table for
+// each of the files of this directory.
+//
+//   0   the steps in use, counted from step 1
+//   4   nonzero once the steps do not say all that the program does
+//   56  nonzero once a question stands among them
+//   60  the steps that the searches of the unit took, see goals.lyr
+let step_base            := 64
+
+let step_width           := 20
+
+let {package} step_limit := 4096
+
+let {package} step_end   := step_base + step_limit * step_width
+
+let {package} value := (
+  | unread   // anything that this filter does not read
+  | number   // the number in the first word
+  | free     // any number of its type
+  | below    // any natural below the first word
+  | pair     // the first component and a pair of the others, or 0
+  | computed // an operation on two numbers
+)
+
+let {public} operation := (
+  | sum
+  | difference
+  | product
+  | quotient
+  | remainder
+  | masked  // the bits that both have
+  | joined  // the bits that one of them has
+  | crossed // the bits that only one of them has
+  | shifted // to the left by the second
+  | halved  // to the right by the second
+)
+
+let {package} statement := (
+  | unstated // no statement that this filter reads
+  | truth    // it always holds if the first word is 1, and never if it is 0
+  | related  // a comparison of two numbers
+  | both     // of two statements, and so is the next one
+  | either
+  | denied   // of one statement
+)
+
+let {public} relation := (
+  | less
+  | atmost
+  | equal
+)
+
+let {package} event := (
+  | quiet  // a number or a statement
+  | holds  // the program goes on only where the statement holds
+  | fails  // it goes on only where the statement does not hold
+  | opens  // what the program knows from here on ends at the matching end
+  | closes
+  | asks   // whether a place is safe
+)
+
+// What the first word of a question has to be, and what its second word says. The
+// third word is the place in the program, which only the reader of the answer reads.
+let {public} question := (
+  | index   // below the number in the second word
+  | fit     // a number of the type whose form is the second word
+  | nonzero // other than zero
+)
+
+// The first word of a row is one of these codes and 16 times the code of an
+// operation, a relation or a question. Values start at 0, statements at 6 and
+// events at 11.
+let kind :=
+  | (p : bytes) (step : u32) : u32 -> get4 (p, row_of step) % 16
+
+let detail :=
+  | (p : bytes) (step : u32) : u32 -> get4 (p, row_of step) / 16
+
+let {package} value_kind :=
+  | (p : bytes) (step : u32) : value -> match kind p step with
+    | 1 -> number
+    | 2 -> free
+    | 3 -> below
+    | 4 -> pair
+    | 5 -> computed
+    | _ -> unread
+
+let {package} statement_kind :=
+  | (p : bytes) (step : u32) : statement -> match kind p step with
+    | 6  -> truth
+    | 7  -> related
+    | 8  -> both
+    | 9  -> either
+    | 10 -> denied
+    | _  -> unstated
+
+let {package} event_kind :=
+  | (p : bytes) (step : u32) : event -> match kind p step with
+    | 11 -> holds
+    | 12 -> fails
+    | 13 -> opens
+    | 14 -> closes
+    | 15 -> asks
+    | _  -> quiet
+
+let {package} operation_of :=
+  | (p : bytes) (step : u32) : operation -> match detail p step with
+    | 0 -> sum
+    | 1 -> difference
+    | 2 -> product
+    | 3 -> quotient
+    | 4 -> remainder
+    | 5 -> masked
+    | 6 -> joined
+    | 7 -> crossed
+    | 8 -> shifted
+    | _ -> halved
+
+let {package} relation_of :=
+  | (p : bytes) (step : u32) : relation -> match detail p step with
+    | 0 -> less
+    | 1 -> atmost
+    | _ -> equal
+
+let {package} question_of :=
+  | (p : bytes) (step : u32) : question -> match detail p step with
+    | 0 -> index
+    | 1 -> fit
+    | _ -> nonzero
+
+let row_of :=
+  | (step : u32) : u32 -> step_base + step * step_width
+
+let {package} first :=
+  | (p : bytes) (step : u32) : u32 -> get4 (p, row_of step + 4)
+
+let {package} second :=
+  | (p : bytes) (step : u32) : u32 -> get4 (p, row_of step + 8)
+
+// The type of a number: its bits and signed_form more for a sign, or exact_form in
+// place of the bits for nat and int, see integer_form in lyren/elaborate/types.lyr.
+// It is 0 for a number of a type that is not known.
+let {package} form_of :=
+  | (p : bytes) (step : u32) : u32 -> get4 (p, row_of step + 12)
+
+let {public} signed_form := 65536
+
+let {public} exact_form  := 131072
+
+let {package} natural_form :=
+  | (form : u32) : bool -> match form with
+    | 0 -> false
+    | _ -> form < signed_form
+
+let {public} count :=
+  | (p : bytes) : u32 -> get4 (p, 0)
+
+// Forget all steps. The next ones are about another part of the unit.
+let {package} clear :=
+  | (p : bytes) : u32 -> (
+    let _ := put4 (p, 0,  0);
+    let _ := put4 (p, 56, 0);
+    put4 (p, 4, 0)
+  )
+
+// Add a step and give its number. One past the last row is no step, and then no
+// question gets an answer, see goals.lyr. So a scope that did not fit proves
+// nothing.
+let add :=
+  | (p : bytes) (code a b f : u32) : u32 -> (
+    let step := count p + 1;
+    let row  := row_of step;
+    match step < step_limit with
+      | false -> spoil p * 0
+      | true  -> (
+        let _ := put4 (p, 0,   step);
+        let _ := put4 (p, row, code);
+        let _ := put4 (p, row + 4,  a);
+        let _ := put4 (p, row + 8,  b);
+        let _ := put4 (p, row + 12, f);
+        let _ := put4 (p, row + 16, 0);
+        step
+      )
+  )
+
+let {package} complete :=
+  | (p : bytes) : bool -> get4 (p, 4) = 0
+
+let {public} add_unread :=
+  | (p : bytes) : u32 -> add p 0 0 0 0
+
+let {public} add_number :=
+  | (p : bytes) (n form : u32) : u32 -> add p 1 n 0 form
+
+let {public} add_free :=
+  | (p : bytes) (form : u32) : u32 -> add p 2 0 0 form
+
+let {public} add_below :=
+  | (p : bytes) (end : u32) : u32 -> add p 3 end 0 0
+
+let {public} add_pair :=
+  | (p : bytes) (head others : u32) : u32 -> add p 4 head others 0
+
+let {public} compute :=
+  | (p : bytes) (what : operation) (left right form : u32) : u32 -> (
+    let code := match what with
+      | sum        -> 0
+      | difference -> 1
+      | product    -> 2
+      | quotient   -> 3
+      | remainder  -> 4
+      | masked     -> 5
+      | joined     -> 6
+      | crossed    -> 7
+      | shifted    -> 8
+      | halved     -> 9;
+    add p (5 + code * 16) left right form
+  )
+
+let {public} add_truth :=
+  | (p : bytes) (n : u32) : u32 -> add p 6 n 0 0
+
+let {public} compare :=
+  | (p : bytes) (what : relation) (left right : u32) : u32 -> (
+    let code := match what with
+      | less   -> 0
+      | atmost -> 1
+      | equal  -> 2;
+    add p (7 + code * 16) left right 0
+  )
+
+let {public} add_both :=
+  | (p : bytes) (left right : u32) : u32 -> add p 8 left right 0
+
+let {public} add_either :=
+  | (p : bytes) (left right : u32) : u32 -> add p 9 left right 0
+
+let {public} deny :=
+  | (p : bytes) (claim : u32) : u32 -> add p 10 claim 0 0
+
+let {public} hold :=
+  | (p : bytes) (claim : u32) : u32 -> add p 11 claim 0 0
+
+let {public} fail :=
+  | (p : bytes) (claim : u32) : u32 -> add p 12 claim 0 0
+
+let {public} open_block :=
+  | (p : bytes) : u32 -> add p 13 0 0 0
+
+let {public} close_block :=
+  | (p : bytes) : u32 -> add p 14 0 0 0
+
+let {public} ask :=
+  | (p : bytes) (what : question) (about limit place : u32) : u32 -> (
+    let code := match what with
+      | index   -> 0
+      | fit     -> 1
+      | nonzero -> 2;
+    let _ := put4 (p, 56, 1);
+    add p (15 + code * 16) about limit place
+  )
+
+let {public} asked :=
+  | (p : bytes) : bool -> 0 < get4 (p, 56)
+
+// The place that a question is about, or zero for any other step.
+let {public} place_of :=
+  | (p : bytes) (step : u32) : u32 -> match kind p step with
+    | 15 -> form_of p step
+    | _  -> 0
+
+// The first component of a product and a pair of the others, or two steps of which
+// nothing is known.
+let {public} components :=
+  | (p : bytes) (step : u32) : (u32, u32) -> match kind p step with
+    | 4 -> (first p step, second p step)
+    | _ -> (0, 0)
+
+// Say that the steps are not all that the program does, so no question gets an
+// answer.
+let {public} spoil :=
+  | (p : bytes) : u32 -> put4 (p, 4, 1)
+
+// Which of the two words of a step name earlier steps.
+let {package} operands := (
+  | no_operand
+  | one_operand
+  | two_operands
+)
+
+let {package} operands_of :=
+  | (p : bytes) (step : u32) : operands -> match kind p step with
+    | 4  -> two_operands
+    | 5  -> two_operands
+    | 7  -> two_operands
+    | 8  -> two_operands
+    | 9  -> two_operands
+    | 10 -> one_operand
+    | 11 -> one_operand
+    | 12 -> one_operand
+    | 15 -> match question_of p step with
+      | index   -> two_operands
+      | fit     -> one_operand
+      | nonzero -> one_operand
+    | _  -> no_operand
+
+// A question keeps its answer in the last word of its row.
+let {public} answer := (
+  | open
+  | proved
+  | refuted
+)
+
+let {package} settle :=
+  | (p : bytes) (step : u32) (said : answer) : u32 -> (
+    let code := match said with
+      | open    -> 0
+      | proved  -> 1
+      | refuted -> 2;
+    put4 (p, row_of step + 16, code)
+  )
+
+let {public} answer_of :=
+  | (p : bytes) (step : u32) : answer -> match get4 (p, row_of step + 16) with
+    | 1 -> proved
+    | 2 -> refuted
+    | _ -> open

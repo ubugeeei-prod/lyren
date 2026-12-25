@@ -19,12 +19,13 @@ of `xs`, so `fail xs[0]` may carry it out of the clause that owns `xs`. It
 has the [loans](loans.md#parts) that any element of `xs` holds. By
 [chapter 30](../.x/spec/30-execution.md#operation-preconditions) the index is
 below the length. A numeral or a `fin m` settles that: `xs[3]` of an
-`array u8 3` is a type error, also where the program never reads it. Any
-other integer needs a guard around it or a mask that proves the bound, as a
-[conversion](rules.md) does: `xs[n]` after `when n < 4`, `xs[i & 3]`, and for a
-signed `n` also `n ≥ 0`. The proof compares the greatest value that is left
-with the length, so the guard or the mask spells it in decimal digits.
-Without a proof the index is unsupported, since nothing checks a bound at run
+`array u8 3` is a type error, also where the program never reads it. For any
+other integer the [prover](../prove/README.md) looks for a proof in what the program
+computes and compares around it: `xs[n]` after `when n < 4`, `xs[i & 3]`,
+`xs[i + 1]` after `i < 3`, and `xs[i]` after `i < j ∧ j ≤ 4`. A signed `n` also needs
+`n ≥ 0`. If the prover shows that every value which comes to the place is past the
+end, as in the arm for `false` of `match n < 4`, the index is a type error. Without a
+proof either way it is unsupported, since nothing checks a bound at run
 time yet. Indexing a text is a type error, by
 [chapter 14](../.x/spec/14-data.md#text-representations). No chapter says
 whether an array copies, so a second use by value is unsupported, as it is for
@@ -34,8 +35,9 @@ missing, so such an argument is unsupported, while shared access to an array
 where a `mut (slice t)` belongs, or a slice of another element type, is a type
 error. An array has no known alignment yet, so a loan of an element inside a
 packed record is unsupported. TYP.ARRAY shows each case, for
-[elements](../.x/tests/types/arrays/elements.lyr) and for
-[guards and masks](../.x/tests/types/arrays/guards.lyr).
+[elements](../.x/tests/types/arrays/elements.lyr), for
+[guards and masks](../.x/tests/types/arrays/guards.lyr) and for
+[proofs](../.x/tests/types/arrays/proofs.lyr).
 
 ## Writes
 

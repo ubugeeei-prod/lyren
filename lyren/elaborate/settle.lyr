@@ -9,13 +9,14 @@
 // same line and, after accepted, the type of the declaration target, see
 // spelling.lyr. E writes, for a unit that is accepted, what the reference
 // evaluator reads after the same tree image and the generator after its table:
-// the bytes "LTR3", the number of default calls, then for each one its node and
+// the bytes "LTR4", the number of default calls, then for each one its node and
 // the name node of the nominal declaration whose unit entry it runs, after them
-// the types of numerals, see write_numerals, and the conversions, see
-// write_conversions, all as little-endian words. Any other unit writes nothing
-// and traps, and so does an image that main.lyr did not write.
+// the types of numerals, see write_numerals, the conversions, see
+// write_conversions, and the elements whose index needed a proof, see write_places,
+// all as little-endian words. Any other unit writes nothing and traps, and so does
+// an image that main.lyr did not write.
 //
-//   0   the bytes "LTC1", or "LTM1" where the marks of request M come last
+//   0   the bytes "LTC1", or "LTM1" where the marks of marks.lyr come last
 //   4   the checker's verdict, its detail and its source offset
 //   16  the end of the type table, the number of declarations, of checks
 //       left to this filter and of default calls
@@ -27,13 +28,27 @@
 
 // Coverage adds records of its own to the types. It gives them back, so
 // as many as the checker's own bound suffice.
-let type_end          := 164992
+let type_end  := 164992
 
-let name_base         := 164992
+let name_base := 164992
 
-let head_base         := 214144
+let head_base := 214144
 
-let settle_arena_size := 218240
+// The marks of the checker for each node, see marks.lyr. After them come two bytes for
+// each node, its note: the step of the value that a binder names, or what is known of
+// a place that needs a proof, see reading.lyr. Then come the number of checks that the
+// checker left, a word that is nonzero once the prover ran and the checker's verdict.
+let marks_base        := 218240
+
+let note_base         := 316544
+
+let checks_left       := 365696
+
+let prover_ran        := 365700
+
+let checker_verdict   := 365704
+
+let settle_arena_size := 365708
 
 // A pattern's name that the checker found to name a constructor keeps it,
 // counted from one, in two bytes for each node. Any other name has zero.
@@ -458,15 +473,6 @@ let load_types :=
       )
   )
 
-// This filter has no use for the marks, see marks.lyr.
-let pass_marks :=
-  | (count : u32) : u32 -> match count with
-    | 0 -> 0
-    | _ -> (
-      let _ := read 0;
-      pass_marks (count - 1)
-    )
-
 // The checks read the tree, and so does the spelling of a type. Without
 // either it stays unread, so the verdict on a malformed tree image passes
 // through.
@@ -562,6 +568,30 @@ let write_conversions :=
       write_conversions b e (i + 1) count
     )
 
+// The elements xs[i] from row i of the checks on whose index is no numeral, and a
+// zero after the last one. Each index is below the length, by its type or since the
+// prover showed it, or this filter had not accepted the unit.
+let write_places :=
+  | (b : bytes) (i count : u32) : u32 -> match i with
+    | _ when i = count -> write_word 0
+    | _ -> (
+      let row   := unsettled_base + i * 12;
+      let node  := load_word b (row + 4);
+      let asked := match load_word b row with
+        | 9 -> node_kind b node = tree_index
+        | _ -> false;
+      let _ := match asked with
+        | false -> 0
+        | true  -> match numeral_node b (unwrapped b (place_index b node)) with
+          | true  -> 0
+          | false -> write_word node;
+      write_places b (i + 1) count
+    )
+
+// The arenas of the tree and of this filter take almost a MiB, and the prover another
+// half. The rest buys the instructions of its searches, see goals.lyr.
+let env.memory := 8
+
 let main :=
   | (_ : u32) -> (
     let request := read 0;
@@ -575,10 +605,12 @@ let main :=
       | _         -> write 256;
     let checks := load_word header 24;
     let _      := read_image_bytes b unsettled_base (unsettled_base + checks * 12);
+    let _      := store_word e checks_left checks;
+    let _      := store_word e checker_verdict (load_word header 4);
     let calls  := load_word header 28;
     let table  := read_table (calls * 8) (elaborate_resolution_limit * 8);
     let _      := match load_word header 0 with
-      | 827151436 -> pass_marks (read_image_word 0)
+      | 827151436 -> load_marks e (read_image_word 0)
       | _         -> 0;
     let typed := match load_word header 4 with
       | 0 -> request = 84
@@ -596,11 +628,12 @@ let main :=
         | 0 -> print_target b e
         | _ -> print_verdict e
       | 69 when verdict e = 0 -> (
-        let _ := print_text "LTR3" 0;
+        let _ := print_text "LTR4" 0;
         let _ := write_word calls;
         let _ := write_resolutions table 0;
-        let _ := write_numerals b e 0 checks;
-        write_conversions b e 0 checks
+        let _ := write_numerals    b e 0 checks;
+        let _ := write_conversions b e 0 checks;
+        write_places b 0 checks
       )
       | _                     -> write 256
   )

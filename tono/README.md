@@ -78,11 +78,11 @@ library reads, so each library compiles with them alone. A library of std stands
 in the list of each one that imports it. In a workspace with the members `tono`
 and `std`, `lyren build //tono:solver` writes the
 image that the recipe above lowers. `lyren build //tono:session` writes a B0
-library whose header names `run_session`. The repository root does not list the
-member yet, so build Tono here with the recipe.
+library whose header names `run_session` and `run_words`. The
+[prover](../lyren/prove/README.md) of the next-dialect checker is such a client.
 
-Another package reaches Tono only through `run_session` in session.lyr
-and `word_at` and `set_word` in words.lyr, the three functions marked
+Another package reaches Tono only through `run_session` and `run_words` in session.lyr
+and `word_at` and `set_word` in words.lyr, the four functions marked
 `{public}`. It needs direct dependencies on `imported ("tono", "session")`
 and `imported ("tono", "words")`. Any other name of the library, such as
 `open_arena`, fails that package's build with E26.
@@ -91,13 +91,14 @@ and `imported ("tono", "words")`. Any other name of the library, such as
 
 A checker sends one obligation as one session, reads the answer and
 replays it in a second session. [Goals of a program](goals.md) lists what gets an
-answer and how long it takes. The checker needs the three public functions and no
+answer and how long it takes. The checker needs the public functions and no
 other knowledge of the solver:
 
 | Function | Use |
 | --- | --- |
 | `set_word region i n` | Write command word i |
 | `run_session arena input output` | Run the commands, return the number of output words or 0 when the output region is too small |
+| `run_words arena input output n` | The same for the first n words of `input`, so that one region serves many sessions |
 | `word_at region i` | Read output word i |
 
 `arena` has at least 156,032 bytes, and more room keeps more proofs in the

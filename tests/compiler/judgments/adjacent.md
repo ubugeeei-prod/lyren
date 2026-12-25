@@ -249,6 +249,11 @@ The programs beside the scenarios of the [replay](README.md).
 | [index_past](cases/index_past.lyr) | array_word | `n < 4` lets 3 through, which is no index of three elements. A type needs two bits for 2 and for 3, so the proof compares values. |
 | [index_mask_past](cases/index_mask_past.lyr) | index_past | So does the mask of `n & 3`. |
 | [index_negative](cases/index_negative.lyr) | index_past | An `i32` below 4 may be below zero. |
+| [index_next](cases/index_next.lyr) | index_past | Below `n < 4` the index `n + 1` can be 4, so the [prover](../../../lyren/prove/README.md) leaves it open: unsupported at the index. |
+| [index_wrapped](cases/index_wrapped.lyr) | index_next | A sum of two `u32` can wrap, so `n + k < 4` says nothing about `n`. |
+| [index_renamed](cases/index_renamed.lyr) | index_next | A guard on one `n` says nothing about another local of that name. |
+| [index_beyond](cases/index_beyond.lyr) | index_next | The arm runs only for an index from 4 on, which the prover refutes: a type error at the index. |
+| [index_in_doubt](cases/index_in_doubt.lyr) | index_beyond | The product in the guard can wrap, so no values show that the arm ever runs. It stays unsupported and is no type error. |
 | [octet_slice](cases/octet_slice.lyr) | array_slice | Whether `bytes` is the type `slice u8` is open, so `bytes` at a `ref (slice u8)` input is unsupported at the argument. |
 | [octet_set](cases/octet_set.lyr) | octet_slice | So is a set with a clause for `bytes` and one for `slice u8`, which would be one head if they were one type. |
 | [octet_twice](cases/octet_twice.lyr) | array_twice | Whether `bytes` copies is open: a second use by value is unsupported. |

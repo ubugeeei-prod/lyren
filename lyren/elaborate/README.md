@@ -132,7 +132,9 @@ files. The second starts with the first six of them.
 48. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
     writes the checked image.
 
-The settling filter goes on after masks.lyr with these files.
+The settling filter begins with [reading.lyr](reading.lyr), which imports the
+[prover](../prove/README.md) and tells it what a unit computes and compares. All other
+files of the filter are in one module with it. After masks.lyr come these.
 
 1. [scope.lyr](scope.lyr), the eleventh file above, finds the declaration that a
    name in a layout query refers to.
@@ -146,7 +148,7 @@ The settling filter goes on after masks.lyr with these files.
    record, and [pairs.lyr](pairs.lyr) the import against the export of a
    symbol.
 7. [bounds.lyr](bounds.lyr) checks that elements copy and that an index is
-   below the length.
+   below the length, by its type or by a proof.
 8. [spelling.lyr](spelling.lyr) spells the type of the declaration `target`.
 9. [extents.lyr](../compiler/layout/extents.lyr) does the arithmetic of
    layouts, and [layouts.lyr](layouts.lyr) walks the types that a source
@@ -165,8 +167,8 @@ Trim each unit with
 [bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 1,310,719 bytes and 327,678 tokens. Trimmed, the checker takes
-445,700 bytes and 113,300 tokens, the settling filter 119,400 bytes
-and 31,800 tokens, and the parse filter 120,100 bytes and 32,800 tokens.
+445,700 bytes and 113,300 tokens, the settling filter with the prover 327,000 bytes
+and 89,300 tokens, and the parse filter 120,100 bytes and 32,800 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -175,6 +177,8 @@ image `LTC1`, which [settle.lyr](settle.lyr) describes. Request `M` writes the
 same image under the name `LTM1` and behind it the [marks](marks.lyr): for each
 node its type and what a name denotes, so a filter that comes later computes no
 type again. A unit with a verdict has no marks, and `M` gives it the image of `C`.
+Where an index is no numeral, both requests write the marks, since the prover reads
+them, also beside a verdict.
 The settling filter reads either checked image, then the tree image. Its request `C` prints
 `accepted` or the verdict and its source offset. Its request `T` prints the
 same line and, after `accepted`, the type of the declaration `target`, as
@@ -183,7 +187,7 @@ parameter that no binder in it makes, two effects without an order or
 anything else without a faithful spelling, see [spelling.lyr](spelling.lyr),
 leaves `accepted` alone, so a line never shows part of a type. Its request `E`
 writes, for a unit that `C` accepts, what the reference evaluator reads after the
-tree image and the generator after its table: `LTR3`, the number of `default`
+tree image and the generator after its table: `LTR4`, the number of `default`
 calls, then each call's node and the name node of the nominal declaration whose
 unit entry it runs, then the node and the type of each numeral that was checked
 against a type or got one from its uses or by default, and a zero, then the
@@ -191,7 +195,9 @@ argument of each conversion of an integer and the type that it has there, and a
 zero, all as little-endian words. Every value of that type that reaches the
 argument fits the type that the conversion names. The type is its width, with
 65,536 more for a sign and 262,144 more for a floating one. A numeral of a `fin`
-or of a fast type has no row. Any other unit makes `E` write nothing and trap.
+or of a fast type has no row. Last come the elements `xs[i]` with an index that is no
+numeral, and a zero. Each index is below the length. Any other unit makes `E` write
+nothing and trap.
 
 ```text
 $ printf I | cat - lyren/.x/tests/guards/log.lyr | parse > log.image
