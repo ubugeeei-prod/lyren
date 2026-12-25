@@ -566,7 +566,9 @@ value. Status 1 means it failed and already dropped what it held.
   record in the table of the cells for each word, which a use reads and the end of its
   scope gives back: one that its scope writes as `x := e;` or `x.y := e;` or hands to a
   call. A `mut t` is the [numbers of these records](places.lyr), so those of a field are
-  some of them. A `ptr_mut t` is one number, and a guard proves nothing about such a
+  some of them. A name that passes such a loan on, as `k` in `let j := k;`, gives these
+  numbers, and any other use reads the value. The checker tells which, see `passes_loan`
+  in [conversions.lyr](conversions.lyr). A `ptr_mut t` is one number, and a guard proves nothing about such a
   local. An access that the [evaluator](../interpret/pointers.md) ends as invalid is not
   found here. Unsupported are a pointer to anything but a named number or bool, one in a
   tuple, a record or an option, a write to a text or a tuple with labels, and a function
