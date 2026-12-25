@@ -49,6 +49,11 @@ let tells_fields :=
     16383 < last - first
   )
 
+let crowded :=
+  | (b e : bytes) (node : u32) : bool -> match node_kind b node = tree_select with
+    | true  -> opposite (tells_fields (span_of b e node))
+    | false -> false
+
 // How many parts stand before the given one, or all of them for zero.
 let parts_before :=
   | (e : bytes) (from part count : u32) : u32 -> match true with
@@ -67,6 +72,7 @@ let names_own_part :=
       | _ when opposite (projects b whole)             -> false
       | _ when opposite (node_kind b root = tree_name) -> false
       | _ when find_local b e root = 0                 -> false
+      | _ when node_kind b whole = tree_index          -> own_element b e whole root
       | _ when passes_loan b e whole root              -> false
       | _ -> match type_kind e (selected_type b e whole) with
         | 0  -> false
@@ -75,6 +81,24 @@ let names_own_part :=
         | 11 -> false
         | 28 -> false
         | _  -> true
+  )
+
+// Whether xs[i] is an element of an array that the local xs is or lends exclusively.
+// An element of an array in a record or behind another index is no such part yet, and
+// neither is a field of an element, whose span tells the fields not apart.
+let own_element :=
+  | (b e : bytes) (whole root : u32) : bool -> (
+    let given := resolve e (binding_type e (find_local b e root - 1));
+    match true with
+      | _ when selects_range b whole -> false
+      | _ when opposite (lent_node b e (first_child b whole) = root) -> false
+      | _ when type_kind e given = type_array -> true
+      | _ when type_kind e given = type_mut   ->
+        match type_kind e (lent_type e given) with
+          | 28 -> true
+          | 46 -> true
+          | _  -> false
+      | _                                     -> false
   )
 
 // The name that a path of fields starts with, while the path is checked, and the span
@@ -126,12 +150,12 @@ let receiver_use :=
 // of what a shared loan lends. The fields before the last one of a path only lead to it.
 let lend_field :=
   | (b e : bytes) (node found ty at : u32) (last : bool) : u32 -> match true with
-    | _ when type_kind e found = type_ref -> reject_rule e rule_type at
+    | _ when type_kind e found = type_slice -> reject_rule e rule_type at
+    | _ when type_kind e found = type_ref   -> reject_rule e rule_type at
     | _ when opposite (names_own_part b e node) ->
       unsupported e missing_expression at
-    | _ when opposite last -> ty
-    | _ when opposite (tells_fields (span_of b e node)) ->
-      unsupported e missing_region at
+    | _ when opposite last    -> ty
+    | _ when crowded b e node -> unsupported e missing_region at
     | _ -> (
       let _ := check_written e ty at;
       match elaborate_failed e with

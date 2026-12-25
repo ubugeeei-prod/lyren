@@ -1,0 +1,112 @@
+// xs[i] as the argument of a mut input. The place that such an input takes is a record
+// in the table of the cells, see places.lyr, and an element lies in a block. So the
+// element goes to a record for the call. After the call, and also where it fails, the
+// element gets what the record holds, and the record goes back. Nothing else uses the
+// element meanwhile, which the checker proves, so nobody sees the difference.
+//
+// The entry on the unwind stack has the number of the record as its operand. The next
+// two variables are the block and the place in it. A code tells how many bytes the
+// element takes, and three more stand for the entry while the call waits for its other
+// arguments. An element of several words is unsupported.
+let unwind_element      := 16
+
+let unwind_element_lent := 19
+
+let gives_element :=
+  | (action : u32) : bool -> action - unwind_element < 6
+
+let waits_element :=
+  | (action : u32) : bool -> action - unwind_element_lent < 3
+
+let waiting_element :=
+  | (g : bytes) (element : u32) : u32 -> unwind_element_lent + packed_bytes g element
+
+let borrows_element :=
+  | (b : bytes) (argument expected early : u32) : bool -> match true with
+    | _ when opposite (is_place expected) -> false
+    | _ when opposite (node_kind b (unwrapped b argument) = tree_index) -> false
+    | _ when selects_range b (unwrapped b argument) -> false
+    | _ when 0 < next_sibling b argument            -> true
+    | _                                             -> early = 0
+
+let pass_element :=
+  | (g b : bytes) (row pattern argument expected at : u32) : u32 -> (
+    let node    := unwrapped b argument;
+    let operand := first_child b node;
+    let index   := child_of b (sibling_of b operand);
+    let start   := node_start b operand;
+    let plain   := match true with
+      | _ when names_vector g b operand       -> false
+      | _ when 0 < borrowed_local g b operand -> false
+      | _ when 0 < next_sibling b index       -> false
+      | _ -> node_kind b (unwrapped b operand) = tree_name;
+    let access := match plain with
+      | true  -> access_of g b operand
+      | false -> unstated_place;
+    let owner := named_owner g b operand;
+    let held  := match owner with
+      | 0 -> true
+      | _ -> local_mutable g (owner - 1);
+    let (action, record) := match access with
+      | unstated_place -> not_lowered g (node_start b node)
+      | shared_loan    -> failed_pair (refuse g violated_type start)
+      | writable_place -> match held with
+        | false -> failed_pair (refuse g violated_ownership start)
+        | true  -> copy_element g b node operand index expected;
+    let taken := match generation_failed g with
+      | true  -> 0
+      | false -> fit_argument g b row pattern argument expected expected;
+    match taken with
+      | 0 -> 0
+      | _ -> push_words g taken record action 0 at
+  )
+
+let copy_element :=
+  | (g b : bytes) (node operand index expected : u32) : (u32, u32) -> (
+    let at := node_start b node;
+    let (found, block) := lend_local g b operand;
+    let (_, element, extent, start) := viewed g found block;
+    let place := match true with
+      | _ when generation_failed g -> 0
+      | _ when extent = 0          -> lacking g lacking_expression at
+      | _                          -> lower_proved g b node index (extent - 1);
+    match true with
+      | _ when generation_failed g             -> (0, 0)
+      | _ when opposite (pointed element)      -> not_lowered g at
+      | _ when opposite (words_of element = 1) -> not_lowered g at
+      | _ when opposite (place_of_type element = expected) ->
+        failed_pair (refuse g violated_type at)
+      | _ -> (
+        let value  := read_element g b block start place element at;
+        let record := load_word g 36 + 1;
+        let _      := note_effect g;
+        let _      := note_cell_use g uses_read;
+        let _      := new_records g b value 1 at;
+        let _      := emit_binding g (fresh_variable g at);
+        let _      := emit_operand g b block;
+        let _      := emit_byte g 59;
+        let _      := emit_binding g (fresh_variable g at);
+        let _      := match start with
+          | 0 -> emit_operand g b place
+          | _ -> emit_sum g b start place;
+        let _ := emit_byte g 59;
+        (waiting_element g element, record)
+      )
+  )
+
+// The element gets the word of the record, which then goes back.
+let emit_element_return :=
+  | (g : bytes) (kind record : u32) : u32 -> (
+    let _ := match kind with
+      | 0 -> emit_text g "block_put m "
+      | 1 -> emit_text g "octet_put m "
+      | _ -> emit_text g "half_put m ";
+    let _ := emit_variable g (record + 1);
+    let _ := emit_byte g 32;
+    let _ := emit_variable g (record + 2);
+    let _ := emit_text     g " (cell_read m ";
+    let _ := emit_variable g record;
+    let _ := emit_text     g ") + ";
+    let _ := emit_cell_drop g;
+    emit_variable g record
+  )
