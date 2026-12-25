@@ -54,8 +54,10 @@ effect `state`, by [chapter 21](../.x/spec/21-resources.md#effects-and-handlers)
 A write through a shared loan is a type error. An array that a plain `let` or a
 declaration bound is not written by name, an ownership error, since
 [chapter 02](../.x/spec/02-language.md) gives `mut` for a mutable place, and so
-is a write in a guard. Whether `mut xs[a..b]` may lend an array of a plain `let`
-is open, and the checker accepts it, as it accepts `mut h` of a plain `h`.
+is a write in a guard. An exclusive slice of such an array is the same error, also
+where a `mut` input or `simd.store` takes `xs[a..b]`, and one of an array that an
+input or a pattern owns is unsupported. `mut h` of a plain `h` that is no array and
+no vector is still accepted. Nothing can be written through such a loan yet.
 
 Writing to an owned input, a name of a pattern or what a clause value or a future
 captured is unsupported, and so are an element that is a loan or keeps storage of
