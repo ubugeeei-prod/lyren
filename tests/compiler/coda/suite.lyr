@@ -89,25 +89,52 @@ let build_engine :=
     build_tool dir "tests/compiler/wasm/engine/engine.lyr" "engine"
 
 // Invoke the request on DIR/case.wasm, and answer as an interpreter does.
-// The engine takes the module's size where the interpreter takes its fuel.
-// The first line has a letter for the outcome and the steps in ten digits.
-// The results stand on the line after it.
+// The engine takes the module's size where the interpreter takes its fuel,
+// and what the program reads follows the module. What the program writes
+// stands before the outcome line, which has a letter and the steps in ten
+// digits. Results stand on the line after it.
 let engine_answer :=
   | (dir request : bytes) : bytes -> (
-    let wasm   := load (append_bytes dir "case.wasm");
-    let export := slice request (find request 32 0) (size request);
-    let header := append_bytes (digits (size wasm)) (append_bytes export "\n");
-    let input  := append_bytes dir "engine.in";
-    let _      := save input (append_bytes header wasm);
-    let _      := run dir (append_bytes dir "engine") input (engine_output dir) 0;
-    let result := engine_output dir |> load;
-    match get (result, 0) with
-      | 72 when get (result, 12) = 10 -> "return\n"
-      | 72 -> append_bytes "return " (slice result 12 (size result))
-      | 84 -> "trap\n"
-      | 76 -> "limit\n"
-      | _  -> "refused\n"
+    let wasm    := load (append_bytes dir "case.wasm");
+    let command := command_of request;
+    let export  := slice command (find command 32 0) (size command);
+    let header  := append_bytes (digits (size wasm)) (append_bytes export "\n");
+    let guest   := behind request 60;
+    let input   := append_bytes dir "engine.in";
+    let _       := save input (append_bytes (append_bytes header wasm) guest);
+    let _       := run dir (append_bytes dir "engine") input (engine_output dir) 0;
+    let result  := engine_output dir |> load;
+    let mark    := outcome_offset result;
+    let wrote   := slice result 0 mark;
+    let rest    := outcome_text result mark;
+    match size wrote with
+      | 0 -> rest
+      | _ -> append_bytes (append_bytes wrote "\n") rest
   )
+
+let outcome_offset :=
+  | (result : bytes) : u32 -> (
+    let tail := size result - 12;
+    match get (result, tail) with
+      | 84 -> tail
+      | 76 -> tail
+      | 85 -> tail
+      | _  -> last_line_start result (size result - 2) - 12
+  )
+
+let last_line_start :=
+  | (text : bytes) (i : u32) : u32 -> match i with
+    | 0 -> 0
+    | _ when get (text, i) = 10 -> i + 1
+    | _                         -> last_line_start text (i - 1)
+
+let outcome_text :=
+  | (result : bytes) (mark : u32) : bytes -> match get (result, mark) with
+    | 72 when get (result, mark + 12) = 10 -> "return\n"
+    | 72 -> append_bytes "return " (slice result (mark + 12) (size result))
+    | 84 -> "trap\n"
+    | 76 -> "limit\n"
+    | _  -> "refused\n"
 
 let must_answer :=
   | (dir request answer : bytes) : u32 ->
@@ -121,7 +148,7 @@ let engine_output :=
 let engine_steps :=
   | (dir : bytes) : u32 -> (
     let result := engine_output dir |> load;
-    number_from result 1 0
+    number_from result (outcome_offset result + 1) 0
   )
 
 // The number that starts at i. It ends with the text or at another character.

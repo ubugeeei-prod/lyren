@@ -1,8 +1,7 @@
-// Suite 51 gives the interpreter of Wire v1 the requests of runs.txt, whose
-// lines are `NAME | MODULE | REQUEST | ANSWER`, and the compiled module to
-// the engine of the Wasm suite. A fifth part says what the way through
-// WebAssembly answers instead. The lines of actions.txt have no such part,
-// since the compiler does not translate actions yet. modules.lyr reads what a
+// Suite 51 gives the interpreter of Wire v1 the requests of runs.txt and
+// actions.txt, whose lines are `NAME | MODULE | REQUEST | ANSWER`, and the
+// compiled module to the engine of the Wasm suite. A fifth part says what
+// the way through WebAssembly answers instead. modules.lyr reads what a
 // request says about the input and the output of the program.
 //
 // A compiler with a mistake shows that the engine notices one. At last the
@@ -15,7 +14,7 @@ let main :=
     let _    := in_child dir "tools" built;
     let runs := every_line dir (graph_file "runs.txt") evaluated;
     let _    := report runs " runs got the same answers from the engine\n";
-    let acts := every_line dir (graph_file "actions.txt") acted;
+    let acts := every_line dir (graph_file "actions.txt") evaluated;
     let _    := report acts " runs with actions got their answers\n";
     let _    := in_child dir "wrong_compiler" controlled;
     let _    := show "a wrong compiler was noticed\n";
@@ -26,7 +25,6 @@ let main :=
 let task := (
   | built
   | evaluated
-  | acted
   | controlled
   | searched
 )
@@ -35,7 +33,6 @@ let answer_line :=
   | (dir line : bytes) (use : task) : u32 -> match use with
     | built      -> build_tools dir
     | evaluated  -> run_line dir line
-    | acted      -> act_line dir line
     | controlled -> control dir
     | searched   -> scenarios_known 0
 
@@ -48,18 +45,25 @@ let build_tools :=
     build_engine dir
   )
 
-// Only a result or a trap tells what the compiled module has to do.
+// Only a result or a trap tells what the compiled module has to do. A request
+// with a budget of its own is not compared with WebAssembly, whose budget is
+// always the default one.
 let run_line :=
   | (dir line : bytes) : u32 -> (
-    let _      := act_line dir line;
-    let answer := part line 3;
-    match get (answer, 0) |> kind_of with
-      | refused -> 0
-      | stopped -> 0
-      | ended   -> (
-        let input := part line 1 |> module_path dir;
-        engine_line dir input (part line 2) answer line
-      )
+    let _       := act_line dir line;
+    let request := part line 2;
+    let fuel    := slice request 0 (find request 32 0);
+    let answer  := part line 3;
+    match find fuel 47 0 < size fuel with
+      | true  -> 0
+      | false -> match get (answer, 0) |> kind_of with
+        | refused -> 0
+        | stopped -> match get (answer, 0) with
+          | 101 when has_fifth line answer ->
+            engine_line dir (part line 1 |> module_path dir) request answer line
+          | _                              -> 0
+        | ended   ->
+          engine_line dir (part line 1 |> module_path dir) request answer line
   )
 
 // A refusal of the interpreter exits with 1. An answer exits with 0, also
@@ -91,19 +95,30 @@ let kind_of : u32 -> answer_kind :=
   | 116 -> ended
   | _   -> refused
 
-let engine_line :=
-  | (dir input request answer line : bytes) : u32 -> (
+let has_fifth :=
+  | (line answer : bytes) : bool -> (
     let start := size line - size answer;
-    let other := match start with
-      | _ when same (slice line start (size line)) answer -> answer
-      | _                                                 -> part line 4;
-    match get (other, 0) with
-      | 117 -> not_compiled dir input other
-      | _   -> (
-        let _ := compiled dir input;
-        must_answer dir request (append_bytes other "\n")
-      )
+    match same (slice line start (size line)) answer with
+      | true  -> false
+      | false -> true
   )
+
+let engine_line :=
+  | (dir input request answer line : bytes) : u32 -> match has_fifth line answer with
+    | true  -> (
+      let other := part line 4;
+      match get (other, 0) with
+        | 117 -> not_compiled dir input other
+        | _   -> (
+          let _ := compiled dir input;
+          must_answer dir request (append_bytes other "\n")
+        )
+    )
+    | false -> (
+      let _    := compiled dir input;
+      let core := slice answer 0 (find answer 59 0);
+      must_answer dir request (output_of request core)
+    )
 
 // Let the compiler write an addition for each subtraction.
 let control :=

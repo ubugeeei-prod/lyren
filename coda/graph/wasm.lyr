@@ -27,7 +27,77 @@ let env.package.graph.binary
 // is room for all of them.
 let parts         := places.own + 49152
 
-let {public} room := parts + 10 * 3 * 4096
+let flags         := parts + 10 * 3 * 4096
+
+let {public} room := flags + 8
+
+let {public} has_read :=
+  | (b : bytes) : u32 -> get (b, flags)
+
+let {public} has_write :=
+  | (b : bytes) : u32 -> get (b, flags + 1)
+
+let {public} has_room :=
+  | (b : bytes) : u32 -> get (b, flags + 2)
+
+let {public} has_spend :=
+  | (b : bytes) : u32 -> get (b, flags + 3)
+
+// Find which actions and charges the module uses so the sections only include
+// the imports and globals that it needs.
+let {public} scan :=
+  | (b : bytes) : u32 -> (
+    let _ := cells.store4 b flags 0;
+    scan_functions b places.code
+  )
+
+let scan_functions :=
+  | (b : bytes) (at : u32) : u32 -> match at with
+    | _ when at = cells.load4 b places.code_end -> 0
+    | _ -> (
+      let list := code.blocks b at;
+      scan_blocks b (cells.load b list) (list + 2) |> scan_functions b
+    )
+
+let scan_blocks :=
+  | (b : bytes) (left at : u32) : u32 -> match left with
+    | 0 -> at
+    | _ ->
+      code.after_list b at
+        |> scan_instructions b
+        |> scan_blocks b (left - 1)
+
+let scan_instructions :=
+  | (b : bytes) (at : u32) : u32 -> (
+    let next := code.after b at;
+    match next - at with
+      | 0 -> code.after_ending b at
+      | _ -> (
+        let _ := note_action b (code.operation b at);
+        scan_instructions b next
+      )
+  )
+
+let note_action :=
+  | (b : bytes) (op : u32) : u32 -> match words.form_of op with
+    | words.literal  -> 0
+    | words.pair     -> 0
+    | words.single   -> 0
+    | words.calling  -> 0
+    | words.acting   -> match words.action_of op with
+      | words.load8     -> 0
+      | words.load32    -> 0
+      | words.input     -> put (b, flags, 1)
+      | words.room_left -> put (b, flags + 2, 1)
+      | words.check     -> 0
+      | words.output    -> put (b, flags + 1, 1)
+      | words.store8    -> 0
+      | words.store32   -> 0
+    | words.charging -> match words.charge_of op with
+      | words.spend -> put (b, flags + 3, 1)
+      | words.enter -> put (b, flags + 2, 1)
+      | words.leave -> put (b, flags + 2, 1)
+    | words.formless -> 0
 
 let {public} part := (
   | tree
@@ -296,10 +366,107 @@ let instructions :=
             |> set_locals b value count
             |> instructions b stop last (value + count)
         )
-        | words.acting   -> unsupported "instruction"
-        | words.charging -> unsupported "instruction"
+        | words.acting   -> (
+          let count := words.given op;
+          action b op place value next
+            |> instructions b stop last (value + count)
+        )
+        | words.charging ->
+          charge b op (cells.load4 b (place + 2)) next
+            |> instructions b stop last value
         | words.formless -> at
     )
+
+let action :=
+  | (b : bytes) (op place value at : u32) : u32 ->
+    match words.action_of op with
+      | words.load8     ->
+        get_local b (cells.load b (place + 2)) at
+          |> memory_op b 45
+          |> set_local b value
+      | words.load32    ->
+        get_local b (cells.load b (place + 2)) at
+          |> memory_op b 40
+          |> set_local b value
+      | words.input     ->
+        binary.byte b 16 at
+          |> binary.number b 0
+          |> set_local b value
+      | words.room_left ->
+        get_global b 0 at
+          |> set_local b value
+      | words.check     ->
+        get_local b (cells.load b (place + 2)) at
+          |> binary.byte b 69
+          |> opening b 4
+          |> binary.byte b 0
+          |> binary.byte b 11
+      | words.output    ->
+        get_local b (cells.load b (place + 2)) at
+          |> binary.byte   b 65
+          |> binary.signed b 255 0
+          |> binary.byte   b 113
+          |> binary.byte   b 16
+          |> binary.number b (has_read b)
+      | words.store8    ->
+        get_local b (cells.load b (place + 2)) at
+          |> get_local b (cells.load b (place + 4))
+          |> memory_op b 58
+      | words.store32   ->
+        get_local b (cells.load b (place + 2)) at
+          |> get_local b (cells.load b (place + 4))
+          |> memory_op b 54
+
+let memory_op :=
+  | (b : bytes) (op at : u32) : u32 ->
+    binary.byte b op at |> binary.byte b 0 |> binary.byte b 0
+
+let get_global :=
+  | (b : bytes) (n at : u32) : u32 -> binary.byte b 35 at |> binary.number b n
+
+let set_global :=
+  | (b : bytes) (n at : u32) : u32 -> binary.byte b 36 at |> binary.number b n
+
+let charge :=
+  | (b : bytes) (op amount at : u32) : u32 -> match words.charge_of op with
+    | words.spend -> (
+      let budget := has_room b;
+      let trap   := budget + 1;
+      get_global b budget at
+        |> binary.byte   b 66
+        |> binary.signed b amount 0
+        |> binary.byte   b 84
+        |> opening b 4
+        |> binary.byte   b 65
+        |> binary.byte   b 20
+        |> set_global    b trap
+        |> binary.byte   b 0
+        |> binary.byte   b 11
+        |> get_global    b budget
+        |> binary.byte   b 66
+        |> binary.signed b amount 0
+        |> binary.byte   b 125
+        |> set_global    b budget
+    )
+    | words.enter ->
+      get_global b 0 at
+        |> binary.byte   b 65
+        |> binary.signed b amount 0
+        |> binary.byte   b 73
+        |> opening b 4
+        |> binary.byte   b 0
+        |> binary.byte   b 11
+        |> get_global    b 0
+        |> binary.byte   b 65
+        |> binary.signed b amount 0
+        |> binary.byte   b 107
+        |> set_global    b 0
+    | words.leave ->
+      get_global b 0 at
+        |> binary.byte   b 65
+        |> binary.signed b amount 0
+        |> binary.byte   b 106
+        |> set_global    b 0
 
 let conversion :=
   | (op : u32) : u32 -> match words.conversion_of op with

@@ -72,8 +72,10 @@ including the fuel: `sum 5` takes two transitions before its loop, five in
 each round and two after it.
 
 The lines of [actions.txt](actions.txt) have the same form. Their modules have
-[actions](../../../../coda/graph/README.md#actions), which only the interpreter
-runs here. [Suite 64](../machine/README.md#programs) starts them as programs. A
+[actions](../../../../coda/graph/README.md#actions) and run in both the
+interpreter and the WebAssembly engine, except requests with a budget of their
+own (whose compiled modules use the default budget).
+[Suite 64](../machine/README.md#programs) starts them as programs. A
 request there can end with `< TEXT` for what the module reads, and then
 with `> TEXT` for what it writes. An answer has a second line behind `; ` if
 the module spent units:
@@ -97,7 +99,8 @@ way answers instead:
 
 | Fifth part | Meaning |
 | --- | --- |
-| `limit` | The run is too long or too deep for the engine |
+| `limit` | The run is too long, too deep or asks for more memory than the engine allows |
+| `trap` | Exhaustion of the default budget stops with `unreachable` in WebAssembly |
 | `unsupported ...` | The compiler prints this line |
 
 [rows.lyr](rows.lyr) turns the table of numbers into a module, with
