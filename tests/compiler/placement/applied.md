@@ -22,11 +22,10 @@ the checker and the evaluator say of them.
 | applied_cover | No arm for `left`. | rejected coverage at the arms |
 | applied_later | Only the second argument tells `b`. | unsupported instance at the argument |
 | applied_guessed | Only a later use tells `b`. | unsupported expression at that use |
+| generic_chain | Twelve generic functions, each typed within the one that calls it, at two types. | `value (30, 30)` |
 
 The checker rejects applied_argument, applied_other and applied_cover at the same
-offsets. It accepts the others but four. Since a sum does not copy there yet,
-applied_either and applied_three are unsupported at a second use of one, and
-applied_held at the literal of the array. applied_guessed is unsupported at its `v`.
+offsets. It accepts the others but applied_guessed, which is unsupported at its `v`.
 The evaluator gives the same values for all that pass, 5 for applied_later and 1 for
 applied_guessed. The events come from the rules of
 [lowering](../../../lyren/generate/lowering.md): a node whose fields an arm took
