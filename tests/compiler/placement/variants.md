@@ -19,7 +19,5 @@ of them. No program but variant_listed and variant_broad requests a slot.
 | variant_broad | A sum of 16 words stays in a slot. | `heap+N heap-N`, then `value 7` |
 | variant_cell | `cell (circle 3)`. | unsupported expression at `circle` |
 
-The checker accepts them but variant_array and variant_twice, since a sum does not copy
-there yet: the first is unsupported at its literal and the second at the second use. So
-the values of these two follow from the rules. The runs of the others give the same
-values, and `failed` with the same value for variant_fails. variant_cell gives 1 there.
+The checker accepts them all. Their runs give the same values, and `failed` with the
+same value for variant_fails. variant_cell gives 1 there.

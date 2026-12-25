@@ -604,7 +604,7 @@ whose verdicts are the generator's own.
 
 It accepts tuple_tail, tuple_long and tuple_owner. The evaluator reaches limit 7
 at the first and gives the 16 numbers of the second and 3 for the third. It
-accepts the four of records too. The evaluator reaches limit 7 at record_tail,
+accepts the four of records too. The evaluator reaches limit 5 at record_tail,
 gives the value and logs of record_scope, 8 for record_long and
 `holder (name "a", held box 3)` for record_owner.
 
@@ -634,7 +634,8 @@ clauses_guarded, words_held, tuple_ends, enum_main, enum_arms, enum_held,
 and open_told, whose runs give the same values and logs, and also option_guessed,
 option_array, option_wider, marks_past, words_many and unit_doubled, whose verdicts
 are the generator's own. It rejects enum_cover and enum_other at the same offsets and
-leaves enum_array and the other four open programs unsupported.
+leaves the other four open programs unsupported. Its verdict on enum_array is that of
+enum_main, and so is the run.
 
 The programs of [functions that call each other](cycles.md), of
 [results and failures](results.md), of [slices](slices.md), of

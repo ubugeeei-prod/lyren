@@ -23,9 +23,9 @@ and needs no arm: `ok v` alone covers a `result u32 never`. An `err _`
 there is an arm that nothing reaches, unsupported as on a sum, wherever it
 stands among the arms.
 
-As for a sum, no chapter says whether a result of copyable parts copies, so
-its second use is unsupported `generic` and one that holds an owner is an
-ownership error, and none gives a variance, so two results agree both ways.
+A result copies when both its parts do, as [chapter 21](../.x/spec/21-resources.md#copying)
+says, and the second use of one that may hold an owner is an ownership error. As for
+a sum, no chapter gives a variance, so two results agree both ways.
 [TYP.MATCH](../.x/tests/types/matches/results.lyr) shows each rule.
 
 ## Propagation

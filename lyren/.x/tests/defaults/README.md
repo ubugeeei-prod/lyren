@@ -41,8 +41,8 @@ representation, so `retry_count containing 3` reads `retry_count 3`.
 | self | [self.lyr](self.lyr): the unit entry uses `again`, which returns `default ()` at an alias of the type | rejected type |
 | guard | [guard.lyr](guard.lyr): a guard calls `fair (default ())` for a type whose unit entry is random | rejected effect |
 
-Each nominal value `main` returns is dropped once after `main` ends, which
-the run reports as `drops end`. The checker resolves each `default ()` to
+Each value of a `new` type that `main` returns is dropped once after `main` ends,
+which the run reports as `drops end`. A record of numbers copies, so no run drops one. The checker resolves each `default ()` to
 the unit operation of the type its context fixes, a unit entry or a
 record's empty input, and the evaluator runs it as `retry_count ()` or
 `pooled ()` does. In row owned each call acquires its own `retry_count`,

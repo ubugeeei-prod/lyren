@@ -321,17 +321,15 @@ does. A receiver that is a place, a name in parentheses too, or a path of
 projections from one, as `f.inner` in `f.inner.width`, stays where it is,
 lent for the read, and each field of the path is read in place. Any other
 receiver is a temporary, which the running frame drops once its field is
-read, so `(size (width := 7,)).width + 1` gives 8 and drops the record in
-`main`. A field of a place that an argument lends to a `ref` or `mut`
+read, so `(size (width := 7,)).width + 1` gives 8. A field of a place that an argument lends to a `ref` or `mut`
 input is lent in place, so `peek s.h` for `h : handle` gives `peek` a
 view of the handle that `s` keeps, and the frame that owns `s` drops the
 record and then the handle, as INF.PROJ.027 runs. Any other field read
 must copy: one that holds a resource, read by value or from a temporary,
 needs a place inside the record, so such a run is unsupported 1. So
 `| (f : frame) -> f.inner.width`, for a `frame` whose `inner` is a
-`size (width := 512,)`, gives 512 with request `D` as `drops
-width_of,width_of destroys frame,size value 512`: the frame that owns `f`
-dropped it, the record first and then its field, and a rule renders its
+`size (width := 512,)`, gives 512 with request `D` as `drops - value 512`:
+both records copy, so the run destroys neither. And a rule renders its
 fields through the holes of a text, as RUN.UNIT.014 gives
 `"title: Reading\nlimit: 3"`.
 

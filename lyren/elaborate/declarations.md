@@ -113,9 +113,9 @@ overload sets. The [other rules](rules.md) hold inside them.
   declared and matched. Which member holds the handle is open, so
   constructing a payload of one is unsupported `recursion`.
 
-  A sum that is recursive or holds an owner moves when it is used, so a
-  second use is an ownership error. Whether another sum copies is open, so
-  its second use is unsupported `generic`. A match moves the payloads that
+  A sum that is recursive or may hold an owner moves when it is used, so a
+  second use is an ownership error, and so is one of a sum in a mutual group. Any
+  other sum [copies](../.x/spec/21-resources.md#copying). A match moves the payloads that
   its arm binds out of the subject, and what the arm does not bind is
   dropped there.
 - **Results.** `result t e` has the constructors `ok` and `err` and matches
