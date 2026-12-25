@@ -35,6 +35,13 @@ let main :=
 - `p.x` reads a field that copies and leaves `p` whole. A record made for one read goes
   right after it.
 
+## Fields with a default
+
+`all (b := 6,)` runs its explicit values first and then the initializer of each omitted
+field. All of them wait on the unwind stack, so if one fails, what the initializers made
+goes first and then the explicit values. An initializer sees the fields before it and
+may lend one that owns something, but it moves none.
+
 ## Function values
 
 A function value is a product of what it holds, see [lowering.md](lowering.md), so it
@@ -78,5 +85,5 @@ so if it leaves an arena of that set, the program is unsupported and not rejecte
 A `mut` loan of the whole value, a function that gives a loan of it back, `ref a` for
 one, one made for a loan behind an owned argument, one in a box or a vector, a function
 with owners in one of these, in a sum, a tuple, an option or a result, one that `main`
-gives, an owned field with a value of its own in the declaration, and a value of more
-than 15 words are unsupported. An attempt that a sequence discards may give one.
+gives, and a value of more than 15 words are unsupported. An attempt that a sequence
+discards may give one.
