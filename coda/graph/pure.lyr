@@ -1,0 +1,170 @@
+// Share repeated calls to proven pure and total functions. If an earlier call
+// to the same function with equal operands stands in a dominating block, its
+// results replace those of the later call and the later call is dropped.
+// Because a pure, total callee has no action, no trap and always terminates,
+// sharing stays valid across intervening actions and across multiple results.
+let env.package.graph.places
+
+let env.package.graph.cells
+
+let env.package.graph.words
+
+let env.package.graph.code
+
+let env.package.graph.flow
+
+let env.package.graph.stand
+
+let env.package.graph.summary
+
+// Bound unequal comparisons per call so worst-case hash collisions stay linear.
+let patience   := stand.rest + 1004
+
+let for_a_call := 3
+
+let slot_count := stand.rest + 1008
+
+let slot_room  := 4096
+
+// Return how many pure calls were shared.
+let {public} function :=
+  | (b : bytes) (reached : u32) : u32 -> (
+    let slots := slots_for (cells.load b places.value_count);
+    let _     := cells.store b slot_count slots;
+    let _     := forget b stand.numbers (stand.numbers + 2 * slots);
+    let _     := cells.store4 b patience 0;
+    blocks b reached 0 0
+  )
+
+let slots_for :=
+  | (values : u32) : u32 -> match values with
+    | 0 -> 1
+    | _ when values < slot_room / 2 -> 2 * values
+    | _                             -> slot_room
+
+let forget :=
+  | (b : bytes) (at stop : u32) : u32 -> match at with
+    | _ when at = stop -> 0
+    | _ -> (
+      let _ := cells.store b at 0;
+      forget b (at + 2) stop
+    )
+
+// Dominator-tree preorder: every block dominated by n follows n before any other.
+let blocks :=
+  | (b : bytes) (reached k found : u32) : u32 -> match k with
+    | _ when k = reached -> found
+    | _ -> (
+      let n    := flow.nth b reached k;
+      let list := flow.start b n;
+      let v    := flow.first_value b n + cells.load b list;
+      let last := flow.ending b n;
+      let more := instructions b n (code.after_list b list) last v found;
+      blocks b reached (k + 1) more
+    )
+
+let instructions :=
+  | (b : bytes) (n at last v found : u32) : u32 -> match at with
+    | _ when at = last -> found
+    | _ -> (
+      let count := code.defined b at;
+      let more  := match code.form b at with
+        | words.calling  -> pure_call b n at v count
+        | words.literal  -> 0
+        | words.pair     -> 0
+        | words.single   -> 0
+        | words.acting   -> 0
+        | words.charging -> 0
+        | words.formless -> 0;
+      instructions b n (code.after b at) last (v + count) (found + more)
+    )
+
+let pure_call :=
+  | (b : bytes) (n at v count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let g := cells.load b (at + 2);
+      match summary.is_pure_total b g with
+        | false -> 0
+        | true  -> share_call b n at v count g
+    )
+
+let share_call :=
+  | (b : bytes) (n at v count g : u32) : u32 -> (
+    let _     := cells.load4 b patience + for_a_call |> cells.store4 b patience;
+    let hash  := call_hash b g (at + 4);
+    let place := slot b hash;
+    let first := cells.load b place |> above b n;
+    let found := earlier b at first;
+    match found with
+      | 0 -> (
+        let _ := cells.store b (stand.spare + 2 * v) first;
+        let _ := cells.store b place (v + 1);
+        0
+      )
+      | _ -> (
+        let _ := cells.store b place first;
+        let _ := redirect b v (found - 1) count;
+        let _ := stand.settle b at;
+        1
+      )
+  )
+
+let redirect :=
+  | (b : bytes) (v w count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let _ := stand.set b v w;
+      redirect b (v + 1) (w + 1) (count - 1)
+    )
+
+let operand :=
+  | (b : bytes) (at : u32) : u32 -> cells.load b at |> stand.carrier b
+
+let call_hash :=
+  | (b : bytes) (g list : u32) : u32 -> (
+    let count := cells.load b list;
+    hash_args b (list + 2) (code.after_list b list) (g * 31 + count)
+  )
+
+let hash_args :=
+  | (b : bytes) (at stop acc : u32) : u32 -> match at with
+    | _ when at = stop -> acc
+    | _                -> hash_args b (at + 2) stop (acc * 31 + operand b at)
+
+let slot :=
+  | (b : bytes) (hash : u32) : u32 ->
+    stand.numbers + 2 * (hash % cells.load b slot_count)
+
+// Prune earlier calls whose block does not dominate n.
+let above :=
+  | (b : bytes) (n next : u32) : u32 -> match next with
+    | 0 -> 0
+    | _ when flow.dominates b (cells.load b (places.homes + 2 * next - 2)) n -> next
+    | _ -> cells.load b (stand.spare + 2 * next - 2) |> above b n
+
+let earlier :=
+  | (b : bytes) (at next : u32) : u32 -> match next with
+    | 0 -> 0
+    | _ when stand.definition b (next - 1) |> same_call b at -> next
+    | _ -> (
+      let left := cells.load4 b patience;
+      match left with
+        | 0 -> 0
+        | _ -> (
+          let _ := cells.store4 b patience (left - 1);
+          cells.load b (stand.spare + 2 * next - 2) |> earlier b at
+        )
+    )
+
+let same_call :=
+  | (b : bytes) (at there : u32) : bool -> match cells.load b (at + 2) with
+    | _ when cells.load b (at + 2) = cells.load b (there + 2) ->
+      same_args b (at + 6) (code.after_list b (at + 4)) (there + 6)
+    | _                                                       -> false
+
+let same_args :=
+  | (b : bytes) (at stop there : u32) : bool -> match at with
+    | _ when at = stop -> true
+    | _ when operand b at = operand b there -> same_args b (at + 2) stop (there + 2)
+    | _                                     -> false
