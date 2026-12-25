@@ -14,7 +14,7 @@ let build_full :=
     let files := unit_files at;
     let place := output_path at at;
     let _     := check_place place files;
-    let (_, program, state) := native_program files;
+    let (_, program, state) := native_program 0 files;
     // A new file replaces an old one, which must not happen to a device.
     let _ := match place with
       | _ when is place "/dev/null"          -> 0
@@ -22,6 +22,32 @@ let build_full :=
       | _                                    -> publish_file place program 448;
     report_build place (length program) state
   )
+
+// The program of a target whose source is in the full dialect. Its imports lead to its
+// files, so it needs no dependencies. The profile says for which system it is, and
+// only the host has one yet.
+let full_target :=
+  | (dir path target profile mode : u32) : u32 -> (
+    let named := alloc 4;
+    let _     := store_word named 0 path;
+    let host  := "The full dialect needs a profile with backend := native here.";
+    let _     := ensure (is_native mode) host;
+    let (_, program, state) := unit_from named |> native_program dir;
+    let place := artifact (dir, target, profile, 0);
+    let _     := match same (optional place) program with
+      | true  -> 0
+      | false -> (
+        let _ := ensure_parent place;
+        publish_file place program 448
+      );
+    let _ := report_build place (length program) state;
+    program
+  )
+
+let is_native :=
+  | (mode : u32) : bool -> match mode with
+    | _ when mode = record_byte (native_selector 0) 0 -> true
+    | _ -> mode = record_byte (optimized_selector 0) 0
 
 // A slip such as total.lyr --out total.lyr must not cost a source, and a place
 // that takes no program is better known before the build.
@@ -50,7 +76,7 @@ let spare_sources :=
 // environment, which it may pass on to the programs that it starts.
 let exec_native :=
   | (at : u32) : u32 -> (
-    let (path, _, _) := unit_files at |> native_program;
+    let (path, _, _) := unit_files at |> native_program 0;
     let row := append path (program_arguments (behind_files at + 1));
     let _   := host_command (buffer row);
     fail "Could not start the program."
@@ -90,12 +116,16 @@ let names_source :=
     | _ when length path < 5 -> false
     | _                      -> is (slice path (length path - 4) (length path)) ".lyr"
 
-// Where the program is, its bytes and whether an earlier build made it.
+// Where the program is, its bytes and whether an earlier build made it. The programs of
+// a workspace stand below its directory, and any other below the current one, 0.
 let native_program :=
-  | (files : bytes) : (u32, u32, product_state) -> (
+  | (dir : u32) (files : bytes) : (u32, u32, product_state) -> (
     let source := joined_source files;
     let input  := program_input source;
-    let first  := append (literal ".work/next/.cache/") (digest_of input 0);
+    let place  := append (literal ".work/next/.cache/") (digest_of input 0);
+    let first  := match dir with
+      | 0 -> place
+      | _ -> join dir place;
     let (path, old) := kept_program first input;
     match length old with
       | 0 -> (
