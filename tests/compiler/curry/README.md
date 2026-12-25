@@ -30,6 +30,11 @@ DIR/types. Every command must exit normally with its expected code and
 empty stderr. A signal, failed exec or silent trap cannot satisfy an
 expected diagnostic.
 
+Every case also runs with its sequences in [blocks](../../../lyren/.x/spec/s0/blocks.md).
+A space takes the place of each parenthesis and semicolon that a block leaves
+out. An accepted program must give the same image, a rejection the same
+diagnostic and a query the same rows. DIR/blocks.lyr keeps this spelling.
+
 ## Assemble the sources
 
 Use these terminal commands from the root. H selects the LRP2 host library.
@@ -94,6 +99,10 @@ added LF.
 | 35–36 | EOF traps after A, before the third argument. With input C the same program emits ACBB. |
 | 37 | A partial self call swaps two live arguments 10,001 times. |
 | 38–45 | Distinct wrappers, missing wrapper, reversed and split products, wrong field type, failed query with no preceding rows. |
+| 46–47 | Arguments on deeper lines go on with their call. The program and its type rows. |
+| 48–49 | A line at the column of the block is the next step and no argument. |
+| 50 | A line between two columns. |
+| 51–53 | A partial call in front of another step, a dropped sum, and a partial name as the last step. |
 
 ## Apple silicon
 
@@ -136,7 +145,8 @@ file "$D/curry-replay"
 ### Portable native checks
 
 The probe shares the case builders and assertions with the runner.
-For each two-digit ID from 00 through 45, generate source with S.
+For each two-digit ID from 00 through 53, generate source with S. L gives the
+same program in blocks.
 
 ```sh
 i=05
@@ -145,9 +155,9 @@ printf 'S%s' "$i" | "$D/probe" > "$D/$i.lyr"
 
 Choose the consumer for that ID.
 
-* For 27 and 45 set `tool="$D/types"` and `input="$D/$i.lyr"`.
+* For 27, 45 and 47 set `tool="$D/types"` and `input="$D/$i.lyr"`.
 * For 00, 01, 02, 05, 06, 07, 08, 11, 28, 30, 32, 33, 34, 35, 36,
-  37, 38 and 41 run the program build below. I emits its binary stdin.
+  37, 38, 41 and 46 run the program build below. I emits its binary stdin.
 * For all remaining IDs set `tool="$D/c0"` and `input="$D/$i.lyr"`.
 
 ```sh
