@@ -17,9 +17,9 @@ shared workspace record store, which imports the full LRP4 signatures.
 ```
 cases=tests/compiler/darwin
 shared=lyren/build/native
-cat "$native"/{process,host_process}.lyr > "$work/imports.lyr"
-cat "$work/imports.lyr" "$shared/host.lyr" "$cases/host.lyr" > "$work/host.lyr"
-cat "$work/imports.lyr" "$cases/clock.lyr" > "$work/clock.lyr"
+bash .x/join.sh "$cases/host.lyr" > "$work/host.lyr"
+bash .x/join.sh "$native"/{process,host_process}.lyr "$cases/clock.lyr" \
+  > "$work/clock.lyr"
 bash .x/join.sh "$shared/records.lyr" "$cases/report.lyr" > "$work/report.lyr"
 ```
 

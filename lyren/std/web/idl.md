@@ -222,16 +222,11 @@ This checks late errors after valid declarations as well as syntax errors,
 unsafe names and unsupported features. Replace `app.lyr` with the negative
 consumers named in `replay.lyr` to check the generated API at compile time.
 
-For automated Linux x86-64 replay, concatenate these sources in order.
+For automated Linux x86-64 replay, join these sources in order with
+[join.sh](../../../.x/join.sh). The first one brings what it imports along.
 Paths are relative to the repository root.
 
 ~~~text
-lyren/compiler/backends/native/process.lyr
-lyren/compiler/backends/native/host_process.lyr
-lyren/build/native/host.lyr
-tests/compiler/core.lyr
-tests/compiler/native/run.lyr
-tests/compiler/native/elf.lyr
 tests/compiler/native/bootstrap.lyr
 tests/compiler/web/idl/replay.lyr
 tests/compiler/web/idl/selection.lyr

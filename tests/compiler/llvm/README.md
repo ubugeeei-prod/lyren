@@ -50,7 +50,7 @@ chmod 700 "$D/lower"
 "$D/lower" < "$D/link.b0" > "$D/link"
 chmod 700 "$D/bind" "$D/link"
 
-cat "$N/process.lyr" "$N/host_process.lyr" "$H/host.lyr" tests/compiler/core.lyr \
+bash .x/join.sh "$N"/{process,host_process}.lyr "$H/host.lyr" tests/compiler/core.lyr \
     "$T/cases.lyr" "$T/ir.lyr" "$T/replay.lyr" > "$D/replay.lyr"
 "$D/bind" < "$D/replay.lyr" > "$D/replay.lrp"
 "$D/link" < "$D/replay.lrp" > "$D/replay"
@@ -116,7 +116,7 @@ unreachable host imports from this ordinary program.
 set -e
 D=$(mktemp -d)
 SDK=$(xcrun --sdk macosx --show-sdk-path)
-cat "$N/process.lyr" "$N/host_process.lyr" "$H/host.lyr" tests/compiler/core.lyr \
+bash .x/join.sh "$N"/{process,host_process}.lyr "$H/host.lyr" tests/compiler/core.lyr \
     "$T/cases.lyr" "$T/ir.lyr" "$T/probe.lyr" > "$D/probe.lyr"
 "$MAC_C0" < "$D/probe.lyr" > "$D/probe.b0"
 "$MAC_LOWER" < "$D/probe.b0" > "$D/probe.o"

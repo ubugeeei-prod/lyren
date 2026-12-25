@@ -3,10 +3,10 @@
 From the repository root, keep all generated files under `.work/`.
 Use the [native Mac tools](../../../lyren/build/native_darwin.md#build-a-mac-program).
 
-1. Assemble `unit.lyr` by concatenating `process.lyr` and `host_process.lyr` from
-   `lyren/compiler/backends/native/`, `lyren/build/native/host.lyr`, `tests/compiler/core.lyr`, then
-   the files in [tooling_parts](../suites.lyr) in order. Resolve each part
-   relative to `tests/compiler/` and append `.lyr`.
+1. Assemble `unit.lyr` with [join.sh](../../../.x/join.sh) from
+   `tests/compiler/native/bootstrap.lyr`, whose imports come along, and the files
+   in [tooling_parts](../suites.lyr) in order. Resolve each part relative to
+   `tests/compiler/` and append `.lyr`.
 2. Compile the unit with `c0`, lower the B0 with `lower` and link with macOS
    `ld`. Also pass the same source to the [process binder](../native/README.md#build).
    Expect an LRP2 image with 15 imports. The full replay needs Linux x86-64.

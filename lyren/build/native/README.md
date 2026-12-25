@@ -26,7 +26,7 @@ The self-test requires these files, with the exact names shown.
 | `link.lyr` | The [process linker](../../compiler/backends/native/README.md#compact-linux-programs) |
 | `single file.lyr` | [C0 sources](../../bootstrap/c0/core/), `linux_x64.lyr`, `process.lyr`, `lyren/build/native.lyr` |
 | `lyren` | LRP1 executable built from `single file.lyr` |
-| `replay.lyr` | `process.lyr`, `host_process.lyr`, `lyren/build/native/host.lyr`, `lyren/build/native/replay.lyr` |
+| `replay.lyr` | [replay.lyr](replay.lyr) and what it imports, joined with [join.sh](../../../.x/join.sh) |
 | `replay` | LRP2 executable built from `replay.lyr` |
 
 Keep `replay-missing` absent. The test creates or truncates other
@@ -66,8 +66,7 @@ bash .x/join.sh "$n"/{process_table,linux_{x64,code,records,segments,threads,pro
 cat "$c"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
   "$n"/{linux_x64,process}.lyr lyren/build/native.lyr > "$dir/driver.lyr"
 cp "$h/bind_input.lyr" "$dir/trim.lyr"
-cat "$n/process.lyr" "$n/host_process.lyr" "$h/host.lyr" "$h/replay.lyr" \
-  > "$dir/replay.lyr"
+bash .x/join.sh "$h/replay.lyr" > "$dir/replay.lyr"
 ```
 
 ### Build the tools on Linux

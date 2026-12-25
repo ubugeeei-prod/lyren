@@ -1,9 +1,15 @@
 // Trusted Linux hosts only. Counts, descriptors and pids share Linux's
 // negative errno convention. Each bytes result owns its arena storage.
-let host_error :=
+let env.deps.compiler.backends.native.host_process.(host_open, host_read, host_write)
+let env.deps.compiler.backends.native.host_process.(host_close)
+let env.deps.compiler.backends.native.host_process.(host_pipe, host_dup, host_arg)
+let env.deps.compiler.backends.native.host_process.(host_fork, host_exec, host_wait)
+let env.deps.compiler.backends.native.process.(process_exit)
+
+let {public} host_error :=
   | (n : u32) : bool -> 4294963200 < n
 
-let argument :=
+let {public} argument :=
   | (index : u32) : (u32, bytes) -> (
     let empty := alloc 0;
     let n     := host_arg (index, empty);
@@ -16,7 +22,7 @@ let argument :=
       )
   )
 
-let copy_into :=
+let {public} copy_into :=
   | (dst : bytes) (at : u32) (src : bytes) (i : u32) : u32 -> match i = size src with
     | true  -> at
     | false -> (
@@ -24,7 +30,7 @@ let copy_into :=
       copy_into dst (at + 1) src (i + 1)
     )
 
-let append_bytes :=
+let {public} append_bytes :=
   | (a b : bytes) : bytes -> (
     let result := alloc (size a + size b);
     let next   := copy_into result 0    a 0;
@@ -38,7 +44,7 @@ let contains_nul :=
     | _ when get (s, i) = 0 -> true
     | _                     -> contains_nul s (i + 1)
 
-let open_file :=
+let {public} open_file :=
   | (path : bytes) (flags mode : u32) : u32 -> match true with
     | _ when 4095 < size path    -> 0 - 36
     | _ when contains_nul path 0 -> 0 - 22
@@ -55,7 +61,7 @@ let close_file :=
 
 // Fill a buffer up to EOF or drain it completely. A zero-length write
 // with data outstanding is an I/O error, not a reason to spin.
-let transfer :=
+let {public} transfer :=
   | (input : bool) (fd : u32) (buf : bytes) (at : u32) : u32 ->
     match at = size buf with
     | true  -> at
@@ -72,7 +78,7 @@ let transfer :=
     )
 
 // Return EFBIG on truncation, including a nonempty file with no space.
-let read_file :=
+let {public} read_file :=
   | (path buf : bytes) : u32 -> (
     let fd := open_file path 0 0;
     match host_error fd with
@@ -93,7 +99,7 @@ let read_file :=
   )
 
 // O_WRONLY | O_CREAT | O_TRUNC. New data files are private (0600).
-let write_file :=
+let {public} write_file :=
   | (path buf : bytes) : u32 -> (
     let fd := open_file path 577 384;
     match host_error fd with
@@ -101,13 +107,13 @@ let write_file :=
       | false -> close_file fd (transfer false fd buf 0)
   )
 
-let equal_prefix :=
+let {public} equal_prefix :=
   | (a b : bytes) (n : u32) : bool -> match n with
     | 0 -> true
     | _ when get (a, n - 1) = get (b, n - 1) -> equal_prefix a b (n - 1)
     | _                                      -> false
 
-let compare_chunks :=
+let {public} compare_chunks :=
   | (left right : u32) (a b : bytes) : u32 -> (
     let n := transfer true left  a 0;
     let m := transfer true right b 0;
@@ -124,7 +130,7 @@ let compare_chunks :=
 
 // Compare even executables larger than the arena. Return 0 for identical,
 // 1 for different, or a negative errno for an incomplete comparison.
-let compare_files :=
+let {public} compare_files :=
   | (a b : bytes) : u32 -> (
     let left := open_file a 0 0;
     match host_error left with
@@ -143,12 +149,12 @@ let compare_files :=
 
 // Explicit argv, including the executable as argument zero. Only the
 // backend sees the packed representation. Empty trailing args are legal.
-let argv := (
+let {public} argv := (
   | no_args
   | arg (bytes, argv)
 )
 
-let argv_size :=
+let {public} argv_size :=
   | (args : argv) (n : u32) : u32 -> match args with
     | no_args -> n
     | arg (s, rest) -> match true with
@@ -156,7 +162,7 @@ let argv_size :=
       | _ when contains_nul s 0       -> 0 - 22
       | _                             -> argv_size rest (n + size s + 1)
 
-let pack_argv :=
+let {public} pack_argv :=
   | (args : argv) (buf : bytes) (at : u32) : bytes -> match args with
     | no_args -> buf
     | arg (s, rest) -> (
@@ -166,7 +172,7 @@ let pack_argv :=
 
 // All internal descriptors are close-on-exec and above stderr.
 // dup2 installs a surviving descriptor at the requested standard number.
-let redirect :=
+let {public} redirect :=
   | (path : bytes) (to mode : u32) : u32 -> (
     let flags := match to with
       | 0 -> 0
@@ -244,7 +250,7 @@ let start_child :=
 
 // Set executable for compiler stdout (0700 on creation). Supply distinct
 // paths in a private directory. Every successful spawn needs one wait.
-let spawn :=
+let {public} spawn :=
   | (args : argv) (input output error : bytes) (executable : bool) : u32 -> (
     let n := argv_size args 0;
     match n with
@@ -259,13 +265,13 @@ let spawn :=
       )
   )
 
-let process_result := (
+let {public} process_result := (
   | exited   u32
   | signaled u32
   | failed   u32
 )
 
-let wait_process :=
+let {public} wait_process :=
   | (pid : u32) : process_result -> match true with
     | _ when host_error pid -> failed (0 - pid)
     | _ when pid = 0        -> failed 22

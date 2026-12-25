@@ -48,7 +48,7 @@ chmod 700 "$D/lower"
 "$D/lower" < "$D/link.b0" > "$D/link"
 chmod 700 "$D/bind" "$D/link"
 
-cat "$N/process.lyr" "$N/host_process.lyr" "$H/host.lyr" tests/compiler/core.lyr \
+bash .x/join.sh "$N"/{process,host_process}.lyr "$H/host.lyr" tests/compiler/core.lyr \
     "$T"/{cases,executions,sequences,profiles,observe,replay}.lyr > "$D/replay.lyr"
 "$D/bind" < "$D/replay.lyr" > "$D/replay.lrp"
 "$D/link" < "$D/replay.lrp" > "$D/replay"
@@ -195,7 +195,7 @@ mkdir -p .work/wasm
 D=$(mktemp -d .work/wasm/mac.XXXXXX)
 W=lyren/compiler/backends/wasm
 SDK=$(/usr/bin/xcrun --sdk macosx --show-sdk-path)
-cat "$N/process.lyr" "$N/host_process.lyr" "$H/host.lyr" "$T/cases.lyr" \
+bash .x/join.sh "$N"/{process,host_process}.lyr "$H/host.lyr" "$T/cases.lyr" \
     "$T"/{executions,sequences,bodies,module,profiles,probe}.lyr > "$D/probe.lyr"
 bash .x/join.sh "$W/wasm1.lyr" > "$D/wasm1.lyr"
 bash .x/join.sh "$W/wasi1.lyr" > "$D/wasi1.lyr"

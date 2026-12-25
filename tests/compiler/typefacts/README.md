@@ -69,7 +69,7 @@ mkdir -p .work/typefacts
 D=$(mktemp -d .work/typefacts/run.XXXXXX)
 sed '/^[[:space:]]*\/\//d' "$C"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$N/process_entry.lyr" > "$D/bind.lyr"
 bash .x/join.sh "$N"/{process_table,linux_{x64,code,records,segments,threads,process}}.lyr | sed '/^[[:space:]]*\/\//d' > "$D/link.lyr"
-cat "$N/process.lyr" "$N/host_process.lyr" "$H/host.lyr" tests/compiler/core.lyr \
+bash .x/join.sh "$N"/{process,host_process}.lyr "$H/host.lyr" tests/compiler/core.lyr \
     "$T/cases.lyr" "$T/check.lyr" "$T/replay.lyr" > "$D/replay.lyr"
 ```
 
@@ -108,7 +108,7 @@ SDK=$(/usr/bin/xcrun --sdk macosx --show-sdk-path)
     -lSystem -o "$D/c0" "$D/c0.o"
 
 { sed '/^[[:space:]]*\/\//d' "$C"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr; echo; cat lyren/compiler/types.lyr; } > "$D/types.lyr"
-cat "$N/process.lyr" "$N/host_process.lyr" "$H/host.lyr" tests/compiler/core.lyr \
+bash .x/join.sh "$N"/{process,host_process}.lyr "$H/host.lyr" tests/compiler/core.lyr \
     "$T/cases.lyr" "$T/check.lyr" "$T/probe.lyr" > "$D/probe.lyr"
 cat "$N/linux_x64.lyr" "$N/lower_entry.lyr" > "$D/lower0.lyr"
 

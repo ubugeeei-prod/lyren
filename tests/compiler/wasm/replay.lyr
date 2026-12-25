@@ -62,17 +62,16 @@ let build :=
     let core     := "lyren/bootstrap/c0/core/compiler.b0";
     let compiler := append_bytes dir "/c0";
     let ready    := invoke (dir, lower, core, compiler, true, 0);
-    let buf      := alloc 65535;
     let emitters := "lyren/compiler/backends/wasm/";
     let wasm     := build_program dir lower emitters "wasm1";
     let wasi     := build_program dir lower emitters "wasi1";
     let engine   := build_program dir lower "tests/compiler/wasm/engine/" "engine";
     let filter   := "lyren/build/native/bind_input.lyr";
     let trim     := compile_tool dir lower filter "/trim";
-    let probe    := build_tool dir lower buf probe_unit     "/probe";
-    let front    := build_tool dir lower buf configure_unit "/configure";
+    let probe    := build_tool dir lower probe_unit     "/probe";
+    let front    := build_tool dir lower configure_unit "/configure";
     let planner  := compile_tool dir lower "lyren/build/plan.lyr" "/plan";
-    make_graph dir lower buf
+    make_graph dir lower (alloc 65535)
   )
 
 let invoke : (bytes, bytes, bytes, bytes, bool, u32) -> u32 :=
@@ -155,32 +154,22 @@ let listed_unit := (
 // The configure front end is past the source limit of C0 until the
 // workspace's input filter has dropped its comments and needless blanks.
 let build_tool :=
-  | (dir lower buf : bytes) (tool : listed_unit) (name : bytes) : u32 -> (
+  | (dir lower : bytes) (tool : listed_unit) (name : bytes) : u32 -> (
     let whole  := append_bytes dir (append_bytes name "-whole.lyr");
     let source := append_bytes dir (append_bytes name ".lyr");
-    let fd     := core_checked (open_file whole 577 384);
-    let _      := tool_parts fd buf tool 0;
+    let _      := join_files dir (tool_files tool 0) whole;
     let _      := invoke (dir, append_bytes dir "/trim", whole, source, false, 0);
     compile_tool dir lower source name
   )
 
-// Stream a tool's files into one C0 unit with LF between them, as
-// core_parts does for the compiler.
-let tool_parts :=
-  | (fd : u32) (buf : bytes) (tool : listed_unit) (i : u32) : u32 -> (
+let tool_files :=
+  | (tool : listed_unit) (i : u32) : argv -> (
     let path := match tool with
       | probe_unit     -> probe_file i
       | configure_unit -> configure_file i;
     match size path with
-      | 0 -> core_checked (host_close fd)
-      | _ -> (
-        let n := core_checked (read_file path buf);
-        let _ := match i with
-          | 0 -> 0
-          | _ -> core_write fd "\n" 0 1;
-        let _ := core_write fd buf 0 n;
-        tool_parts fd buf tool (i + 1)
-      )
+      | 0 -> no_args
+      | _ -> arg (path, tool_files tool (i + 1))
   )
 
 // The probe's unit, which README.md also builds on Darwin. Only its
