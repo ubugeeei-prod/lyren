@@ -16,6 +16,7 @@ let main :=
     let _      := broken_cases driver dir;
     let _      := outside_cases driver (arg 2);
     let _      := large_cases driver (under (arg 2) "no workspace");
+    let _      := mixed_cases (arg 1) (arg 2);
     out (literal "Dialect checks passed.\n")
   )
 
@@ -250,3 +251,80 @@ let doubled :=
   | (text times : u32) : u32 -> match times with
     | 0 -> text
     | _ -> doubled (append text text) (times - 1)
+
+// An S0 binary, library and suite depending on a library in the full dialect,
+// lowered through next_module with cache invalidation and clean refusal diagnostics.
+let mixed_cases :=
+  | (tools work : u32) : u32 -> (
+    let driver := under tools "lyr";
+    let dir    := copy_fixture work "mixed" "mixed";
+    let _      := mixed_build_cases driver dir;
+    let _      := mixed_cache_cases driver tools work dir;
+    mixed_refusal_cases driver dir
+  )
+
+let mixed_build_cases :=
+  | (driver dir : u32) : u32 -> (
+    let _ := says driver dir "\tbuild\t//app:run" "   Built  ";
+    let _ := prints driver dir "\ttest\t//app:run" "H";
+    let _ := says driver dir "\tbuild\t//app:run\t--profile\tnative" "   Built  ";
+    let native := under dir ".work/native/app/run";
+    let _ := ensure (is (must_run native 0 dir) "H") "Wrong native mixed output.\n";
+    let _ := says driver dir "\tbuild\t//app:wrap" "   Built  ";
+    let (suite, _) := answered driver dir "\ttest\t//app:spec" 0;
+    let _ := reports suite "2 passed\n";
+    let _ := says driver dir "\tbuild\t//kit:ascii" "   Built  ";
+    let ascii_lib := file (under dir ".work/dev/kit/ascii.b0lib");
+    let _ := reports ascii_lib "lyren-library\t1\ndigit\nsum_two\n\n";
+    let _ := says driver dir "\tbuild\t//kit:digits" "   Built  ";
+    let digits_lib := file (under dir ".work/dev/kit/digits.b0lib");
+    let _ := reports digits_lib "lyren-library\t1\nvalue\n\n";
+    let _ := prints driver dir "\tcheck\tapp/run.lyr" "";
+    prints driver dir "\texec\tapp/run.lyr" "H"
+  )
+
+let mixed_cache_cases :=
+  | (driver tools work dir : u32) : u32 -> (
+    let _ := says driver dir "\tbuild\t//app:run" "  Reused  ";
+    let _ := edit dir "kit/digits.lyr" "48" "47";
+    let _ := says driver dir "\tbuild\t//app:run" "   Built  ";
+    let _ := prints driver dir "\ttest\t//app:run" "J";
+    let _ := edit dir "kit/digits.lyr" "47" "48";
+    let _ := prints driver dir "\ttest\t//app:run" "H";
+    let _ := edit dir "kit/ascii.lyr" "u32 x + u32 y" "u32 x + u32 y + 1";
+    let _ := says driver dir "\tbuild\t//app:run" "   Built  ";
+    let _ := prints driver dir "\ttest\t//app:run" "I";
+    let _ := edit dir "kit/ascii.lyr" "u32 x + u32 y + 1" "u32 x + u32 y";
+    let _ := says driver dir "\tbuild\t//app:run" "   Built  ";
+    let _ := says driver dir "\tbuild\t//app:run" "  Reused  ";
+    let copy := under work "mixed-tools";
+    let _    := system_call "/bin/cp\t-R\t" (cat tools (literal "\t") copy);
+    let _    := save (under copy "next_module.id") (file (under copy "lint.id"));
+    let alt  := under copy "lyr";
+    let _    := says alt dir "\tbuild\t//app:run" "   Built  ";
+    says alt dir "\tbuild\t//app:run" "  Reused  "
+  )
+
+let mixed_refusal_cases :=
+  | (driver dir : u32) : u32 -> (
+    let kept := file (under dir ".work/dev/app/run.b0");
+    let _    := edit dir "kit/ascii.lyr" "some _ -> true" "some _ -> 1";
+    let _    := refuses driver dir "\tbuild\t//app:run" "kit/ascii.lyr:5:17";
+    let _    := ensure (same kept (file (under dir ".work/dev/app/run.b0")))
+      "Failed full-dialect library build replaced cached product.\n";
+    let _ := edit dir "kit/ascii.lyr" "some _ -> 1" "some _ -> true";
+    let _ := edit dir "kit/ascii.lyr" "u8 -> u32" "u8 -> u64";
+    let _ := edit dir "kit/ascii.lyr" "u32 x + u32 y" "u64 x + u64 y";
+    let (_, err) := answered driver dir "\tbuild\t//app:run" 2;
+    let _ := reports err "kit/ascii.lyr:8:";
+    let _ := reports err "N38";
+    let _ := edit dir "kit/ascii.lyr" "u8 -> u64" "u8 -> u32";
+    let _ := edit dir "kit/ascii.lyr" "u64 x + u64 y" "u32 x + u32 y";
+    let _ := edit dir "app/wrap.lyr" "(digit, sum_two)" "(digit, secret, sum_two)";
+    let _ := refuses driver dir "\tbuild\t//app:run" "E26";
+    let _ := edit dir "app/wrap.lyr" "(digit, secret, sum_two)" "(digit, sum_two)";
+    let _ := edit dir "app/run.lyr" "letter 51 52" "letter 300 52";
+    let _ := refuses driver dir "\ttest\t//app:run" "Test failed.";
+    let _ := edit dir "app/run.lyr" "letter 300 52" "letter 51 52";
+    prints driver dir "\ttest\t//app:run" "H"
+  )

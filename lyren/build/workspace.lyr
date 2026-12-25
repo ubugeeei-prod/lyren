@@ -139,9 +139,13 @@ let build :=
     // A place for the product that leaves the workspace ends the build before the
     // dialect does, since a configuration leaves its rows in .work.
     let _ := artifact (dir, target, profile, 0);
-    match dialect_there root with
-      | in_full -> full_target dir root target profile (get (b, 0))
-      | in_s0   -> build_in_s0 planned source plan target profile
+    // A library builds through the S0 path even in the full dialect, where
+    // next_module writes it as S0 for consumers and standalone .b0lib output.
+    match get (b, 0) with
+      | 76 -> build_in_s0 planned source plan target profile
+      | _  -> match dialect_there root with
+        | in_full -> full_target dir root target profile (get (b, 0))
+        | in_s0   -> build_in_s0 planned source plan target profile
   )
 
 let source_root :=
@@ -183,7 +187,7 @@ let build_in_s0 :=
     let linker := match get (b, first) with
       | 0 -> tool "interfaces"
       | _ -> 0;
-    let data := sources b first planned selector;
+    let (data, has_full) := sources b first planned selector for_cache_key;
     // A Darwin product also depends on the active SDK and the linker, whose paths
     // tool helper operation 47 reports. Selecting another of either relinks.
     let emitter := match mode with
@@ -202,6 +206,9 @@ let build_in_s0 :=
     let backend  := match kind with
       | native_suite -> [tool "suite", suite_runtime 0, ..emitter]
       | plain_unit   -> emitter;
+    let tools := match has_full with
+      | false -> backend
+      | true  -> module_writer_tools backend;
     // All that the product depends on: the plan, the exact length-framed linker input
     // and the tools by the SHA-256 of their files. The first one is lyr itself, which
     // decides what checks a source. A hit therefore covers file boundaries, direct
@@ -209,7 +216,7 @@ let build_in_s0 :=
     let input := match mode with
       | 68 -> []
       | _ when is_component mode -> []
-      | _ -> own_tools [plan, data, linker, tool "c0_wide", frontend, ..backend];
+      | _ -> own_tools [plan, data, linker, tool "c0_wide", frontend, ..tools];
     let old := match input with
       | []       -> 0
       | [_, .._] -> kept_product path input;
@@ -224,9 +231,15 @@ let build_in_s0 :=
         | _              -> slice plan 1 end;
     let image := match old with
       | 0 -> (
+        let ready := match has_full with
+          | false -> data
+          | true  -> (
+            let (written, _) := sources b first planned selector for_s0_unit;
+            written
+          );
         let linked := match linker with
-          | 0 -> data
-          | _ -> link_units linker data dir b (first + 1);
+          | 0 -> ready
+          | _ -> link_units linker ready dir b (first + 1);
         let unit := workspace_source frontend target linked;
         let core := match kind with
           | native_suite -> (
@@ -376,7 +389,8 @@ let second_letter :=
 
 // Materialize the cache input only once, after the last file succeeds.
 let sources :=
-  | (b : bytes) (first : u32) (planned : planning) (selector : u32) : u32 -> (
+  | (b : bytes) (first : u32) (planned : planning) (selector : u32)
+    (form : module_form) : (u32, bool) -> (
     let planning (dir := dir, ..) := planned;
     let fd       := io_result (host_memfd "sources\x00");
     let capacity := length dir + size b;
@@ -384,9 +398,9 @@ let sources :=
     match get (b, first) with
       | 0 -> (
         let _ := emit_data fd selector;
-        source_rows b (first + 1) planned fd interface_rows window
+        source_rows b (first + 1) planned fd interface_rows form window false
       )
-      | _ -> source_rows b first planned fd plain_rows window
+      | _ -> source_rows b first planned fd plain_rows form window false
   )
 
 let row_kind := (
@@ -398,26 +412,42 @@ let row_kind := (
 // planner's metadata row and the decimal byte length before that same LF.
 let source_rows :=
   | (b : bytes) (i : u32) (planned : planning) (fd : u32) (kind : row_kind)
-    (window : bytes) : u32 -> match get (b, i) with
-      | 0 -> read_fd fd
+    (form : module_form) (window : bytes) (used_full : bool) : (u32, bool) ->
+    match get (b, i) with
+      | 0 -> (read_fd fd, used_full)
       | _ -> (
         let planning (dir := dir, ..) := planned;
         let end  := line_end b i + 1;
         let path := workspace_path dir (column b i) window;
         let src  := planned_source planned path (found_at (path_bytes path window));
-        let n    := extent src;
-        let _    := match kind with
-          | plain_rows     -> 0
-          | interface_rows -> (
-            let start := stop b i + 1;
-            let _     := write_all fd b start (end - start);
-            emit_data fd (digits n)
-          );
-        let _ := write_all fd "\n" 0 1;
-        let _ := transfer src 0 fd 0 n;
-        let _ := io_result (host_close src);
-        source_rows b end planned fd kind window
+        match dialect_there path with
+          | in_s0 -> (
+            let n := extent src;
+            let _ := emit_row_head b i end fd kind n;
+            let _ := transfer src 0 fd 0 n;
+            let _ := io_result (host_close src);
+            source_rows b end planned fd kind form window used_full
+          )
+          | in_full -> (
+            let _      := io_result (host_close src);
+            let mapped := full_module_bytes path form;
+            let _      := emit_row_head b i end fd kind (length mapped);
+            let _      := emit_data fd mapped;
+            source_rows b end planned fd kind form window true
+          )
       )
+
+let emit_row_head :=
+  | (b : bytes) (i end fd : u32) (kind : row_kind) (n : u32) : u32 -> (
+    let _ := match kind with
+      | plain_rows     -> 0
+      | interface_rows -> (
+        let start := stop b i + 1;
+        let _     := write_all fd b start (end - start);
+        emit_data fd (digits n)
+      );
+    write_all fd "\n" 0 1
+  )
 
 // Return the open source. A plan holds no labels, so ask the graph whose source it is
 // that nobody can read.
@@ -443,7 +473,10 @@ let link_units :=
         match get (t, n) with
           | 9 -> (
             let path   := column b (node_row b i t 0 (n + 1));
-            let source := source_file (join dir path);
+            let full   := join dir path;
+            let source := match dialect_there full with
+              | in_full -> linked_source data t (n + 1)
+              | in_s0   -> source_file full;
             fatal path source (slice text (n + 1) (length text))
           )
           | _ -> fatal 0 0 text

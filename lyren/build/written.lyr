@@ -1,0 +1,122 @@
+// Modules of the full dialect lowered to S0 for targets and files that import them.
+// Each module is checked with the full-dialect filters (lsp_parse, next_groups,
+// lsp_check M, lsp_settle W) and written as S0 by next_module, see ../modules/.
+
+// What a full-dialect row contributes: its joined unit for the cache key, or the
+// S0 text that next_module writes on a cache miss.
+let module_form := (
+  | for_cache_key
+  | for_s0_unit
+)
+
+// The tools that lower a full-dialect module to S0. A product that uses one
+// depends on their identities so a change to any filter rebuilds it.
+let module_writer_tools :=
+  | (others : [u32]) : [u32] -> [
+    tool "lsp_parse",
+    tool "next_groups",
+    tool "lsp_check",
+    tool "lsp_settle",
+    tool "next_module",
+    ..others
+  ]
+
+// What a planned full-dialect file puts into the build: its joined source unit
+// (covering transitive full-dialect imports) for the cache key, or its written S0.
+let full_module_bytes :=
+  | (path : u32) (form : module_form) : u32 -> match form with
+    | for_cache_key -> full_module_unit path |> joined_source
+    | for_s0_unit   -> write_next_module path
+
+// When an S0 single-file command imports a full-dialect module, lower it to S0,
+// unless --dialect s0 explicitly forced the whole command into S0.
+let imported_s0_source :=
+  | (dir shown source : u32) : u32 -> match command_forces_s0 1 with
+    | true  -> source
+    | false -> (
+      let full := cat dir (literal "/") shown;
+      match dialect_there full with
+        | in_s0   -> source
+        | in_full -> write_next_module full
+    )
+
+// The text of the node named by the first n bytes of t (including its tab) in the
+// interface linker input data, which starts behind its one-byte selector.
+let linked_source :=
+  | (data : u32) (t : bytes) (n : u32) : u32 ->
+    linked_source_from data (buffer data) 1 t n
+
+// Check one full-dialect module and write it as an S0 module with next_module.
+let write_next_module :=
+  | (path : u32) : u32 -> (
+    let files  := full_module_unit path;
+    let source := joined_source files;
+    let image  := match ask "lsp_parse" "I" [source] with
+      | finished tree -> tree
+      | stopped line  -> refuse files (framed "f" line source) "";
+    let scopes := start_tool "next_groups" "W" [image];
+    let types  := ask "lsp_check" "M" [image];
+    let _      := accept files image (finish_tool scopes |> end_of);
+    let marked := match types with
+      | finished found -> found
+      | stopped _      -> explain files (framed "v" 0 image);
+    let _      := accept files image (ask "lsp_settle" "W" [marked, image]);
+    match ask "next_module" "" [marked, image] with
+      | finished text   -> text
+      | stopped verdict -> refused_module files verdict
+  )
+
+let full_module_unit :=
+  | (path : u32) : bytes -> (
+    let named := alloc 4;
+    let _     := store_word named 0 path;
+    unit_from named 0
+  )
+
+// A verdict of next_module is one line, such as unsupported type@40 or
+// limit bindings@5. Show it at its place in the module that caused it.
+let refused_module :=
+  | (files : bytes) (verdict : u32) : u32 -> match length verdict with
+    | 0 -> explain files 0
+    | _ -> match has_place (buffer verdict) 0 with
+      | false -> fail "The module writer gave an unexpected verdict."
+      | true  -> explain files (module_refusal_row verdict)
+
+let module_refusal_row :=
+  | (verdict : u32) : u32 -> (
+    let b      := buffer verdict;
+    let at     := byte_after b 0 64;
+    let place  := slice verdict at (line_end b at);
+    let detail := slice verdict 0 (at - 1);
+    let (code, reason) := match verdict with
+      | _ when starts verdict "limit " -> (
+        let limit := slice detail 6 (length detail);
+        let lead  := literal "Not compiled: the module writer's ";
+        ("N39@", cat lead limit (literal " limit was reached"))
+      )
+      | _ -> ("N38@", append (literal "Not compiled yet: ") detail);
+    cat (literal code) place (cat (literal " ") reason (lf 0))
+  )
+
+let linked_source_from :=
+  | (data : u32) (d : bytes) (i : u32) (t : bytes) (n : u32) : u32 ->
+    match get (d, i) with
+      | 0 -> 0
+      | _ -> (
+        let len_at := line_end d i + 1;
+        let body   := line_end d len_at + 1;
+        let count  := read_count (slice data len_at (body - 1)) 0 0;
+        match equal_chunk d i t 0 n with
+          | true  -> slice data body (body + count)
+          | false -> linked_source_from data d (body + count) t n
+      )
+
+let command_forces_s0 :=
+  | (i : u32) : bool -> (
+    let word := option i;
+    match word with
+      | 0 -> false
+      | _ when matches word "--" -> false
+      | _ when matches word "--dialect" -> matches (option (i + 1)) "s0"
+      | _                               -> command_forces_s0 (i + 1)
+  )

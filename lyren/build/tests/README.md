@@ -112,6 +112,10 @@ have in the eight bytes that the driver reads at once. `env.package` leads to th
 `lyr test` make a program of a target there and keep it until one of its files changes,
 and `lyr test` runs a suite of each dialect in one command. The same files are read again after the root names a dialect, with
 `--dialect`, with a mistake in a configuration and outside of every workspace.
+It also tests the [mixed](mixed/.config.lyr) workspace, where an S0 binary, library and
+suite depend on `dialect := full` libraries lowered through `next_module`, checking
+execution, standalone `.b0lib` output, cache reuse and invalidation on source and
+`next_module` changes, border checks, visibility and `N30`/`N38` refusal diagnostics.
 
 [join.lyr](join.lyr) joins [one file](join/comments.in) with
 [join.sh](../../../.x/join.sh). Each line that holds only a comment must come out
