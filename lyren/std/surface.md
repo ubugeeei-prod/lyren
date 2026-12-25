@@ -29,7 +29,7 @@ The two lists come from these sources, read on 2026-12-24.
 
 ## Where we stand
 
-A next-dialect program can import the [modules](../elaborate/README.md#modules)
+A next-dialect program can import the [modules](../elaborate/modules.md)
 that are joined with it in one source. [lyren/std/next](next/README.md) holds
 the library modules written in that dialect, so far `function`, `option`,
 `result` and `num.bits`. The other libraries in [lyren/std](README.md) are

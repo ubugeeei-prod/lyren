@@ -251,7 +251,7 @@ describes for options.
 | `let header := (magic : u32, flags : u8,)`, `let port := new u16`, `let wire := layout packed header` | A type that a layout query may name. No value of it is lowered yet. |
 | `let main := \| () -> body` | The entry, a function of no input or of the unit input. |
 
-Any of these may have a [module](../elaborate/README.md#modules) of its
+Any of these may have a [module](../elaborate/modules.md) of its
 own and write its binding scope, as `let {public} f := ...` does.
 
 An input's type is `u8`, `u16`, `u32`, `u64`, `i8`, `i16`, `i32`, `i64`,

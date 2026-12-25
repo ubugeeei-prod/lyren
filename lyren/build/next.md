@@ -26,7 +26,7 @@ shows each of its syntax errors. `lyren exec --next` then runs `main` in the
 value. The program reads no input.
 
 Several files make one unit, joined in the order of the command. Each is a
-[module](../elaborate/README.md#modules), and any other file imports from it by
+[module](../elaborate/modules.md), and any other file imports from it by
 its path, whatever the order. A file names its module in a header at its end.
 Without one its own path does, as in a [package](packages.md): `steps.lyr` is
 `env.steps`, and both `text/lines.lyr` and `text/lines/lines.lyr` are

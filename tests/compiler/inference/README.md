@@ -246,7 +246,7 @@ The next-dialect checker chooses a candidate by an expected function
 type only where a set splits at its first input, so the arrow row, whose
 candidates split at their second input, is decided by the dependent
 checker alone. Row inference_import needs a program of two
-[modules](../../../lyren/elaborate/README.md#modules), which the checker
+[modules](../../../lyren/elaborate/modules.md), which the checker
 links. Until then cases two_owners and two_imports show two owners of one
 name in one module and an import without its module. Rows inference_cache and
 inference_hole need edit sessions and previews. The inference_producer_ rows
