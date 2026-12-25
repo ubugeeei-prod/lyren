@@ -1,7 +1,7 @@
 // LYREN_TEST_CASE selects the cases of a suite that lyren test runs.
 let query_env :=
   | (key : u32) -> (
-    let h := match true with
+    let h := match key with
       | _ when is key "PATH"            -> inherited "PATH="
       | _ when is key "LYREN_HOME"      -> inherited "LYREN_HOME="
       | _ when is key "LYREN_TEST_CASE" -> inherited "LYREN_TEST_CASE="
@@ -10,9 +10,9 @@ let query_env :=
       | 0 -> 0
       | _ -> (
         let value := buffer h;
-        match utf8_valid_prefix value = size value with
-          | true  -> out (append (literal "=") h)
-          | false -> invalid key "environment variable was not valid unicode"
+        match size value - utf8_valid_prefix value with
+          | 0 -> out (append (literal "=") h)
+          | _ -> invalid key "environment variable was not valid unicode"
       )
   )
 
@@ -60,20 +60,22 @@ let sdk_end :=
 
 let linked_elf :=
   | (_ : u32) : u32 -> (
-    let n     := extent 1;
-    let valid := match n < 64 with
-      | true  -> false
-      | false -> (
-        let b := read_at (alloc 64) 0;
-        match elf_header b with
-          | true  -> elf_table b n
-          | false -> false
-      );
+    let n       := extent 1;
     let message := "Expected an x86-64 ELF executable from the linker.\n";
-    match valid with
-      | true  -> 0
-      | false -> failure (literal message)
+    match n with
+      | _ when is_program n -> 0
+      | _                   -> failure (literal message)
   )
+
+let is_program :=
+  | (n : u32) : bool -> match n with
+    | _ when n < 64 -> false
+    | _ -> (
+      let b := read_at (alloc 64) 0;
+      match n with
+        | _ when elf_header b -> elf_table b n
+        | _                   -> false
+    )
 
 // A custom Linux linker writes its executable to stdout, the driver's
 // seekable response file. After the linker exits, read the ELF header and
@@ -86,18 +88,19 @@ let read_at :=
   )
 
 let elf_header :=
-  | (b : bytes) : bool -> match equal_chunk b 0 "\x7fELF\x02\x01\x01" 0 7 with
-    | false -> false
-    | true  -> match equal_chunk b 16 "\x02\x00\x3e\x00\x01\x00\x00\x00" 0 8 with
-      | false -> false
-      | true  -> equal_chunk b 52 "\x40\x00\x38\x00" 0 4
+  | (b : bytes) : bool -> match get (b, 16) with
+    | 2 when equal_chunk b 0 "\x7fELF\x02\x01\x01" 0 7 -> match get (b, 18) with
+      | 62 when equal_chunk b 16 "\x02\x00\x3e\x00\x01\x00\x00\x00" 0 8 ->
+        equal_chunk b 52 "\x40\x00\x38\x00" 0 4
+      | _                                                               -> false
+    | _                                                -> false
 
 // The program header table starts after the header and fits in the file.
 let elf_table :=
   | (b : bytes) (n : u32) : bool -> (
     let offset := load_word b 32;
     let count  := load_word b 56 % 65536;
-    match true with
+    match count with
       | _ when 0 < load_word b 36      -> false
       | _ when offset < 64             -> false
       | _ when n - 1 < offset          -> false
@@ -122,7 +125,7 @@ let executable_load :=
 let code_segment :=
   | (row : bytes) (n : u32) : bool -> (
     let offset := load_word row 8;
-    match true with
+    match offset with
       | _ when 0 < load_word row 12 -> false
       | _ when 0 < load_word row 36 -> false
       | _ when n < offset           -> false

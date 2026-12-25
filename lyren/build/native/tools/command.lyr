@@ -1,3 +1,10 @@
+// What the failure of a child becomes: the exit status of this process, or a
+// message for the driver.
+let child_failure := (
+  | same_status
+  | told
+)
+
 let command :=
   | (op : u32) : u32 -> (
     let dir      := arg 2;
@@ -9,20 +16,20 @@ let command :=
     let exe    := arg 4;
     let args   := original_args 5 exe;
     match op with
-      | 30 -> direct_exec prefix exe args true
-      | 36 -> direct_exec prefix exe args false
+      | 30 -> direct_exec prefix exe args same_status
+      | 36 -> direct_exec prefix exe args told
       | _ when leaf_start (buffer exe) (length exe) = 0 -> (
         let path := search_path override;
         search prefix exe args path (buffer path) 0 2
       )
-      | _ -> direct_exec prefix exe args false
+      | _ -> direct_exec prefix exe args told
   )
 
 let direct_exec :=
-  | (prefix exe args : u32) (delegate : bool) : u32 -> (
+  | (prefix exe args : u32) (failed : child_failure) : u32 -> (
     let (errno, status) := attempt prefix exe args;
     match errno with
-      | 0 -> child_status exe status delegate
+      | 0 -> child_status exe status failed
       | _ -> invalid exe (os_message errno)
   )
 
@@ -30,9 +37,9 @@ let attempt :=
   | (prefix path args : u32) : (u32, u32) -> (
     let n     := length prefix + length path;
     let total := n + length args + 3;
-    match total < 32769 with
-      | true  -> execute_candidate prefix path args total
-      | false -> (7, 0)
+    match total with
+      | _ when total < 32769 -> execute_candidate prefix path args total
+      | _                    -> (7, 0)
   )
 
 // Replace the diagnostic channel in the child with an errno channel.
@@ -41,9 +48,9 @@ let attempt :=
 let execute_candidate :=
   | (prefix path args size_bytes : u32) : (u32, u32) -> (
     let err   := io_result (host_memfd "errno\x00");
-    let input := match arg_is (1, "36") with
-      | true  -> test_input 0
-      | false -> 0;
+    let input := match argc 0 with
+      | _ when arg_is (1, "36") -> test_input 0
+      | _                       -> 0;
     let pid := io_result (host_fork 0);
     match pid with
       | 0 -> (
@@ -89,27 +96,28 @@ let copy_field :=
   )
 
 let child_status :=
-  | (exe status : u32) (delegate : bool) : u32 -> (
+  | (exe status : u32) (failed : child_failure) : u32 -> (
     let code   := status / 256;
     let signal := status % 128;
-    match true with
-      | _ when status = 0 -> 0
-      | _ when delegate   -> match signal with
-        | 0 -> process_exit code
-        | _ -> process_exit (128 + signal)
-      | _ -> (
-        let reason := match signal with
-          | 0 -> append (literal " failed (exit status: ") (decimal code)
-          | _ -> append (literal " failed (signal: ") (decimal signal);
-        failure (cat exe reason (literal ")"))
-      )
+    match status with
+      | 0 -> 0
+      | _ -> match failed with
+        | same_status -> match signal with
+          | 0 -> process_exit code
+          | _ -> process_exit (128 + signal)
+        | told -> (
+          let reason := match signal with
+            | 0 -> append (literal " failed (exit status: ") (decimal code)
+            | _ -> append (literal " failed (signal: ") (decimal signal);
+          failure (cat exe reason (literal ")"))
+        )
   )
 
 let decimal :=
   | (n : u32) : u32 -> (
-    let high := match n < 10 with
-      | true  -> 0
-      | false -> decimal (n / 10);
+    let high := match n with
+      | _ when n < 10 -> 0
+      | _             -> decimal (n / 10);
     let b := alloc 1;
     let _ := put (b, 0, 48 + n % 10);
     append high (literal b)
@@ -130,9 +138,9 @@ let search_path :=
 let search :=
   | (prefix exe args path : u32) (b : bytes) (i prior : u32) : u32 -> (
     let end       := path_end (b, i);
-    let candidate := match i = end with
-      | true  -> exe
-      | false -> cat (slice path i end) (literal "/") exe;
+    let candidate := match i with
+      | _ when i = end -> exe
+      | _              -> cat (slice path i end) (literal "/") exe;
     let (errno, status) := attempt prefix candidate args;
     let next := match errno with
       | 0  -> 0
@@ -140,7 +148,7 @@ let search :=
       | _ when missing errno -> prior
       | _                    -> invalid exe (os_message errno);
     match next with
-      | 0 -> child_status exe status false
+      | 0 -> child_status exe status told
       | _ when get (b, end) = 0 -> invalid exe (os_message next)
       | _                       -> search prefix exe args path b (end + 1) next
   )
