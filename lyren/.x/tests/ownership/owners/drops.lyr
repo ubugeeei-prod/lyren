@@ -1,0 +1,358 @@
+// MEM.OWN - 21, Usage and lifetime, and 26, Exit paths: drop x consumes x and
+// destroys it at once, so x has no use after it and the end of its scope finds
+// nothing. log marks where a run is, since a trace orders logs and drops lists
+// the frames.
+
+// The owner made last goes first here, and its scope drops only the other.
+let destroyed_at_once := (
+  id := "MEM.OWN.060",
+  source := raw """
+    let first  := new u32
+
+    let second := new u32
+
+    let main :=
+      | () -> (
+        let a := first 1;
+        let b := second 2;
+        drop a;
+        u32 3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "3",
+    drops := ("main", "main"),
+    destroys := ("first", "second"),
+    native := pass,
+  ),
+)
+
+let dropped_twice := (
+  id := "MEM.OWN.061",
+  source := raw """
+    let handle := new u32
+
+    let main :=
+      | () -> (
+        let h := handle 1;
+        drop h;
+        drop h
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 7, text := "h"),
+    message := "The first drop consumed h.",
+  ),
+)
+
+let read_after := (
+  id := "MEM.OWN.062",
+  source := raw """
+    let handle := new u32
+
+    let peek :=
+      | (h : ref handle) : u32 -> 1
+
+    let main :=
+      | () -> (
+        let h := handle 1;
+        drop h;
+        peek h
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 10, text := "h"),
+    message := "peek reads h after its drop.",
+  ),
+)
+
+// A loan that ended lets its owner go.
+let read_before := (
+  id := "MEM.OWN.063",
+  source := raw """
+    let handle := new u32
+
+    let peek :=
+      | (h : ref handle) : u32 -> 1
+
+    let main :=
+      | () -> (
+        let h := handle 1;
+        let n := peek h;
+        drop h;
+        n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "1",
+    drops := ("main",),
+    destroys := ("handle",),
+    native := pass,
+  ),
+)
+
+// The end of the scope drops h where the other arm ran.
+let one_arm := (
+  id := "MEM.OWN.064",
+  source := raw """
+    let handle := new u32
+
+    let close :=
+      | (b : bool) (h : handle) : u32 -> (
+        match b with
+          | true  -> drop h
+          | false -> ();
+        3
+      )
+
+    let main :=
+      | () -> close true (handle 1) + close false (handle 2)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "6",
+    drops := ("close", "close"),
+    destroys := ("handle", "handle"),
+    native := pass,
+  ),
+)
+
+let after_an_arm := (
+  id := "MEM.OWN.065",
+  source := raw """
+    let handle := new u32
+
+    let close :=
+      | (b : bool) (h : handle) : handle -> (
+        match b with
+          | true  -> drop h
+          | false -> ();
+        h
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 8, text := "h"),
+    message := "One path to the result dropped h.",
+  ),
+)
+
+// What copies stays, as with any other consuming use.
+let copied := (
+  id := "MEM.OWN.066",
+  source := raw """
+    let main :=
+      | () -> (
+        let n := u32 4;
+        drop n;
+        n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "4", drops := (), native := pass),
+)
+
+// The box goes before the failure and the handle with it.
+let before_a_failure := (
+  id := "MEM.OWN.067",
+  source := raw """
+    let handle := new u32
+
+    let refuse : handle -> box u32 -> u32 / fail u32 :=
+      | h b -> (
+        drop b;
+        fail 7
+      )
+
+    let main :=
+      | () -> (
+        let b := box (u32 2);
+        match with attempt (refuse (handle 1) b) with
+          | ok n  -> n
+          | err n -> n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "7",
+    drops := ("refuse", "refuse"),
+    destroys := ("box", "handle"),
+  ),
+)
+
+// What a pattern took out of a pair is an owner of its own.
+let one_component := (
+  id := "MEM.OWN.068",
+  source := raw """
+    let handle := new u32
+
+    let main :=
+      | () -> match (handle 1, box (u32 2)) with
+        | (h, b) -> (
+          drop h;
+          3
+        )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "3",
+    drops := ("main", "main"),
+    destroys := ("handle", "box"),
+  ),
+)
+
+// The clause value owns h, and its call drops it.
+let captured := (
+  id := "MEM.OWN.069",
+  source := raw """
+    let handle := new u32
+
+    let main :=
+      | () -> (
+        let h := handle 1;
+        let f := | () -> drop h;
+        f ();
+        u32 3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "3",
+    drops := ("main",),
+    destroys := ("handle",),
+    native := pass,
+  ),
+)
+
+let captured_then_used := (
+  id := "MEM.OWN.070",
+  source := raw """
+    let handle := new u32
+
+    let main :=
+      | () -> (
+        let h := handle 1;
+        let f := | () -> drop h;
+        drop h;
+        f ()
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 7, text := "h"),
+    message := "The clause value took h.",
+  ),
+)
+
+// A guard only reads what it is given.
+let in_a_guard := (
+  id := "MEM.OWN.071",
+  source := raw """
+    let handle := new u32
+
+    let test :=
+      | (h : handle) : u32 -> match u32 1 with
+        | n when (drop h; true) -> 1
+        | _ -> 2
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 5, text := "drop h"),
+    message := "A guard cannot consume h.",
+  ),
+)
+
+// A unit may give the name to a function of its own.
+let own_drop := (
+  id := "MEM.OWN.072",
+  source := raw """
+    let handle := new u32
+
+    let drop :=
+      | (h : handle) : u32 -> 8
+
+    let main :=
+      | () -> drop (handle 1)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "8",
+    drops := ("drop",),
+    destroys := ("handle",),
+    native := pass,
+  ),
+)
+
+let two_arguments := (
+  id := "MEM.OWN.073",
+  source := raw """
+    let main :=
+      | () -> drop (box (u32 1)) (box (u32 2))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := not_callable,
+    at := (line := 2, text := "drop"),
+    message := "drop gives unit, which takes no argument.",
+  ),
+)

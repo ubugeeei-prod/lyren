@@ -109,7 +109,7 @@ files. The second starts with the first six of them.
     patterns that take one apart.
 41. [futures.lyr](futures.lyr) checks `join` and `race` over a product of
     futures.
-42. [tasks.lyr](tasks.lyr) checks `with scope (e)` and `fork f` in it.
+42. [tasks.lyr](tasks.lyr) checks `with scope (e)`, `fork f` in it and `drop x`.
 43. [atomics.lyr](atomics.lyr) checks atomic cells and the orders of operations.
 44. [vectors.lyr](vectors.lyr) checks the operations on a
     [vector](vectors.md) and what an element may hold.
