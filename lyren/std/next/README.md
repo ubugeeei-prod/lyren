@@ -38,6 +38,7 @@ header of its module, and a program imports it by that path.
 | [num/wide.lyr](num/wide.lyr) | `env.std.num.wide`, see [pairs](math.md#pairs) |
 | [stats.lyr](stats.lyr) | `env.std.stats`, see [statistics](stats.md) |
 | [hash.lyr](hash.lyr) | `env.std.hash`, see [hashes](hash.md) |
+| [encoding/hex.lyr](encoding/hex.lyr) | `env.std.encoding.hex`, see [hexadecimal digits](encoding.md#hexadecimal-digits) |
 | [time/calendar.lyr](time/calendar.lyr) | `env.std.time.calendar`, see [dates and times](time.md) |
 | [random.lyr](random.lyr) | `env.std.random`, see [random numbers](random.md) |
 | [time.lyr](time.lyr) | `env.std.time`, see [dates and times](time.md#instants) |

@@ -1,0 +1,114 @@
+// env.std.encoding.hex: bytes as texts of two hexadecimal digits each, which RFC 4648
+// calls base16.
+//
+// A writer says whether it wants small letters or capitals, and a reader takes both.
+// Nothing else may stand in the text, no blank and no 0x. What is wrong is a problem
+// with its offset.
+//
+// fold is the reader, and into and text are what most programs do with it. What a step
+// did before a problem stays done.
+
+// The letters for the digits from ten on.
+let {public} letters := (
+  | lower
+  | upper
+)
+
+let {public} problem := (
+  at   : u32,
+  what : mistake,
+)
+
+let {public} mistake := (
+  | unfinished
+  | stray
+  | no_text
+  | no_room
+)
+
+// The text of some bytes.
+let {public} encode : letters -> bytes -> string :=
+  | case data -> spelled case 0 "" data
+
+// The digit for the lowest four bits of a byte.
+let {public} digit : letters -> u8 -> str :=
+  | lower n -> sign (u32 (n & 15)) "0123456789abcdef"
+  | upper n -> sign (u32 (n & 15)) "0123456789ABCDEF"
+
+// What step makes of the bytes that a text stands for, one after another.
+let {public} fold : (b -> u8 -> b / e) -> b -> str -> b / e, fail problem :=
+  | step made text -> read (str.len text) 0 step made text
+
+// The byte whose two digits stand at an offset.
+let {public} byte_at : u32 -> str -> u8 / fail problem :=
+  | at text -> (
+    let high := worth at text;
+    high * 16 + worth (at + 1) text
+  )
+
+// Put the bytes behind those that a vector has.
+let {public} into : mut {r} (vector u8) -> str -> () / alloc, state r, fail problem :=
+  | xs text -> (
+    let _ := fold (| (at : u32) (byte : u8) -> kept at byte xs) 0 text;
+    ()
+  )
+
+// The text whose bytes a text stands for.
+let {public} text : str -> string / alloc, fail problem :=
+  | source -> (
+    let room := arena 4294967295;
+    let xs   := mut (vector.empty_in room ());
+    into xs source;
+    match str.from_utf8 (vector.view xs) with
+      | ok made -> "${made}"
+      | err at  -> wrong no_text (at * 2)
+  )
+
+// What a problem is in words, to stand behind the name of the text.
+let {public} message : problem -> string :=
+  | (at := at, what := what) -> "${told what} at offset ${at}"
+
+let told : mistake -> str :=
+  | unfinished -> "ends within a byte"
+  | stray      -> "has no hexadecimal digit"
+  | no_text    -> "stands for bytes that are no text"
+  | no_room    -> "finds no room for its bytes"
+
+let wrong : mistake -> u32 -> a / fail problem :=
+  | what at -> fail (problem (at := at, what := what))
+
+let spelled : letters -> u32 -> string -> bytes -> string :=
+  | case at made data when at < slice.len data -> (
+    let byte := data[at];
+    let more := "${made}${digit case (byte >> 4)}${digit case byte}";
+    spelled case (at + 1) more data
+  )
+  | _ _ made _ -> made
+
+// The second arm never runs.
+let sign : u32 -> str -> str :=
+  | at signs -> match str.slice at (at + 1) signs with
+    | ok one -> one
+    | err _  -> ""
+
+// left counts the bytes of the text, which are more than those that it stands for.
+let read : u32 -> u32 -> (b -> u8 -> b / e) -> b -> str -> b / e, fail problem :=
+  | left at step made text when 0 < left ∧ at < str.len text ->
+    read (left - 1) (at + 2) step (step made (byte_at at text)) text
+  | _ _ _ made _ -> made
+
+// What a digit is worth.
+let worth : u32 -> str -> u8 / fail problem :=
+  | at text -> match str.get at text with
+    | none -> wrong unfinished at
+    | some c when c - 48 < 10 -> c - 48
+    | some c when c - 65 < 6  -> c - 55
+    | some c when c - 97 < 6  -> c - 87
+    | _                       -> wrong stray at
+
+let kept : u32 -> u8 -> mut {r} (vector u8) -> u32 / alloc, state r, fail problem :=
+  | at byte xs -> match vector.push byte xs with
+    | ok _  -> at + 2
+    | err _ -> wrong no_room at
+
+let env.module := env.std.encoding.hex
