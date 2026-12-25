@@ -116,6 +116,28 @@ CI starts it after `./x build`. If Coda refuses a filter, it stops with the name
 and the reason. Put that line into [refused.txt](coda_tools/refused.txt) if the
 filter is right and only too large.
 
+On a Mac the same program goes further, see [coda_native.lyr](coda_native.lyr).
+It links what Coda made and compares each of these programs with the one of the
+boot: the output, the lines for the user and the status. First the filters take
+the inputs of the table, then three of them work on the units of all filters.
+After that [draw.lyr](coda_tools/draw.lyr) writes units of S0, each from a seed. A
+unit has 24 programs, and each of them runs with seven inputs. They divide by
+zero, leave a region, call themselves until the stack is full or spend the whole
+budget. A difference names the unit, the program and the input. The
+[Mac job](../../../.github/CONTRIBUTING.md#a-mac-in-ci) takes the seeds 1 to 6.
+Give others behind the linker:
+
+```sh
+work=$(dirname "$(cat .work/boot-path)") sdk=$(xcrun --sdk macosx --show-sdk-path)
+api="lyren/build/native/records.lyr .x/native_host.lyr"
+steps=$(echo .x/{build_steps,workspace,darwin_sources,darwin_units,coda_tools}.lyr)
+bash .x/join.sh $api $steps lyren/build/tests/coda_{tools,native}.lyr |
+  "$work/bind" | "$work/link" > "$work/coda.o"
+ld -arch arm64 -platform_version macos 13.0 13.0 -syslibroot "$sdk" -lSystem \
+  -o "$work/coda-tools" "$work/coda.o"
+"$work/coda-tools" "$work/workspace-tools" "$(mktemp -d)" 6 "$sdk" /usr/bin/ld 100 140
+```
+
 The workspace fixture also boots a copy of the tree with a broken binder and then
 without it. Both times the boot must
 [name its step](../../bootstrap/b0/native/README.md#when-a-boot-stops) and the

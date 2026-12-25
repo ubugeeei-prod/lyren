@@ -56,6 +56,12 @@ CI also sends each filter of the compiler through Coda with
 lifter, the passes or the lowerer, look at that step first. It names each filter
 that Coda refuses, and each run that differs from the installed filter.
 
+No pull request that changes Coda runs on a Mac by itself. There the job
+[mac](../../../.github/CONTRIBUTING.md#a-mac-in-ci) links the filters that Coda
+made and compares them and [drawn programs](../../../lyren/build/tests/README.md)
+with what the plain lowerer makes. After a change of the passes or the lowerer,
+start it for your branch before you merge.
+
 A change of a rule starts in the page of the format and in the execution rules.
 Then change every producer, the verifier, the interpreter, the compiler and the
 lowerer. An optimization is a [pass](../../../coda/graph/README.md#optimize-a-module)
