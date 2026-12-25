@@ -74,12 +74,31 @@ children requests only its own slot. Do not count a move as allocation.
 A nullary constructor with no stored payload can use an immediate tag.
 An explicit box around a handle is a distinct storage request.
 
-Allocation and possible failure remain visible in inferred contracts.
 An arena can discharge the heap requirement but still consumes capacity.
 A full arena reports `fail oom`. Never retry using the heap. Under no_alloc
 reject a reachable dynamic slot request even in a fixed arena. Track node
 storage, call frames and destruction depth separately. Recursive destruction
 is not a constant-stack guarantee. A [hard stack bound](31-cost.md#stack-capacity) requires evidence.
+
+## Storage in contracts
+
+A constructor with a payload of a recursive sum requests `alloc, fail oom`, as
+`box x` does. An inferred contract shows both. A written one must name them, or the
+constructor is an error there, since nothing at `cons (x, xs)` looks like a request.
+
+```lyren
+let list := (
+  | nil
+  | cons (u32, list)
+)
+
+let one : u32 -> list / alloc, fail oom :=
+  | x -> cons (x, nil)
+```
+
+`with attempt` takes the failure and `with (alloc r)` chooses who serves the request.
+Neither takes `alloc` out of the row, since an arena is storage too. A guard has no
+row, so it constructs no such value.
 
 ## Destination passing
 

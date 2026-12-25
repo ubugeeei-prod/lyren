@@ -101,10 +101,14 @@ overload sets. The [other rules](rules.md) hold inside them.
 
   A sum that names itself directly in a payload holds a unique handle, as
   [chapter 25](../.x/spec/25-placement.md) says, so constructing a payload
-  requests storage and may fail. The checker infers `alloc` and `fail` for
-  it. Chapter 08 builds such values under pure signatures, so where only
-  this storage breaks a signature, a bound, a guard or a top-level value,
-  the unit is unsupported `effects`, not rejected. Mutually recursive sums
+  requests storage and may fail. The checker infers `alloc, fail oom` for
+  it. A function with a written type, or with a row behind its result, must
+  [name both](../.x/spec/25-placement.md#storage-in-contracts). Where nothing else is
+  missing, the unit is rejected `storage` at the first such constructor of the
+  declaration, and the editor says what to write. A missing `log` beside them is an
+  effect error at the signature as always, and so is a call of a function that says
+  `/ alloc, fail oom`. In a guard the request is an effect error too. A value of the
+  top level has no row to write, so it is unsupported `effects`. Mutually recursive sums
   and a sum that recurs only behind a function or another type may be
   declared and matched. Which member holds the handle is open, so
   constructing a payload of one is unsupported `recursion`.

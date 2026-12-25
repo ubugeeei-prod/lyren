@@ -1,0 +1,221 @@
+// EFF.FAIL - 25, Storage in contracts: the constructor of a recursive sum requests
+// alloc, fail oom, and a written type has to say so.
+
+// A row with another failure does not tell of storage.
+let other_failure_named := (
+  id := "EFF.FAIL.250",
+  source := raw """
+    let nat := (
+      | zero
+      | succ nat
+    )
+
+    let next : nat -> nat / fail u8 :=
+      | zero -> fail 3
+      | n    -> succ n
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := hidden_storage,
+    at := (line := 8, text := "succ n"),
+    message := "fail u8 is no fail oom.",
+  ),
+)
+
+// Neither does one behind the result of a clause.
+let row_after_result := (
+  id := "EFF.FAIL.251",
+  source := raw """
+    let nat := (
+      | zero
+      | succ nat
+    )
+
+    let next :=
+      | (n : nat) : nat / log -> succ n
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := hidden_storage,
+    at := (line := 7, text := "succ n"),
+    message := "The row names only log.",
+  ),
+)
+
+// If more is missing, the signature is what is wrong.
+let more_than_storage := (
+  id := "EFF.FAIL.252",
+  source := raw """
+    let nat := (
+      | zero
+      | succ nat
+    )
+
+    let next : nat -> nat :=
+      | n -> (
+        log "next";
+        succ n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 6, text := ": nat -> nat"),
+    message := "log is missing as well.",
+  ),
+)
+
+// A call shows its own row.
+let storage_of_a_call := (
+  id := "EFF.FAIL.253",
+  source := raw """
+    let nat := (
+      | zero
+      | succ nat
+    )
+
+    let next : nat -> nat / alloc, fail oom :=
+      | n -> succ n
+
+    let twice : nat -> nat :=
+      | n -> next (next n)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 9, text := ": nat -> nat"),
+    message := "The calls bring alloc, fail oom.",
+  ),
+)
+
+// A guard has no row.
+let storage_in_guard := (
+  id := "EFF.FAIL.254",
+  source := raw """
+    let nat := (
+      | zero
+      | succ nat
+    )
+
+    let holds : nat -> bool :=
+      | zero   -> false
+      | succ _ -> true
+
+    let pick : u32 -> u32 :=
+      | n when holds (succ zero) -> n
+      | _                        -> 0
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 11, text := "holds (succ zero)"),
+    message := "The guard would have to allocate.",
+  ),
+)
+
+// A list is built anew in the storage that its type names.
+let copied_list := (
+  id := "EFF.FAIL.255",
+  source := raw """
+    let list := (
+      | nil
+      | cons (u32, list)
+    )
+
+    let doubled : list -> list / alloc, fail oom :=
+      | nil          -> nil
+      | cons (x, xs) -> cons (x + x, doubled xs)
+
+    let sum : list -> u32 :=
+      | nil          -> 0
+      | cons (x, xs) -> x + sum xs
+
+    let main :=
+      | () -> sum (doubled (cons (1, cons (2, nil))))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "6",
+    native := pass,
+  ),
+)
+
+// A row may have a name.
+let named_storage := (
+  id := "EFF.FAIL.256",
+  source := raw """
+    let list := (
+      | nil
+      | cons (u32, list)
+    )
+
+    let storage : effect := (alloc, fail oom)
+
+    let one : u32 -> list / storage :=
+      | n -> cons (n, nil)
+
+    let first : list -> u32 :=
+      | nil         -> 0
+      | cons (n, _) -> n
+
+    let main :=
+      | () -> first (one 4)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "4",
+    native := pass,
+  ),
+)
+
+// The arena has one slot for two nodes, and attempt catches what the type says.
+let refused_node := (
+  id := "EFF.FAIL.257",
+  source := raw """
+    let list := (
+      | nil
+      | cons (u32, list)
+    )
+
+    let two : u32 -> list / alloc, fail oom :=
+      | n -> cons (n, cons (n, nil))
+
+    let main :=
+      | () -> (
+        let r := arena 1;
+        match with attempt (with (alloc r) (two 4); 1) with
+          | ok n  -> n
+          | err _ -> 0
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "0",
+    native := pass,
+  ),
+)
