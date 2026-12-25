@@ -1,8 +1,10 @@
 // Suite 67 writes modules of the next dialect as modules of S0, see lyren/modules/.
-// cases.txt has a section for each one: a line with its name and what comes of it,
-// then the source. A number is what its public function answer gives in a program of
-// S0 that holds all of the written modules. Anything else is the verdict of the
-// writer, a colon and the text at the place of the verdict.
+// The files of cases/ have a section for each one: a line with its name and what comes
+// of it, then the source. A number is what its public function answer gives in a
+// program of S0 that holds all of the written modules. Anything else is the verdict of
+// the writer, a colon and the text at the place of the verdict. The source of a case
+// that begins with an import stands behind the modules so far whose names begin with
+// shared, each with a header such as let env.module := env.case.shared_shapes.
 let main :=
   | (_ : u32) -> (
     let _      := select_output 2;
@@ -32,11 +34,10 @@ let build_tools :=
 
 let written_cases :=
   | (dir buffer : bytes) : bytes -> (
-    let text := whole_file buffer "tests/compiler/modules/cases.txt";
     let unit := append_bytes dir "written.lyr";
     let fd   := checked (open_file unit 577 384) unit;
-    let all  := write_cases dir buffer text fd 0 (no_totals 0);
-    let totals (imports, arms, lines, counts) := all;
+    let all  := write_files dir buffer fd 0 (no_totals 0);
+    let totals (imports, arms, lines, _, counts) := all;
     let _   := write_whole fd imports;
     let _   := write_whole fd "\nlet answer :=\n  | (n : u32) : bool -> match n with\n";
     let _   := write_whole fd arms;
@@ -66,11 +67,27 @@ let refused_values :=
     )
 
 // The imports and the arms of the function answer for the modules so far, the lines
-// that the program has to print, and how many modules gave a value or a verdict.
-let totals := new (bytes, bytes, bytes, (u32, u32))
+// that the program has to print, the sources of the shared modules with their headers,
+// and how many modules gave a value or a verdict.
+let totals := new (bytes, bytes, bytes, bytes, (u32, u32))
 
 let no_totals :=
-  | (_ : u32) : totals -> totals ("", "", "", (0, 0))
+  | (_ : u32) : totals -> totals ("", "", "", "", (0, 0))
+
+let write_files :=
+  | (dir buffer : bytes) (fd file : u32) (found : totals) : totals -> (
+    let name := match file with
+      | 0 -> "values"
+      | 1 -> "matches"
+      | 2 -> "imports"
+      | _ -> "refusals";
+    let path := append_bytes "tests/compiler/modules/cases/" name;
+    let text := whole_file buffer (append_bytes path ".txt");
+    let now  := write_cases dir buffer text fd 0 found;
+    match file with
+      | 3 -> now
+      | _ -> write_files dir buffer fd (file + 1) now
+  )
 
 let write_cases :=
   | (dir buffer text : bytes) (fd at : u32) (found : totals) : totals ->
@@ -107,18 +124,24 @@ let next_section :=
 let write_case :=
   | (dir buffer : bytes) (fd : u32) (name outcome source : bytes)
     (found : totals) : totals -> (
-    let totals (imports, arms, lines, counts) := found;
+    let totals (imports, arms, lines, shared, counts) := found;
     let (values, refused) := counts;
     let gives  := get (outcome, 0) < 58;
     let output := append_bytes dir "case-written";
-    let _      := write_module dir buffer name source output gives;
+    let whole  := match starts_with source "let env.case." with
+      | true  -> append_bytes shared source
+      | false -> source;
+    let _ := write_module dir buffer name whole output gives;
     match gives with
       | false -> (
-        let _ := check_refusal name outcome source (whole_file buffer output);
-        totals (imports, arms, lines, (values, refused + 1))
+        let _ := check_refusal name outcome whole (whole_file buffer output);
+        totals (imports, arms, lines, shared, (values, refused + 1))
       )
       | true  -> (
         let path  := append_bytes "env.case." name;
+        let offer := match starts_with name "shared" with
+          | true  -> append_bytes shared (closed_module source path)
+          | false -> shared;
         let _     := source_part fd buffer output;
         let _     := write_whole fd (append_bytes "\nlet env.module := " path);
         let _     := write_whole fd "\n\n";
@@ -126,8 +149,14 @@ let write_case :=
         let line  := append_bytes name (append_bytes " " (append_bytes outcome "\n"));
         let more  := append_bytes arms (answer_arm name values);
         let now   := (values + 1, refused);
-        totals (append_bytes imports taken, more, append_bytes lines line, now)
+        totals (append_bytes imports taken, more, append_bytes lines line, offer, now)
       )
+  )
+
+let closed_module :=
+  | (source path : bytes) : bytes -> (
+    let header := append_bytes "let env.module := " path;
+    append_bytes source (append_bytes header "\n\n")
   )
 
 // | 3 -> line "name" (name.answer ())

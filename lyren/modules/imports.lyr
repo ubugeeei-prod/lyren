@@ -1,0 +1,202 @@
+// Names from other modules. The unit holds every module that the last one needs, each
+// before the header that names it, and only the last one is written. The parse filter
+// has linked each name to its module and left headers and imports out of the tree. So
+// the path of a module comes from the source, behind the last of its declarations. S0
+// writes a name of another module behind the last name of that path, as shapes.line,
+// and the written text begins with an import of each module that it takes a name from.
+
+// Keep where the path of each closed module of the unit begins.
+let find_modules :=
+  | (b o : bytes) (node : u32) : u32 -> match node with
+    | 0 -> 0
+    | _ -> (
+      let later  := next_sibling b node;
+      let module := module_of b node;
+      let _      := match module with
+        | 0 -> 0
+        | _ when module = module_of b later -> 0
+        | _ -> (
+          let header := skip_blank b (node_end b node);
+          store_word o (path_row module) (path_behind b header)
+        );
+      find_modules b o later
+    )
+
+let module_of :=
+  | (b : bytes) (declaration : u32) : u32 -> match declaration with
+    | 0 -> 0
+    | _ -> name_module b (bound_name b declaration)
+
+// Pass spaces, ends of lines and comments.
+let skip_blank :=
+  | (b : bytes) (i : u32) : u32 -> match source_byte b i with
+    | 32 -> skip_blank b (i + 1)
+    | 10 -> skip_blank b (i + 1)
+    | 13 -> skip_blank b (i + 1)
+    | 9  -> skip_blank b (i + 1)
+    | 47 when source_byte b (i + 1) = 47 -> skip_blank b (comment_end b i)
+    | _                                  -> i
+
+let comment_end :=
+  | (b : bytes) (i : u32) : u32 -> match source_byte b i with
+    | 10 -> i
+    | 0  -> i
+    | _  -> comment_end b (i + 1)
+
+let path_row :=
+  | (module : u32) : u32 -> path_base + (module - module_first) * 4
+
+// Where the path in the header at i begins, or zero.
+let path_behind :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let name  := skip_blank b (i     + 3);
+    let equal := skip_blank b (name  + 10);
+    let path  := skip_blank b (equal + 2);
+    match true with
+      | _ when opposite (spelled_there b i "let" 0 3)            -> 0
+      | _ when opposite (spelled_there b name "env.module" 0 10) -> 0
+      | _ when opposite (spelled_there b equal ":=" 0 2)         -> 0
+      | _ when path = path_end b path -> 0
+      | _                             -> path
+  )
+
+let path_end :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let c := source_byte b i;
+    match c with
+      | 46                 -> path_end b (i + 1)
+      | 95                 -> path_end b (i + 1)
+      | _ when c - 97 < 26 -> path_end b (i + 1)
+      | _ when c - 48 < 10 -> path_end b (i + 1)
+      | _                  -> i
+  )
+
+// Where the path of the last closed module with a declaration stands, or the start of
+// the source.
+let last_path :=
+  | (b o : bytes) (module found : u32) : u32 -> (
+    let path := load_word o (path_row module);
+    match module with
+      | 254             -> found
+      | _ when path = 0 -> last_path b o (module + 1) found
+      | _               -> last_path b o (module + 1) path
+  )
+
+// Where the first declaration of the written module begins, or the end of the source.
+let open_start :=
+  | (b : bytes) (own : u32) : u32 -> match own with
+    | 0 -> load_word b 8
+    | _ -> node_start b own
+
+// Whether a closed module ends its path in the name, which a declaration of the written
+// module then leaves to it.
+let names_module :=
+  | (b o : bytes) (from stop module : u32) : bool -> match module with
+    | 254 -> false
+    | _ when same_last b o from stop module -> true
+    | _                                     -> names_module b o from stop (module + 1)
+
+let same_last :=
+  | (b o : bytes) (from stop module : u32) : bool -> (
+    let path := load_word o (path_row module);
+    let last := last_name b path;
+    match path with
+      | 0 -> false
+      | _ -> match path_end b path - last = stop - from with
+        | false -> false
+        | true  -> same_spelling b from last (stop - from) 0
+  )
+
+// Where the last name of a path begins.
+let last_name :=
+  | (b : bytes) (path : u32) : u32 -> last_from b path path (path_end b path)
+
+let last_from :=
+  | (b : bytes) (found i stop : u32) : u32 -> match i < stop with
+    | false -> found
+    | true  -> match source_byte b i with
+      | 46 -> last_from b (i + 1) (i + 1) stop
+      | _  -> last_from b found (i + 1) stop
+
+// Write a name of another module and note that the module is needed. S0 cannot take
+// names from two modules whose paths end alike.
+let say_imported :=
+  | (b e o : bytes) (name at : u32) : u32 -> (
+    let module := name_module b name;
+    let path   := load_word o (path_row module);
+    let last   := last_name b path;
+    match path with
+      | 0 -> unsupported e missing_import at
+      | _ when other_used b o last (path_end b path) module module_first ->
+        unsupported e missing_import at
+      | _ -> (
+        let _ := store_word o (used_row module) 1;
+        let _ := say_source o b last (path_end b path);
+        let _ := put_byte o 46;
+        say_spelled b o name
+      )
+  )
+
+let other_used :=
+  | (b o : bytes) (from stop own module : u32) : bool -> match module with
+    | 254                 -> false
+    | _ when module = own -> other_used b o from stop own (module + 1)
+    | _ when load_word o (used_row module) = 0 ->
+      other_used b o from stop own (module + 1)
+    | _ when same_last b o from stop module    -> true
+    | _ -> other_used b o from stop own (module + 1)
+
+let used_row :=
+  | (module : u32) : u32 -> used_base + (module - module_first) * 4
+
+// An import with a scope passes names on. An importer in the next dialect takes them
+// from the module that declares them, so only one in S0 would miss them here. It could
+// not use the words of the prelude, whose types S0 has as tuples.
+let check_passed_on :=
+  | (b e : bytes) (i stop : u32) : u32 -> (
+    let path := passed_on b i stop 0;
+    match path with
+      | 0 -> 0
+      | _ -> unsupported e missing_import path
+  )
+
+// The first path that the written module passes on, or zero. Up to its declarations
+// only imports, comments and headers of modules without a declaration follow the last
+// header.
+let passed_on :=
+  | (b : bytes) (i stop found : u32) : u32 -> match i < stop with
+    | false -> found
+    | true  -> match source_byte b i with
+      | 47 -> passed_on b (comment_end b i) stop found
+      | 101 when spelled_there b i "env.module" 0 10 -> passed_on b (i + 10) stop 0
+      | 123 -> (
+        let path := skip_blank b (scope_end b i);
+        match found with
+          | 0 when opposite (spelled_there b path "env.builtin." 0 12) ->
+            passed_on b path stop path
+          | _ -> passed_on b path stop found
+      )
+      | _   -> passed_on b (i + 1) stop found
+
+let scope_end :=
+  | (b : bytes) (i : u32) : u32 -> match source_byte b i with
+    | 125 -> i + 1
+    | _   -> scope_end b (i + 1)
+
+let say_opening :=
+  | (b o : bytes) : u32 -> (
+    let _ := say o "// Written from a module of the next dialect. Change that one.\n";
+    say_imports b o module_first
+  )
+
+let say_imports :=
+  | (b o : bytes) (module : u32) : u32 -> match module with
+    | 254 -> 0
+    | _ when load_word o (used_row module) = 0 -> say_imports b o (module + 1)
+    | _ -> (
+      let path := load_word o (path_row module);
+      let _    := say o "\nlet ";
+      let _    := say_source o b path (path_end b path);
+      let _    := put_byte o 10;
+      say_imports b o (module + 1)
+    )
