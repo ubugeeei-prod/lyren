@@ -32,7 +32,20 @@ let mask_union :=
     )
 
 let union_of :=
-  | (first second : u32) : u32 -> mask_union first second 1
+  | (first second : u32) : u32 -> (
+    let whole := mask_union first second 1;
+    match true with
+      | _ when shares_region first  -> whole + region_shared
+      | _ when shares_region second -> whole + region_shared
+      | _                           -> whole
+  )
+
+// The bit of a mask that a call gives for several owners at once. One of them may
+// reach less than the mask says, so nobody can say that it breaks a rule.
+let region_shared := 2147483648
+
+let shares_region :=
+  | (mask : u32) : bool -> mask / region_shared = 1
 
 // The regions of the current function's variables start at its own entry
 // of the region table, so a callee typed in the middle of its caller uses
@@ -66,7 +79,18 @@ let joined_regions :=
     | _ when load_word g 36 < word -> 0
     | _ -> union_of (region_of g word) (joined_regions g (word + 1) (count - 1))
 
-// What a call or a match gives may reach the same from each of its owners.
+// What a call or a match gives has one mask for all of its owners.
+let spread_result :=
+  | (g : bytes) (ty first region : u32) : u32 -> (
+    let several := match true with
+      | _ when region = 0           -> false
+      | _ when shares_region region -> false
+      | _                           -> 1 < owners_of g ty;
+    match several with
+      | true  -> spread_region g ty 0 first (region + region_shared)
+      | false -> spread_region g ty 0 first region
+  )
+
 let spread_region :=
   | (g : bytes) (ty index word region : u32) : u32 -> match index = part_count g ty with
     | true  -> 0
@@ -94,9 +118,12 @@ let admit_regions :=
 // provider replace. entry is the unwind entry of the first argument.
 let call_regions :=
   | (g : bytes) (summary entry count k : u32) : u32 -> match k < count with
-    | false -> match mask_has summary region_ambient with
-      | true  -> load_word g 84
-      | false -> 0
+    | false -> (
+      let shared := summary / region_shared * region_shared;
+      match mask_has summary region_ambient with
+        | true  -> union_of shared (load_word g 84)
+        | false -> shared
+    )
     | true  -> (
       let rest := call_regions g summary entry count (k + 1);
       match mask_has summary (region_bit (16 + k)) with
@@ -205,7 +232,9 @@ let open_provider :=
 let close_provider :=
   | (g : bytes) (opened reached bit at : u32) : u32 -> (
     let _ := match mask_has reached bit with
-      | true  -> refuse g violated_region at
+      | true  -> match shares_region reached with
+        | true  -> lacking g lacking_expression at
+        | false -> refuse g violated_region at
       | false -> emit_statement g unwind_close opened at;
     pop_unwind g 1
   )

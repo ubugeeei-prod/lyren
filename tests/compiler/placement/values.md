@@ -392,6 +392,9 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | record_scope | Initializers with calls, beside locals that have the names of the fields. | `log next` four times, then `value ((3, 71, 72), (3, 4, 5))` |
 | record_long | A record of 16 words. | unsupported field at the declaration's `(` |
 | record_owner | `main` gives a record with a box. | unsupported result at `main` |
+| call_shared | One call gives boxes of two arenas, and the one of the longer arena leaves the shorter one. | unsupported expression at the arena `s` |
+| call_shared_on | The same through a function that gives one of the two boxes on. | unsupported expression at the arena `s` |
+| call_escape | A call gives a number and a box of the arena that closes, and the box leaves. | rejected region at the arena `s` |
 | tail_steps | 100,000 calls that end a sequence, a match inside an arm or both. | `value 50000` |
 | tail_typed | The literals at the end of a function lend their texts to its `str`, and those of a match that a binding names stay strings. | `log one more` and four more entries, then `value "more"` |
 | tail_owned | A leaf that the arm still holds goes after the call that ends the arm. | `heap+3 heap+2 heap+1 heap-1 heap-2 heap-3`, then `value 5` |
@@ -610,7 +613,9 @@ It accepts tuple_tail, tuple_long and tuple_owner. The evaluator reaches limit 7
 at the first and gives the 16 numbers of the second and 3 for the third. It
 accepts the four of records too. The evaluator reaches limit 5 at record_tail,
 gives the value and logs of record_scope, 8 for record_long and
-`holder (name "a", held box 3)` for record_owner.
+`holder (name "a", held box 3)` for record_owner. It accepts call_shared and call_shared_on,
+whose runs give 1, and leaves call_escape unsupported, where the evaluator meets the box
+of a closed arena.
 
 The checker accepts tail_steps and tail_typed. The run of tail_typed gives the
 same value and logs, and that of tail_steps reaches limit 7. The checker leaves
