@@ -45,6 +45,9 @@ A step has a number and names earlier steps alone.
 - **Events.** A statement holds or fails from here on, or a block begins or ends. What a
   block learned ends with it. A guard holds in its arm, and each later arm knows that the
   earlier ones failed. The right operand of `∧` runs only where the left one holds.
+  The body of an attempt may stop early and that of a future may never run, so each is a
+  block. The reader has one around every expression whose parts do not surely run in
+  order and to their end, also around one that it does not know.
 - **Questions.** Whether a number is below another one, fits a type or is not zero, and
   whether a statement holds: by what is known there, or by another statement alone.
 

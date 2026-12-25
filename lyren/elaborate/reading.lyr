@@ -112,6 +112,11 @@ let reading_calls := 24
 
 // Read an expression and give the step of its value. One that nests too deep is some
 // value, and the places in it stay open.
+//
+// What the program learns inside of an expression holds behind it only if every way
+// there goes through its end. A part may stop early, run later or never run, as the body
+// of an attempt or of a future does. So read_term names the kinds whose parts all run in
+// order, and a block takes what any other one learns, see read_apart.
 let read_value :=
   | (b e p : bytes) (written : u32) : u32 -> (
     let node := unwrapped b written;
@@ -138,17 +143,30 @@ let read_term :=
       | 27 -> read_prefix     b e p node
       | 30 -> read_element_of b e p node
       | 26 -> read_children   b e p node
-      | _  -> (
-        let _    := forget_lengths e p;
-        let step := read_children b e p node;
-        let _    := forget_lengths e p;
-        step
-      )
+      | _  -> read_later      b e p node
 
 let read_children :=
   | (b e p : bytes) (node : u32) : u32 -> (
     let _ := read_each b e p (first_child b node);
     some_value b e p node
+  )
+
+// The parts of an expression about whose order nothing is known.
+let read_apart :=
+  | (b e p : bytes) (node : u32) : u32 -> (
+    let _ := steps.open_block p;
+    let _ := read_each b e p (first_child b node);
+    let _ := steps.close_block p;
+    some_value b e p node
+  )
+
+// They may run again, or behind what follows, so no length is known on either side.
+let read_later :=
+  | (b e p : bytes) (node : u32) : u32 -> (
+    let _    := forget_lengths e p;
+    let step := read_apart b e p node;
+    let _    := forget_lengths e p;
+    step
   )
 
 // Read the parts of an expression for the places in them alone. A name or a numeral
@@ -362,8 +380,28 @@ let read_plain_call :=
       | _ -> read_division b e p head division argument another form
   )
 
+// The arguments of a function run in order before it does. A word of the prelude may be
+// no function, as future is none.
 let read_generic :=
-  | (b e p : bytes) (node : u32) : u32 -> read_children b e p node
+  | (b e p : bytes) (node : u32) : u32 -> (
+    let head := unwrapped b (first_child b node);
+    match node_kind b head with
+      | 1 when marked_meaning e head = prelude_meaning ->
+        match begins_later b head with
+          | true  -> read_later b e p node
+          | false -> read_apart b e p node
+      | _                                              -> read_children b e p node
+  )
+
+let begins_later :=
+  | (b : bytes) (head : u32) : bool -> (
+    let code := word_code b head;
+    match code with
+      | 0 -> false
+      | _ when code = word_future -> true
+      | _ when code = word_fork   -> true
+      | _                         -> scope_word code
+  )
 
 let read_division :=
   | (b e p : bytes) (head division dividend divisor form : u32) : u32 -> (
@@ -500,95 +538,6 @@ let guard_among :=
     | _ -> match node_kind b part with
       | 16 -> part
       | _  -> guard_among b (next_sibling b part)
-
-// The arms of a match run in order, so an arm runs only where the earlier ones did
-// not match.
-let read_match :=
-  | (b e p : bytes) (node : u32) : u32 -> (
-    let subject := first_child b node;
-    let step    := read_value b e p subject;
-    let _       := steps.open_block p;
-    let _       := read_arms b e p (first_child b (next_sibling b subject)) step;
-    let _       := steps.close_block p;
-    some_value b e p node
-  )
-
-let read_arms :=
-  | (b e p : bytes) (arm step : u32) : u32 -> match arm with
-    | 0 -> 0
-    | _ -> (
-      let _     := steps.open_block p;
-      let fits  := read_pattern b e p (first_child b arm) (steps.known step);
-      let _     := steps.hold p fits;
-      let guard := clause_guard b arm;
-      let taken := match guard with
-        | 0 -> fits
-        | _ -> (
-          let holding := read_value b e p (first_child b guard);
-          let _       := steps.hold p holding;
-          steps.add_both p fits holding
-        );
-      let _ := read_value b e p (last_sibling b (first_child b arm));
-      let _ := steps.close_block p;
-      let _ := steps.fail p taken;
-      read_arms b e p (next_sibling b arm) step
-    )
-
-// Give the names of a pattern the parts of the value that it matches, and return the
-// statement that it matches. One about which nothing is known is no statement.
-let read_pattern :=
-  | (b e p : bytes) (pattern : u32) (value : steps.part) : u32 -> (
-    let stated := pattern_ascription b pattern;
-    let (head, argument) := pattern_parts b pattern;
-    match node_kind b head with
-      | _ when slack () < reading_calls -> steps.add_unread p
-      | _ when 0 < stated   -> read_pattern b e p (first_child b stated) value
-      | _ when 0 < argument -> steps.add_unread p
-      | 1 -> read_named_pattern b e p head value
-      | 9 -> read_components b e p (first_child b head) value
-      | _ when numeral_node b head -> match gives_integer b e head with
-        | true  -> (
-          let step := steps.step_of p value;
-          steps.compare p steps.equal step (read_value b e p head)
-        )
-        | false -> steps.add_unread p
-      | _                          -> steps.add_unread p
-  )
-
-// true, false, _ and a name that binds. A constructor has a meaning.
-let read_named_pattern :=
-  | (b e p : bytes) (head : u32) (value : steps.part) : u32 -> (
-    let code := word_code b head;
-    match marked_meaning e head with
-      | 0 when wildcard b head -> steps.add_truth p 1
-      | 0 when 0 < marked_type b e head -> (
-        let _ := match value with
-          | steps.unknown    -> name_anew b e p head
-          | steps.known step -> know_refined b e p head step |> note_length b e head;
-        steps.add_truth p 1
-      )
-      | 65535               -> steps.add_truth p 1
-      | 49152 when code = 3 -> steps.step_of   p value
-      | 49152 when code = 4 -> steps.step_of p value |> steps.deny p
-      | _                   -> steps.add_unread p
-  )
-
-// The first use of a name makes its step if nothing is known of its value. One that the
-// name got when this pattern was read before is the step of another value.
-let name_anew :=
-  | (b e p : bytes) (name : u32) : u32 -> match binds_refined b e name with
-    | true  -> know_input b e p name
-    | false -> note e name 0
-
-let read_components :=
-  | (b e p : bytes) (pattern : u32) (value : steps.part) : u32 -> match pattern with
-    | 0 -> steps.add_truth p 1
-    | _ when 0 < field_name b pattern -> steps.add_unread p
-    | _ -> (
-      let (first, rest) := steps.components p value;
-      let fits := read_pattern b e p pattern first;
-      steps.add_both p fits (read_components b e p (next_sibling b pattern) rest)
-    )
 
 // Note the places that wait for a proof, one for each check from row i on.
 // Read the marks that follow the types of an image.
