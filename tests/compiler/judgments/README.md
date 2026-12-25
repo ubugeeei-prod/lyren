@@ -315,15 +315,15 @@ changes once the evaluator can run it.
 
 ## Types of `target`
 
-[spelled.lyr](spelled.lyr) checks 44 units with request `T` of the settling
+[spelled.lyr](spelled.lyr) checks 45 units with request `T` of the settling
 filter, which spells the type of the declaration `target` after `accepted`.
 The conformance runner compares that text with the `inferred` type of a
-case. Of these units 22 give the whole type, as in
-`accepted : (u8 -> bool) -> u8 -> bool`. Another 17 are accepted and show no
+case. Of these units 24 give the whole type, as in
+`accepted : (u8 -> bool) -> u8 -> bool`. Another 16 are accepted and show no
 type: an effect, a region, a type parameter, an unknown type, an overload
-set, a layout, a bound, a width or format without a word, a type as a value,
-a prelude word that the unit declares itself, or no `target`. The last five
-are refused and give the line of request `C`.
+set, a layout, a bound, a floating format, a type as a value, a prelude word
+that the unit declares itself, or no `target`. The last five are refused and
+give the line of request `C`.
 
 ## Numeral matrix
 
