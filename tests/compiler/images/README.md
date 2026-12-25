@@ -29,10 +29,14 @@ writes its operands and the first slots of its frame.
 After the 200 random images come four that read and write a byte inside 4,096
 calls or one more. The next 80 also have the function that joins the bits of two
 words, as the [generator](../../../lyren/generate/bits.lyr) writes it, and the same
-digits for any two slots. In the last 42 the operands, the return addresses or the
-frames are about to run out where bits are joined, or a helper that this needs has
+digits for any two slots. In the 42 behind them the operands, the return addresses or
+the frames are about to run out where bits are joined, or a helper that this needs has
 another number in it, or one record of the function is another one, or a branch enters
 the digits.
+
+Another 60 also find the last byte of a word, as `get4` and `put4` of C0 do. In the last
+44 the word starts at one of the last six indexes or the first two, the operands are
+about to run out, one of the eight records is another one or a branch enters them.
 
 ## What is compared
 

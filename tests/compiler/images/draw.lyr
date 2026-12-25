@@ -51,6 +51,15 @@ let draw_bits :=
     draw_whole b
   )
 
+// One in 13 pieces takes the last byte of a word.
+let draw_words :=
+  | (seed : u32) : bytes -> (
+    let b := new_drawing (seed * 2654435769 + 1);
+    let _ := put_word b draw_kinds 26;
+    let _ := draw_join_routine b;
+    draw_whole b
+  )
+
 let draw_whole :=
   | (b : bytes) : bytes -> (
     let _     := draw_routine b (roll b 4);
@@ -211,6 +220,9 @@ let draw_piece :=
     | 20 -> draw_digits b depth (some_offset b) (some_offset b)
     | 21 -> draw_join b (push_slot b (push b depth (some_number b)))
     | 22 -> draw_join b (push b (push_slot b depth) (some_number b))
+    | 23 -> draw_last b (push b depth (some_number b))
+    | 24 -> draw_last b (at_least b depth 1)
+    | 25 -> draw_last b (push_slot b depth)
     | _  -> draw_stream b depth
 
 // The routine that a program of S0 has for x & y, see bits.lyr of the generator.
@@ -227,6 +239,12 @@ let draw_join_routine :=
 
 let draw_join :=
   | (b : bytes) (depth : u32) : u32 -> use_helper b depth (word b draw_joiner) - 1
+
+let draw_last :=
+  | (b : bytes) (depth : u32) : u32 -> (
+    let _ := put_word b draw_next (spell b last_text (word b draw_next) 0);
+    depth
+  )
 
 // The bits that two slots share, as sixteen digits of two bits.
 let draw_digits :=
@@ -557,3 +575,62 @@ let join_either :=
     | _ -> match depth < 2 with
       | true  -> draw_join b (push b (push b depth 2863311530) 4042322160)
       | false -> draw_join b depth
+
+// Take the last byte of a word whose index is one of the last six numbers or of the
+// first two, as a constant and from a slot. Then with an operand stack that is about to
+// be full, with another record in the group and with a branch into it.
+let edge_of_words :=
+  | (n : u32) : bytes -> (
+    let b     := new_drawing 0;
+    let _     := start_here b;
+    let _     := move_frame b 64512;
+    let depth := match true with
+      | _ when n < 16 -> last_either b (n / 2 - 6) (n % 2)
+      | _ when n < 21 -> level b (draw_last b (push_many b (4075 + n))) 4000
+      | _ when n < 37 -> last_either b (0 - 2) (n % 2)
+      | _             -> enter_last b (n - 36);
+    let start := word b draw_next - 8;
+    let _     := match n - 21 < 16 with
+      | true  -> other_record b (start + (n - 21) / 2) ((n - 21) / 2)
+      | false -> 0;
+    let _ := show_state b depth 6;
+    drawn_image b
+  )
+
+let last_either :=
+  | (b : bytes) (number kind : u32) : u32 -> match kind with
+    | 0 -> draw_last b (push b 0 number)
+    | _ -> (
+      let _ := use_helper b (push b (push b 0 number) 32) draw_store;
+      draw_last b (use_helper b (push b 0 32) draw_load)
+    )
+
+// Another constant, or an operation that takes and leaves as many operands.
+let other_record :=
+  | (b : bytes) (at i : u32) : u32 -> match i with
+    | 0 -> record (b, at, 1,  2)
+    | 1 -> record (b, at, 6,  0)
+    | 2 -> record (b, at, 1,  5)
+    | 3 -> record (b, at, 1,  4)
+    | 4 -> record (b, at, 10, 0)
+    | 5 -> record (b, at, 1,  2)
+    | 6 -> record (b, at, 5,  0)
+    | _ -> record (b, at, 5,  0)
+
+// A branch that is taken leads to record i of the group, which finds as many operands
+// there as the records before it leave.
+let enter_last :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let more  := get ("\x00\x01\x00\x01\x02\x01\x02\x01", i);
+    let ready := push_some b 0 (more + 1);
+    let hole  := word b draw_next + 1;
+    let _     := operate b (push b ready 0) 13;
+    let depth := draw_last b ready;
+    let _     := record (b, hole, 13, word b draw_next - 8 + i);
+    depth - more
+  )
+
+let push_some :=
+  | (b : bytes) (depth wanted : u32) : u32 -> match depth = wanted with
+    | true  -> depth
+    | false -> push_some b (push b depth (7 - depth)) wanted
