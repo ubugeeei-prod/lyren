@@ -50,16 +50,81 @@ let dialect_in :=
 
 let dialect_there :=
   | (named : u32) : source_dialect -> (
-    let path := whole_path named;
-    let (dir, _, rows, entry) := find_root (parent_dir path) true;
+    let folder := whole_path named |> parent_dir;
+    let row    := known_row folder dialect_table 12;
+    let kept   := match row with
+      | 0 -> 0
+      | _ -> load_word (scratch 0) (row + 4);
+    match kept with
+      | 1 -> in_full
+      | 2 -> in_s0
+      | _ -> (
+        let dialect := folder_dialect folder;
+        let number  := match dialect with
+          | in_full -> 1
+          | in_s0   -> 2;
+        let _ := match row with
+          | 0 -> 0
+          | _ -> store_word (scratch 0) (row + 4) number;
+        dialect
+      )
+  )
+
+let folder_dialect :=
+  | (folder : u32) : source_dialect -> (
+    let (dir, _, rows, entry) := root_around folder;
     match dir with
       | 0 -> in_full
       | _ -> (
         let _     := keep_rows dir (root_slot 0) entry;
-        let below := slice path (length dir + 1) (length path);
-        dialect_around dir rows (parent_dir below)
+        let below := match length folder - length dir with
+          | 0 -> 0
+          | _ -> slice folder (length dir + 1) (length folder);
+        dialect_around dir rows below
       )
   )
+
+// The files of a unit mostly share a few folders, and each folder has one root and one
+// dialect as long as this process looks. So the answers stay in tables of eight rows,
+// each behind the path of its folder, and what finds no room is looked up again.
+let root_around :=
+  | (folder : u32) : (u32, u32, u32, u32) -> (
+    let b   := scratch 0;
+    let row := known_row folder root_table 20;
+    match row with
+      | 0 -> find_root folder true
+      | _ when 0 < load_word b (row + 4) -> (
+        let dir     := load_word b (row + 4) - 1;
+        let section := load_word b (row + 8);
+        (dir, section, load_word b (row + 12), load_word b (row + 16))
+      )
+      | _ -> (
+        let (dir, section, rows, entry) := find_root folder true;
+        let _ := store_word b (row + 4) (dir + 1);
+        let _ := store_word b (row + 8)  section;
+        let _ := store_word b (row + 12) rows;
+        let _ := store_word b (row + 16) entry;
+        (dir, section, rows, entry)
+      )
+  )
+
+// The row of a folder in a table of eight, or 0. A new row has only the folder.
+let known_row :=
+  | (folder table width : u32) : u32 -> row_from folder table width 8
+
+let row_from :=
+  | (folder row width left : u32) : u32 -> match left with
+    | 0 -> 0
+    | _ -> (
+      let kept := load_word (scratch 0) row;
+      match kept with
+        | 0 -> (
+          let _ := store_word (scratch 0) row folder;
+          row
+        )
+        | _ when same kept folder -> row
+        | _                       -> row_from folder (row + width) width (left - 1)
+    )
 
 // Look in the folder and in those around it. The rows of a workspace are known. A
 // package without one is its own root, and its rows are not here.

@@ -74,11 +74,35 @@ let {public} data_fd :=
 let {public} initialize_driver :=
   | (extra : u32) : u32 -> (
     let _  := select_output 2;
-    let b  := host_scratch (alloc (32784 + extra));
+    let b  := host_scratch (alloc (32784 + extra + lengths_size));
     let fd := io_result (host_memfd "records\x00");
     let _  := store_word b 0 fd;
     write_all fd b 12 4
   )
+
+// The end of what a driver may keep in the scratch. The lengths of records that this
+// process has seen stand behind it: 256 rows with a handle and its length, each at the
+// last byte of its handle. A record never changes, so a row holds as long as the file.
+let {public} scratch_end :=
+  | (b : bytes) : u32 -> size b - lengths_size
+
+let lengths_size := 2048
+
+// Go on with another record file, where the handles have other records.
+let {public} use_records :=
+  | (fd : u32) : u32 -> (
+    let b := scratch 0;
+    let _ := forget_lengths b (scratch_end b);
+    store_word b 0 fd
+  )
+
+let forget_lengths :=
+  | (b : bytes) (row : u32) : u32 -> match size b - row with
+    | 0 -> 0
+    | _ -> (
+      let _ := store_word b row 0;
+      forget_lengths b (row + 8)
+    )
 
 let {public} position_fd :=
   | (fd pos : u32) : u32 -> io_result (host_seek (fd, pos, 0))
@@ -86,14 +110,48 @@ let {public} position_fd :=
 let {public} extent :=
   | (fd : u32) : u32 -> io_result (host_seek (fd, 0, 2))
 
+// The length of a record. The record file is at its first byte then, so a reader can
+// go on from there.
 let {public} length :=
   | 0 -> 0
   | h -> (
-    let fd := data_fd 0;
-    let b  := scratch 0;
+    let b   := scratch 0;
+    let row := scratch_end b + h % 256 * 8;
+    match load_word b row = h with
+      | true  -> (
+        let _ := position_fd (load_word b 0) (h + 4);
+        load_word b (row + 4)
+      )
+      | false -> stored_length b h
+  )
+
+let stored_length :=
+  | (b : bytes) (h : u32) : u32 -> (
+    let fd := load_word b 0;
     let _  := position_fd fd h;
     let _  := read_all fd b 12 4;
-    load_word b 12
+    let n  := load_word b 12;
+    let _  := keep_length b h n;
+    n
+  )
+
+let keep_length :=
+  | (b : bytes) (h n : u32) : u32 -> (
+    let row := scratch_end b + h % 256 * 8;
+    let _   := store_word b row h;
+    store_word b (row + 4) n
+  )
+
+// The length alone, for who does not read the record next. The position of the file is
+// any one afterwards.
+let {public} length_only :=
+  | 0 -> 0
+  | h -> (
+    let b   := scratch 0;
+    let row := scratch_end b + h % 256 * 8;
+    match load_word b row = h with
+      | true  -> load_word b (row + 4)
+      | false -> stored_length b h
   )
 
 // Append a record header for n bytes, which the caller writes next.
@@ -105,6 +163,7 @@ let {public} reserve :=
     let _  := io_result (io_result (h + 4) + n);
     let _  := store_word b 12 n;
     let _  := write_all fd b 12 4;
+    let _  := keep_length b h n;
     h
   )
 
@@ -164,23 +223,46 @@ let {public} transfer :=
   | (src i dst j n : u32) : u32 -> match n with
     | 0 -> j
     | _ -> (
+      let _ := position_fd src i;
+      let _ := match src with
+        | _ when src = dst -> move_bytes src i j n
+        | _                -> pass_bytes src dst n;
+      j + n
+    )
+
+// The file is at i.
+let move_bytes :=
+  | (fd i j n : u32) : u32 -> (
+    let b := scratch 0;
+    let k := chunk (n, 32768);
+    let _ := read_all fd b 16 k;
+    let _ := position_fd fd j;
+    let _ := write_all fd b 16 k;
+    match n - k with
+      | 0 -> 0
+      | _ -> (
+        let _ := position_fd fd (i + k);
+        move_bytes fd (i + k) (j + k) (n - k)
+      )
+  )
+
+let pass_bytes :=
+  | (src dst n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ -> (
       let b := scratch 0;
       let k := chunk (n, 32768);
-      let _ := position_fd src i;
       let _ := read_all src b 16 k;
-      let _ := match src with
-        | _ when src = dst -> position_fd dst j
-        | _                -> 0;
       let _ := write_all dst b 16 k;
-      transfer src (i + k) dst (j + k) (n - k)
+      pass_bytes src dst (n - k)
     )
 
 let {public} cat :=
   | (a b c : u32) : u32 -> (
     let fd := data_fd 0;
-    let x  := length a;
-    let y  := length b;
-    let z  := length c;
+    let x  := length_only a;
+    let y  := length_only b;
+    let z  := length_only c;
     let h  := reserve (io_result (io_result (x + y) + z));
     let i  := transfer fd (a + 4) fd (h + 4) x;
     let j  := transfer fd (b + 4) fd i y;
@@ -195,8 +277,8 @@ let {public} append :=
 // space in the invocation arena each time its expression is evaluated.
 let {public} slice :=
   | (h i end : u32) -> match i with
-    | _ when end < i        -> io_fail "Reversed slice.\n"
-    | _ when length h < end -> io_fail "Invalid slice.\n"
+    | _ when end < i             -> io_fail "Reversed slice.\n"
+    | _ when length_only h < end -> io_fail "Invalid slice.\n"
     | _ -> (
       let fd     := data_fd 0;
       let result := reserve (end - i);
@@ -212,10 +294,10 @@ let {public} equal_chunk :=
 
 let {public} same :=
   | (a b : u32) -> (
-    let n := length a;
+    let n := length_only a;
     match n with
-      | _ when n = length b -> equal_data (a + 4) (b + 4) n
-      | _                   -> false
+      | _ when n = length_only b -> equal_data (a + 4) (b + 4) n
+      | _                        -> false
   )
 
 // Compare n bytes at two offsets of the record file, 16 KiB at a time.
@@ -304,8 +386,11 @@ let {public} equal_literal :=
 
 let {public} is :=
   | (h : u32) (text : bytes) -> match h with
-    | _ when length h = size text -> equal_literal text 0
-    | _                           -> false
+    | _ when length_only h = size text -> (
+      let _ := position_fd (data_fd 0) (h + 4);
+      equal_literal text 0
+    )
+    | _                                -> false
 
 let {public} lf :=
   | (_ : u32) : u32 -> literal "\n"
@@ -322,7 +407,7 @@ let {public} basename :=
   | (h : u32) : u32 -> slice h (leaf_start (buffer h) (length h)) (length h)
 
 let {public} emit_data :=
-  | (fd h : u32) : u32 -> transfer (data_fd 0) (h + 4) fd 0 (length h)
+  | (fd h : u32) : u32 -> transfer (data_fd 0) (h + 4) fd 0 (length_only h)
 
 let {public} out :=
   | (h : u32) : u32 -> emit_data 1 h

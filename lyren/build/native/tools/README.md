@@ -46,7 +46,10 @@ The driver stores its directory and kernel-reported executable path at
 scratch offsets 4 and 8. The bridge keeps the head of the child binding
 list at offset 32784, between the transfer buffer and the image cache.
 Three words behind it hold what the driver reads at most once: its current
-directory, the place of the command word and LYREN_TEST_CASE.
+directory, the place of the command word and LYREN_TEST_CASE. The roots and the
+dialects of eight folders each come next, see [dialect.lyr](../../dialect.lyr), and
+the image cache follows them. The last 2 KiB of the scratch keep the lengths of
+[records](../records.lyr) for every program with a record file.
 The CLI calls the workspace routines directly. Only requests that cross
 the process boundary carry operation numbers. The driver keeps its own
 path and the selected child bindings locally.

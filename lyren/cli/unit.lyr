@@ -58,10 +58,11 @@ let name_files :=
     | _ -> (
       let path   := load_word paths (4 * i);
       let source := source_file path;
-      let (more, own) := links_of (buffer source) 0 (literal "") (literal "");
+      let text   := buffer source;
+      let (more, own) := links_of text 0 (literal "") (literal "");
       let close := match size paths / 4 - i with
         | 1 -> literal ""
-        | _ -> match end_of_text (buffer source) (length source) with
+        | _ -> match end_of_text text (length source) with
           | closed_text -> literal ""
           | open_text   -> header_of (module_path root path);
       let also := match length close with
@@ -111,17 +112,47 @@ let line_begin :=
 // Read the lines from i on for links. An import and a header start their line with let.
 let links_of :=
   | (b : bytes) (i wanted known : u32) : (u32, u32) -> (
-    let end := line_end b i;
-    let at  := after_env b i;
+    let at := after_env b i;
     let (more, own) := match at with
       | 0 -> (wanted, known)
       | _ when equal_chunk b at "module := env." 0 14 ->
         (wanted, with_module b (at + 14) known)
       | _ -> (with_module b at wanted, known);
-    match get (b, end) with
+    let next := next_let b (i + 1);
+    match next with
       | 0 -> (more, own)
-      | _ -> links_of b (end + 1) more own
+      | _ -> links_of b next more own
   )
+
+// Where the next line that starts with let is from i on, or 0. This reads each source
+// as a whole, so it takes eight bytes in one step. The LF before such a line and the let
+// show at one of the four places in a word, and then a factor is 0. The LF can be the
+// byte before i. Other words can also give 0 as their product wraps, and next_let_near
+// finds nothing there.
+let next_let :=
+  | (b : bytes) (i : u32) : u32 -> match i + 8 < size b with
+    | false -> next_let_near b (i - 1) 9
+    | true  -> (
+      let x     := load_word b i;
+      let y     := load_word b (i + 4);
+      let whole := (x - 1952803850) * (y - 1952803850);
+      let late  := (x - 544499052)  * (y - 544499052);
+      let three := (x / 256   - 6646794) * (y / 256   - 6646794);
+      let two   := (x / 65536 - 27658)   * (y / 65536 - 27658);
+      match whole * late * three * two with
+        | 0 -> next_let_near b (i - 1) 9
+        | _ -> next_let b (i + 8)
+    )
+
+// Look at the next few places one after the other.
+let next_let_near :=
+  | (b : bytes) (i left : u32) : u32 -> match left with
+    | 0 -> next_let b i
+    | _ -> match i + 4 < size b with
+      | false -> 0
+      | true  -> match load_word b i with
+        | 1952803850 -> i + 1
+        | _          -> next_let_near b (i + 1) (left - 1)
 
 // Where the path behind env. starts in a line such as let {public} env.a.b, or 0.
 let after_env :=
@@ -149,7 +180,19 @@ let with_module :=
     let short := match get (b, end - 1) with
       | 46 -> end - 1
       | _  -> end;
-    cat text (slice (literal b) i short) (lf 0)
+    with_line text b i short
+  )
+
+// A text with a line behind it that has the bytes from i to end.
+let with_line :=
+  | (text : u32) (b : bytes) (i end : u32) : u32 -> (
+    let fd := data_fd 0;
+    let n  := length text;
+    let h  := reserve (n + end - i + 1);
+    let _  := transfer fd (text + 4) fd (h + 4) n;
+    let _  := write_all fd b i (end - i);
+    let _  := write_all fd "\n" 0 1;
+    h
   )
 
 let path_letters :=
@@ -170,7 +213,7 @@ let unmet :=
       let rest := unmet lines (end + 1) known;
       match has_line known 0 lines i (end - i) with
         | true  -> rest
-        | false -> cat (slice (literal lines) i end) (lf 0) rest
+        | false -> append (with_line 0 lines i end) rest
     )
 
 // Whether one of the lines from i on has the n bytes of text at place.
@@ -227,34 +270,31 @@ let find_files :=
 let find_file :=
   | (place : unit_place) (found : bytes) (n module known : u32) : (u32, u32) -> (
     let sought := cat known module (lf 0);
-    match file_of place module with
+    match module_at place module with
       | no_module -> (n, sought)
       | module_file (path, _, source) -> (
         let (wanted, own) := links_of (buffer source) 0 (literal "") (literal "");
-        let (row, now)    := find_files place found n wanted (append sought own);
-        let _     := ensure (row < 300) "A unit has more modules than the checks take.";
-        let close := match length own with
-          | 0 -> header_of module
-          | _ -> literal "";
-        let _ := enter_file found row path source close;
-        (row + 1, now)
+        match names_module own module with
+          | false -> (n, sought)
+          | true  -> (
+            let (row, now) := find_files place found n wanted (append sought own);
+            let _ := ensure (row < 300)
+              "A unit has more modules than the checks take.";
+            let close := match length own with
+              | 0 -> header_of module
+              | _ -> literal "";
+            let _ := enter_file found row path source close;
+            (row + 1, now)
+          )
       )
   )
 
-// The file of a module, with the path that a finding shows. A file with a header of its
-// own has to name the same module there.
-let file_of :=
-  | (place : unit_place) (module : u32) : found_module ->
-    match module_at place module with
-      | no_module -> no_module
-      | module_file (path, leaf, source) -> (
-        let (_, own) := links_of (buffer source) 0 (literal "") (literal "");
-        match length own with
-          | 0 -> module_file (path, leaf, source)
-          | _ when has_line (buffer own) 0 (buffer module) 0 (length module) ->
-            module_file (path, leaf, source)
-          | _ -> no_module
-      )
+// Whether a file with these headers can be the file of a module. One with a header of
+// its own has to name the same module there.
+let names_module :=
+  | (own module : u32) : bool -> match length own with
+    | 0 -> true
+    | _ -> has_line (buffer own) 0 (buffer module) 0 (length module)
 
 let module_at :=
   | (unit_place (around, beside) : unit_place) (module : u32) : found_module -> (
@@ -364,7 +404,7 @@ let membership := (
 let in_package :=
   | (path : u32) : membership -> (
     let full := whole_path path;
-    let (dir, _, rows, _) := find_root (parent_dir full) true;
+    let (dir, _, rows, _) := parent_dir full |> root_around;
     match dir with
       | 0 -> on_its_own
       | _ -> (

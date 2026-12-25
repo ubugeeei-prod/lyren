@@ -186,6 +186,31 @@ with sixteen colors, in millions:
 | `next_collect` | 7.5 | 4.8 |
 | `next_generate` | 15.7 | 12.8 |
 
+### Files that imports lead to
+
+Since `15c7f4179` a command takes only the root and looks for the modules itself. The
+driver spent more on that than some filters on their work: it read each source byte by
+byte twice, asked for the root and the dialect of a folder again for each file and copied
+sources and trees into one text before it handed them on. The unit of these numbers has
+the seven files as above, of which the library has five under `std`. Both revisions
+took turns 300 times, 200 for `lyr exec`, and the numbers are medians in milliseconds.
+
+| Command | `00233330a` | The next one |
+| --- | ---: | ---: |
+| `lyr check` with the root alone, beside no workspace | 15.9 | 14.5 |
+| `lyr check` with all seven files | 11.0 | 10.1 |
+| `lyr check lyren/std/next/color.lyr` in this repository | 23.6 | 21.5 |
+| `lyr exec` with the root alone | 20.2 | 18.4 |
+
+The medians shift with other work on the machine, and the fastest runs differ more: 12.6
+and 10.7, 8.2 and 7.2, 14.8 and 11.3, 17.1 and 15.2. These are the costs of the driver
+without its filters:
+
+| Command | Instructions, millions | System calls | Bytes read and written, MB |
+| --- | ---: | ---: | ---: |
+| The root alone | 10.1 → 2.4 | 4,413 → 2,058 | 5.1 → 3.3 |
+| `color.lyr` in this repository | 21.0 → 5.9 | 10,765 → 3,746 | 6.3 → 3.6 |
+
 ## Linux measurements · 2026-12-21
 
 Blacksmith Linux x86-64, four vCPUs. Each column links to a separate

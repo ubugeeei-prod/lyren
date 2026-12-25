@@ -73,7 +73,7 @@ let behind_files :=
 let ran :=
   | (unit : accepted) (request : bytes) (record : u32) : u32 -> (
     let accepted (image, _, _, _) := unit;
-    match ask "next_run" request (cat image (solution unit) record) with
+    match ask "next_run" request [image, solution unit, record] with
       | stopped _      -> fail "The evaluator stopped without a result."
       | finished trace -> trace
   )
@@ -130,20 +130,20 @@ let staged :=
 // in the order of the filters counts.
 let accepted_unit :=
   | (files : bytes) (source : u32) (aim : unit_aim) : accepted -> (
-    let image := match ask "lsp_parse" "I" source with
+    let image := match ask "lsp_parse" "I" [source] with
       | finished tree -> tree
       | stopped line  -> refuse files (framed "f" line source) "";
-    let scopes := start_tool "next_groups" "G" image;
+    let scopes := start_tool "next_groups" "G" [image];
     let marks  := match aim with
-      | for_program -> start_tool "lsp_check" "M" image
+      | for_program -> start_tool "lsp_check" "M" [image]
       | for_verdict -> no_run 0
       | for_value   -> no_run 0;
-    let types  := ask "lsp_check" "C" image;
+    let types  := ask "lsp_check" "C" [image];
     let marked := finish_tool marks;
     let line   := accept files image (finish_tool scopes |> end_of);
     let known  := match types with
-      | finished found -> append found image
-      | stopped _      -> explain files (framed "v" 0 image);
+      | finished found -> [found, image]
+      | stopped _      -> [explain files (framed "v" 0 image)];
     let solver := match aim with
       | for_verdict -> start_solver line known
       | for_value   -> start_tool "lsp_settle" "E" known
@@ -157,23 +157,45 @@ let accepted_unit :=
   )
 
 let start_solver :=
-  | (line known : u32) : tool_run -> match has_stages line with
+  | (line : u32) (known : [u32]) : tool_run -> match has_stages line with
     | true  -> start_tool "lsp_settle" "E" known
     | false -> no_run 0
 
 // One LF stands between two files, so a comment on the last line of a file ends there.
 // A single file is the unit as it is.
 let joined_source :=
-  | (files : bytes) : u32 -> joined_from files 0
+  | (files : bytes) : u32 -> match load_word files 12 with
+    | 0 -> load_word files 4
+    | _ -> (
+      let h := reserve (joined_size files 0);
+      let _ := write_files files 0 (h + 4);
+      h
+    )
 
-let joined_from :=
+let joined_size :=
   | (files : bytes) (row : u32) : u32 -> (
-    let source := load_word files (row + 4);
+    let n := length (load_word files (row + 4));
     match load_word files (row + 12) with
-      | 0 -> source
+      | 0 -> n
       | _ -> (
-        let rest := append (literal "\n") (joined_from files (row + 12));
-        cat source (load_word files (row + 8)) rest
+        let close := length (load_word files (row + 8)) + 1;
+        n + close + joined_size files (row + 12)
+      )
+  )
+
+let write_files :=
+  | (files : bytes) (row to : u32) : u32 -> (
+    let fd     := data_fd 0;
+    let source := load_word files (row + 4);
+    let after  := transfer fd (source + 4) fd to (length source);
+    match load_word files (row + 12) with
+      | 0 -> after
+      | _ -> (
+        let close := load_word files (row + 8);
+        let end   := transfer fd (close + 4) fd after (length close);
+        let _     := position_fd fd end;
+        let _     := write_all fd "\n" 0 1;
+        write_files files (row + 12) (end + 1)
       )
   )
 
@@ -195,8 +217,8 @@ let file_unless :=
     | _                                 -> path
 
 let ask :=
-  | (unit request : bytes) (input : u32) : filter_end ->
-    start_tool unit request input |> finish_tool |> end_of
+  | (unit request : bytes) (texts : [u32]) : filter_end ->
+    start_tool unit request texts |> finish_tool |> end_of
 
 // The line of a filter that accepts the unit. Only next_groups writes more
 // than the word: the groups that it decided, and comptime. A filter that
