@@ -27,7 +27,7 @@ let main :=
 // Each stage runs in its own process so its allocations end with it.
 let stages :=
   | (dir : bytes) (step : u32) : u32 -> match step with
-    | 11 -> 0
+    | 12 -> 0
     | _  -> (
       let pid := checked "fork" (host_fork 0);
       match pid with
@@ -64,20 +64,21 @@ let program := (
 
 let stage :=
   | (dir : bytes) (step : u32) : u32 -> match step with
-    | 0 -> size (build dir solver_process)
-    | 1 -> size (build dir second_client)
-    | 2 -> (
+    | 0  -> size (build dir solver_process)
+    | 1  -> size (build dir second_client)
+    | 2  -> (
       let parts := build dir library_checks;
       run dir parts "/dev/null" (append_bytes dir "parts-output")
     )
-    | 3 -> check_wire dir
-    | 4 -> run_phase dir "A" 0
-    | 5 -> run_phase dir "B" 1
-    | 6 -> check_report  dir
-    | 7 -> check_mutants dir
-    | 8 -> size (build dir kernel_adapter)
-    | 9 -> check_kernel dir
-    | _ -> check_forged dir
+    | 3  -> check_wire dir
+    | 4  -> run_phase dir "A" 0
+    | 5  -> run_phase dir "B" 1
+    | 6  -> check_report  dir
+    | 7  -> check_mutants dir
+    | 8  -> size (build dir kernel_adapter)
+    | 9  -> check_kernel   dir
+    | 10 -> check_forged   dir
+    | _  -> check_sessions dir
 
 // Join a program and compile it with the wide C0, because the solver and the
 // adapter with the whole checker core are close to what the plain one reads.
@@ -121,8 +122,8 @@ let files_of :=
       let rules := "kernel_paths kernel_sums uses numbers paths pairs sums groups ";
       let core  := append_bytes terms rules;
       let proof := append_bytes core  "check declarations solver/solver solver/proof ";
-      let rest  := "solver/check solver/bounds solver/path solver/induction ";
-      let all   := append_bytes (append_bytes proof rest) "solver/main";
+      let rest  := "solver/check solver/bounds solver/cases solver/path ";
+      let all := append_bytes (append_bytes proof rest) "solver/induction solver/main";
       files "lyren/compiler/dependent/" all
     )
 
@@ -433,18 +434,40 @@ let check_forged :=
     check_adapter dir "forged" 3
   )
 
+// The sessions of the wire checks forge a proof for each check of a replay. The kernel
+// accepts some of those, because their goal holds, but none with a goal that is false.
+let check_sessions :=
+  | (dir : bytes) : u32 -> (
+    let client := append_bytes dir "client";
+    let frames := append_bytes dir "frames";
+    let _      := run dir client (phase_input dir "W" 0) frames;
+    let words  := alloc 131072;
+    let count  := frame_count words 0 (load frames words) 0;
+    check_adapter dir "sessions" count
+  )
+
+// A frame is a number of words and the words themselves.
+let frame_count :=
+  | (words : bytes) (at end count : u32) : u32 -> match at with
+    | _ when at = end -> count
+    | _ -> (
+      let length := get (words, at) + get (words, at + 1) * 256;
+      frame_count words (at + 4 + length * 4) end (count + 1)
+    )
+
 let stage_name : u32 -> bytes :=
-  | 0 -> "building the solver process"
-  | 1 -> "building the client"
-  | 2 -> "the library parts"
-  | 3 -> "the wire checks"
-  | 4 -> "phase A"
-  | 5 -> "phase B"
-  | 6 -> "the scenario report"
-  | 7 -> "the changed certificates"
-  | 8 -> "building the kernel adapter"
-  | 9 -> "the kernel report"
-  | _ -> "the forged frames"
+  | 0  -> "building the solver process"
+  | 1  -> "building the client"
+  | 2  -> "the library parts"
+  | 3  -> "the wire checks"
+  | 4  -> "phase A"
+  | 5  -> "phase B"
+  | 6  -> "the scenario report"
+  | 7  -> "the changed certificates"
+  | 8  -> "building the kernel adapter"
+  | 9  -> "the kernel report"
+  | 10 -> "the forged frames"
+  | _  -> "the sessions of the wire checks"
 
 let path_arg :=
   | (index : u32) : bytes -> (
