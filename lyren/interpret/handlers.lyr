@@ -2,7 +2,8 @@
 // of failure, protects its body as chapter 21 asks: a failure raised in it
 // ends the body at once, each frame the failure leaves drops what its
 // owners still hold, and the scope gives err of the failure's payload, as
-// a body that completes gives ok of its value. Where a sequence discards
+// a body that completes gives ok of its value. attempt e does so for a payload of
+// type e, and any other failure goes on to the next handler, see chosen_failure. Where a sequence discards
 // the result, the scope gives v or x itself, since dropping ok v or err x
 // drops v or x. A handler alloc p selects storage, see with_storage, scope runs
 // tasks, see tasks.lyr, and unsafe gives the value of its body, whose accesses
@@ -33,7 +34,7 @@ let run_scoped :=
     let body := next_sibling b (first_child b scope);
     let at   := node_start b scope;
     match named_handler b v scope with
-      | 40 -> caught v (evaluate b v body take_consume) use at
+      | 40 -> caught b v (evaluate b v body take_consume) (taken_type b scope) use at
       | 50 -> evaluate b v body how
       | 79 -> tasks_within b v body at
       | _  -> with_storage b v scope how
@@ -44,37 +45,90 @@ let named_handler :=
     handler_word b v (inside_parentheses b (first_child b scope))
 
 // The prelude word that a name in the place of a handler means, which it does
-// unless a local or a declaration takes the name, or zero.
+// unless a local or a declaration takes the name, or zero. attempt e means attempt.
 let handler_word :=
   | (b v : bytes) (handler : u32) : u32 -> (
-    let code := word_code b handler;
+    let name := match attempted_type b handler with
+      | 0 -> handler
+      | _ -> first_child b handler;
+    let code := word_code b name;
     match code with
       | 0 -> 0
-      | _ when local_place b v handler            -> 0
-      | _ when 0 < lookup_declaration b v handler -> 0
-      | _                                         -> code
+      | _ when local_place b v name            -> 0
+      | _ when 0 < lookup_declaration b v name -> 0
+      | _                                      -> code
   )
+
+// The type e of with (attempt e) (body), or zero.
+let taken_type :=
+  | (b : bytes) (scope : u32) : u32 ->
+    first_child b scope |> inside_parentheses b |> attempted_type b
+
+// let _ := with attempt; or let _ := with (attempt e); protects the elements after
+// it, which are a sequence of their own.
+let opens_attempt :=
+  | (b v : bytes) (element : u32) : bool -> (
+    let patterns := first_child b element;
+    let name     := first_child b patterns;
+    match node_detail b element with
+      | _ when opposite (node_kind b element = tree_binding) -> false
+      | _ when 0 < next_sibling b name    -> false
+      | _ when opposite (wildcard b name) -> false
+      | 7 -> handler_word b v (inside_parentheses b (next_sibling b patterns)) = 40
+      | _ -> false
+  )
+
+let attempt_rest :=
+  | (b v : bytes) (element trailing : u32) : u32 -> (
+    let at      := node_start b element;
+    let handler := next_sibling b (first_child b element) |> inside_parentheses b;
+    let value   := match run_enter v at with
+      | false -> 0
+      | true  -> run_leave v (local_rest b v (next_sibling b element) trailing at);
+    caught b v value (attempted_type b handler) result_kept at
+  )
+
+// The scope goes on after the last element, which so never takes over its frame.
+let local_rest :=
+  | (b v : bytes) (first trailing at : u32) : u32 -> match first with
+    | 0 -> shared_value shared_unit
+    | _ -> (
+      let base   := run_binding_count v;
+      let result := evaluate_sequence b v first trailing 0;
+      let _      := release v base at;
+      result
+    )
 
 // What a protected body gave: its value, or the failure that it raised,
 // which the scope catches, so the run goes on after the scope. An outcome
 // found while the body ran ends the run all the same.
 let caught :=
-  | (v : bytes) (value : u32) (use : result_use) (at : u32) : u32 -> (
+  | (b v : bytes) (value taken : u32) (use : result_use) (at : u32) : u32 -> (
     let failure := raised v;
-    let (word, payload) := match failure with
-      | 0 -> (word_ok, value)
-      | _ -> (word_err, failure);
+    let choice  := match true with
+      | _ when failure = 0 -> takes_failure
+      | _ when taken = 0   -> takes_failure
+      | _                  -> chosen_failure b v taken failure;
     match true with
       | _ when run_failed v -> 0
       | _ when ends_scope v (load_word v run_open_tasks) -> 0
-      | _ -> (
-        let _ := match failure with
-          | 0 -> 0
-          | _ -> resume v;
-        match use with
-          | result_kept    -> made_result v word payload at
-          | result_dropped -> payload
-      )
+      | _ -> match choice with
+        | passes_failure -> 0
+        | cannot_tell    -> run_fail v outcome_unsupported lacking_expression at
+        | takes_failure  -> scope_result v value failure use at
+  )
+
+let scope_result :=
+  | (v : bytes) (value failure : u32) (use : result_use) (at : u32) : u32 -> (
+    let (word, payload) := match failure with
+      | 0 -> (word_ok, value)
+      | _ -> (word_err, failure);
+    let _ := match failure with
+      | 0 -> 0
+      | _ -> resume v;
+    match use with
+      | result_kept    -> made_result v word payload at
+      | result_dropped -> payload
   )
 
 // Go on after a failure that a handler has caught.
@@ -84,3 +138,48 @@ let resume :=
     let _ := store_word v 60 0;
     put (v, 1, 0)
   )
+
+// Whether attempt e takes a failure. The evaluator keeps no types, so it reads the
+// head of e off the payload, as value_class does. A value of an option, or of a
+// declared type with parameters, does not tell the rest of its type.
+let selection := (
+  | takes_failure
+  | passes_failure
+  | cannot_tell
+)
+
+let chosen_failure :=
+  | (b v : bytes) (taken payload : u32) : selection -> (
+    let (class, head) := type_class b v taken 0;
+    let bare   := unsettled_number v payload;
+    let scalar := value_second v payload;
+    match class with
+      | 0            -> cannot_tell
+      | 2 when bare  -> cannot_tell
+      | 24 when bare -> cannot_tell
+      | _ when opposite (class = value_class v payload) -> passes_failure
+      | 2  -> same_scalar head scalar
+      | 24 -> same_scalar head scalar
+      | 5  -> same_declared b v head (value_first v payload + 1)
+      | 22 -> same_declared b v head (sum_of b v (value_first v payload) 0)
+      | 1  -> takes_failure
+      | 3  -> takes_failure
+      | 4  -> takes_failure
+      | 32 -> takes_failure
+      | 34 -> takes_failure
+      | 36 -> takes_failure
+      | _  -> cannot_tell
+  )
+
+let same_scalar :=
+  | (head scalar : u32) : selection -> match head with
+    | 0 -> cannot_tell
+    | _ when head = scalar -> takes_failure
+    | _                    -> passes_failure
+
+let same_declared :=
+  | (b v : bytes) (head found : u32) : selection -> match head = found with
+    | false -> passes_failure
+    | true  -> match first_clause b (run_declaration_value v (head - 1)) with
+      | 0 -> takes_failure
+      | _ -> cannot_tell

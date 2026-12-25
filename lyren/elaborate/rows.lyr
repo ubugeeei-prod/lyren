@@ -329,11 +329,28 @@ let payload_joins :=
     let more    := more_payloads e wanted;
     match true with
       | _ when has_name e wanted (first_name e given) -> true
-      | _ when 0 < more -> payload_misses e payload wanted at
+      | _ when 0 < more -> joins_only e payload wanted 0 at
       | _ when unify e (payload_at e wanted) payload -> true
       | _ when elaborate_failed e -> false
       | _                         -> payload_misses e payload wanted at
   )
+
+// Of several types, a payload that is still open takes the only one that it may
+// become, as the 7 of fail 7 the u8 of fail u8, fail bool.
+let joins_only :=
+  | (e : bytes) (payload wanted found at : u32) : bool -> match wanted with
+    | 0 -> match found with
+      | 0 -> payload_misses e payload 0 at
+      | _ -> unify e found payload
+    | _ -> (
+      let more := more_payloads e wanted;
+      let next := payload_at e wanted;
+      match true with
+        | _ when opposite (may_become e payload next) ->
+          joins_only e payload more found at
+        | _ when 0 < found -> 0 < unsupported e missing_effect_set at
+        | _                -> joins_only e payload more next at
+    )
 
 // One while a function meets the signature that its declaration writes.
 let elaborate_signed := 151896
@@ -359,12 +376,61 @@ let misses_inferred :=
 // a numeral, a text and a loan take one from where they stand.
 let may_become :=
   | (e : bytes) (payload wanted : u32) : bool -> match true with
-    | _ when holds_kind e payload type_meta    -> true
-    | _ when holds_kind e payload type_numeral -> true
-    | _ when holds_kind e wanted type_meta     -> true
-    | _ when opposite (loan_free e payload)    -> true
-    | _ when opposite (loan_free e wanted)     -> true
-    | _                                        -> defaulted e payload wanted
+    | _ when opposite (loan_free e payload)        -> true
+    | _ when opposite (loan_free e wanted)         -> true
+    | _ when may_meet e open_so_far payload wanted -> true
+    | _                                            -> defaulted e payload wanted
+
+// What may still take another type: what this declaration has not solved yet, or
+// also a parameter of the declaration, which each use of it replaces.
+let unsolved := (
+  | open_so_far
+  | open_when_used
+)
+
+// Whether two types may still become one.
+let may_meet :=
+  | (e : bytes) (which : unsolved) (first second : u32) : bool -> (
+    let left  := resolve e first;
+    let right := resolve e second;
+    let kind  := type_kind e left;
+    match true with
+      | _ when left = right            -> true
+      | _ when takes_any e which left  -> true
+      | _ when takes_any e which right -> true
+      | _ when is_open e left          -> may_count e right
+      | _ when is_open e right         -> may_count e left
+      | _ when opposite (kind = type_kind e right) -> false
+      | _ when opposite (holds_part kind)          -> same_type e left right
+      | _ when branch e 0 -> ascended e (parts_meet e which left right)
+      | _                 -> true
+  )
+
+let parts_meet :=
+  | (e : bytes) (which : unsolved) (left right : u32) : bool ->
+    match may_meet e which (type_first e left) (type_first e right) with
+      | false -> false
+      | true  -> match holds_second (type_kind e left) with
+        | true  -> may_meet e which (type_second e left) (type_second e right)
+        | false -> true
+
+let takes_any :=
+  | (e : bytes) (which : unsolved) (ty : u32) : bool -> match type_kind e ty with
+    | 11 -> true
+    | 42 -> counts_uses which
+    | 48 -> counts_uses which
+    | _  -> false
+
+let counts_uses :=
+  | (which : unsolved) : bool -> match which with
+    | open_so_far    -> false
+    | open_when_used -> true
+
+// What a numeral may become.
+let may_count :=
+  | (e : bytes) (ty : u32) : bool -> match is_open e ty with
+    | true  -> true
+    | false -> numeral_type e ty
 
 // The effects of a function that writes none. A payload that is still open,
 // as that of fail none, is generalized in full Lyren and each use gives it a
@@ -469,9 +535,10 @@ let used_name :=
 // never when it does not fail, the one payload when it is known, and an
 // unknown otherwise. Payloads that were apart may have become one type since.
 let caught_type :=
-  | (e : bytes) (latent at : u32) : u32 -> (
+  | (e : bytes) (latent caught at : u32) : u32 -> (
     let payloads := payloads_of e latent;
     match true with
+      | _ when 0 < names_of caught -> payload_at e (names_of caught)
       | _ when opposite (row_has latent effect_fail) ->
         new_type e type_never 0 0 0 at
       | _ when payloads = 0 -> fresh_meta e at
@@ -491,3 +558,43 @@ let one_payload :=
 // do: alloc, fail oom.
 let storage_row :=
   | (e : bytes) : u32 -> merge_words e effect_alloc (raised_failure failure_oom)
+
+// The row that is left of a body whose handler takes the effect caught out: unsafe,
+// fail with any payload or fail e for attempt e. Which failures of several types an
+// attempt takes is decided here, so a payload that may still become one of type e,
+// or that holds a parameter of the declaration, is unsupported.
+let handled_effects :=
+  | (e : bytes) (latent caught at : u32) : u32 -> match true with
+    | _ when names_of caught = 0          -> row_without e latent caught
+    | _ when unnamed e latent effect_fail -> unsupported e missing_effect_set at
+    | _ when opposite (row_has latent effect_fail) -> latent
+    | _ -> (
+      let selected := payload_at e (names_of caught);
+      let kept     := left_payloads e (payloads_of e latent) selected 0 at;
+      merge_words e (row_without e latent effect_fail) kept
+    )
+
+let left_payloads :=
+  | (e : bytes) (payloads selected kept at : u32) : u32 -> match payloads with
+    | 0 -> kept
+    | _ -> (
+      let payload := payload_at e payloads;
+      let more    := more_payloads e payloads;
+      match true with
+        | _ when same_type e payload selected -> left_payloads e more selected kept at
+        | _ when opposite (apart e payload selected) ->
+          unsupported e missing_effect_set at
+        | _ when can_keep e payload -> unsupported e missing_region at
+        | _ -> (
+          let word := merge_words e kept (failure_of payload);
+          left_payloads e more selected word at
+        )
+    )
+
+// Whether two types that differ stay different types whatever takes the place of
+// what is still open in them.
+let apart :=
+  | (e : bytes) (payload selected : u32) : bool ->
+    match may_become e payload selected with
+      | true  -> false
+      | false -> opposite (may_meet e open_when_used payload selected)

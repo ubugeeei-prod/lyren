@@ -523,7 +523,7 @@ functions, copy and drop obligations on a parameter, the group filter's
 certificates in the checker, reading a cell, the obligation `sync`, written
 future types, a kept `attempt` of several failure types, handler values outside
 a scope, a task in any value but a product, the regions of providers, the
-sequence form `let _ := with h;` of any handler but `unsafe`, randomness, usage
+sequence form `let _ := with h;` of a provider or `scope`, randomness, usage
 annotations, linear values in parts, captures and awaits, destructors,
 projections, patterns and updates of [products with labels](products.md) that no
 record declares, positional and spread record arguments, projections that move a

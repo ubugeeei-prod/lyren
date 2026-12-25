@@ -366,6 +366,13 @@ frame, as dropping `ok v` or `err x` drops `v` or `x`. `alloc p` selects
 the provider of [boxes](storage.md), and another handler is unsupported 1.
 EFF.FAIL.121 to 127 trace kept results.
 
+`with (attempt t) (e)` does so for a payload of type `t`. Any other failure goes on
+to the next handler. The evaluator keeps no types and reads the head of `t` off the
+payload, as it does for [overloads](#calls). So a payload of an option, a
+product, a function or a declared type with parameters is unsupported 1 there, as is
+a number without a scalar. `let _ := with attempt;` protects the rest of its sequence,
+whose last call then keeps the frame. EFF.FAIL.240 to 249 trace both.
+
 `e?` runs `e` once and gives the payload of `ok v`, or raises that of
 `err x` as `fail x` does, at the offset of `e`. EFF.FAIL.141 to 145 trace
 both.

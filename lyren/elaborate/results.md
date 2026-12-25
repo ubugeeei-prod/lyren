@@ -63,7 +63,8 @@ finds the failures before it looks at what surrounds them. The same body is
 no `result u32 string`, a type error.
 
 A body may fail with several types. Its result would hold a union of them,
-which has no value here yet. A bare `/ fail` and the failure of a record's
+which has no value here yet. [`attempt e`](#one-failure-of-several) takes them one
+at a time. A bare `/ fail` and the failure of a record's
 initializer leave the type unknown, and so does a type that is open where a
 function without a written row ends, as that of `fail none`. A scope that is
 kept is then unsupported `effects`. So is one whose value or payload may hold a
@@ -80,8 +81,28 @@ is discarded.
 A failure of another type than those that a signature writes is an effect
 error. A numeral has no type of its own, so `fail 5` under a row
 of `fail u8` or an expected `result t u8` raises an octet, see
-[open numerals](rules.md), and under a row of two integer types it is
+[open numerals](rules.md). So it does under a row of `fail u8, fail bool`, where the
+octet is the only number. Under a row of two integer types it is
 unsupported. A text takes `string` at once and is unsupported
 under an expected `result t str`, while any other type of error than the
 expected one is a type error.
 [EFF.FAIL](../.x/tests/effects/failure/kept.lyr) shows each rule.
+
+## One failure of several
+
+`with (attempt e) (body)` takes the failures whose payload has the type `e` and gives
+`result t e`, whether the body can fail so or not. Every other failure leaves this
+scope as it leaves a call: it joins the row around the scope, a value that must be
+used may not wait there, and what the body moved may be gone where an attempt further
+out goes on. Aliases of one type take the same failures and two nominal types never do.
+
+Which failure is taken is decided here and not when the program runs. So a payload
+that may still become an `e` makes the scope unsupported `effects`: one of a type that
+is not known yet, a text or a loan that differs, or a parameter of the declaration,
+which a use of it could replace by `e`. A failure that passes the scope and may hold
+storage of an arena is unsupported `region`.
+
+`let _ := with attempt;` and `let _ := with (attempt e);` protect the rest of their
+sequence, which is a sequence of its own, as `with unsafe` does. The names bound there
+end with it, and what stands before it is not protected.
+[EFF.FAIL](../.x/tests/effects/failure/selected.lyr) shows each rule.

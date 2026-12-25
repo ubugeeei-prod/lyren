@@ -81,7 +81,8 @@ What the [checker](README.md) asks of effect rows, handlers and failures.
   type and effects of `e`, see storage. An `attempt` scope gives
   `result t e`. A sequence discards that of any element but the last, and
   of the last before a trailing semicolon. [Results](results.md#kept-scopes)
-  says when a scope anywhere else is supported. A body whose effects
+  says when a scope anywhere else is supported. `attempt e` handles the failures
+  of [one type](results.md#one-failure-of-several). A body whose effects
   hold an effect variable is unsupported too, since the variable may
   stand for failures that the result would tell apart. A place moved
   inside the scope counts as moved after it, as
