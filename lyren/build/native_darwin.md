@@ -419,8 +419,11 @@ diagnostics follow. `.work/x.log` has the full log. Set `NO_COLOR=1` or
 redirect stderr to get a plain log. Redirect stdout to capture the absolute
 path. The log is plain then too.
 
-[ui.sh](../../.x/ui.sh) follows the log for `./x boot` and for the tasks, and
-[strings.sh](../../.x/strings.sh) draws. The work runs in the background, so
+[ui.sh](../../.x/ui.sh) follows the log for `./x boot`, and
+[strings.sh](../../.x/strings.sh) draws. The first boot has no program in Lyren
+yet, so this stays shell. The tasks have the same picture from
+[.x/display](../../.x/display), which the boot compiles to `task_display` in its
+install. Change both when the picture changes. The work runs in the background, so
 drawing never delays it. A signal stops the work and restores the cursor.
 A string swings as a standing wave. Each finished tool sets the swing to its
 maximum and picks another partial. The swing loses 4 % with every frame.
@@ -428,7 +431,9 @@ maximum and picks another partial. The swing loses 4 % with every frame.
 After a change, run a boot in a terminal with Bash 3.2
 (`/bin/bash .x/boot.sh`) and with a later Bash. Try Ctrl-C, Ctrl-Z, a window
 of 40 columns and `LC_ALL=C`, which gives an ASCII form. Look at the raw
-output with `script -q FILE ./x boot`.
+output with `script -q FILE ./x boot`. Do the same with `./x check` after a change
+to the display of the tasks. [Its test](tests/display.lyr) draws without a terminal,
+so it says nothing about signals and the settings of one.
 
 ### The painter
 
@@ -436,8 +441,9 @@ Once the binder and the linker work, the boot compiles the program in
 [.x/lyre](../../.x/lyre) and keeps it as `.work/lyre` for later runs. It paints
 the strings as a lyre, for the boot and for tasks with three to ten strings.
 [lyre.sh](../../.x/lyre.sh) sends it the state of the strings, one command per
-line, and waits for each frame. The window needs 80 columns and 20 rows. The
-shell draws the plain strings until the painter has finished a trial run,
+line, and waits for each frame. For the tasks
+[lyre.lyr](../../.x/display/lyre.lyr) does so. The window needs 80 columns and 20 rows. The
+display draws the plain strings until the painter has finished a trial run,
 because macOS can hold up the first start of a program for seconds. It goes
 back to them if there is no room, if the locale has no braille dots or if the
 painter ends or gives no answer for three seconds.

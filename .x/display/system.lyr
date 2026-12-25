@@ -1,0 +1,249 @@
+// Other programs: they know the terminal, the environment and the processes.
+
+// Escape sequences do not belong in the log of a CI job or on a terminal that does
+// not know them.
+let wants_picture :=
+  | (variables : bytes) : bool -> match value_of variables 0 "TERM=" with
+    | 0 -> false
+    | _ when has_word variables (value_of variables 0 "TERM=") "dumb\n" 0 -> false
+    | _ when 0 < value_of variables 0 "CI="                               -> false
+    | _ -> value_of variables 0 "NO_COLOR=" = 0
+
+// Where the value of a variable starts in the output of env, or 0 for one that is
+// empty or not there. The name comes with its =.
+let value_of :=
+  | (variables : bytes) (i : u32) (name : bytes) : u32 -> match size variables - i with
+    | 0 -> 0
+    | _ when has_word variables i name 0 -> match get (variables, i + size name) with
+      | 10 -> 0
+      | _  -> i + size name
+    | _ -> value_of variables (behind variables i 10) name
+
+let has_word :=
+  | (text : bytes) (i : u32) (word : bytes) (k : u32) : bool -> match size word - k with
+    | 0 -> true
+    | _ when size text = i -> false
+    | _ when get (text, i) = get (word, k) -> has_word text (i + 1) word (k + 1)
+    | _                                    -> false
+
+// The place behind the next byte of a kind, or the end.
+let behind :=
+  | (text : bytes) (i byte : u32) : u32 -> match size text - i with
+    | 0 -> i
+    | _ when get (text, i) = byte -> i + 1
+    | _                           -> behind text (i + 1) byte
+
+let learn_look :=
+  | (m variables : bytes) : u32 -> (
+    let _      := store m has_braille (flag (is_utf8 variables));
+    let motion := value_of variables 0 "LYREN_MOTION=";
+    let _      := store m is_still (flag (has_word variables motion "reduced\n" 0));
+    let colors := number_at (answer_of "/usr/bin/env\x00tput\x00colors\x00" 0) 0 0;
+    let _      := store m has_brass (flag (255 < colors));
+    let depth  := value_of variables 0 "COLORTERM=";
+    let true_color := has_word variables depth "truecolor\n" 0;
+    let full_color := has_word variables depth "24bit\n" 0;
+    store m has_rich (most_of (flag true_color) (flag full_color))
+  )
+
+let flag :=
+  | (ok : bool) : u32 -> match ok with
+    | true  -> 1
+    | false -> 0
+
+// The first of three variables that has a value names the locale.
+let is_utf8 :=
+  | (variables : bytes) : bool -> match value_of variables 0 "LC_ALL=" with
+    | 0 -> match value_of variables 0 "LC_CTYPE=" with
+      | 0 -> names_utf8 variables (value_of variables 0 "LANG=")
+      | _ -> names_utf8 variables (value_of variables 0 "LC_CTYPE=")
+    | _ -> names_utf8 variables (value_of variables 0 "LC_ALL=")
+
+// Whether UTF-8 or utf8 stands in the rest of the line.
+let names_utf8 :=
+  | (variables : bytes) (i : u32) : bool -> match i with
+    | 0 -> false
+    | _ -> match get (variables, i) with
+      | 10 -> false
+      | _ when has_word variables i "UTF-8" 0 -> true
+      | _ when has_word variables i "utf8" 0  -> true
+      | _ when has_word variables i "utf-8" 0 -> true
+      | _ when has_word variables i "UTF8" 0  -> true
+      | _                                     -> names_utf8 variables (i + 1)
+
+// The number at a place, or 0.
+let number_at :=
+  | (text : bytes) (i n : u32) : u32 -> match size text - i with
+    | 0 -> n
+    | _ when is_digit (get (text, i)) ->
+      number_at text (i + 1) (n * 10 + get (text, i) - 48)
+    | _ -> n
+
+let is_digit :=
+  | (byte : u32) : bool -> byte - 48 < 10
+
+// What a program prints, with a line feed behind it. Nothing if it fails.
+let answer_of :=
+  | (words : bytes) (input : u32) : bytes -> (
+    let file   := host_memfd "answer\x00";
+    let status := run_program words input file;
+    let n      := match status with
+      | 0 -> host_seek (file, 0, 2)
+      | _ -> 0;
+    let text   := alloc (n + 1);
+    let _      := host_seek (file, 0, 0);
+    let _      := host_read (file, 0, n, text);
+    let _      := put (text, n, 10);
+    let _      := host_close file;
+    text
+  )
+
+// Run a program and wait for it. The answer is its raw status. The words end with a
+// NUL each. A signal that this program has blocked stays blocked there.
+let run_program :=
+  | (words : bytes) (input output : u32) : u32 -> (
+    let pid := host_fork 0;
+    match pid with
+      | 0 -> (
+        let _ := host_dup (input, 0);
+        let _ := host_dup (output, 1);
+        let _ := host_dup (nothing 2, 2);
+        let _ := host_command words;
+        process_exit 127
+      )
+      | _ -> host_wait pid
+  )
+
+// /dev/null, to read with 0 and to write with 1 or both with 2.
+let nothing :=
+  | (flags : u32) : u32 -> host_open (flags, 0, "/dev/null\x00")
+
+let most_of :=
+  | (a b : u32) : u32 -> a + above b a
+
+// Ask for the size of the window. One that nobody knows counts as 80 by 24.
+let measure :=
+  | (m : bytes) : u32 -> (
+    let answer := answer_of "/usr/bin/env\x00stty\x00size\x00" 2;
+    let high   := number_at answer 0 0;
+    let wide   := number_at answer (behind answer 0 32) 0;
+    match wide with
+      | 0 -> (
+        let _ := store m window_height 24;
+        store m window_width 80
+      )
+      | _ -> (
+        let _ := store m window_height high;
+        store m window_width wide
+      )
+  )
+
+// What the user types belongs to the next prompt. Without echo it stays out of the
+// picture until then. A background job must not touch the terminal, and ps marks the
+// processes in front with a +. The shell only hands its own number to ps.
+let hush :=
+  | (m : bytes) : u32 -> (
+    let front := answer_of "/bin/sh\x00-c\x00exec ps -o stat= -p $$\x00" 0;
+    match behind front 0 43 - size front with
+      | 0 -> 0
+      | _ -> (
+        let saved := settings_of 2;
+        let n     := least (size saved - 1) text_room;
+        let _     := say_from m saved 0;
+        let _     := store m settings_length (keep m settings n);
+        let _     := run_quietly "/usr/bin/env\x00stty\x00-echo\x00" 2;
+        let _     := mode m 25 108;
+        send m 2
+      )
+  )
+
+// The settings of the terminal, or nothing if fd is none.
+let settings_of :=
+  | (fd : u32) : bytes -> answer_of "/usr/bin/env\x00stty\x00-g\x00" fd
+
+let run_quietly :=
+  | (words : bytes) (input : u32) : u32 -> (
+    let output := nothing 1;
+    let status := run_program words input output;
+    let _      := host_close output;
+    status
+  )
+
+// Give the terminal back.
+let unhush :=
+  | (m : bytes) : u32 -> (
+    let _ := match load m settings_length with
+      | 0 -> 0
+      | _ -> (
+        let _     := say m "/usr/bin/env\x00stty\x00";
+        let _     := say_part m settings (load m settings_length);
+        let _     := emit m 0;
+        let words := written m;
+        run_quietly words 2
+      );
+    let _ := mode m 25 104;
+    send m 2
+  )
+
+// Take what the pen wrote as a region of its own.
+let written :=
+  | (m : bytes) : bytes -> (
+    let text := alloc (load m pen - sink);
+    let _    := copy_out m text 0;
+    let _    := store m pen sink;
+    text
+  )
+
+let copy_out :=
+  | (m text : bytes) (i : u32) : u32 -> match size text - i with
+    | 0 -> 0
+    | _ -> (
+      let _ := put (text, i, get (m, sink + i));
+      copy_out m text (i + 1)
+    )
+
+// Stop all processes below one. They get SIGTERM.
+let halt_below :=
+  | (m : bytes) (pid : u32) : u32 -> halt_each m (children_of m pid) 0
+
+// Ask for the children first, because the system gives those of a dead process to
+// another one.
+let halt_each :=
+  | (m children : bytes) (i : u32) : u32 -> match number_at children i 0 with
+    | 0 -> 0
+    | _ -> (
+      let pid   := number_at children i 0;
+      let lower := children_of m pid;
+      let _     := end_process m 15 pid;
+      let _     := halt_each m lower 0;
+      halt_each m children (behind children i 10)
+    )
+
+let children_of :=
+  | (m : bytes) (pid : u32) : bytes -> (
+    let _ := say m "/usr/bin/env\x00pgrep\x00-P\x00";
+    let _ := say_number m pid;
+    let _ := emit m 0;
+    answer_of (written m) 0
+  )
+
+let end_process :=
+  | (m : bytes) (signal pid : u32) : u32 -> (
+    let _     := say m "/usr/bin/env\x00kill\x00-";
+    let _     := say_number m signal;
+    let _     := emit m 0;
+    let _     := say_number m pid;
+    let _     := emit m 0;
+    let words := written m;
+    run_quietly words 0
+  )
+
+// Send a signal to this process. Only its child knows its number.
+let raise :=
+  | (m : bytes) (name : bytes) : u32 -> (
+    let _     := say m "/bin/sh\x00-c\x00kill -s ";
+    let _     := say m name;
+    let _     := say m " $PPID\x00";
+    let words := written m;
+    run_quietly words 0
+  )

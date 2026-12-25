@@ -1,0 +1,406 @@
+// The state of the display and the text that it writes.
+//
+// S0 never frees memory and a run can take hours, so one region holds everything and
+// only what happens once allocates more. These are the offsets of its parts. First
+// come words of four bytes.
+
+// Whole seconds of the clock at the start, the seconds since then and those of the
+// last frame.
+let begun   := 0
+
+let seconds := 4
+
+let painted := 8
+
+// The step that the output belongs to, counted from 1, or 0 before the first one.
+let current     := 12
+
+let steps       := 16
+
+// Whether the steps come from a plan, and one more than the products that a build
+// makes, or 0 if nobody told it.
+let planned     := 20
+
+let expected    := 24
+
+let built_count := 28
+
+let reused_count := 32
+
+let passed_count := 36
+
+// How far the strings swing, the frame of the period, and how often they were
+// plucked.
+let swing   := 40
+
+let beat    := 44
+
+let plucks  := 48
+
+// Whether all strings ring, whether the picture is the last one, and whether
+// something changed since the last frame.
+let ringing := 52
+
+let resting := 56
+
+let changed := 60
+
+// The widths of a name and of a string in cells, and the size of the window.
+let name_width    := 64
+
+let string_width  := 68
+
+let window_width  := 72
+
+let window_height := 76
+
+// What the terminal and its user want: letters beyond ASCII, no motion, 256 colors,
+// and 2^24 colors.
+let has_braille := 80
+
+let is_still    := 84
+
+let has_brass   := 88
+
+let has_rich    := 92
+
+// The log, the length of what was read from it, and the length and the start of the
+// line that has no end yet.
+let log_file    := 96
+
+let log_length  := 100
+
+let line_length := 104
+
+let line_start  := 108
+
+// Where the work writes its output.
+let log_output  := 188
+
+// The process that waits for the work, and the file that gets its status.
+let worker      := 112
+
+let status_file := 116
+
+// A signal that came while something else was under way.
+let caught      := 120
+
+// The lengths of the texts below.
+let below_length    := 124
+
+let product_length  := 128
+
+let failed_length   := 132
+
+let settings_length := 136
+
+let shown_length    := 140
+
+// The end of the text that is being written.
+let pen := 144
+
+// The painter of the lyre: its process, whether it is ready, both ends of the pipe
+// for its commands, the file for its answers, the frames that it was asked for and
+// when, and whether it failed before.
+let painter      := 148
+
+let is_ready     := 152
+
+let orders_in    := 156
+
+let orders_out   := 160
+
+let answers      := 164
+
+let frames       := 168
+
+let asked_at     := 172
+
+let gave_up      := 176
+
+// The strings and the plucks that the painter knows of.
+let strung       := 180
+
+let heard_plucks := 184
+
+let labels   := 256
+
+let below    := 512
+
+let product  := 1024
+
+let failed   := 1536
+
+let settings := 2560
+
+let spelled  := 3072
+
+let feed     := 4096
+
+let feed_size := 8192
+
+let line_text := 12288
+
+// The last lines of the panel beside the lyre, 48 bytes for each.
+let panel    := 13312
+
+let records  := 14336
+
+let shown    := 79872
+
+let sink     := 145408
+
+let extent   := 210944
+
+// A text of the parts above has at most this many bytes, and a line of the log one
+// byte less than twice as many.
+let text_room := 512
+
+// Each of at most 128 steps has a record of 512 bytes: its state, the state that the
+// painter knows, when it began, how long it took, the lengths of its name and of its
+// remark, how many lines it wrote, both texts, and where its last 20 lines start in the
+// log and how long they are.
+let record_size := 512
+
+let state_at    := 0
+
+let told_at     := 4
+
+let began_at    := 8
+
+let took_at     := 12
+
+let name_length_at := 16
+
+let remark_length_at := 20
+
+let noted_at    := 24
+
+let name_at     := 32
+
+let remark_at   := 128
+
+let notes_at    := 320
+
+let name_room   := 90
+
+let remark_room := 190
+
+let kept_notes  := 20
+
+// The states of a step, with the letters that the painter knows.
+let waits   := 119
+
+let runs    := 114
+
+let is_done := 100
+
+let broken  := 98
+
+let count_up :=
+  | (m : bytes) (i : u32) : u32 -> store m i (load m i + 1)
+
+let store :=
+  | (m : bytes) (i n : u32) : u32 -> put4 (m, i, n)
+
+let load :=
+  | (m : bytes) (i : u32) : u32 -> get4 (m, i)
+
+let record :=
+  | (step : u32) : u32 -> records + step * record_size
+
+let say :=
+  | (m text : bytes) : u32 -> say_from m text 0
+
+let say_from :=
+  | (m text : bytes) (i : u32) : u32 -> match size text - i with
+    | 0 -> 0
+    | _ -> (
+      let _ := emit m (get (text, i));
+      say_from m text (i + 1)
+    )
+
+// Write bytes at the pen. Room is left for the longest line of a picture.
+let emit :=
+  | (m : bytes) (byte : u32) : u32 -> (
+    let at := load m pen;
+    match at with
+      | _ when at < extent -> (
+        let _ := put (m, at, byte);
+        store m pen (at + 1)
+      )
+      | _                  -> 0
+  )
+
+let plain_ink :=
+  | (m : bytes) : u32 -> escape m 0 109
+
+// A control sequence is ESC [ and a number before a final letter.
+let escape :=
+  | (m : bytes) (n final : u32) : u32 -> (
+    let _ := emit m 27;
+    let _ := emit m 91;
+    let _ := say_number m n;
+    emit m final
+  )
+
+let say_number :=
+  | (m : bytes) (n : u32) : u32 -> match n with
+    | _ when n < 10 -> emit m (48 + n)
+    | _             -> (
+      let _ := say_number m (n / 10);
+      emit m (48 + n % 10)
+    )
+
+let bold_ink :=
+  | (m : bytes) : u32 -> escape m 1 109
+
+let dim_ink :=
+  | (m : bytes) : u32 -> escape m 2 109
+
+// ESC [ ? n h turns a mode of the terminal on, and l turns it off.
+let mode :=
+  | (m : bytes) (n final : u32) : u32 -> (
+    let _ := emit m 27;
+    let _ := emit m 91;
+    let _ := emit m 63;
+    let _ := say_number m n;
+    emit m final
+  )
+
+// Go to the start of the line and clear all from there on.
+let clear :=
+  | (m : bytes) : u32 -> (
+    let _ := emit m 13;
+    clear_below m
+  )
+
+let clear_below :=
+  | (m : bytes) : u32 -> escape m 0 74
+
+// Send what was written since the sink was empty.
+let send :=
+  | (m : bytes) (fd : u32) : u32 -> (
+    let end := load m pen;
+    let _   := store m pen sink;
+    send_from m fd sink end
+  )
+
+let send_from :=
+  | (m : bytes) (fd at end : u32) : u32 -> match end - at with
+    | 0 -> 0
+    | _ -> (
+      let n := host_write (fd, at, end - at, m);
+      match n with
+        | _ when n - 1 < extent -> send_from m fd (at + n) end
+        | _                     -> 0
+    )
+
+// Move what the pen wrote into a text with some room, and return its length.
+let keep :=
+  | (m : bytes) (to room : u32) : u32 -> (
+    let n := least (load m pen - sink) room;
+    let _ := move m sink to n;
+    let _ := store m pen sink;
+    n
+  )
+
+let least :=
+  | (a b : u32) : u32 -> match a with
+    | _ when a < b -> a
+    | _            -> b
+
+let move :=
+  | (m : bytes) (from to n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ -> (
+      let _ := put (m, to, get (m, from));
+      move m (from + 1) (to + 1) (n - 1)
+    )
+
+let same_part :=
+  | (m : bytes) (a b n : u32) : bool -> match n with
+    | 0 -> true
+    | _ when get (m, a) = get (m, b) -> same_part m (a + 1) (b + 1) (n - 1)
+    | _                              -> false
+
+// The end of the first n characters of a text.
+let cut_after :=
+  | (m : bytes) (at end n : u32) : u32 -> match n with
+    | 0               -> at
+    | _ when at = end -> end
+    | _               -> cut_after m (after_character m at end) end (n - 1)
+
+// Where the character stops that starts at a place. A byte from 128 to 191 goes on
+// with one.
+let after_character :=
+  | (m : bytes) (at end : u32) : u32 -> match end - at with
+    | 0 -> end
+    | 1 -> end
+    | _ when get (m, at + 1) / 64 = 2 -> after_character m (at + 1) end
+    | _                               -> at + 1
+
+// A time in a column of seven cells. It is written behind the pen first.
+let say_time_right :=
+  | (m : bytes) (n : u32) : u32 -> (
+    let from := load m pen;
+    let _    := say_time m n;
+    let wide := load m pen - from;
+    let _    := move m from spelled wide;
+    let _    := store m pen from;
+    let _    := say_blanks m (above 7 wide);
+    say_part m spelled wide
+  )
+
+// A time in whole seconds, as in <1s, 7s and 2m 5s.
+let say_time :=
+  | (m : bytes) (n : u32) : u32 -> match n with
+    | 0             -> (
+      let _ := emit m 60;
+      let _ := emit m 49;
+      emit m 115
+    )
+    | _ when n < 60 -> (
+      let _ := say_number m n;
+      emit m 115
+    )
+    | _             -> (
+      let _ := say_number m (n / 60);
+      let _ := emit m 109;
+      let _ := emit m 32;
+      let _ := say_number m (n % 60);
+      emit m 115
+    )
+
+let say_blanks :=
+  | (m : bytes) (n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ -> (
+      let _ := emit m 32;
+      say_blanks m (n - 1)
+    )
+
+// a - b, or 0 if b is larger.
+let above :=
+  | (a b : u32) : u32 -> a - least a b
+
+// Copy n bytes of the region to the pen.
+let say_part :=
+  | (m : bytes) (from n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ -> (
+      let _ := emit m (get (m, from));
+      say_part m (from + 1) (n - 1)
+    )
+
+let look_at_clock :=
+  | (m : bytes) : u32 -> (
+    let (now, _) := host_monotonic 0;
+    store m seconds (now - load m begun)
+  )
+
+let milliseconds :=
+  | (_ : u32) : u32 -> (
+    let (now, part) := host_monotonic 0;
+    now * 1000 + part / 1000000
+  )

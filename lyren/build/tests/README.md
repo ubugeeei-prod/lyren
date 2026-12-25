@@ -170,6 +170,11 @@ boot. It makes installs of a few files for each rule and one with the whole
 package. That one must stay while its driver runs a program, while its language
 server runs and while an editor names it, and then it must go.
 
+[display.lyr](display.lyr) builds the [display](../../../.x/display) of `./x` with
+[replay.lyr](display/replay.lyr) in place of its main file. That one hands it the lines
+of a log and prints what it would draw. [frames.txt](display/frames.txt) holds the
+frames, with `^` for ESC and `<` for a carriage return.
+
 [stale.lyr](stale.lyr) runs as its own program on the workspace in
 [stale](stale/.config.lyr). It gives every target an old product of 16
 megabytes with a wrong key, which is more to hash than one process has fuel

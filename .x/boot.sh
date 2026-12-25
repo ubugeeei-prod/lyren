@@ -37,6 +37,12 @@ binder() {
         "$n/process_entry.lyr" "${@:2}"
 }
 
+# The program that shows the tasks of ./x. Its files are in one scope.
+display() {
+    join "$n"/{process,{host,report,file,signal}_process}.lyr \
+        .x/display/{state,strings,system,log,lyre,main}.lyr
+}
+
 # Join the units that this script compiles on a Mac into the directory $1. Few pull
 # requests run on a Mac, so lyren/build/tests/darwin_units.lyr asks for them with
 # --mac-units and compiles them on Linux.
@@ -65,6 +71,7 @@ darwin_units() {
     join "$n/process.lyr" coda/graph/optimize_main.lyr > "$1/optimize.lyr"
     join "$n/process.lyr" coda/arch/aarch64/program.files > "$1/program.lyr"
     join "${api[@]}" .x/old_installs.lyr > "$1/old_installs.lyr"
+    display > "$1/task_display.lyr"
 }
 
 if [[ -n $units ]]; then
@@ -213,6 +220,7 @@ darwin_tools() {
     step 'Building workspace packer'
     darwin_make pack bind link
     darwin_make old_installs bind link
+    darwin_make task_display bind link
 }
 
 # The display plays a lyre that these tools have just built. A trial run at
@@ -238,6 +246,7 @@ linux_units() {
     join "${api[@]}" .x/{build_steps,workspace,coda_tools,tool_sizes,pack,workers}.lyr \
         > "$w/pack.lyr"
     join "${api[@]}" .x/old_installs.lyr > "$w/old_installs.lyr"
+    display > "$w/task_display.lyr"
 }
 
 # A program can make a new one of its own name.
@@ -273,6 +282,7 @@ linux_tools() {
     step 'Building workspace packer'
     linux_make pack "$w/bind" "$w/link"
     linux_make old_installs "$w/bind" "$w/link"
+    linux_make task_display "$w/bind" "$w/link"
 }
 
 # With LYREN_BOOT_DIRECT=1 no tool goes through Coda.
@@ -289,7 +299,7 @@ if [[ $host == Darwin-arm64 ]]; then
     darwin_cache
     if [[ -n $previous ]]; then
         step 'Reusing native toolchain'
-        cp "$previous"/{bind,link,pack,old_installs} "$w/"
+        cp "$previous"/{bind,link,pack,old_installs,task_display} "$w/"
         if [[ -d $previous/coda ]]; then
             mkdir "$w/coda" && ln "$previous"/coda/* "$w/coda/"
         fi
@@ -319,7 +329,7 @@ step 'Checking lyren tasks'
 if [[ -f $w/toolchain ]]; then
     (
         cd "$w"
-        made=(bind link pack old_installs arm64.lyr lyren units/* workspace-tools/*)
+        made=(bind link pack old_installs task_display arm64.lyr lyren units/* workspace-tools/*)
         if [[ $way == coda ]]; then made+=(coda/*); fi
         /usr/bin/shasum -a 256 "${made[@]}" > outputs
     )

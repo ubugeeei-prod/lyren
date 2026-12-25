@@ -1,0 +1,436 @@
+// Let the painter in .x/lyre show the strings as a lyre. This program stays in charge:
+// it sends the state, asks for the next frame once the last one is on the screen, and
+// draws the plain strings again if the painter stops or is late.
+//
+// The picture has 14 rows and starts in column 44.
+
+let rows_of_lyre := 14
+
+let panel_width  := 41
+
+// Hand over to the painter if it has room and comes from the sources of now.
+let try_painter :=
+  | (m : bytes) : u32 -> match load m painter with
+    | 0 when has_room m -> match is_current 0 with
+      | true  -> start_painter m
+      | false -> 0
+    | _ -> 0
+
+// Tell whether the window, the strings and the locale have room for it.
+let has_room :=
+  | (m : bytes) : bool -> match true with
+    | _ when load m has_braille = 0          -> false
+    | _ when 0 < load m is_still             -> false
+    | _ when 0 < load m gave_up              -> false
+    | _ when load m window_width < 80        -> false
+    | _ when load m window_height < 20       -> false
+    | _ when 17 < load m name_width          -> false
+    | _ -> load m steps - 3 < 8
+
+let is_current :=
+  | (_ : u32) : bool -> (
+    let joined := host_open (0, 0, ".work/lyre.lyr\x00");
+    match joined < 2147483648 with
+      | false -> false
+      | true  -> (
+        let equal := holds_files (alloc 8192) joined (painter_unit 0);
+        let _     := host_close joined;
+        equal
+      )
+  )
+
+let holds_files :=
+  | (b : bytes) (joined : u32) (paths : [bytes]) : bool -> match paths with
+    | []             -> read_full b joined 0 1 = 0
+    | [path, ..rest] -> (
+      let file := host_open (0, 0, path);
+      match file < 2147483648 with
+        | false -> false
+        | true  -> match holds_file b joined file with
+          | true  -> holds_files b joined rest
+          | false -> false
+    )
+
+// Read n bytes, or fewer at the end of the file.
+let read_full :=
+  | (b : bytes) (file at n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ -> (
+      let k := host_read (file, at, n, b);
+      match k with
+        | _ when k - 1 < n -> k + read_full b file (at + k) (n - k)
+        | _                -> 0
+    )
+
+let holds_file :=
+  | (b : bytes) (joined file : u32) : bool -> (
+    let n := read_full b file 0 4096;
+    match n with
+      | 0 -> host_close file = 0
+      | _ when read_full b joined 4096 n < n -> false
+      | _ when same_part b 0 4096 n          -> holds_file b joined file
+      | _                                    -> false
+  )
+
+// The painter as one unit, as .x/lyre.sh joins it. The boot keeps what it compiled.
+let painter_unit :=
+  | (_ : u32) : [bytes] -> [
+    "lyren/compiler/backends/native/process.lyr\x00",
+    "lyren/compiler/backends/native/host_process.lyr\x00",
+    "lyren/compiler/backends/native/report_process.lyr\x00",
+    "lyren/compiler/backends/native/thread_process.lyr\x00",
+    ".x/lyre/strings.lyr\x00", ".x/lyre/picture.lyr\x00",
+    ".x/lyre/painter.lyr\x00", ".x/lyre/main.lyr\x00",
+  ]
+
+// Start the painter behind the plain strings. This program keeps both ends of the
+// pipe, so a painter that stops cannot end it with SIGPIPE.
+let start_painter :=
+  | (m : bytes) : u32 -> (
+    let (input, output) := host_pipe 0;
+    let file := host_memfd "answers\x00";
+    let pid  := host_fork 0;
+    match pid with
+      | 0 -> (
+        let _ := host_close output;
+        be_painter m input file
+      )
+      | _ -> (
+        let _ := store m orders_in input;
+        let _ := store m orders_out output;
+        let _ := store m answers file;
+        let _ := store m is_ready 0;
+        let _ := store m frames 0;
+        store m painter pid
+      )
+  )
+
+// On a busy machine macOS can hold up the first start of a program for seconds, so the
+// painter has a trial run first. Its status zero gives the first answer. The painter
+// reads from 3, draws on 4 and answers on 5. It inherits the blocked signals, so Ctrl-Z
+// does not stop it in the middle of a frame.
+let be_painter :=
+  | (m : bytes) (input file : u32) : u32 -> (
+    let empty  := nothing 2;
+    let trial  := host_fork 0;
+    let status := match trial with
+      | 0 -> run_painter empty empty empty
+      | _ -> host_wait trial;
+    match status with
+      | 0 -> (
+        let _ := host_write (file, 0, 1, m);
+        run_painter input 2 file
+      )
+      | _ -> process_exit 1
+  )
+
+// Go through higher numbers, because the files can have those of the painter.
+let run_painter :=
+  | (orders picture replies : u32) : u32 -> (
+    let _ := host_dup (orders, 60);
+    let _ := host_dup (picture, 61);
+    let _ := host_dup (replies, 62);
+    let _ := host_dup (60, 3);
+    let _ := host_dup (61, 4);
+    let _ := host_dup (62, 5);
+    let _ := host_command ".work/lyre\x00";
+    process_exit 127
+  )
+
+// Paint a last frame at rest and leave the cursor below the picture. Fail if the
+// painter stops before that.
+let end_painter :=
+  | (m : bytes) : bool -> match load m is_ready with
+    | 0 -> false
+    | _ when await_frame m 600 -> (
+      let _ := send_state m;
+      let _ := ask_frame m 113;
+      match await_frame m 600 with
+        | false -> false
+        | true  -> (
+          let _ := say m "x\n";
+          let _ := send m (load m orders_out);
+          let _ := forget_painter m;
+          let _ := escape m (rows_of_lyre - 1) 66;
+          let _ := emit m 10;
+          send m 2 = 0
+        )
+    )
+    | _ -> false
+
+// Wait up to some steps of five milliseconds until the last frame is on the screen.
+let await_frame :=
+  | (m : bytes) (tries : u32) : bool -> match load m frames - answered m with
+    | 0 -> true
+    | _ when tries = 0 -> false
+    | _ -> (
+      let _ := idle m 5;
+      await_frame m (tries - 1)
+    )
+
+// The answers that came, without the one of the trial run.
+let answered :=
+  | (m : bytes) : u32 -> above (host_seek (load m answers, 0, 2)) 1
+
+// Wait, and keep a signal that comes meanwhile.
+let idle :=
+  | (m : bytes) (time : u32) : u32 -> match load m caught with
+    | 0 -> store m caught (host_signal (2, time))
+    | _ -> host_signal (2, time)
+
+let send_state :=
+  | (m : bytes) : u32 -> (
+    let fresh := load m plucks - load m heard_plucks;
+    let _     := store m heard_plucks (load m plucks);
+    let _     := send_step m 0 fresh;
+    let _     := begin_text m (load m steps + 1) 1;
+    let from  := load m pen;
+    let _     := say_part m below (load m below_length);
+    end_text m (load m steps + 1) from
+  )
+
+let send_step :=
+  | (m : bytes) (step fresh : u32) : u32 -> match load m steps - step with
+    | 0 -> 0
+    | _ -> (
+      let row   := record step;
+      let state := load m (row + state_at);
+      let _     := begin_text m step (flag (state = waits));
+      let from  := load m pen;
+      let _     := say_name m step;
+      let _     := say_blanks m 1;
+      let _     := say_step_time m step;
+      let _     := say_blanks m 2;
+      let _     := say_part m (row + remark_at) (load m (row + remark_length_at));
+      let _     := end_text m step from;
+      let told  := load m (row + told_at);
+      let _     := store m (row + told_at) state;
+      let _     := match state - told with
+        | 0 when state = runs -> pluck_painted m step fresh
+        | 0 -> 0
+        | _ -> (
+          let _ := emit m 115;
+          let _ := emit m 32;
+          let _ := say_field m step;
+          let _ := emit m state;
+          let _ := emit m 10;
+          pluck_painted m step (state - waits)
+        );
+      send_step m (step + 1) fresh
+    )
+
+// A text for a row of the panel. It only goes to the painter if it changed. The order
+// for it takes eight bytes, or nine with a row of two digits.
+let begin_text :=
+  | (m : bytes) (row hue : u32) : u32 -> (
+    let _ := emit m 116;
+    let _ := emit m 32;
+    let _ := say_field m row;
+    let _ := say_field m 2;
+    say_field m hue
+  )
+
+let say_field :=
+  | (m : bytes) (n : u32) : u32 -> (
+    let _ := say_number m n;
+    emit m 32
+  )
+
+let end_text :=
+  | (m : bytes) (row from : u32) : u32 -> (
+    let end   := make_ascii m from from (load m pen);
+    let _     := store m pen (from + least (end - from) panel_width);
+    let _     := say_blanks m (from + panel_width - load m pen);
+    let known := panel + row * 48;
+    match same_part m from known panel_width with
+      | true  -> store m pen (from - order_width row)
+      | false -> (
+        let _ := move m from known panel_width;
+        emit m 10
+      )
+  )
+
+// The panel has a letter for each cell, so each other character is a question mark.
+let make_ascii :=
+  | (m : bytes) (at to end : u32) : u32 -> match end - at with
+    | 0 -> to
+    | _ -> (
+      let byte := get (m, at);
+      match byte / 64 with
+        | 2 -> make_ascii m (at + 1) to end
+        | 3 -> (
+          let _ := put (m, to, 63);
+          make_ascii m (at + 1) (to + 1) end
+        )
+        | _ -> (
+          let _ := put (m, to, byte);
+          make_ascii m (at + 1) (to + 1) end
+        )
+    )
+
+let order_width :=
+  | (row : u32) : u32 -> match row with
+    | _ when row < 10 -> 8
+    | _               -> 9
+
+// Pluck a string at a place that changes each time.
+let pluck_painted :=
+  | (m : bytes) (step wanted : u32) : u32 -> match wanted with
+    | 0 -> 0
+    | _ -> say_pluck m step (6 + (load m plucks * 17 + step * 11) % 37) 36
+
+let say_pluck :=
+  | (m : bytes) (step place force : u32) : u32 -> (
+    let _ := emit m 112;
+    let _ := emit m 32;
+    let _ := say_field m step;
+    let _ := say_field m place;
+    let _ := say_number m force;
+    emit m 10
+  )
+
+// f asks for the next frame and q for one at rest.
+let ask_frame :=
+  | (m : bytes) (order : u32) : u32 -> (
+    let _ := emit m order;
+    let _ := emit m 10;
+    let _ := send m (load m orders_out);
+    let _ := count_up m frames;
+    store m asked_at (milliseconds 0)
+  )
+
+let forget_painter :=
+  | (m : bytes) : u32 -> (
+    let _ := host_wait (load m painter);
+    let _ := host_close (load m orders_in);
+    let _ := host_close (load m orders_out);
+    let _ := host_close (load m answers);
+    let _ := store m is_ready 0;
+    store m painter 0
+  )
+
+// End the music before the picture stops: let the lines finish their turn into the
+// lyre, run a hand over all strings, let them ring and lay the hand on them. After 24
+// frames under the hand no string swings by half a dot. Any signal skips the rest.
+let fade :=
+  | (m : bytes) (i rung : u32) : u32 -> match true with
+    | _ when load m painter = 0 -> 0
+    | _ when 0 < load m caught  -> 0
+    | _ when i = rung + 24      -> 0
+    | _ when load m frames < 24 -> fade_on m i rung
+    | _ -> (
+      let _ := match true with
+        | _ when i = rung                    -> say m "h 18\n"
+        | _ when i / 2 < load m strung       -> sweep m i
+        | _                                  -> 0;
+      let _ := send m (load m orders_out);
+      fade_on m (i + 1) rung
+    )
+
+let fade_on :=
+  | (m : bytes) (i rung : u32) : u32 -> (
+    let _ := draw m;
+    let _ := idle m 25;
+    fade m i rung
+  )
+
+let draw :=
+  | (m : bytes) : u32 -> match load m painter with
+    | 0 -> draw_strings m
+    | _ -> match load m is_ready with
+      | 0 when host_seek (load m answers, 0, 2) = 0 -> draw_strings m
+      | 0 -> (
+        let _ := store m is_ready 1;
+        fit_painter m
+      )
+      | _ when load m steps = load m strung -> paint_frame m
+      | _                                   -> fit_painter m
+
+let fit_painter :=
+  | (m : bytes) : u32 -> match has_room m with
+    | true  -> make_room m
+    | false -> (
+      let _ := stop_painter m;
+      draw_strings m
+    )
+
+// Take the lines of the picture below the cursor and tell how to fill them.
+let make_room :=
+  | (m : bytes) : u32 -> match await_frame m 600 with
+    | false -> stop_painter m
+    | true  -> (
+      let _     := clear m;
+      let _     := mode m 2026 104;
+      let _     := feed_lines m (rows_of_lyre - 1);
+      let _     := escape m (rows_of_lyre - 1) 65;
+      let _     := send m 2;
+      let count := load m steps;
+      let _     := store m strung count;
+      let _     := store m heard_plucks (load m plucks);
+      let _     := forget_told m count;
+      let _     := wipe m panel (rows_of_lyre * 48);
+      let _     := say m "r\nc ";
+      let _     := say_field m (load m name_width + 4);
+      let _     := say_field m (load m string_width);
+      let _     := say_field m 44;
+      let _     := say_field m count;
+      let _     := say_number m (depth_of m);
+      let _     := emit m 10;
+      send m (load m orders_out)
+    )
+
+// Go back to the plain strings.
+let stop_painter :=
+  | (m : bytes) : u32 -> match load m painter with
+    | 0 -> 0
+    | _ -> (
+      let _ := end_process m 9 (load m painter);
+      let _ := forget_painter m;
+      let _ := store m shown_length 0;
+      let _ := store m changed 1;
+      let _ := mode m 2026 108;
+      let _ := plain_ink m;
+      let _ := clear m;
+      send m 2
+    )
+
+let feed_lines :=
+  | (m : bytes) (n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ -> (
+      let _ := emit m 10;
+      feed_lines m (n - 1)
+    )
+
+let forget_told :=
+  | (m : bytes) (n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ -> (
+      let _ := store m (record (n - 1) + told_at) 0;
+      forget_told m (n - 1)
+    )
+
+// How many colors the painter can use: 2^24 even if tput knows of fewer.
+let depth_of :=
+  | (m : bytes) : u32 -> match load m has_rich with
+    | 0 -> load m has_brass
+    | _ -> 2
+
+// Paint the strings, their times and what is active now. A frame that takes more than
+// three seconds means that the painter hangs, and it does not get a second try.
+let paint_frame :=
+  | (m : bytes) : u32 -> match load m frames - answered m with
+    | 0 -> (
+      let _ := send_state m;
+      ask_frame m 102
+    )
+    | _ when milliseconds 0 - load m asked_at < 3000 -> 0
+    | _ -> (
+      let _ := store m gave_up 1;
+      stop_painter m
+    )
+
+let sweep :=
+  | (m : bytes) (i : u32) : u32 -> match i % 2 with
+    | 0 -> say_pluck m (i / 2) 24 40
+    | _ -> 0
