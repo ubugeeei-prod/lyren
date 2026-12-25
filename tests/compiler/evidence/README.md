@@ -102,12 +102,14 @@ the regressed one, which reports E49.
 [erasure.lyr](erasure.lyr) keeps the adjacent checks. The expanded preview
 must print `f : ∀ (k @ 0 : nat) -> u32` when
 `f` only forwards `k` to an unannotated `i` that ignores its input, while
-T prints `i : ∀ (n : nat) -> u32`. Six adjacent sources check the
+T prints `i : ∀ (n : nat) -> u32`. Ten adjacent sources check the
 inference under D: the chain itself and an erased argument for such an
 input are accepted, while the same argument through a function parameter
 or a declared signature reports E49. A common input of two clauses
 accepts an erased argument when neither clause uses it and reports E49
-when the clause selected later returns it.
+when the clause selected later returns it. The last four sources give the type
+of `i` to a function that keeps its input: inside a pair, as a result and at the
+other end of a path from `i`.
 
 Two automatic requests check grammar selection. The same chain has no
 `@` or braces, yet T must print `f : ∀ (k : nat) -> u32`. A unit
