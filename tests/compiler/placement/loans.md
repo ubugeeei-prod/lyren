@@ -40,3 +40,14 @@ lent_written either.
 Each list drops once, at the end of the scope that made it. The checker accepts all
 ten. The evaluator gives the same values, and `value 5`, `value 3`, `value 3` and
 `value 4` for the last four.
+
+## Guards beside a loan
+
+When only guards tell clauses apart, a match takes the first input that has a name as
+its subject, so the subject may be a loan or a function. Each arm names it then.
+
+| Case | What it shows | Native result |
+| --- | --- | --- |
+| guard_loan | A sum over a lent array ends by a guard on the index. | `value 11` |
+| guard_function | Two guards beside a function that holds a local. | `value 37` |
+| guard_calls | A guard calls the function that the arm names. | `value 5` |

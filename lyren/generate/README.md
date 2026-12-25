@@ -430,9 +430,8 @@ written result, so `let b : bool := 3;` is rejected for type at `3` and
 `let a := arena 3;` opens a [local provider](lowering.md) for the rest. A match takes an
 integer subject and arms, guarded or not: numerals of its type that no
 earlier arm without a guard names, then a final `_` or name, which binds
-the value for its arm, as
-in `match k with | 0 -> leaf 7 | n -> leaf n`. A match on a local of a
-declared sum reads it through a shared loan, as in
+the value for its arm, as in `match k with | 0 -> leaf 7 | n -> leaf n`. A text, a
+loan and a function take names alone. A match on a local of a declared sum reads it through a shared loan, as in
 `match t with | leaf x -> leaf x | node (_, _) -> leaf 0`: each arm
 names a constructor of the sum with a pattern for each field, or is a
 final `_` or name. The pattern of a field is what its type takes, to any
