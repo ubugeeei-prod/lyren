@@ -381,7 +381,7 @@ switches it changed. The last line has the cells before and after.
 | `P...`, `G...` | 1 | The [refusal](#refusals) of the module |
 | `malformed request` | 1 | The line does not start with `write` or `report` |
 | `unknown pass` | 1 | A word names no pass |
-| `unsupported size` | 1 | The [work](#refusals) for the request is more than 67,500,000. That is 45 times the one for the module, then for each pass 55 times (`ranges`), 35 times (`share`) or 20 times (the others) the one for the module at that moment. A report can have lines before it. All passes in the order above take a module with up to 145,000 |
+| `unsupported size` | 1 | The [work](#refusals) for the request is more than 72,000,000. That is 40 times the one for the module, then for each pass 20 to 40 times the one for the module at that moment, as `cost` in [passes.lyr](passes.lyr) says. A report can have lines before it. All passes in the order above take a module with up to 179,000 |
 
 This tool asks for 15 MiB of memory. It needs only a part of them, but the
 budget of a program grows with its memory.
