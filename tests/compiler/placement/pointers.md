@@ -11,6 +11,12 @@ say of them.
 | pointer_input | A function writes its own input, and a second local hides a written one. | `value (false, 4)` |
 | pointer_request | A written local as the input of an operation, which copies it. | `value 40` |
 | pointer_failure | A write before a failure stays. | `value (3, ok 2, err 30)` |
+| place_turns | 100,000 turns whose number has a record, since a call takes it, in a unit that writes a local. | `value 705282704` |
+| place_kept | 100,000 turns with a written local around the match or in its arm. | `value (705082704, 705082705)` |
+| place_moved | 20,000 turns that also pass a box on. | `heap+3 heap-3`, then `value 60003` |
+| place_owner | A box that lives across the match goes after the last call, so its turns keep their frames. | `heap+3 heap+2 heap+1 heap+0 heap-0 heap-1 heap-2 heap-3`, then `value 12` |
+| place_lent | A last call takes a loan of a field, the address of a place or a function that holds it. The place ends after the call. | `value (7, 4, 4, (7, 6))` |
+| place_tries | A match and a call end an attempt, and the place around it is written later. | `value (11100, 16004, 18007)` |
 | pointer_wide | A write to a `u64`. | unsupported expression at `x` |
 | pointer_held | A pointer in a tuple. | unsupported expression at `ptr.from_ref x` |
 | pointer_unnamed | A pointer to a value without a name. | unsupported expression at `(u32 3)` |
@@ -18,3 +24,7 @@ say of them.
 The checker accepts all of them. The evaluator gives the same values and logs, and
 `value 4294967298` and `value 6` for pointer_wide and pointer_held. The run of
 pointer_unnamed ends there as invalid, since the place ended before the access.
+
+The checker accepts the six about places too. The evaluator gives the same values for
+place_owner and place_tries. It does not write fields yet, and place_turns, place_kept
+and place_moved reach its limits, so the values of these four are worked out by hand.
