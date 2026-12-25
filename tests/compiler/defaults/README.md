@@ -183,8 +183,7 @@ replay.lyr. List the pinned programs of `default_pins` the same way, each
 accepted one with its run, and compare those lines with pins.txt.
 
 ```text
-cat lyren/syntax/{arena,tokens,lexer,names,blocks,kinds}.lyr \
-  lyren/syntax/{expressions,groups,clauses}.lyr \
+bash .x/join.sh lyren/syntax/parser.files \
   lyren/elaborate/{words,print}.lyr tests/compiler/guards/rows.lyr \
   tests/compiler/defaults/check.lyr > compare.lyr
 ```

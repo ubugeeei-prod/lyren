@@ -8,75 +8,15 @@
 // requests and outcome the program prints must spell the row's expect.
 // The listing of checked and pending rows must match rows.txt, and that of the
 // value programs values.txt.
-let syntax_source :=
-  | (leaf : bytes) : bytes -> append_bytes "lyren/syntax/" leaf
-
 let generator_source :=
   | (leaf : bytes) : bytes -> append_bytes "lyren/generate/" leaf
 
-// The parse filter writes the tree image of a unit and the generator loads it, so
-// the generator's unit carries only the parser's arena. join reads each part whole
-// into the 64 KiB buffer, so the units are joined in parts.
-let parse_unit :=
-  | (dir buffer : bytes) : bytes -> (
-    let arena       := append_bytes dir "placement-arena.lyr";
-    let tokens      := syntax_source "tokens.lyr";
-    let kinds       := syntax_source "kinds.lyr";
-    let _           := join buffer arena (syntax_source "arena.lyr") kinds tokens;
-    let reader      := append_bytes dir "placement-reader.lyr";
-    let lexer       := syntax_source "lexer.lyr";
-    let expressions := syntax_source "expressions.lyr";
-    let _           := join buffer reader arena lexer (syntax_source "blocks.lyr");
-    let operands    := append_bytes dir "placement-operands.lyr";
-    let names       := syntax_source "names.lyr";
-    let _           := join buffer operands reader names expressions;
-    let parser      := append_bytes dir "placement-parser.lyr";
-    let groups      := syntax_source "groups.lyr";
-    let _           := join buffer parser operands groups (syntax_source "clauses.lyr");
-    let counted     := append_bytes dir "placement-parse-counted.lyr";
-    let modules     := "lyren/elaborate/modules.lyr";
-    let _       := join buffer counted parser modules (syntax_source "integers.lyr");
-    let linked  := append_bytes dir "placement-parse-linked.lyr";
-    let columns := "lyren/elaborate/columns.lyr";
-    let _       := join buffer linked counted "lyren/elaborate/link.lyr" columns;
-    let marked  := append_bytes dir "placement-parse-marked.lyr";
-    let arms    := "lyren/elaborate/arms.lyr";
-    let _       := join buffer marked linked arms "lyren/elaborate/stages.lyr";
-    let full    := append_bytes dir "placement-parse-full.lyr";
-    let supply  := "lyren/elaborate/operations.lyr";
-    let _       := join buffer full marked supply "lyren/elaborate/parse.lyr";
-    full
-  )
-
-// The collect filter and the generator start with the same files: the
-// parser's arena, the tree loader and what every step needs from a unit.
-let generator_base :=
-  | (dir buffer : bytes) : bytes -> (
-    let base  := append_bytes dir "placement-base.lyr";
-    let fd    := checked (open_file base 577 384) base;
-    let types := "arena names declarations products composed ";
-    let names := append_bytes types "indices usages letters report ";
-    let _     := source_part fd buffer (syntax_source "arena.lyr");
-    let _     := source_part fd buffer "lyren/elaborate/tree.lyr";
-    let _     := source_parts fd buffer "lyren/generate/" names 0;
-    let _     := checked (host_close fd) base;
-    base
-  )
-
-// The collect filter reads the image and writes the table of its
-// declarations and the texts of its literals, which the text and fragment
-// decoders of lyren/syntax give, and the generator loads the table after
-// the image.
-let collector_unit :=
-  | (dir buffer base : bytes) : bytes -> (
-    let full := append_bytes dir "placement-collect-full.lyr";
-    let fd   := checked (open_file full 577 384) full;
-    let root := "lyren/generate/";
-    let _    := source_part fd buffer base;
-    let _    := source_parts fd buffer "lyren/syntax/" "text fragments " 0;
-    let _    := source_parts fd buffer root "sums literals collect " 0;
-    let _    := checked (host_close fd) full;
-    full
+// Join a filter from its list below lyren, as a boot does. The generator loads the tree
+// image of a unit and the table that the collect filter makes of it.
+let filter_unit :=
+  | (dir leaf list : bytes) : bytes -> (
+    let path := append_bytes "lyren/" (append_bytes list ".files");
+    join_unit path (append_bytes dir leaf)
   )
 
 // The first bytes of a file, all of a shorter one.
@@ -103,35 +43,6 @@ let join_program :=
     let numbers := append_bytes integers floats;
     let runtime := append_bytes shared (append_bytes numbers events);
     join_unit (append_bytes runtime generated) unit
-  )
-
-let generator_unit :=
-  | (dir buffer base : bytes) : bytes -> (
-    let full := append_bytes dir "placement-generate-full.lyr";
-    let fd   := checked (open_file full 577 384) full;
-    let _    := source_part fd buffer (generator_source "memory.lyr");
-    let _    := source_part fd buffer base;
-    let root := "lyren/generate/";
-    let late := "patterns decisions comparisons bits integers conversions ";
-    let _    := source_parts fd buffer root "emit expressions values tuples "   0;
-    let _    := source_parts fd buffer root "records options results variants " 0;
-    let _    := source_parts fd buffer root "failures applications "    0;
-    let _    := source_parts fd buffer root "handlers functions entry " 0;
-    let _    := source_parts fd buffer root "recursion instances "      0;
-    let _    := source_parts fd buffer root "closures arrows futures "  0;
-    let _    := source_parts fd buffer root "regions boxes matches "    0;
-    let _    := source_parts fd buffer root late 0;
-    let _    := source_parts fd buffer root "wide helpers bounds division " 0;
-    let _    := source_parts fd buffer root "overflow cells arrays slices " 0;
-    let _    := source_parts fd buffer root "writes texts pointers "        0;
-    let _    := source_parts fd buffer root "evidence queries host "        0;
-    let _    := source_part fd buffer (generator_source "floats.lyr");
-    let _    := source_part fd buffer "lyren/interpret/literals.lyr";
-    let _    := source_part fd buffer "lyren/compiler/layout/extents.lyr";
-    let _    := source_part fd buffer "lyren/elaborate/layouts.lyr";
-    let _    := source_part fd buffer (generator_source "main.lyr");
-    let _    := checked (host_close fd) full;
-    full
   )
 
 // Drop comments and needless blanks from the units, as the workspace
@@ -635,10 +546,9 @@ let main :=
     let _        := require (argc 0 = 3) "usage: placement LOWER0 DIR";
     let dir      := append_bytes (path_arg 2) "/";
     let buffer   := alloc 65536;
-    let parse    := parse_unit dir buffer;
-    let base     := generator_base dir buffer;
-    let collect  := collector_unit dir buffer base;
-    let generate := generator_unit dir buffer base;
+    let parse    := filter_unit dir "placement-parse-full.lyr"    "elaborate/parse";
+    let collect  := filter_unit dir "placement-collect-full.lyr"  "generate/collect";
+    let generate := filter_unit dir "placement-generate-full.lyr" "generate/generate";
     let (parse_source, collect_source, generate_source) :=
       trimmed_units dir parse collect generate;
     let _         := compile_wide dir parse_source    "placement-parse";

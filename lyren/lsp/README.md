@@ -334,19 +334,12 @@ framing of `common.lyr` and `response.lyr`.
   for diagnostics and the rows of dependent hover. The [CLI filter][checker] links the same
   checker with the specializer and has its own request protocol.
 
-Next-dialect sources need five more filters. `lsp_parse` is the
-[parse filter](../elaborate/parse.lyr) after the nine parser sources and
-`integers.lyr` of the [syntax library](../syntax/),
-[modules.lyr](../elaborate/modules.lyr), [link.lyr](../elaborate/link.lyr),
-[columns.lyr](../elaborate/columns.lyr), [arms.lyr](../elaborate/arms.lyr) and
-[stages.lyr](../elaborate/stages.lyr). `lsp_syntax` joins
-`../syntax/arena.lyr`, `../elaborate/tree.lyr`, [query.lyr](query.lyr),
-[syntax.lyr](syntax.lyr), [error_tokens.lyr](error_tokens.lyr),
-[verdicts.lyr](verdicts.lyr), [outline.lyr](outline.lyr) and
-[fixes.lyr](fixes.lyr), so it loads the tree image that `lsp_parse` writes
-and never parses. `lsp_hover` joins the
-same first three files, `../syntax/text.lyr`, `../syntax/integers.lyr`,
-`../syntax/numerals.lyr`, `../syntax/decimal.lyr` and [literals.lyr](literals.lyr). query.lyr holds
+Next-dialect sources need five more filters, and a list beside the sources
+[names the files of each](../elaborate/README.md#add-a-file). `lsp_parse` is the
+[parse filter](../elaborate/parse.files). `lsp_syntax` has the files of
+[syntax.files](syntax.files), so it loads the tree image that `lsp_parse` writes
+and never parses. `lsp_hover` starts with the same three files and is
+[hover.files](hover.files). [query.lyr](query.lyr) holds
 what both share: the reply envelope, UTF-16 positions and the search for
 the node at an offset. Each filter defines the result of its own
 requests. `lsp_check` and `lsp_settle` are the

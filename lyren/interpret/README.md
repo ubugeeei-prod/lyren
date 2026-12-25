@@ -14,6 +14,7 @@ filter wrote. It is two filters, each one C0 unit, so that running a
 unit and reporting what it did each have room within C0's limits: the
 run filter `interpret` runs the unit and writes what it observed as a
 trace, and the observer filter `observe` prints that trace in one line.
+The lists [run.files](run.files) and [observe.files](observe.files) name their files.
 For either, concatenate `lyren/syntax/arena.lyr`, then `tree.lyr`,
 `words.lyr` and `print.lyr` from [lyren/elaborate](../elaborate/), then
 [arena.lyr](arena.lyr), which holds the registers, tables, limits,

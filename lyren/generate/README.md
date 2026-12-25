@@ -22,12 +22,12 @@ lowers the same way.
 
 The generator does not parse. The checker's parse filter writes a tree
 image and the generator loads it, so its units carry only the parser's
-arena. Build the parse filter as the [checker](../elaborate/) describes.
-Generation runs in two filters, since one unit would not fit C0: the
+arena. Generation runs in two filters, since one unit would not fit C0: the
 collect filter reads the image and writes the table of the unit's
 declarations, and the generator reads the image and that table and
-writes the program. Both units start with the same files:
-`lyren/syntax/arena.lyr`, `lyren/elaborate/tree.lyr`,
+writes the program. The lists [collect.files](collect.files) and
+[generate.files](generate.files) [name their files](../elaborate/README.md#add-a-file).
+Both start with the parser's arena, the tree loader and [shared.files](shared.files):
 [arena.lyr](arena.lyr), which holds the registers, tables, limits and
 verdicts, [names.lyr](names.lyr), which finds names and reads numerals and the
 prelude's words, [declarations.lyr](declarations.lyr), which reads written types,
@@ -37,7 +37,7 @@ prelude's words, [declarations.lyr](declarations.lyr), which reads written types
 [usages.lyr](usages.lyr), which takes the erased inputs out,
 [letters.lyr](letters.lyr), which reads what a type parameter stands for and
 the names of number types, and [report.lyr](report.lyr), which writes the
-output and a verdict. These files follow in this order, one LF between files.
+output and a verdict. These files follow.
 
 | Collect filter | Generator |
 | --- | --- |

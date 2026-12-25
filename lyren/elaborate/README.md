@@ -28,9 +28,9 @@ types, effects and ownership and writes a *checked image*. The second,
 the settling filter, reads that image with the tree image, makes the
 checks that need only finished types and prints the verdict.
 
-For the first, concatenate [memory.lyr](memory.lyr), `lyren/syntax/arena.lyr`,
-[tree.lyr](tree.lyr), then these files in this order with one LF between
-files. The second starts with the first six of them.
+The list [check.files](check.files) names the files of the first and
+[settle.files](settle.files) those of the second, see [Add a file](#add-a-file). Both
+start with `lyren/syntax/arena.lyr`, [tree.lyr](tree.lyr) and the first six of these.
 
 1. [arena.lyr](arena.lyr) holds the registers, tables, limits and verdicts
    that the [group filter](#recursive-groups) shares, and the checks that
@@ -213,9 +213,7 @@ rejected effect@407
 
 A boot builds every filter of this library and of the
 [reference evaluator](../interpret/) and puts them in `workspace-tools`
-beside `lyren`. [workspace.lyr](../../.x/workspace.lyr) holds the one list of
-their files, in `next_editor_spec`, so no other page repeats it. For one
-source, from the repository root:
+beside `lyren`. For one source, from the repository root:
 
 ```bash
 t=$(dirname "$(cat .work/boot-path)")/workspace-tools
@@ -227,10 +225,29 @@ printf E | cat - checked image | "$t/lsp_settle" > solved
 printf L | cat - image solved | "$t/next_run" | "$t/next_observe"
 ```
 
-To try a change without a boot, join the files of the changed filter with
-one LF between files, trim the unit with
+To try a change without a boot, join the list of the changed filter, as in
+`bash .x/join.sh lyren/elaborate/check.files`, trim the unit with
 [bind_input.lyr](../build/native/bind_input.lyr), compile it with the wide
 compiler, lower it and link it.
+
+### Add a file
+
+A list `*.files` beside the sources names the files of each filter, one path a line in
+the order of the unit. [join.sh](../../.x/join.sh) reads it for the boot, for the suites
+and for a command by hand, so a new file is one new line in one list:
+
+| Lists | Filters |
+| --- | --- |
+| [parse](parse.files), [groups](groups.files), [check](check.files), [settle](settle.files) | `lsp_parse`, `next_groups`, `lsp_check`, `lsp_settle` |
+| [run](../interpret/run.files), [observe](../interpret/observe.files) | `next_run`, `next_observe` |
+| [collect](../generate/collect.files), [generate](../generate/generate.files), [program](../generate/program.files) | `next_collect`, `next_generate` and what a generated program follows |
+| [module](../modules/module.files) | `next_module` |
+| [syntax](../lsp/syntax.files), [hover](../lsp/hover.files), [next](../fmt/next.files) | `lsp_syntax`, `lsp_hover`, `fmt_next` |
+
+A line may name another list. `shared.files` in a directory holds what several of its
+filters start with, and [parser.files](../syntax/parser.files) is the parser. A line
+`--` opens the last module, and a line that starts with `//` is a comment. The replay
+in the job `check` refuses a source of these directories that no list names.
 
 ### Images
 

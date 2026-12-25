@@ -17,7 +17,11 @@
 # holds one file for each module. See lyren/build/packages.md#modules for the
 # rules.
 #
-# A list names the files of one tool, or only its last one. The modules that
+# FILE may also be a list, a file whose name ends in .files. Each of its lines
+# names a source or another list from the root of the repository, or starts with
+# // and is a comment. The sources of the list stand in its place, in its order.
+#
+# A unit names the files of one tool, or only its last one. The modules that
 # a file imports from its package, another member or std, and those that these
 # import, come right before it without being listed. That is the order of
 # lyren build, so both make the same image.
@@ -105,9 +109,35 @@ function follow(path, row, file, own, around) {
     close(path)
 }
 
+# Put a file into the arguments, or the files that a list names in place of the
+# list. Say which list names a file that is not there.
+function expand(path, list, row, state) {
+    if (list != "" && path != "--" && !exists(path)) {
+        print ".x/join.sh: " list " names " path ", which cannot be read" \
+            > "/dev/stderr"
+        failed = 1
+        exit 1
+    }
+    if (path !~ /[.]files$/) {
+        given[++givens] = path
+        return
+    }
+    while ((state = (getline row < path)) > 0)
+        if (row != "" && row !~ /^\/\//) expand(row, path)
+    close(path)
+    if (state < 0) {
+        print ".x/join.sh: cannot read " path > "/dev/stderr"
+        failed = 1
+        exit 1
+    }
+}
+
 # The configuration of the workspace names the members. The first file that
 # stays open is the one behind --. No module can come between the open files.
 BEGIN {
+    for (i = 1; i < ARGC; i++) expand(ARGV[i])
+    for (i = 1; i <= givens; i++) ARGV[i] = given[i]
+    ARGC = givens + 1
     while ((getline row < ".config.lyr") > 0) {
         dir = field(row, "path")
         owner = field(row, "name")
