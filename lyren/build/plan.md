@@ -71,6 +71,7 @@ Each row adds tab-separated fields to the path of a unit:
 | --- | --- |
 | `4` | The place of the unit in this plan, counted from 1 |
 | `2` | Its package, named by the place of the first unit of that package |
+| `^arch` | A [directory of variants](packages.md#modules) that the package names, below the outermost package |
 | `value=answer` | A public name and the function that it stands for |
 | `@1` | A dependency by its place, which is always an earlier one |
 | `%app:main.lyr` | The outermost package and the path below it |

@@ -200,7 +200,7 @@ bash .x/join.sh "$N"/{process,host_process}.lyr "$H/host.lyr" "$T/cases.lyr" \
     "$T"/{executions,sequences,bodies,module,profiles,probe}.lyr > "$D/probe.lyr"
 bash .x/join.sh "$W/wasm1.lyr" > "$D/wasm1.lyr"
 bash .x/join.sh "$W/wasi1.lyr" > "$D/wasi1.lyr"
-cat lyren/build/plan.lyr > "$D/plan.lyr"
+bash .x/join.sh lyren/build/plan.lyr > "$D/plan.lyr"
 sed '/^[[:space:]]*\/\//d' "$C"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$N/process_entry.lyr" > "$D/bind.lyr"
 bash .x/join.sh "$N"/{process_table,linux_{x64,code,records,segments,threads,process}}.lyr | sed '/^[[:space:]]*\/\//d' > "$D/link.lyr"
 bash .x/join.sh "$T/engine/engine.lyr" > "$D/engine.lyr"

@@ -14,8 +14,9 @@
 # The path of a module follows from the member of .config.lyr that holds the
 # file, or else from the path of the file below the root. A .x directory is a
 # package of its own, called x. NAME.VARIANT.lyr is the module NAME, and a unit
-# holds one file for each module. See lyren/build/packages.md#modules for the
-# rules.
+# holds one file for each module. A package can also name directories whose own
+# directories are variants. Then the unit takes all files from the variant of the
+# one that is listed. See lyren/build/packages.md#modules for the rules.
 #
 # FILE may also be a list, a file whose name ends in .files. Each of its lines
 # names a source or another list from the root of the repository, or starts with
@@ -38,13 +39,39 @@ function field(row, label) {
     return substr(row, RSTART + length(label) + 5, RLENGTH - length(label) - 6)
 }
 
+# Read the directories with variants of the package in dir, which stand on one line
+# of its configuration.
+function declare(dir, row, path) {
+    if (dir == "" || dir in declared) return
+    declared[dir] = 1
+    path = dir "/.config.lyr"
+    while ((getline row < path) > 0) {
+        if (!match(row, /variants +:= \[[^]]*/)) continue
+        row = substr(row, RSTART, RLENGTH)
+        while (match(row, /"[^"]*"/)) {
+            group[dir "/" substr(row, RSTART + 1, RLENGTH - 2) "/"] = dir
+            row = substr(row, RSTART + RLENGTH)
+        }
+    }
+    close(path)
+}
+
 # Return the path of the module. Leave that of its package in package, and the
-# development directory around the file, or nothing, in scope.
+# development directory around the file, or nothing, in scope. The directory with
+# variants that holds the file is left in all, and the one of its variant in one.
 function locate(path, dir, best, last) {
     scope = match(path, /^(.*\/)?[.]x\//) ? substr(path, 1, RLENGTH) : ""
     if (scope != "") path = "x/" substr(path, RLENGTH + 1)
     else for (dir in member)
         if (index(path, dir "/") == 1 && length(dir) > length(best)) best = dir
+    declare(best)
+    all = one = ""
+    for (dir in group)
+        if (index(path, dir) == 1 && match(substr(path, length(dir) + 1), "/")) {
+            all = dir
+            one = substr(path, 1, length(dir) + RSTART)
+        }
+    if (one != "") path = all substr(path, length(one) + 1)
     if (best != "") path = member[best] substr(path, length(best) + 1)
     sub(/^\./, "", path)
     sub(/([.][^.\/]*)?[.]lyr$/, "", path)
@@ -74,7 +101,7 @@ function starts_import(path, row) {
 # Its path starts with the name of a member, which alone means the root file of
 # that package. Outside of the members, the package is a directory of the root,
 # and x is the development directory around the file, if there is one.
-function imported(row, around, dir, path, last) {
+function imported(row, around, dir, path, last, place, own) {
     if (row !~ /^let ([{][^}]*[}] )?env[.]/) return ""
     sub(/^let ([{][^}]*[}] )?env[.]/, "", row)
     sub(/[.]?[^a-z0-9_.].*$/, "", row)
@@ -88,9 +115,29 @@ function imported(row, around, dir, path, last) {
         }
     gsub(/[.]/, "/", path)
     if (around != "") sub(/^x\//, around, path)
+    for (place in chosen)
+        if (index(path, place) == 1) {
+            own = chosen[place] substr(path, length(place) + 1)
+            if (exists(own ".lyr")) return own ".lyr"
+            if (exists(own "/" last ".lyr")) return own "/" last ".lyr"
+        }
     if (row != member[dir] && exists(path ".lyr")) return path ".lyr"
     path = path "/" last ".lyr"
     return exists(path) ? path : ""
+}
+
+# A listed file says from which variant the unit takes the files of a directory.
+function choose(path) {
+    locate(path)
+    if (one == "") return
+    if (all in chosen && chosen[all] != one) {
+        print ".x/join.sh: " leader[all] " and " path " are of two variants" \
+            > "/dev/stderr"
+        failed = 1
+        exit 1
+    }
+    chosen[all] = one
+    leader[all] = path
 }
 
 # Collect the modules that a file imports, each behind its own imports. A
@@ -171,6 +218,7 @@ BEGIN {
         owner = field(row, "name")
         if (row ~ /^ *member / && dir != "") member[dir] = owner == "std" ? owner : "deps." owner
     }
+    for (i = 1; i < ARGC; i++) choose(ARGV[i])
     for (i = 1; i < ARGC; i++) known[locate(ARGV[i])] = 1
     modular = starts_import(ARGV[ARGC - 1])
     for (i = 1; i < ARGC; i++) {

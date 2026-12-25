@@ -1,0 +1,110 @@
+// How the planner prints the units of a plan, one on each line.
+let env.package.plan.(field, fields, load, output, owner, store, value)
+
+// One line per unit: its member's directory, a slash and its file.
+let {super} render :=
+  | (b : bytes) (i n : u32) : u32 -> match i with
+    | _ when i = n -> 0
+    | _ -> (
+      let node := load b (327680 + i * 2);
+      let _    := output b (value b (owner (b, node)));
+      let _    := write 47;
+      let _    := output b (value b node);
+      let _    := match get (b, 720981) with
+        | 1 -> metadata b node
+        | _ -> 0;
+      let _ := write 10;
+      render b (i + 1) n
+    )
+
+// End each unit with its path below the outermost package, which gives its
+// module its name. Nested packages share that package's scopes, so {super}
+// reaches the one around them. The linker checks scopes even on a single
+// source without dependencies.
+let metadata :=
+  | (b : bytes) (node : u32) : u32 -> (
+    let member := owner (b, node);
+    let _      := write 9;
+    let _      := decimal (place b node);
+    let _      := write 9;
+    let _      := decimal (package_place b node);
+    let _      := variants b member (fields (b, member));
+    let _      := edges b (fields (b, node));
+    let _      := write 9;
+    let _      := write 37;
+    let _      := nested_path b (field b member);
+    output b (value b node)
+  )
+
+let decimal :=
+  | (n : u32) : u32 -> (
+    let _ := match n with
+      | _ when n < 10 -> 0
+      | _             -> decimal (n / 10);
+    write (48 + n % 10)
+  )
+
+// The place of a visited unit in the plan, from 1 on. A key covers the plan,
+// so a row must not depend on the rows of targets outside of it.
+let place :=
+  | (b : bytes) (node : u32) : u32 -> load b (458756 + node * 4)
+
+// A package takes the place of its first unit. No target starts at a member
+// row, so its slot is free.
+let package_place :=
+  | (b : bytes) (node : u32) : u32 -> (
+    let member := owner (b, owner (b, node));
+    let first  := place b member;
+    match first with
+      | 0 -> store b (458756 + member * 4) (place b node)
+      | _ -> first
+  )
+
+// Print ^ and the path below the outermost package for each directory in which the
+// package has variants. The linker finds out whether one of them holds the unit.
+let variants :=
+  | (b : bytes) (member i : u32) : u32 -> match i with
+    | 0 -> 0
+    | _ -> (
+      let _ := write 9;
+      let _ := write 94;
+      let _ := inner_path b (field b member);
+      let _ := output b (field b i);
+      variants b member (fields (b, i))
+    )
+
+// The directory of a nested package below the outermost one, so num/ for std/num
+// and nothing for std.
+let inner_path :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
+    | 47 -> (
+      let _ := output b (i + 1);
+      write 47
+    )
+    | _ when get (b, i) < 32 -> 0
+    | _                      -> inner_path b (i + 1)
+
+// Print @ and the place of the library for each dependency.
+let edges :=
+  | (b : bytes) (i : u32) : u32 -> match i with
+    | 0 -> 0
+    | _ -> (
+      let _ := write 9;
+      let _ := write 64;
+      let _ := decimal (place b (load b (458756 + i * 4)));
+      edges b (fields (b, i))
+    )
+
+// The outermost package, a colon and the directory of the nested one below
+// it. So std/num is std:num/ here and std is std: alone.
+let nested_path :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
+    | 47 -> (
+      let _ := write 58;
+      inner_path b i
+    )
+    | _ when get (b, i) < 32 -> write 58
+    | _ -> (
+      let _ := write (get (b, i));
+      nested_path b (i + 1)
+    )

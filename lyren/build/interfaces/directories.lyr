@@ -1,0 +1,87 @@
+// A package can name a directory in which each directory is a variant. If arch is
+// one, arch/x64/frame.lyr and arch/arm64/frame.lyr are both the module arch.frame.
+// The row of a file has all such directories of its package, each behind a ^ in
+// front of the dependencies. A file right below arch belongs to no variant.
+let env.package.interfaces.input.(load, stop)
+let env.package.interfaces.scan.(common_prefix, last_name, refuse_beside)
+
+// A unit takes all files of such a directory from one variant. So refuse the first
+// one that is not of the same variant as a file before it.
+let {super} check :=
+  | (b : bytes) (p : u32) : u32 -> match p with
+    | 0 -> 0
+    | _ -> (
+      let _ := match variant_of b p with
+        | 0 -> 0
+        | _ -> check_others b p (load b p);
+      check b (load b p)
+    )
+
+let check_others :=
+  | (b : bytes) (p q : u32) : u32 -> match q with
+    | 0 -> 0
+    | _ -> (
+      let _ := match q with
+        | _ when is_mix b p q -> refuse_beside b "E66" q (load b (p + 12))
+        | _                   -> 0;
+      check_others b p (load b q)
+    )
+
+// Whether two files are of two variants in one directory. The name of the package
+// stands in front of a path, with a colon between them.
+let is_mix :=
+  | (b : bytes) (p q : u32) : bool -> (
+    let one    := variant_of b p;
+    let two    := variant_of b q;
+    let start  := last_name b (load b (p + 12) - 1);
+    let other  := last_name b (load b (q + 12) - 1);
+    let length := one - start;
+    match two with
+      | 0 -> false
+      | _ when two - other = length -> match common_prefix b start other length with
+        | true  -> are_two b one two
+        | false -> false
+      | _                           -> false
+  )
+
+let are_two :=
+  | (b : bytes) (one two : u32) : bool ->
+    match common_prefix b one two (past b one - one) with
+      | true  -> false
+      | false -> true
+
+// Where the name of the variant starts in the path of the file p, or 0.
+let {super} variant_of :=
+  | (b : bytes) (p : u32) : u32 -> (
+    let package := stop b (p + 24) + 1;
+    find_variant b (load b (p + 12)) (stop b package)
+  )
+
+let find_variant :=
+  | (b : bytes) (path i : u32) : u32 -> match get (b, i + 1) with
+    | 94 -> (
+      let at := below b (i + 2) path;
+      match at with
+        | 0 -> find_variant b path (stop b (i + 1))
+        | _ -> at
+    )
+    | _  -> 0
+
+// Where the path goes on below the directory at i, if it leads through one more.
+let below :=
+  | (b : bytes) (i path : u32) : u32 -> match i with
+    | _ when get (b, i) < 32 -> match get (b, path) with
+      | 47 when get (b, part_end b (path + 1)) = 47 -> path + 1
+      | _                                           -> 0
+    | _ when get (b, i) = get (b, path) -> below b (i + 1) (path + 1)
+    | _                                 -> 0
+
+// What follows the directory of the variant.
+let {super} past :=
+  | (b : bytes) (variant : u32) : u32 -> part_end b variant + 1
+
+let part_end :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
+    | 47 -> i
+    | _ when get (b, i) < 32 -> i
+    | _                      -> part_end b (i + 1)
