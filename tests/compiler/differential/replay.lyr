@@ -47,9 +47,12 @@ let last_seed :=
   )
 
 let plus :=
-  | (hi lo n : u32) : (u32, u32) -> match lo + n < lo with
-    | true  -> (hi + 1, lo + n)
-    | false -> (hi, lo + n)
+  | (hi lo n : u32) : (u32, u32) -> (
+    let low := lo + n;
+    match low with
+      | _ when low < lo -> (hi + 1, low)
+      | _               -> (hi, low)
+  )
 
 let rebuild :=
   | (dir first lower : bytes) : bytes -> (
@@ -63,25 +66,32 @@ let rebuild :=
     next
   )
 
+// Run the seeds up to the last one. Each batch has one for each worker, and the
+// last batch has those that are left.
 let interval :=
   | (dir first next lower : bytes) (hi lo end_hi end_lo jobs : u32) : u32 -> (
-    let delta := end_lo - lo;
-    let final := match true with
-      | _ when hi = end_hi     -> delta < jobs
-      | _ when hi + 1 = end_hi -> match end_lo < lo with
-        | true  -> delta < jobs
-        | false -> false
-      | _                      -> false;
-    let width := match final with
-      | true  -> delta + 1
-      | false -> jobs;
-    let errors := batch (dir, first, next, lower, hi, lo, width);
-    let (h, l) := plus hi lo width;
-    match true with
-      | _ when 0 < errors -> process_exit 1
-      | _ when final      -> 0
-      | _                 -> interval dir first next lower h l end_hi end_lo jobs
+    let left := seeds_after hi lo end_hi end_lo;
+    match left with
+      | _ when left < jobs ->
+        batch (dir, first, next, lower, hi, lo, left + 1) |> all_passed
+      | _ -> (
+        let _ := batch (dir, first, next, lower, hi, lo, jobs) |> all_passed;
+        let (h, l) := plus hi lo jobs;
+        interval dir first next lower h l end_hi end_lo jobs
+      )
   )
+
+// How many seeds follow this one, or the largest word if there are more.
+let seeds_after :=
+  | (hi lo end_hi end_lo : u32) : u32 -> match end_hi - hi with
+    | 0 -> end_lo - lo
+    | 1 when end_lo < lo -> end_lo - lo
+    | _                  -> 4294967295
+
+let all_passed :=
+  | (failures : u32) : u32 -> match failures with
+    | 0 -> 0
+    | _ -> process_exit 1
 
 // Fork before constructing source. The parent retains no per-case arena.
 // Drain the entire batch even if a child fails or fork returns an error.
@@ -157,16 +167,15 @@ let diagnostic :=
   )
 
 let check_offset :=
-  | (s : bytes) (i end offset limit : u32) : u32 ->
-    match i = end with
-      | true  -> require (get (s, i) = 10) "missing diagnostic LF"
-      | false -> (
-        let d     := get (s, i) - 48;
-        let valid := require (d < 10) "invalid offset digit";
-        let next  := offset * 10 + d;
-        let fits  := require (next < limit + 1) "offset beyond source";
-        check_offset s (i + 1) end next limit
-      )
+  | (s : bytes) (i end offset limit : u32) : u32 -> match i with
+    | _ when i = end -> require (get (s, i) = 10) "missing diagnostic LF"
+    | _ -> (
+      let d     := get (s, i) - 48;
+      let valid := require (d < 10) "invalid offset digit";
+      let next  := offset * 10 + d;
+      let fits  := require (next < limit + 1) "offset beyond source";
+      check_offset s (i + 1) end next limit
+    )
 
 let report_failure :=
   | (hi lo : u32) (result : process_result) : u32 -> (
