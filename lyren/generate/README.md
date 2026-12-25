@@ -532,7 +532,9 @@ A type parameter that no argument gives a type, as `a` in
 `let empty := | () : option a -> none`, has the one that the checker
 [hands over](../elaborate/handlers.md#entries-with-parameters). It is unsupported
 `instance` where the checker found none, as in `empty () |> size`, or where a function
-only passes an entry on, as `u32 -> () / say s` does.
+only passes an entry on, as `u32 -> () / say s` does. A `none` at the start of a pipeline
+has the checker's type too. In `let x := keep none` it is an option of a `u32`, so a later
+use of `x` as another option is unsupported `instance`.
 So is an argument that does not fit what earlier ones gave, as `true` in
 `unwrap none true`: the checker may know the type from what surrounds the
 call, so the generator does not reject it. A function whose body is

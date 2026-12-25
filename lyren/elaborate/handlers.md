@@ -201,7 +201,8 @@ entry names, and [told.lyr](../generate/told.lyr) makes the instances from it. A
 of a handler has no written type for the inputs of such an operation, see `type_open` in
 [arena.lyr](../syntax/arena.lyr). Its handler tells the generator what they are. A use of
 any other function hands over the parameters that none of its inputs names, as the `a`
-of `empty : () -> tree a`, see `ask_untold` in [indices.lyr](indices.lyr).
+of `empty : () -> tree a`, see `ask_untold` in [indices.lyr](indices.lyr). A pipeline that
+starts from `none` hands over what that option may hold, see `ask_piped` there.
 
 ## In native code
 
