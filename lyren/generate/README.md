@@ -322,7 +322,7 @@ own and write its binding scope, as `let {public} f := ...` does.
 
 An input's type is `u8`, `u16`, `u32`, `u64`, `u128`, `i8`, `i16`, `i32`, `i64`, `i128`,
 `f32`, `f64`, `float 32`, `float 64`, `bool`, `str`, `string`, `option t`, `provider`, a
-cell `cell t`, a box `box t` of a number, an enumeration or an owner, or a declared sum,
+cell `cell t`, a box `box t` of anything but unit, an array or a cell, or a declared sum,
 applied or not, or the input is `()`, which matches unit. A loan is `ref t` or `ref {r}
 t`, or `mut t` of anything but a cell. The prelude's other types take no argument, so
 `str u32` is unsupported, as the checker reads it. A `u64`, an `i64` and an `f64` take
@@ -555,7 +555,7 @@ local provider, as in `let p : provider := arena 3;`, inputs of handler type, a 
 of `layout t`, a type with constructor clauses, as in `new u8 with | (n : u8) -> n`,
 several clauses without a pattern, what [function values](lowering.md) and
 [their places](stored.md#not-yet) lack, what [products with owners](owners.md#not-yet)
-lack, a product in a box, a field whose type only its initializer tells,
+lack, a field whose type only its initializer tells,
 what [tasks and joins](lowering.md) lack, a constructor or a prelude word as a
 function, a parameter of a sum or a record that only a later argument or a later use
 tells, a type parameter that stands for a loan, `cell a` before an argument gives `a`
@@ -576,7 +576,7 @@ and what [arrays](arrays.md), [vectors](vectors.md#not-yet), [results](results.m
 a `none` whose type only a later arm or argument tells, a report of a value other than a
 number, a bool, unit, text or an option, a result, a product, an array or a sum of
 these, the other prelude words that the checker reads, as `nat`, an integer with a
-point or an exponent, a box of `()`, a `u128`, a product or an option but `option u32`, a
+point or an exponent, a box of `()`, an array or a cell, a
 match or a sequence checked against `str`, a hole of another type than an integer or a
 text, as a bool, a product with labels and freeing a built text. Recursion through a
 function without a written result type is unsupported, as is an effect other than `log`,

@@ -24,7 +24,8 @@ let vector_type :=
     type_vector_base + pair_place g 1 element 0 at
 
 // What a vector holds here: a value that copies in up to 14 words, one in a slot, a
-// cell or a value with owners, see in_block. The words of a push that is refused go into a result, which has 15.
+// cell or a value with owners, see in_block. The words of a push that is refused go
+// into a result, which has 15.
 let vector_contents :=
   | (ty : u32) : bool -> match true with
     | _ when is_cell ty   -> true
@@ -236,17 +237,34 @@ let cell_word :=
 let written_cell :=
   | (g b : bytes) (argument feature : u32) : u32 -> (
     let inner := value_type g b argument feature;
+    let at    := node_start b argument;
     match true with
       | _ when generation_failed g -> 0
-      | _ when holds_in_cell inner -> cell_type (in_cell g inner (node_start b argument))
-      | _                          -> lacking g feature (node_start b argument)
+      | _ when holds_in_cell inner -> cell_type (in_cell g inner at)
+      | _ -> lacking g feature at
   )
 
+// The code of a box of a value whose own code leaves no room for that sum names an
+// entry, as that of a vector does. These codes lie above those of the cells of such
+// values.
+let type_crated_box_base := 266240
+
 let box_type :=
-  | (inner : u32) : u32 -> type_box_base + inner
+  | (g : bytes) (inner at : u32) : u32 ->
+    match inner < type_vector_base - type_box_base with
+      | true  -> type_box_base + inner
+      | false -> type_crated_box_base + pair_place g 1 inner 0 at
 
 let is_box :=
-  | (ty : u32) : bool -> ty - type_box_base < type_vector_base - type_box_base
+  | (ty : u32) : bool -> match ty - type_crated_box_base < type_place_limit with
+    | true  -> true
+    | false -> ty - type_box_base < type_vector_base - type_box_base
+
+let box_held :=
+  | (g : bytes) (ty : u32) : u32 ->
+    match ty - type_crated_box_base < type_place_limit with
+      | true  -> load_word g (product_word (ty - type_crated_box_base + 2))
+      | false -> ty - type_box_base
 
 // From box_head on an index stands for the constructor of a box, whose one field has
 // the type that the rest of the number tells, see typed_head.
@@ -269,23 +287,21 @@ let opens_slot :=
 let box_word :=
   | (b : bytes) (node : u32) : bool -> spelled b node 3 (packed 98 111 120 0) 0
 
-// What a box may hold: a number, a bool, a text, an enumeration or an option u32,
-// which copies in the two words of a slot, a sum in a slot or a box.
+// What a box may hold: what a field of a sum does, but unit, an array and a cell. Two
+// words of a value that copies lie in the slot and more of them in a block.
 let box_contents :=
   | (ty : u32) : bool -> match true with
-    | _ when ty < type_sum_base -> match printable ty with
-      | true  -> 0 < words_of ty
-      | false -> false
-    | _ when enum_kind ty -> true
-    | _ when type_vector_base < ty + type_box_base + 1 -> false
-    | _                                                -> in_slot ty
+    | _ when is_array ty -> false
+    | _ when is_cell ty  -> false
+    | _ when holdable ty -> 0 < words_of ty
+    | _                  -> false
 
 let written_box :=
   | (g b : bytes) (argument feature : u32) : u32 -> (
     let inner := value_type g b argument feature;
     match true with
       | _ when generation_failed g -> 0
-      | _ when box_contents inner  -> box_type inner
+      | _ when box_contents inner  -> box_type g inner (node_start b argument)
       | _                          -> lacking g feature (node_start b argument)
   )
 
