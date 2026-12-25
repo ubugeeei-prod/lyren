@@ -238,6 +238,8 @@ The programs beside the scenarios of the [replay](README.md).
 | [record_constructors](cases/record_constructors.lyr) | judgments_sort | Two arms that give the constructors of two records differ in type, however alike their fields are. |
 | [effect_clause](cases/effect_clause.lyr) | applied_parameter | A constructor clause with `{e : effect}` alone is unsupported, since a set splits at an explicit input. |
 | [region_mark](cases/region_mark.lyr) | result_loan | The mark `x?` on a loan that names its region `r` is unsupported, as on any loan. |
+| [open_owner](cases/open_owner.lyr) | exclusive_open | A type of its own that holds a list does not open by value. |
+| [exclusive_open](cases/exclusive_open.lyr) | sum_loan | The constructor of a type of its own against a `mut` loan is unsupported. |
 | [array_slice](cases/array_slice.lyr) | argument | An array at a `ref (slice u8)` input is unsupported at the argument: chapter 10 lends its elements by a view that this fragment lacks. |
 | [array_slice_loan](cases/array_slice_loan.lyr) | array_slice | So is an exclusive loan of an array at a `mut (slice u8)` input. |
 | [array_slice_set](cases/array_slice_set.lyr) | array_slice | A loan selects the candidate that takes a loan first, and the view is missing after that. |
