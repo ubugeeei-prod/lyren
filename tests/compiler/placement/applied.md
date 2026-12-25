@@ -1,8 +1,9 @@
-# Programs of sums with type parameters
+# Programs of sums and records with type parameters
 
 The [value programs](values.md) of what the generator's guide says about the
-[type parameters of a sum](../../../lyren/generate/sums.md#type-parameters), and what
-the checker and the evaluator say of them.
+[type parameters of a sum](../../../lyren/generate/sums.md#type-parameters) and
+[those of a record](../../../lyren/generate/sums.md#records-with-type-parameters), and
+what the checker and the evaluator say of them.
 
 | Program | Shows | Observed |
 | --- | --- | --- |
@@ -23,10 +24,17 @@ the checker and the evaluator say of them.
 | applied_later | Only the second argument tells `b`. | unsupported instance at the argument |
 | applied_guessed | Only a later use tells `b`. | unsupported expression at that use |
 | generic_chain | Twelve generic functions, each typed within the one that calls it, at two types. | `value (30, 30)` |
+| template_entry | One record at four pairs of types, which a generic function takes apart. | `value (entry (key true, value 4), 5000000001, "one")` |
+| template_nested | A record of records, and initializers of fields that no value gives. | `value (2, 3, both (left 1, right 2), 10, 2)` |
+| template_functions | A field holds a function of the parameter, which a loan calls. | `value (false, true, "long")` |
+| template_owned | Fields own boxes: a pattern takes one and drops the other. | `heap+4 heap+5 heap-5 heap+6 heap-6 heap-4`, then `value 7` |
+| template_tree | A list whose nodes hold a record of the rest. | `heap+N` twice, then `value 7` |
+| template_argument | `true` for the `u32` of a `duo u32 bool`. | rejected type at `true` |
+| template_other | A pattern with the name of another record. | rejected type at the pattern |
 
-The checker rejects applied_argument, applied_other and applied_cover at the same
-offsets. It accepts the others but applied_guessed, which is unsupported at its `v`.
-The evaluator gives the same values for all that pass, 5 for applied_later and 1 for
-applied_guessed. The events come from the rules of
+The checker rejects applied_argument, applied_other, applied_cover, template_argument
+and template_other at the same offsets. It accepts the others but applied_guessed, which
+is unsupported at its `v`. The evaluator gives the same values for all that pass, 5 for
+applied_later and 1 for applied_guessed. The events come from the rules of
 [lowering](../../../lyren/generate/lowering.md): a node whose fields an arm took
 prints nothing when it goes.

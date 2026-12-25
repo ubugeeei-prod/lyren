@@ -86,15 +86,29 @@ let sum_pattern :=
       | _                                  -> check_pattern b e argument payload
   )
 
-// The type of its own that a pattern opens, as in user_id n, or zero. A local of
-// the same name wins here too.
+// The type of its own that a pattern opens, as in user_id n, or zero. A record with
+// type parameters is one too. A local of the same name wins here too.
 let opened_type :=
   | (b e : bytes) (head argument : u32) : u32 -> match argument with
     | 0 -> 0
     | _ when opposite (node_kind b head = tree_name) -> 0
     | _ when 0 < find_local b e head                 -> 0
     | _ when find_declaration b e head = 0           -> 0
-    | _                                              -> nominal_named b e head
+    | _ -> (
+      let ty := nominal_named b e head;
+      match ty with
+        | 0 -> record_family b e (find_declaration b e head - 1)
+        | _ -> ty
+    )
+
+// The type of a declared record with type parameters, or zero.
+let record_family :=
+  | (b e : bytes) (index : u32) : u32 -> (
+    let ty := check_declaration b e index;
+    match declaration_kind e index with
+      | 6 when family_record e index -> ty
+      | _                            -> 0
+  )
 
 // A pattern t p opens a value of let t := new r;, whose constructor holds an r, and
 // matches it with p. For a record p takes the fields by their labels. Only a type
@@ -103,17 +117,24 @@ let opened_type :=
 // a type that owns something opens there too.
 let open_pattern_type :=
   | (b e : bytes) (head argument subject at : u32) : u32 -> (
-    let ty    := resolve e (opened_type b e head argument);
     let named := find_declaration b e head;
-    let _     := mark_name e head 0 named;
-    let _     := defer b e (names_constructor head) named;
-    let s     := resolve e subject;
-    let held  := match type_kind e s with
+    let whole := resolve e (opened_type b e head argument);
+    let ty    := match type_kind e whole = type_nominal with
+      | true  -> whole
+      | false -> shown_type e (subject_sum e (named - 1) subject at);
+    let own := match type_kind e whole = type_nominal with
+      | true  -> true
+      | false -> of_family e ty (named - 1);
+    let _    := mark_name e head 0 named;
+    let _    := defer b e (names_constructor head) named;
+    let s    := resolve e subject;
+    let held := match type_kind e s with
       | 8 -> shown_type e s
       | _ -> s;
     let fields := fields_of e ty;
     let (inner, _) := pattern_parts b argument;
     let plain := match true with
+      | _ when type_kind e ty = type_sum -> node_kind b inner = tree_tuple
       | _ when opposite (type_kind e ty = type_nominal) -> false
       | _ when 0 < constructors_of e ty                 -> false
       | _ when 0 < next_sibling b argument              -> false
@@ -123,11 +144,18 @@ let open_pattern_type :=
     match true with
       | _ when elaborate_failed e         -> 0
       | _ when type_kind e s = 9          -> unsupported e missing_pattern at
+      | _ when opposite own               -> reject_rule e rule_type at
       | _ when opposite plain             -> unsupported e missing_pattern at
       | _ when opposite (unify e held ty) -> reject_rule e rule_type at
       | _ when 0 < fields                 -> check_pattern b e argument subject
       | _ -> check_pattern b e argument (shown_part e s (type_second e ty) at)
   )
+
+// Whether a type is one of the types that a declaration with type parameters gives.
+let of_family :=
+  | (e : bytes) (ty index : u32) : bool -> match type_kind e ty = type_sum with
+    | true  -> type_second e ty = index
+    | false -> false
 
 // The names of the bindings in [mark, i), which one pattern binds, have to
 // differ, since no chapter gives a second one a meaning.

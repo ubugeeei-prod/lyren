@@ -56,6 +56,27 @@ let assoc  := | k v -> (| empty | entry ((k, v), assoc k v))
 - A type parameter that no field names takes no room, but two instances that differ in
   it are two types.
 
+## Records with type parameters
+
+```lyren
+let entry := | k v -> (key : k, value : v)
+let order := | a -> (compare : a -> a -> bool, name : string)
+```
+
+- `entry u8 bool` and `entry bool u8` are two records, an instance each, which
+  [applied.lyr](applied.lyr) makes as it makes one of a sum. An instance has the fields
+  of a [plain record](README.md) at its types and the same words, so the type
+  parameters cost nothing when the program runs.
+- `entry (key := 4, value := true)` takes the instance that surrounds it. Where nothing
+  does, [records.lyr](records.lyr) reads the values first and they tell `k` and `v`. A
+  field waits for a later one if its value alone has no type, as
+  `compare := | x y -> x < y` has none. An initializer that no value replaces runs last.
+- `(key := k, value := v)` opens a record whose type is known, and so does
+  `entry (key := k, value := v)`, which also says which record it is. A pattern with the
+  name of another record is a type error, even if the labels are the same.
+- A field that owns something moves as a part of a tuple does. A loan of a record that
+  owns a box is unsupported, with type parameters or without.
+
 ## Sums that copy
 
 - `circle 3` is the row `1 3 0`: the number of the constructor, counted from zero in

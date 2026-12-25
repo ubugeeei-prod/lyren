@@ -306,6 +306,7 @@ describes for options.
 | `let apply := \| (f : a -> b) (x : a) : b -> f x` | A function that takes one, written once for each function that calls pass it. |
 | `let r := arena 3` | A preallocated counting provider with three slots. |
 | `let header := (magic : u32, flags : u8 := 0)` | A record, whose fields hold what a part of a tuple may. |
+| `let pair := \| a b -> (left : a, right : b)` | A record with any number of type parameters, at [any types](sums.md#records-with-type-parameters). |
 | `let word := u32`, `let start := next` | Another name for a type, a function or a value. |
 | `let positive := refine u32 (\| x -> x > 0)` | A [refinement](../elaborate/refinements.md), another name for its carrier. The predicate leaves no code. |
 | `let limit : u32 := next 5` | A value without effects, which a use computes where it stands. |
@@ -547,9 +548,9 @@ several clauses without a pattern, what [function values](lowering.md) and
 [their places](stored.md#not-yet) lack, what [products with owners](owners.md#not-yet)
 lack, a product in a box, a field whose type only its initializer tells,
 what [tasks and joins](lowering.md) lack, a constructor or a prelude word as a
-function, a parameter of a sum that only a later argument or a later use tells, a
-record with type parameters, a type parameter that stands for a loan, `cell a` before an argument gives `a` its type, guarded arms of a
-sum that owns a slot, `decide`, an equality of anything but integers and bools or as a
+function, a parameter of a sum or a record that only a later argument or a later use
+tells, a type parameter that stands for a loan, `cell a` before an argument gives `a`
+its type, guarded arms of a sum that owns a slot, `decide`, an equality of anything but integers and bools or as a
 value, an arm that moves an owned value from outside the match where another arm keeps
 it for what follows, `>>` of a signed integer, `==` and `!=`, since [chapter
 10](../.x/spec/10-elaboration.md#binding-update-and-equality) gives this dialect no

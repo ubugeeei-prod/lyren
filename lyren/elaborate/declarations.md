@@ -273,6 +273,8 @@ overload sets. The [other rules](rules.md) hold inside them.
   is a product of values. `order u32` is a type and `order` alone is none. A
   construction finds the arguments from the values and from the type expected of
   it, and a projection or a pattern has them in the place of the parameters. A
+  pattern may name the record that it opens, as `order (compare := f, name := _)`
+  does. The name of another record is a type error, even if the labels agree. A
   field that holds a loan or a cell by its declaration is unsupported `type`, as
   in the payload of a sum, while an argument may be one, as in
   `held (ref string)`. A field that holds the record itself is unsupported
