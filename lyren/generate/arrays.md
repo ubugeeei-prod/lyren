@@ -163,6 +163,34 @@ let main :=
 - **Cost.** Making the array writes a zero to each of its words, also where the program
   writes the element before it reads one.
 
+## Constant tables
+
+An array that a value of the unit holds is a table if each element is a numeral, one
+after its type as in `u8 7`, a truth value or a text without holes:
+
+```lyren
+let primes : array u32 5 := [2, 3, 5, 7, 11]
+
+let main :=
+  | () -> primes[3]
+```
+
+So is the literal that the evaluator writes for a [value at build
+time](../interpret/stages.md). [tables.lyr](tables.lyr) finds these.
+
+- **Once.** The program fills its tables before `main` runs, a line for eight words, and
+  `primes[3]` is `block_word m 32 (3)`, one load. An array of the unit with any other
+  element is still made where its name stands.
+- **Loans.** The table lends its elements to an index, a range, `slice.len` and a
+  `ref (array t n)`. A slice of it may go anywhere, since the table never ends.
+- **Place.** S0 has no data beside its instructions, so a table lies in the space for
+  blocks, in front of all that the program makes there. In the machine of a user the
+  built texts start behind the tables. The generator counts the places. So the handle, 32
+  here, is a number of the program. No operation writes to a table.
+- **Limits.** Tables share the room of the [arrays](#runtime). Each element of a table
+  takes a word or more, also a `u8`, as in every array. The generator takes 256
+  declarations of a unit, so its list of tables, as long, never fills up first.
+
 ## What proves an index
 
 The checker proves that an index is below the length and names each element with such
@@ -229,7 +257,7 @@ limit 14.
 - Arrays of arrays and of owned elements.
 - `stack.array` of anything but integers, a move of one, and one that no `let` binds.
 - `mut xs[0]`, and a write through a loan that a clause or a future captures.
-- A range of an array that no local holds, as of a value of the unit, whose array
-  would have to last as long as the slice.
+- A range of an array that no local holds and that is no constant table, as the
+  result of a call, whose array would have to last as long as the slice.
 - A slice in an option, a tuple, a record or a cell, and one for a type parameter `a`.
   `bytes` may stand in the first three and for `a`, and `slice a` takes any slice.

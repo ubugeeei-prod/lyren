@@ -19,14 +19,18 @@ evaluator say of them.
 | slice_backwards | `xs[3..2]`. | rejected type at `3` |
 | slice_longer | Two elements for a `slice u32 3`. | rejected type at `xs` |
 | slice_viewed | An array for a `slice u32 2`. | unsupported expression at `xs` |
-| slice_unit | A range of an array that the unit declares. | unsupported expression at `xs` |
+| slice_unit | A range of an array that the unit declares. | `value 5` |
+| table_kinds | [Constant tables](../../../lyren/generate/arrays.md#constant-tables) of numbers of one to four words, of truth values and of texts. | `value ((18446744073709551615, -4294967297, 255), ("add", "a\nb", false), 0x1p-1, 340282366920938463463374607431768211455)` |
+| table_lent | A table for a `ref (array u32 4)`, a slice of one that a function gives back, and an array beside it. | `value (6, 0, some 7, 0, 11)` |
+| table_many | 30,000 reads of a table of 300 elements. | `value (1258474700, 55166, 58743, 25792)` |
 | slice_guessed | A slice of `[4, 5]`, which a binding names, for a `slice u8 2`. | unsupported expression at `xs` |
 | slice_generic | A slice for a type parameter. | unsupported instance at `xs` |
 | slice_option | A slice in an option. | unsupported instance at `xs` |
 
 The checker accepts slice_ranges, kinds, passed, order and failure, whose runs give
 the same values and logs or fail as the programs do, and slice_loop, whose run
-reaches limit 7, so its value comes from the rules. It also accepts slice_unit,
-guessed, generic and option, whose verdicts are the generator's own. The first three
+reaches limit 7, so its value comes from the rules. It accepts slice_unit and
+the tables, whose runs agree, but that of table_many reaches a limit. It also accepts
+slice_guessed, generic and option, whose verdicts are the generator's own. The first two
 run and give 5, and the last one is unsupported there. It gives the same verdicts as
 the generator, at the same offsets, for the others.
