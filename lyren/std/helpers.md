@@ -55,8 +55,8 @@ of `lyren/build/native/host.lyr`, and `under`, `append`, `cat` and `slice` of
    imports](../build/packages.md#one-file).
 2. A suite that compiles the tool by its path needs the modules too. Use
    `compile_program` of the
-   [native harness](../../tests/compiler/native/bootstrap.lyr) for a tool of
-   one file, and `join_unit` for a list of files.
+   [native harness](../../tests/compiler/native/run.lyr) for a tool of one file,
+   and `join_unit` for a list of files.
 3. Do not compare with a literal in a loop over the input. A literal takes
    space in the arena each time it is evaluated, so
    `find.is_at "with" text at` for each byte of a large input uses the arena

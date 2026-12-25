@@ -2,6 +2,13 @@
 // the independent client from source, pass phases A and B through the solver,
 // then require the exact report with empty stderr. DIR holds the compiler
 // c0-wide and the lowerer lower3 of suite 0.
+let env.memory := 4
+
+let env.deps.compiler.backends.native.host_process.(host_close, host_fork, host_write)
+let env.deps.compiler.backends.native.process.(argc, process_exit, select_output)
+let env.deps.driver.native.host
+let env.deps.driver.native.host.(append_bytes, host_error, arg, argv, no_args)
+let env.deps.driver.native.host.(exited, failed, process_result, signaled)
 
 let main :=
   | (_ : u32) -> (
@@ -10,7 +17,7 @@ let main :=
       | 3 -> (
         let _       := stages (append_bytes (path_arg 2) "/") 0;
         let message := "solver replay passed\n";
-        match size message - transfer false 1 message 0 with
+        match size message - host.transfer false 1 message 0 with
           | 0 -> 0
           | _ -> fail "cannot write stdout"
       )
@@ -29,7 +36,7 @@ let stages :=
           process_exit 0
         )
         | _ -> (
-          let _ := finished (stage_name step) (wait_process pid);
+          let _ := finished (stage_name step) (host.wait_process pid);
           stages dir (step + 1)
         )
     )
@@ -41,7 +48,7 @@ let checked :=
 
 let fail :=
   | (message : bytes) : u32 -> (
-    let _ := transfer false 2 message 0;
+    let _ := host.transfer false 2 message 0;
     let _ := write 10;
     process_exit 1
   )
@@ -159,9 +166,9 @@ let execute :=
   | (dir name : bytes) (args : argv) (input output : bytes) (executable : bool)
     : u32 -> (
     let error := append_bytes dir "stderr";
-    let pid   := spawn args input output error executable;
-    let _     := finished name (wait_process pid);
-    let n     := read_file error (alloc 0);
+    let pid   := host.spawn args input output error executable;
+    let _     := finished name (host.wait_process pid);
+    let n     := host.read_file error (alloc 0);
     match 0 - n with
       | 27 -> fail (append_bytes name " wrote to stderr")
       | _  -> checked error n
@@ -226,7 +233,7 @@ let output_leaf : u32 -> bytes :=
 let phase_input :=
   | (dir name : bytes) (earlier : u32) : bytes -> (
     let path := append_bytes dir "phase";
-    let fd   := checked path (open_file path 577 384);
+    let fd   := checked path (host.open_file path 577 384);
     let rows := scenario_rows 0;
     let _    := write_all path fd name 0 1;
     let _    := write_all path fd rows 0 (size rows);
@@ -253,7 +260,7 @@ let source_file :=
 // EFBIG, for a file that the buffer cannot hold.
 let load :=
   | (path buffer : bytes) : u32 -> (
-    let n := read_file path buffer;
+    let n := host.read_file path buffer;
     match 0 - n with
       | 27 -> too_large path (size buffer)
       | _  -> checked path n
@@ -297,7 +304,7 @@ let append_outputs :=
 // holds one chunk of it, so only the limit bounds the file.
 let append_file :=
   | (path : bytes) (fd : u32) (buffer from : bytes) (limit : u32) : u32 -> (
-    let input := checked from (open_file from 0 0);
+    let input := checked from (host.open_file from 0 0);
     let total := append_chunks path fd buffer from input limit 0;
     let _     := checked from (host_close input);
     total
@@ -305,7 +312,7 @@ let append_file :=
 
 let append_chunks :=
   | (path : bytes) (fd : u32) (buffer from : bytes) (input limit seen : u32) : u32 -> (
-    let n     := checked from (transfer true input buffer 0);
+    let n     := checked from (host.transfer true input buffer 0);
     let total := seen + n;
     let _     := match total with
       | _ when limit < total -> too_large from limit
@@ -320,7 +327,7 @@ let check_report :=
     let report := append_bytes dir "report";
     let client := append_bytes dir "client";
     let _      := run dir client (phase_input dir "R" 2) report;
-    match checked report (compare_files "tests/solver/report.txt" report) with
+    match checked report (host.compare_files "tests/solver/report.txt" report) with
       | 0 -> 0
       | _ -> fail "solver report differs from tests/solver/report.txt"
   )
@@ -331,7 +338,7 @@ let check_mutants :=
   | (dir : bytes) : u32 -> (
     let mutate := build dir changed_copies;
     let path   := append_bytes dir "mutate-input";
-    let fd     := checked path (open_file path 577 384);
+    let fd     := checked path (host.open_file path 577 384);
     let rows   := scenario_rows 0;
     let _      := write_all path fd rows 0 (size rows);
     let _      := write_all path fd "\x00" 0 1;
@@ -346,7 +353,7 @@ let same_lines :=
   | (dir name : bytes) : u32 -> (
     let path     := append_bytes dir name;
     let expected := append_bytes "tests/solver/" (append_bytes name ".txt");
-    match checked path (compare_files expected path) with
+    match checked path (host.compare_files expected path) with
       | 0 -> 0
       | _ -> fail (append_bytes name (append_bytes " report differs from " expected))
   )
@@ -387,7 +394,7 @@ let kernel_lines :=
 let kernel_input :=
   | (dir buffer : bytes) (i : u32) : bytes -> (
     let path := append_bytes dir "kernel-input";
-    let fd   := checked path (open_file path 577 384);
+    let fd   := checked path (host.open_file path 577 384);
     let _    := write_all path fd (selector i) 0 4;
     let _    := append_file path fd buffer (append_bytes dir "frames") 4294967295;
     let _    := checked path (host_close fd);
@@ -403,7 +410,7 @@ let selector :=
 
 let save :=
   | (path data : bytes) : u32 -> (
-    let written := checked path (write_file path data);
+    let written := checked path (host.write_file path data);
     match size data - written with
       | 0 -> 0
       | _ -> fail (append_bytes "short write " path)
@@ -439,7 +446,7 @@ let stage_name : u32 -> bytes :=
 
 let path_arg :=
   | (index : u32) : bytes -> (
-    let (n, path) := argument index;
+    let (n, path) := host.argument index;
     let _ := match checked "argv" n with
       | 0 -> fail "empty path"
       | _ when n = size path -> 0

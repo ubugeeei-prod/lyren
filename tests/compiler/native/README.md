@@ -41,16 +41,14 @@ BUILD=$(mktemp -d)
 DIR=$(mktemp -d)
 C=lyren/bootstrap/c0/core
 N=lyren/compiler/backends/native
-H=lyren/build/native
 T=tests/compiler/native
 
 sed '/^[[:space:]]*\/\//d' "$C"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$N/process_entry.lyr" > "$BUILD/bind.lyr"
 bash .x/join.sh "$N"/{process_table,linux_{x64,code,records,segments,threads,process}}.lyr | sed '/^[[:space:]]*\/\//d' > "$BUILD/link.lyr"
-cat "$N/process.lyr" "$N/host_process.lyr" "$H/host.lyr" tests/compiler/core.lyr \
-    "$T/run.lyr" "$T/elf.lyr" "$T/bootstrap.lyr" "$T/cases.lyr" \
-    "$T/replay.lyr" "$T/compiler.lyr" "$T/wide.lyr" "$T/layout.lyr" \
-    "$T/clauses.lyr" "$T/tooling.lyr" "$T/models.lyr" "$T/hand.lyr" \
-    "$T"/../visibility/{cases,replay}.lyr "$T/main.lyr" > "$BUILD/native.lyr"
+bash .x/join.sh tests/compiler/memory.lyr "$T"/{bootstrap,cases,replay}.lyr \
+    "$T"/{compiler,wide,layout,clauses,tooling,models,hand}.lyr \
+    tests/compiler/visibility/{cases,replay}.lyr "$T"/{fast,main}.lyr \
+    > "$BUILD/native.lyr"
 
 "$LOWER0" < "$C/compiler.b0" > "$BUILD/c0"
 chmod 700 "$BUILD/c0"
@@ -68,10 +66,9 @@ chmod 700 "$BUILD/native-replay"
 "$BUILD/native-replay" "$LOWER0" "$DIR"
 ```
 
-All inputs to cat above end in LF. The binder emits LRP2, fifteen
-little-endian import indices and the B0 image. The matching linker
-resolves those imports. Compiling native.lyr as an ordinary program leaves
-the host traps in place.
+The binder emits LRP2, fifteen little-endian import indices and the B0 image.
+The matching linker resolves those imports. Compiling native.lyr as an ordinary
+program leaves the host traps in place.
 
 On Apple silicon, use the native Mac compiler to build bind.b0 and link.b0
 from the same sources. Lower each to a Mach-O object with the Mac lowerer
@@ -88,10 +85,7 @@ whole. CI gives it `--all LANES`. With `--only` it runs the suites that you
 name and those that they need, here the search page and the playground.
 
 ```sh
-cat "$N"/{process,host_process}.lyr "$H/host.lyr" tests/compiler/core.lyr \
-    > "$DIR/host.lyr"
-cat "$DIR/host.lyr" "$T"/{run,elf,bootstrap}.lyr \
-    tests/compiler/{lanes,suites,schedule,runner}.lyr > "$BUILD/replay.lyr"
+bash .x/join.sh tests/compiler/runner.lyr > "$BUILD/replay.lyr"
 "$BUILD/bind" < "$BUILD/replay.lyr" > "$BUILD/replay.lrp"
 "$BUILD/link" < "$BUILD/replay.lrp" > "$BUILD/replay"
 chmod 700 "$BUILD/replay"

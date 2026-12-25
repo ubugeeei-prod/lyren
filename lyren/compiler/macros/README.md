@@ -188,13 +188,13 @@ third-generation compiler and lowerer.
 
 For standalone replay, build the current process binder from the
 same core files followed by process_entry.lyr in
-[the native backend](../backends/native/). Build the test runner from
-the following concatenation.
+[the native backend](../backends/native/). Join the test runner with
+[join.sh](../../../.x/join.sh) from these files. `run.lyr` brings the other
+modules along that it imports.
 
 1. lyren/compiler/backends/native/{process,host_process,report_process}.lyr
-2. lyren/build/native/host.lyr
-3. tests/compiler/native/{run,elf}.lyr
-4. tests/compiler/macros/{rejections,limits,replay,standalone}.lyr
+2. tests/compiler/native/run.lyr
+3. tests/compiler/macros/{rejections,limits,replay,standalone}.lyr
 
 Bind the runner and check the LRP4 tag and 21 little-endian import
 indices preceding B0. Use the [Darwin process linker](../../build/native_darwin.md)

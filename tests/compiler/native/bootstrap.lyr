@@ -1,161 +1,29 @@
-let write_part :=
-  | (fd : u32) (buf : bytes) (i end : u32) : u32 -> match i with
-    | _ when i = end -> 0
-    | _ -> (
-      let n := host_write (fd, i, end - i, buf);
-      let _ := checked n "write source";
-      let _ := require (0 < n) "short source write";
-      write_part fd buf (i + n) end
-    )
+// The compilers that suite 0 builds from the sources, one generation with the
+// other.
+let env.deps.driver.native.host.(append_bytes)
+let env.package.compiler.core.(core_path, wide_core_path)
+let env.package.compiler.native.checks.(identical)
+let env.package.compiler.native.run.(build, make_program, run)
+let env.package.compiler.native.units.(join)
 
-// Copy a source through buf one buffer at a time, so a part may be longer
-// than the buffer. A short read only means more reads follow.
-let stream_source :=
-  | (fd from : u32) (buf : bytes) : u32 -> (
-    let n := checked (host_read (from, 0, size buf, buf)) "read source";
-    match n with
-      | 0 -> 0
-      | _ -> (
-        let _ := write_part fd buf 0 n;
-        stream_source fd from buf
-      )
-  )
-
-let source_part :=
-  | (fd : u32) (buf path : bytes) : u32 -> (
-    let from := checked (open_file path 0 0) path;
-    let _    := stream_source fd from buf;
-    checked (host_close from) path
-  )
-
-// Write the files of a list, whose names are separated by spaces. A name is
-// a path below root without its extension.
-let source_parts :=
-  | (fd : u32) (buf root names : bytes) (at : u32) : u32 ->
-    match list_entry_at names at with
-      | no_entry -> 0
-      | one_entry (name, next) -> (
-        let _ := source_part fd buf (source_path root name);
-        source_parts fd buf root names next
-      )
-
-// Write one file behind the other with a line break between them.
-let append_files :=
-  | (buf dest first last : bytes) : u32 -> (
-    let fd := checked (open_file dest 577 384) dest;
-    let _  := source_part fd buf first;
-    let _  := write_part fd "\n" 0 1;
-    let _  := source_part fd buf last;
-    checked (host_close fd) dest
-  )
-
-// Join the files of a unit as lyren build does, see .x/join.sh: each is a
-// closed module, but those behind -- form an open one together. A space or a
-// line feed separates two paths. The list stays beside the unit, so join can
-// read it.
-let join_unit :=
-  | (paths unit : bytes) : bytes -> (
-    let _     := save (append_bytes unit ".files") paths;
-    let error := append_bytes unit ".err";
-    let args  := arg ("/bin/bash", arg (".x/join.sh", path_args paths 0));
-    let _     := expect_exit (spawn args "/dev/null" unit error false) 0 unit;
-    let _     := expect ".x/join.sh" error (alloc 0);
-    unit
-  )
-
-// Join up to three parts. A part is a source or an earlier unit, whose files
-// then stand in its place. An empty path is no part. buf holds one list.
-let join :=
-  | (buf dest first middle last : bytes) : u32 -> (
-    let start := append_bytes (unit_files buf first) (unit_files buf middle);
-    let _     := join_unit (append_bytes start (unit_files buf last)) dest;
-    0
-  )
-
-let unit_files :=
-  | (buf path : bytes) : bytes -> match size path with
-    | 0 -> path
-    | _ -> (
-      let n := read_file (append_bytes path ".files") buf;
-      match 0 - n with
-        | 2 -> append_bytes path " "
-        | _ -> append_bytes (slice buf 0 (checked n path)) " "
-    )
-
-let path_args :=
-  | (paths : bytes) (at : u32) : argv -> match list_entry_at paths at with
-    | no_entry               -> no_args
-    | one_entry (path, next) -> arg (path, path_args paths next)
-
-// The paths of the names in a list, each with a space behind it.
-let source_paths :=
-  | (root names : bytes) : bytes -> source_paths_at root names 0
-
-let source_paths_at :=
-  | (root names : bytes) (at : u32) : bytes -> match list_entry_at names at with
-    | no_entry -> alloc 0
-    | one_entry (name, next) -> (
-      let path := append_bytes (source_path root name) " ";
-      append_bytes path (source_paths_at root names next)
-    )
-
-let source_path :=
-  | (root name : bytes) : bytes -> append_bytes root (append_bytes name ".lyr")
-
-// The name at a position of a list and where the next one starts.
-let list_entry := (
-  | no_entry
-  | one_entry (bytes, u32)
-)
-
-let list_entry_at :=
-  | (names : bytes) (at : u32) : list_entry -> match at with
-    | _ when at = size names             -> no_entry
-    | _ when separates (get (names, at)) -> list_entry_at names (at + 1)
-    | _ -> (
-      let end := list_entry_end names at;
-      one_entry (slice names at end, end)
-    )
-
-let list_entry_end :=
-  | (names : bytes) (at : u32) : u32 -> match at with
-    | _ when at = size names             -> at
-    | _ when separates (get (names, at)) -> at
-    | _                                  -> list_entry_end names (at + 1)
-
-let separates : u32 -> bool :=
-  | 10 -> true
-  | 32 -> true
-  | _  -> false
-
-let slice :=
-  | (text : bytes) (start stop : u32) : bytes ->
-    fill_slice text start (alloc (stop - start)) 0
-
-let fill_slice :=
-  | (text : bytes) (start : u32) (copy : bytes) (k : u32) : bytes ->
-    match size copy - k with
-      | 0 -> copy
-      | _ -> (
-        let _ := put (copy, k, get (text, start + k));
-        fill_slice text start copy (k + 1)
-      )
-
-// Fill b from one place to another with copies of a text.
-let fill_with :=
-  | (b text : bytes) (at stop : u32) : bytes -> match at with
-    | _ when at < stop -> fill_with b text (copy_into b at text 0) stop
-    | _                -> b
-
-// Build a lowerer of compact programs. Its generator takes four files, and
-// last_part names a fifth one that gives the programs their input and output.
-let compact_lowerer :=
-  | (dir name last_part : bytes) : bytes -> (
-    let native := "lyren/compiler/backends/native/";
-    let shared := "linux_x64 linux_code linux_records linux_segments";
-    let paths  := append_bytes (source_paths native shared) native;
-    let unit   := append_bytes dir (append_bytes name ".lyr");
-    compile dir (join_unit (append_bytes paths last_part) unit) name
+// The seed may use a different machine code layout. Obtain the baseline
+// ELF pair from the Lyren backend before comparing compiler generations.
+let {super} bootstrap :=
+  | (dir seed : bytes) : u32 -> (
+    let _        := sources dir;
+    let compiler := "lyren/bootstrap/c0/core/compiler.b0";
+    let c0       := append_bytes dir "c0";
+    let rebuilt  := append_bytes dir "c0.b0";
+    let image    := append_bytes dir "lower.b0";
+    let lower    := append_bytes dir "lower";
+    let _        := make_program dir seed compiler c0;
+    let _        := run dir c0 (append_bytes dir "c0.lyr") rebuilt 0;
+    let _        := identical compiler rebuilt;
+    let _        := run dir c0 (append_bytes dir "lower.lyr") image 0;
+    let _        := identical "tests/bootstrap/lower.b0" image;
+    let _        := make_program dir seed image lower;
+    let _        := build dir lower rebuilt (append_bytes dir "c1");
+    build dir lower image (append_bytes dir "lower1")
   )
 
 let sources :=
@@ -181,38 +49,9 @@ let sources :=
     join buf frames core (alloc 0) (append_bytes native "darwin_frame_cases.lyr")
   )
 
-// The seed may use a different machine code layout. Obtain the baseline
-// ELF pair from the Lyren backend before comparing compiler generations.
-let bootstrap :=
-  | (dir seed : bytes) : u32 -> (
-    let _        := sources dir;
-    let compiler := "lyren/bootstrap/c0/core/compiler.b0";
-    let c0       := append_bytes dir "c0";
-    let rebuilt  := append_bytes dir "c0.b0";
-    let image    := append_bytes dir "lower.b0";
-    let lower    := append_bytes dir "lower";
-    let _        := make_program dir seed compiler c0;
-    let _        := run dir c0 (append_bytes dir "c0.lyr") rebuilt 0;
-    let _        := identical compiler rebuilt;
-    let _        := run dir c0 (append_bytes dir "lower.lyr") image 0;
-    let _        := identical "tests/bootstrap/lower.b0" image;
-    let _        := make_program dir seed image lower;
-    let _        := build dir lower rebuilt (append_bytes dir "c1");
-    build dir lower image (append_bytes dir "lower1")
-  )
-
-let rebuild :=
-  | (dir compiler lower source reference first output : bytes) : u32 -> (
-    let image := append_bytes dir "stage.b0";
-    let _     := run dir compiler source image 0;
-    let _     := identical reference image;
-    let _     := build dir lower image output;
-    identical first output
-  )
-
 // Generation previous rebuilds both B0 images, equal to the references,
 // and links generation next, equal to generation 1.
-let generation :=
+let {super} generation :=
   | (dir : bytes, previous : bytes, next : bytes) : u32 -> (
     let compilers       := append_bytes dir       "c";
     let lowerers        := append_bytes dir       "lower";
@@ -232,38 +71,11 @@ let generation :=
       (append_bytes lowerers next)
   )
 
-let compile_with :=
-  | (dir chosen source name : bytes) : bytes -> (
-    let compiler := append_bytes dir chosen;
-    let lower    := append_bytes dir "lower3";
-    let image    := append_bytes dir "program.b0";
-    let exe      := append_bytes dir name;
-    let _        := run dir compiler source image 0;
-    let _        := build dir lower image exe;
-    exe
+let rebuild :=
+  | (dir compiler lower source reference first output : bytes) : u32 -> (
+    let image := append_bytes dir "stage.b0";
+    let _     := run dir compiler source image 0;
+    let _     := identical reference image;
+    let _     := build dir lower image output;
+    identical first output
   )
-
-let compile :=
-  | (dir source name : bytes) : bytes ->
-    compile_with dir "c3" source name
-
-// Compile a program of one file together with the modules that it imports.
-let compile_program :=
-  | (dir path name : bytes) : bytes -> (
-    let unit := append_bytes dir (append_bytes name ".lyr");
-    compile dir (join_unit path unit) name
-  )
-
-// Drop the comments and needless blanks of a unit past C0's 122,879 source
-// bytes, as the workspace does.
-let trim_unit :=
-  | (dir whole unit : bytes) : u32 -> (
-    let trim := compile dir "lyren/build/native/bind_input.lyr" "unit-trim";
-    run dir trim whole unit 0
-  )
-
-// The compiler that direct_tools builds with the limits of layout_wide.lyr,
-// for a unit with more tokens than C0 reads.
-let compile_wide :=
-  | (dir source name : bytes) : bytes ->
-    compile_with dir "c0-wide" source name

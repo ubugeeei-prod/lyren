@@ -504,7 +504,7 @@ Each of these changes made the replay fail when it was tried.
 
 Build `bind` and `link` as in [native_darwin.md](../../../lyren/build/native_darwin.md)
 and a native C0 from the seed. In a private copy of
-[bootstrap.lyr](../native/bootstrap.lyr), replace `compile` with C0, the
+[run.lyr](../native/run.lyr), replace `compile` with C0, the
 lowerer and `/usr/bin/ld`. Keep the bytes that the Linux `build`
 allocates to inspect each executable, since the suite shares one B0
 arena of 1 MiB: before each row ran in a child, 87 rows exhausted it on
@@ -512,9 +512,7 @@ Linux, silently, while a Darwin `compile` without them still passed.
 Then bind the suite like the runner does.
 
 ```text
-cat lyren/compiler/backends/native/{process,host_process}.lyr \
-  lyren/build/native/host.lyr tests/compiler/core.lyr \
-  tests/compiler/native/{run,elf}.lyr bootstrap_darwin.lyr \
+bash .x/join.sh tests/compiler/native/{elf,units}.lyr run_darwin.lyr \
   tests/compiler/placement/{programs,replay}.lyr > suite.lyr
 bind < suite.lyr > suite.link
 link < suite.link > suite.o

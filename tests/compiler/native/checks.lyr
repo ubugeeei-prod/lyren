@@ -1,0 +1,90 @@
+// The steps that end a suite with a message when they fail.
+let env.deps.compiler.backends.native.process.(process_exit)
+let env.deps.driver.native.host.(append_bytes, equal_prefix, host_error)
+let env.deps.driver.native.host.(compare_files, read_file, transfer, write_file)
+let env.deps.driver.native.host.(argument, exited, failed, signaled, wait_process)
+
+let {package} path_arg :=
+  | (index : u32) : bytes -> (
+    let (n, s) := argument index;
+    let _ := require (n = size s) "argv";
+    let _ := require (0 < n) "empty path";
+    s
+  )
+
+let {package} save :=
+  | (path buf : bytes) : u32 -> (
+    let n := checked (write_file path buf) path;
+    require (n = size buf) path
+  )
+
+// read_file checks EOF even for a zero-length expectation.
+let {package} expect :=
+  | (exe path expected : bytes) : u32 -> (
+    let n      := size expected;
+    let buf    := alloc n;
+    let actual := read_file path buf;
+    match actual with
+      | _ when actual = 0 - 27   -> unexpected path " longer than " n
+      | _ when host_error actual -> unexpected path " errno " (0 - actual)
+      | _ when actual < n        -> unexpected path " shorter than " n
+      | _ when equal_prefix buf expected n -> 0
+      | _ -> fail (append_bytes "unexpected bytes from " exe)
+  )
+
+let {package} identical :=
+  | (reference actual : bytes) : u32 -> (
+    let diff := checked (compare_files reference actual) actual;
+    match diff with
+      | 0 -> 0
+      | _ -> (
+        let _ := show actual;
+        let _ := show " differs from ";
+        fail reference
+      )
+  )
+
+let {package} expect_exit :=
+  | (pid wanted : u32) (step : bytes) : u32 -> match wait_process pid with
+    | failed n   -> unexpected step " errno "  n
+    | signaled n -> unexpected step " signal " n
+    | exited n   -> match n with
+      | _ when n = wanted -> 0
+      | _                 -> unexpected step " exit " n
+
+let {package} require :=
+  | (ok : bool) (message : bytes) : u32 -> match ok with
+    | true  -> 0
+    | false -> fail message
+
+let {package} checked :=
+  | (n : u32) (name : bytes) : u32 -> match n with
+    | _ when host_error n -> unexpected name " errno " (0 - n)
+    | _                   -> n
+
+let {package} unexpected :=
+  | (name reason : bytes) (value : u32) : u32 -> (
+    let _ := show name;
+    let _ := show reason;
+    fail (digits value)
+  )
+
+// select_output routes the final newline to the same descriptor.
+let {package} fail :=
+  | (message : bytes) : u32 -> (
+    let _ := show message;
+    let _ := write 10;
+    process_exit 1
+  )
+
+let {package} show :=
+  | (s : bytes) : u32 -> transfer false 2 s 0
+
+let {package} digits :=
+  | (n : u32) : bytes -> (
+    let last := alloc 1;
+    let _    := put (last, 0, 48 + n % 10);
+    match n / 10 with
+      | 0 -> last
+      | _ -> append_bytes (digits (n / 10)) last
+  )

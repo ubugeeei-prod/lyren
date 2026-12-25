@@ -1,152 +1,96 @@
-// select_output routes the final newline to the same descriptor.
-let show :=
-  | (s : bytes) : u32 -> transfer false 2 s 0
+// Running the tools of a suite and the programs that they make.
+let env.deps.driver.native.host.(append_bytes, arg, no_args, spawn)
+let env.package.compiler.native.checks.(expect, expect_exit, save)
+let env.package.compiler.native.elf.(inspect)
+let env.package.compiler.native.units.(join_unit, source_paths)
 
-let fail :=
-  | (message : bytes) : u32 -> (
-    let _ := show message;
-    let _ := write 10;
-    process_exit 1
+// Compile a program of one file together with the modules that it imports.
+let {package} compile_program :=
+  | (dir path name : bytes) : bytes -> (
+    let unit := append_bytes dir (append_bytes name ".lyr");
+    compile dir (join_unit path unit) name
   )
 
-let require :=
-  | (ok : bool) (message : bytes) : u32 -> match ok with
-    | true  -> 0
-    | false -> fail message
+// The compiler that direct_tools builds with the limits of layout_wide.lyr,
+// for a unit with more tokens than C0 reads.
+let {package} compile_wide :=
+  | (dir source name : bytes) : bytes ->
+    compile_with dir "c0-wide" source name
 
-let digits :=
-  | (n : u32) : bytes -> (
-    let last := alloc 1;
-    let _    := put (last, 0, 48 + n % 10);
-    match n / 10 with
-      | 0 -> last
-      | _ -> append_bytes (digits (n / 10)) last
+let {package} compile :=
+  | (dir source name : bytes) : bytes ->
+    compile_with dir "c3" source name
+
+let compile_with :=
+  | (dir chosen source name : bytes) : bytes -> (
+    let compiler := append_bytes dir chosen;
+    let lower    := append_bytes dir "lower3";
+    let image    := append_bytes dir "program.b0";
+    let exe      := append_bytes dir name;
+    let _        := run dir compiler source image 0;
+    let _        := build dir lower image exe;
+    exe
   )
 
-let unexpected :=
-  | (name reason : bytes) (value : u32) : u32 -> (
-    let _ := show name;
-    let _ := show reason;
-    fail (digits value)
+// Drop the comments and needless blanks of a unit past C0's 122,879 source
+// bytes, as the workspace does.
+let {package} trim_unit :=
+  | (dir whole unit : bytes) : u32 -> (
+    let trim := compile dir "lyren/build/native/bind_input.lyr" "unit-trim";
+    run dir trim whole unit 0
   )
 
-let checked :=
-  | (n : u32) (name : bytes) : u32 -> match n with
-    | _ when host_error n -> unexpected name " errno " (0 - n)
-    | _                   -> n
-
-let path_arg :=
-  | (index : u32) : bytes -> (
-    let (n, s) := argument index;
-    let _ := require (n = size s) "argv";
-    let _ := require (0 < n) "empty path";
-    s
+// Build a lowerer of compact programs. Its generator takes four files, and
+// last_part names a fifth one that gives the programs their input and output.
+let {package} compact_lowerer :=
+  | (dir name last_part : bytes) : bytes -> (
+    let native := "lyren/compiler/backends/native/";
+    let shared := "linux_x64 linux_code linux_records linux_segments";
+    let paths  := append_bytes (source_paths native shared) native;
+    let unit   := append_bytes dir (append_bytes name ".lyr");
+    compile dir (join_unit (append_bytes paths last_part) unit) name
   )
 
-let save :=
-  | (path buf : bytes) : u32 -> (
-    let n := checked (write_file path buf) path;
-    require (n = size buf) path
-  )
-
-// read_file checks EOF even for a zero-length expectation.
-let expect :=
-  | (exe path expected : bytes) : u32 -> (
-    let n      := size expected;
-    let buf    := alloc n;
-    let actual := read_file path buf;
-    match actual with
-      | _ when actual = 0 - 27   -> unexpected path " longer than " n
-      | _ when host_error actual -> unexpected path " errno " (0 - actual)
-      | _ when actual < n        -> unexpected path " shorter than " n
-      | _ when equal_prefix buf expected n -> 0
-      | _ -> fail (append_bytes "unexpected bytes from " exe)
-  )
-
-let identical :=
-  | (reference actual : bytes) : u32 -> (
-    let diff := checked (compare_files reference actual) actual;
-    match diff with
-      | 0 -> 0
-      | _ -> (
-        let _ := show actual;
-        let _ := show " differs from ";
-        fail reference
-      )
-  )
-
-let expect_exit :=
-  | (pid wanted : u32) (step : bytes) : u32 -> match wait_process pid with
-    | failed n   -> unexpected step " errno "  n
-    | signaled n -> unexpected step " signal " n
-    | exited n   -> match n with
-      | _ when n = wanted -> 0
-      | _                 -> unexpected step " exit " n
-
-// Count the actual bytes after the program table without storing the ELF.
-// The largest image produces more than eight times the invocation arena.
-let measure :=
-  | (fd : u32) (chunk : bytes) (total : u32) : u32 -> (
-    let n := checked (transfer true fd chunk 0) "measure ELF";
-    match n with
-      | _ when 16777216 < total + n -> fail "oversized ELF"
-      | _ when n < size chunk       -> total + n
-      | _                           -> measure fd chunk (total + n)
-  )
-
-// The arena keeps the chunk of each program that a suite builds, so it is
-// small.
-let inspect :=
-  | (path : bytes) : u32 -> (
-    let fd     := checked (open_file path 0 0) path;
-    let b      := alloc 232;
-    let n      := transfer true fd b 0;
-    let _      := require (n = size b) path;
-    let length := measure fd (alloc 1024) n;
-    let _      := checked (host_close fd) path;
-    inspect_header b length
-  )
-
-// Run a tool on a file. It has to end with this code and leave stderr empty.
-// Its output is data and stays apart from programs, since the mode of a file
-// applies on creation.
-let run :=
-  | (dir exe input output : bytes) (code : u32) : u32 -> (
-    let error := append_bytes dir "stderr";
-    let pid   := spawn (arg (exe, no_args)) input output error false;
-    expect_quiet exe error pid code
+let {package} build :=
+  | (dir compiler input exe : bytes) : u32 -> (
+    let _ := make_program dir compiler input exe;
+    inspect exe
   )
 
 // Run a tool whose output is a program.
-let make_program :=
+let {package} make_program :=
   | (dir exe input output : bytes) : u32 -> (
     let error := append_bytes dir "stderr";
     let pid   := spawn (arg (exe, no_args)) input output error true;
     expect_quiet exe error pid 0
   )
 
-let expect_quiet :=
-  | (exe error : bytes) (pid code : u32) : u32 -> (
-    let _ := expect_exit pid code exe;
-    expect exe error (alloc 0)
+let {package} observe :=
+  | (dir exe data : bytes) (code : u32) (expected : bytes) : u32 -> (
+    let input := append_bytes dir "stdin";
+    let _     := save input data;
+    observe_file dir exe input code expected
   )
 
-let build :=
-  | (dir compiler input exe : bytes) : u32 -> (
-    let _ := make_program dir compiler input exe;
-    inspect exe
-  )
-
-let observe_file :=
+let {package} observe_file :=
   | (dir exe input : bytes) (code : u32) (expected : bytes) : u32 -> (
     let output := append_bytes dir "stdout";
     let _      := run dir exe input output code;
     expect exe output expected
   )
 
-let observe :=
-  | (dir exe data : bytes) (code : u32) (expected : bytes) : u32 -> (
-    let input := append_bytes dir "stdin";
-    let _     := save input data;
-    observe_file dir exe input code expected
+// Run a tool on a file. It has to end with this code and leave stderr empty.
+// Its output is data and stays apart from programs, since the mode of a file
+// applies on creation.
+let {package} run :=
+  | (dir exe input output : bytes) (code : u32) : u32 -> (
+    let error := append_bytes dir "stderr";
+    let pid   := spawn (arg (exe, no_args)) input output error false;
+    expect_quiet exe error pid code
+  )
+
+let {super} expect_quiet :=
+  | (exe error : bytes) (pid code : u32) : u32 -> (
+    let _ := expect_exit pid code exe;
+    expect exe error (alloc 0)
   )
