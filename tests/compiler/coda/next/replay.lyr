@@ -1,0 +1,310 @@
+// Suite 75 tests next_coda (lyren/coda/): lowering checked next-dialect terms
+// directly to Coda Wire v1 JSON.
+//
+// 1. Every program in programs.txt goes through lsp_parse -> lsp_check (M) ->
+//    lsp_settle (C) -> next_coda -> //coda:verify, and its `main` result in
+//    //coda:evaluate is cross-checked against the Lyren reference evaluator
+//    (next_run + next_observe).
+// 2. Every row in cases.txt is checked in //coda:evaluate, after //coda:optimize
+//    (re-verified with //coda:verify), and in compiled WebAssembly (//coda:compile
+//    + engine).
+// 3. Selected programs are wrapped with wrap.lyr, lowered to Linux x86-64 with
+//    //coda:program_x64, executed natively, and compared with //coda:evaluate.
+// 4. Every case in refusals.txt is accepted by lsp_settle and cleanly refused
+//    by next_coda with exit 1 and the expected verdict and offset.
+// 5. Negative control for semantics_shift: mutating next_coda to drop the
+//    dynamic shift guard turns `shift_left 1 32` from `trap` into `return 1`.
+let main :=
+  | (_ : u32) -> (
+    let _     := select_output 2;
+    let _     := require (argc 0 = 3) "usage: coda-next LOWER0 DIR";
+    let dir   := append_bytes (path_arg 2) "/";
+    let _     := in_child dir "tools" built;
+    let progs := lower_programs dir (load (next_file "programs.txt")) 0 0;
+    let _     := report progs " next-dialect programs verified and matched evaluator\n";
+    let cases := every_line dir (next_file "cases.txt") checked_case;
+    let _     := report cases " runs agreed across evaluate, optimize and wasm\n";
+    let _     := in_child dir "native" ran_native;
+    let _     := show "native x86-64 binaries matched evaluate\n";
+    let refuse := check_refusals dir (load (next_file "refusals.txt")) 0 0;
+    let _      := report refuse " unsupported modules refused cleanly\n";
+    let _      := in_child dir "semantics_shift" shift_control;
+    show "a dropped shift guard was noticed\n"
+  )
+
+let task := (
+  | built
+  | lowered_program
+  | checked_case
+  | ran_native
+  | checked_refusal
+  | shift_control
+)
+
+let answer_line :=
+  | (dir line : bytes) (use : task) : u32 -> match use with
+    | built           -> build_tools dir
+    | lowered_program -> lower_and_compare dir line
+    | checked_case    -> run_case dir line
+    | ran_native      -> run_native_checks dir
+    | checked_refusal -> run_refusal dir line
+    | shift_control   -> test_shift_control dir
+
+let next_file :=
+  | (leaf : bytes) : bytes -> append_bytes "tests/compiler/coda/next/" leaf
+
+let build_tools :=
+  | (dir : bytes) : u32 -> (
+    let (parse, checkers, evaluator, observer) := next_filters dir;
+    let producer := next_filter dir "next-coda.lyr" "coda/coda";
+    let trim     := compile dir "lyren/build/native/bind_input.lyr" "coda-trim";
+    let _        := trimmed_tool dir trim parse "coda-parse";
+    let _        := checker_tools dir trim "coda" checkers;
+    let _        := trimmed_tool dir trim evaluator "coda-run";
+    let _        := trimmed_tool dir trim observer  "coda-observe";
+    let _        := trimmed_tool dir trim producer  "coda-emit";
+    let _        := build_graph dir "check";
+    let _        := build_graph dir "run";
+    let _        := build_graph dir "compile";
+    let _        := build_wide dir "coda/graph/optimize_main.lyr"         "optimize";
+    let _        := build_wide dir "coda/targets/x64_linux.files"         "program";
+    let _        := build_tool dir "tests/compiler/coda/machine/wrap.lyr" "wrap";
+    build_engine dir
+  )
+
+// Walk === sections in programs.txt, saving each source into DIR/prog-<name>.lyr
+// and running lower_and_compare in a child process.
+let lower_programs :=
+  | (dir text : bytes) (at count : u32) : u32 -> match size text - at with
+    | 0 -> count
+    | _ -> (
+      let end    := find text 10 at;
+      let next   := next_section text end;
+      let name   := slice text (at  + 4) end;
+      let source := slice text (end + 1) next;
+      let _      := save (prog_source dir name) source;
+      let _      := in_child dir name lowered_program;
+      lower_programs dir text next (count + 1)
+    )
+
+let next_section :=
+  | (text : bytes) (at : u32) : u32 -> match size text - at - 1 with
+    | 0 -> at + 1
+    | _ when get (text, at + 1) = 61 -> at + 1
+    | _                              -> next_section text (find text 10 (at + 1))
+
+let prog_source :=
+  | (dir name : bytes) : bytes ->
+    append_bytes dir (append_bytes "prog-" (append_bytes name ".lyr"))
+
+// Parse, check (M), settle (C), lower with next-coda, verify with //coda:verify,
+// evaluate `main` with //coda:evaluate, and compare against next-run + next-observe.
+let lower_and_compare :=
+  | (dir name : bytes) : u32 -> (
+    let buf    := alloc 65536;
+    let src    := prog_source dir name;
+    let tree   := append_bytes dir "tree";
+    let marked := append_bytes dir "next-checked";
+    let said   := append_bytes dir "settled";
+    let _      := run dir (append_bytes dir "coda-parse")
+      (staged_request dir buf "I" src "") tree 0;
+    let _ := run dir (append_bytes dir "coda-check")
+      (staged_request dir buf "M" tree "") marked 0;
+    let _ := settle_image dir buf "coda" "C" tree said;
+    let _ := require (equal_prefix (load said) "accepted\n" 9)
+      (append_bytes "checker must accept " name);
+    let pair     := append_bytes dir "marked-and-tree";
+    let fd       := checked (open_file pair 577 384) pair;
+    let _        := source_part fd buf marked;
+    let _        := source_part fd buf tree;
+    let _        := checked (host_close fd) pair;
+    let json     := prog_json dir name;
+    let _        := run dir (append_bytes dir "coda-emit") pair json 0;
+    let _        := observe_file dir (append_bytes dir "check") json 0 "";
+    let eval_in  := with_request dir "100000 main" json;
+    let eval_out := append_bytes dir "eval-main";
+    let _        := run dir (append_bytes dir "run") eval_in eval_out 0;
+    let coda_txt := load eval_out;
+    let _        := require (equal_prefix coda_txt "return " 7)
+      (append_bytes "main did not return in Coda: " name);
+    let coda_val := slice coda_txt 7 (size coda_txt - 1);
+    let req      := solved_request dir buf "coda" tree;
+    let trace    := append_bytes dir "trace";
+    let obs      := append_bytes dir "observed";
+    let _        := run dir (append_bytes dir "coda-run")     req   trace 0;
+    let _        := run dir (append_bytes dir "coda-observe") trace obs   0;
+    let ref_txt  := load obs;
+    let marker   := place_of ref_txt " value " 0;
+    let ref_val  := slice ref_txt (marker + 7) (size ref_txt - 1);
+    require (same coda_val ref_val)
+      (append_bytes "Coda and evaluator disagree on " name)
+  )
+
+let prog_json :=
+  | (dir name : bytes) : bytes ->
+    append_bytes dir (append_bytes "prog-" (append_bytes name ".json"))
+
+// Check one row of cases.txt against evaluate, optimize + verify + evaluate,
+// and compile (Wasm) + engine.
+let run_case :=
+  | (dir line : bytes) : u32 -> (
+    let prog    := part line 1;
+    let request := part line 2;
+    let answer  := part line 3;
+    let json    := prog_json dir prog;
+    let want    := append_bytes answer "\n";
+    let _       := observe_file dir (append_bytes dir "run")
+      (with_request dir request json) 0 want;
+    let opt := through_passes dir json;
+    let _   := observe_file dir (append_bytes dir "check") opt 0 "";
+    let _   := observe_file dir (append_bytes dir "run")
+      (with_request dir request opt) 0 want;
+    let _ := compiled dir json;
+    must_answer dir request want
+  )
+
+// Wrap selected lowered modules into standalone Linux x86-64 programs via
+// wrap.lyr + //coda:program_x64 and verify they agree with //coda:evaluate.
+let run_native_checks :=
+  | (dir : bytes) : u32 -> (
+    let _ := native_one dir "arith"     "1000 main";
+    let _ := native_one dir "wide64"    "200 calc64 100000 0 100000 0";
+    let _ := native_one dir "division"  "200 signed_i8 7 -3";
+    let _ := native_one dir "tuples"    "200 pair_calc 100 20 255";
+    let _ := native_one dir "recursion" "10000 is_even 200";
+    let _ := native_one dir "shift_dyn" "200 shift_left 1 5";
+    native_one dir "shift_dyn" "200 shift_left 1 32"
+  )
+
+let native_one :=
+  | (dir prog request : bytes) : u32 -> (
+    let json   := prog_json dir prog;
+    let mod    := wrap_module dir json request;
+    let exe    := append_bytes dir "native-bin";
+    let _      := run dir (append_bytes dir "program") mod exe 0;
+    let _      := make_executable exe;
+    let out    := append_bytes dir "native-stdout";
+    let err    := append_bytes dir "native-stderr";
+    let pid    := spawn (arg (exe, no_args)) "/dev/null" out err false;
+    let status := match wait_process pid with
+      | exited n   -> n
+      | signaled n -> unexpected exe " signal " n
+      | failed n   -> unexpected exe " errno "  n;
+    let wrote := load out;
+    let how   := match status with
+      | 0 -> "return"
+      | 1 -> "trap"
+      | _ -> append_bytes "status " (digits status);
+    let ref := outcome_of dir "run" "600000 main\n" mod "/dev/null";
+    let outcome (ref_out, ref_how, _) := ref;
+    let _ := require (same wrote ref_out)
+      (append_bytes "native stdout differs for " prog);
+    require (same how ref_how)
+      (append_bytes "native end differs for " prog)
+  )
+
+let wrap_module :=
+  | (dir json request : bytes) : bytes -> (
+    let rest := slice request (find request 32 0) (size request);
+    let line := append_bytes (append_bytes "1" rest) "\n";
+    let path := append_bytes dir "wrap-req";
+    let fd   := checked (open_file path 577 384) path;
+    let _    := write_part fd line 0 (size line);
+    let _    := source_part fd (alloc 4096) json;
+    let _    := source_part fd (alloc 4096) json;
+    let _    := checked (host_close fd) path;
+    let out  := append_bytes dir "wrapped.json";
+    let _    := run dir (append_bytes dir "wrap") path out 0;
+    out
+  )
+
+let make_executable :=
+  | (path : bytes) : u32 -> (
+    let args := arg ("/bin/chmod", arg ("700", arg (path, no_args)));
+    expect_exit (spawn args "/dev/null" "/dev/null" "/dev/null" false) 0 path
+  )
+
+// Walk === sections in refusals.txt: `=== NAME VERDICT: SNIPPET`.
+let check_refusals :=
+  | (dir text : bytes) (at count : u32) : u32 -> match size text - at with
+    | 0 -> count
+    | _ -> (
+      let end      := find text 10 at;
+      let next     := next_section text end;
+      let space    := find text 32 (at + 4);
+      let name     := slice text (at    + 4) space;
+      let expected := slice text (space + 1) end;
+      let source   := slice text (end   + 1) next;
+      let _        := save (append_bytes dir "refuse.lyr") source;
+      let _        := in_child dir (append_bytes name (append_bytes "|" expected))
+        checked_refusal;
+      check_refusals dir text next (count + 1)
+    )
+
+let run_refusal :=
+  | (dir line : bytes) : u32 -> (
+    let bar      := find line 124 0;
+    let name     := slice line 0 bar;
+    let expected := slice line (bar + 1) (size line);
+    let buf      := alloc 65536;
+    let src      := append_bytes dir "refuse.lyr";
+    let source   := load src;
+    let tree     := append_bytes dir "refuse.tree";
+    let marked   := append_bytes dir "next-checked";
+    let said     := append_bytes dir "refuse.settled";
+    let _        := run dir (append_bytes dir "coda-parse")
+      (staged_request dir buf "I" src "") tree 0;
+    let _ := run dir (append_bytes dir "coda-check")
+      (staged_request dir buf "M" tree "") marked 0;
+    let _ := settle_image dir buf "coda" "C" tree said;
+    let _ := require (equal_prefix (load said) "accepted\n" 9)
+      (append_bytes "checker must accept refusal case " name);
+    let pair    := append_bytes dir "refuse-pair";
+    let fd      := checked (open_file pair 577 384) pair;
+    let _       := source_part fd buf marked;
+    let _       := source_part fd buf tree;
+    let _       := checked (host_close fd) pair;
+    let out     := append_bytes dir "refuse.out";
+    let _       := run dir (append_bytes dir "coda-emit") pair out 1;
+    let verdict := load out;
+    let mark    := find verdict  64 0;
+    let colon   := find expected 58 0;
+    let here    := number_from verdict (mark + 1) 0;
+    let text    := slice expected (colon + 2) (size expected);
+    let left    := slice source here (size source);
+    let msg     := append_bytes "unexpected refusal for " name;
+    let _       := require (mark = colon) msg;
+    let _       := require (equal_prefix verdict expected colon) msg;
+    require (equal_prefix left text (size text)) msg
+  )
+
+// Negative control for semantics_shift: mutate next-coda to drop the dynamic
+// shift range guard (`ir_end_switch` -> `ir_end_jump`) and verify that
+// `shift_left 1 32` silently returns 1 instead of trapping.
+let test_shift_control :=
+  | (dir : bytes) : u32 -> (
+    let old  := "ir_end_switch f in_range cstart 1 ok_blk 0 0";
+    let new  := "ir_end_jump f ok_blk 0 0";
+    let unit := write_edited dir "next-coda.lyr" old new "wrong-coda";
+    let _    := compile_wide dir unit "wrong-coda";
+    let buf  := alloc 65536;
+    let src  := prog_source dir "shift_dyn";
+    let tree := append_bytes dir "ctrl.tree";
+    let mark := append_bytes dir "ctrl.marked";
+    let _    := run dir (append_bytes dir "coda-parse")
+      (staged_request dir buf "I" src "") tree 0;
+    let _ := run dir (append_bytes dir "coda-check")
+      (staged_request dir buf "M" tree "") mark 0;
+    let pair := append_bytes dir "ctrl-pair";
+    let fd   := checked (open_file pair 577 384) pair;
+    let _    := source_part fd buf mark;
+    let _    := source_part fd buf tree;
+    let _    := checked (host_close fd) pair;
+    let json := append_bytes dir "ctrl.json";
+    let _    := run dir (append_bytes dir "wrong-coda") pair json 0;
+    let _    := observe_file dir (append_bytes dir "check") json 0 "";
+    let _    := observe_file dir (append_bytes dir "run")
+      (with_request dir "200 shift_left 1 5" json) 0 "return 32\n";
+    observe_file dir (append_bytes dir "run")
+      (with_request dir "200 shift_left 1 32" json) 0 "return 1\n"
+  )

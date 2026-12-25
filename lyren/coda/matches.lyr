@@ -1,0 +1,459 @@
+// Pattern binding, pattern tests, and match lowering.
+//
+// Supports:
+//   - bool and integer literals (both 32-bit and 64-bit)
+//   - wildcards (_), variable patterns, unit (), usage patterns (x @ q)
+//   - flat tuple patterns (recursive)
+//   - optional guards (when e)
+//   - tail-call propagation into all arms when match is in tail position
+//
+// For unguarded matches on bool or i32-sized integers, emits a single Coda
+// Wire v1 switch with cases sorted in ascending signed 32-bit order.
+// For guarded matches, i64/u64 matches, or tuple matches, emits sequential
+// arm tests with short-circuiting.
+
+// Lower a match expression. When tail = true, each arm terminates the function
+// directly (return or tail call) and no join block is created.
+let lower_match :=
+  | (b e f : bytes) (node : u32) (tail : bool) (at : u32) : (u32, u32) -> (
+    let subj_node := unwrapped b (first_child b node);
+    let arms      := first_child b (next_sibling b (first_child b node));
+    let subj_ty   := coda_node_type b e subj_node;
+    let res_ty    := coda_node_type b e node;
+    let (svs, svc) := lower_expr b e f subj_node false;
+    match elaborate_failed e with
+      | true  -> (0, 0)
+      | false -> (
+        let (join_blk, res_cnt) := match tail with
+          | true  -> (0, 0)
+          | false -> (
+            let at_start := load_word f ir_atype_count_off;
+            let rc       := coda_flatten_type e f res_ty at;
+            (ir_new_block e f at_start rc at, rc)
+          );
+        let reached := match coda_can_switch b e subj_ty arms with
+          | true  -> lower_match_switch b e f subj_ty svs arms join_blk tail at
+          | false -> lower_match_seq    b e f subj_ty svs arms join_blk tail at;
+        match tail with
+          | true  -> (0, 0)
+          | false -> match reached with
+            | false -> (0, res_cnt)
+            | true  -> (
+              let _   := ir_enter_block f join_blk;
+              let jvs := ir_vlist_start f;
+              let _   := ir_vlist_push_seq e f (ir_blk_args_vstart f join_blk)
+                res_cnt at;
+              (jvs, res_cnt)
+            )
+      )
+  )
+
+// Fast switch check: unguarded bool or i32-sized integer match with at least
+// one literal arm before any catch-all.
+let coda_can_switch :=
+  | (b e : bytes) (ty arms : u32) : bool -> (
+    let ok_ty := match type_kind e ty with
+      | 1 -> true
+      | _ -> match coda_is_int e ty with
+        | true  -> opposite (coda_is_wide e ty)
+        | false -> false;
+    match ok_ty with
+      | false -> false
+      | true  -> coda_switch_arms_ok b e ty arms 0
+  )
+
+let coda_switch_arms_ok :=
+  | (b e : bytes) (ty arm lits : u32) : bool -> match arm with
+    | 0 -> 0 < lits
+    | _ when 0 < coda_arm_guard b arm -> false
+    | _ -> (
+      let (head, held) := pattern_parts b (first_child b arm);
+      match true with
+        | _ when 0 < held                -> false
+        | _ when coda_takes_all b e head -> 0 < lits
+        | _ when type_kind e ty = 1  -> match coda_prelude_code b e head - 3 < 2 with
+          | true  -> coda_switch_arms_ok b e ty (next_sibling b arm) (lits + 1)
+          | false -> false
+        | _ when numeral_node b head ->
+          coda_switch_arms_ok b e ty (next_sibling b arm) (lits + 1)
+        | _                          -> false
+    )
+
+let coda_arm_guard :=
+  | (b : bytes) (arm : u32) : u32 -> (
+    let slot := next_sibling b (first_child b arm);
+    match node_kind b slot = tree_guard with
+      | true  -> slot
+      | false -> 0
+  )
+
+let lower_match_switch :=
+  | (b e f : bytes) (subj_ty svs arms join_blk : u32) (tail : bool) (at : u32)
+    : bool -> (
+    let base := load_word f ir_scratch_top_off;
+    let (count, def_arm) := coda_collect_cases b e f base subj_ty arms 0 at;
+    match true with
+      | _ when elaborate_failed e -> false
+      | _ when count = 0          -> false
+      | _ -> (
+        let _       := store_word f ir_scratch_top_off (base + count);
+        let _       := coda_sort_cases f base 1 count;
+        let cstart  := ir_case_start f;
+        let _       := coda_push_switch_blks e f base 0 count at;
+        let def_blk := ir_new_block e f 0 0 at;
+        let _       := ir_end_switch f (ir_vlist_at f svs) cstart count def_blk 0 0;
+        let r1      := coda_emit_switch_arms b e f base cstart 0 count join_blk tail at;
+        let _       := store_word f ir_scratch_top_off base;
+        let _       := ir_enter_block f def_blk;
+        let r2      := match def_arm with
+          | 0 -> (
+            let _ := ir_end_trap f;
+            false
+          )
+          | _ -> (
+            let _ := coda_bind_pattern b e f (first_child b def_arm) subj_ty svs at;
+            coda_lower_arm_body b e f (clause_body b def_arm) join_blk tail
+          );
+        match r1 with
+          | true  -> true
+          | false -> r2
+      )
+  )
+
+// Collect distinct literal cases into ir_scratch_base[base..] and return
+// (count, def_arm).
+let coda_collect_cases :=
+  | (b e f : bytes) (base ty arm count at : u32) : (u32, u32) -> match arm with
+    | 0 -> (count, 0)
+    | _ -> (
+      let (head, _) := pattern_parts b (first_child b arm);
+      match coda_takes_all b e head with
+        | true  -> (count, arm)
+        | false -> (
+          let (ok, val) := coda_case_value b e ty head;
+          match true with
+            | _ when opposite ok -> (
+              let _ := unsupported e missing_pattern (node_start b head);
+              (0, 0)
+            )
+            | _ when 1024 < count + 1 -> (
+              let _ := exhausted e limit_steps at;
+              (0, 0)
+            )
+            | _ when 2048 < base + count + 1 -> (
+              let _ := exhausted e limit_steps at;
+              (0, 0)
+            )
+            | _ when coda_has_case f base val 0 count ->
+              coda_collect_cases b e f base ty (next_sibling b arm) count at
+            | _ -> (
+              let _ := coda_scratch_put f (base + count) val arm;
+              coda_collect_cases b e f base ty (next_sibling b arm) (count + 1) at
+            )
+        )
+    )
+
+let coda_case_value :=
+  | (b e : bytes) (ty head : u32) : (bool, u32) -> match type_kind e ty = 1 with
+    | true  -> match coda_prelude_code b e head with
+      | 3 -> (true, 1)
+      | _ -> (true, 0)
+    | false -> (
+      let (pok, lo, _) := coda_parse_numeral b head;
+      (pok, lo)
+    )
+
+let coda_has_case :=
+  | (f : bytes) (base val i count : u32) : bool -> match i < count with
+    | false -> false
+    | true  -> match coda_scratch_val f (base + i) = val with
+      | true  -> true
+      | false -> coda_has_case f base val (i + 1) count
+
+// Insertion sort scratch entries in [base, base + count) in ascending signed
+// 32-bit order.
+let coda_sort_cases :=
+  | (f : bytes) (base i count : u32) : u32 -> match i < count with
+    | false -> 0
+    | true  -> (
+      let val := coda_scratch_val f (base + i);
+      let arm := coda_scratch_arm f (base + i);
+      let _   := coda_insert_case f base i val arm;
+      coda_sort_cases f base (i + 1) count
+    )
+
+let coda_insert_case :=
+  | (f : bytes) (base j val arm : u32) : u32 -> match j with
+    | 0 -> coda_scratch_put f base val arm
+    | _ -> (
+      let pv := coda_scratch_val f (base + j - 1);
+      let pa := coda_scratch_arm f (base + j - 1);
+      match coda_signed_lt val pv with
+        | false -> coda_scratch_put f (base + j) val arm
+        | true  -> (
+          let _ := coda_scratch_put f (base + j) pv pa;
+          coda_insert_case f base (j - 1) val arm
+        )
+    )
+
+let coda_signed_lt :=
+  | (a b : u32) : bool -> (a + 2147483648) < (b + 2147483648)
+
+let coda_scratch_val :=
+  | (f : bytes) (i : u32) : u32 -> load_word f (ir_scratch_base + i * 8)
+
+let coda_scratch_arm :=
+  | (f : bytes) (i : u32) : u32 -> load_word f (ir_scratch_base + i * 8 + 4)
+
+let coda_scratch_put :=
+  | (f : bytes) (i val arm : u32) : u32 -> (
+    let _ := store_word f (ir_scratch_base + i * 8) val;
+    store_word f (ir_scratch_base + i * 8 + 4) arm
+  )
+
+let coda_push_switch_blks :=
+  | (e f : bytes) (base i count at : u32) : u32 -> match i < count with
+    | false -> 0
+    | true  -> (
+      let blk := ir_new_block e f 0 0 at;
+      let _   := ir_push_case e f (coda_scratch_val f (base + i)) blk 0 0 at;
+      coda_push_switch_blks e f base (i + 1) count at
+    )
+
+let coda_emit_switch_arms :=
+  | (b e f : bytes) (base cstart i count join_blk : u32) (tail : bool) (at : u32)
+    : bool -> match i < count with
+    | false -> false
+    | true  -> (
+      let blk := load_word f (ir_case_row (cstart + i) + 4);
+      let arm := coda_scratch_arm f (base + i);
+      let _   := ir_enter_block f blk;
+      let r1  := coda_lower_arm_body b e f (clause_body b arm) join_blk tail;
+      let r2  := coda_emit_switch_arms b e f base cstart (i + 1) count
+        join_blk tail at;
+      match r1 with
+        | true  -> true
+        | false -> r2
+    )
+
+// Sequential arm lowering for guarded, i64/u64, and tuple matches.
+let lower_match_seq :=
+  | (b e f : bytes) (subj_ty svs arm join_blk : u32) (tail : bool) (at : u32)
+    : bool -> match arm with
+    | 0 -> (
+      let _ := ir_end_trap f;
+      false
+    )
+    | _ when elaborate_failed e -> false
+    | _ -> (
+      let pat   := first_child b arm;
+      let guard := coda_arm_guard b arm;
+      let body  := clause_body b arm;
+      let plain := coda_plain_pattern b e pat;
+      match true with
+        | _ when plain -> match guard with
+          | 0 -> (
+            let _ := coda_bind_pattern b e f pat subj_ty svs at;
+            coda_lower_arm_body b e f body join_blk tail
+          )
+          | _ -> (
+            let _        := coda_bind_pattern b e f pat subj_ty svs at;
+            let gv       := lower_scalar b e f (first_child b guard) at;
+            let body_blk := ir_new_block e f 0 0 at;
+            let next_blk := ir_new_block e f 0 0 at;
+            let cstart   := ir_case_start f;
+            let _        := ir_push_case e f 0 next_blk 0 0 at;
+            let _        := ir_end_switch f gv cstart 1 body_blk 0 0;
+            let _        := ir_enter_block f body_blk;
+            let r1       := coda_lower_arm_body b e f body join_blk tail;
+            let _        := ir_enter_block f next_blk;
+            let r2       := lower_match_seq b e f subj_ty svs (next_sibling b arm)
+              join_blk tail at;
+            match r1 with
+              | true  -> true
+              | false -> r2
+          )
+        | _ -> (
+          let (tv, _)  := coda_test_pattern b e f pat subj_ty svs at;
+          let pass_blk := ir_new_block e f 0 0 at;
+          let next_blk := ir_new_block e f 0 0 at;
+          let cstart   := ir_case_start f;
+          let _        := ir_push_case e f 0 next_blk 0 0 at;
+          let _        := ir_end_switch f tv cstart 1 pass_blk 0 0;
+          let _        := ir_enter_block f pass_blk;
+          let _        := coda_bind_pattern b e f pat subj_ty svs at;
+          let r1       := match guard with
+            | 0 -> coda_lower_arm_body b e f body join_blk tail
+            | _ -> (
+              let gv       := lower_scalar b e f (first_child b guard) at;
+              let body_blk := ir_new_block e f 0 0 at;
+              let cs2      := ir_case_start f;
+              let _        := ir_push_case e f 0 next_blk 0 0 at;
+              let _        := ir_end_switch f gv cs2 1 body_blk 0 0;
+              let _        := ir_enter_block f body_blk;
+              coda_lower_arm_body b e f body join_blk tail
+            );
+          let _  := ir_enter_block f next_blk;
+          let r2 := lower_match_seq b e f subj_ty svs (next_sibling b arm)
+            join_blk tail at;
+          match r1 with
+            | true  -> true
+            | false -> r2
+        )
+    )
+
+// Lower an arm body; return true if it jumped to join_blk.
+let coda_lower_arm_body :=
+  | (b e f : bytes) (body join_blk : u32) (tail : bool) : bool -> (
+    let (vs, vc) := lower_expr b e f body tail;
+    match true with
+      | _ when tail               -> false
+      | _ when elaborate_failed e -> false
+      | _ when ir_blk_ended f (ir_cur_blk f) -> false
+      | _ -> (
+        let _ := ir_end_jump f join_blk vs vc;
+        true
+      )
+  )
+
+// Emit a boolean (i32 0 or 1) test for whether pat matches (vstart, ty).
+// Returns (vid, words_consumed).
+let coda_test_pattern :=
+  | (b e f : bytes) (pat ty vstart at : u32) : (u32, u32) -> (
+    let (head, held) := pattern_parts b pat;
+    let t := resolve e ty;
+    match true with
+      | _ when elaborate_failed e  -> (0, 0)
+      | _ when opposite (held = 0) -> (
+        let _ := unsupported e missing_pattern (node_start b head);
+        (0, 0)
+      )
+      | _ when coda_plain_pattern b e pat ->
+        (emit_const32 e f 1 at, coda_flat_count e t at)
+      | _ -> match node_kind b head with
+        | 1 when coda_prelude_code b e head = 3 -> (ir_vlist_at f vstart, 1)
+        | 1 when coda_prelude_code b e head = 4 ->
+          (emit_bool_not e f (ir_vlist_at f vstart) at, 1)
+        | 9 -> coda_test_tuple b e f (first_child b head) t vstart at
+        | _ when numeral_node b head -> (
+          let lit := lower_numeral b e f head t at;
+          (emit_binary e f op_eq (ir_vlist_at f vstart) lit at, 1)
+        )
+        | _ -> (
+          let _ := unsupported e missing_pattern (node_start b head);
+          (0, 0)
+        )
+  )
+
+let coda_test_tuple :=
+  | (b e f : bytes) (elem t vstart at : u32) : (u32, u32) -> match elem with
+    | 0 -> (emit_const32 e f 1 at, 0)
+    | _ when opposite (type_kind e t = type_product) -> (
+      let _ := unsupported e missing_pattern (node_start b elem);
+      (0, 0)
+    )
+    | _ when node_kind b elem = tree_assignment -> (
+      let _ := unsupported e missing_pattern (node_start b elem);
+      (0, 0)
+    )
+    | _ -> (
+      let (v1, n1) := coda_test_pattern b e f elem (type_first e t) vstart at;
+      let next := next_sibling b elem;
+      match next with
+        | 0 -> (v1, n1)
+        | _ -> (
+          let (v2, n2) := coda_test_tuple b e f next (type_second e t)
+            (vstart + n1) at;
+          (emit_binary e f op_and v1 v2 at, n1 + n2)
+        )
+    )
+
+// Whether a pattern unconditionally matches every value of its type.
+let coda_plain_pattern :=
+  | (b e : bytes) (pat : u32) : bool -> (
+    let (head, held) := pattern_parts b pat;
+    match node_kind b head with
+      | 8               -> unit_group b head
+      | 21              -> true
+      | 9               -> coda_plain_elements b e (first_child b head)
+      | 1 when held = 0 -> coda_takes_all b e head
+      | _               -> false
+  )
+
+let coda_plain_elements :=
+  | (b e : bytes) (elem : u32) : bool -> match elem with
+    | 0 -> true
+    | _ when node_kind b elem = tree_assignment -> false
+    | _ when coda_plain_pattern b e elem ->
+      coda_plain_elements b e (next_sibling b elem)
+    | _                                  -> false
+
+// Bind all variable names inside pat to the slice (vstart, vcount) in f's
+// vlist. Returns the number of flattened words consumed.
+let coda_bind_pattern :=
+  | (b e f : bytes) (pat ty vstart at : u32) : u32 -> (
+    let (head, held) := pattern_parts b pat;
+    let t := resolve e ty;
+    match true with
+      | _ when elaborate_failed e  -> 0
+      | _ when opposite (held = 0) -> unsupported e missing_pattern (node_start b head)
+      | _ -> match node_kind b head with
+        | 8 when unit_group b head -> 0
+        | 21 -> (
+          let cnt := coda_flat_count e t at;
+          let _   := ir_bind_node f (first_child b head) vstart cnt;
+          cnt
+        )
+        | 9  -> coda_bind_tuple b e f (first_child b head) t vstart at
+        | 1 when wildcard b head -> coda_flat_count e t at
+        | 1 when coda_binds_name b e head -> (
+          let cnt := coda_flat_count e t at;
+          let _   := ir_bind_node f head vstart cnt;
+          cnt
+        )
+        | 1 when coda_prelude_code b e head = 3 -> 1
+        | 1 when coda_prelude_code b e head = 4 -> 1
+        | _ when numeral_node b head            -> 1
+        | _ -> unsupported e missing_pattern (node_start b head)
+  )
+
+let coda_bind_tuple :=
+  | (b e f : bytes) (elem t vstart at : u32) : u32 -> match elem with
+    | 0 -> 0
+    | _ when opposite (type_kind e t = type_product) ->
+      unsupported e missing_pattern (node_start b elem)
+    | _ when node_kind b elem = tree_assignment ->
+      unsupported e missing_pattern (node_start b elem)
+    | _ -> (
+      let used := coda_bind_pattern b e f elem (type_first e t) vstart at;
+      let rest := coda_bind_tuple b e f (next_sibling b elem) (type_second e t)
+        (vstart + used) at;
+      used + rest
+    )
+
+let coda_takes_all :=
+  | (b e : bytes) (head : u32) : bool -> match coda_binds_name b e head with
+    | true  -> true
+    | false -> wildcard b head
+
+let coda_binds_name :=
+  | (b e : bytes) (pat : u32) : bool -> match node_kind b pat with
+    | 1 when wildcard b pat -> false
+    | 1 -> match marked_meaning e pat with
+      | means_local _ -> true
+      | means_nothing -> true
+      | means_prelude -> false
+      | means_declared index -> match declaration_kind e index with
+        | 1 -> false
+        | 7 -> false
+        | _ -> true
+    | _ -> false
+
+let coda_prelude_code :=
+  | (b e : bytes) (name : u32) : u32 -> match node_kind b name with
+    | 1 -> match marked_meaning e name with
+      | means_prelude    -> word_code b name
+      | means_local _    -> 0
+      | means_declared _ -> 0
+      | means_nothing    -> 0
+    | _ -> 0

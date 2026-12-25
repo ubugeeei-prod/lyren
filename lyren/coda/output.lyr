@@ -1,0 +1,197 @@
+// Output buffer and declaration naming table for Wire v1 JSON emission.
+// Everything stays in the arena until the whole module succeeds, so a refusal
+// never prints partial JSON.
+//
+//   0      bytes of JSON currently written
+//   4      number of exported functions
+//   8      number of emitted functions
+//   12     next candidate suffix k for mangled private names "fn_<k>"
+//   16     4 bytes per declaration (1024 entries):
+//            0     = skipped (type/row alias)
+//            1     = emitted with source spelling
+//            2 + k = emitted with collision-free mangled name "fn_<k>"
+//   4112   1 byte per declaration (1024 entries): 1 if exported, 0 otherwise
+//   5136   JSON text buffer (262144 bytes)
+
+let out_used_off   := 0
+
+let out_export_off := 4
+
+let out_func_off   := 8
+
+let out_mangle_off := 12
+
+let out_name_base  := 16
+
+let out_exp_base   := 4112
+
+let out_text_base  := 5136
+
+let out_text_limit := 262144
+
+let out_arena_size := out_text_base + out_text_limit
+
+let out_set_decl_mode :=
+  | (o : bytes) (index mode : u32) : u32 ->
+    store_word o (out_name_base + index * 4) mode
+
+let out_decl_exported :=
+  | (o : bytes) (index : u32) : bool -> get (o, out_exp_base + index) = 1
+
+let out_set_exported :=
+  | (o : bytes) (index : u32) : u32 -> put (o, out_exp_base + index, 1)
+
+let out_flush :=
+  | (o : bytes) (i stop : u32) : u32 -> match i < stop with
+    | false -> 0
+    | true  -> (
+      let _ := write (get (o, i));
+      out_flush o (i + 1) stop
+    )
+
+let out_quoted_fn :=
+  | (b e o : bytes) (index : u32) : u32 -> (
+    let _ := out_put o 34;
+    let _ := out_fn_name b e o index;
+    out_put o 34
+  )
+
+let out_fn_name :=
+  | (b e o : bytes) (index : u32) : u32 -> (
+    let name := declaration_name e index;
+    let mode := out_decl_mode o index;
+    match mode with
+      | 1 -> out_source o b (node_start b name) (node_end b name)
+      | _ -> (
+        let _ := out_say o "fn_";
+        out_decimal o (mode - 2)
+      )
+  )
+
+let out_decl_mode :=
+  | (o : bytes) (index : u32) : u32 -> load_word o (out_name_base + index * 4)
+
+let out_source :=
+  | (o b : bytes) (i stop : u32) : u32 -> match i < stop with
+    | false -> 0
+    | true  -> (
+      let _ := out_put o (source_byte b i);
+      out_source o b (i + 1) stop
+    )
+
+let out_say :=
+  | (o text : bytes) : u32 -> out_say_from o text 0
+
+let out_say_from :=
+  | (o text : bytes) (i : u32) : u32 -> match size text - i with
+    | 0 -> 0
+    | _ -> (
+      let _ := out_put o (get (text, i));
+      out_say_from o text (i + 1)
+    )
+
+let out_signed :=
+  | (o : bytes) (n : u32) : u32 -> match n < 2147483648 with
+    | true  -> out_decimal o n
+    | false -> (
+      let _ := out_put o 45;
+      out_decimal o (0 - n)
+    )
+
+let out_decimal :=
+  | (o : bytes) (n : u32) : u32 -> (
+    let _ := match n < 10 with
+      | true  -> 0
+      | false -> out_decimal o (n / 10);
+    out_put o (48 + n % 10)
+  )
+
+let out_put :=
+  | (o : bytes) (c : u32) : u32 -> (
+    let used := load_word o out_used_off;
+    match used < out_text_limit with
+      | false -> 0
+      | true  -> (
+        let _ := put (o, out_text_base + used, c);
+        store_word o out_used_off (used + 1)
+      )
+  )
+
+// Wire v1 names match ^[a-z][a-z_0-9]{0,95}$.
+let coda_valid_name :=
+  | (b : bytes) (name : u32) : bool -> (
+    let start := node_start b name;
+    let stop  := node_end   b name;
+    let len   := stop - start;
+    match true with
+      | _ when len = 0  -> false
+      | _ when 96 < len -> false
+      | _ when opposite (source_byte b start - 97 < 26) -> false
+      | _ -> coda_valid_rest b (start + 1) stop
+  )
+
+let coda_valid_rest :=
+  | (b : bytes) (i stop : u32) : bool -> match i < stop with
+    | false -> true
+    | true  -> (
+      let c := source_byte b i;
+      match c with
+        | 95                 -> coda_valid_rest b (i + 1) stop
+        | _ when c - 97 < 26 -> coda_valid_rest b (i + 1) stop
+        | _ when c - 48 < 10 -> coda_valid_rest b (i + 1) stop
+        | _                  -> false
+    )
+
+let coda_is_main :=
+  | (b : bytes) (name : u32) : bool -> (
+    let start := node_start b name;
+    match true with
+      | _ when opposite (node_end b name - start = 4)     -> false
+      | _ when opposite (source_byte b start = 109)       -> false
+      | _ when opposite (source_byte b (start + 1) = 97)  -> false
+      | _ when opposite (source_byte b (start + 2) = 105) -> false
+      | _ ->
+        source_byte b (start + 3) = 110
+  )
+
+// Find the smallest k >= start such that no declaration is spelled "fn_<k>".
+let coda_free_mangled :=
+  | (b e : bytes) (k : u32) : u32 -> match coda_mangled_taken b e k 0 with
+    | true  -> coda_free_mangled b e (k + 1)
+    | false -> k
+
+// Whether any declaration in the module has the spelling "fn_<k>".
+let coda_mangled_taken :=
+  | (b e : bytes) (k i : u32) : bool -> match i < declaration_count e with
+    | false -> false
+    | true  -> match coda_spells_mangled b (declaration_name e i) k with
+      | true  -> true
+      | false -> coda_mangled_taken b e k (i + 1)
+
+// Whether a declaration name spells "fn_<k>".
+let coda_spells_mangled :=
+  | (b : bytes) (name k : u32) : bool -> (
+    let start := node_start b name + 3;
+    let stop  := node_end b name;
+    match true with
+      | _ when opposite (coda_mangled_prefix b name) -> false
+      | _ when opposite (start < stop)               -> false
+      | _ when opposite (decimal_spelling b start stop) -> false
+      | _ when opposite (stop - start < 10)             -> false
+      | _ ->
+        digits_value b start stop 0 = k
+  )
+
+// Whether a name starts with "fn_" (reserved for mangled private functions).
+let coda_mangled_prefix :=
+  | (b : bytes) (name : u32) : bool -> (
+    let start := node_start b name;
+    let stop  := node_end   b name;
+    match stop - start < 3 with
+      | true  -> false
+      | false -> match source_byte b start = 102 with
+        | false -> false
+        | true  -> match source_byte b (start + 1) = 110 with
+          | false -> false
+          | true  -> source_byte b (start + 2) = 95
+  )

@@ -1,0 +1,66 @@
+# Checked next-dialect terms in Coda Wire v1
+
+This filter (`next_coda`) lowers a checked module of the next dialect directly to
+[Coda Wire v1](../../coda/graph/README.md) JSON without passing through S0 or B0.
+
+Like [`next_module`](../modules/README.md), it reads the marked image produced by
+request `M` of [`lsp_check`](../elaborate/README.md) followed by the tree image
+from request `I` of `lsp_parse`. Settle the unit with `lsp_settle` first so all
+deferred type, coverage and proof checks have succeeded.
+
+```bash
+printf I | cat - module.lyr > request && lsp_parse < request > tree
+printf M | cat - tree > request && lsp_check < request > marked
+printf C | cat - marked tree > request && lsp_settle < request # accepted
+cat marked tree | next_coda > module.json
+```
+
+Any construct outside the supported fragment exits with status 1 and prints one
+refusal line (`unsupported <reason>@<offset>`) with no partial JSON on stdout.
+
+## Supported fragment
+
+| Next dialect | Coda Wire v1 |
+| --- | --- |
+| `bool` | `i32` (`0` = `false`, `1` = `true`) |
+| `()` | zero words |
+| `u1`..`u32`, `fin n` | `i32`, zero-extended in high bits |
+| `i1`..`i32` | `i32`, sign-extended in high bits |
+| `u33`..`u64` | `i64`, zero-extended in high bits |
+| `i33`..`i64` | `i64`, sign-extended in high bits |
+| Flat unlabeled tuples `(a, b, ...)` | Concatenated words (multiple inputs/results) |
+| `+`, `-`, `*`, `&`, `\|`, `^`, `~` | Wrapping Coda ops + width normalization |
+| `div`, `mod`, `quot`, `rem` | Unsigned `div_u`/`rem_u`; signed `div_s`/`rem_s` with floor adjustment for `div`/`mod` and narrow `INT_MIN / -1` normalization |
+| `<<`, `>>` | Explicit `lt_u count width` -> `switch` -> `trap` guard on every dynamic count (`rule.md` & `semantics_shift`); literal counts `< width` skip the guard |
+| `<`, `>`, `<=`, `>=`, `=`, `decide_bool`, `!` | Signed/unsigned comparisons in Coda (`i32` `0`/`1`) |
+| `&&`, `\|\|` | Short-circuiting `switch` and join block |
+| `match` | Sorted Wire v1 `switch` for unguarded `bool`/`i32` literals; sequential tests for guards, `i64`/`u64` literals and flat tuple patterns |
+| Direct calls, pipelines (`\|>`), tail calls | `call` and `tail` (preserving constant stack for self and mutual recursion) |
+| Explicit integer conversions (`u8 x`, `i64 y`, ...) | `wrap`, `extend_u`, `extend_s` or identity |
+| Effects | Pure, `diverge`, `fail zero_divisor`, `fail invalid_shift` |
+
+All `{public}` declarations (and `main` if declared) are exported. Exported names
+must satisfy the Wire v1 name rule `^[a-z][a-z_0-9]{0,95}$`. Private names outside
+that rule are mangled to `fn_<index>`.
+
+## Files
+
+[coda.files](coda.files) lists the sources in binding order:
+
+1. [memory.lyr](memory.lyr) sets the 4 MiB arena budget.
+2. [output.lyr](output.lyr) buffers Wire v1 JSON and validates/formats names.
+3. [types.lyr](types.lyr) checks and flattens supported types and effects.
+4. [builder.lyr](builder.lyr) builds per-function SSA/CFG blocks, renumbers values
+   and blocks in dominance-preserving emission order, and prints Wire v1 JSON.
+5. [numerals.lyr](numerals.lyr) parses 64-bit integer literals.
+6. [ops.lyr](ops.lyr) lowers arithmetic, bitwise, shift (with guards), division,
+   comparison, logical and conversion operations.
+7. [matches.lyr](matches.lyr) lowers patterns and `match` expressions.
+8. [expressions.lyr](expressions.lyr) lowers expressions, sequences, `let`
+   bindings, tuples, calls and tail calls.
+9. [main.lyr](main.lyr) is the filter entry point.
+
+[Suite 75](../../tests/compiler/coda/next/replay.lyr) verifies lowered modules
+with `//coda:verify`, evaluates them with `//coda:evaluate`, cross-checks them
+against the Lyren reference evaluator, compiles them to WebAssembly and Linux
+x86-64, optimizes them, and checks the `semantics_shift` negative control.

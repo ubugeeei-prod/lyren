@@ -1,0 +1,293 @@
+// Lower checked next-dialect terms to Coda Wire v1 JSON (next_coda).
+// Reads the marked image from lsp_check (request M) followed by the tree image
+// from lsp_parse (request I). Prints a valid Wire v1 JSON module on stdout, or
+// one refusal line (`unsupported <reason>@<offset>`) and traps with exit 1.
+
+let main :=
+  | (_ : u32) -> (
+    let b     := alloc syntax_arena_size;
+    let e     := alloc marked_arena_size;
+    let o     := alloc out_arena_size;
+    let f     := alloc ir_arena_size;
+    let _     := elaborate_reset e;
+    let root  := load_marked b e;
+    let _     := coda_link_names b e 0;
+    let first := first_child b root;
+    let _     := coda_plan_decls b e o first;
+    let _     := match true with
+      | _ when elaborate_failed e             -> 0
+      | _ when load_word o out_export_off = 0 -> unsupported e missing_expression 0
+      | _                                     -> coda_emit_module b e o f first;
+    let _ := match load_word o out_used_off = out_text_limit with
+      | true  -> exhausted e limit_steps 0
+      | false -> 0;
+    match verdict e with
+      | 0 -> out_flush o out_text_base (out_text_base + load_word o out_used_off)
+      | _ -> (
+        let _ := print_verdict e;
+        write 256
+      )
+  )
+
+let coda_link_names :=
+  | (b e : bytes) (i : u32) : u32 -> match declaration_count e - i with
+    | 0 -> 0
+    | _ -> (
+      let bucket := name_bucket b (declaration_name e i);
+      let _      := store_word e (bucket_row bucket) (i + 1);
+      coda_link_names b e (i + 1)
+    )
+
+// Classify every top-level declaration, validate names and mark exports.
+// Multi-module units with imported closed modules are refused cleanly.
+let coda_plan_decls :=
+  | (b e o : bytes) (node : u32) : u32 -> match node with
+    | 0 -> 0
+    | _ when elaborate_failed e -> 0
+    | _ -> (
+      let name  := coda_bound_name b node;
+      let at    := node_start b name;
+      let found := find_declaration b e name;
+      let _     := match true with
+        | _ when 0 < name_module b name -> unsupported e missing_import     at
+        | _ when found = 0              -> unsupported e missing_expression at
+        | _                             -> coda_plan_one b e o node name (found - 1) at;
+      coda_plan_decls b e o (next_sibling b node)
+    )
+
+let coda_plan_one :=
+  | (b e o : bytes) (node name index at : u32) : u32 -> (
+    let kind := declaration_kind e index;
+    let ty   := resolve e (declaration_type e index);
+    let exp  := match coda_is_public b node with
+      | true  -> true
+      | false -> coda_is_main b name;
+    match kind with
+      | 1 when opposite (type_kind e ty = type_nominal) -> 0
+      | 8  -> 0
+      | 9  -> 0
+      | 10 -> 0
+      | 2  -> coda_register_fn b e o name index exp at
+      | 3  -> match node_kind b (declaration_value e index) = tree_clauses with
+        | true  -> unsupported e missing_clause_set at
+        | false -> coda_register_fn b e o name index exp at
+      | 4  -> unsupported e missing_import    at
+      | 5  -> unsupported e missing_generic   at
+      | _  -> unsupported e missing_type_form at
+  )
+
+let coda_register_fn :=
+  | (b e o : bytes) (name index : u32) (exp : bool) (at : u32) : u32 -> (
+    let valid := coda_valid_name b name;
+    let mode  := match true with
+      | _ when exp   -> match valid with
+        | true  -> 1
+        | false -> 0
+      | _ when valid -> match coda_mangled_prefix b name with
+        | true  -> (
+          let k := coda_free_mangled b e (load_word o out_mangle_off);
+          let _ := store_word o out_mangle_off (k + 1);
+          2 + k
+        )
+        | false -> 1
+      | _ -> (
+        let k := coda_free_mangled b e (load_word o out_mangle_off);
+        let _ := store_word o out_mangle_off (k + 1);
+        2 + k
+      );
+    match mode with
+      | 0 -> unsupported e missing_expression at
+      | _ -> (
+        let _ := out_set_decl_mode o index mode;
+        let _ := match exp with
+          | false -> 0
+          | true  -> (
+            let _ := out_set_exported o index;
+            store_word o out_export_off (load_word o out_export_off + 1)
+          );
+        store_word o out_func_off (load_word o out_func_off + 1)
+      )
+  )
+
+let coda_is_public :=
+  | (b : bytes) (decl : u32) : bool -> (
+    let group := coda_scope_group b decl;
+    match group with
+      | 0 -> false
+      | _ -> (
+        let scope := first_child b group;
+        opposite (coda_spells_self b (node_start b scope) (node_end b scope))
+      )
+  )
+
+let coda_spells_self :=
+  | (b : bytes) (start stop : u32) : bool -> match true with
+    | _ when opposite (stop - start = 4)                -> false
+    | _ when opposite (source_byte b start = 115)       -> false
+    | _ when opposite (source_byte b (start + 1) = 101) -> false
+    | _ when opposite (source_byte b (start + 2) = 108) -> false
+    | _ ->
+      source_byte b (start + 3) = 102
+
+let coda_emit_module :=
+  | (b e o f : bytes) (first : u32) : u32 -> (
+    let _ := out_say o "{\"version\":1,\"exports\":[";
+    let _ := coda_emit_exports b e o first 0;
+    let _ := out_say o "],\"functions\":[";
+    let _ := coda_emit_functions b e o f first 0;
+    out_say o "]}\n"
+  )
+
+let coda_emit_exports :=
+  | (b e o : bytes) (node seen : u32) : u32 -> match node with
+    | 0 -> seen
+    | _ -> (
+      let name  := coda_bound_name b node;
+      let index := find_declaration b e name - 1;
+      let next  := match out_decl_exported o index with
+        | false -> seen
+        | true  -> (
+          let _ := match seen with
+            | 0 -> 0
+            | _ -> out_put o 44;
+          let _ := out_quoted_fn b e o index;
+          seen + 1
+        );
+      coda_emit_exports b e o (next_sibling b node) next
+    )
+
+let coda_emit_functions :=
+  | (b e o f : bytes) (node seen : u32) : u32 -> match node with
+    | 0 -> seen
+    | _ when elaborate_failed e -> seen
+    | _ -> (
+      let name  := coda_bound_name b node;
+      let index := find_declaration b e name - 1;
+      let mode  := out_decl_mode o index;
+      let next  := match mode with
+        | 0 -> seen
+        | _ -> (
+          let _ := match seen with
+            | 0 -> 0
+            | _ -> out_put o 44;
+          let _ := coda_lower_decl b e o f index (node_start b name);
+          seen + 1
+        );
+      coda_emit_functions b e o f (next_sibling b node) next
+    )
+
+let coda_bound_name :=
+  | (b : bytes) (decl : u32) : u32 -> match coda_scope_group b decl with
+    | 0 -> first_child b decl
+    | _ -> next_sibling b (coda_scope_group b decl)
+
+let coda_scope_group :=
+  | (b : bytes) (decl : u32) : u32 -> (
+    let head := first_child b decl;
+    match braced b head with
+      | true  -> head
+      | false -> 0
+  )
+
+let coda_lower_decl :=
+  | (b e o f : bytes) (index at : u32) : u32 -> (
+    let _     := ir_reset f;
+    let kind  := declaration_kind  e index;
+    let value := declaration_value e index;
+    let ty    := resolve e (declaration_type e index);
+    match kind with
+      | 2 -> coda_lower_function b e o f index ty value at
+      | _ -> coda_lower_value    b e o f index ty value at
+  )
+
+let coda_lower_value :=
+  | (b e o f : bytes) (index ty value at : u32) : u32 -> (
+    let rstart := load_word f ir_atype_count_off;
+    let rcount := coda_flatten_type e f ty at;
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when 128 < rcount       -> exhausted e limit_bindings at
+      | _ -> (
+        let _   := store_word f ir_fres_start_off rstart;
+        let _   := store_word f ir_fres_count_off rcount;
+        let blk := ir_new_block e f 0 0 at;
+        let _   := ir_enter_block f blk;
+        let _   := lower_expr b e f value true;
+        match elaborate_failed e with
+          | true  -> 0
+          | false -> ir_print_func b e o f index
+      )
+  )
+
+let coda_lower_function :=
+  | (b e o f : bytes) (index ty value at : u32) : u32 -> (
+    let clause := only_clause b value;
+    match clause with
+      | 0 -> unsupported e missing_clause_set at
+      | _ -> (
+        let pats   := first_child b (first_child b clause);
+        let astart := load_word f ir_atype_count_off;
+        let (acount, res_ty) := coda_flatten_params b e f ty pats 0 at;
+        let rstart := load_word f ir_atype_count_off;
+        let rcount := match elaborate_failed e with
+          | true  -> 0
+          | false -> coda_flatten_type e f res_ty at;
+        match true with
+          | _ when elaborate_failed e -> 0
+          | _ when 128 < acount       -> exhausted e limit_bindings at
+          | _ when 128 < rcount       -> exhausted e limit_bindings at
+          | _ -> (
+            let _      := store_word f ir_fres_start_off rstart;
+            let _      := store_word f ir_fres_count_off rcount;
+            let blk    := ir_new_block e f astart acount at;
+            let _      := ir_enter_block f blk;
+            let vstart := ir_vlist_start f;
+            let _      := ir_vlist_push_seq e f (ir_blk_args_vstart f blk) acount at;
+            let _      := coda_bind_params b e f ty pats vstart at;
+            let _      := lower_expr b e f (clause_body b clause) true;
+            match elaborate_failed e with
+              | true  -> 0
+              | false -> ir_print_func b e o f index
+          )
+      )
+  )
+
+// Flatten every explicit input pattern's type into f's arg_types and return
+// (total_arg_words, result_type).
+let coda_flatten_params :=
+  | (b e f : bytes) (ty pat count at : u32) : (u32, u32) -> (
+    let arrow := resolve e ty;
+    match true with
+      | _ when elaborate_failed e -> (0, 0)
+      | _ when pat = 0            -> (count, arrow)
+      | _ when braced b pat -> (
+        let _ := unsupported e missing_generic (node_start b pat);
+        (0, 0)
+      )
+      | _ when opposite (type_kind e arrow = type_arrow) -> (
+        let _ := unsupported e missing_type_form at;
+        (0, 0)
+      )
+      | _ when opposite (coda_plain_pattern b e pat)     -> (
+        let _ := unsupported e missing_pattern (node_start b pat);
+        (0, 0)
+      )
+      | _ -> (
+        let n    := coda_flatten_type e f (type_first e arrow) at;
+        let next := coda_check_effects e arrow at;
+        coda_flatten_params b e f next (next_sibling b pat) (count + n) at
+      )
+  )
+
+let coda_bind_params :=
+  | (b e f : bytes) (ty pat vstart at : u32) : u32 -> (
+    let arrow := resolve e ty;
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when pat = 0            -> 0
+      | _ -> (
+        let used := coda_bind_pattern b e f pat (type_first e arrow) vstart at;
+        coda_bind_params b e f (type_second e arrow) (next_sibling b pat)
+          (vstart + used) at
+      )
+  )

@@ -1,0 +1,161 @@
+// Type classification and flattening into Coda Wire v1 words (i32 = 0, i64 = 1).
+//
+// Representation invariants:
+//   - bool: 1 i32 (0 = false, 1 = true)
+//   - ():   0 words
+//   - u1..u32, fin n: 1 i32 (zero-extended in high bits)
+//   - i1..i32: 1 i32 (sign-extended in high bits)
+//   - u33..u64: 1 i64 (zero-extended in high bits)
+//   - i33..i64: 1 i64 (sign-extended in high bits)
+//   - flat unlabeled tuple (t1, t2, ...): concatenation of component words
+
+let coda_i32 := 0
+
+let coda_i64 := 1
+
+let coda_node_type :=
+  | (b e : bytes) (node : u32) : u32 -> match marked_type b e node with
+    | 0 -> 0
+    | _ -> resolve e (marked_type b e node)
+
+let coda_int_signed :=
+  | (e : bytes) (t : u32) : bool -> match type_kind e t with
+    | 36 -> false
+    | 50 -> false
+    | _  -> integer_signed - 1 < integer_form e t
+
+let coda_is_function_ty :=
+  | (e : bytes) (t : u32) : bool -> match type_kind e t with
+    | 10 -> true
+    | 12 -> true
+    | 49 -> true
+    | _  -> false
+
+// Count flattened Coda words for type ty, reporting unsupported type if outside
+// the supported fragment.
+let coda_flat_count :=
+  | (e : bytes) (ty at : u32) : u32 -> (
+    let t := resolve e ty;
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when t = 0              -> unsupported e missing_type_form at
+      | _ when opposite (descend_by e 4 at) -> 0
+      | _                                   -> ascend_by e 4 (coda_flat_count_in e t at)
+  )
+
+let coda_flat_count_in :=
+  | (e : bytes) (t at : u32) : u32 -> match type_kind e t with
+    | 1 -> 1
+    | 4 -> 0
+    | 44 when 0 < component_label e t -> unsupported e missing_type_form at
+    | 44 -> (
+      let first := coda_flat_count e (type_first e t) at;
+      let rest  := match type_second e t with
+        | 0 -> 0
+        | _ -> coda_flat_count e (type_second e t) at;
+      first + rest
+    )
+    | _ when coda_is_int e t -> 1
+    | _                      -> unsupported e missing_type_form at
+
+// Append flattened Coda word kinds (0 = i32, 1 = i64) for ty into f's arg_types
+// buffer via ir_push_atype (declared in builder.lyr). Check total <= 128 in caller.
+let coda_flatten_type :=
+  | (e f : bytes) (ty at : u32) : u32 -> (
+    let t := resolve e ty;
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when t = 0              -> unsupported e missing_type_form at
+      | _ when opposite (descend_by e 4 at) -> 0
+      | _                                   -> ascend_by e 4 (coda_flatten_in e f t at)
+  )
+
+let coda_flatten_in :=
+  | (e f : bytes) (t at : u32) : u32 -> match type_kind e t with
+    | 1 -> ir_push_atype e f coda_i32 at
+    | 4 -> 0
+    | 44 when 0 < component_label e t -> unsupported e missing_type_form at
+    | 44 -> (
+      let n1 := coda_flatten_type e f (type_first e t) at;
+      let n2 := match type_second e t with
+        | 0 -> 0
+        | _ -> coda_flatten_type e f (type_second e t) at;
+      n1 + n2
+    )
+    | _ when coda_is_int e t -> ir_push_atype e f (coda_word_of_scalar e t) at
+    | _                      -> unsupported e missing_type_form at
+
+let coda_is_int :=
+  | (e : bytes) (t : u32) : bool -> match type_kind e t with
+    | 0  -> false
+    | 36 -> true
+    | 50 -> true
+    | _  -> (
+      let form := integer_form e t;
+      match true with
+        | _ when form = 0                 -> false
+        | _ when integer_exact < form + 1 -> false
+        | _                               -> form % integer_signed < 65
+    )
+
+let coda_word_of_scalar :=
+  | (e : bytes) (t : u32) : u32 -> match coda_is_wide e t with
+    | true  -> coda_i64
+    | false -> coda_i32
+
+let coda_is_wide :=
+  | (e : bytes) (t : u32) : bool -> 32 < coda_int_width e t
+
+// Bit width of an integer or fin type (1..64), or 0 for non-integers.
+let coda_int_width :=
+  | (e : bytes) (t : u32) : u32 -> match type_kind e t with
+    | 36 -> 32
+    | 50 -> 32
+    | _  -> (
+      let form := integer_form e t;
+      match true with
+        | _ when form = 0                 -> 0
+        | _ when integer_exact < form + 1 -> 0
+        | _                               -> form % integer_signed
+    )
+
+// Check that an arrow's effect word is allowed by next_coda:
+// pure, diverge, fail zero_divisor, and fail invalid_shift.
+let coda_check_effects :=
+  | (e : bytes) (arrow at : u32) : u32 -> (
+    let word    := type_effects e arrow;
+    let allowed := effect_diverge + effect_fail;
+    match true with
+      | _ when word = 0 -> type_second e arrow
+      | _ when opposite (mask_within (effect_bits word) allowed 1) ->
+        unsupported e missing_effect_set at
+      | _ when mask_has (effect_bits word) effect_fail ->
+        match coda_allowed_fail_names e (names_of word) with
+          | true  -> type_second e arrow
+          | false -> unsupported e missing_effect_set at
+      | _ when 0 < names_of word -> unsupported e missing_effect_set at
+      | _                        -> type_second e arrow
+  )
+
+let coda_allowed_fail_names :=
+  | (e : bytes) (names : u32) : bool -> match names with
+    | 0 -> false
+    | _ -> coda_check_fail_list e names
+
+let coda_check_fail_list :=
+  | (e : bytes) (names : u32) : bool -> match names with
+    | 0 -> true
+    | _ -> (
+      let name := first_name e names;
+      let ok   := match is_payload name with
+        | false -> false
+        | true  -> (
+          let payload := name - first_payload;
+          match payload = fixed_failure failure_zero_divisor with
+            | true  -> true
+            | false -> payload = fixed_failure failure_invalid_shift
+        );
+      match ok with
+        | false -> false
+        | true  -> coda_check_fail_list e (later_names e names)
+    )
