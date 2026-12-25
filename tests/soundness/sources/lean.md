@@ -77,7 +77,7 @@ none.
 ## What others found
 
 - The verification of `lean4lean`, a kernel in Lean, found #10475 and #10492.
-- `nanoda`, a kernel in Rust, does not have #14498, and the format of an export has no
-  words for a free variable. In #14615 it and the kernel disagreed about a harmless case.
+- `nanoda`, a kernel in Rust, does not have #14498, and an export has no words for a
+  free variable. In #14615 it and the kernel disagreed about a harmless case.
 - Most later faults of the replay come from data that is read and not compared. For an
   export of Lyren the rule should be: compare all, or do not store it.
