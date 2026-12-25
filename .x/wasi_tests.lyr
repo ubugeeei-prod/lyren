@@ -37,6 +37,8 @@ let replay : u32 -> u32 :=
     let _         := polynomial_suite dir;
     let core      := build dir (bytes "wasm1") core_module;
     let first     := example (dir, bytes "wasip1", core_module);
+    let fast_wasi := example (dir, bytes "wasip1_fast", core_module);
+    let _         := ensure (same first fast_wasi) (bytes "Optimized WASI disagrees.");
     let second    := example (dir, bytes "wasip2", component);
     let equal     := ensure (same first second) (bytes "WASI previews disagree.");
     let mismatch  := reject dir (bytes
@@ -227,6 +229,7 @@ let optimized_tests :=
     let again := optimized dir "fast" "Reused";
     let _     := mac_optimized dir "Hello, linkcase!\n";
     let _     := host_optimized dir path "Hello, linkcase!\n";
+    let _     := wasi_optimized dir;
     refused_by_coda dir path
   )
 
@@ -271,6 +274,25 @@ let host_optimized :=
     optimized dir "host_fast" "Reused"
   )
 
+// wasip1 with optimize routes through Coda compile_wasi and differs from plain wasi.
+let wasi_optimized :=
+  | (dir : u32) : u32 -> (
+    let _     := optimized dir "wasi_plain" "Built";
+    let plain := file (join dir (literal ".work/wasi_plain/app/main.wasm"));
+    let made  := optimized dir "wasi_fast" "Built";
+    let _     := never (contains (buffer made) 0 "Plain") "Coda refused wasip1 main.";
+    let wasm  := file (join dir (literal ".work/wasi_fast/app/main.wasm"));
+    let _     := ensure (is (slice wasm 0 8) "\x00asm\x01\x00\x00\x00")
+      "No Wasm header from Coda.";
+    let b := buffer wasm;
+    let _ := ensure (contains b 0 "wasi_snapshot_preview1\x08fd_write")
+      "Missing WASI fd_write import.";
+    let _ := ensure (contains b 0 "\x06_start\x00")     "Missing _start export.";
+    let _ := ensure (contains b 0 "\x06memory\x02\x00") "Missing memory export.";
+    let _ := never (same wasm plain) "Coda changed nothing for wasip1.";
+    optimized dir "wasi_fast" "Reused"
+  )
+
 // The words that a function holds while it builds a long list are more than the
 // lifter follows. The build says so and takes the plain lowerer.
 let refused_by_coda :=
@@ -287,7 +309,19 @@ let refused_by_coda :=
     let named := contains (buffer made) 0 "Plain  //app:main  lift unsupported record";
     let _     := ensure named "Missing refusal of Coda.";
     let _     := linux_output dir path "M";
+    let _     := refused_wasi dir;
     refused_mac dir
+  )
+
+let refused_wasi :=
+  | (dir : u32) : u32 -> (
+    let _     := optimized dir "wasi_plain" "Built";
+    let made  := optimized dir "wasi_fast"  "Built";
+    let why   := "Plain  //app:main  lift unsupported record";
+    let _     := ensure (contains (buffer made) 0 why) "Missing wasip1 refusal.";
+    let plain := file (join dir (literal ".work/wasi_plain/app/main.wasm"));
+    let fast  := file (join dir (literal ".work/wasi_fast/app/main.wasm"));
+    ensure (same fast plain) "Wrong wasip1 fallback output."
   )
 
 let refused_mac :=
