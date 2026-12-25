@@ -40,13 +40,20 @@ lends itself.
 
 ### A callback that names a region
 
-An input such as `g : ref {r} t -> ref {r} t` takes loans of the region `r` alone. A
-place goes to it directly, as in `g p.a`, only when the last loan on the way to the
-place has the region `r`. Anything else is a type error, as it is for an argument that
-is a loan itself: a place of this computation ends with it, and the result would
-carry `r` while it lends what another region protects. The same holds for a function
-that calls itself with another place than `r` lends. An exclusive loan inside another
-value counts for nothing here, since it holds no longer than that value.
+An input such as `g : ref {r} t -> ref {r} t` takes loans of the region `r` alone.
+Otherwise the result would carry `r` while it lends what another region protects, and a
+caller could use it after the owner is gone. What counts depends on how the argument is
+lent, and anything else is a type error:
+
+- A loan of the same kind has to name `r`.
+- An exclusive loan that goes to a shared input, as in `g y` for `y : mut {r} t`, has to
+  name `r` as well. One inside another value never goes there, since it is lent for no
+  longer than that value.
+- A place, as in `g p.a`, needs `r` on the last loan on the way to it. So does a range,
+  and so does a place that holds a loan where the input asks for that loan's place. A
+  place of this computation has no such loan and ends with it.
+
+The same holds for a function that calls itself with something else than `r` lends.
 
 ## Functions and futures
 

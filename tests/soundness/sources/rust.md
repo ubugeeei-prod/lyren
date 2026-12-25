@@ -29,6 +29,7 @@ once it comes.
 | A closure or a function type hides the region of its result | #84366, #98693, #112056, #112905 | Refused: `region_by_closure`, `region_by_function_type` |
 | A callback gets a loan that is shorter than it asks | #114936 | Refused: `region_of_callback`, `region_of_other_callback` |
 | A place is lent for a region that the signature names, and another one protects it | own | Refused: `callback_lends_other_region`, `callback_in_option_lends`, `callback_in_pipeline_lends`, `callback_in_clause_lends`, `callback_lends_element`, `callback_lends_through_mut`, `callback_takes_local`, `recursion_lends_other_region` |
+| An exclusive loan is lent on as a shared one for another region | own | Refused: `callback_reads_exclusive_loan`, `callback_reads_unnamed_loan`, `callback_reads_renamed_loan`, `callback_reads_loan_in_array`, `callback_takes_slot_of_loan`, `callback_takes_range`, `callback_shows_write` |
 | Variance through a place that may change | #25860, #71550, #134407 | A `mut` and a cell compare their contents both ways: `variance_cell_of_functions`, `variance_input_of_cell`, `variance_of_constructor` |
 | A foreign function invents a region | #35851 | An import with a loan in its type is unsupported: `foreign_function_lends`. When [the boundary](../../../lyren/.x/spec/35-abi.md) takes loans, each region of a result has to come from an input |
 
@@ -158,5 +159,5 @@ once it comes.
 | Tasks share a cell for which an unknown constructor stands | [2964](https://github.com/ubugeeei-prod/lyren/issues/2964) |
 | A declared divisor changes after its test | [2932](https://github.com/ubugeeei-prod/lyren/issues/2932) |
 | A function that lends a value stays in a cell after that value is gone | [2976](https://github.com/ubugeeei-prod/lyren/issues/2976) |
-| A callback gives a loan of another region than its type says | [2992](https://github.com/ubugeeei-prod/lyren/issues/2992) |
+| A callback gives a loan of another region than its type says | [2992](https://github.com/ubugeeei-prod/lyren/issues/2992), [3000](https://github.com/ubugeeei-prod/lyren/issues/3000) |
 | A function lends another argument than its type says | [2934](https://github.com/ubugeeei-prod/lyren/issues/2934) |
