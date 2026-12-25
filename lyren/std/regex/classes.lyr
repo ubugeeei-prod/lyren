@@ -1,0 +1,197 @@
+// The characters that a regular expression spells: with a \\, as a class in
+// brackets, and in both cases.
+let env.package.cmp.(larger, smaller)
+
+let env.package.encoding.hex
+
+let env.package.num.digits
+
+let env.package.regex.tree.(
+  edge, flaw, lone_escape, no_word_edge, open_class, text_end, text_start,
+  unknown_class, unknown_escape, word_edge, wrong_range,
+)
+
+let env.package.text.ascii
+
+let env.package.text.characters
+
+let {super} casing := (
+  | exact
+  | any_case
+)
+
+// The set with the other case of its letters, if the pattern asks for that.
+let {super} cased :=
+  | (letters : casing) (set : characters.set) : characters.set ->
+    match letters with
+      | exact    -> set
+      | any_case -> match set with
+        | characters.any           -> set
+        | characters.only   code   -> cased_letter code
+        | characters.among  ranges -> characters.among  (both_cases ranges ranges)
+        | characters.except ranges -> characters.except (both_cases ranges ranges)
+
+let cased_letter :=
+  | (code : u32) : characters.set -> match code with
+    | _ when ascii.letter code ->
+      let small := ascii.to_lower code
+      let large := small - 32
+      characters.among [
+        characters.range (small, small), characters.range (large, large),
+      ]
+    | _                        -> characters.only code
+
+// The ranges, and for the letters of each one those of the other case.
+let both_cases :=
+  | (ranges done : [characters.range]) : [characters.range] -> match ranges with
+    | [] -> done
+    | [characters.range (low, high), ..rest] ->
+      let more := across (larger low 65) (smaller high 90) 32 done
+      across (larger low 97) (smaller high 122) 4294967264 more |> both_cases rest
+
+let across :=
+  | (low high distance : u32) (done : [characters.range]) : [characters.range] ->
+    match high with
+      | _ when high < low -> done
+      | _ -> [characters.range (low + distance, high + distance), ..done]
+
+// What a \ and the characters behind it stand for, or one character without it.
+let {super} mark := (
+  | character (code : u32, after : u32)
+  | shorthand (ranges : [characters.range], after : u32)
+  | position  (edge : edge, after : u32)
+  | refused   flaw
+)
+
+let digits_of : [characters.range] := [characters.range (48, 57)]
+
+let spaces_of : [characters.range] := [
+  characters.range (9, 10), characters.range (12, 13), characters.range (32, 32),
+]
+
+let words_of  : [characters.range] := [
+  characters.range (48, 57), characters.range (65, 90), characters.range (95, 95),
+  characters.range (97, 122),
+]
+
+let {super} class := (
+  | closed (ranges : [characters.range], after : u32)
+  | broken (at : u32, flaw : flaw)
+)
+
+// Read the members of a class up to its ]. A ] in front of every other member
+// is one itself.
+let {super} class_from :=
+  | (text : bytes) (start at : u32) (done : [characters.range]) : class ->
+    match member_at text start at done with
+      | wrong_member problem -> broken problem
+      | no_member            -> closed (ranges := done, after := at + 1)
+      | members (ranges := ranges, after := after) ->
+        joined ranges done |> class_from text start after
+
+let joined :=
+  | (more done : [characters.range]) : [characters.range] -> match more with
+    | []              -> done
+    | [first, ..rest] -> joined rest [first, ..done]
+
+let member := (
+  | members      (ranges : [characters.range], after : u32)
+  | no_member
+  | wrong_member (at : u32, flaw : flaw)
+)
+
+let member_at :=
+  | (text : bytes) (start at : u32) (done : [characters.range]) : member ->
+    match code_at text at with
+      | 256 -> wrong_member (at := start, flaw := open_class)
+      | 91 when code_at text (at + 1) = 58 -> match characters.class_at text at with
+        | characters.unknown -> wrong_member (at := at, flaw := unknown_class)
+        | characters.known (ranges := ranges, after := after) ->
+          members (ranges := ranges, after := after)
+      | 93 -> match done with
+        | []       -> range_from text at
+        | [_, .._] -> no_member
+      | _  -> range_from text at
+
+// The byte at an index, or 256 at the end.
+let {super} code_at :=
+  | (text : bytes) (at : u32) : u32 -> match at with
+    | _ when at < size text -> get (text, at)
+    | _                     -> 256
+
+let range_from :=
+  | (text : bytes) (at : u32) : member -> match mark_at text at with
+    | refused problem -> wrong_member (at := at, flaw := problem)
+    | position _      -> wrong_member (at := at, flaw := unknown_escape)
+    | shorthand (ranges := ranges, after := after) ->
+      members (ranges := ranges, after := after)
+    | character (code := low, after := after) -> match code_at text after with
+      | 45 when is_range_end text (after + 1) -> range_to text at low (after + 1)
+      | _ -> members (ranges := [characters.range (low, low)], after := after)
+
+let {super} mark_at :=
+  | (text : bytes) (at : u32) : mark -> match get (text, at) with
+    | 92 when at + 1 = size text -> refused lone_escape
+    | 92 -> escaped text (get (text, at + 1)) (at + 2)
+    | _  ->
+      let (code, after) := characters.decode text at
+      character (code := code, after := after)
+
+// The ranges of \D, \W and \S are those between the ranges of \d, \w and \s.
+let escaped :=
+  | (text : bytes) (letter after : u32) : mark -> match letter with
+    | 65  -> position (edge := text_start,   after := after)
+    | 66  -> position (edge := no_word_edge, after := after)
+    | 98  -> position (edge := word_edge,    after := after)
+    | 122 -> position (edge := text_end,     after := after)
+    | 68  -> shorthand (ranges := between_ranges digits_of 0 [], after := after)
+    | 83  -> shorthand (ranges := between_ranges spaces_of 0 [], after := after)
+    | 87  -> shorthand (ranges := between_ranges words_of 0 [],  after := after)
+    | 100 -> shorthand (ranges := digits_of, after := after)
+    | 115 -> shorthand (ranges := spaces_of, after := after)
+    | 119 -> shorthand (ranges := words_of,  after := after)
+    | 97  -> character (code := 7,  after := after)
+    | 102 -> character (code := 12, after := after)
+    | 110 -> character (code := 10, after := after)
+    | 114 -> character (code := 13, after := after)
+    | 116 -> character (code := 9,  after := after)
+    | 118 -> character (code := 11, after := after)
+    | 120 -> numeral_at text after
+    | _ when ascii.punctuation letter -> character (code := letter, after := after)
+    | _                               -> refused unknown_escape
+
+// The character of \x41 or \x{1f600}.
+let numeral_at :=
+  | (text : bytes) (at : u32) : mark -> match code_at text at with
+    | 123 -> match digits.read_hexadecimal text (at + 1) with
+      | digits.no_digit  _ -> refused unknown_escape
+      | digits.too_large _ -> refused unknown_escape
+      | digits.spells (word := code, stop := stop) -> match code_at text stop with
+        | 125 when code < 1114112 -> character (code := code, after := stop + 1)
+        | _                       -> refused unknown_escape
+    | _   -> match hex.byte_at text at with
+      | hex.fails  _    -> refused unknown_escape
+      | hex.stands code -> character (code := code, after := at + 2)
+
+let between_ranges :=
+  | (ranges : [characters.range]) (from : u32) (done : [characters.range])
+      : [characters.range] ->
+    match ranges with
+      | [] -> [characters.range (from, characters.highest), ..done]
+      | [characters.range (low, high), ..rest] ->
+        between_ranges rest (high + 1) [characters.range (from, low - 1), ..done]
+
+let is_range_end :=
+  | (text : bytes) (at : u32) : bool -> match code_at text at with
+    | 93  -> false
+    | 256 -> false
+    | _   -> true
+
+let range_to :=
+  | (text : bytes) (start low at : u32) : member -> match mark_at text at with
+    | refused problem -> wrong_member (at := at,    flaw := problem)
+    | position _      -> wrong_member (at := start, flaw := wrong_range)
+    | shorthand _     -> wrong_member (at := start, flaw := wrong_range)
+    | character (code := high, after := after) -> match high with
+      | _ when high < low -> wrong_member (at := start, flaw := wrong_range)
+      | _ -> members (ranges := [characters.range (low, high)], after := after)

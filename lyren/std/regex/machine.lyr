@@ -1,0 +1,330 @@
+// The search for a regular expression, as Pike describes it. All ways through
+// the code go over the text together, one character at a time, and no two of them
+// wait at the same instruction. So the time for a character is never more than
+// the length of the code. The order of the ways is that of a search that would
+// try one after the other, and each way remembers where its groups are.
+let env.package.encoding.little
+
+let env.package.regex.code.(
+  accepts, begins_with, checks, forks, instruction_at, jumps, no_character, open,
+  opening_of, passage_of, passes, saves, stuck, waits, word_at,
+)
+
+let env.package.regex.tree.(
+  edge, line_end, line_start, no_word_edge, text_end, text_start, word_edge,
+)
+
+let env.package.text.ascii
+
+let env.package.text.characters
+
+let env.package.text.scan
+
+// Some code with the room for a search. The number of words is that of the code,
+// that of the stops counts the instructions where a way can wait, and a way has
+// two slots for each group and two for the whole.
+let {super} machine := new (
+  code  : bytes,
+  room  : bytes,
+  words : u32,
+  stops : u32,
+  slots : u32,
+)
+
+// The room has these parts, counted in words: a stamp, a mark for each word of
+// the code, a pile of what is still to do, the slots of the way that is read
+// now, those of the best way so far, and two lists of ways.
+let {super} room_size :=
+  | (words stops slots : u32) : u32 ->
+    3 + 2 * words + 2 * slots + 2 * stops * (1 + slots)
+
+// Whether the expression has to stand for the whole text.
+let {super} aim := (
+  | anywhere
+  | whole
+)
+
+let {super} outcome := (
+  | found
+  | missing
+)
+
+// The ways that wait in front of a character, the best one first, and the
+// place of the list for those behind the character.
+let ways := new (now : u32, later : u32, count : u32)
+
+// Whether a new way starts at each character. None does after the first match,
+// as a match that starts earlier is better.
+let phase := (
+  | searching
+  | started
+  | won
+)
+
+// Search from an index on. The best slots hold what the search has found until
+// the next one starts.
+let {super} search :=
+  | (goal : aim) (m : machine) (text : bytes) (at : u32) : outcome -> match at with
+    | _ when size text < at -> missing
+    | _ ->
+      let machine (stops := stops, slots := slots, ..) := m
+      let first := lists_of m
+      let none  := ways (
+        now   := first,
+        later := first + stops * (1 + slots),
+        count := 0,
+      )
+      let stamp := new_stamp m
+      match goal with
+        | anywhere -> go_on m goal text at none stamp searching
+        | whole    -> go_on m goal text at (start m text at none stamp) stamp started
+
+let lists_of :=
+  | (machine (words := words, slots := slots, ..) : machine) : u32 ->
+    3 + 2 * words + 2 * slots
+
+// A mark that is not the newest stamp means nothing, so no search has to clear
+// the marks of the one before.
+let new_stamp :=
+  | (machine (room := room, ..) : machine) : u32 ->
+    let stamp := word_at room 0 + 1
+    let _     := little.store room stamp 0
+    stamp
+
+let go_on :=
+  | (m : machine) (goal : aim) (text : bytes) (from : u32) (before : ways) (stamp : u32)
+      (now : phase) : outcome ->
+    let at    := next_place m text from before now
+    let ready := match now with
+      | searching -> start m text at before stamp
+      | started   -> before
+      | won       -> before
+    let ways (now := list, later := other, count := count) := ready
+    let (character, after) := character_at text at
+    match count with
+      | 0 -> match now with
+        | won     -> found
+        | started -> missing
+        | searching -> match at with
+          | _ when at = size text -> missing
+          | _ -> go_on m goal text after ready (new_stamp m) searching
+      | _ ->
+        let next := new_stamp m
+        let (then, made) := step m goal text character at after ready next now 0 0
+        match at with
+          | _ when at = size text -> ending then
+          | _ ->
+            let behind := ways (now := other, later := list, count := made)
+            go_on m goal text after behind next then
+
+// Where the search goes on. While no way waits it can go to the next place
+// where one can start. Many expressions start with one character, and a scan
+// finds that faster than the machine. No mark of the place before matters then,
+// as a way would wait if that character had one.
+let next_place :=
+  | (m : machine) (text : bytes) (at : u32) (ways (count := count, ..) : ways)
+      (now : phase) : u32 ->
+    let machine (code := code, ..) := m
+    match count with
+      | 0 -> match now with
+        | won     -> at
+        | started -> at
+        | searching -> match opening_of code with
+          | begins_with byte -> scan.until byte text at
+          | open             -> at
+      | _ -> at
+
+let ending :=
+  | (now : phase) : outcome -> match now with
+    | won       -> found
+    | started   -> missing
+    | searching -> missing
+
+let character_at :=
+  | (text : bytes) (at : u32) : (u32, u32) -> match at with
+    | _ when at = size text -> (no_character, at + 1)
+    | _                     -> characters.decode text at
+
+// Add the way that starts at an index, behind all others.
+let start :=
+  | (m : machine) (text : bytes) (at : u32)
+      (ways (now := list, later := other, count := count) : ways) (stamp : u32)
+      : ways ->
+    let machine (room := room, slots := slots, ..) := m
+    let draft := draft_of m
+    let _     := clear_slots room (draft + slots) (draft + 1)
+    let _     := set_word room draft at
+    let made  := follow m text at stamp list (look 0) 0 count
+    ways (now := list, later := other, count := made)
+
+let draft_of :=
+  | (machine (words := words, ..) : machine) : u32 -> 3 + 2 * words
+
+let {super} no_place := 4294967295
+
+let clear_slots :=
+  | (room : bytes) (stop at : u32) : u32 -> match at with
+    | _ when at = stop -> 0
+    | _ ->
+      let _ := set_word room at no_place
+      clear_slots room stop (at + 1)
+
+let set_word :=
+  | (room : bytes) (at word : u32) : u32 -> little.store room word (4 * at)
+
+// Read a character with each way, the best one first. A way that is through
+// the code ends those behind it, which cannot be better any more. The answer has
+// the number of ways behind the character.
+let step :=
+  | (m : machine) (goal : aim) (text : bytes) (character at after : u32) (ready : ways)
+      (stamp : u32) (now : phase) (i made : u32) : (phase, u32) ->
+    let machine (code := code, room := room, slots := slots, ..) := m
+    let ways (now := list, later := other, count := count) := ready
+    let way := list + i * (1 + slots)
+    match i with
+      | _ when i = count -> (now, made)
+      | _ -> match passage_of code (word_at room way) character with
+        | stuck   -> step m goal text character at after ready stamp now (i + 1) made
+        | accepts -> match is_met goal text at with
+          | false -> step m goal text character at after ready stamp now (i + 1) made
+          | true  ->
+            let _ := copy_words room (way + 1) (way + 1 + slots) (best_of m)
+            let _ := set_word room (best_of m + 1) at
+            (won, made)
+        | passes next ->
+          let _    := copy_words room (way + 1) (way + 1 + slots) (draft_of m)
+          let more := follow m text after stamp other (look next) 0 made
+          step m goal text character at after ready stamp now (i + 1) more
+
+let copy_words :=
+  | (room : bytes) (from stop at : u32) : u32 -> match from with
+    | _ when from = stop -> at
+    | _ ->
+      let _ := set_word room at (word_at room from)
+      copy_words room (from + 1) stop (at + 1)
+
+let best_of :=
+  | (machine (words := words, slots := slots, ..) : machine) : u32 ->
+    3 + 2 * words + slots
+
+let is_met :=
+  | (goal : aim) (text : bytes) (at : u32) : bool -> match goal with
+    | anywhere -> true
+    | whole    -> at = size text
+
+// What to do next: look at an instruction, or take the last thing back from the
+// pile. That is a second way of a fork, or what a slot was before.
+let work := (
+  | look u32
+  | back
+)
+
+// Go from an instruction to all those where a way waits, without a character.
+// Add a way for each one that has none yet. The answer is the number of ways.
+let follow :=
+  | (m : machine) (text : bytes) (at stamp list : u32) (task : work) (depth made : u32)
+      : u32 ->
+    match task with
+      | look place ->
+        let (next, higher, more) := visit m text at stamp list place depth made
+        follow m text at stamp list next higher more
+      | back -> match depth with
+        | 0 -> made
+        | _ ->
+          let next := take_back m (depth - 1)
+          follow m text at stamp list next (depth - 1) made
+
+let visit :=
+  | (m : machine) (text : bytes) (at stamp list place depth made : u32)
+      : (work, u32, u32) ->
+    let machine (room := room, ..) := m
+    match word_at room (1 + place) with
+      | _ when word_at room (1 + place) = stamp -> (back, depth, made)
+      | _ ->
+        let _ := set_word room (1 + place) stamp
+        enter m text at list place depth made
+
+let enter :=
+  | (m : machine) (text : bytes) (at list place depth made : u32) : (work, u32, u32) ->
+    let machine (code := code, room := room, slots := slots, ..) := m
+    let draft := draft_of m
+    match instruction_at code place with
+      | jumps to -> (look to, depth, made)
+      | waits    ->
+        let way := list + made * (1 + slots)
+        let _   := set_word room way place
+        let _   := copy_words room draft (draft + slots) (way + 1)
+        (back, depth, made + 1)
+      | forks (first := first, second := second) ->
+        (look first, push m depth 0 second, made)
+      | saves (slot := slot, next := next)  ->
+        let higher := push m depth (1 + slot) (word_at room (draft + slot))
+        let _      := set_word room (draft + slot) at
+        (look next, higher, made)
+      | checks (edge := kind, next := next) -> match is_edge kind text at with
+        | true  -> (look next, depth, made)
+        | false -> (back, depth, made)
+
+// Each thing on the pile has two words: 0 and an instruction, or the number of
+// a slot counted from 1 and what the slot was.
+let push :=
+  | (m : machine) (depth kind value : u32) : u32 ->
+    let machine (room := room, ..) := m
+    let place := pile_of m + 2 * depth
+    let _     := set_word room place kind
+    let _     := set_word room (place + 1) value
+    depth + 1
+
+let pile_of :=
+  | (machine (words := words, ..) : machine) : u32 -> 1 + words
+
+let take_back :=
+  | (m : machine) (depth : u32) : work ->
+    let machine (room := room, ..) := m
+    let place := pile_of m + 2 * depth
+    let value := word_at room (place + 1)
+    match word_at room place with
+      | 0 -> look value
+      | _ ->
+        let slot := word_at room place - 1
+        let _    := set_word room (draft_of m + slot) value
+        back
+
+let is_edge :=
+  | (kind : edge) (text : bytes) (at : u32) : bool -> match kind with
+    | text_start   -> at = 0
+    | text_end     -> at = size text
+    | line_start   -> match at with
+      | 0 -> true
+      | _ -> get (text, at - 1) = 10
+    | line_end     -> match at with
+      | _ when at = size text -> true
+      | _                     -> get (text, at) = 10
+    | word_edge    -> differ (is_word_before text at) (is_word_at text at)
+    | no_word_edge -> match differ (is_word_before text at) (is_word_at text at) with
+      | true  -> false
+      | false -> true
+
+let differ :=
+  | (a b : bool) : bool -> match a with
+    | false -> b
+    | true  -> match b with
+      | true  -> false
+      | false -> true
+
+let is_word_before :=
+  | (text : bytes) (at : u32) : bool -> match at with
+    | 0 -> false
+    | _ -> ascii.name (get (text, at - 1))
+
+let is_word_at :=
+  | (text : bytes) (at : u32) : bool -> match at with
+    | _ when at = size text -> false
+    | _                     -> ascii.name (get (text, at))
+
+// The place in the text that the last search has found for a slot, or no_place
+// for a group that took no part.
+let {super} place_of :=
+  | (m : machine) (slot : u32) : u32 ->
+    let machine (room := room, ..) := m
+    word_at room (best_of m + slot)

@@ -1,0 +1,109 @@
+// Trees made from their parts, each with its extent. No number of an extent goes
+// past a limit that is more than any search has room for.
+let env.package.cmp.(smaller)
+
+let env.package.regex.tree.(
+  appetite, between, captured, choice, edge, endless, extent, most, one, repeated,
+  sequence, shape, tree, up_to,
+)
+
+let env.package.text.characters
+
+let limit := 1000000
+
+let {super} one_of :=
+  | (set : characters.set) : tree ->
+    let size_of := extent (words := set_words set, stops := 1, shortest := 1)
+    tree (shape := one set, extent := size_of)
+
+let set_words :=
+  | (set : characters.set) : u32 -> match set with
+    | characters.any           -> 1
+    | characters.only   _      -> 2
+    | characters.among  ranges -> 2 + 2 * length ranges 0
+    | characters.except ranges -> 2 + 2 * length ranges 0
+
+let {super} length :=
+  | (ranges : [characters.range]) (sum : u32) : u32 -> match ranges with
+    | []          -> sum
+    | [_, ..rest] -> length rest (sum + 1)
+
+let {super} edge_of :=
+  | (place : edge) : tree ->
+    let size_of := extent (words := 1, stops := 0, shortest := 0)
+    tree (shape := between place, extent := size_of)
+
+let {super} sequence_of :=
+  | (items : [tree]) : tree ->
+    let none := extent (words := 0, stops := 0, shortest := 0)
+    tree (shape := sequence items, extent := in_a_row items none)
+
+let in_a_row :=
+  | (items : [tree]) (done : extent) : extent ->
+    match items with
+      | [] -> done
+      | [tree (extent := first, ..), ..rest] ->
+        let extent (words := words, stops := stops, shortest := shortest) := done
+        let extent (words := more,  stops := waits, shortest := longer)   := first
+        let sum := extent (
+          words    := smaller limit (words    + more),
+          stops    := smaller limit (stops    + waits),
+          shortest := smaller limit (shortest + longer),
+        )
+        in_a_row rest sum
+
+// Each choice has five words for a fork and a jump. The last one needs none.
+let {super} choice_of :=
+  | (items : [tree]) : tree ->
+    let none := extent (words := 0, stops := 0, shortest := limit)
+    tree (shape := choice items, extent := side_by_side items none)
+
+let side_by_side :=
+  | (items : [tree]) (done : extent) : extent ->
+    match items with
+      | [] -> done
+      | [tree (extent := first, ..), ..rest] ->
+        let extent (words := words, stops := stops, shortest := shortest) := done
+        let extent (words := more,  stops := waits, shortest := other)    := first
+        let sum := extent (
+          words    := smaller limit (words + more + 5),
+          stops    := smaller limit (stops + waits),
+          shortest := smaller shortest other,
+        )
+        side_by_side rest sum
+
+let {super} captured_of :=
+  | (number : u32) (body : tree) : tree ->
+    let tree (extent := inside, ..) := body
+    tree (
+      shape  := captured (number := number, body := body),
+      extent := times 1 1 4 inside,
+    )
+
+let {super} repeated_of :=
+  | (body : tree) (least : u32) (highest : most) (hunger : appetite) : tree ->
+    let tree (extent := inside, ..) := body
+    let size_of := match highest with
+      | endless -> match least with
+        | 0 -> times 1     0     6 inside
+        | _ -> times least least 3 inside
+      | up_to times_most ->
+        times times_most least ((times_most - least) * 3) inside
+    let item := repeated (
+      body     := body,
+      least    := least,
+      most     := highest,
+      appetite := hunger,
+    )
+    tree (shape := item, extent := size_of)
+
+// The extent of some copies with some words more, of which a match can leave out
+// all but the least.
+let times :=
+  | (copies least more : u32) (inside : extent) : extent ->
+    let extent (words := words, stops := stops, shortest := shortest) := inside
+    extent (
+      words    := smaller limit (words * copies + more),
+      stops    := smaller limit (stops    * copies),
+      shortest := smaller limit (shortest * least),
+    )

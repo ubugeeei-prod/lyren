@@ -1,0 +1,286 @@
+// A regular expression as the code of a small machine. The code is a list of
+// words. An instruction is one word that says what to do and some words behind
+// it. A way that an instruction names is counted from its own place, so a piece
+// of code means the same wherever it stands, and a repetition copies its body.
+let env.package.encoding.little
+
+let env.package.regex.extents.(length)
+
+let env.package.regex.tree.(
+  appetite, between, captured, choice, edge, endless, extent, greedy, lazy, line_end,
+  line_start, most, no_word_edge, one, repeated, sequence, shape, text_end, text_start,
+  tree, up_to, word_edge,
+)
+
+let env.package.text.characters
+
+let env.package.text.copy
+
+// What is still to write. A tree needs its body in front of what stands behind
+// it, so the rest waits in the list and trees in trees need no calls.
+let task := (
+  | tree_next   tree
+  | group_end   u32
+  | choice_end  (start : u32, others : [tree], exits : [u32])
+  | last_choice [u32]
+  | repeat_end (start : u32, body : tree, least : u32, most : most, appetite : appetite)
+)
+
+// Write a tree into some code from a word on, and an end behind it. The answer is
+// the number of words. A search that comes to the end has found a match.
+let {super} emit :=
+  | (code : bytes) (top : tree) : u32 ->
+    write_tasks code [tree_next top] 0 |> put_word code 0
+
+let write_tasks :=
+  | (code : bytes) (tasks : [task]) (at : u32) : u32 -> match tasks with
+    | [] -> at
+    | [first, ..rest] ->
+      let (more, after) := write_task code first rest at
+      write_tasks code more after
+
+let write_task :=
+  | (code : bytes) (next : task) (rest : [task]) (at : u32) : ([task], u32) ->
+    match next with
+      | tree_next this    ->
+        let tree (shape := item, ..) := this
+        write_shape code item rest at
+      | group_end number  -> (rest, put_two code 5 (2 * number + 1) at)
+      | last_choice exits -> (rest, land code exits at)
+      | choice_end (start := start, others := others, exits := exits) ->
+        let after := put_two code 7 0 at
+        let _     := put_fork code greedy 3 (after - start) start
+        choose others [at, ..exits] rest after
+      | repeat_end (start := start, body := body, least := least, most := highest,
+          appetite := hunger) ->
+        let after := match highest with
+          | endless          -> end_endless code body hunger least start at
+          | up_to times_most -> end_counted code hunger least times_most start at
+        (rest, after)
+
+let write_shape :=
+  | (code : bytes) (item : shape) (rest : [task]) (at : u32) : ([task], u32) ->
+    match item with
+      | one set        -> (rest, write_set code set at)
+      | between place  -> (rest, put_word code (edge_number place) at)
+      | sequence items -> (tasks_ahead (turned items []) rest, at)
+      | choice items   -> choose items [] rest at
+      | captured (number := number, body := body) ->
+        ([tree_next body, group_end number, ..rest], put_two code 5 (2 * number) at)
+      | repeated (body := body, least := least, most := highest, appetite := hunger) ->
+        let ending := repeat_end (
+          start    := at,
+          body     := body,
+          least    := least,
+          most     := highest,
+          appetite := hunger,
+        )
+        (repeat_tasks body highest ending rest, at + fork_before least)
+
+let repeat_tasks :=
+  | (body : tree) (highest : most) (ending : task) (rest : [task]) : [task] ->
+    match highest with
+      | endless -> [tree_next body, ending, ..rest]
+      | up_to times_most -> match times_most with
+        | 0 -> [ending, ..rest]
+        | _ -> [tree_next body, ending, ..rest]
+
+// A body that need not come at all has a fork in front of it.
+let fork_before :=
+  | (least : u32) : u32 -> match least with
+    | 0 -> 3
+    | _ -> 0
+
+let turned :=
+  | (items later : [tree]) : [tree] -> match items with
+    | []              -> later
+    | [first, ..rest] -> turned rest [first, ..later]
+
+let tasks_ahead :=
+  | (items : [tree]) (later : [task]) : [task] -> match items with
+    | []              -> later
+    | [first, ..rest] -> tasks_ahead rest [tree_next first, ..later]
+
+// Go on with the first of some choices. Each one but the last has a fork in front
+// of it and a jump behind it. The jumps wait for the end, which only the last
+// choice tells.
+let choose :=
+  | (items : [tree]) (exits : [u32]) (rest : [task]) (at : u32) : ([task], u32) ->
+    match items with
+      | [] -> ([last_choice exits, ..rest], at)
+      | [first, ..others] -> match others with
+        | [] -> ([tree_next first, last_choice exits, ..rest], at)
+        | [_, .._] ->
+          let ending := choice_end (start := at, others := others, exits := exits)
+          ([tree_next first, ending, ..rest], at + 3)
+
+let put_word :=
+  | (code : bytes) (word at : u32) : u32 ->
+    let _ := little.store code word (4 * at)
+    at + 1
+
+let put_two :=
+  | (code : bytes) (first second at : u32) : u32 ->
+    put_word code first at |> put_word code second
+
+let write_set :=
+  | (code : bytes) (set : characters.set) (at : u32) : u32 -> match set with
+    | characters.only wanted -> put_two code 1 wanted at
+    | characters.any         -> put_word code 2 at
+    | characters.among ranges  ->
+      put_two code 3 (length ranges 0) at |> put_ranges code ranges
+    | characters.except ranges ->
+      put_two code 4 (length ranges 0) at |> put_ranges code ranges
+
+let put_ranges :=
+  | (code : bytes) (ranges : [characters.range]) (at : u32) : u32 -> match ranges with
+    | [] -> at
+    | [characters.range (low, high), ..rest] ->
+      put_two code low high at |> put_ranges code rest
+
+let edge_number :=
+  | (place : edge) : u32 -> match place with
+    | text_start   -> 8
+    | text_end     -> 9
+    | line_start   -> 10
+    | line_end     -> 11
+    | word_edge    -> 12
+    | no_word_edge -> 13
+
+let land :=
+  | (code : bytes) (exits : [u32]) (at : u32) : u32 -> match exits with
+    | [] -> at
+    | [first, ..rest] ->
+      let _ := put_two code 7 (at - first) first
+      land code rest at
+
+// Go on in one of two ways. A search prefers the first one, which is the way
+// into the body of a repetition unless that is lazy.
+let put_fork :=
+  | (code : bytes) (hunger : appetite) (into past at : u32) : u32 -> match hunger with
+    | greedy -> put_two code 6 into at |> put_word code past
+    | lazy   -> put_two code 6 past at |> put_word code into
+
+// Behind the last body stands a fork that leads back to its start. If the body
+// need not come at all, a jump leads back to the fork in front of it. If such a
+// body can also be empty, both forks are needed, or else a way through it that
+// takes nothing would come before one that does not go through it.
+let end_endless :=
+  | (code : bytes) (tree (extent := inside, ..) : tree) (hunger : appetite)
+      (least start stop : u32) : u32 ->
+    let extent (shortest := shortest, ..) := inside
+    match least with
+      | 0 ->
+        let end := match shortest with
+          | 0 -> put_fork code hunger (start + 3 - stop) 3 stop
+          | _ -> put_two code 7 (start - stop) stop
+        let _ := put_fork code hunger 3 (end - start) start
+        end
+      | _ -> copy_body code start (stop - start) (least - 1) stop
+        |> put_fork code hunger (start - stop) 3
+
+let copy_body :=
+  | (code : bytes) (from words count at : u32) : u32 -> match count with
+    | 0 -> at
+    | _ ->
+      let _ := copy.part_into code code (4 * from) (4 * (from + words)) (4 * at)
+      copy_body code from words (count - 1) (at + words)
+
+// The body as often as it has to come, and then as often as it may, each time
+// with a fork in front that leads to the end. A body that never comes has no
+// code, and its place is free again.
+let end_counted :=
+  | (code : bytes) (hunger : appetite) (least highest start stop : u32) : u32 ->
+    match least with
+      | _ when highest = 0 -> start
+      | 0 ->
+        let words := stop - start - 3
+        let end   := start + highest * (words + 3)
+        let _     := put_fork code hunger 3 (end - start) start
+        copy_options code hunger (start + 3) words end (highest - 1) stop
+      | _ ->
+        let words := stop - start
+        let next  := copy_body code start words (least - 1) stop
+        let end   := next + (highest - least) * (words + 3)
+        copy_options code hunger start words end (highest - least) next
+
+let copy_options :=
+  | (code : bytes) (hunger : appetite) (from words end count at : u32) : u32 ->
+    match count with
+      | 0 -> at
+      | _ -> put_fork code hunger 3 (end - at) at
+        |> copy_body code from words 1
+        |> copy_options code hunger from words end (count - 1)
+
+// What a search does at an instruction that takes no character.
+let {super} instruction := (
+  | waits
+  | saves  (slot  : u32, next   : u32)
+  | forks  (first : u32, second : u32)
+  | jumps  u32
+  | checks (edge : edge, next : u32)
+)
+
+let {super} instruction_at :=
+  | (code : bytes) (at : u32) : instruction -> match word_at code at with
+    | 5  -> saves (slot := word_at code (at + 1), next := at + 2)
+    | 6  ->
+      let first := at + word_at code (at + 1)
+      forks (first := first, second := at + word_at code (at + 2))
+    | 7  -> jumps (at + word_at code (at + 1))
+    | 8  -> checks (edge := text_start,   next := at + 1)
+    | 9  -> checks (edge := text_end,     next := at + 1)
+    | 10 -> checks (edge := line_start,   next := at + 1)
+    | 11 -> checks (edge := line_end,     next := at + 1)
+    | 12 -> checks (edge := word_edge,    next := at + 1)
+    | 13 -> checks (edge := no_word_edge, next := at + 1)
+    | _  -> waits
+
+let {super} word_at :=
+  | (code : bytes) (at : u32) : u32 -> little.load code (4 * at)
+
+// What an instruction where a search waits does with the next character.
+let {super} passage := (
+  | accepts
+  | passes u32
+  | stuck
+)
+
+let {super} no_character := 4294967295
+
+let {super} passage_of :=
+  | (code : bytes) (at character : u32) : passage -> match word_at code at with
+    | 0 -> accepts
+    | _ when character = no_character -> stuck
+    | 1 -> match character with
+      | _ when character = word_at code (at + 1) -> passes (at + 2)
+      | _                                        -> stuck
+    | 2 -> passes (at + 1)
+    | 3 ->
+      let stop := at + 2 + 2 * word_at code (at + 1)
+      match lies_in code character stop (at + 2) with
+        | true  -> passes stop
+        | false -> stuck
+    | _ ->
+      let stop := at + 2 + 2 * word_at code (at + 1)
+      match lies_in code character stop (at + 2) with
+        | true  -> stuck
+        | false -> passes stop
+
+let lies_in :=
+  | (code : bytes) (character stop at : u32) : bool -> match true with
+    | _ when at = stop -> false
+    | _ when character < word_at code at       -> lies_in code character stop (at + 2)
+    | _ when word_at code (at + 1) < character -> lies_in code character stop (at + 2)
+    | _                                        -> true
+
+// The byte that every match begins with, if the code starts with one.
+let {super} opening := (
+  | begins_with u32
+  | open
+)
+
+let {super} opening_of :=
+  | (code : bytes) : opening -> match word_at code 0 with
+    | 1 when word_at code 1 < 128 -> begins_with (word_at code 1)
+    | _                           -> open
