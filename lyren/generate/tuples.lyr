@@ -39,7 +39,8 @@ let value_onto :=
           record_onto g b (built - 1) (record_fields b node)
         | _ when 0 < part    -> (
           let (parts, words) := lower_parts g b part 0 0;
-          (close_product g 0 parts lacking_expression at, words)
+          let owner := labels_owner g b part;
+          (close_product g owner parts lacking_expression at, words)
         )
         | _ -> (
           let _ := note_guess g b node;
@@ -69,7 +70,7 @@ let lower_parts :=
     | _ when part = 0            -> (parts, words)
     | _ when generation_failed g -> (parts, words)
     | _ -> (
-      let (ty, more) := lower_onto g b part;
+      let (ty, more) := lower_onto g b (part_value b part);
       let _ := hold_part g ty lacking_expression (node_start b part);
       lower_parts g b (next_sibling b part) (parts + 1) (words + more)
     )
@@ -80,7 +81,7 @@ let expect_parts :=
     | _ when part = 0                -> 0
     | _ when index = part_count g ty -> 0
     | _ -> (
-      let _ := expect g b part (part_type g ty index);
+      let _ := expect g b (part_value b part) (part_type g ty index);
       expect_parts g b (next_sibling b part) ty (index + 1)
     )
 
@@ -101,8 +102,8 @@ let expect_apart :=
     | _ -> (
       let written := part_written b part;
       let _       := match known_type g b row written with
-        | 0 -> expect_written g b row written given
-        | _ -> expect g b given (known_type g b row written);
+        | 0 -> expect_written g b row written (part_value b given)
+        | _ -> expect g b (part_value b given) (known_type g b row written);
       expect_apart g b row (next_sibling b part) (next_sibling b given)
     )
 
@@ -115,6 +116,7 @@ let checked_product :=
     let part  := first_part b node;
     let alike := match true with
       | _ when part = 0 -> false
+      | _ when opposite (record_owner g ty = record_owner g expected) -> false
       | _               -> part_count g ty = part_count g expected;
     let fits := match alike with
       | true  -> checked_parts g b part ty expected 0
@@ -130,7 +132,7 @@ let checked_parts :=
     | _ -> (
       let found  := part_type g ty index;
       let wanted := part_type g expected index;
-      match checked_type g b part found wanted with
+      match checked_type g b (part_value b part) found wanted with
         | 0 -> false
         | _ -> checked_parts g b (next_sibling b part) ty expected (index + 1)
     )
@@ -312,25 +314,28 @@ let say_plain :=
 
 // The name of a type stands before what it holds.
 let say_owner :=
-  | (g b : bytes) (ty : u32) : u32 -> match record_owner g ty with
+  | (g b : bytes) (ty : u32) : u32 -> match declared_owner g ty with
     | 0 -> 0
     | _ -> (
-      let _ := emit_name g b (declared_name g (record_owner g ty - 1));
+      let _ := emit_name g b (declared_name g (declared_owner g ty - 1));
       emit_byte g 32
     )
 
-// Each part from index on, after its label in a record. A tuple of one part ends
-// with a comma.
+// Each part from index on, after its label where it has one. A tuple of one part ends
+// with a comma, as no record does.
 let say_parts :=
   | (g b : bytes) (ty field index word : u32) : u32 -> (
     let part := part_type g ty index;
     let next := index + 1;
     let last := next = part_count g ty;
-    let _    := say_label g b field;
+    let _    := say_label g b ty field;
     let _    := say_value g b part word;
-    match field with
-      | 0 when part_count g ty = 1 -> emit_byte g 44
-      | _ when last                -> 0
+    let lone := match declared_owner g ty with
+      | 0 -> part_count g ty = 1
+      | _ -> false;
+    match true with
+      | _ when lone -> emit_byte g 44
+      | _ when last -> 0
       | _ -> (
         let _ := emit_text g ", ";
         say_parts g b ty (sibling_of b field) next (word + words_of part)
@@ -338,11 +343,13 @@ let say_parts :=
   )
 
 let say_label :=
-  | (g b : bytes) (field : u32) : u32 -> match field with
+  | (g b : bytes) (ty field : u32) : u32 -> match field with
     | 0 -> 0
     | _ -> (
       let _ := emit_name g b (field_label b field);
-      emit_byte g 32
+      match has_labels g ty with
+        | true  -> emit_text g " := "
+        | false -> emit_byte g 32
     )
 
 let emit_saying :=

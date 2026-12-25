@@ -34,6 +34,7 @@ prelude's words, [declarations.lyr](declarations.lyr), which reads written types
 [rows.lyr](rows.lyr), which keeps what type parameters stand for,
 [applied.lyr](applied.lyr), which makes the instances of sums with type parameters,
 [products.lyr](products.lyr), which keeps the types of tuples and records,
+[labels.lyr](labels.lyr), which tells tuples apart by their labels,
 [composed.lyr](composed.lyr), which reads the types of cells, arrays and `fin`s,
 [indices.lyr](indices.lyr), which computes the lengths in them,
 [usages.lyr](usages.lyr) and [proofs.lyr](../syntax/proofs.lyr), which take erased inputs out,
@@ -276,7 +277,7 @@ result as `ok 7` or `err "zero"`, a tuple as its parts between parentheses,
 `(74, (true, ()))` or `(3,)`, a record with its name and labels,
 `point (x 3, y 4)`, and an array as its literal, but only after a success. A
 value of another type has no report yet, so `V` leaves such a `result`
-unsupported. No request makes a product with labels, as `(a := 1, b := 2)`. Requests
+unsupported. A product with labels prints as `(a := 1, b := 2)`. Requests
 `G`, `H` and `A` print no value, and the programs they give are the same as before `V`
 existed.
 
@@ -599,7 +600,7 @@ number, a bool, unit, text or an option, a result, a product, an array or a sum 
 these, the other prelude words that the checker reads, as `nat`, an integer with a
 point or an exponent, a box of `()`, a
 match or a sequence checked against `str`, a hole of another type than an integer or a
-text, as a bool, a product with labels and freeing a built text. Recursion through a
+text, as a bool, and freeing a built text. Recursion through a
 function without a written result type is unsupported, as is an effect other than `log`,
 `state`, `fail e`, `async`, `diverge`, `unsafe`, those of the host and a parameter that
 a signature writes, and an implicit input `{e : effect}`. The checker asks for

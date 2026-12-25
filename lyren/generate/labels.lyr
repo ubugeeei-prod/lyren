@@ -1,0 +1,107 @@
+// Tuples with labels: (x := a, y := b) of the type (x : t, y : u). A value is laid out
+// as the tuple of its parts. The labels and their order are a part of the type, so the
+// entry of such a type has in the place of a record's declaration the node of the first
+// part that gives them, in a type or in a value. All that give the same labels have the
+// node of the first one in the table, so equal types stay equal words.
+let has_labels :=
+  | (g : bytes) (ty : u32) : bool -> syntax_node_base < record_owner g ty + 1
+
+// The declaration of a record type as its index plus one, or zero for any tuple.
+let declared_owner :=
+  | (g : bytes) (ty : u32) : u32 -> match has_labels g ty with
+    | true  -> 0
+    | false -> record_owner g ty
+
+// In a type (x : t, y : u) gives labels. In a pattern the same words annotate names, as
+// chapter 4 says, and the tree of both is one. So each part of a pattern that has a
+// type gets this detail before anything reads it. A constructor of a sum also has a
+// patterns node, whose types keep their labels.
+let detail_annotates := 1
+
+let mark_patterns :=
+  | (b : bytes) (node : u32) : u32 -> match node < load_word b 20 with
+    | false -> 0
+    | true  -> (
+      let _ := match node_kind b node with
+        | 13 -> mark_annotated b (first_child b (first_child b node))
+        | 22 -> mark_pattern   b (first_child b node)
+        | _  -> 0;
+      mark_patterns b (node + 20)
+    )
+
+let mark_annotated :=
+  | (b : bytes) (part : u32) : u32 -> match part with
+    | 0 -> 0
+    | _ -> (
+      let _ := mark_pattern b part;
+      mark_annotated b (next_sibling b part)
+    )
+
+// A name has its type as its child, which is no pattern.
+let mark_pattern :=
+  | (b : bytes) (pattern : u32) : u32 -> match node_kind b pattern with
+    | _ when pattern = 0 -> 0
+    | 8  -> mark_annotated b (first_child b pattern)
+    | 9  -> mark_annotated b (first_child b pattern)
+    | 7  -> mark_annotated b (first_child b pattern)
+    | 25 -> mark_pattern   b (part_value b pattern)
+    | 11 -> (
+      let _ := put (b, pattern + 1, detail_annotates);
+      mark_pattern b (first_child b pattern)
+    )
+    | _  -> 0
+
+// The label of a part, or zero.
+let part_label :=
+  | (b : bytes) (part : u32) : u32 -> (
+    let name  := first_child b part;
+    let gives := match node_kind b part with
+      | _ when part = 0 -> false
+      | 11 -> opposite (node_detail b part = detail_annotates)
+      | 25 -> true
+      | _  -> false;
+    match gives with
+      | false -> 0
+      | true  -> match node_kind b name = tree_name with
+        | true  -> name
+        | false -> 0
+  )
+
+// What a part holds, behind its label.
+let part_value :=
+  | (b : bytes) (part : u32) : u32 -> match node_kind b part = tree_assignment with
+    | true  -> next_sibling b (first_child b part)
+    | false -> part
+
+// The part whose labels stand for those of a product from its first part on, or zero
+// for one without labels.
+let labels_owner :=
+  | (g b : bytes) (first : u32) : u32 -> match part_label b first with
+    | 0 -> 0
+    | _ -> (
+      let used := load_word g generate_product_base;
+      let _    := spend_steps g (used / 8);
+      known_labels g b first 0 used
+    )
+
+let known_labels :=
+  | (g b : bytes) (first place used : u32) : u32 -> match place < used with
+    | false -> first
+    | true  -> (
+      let owner := load_word g (product_word (place + 1));
+      let next  := place + 2 + load_word g (product_word place);
+      match true with
+        | _ when owner < syntax_node_base    -> known_labels g b first next used
+        | _ when alike_labels b owner first  -> owner
+        | _                                  -> known_labels g b first next used
+    )
+
+let alike_labels :=
+  | (b : bytes) (part other : u32) : bool -> match true with
+    | _ when part = 0  -> other = 0
+    | _ when other = 0 -> false
+    | _ when part_label b part = 0  -> false
+    | _ when part_label b other = 0 -> false
+    | _ when same_spelling b (part_label b part) (part_label b other) ->
+      alike_labels b (next_sibling b part) (next_sibling b other)
+    | _ -> false

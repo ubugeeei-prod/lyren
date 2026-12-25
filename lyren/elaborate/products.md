@@ -69,7 +69,7 @@ shows.
 too, as [chapter 2](../.x/spec/02-language.md) does. The value of a type of its own
 never copies, so the read leaves `config` where it is, and a move takes all of it, as
 [fields.lyr](../.x/tests/types/products/fields.lyr) shows. The evaluator reads through
-the type in the same way, and the generator lowers no product with labels yet.
+the type in the same way, and so does the generator.
 
 A pattern `(p, q)` has a pattern for each component, in an arm, under a
 constructor and as an input, as the
