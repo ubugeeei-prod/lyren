@@ -18,8 +18,8 @@ C1 to C3, and C4 and K1 for conditions with literals, of step 4 the self calls
 of C9, and of step 7 the intervals inside one function (S7, S12). The suite runs
 every rule on all 8-bit inputs. The proofs for 32 bits are open, since
 [Tono](../../tono/README.md) has no theory of machine words. Step 6
-[has arm64](../machine/README.md) with a witness for the registers, up to whole
-programs. x86-64 and the rules for choosing instructions are open.
+[has arm64](../machine/README.md) and [x86-64](../x64/README.md) with a witness for
+the registers, up to whole programs. The rules for choosing instructions are open.
 
 | Step | Adds | Rows and facts | Done when |
 | --- | --- | --- | --- |

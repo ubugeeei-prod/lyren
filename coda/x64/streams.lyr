@@ -1,0 +1,132 @@
+// The input and the output of a program go through buffers of 64 KiB. The two
+// routines for one byte take or give it in r11 and change no other register. So no
+// value has to move for them.
+//
+// Each routine has its rare parts in front, so all branches go back. A name
+// of a part here is the place behind the code of the part before it.
+let env.package.graph.cells
+
+let env.package.graph.words
+
+let env.package.machine.bank
+
+let env.package.machine.tables
+
+let env.package.machine.x64
+
+let env.package.machine.branches
+
+let env.package.machine.jumps
+
+let env.package.x64.layout
+
+let {public} routines :=
+  | (b : bytes) (to : u32) : u32 -> flush b to |> input b |> output b
+
+let r11 := bank.spare
+
+let load :=
+  | (b : bytes) (d from to : u32) : u32 -> x64.load b 1 d (x64.fixed from) to
+
+let store :=
+  | (b : bytes) (x at to : u32) : u32 -> x64.store b 1 x (x64.fixed at) to
+
+let number :=
+  | (b : bytes) (d n to : u32) : u32 -> x64.literal b d n 0 to
+
+// The system changes rax, rcx and r11, and takes what it needs in rdi, rsi and rdx.
+let save :=
+  | (b : bytes) (to : u32) : u32 ->
+    x64.push b x64.rax to
+      |> x64.push b x64.rcx
+      |> x64.push b x64.rdx
+      |> x64.push b x64.rsi
+      |> x64.push b x64.rdi
+
+let restore :=
+  | (b : bytes) (to : u32) : u32 ->
+    x64.pop b x64.rdi to
+      |> x64.pop b x64.rsi
+      |> x64.pop b x64.rdx
+      |> x64.pop b x64.rcx
+      |> x64.pop b x64.rax
+
+// Write all bytes that wait. If the system does not take them, the program ends at
+// once.
+let flush :=
+  | (b : bytes) (done : u32) : u32 -> (
+    let start := x64.store_number b 1 layout.output (x64.fixed layout.output_next) done
+      |> restore b
+      |> x64.return b;
+    let _     := cells.store4 b tables.flush start;
+    let again := save b start |> number b x64.rsi layout.output;
+    load b x64.rdx layout.output_next again
+      |> x64.operation_with b words.sub 1 x64.rdx (x64.register x64.rsi)
+      |> branches.back b (branches.jump_if x64.equal) done
+      |> number b x64.rax 1
+      |> number b x64.rdi 1
+      |> x64.system_call b
+      |> x64.compare_zero b 1 x64.rax
+      |> jumps.to_known b (branches.jump_if x64.at_most) tables.broken
+      |> x64.operation_with b words.add 1 x64.rsi (x64.register x64.rax)
+      |> branches.back b branches.jump again
+  )
+
+// Once the input has ended, the place of its next byte is 1 and the end is 0. Both
+// are 0 at the start.
+//
+// Bring the next byte, or -1 once the input has ended. Whoever reads may have
+// asked for it, so the output goes out before the system is asked for more.
+let input :=
+  | (b : bytes) (ended : u32) : u32 -> (
+    let last := number b r11 4294967295 ended |> x64.return b;
+    let more := number b r11 1 last
+      |> store b r11 layout.input_next
+      |> number b r11 0
+      |> store b r11 layout.input_end
+      |> restore b
+      |> branches.back b branches.jump ended;
+    let next  := x64.fixed layout.input_next;
+    let start := x64.change_number b words.eq 1 next 1 more
+      |> branches.back b (branches.jump_if x64.equal) ended
+      |> save b
+      |> jumps.to_known b branches.call tables.flush
+      |> number b x64.rax 0
+      |> number b x64.rdi 0
+      |> number b x64.rsi layout.input
+      |> number b x64.rdx layout.buffer_size
+      |> x64.system_call b
+      |> x64.compare_zero b 1 x64.rax
+      |> branches.back b (branches.jump_if x64.equal) last
+      |> jumps.to_known b (branches.jump_if x64.less) tables.broken
+      |> x64.operation_with b words.add 1 x64.rax (x64.register x64.rsi)
+      |> store b x64.rax layout.input_end
+      |> number b r11 layout.input
+      |> store b r11 layout.input_next
+      |> restore b;
+    let _ := cells.store4 b tables.input start;
+    load b r11 layout.input_next start
+      |> x64.operation_with b words.eq 1 r11 (x64.fixed layout.input_end)
+      |> branches.back b (branches.jump_if x64.not_below) more
+      |> x64.change_number b words.add 1 (x64.fixed layout.input_next) 1
+      |> x64.load_byte b r11 (x64.at (r11, 0))
+      |> x64.return b
+  )
+
+let output :=
+  | (b : bytes) (full : u32) : u32 -> (
+    let start := jumps.to_known b branches.call tables.flush full
+      |> x64.pop b x64.rax
+      |> x64.return b;
+    let _ := cells.store4 b tables.output start;
+    x64.push b x64.rax start
+      |> load b x64.rax layout.output_next
+      |> x64.store_byte b r11 (x64.at (x64.rax, 0))
+      |> x64.change_number b words.add 1 (x64.register x64.rax) 1
+      |> store b x64.rax layout.output_next
+      |> x64.change_number b words.eq 1 (x64.register x64.rax)
+        (layout.output + layout.buffer_size)
+      |> branches.back b (branches.jump_if x64.equal) full
+      |> x64.pop b x64.rax
+      |> x64.return b
+  )

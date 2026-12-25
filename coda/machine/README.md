@@ -1,10 +1,11 @@
 # Machine code
 
 This directory lowers [Wire v1](../graph/README.md) to the instructions of a
-processor, one function at a time. It chooses where each value lives on arm64,
-and a witness checks the choice. Then it writes the code for macOS, as an
+processor, one function at a time. It chooses where each value lives, and a
+witness checks the choice. Then it writes the code for macOS on arm64, as an
 [object file](#object-file) with functions that C can call or as a whole
-[program](#programs). No tool of Lyren uses any of this yet.
+[program](#programs). [Programs for Linux](../x64/README.md) on x86-64 have a
+directory of their own.
 
 ## Where values live
 
@@ -102,7 +103,7 @@ Lines of earlier functions can stand before a refusal.
 [arm64.lyr](arm64.lyr) has one function for each form of an instruction that
 the lowerer writes, and [branches.arm64.lyr](branches.arm64.lyr) has the branches.
 [x64.lyr](x64.lyr) and [branches.x64.lyr](branches.x64.lyr) are the same for
-[x86-64](#x86-64), which has no lowering yet. A literal takes one to four
+[x86-64](#x86-64). A literal takes one to four
 instructions of arm64 and one of x86-64. A branch whose target has no address yet
 carries the number of another branch that waits for the same target.
 
@@ -356,23 +357,11 @@ the first and the third did so as well.
 
 ## x86-64
 
-This is the design for x86-64, which comes as a change with tests of its own.
-
-Needs, wishes, witness and moves stay the same. What changes is the table of
-registers, the literals that an instruction holds and the encoder.
-
-- A call may change rax, rcx, rdx, rsi, rdi and r8 to r10. Functions restore
-  rbx, rbp and r12 to r15. r11 belongs to the lowerer.
-- Most operations overwrite their first operand, so a result wishes the spot of
-  that operand. Else a move goes in front.
-- A shift by a value takes its count in cl. A division takes rax and rdx. The
-  allocator has to know such registers for each instruction, and the witness
-  empties them like those of a call.
-- `idiv` faults for a zero divisor and for the smallest number divided by -1.
-  Coda traps for the first and has a result for the second, so both need a test
-  in front.
-- A call pushes the return address, so a frame has 8 bytes more than a multiple
-  of 16.
+[Programs for Linux](../x64/README.md) take the same way: needs, wishes, spots and
+the witness know only the numbers of [bank.x64.lyr](bank.x64.lyr), and the order of
+[moves](#moves) is the same. The code itself comes from a lowerer of its own, since
+an instruction of x86-64 takes operands from memory, overwrites its first one and
+holds any literal of 32 bits.
 
 ## Files
 
@@ -396,8 +385,10 @@ a native tool [grow with its memory](../../lyren/.x/spec/s0/README.md).
 | [sizes.lyr](sizes.lyr) | How much of the stack a function needs |
 | [jumps.lyr](jumps.lyr) | Branches to blocks and functions that may have no address yet |
 | [bring.lyr](bring.lyr) | Where an instruction finds its operands and leaves its result |
-| [moves.lyr](moves.lyr) | Moves that happen at once |
+| [order.lyr](order.lyr) | The order of moves that happen at once |
+| [moves.lyr](moves.lyr) | Such moves as steps of the processor |
 | [lower.lyr](lower.lyr) | The functions: their blocks, calls and edges |
+| [main.lyr](main.lyr) | The function that a program starts |
 | [whole.lyr](whole.lyr) | All code of a program |
 | [program_main.lyr](program_main.lyr) | The program that lowers a module to a program |
 
@@ -432,4 +423,5 @@ The other files belong to arm64 alone.
 | [exports.lyr](exports.lyr) | All code of a module for C |
 | [lower_main.lyr](lower_main.lyr) | The program that lowers a module to functions for C |
 
-x86-64 has [x64.lyr](x64.lyr) with its instructions.
+x86-64 has [x64.lyr](x64.lyr) with its instructions, the variants of `bank`,
+`branches` and `forms`, and the [files of its lowerer](../x64/README.md#files).

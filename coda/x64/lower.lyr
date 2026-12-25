@@ -1,0 +1,295 @@
+// Lower one function to x86-64. The tables of the verifier describe it. Its
+// values get their spots first, and the witness has to accept those. Then
+// the blocks are written in the order of flow.lyr, so most of them follow a
+// block that leads to them.
+//
+// The first inputs, results and operands of calls stand in the first registers of
+// bank.x64.lyr. The others go through fixed places, see frame.lyr.
+let env.package.graph.places
+
+let env.package.graph.cells
+
+let env.package.graph.words
+
+let env.package.graph.code
+
+let env.package.graph.flow
+
+let env.package.machine.bank
+
+let env.package.machine.registers
+
+let env.package.machine.tables
+
+let env.package.machine.constants
+
+let env.package.machine.forms
+
+let env.package.machine.needs
+
+let env.package.machine.spots
+
+let env.package.machine.witness
+
+let env.package.machine.order
+
+let env.package.machine.x64
+
+let env.package.machine.branches
+
+let env.package.machine.jumps
+
+let env.package.x64.debts
+
+let env.package.x64.frame
+
+let env.package.x64.values
+
+let env.package.x64.moves
+
+let env.package.x64.compute
+
+let env.package.x64.actions
+
+// Write the function at this place and return the place after it.
+let {public} function :=
+  | (b : bytes) (at to : u32) : u32 -> (
+    let list    := code.inputs b at;
+    let reached := flow.order b 0;
+    let _       := needs.function b at reached;
+    let _       := spots.function b at reached;
+    let _       := witness.function b at reached;
+    let count   := code.blocks b at |> cells.load b;
+    let room    := frame.plan b;
+    let _       := debts.plan b reached;
+    let next    := jumps.start_function b (cells.load b at) count to
+      |> frame.enter b room
+      |> arrive b 0 (cells.load b list);
+    blocks b room reached 0 next |> debts.close b
+  )
+
+// Take values that a call or a return passes. Those without a register come
+// last, since their spots can be registers that others leave first.
+let arrive :=
+  | (b : bytes) (v count to : u32) : u32 -> (
+    let _    := order.begin b;
+    let k    := arrive_from b v 0 count;
+    let next := moves.settle b to;
+    take_over b (v + k) k count next
+  )
+
+// Return how many values have come in registers.
+let arrive_from :=
+  | (b : bytes) (v k count : u32) : u32 -> match k with
+    | _ when k = count             -> k
+    | _ when k = registers.passing -> k
+    | _ -> (
+      let _ := tables.spot b v |> order.add b (k + 1) v;
+      arrive_from b (v + 1) (k + 1) count
+    )
+
+let take_over :=
+  | (b : bytes) (v k count to : u32) : u32 -> match k with
+    | _ when k = count -> to
+    | _ -> (
+      let next := match tables.spot b v with
+        | 0 -> to
+        | _ -> (
+          let d := values.target b v;
+          x64.load b 1 d (frame.passed k) to |> values.keep b v d
+        );
+      take_over b (v + 1) (k + 1) count next
+    )
+
+// Pass the values of a list. Those without a register go first, while all
+// values are still in their spots.
+let pass :=
+  | (b : bytes) (list to : u32) : u32 -> (
+    let _    := order.begin b;
+    let next := pass_from b (list + 2) (code.after_list b list) 0 to;
+    moves.settle b next
+  )
+
+let pass_from :=
+  | (b : bytes) (at stop k to : u32) : u32 -> match at with
+    | _ when at = stop -> to
+    | _ -> (
+      let v    := cells.load b at;
+      let next := match k with
+        | _ when k < registers.passing -> (
+          let _ := order.add b (tables.spot b v) v (k + 1);
+          to
+        )
+        | _ -> (
+          let (x, there) := values.in_register b v bank.spare to;
+          x64.store b 1 x (frame.passed k) there
+        );
+      pass_from b (at + 2) stop (k + 1) next
+    )
+
+let blocks :=
+  | (b : bytes) (room reached k to : u32) : u32 -> match k with
+    | _ when k = reached -> to
+    | _ -> (
+      let n        := flow.nth b reached k;
+      let list     := flow.start b n;
+      let v        := flow.first_value b n + cells.load b list;
+      let last     := flow.ending b n;
+      let follower := match k with
+        | _ when k + 1 = reached -> no_block
+        | _                      -> flow.nth b reached (k + 1);
+      let _ := debts.start_block b n;
+      jumps.start_block b n to
+        |> body b n (code.after_list b list) last v 0
+        |> ending b room last follower
+        |> blocks b room reached (k + 1)
+    )
+
+let no_block := 65535
+
+let body :=
+  | (b : bytes) (n at stop v i to : u32) : u32 -> (
+    let _ := witness.stand b n i;
+    match at with
+      | _ when at = stop -> to
+      | _ -> (
+        let next := match code.form b at with
+          | words.literal  -> compute.instruction b at v to
+          | words.pair     -> compute.instruction b at v to
+          | words.single   -> compute.instruction b at v to
+          | words.calling  -> call b at v to
+          | words.acting   -> actions.instruction b at v to
+          | words.charging -> actions.charge b at to
+          | words.formless -> to;
+        body b n (code.after b at) stop (v + code.defined b at) (i + 1) next
+      )
+  )
+
+let call :=
+  | (b : bytes) (at v to : u32) : u32 -> (
+    let f    := cells.load b (at + 2);
+    let next := debts.settle b 0 to
+      |> pass b (at + 4)
+      |> jumps.to_function b branches.call f;
+    let _ := debts.came_back b f;
+    arrive b v (code.defined b at) next
+  )
+
+// The block that the code of the next one follows is known, so a jump to
+// it needs no instruction.
+let ending :=
+  | (b : bytes) (room at follower to : u32) : u32 -> match code.finish b at with
+    | words.return  ->
+      debts.settle b (cells.load b places.at_function |> debts.left_by b) to
+        |> pass b (at + 2)
+        |> frame.leave b room
+        |> x64.return b
+    | words.jump    -> last_edge b follower (at + 2) to
+    | words.switch  -> match witness.subject_of b at with
+      | forms.flags -> on_flags b follower at to
+      | forms.value -> (
+        let v := cells.load b (at + 2);
+        let (way, left) := code.first_edge b at;
+        cases b follower v way left to
+      )
+    | words.tail    ->
+      debts.settle b 0 to
+        |> pass b (at + 4)
+        |> frame.leave b room
+        |> jumps.to_function b branches.jump (cells.load b (at + 2))
+    | words.trap    -> debts.trap b branches.jump to
+    | words.endless -> to
+
+// The moves of an edge happen before its jump.
+let collect :=
+  | (b : bytes) (way : u32) : u32 -> (
+    let _ := order.begin b;
+    cells.load b way
+      |> flow.first_value b
+      |> collect_from b (way + 4) (code.after_edge b way)
+  )
+
+let collect_from :=
+  | (b : bytes) (at stop v : u32) : u32 -> match at with
+    | _ when at = stop -> 0
+    | _ -> (
+      let from := cells.load b at;
+      let _    := order.add b (tables.spot b from) from (tables.spot b v);
+      collect_from b (at + 2) stop (v + 1)
+    )
+
+let last_edge :=
+  | (b : bytes) (follower way to : u32) : u32 -> (
+    let _    := collect b way;
+    let n    := cells.load b way;
+    let next := debts.cross b n to |> moves.settle b;
+    match n with
+      | _ when n = follower -> next
+      | _                   -> jumps.to_block b branches.jump n next
+  )
+
+// Take an edge if the branch w goes. An edge with moves has them right
+// here, and the opposite branch goes around them.
+let case_edge :=
+  | (b : bytes) (w way to : u32) : u32 -> (
+    let _ := collect b way;
+    let n := cells.load b way;
+    match order.count b with
+      | 0 when debts.is_level b n -> jumps.to_block b w n to
+      | _ -> (
+        let start := branches.wait b (branches.unless w) 0 to;
+        let next  := debts.cross b n start
+          |> moves.settle b
+          |> jumps.to_block b branches.jump n;
+        let _ := branches.aim b (start - 4) next;
+        next
+      )
+  )
+
+// Take the first edge if the branch w goes, or else the second one.
+let two_ways :=
+  | (b : bytes) (follower w yes no to : u32) : u32 -> match follower with
+    | _ when cells.load b yes = follower ->
+      case_edge b (branches.unless w) no to |> last_edge b follower yes
+    | _ -> case_edge b w yes to |> last_edge b follower no
+
+let cases :=
+  | (b : bytes) (follower v way left to : u32) : u32 -> match left with
+    | 1 -> last_edge b follower way to
+    | _ -> (
+      let n    := cells.load4 b (way - 4);
+      let next := is_number b v n to;
+      let w    := branches.jump_if x64.equal;
+      let (following, rest) := code.next_edge b way left;
+      match rest with
+        | 1 -> two_ways b follower w way following next
+        | _ -> case_edge b w way next |> cases b follower v following rest
+    )
+
+// Compare the value of a switch with a number.
+let is_number :=
+  | (b : bytes) (v n to : u32) : u32 -> match n with
+    | _ when constants.is_known b v ->
+      values.literal b v bank.spare to
+        |> x64.change_number b words.eq 0 (x64.register bank.spare) n
+    | 0 -> compute.zero b 0 v to
+    | _ -> x64.change_number b words.eq 0 (values.place b v) n to
+
+// A switch on the comparison in front of it, which gives 1 or 0.
+let on_flags :=
+  | (b : bytes) (follower at to : u32) : u32 -> (
+    let (condition, next) := compute.compare b (at - 6) to;
+    let (way, left)       := code.first_edge b at;
+    let yes := way_for b 1 way left;
+    let no  := way_for b 0 way left;
+    two_ways b follower (branches.jump_if condition) yes no next
+  )
+
+let way_for :=
+  | (b : bytes) (n way left : u32) : u32 -> match left with
+    | 1 -> way
+    | _ when cells.load4 b (way - 4) = n -> way
+    | _ -> (
+      let (following, rest) := code.next_edge b way left;
+      way_for b n following rest
+    )

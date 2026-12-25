@@ -1,0 +1,195 @@
+// Moves that happen at once, as for the operands of an edge, a call or a
+// return. The processor makes one step after the other, so a move goes
+// first if no other one still reads its target. What is left are circles,
+// and a register of the lowerer keeps the first spot of each.
+//
+// The steps are done on names before they are written. Each target has to
+// end with the name of the spot that its move reads.
+let env.package.graph.cells
+
+let env.package.machine.bank
+
+let env.package.machine.tables
+
+let env.package.machine.witness
+
+// A spot that a move writes has the spot that the move reads, whether the
+// move is open, and a value. The source of a literal is 0.
+let row :=
+  | (spot : u32) : u32 -> tables.moves + 4 * spot
+
+let source :=
+  | (b : bytes) (spot : u32) : u32 -> get (b, row spot)
+
+let is_open :=
+  | (b : bytes) (spot : u32) : bool -> get (b, row spot + 1) = 1
+
+let close :=
+  | (b : bytes) (spot : u32) : u32 -> put (b, row spot + 1, 0)
+
+let readers :=
+  | (b : bytes) (spot : u32) : u32 -> get (b, tables.readers + spot)
+
+let target :=
+  | (b : bytes) (k : u32) : u32 -> get (b, tables.targets + k)
+
+let {public} count :=
+  | (b : bytes) : u32 -> get4 (b, tables.move_count)
+
+let {public} begin :=
+  | (b : bytes) : u32 -> (
+    let _ := put4 (b, tables.step_count, 0);
+    put4 (b, tables.move_count, 0)
+  )
+
+// Two values that arrive at once have different spots, so no spot is the
+// target of two moves.
+let {public} add :=
+  | (b : bytes) (from v to : u32) : u32 -> match to with
+    | 0                -> 0
+    | _ when to = from -> 0
+    | _ -> (
+      let k := count b;
+      let _ := put (b, tables.targets + k, to);
+      let _ := put4 (b, tables.move_count, k + 1);
+      let _ := put4 (b, row to, from + 256 + 65536 * v);
+      put (b, tables.readers + from, readers b from + 1)
+    )
+
+// Find the steps for the moves and return how many there are.
+let {public} plan :=
+  | (b : bytes) : u32 -> (
+    let last := count b;
+    let _    := ready b 0 last;
+    let _    := circles b 0 last;
+    let _    := replay b last;
+    get4 (b, tables.step_count)
+  )
+
+// Step k reads one spot and writes another one. The value for a spot whose step
+// reads 0 is a literal.
+let {public} source_of :=
+  | (b : bytes) (k : u32) : u32 -> get (b, step k)
+
+let {public} target_of :=
+  | (b : bytes) (k : u32) : u32 -> get (b, step k + 1)
+
+let {public} value_for :=
+  | (b : bytes) (spot : u32) : u32 -> cells.load b (row spot + 2)
+
+let step :=
+  | (k : u32) : u32 -> tables.order + 2 * k
+
+let note :=
+  | (b : bytes) (from to : u32) : u32 -> (
+    let k := get4 (b, tables.step_count);
+    let _ := put (b, step k, from);
+    let _ := put (b, step k + 1, to);
+    put4 (b, tables.step_count, k + 1)
+  )
+
+let ready :=
+  | (b : bytes) (k last : u32) : u32 -> match k with
+    | _ when k = last -> 0
+    | _ -> (
+      let _ := target b k |> go b;
+      ready b (k + 1) last
+    )
+
+// A step can leave its source without a reader, so the move that writes the
+// source can go next.
+let go :=
+  | (b : bytes) (spot : u32) : u32 -> match spot with
+    | _ when is_open b spot -> match readers b spot with
+      | 0 -> (
+        let from := source b spot;
+        let _    := close b spot;
+        let _    := put (b, tables.readers + from, readers b from - 1);
+        let _    := note b from spot;
+        go b from
+      )
+      | _ -> 0
+    | _                     -> 0
+
+// Each spot of a circle has one reader.
+let circles :=
+  | (b : bytes) (k last : u32) : u32 -> match k with
+    | _ when k = last -> 0
+    | _ -> (
+      let spot := target b k;
+      let _    := match spot with
+        | _ when is_open b spot -> (
+          let _ := note b spot bank.keeper;
+          around b spot spot
+        )
+        | _                     -> 0;
+      circles b (k + 1) last
+    )
+
+let around :=
+  | (b : bytes) (first spot : u32) : u32 -> (
+    let from := source b spot;
+    let _    := close b spot;
+    let _    := put (b, tables.readers + from, 0);
+    match from with
+      | _ when from = first -> note b bank.keeper spot
+      | _ -> (
+        let _ := note b from spot;
+        around b first from
+      )
+  )
+
+// A spot has its number as its name, and a literal the number of the spot
+// that it is for plus 256.
+let name :=
+  | (b : bytes) (spot : u32) : u32 -> get4 (b, tables.names + 4 * spot)
+
+let rename :=
+  | (b : bytes) (spot to : u32) : u32 -> put4 (b, tables.names + 4 * spot, to)
+
+let replay :=
+  | (b : bytes) (last : u32) : u32 -> (
+    let _ := baptize b 0 last;
+    let _ := get4 (b, tables.step_count) |> perform b 0;
+    compare b 0 last
+  )
+
+let baptize :=
+  | (b : bytes) (k last : u32) : u32 -> match k with
+    | _ when k = last -> 0
+    | _ -> (
+      let spot := target b k;
+      let from := source b spot;
+      let _    := rename b spot spot;
+      let _    := rename b from from;
+      baptize b (k + 1) last
+    )
+
+let perform :=
+  | (b : bytes) (k last : u32) : u32 -> match k with
+    | _ when k = last -> 0
+    | _ -> (
+      let spot := get (b, step k + 1);
+      let _    := get (b, step k) |> meaning b spot |> rename b spot;
+      perform b (k + 1) last
+    )
+
+let meaning :=
+  | (b : bytes) (spot from : u32) : u32 -> match from with
+    | 0 -> spot + 256
+    | _ -> name b from
+
+let compare :=
+  | (b : bytes) (k last : u32) : u32 -> match k with
+    | _ when k = last -> 0
+    | _ -> (
+      let spot := target b k;
+      let from := source b spot;
+      let hope := match from with
+        | 0 -> spot + 256
+        | _ -> from;
+      let _ := match hope with
+        | _ when name b spot = hope -> 0
+        | _                         -> witness.refuse b 5;
+      compare b (k + 1) last
+    )

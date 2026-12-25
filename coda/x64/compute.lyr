@@ -1,0 +1,416 @@
+// Lower the instructions that compute. Most of them change their first operand, so
+// it goes to the register of the result first. A value without a spot is a literal
+// that the instruction holds, or a result that nobody reads.
+let env.package.graph.cells
+
+let env.package.graph.words
+
+let env.package.graph.code
+
+let env.package.machine.bank
+
+let env.package.machine.tables
+
+let env.package.machine.constants
+
+let env.package.machine.forms
+
+let env.package.machine.x64
+
+let env.package.machine.branches
+
+let env.package.machine.sizes
+
+let env.package.x64.layout
+
+let env.package.x64.debts
+
+let env.package.x64.values
+
+let {public} instruction :=
+  | (b : bytes) (at v to : u32) : u32 -> match code.form b at with
+    | words.literal  -> literal b v to
+    | words.pair     -> pair b at v to
+    | words.single   -> single b at v to
+    | words.calling  -> to
+    | words.acting   -> to
+    | words.charging -> to
+    | words.formless -> to
+
+let literal :=
+  | (b : bytes) (v to : u32) : u32 -> match values.register b v with
+    | 16 -> match tables.spot b v with
+      | 0 -> to
+      | _ -> values.write_literal b v (values.place b v) to
+    | _  -> values.literal b v (values.register b v) to
+
+let single :=
+  | (b : bytes) (at v to : u32) : u32 -> match tables.spot b v with
+    | 0 -> to
+    | _ -> (
+      let d := values.target b v;
+      let (from, next) := values.anywhere b (cells.load b (at + 2)) bank.spare to;
+      let done := match code.operation b at |> words.conversion_of with
+        | words.wrap     -> x64.load b 0 d from next
+        | words.extend_u -> x64.load b 0 d from next
+        | words.extend_s -> x64.with_sign b d from next;
+      values.keep b v d done
+    )
+
+let operation :=
+  | (b : bytes) (at : u32) : words.arithmetic ->
+    code.operation b at |> words.arithmetic_of
+
+// What an operation takes on this processor. A division with a sign has a 1.
+let kind := (
+  | combines words.arithmetic
+  | subtracts
+  | multiplies
+  | shifts   u32
+  | divides  u32
+  | remains  u32
+  | compares
+)
+
+let kind_of :=
+  | (it : words.arithmetic) : kind -> match it with
+    | words.add   -> combines words.add
+    | words.sub   -> subtracts
+    | words.mul   -> multiplies
+    | words.div_u -> divides 0
+    | words.rem_u -> remains 0
+    | words.div_s -> divides 1
+    | words.rem_s -> remains 1
+    | words.and   -> combines words.and
+    | words.or    -> combines words.or
+    | words.xor   -> combines words.xor
+    | words.shl   -> shifts x64.left
+    | words.shr_u -> shifts x64.right
+    | words.shr_s -> shifts x64.signed_right
+    | words.eq    -> compares
+    | words.ne    -> compares
+    | words.lt_u  -> compares
+    | words.lt_s  -> compares
+
+let pair :=
+  | (b : bytes) (at v to : u32) : u32 -> (
+    let type := code.type b at;
+    let x    := cells.load b (at + 2);
+    let y    := cells.load b (at + 4);
+    let it   := operation b at;
+    match tables.spot b v with
+      | 0 -> unread b type it y to
+      | _ -> (
+        let d    := values.target b v;
+        let done := match kind_of it with
+          | combines op -> combine b type op d x y to
+          | subtracts   -> subtract b type d x y to
+          | multiplies  -> multiply b at type d x y to
+          | shifts op   -> shift b type op d x y to
+          | divides s   -> divide b at type s x64.rax d x y to
+          | remains s   -> divide b at type s x64.rdx d x y to
+          | compares    -> decide b at d to;
+        values.keep b v d done
+      )
+  )
+
+// A division whose result nobody reads can still trap.
+let unread :=
+  | (b : bytes) (type : u32) (it : words.arithmetic) (y to : u32) : u32 ->
+    match kind_of it with
+      | combines _ -> to
+      | subtracts  -> to
+      | multiplies -> to
+      | shifts _   -> to
+      | divides _  -> nonzero b type y to
+      | remains _  -> nonzero b type y to
+      | compares   -> to
+
+// Trap here if a divisor is zero, unless it is a literal that is not.
+let nonzero :=
+  | (b : bytes) (type y to : u32) : u32 -> match y with
+    | _ when constants.is_nonzero b y -> to
+    | _ when constants.is_known b y   -> debts.trap b branches.jump to
+    | _ ->
+      zero b type y to
+        |> debts.trap b (branches.jump_if x64.equal)
+
+// Compare a value that is no literal with zero.
+let {public} zero :=
+  | (b : bytes) (type v to : u32) : u32 -> match values.register b v with
+    | 16 -> x64.change_number b words.eq type (values.place b v) 0 to
+    | _  -> x64.compare_zero b type (values.register b v) to
+
+let is_known :=
+  | (b : bytes) (v : u32) : bool -> constants.is_known b v
+
+// Change a register with any value as the second operand.
+let apply :=
+  | (b : bytes) (type : u32) (op : words.arithmetic) (d y to : u32) : u32 ->
+    match is_short b type y with
+      | true  -> x64.operation_number b op type d (constants.low b y) to
+      | false -> (
+        let (from, next) := values.anywhere b y (free_beside d) to;
+        x64.operation_with b op type d from next
+      )
+
+let is_short :=
+  | (b : bytes) (type v : u32) : bool -> match is_known b v with
+    | true  -> values.is_short b type v
+    | false -> false
+
+// A register for a literal while another one is in use, or 16.
+let free_beside :=
+  | (x : u32) : u32 -> match x with
+    | _ when x = bank.spare -> 16
+    | _                     -> bank.spare
+
+// The operands of these can change sides.
+let combine :=
+  | (b : bytes) (type : u32) (op : words.arithmetic) (d x y to : u32) : u32 ->
+    match is_known b x with
+      | false -> in_place b type op d x y to
+      | true  -> match is_known b y with
+        | true  -> values.bring b x d to |> apply b type op d y
+        | false -> in_place b type op d y x to
+
+// Only y can be a literal.
+let in_place :=
+  | (b : bytes) (type : u32) (op : words.arithmetic) (d x y to : u32) : u32 ->
+    match x64.row_of op with
+    | _ when values.register b y = d -> apply b type op d x to
+    | 0 when is_short b type y       -> constants.low b y |> offset b type d x to
+    | 0 when is_apart b d x y ->
+      x64.sum_scaled b type d (values.register b x) (values.register b y) 0 to
+    | _                       -> values.bring b x d to |> apply b type op d y
+
+// Whether one instruction can add two registers and leave both alone.
+let is_apart :=
+  | (b : bytes) (d x y : u32) : bool -> match values.register b x with
+    | 16 -> false
+    | _ when values.register b x = d -> false
+    | _ -> match is_known b y with
+      | true  -> false
+      | false -> values.register b y < 16
+
+// Add a number to a value that may be a literal, too.
+let offset :=
+  | (b : bytes) (type d x to n : u32) : u32 -> match values.register b x with
+    | _ when is_known b x -> values.bring b x d to |> increase b type d n
+    | 16 -> values.bring b x d to |> increase b type d n
+    | _ when values.register b x = d -> increase b type d n to
+    | _ -> x64.sum_number b type d (values.register b x) n to
+
+let increase :=
+  | (b : bytes) (type d n to : u32) : u32 -> match n with
+    | 0 -> to
+    | _ -> x64.change_number b words.add type (x64.register d) n to
+
+// The number 2^31 has no opposite among those that an instruction can hold.
+let subtract :=
+  | (b : bytes) (type d x y to : u32) : u32 -> match y with
+    | _ when is_short b type y -> match constants.low b y with
+      | 2147483648 -> values.bring b x d to |> apply b type words.sub d y
+      | _          -> offset b type d x to (0 - constants.low b y)
+    | _ when is_known b y -> values.bring b x d to |> apply b type words.sub d y
+    | _ when values.register b y = d ->
+      x64.negate b type d to |> apply b type words.add d x
+    | _ -> values.bring b x d to |> apply b type words.sub d y
+
+let multiply :=
+  | (b : bytes) (at type d x y to : u32) : u32 ->
+    match forms.of b at (at + 4) with
+      | forms.left   n -> values.bring b x d to |> x64.shift_number b x64.left type d n
+      | forms.right  _ -> to
+      | forms.lowest _ -> to
+      | forms.absent   -> match forms.of b at (at + 2) with
+        | forms.left n   ->
+          values.bring b y d to |> x64.shift_number b x64.left type d n
+        | forms.right  _ -> to
+        | forms.lowest _ -> to
+        | forms.absent   -> match is_known b x with
+          | true  -> product b type d y x to
+          | false -> product b type d x y to
+
+let product :=
+  | (b : bytes) (type d x y to : u32) : u32 -> match is_short b type y with
+    | true  -> (
+      let n := constants.low b y;
+      let (r, next) := values.in_register b x d to;
+      match n with
+        | 3 -> x64.sum_scaled b type d r r 1 next
+        | 5 -> x64.sum_scaled b type d r r 2 next
+        | 9 -> x64.sum_scaled b type d r r 3 next
+        | _ -> x64.multiply_number b type d (x64.register r) n next
+    )
+    | false -> match values.register b y with
+      | _ when is_known b y            -> times b type d x y to
+      | _ when values.register b y = d -> times b type d y x to
+      | _                              -> times b type d x y to
+
+let times :=
+  | (b : bytes) (type d x y to : u32) : u32 -> (
+    let then := values.bring b x d to;
+    let (from, next) := values.anywhere b y (free_beside d) then;
+    x64.operation_with b words.mul type d from next
+  )
+
+let shift :=
+  | (b : bytes) (type op d x y to : u32) : u32 -> match is_known b y with
+    | true  ->
+      values.bring b x d to
+        |> x64.shift_number b op type d (constants.low b y % (32 * type + 32))
+    | false -> (
+      let next := values.bring b x bank.spare to
+        |> aside b x64.rcx d
+        |> values.bring b y x64.rcx
+        |> x64.shift b op type bank.spare
+        |> values.move b d bank.spare;
+      back b x64.rcx d next
+    )
+
+// Put a register aside for a moment if the function has it for values and does not
+// want the result there.
+let aside :=
+  | (b : bytes) (x d to : u32) : u32 -> match is_wanted b x d with
+    | true  -> x64.store b 1 x (aside_of x) to
+    | false -> to
+
+let back :=
+  | (b : bytes) (x d to : u32) : u32 -> match is_wanted b x d with
+    | true  -> x64.load b 1 x (aside_of x) to
+    | false -> to
+
+// The spots of rax, rcx and rdx are one more than their numbers.
+let is_wanted :=
+  | (b : bytes) (x d : u32) : bool -> match d with
+    | _ when x = d -> false
+    | _            -> sizes.is_used b (x + 1) = 1
+
+let aside_of :=
+  | (x : u32) : x64.place -> match x with
+    | 2 -> x64.fixed layout.other_aside
+    | _ -> x64.fixed layout.aside
+
+// The result comes to register r.
+let divide :=
+  | (b : bytes) (at type sign r d x y to : u32) : u32 ->
+    match forms.of b at (at + 4) with
+      | forms.left   _ -> to
+      | forms.right  n -> values.bring b x d to |> x64.shift_number b x64.right type d n
+      | forms.lowest n -> keep_bits b type d x n to
+      | forms.absent   -> (
+        let (from, next) := divisor b type y to;
+        let start := aside b x64.rax d next
+          |> aside b x64.rdx d
+          |> values.bring b x x64.rax;
+        let done := match sign with
+          | 0 -> unsigned b type from start
+          | _ -> signed b type y from start;
+        values.move b d r done |> back b x64.rax d |> back b x64.rdx d
+      )
+
+// Find the divisor where the division does not change it.
+let divisor :=
+  | (b : bytes) (type y to : u32) : (x64.place, u32) -> (
+    let next := nonzero b type y to;
+    match values.register b y with
+      | _ when is_known b y ->
+        (x64.register bank.spare, values.bring b y bank.spare next)
+      | 0 -> (x64.register bank.spare, values.move b bank.spare x64.rax next)
+      | 2 -> (x64.register bank.spare, values.move b bank.spare x64.rdx next)
+      | _ -> (values.place b y, next)
+  )
+
+let unsigned :=
+  | (b : bytes) (type : u32) (from : x64.place) (to : u32) : u32 ->
+    x64.literal b x64.rdx 0 0 to |> x64.divide b type from
+
+// The processor stops if it divides the smallest number by -1. The quotient is that
+// number again, and nothing is left.
+let signed :=
+  | (b : bytes) (type y : u32) (from : x64.place) (to : u32) : u32 ->
+    match is_harmless b y with
+      | true  -> x64.spread_sign b type to |> x64.divide_signed b type from
+      | false -> (
+        let normal := x64.change_number b words.eq type from 4294967295 to
+          |> branches.wait b (branches.jump_if x64.different) 0;
+        let done := x64.negate b type x64.rax normal
+          |> x64.literal b x64.rdx 0 0
+          |> branches.wait b branches.jump 0;
+        let _    := branches.aim b (normal - 4) done;
+        let next := x64.spread_sign b type done |> x64.divide_signed b type from;
+        let _    := branches.aim b (done - 4) next;
+        next
+      )
+
+let is_harmless :=
+  | (b : bytes) (y : u32) : bool -> match is_known b y with
+    | true  -> constants.low b y < 4294967295
+    | false -> false
+
+// Keep so many of the lowest bits.
+let keep_bits :=
+  | (b : bytes) (type d x n to : u32) : u32 -> (
+    let (from, next) := values.anywhere b x bank.spare to;
+    match n with
+      | 8  -> x64.load_byte b d from next
+      | 16 -> x64.load_half b d from next
+      | 32 -> x64.load b 0 d from next
+      | _ when n < 32 ->
+        x64.load b 0 d from next
+          |> x64.change_number b words.and 0 (x64.register d) (ones n)
+      | _ ->
+        x64.load b 1 d from next
+          |> x64.shift_number b x64.left type  d (64 - n)
+          |> x64.shift_number b x64.right type d (64 - n)
+  )
+
+let ones :=
+  | (n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ -> 2 * ones (n - 1) + 1
+
+// A comparison gives 1 or 0.
+let decide :=
+  | (b : bytes) (at d to : u32) : u32 -> (
+    let (condition, next) := compare b at to;
+    x64.set_if b d condition next
+  )
+
+// Compare, and say which condition then means yes. A switch or a check right behind
+// a comparison only needs that.
+let {public} compare :=
+  | (b : bytes) (at to : u32) : (u32, u32) -> (
+    let type := code.type b at;
+    let x    := cells.load b (at + 2);
+    let y    := cells.load b (at + 4);
+    let yes  := match code.operation b at - words.first_comparison with
+      | 0 -> x64.equal
+      | 1 -> x64.different
+      | 2 -> x64.below
+      | _ -> x64.less;
+    match is_known b y with
+      | true  -> (yes, against b type x y to)
+      | false -> match is_known b x with
+        | true  -> (x64.mirrored yes, against b type y x to)
+        | false -> (
+          let (r, next) := values.in_register b x bank.spare to;
+          (yes, x64.operation_with b words.eq type r (values.place b y) next)
+        )
+  )
+
+// Compare a value with a literal.
+let against :=
+  | (b : bytes) (type x y to : u32) : u32 -> match is_short b type y with
+    | true  -> match constants.low b y with
+      | _ when is_known b x ->
+        values.bring b x bank.spare to |> apply b type words.eq bank.spare y
+      | 0 -> zero b type x to
+      | _ ->
+        x64.change_number b words.eq type (values.place b x)
+          (constants.low b y) to
+    | false -> (
+      let (r, next) := values.in_register b x bank.spare to;
+      apply b type words.eq r y next
+    )

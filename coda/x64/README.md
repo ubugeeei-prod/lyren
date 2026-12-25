@@ -1,0 +1,112 @@
+# Programs for Linux on x86-64
+
+This directory lowers a [module](../graph/README.md) with a `main` to a static
+program for Linux. The choice of registers, the witness and the encoder are those
+of [the machine path](../machine/README.md). No build makes a tool this way yet.
+
+```sh
+for tool in lift optimize program_x64; do
+  lyren build "//coda:$tool" --profile release
+done
+P=.work/release/coda
+"$P/lift" < tool.b0 > tool.json
+{
+  echo write ranges share inputs line inline ranges share inputs line uncalled dead
+  cat tool.json
+} | "$P/optimize" | "$P/program_x64" > tool
+chmod +x tool
+```
+
+A program reads its input, writes its output and ends as the interpreter says. It
+exits with 0 after a return, with 1 after a trap, with 1 and a line if the
+[units](../.x/spec/semantics.md#charges) are used up, and with 2 and a line if the
+stack is full. The lifter refuses an image that uses calls of the system, so only
+filters can go this way.
+
+| Answer of the lowerer | Meaning |
+| --- | --- |
+| `P...`, `G...` | The [refusal](../graph/README.md#refusals) of the module |
+| `W...` | The [witness](../machine/README.md#witness) refused the spots |
+| `unsupported exports` | The module has another export than `main`, or `main` has inputs or results |
+| `unsupported size` | The code does not fit into its space, or a function passes more than 488 values |
+| `unsupported number of debts` | A function would need more than 64 [stubs](#units) |
+
+## Registers
+
+| Registers | Use |
+| --- | --- |
+| rax, rcx, rdx, r8, r9, r10, rsi, rdi | Values, and the inputs and results of calls in this order. A call may change them all |
+| rbx, rbp, r12, r13 | Values that live across a call. A function restores those that it uses |
+| r11 | Free for the lowerer inside of one operation |
+| r14, r15 | The room and the units that are left |
+
+An operand can also be in its slot or, as a literal, in the instruction. So no
+literal needs a register. The first operand becomes the result, so it moves there
+first unless it is already in that place. A shift by a value needs cl and a division
+rax and rdx. The lowerer puts them aside if the function has values in them.
+
+## Memory
+
+The parts of a program have [fixed addresses](layout.lyr). Nothing is below the
+stack, and nothing for 4 GiB behind the start of the memory unless the module asks
+for it. So the code compares no address and no stack pointer. An access outside of
+the memory faults, and [start.lyr](start.lyr) has a handler on a second stack that
+ends the program as a trap. A fault below the stack means that it is full. An
+access at a literal address is decided when the program is lowered.
+
+## Units
+
+A program has 312,500,000 units for each page of memory, at least for 16 pages. To
+pay for each `spend` costs a subtraction and a branch, so the code
+[owes](debts.lyr) them for a while. The lowerer knows the debt of each place in the
+code. It is paid before a call, a tail call, input and output, and on an edge to a
+block that starts with another debt. A function may return with a debt that its
+callers know.
+
+Nobody can see the difference. Output waits for the payment. A trap with an open
+debt goes over a stub that pays first, and if the units are not there, the run had
+ended before the trap. An access has no branch, so a table behind the code says
+which debt holds from which address on, and the handler looks it up.
+
+## Measurements
+
+The same images through the lowerer of a build, which writes
+[compact programs](../../lyren/compiler/backends/native/README.md#compact-linux-programs),
+and through Coda with the passes above. The times are the shortest of 31 runs on a
+shared virtual machine, and the answers are the same byte for byte.
+
+| Program and input | Instructions | With Coda | Time | With Coda |
+| --- | ---: | ---: | ---: | ---: |
+| C0 compiles itself | 136.5 M | 43.3 M | 10.7 ms | 4.7 ms |
+| [Tono](../../tono/README.md), 292 sessions of a client | 643.0 M | 241.7 M | 50.4 ms | 18.3 ms |
+| Tono, goals with bounds | 83.7 M | 32.6 M | 5.6 ms | 3.2 ms |
+| Tono, integers that wrap | 258.1 M | 94.6 M | 17.2 ms | 8.0 ms |
+
+The code of C0 has 118 KB instead of 256 KB. About 5 % of its instructions still
+charge units, and as many ask for room.
+
+## Files
+
+[program.files](program.files) lists the variants for tools that join the files of
+the unit.
+
+| File | Contents |
+| --- | --- |
+| [bank.x64.lyr](../machine/bank.x64.lyr) | Which registers there are, and what each is for |
+| [forms.x64.lyr](../machine/forms.x64.lyr) | Operations that a power of two turns into another one |
+| [layout.lyr](layout.lyr) | The addresses of a program |
+| [debts.lyr](debts.lyr) | Units that the code has not paid yet |
+| [frame.lyr](frame.lyr) | The part of the stack that a function uses |
+| [values.lyr](values.lyr) | Where an instruction finds its operands |
+| [moves.lyr](moves.lyr) | Moves that happen at once |
+| [compute.lyr](compute.lyr) | Operations and comparisons |
+| [actions.lyr](actions.lyr) | Memory, streams, checks and charges |
+| [lower.lyr](lower.lyr) | The functions: their blocks, calls and edges |
+| [streams.lyr](streams.lyr) | The buffers for input and output |
+| [start.lyr](start.lyr) | How a program starts and ends |
+| [whole.lyr](whole.lyr) | All code of a program |
+| [elf.lyr](elf.lyr) | The file for the system |
+| [program_main.lyr](program_main.lyr) | The program that lowers a module |
+
+[Suite 69](../../tests/compiler/coda/x64/README.md) starts such programs and
+compares them with the interpreter.

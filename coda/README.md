@@ -3,13 +3,14 @@
 Coda is an intermediate representation: functions made of blocks with inputs,
 over words of 32 and 64 bits and a memory of bytes. It has a verifier, a
 reference interpreter, a WebAssembly compiler, optimizing passes and a way to
-machine code. It can read every program that C0 compiles. No tool of Lyren uses
-it yet, and it needs neither Lyren nor a compiler to be useful.
+machine code. It can read every program that C0 compiles. It needs neither Lyren
+nor a compiler to be useful.
 
 | Part | Contents |
 | --- | --- |
 | [Wire v1](graph/README.md) | The format, its rules and the tools that read it |
 | [Machine code](machine/README.md) | The choice of registers with a witness, functions and whole programs for arm64, and measurements |
+| [Programs for Linux](x64/README.md) | Whole programs for x86-64, and measurements |
 | [Programs of C0](lift/README.md) | The lifter, which makes a module of a B0 image |
 | [Execution](.x/spec/semantics.md) | What a module does, and what a pass must preserve |
 | [Optimizations](optimizations.md) | What exists, what is missing and in which order it comes |

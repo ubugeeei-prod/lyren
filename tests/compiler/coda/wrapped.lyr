@@ -1,0 +1,88 @@
+// What the suites share that run whole programs, on a model or as they are. A
+// run of suite 51 becomes a program through wrap.lyr, as it is and after all
+// passes, and a program of suite 62 comes from C0 over the lifter. The
+// interpreter runs the same module and says what has to come out.
+//
+// Each suite has a function `end_of`, which lowers a module, runs it on an input
+// and says what it did.
+
+// Only a run that ends has a program to compare with. A budget belongs to the
+// program, so the request cannot choose one.
+let wrap_line :=
+  | (dir line : bytes) : u32 -> (
+    let request := part line 2;
+    let fuel    := slice request 0 (find request 32 0);
+    match get (part line 3, 0) with
+      | 114 when find fuel 47 0 = size fuel -> wrap_run dir (part line 1) request
+      | 116 when find fuel 47 0 = size fuel -> wrap_run dir (part line 1) request
+      | _                                   -> 0
+  )
+
+// Suite 55 runs the two modules that are made of rows.
+let wrap_run :=
+  | (dir name request : bytes) : u32 -> match true with
+    | _ when same name "numbers" -> 0
+    | _ when same name "wrong"   -> 0
+    | _ -> (
+      let module := run_as_program dir name request;
+      let input  := append_bytes dir "input";
+      let _      := behind request 60 |> save input;
+      let _      := must_agree dir module input;
+      must_agree dir (through_passes dir module) input
+    )
+
+// Leave the module with a function `main` that does what the request asks for.
+let run_as_program :=
+  | (dir name request : bytes) : bytes ->
+    module_as_program dir (module_path dir name) request
+
+let module_as_program :=
+  | (dir from request : bytes) : bytes -> (
+    let command := command_of request;
+    let rest    := slice command (find command 32 0) (size command);
+    let line    := append_bytes (append_bytes "1" rest) "\n";
+    let path    := append_bytes dir "request";
+    let fd      := checked (open_file path 577 384) path;
+    let _       := write_part fd line 0 (size line);
+    let _       := source_part fd (alloc 4096) from;
+    let _       := source_part fd (alloc 4096) from;
+    let _       := checked (host_close fd) path;
+    let module  := append_bytes dir "module.json";
+    let _       := run dir (append_bytes dir "wrap") path module 0;
+    module
+  )
+
+let must_agree :=
+  | (dir module input : bytes) : u32 ->
+    end_of dir module input
+      |> must_match (outcome_of dir "run" "600000 main\n" module input)
+
+// Nobody tells how many units a program has spent.
+let must_match :=
+  | (wanted found : outcome) : u32 -> (
+    let outcome (text, how, _)  := wanted;
+    let outcome (wrote, end, _) := found;
+    let _ := same text wrote |> demand "the program wrote " wrote;
+    same how end |> demand "the program ended with " end
+  )
+
+// More can stand behind the word.
+let is_exhausted :=
+  | (answer : bytes) : bool -> match size answer < 9 with
+    | true  -> false
+    | false -> same (slice answer 0 9) "exhausted"
+
+// The table of suite 62 states the output and the end for the image.
+let lift_line :=
+  | (dir line : bytes) : u32 -> match get (part line 3, 0) with
+    | 101 -> 0
+    | _   -> (
+      let request := part line 2;
+      let _       := program (part line 1) |> make_image dir;
+      let module  := append_bytes dir "module.json";
+      let _       := run dir (append_bytes dir "lift") (image_path dir) module 0;
+      let input   := append_bytes dir "input";
+      let _       := behind request 60 |> save input;
+      let wanted  := outcome (behind request 62, part line 3, 0);
+      end_of dir (through_passes dir module) input |> must_match wanted
+    )

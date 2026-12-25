@@ -1,0 +1,75 @@
+// The part of the stack that a function uses. The registers that it has to
+// restore are at the top, under the return address, and the slots are below
+// them. No instruction here needs a stack pointer that is a multiple of 16.
+//
+// Values that have no register when a call, a tail call or a return passes them
+// go through fixed places. They are full only for a moment: the code fills them right
+// before it leaves the function, and the code that goes on empties them first. So
+// one place is enough for all functions.
+let env.package.graph.cells
+
+let env.package.graph.words
+
+let env.package.graph.text
+
+let env.package.machine.bank
+
+let env.package.machine.registers
+
+let env.package.machine.tables
+
+let env.package.machine.x64
+
+let env.package.machine.sizes
+
+let env.package.x64.layout
+
+// Stop if a function of the module passes too many values.
+let {public} must_fit :=
+  | (b : bytes) : u32 -> match cells.load b tables.passed_words with
+    | _ when cells.load b tables.passed_words < layout.most_passed + 1 -> 0
+    | _ -> text.stop "unsupported size"
+
+// Value k of those that a call or a return passes, if it has no register.
+let {public} passed :=
+  | (k : u32) : x64.place -> layout.passed + 8 * (k - registers.passing) |> x64.fixed
+
+let {public} slot :=
+  | (n : u32) : x64.place -> x64.at (x64.stack, 8 * n)
+
+// How many bytes the slots of the function take.
+let {public} plan :=
+  | (b : bytes) : u32 -> 8 * sizes.slots b
+
+let {public} enter :=
+  | (b : bytes) (room to : u32) : u32 ->
+    save b registers.first_kept to |> change b words.sub room
+
+let {public} leave :=
+  | (b : bytes) (room to : u32) : u32 ->
+    change b words.add room to |> restore b registers.last_kept
+
+let change :=
+  | (b : bytes) (operation : words.arithmetic) (room to : u32) : u32 -> match room with
+    | 0 -> to
+    | _ -> x64.operation_number b operation 1 x64.stack room to
+
+let save :=
+  | (b : bytes) (spot to : u32) : u32 -> match spot with
+    | _ when registers.last_kept < spot -> to
+    | _ -> (
+      let next := match sizes.is_used b spot with
+        | 0 -> to
+        | _ -> x64.push b (bank.register_of spot) to;
+      save b (spot + 1) next
+    )
+
+let restore :=
+  | (b : bytes) (spot to : u32) : u32 -> match spot with
+    | _ when spot < registers.first_kept -> to
+    | _ -> (
+      let next := match sizes.is_used b spot with
+        | 0 -> to
+        | _ -> x64.pop b (bank.register_of spot) to;
+      restore b (spot - 1) next
+    )

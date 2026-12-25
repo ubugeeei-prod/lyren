@@ -1,9 +1,8 @@
 // Suite 64 starts whole programs on a model of the processor and of macOS,
 // which is system.lyr. The lowerer writes an object file for each of them.
 //
-// The runs of the suite 51 become programs through wrap.lyr, as they are and
-// after all passes. The interpreter runs the same module and says what has to
-// come out. The programs of suite 62 come from C0 over the lifter.
+// The runs of the suite 51 and the programs of suite 62 become programs in
+// wrapped.lyr, which compares them with the interpreter.
 //
 // The lines of programs.txt have the parts `NAME | MODULE | REQUEST | ANSWER`,
 // where the request starts with the way that system.lyr takes. The answer is
@@ -63,53 +62,11 @@ let build_tools :=
 let fixture :=
   | (leaf : bytes) : bytes -> append_bytes "tests/compiler/coda/machine/" leaf
 
-// Only a run that ends has a program to compare with. A budget belongs to the
-// program, so the request cannot choose one.
-let wrap_line :=
-  | (dir line : bytes) : u32 -> (
-    let request := part line 2;
-    let fuel    := slice request 0 (find request 32 0);
-    match get (part line 3, 0) with
-      | 114 when find fuel 47 0 = size fuel -> wrap_run dir (part line 1) request
-      | 116 when find fuel 47 0 = size fuel -> wrap_run dir (part line 1) request
-      | _                                   -> 0
-  )
-
-// Suite 55 runs the two modules that are made of rows.
-let wrap_run :=
-  | (dir name request : bytes) : u32 -> match true with
-    | _ when same name "numbers" -> 0
-    | _ when same name "wrong"   -> 0
-    | _ -> (
-      let module := run_as_program dir name request;
-      let input  := append_bytes dir "input";
-      let _      := behind request 60 |> save input;
-      let _      := must_agree dir module input;
-      must_agree dir (through_passes dir module) input
-    )
-
-// Leave the module with a function `main` that does what the request asks for.
-let run_as_program :=
-  | (dir name request : bytes) : bytes -> (
-    let command := command_of request;
-    let rest    := slice command (find command 32 0) (size command);
-    let line    := append_bytes (append_bytes "1" rest) "\n";
-    let path    := append_bytes dir "request";
-    let fd      := checked (open_file path 577 384) path;
-    let _       := write_part fd line 0 (size line);
-    let _       := module_path dir name |> source_part fd (alloc 4096);
-    let _       := module_path dir name |> source_part fd (alloc 4096);
-    let _       := checked (host_close fd) path;
-    let module  := append_bytes dir "module.json";
-    let _       := run dir (append_bytes dir "wrap") path module 0;
-    module
-  )
-
-let must_agree :=
-  | (dir module input : bytes) : u32 -> (
-    let wanted := outcome_of dir "run" "600000 main\n" module input;
-    let _      := lowered dir "program" module;
-    on_model dir "usual" input |> must_match wanted
+// What a program did, for wrapped.lyr.
+let end_of :=
+  | (dir module input : bytes) : outcome -> (
+    let _ := lowered dir "program" module;
+    on_model dir "usual" input
   )
 
 let lowered :=
@@ -131,15 +88,6 @@ let model_request :=
 
 let with_line :=
   | (text before : bytes) : bytes -> append_bytes (append_bytes before text) "\n"
-
-// The model does not tell how many units a program has spent.
-let must_match :=
-  | (wanted found : outcome) : u32 -> (
-    let outcome (text, how, _)  := wanted;
-    let outcome (wrote, end, _) := found;
-    let _ := same text wrote |> demand "the program wrote " wrote;
-    same how end |> demand "the program ended with " end
-  )
 
 let state_line :=
   | (dir line : bytes) : u32 -> (
@@ -175,12 +123,6 @@ let code_of :=
     | _ when same answer "inconclusive room" -> 0
     | _                                      -> 1
 
-// More can stand behind the word.
-let is_exhausted :=
-  | (answer : bytes) : bool -> match size answer < 9 with
-    | true  -> false
-    | false -> same (slice answer 0 9) "exhausted"
-
 let refuse_line :=
   | (dir line : bytes) : u32 -> (
     let module := run_as_program dir (part line 2) (part line 3);
@@ -191,22 +133,6 @@ let refuse_line :=
     append_bytes (part line 4) "\n"
       |> observe_file dir (append_bytes dir "program") module 1
   )
-
-// The table of suite 62 states the output and the end for the image.
-let lift_line :=
-  | (dir line : bytes) : u32 -> match get (part line 3, 0) with
-    | 101 -> 0
-    | _   -> (
-      let request := part line 2;
-      let _       := program (part line 1) |> make_image dir;
-      let module  := append_bytes dir "module.json";
-      let _       := run dir (append_bytes dir "lift") (image_path dir) module 0;
-      let input   := append_bytes dir "input";
-      let _       := behind request 60 |> save input;
-      let _       := through_passes dir module |> lowered dir "program";
-      let wanted  := outcome (behind request 62, part line 3, 0);
-      on_model dir "usual" input |> must_match wanted
-    )
 
 // The code still runs with a mistake, or the model stops it with a reason.
 let mistake_line :=
