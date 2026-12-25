@@ -154,3 +154,61 @@ lower (lower t) = lower t and upper (upper t) = upper t
 The [programs](../../../tests/next/text/ascii/) print the class of each byte of ASCII
 and try these laws on sixteen texts. Python gives the lines of their
 [transcript](../../../tests/next/text/ascii/transcript.txt).
+
+## Characters
+
+`env.std.text.utf8` reads a text by its characters, where the other modules count
+bytes. A character is one scalar value of Unicode, given as its number.
+
+```text
+$ cat column.lyr
+let env.std.text
+let env.std.text.utf8
+
+let main :=
+  | () -> mark "naïve" "ein naïve Idee, très naïve"
+
+let mark : str -> str -> () / log :=
+  | word line -> match text.cut_last word line with
+    | none -> log "no ${word}"
+    | some (front, _) -> (
+      log "${line}";
+      log "${text.repeat (utf8.count front) " "}${text.repeat (utf8.count word) "^"}"
+    )
+$ lyren exec --next lyren/std/next/text.lyr lyren/std/next/text/utf8.lyr column.lyr
+ein naïve Idee, très naïve
+                     ^^^^^
+value ()
+```
+
+| Function | Answer |
+| --- | --- |
+| `count` | How many characters the text has |
+| `next` | The number of the first character and the text behind it, or `none` |
+| `fold step made` | What `step` makes of the numbers, one after another |
+| `cut n` | The first `n` characters, and the rest |
+| `within n` | The longest start of whole characters in at most `n` bytes, and the rest |
+
+- A `str` is always valid UTF-8, so no answer is an error. The bytes of a file may be no
+  text, and a `bytes` is refused where a text is asked for.
+- `cut` and `within` never take more than there is: `cut 9 "abc"` is `("abc", "")`. Their
+  two parts make the text again.
+- `within` is for a field with a limit in bytes. It leaves room rather than half a
+  character.
+- What a reader sees as one letter can be several characters. An e and the accent U+0301
+  count as two, and é as one.
+- `cut`, `next` and `within` copy nothing. A `fold` reads each character once.
+- The language has no operation that makes a text of a number yet, so neither has this
+  module.
+
+```text
+count (x + y) = count x + count y
+cut n t = (a, b) where t = a + b, and a has n characters or b is empty
+within n t = (a, b) where t = a + b, a has at most n bytes, and
+  b is empty or its first character does not fit any more
+next t = none if t is empty, else some (c, b) where cut 1 t = (a, b) and a is c
+```
+
+The [programs](../../../tests/next/text/utf8/) read both ends of each length in UTF-8 and
+try the laws on twelve texts and all pairs of them. Python's `ord` and `encode` give the
+lines of their [transcript](../../../tests/next/text/utf8/transcript.txt).
