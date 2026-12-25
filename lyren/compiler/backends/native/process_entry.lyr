@@ -99,22 +99,14 @@ let bind_files :=
     let _     := bind_import b roots (at + 2) "host_remove_file"   2     1;
     let _     := bind_import b roots (at + 3) "host_remove_folder" 2     1;
     let _     := bind_import b roots (at + 4) "host_rename"        named 1;
-    let _     := bind_import b roots (at + 5) "host_link"          named 1;
-    let _     := bind_import b roots (at + 6) "host_symlink"       named 1;
-    let _     := bind_import b roots (at + 7) "host_stat"          named 1;
-    let _     := bind_import b roots (at + 8) "host_lstat"         named 1;
-    let _     := bind_import b roots (at + 9) "host_readlink"      named 1;
-    let _     := bind_import b roots (at + 10) "host_entries" slice 1;
+    let _     := bind_import b roots (at + 5)  "host_link"     named 1;
+    let _     := bind_import b roots (at + 6)  "host_symlink"  named 1;
+    let _     := bind_import b roots (at + 7)  "host_stat"     named 1;
+    let _     := bind_import b roots (at + 8)  "host_lstat"    named 1;
+    let _     := bind_import b roots (at + 9)  "host_readlink" named 1;
+    let _     := bind_import b roots (at + 10) "host_entries"  slice 1;
     bind_import b roots (at + 11) "host_folder" 2 1
   )
-
-let bind_signal :=
-  | (b roots : bytes) : u32 ->
-    bind_import b roots 34 "host_signal" (pair (b, 1, 1)) 1
-
-let bind_poll :=
-  | (b roots : bytes) : u32 ->
-    bind_import b roots 35 "host_poll" (pair (b, 1, 2)) 1
 
 // Root table bytes once host_arg selects LRP2. Each later extension needs
 // the previous one. A marker without its prefix is rejected in main.
@@ -131,38 +123,36 @@ let file_roots : bool -> u32 :=
   | false -> 0
   | true  -> 48
 
-let signal_roots : bool -> u32 :=
+// Signals and the wait have one import each.
+let one_root : bool -> u32 :=
   | false -> 0
   | true  -> 4
 
-let poll_roots : bool -> u32 :=
-  | false -> 0
-  | true  -> 4
+// Whether the unit declares an import. Each name keeps 64 bytes of its own.
+let declared :=
+  | (b : bytes) (place : u32) (name : bytes) : bool -> (
+    let id := import_symbol b name 0 (token_rows + place * 64);
+    0 < word b (id + 8)
+  )
 
 // Prefix a normal executable image with the relocated import indices.
 // Root zero is main and already has a call in the C0 runtime.
 let main : u32 -> u32 :=
   | _ -> (
-    let b         := alloc arena_size;
-    let count     := analyze b true;
-    let marker    := import_symbol b (bytes "host_arg") 0 (token_rows + 64);
-    let host      := 0 < word b (marker + 8);
-    let tick      := import_symbol b "host_monotonic" 0 (token_rows + 128);
-    let timing    := 0 < word b (tick + 8);
-    let report_id := import_symbol b "host_memfd" 0 (token_rows + 192);
-    let report    := 0 < word b (report_id + 8);
-    let worker_id := import_symbol b "host_spawn" 0 (token_rows + 256);
-    let threads   := 0 < word b (worker_id + 8);
-    let folder_id := import_symbol b "host_make_folder" 0 (token_rows + 320);
-    let files     := 0 < word b (folder_id + 8);
-    let signal_id := import_symbol b "host_signal" 0 (token_rows + 384);
-    let signals   := 0 < word b (signal_id + 8);
-    let poll_id   := import_symbol b "host_poll" 0 (token_rows + 448);
-    let polls     := 0 < word b (poll_id + 8);
-    let last      := signal_roots signals + poll_roots polls;
-    let roots     := match host with
+    let b       := alloc arena_size;
+    let count   := analyze b true;
+    let host    := declared b 1 "host_arg";
+    let timing  := declared b 2 "host_monotonic";
+    let report  := declared b 3 "host_memfd";
+    let threads := declared b 4 "host_spawn";
+    let files   := declared b 5 "host_make_folder";
+    let signals := declared b 6 "host_signal";
+    let polls   := declared b 7 "host_poll";
+    let last    := one_root signals + one_root polls;
+    let roots   := match host with
       | true  -> alloc (host_roots timing report threads files + last)
       | false -> alloc 24;
+    let slots := size roots / 4;
     let entry := save roots 0 (word b (entry_point b + 16));
     let args  := bind_import b roots 1 (bytes "argc") 1 1;
     let test  := bind_import b roots 2 (bytes "arg_is") (pair (b, 1, 2)) 3;
@@ -184,39 +174,37 @@ let main : u32 -> u32 :=
         | false -> bind_report b roots;
     let _ := match threads with
       | false -> 0
-      | true  -> match size roots with
-        | 104 -> bind_threads b roots
-        | _   -> reject 26 22;
+      | true  -> match slots with
+        | 26 -> bind_threads b roots
+        | _  -> reject 26 22;
     let _ := match files with
       | false -> 0
-      | true  -> match size roots with
-        | 116 -> bind_files b roots 17
-        | 136 -> bind_files b roots 22
-        | 140 -> bind_files b roots 22
-        | 144 -> bind_files b roots 22
-        | _   -> reject 26 17;
+      | true  -> match slots with
+        | 29                -> bind_files b roots 17
+        | _ when 33 < slots -> bind_files b roots 22
+        | _                 -> reject 26 17;
     let _ := match signals with
       | false -> 0
-      | true  -> match size roots with
-        | 140 -> bind_signal b roots
-        | 144 -> bind_signal b roots
-        | _   -> reject 26 34;
+      | true  -> match 34 < slots with
+        | true  -> bind_import b roots 34 "host_signal" (pair (b, 1, 1)) 1
+        | false -> reject 26 34;
     let _ := match polls with
       | false -> 0
-      | true  -> match size roots with
-        | 144 -> bind_poll b roots
-        | _   -> reject 26 35;
-    let n   := shake b count roots (size roots / 4);
-    let tag := match size roots with
-      | 144 -> flush ("LRP9", 0, 4)
-      | 140 -> flush ("LRP8", 0, 4)
-      | 136 -> flush ("LRP7", 0, 4)
-      | 116 -> flush ("LRP6", 0, 4)
-      | 104 -> flush ("LRP5", 0, 4)
-      | 88  -> flush ("LRP4", 0, 4)
-      | 68  -> flush ("LRP3", 0, 4)
-      | 64  -> flush ("LRP2", 0, 4)
-      | _   -> flush ("LRP1", 0, 4);
+      | true  -> match 35 < slots with
+        | true  -> bind_import b roots 35 "host_poll" (pair (b, 1, 2)) 1
+        | false -> reject 26 35;
+    let n   := shake b count roots slots;
+    let tag := match slots with
+      | 36 -> "LRP9"
+      | 35 -> "LRP8"
+      | 34 -> "LRP7"
+      | 29 -> "LRP6"
+      | 26 -> "LRP5"
+      | 22 -> "LRP4"
+      | 17 -> "LRP3"
+      | 16 -> "LRP2"
+      | _  -> "LRP1";
+    let _     := flush (tag, 0, 4);
     let table := import_table b roots 4;
     flush (b, image_magic, instruction_rows + 5 * n)
   )
