@@ -55,8 +55,11 @@ value (2, 2, 7, 11)
   the old element. It is dropped once the new one stands in its place.
 - **Elements.** A number, a bool, a text, an option, a result, a tuple, a record or a
   sum that copies takes the words that it has as a value, 14 at most. An owned sum and a
-  box take the word of their slot and a cell that of its record. The vector drops them,
-  the last one first, then its buffer. A type with one value at most, as `()`, `fin 1`
+  box take the word of their slot and a cell that of its record. A tuple, a record, an
+  option or a result with [owners](holders.md) takes the word of a block that has its
+  words behind the number of its type, as in a [sum](sums.md). A pop and a refused push
+  read the words again and end the block. The vector drops its elements, the last one
+  first, then its buffer. A type with one value at most, as `()`, `fin 1`
   or a record of these, takes no storage, so its first push gives the capacity
   4294967295 and asks for nothing. [vector_sizes.lyr](vector_sizes.lyr) tells which
   these are and gives their one value, whose tags need not be 0, to a read or a pop.
@@ -95,8 +98,8 @@ local provider is a fault while a vector that it serves lives, see
 - A view of elements that own something, since no slice reads them.
 - An element that is a vector, an array, a loan or a function, and a vector in a
   record, a sum, a box, a cell or an option.
-- An element of a record that owns a box or a cell, as such a record is unsupported
-  anywhere, see RUN.STORE.034 to 036.
+- `xs[i]` where the element is a tuple, a record, an option or a result with owners,
+  see RUN.STORE.034 to 036. A push, a pop and a write take one.
 - `main` cannot give a vector.
 - A generic function takes no vector whose elements nothing told before the call, as
   `count (vector.empty_in r ())`.

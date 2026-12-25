@@ -1,12 +1,13 @@
 // Which elements of a vector take storage, see vectors.lyr, and the value of one that
-// takes none.
+// takes none. Also how one that owns something enters the buffer and ends.
 
 // How many words of an element the buffer holds: none for a type that has no size by
 // chapter 24, which asks its provider for nothing.
 let stored_words :=
-  | (g : bytes) (ty : u32) : u32 -> match takes_nothing g ty with
-    | true  -> 0
-    | false -> words_of ty
+  | (g : bytes) (ty : u32) : u32 -> match true with
+    | _ when in_block ty        -> 1
+    | _ when takes_nothing g ty -> 0
+    | _                         -> words_of ty
 
 // Whether a type has one value at most. A sum drops the alternatives without a value,
 // and one alone needs no tag.
@@ -86,3 +87,39 @@ let sole_inside :=
         | true  -> sole_word   g part i
         | false -> sole_inside g ty (index + 1) stop (i - words)
     )
+
+// The word that the buffer gets for an element with a block. Nothing fails until the
+// vector has it.
+let stage_element :=
+  | (g b : bytes) (element value at : u32) : u32 -> match in_block element with
+    | false -> value
+    | true  -> (
+      let block := stage_owner g b value element at;
+      let _     := pop_unwind g 1;
+      block
+    )
+
+// The result has the words of a refused element again, so its block ends.
+let free_refused :=
+  | (g : bytes) (tag block at : u32) : u32 -> (
+    let _ := reserve_wildcard g at;
+    let _ := emit_on_line  g 0 "let _ := match ";
+    let _ := emit_variable g tag;
+    let _ := emit_text     g " with | 0 -> 0 | _ -> block_drop m ";
+    let _ := emit_variable g block;
+    emit_byte g 59
+  )
+
+// How the vector drops the element: not at all, or as a slot, a cell or a block.
+let emit_kind :=
+  | (g : bytes) (element : u32) : u32 -> match true with
+    | _ when opposite (owned element) -> emit_text g " 0 "
+    | _ when is_cell element          -> emit_text g " 2 "
+    | _ when in_block element         -> emit_text g " 3 "
+    | _                               -> emit_text g " 1 "
+
+let emit_end_of :=
+  | (g : bytes) (element : u32) : u32 -> match true with
+    | _ when is_cell element  -> emit_text g "end_cell m "
+    | _ when in_block element -> emit_text g "end_row m "
+    | _                       -> emit_text g "slot_drop m "

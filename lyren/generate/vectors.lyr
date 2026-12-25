@@ -254,11 +254,12 @@ let push_element :=
           | false -> (
             let _ := note_effect g;
             let _ := note_first g 72 at;
-            let _ := reach_vector g vector element value;
+            let _     := reach_vector g vector element value;
+            let word  := stage_element g b element value at;
             let (result, tag) := match owns with
               | _ when lent_away (owns = 0) unused ->
-                push_owned g b element vector value at
-              | _ -> push_kept g b element vector value unused at;
+                push_owned g b element vector word at
+              | _ -> push_kept g b element vector value word unused at;
             let _ := end_vector g found vector at;
             let _ := pop_unwind g owns;
             (result, tag)
@@ -299,12 +300,13 @@ let lend_changing :=
 let reach_vector :=
   | (g : bytes) (vector element value : u32) : u32 -> match owned element with
     | false -> 0
-    | true  -> set_region g vector (union_of (region_of g vector) (region_of g value))
+    | true  ->
+      set_region g vector (union_of (region_of g vector) (value_region g element value))
 
 // The first variable is the tag of the result, and those after it hold the element
 // again where the push was refused. An owner is then in the vector or in the result.
 let push_kept :=
-  | (g b : bytes) (element vector value : u32) (unused : bool) (at : u32)
+  | (g b : bytes) (element vector value word : u32) (unused : bool) (at : u32)
     : (u32, u32) -> (
     let width := stored_words g element;
     let tag   := fresh_variable g at;
@@ -323,7 +325,7 @@ let push_kept :=
         let _ := match packed_bytes g element with
           | 0 -> emit_kind g element
           | _ -> emit_byte g 32;
-        emit_operand g b value
+        emit_operand g b word
       )
       | _ -> (
         let _ := emit_byte g 32;
@@ -334,9 +336,12 @@ let push_kept :=
       | true  -> type_unit
       | false -> (
         let _ := emit_refused g b tag value 0 (words_of element) at;
-        let _ := set_region g tag (region_of g value);
+        let _ := set_region g tag (value_region g element value);
         push_result g element at
       );
+    let _ := match in_block element with
+      | false -> 0
+      | true  -> free_refused g tag word at;
     let _ := match width < 2 with
       | true  -> 0
       | false -> (
@@ -353,13 +358,6 @@ let push_kept :=
       | true  -> (type_unit, 0)
       | false -> (result, tag)
   )
-
-// How the vector drops the element: not at all, or as a slot or a cell.
-let emit_kind :=
-  | (g : bytes) (element : u32) : u32 -> match true with
-    | _ when opposite (owned element) -> emit_text g " 0 "
-    | _ when is_cell element          -> emit_text g " 2 "
-    | _                               -> emit_text g " 1 "
 
 let emit_new_words :=
   | (g b : bytes) (vector value width i : u32) : u32 -> match i = width with
@@ -423,9 +421,7 @@ let push_owned :=
 // The call that drops an owned element.
 let emit_ending :=
   | (g b : bytes) (element value : u32) : u32 -> (
-    let _ := match is_cell element with
-      | true  -> emit_text g "end_cell m "
-      | false -> emit_text g "slot_drop m ";
+    let _ := emit_end_of g element;
     emit_operand g b value
   )
 
@@ -447,6 +443,7 @@ let index_vector :=
       | _ when generation_failed g                -> (0, 0)
       | _ when element = 0                        -> not_lowered g at
       | _ when lent_away copies (is_vector found) -> not_lowered g at
+      | _ when in_block element                   -> not_lowered g at
       | _ -> (
         let value := match width with
           | 1 -> check_place g b (vector_reader g element) vector word at
@@ -596,14 +593,15 @@ let write_vector :=
       | _ when opposite (still_lent g b operand) ->
         failed_pair (refuse g violated_ownership (node_start b operand))
       | _ -> (
-        let _ := reach_vector g vector element value;
+        let _     := reach_vector g vector element value;
+        let laid  := stage_element g b element value at;
         let width := stored_words g element;
         let _     := match width with
           | 0 -> 0
           | _ -> (
             let _ := reserve_wildcard g at;
             let _ := emit_on_line g 0 "let _ := ";
-            store_element g b element vector place width value
+            store_element g b element vector place width laid
           );
         (type_unit, 0)
       )
@@ -625,10 +623,8 @@ let store_element :=
           emit_byte g 59
         )
       | true  -> (
-        let _ := match is_cell element with
-          | true  -> emit_text g "end_cell m ("
-          | false -> emit_text g "slot_drop m (";
-        let _ := emit_text  g "vector_swap m ";
+        let _ := emit_end_of g element;
+        let _ := emit_text  g "(vector_swap m ";
         let _ := emit_place g b vector 0 place 1 0;
         let _ := emit_byte  g 32;
         let _ := emit_operand g b value;

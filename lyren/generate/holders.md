@@ -43,7 +43,7 @@ let first_or : u32 -> option (box u32) -> box u32 / alloc, fail oom :=
   `expression`.
 - A handler that leaves with an owner: unsupported `handler`.
 - `main` that gives one: unsupported `result`.
-- An element of a vector or an array of such a type, one in a box or a cell, and one
-  that holds a function with owners.
+- `xs[i]` of a vector with elements of such a type, an element of an array, a value in a
+  box or a cell, and one that holds a function with owners.
 
 The [programs](../../tests/compiler/placement/owned.md) show most of these.
