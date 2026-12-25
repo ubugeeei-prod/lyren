@@ -36,4 +36,5 @@ value 1000
 Python's `struct` gives the bytes in the programs for the numbers
 [without](../../../tests/next/bits/bytes_unsigned.lyr) and
 [with a sign](../../../tests/next/bits/bytes_signed.lyr) and for
-[f64](../../../tests/next/bits/bytes_f64.lyr).
+[f64](../../../tests/next/bits/bytes_f64.lyr). One more keeps them
+[in a vector and in an array](../../../tests/next/bits/bytes_stored.lyr) that changes.
