@@ -35,10 +35,10 @@ bash .x/join.sh .x/{laws,coverage}.lyr > "$work/coverage.lyr"
 } | "$work/lyren" exec "$work/coverage.lyr" > report.md
 ```
 
-Leave out the lines after the second `echo` for the evidence alone, as the
-document runner does. The first `U` of `$work/lists` is a request.
-`$work/rows` holds every legacy ID: the runner writes the manifest and
-the rows of the [legacy cases](../lyren/.x/runner/legacy/README.md).
+For the table of rules alone, end the input with the empty line behind
+`laws.txt`, as the document runner does. The first `U` of `$work/lists` is a
+request. `$work/rows` holds every legacy ID: the runner writes the manifest
+and the rows of the [legacy cases](../lyren/.x/runner/legacy/README.md).
 
 The third section describes case expectations. Each R case links to one rule
 by ID. The last section lists every non-pass.
@@ -81,8 +81,9 @@ names the one that the later stages ran.
 
 The group filter runs before the next checker in every replay, but only the
 listing of the inference suite prints its verdict, so only a row of that
-suite can show group analysis. The S0 compiler shows no rule: the compiler
-adapter passes none of the examples R001 to R269 with it.
+suite can show group analysis. The
+[compiler adapter](../tests/corpus/README.md#compiler-adapter) passes none of
+the examples R001 to R269, so it shows no rule.
 
 A model and the literal adapter run no compiler. A rule that they alone show
 counts as run by models only. A model computes a value, so its case stands
@@ -92,7 +93,9 @@ The [document runner](../tests/compiler/document/shards.lyr) pins the line of
 numbers over the table. A change that adds evidence moves it, and so does one
 that loses evidence. Look for the reason before you write the new numbers.
 Many rules state a value or an order and forbid nothing, so they keep an
-empty cell for good.
+empty cell for good. [rules.txt](../tests/compiler/document/rules.txt) holds
+evidence of every kind for an index of its own, and
+[rules.out](../tests/compiler/document/rules.out) the page for it.
 
 ## CI report driver
 
