@@ -291,7 +291,8 @@ let emit_place_end :=
   | (g : bytes) (ty record : u32) : u32 -> match true with
     | _ when opposite (places_owner ty) -> emit_place_drop g record (words_of ty)
     | _ when is_loan (held_in ty)       -> (
-      let _ := emit_text     g "slot_drop m (cell_read m ";
+      let _ := emit_owner_drop g (owned_in ty);
+      let _ := emit_text     g "(cell_read m ";
       let _ := emit_variable g record;
       let _ := emit_text     g ") + ";
       emit_place_drop g record 1
@@ -301,6 +302,12 @@ let emit_place_end :=
       let _ := emit_text g " m";
       emit_whole g record (words_of ty)
     )
+
+let emit_owner_drop :=
+  | (g : bytes) (ty : u32) : u32 -> match true with
+    | _ when is_vector ty -> emit_text g "vector_drop m "
+    | _ when is_cell ty   -> emit_cell_drop g
+    | _                   -> emit_text g "slot_drop m "
 
 // The helper for that takes the records in their order.
 let emit_clearer :=
@@ -360,7 +367,7 @@ let take_place :=
 
 // Whether a value that moves away here may leave its place to a later write. No program
 // then knows by its text whether the place is full where an arm or a step that failed left
-// it, so its words have to tell. Those of an owner in a slot can.
+// it, so its words have to tell. Those of an owner in a slot, a vector and a cell can.
 let refills :=
   | (g b : bytes) (index at : u32) : bool ->
     match only_slots g (owned_in (local_type g index)) with
@@ -371,6 +378,8 @@ let only_slots :=
   | (g : bytes) (ty : u32) : bool -> match true with
     | _ when opposite (owned ty)   -> true
     | _ when in_slot ty            -> true
+    | _ when is_vector ty          -> true
+    | _ when is_cell ty            -> true
     | _ when opposite (in_line ty) -> false
     | _                            -> slots_from g ty 0
 
@@ -388,13 +397,26 @@ let vacate_place :=
     let (_, first) := read_place g ty record at;
     let held       := owned_in ty;
     let _ := note_effect g;
-    let _ := note_cells  g;
+    let _ := match contains_cell g held with
+      | true  -> note_cell_use g uses_empty
+      | false -> note_cells g;
     let _ := reserve_wildcard g at;
     let _ := emit_on_line g 0 "let _ := 0";
     let _ := empty_words g held record 0;
     let _ := emit_byte g 59;
     (held, first)
   )
+
+let contains_cell :=
+  | (g : bytes) (ty : u32) : bool -> match in_line ty with
+    | true  -> cell_from g ty 0
+    | false -> is_cell ty
+
+let cell_from :=
+  | (g : bytes) (ty index : u32) : bool -> match true with
+    | _ when index = part_count g ty               -> false
+    | _ when contains_cell g (part_type g ty index) -> true
+    | _ -> cell_from g ty (index + 1)
 
 let empty_words :=
   | (g : bytes) (held record i : u32) : u32 -> match i = words_of held with
@@ -598,10 +620,12 @@ let may_write :=
       let start := node_start b first;
       let stop  := node_end b (last_sibling b first);
       let lent := match slot_in_place ty with
-        | true  -> has_fillers g b
+        | true  -> match has_fillers g b with
+          | true  -> true
+          | false -> exchanged b name start stop syntax_node_base
         | false -> true;
       let taken := match lent with
-        | true  -> handed_on b name start stop syntax_node_base
+        | true  -> handed_on g b name start stop syntax_node_base
         | false -> false;
       match taken with
         | true  -> true
@@ -621,33 +645,3 @@ let has_address :=
   | (ty marks : u32) : bool -> match is_place (place_of_type ty) with
     | true  -> true
     | false -> 0 < marks / local_changes % 2
-
-// Whether name := e; or name.field := e; stands between the offsets start and stop.
-let assigned :=
-  | (b : bytes) (name start stop node : u32) : bool -> match true with
-    | _ when opposite (node < load_word b 20) -> false
-    | _ when opposite (writes_local b node)   -> assigned b name start stop (node + 20)
-    | _ when node_start b node < start        -> assigned b name start stop (node + 20)
-    | _ when stop < node_end b node           -> assigned b name start stop (node + 20)
-    | _ when same_spelling b (rooted b (first_child b node)) name -> true
-    | _ -> assigned b name start stop (node + 20)
-
-// Whether a call between the offsets start and stop has the name or a field of it as an argument. A
-// request copies its input, so it is no such call.
-let handed_on :=
-  | (b : bytes) (name start stop node : u32) : bool -> match true with
-    | _ when opposite (node < load_word b 20) -> false
-    | _ when opposite (node_kind b node = tree_apply) ->
-      handed_on b name start stop (node + 20)
-    | _ when node_start b node < start -> handed_on b name start stop (node + 20)
-    | _ when stop < node_end b node    -> handed_on b name start stop (node + 20)
-    | _ when prelude_code b (first_child b node) = word_request ->
-      handed_on b name start stop (node + 20)
-    | _ when named_among b name (next_sibling b (first_child b node)) -> true
-    | _ -> handed_on b name start stop (node + 20)
-
-let named_among :=
-  | (b : bytes) (name argument : u32) : bool -> match true with
-    | _ when argument = 0 -> false
-    | _ when same_spelling b (rooted b argument) name -> true
-    | _ -> named_among b name (next_sibling b argument)

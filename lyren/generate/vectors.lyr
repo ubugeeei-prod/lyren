@@ -118,6 +118,12 @@ let unlent :=
     | true  -> lent_inside ty
     | false -> ty
 
+// The same, and what a place of it holds.
+let unplaced :=
+  | (ty : u32) : u32 -> match is_storage ty with
+    | true  -> owned_in ty
+    | false -> unlent ty
+
 // The local that owns the vector that a node names, as its index plus one, or zero.
 let owned_vector :=
   | (g b : bytes) (node : u32) : u32 -> (
@@ -138,7 +144,7 @@ let named_element :=
       | false -> 0;
     let ty := match local with
       | 0 -> 0
-      | _ -> unlent (local_type g (local - 1));
+      | _ -> unplaced (local_type g (local - 1));
     match is_vector ty with
       | true  -> vector_element g ty
       | false -> 0
@@ -152,20 +158,31 @@ let names_vector :=
       | false -> 0;
     match local with
       | 0 -> false
-      | _ -> is_vector (unlent (local_type g (local - 1)))
+      | _ -> is_vector (unplaced (local_type g (local - 1)))
   )
 
 // A local whose elements nothing told yet has the type of the vector that a call
 // takes, or of the one that its first element makes it.
 let meet_vector :=
   | (g b : bytes) (node ty : u32) : u32 -> (
-    let local := owned_vector g b node;
-    match true with
-      | _ when local = 0               -> 0
-      | _ when opposite (is_vector ty) -> 0
-      | _ when vector_element g (local_type g (local - 1)) = 0 ->
-        store_word g (local_record (local - 1) + 4) ty
-      | _                              -> 0
+    let place := unwrapped b node;
+    let local := match node_kind b place = tree_name with
+      | true  -> find_local g b place
+      | false -> 0;
+    let found := match local with
+      | 0 -> 0
+      | _ -> local_type g (local - 1);
+    let made := match is_storage found with
+      | true  -> place_of_type ty
+      | false -> ty;
+    let open := match true with
+      | _ when is_loan found                      -> false
+      | _ when opposite (is_vector ty)            -> false
+      | _ when opposite (is_vector (unplaced found)) -> false
+      | _ -> vector_element g (unplaced found) = 0;
+    match open with
+      | true  -> store_word g (local_record (local - 1) + 4) made
+      | false -> 0
   )
 
 // The vector that a member or an index reads: its type and its value. One that the
@@ -254,7 +271,7 @@ let push_element :=
           | false -> (
             let _ := note_effect g;
             let _ := note_first g 72 at;
-            let _     := reach_vector g vector element value;
+            let _     := reach_vector g b target vector element value;
             let word  := stage_element g b element value at;
             let (result, tag) := match owns with
               | _ when lent_away (owns = 0) unused ->
@@ -275,8 +292,17 @@ let runs_in_order :=
     | _ when computes_nothing b target -> true
     | _                                -> computes_nothing b written
 
-// A vector that a push or a write changes: one that let x := mut e; bound, one that
-// the call made or an exclusive loan, with elements of the type given.
+// Whether a node names a place of this unit that owns something, which writes may change.
+let lies_in_place :=
+  | (g b : bytes) (node : u32) : bool -> (
+    let (ty, _) := named_place g b node;
+    match is_storage ty with
+      | true  -> places_owner ty
+      | false -> false
+  )
+
+// A vector that a push or a write changes: one that let x := mut e; bound, one in a
+// place, one that the call made or an exclusive loan, with elements of the type given.
 let lend_changing :=
   | (g b : bytes) (target element : u32) : (u32, u32) -> (
     let local := owned_vector g b target;
@@ -286,6 +312,7 @@ let lend_changing :=
       | false -> vector_element g (unlent found);
     let changes := match true with
       | _ when 0 < local       -> local_mutable g (local - 1)
+      | _ when lies_in_place g b target -> true
       | _ when is_vector found -> true
       | _                      -> is_exclusive found;
     match true with
@@ -296,12 +323,20 @@ let lend_changing :=
       | _                               -> (found, vector)
   )
 
-// A local vector reaches the providers that its elements reach.
+// A local vector reaches the providers that its elements reach, and so does its place.
 let reach_vector :=
-  | (g : bytes) (vector element value : u32) : u32 -> match owned element with
+  | (g b : bytes) (target vector element value : u32) : u32 -> match owned element with
     | false -> 0
-    | true  ->
-      set_region g vector (union_of (region_of g vector) (value_region g element value))
+    | true  -> (
+      let more := value_region g element value;
+      let _    := set_region g vector (union_of (region_of g vector) more);
+      let (_, record) := match lies_in_place g b target with
+        | true  -> named_place g b target
+        | false -> (0, 0);
+      match record with
+        | 0 -> 0
+        | _ -> set_region g record (union_of (region_of g record) more)
+    )
 
 // The first variable is the tag of the result, and those after it hold the element
 // again where the push was refused. An owner is then in the vector or in the result.
@@ -560,7 +595,7 @@ let write_vector :=
       | _ when opposite (still_lent g b operand) ->
         failed_pair (refuse g violated_ownership (node_start b operand))
       | _ -> (
-        let _     := reach_vector g vector element value;
+        let _     := reach_vector g b operand vector element value;
         let laid  := stage_element g b element value at;
         let width := stored_words g element;
         let _     := match width with

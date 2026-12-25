@@ -212,9 +212,12 @@ let input_use :=
           | false -> reads_place
   )
 
-// Those of mem write the place, and checked.add and the like read numbers.
+// Those of mem write the place, and checked.add and the like read numbers. What cell and
+// vector change is the cell or the vector, which a copy of the place names too.
 let member_use :=
   | (b : bytes) (whole : u32) : call_use -> match prelude_code b whole with
+    | 22 -> reads_place
+    | 46 -> reads_place
     | 60 -> reads_place
     | 61 -> reads_place
     | 62 -> reads_place
@@ -240,3 +243,59 @@ let word_use :=
       | true  -> reads_place
       | false -> unclear_use
     | _                -> unclear_use
+
+// Whether name := e; or name.field := e; stands between the offsets start and stop.
+let assigned :=
+  | (b : bytes) (name start stop node : u32) : bool -> match true with
+    | _ when opposite (node < load_word b 20) -> false
+    | _ when opposite (writes_local b node)   -> assigned b name start stop (node + 20)
+    | _ when node_start b node < start        -> assigned b name start stop (node + 20)
+    | _ when stop < node_end b node           -> assigned b name start stop (node + 20)
+    | _ when same_spelling b (rooted b (first_child b node)) name -> true
+    | _ -> assigned b name start stop (node + 20)
+
+// Whether a call between the offsets start and stop has the name or a field of it as an argument. A
+// request copies its input, so it is no such call, and what vector and cell do needs no
+// place of the vector or the cell.
+let handed_on :=
+  | (g b : bytes) (name start stop node : u32) : bool -> match true with
+    | _ when opposite (node < load_word b 20) -> false
+    | _ when opposite (node_kind b node = tree_apply) ->
+      handed_on g b name start stop (node + 20)
+    | _ when node_start b node < start -> handed_on g b name start stop (node + 20)
+    | _ when stop < node_end b node    -> handed_on g b name start stop (node + 20)
+    | _ when changes_contents g b (first_child b node) ->
+      handed_on g b name start stop (node + 20)
+    | _ when prelude_code b (first_child b node) = word_request ->
+      handed_on g b name start stop (node + 20)
+    | _ when named_among b name (next_sibling b (first_child b node)) -> true
+    | _ -> handed_on g b name start stop (node + 20)
+
+// Whether mem.replace or mem.swap has the name as an argument.
+let exchanged :=
+  | (b : bytes) (name start stop node : u32) : bool -> match true with
+    | _ when opposite (node < load_word b 20)         -> false
+    | _ when opposite (node_kind b node = tree_apply) ->
+      exchanged b name start stop (node + 20)
+    | _ when opposite (lies_within b node start stop) ->
+      exchanged b name start stop (node + 20)
+    | _ when opposite (prelude_code b (child_of b (first_child b node)) = word_mem) ->
+      exchanged b name start stop (node + 20)
+    | _ when named_among b name (next_sibling b (first_child b node)) -> true
+    | _ -> exchanged b name start stop (node + 20)
+
+let changes_contents :=
+  | (g b : bytes) (head : u32) : bool -> match node_kind b head = tree_select with
+    | false -> false
+    | true  -> (
+      let family := first_child b head;
+      match stands_for g b family word_vector with
+        | true  -> true
+        | false -> stands_for g b family word_cell
+    )
+
+let named_among :=
+  | (b : bytes) (name argument : u32) : bool -> match true with
+    | _ when argument = 0 -> false
+    | _ when same_spelling b (rooted b argument) name -> true
+    | _ -> named_among b name (next_sibling b argument)

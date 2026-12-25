@@ -1,0 +1,626 @@
+// MEM.OWN - 26, Initialization and loans: a place that holds a vector or a cell, or a
+// record with one, is written as a whole and filled again after a move. Each owner
+// drops once. refilled.lyr has the same for a box.
+
+// The old vector drops once the new one stands in its place.
+let vector_replaced := (
+  id := "MEM.OWN.243",
+  source := raw """
+    let r := arena 400
+
+    let of : u32 -> u32 -> vector u32 / alloc, fail oom, state :=
+      | a b -> (
+        let xs := mut (vector.empty_in r ());
+        let _ := vector.push a xs;
+        let _ := vector.push b xs;
+        xs
+      )
+
+    let main :=
+      | () -> (
+        let v := mut (of 1 2);
+        v := of 3 4;
+        let _ := vector.push 5 v;
+        (vector.len v, v[0])
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(3, 3)",
+    drops := ("main", "main"),
+    destroys := ("vector", "vector"),
+    native := pass,
+  ),
+)
+
+// A call takes the vector, and its result fills the place, twice.
+let vector_filled_again := (
+  id := "MEM.OWN.244",
+  source := raw """
+    let r := arena 400
+
+    let of : u32 -> u32 -> vector u32 / alloc, fail oom, state :=
+      | a b -> (
+        let xs := mut (vector.empty_in r ());
+        let _ := vector.push a xs;
+        let _ := vector.push b xs;
+        xs
+      )
+
+    let more : vector u32 -> vector u32 / alloc, fail oom, state :=
+      | v -> (
+        let w := mut v;
+        let _ := vector.push 9 w;
+        w
+      )
+
+    let main :=
+      | () -> (
+        let v := mut (of 1 2);
+        v := more v;
+        v := more v;
+        vector.len v
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "4",
+    drops := ("main",),
+    destroys := ("vector",),
+    native := pass,
+  ),
+)
+
+// The step between the move and the write fails, so the place stays empty.
+let vector_not_filled := (
+  id := "MEM.OWN.245",
+  source := raw """
+    let r := arena 400
+
+    let of : u32 -> u32 -> vector u32 / alloc, fail oom, state :=
+      | a b -> (
+        let xs := mut (vector.empty_in r ());
+        let _ := vector.push a xs;
+        let _ := vector.push b xs;
+        xs
+      )
+
+    let next : vector u32 -> vector u32 / fail u8 :=
+      | v -> fail (u8 7)
+
+    let main :=
+      | () -> (
+        let v := mut (of 1 2);
+        let r := with attempt (
+          v := next v;
+          u32 1
+        );
+        v := of 5 6;
+        (r, vector.len v)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(err 7, 2)",
+    drops := ("next", "main"),
+    destroys := ("vector", "vector"),
+    native := pass,
+  ),
+)
+
+// A function writes the vector of its caller.
+let vector_in_input := (
+  id := "MEM.OWN.246",
+  source := raw """
+    let r := arena 400
+
+    let of : u32 -> u32 -> vector u32 / alloc, fail oom, state :=
+      | a b -> (
+        let xs := mut (vector.empty_in r ());
+        let _ := vector.push a xs;
+        let _ := vector.push b xs;
+        xs
+      )
+
+    let refill : mut (vector u32) -> () / alloc, fail oom, state :=
+      | v -> (v := of 1 2;)
+
+    let main :=
+      | () -> (
+        let v := mut (of 3 4);
+        let _ := vector.push 4 v;
+        refill v;
+        vector.len v
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "2",
+    drops := ("refill", "main"),
+    destroys := ("vector", "vector"),
+    native := pass,
+  ),
+)
+
+// mem.swap and mem.replace of vectors drop nothing.
+let vector_exchanged := (
+  id := "MEM.OWN.247",
+  source := raw """
+    let r := arena 400
+
+    let of : u32 -> u32 -> vector u32 / alloc, fail oom, state :=
+      | a b -> (
+        let xs := mut (vector.empty_in r ());
+        let _ := vector.push a xs;
+        let _ := vector.push b xs;
+        xs
+      )
+
+    let main :=
+      | () -> (
+        let v := mut (of 1 2);
+        let w := mut (of 3 4);
+        let _ := vector.push 5 w;
+        mem.swap v w;
+        let old := mem.replace v (of 7 8);
+        (vector.len v, vector.len w, vector.len old, v[0])
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(2, 2, 3, 7)",
+    drops := ("main", "main", "main"),
+    destroys := ("vector", "vector", "vector"),
+    native := pass,
+  ),
+)
+
+// The old vector of the caller goes to the function.
+let vector_exchanged_in_input := (
+  id := "MEM.OWN.248",
+  source := raw """
+    let r := arena 400
+
+    let of : u32 -> u32 -> vector u32 / alloc, fail oom, state :=
+      | a b -> (
+        let xs := mut (vector.empty_in r ());
+        let _ := vector.push a xs;
+        let _ := vector.push b xs;
+        xs
+      )
+
+    let size : ref (vector u32) -> u32 / state :=
+      | v -> vector.len v
+
+    let refill : mut (vector u32) -> u32 / alloc, fail oom, state :=
+      | v -> (
+        let old := mem.replace v (of 5 6);
+        size v + size old * 10
+      )
+
+    let main :=
+      | () -> (
+        let v := mut (of 3 4);
+        let _ := vector.push 4 v;
+        let n := refill v;
+        (n, size v, vector.pop v)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(32, 2, some 6)",
+    drops := ("refill", "main"),
+    destroys := ("vector", "vector"),
+    native := pass,
+  ),
+)
+
+// Three vectors of boxes pass through one place.
+let vector_with_owners := (
+  id := "MEM.OWN.249",
+  source := raw """
+    let r := arena 400
+
+    let made : u32 -> vector (box u32) / alloc, fail oom, state :=
+      | n -> (
+        let xs := mut (vector.empty_in r ());
+        let _ := vector.push (box n) xs;
+        xs
+      )
+
+    let main :=
+      | () -> (
+        let v := mut (made 1);
+        v := made 2;
+        let old := v;
+        v := made 3;
+        let gone := v;
+        vector.len gone
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "1",
+    drops := ("main", "main", "main", "main", "main", "main"),
+    destroys := ("box", "vector", "box", "vector", "box", "vector"),
+    native := pass,
+  ),
+)
+
+// The arena of the function ends after the vectors in it.
+let vector_of_scope := (
+  id := "MEM.OWN.250",
+  source := raw """
+    let r := arena 400
+
+    let of : u32 -> u32 -> vector u32 / alloc, fail oom, state :=
+      | a b -> (
+        let xs := mut (vector.empty_in r ());
+        let _ := vector.push a xs;
+        let _ := vector.push b xs;
+        xs
+      )
+
+    let run : u32 -> u32 / alloc, fail oom, state :=
+      | n -> (
+        let s := arena 40;
+        let v := mut (vector.empty_in s ());
+        let _ := vector.push n v;
+        let w := mut (vector.empty_in s ());
+        let _ := vector.push 8 w;
+        let _ := vector.push 9 w;
+        v := w;
+        vector.len v
+      )
+
+    let main := | () -> run 3
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "2",
+    drops := ("run", "run"),
+    destroys := ("vector", "vector"),
+    native := pass,
+  ),
+)
+
+// A field takes a vector, and then the whole record is filled again.
+let vector_in_record := (
+  id := "MEM.OWN.251",
+  source := raw """
+    let r := arena 400
+
+    let of : u32 -> u32 -> vector u32 / alloc, fail oom, state :=
+      | a b -> (
+        let xs := mut (vector.empty_in r ());
+        let _ := vector.push a xs;
+        let _ := vector.push b xs;
+        xs
+      )
+
+    let bag := (items : vector u32, count : u32)
+
+    let turn : bag -> bag :=
+      | (items := i, count := c) -> bag (items := i, count := c + 1)
+
+    let main :=
+      | () -> (
+        let b := mut (bag (items := of 1 2, count := 2));
+        b := turn b;
+        b := turn b;
+        (vector.len b.items, b.count)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(2, 4)",
+    drops := ("turn", "turn", "main", "main"),
+    destroys := ("bag", "bag", "bag", "vector"),
+    native := pass,
+  ),
+)
+
+// Each round writes the place of the first caller.
+let vector_in_loop := (
+  id := "MEM.OWN.252",
+  source := raw """
+    let r := arena 400
+
+    let of : u32 -> u32 -> vector u32 / alloc, fail oom, state :=
+      | a b -> (
+        let xs := mut (vector.empty_in r ());
+        let _ := vector.push a xs;
+        let _ := vector.push b xs;
+        xs
+      )
+
+    let step : u32 -> mut (vector u32) -> () / alloc, fail oom, state :=
+      | 0 v -> ()
+      | n v -> (v := of n (n + 1); step (n - 1) v)
+
+    let main :=
+      | () -> (
+        let v := mut (of 3 4);
+        step 3 v;
+        (vector.len v, v[0])
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(2, 1)",
+    drops := ("step", "step", "step", "main"),
+    destroys := ("vector", "vector", "vector", "vector"),
+    native := pass,
+  ),
+)
+
+// A write puts another cell in the place, where cell.set changes the contents.
+let cell_replaced := (
+  id := "MEM.OWN.253",
+  source := raw """
+    let eat : cell u32 -> u32 / state :=
+      | c -> cell.get c
+
+    let main :=
+      | () -> (
+        let c := mut (cell (u32 1));
+        let a := eat c;
+        c := cell (u32 2);
+        (a, cell.get c)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(1, 2)",
+    native := pass,
+  ),
+)
+
+// The step between the move and the write fails.
+let cell_not_filled := (
+  id := "MEM.OWN.254",
+  source := raw """
+    let next : cell u32 -> cell u32 / fail u8 :=
+      | c -> fail (u8 7)
+
+    let main :=
+      | () -> (
+        let c := mut (cell (u32 1));
+        let r := with attempt (
+          c := next c;
+          u32 1
+        );
+        c := cell (u32 4);
+        (r, cell.get c)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(err 7, 4)",
+    native := pass,
+  ),
+)
+
+// The caller sees the cell that the function put there.
+let cell_in_input := (
+  id := "MEM.OWN.255",
+  source := raw """
+    let refill : mut (cell u32) -> () / state :=
+      | c -> (c := cell (cell.get c + 1);)
+
+    let peek : ref (cell u32) -> u32 / state :=
+      | c -> cell.get c
+
+    let main :=
+      | () -> (
+        let c := mut (cell (u32 1));
+        refill c;
+        cell.set c (cell.get c * 10);
+        refill c;
+        (peek c, cell.replace c 4, cell.get c)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(21, 21, 4)",
+    native := pass,
+  ),
+)
+
+// A cell with a box moves away before a function fills the place.
+let cell_with_owner := (
+  id := "MEM.OWN.256",
+  source := raw """
+    let fill : mut (cell (box u32)) -> u32 -> () / alloc, fail oom, state :=
+      | c n -> (c := cell (box n);)
+
+    let main :=
+      | () -> (
+        let c := mut (cell (box (u32 1)));
+        fill c 2;
+        let d := c;
+        c := cell (box 3);
+        fill c 4;
+        5
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "5",
+    drops := ("fill", "fill", "main", "main"),
+    destroys := ("box", "box", "box", "box"),
+    native := pass,
+  ),
+)
+
+// A function value that read the cell has ended before the write.
+let cell_after_clause := (
+  id := "MEM.OWN.257",
+  source := raw """
+    let main :=
+      | () -> (
+        let c := mut (cell (u32 1));
+        let f := | (n : u32) -> cell.get c + n;
+        let a := f 1;
+        c := cell 5;
+        (a, cell.get c)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(2, 5)",
+    native := pass,
+  ),
+)
+
+// A record with a cell and a box moves, and its fields are written one by one.
+let cell_in_record := (
+  id := "MEM.OWN.258",
+  source := raw """
+    let pair := (left : cell u32, right : box u32)
+
+    let open : box u32 -> u32 / state :=
+      | (box n) -> n
+
+    let main :=
+      | () -> (
+        let p := mut (pair (left := cell 1, right := box 2));
+        let q := p;
+        p := pair (left := cell 3, right := box 4);
+        p.left := cell 5;
+        p.right := box 6;
+        (cell.get p.left, cell.get p.left, cell.get q.left)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(5, 5, 1)",
+    drops := ("main", "main", "main", "main", "main"),
+    destroys := ("box", "pair", "box", "pair", "box"),
+    native := pass,
+  ),
+)
+
+// One arm moves a vector and a cell, and another one writes both.
+let contents_in_arm := (
+  id := "MEM.OWN.259",
+  source := raw """
+    let r := arena 400
+
+    let made : u32 -> vector (box u32) / alloc, fail oom, state :=
+      | n -> (
+        let xs := mut (vector.empty_in r ());
+        let _ := vector.push (box n) xs;
+        xs
+      )
+
+    let main :=
+      | () -> (
+        let v := mut (made 1);
+        let c := mut (cell (box (u32 8)));
+        let n := match vector.len v with
+          | 1 -> (
+            let w := v;
+            let d := c;
+            vector.len w
+          )
+          | _ -> (v := made 5; c := cell (box 9); 6);
+        let k := match n with
+          | 1 -> 0
+          | _ -> (v := made 5; c := cell (box 9); 6);
+        n + k
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "1",
+    drops := ("main", "main", "main"),
+    destroys := ("box", "box", "vector"),
+    native := pass,
+  ),
+)

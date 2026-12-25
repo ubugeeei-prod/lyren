@@ -118,6 +118,11 @@ let main :=
 - Once a unit has such a declaration, a function that the unit names as a value takes
   places too, as does an arrow in the declaration of a type and a function that calls one
   of its inputs. The arrow does not tell what the function behind it writes.
+- A vector and a cell have such a place too, whose record holds the word that names them.
+  `x := e;` puts another vector there, while `vector.push` and `cell.set` change the one
+  that is there and make no place of its local. After a move the record holds
+  `immediate_base`, so `vector_drop` and `cell_drop` pass over that word. The helper for a
+  cell has the test only in a program that moves a cell out of such a place.
 - A name that passes such a loan on, as `b` in `let j := b;`, gives the records of the
   place, and `j` gets no entry of its own. The checker tells which names these are, see
   `passes_loan` in [conversions.lyr](conversions.lyr). So a write of `j` drops the box of
@@ -139,7 +144,7 @@ owner reaches more, so a cell that reaches the whole set takes any of them.
 
 ## Not yet
 
-A write after a move of a value that has an array, a cell, a vector or a function in it,
+A write after a move of a value that has an array or a function in it,
 one through a `mut` of a slot that a field of a sum or the result of a call lends,
 `ref a` for one made for the call, one made for a loan behind an owned argument, a
 function with owners in one of these, in a sum, a tuple, an option or a result, one that `main`
