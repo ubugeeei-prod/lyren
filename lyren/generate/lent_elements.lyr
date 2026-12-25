@@ -1,29 +1,37 @@
-// xs[i] as the argument of a mut input. The place that such an input takes is a record
-// in the table of the cells, see places.lyr, and an element lies in a block. So the
-// element goes to a record for the call. After the call, and also where it fails, the
-// element gets what the record holds, and the record goes back. Nothing else uses the
-// element meanwhile, which the checker proves, so nobody sees the difference.
+// xs[i] as the argument of a mut input. The place that such an input takes has a record
+// for each word in the table of the cells, see places.lyr, and an element lies in a
+// block. So its words go to records for the call. After the call, and also where it
+// fails, the element gets what the records hold, and these go back. Nothing else uses
+// the element meanwhile, which the checker proves, so nobody sees the difference.
 //
-// The entry on the unwind stack has the number of the record as its operand. The next
-// two variables are the block and the place in it. A code tells how many bytes the
-// element takes, and three more stand for the entry while the call waits for its other
-// arguments. An element of several words is unsupported.
-let unwind_element      := 16
+// The entry on the unwind stack has the number of the first record as its operand. The
+// two variables after the records are the block and the place in it. An action has six
+// codes for each count of words. The first three tell how many bytes a word takes, and
+// the others stand for the entry while the call waits for its other arguments.
+let unwind_element := 16
 
-let unwind_element_lent := 19
+let element_codes  := 6
 
 let gives_element :=
-  | (action : u32) : bool -> action - unwind_element < 6
+  | (action : u32) : bool -> action - unwind_element < 16 * element_codes
 
 let waits_element :=
-  | (action : u32) : bool -> action - unwind_element_lent < 3
+  | (action : u32) : bool -> match gives_element action with
+    | true  -> 2 < (action - unwind_element) % element_codes
+    | false -> false
+
+let given_words :=
+  | (action : u32) : u32 -> (action - unwind_element) / element_codes + 1
 
 let waiting_element :=
-  | (g : bytes) (element : u32) : u32 -> unwind_element_lent + packed_bytes g element
+  | (g : bytes) (element : u32) : u32 -> (
+    let codes := (words_of element - 1) * element_codes;
+    unwind_element + codes + 3 + packed_bytes g element
+  )
 
 let borrows_element :=
   | (b : bytes) (argument expected early : u32) : bool -> match true with
-    | _ when opposite (is_place expected) -> false
+    | _ when opposite (is_storage expected) -> false
     | _ when opposite (node_kind b (unwrapped b argument) = tree_index) -> false
     | _ when selects_range b (unwrapped b argument) -> false
     | _ when 0 < next_sibling b argument            -> true
@@ -71,9 +79,9 @@ let copy_element :=
       | _ when extent = 0          -> lacking g lacking_expression at
       | _                          -> lower_proved g b node index (extent - 1);
     match true with
-      | _ when generation_failed g             -> (0, 0)
-      | _ when opposite (pointed element)      -> not_lowered g at
-      | _ when opposite (words_of element = 1) -> not_lowered g at
+      | _ when generation_failed g              -> (0, 0)
+      | _ when opposite (holds_words g element) -> not_lowered g at
+      | _ when words_of element = 0             -> not_lowered g at
       | _ when opposite (place_of_type element = expected) ->
         failed_pair (refuse g violated_type at)
       | _ -> (
@@ -81,7 +89,7 @@ let copy_element :=
         let record := load_word g 36 + 1;
         let _      := note_effect g;
         let _      := note_cell_use g uses_read;
-        let _      := new_records g b value 1 at;
+        let _      := new_records g b value (words_of element) at;
         let _      := emit_binding g (fresh_variable g at);
         let _      := emit_operand g b block;
         let _      := emit_byte g 59;
@@ -94,19 +102,31 @@ let copy_element :=
       )
   )
 
-// The element gets the word of the record, which then goes back.
+// The element gets the words of the records, which then go back.
 let emit_element_return :=
-  | (g : bytes) (kind record : u32) : u32 -> (
-    let _ := match kind with
-      | 0 -> emit_text g "block_put m "
-      | 1 -> emit_text g "octet_put m "
-      | _ -> emit_text g "half_put m ";
-    let _ := emit_variable g (record + 1);
-    let _ := emit_byte g 32;
-    let _ := emit_variable g (record + 2);
-    let _ := emit_text     g " (cell_read m ";
-    let _ := emit_variable g record;
-    let _ := emit_text     g ") + ";
-    let _ := emit_cell_drop g;
-    emit_variable g record
+  | (g : bytes) (action record : u32) : u32 -> (
+    let words := given_words action;
+    let _     := give_words g ((action - unwind_element) % 3) record words 0;
+    emit_place_drop g record words
   )
+
+let give_words :=
+  | (g : bytes) (kind record words i : u32) : u32 -> match i = words with
+    | true  -> 0
+    | false -> (
+      let _ := match kind with
+        | 0 -> emit_text g "block_put m "
+        | 1 -> emit_text g "octet_put m "
+        | _ -> emit_text g "half_put m ";
+      let _ := emit_variable g (record + words);
+      let _ := emit_text g " (";
+      let _ := emit_variable g (record + words + 1);
+      let _ := match words with
+        | 1 -> 0
+        | _ -> emit_offset g " * " words;
+      let _ := emit_offset g " + " i;
+      let _ := emit_text g ") (cell_read m ";
+      let _ := emit_variable g (record + i);
+      let _ := emit_text g ") + ";
+      give_words g kind record words (i + 1)
+    )

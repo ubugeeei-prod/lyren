@@ -275,7 +275,7 @@ and a consuming use copies it. The write replaces what that record says. Nothing
 it changes: a write of a field makes the records on the way to it anew, so an older
 copy of `p` keeps its fields. A `mut` input takes a loan that names the record. A field
 that goes to one gets a record of its own first, which `p` then has too. So does an
-element `xs[i]` that is a number or a truth value, and any other element is unsupported.
+element `xs[i]` of what a write may replace, and an element with an owner is unsupported.
 The result `mut {r} u32` of `| p -> p.y` or `| xs i -> xs[i]` is such a loan as well. The
 checker tells where, and without its answers such a result is unsupported, since a copy
 would lose the writes.
