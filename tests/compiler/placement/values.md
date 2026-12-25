@@ -37,9 +37,9 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | text_log_str | `log t` of a str input. | rejected type at `t` |
 | text_input | A string input passed to a str input. | rejected type at `s` |
 | text_applied | `str u32`, which takes an argument that str does not. | unsupported input at `str` |
-| text_table | 64 texts of 64 bytes, as many as the runtime holds, each logged once. | 64 logs, then `value 5` |
-| text_count | A 65th text. | limit 12 |
-| text_bytes | 64 texts of 4,097 bytes. | limit 12 |
+| text_table | 256 texts of 64 bytes, as many as the runtime holds, each logged once. | 256 logs, then `value 5` |
+| text_count | A 257th text. | limit 12 |
+| text_bytes | 256 texts of 16,385 bytes. | limit 12 |
 | text_loop | 100,000 rounds that lend a literal. S0 copies one each time it evaluates it, so the program loads the texts once. | `value 3` |
 | unit_calls | 240 calls in 7,445 bytes. The generator once read the whole source for each call. | `value 59` |
 | unit_large | 31 functions, whose program takes 70 KB. | `value 72` |

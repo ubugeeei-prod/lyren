@@ -307,7 +307,7 @@ Each of these changes made the replay fail when it was tried.
   prints `fail oom` before its value.
 - A literal lends no text to a str input: text_value is rejected for
   type at `"Lyren"`.
-- The runtime holds 63 texts: text_table logs 63 of them and stops with
+- The runtime holds 255 texts: text_table logs nothing and stops with
   `fault: text table full`.
 - A local's written type goes unchecked: typed_mismatch prints
   `value 4`.
