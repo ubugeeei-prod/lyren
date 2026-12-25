@@ -451,6 +451,12 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | words_held | Three values of 14 words, and a tuple that leaves `main` where its words are. | `value ((1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13), 16)` |
 | words_many | A fourth such value. | limit 6 at `row` |
 | tuple_ends | Tuples that end a body, also one where a list waits for its drop, which comes first. | `heap-N`, then `value (4, (5, 5), (0, false, 1))` |
+| enum_main | A constructor of an enumeration, whose name the program prints. | `value bright` |
+| enum_arms | A match on two of them at once, and guards beside constructors. | `value ((true, false, true), (1, 3, 2, 4))` |
+| enum_held | Enumerations in a record, an option, a result, a field, a box and a cell. | `heap+1`, the cells of two lists, then `value (lamp (name "desk", state dim, watts 8), (some dim, none), ok off, err 6, dim, bright)` |
+| enum_array | An array of them. | `value [off, bright, dim]` |
+| enum_cover | Two arms for three constructors. | rejected coverage at `match` |
+| enum_other | A constructor of another enumeration. | rejected type at `shut` |
 
 The checker rejects unit_word, word_unit and option_word for type,
 option_cover and option_twice for coverage and unknown_call for scope at
@@ -636,8 +642,10 @@ element, mixed and word at the same offsets and leaves the others
 unsupported.
 
 It accepts the programs of options, marks and fields, nominal_opened,
-clauses_guarded, words_held and tuple_ends, whose runs give the same values, and
-also option_guessed, option_array, option_wider, marks_past, words_many and
-unit_doubled, whose verdicts are the generator's own.
+clauses_guarded, words_held, tuple_ends, enum_main, enum_arms and enum_held, whose
+runs give the same values, and also option_guessed, option_array, option_wider,
+marks_past, words_many and unit_doubled, whose verdicts are the generator's own. It
+rejects enum_cover and enum_other at the same offsets and leaves enum_array
+unsupported.
 
 The programs of results and failures stand on [a page of their own](results.md).
