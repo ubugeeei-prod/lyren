@@ -364,16 +364,49 @@ let parse_trailing :=
       | _                              -> last
   )
 
-// The signature, := and the value of a declaration.
+// The signature, := and the value of a declaration. An operation of a host or of
+// a handler, as in let read_file : string -> string / fs.read, has a type and no
+// value. The row of its result says so, thus let x : u32 and let f : u32 -> u32
+// still miss theirs.
 let parse_definition :=
   | (b : bytes) (name : u32) : u32 -> (
     let signature := parse_signature b;
-    let absent    := expect_kind b token_define missing_define;
-    let value     := match closes_clauses b with
+    let last      := attach b name signature;
+    match cursor_kind b with
+      | 0 when requests b signature -> last
+      | 5 when requests b signature -> last
+      | _                           -> parse_value b last
+  )
+
+let parse_value :=
+  | (b : bytes) (last : u32) : u32 -> (
+    let absent := expect_kind b token_define missing_define;
+    let value  := match closes_clauses b with
       | true  -> parse_opaque b
       | false -> parse_expression b mode_arrows missing_value;
-    attach b (attach b (attach b name signature) absent) value
+    attach b (attach b last absent) value
   )
+
+// Whether a signature is an arrow whose last result has a row, a -> b -> c / e.
+let requests :=
+  | (b : bytes) (signature : u32) : bool -> match signature with
+    | 0 -> false
+    | _ -> requests_after b (first_child b signature)
+
+let requests_after :=
+  | (b : bytes) (ty : u32) : bool -> match infix_token b ty with
+    | 10 -> (
+      let result := next_sibling b (first_child b ty);
+      match infix_token b result with
+        | 47 -> true
+        | _  -> requests_after b result
+    )
+    | _  -> false
+
+let infix_token :=
+  | (b : bytes) (node : u32) : u32 -> match node_kind b node with
+    | 6 -> node_detail b node
+    | _ -> 0
 
 // The word opaque right after := closes the body after it. It is a name elsewhere, and
 // the head of an application to any other body. A bar after it starts the clauses of
