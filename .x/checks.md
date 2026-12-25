@@ -17,6 +17,7 @@ driver supports repository tasks, local builds,
 ```bash
 ./x boot
 ./x check
+./x build
 cmp .work/dev/bootstrap/compiler.b0 lyren/bootstrap/c0/core/compiler.b0
 work=$(dirname "$(cat .work/boot-path)")
 bash .x/join.sh lyren/build/native/records.lyr \
