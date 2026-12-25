@@ -5,9 +5,9 @@ tools. It builds the [programs over line
 documents](../../../lyren/document/tests/README.md) one after another in a single
 executable slot. Each run gets a fresh arena. From the same slot it then builds
 the [next-dialect syntax tests](../syntax/) and, with
-[shards.lyr](shards.lyr), the [conformance shards](../../../lyren/.x/tests/). The shards
-run in a process of their own, since each takes a part of the arena, and a full arena
-ends a program with exit 1 and no message. The suite fails if a file of cases stands in
+[shards.lyr](shards.lyr), the [conformance shards](../../../lyren/.x/tests/). Each
+shard has a process of its own, since each case takes a part of the arena, and a full
+arena ends a program with exit 1 and no message. The suite fails if a file of cases stands in
 no list of shards.
 
 A case with a `main` that gives a number or a bool runs a third way beside the
