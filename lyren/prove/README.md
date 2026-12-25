@@ -1,10 +1,11 @@
 # The prover
 
 An index such as `xs[i + 1]` is safe where the program around it says so. The same
-holds for a divisor, which must not be zero, and for a conversion to a type that does
-not hold every number of the source, as `u8 (b - a)`. This library finds that out: it
-follows what a program computes, compares and knows, and asks
-[Tono](../../tono/README.md) for a proof of each place.
+holds for a divisor, which must not be zero, for the count of a shift, which must be
+below the width, and for a conversion to a type that does not hold every number of the
+source, as `u8 (b - a)`. This library finds that out: it follows what a program
+computes, compares and knows, and asks [Tono](../../tono/README.md) for a proof of each
+place.
 
 ```lyren
 let xs : array u8 4 := [10, 20, 30, 40]
@@ -99,8 +100,9 @@ steps.
 ## Checks
 
 The cases for [indices](../.x/tests/types/arrays/proofs.lyr),
-[divisors](../.x/tests/evaluation/numbers/divisors.lyr) and [narrowing
+[divisors](../.x/tests/evaluation/numbers/divisors.lyr),
+[shifts](../.x/tests/evaluation/numbers/shifts.lyr) and [narrowing
 conversions](../.x/tests/evaluation/numbers/narrowing.lyr) hold programs with a proof,
 which run in the evaluator and as native code, and some that a proof refutes. The
-[judgment replay](../../tests/compiler/judgments/README.md) has the near ones without a proof, each
-with its place.
+[judgment replay](../../tests/compiler/judgments/README.md) has the near ones without a
+proof, each with its place.

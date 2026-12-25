@@ -31,12 +31,11 @@ let unbound_head :=
       | _                              -> find_declaration b e head = 0
   )
 
-// A shift has the type of its left operand. Chapter 30 asks for a count
-// below the width: a known one that is not is a type error whatever the
-// operand holds, and an unknown one needs a check that requests
-// fail invalid_shift, an effect that this fragment has no name for, so any
-// count but a numeral is unsupported. So is >> on a signed type, since no
-// chapter says whether it copies the sign bit or shifts in zeros.
+// A shift has the type of its left operand. Chapter 30 asks for a count below the
+// width: a known one that is not is a type error whatever the operand holds. For an
+// unknown one the prover looks for a proof, and without one the count is unsupported,
+// see bounds.lyr. So is >> on a signed type, since no chapter says whether it copies
+// the sign bit or shifts in zeros.
 let synth_shift :=
   | (b e : bytes) (node : u32) : u32 -> (
     let left   := first_child b node;
@@ -49,10 +48,30 @@ let synth_shift :=
       | false -> node_detail b node = 21;
     match true with
       | _ when elaborate_failed e -> 0
-      | _ when opposite (count_fits b e count (form % integer_signed)) -> 0
+      | _ when opposite (count_ready b e node count (form % integer_signed)) -> 0
       | _ when signed -> unsupported e missing_expression at
       | _             -> ty
   )
+
+// Whether a count is a numeral that fits or an integer or a fin that is left to the
+// prover, or a verdict.
+let count_ready :=
+  | (b e : bytes) (node count width : u32) : bool ->
+    match numeral_node b (unwrapped b count) with
+      | true  -> count_fits b e count width
+      | false -> (
+        let ty     := resolve e (read_number e (synth b e count use_consume));
+        let counts := match type_kind e ty = type_fin with
+          | true  -> true
+          | false -> integer_type e ty;
+        match true with
+          | _ when elaborate_failed e -> false
+          | _ when counts -> (
+            let _ := want_proof b e node count;
+            true
+          )
+          | _             -> 0 < unsupported e missing_expression (inner_start b count)
+      )
 
 // ~ flips every bit of a number within its width.
 let synth_complement :=
@@ -71,7 +90,7 @@ let bit_operand :=
       | _                         -> unsupported e missing_expression at
   )
 
-// Whether a count is a numeral below the width, or a verdict. The image
+// Whether a numeral is below the width, or a verdict. The image
 // keeps the bits of a numeral and not its value. They decide every count
 // for a width that is a power of two. For another width a count of as many
 // bits as the width less one is read from its decimal digits.
@@ -86,8 +105,6 @@ let count_fits :=
       | true  -> false
       | false -> 0 < bits;
     match true with
-      | _ when opposite (numeral_node b count) ->
-        0 < unsupported e missing_expression at
       | _ when negative    -> 0 < reject_rule e rule_type at
       | _ when bits < room -> true
       | _ when room < bits -> 0 < reject_rule e rule_type at
