@@ -238,6 +238,8 @@ Only a place that `let xs := mut e;` made or that a `mut` input lends is ever wr
 a use of such a place by value copies, and so do the binding of `mut e` and a new array
 for a `mut` input. Any other use shares the records, which nobody can tell. Each element
 of a copy is a step. [array_copies.lyr](array_copies.lyr) makes the copies.
+An element that is an array itself is copied with the array around it, where `xs[i]` is
+used by value and where `xs[i] := e;` takes it, so no two arrays share such an element.
 Once a `mut` input took a loan, a copy has records of its own in the elements too, see
 `copied_element`.
 

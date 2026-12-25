@@ -12,8 +12,13 @@ checked against `t`. Without one they share the type of the first, which an
 [open numeral](rules.md) takes from another element or from a use: `[3, u8 4]`
 holds octets, and so does `[3, 4]` where `xs[0]` is an octet. Elements must
 copy, or be records or tuples that only move since they hold a text: `all[0].name` reads
-such an element in place, and `let e := all[0]` is unsupported. No array is an element
-of another yet.
+such an element in place, and `let e := all[0]` is unsupported.
+
+An element may be an array, as in `let g := [[u8 1, 2], [3, 4]]` of type
+`array (array u8 2) 2`. `g[1][0]` checks each index against its own length, `g[1]` by
+value is a copy of that row, and `f g[1][0]` lends one element of it to a `mut` input.
+Unsupported are a write `g[1][0] := e;`, a loan of a whole row for a `mut` input, a
+slice of a row and `mem.replace` of one. Native code does not have arrays of arrays yet.
 
 `xs[i]` reads an element in place, also through a `ref` or `mut` loan, and
 lends `xs` while the index runs. An element that is a loan itself is no loan
@@ -39,7 +44,8 @@ where a `mut (slice t)` belongs, or a slice of another element type, is a type
 error. An array has no known alignment yet, so a loan of an element inside a
 packed record is unsupported. TYP.ARRAY shows each case, for
 [elements](../.x/tests/types/arrays/elements.lyr), for
-[guards and masks](../.x/tests/types/arrays/guards.lyr) and for
+[guards and masks](../.x/tests/types/arrays/guards.lyr), for
+[arrays of arrays](../.x/tests/types/arrays/nested.lyr) and for
 [proofs](../.x/tests/types/arrays/proofs.lyr), and RUN.PROG the
 [checks](../.x/tests/evaluation/programs/checks.lyr).
 
