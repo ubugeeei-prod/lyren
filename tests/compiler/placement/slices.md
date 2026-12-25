@@ -20,6 +20,7 @@ evaluator say of them.
 | slice_longer | Two elements for a `slice u32 3`. | rejected type at `xs` |
 | slice_viewed | An array for a `slice u32 2`. | unsupported expression at `xs` |
 | slice_unit | A range of an array that the unit declares. | `value 5` |
+| slice_rows | `slice.get` and `slice.at` give rows of nested arrays: to arms, a guard, a let and a call, and one that nothing names. | `value (12, 134, 56, 9, 634, 6, 12, 0)` |
 | table_bits | Floating numbers given as their bits, a NaN with a payload too, beside numerals, in an option and in a tuple. | `value (0x1p-1, 1, 9218868437227405313, 0x1p-1, (some 0x1p-1, 3), (none, 0x1p-1))` |
 | table_cases | Tables of a sum, an enumeration, options and results, one behind another. | `value ((3, 1, 2), (75, 0, 12, 108), some (1, some 4294967296), err "no")` |
 | table_functions | A table of functions of the unit, one of them generic, and of clauses. | `value (49, 49)` |

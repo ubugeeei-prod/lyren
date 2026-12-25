@@ -145,6 +145,9 @@ The elements of an array may be arrays. They lie flat in the block of the outer 
   is three words, and copies one element. An element for a `mut` input goes the same way,
   so what the call writes reaches the block.
 - **By value.** `g[i]` alone is `block_part`, a block with a copy of the inner array.
+- **Found.** `slice.at i s` and the option of `slice.get i s` own such a copy where the
+  element is an array, and nobody can tell it from the loan. A call at the end of an arm
+  that also lends `s` waits for its result then, see [the last call](#values).
 - **Stores.** A literal and `g[i] := e;` make the inner array first. `block_fill` then puts
   its bytes into the outer block and nothing behind them, since an inner array of small
   elements may end inside a word.
@@ -419,7 +422,7 @@ limit 14.
   array is as deep as it has turns.
 - An index in hex.
 - An array in an option, a result or a sum that `main` gives.
-- Arrays of owned elements, and `slice.at` and `slice.get` of an element that is an array.
+- Arrays of owned elements.
 - A whole inner array for a `mut` input, and a call that borrows one and gives back what
   may lead into it, as a slice, see [inner arrays](#inner-arrays).
 - `stack.array` of anything but integers, a move of one, and one that no `let` binds.
