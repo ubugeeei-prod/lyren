@@ -153,13 +153,9 @@ let main :=
 - **It stays.** The array may not leave its scope, so a move of the local is unsupported
   `expression`, as in the evaluator. A shared slice, an index and a `ref` read it.
 - **Elements that nothing wrote.** They hold the default of their type, 0 for an integer
-  ([chapter 21](../.x/spec/21-resources.md#placement-and-costs)), and the evaluator
-  gives it. Native code does not do so yet. Its block keeps a mark for each word, and a
-  read of an unmarked one ends the program with status 3 and `Not completed: an element
-  was read that nothing wrote`. In a test it is a fault. Once the block starts as zeros,
-  the marks can go.
-- **Cost.** Only a program that names `stack.array` looks at marks, and it does so at each
-  read and write of any array.
+  ([chapter 21](../.x/spec/21-resources.md#placement-and-costs)).
+- **Cost.** Making the array writes a zero to each of its words, also where the program
+  writes the element before it reads one.
 
 ## What proves an index
 

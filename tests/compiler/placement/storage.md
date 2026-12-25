@@ -22,5 +22,5 @@ rules. It leaves the first two moves unsupported as well and runs the one in sta
 where it gives 4. The checker gives the same verdicts as the generator for stack_place and
 stack_length, and says unsupported type for stack_bool.
 
-A read of an element that nothing wrote ends a program. The
-[program tests](../program/README.md) hold that case.
+An element that nothing wrote is 0. The [program tests](../program/README.md) hold that
+case in a block that serves again.
