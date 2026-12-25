@@ -1,0 +1,90 @@
+// env.std.stats: what a row of numbers has in common, in one pass and without keeping
+// them. A sample takes one number after another and then tells its count, mean,
+// variance and deviation.
+//
+// The update is that of Youngs and Cramer from 1971, on pairs of env.std.num.wide. It
+// adds squares and never subtracts them, so a great mean does not hide a small
+// spread. A sample owns nothing but its own fields. No step fails, and a question
+// that a sample is too small for gives none. A NaN, an infinite number and one beyond
+// 2^400 make the answers NaN or infinite. The median is not here, since it has to
+// keep the numbers. Neither is the sample of two samples together, since a native
+// function takes 14 words and two of them have 20.
+let env.std.num.wide
+
+// The numbers so far: how many, their sum, and the sum of the squared distances to
+// their mean. The last two are pairs.
+let {public} sample := (
+  count      : u64,
+  sum        : f64,
+  sum_low    : f64,
+  spread     : f64,
+  spread_low : f64,
+)
+
+// Whether the numbers are all that there are or drawn from more.
+let {public} extent := (
+  | whole
+  | drawn
+)
+
+let {public} empty : () -> sample :=
+  | () -> of_sums 0 (0, 0) (0, 0)
+
+// The sample with one more number, as in stats.empty () |> stats.add 3.
+let {public} add : f64 -> ref sample -> sample :=
+  | x s -> (
+    let sum    := (s.sum, s.sum_low) |> wide.plus (x, 0);
+    let spread := (s.spread, s.spread_low) |> wide.plus (grown s.count x sum);
+    of_sums (s.count + 1) sum spread
+  )
+
+let of_sums : u64 -> (f64, f64) -> (f64, f64) -> sample :=
+  | n (a, b) (c, d) ->
+    sample (count := n, sum := a, sum_low := b, spread := c, spread_low := d)
+
+// What x adds to the spread of the n numbers before it, given the sum with x. With m
+// for n + 1 that is (m * x - sum)^2 / (n * m). A first number adds nothing, and x - x
+// says so unless x is NaN or infinite.
+let grown : u64 -> f64 -> (f64, f64) -> (f64, f64) :=
+  | n x sum -> match n with
+    | 0 -> (x - x, 0)
+    | _ -> (
+      let m := wide.of_u64 (n + 1);
+      let t :=
+        m
+          |> wide.times (x, 0)
+          |> wide.less sum;
+      let both := wide.of_u64 n |> wide.times m;
+      t
+        |> wide.times t
+        |> wide.over both
+    )
+
+// The mean, or none without a number.
+let {public} mean : ref sample -> option f64 :=
+  | s -> match s.count with
+    | 0 -> none
+    | n -> some (wide.near ((s.sum, s.sum_low) |> wide.over (wide.of_u64 n)))
+
+// The mean of the squared distances to the mean. For numbers that are drawn from more
+// it divides by one less than their count, after Bessel, and needs two of them.
+let {public} variance : extent -> ref sample -> option f64 :=
+  | kind s -> match divisor kind s.count with
+    | 0 -> none
+    | n -> some (wide.near ((s.spread, s.spread_low) |> wide.over (wide.of_u64 n)))
+
+// The square root of the variance.
+let {public} deviation : extent -> ref sample -> option f64 :=
+  | kind s -> match divisor kind s.count with
+    | 0 -> none
+    | n -> (
+      let square := (s.spread, s.spread_low) |> wide.over (wide.of_u64 n);
+      some (wide.near (wide.root square))
+    )
+
+let divisor : extent -> u64 -> u64 :=
+  | kind n -> match kind with
+    | drawn when 0 < n -> n - 1
+    | _                -> n
+
+let env.module := env.std.stats
