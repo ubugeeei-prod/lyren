@@ -58,7 +58,12 @@ let main :=
   an array by value owns a copy, and a use of that function, as a call, copies what it
   owns. [moves.lyr](moves.lyr) decides which it is. If the function also writes the
   array, it borrows it instead, and each use by value there makes a copy, see
-  `copies_lent` in [lending.lyr](lending.lyr).
+  `copies_lent` in [lending.lyr](lending.lyr). An option, a tuple, a result, a
+  sum or a record with an array in it copies as well. It moves where the use is surely
+  the last one: nothing behind it names the value, and no other local in scope may lead
+  into it. Any other use by value copies its words and the blocks of its arrays, see
+  [value_copies.lyr](value_copies.lyr). A sum of the unit with an array lies in a slot.
+  Nothing copies that yet, so such a use is unsupported.
 - **Names of a literal.** The words of the elements take names of the generated function
   until the block has them. A literal with six of them or more, the block's included,
   gives them back and keeps one for its handle, so later values can have them. The cost
@@ -176,6 +181,8 @@ elements into the block that the array already has, see
   old one, as for any owner in a [place](owners.md#places). `mem.replace p.xs e` and
   `mem.swap p.xs q.xs` change the records too, and no element moves. A `mut` input gets
   the block that the record names at the call.
+- **A field behind a loan.** `p.xs` for a lent `p` copies the block where a value is asked,
+  and stays a loan where one is expected or an index reads it. `expect_lent` notes which.
 - **Elements of a field.** `p.xs[i] := e;` checks `i` first, since the type has the
   length, and runs `e`. Then it reads the record, as `e` may have given the field or all
   of `p` another block. `p.g[i][j] := e;` does the same with the place of the inner array,
