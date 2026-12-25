@@ -48,6 +48,9 @@ error, and one of any other name an ownership error.
   of an empty place is an ownership error, and so is any write through a `mut` input that
   moved away, which is a loan. In the body of a function value or a future, the write of
   a place whose value that body took along is unsupported.
+- `let s := mut none; s := some (box 4);` is unsupported `region` at the `let`, also for
+  `some 4`: the type is still open there, so nothing says which arena the value keeps
+  or that it holds no loan. Write the type: `let s : option (box u32) := mut none;`.
 - Unsupported are a value that holds a loan, a function, a linear value, a future, a
   provider or an atomic, a value of a type parameter, a write through a loan in a field,
   and `(x, y) := e`. A whole array and a vector pass here, yet neither the evaluator nor
