@@ -3,6 +3,7 @@
 let env.package.dependent.arena
 let env.package.dependent.arena.(at_pos, here, node, reject, source, store32, token)
 let env.package.dependent.numbers
+let env.package.dependent.pairs
 let env.package.dependent.paths.(equality)
 let env.package.dependent.sums
 let env.package.steps
@@ -119,7 +120,7 @@ let {super} atom :=
       )
       | 40 -> (
         let next  := advance b;
-        let inner := grouped b start (expression b true);
+        let inner := pairs.grouped b start (expression b true);
         let close := expect b 41;
         inner
       )
@@ -318,6 +319,12 @@ let {super} letter :=
     | _ when c = 95      -> 0
     | _                  -> 37
 
+// The hash of the bytes from i to end, which is that of a name if it spells one.
+let {super} spelling :=
+  | (b : bytes) (i end h : u32) : u32 -> match i with
+    | _ when i = end -> h
+    | _              -> spelling b (i + 1) end (h * 37 + letter (source b i))
+
 let {super} identifier :=
   | (b : bytes) (i h : u32) : u32 -> (
     let v := letter (source b i);
@@ -349,23 +356,6 @@ let keyword :=
       | 67286    -> 20
       | 37       -> 24
       | _        -> 1
-
-// What follows the first expression of a group: nothing, the second
-// component of a pair (45), or the type of that name and the fiber of a
-// pair type (46), which reads like a binder of a quantifier (11).
-let grouped :=
-  | (b : bytes) (start head : u32) : u32 -> match token b with
-    | 44 -> (
-      let comma := advance b;
-      node b 45 start head (expression b true) 0
-    )
-    | 58 when arena.tag_of b head = 1 -> (
-      let colon  := advance b;
-      let domain := expression b true;
-      let comma  := expect b 44;
-      node b 46 start head domain (expression b true)
-    )
-    | _                               -> head
 
 let {super} expression :=
   | (b : bytes) (arrows : bool) : u32 -> (
@@ -636,16 +626,21 @@ let arrow_allowed :=
     | true  -> token b = 23
     | false -> false
 
-// The components of a pair p are p.0 and p.1 (48). There is no third.
+// The components of a pair p are p.0 and p.1 (48), and p.x is the one with the label x
+// (80), unless p is a module.
 let {super} projections :=
   | (b : bytes) (pair : u32) : u32 -> match token b with
     | 46 -> (
       let dot   := advance b;
       let index := arena.load32 b 16;
-      let term  := match index < 2 with
-        | true  -> node b 48 (at_pos b pair) pair index 0
-        | false -> reject b 31 (here b);
-      let end := expect b 2;
+      let at    := at_pos b pair;
+      let term  := match token b with
+        | 1 -> node b 80 at pair (name b) 0
+        | 2 when index < 2 -> (
+          let _ := advance b;
+          node b 48 at pair index 0
+        )
+        | _                -> reject b 31 (here b);
       projections b term
     )
     | _  -> pair

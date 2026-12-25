@@ -44,7 +44,8 @@ from a later one, and all share the same arena. Other packages can import the
 6. [uses.lyr](uses.lyr) counts the uses of each input. [numbers.lyr](numbers.lyr)
    reads and types [sums, products and orders](numbers.md). [paths.lyr](paths.lyr)
    reads `x = y` and types [path, refl, points and elim](paths.md).
-7. [pairs.lyr](pairs.lyr) types [dependent pairs](pairs.md) and projections,
+7. [modules.lyr](modules.lyr) reads the [imports](modules.md) of a unit.
+   [pairs.lyr](pairs.lyr) types [dependent pairs](pairs.md), structures and projections,
    then [sums.lyr](sums.lyr) declares [sums](sums.md) and types induction.
    [groups.lyr](groups.lyr) gives the order in which declarations are checked.
 8. [check.lyr](check.lyr) selects clauses and checks terms, arguments and usage.
@@ -174,7 +175,9 @@ proof [primitives](paths.md).
 
 ```text
 unit        = declaration*
-declaration = "let" name [":" (expr | "level")] ":=" initializer
+declaration = import | "let" ["{" path "}"] name [":" (expr | "level")] ":=" initializer
+import      = "let" "env." path [".(" name ("," name)* ")"]
+path        = name ("." name)*
 initializer = ["opaque"] expr | sum | "|" group+ ":" result "->" sum
 sum         = "(" alternative+ ")"
 alternative = "|" name implicit* [atom] [":" equality]
@@ -196,8 +199,9 @@ negation    = "¬" negation | application
 application = atom argument*
 argument    = atom | "{" name ":=" expr "}" | "{" clause "}"
 atom        = name | decimal | "true" | "false" | "u32" | "bool"
-            | "type" rank | "(" expr ")" | rank | pair | atom "." ("0" | "1")
-pair        = "(" [name ":"] expr "," expr ")"
+            | "type" rank | "(" expr ")" | rank | pair | atom "." ("0" | "1" | name)
+pair        = "(" component ("," component)+ [","] ")"
+component   = [name (":" | ":=")] expr
 rank        = decimal | name | "max" rank rank | "(" rank ("+" decimal)* ")"
 name        = [a-z_][a-z0-9_]*
 decimal     = [0-9]+
@@ -618,11 +622,11 @@ The [level replay](../../../tests/compiler/levels/README.md) checks each
 [level case](../../.x/tests/types/levels/README.md) that this fragment
 can state: the scenarios of chapter 11 and the cases next to them.
 
-The maximum source size is 65,535 bytes. The arena of 3,904,096 bytes holds up to
+The maximum source size is 65,535 bytes. The arena of 3,904,100 bytes holds up to
 191,557 records after the header, the source buffer, the word of a signature's
 inserted levels and the 16-byte [goal probe](goals.md), followed by the open
-blocks and 1,024 buckets for global names. The [goal reporter](goals.md) has one of
-964,096 bytes with 44,557 records. Hash collisions compare the full spelling.
+blocks, the closed [modules](modules.md) and 1,024 buckets for global names. The [goal reporter](goals.md) has one of
+964,100 bytes with 44,557 records. Hash collisions compare the full spelling.
 Display uses ellipses for large terms, long names and long numerals.
 Conversion retains the full values. An expression nests 200 times at most, so 99 parentheses
 can stand in each other. Every walk over a term asks how many more

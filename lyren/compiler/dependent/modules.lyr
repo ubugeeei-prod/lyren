@@ -1,0 +1,206 @@
+// The modules of a unit. A header closes each module but the last one, and an import
+// at the top of a module takes names from one that stands before it:
+//
+//     let env.std.proof.path
+//     let env.std.proof.path.(symm, trans)
+//
+//     let env.module := env.std.proof.path
+//
+// The buckets hold the names of one module at a time, those that it declares and those
+// that it imports. A closed module (18) has its path, its names and the module that
+// closed before it. Its names are the chains of the buckets as one list, so neither the
+// kernel nor a later module can tell them from the names of a unit.
+let env.package.dependent.arena
+let env.package.dependent.arena.(first, here, load32, node, second, store32, third)
+let env.package.dependent.syntax
+let env.package.dependent.syntax.(advance, expect, name)
+let env.package.dependent.terms
+
+// Read the scope of a declaration, which the linker of the build has checked. Names of
+// another module that no scope makes visible never get here.
+let {super} scope :=
+  | (b : bytes) : u32 -> match arena.token b with
+    | 123 -> skip_scope b (advance b)
+    | _   -> 0
+
+let skip_scope :=
+  | (b : bytes) (kind : u32) : u32 -> match kind with
+    | 1  -> skip_scope b (advance b)
+    | 46 -> skip_scope b (advance b)
+    | _  -> expect b 125
+
+// Read an import or the header of the module that ends here. Only a header changes the
+// list of closed modules.
+let {super} directive :=
+  | (b : bytes) : u32 -> (
+    let _    := advance b;
+    let _    := expect b 46;
+    let from := here b;
+    let end  := path_end b (step b);
+    match arena.token b with
+      | _ when arena.failed b        -> 0
+      | 22 when spells_module b from -> close b (closed_path b)
+      | 46 -> (
+        let _      := advance b;
+        let module := find b (spelled b from end);
+        let _      := expect b 40;
+        import_names b module
+      )
+      | _  -> bind b (last_step b from end) (find b (spelled b from end))
+  )
+
+// Take one step of a path and give its end.
+let step :=
+  | (b : bytes) : u32 -> (
+    let end := load32 b 12;
+    let _   := expect b 1;
+    end
+  )
+
+// The end of a path. A list of names stands behind a dot and a parenthesis.
+let path_end :=
+  | (b : bytes) (end : u32) : u32 -> match arena.token b with
+    | 46 when arena.source b (load32 b 12) = 40 -> end
+    | 46 -> (
+      let _ := advance b;
+      path_end b (step b)
+    )
+    | _  -> end
+
+let spells_module :=
+  | (b : bytes) (from : u32) : bool -> syntax.spelling b from (from + 6) 1 = 3495542075
+
+let closed_path :=
+  | (b : bytes) : u32 -> (
+    let _ := advance b;
+    let _ := match starts b with
+      | true  -> advance b
+      | false -> arena.reject b 31 (here b);
+    let _    := expect b 46;
+    let from := here b;
+    spelled b from (path_end b (step b))
+  )
+
+// Whether the declaration at hand is an import or a header: the name env and a dot.
+let {super} starts :=
+  | (b : bytes) : bool -> (
+    let start := here b;
+    match arena.token b with
+      | 1 when load32 b (64 + start) = 779513445 -> load32 b 12 - start = 3
+      | _                                        -> false
+  )
+
+// A whole path is one name, so paths compare by their spelling. An import and a header
+// spell a path alike, without spaces. The tag 21 keeps it out of the facts.
+let spelled :=
+  | (b : bytes) (from end : u32) : u32 ->
+    node b 21 from (end - from) 0 (syntax.spelling b from end 1)
+
+// The last step of a path is the name of the module where it is imported.
+let last_step :=
+  | (b : bytes) (from end : u32) : u32 -> spelled b (step_start b from end) end
+
+let step_start :=
+  | (b : bytes) (from i : u32) : u32 -> match i with
+    | _ when i = from -> i
+    | _ when arena.source b (i - 1) = 46 -> i
+    | _                                  -> step_start b from (i - 1)
+
+let find :=
+  | (b : bytes) (path : u32) : u32 -> (
+    let module := closed b (load32 b (arena.modules b)) path;
+    match module with
+      | 0 -> arena.reject_at b 32 path
+      | _ -> module
+  )
+
+let closed :=
+  | (b : bytes) (module path : u32) : u32 -> match module with
+    | 0 -> 0
+    | _ when syntax.same_name b (first b module) path -> module
+    | _                                               -> closed b (third b module) path
+
+let import_names :=
+  | (b : bytes) (module : u32) : u32 -> match arena.failed b with
+    | true  -> 0
+    | false -> (
+      let id    := name b;
+      let entry := exported b module id;
+      let _     := terms.remember b id (second b entry);
+      let _     := bind b id entry;
+      match arena.token b with
+        | 44 -> (
+          let _ := advance b;
+          match arena.token b with
+            | 41 -> advance b
+            | _  -> import_names b module
+        )
+        | _  -> expect b 41
+    )
+
+// A use of a name behind its module.
+let {super} named :=
+  | (b : bytes) (module id : u32) : u32 -> (
+    let entry := exported b module id;
+    let _     := terms.remember_entry b id entry;
+    entry
+  )
+
+// The entry of a name in a closed module (E32).
+let exported :=
+  | (b : bytes) (module id : u32) : u32 -> (
+    let entry := terms.lookup b (second b module) 0 id;
+    match arena.tag_of b entry with
+      | 19 -> entry
+      | _  -> arena.reject_at b 32 id
+  )
+
+// Give a name of this module the entry that it has in another one, or the module that it
+// stands for. A name has one meaning in a module (E33).
+let bind :=
+  | (b : bytes) (id entry : u32) : u32 -> (
+    let slot := terms.bucket b id;
+    match terms.lookup b (load32 b slot) 0 id with
+      | _ when arena.failed b -> 0
+      | 0 -> store32 b slot (node b 18 0 id entry (load32 b slot))
+      | _ -> arena.reject_at b 33 id
+  )
+
+let close :=
+  | (b : bytes) (path : u32) : u32 -> match arena.failed b with
+    | true  -> 0
+    | false -> (
+      let place := arena.modules b;
+      store32 b place (node b 18 0 path 0 (load32 b place))
+    )
+
+// Move the names of a module that has checked from the buckets into the module.
+let {super} take_names :=
+  | (b : bytes) : u32 -> (
+    let module := load32 b (arena.modules b);
+    let table  := arena.buckets b;
+    store32 b (module + 12) (joined b table (table + 4096) 0)
+  )
+
+let joined :=
+  | (b : bytes) (slot end names : u32) : u32 -> match slot with
+    | _ when slot = end -> names
+    | _ -> (
+      let chain := load32 b slot;
+      let _     := store32 b slot 0;
+      let all   := match chain with
+        | 0 -> names
+        | _ -> (
+          let _ := append_names b chain names;
+          chain
+        );
+      joined b (slot + 4) end all
+    )
+
+let append_names :=
+  | (b : bytes) (chain names : u32) : u32 -> (
+    let next := third b chain;
+    match next with
+      | 0 -> store32 b (chain + 16) names
+      | _ -> append_names b next names
+  )

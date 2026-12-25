@@ -10,6 +10,7 @@ let env.package.dependent.arena.(first, load32, node, second, store32, third)
 let env.package.dependent.check
 let env.package.dependent.groups
 let env.package.dependent.kernel.(recheck)
+let env.package.dependent.modules
 let env.package.dependent.sums
 let env.package.dependent.syntax
 let env.package.dependent.syntax.(advance, expect, expect_body, expression, name)
@@ -28,17 +29,36 @@ let {public} check_all :=
 // does. They can use all that stand in the arena already.
 let {super} elaborate :=
   | (b : bytes) (from n : u32) : u32 -> (
-    let start := load32 b 20;
-    let _     := start_over b;
-    let _     := match n < 65536 with
+    let _ := start_over b;
+    let _ := match n < 65536 with
       | true  -> put (b, 64 + n, 0)
       | false -> arena.validate_source b from n;
     let _     := store32 b 8 from;
-    let gap   := read_unit b from n 0;
-    let limit := load32 b 20;
-    let _     := check_unit b 0 start limit;
+    let error := check_modules b from n;
     let _     := store32 b 8 n;
-    conclude b (first_error b start limit gap gap)
+    conclude b error
+  )
+
+// Read a module up to its header or the end of the text and check it, then go on behind
+// the header. Its error is the error of the unit, since every later module can need it.
+let check_modules :=
+  | (b : bytes) (from n : u32) : u32 -> (
+    let start  := load32 b 20;
+    let before := load32 b (arena.modules b);
+    let gap    := read_module b from n 0;
+    let limit  := load32 b 20;
+    let after  := arena.here b;
+    let _      := check_unit b 0 start limit;
+    let error  := first_error b start limit gap gap;
+    match error with
+      | 0 when load32 b (arena.modules b) = before -> 0
+      | 0 when arena.failed b -> 0
+      | 0 -> (
+        let _ := modules.take_names b;
+        let _ := store32 b 8 after;
+        check_modules b after n
+      )
+      | _ -> error
   )
 
 // Declaration bodies are runtime positions. The editor reuses arenas, so no
@@ -51,23 +71,26 @@ let start_over :=
     store32 b 65600 0
   )
 
-// Read the whole unit before the first check, so that a declaration can use a
+// Read the whole module before the first check, so that a declaration can use a
 // name that stands further down. A part reaches from one line that starts with
 // let to the next. A part with an unknown character is not read at all, and
 // any other error ends the reading of its part. Give the first of them.
-let read_unit :=
+let read_module :=
   | (b : bytes) (end n gap : u32) : u32 -> match true with
     | _ when arena.failed b     -> gap
     | _ when arena.here b < end -> (
-      let item := read_declaration b;
-      read_unit b end n (missed b item end gap)
+      let before := load32 b (arena.modules b);
+      let item   := read_declaration b;
+      match load32 b (arena.modules b) = before with
+        | true  -> read_module b end n (missed b item end gap)
+        | false -> gap
     )
     | _ when end = n -> gap
     | _ -> (
       let next := next_let b end n;
       let _    := arena.validate_source b end next;
       let _    := syntax.start_at b end;
-      read_unit b next n (missed b 0 next gap)
+      read_module b next n (missed b 0 next gap)
     )
 
 // After an error in a declaration, or before one was read, go on at next.
@@ -105,8 +128,20 @@ let spells_let :=
 // Its name is the next record, since nothing before it needs one.
 let read_declaration :=
   | (b : bytes) : u32 -> (
-    let item      := node b 60 (arena.here b) 0 0 0;
-    let _         := expect b 20;
+    let start := arena.here b;
+    let _     := expect b 20;
+    let _     := modules.scope b;
+    match modules.starts b with
+      | false -> read_binding b start
+      | true  -> (
+        let _ := modules.directive b;
+        0
+      )
+  )
+
+let read_binding :=
+  | (b : bytes) (start : u32) : u32 -> (
+    let item      := node b 60 start 0 0 0;
     let id        := name b;
     let signature := match arena.token b with
       | 58 -> (

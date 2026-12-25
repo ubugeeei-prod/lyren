@@ -70,12 +70,12 @@ harness or host self-test entry belongs in this translation unit.
 | --- | --- |
 | 1–8 | All 20 opcodes, eight constant boundaries, 28, 117–121, 127 and 128 records |
 | 9–15 | Element indices and vector counts around 16,384 |
-| 16–17 | One Halt and 65,536 Halts, both enabled by default |
+| 16–17 | One Halt and 81,920 Halts, both enabled by default |
 | 18–19 | Signed 1 MiB guard and Load at 1,048,576 and 1,048,575. Native and both modules in the engine trap and halt respectively with empty output |
-| 20 | Jump, Zero and Call to PC 65,535 in a full table |
+| 20 | Jump, Zero and Call to PC 81,919 in a full table |
 | 21 | Compile tree.lyr, run it natively and in the engine for byte 0x41 and compare two full emissions per target |
-| 22–33 | All original malformed inputs including dead instructions and 65,537 records |
-| 34–43 | Short and corrupt magic, partial records, high operands, bad final target and one excess byte. This byte and the 65,537 records of 33 leave the line `image limit`, the other images no output |
+| 22–33 | All original malformed inputs including dead instructions and 81,921 records |
+| 34–43 | Short and corrupt magic, partial records, high operands, bad final target and one excess byte. This byte and the 81,921 records of 33 leave the line `image limit`, the other images no output |
 | 72–75 | Real root, bootstrap and compiler records, evaluated as the driver does. Exact planner selectors W, 1, 2 and 3, flags and example path |
 | 76–83 | A returned value, a repeated call, recursion, a return past the image, an empty return, two results across two returns, division by zero and a Write of EOF |
 | 84–87 | 4,096 return addresses and 4,097, then 4,096 operands and 4,097 |
@@ -168,7 +168,7 @@ Output written before the outcome stays in place, so a trap after a
 Write still shows the byte. The engine costs about 20,000 B0
 instructions per Wasm instruction, so its instruction budget keeps it
 below its own native budget. That budget ends a run long before a guest
-could spend its five billion units of B0 fuel. The 65,536-record images
+could spend its five billion units of B0 fuel. The 81,920-record images
 exceed the budget and run only natively. The tree example takes about 70,000
 instructions as wasm1.
 

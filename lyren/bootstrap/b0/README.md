@@ -58,7 +58,8 @@ with the line `image limit`. The others refuse it as any malformed image.
 | The [compact lowerers and the process linker](../../compiler/backends/native/README.md#compact-linux-programs) for Linux, the [lowerer](../../compiler/backends/native/darwin_arm64.md) and the [process linker](../../build/native_darwin.md#process-boundary) for Apple silicon | 458,752 |
 | [C0 with the wide limits](../c0/core/README.md#units-with-more-tokens), as output | 455,000 |
 | The plain [Linux lowerer](../../compiler/backends/native/README.md#linux-x86-64-lowering) | 131,072 |
-| The seeds, [LLVM](../../compiler/backends/llvm/), the [WebAssembly lowerer](../../compiler/backends/wasm/), [constant folding](../../compiler/README.md#optional-constant-folding), the [inspector](../../compiler/inspect/README.md#limits-and-cost), the [playground](../../playground/) and the [archive packer](../../build/README.md#embedded-tool-archive) | 65,536 |
+| The seeds, [LLVM](../../compiler/backends/llvm/), [constant folding](../../compiler/README.md#optional-constant-folding), the [inspector](../../compiler/inspect/README.md#limits-and-cost), the [playground](../../playground/) and the [archive packer](../../build/README.md#embedded-tool-archive) | 65,536 |
+| The [WebAssembly lowerer](../../compiler/backends/wasm/), which also makes the module of the [goal reporter](../../compiler/dependent/goals.md) | 81,920 |
 | C0, as output | 51,136 |
 
 The limit has room for a unit with as many tokens as the wide C0 reads. Such
