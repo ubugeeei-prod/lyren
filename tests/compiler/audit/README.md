@@ -27,6 +27,15 @@ At last the suite builds the [settling filter](../../../lyren/elaborate/README.m
 guard allows one element too many has to be rejected by the one and has to get
 `internal proof` from the other one. A program with a right guard is accepted by both.
 
+Then [kernel.lyr](kernel.lyr) runs the settling filter with request `P` on ten
+next-dialect programs covering unsigned-word indexing, multiplicative grid bounds,
+division, shifts, narrowing conversions, signed-as-natural differences, disjunction
+case splits, erased proof claims, refinements and 64-bit loops. Every Tono replay frame
+that the prover confirms is replayed through the dependent kernel adapter (`adapter`
+from [suite 33](../solver/README.md)), which must accept every frame (`K`). A tampered
+copy of a captured prover frame that tightens its goal constant without changing the
+certificate must be rejected by the kernel.
+
 ## Add a mistake
 
 Write a row with a name, the file, a text that stands there exactly once and what

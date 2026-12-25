@@ -26,6 +26,10 @@ let {public} new_prover :=
 let {public} steps_of :=
   | (prover (own, _, _, _, _) : prover) : bytes -> own
 
+// Write each confirmed proof as a session replay frame to standard output.
+let {public} record_proofs :=
+  | (prover (p, _, _, _, _) : prover) : u32 -> put4 (p, 68, 1)
+
 // What a goal speaks of: the value of a step as the session writes it, or what its
 // operation gives before the result wraps. While that is in question no fact may
 // take the two for one, so the step itself stays a variable of its own.
@@ -156,10 +160,43 @@ let confirmed_by_both :=
     let prover (p, c, _, output, second) := tools;
     let stop := 5 + get4 (output, 12);
     match replay.judged second c at term output 5 stop with
-      | confirmed -> follows
+      | confirmed -> (
+        let _ := match get4 (p, 68) with
+          | 0 -> 0
+          | _ -> write_frame c at term output (get4 (output, 12));
+        follows
+      )
       | refused   -> dispute p
       | unknown   -> dispute p
   )
+
+// One frame of the session wire format: word count, session commands up to the
+// facts, then command 12 with the goal, certificate length and certificate words.
+let write_frame :=
+  | (c : bytes) (at term : u32) (output : bytes) (len : u32) : u32 -> (
+    let _ := write_word (at + 3 + len);
+    let _ := write_slice c 0 (at * 4);
+    let _ := write_word 12;
+    let _ := write_word term;
+    let _ := write_word len;
+    write_slice output 20 (20 + len * 4)
+  )
+
+let write_word :=
+  | (n : u32) : u32 -> (
+    let _ := write (n % 256);
+    let _ := write (n / 256 % 256);
+    let _ := write (n / 65536 % 256);
+    write (n / 16777216 % 256)
+  )
+
+let write_slice :=
+  | (b : bytes) (i end : u32) : u32 -> match i < end with
+    | false -> 0
+    | true  -> (
+      let _ := write (get (b, i));
+      write_slice b (i + 1) end
+    )
 
 let dispute :=
   | (p : bytes) : finding -> (

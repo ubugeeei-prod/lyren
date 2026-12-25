@@ -1,0 +1,340 @@
+// Replay every proof that the next-dialect prover confirms through the dependent
+// kernel adapter built by suite 33. Each program exercises unsigned-word or arithmetic
+// obligations of the prover, must emit at least one confirmed proof frame, and every
+// emitted frame must be accepted by the kernel (K). A tampered copy of a captured
+// prover frame must be rejected by the kernel.
+let env.deps.compiler.backends.native.host_process.(host_fork)
+let env.deps.compiler.backends.native.process.(process_exit)
+let env.deps.driver.native.host.(append_bytes, read_file)
+let env.package.compiler.audit.changes.(concat, lines_of, same_text, starts_with)
+let env.package.compiler.native.checks.(checked, digits, expect_exit, fail, require)
+let env.package.compiler.native.checks.(save, show)
+let env.package.compiler.native.run.(run)
+let env.package.compiler.native.texts.(slice)
+
+let {super} replay_prover :=
+  | (dir : bytes) : u32 -> (
+    let (programs, proofs) := replay_programs dir (prover_programs 0) 0 0;
+    let _                  := check_tampered dir;
+    show (
+      concat [
+        "prover kernel replay: ",
+        digits proofs,
+        " proofs across ",
+        digits programs,
+        " programs passed\n",
+      ]
+    )
+  )
+
+let replay_programs :=
+  | (dir : bytes) (rows : [(bytes, [bytes])]) (done proofs : u32)
+    : (u32, u32) -> match rows with
+    | [] -> (done, proofs)
+    | [(name, source), ..rest] -> (
+      let pid := checked (host_fork 0) "prover kernel fork";
+      let _   := match pid with
+        | 0 -> (
+          let _ := check_program dir name source;
+          process_exit 0
+        )
+        | _ -> expect_exit pid 0 (concat ["kernel replay of ", name]);
+      let added := parse_decimal (lines_of (append_bytes dir "prover-count")) 0 0;
+      replay_programs dir rest (done + 1) (proofs + added)
+    )
+
+let parse_decimal :=
+  | (text : bytes) (i acc : u32) : u32 -> match i = size text with
+    | true  -> acc
+    | false -> parse_decimal text (i + 1) (acc * 10 + get (text, i) - 48)
+
+// Parse, type-check, and settle with request P to collect every Tono replay frame
+// confirmed by the prover, then replay each frame through solver/adapter.
+let check_program :=
+  | (dir name : bytes) (source : [bytes]) : u32 -> (
+    let frames := capture_frames dir source;
+    let count  := count_frames frames 0 0;
+    let _      := require (0 < count) (concat [name, " emitted no proof frames"]);
+    let _      := replay_each dir name frames 0 count;
+    save (append_bytes dir "prover-count") (digits count)
+  )
+
+let capture_frames :=
+  | (dir : bytes) (source : [bytes]) : bytes -> (
+    let parsed := filter_bytes dir "audit-parse"  "I" [concat source];
+    let image  := filter_bytes dir "audit-check"  "C" [parsed];
+    filter_bytes dir "audit-settle" "P" [image, parsed]
+  )
+
+let filter_bytes :=
+  | (dir name request : bytes) (parts : [bytes]) : bytes -> (
+    let input  := append_bytes dir "prover-asked";
+    let output := append_bytes dir "prover-said";
+    let _      := save input (append_bytes request (concat parts));
+    let _      := run dir (append_bytes dir name) input output 0;
+    bytes_of output
+  )
+
+let bytes_of :=
+  | (path : bytes) : bytes -> (
+    let buffer := alloc 131072;
+    slice buffer 0 (checked (read_file path buffer) path)
+  )
+
+let count_frames :=
+  | (frames : bytes) (at count : u32) : u32 -> match at = size frames with
+    | true  -> count
+    | false -> (
+      let _     := require (at + 3 < size frames) "truncated prover frame header";
+      let words := word_at frames at;
+      let next  := at + 4 + words * 4;
+      let _     := require (next < size frames + 1) "truncated prover frame body";
+      count_frames frames next (count + 1)
+    )
+
+let word_at :=
+  | (b : bytes) (at : u32) : u32 ->
+    get (b, at)
+      + get (b, at + 1) * 256
+      + get (b, at + 2) * 65536
+      + get (b, at + 3) * 16777216
+
+let replay_each :=
+  | (dir name frames : bytes) (i count : u32) : u32 -> match i = count with
+    | true  -> 0
+    | false -> (
+      let reply  := run_adapter dir frames i;
+      let wanted := concat [digits i, " K\n"];
+      let _      := match same_text reply wanted with
+        | true  -> 0
+        | false -> fail (
+          concat [name, " frame ", digits i, ": kernel said ", reply]
+        );
+      replay_each dir name frames (i + 1) count
+    )
+
+let run_adapter :=
+  | (dir frames : bytes) (index : u32) : bytes -> (
+    let input   := append_bytes dir "prover-kernel-in";
+    let output  := append_bytes dir "prover-kernel-out";
+    let adapter := append_bytes dir "solver/adapter";
+    let _       := save input (append_bytes (selector index) frames);
+    let _       := run dir adapter input output 0;
+    lines_of output
+  )
+
+let selector :=
+  | (i : u32) : bytes -> (
+    let word := alloc 4;
+    let _    := put (word, 0, i % 256);
+    let _    := put (word, 1, i / 256 % 256);
+    let _    := put (word, 2, i / 65536 % 256);
+    let _    := put (word, 3, i / 16777216 % 256);
+    word
+  )
+
+// Negative control: tighten the goal's constant 8 to 4 in the final captured proof
+// frame of linear_index without changing the certificate. The kernel must reject it.
+let check_tampered :=
+  | (dir : bytes) : u32 -> (
+    let pid := checked (host_fork 0) "tampered kernel fork";
+    match pid with
+      | 0 -> (
+        let frames   := capture_frames dir linear_index;
+        let count    := count_frames frames 0 0;
+        let _        := require (0 < count) "linear_index emitted no frames";
+        let last     := count - 1;
+        let tampered := replace_frame_constant frames last 8 4;
+        let reply    := run_adapter dir tampered last;
+        let prefix   := concat [digits last, " E"];
+        let _        := require (starts_with reply prefix) (
+          concat ["tampered prover frame was not rejected by kernel: ", reply]
+        );
+        process_exit 0
+      )
+      | _ -> expect_exit pid 0 "tampered prover frame rejection"
+  )
+
+// Find the first constant command (opcode 3, sort 1, value old) in the given frame
+// and overwrite its value with new.
+let replace_frame_constant :=
+  | (frames : bytes) (index old new : u32) : bytes -> (
+    let copy  := copy_bytes (alloc (size frames)) frames 0;
+    let start := frame_offset copy 0 index;
+    let end   := start + 4 + word_at copy start * 4;
+    let _     := patch_constant copy (start + 4) end old new;
+    copy
+  )
+
+let frame_offset :=
+  | (frames : bytes) (at left : u32) : u32 -> match left with
+    | 0 -> at
+    | _ -> frame_offset frames (at + 4 + word_at frames at * 4) (left - 1)
+
+let copy_bytes :=
+  | (dest src : bytes) (i : u32) : bytes -> match i = size src with
+    | true  -> dest
+    | false -> (
+      let _ := put (dest, i, get (src, i));
+      copy_bytes dest src (i + 1)
+    )
+
+let patch_constant :=
+  | (b : bytes) (at end old new : u32) : u32 -> match at + 11 < end with
+    | false -> fail "constant not found in prover frame"
+    | true  -> match is_constant b at old with
+      | true  -> (
+        let _ := put (b, at + 8,  new % 256);
+        let _ := put (b, at + 9,  new / 256 % 256);
+        let _ := put (b, at + 10, new / 65536 % 256);
+        put (b, at + 11, new / 16777216 % 256)
+      )
+      | false -> patch_constant b (at + 4) end old new
+
+let is_constant :=
+  | (b : bytes) (at value : u32) : bool -> match word_at b at with
+    | 3 -> match word_at b (at + 4) with
+      | 1 -> word_at b (at + 8) = value
+      | _ -> false
+    | _ -> false
+
+// Programs exercising unsigned-word indexing, multiplication, division, shifts,
+// narrowing, signed-as-natural differences, disjunction cases, claims, and 64-bit
+// loops through the prover.
+let prover_programs :=
+  | (_ : u32) : [(bytes, [bytes])] -> [
+    ("linear_index",       linear_index),
+    ("grid_product",       grid_product),
+    ("unsigned_div_shift", unsigned_div_shift),
+    ("cases_and_claims",   cases_and_claims),
+    ("u64_scan",           u64_scan),
+    ("middle_division",    middle_division),
+    ("signed_index",       signed_index),
+    ("refinement",         refinement),
+    ("narrowing_diff",     narrowing_diff),
+    ("u16_high_byte",      u16_high_byte),
+  ]
+
+let linear_index : [bytes] := [
+  "let pick :=\n",
+  "  | (xs : ref (array u8 8)) (lo i d : u32) : u8 ->\n",
+  "    match lo <= 8 && d <= 8 && lo + d <= 8 && i < d with\n",
+  "      | true  -> xs[lo + i]\n",
+  "      | false -> 0\n",
+  "\n",
+  "let main :=\n",
+  "  | () -> (\n",
+  "    let xs : array u8 8 := [1, 2, 3, 4, 5, 6, 7, 8];\n",
+  "    pick xs 3 2 5\n",
+  "  )\n",
+]
+
+let grid_product : [bytes] := [
+  "let cell :=\n",
+  "  | (xs : ref (array u8 12)) (row col : u32) : u8 ->\n",
+  "    match row < 3 && col < 4 with\n",
+  "      | true  -> xs[row * 4 + col]\n",
+  "      | false -> 0\n",
+  "\n",
+  "let main :=\n",
+  "  | () -> (\n",
+  "    let xs : array u8 12 := [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];\n",
+  "    cell xs 2 3\n",
+  "  )\n",
+]
+
+let unsigned_div_shift : [bytes] := [
+  "let pack : u32 -> u32 -> u32 -> u8 :=\n",
+  "  | n d s when n < 200 && d < 50 && s < 32 ->\n",
+  "    u8 (div (n + 10) (d + 1)) + u8 ((n >> s) & 15)\n",
+  "  | _ _ _ -> 0\n",
+  "\n",
+  "let main :=\n",
+  "  | () -> pack 90 4 2\n",
+]
+
+let cases_and_claims : [bytes] := [
+  "let at :=\n",
+  "  | (xs : ref (array u32 4)) (i : u32) {h @ 0 : i < 4} : u32 -> xs[i]\n",
+  "\n",
+  "let edge :=\n",
+  "  | (xs : ref (array u32 4)) (i : u32) : u32 -> match i with\n",
+  "    | k when (k = 0) || (k = 3) -> at xs k\n",
+  "    | _                         -> 0\n",
+  "\n",
+  "let main :=\n",
+  "  | () -> (\n",
+  "    let xs : array u32 4 := [10, 20, 30, 40];\n",
+  "    edge xs 0 + edge xs 3\n",
+  "  )\n",
+]
+
+let u64_scan : [bytes] := [
+  "let sum :=\n",
+  "  | (xs : ref (array u8 6)) (i n : u64) (acc : u64) : u64 ->\n",
+  "    match i < n && n <= 6 with\n",
+  "      | true  -> sum xs (i + 1) n (acc + u64 xs[i])\n",
+  "      | false -> acc\n",
+  "\n",
+  "let main :=\n",
+  "  | () -> (\n",
+  "    let xs : array u8 6 := [2, 4, 6, 8, 10, 12];\n",
+  "    sum xs 0 6 0\n",
+  "  )\n",
+]
+
+let middle_division : [bytes] := [
+  "let middle :=\n",
+  "  | (xs : ref (array u8 5)) (a b : u32) : u8 -> match a < b && b <= 5 with\n",
+  "    | true  -> xs[a + div (b - a) 2]\n",
+  "    | false -> 0\n",
+  "\n",
+  "let main :=\n",
+  "  | () -> (\n",
+  "    let xs : array u8 5 := [1, 2, 3, 4, 5];\n",
+  "    middle xs 0 5\n",
+  "  )\n",
+]
+
+let signed_index : [bytes] := [
+  "let at :=\n",
+  "  | (xs : ref (array u8 4)) (i : i64) : u8 -> match -3 < i && i < 2 with\n",
+  "    | true  -> xs[i + 2]\n",
+  "    | false -> 0\n",
+  "\n",
+  "let main :=\n",
+  "  | () -> (\n",
+  "    let xs : array u8 4 := [1, 2, 3, 4];\n",
+  "    at xs (-2) * 10 + at xs 1\n",
+  "  )\n",
+]
+
+let refinement : [bytes] := [
+  "let small := refine u32 (| x -> x < 4)\n",
+  "\n",
+  "let step :=\n",
+  "  | (xs : ref (array u8 4)) (i : small) : u8 -> xs[i]\n",
+  "\n",
+  "let main :=\n",
+  "  | () -> (\n",
+  "    let xs : array u8 4 := [3, 6, 9, 12];\n",
+  "    step xs 2\n",
+  "  )\n",
+]
+
+let narrowing_diff : [bytes] := [
+  "let gap : u32 -> u32 -> u8 :=\n",
+  "  | a b when a < b && b - a < 200 -> u8 (b - a)\n",
+  "  | _ _ -> 0\n",
+  "\n",
+  "let main :=\n",
+  "  | () -> gap 4000000000 4000000025\n",
+]
+
+let u16_high_byte : [bytes] := [
+  "let high : u16 -> u8 :=\n",
+  "  | x -> u8 (div x 256)\n",
+  "\n",
+  "let main :=\n",
+  "  | () -> high 1000\n",
+]

@@ -117,7 +117,7 @@ effects still have to do, and counts them.
 | PRF.HIGHER | [Sums with paths](../spec/12-kernel.md#sums-with-paths) | [Circle, suspension, truncation](evidence/sums/higher.lyr) |
 | PRF.UNIT | [Declarations and scope](../spec/02-language.md#declarations-and-scope) | [Order](evidence/units/order.lyr) |
 | PRF.MOD | [Discovery and scope](../spec/17-library.md#discovery-and-scope) | [Modules of proofs](evidence/units/modules.lyr) |
-| PRF.NUMBER | [Numbers](../spec/12-kernel.md#numbers) | [Laws](evidence/numbers/laws.lyr), [numbers in other terms](evidence/numbers/terms.lyr) and [proofs of orders](evidence/numbers/orders.lyr) |
+| PRF.NUMBER | [Numbers](../spec/12-kernel.md#numbers) | [Laws](evidence/numbers/laws.lyr), [numbers in other terms](evidence/numbers/terms.lyr), [proofs of orders](evidence/numbers/orders.lyr) and [executable programs](evidence/numbers/programs.lyr) |
 | PRF.OPAQUE | [Opaque definitions](../spec/12-kernel.md#opaque-definitions) | [Bodies](evidence/units/opaque.lyr) |
 | LIB.LEN | [One operation, one name](../spec/18-interfaces.md#one-operation-one-name), [storage operations](../spec/43-operations.md#storage-text-and-services) | [General `len`](library/len.lyr) |
 | LIB.MOD | [Discovery and scope](../spec/17-library.md#discovery-and-scope), [binding visibility](../spec/18-interfaces.md#binding-visibility) | [Imports](library/modules/imports.lyr), [order](library/modules/order.lyr), [packages](library/modules/package.lyr), [patterns](library/modules/patterns.lyr), [renames](library/modules/renames.lyr), [inferred interfaces](library/modules/interfaces.lyr) |
