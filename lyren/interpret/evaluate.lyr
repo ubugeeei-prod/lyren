@@ -43,8 +43,10 @@ let evaluate_select :=
     match true with
       | _ when word_code b label = word_await -> await_value b v atom at
       | _ when cell_setter b v atom label     -> shared_prelude word_set
-      | _ when names_init b v atom label -> plain_value v value_prelude word_init at
-      | _                                -> project_field b v atom label how at
+      | _ when names_init b v atom label   -> plain_value v value_prelude word_init at
+      | _ when names_member b v atom label ->
+        plain_value v value_prelude (word_code b label) at
+      | _                                  -> project_field b v atom label how at
   )
 
 // A lookup compares the name with each declaration of its bucket, a step
@@ -146,7 +148,8 @@ let take_binding :=
       | true  -> leaves_place v index value
       | false -> false;
     match run_binding_state v index with
-      | 3 -> broken v broken_moved    at
+      | 3 -> broken v broken_moved at
+      | _ when reachable v value        -> use_place v index how at
       | 2 when dropped_resource v value -> broken v broken_dangling at
       | 2 when moves          -> plain_value v value_loan value at
       | 4 when moves          -> plain_value v value_loan value at
@@ -175,7 +178,7 @@ let take_capture :=
           value
         )
         | false -> value
-      | _ when opposite lent            -> value
+      | _ when opposite lent            -> use_captured v value how at
       | _ when dropped_resource v value -> broken v broken_dangling at
       | _ when how = take_consume       -> plain_value v value_loan value at
       | _                               -> value
@@ -343,7 +346,7 @@ let bind_argument :=
   | (v : bytes) (value state at : u32) : u32 -> match value_kind v value with
     | 19 -> match dropped_resource v (value_first v value) with
       | true  -> broken v broken_dangling at
-      | false -> bind_value v 0 (value_first v value) held_view at
+      | false -> bind_value v 0 (viewed_value v value) held_view at
     | _  -> bind_value v 0 value state at
 
 // A brace group: a binding scope, or an implicit input such as
@@ -370,12 +373,15 @@ let pass_arguments :=
         let mode   := argument_mode b v first base pattern;
         let state  := argument_state b v argument mode;
         let before := load_word v 76;
-        let value  := evaluate b v argument mode;
-        let next   := next_sibling b pattern;
+        let given  := evaluate b v argument mode;
+        let value  := match state = held_pending with
+          | true  -> lent_argument b v pattern given (node_start b argument)
+          | false -> given;
+        let next := next_sibling b pattern;
         match run_halted v with
           | true  -> (0, 0)
           | false -> (
-            let _ := bind_argument v value state (node_start b argument);
+            let _ := bind_passed b v pattern value state (node_start b argument);
             let _ := keep_arenas v before;
             pass_arguments b v first base next (next_sibling b argument)
           )
@@ -639,7 +645,9 @@ let apply_value :=
       | 8              -> call_clause b v callee argument at
       | 9 when retains -> made_with_captures b v value_future argument at
       | 9 when writes  -> write_cell b v argument at
-      | 9 when value_first v callee = word_init -> initialize_box b v argument at
+      | 9 when value_first v callee = word_init   -> initialize_box b v argument at
+      | 9 when member_word (value_first v callee) ->
+        apply_member b v (value_first v callee) argument at
       | 9 -> call_prelude b v (value_first v callee) argument at
       | 10 when 0 < value_second v callee -> construct_sum b v callee argument at
       | 10 -> construct b v (value_first v callee) argument at

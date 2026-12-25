@@ -289,3 +289,9 @@ Each of these changes made the replay fail when its cases were added.
   reports `value some some 255`.
 - Giving the values at build time 39,000 steps instead of 20,000. Case
   stage_budget then completes.
+- Reading a place by value without a copy. RUN.PTR.002 then gives
+  `(7, (7, 1))`.
+- Ending no origin on a conflicting access. Cases ptr_stale_shared,
+  ptr_owner_read, ptr_callee_write and ptr_kept_loan then complete.
+- Not asking whether the storage lives. Cases ptr_ended_input, ptr_new_input,
+  ptr_ended_write and ptr_lent_temporary then complete.

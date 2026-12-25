@@ -47,38 +47,40 @@ these files in this order.
    runs `with attempt (e)`.
 10. [storage.lyr](storage.lyr) makes boxes and arenas and runs the scope
     `with (alloc p) (e)`.
-11. [operators.lyr](operators.lyr) runs the operators on integers and truth
+11. [pointers.lyr](pointers.lyr) runs the members of `ptr` and asks each access
+    of a place that has a pointer or a loan whether it is valid.
+12. [operators.lyr](operators.lyr) runs the operators on integers and truth
     values.
-12. [overflow.lyr](overflow.lyr) runs `checked.add`, `overflowing.add` and
+13. [overflow.lyr](overflow.lyr) runs `checked.add`, `overflowing.add` and
     `saturating.add`, and the same forms of `sub` and `mul`.
-13. [bits.lyr](bits.lyr) runs the bit operations and the shifts.
-14. [division.lyr](division.lyr) runs `div`, `mod`, `quot` and `rem`.
-15. [wide.lyr](wide.lyr) runs numbers of more than 64 bits.
-16. [arrays.lyr](arrays.lyr) makes arrays and reads their elements.
-17. [locals.lyr](locals.lyr) runs sequences, binds their locals and drops
+14. [bits.lyr](bits.lyr) runs the bit operations and the shifts.
+15. [division.lyr](division.lyr) runs `div`, `mod`, `quot` and `rem`.
+16. [wide.lyr](wide.lyr) runs numbers of more than 64 bits.
+17. [arrays.lyr](arrays.lyr) makes arrays and reads their elements.
+18. [locals.lyr](locals.lyr) runs sequences, binds their locals and drops
     them when they end. An application runs there too, since the input of a
     pipeline waits for it as a hidden local.
-18. [sums.lyr](sums.lyr) constructs values of declared sums and gives a
+19. [sums.lyr](sums.lyr) constructs values of declared sums and gives a
     payload the widths that its declaration writes.
-19. [results.lyr](results.lyr) makes the values `ok v` and `err x` and reads
+20. [results.lyr](results.lyr) makes the values `ok v` and `err x` and reads
     the types that `result t e` writes.
-20. [products.lyr](products.lyr) makes products, names the inputs of a clause,
+21. [products.lyr](products.lyr) makes products, names the inputs of a clause,
     binds the parts of products and records in patterns and takes them out of
     what a match or a call consumes.
-21. [letters.lyr](letters.lyr) finds the loans that a type letter stands for.
-22. [futures.lyr](futures.lyr) awaits futures and runs the children of `join`
+22. [letters.lyr](letters.lyr) finds the loans that a type letter stands for.
+23. [futures.lyr](futures.lyr) awaits futures and runs the children of `join`
     and `race`.
-23. [tasks.lyr](tasks.lyr) runs `with scope (e)` and the tasks that `fork`
+24. [tasks.lyr](tasks.lyr) runs `with scope (e)` and the tasks that `fork`
     gives it.
-24. [stages.lyr](stages.lyr) evaluates the `comptime` expressions before
+25. [stages.lyr](stages.lyr) evaluates the `comptime` expressions before
     `main` and writes their values into a tree, see
     [values at build time](stages.md).
-25. [extents.lyr](../compiler/layout/extents.lyr) and
+26. [extents.lyr](../compiler/layout/extents.lyr) and
     [layouts.lyr](../elaborate/layouts.lyr) compute the layout of a written
     type, and [queries.lyr](queries.lyr) answers `mem.size_of`,
     `mem.align_of` and `mem.offset_of` with them.
-26. [run.lyr](run.lyr) calls `main` and checks that nothing leaked.
-27. [main.lyr](main.lyr) is the run filter.
+27. [run.lyr](run.lyr) calls `main` and checks that nothing leaked.
+28. [main.lyr](main.lyr) is the run filter.
 
 For the observer, join [text.lyr](../syntax/text.lyr) and
 [fragments.lyr](../syntax/fragments.lyr) of lyren/syntax, which decode a
@@ -347,6 +349,12 @@ when it prints `other` instead are on [a page of their own](texts.md).
 [boxes and arenas](storage.md) describes: the order of a request, the
 failure `oom`, the drops and what ends with an arena.
 
+## Pointers
+
+`ptr.from_ref`, `ptr.from_mut`, `ptr.read` and `ptr.write` run, and each access
+is checked against the [origin of its pointer](pointers.md). A misuse ends the
+run as invalid 7, 8 or 9.
+
 ## Captures
 
 A clause value or a future captures each named binding of the frame
@@ -572,8 +580,8 @@ steps leave about an eighth of the fuel. On darwin-01 they take 0.26 s of
 user time. Asking whether the run has halted reads one byte, which every
 evaluation does several times.
 
-Trimmed as the replays build them, the run filter takes 199,700 of the
-655,359 bytes and about 53,100 of the 163,838 tokens that the
+Trimmed as the replays build them, the run filter takes 203,500 of the
+655,359 bytes and about 54,000 of the 163,838 tokens that the
 [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens) reads, and the observer, with
 the lexer's text decoder, 53,200 bytes and about 14,900 tokens. A written byte
 takes a system call, and the run filter writes the tree again for the
@@ -589,8 +597,8 @@ an argument shows, whose place then moves, the exclusivity of a `mut` loan
 taken as a value or by a type letter, products with labels that no record
 declares, moving a field that does not copy out by value, the leading-dot
 projection function `.name`, effects other than `log` and `fail`, handlers
-other than `attempt`, `alloc` and `scope`, destructors with effects, constructor
-clauses and top-level values that hold
+other than `attempt`, `alloc`, `scope` and `unsafe`, destructors with effects,
+constructor clauses and top-level values that hold
 resources are missing, and so is the checker's choice between heads that one
 value class does not tell apart, as `u8` and `u32` inputs, for a numeral that
 no written type reached. So are `float 128`, a comparison chain, an integer
