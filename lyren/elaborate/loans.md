@@ -154,6 +154,11 @@ These uses are `unsupported region`, and never accepted.
   it has ended, as in `size (view (handle 1))`.
 - Which part of the payload of a declared sum a loan belongs to, and which
   part of a value from the fifth level or the 31st part on.
+- A loan that a call may put into a cell which it is only lent, as
+  `cell.set c (ref x)`, since the cell may outlive `x`. A call of
+  `put : a -> ref {r} (cell a) -> () / state r` is one too if `a` holds a loan.
+  A function that changes no `state` puts nothing there, and the name of a
+  declaration or a text literal, as in `cell.set c "a"`, holds no such loan.
 - Giving away a name whose type is not known yet, as `n` in
   `let n := none; let r := view n; let p := n;`, once `r` is used after it.
   That use copies `n` or moves it, as its type will tell.
