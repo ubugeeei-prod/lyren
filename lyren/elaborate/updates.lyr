@@ -45,8 +45,12 @@ let write_place :=
     let _ := match elaborate_failed e with
       | true  -> 0
       | false -> checked_as b e (next_sibling b (first_child b node)) ty;
+    let bare := match true with
+      | _ when elaborate_failed e            -> false
+      | _ when opposite (own_place e owner)  -> false
+      | _ -> brings_nothing e base (loan_count e);
     let _ := end_value e base held_by_value false;
-    let _ := check_replaced b e root ty at;
+    let _ := check_replaced b e root ty bare at;
     let _ := match place = root with
       | true  -> fill_again e (owner - 1)
       | false -> 0;
@@ -92,7 +96,7 @@ let write_in_element :=
     let _          := match elaborate_failed e with
       | true  -> 0
       | false -> checked_as b e (next_sibling b (first_child b node)) ty;
-    let _ := check_replaced b e root ty at;
+    let _ := check_replaced b e root ty false at;
     let _ := close_call e around;
     let _ := end_loans e lent (prim type_unit);
     let _ := end_value e base held_by_value false;
@@ -206,9 +210,10 @@ let check_written :=
     | _                                -> check_exchanged e ty at
 
 // The old value of an owner drops, and the new one may not lie in an arena that ends
-// before the place, as for mem.replace.
+// before the place, as for mem.replace. If bare holds, the new value brings no loan, and
+// so it may be or hold a function.
 let check_replaced :=
-  | (b e : bytes) (root ty at : u32) : u32 -> (
+  | (b e : bytes) (root ty : u32) (bare : bool) (at : u32) : u32 -> (
     let keeps := match elaborate_failed e with
       | true  -> false
       | false -> can_keep e ty;
@@ -217,8 +222,15 @@ let check_replaced :=
       | false -> copyable e ty;
     match true with
       | _ when elaborate_failed e        -> 0
-      | _ when opposite (loan_free e ty) -> unsupported e missing_region at
-      | _ when is_open e ty              -> 0
+      | _ when opposite (loan_free e ty) -> (
+        let fits := match bare with
+          | true  -> only_functions e ty
+          | false -> false;
+        match fits with
+          | true  -> check_move b e root
+          | false -> unsupported e missing_region at
+      )
+      | _ when is_open e ty -> 0
       | _ when plain -> 0
       | _ -> (
         let _ := check_exchanged e ty at;
@@ -228,6 +240,66 @@ let check_replaced :=
           | _                         -> 0
       )
   )
+
+// Whether the function being checked has the place itself. What a mut input lends may
+// outlast the function that goes there, and a place around a clause value or a future
+// what an input of that brings.
+let own_place :=
+  | (e : bytes) (owner : u32) : bool -> match true with
+    | _ when owner - 1 < capture_floor e -> false
+    | _ -> is_mutable e owner
+
+// Whether no loan from row i on belongs to the value that was just computed. No type
+// tells what a function retains, but the loans of its value do, as for a name.
+let brings_nothing :=
+  | (e : bytes) (i stop : u32) : bool -> match i < stop with
+    | false -> true
+    | true  -> match loan_holder e i with
+      | 0    -> false
+      | 1000 -> false
+      | _    -> brings_nothing e (i + 1) stop
+
+// Whether each part of the type that could hold a loan is a function that may be called
+// again, so none of them owns anything. A declared sum with one and
+// a record with type parameters are left out.
+let only_functions :=
+  | (e : bytes) (ty : u32) : bool -> (
+    let t := resolve e ty;
+    match type_kind e t with
+      | _ when loan_free e t                 -> asks_unbound e t
+      | _ when opposite (elaborate_step e 0) -> false
+      | 6  -> only_functions e (type_second e t)
+      | 7  -> only_functions e (type_first  e t)
+      | 10 -> opposite (limited e t)
+      | 16 -> only_in_fields e (type_first e t)
+      | 44 -> only_in_both e t
+      | _ -> false
+  )
+
+// The second word of a product has the rest of the components, or zero.
+let only_in_both :=
+  | (e : bytes) (t : u32) : bool -> (
+    let first := match branch e 0 with
+      | true  -> ascended e (only_functions e (type_first e t))
+      | false -> false;
+    let rest := type_second e t;
+    match rest with
+      | _ when opposite first -> false
+      | 0                     -> true
+      | _                     -> only_functions e rest
+  )
+
+let only_in_fields :=
+  | (e : bytes) (field : u32) : bool -> match field with
+    | 0 -> true
+    | _ -> (
+      let first := match branch e 0 with
+        | true  -> ascended e (only_functions e (field_type e field))
+        | false -> false;
+      match first with
+        | true  -> only_in_fields e (next_field e field)
+        | false -> false
+    )
 
 // A place that moved away on some path holds a value on all of them after the write,
 // chapter 26. e ran before, so a failure of it finds the place as it was. What a clause

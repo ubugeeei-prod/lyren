@@ -75,7 +75,8 @@ let asks_for_part :=
 
 // Give a new local its bit. A write through an exclusive loan of x may store another
 // value of its type. Nothing follows the loans of that value yet, so x may hold none.
-// The elements of a vector never do, see vectors.lyr.
+// The elements of a vector never do, see vectors.lyr. No type tells the loans of a
+// function, but the name has those of its value here.
 let set_mutable :=
   | (e : bytes) (index state at : u32) : u32 -> (
     let ty   := resolve e (binding_type e index);
@@ -84,10 +85,20 @@ let set_mutable :=
       | _ when elaborate_failed e -> 0
       | _ when state = 0          -> 0
       | _ when kind = type_vector -> put_mutable e index
-      | _ when opposite (may_change e ty) -> unsupported e missing_expression at
-      | _ when loan_free e ty             -> put_mutable e index
-      | _                                 -> unsupported e missing_region at
+      | _ when opposite (may_change e ty)         -> unsupported e missing_expression at
+      | _ when loan_free e ty                     -> put_mutable e index
+      | _ when keeps_any e (index + 1) 0         -> unsupported e missing_region at
+      | _ when only_functions e ty                -> put_mutable e index
+      | _                                         -> unsupported e missing_region at
   )
+
+// Whether a loan from row i on is of the name, which counts from one.
+let keeps_any :=
+  | (e : bytes) (name i : u32) : bool -> match i < loan_count e with
+    | false -> false
+    | true  -> match loan_holder e i = name with
+      | true  -> true
+      | false -> keeps_any e name (i + 1)
 
 let put_mutable :=
   | (e : bytes) (index : u32) : u32 -> (
@@ -95,14 +106,15 @@ let put_mutable :=
     put (e, place, get (e, place) % place_mutable + place_mutable)
   )
 
-// The types whose values every stage keeps in a local that may change. A function, a
-// future, a task and a provider are none of them.
+// The types whose values every stage keeps in a local that may change. A future, a
+// task and a provider are none of them.
 let may_change :=
   | (e : bytes) (ty : u32) : bool -> match type_kind e ty with
     | 1  -> true
     | 3  -> true
     | 6  -> true
     | 7  -> true
+    | 10 -> true
     | 15 -> true
     | 16 -> true
     | 18 -> true
