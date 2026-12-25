@@ -117,8 +117,8 @@ let rooted :=
 let names_place :=
   | (b : bytes) (node : u32) : bool -> node_kind b (rooted b node) = tree_name
 
-// Whether the unit names from_mut or mem or writes a local anywhere. The answer is kept, see
-// arena.lyr.
+// Whether the unit names from_mut or mem or writes a local anywhere. The answer is
+// kept, see arena.lyr.
 let names_writers :=
   | (g b : bytes) : bool -> match load_word g generate_writers with
     | 1 -> false
@@ -142,31 +142,201 @@ let finds_word :=
 // Whether a node is x := e; for a whole x between the offsets start and stop.
 let fills_name :=
   | (b : bytes) (start stop node : u32) : bool -> match true with
-    | _ when opposite (writes_local b node) -> false
-    | _ when node_start b node < start      -> false
-    | _ when stop < node_end b node         -> false
+    | _ when opposite (writes_local b node)           -> false
+    | _ when opposite (lies_within b node start stop) -> false
     | _ -> node_kind b (unwrapped b (first_child b node)) = tree_name
 
-// Whether the declaration around an offset writes a whole input, as | b -> (b := box 8;)
-// does. An input mut (box u32) of it is then a place, and that of any other one is the
-// slot, which a field of a sum has too.
+let lies_within :=
+  | (b : bytes) (node start stop : u32) : bool -> match node_start b node < start with
+    | true  -> false
+    | false -> opposite (stop < node_end b node)
+
+// Whether the declaration around an offset writes a whole input, as | b ->
+// (b := box 8;) does, or hands an input on to what may. An input mut (box u32) of it is
+// then a place, and that of any other one is the slot, which a field of a sum has too.
 let writes_input :=
   | (g b : bytes) (at : u32) : bool -> match names_writers g b with
     | false -> false
     | true  -> (
-      let (start, stop) := declaration_around b at syntax_node_base;
-      fills_input b start stop syntax_node_base
+      let _     := find_fillers g b;
+      let count := load_word g generate_filler_base;
+      is_filler g (declaration_around b at syntax_node_base) count
     )
 
-// Where the declaration around an offset starts and stops.
+// Whether some declaration of the unit writes a whole input.
+let has_fillers :=
+  | (g b : bytes) : bool -> (
+    let _ := find_fillers g b;
+    1 < load_word g generate_filler_base
+  )
+
+let generate_filler_base  := 25092
+
+let generate_filler_limit := 256
+
+// The declarations for which writes_input holds. Their number plus one lies at
+// generate_filler_base, then the node of each. Each round finds those that lead to any
+// found before, until it finds none.
+let find_fillers :=
+  | (g b : bytes) : u32 -> match load_word g generate_filler_base with
+    | 0 -> (
+      let _ := store_word g generate_filler_base 1;
+      spread_fillers g b
+    )
+    | _ -> 0
+
+let spread_fillers :=
+  | (g b : bytes) : u32 -> (
+    let before := load_word g generate_filler_base;
+    let _      := add_fillers g b syntax_node_base;
+    match load_word g generate_filler_base = before with
+      | true  -> 0
+      | false -> spread_fillers g b
+  )
+
+let add_fillers :=
+  | (g b : bytes) (node : u32) : u32 -> match true with
+    | _ when opposite (node < load_word b 20) -> 0
+    | _ when opposite (node_kind b node = tree_declaration) ->
+      add_fillers g b (node + 20)
+    | _ -> (
+      let start := node_start b node;
+      let stop  := node_end b node;
+      let count := load_word g generate_filler_base;
+      let value := last_sibling b (first_child b node);
+      let found := match true with
+        | _ when is_filler g node count        -> false
+        | _ when generate_filler_limit < count -> false
+        | _ when opposite (names_mut b start stop syntax_node_base) -> false
+        | _ when fills_input   b start stop syntax_node_base -> true
+        | _ when hands_input g b start stop syntax_node_base -> true
+        | _ when count = 1                                   -> false
+        | _ when opposite (node_kind b value = tree_clauses) -> true
+        | _ -> used_as_value b (bound_name b node) syntax_node_base;
+      let _ := match found with
+        | false -> 0
+        | true  -> (
+          let _ := store_word g (generate_filler_base + count * 4) node;
+          store_word g generate_filler_base (count + 1)
+        );
+      add_fillers g b (node + 20)
+    )
+
+let names_mut :=
+  | (b : bytes) (start stop node : u32) : bool -> match true with
+    | _ when opposite (node < load_word b 20) -> false
+    | _ when opposite (prelude_code b node = word_mut) ->
+      names_mut b start stop (node + 20)
+    | _ when lies_within b node start stop -> true
+    | _                                    -> names_mut b start stop (node + 20)
+
+// Whether the unit names a function elsewhere than at the head of a call. The arrow
+// that it meets does not tell what the function writes, so all of them take places, and
+// so does an arrow in the declaration of a type.
+let used_as_value :=
+  | (b : bytes) (name node : u32) : bool -> match true with
+    | _ when opposite (node < load_word b 20)        -> false
+    | _ when opposite (node_kind b node = tree_name) ->
+      used_as_value b name (node + 20)
+    | _ when node = name -> used_as_value b name (node + 20)
+    | _ when opposite (same_global b name (denoted_name b node)) ->
+      used_as_value b name (node + 20)
+    | _ when heads_call b node syntax_node_base -> used_as_value b name (node + 20)
+    | _                                         -> true
+
+let heads_call :=
+  | (b : bytes) (name node : u32) : bool -> match true with
+    | _ when opposite (node < load_word b 20)         -> false
+    | _ when opposite (node_kind b node = tree_apply) -> heads_call b name (node + 20)
+    | _ when first_child b node = name                -> true
+    | _                                               -> heads_call b name (node + 20)
+
+// Whether a declaration is among the found ones. count is their number plus one.
+let is_filler :=
+  | (g : bytes) (node count : u32) : bool -> match true with
+    | _ when count < 2 -> false
+    | _ when load_word g (generate_filler_base + count * 4 - 4) = node -> true
+    | _                -> is_filler g node (count - 1)
+
+// Whether a call between the offsets start and stop gives an input to a declaration
+// that was found, to mem.replace or mem.swap, or to a function value, of which the text
+// does not tell what it writes.
+let hands_input :=
+  | (g b : bytes) (start stop node : u32) : bool -> match true with
+    | _ when opposite (node < load_word b 20) -> false
+    | _ when opposite (node_kind b node = tree_apply) ->
+      hands_input g b start stop (node + 20)
+    | _ when opposite (lies_within b node start stop) ->
+      hands_input g b start stop (node + 20)
+    | _ -> (
+      let head  := first_child b node;
+      let hands := match may_fill g b head with
+        | true  -> hands_name b (next_sibling b head) start stop
+        | false -> false;
+      match hands with
+        | true  -> true
+        | false -> hands_input g b start stop (node + 20)
+    )
+
+let may_fill :=
+  | (g b : bytes) (head : u32) : bool -> (
+    let count := load_word g generate_filler_base;
+    let named := match node_kind b head with
+      | 26 -> first_child b head
+      | _  -> head;
+    let callee := match node_kind b named = tree_name with
+      | true  -> named_declaration b named syntax_node_base
+      | false -> 0;
+    match true with
+      | _ when 0 < callee                      -> is_filler g callee count
+      | _ when prelude_code b named = word_mem -> true
+      | _ when 0 < prelude_code b named        -> false
+      | _                                      -> 1 < count
+  )
+
+// The declaration that a name of the unit stands for, or zero, as for a local.
+let named_declaration :=
+  | (b : bytes) (name node : u32) : u32 -> match true with
+    | _ when opposite (node < load_word b 20) -> 0
+    | _ when opposite (node_kind b node = tree_declaration) ->
+      named_declaration b name (node + 20)
+    | _ when same_global b (bound_name b node) (denoted_name b name) -> node
+    | _ -> named_declaration b name (node + 20)
+
+// The name of a declaration follows its binding scope, as in
+// let {public} parse := ..., which the checker has read.
+let bound_name :=
+  | (b : bytes) (declaration : u32) : u32 -> (
+    let head := first_child b declaration;
+    match node_with b head tree_group 123 with
+      | true  -> next_sibling b head
+      | false -> head
+  )
+
+// Whether an argument is a name that neither a let nor a declaration binds.
+let hands_name :=
+  | (b : bytes) (argument start stop : u32) : bool -> match argument with
+    | 0 -> false
+    | _ -> (
+      let name  := unwrapped b argument;
+      let input := match true with
+        | _ when opposite (node_kind b name = tree_name)      -> false
+        | _ when let_binds b name start stop syntax_node_base -> false
+        | _ -> named_declaration b name syntax_node_base = 0;
+      match input with
+        | true  -> true
+        | false -> hands_name b (next_sibling b argument) start stop
+    )
+
+// The declaration around an offset, or zero.
 let declaration_around :=
-  | (b : bytes) (at node : u32) : (u32, u32) -> match true with
-    | _ when opposite (node < load_word b 20)               -> (0, 0)
+  | (b : bytes) (at node : u32) : u32 -> match true with
+    | _ when opposite (node < load_word b 20)               -> 0
     | _ when opposite (node_kind b node = tree_declaration) ->
       declaration_around b at (node + 20)
     | _ when at < node_start b node -> declaration_around b at (node + 20)
     | _ when node_end b node < at   -> declaration_around b at (node + 20)
-    | _                             -> (node_start b node, node_end b node)
+    | _                             -> node
 
 let fills_input :=
   | (b : bytes) (start stop node : u32) : bool -> match true with
@@ -180,14 +350,14 @@ let fills_input :=
         | false -> true
     )
 
-// Whether let name := e; stands behind the offset start and ends before stop.
+// Whether let name := e; stands between the offsets start and stop.
 let let_binds :=
   | (b : bytes) (name start stop node : u32) : bool -> match true with
     | _ when opposite (node < load_word b 20) -> false
     | _ when opposite (node_kind b node = tree_binding) ->
       let_binds b name start stop (node + 20)
-    | _ when node_start b node < start + 1 -> let_binds b name start stop (node + 20)
-    | _ when stop < node_end b node        -> let_binds b name start stop (node + 20)
+    | _ when opposite (lies_within b node start stop) ->
+      let_binds b name start stop (node + 20)
     | _ when same_spelling b (first_child b (first_child b node)) name -> true
     | _ -> let_binds b name start stop (node + 20)
 

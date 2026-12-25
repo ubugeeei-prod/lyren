@@ -107,7 +107,11 @@ let main :=
   scope drop what is there.
 - `mut (box t)` is the word of the slot. In a declaration that writes a whole input, as
   `| b -> (b := box 8;)` does, it is a place, and so is each local box of the unit that a
-  call takes.
+  call takes. The same holds for `mem.replace b e` and `mem.swap a b`, and for a
+  declaration that hands an input on to such a one, over any number of calls.
+- Once a unit has such a declaration, a function that the unit names as a value takes
+  places too, as does an arrow in the declaration of a type and a function that calls one
+  of its inputs. The arrow does not tell what the function behind it writes.
 
 ## What it reaches
 
@@ -122,8 +126,7 @@ owner reaches more, so a cell that reaches the whole set takes any of them, as i
 ## Not yet
 
 A write after a move of a value that has an array, a cell, a vector or a function in it,
-one through a `mut` of a slot that a field of a sum or another input lends, `ref a` for
-one made for the call, one made for a loan behind an owned
-argument, a function with owners in one of these, in a sum, a tuple, an option or a
-result, one that `main` gives, and a value of more than 40 words are unsupported. An
-attempt that a sequence discards may give one.
+one through a `mut` of a slot that a field of a sum lends, `ref a` for one made for the
+call, one made for a loan behind an owned argument, a function with owners in one of
+these, in a sum, a tuple, an option or a result, one that `main` gives, and a value of
+more than 40 words are unsupported. An attempt that a sequence discards may give one.
