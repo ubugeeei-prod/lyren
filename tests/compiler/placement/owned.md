@@ -168,6 +168,7 @@ rejects for ownership, and crated_escape, which is unsupported `region` there.
 | exchanged_letters | Functions with a type parameter for the contents exchange options of boxes, elements and fields of elements. | `heap-1 heap-2`, then `value (7, 7, 0, 4563, 142)` |
 | exchanged_elements | The same for an element of a vector and one of an array in a record. | `slots+[1] slots-[1]`, then `value (4, 9, 2, 8, 3)` |
 | exchanged_owners | Whole elements of a vector change places, one gives its old value back, and two change their boxes. | `heap-4`, then the vector drops `heap-9 heap-2`, then `value (34, 7, 2, 1, 9)` |
+| exchanged_owners_field | The same for a vector that a field of a record holds, in a callee. | `heap-4`, then `heap-2 heap-9` with the vector, then `value (4, 9, 2)` |
 | exchanged_owners_options | An option in an element gives its box away, and another element gets it. | `heap-5`, then `heap-2` with the vector, then `value (0, 5, 0, 2)` |
 | exchanged_owners_fails | The index of the last exchange is past the end, so its new box is not made. | `heap-4 heap-2 heap-6`, then `fail bounds` |
 | lent_results | Functions give a loan of a pair, an option and an array back, also as `ref a`. | `heap-2 heap-1`, then `value (4, 7, 0, 9)` |
