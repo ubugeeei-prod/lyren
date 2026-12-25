@@ -438,3 +438,178 @@ let arena_swapped := (
   ),
   execute := (status := pass, value := "5", native := pass),
 )
+
+// The program asks whether the indices differ, and the exchange runs only then.
+let elements_apart := (
+  id := "MEM.OWN.221",
+  source := raw """
+    let exchange : mut (array u32 3) -> u32 -> u32 -> () / state :=
+      | xs i j when i < 3 ∧ j < 3 -> (
+        match decide_bool (¬(i = j)) with
+          | true  -> mem.swap xs[i] xs[j]
+          | false -> ()
+      )
+      | xs i j -> ()
+
+    let main :=
+      | () -> (
+        let xs : array u32 3 := mut [4, 5, 6];
+        exchange xs 0 2;
+        exchange xs 1 1;
+        xs[0] * 100 + xs[1] * 10 + xs[2]
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "654",
+    native := pass,
+  ),
+)
+
+// Here it runs only where they are one element.
+let elements_same := (
+  id := "MEM.OWN.222",
+  source := raw """
+    let exchange : mut (array u32 3) -> u32 -> u32 -> () / state :=
+      | xs i j when i < 3 ∧ j < 3 -> (
+        match decide_bool (i = j) with
+          | true  -> mem.swap xs[i] xs[j]
+          | false -> ()
+      )
+      | xs i j -> ()
+
+    let main :=
+      | () -> (
+        let xs : array u32 3 := mut [4, 5, 6];
+        exchange xs 0 2;
+        exchange xs 1 1;
+        xs[0] * 100 + xs[1] * 10 + xs[2]
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 4, text := "xs[i] xs[j]"),
+    message := "Both arguments are the same element where the exchange runs.",
+  ),
+)
+
+// i + 1 is no i, as it did not wrap.
+let neighbours_exchanged := (
+  id := "MEM.OWN.223",
+  source := raw """
+    let pass : mut (array u32 4) -> u32 -> () / state :=
+      | xs i when i < 3 -> (
+        match xs[i + 1] < xs[i] with
+          | true  -> mem.swap xs[i] xs[i + 1]
+          | false -> ();
+        pass xs (i + 1)
+      )
+      | xs i -> ()
+
+    let main :=
+      | () -> (
+        let xs : array u32 4 := mut [4, 1, 3, 2];
+        pass xs 0;
+        xs[0] * 1000 + xs[1] * 100 + xs[2] * 10 + xs[3]
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "1324",
+    native := pass,
+  ),
+)
+
+// That the two differ says nothing about a third element.
+let exchange_beside_loan := (
+  id := "MEM.OWN.224",
+  source := raw """
+    let same : ref {r} u32 -> ref {r} u32 :=
+      | a -> a
+
+    let exchange : mut (array u32 3) -> u32 -> u32 -> u32 / state :=
+      | xs i j when i < j ∧ j < 3 -> (
+        let kept := same xs[0];
+        mem.swap xs[i] xs[j];
+        kept + 0
+      )
+      | xs i j -> 0
+
+    let main :=
+      | () -> (
+        let xs : array u32 3 := mut [4, 5, 6];
+        exchange xs 0 2
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 7, text := "xs[i] xs[j]"),
+    message := "kept may lend one of the two elements.",
+  ),
+)
+
+// Fields of two elements lie apart where the elements do.
+let element_fields_apart := (
+  id := "MEM.OWN.225",
+  source := raw """
+    let spot := (
+      x : u32,
+      y : u32
+    )
+
+    let exchange : mut (array spot 2) -> u32 -> u32 -> () / state :=
+      | ps i j when i < j ∧ j < 2 -> mem.swap ps[i].x ps[j].x
+      | ps i j -> ()
+
+    let main :=
+      | () -> (
+        let p  := spot (x := 1, y := 2);
+        let q  := spot (x := 3, y := 4);
+        let ps : array spot 2 := mut [p, q];
+        exchange ps 0 1;
+        ps[0].x * 1000 + ps[0].y * 100 + ps[1].x * 10 + ps[1].y
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "3214"),
+)
+
+// The same element of an array in both is one place.
+let element_fields_same := (
+  id := "MEM.OWN.226",
+  source := raw """
+    let exchange : mut (array (array u32 2) 2) -> fin 2 -> () / state :=
+      | gs i -> mem.swap gs[i][0] gs[i][0]
+
+    let main :=
+      | () -> 1
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 2, text := "gs[i][0] gs[i][0]"),
+    message := "Both arguments are the same element.",
+  ),
+)

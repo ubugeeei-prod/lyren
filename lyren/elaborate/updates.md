@@ -98,8 +98,15 @@ let take : mut (option (box u32)) -> option (box u32) / state :=
 - A place is what a call may lend to a `mut` input, so the rules for loans of fields and
   elements above hold. `mem.swap p.a p.b` is right and `mem.swap p.a p.a` an ownership
   error.
-- `mem.swap xs[i] xs[j]` is unsupported unless both indices are numerals, since no
-  proof that they differ is read yet.
+- `mem.swap xs[i] xs[j]` needs a proof that the indices differ, as [chapter
+  21](../.x/spec/21-resources.md#places-bits-and-raw-memory) asks. The
+  [prover](../prove/README.md) finds it from the guards around the call: `i < j`,
+  `¬(i = j)`, or nothing for `xs[i]` and `xs[i + 1]` below the end. The two loans count
+  as one of the whole array until the call ends, so a loan of any element meets them.
+  Without a proof the call is unsupported, and it is an ownership error where the prover
+  shows that they are equal. So it is for the elements of a vector, for
+  `mem.swap ps[i].x ps[j].x` and for any two [paths](paths.lyr) that differ in one index
+  alone. No other function takes two such elements yet.
 - The new contents may not lie in an arena that ends before the place, also where a
   callee puts them there. A swap may put the contents of each place into the other one,
   so both have to end before the arenas of both, as `x` and `y` with an older arena.

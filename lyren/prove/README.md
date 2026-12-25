@@ -75,6 +75,9 @@ end of the type, so it is not one more than `i` until a proof says that the sum 
 - `x & y` is at most each operand, `x | y` is at least each one and at most their sum, and
   `x ^ y` is at most their sum, for unsigned numbers.
 
+That two values are not equal gives no order, so the search has no use for such a fact. It
+shows the same statement about the same two values, and nothing else.
+
 A signed number, and `x - y`, is the difference of two naturals. A comparison adds to each
 side what the other one takes away.
 
