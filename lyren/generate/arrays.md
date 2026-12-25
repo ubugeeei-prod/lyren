@@ -229,8 +229,9 @@ let main :=
   a function value may lend either of a local around it. `xs[i].y := e;` stores the
   words of the field at once: it checks i, runs e and writes last. Unsupported are such a
   write where `xs` is a field, since `e` may replace the array there, a write of a field
-  without words, a part that is an array or a loan, a call that may pause, a partial
-  application that keeps the loan, and `mem.swap xs[i].x xs[i].y` without such a call.
+  without words, a part that is an array or a loan, a call that may pause and a partial
+  application that keeps the loan. `mem.swap xs[i].x xs[i].y` and `mem.replace xs[i].x e`
+  change the words where they lie.
 - **What the checker proves.** Two exclusive loans never share an element, an exclusive
   loan moves where it is bound again, and only a `ref` input reads through one. The
   generator relies on this and does not look for it again.

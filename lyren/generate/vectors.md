@@ -69,8 +69,10 @@ value (2, 2, 7, 11)
   be a field here, and in a write and an exchange.
   [lent_elements.lyr](lent_elements.lyr) does it.
 - **Exchanges.** `mem.swap v[i] v[j]` and `mem.replace v[i] e` check each index against
-  the length and then read and write the words in the buffer, as for an array. An element
-  that owns something is unsupported here and in the checker.
+  the length and then read and write the words in the buffer, as for an array. For an
+  element with owners, and for a field as `v[i].b`, the words have places in the block of
+  the element, so the blocks stay where they are and the owners change places. Nothing
+  drops.
 - **Elements.** A number, a bool, a text, an option, a result, a tuple, a record or a
   sum that copies takes the words that it has as a value, 14 at most. An owned sum and a
   box take the word of their slot and a cell that of its record. A tuple, a record, an
@@ -117,9 +119,8 @@ local provider is a fault while a vector that it serves lives, see
 - An element that is a vector, an array, a loan or a function, and a vector in a
   cell.
 - What a pattern names behind `xs[i]` cannot move, since the vector keeps the element.
-- `mem.swap` and `mem.replace` of `xs[i]` where the element owns something or takes
-  no storage though its value has words, as `fin 1`, and a function that gives a loan of `xs[i]`
-  back.
+- `mem.swap` and `mem.replace` of `xs[i]` where the element takes no storage though its
+  value has words, as `fin 1`, and a function that gives a loan of `xs[i]` back.
 - `main` cannot give a vector.
 - A generic function takes no vector whose elements nothing told before the call, as
   `count (vector.empty_in r ())`.
