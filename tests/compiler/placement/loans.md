@@ -57,12 +57,13 @@ then, and drops it where nothing calls the function.
 | taken_future | A future awaits one that took a box, and a function gives one. | `value 11` |
 | taken_places | Clauses take a cell and an array. | `value 12` |
 | taken_escapes | A clause that holds a box leaves the arena of the box. | rejected region at `a` |
-| taken_two | A clause takes two boxes. | unsupported input at `c` |
+| taken_two | A clause takes two boxes. | `value 10` |
+| taken_field | Clauses read a field of a record with a box, which stays outside. | `value 27` |
 | taken_forked | A task takes a box. | unsupported expression at `fork` |
 
 Each box drops once. The checker accepts all but taken_escapes, whose region it leaves
-unsupported. The evaluator gives the same values, `value 10` for taken_two and
-`value 5` for taken_forked. It leaves taken_arm and taken_inner unsupported.
+unsupported. The evaluator gives the same values and `value 5` for taken_forked. It
+leaves taken_arm, taken_inner and taken_field unsupported.
 
 ## Guards beside a loan
 

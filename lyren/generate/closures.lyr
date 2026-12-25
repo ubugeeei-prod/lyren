@@ -88,16 +88,13 @@ let copied_shape :=
     draft
   )
 
-// A function value may hold one owner beside values that copy and reach no provider, a
-// loan, a shared slice and a pointer among them. The owner comes first, so the first
-// word of the value is the owner's and drops as it does on each path without a call.
+// A function value may hold owners and values that copy and reach no provider, a loan,
+// a shared slice and a pointer among them. Its owners go like the parts of a tuple.
 let hold_type :=
   | (g : bytes) (draft name ty at : u32) : u32 -> (
     let count := load_word g (draft + 16);
-    let owner := owned ty;
     let held  := match true with
-      | _ when holds_owner ty -> false
-      | _ when owner          -> takes_owner g draft name
+      | _ when owned ty       -> true
       | _ when is_function ty -> true
       | _ when is_loan ty     -> true
       | _ when is_slice ty    -> opposite (is_exclusive ty)
@@ -107,37 +104,24 @@ let hold_type :=
       | _ when opposite held              -> lacking g lacking_input at
       | _ when count = generate_row_limit -> exceeded g exceeded_instances at
       | _ -> (
-        let pair := match owner with
-          | false -> draft + 20 + count * 8
-          | true  -> first_pair g draft count;
-        let _ := store_word g pair name;
-        let _ := store_word g (pair + 4) ty;
+        let pair := draft + 20 + count * 8;
+        let _    := store_word g pair name;
+        let _    := store_word g (pair + 4) ty;
         store_word g (draft + 16) (count + 1)
       )
   )
-
-// What a clause names may change its place, but arguments wait in their order.
-let takes_owner :=
-  | (g : bytes) (draft name : u32) : bool -> match load_word g (draft + 16) with
-    | 0 -> true
-    | _ when owned (load_word g (draft + 24)) -> false
-    | _                                       -> 0 < name
-
-// Move the pairs one place back.
-let first_pair :=
-  | (g : bytes) (draft count : u32) : u32 -> match count with
-    | 0 -> draft + 20
-    | _ -> (
-      let pair := draft + 20 + count * 8;
-      let _    := copy_words g (pair - 8) pair 0 8;
-      first_pair g draft (count - 1)
-    )
 
 let shape_words :=
   | (g : bytes) (record i : u32) : u32 -> match i = load_word g (record + 16) with
     | true  -> 0
     | false ->
       words_of (load_word g (record + 24 + i * 8)) + shape_words g record (i + 1)
+
+let shape_owns :=
+  | (g : bytes) (record i : u32) : bool -> match true with
+    | _ when i = load_word g (record + 16)             -> false
+    | _ when owned (load_word g (record + 24 + i * 8)) -> true
+    | _                                                -> shape_owns g record (i + 1)
 
 // The draft equals itself, so the search ends there.
 let find_shape :=
@@ -152,11 +136,10 @@ let close_shape :=
     let count  := load_word g generate_shape_base;
     let number := find_shape g draft 0;
     let words  := shape_words g draft 0;
-    let first  := load_word g (draft + 24);
-    let action := match owned first with
-      | true  -> drop_action first
+    let mark   := match shape_owns g draft 0 with
+      | true  -> owned_function_step
       | false -> 0;
-    let base := type_function_base + action * owned_function_step + words;
+    let base := type_function_base + mark + words;
     match true with
       | _ when generation_failed g -> 0
       | _ when 15 < words          -> lacking g lacking_input at
@@ -342,9 +325,10 @@ let bind_held_from :=
         let ty    := load_word g (record + 24 + i * 8);
         let words := bind_input g b name name ty count;
         let place := local_record (local_count g - 1) + 12;
-        let _     := match is_loan ty with
-          | true  -> store_word g place local_borrows
-          | false -> 0;
+        let _     := match true with
+          | _ when is_loan ty       -> store_word g place local_borrows
+          | _ when lends_parts g ty -> store_word g place local_borrows
+          | _                       -> 0;
         bind_held_from g b record (i + 1) (count + words)
       )
 

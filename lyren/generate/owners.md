@@ -35,6 +35,24 @@ let main :=
 - `p.x` reads a field that copies and leaves `p` whole. A record made for one read goes
   right after it.
 
+## Function values
+
+A function value is a product of what it holds, see [lowering.md](lowering.md), so it
+holds any number of owners, also tuples and records with owners and other functions:
+
+```lyren
+let later :=
+  | (a b : box u32) -> (| () -> eat a + eat b)
+```
+
+- `later (box 1) (box 2)` is two words. The value moves, and its call takes the owners
+  as inputs. So does a call with too few arguments, as `both (box 1)`.
+- Where nothing calls it, its entry on the unwind stack drops the owners. The first one
+  that its body names was taken first and goes last. With several of them the helper is
+  `drop_i3 m v1 v2`, which has the number of the function's shape.
+- A clause that only reads `p.x` holds a copy of the words of `p` and drops nothing. `p`
+  stays with its scope, and the checker refuses to move it before the last call.
+
 ## What it reaches
 
 Each word has its own [region](README.md). Of two boxes from different arenas in one
@@ -44,6 +62,7 @@ join what their results reach, since they give one value for all paths.
 ## Not yet
 
 A constructor pattern for a sum in a part, a loan of such a value or of an owned field,
-one in an option, a result, a sum, a box, a vector or a function value, one that
-`attempt` protects or that `main` gives, an owned field with a value of its own in the
-declaration, and a value of more than 15 words are unsupported.
+one in an option, a result, a sum, a box or a vector, a function with owners in one of
+these or in a tuple, one that `attempt` protects or that `main` gives, an owned field
+with a value of its own in the declaration, and a value of more than 15 words are
+unsupported.
