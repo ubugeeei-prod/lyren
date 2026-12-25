@@ -225,7 +225,8 @@ let restore_effects :=
 // Handler scopes, chapter 28. A handler is an ordinary value: with h
 // (body) evaluates h once in the enclosing computation and runs the body
 // under it. The prelude's handlers are attempt for every failure, attempt e for
-// those with a payload of type e, unsafe, scope for tasks and alloc p for storage.
+// those with a payload of type e, unsafe, scope for tasks, scope n for tasks on up to
+// n workers and alloc p for storage.
 // A function handles the computation that it takes last, see scoped.lyr. Any other
 // value of a known type is no handler, so with (u32 3) (x) is a type error at u32,
 // while an unknown, kind 11, may be one. A handler that a declaration or a local of the
@@ -239,8 +240,10 @@ let synth_scope :=
     let named   := prelude_handler b e (unwrapped b handler);
     let around  := open_given e;
     let handles := handles_as_function b e node;
+    let workers := worker_count b (unwrapped b handler);
     let found   := match named with
       | 0 when opposite handles -> resolve e (synth b e handler use_consume)
+      | 79 when 0 < workers     -> check_count b e workers
       | _                       -> 0;
     let _ := close_given e around;
     match type_kind e found with
@@ -254,6 +257,14 @@ let synth_scope :=
       | _  -> reject_rule e rule_type (node_start b handler)
   )
 
+// The n of with (scope n) (body), a u32 that is known before the body starts. Its
+// effects are those of the computation around the scope.
+let check_count :=
+  | (b e : bytes) (count : u32) : u32 ->
+    match check_against b e count (prim type_u32) use_consume with
+      | true  -> 0
+      | false -> reject_rule e rule_type (node_start b count)
+
 // What a handler protects: an expression, or the rest of a sequence from the element
 // after let _ := with h; on, with its trailing semicolon or without one.
 let protected := (
@@ -265,7 +276,8 @@ let protected := (
 // expression.
 let prelude_handler :=
   | (b e : bytes) (handler : u32) : u32 -> (
-    let picks := opposite (attempted_type b handler = 0);
+    let given := attempted_type b handler + worker_count b handler;
+    let picks := 0 < given;
     let named := match picks with
       | true  -> first_child b handler
       | false -> handler;
@@ -273,9 +285,9 @@ let prelude_handler :=
     match code with
       | _ when opposite (prelude_head b e named code) -> 0
       | 40           -> code
+      | 79           -> code
       | _ when picks -> 0
       | 50           -> code
-      | 79           -> code
       | _            -> 0
   )
 

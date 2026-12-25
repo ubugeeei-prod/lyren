@@ -367,7 +367,8 @@ have the rules for [guards and patterns](guards.md) and for
   and an await of it adds `async` alone. The failure of a task is one of its
   scope: an `attempt` around the scope catches it, and one in `e` around the
   await does not. A task that catches its own failure, as
-  `fork (future (with attempt (e)))`, gives it as data.
+  `fork (future (with attempt (e)))`, gives it as data. The `u32` `n` of
+  `with (scope n) (e)` changes no rule for `e`.
 
   A task in the value of its scope, alone or in a product, or a join of one is a
   `region` error at the scope. A task of a scope further out may leave the inner
