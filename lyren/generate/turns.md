@@ -191,10 +191,10 @@ so in a scope that fails too, so the arena has granted the same as with one work
 scope asks for one worker less from then on. A worker has fuel of its own. If that ends,
 the program ends with status 1.
 
-The copy has its price: 2 to 4 milliseconds for each task on a server of 2025. So state a
-number where the tasks compute for longer than that. If the tasks of a function cannot
-lie in the machine, for example since it has too many variables, they all stay, as if the
-scope had no number.
+The copy has its price for each task: about 0.3 milliseconds on a server of 2025, and up to
+0.5 more for each MiB that the program has used. So state a number where the tasks compute
+for longer than that. If the tasks of a function cannot lie in the machine, for example
+since it has too many variables, they all stay, as if the scope had no number.
 
 A program of a test has one worker, and so has the evaluator. So a test sees the order of
 the events that the evaluator has.

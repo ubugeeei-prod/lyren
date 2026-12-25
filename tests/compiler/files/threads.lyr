@@ -41,7 +41,8 @@ let main :=
     let _ := line "its pipe" (host_poll (4294967295, watch (alloc 8) 0 third));
     let _ := line "own place" (get (place, 0));
     let _ := line "own thread" (word_of (host_thread 0 = host_thread 0));
-    line "no worker" (joined 1 (alloc 1))
+    let _ := line "no worker" (joined 1 (alloc 1));
+    line "single bytes" (joined (sparse (alloc 786432)) place)
   )
 
 // A thread with a copy of the memory, which waits this long and then ends.
@@ -56,6 +57,38 @@ let worker :=
       )
       | _ -> handle
   )
+
+// One byte in every second 16 KiB, at another place in each. A spawn passes over what is
+// all zero and must see each of these bytes.
+let sparse :=
+  | (data : bytes) : u32 -> (
+    let _      := mark data 0;
+    let handle := host_spawn 0;
+    match handle with
+      | 0 when marked data 0 -> host_finish data
+      | 0 -> host_finish ""
+      | _ -> handle
+  )
+
+let mark :=
+  | (data : bytes) (at : u32) : u32 -> match at < size data with
+    | false -> 0
+    | true  -> (
+      let _ := put (data, at, mark_at at);
+      mark data (at + 32801)
+    )
+
+// 1 and 128 in turn, and zero in all other places.
+let mark_at :=
+  | (at : u32) : u32 -> match at % 32801 with
+    | 0 -> 1 + at / 32801 % 2 * 127
+    | _ -> 0
+
+let marked :=
+  | (data : bytes) (at : u32) : bool -> match true with
+    | _ when at = size data              -> true
+    | _ when get (data, at) = mark_at at -> marked data (at + 1)
+    | _                                  -> false
 
 let trap :=
   | (pipe : u32) (place : bytes) : u32 -> (
