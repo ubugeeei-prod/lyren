@@ -9,7 +9,8 @@ siblings. S0, C0 and the [dependent checker](../compiler/dependent/)
 keep their own parsers.
 
 Join sources in this order with [join.sh](../../.x/join.sh). Append
-[main.lyr](main.lyr) for the filter. Compile a unit over 122,879 bytes with the
+[main.lyr](main.lyr) for the filter. A unit that states no memory of its own starts with
+[memory.lyr](memory.lyr), since the arena of a parse takes more than one MiB. Compile a unit over 122,879 bytes with the
 [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens).
 
 1. [arena.lyr](arena.lyr) lays out the arena and reads its source and
@@ -576,9 +577,9 @@ next source. The filter prints `L<reason>@<offset>` and traps.
 
 | Reason | Limit |
 | --- | --- |
-| 1 | 65,535 source bytes. The filter stops reading one byte past it. |
-| 2 | 16,384 tokens, including the end token and the signs that a block adds |
-| 3 | 24,576 nodes |
+| 1 | 131,071 source bytes. The filter stops reading one byte past it. |
+| 2 | 32,768 tokens, including the end token and the signs that a block adds |
+| 3 | 32,760 nodes |
 | 4 | 32 nested expression, operand and hole levels |
 | 5 | 1,024 missing and error nodes |
 | 6 | 4 loop steps per token, the tokens of every hole included, plus 64 |
@@ -597,16 +598,16 @@ at 61 indices. A handler that starts with a binding, as in
 so the height stops the 21st and the nesting limit stops deeper input
 while it descends. The height limit bounds every consumer that walks the
 tree. A row of effects is one node, so `let f : a / e, ..., e := g` with
-8,188 effects, as many as the token limit admits, is as tall as a row of
-two, and the 8,189th fails the token limit. Every parser loop takes a
+16,380 effects, as many as the token limit admits, is as tall as a row of
+two, and the 16,381st fails the token limit. Every parser loop takes a
 step before it reads a token and advances by at least one token or ends,
 so the step budget only turns a defect into a failure.
 
-The arena takes 753,728 bytes. On Apple silicon a 49,801-byte unit of
+The arena takes 1,419,552 bytes. On Apple silicon a 49,801-byte unit of
 600 declarations, about 15,000 tokens, took 0.29 s to read and parse,
 0.41 s including the 69,614-byte observation and 0.48 s including its
 layout. Formatting that layout again gave the same bytes. Dense code
-reaches the token limit near 52 KB.
+reaches the token limit near 104 KB.
 
 ## Literal contents
 

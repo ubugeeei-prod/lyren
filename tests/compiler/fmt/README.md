@@ -32,13 +32,13 @@ laid out and may pass 88 columns, so it is no `.lyr` source of the tree.
 | Attachment | [attached.in](attached.in) and its layout | [attached.out](attached.out), the same again, and the same `lyr docs` page for both |
 | Recovery | [recovered.in](recovered.in), its layout, and units with a broken group, a stray `)` and a broken last declaration | [recovered.out](recovered.out) and written layouts, the same again: each broken declaration as written, the others laid out, exit 0 |
 | Kept | A unit of one broken declaration, three broken expressions and an S0 fixture | Every byte unchanged, exit 0 |
-| Source limit | 65,536 and then 65,535 spaces | `lyr: Source limit at byte 65535`, then the spaces |
+| Source limit | 131,072 and then 131,071 spaces | `lyr: Source limit at byte 131071`, then the spaces |
 | Depth limit | 20 nested groups | `lyr: Depth limit at byte 16` |
-| Layout limit | 2,099 elements of a sequence in 14 groups, 16 then 17 of them `ab;` | A 65,535-byte layout that formats to itself, then `lyr: The layout exceeds 65535 bytes` |
-| Moved string limit | A top-level multiline string of 16,379 and then 16,380 lines at the margin | A 65,535-byte layout that formats to itself, then `lyr: The layout exceeds 65535 bytes` |
-| Aligned layout limit | Two declarations and a comment whose layout takes 65,535 bytes aligned, then 65,536, and the two with 8,191 and then 8,192 lines | The aligned layout, then the layout without alignment, each the same again |
+| Layout limit | 4,213 elements of a sequence in 14 groups, 18 then 19 of them `ab;` | A 131,071-byte layout that formats to itself, then `lyr: The layout exceeds 131071 bytes` |
+| Moved string limit | A top-level multiline string of 32,763 and then 32,764 lines at the margin | A 131,071-byte layout that formats to itself, then `lyr: The layout exceeds 131071 bytes` |
+| Aligned layout limit | Two declarations and a comment whose layout takes 131,071 bytes aligned, then 131,072, and the two with 8,191 and then 8,192 lines | The aligned layout, then the layout without alignment, each the same again |
 | Marks of the alignment | The two declarations with a zero byte in a comment, then with a byte 254 and a byte 255 in a broken declaration | The layout without alignment, the same again |
-| Crowded line | `let x := f` and 5,459 groups `(a)` on one line, two tokens below the limit | A layout within the filter's fuel and the width pass's step budget that formats to itself |
+| Crowded line | `let x := f` and 10,920 groups `(a)` on one line, three tokens below the limit | A layout within the filter's fuel and the width pass's step budget that formats to itself |
 | Dialect | [sample.in](sample.in) in a workspace that names no dialect, and `lyr help fmt` | [sample.s0](sample.s0), the layout by the rules of S0, and the usage |
 | Arguments | `--dialect` after the file, no file, an extra argument, `--dialect` with `--blocks` | `lyr: Expected lyr fmt [--dialect full\|s0\|--blocks] [--write\|--check] FILE.` |
 | Missing file | A path that does not exist, in both dialects, then an empty file | `lyr: Missing source file PATH`, then nothing |
@@ -225,9 +225,9 @@ kept 89 columns. A filter that moved the strings but measured a closing
 line where it was read kept `passes` on one line, then broke it in the
 second pass. The runner also formats a string whose closing line indents
 with a tab, which spaces replace on every line that has it, and a string
-of 16,379 lines at the margin, whose move takes its layout to exactly
-65,535 bytes: it formats to itself, and one more line fails with
-`lyr: The layout exceeds 65535 bytes`.
+of 32,763 lines at the margin, whose move takes its layout to exactly
+131,071 bytes: it formats to itself, and one more line fails with
+`lyr: The layout exceeds 131071 bytes`.
 
 The expressions fixture holds next-dialect forms whose tree a space
 changes, as [the syntax rules](../../../lyren/syntax/README.md) read

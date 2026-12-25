@@ -515,13 +515,13 @@ first one decides the exit status.
 | bindings | 512 |
 | events | 262,144 |
 | resources | 262,144 |
-| values | 655,360 records of 16 bytes |
+| values | 640,000 records of 16 bytes |
 | steps | 2,000,000, see [Steps](#steps) |
 | depth | 120, less what the value of the most levels reserves, nested evaluations, constructions, guards of a group's clauses and applications of leftover arguments |
 | levels of a value | 64, see [Ownership](ownership.md) |
 | resolutions | 256 resolved `default` calls, read before the run |
 
-Both filters have 15 MiB of memory, and the arena takes 14,481,536 bytes beside the
+Both filters have 15 MiB of memory, and the arena takes 14,333,984 bytes beside the
 syntax arena. Its tables start as zeros and the values lie at the end, so a run
 touches only the memory that it uses: a small unit takes 3.6 MiB and as long as it
 took with an arena of 0.7 MB. Three words for each node of the tree, the type that

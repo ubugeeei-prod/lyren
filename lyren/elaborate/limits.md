@@ -22,9 +22,9 @@ What stops the [checker](README.md) with a limit, and what a check costs.
 A clause compares its input's head with every earlier candidate, and
 each selection scans the candidates, uncounted by `steps`. Without this
 bound, 920 overload clauses or 1,000 constructor clauses ran out of
-native fuel without a verdict. With 32, the densest unit the parser
-admits, 5,120 applications that each scan 32 candidates, took 0.36 s of
-user time to read and check on darwin-01, against 0.20 s when one clause
+native fuel without a verdict. With 32, a unit of
+5,120 applications that each scan 32 candidates took 0.36 s of user
+time to read and check on darwin-01, against 0.20 s when one clause
 takes them all.
 
 A declaration is checked on its first use, so a use of a later

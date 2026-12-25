@@ -557,7 +557,8 @@ seed=lyren/bootstrap/b0/native/linux0.static
 "$seed" < lyren/bootstrap/c0/core/compiler.b0 > "$work/c0"
 chmod 700 "$work/c0"
 # Some of these units have more bytes than this C0 reads. The wide one asks for 5 MiB
-# of memory, which the seed refuses, so the lowerer of the tree comes first.
+# of memory and a parse for 2, which the seed refuses, so the lowerer of the tree comes
+# first.
 n=lyren/compiler/backends/native c=lyren/bootstrap/c0/core
 cat "$n"/{linux_x64,lower_entry}.lyr | "$work/c0" | "$seed" > "$work/lower"
 chmod 700 "$work/lower"
@@ -565,17 +566,17 @@ bash .x/join.sh "$c"/{layout_wide,lexer,modules,image,signatures,expressions}.ly
   "$c"/{variants,emit,clauses,b0_entry}.lyr |
   "$work/c0" | "$work/lower" > "$work/c0_wide"
 chmod 700 "$work/c0_wide"
-common=(lyren/syntax/parser.files lyren/syntax/{output,observe}.lyr)
+common=(lyren/syntax/{memory.lyr,parser.files,output.lyr,observe.lyr})
 helpers=(tests/compiler/syntax/{checks,trees}.lyr)
-bash .x/join.sh lyren/syntax/lexer.files lyren/syntax/{output,text}.lyr \
+bash .x/join.sh lyren/syntax/{memory.lyr,lexer.files,output.lyr,text.lyr} \
   tests/compiler/syntax/checks.lyr \
   lyren/.x/runner/{summary,ir,claims,cases,lists,runs,aliases,pairs}.lyr |
-  "$work/c0" | "$seed" > "$work/cases"
+  "$work/c0" | "$work/lower" > "$work/cases"
 bash .x/join.sh "${common[@]}" "${helpers[@]}" \
   lyren/.x/runner/{ir,graphemes,operators,storage,resources,replay}.lyr |
-  "$work/c0_wide" | "$seed" > "$work/replay"
+  "$work/c0_wide" | "$work/lower" > "$work/replay"
 bash .x/join.sh "${common[@]}" "${helpers[@]}" lyren/.x/runner/matrix.lyr |
-  "$work/c0" | "$seed" > "$work/matrix"
+  "$work/c0" | "$work/lower" > "$work/matrix"
 t=$(dirname "$(cat .work/boot-path)")/workspace-tools
 bash .x/join.sh lyren/generate/collect.files |
   "$work/c0_wide" | "$seed" > "$work/collect"

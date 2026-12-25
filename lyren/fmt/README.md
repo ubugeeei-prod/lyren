@@ -242,7 +242,7 @@ as in `cell 10 "b"`, follow the rules for [words](#columns).
 One [pass](passes.md#one-pass-for-both-dialects) over the text of the layout adds
 the spaces in both dialects. Text that lays out to 256 KiB or more, or to 8,192
 lines or more, is written without this step. So is a layout of the next dialect
-that alignment would take past the 65,535 bytes that `lyr fmt` reads, and
+that alignment would take past the 131,071 bytes that `lyr fmt` reads, and
 one with a zero byte in a comment or a byte 254 or 255 in a declaration that did
 not parse.
 
@@ -342,9 +342,9 @@ lyr: Depth limit at byte 16
 
 The parser limit is `source`, `token`, `node`, `depth`, `repair`, `step`
 or `height`, and the offset is where the parse stopped. A source of
-65,536 bytes stops at byte 65,535. A layout may take as many bytes as a
+131,072 bytes stops at byte 131,071. A layout may take as many bytes as a
 source, so every layout can be formatted, parsed and checked again. One
-that would take more fails with `The layout exceeds 65535
+that would take more fails with `The layout exceeds 131071
 bytes`, even when its source is short: indentation can make a layout
 much longer than its source. Alignment never fails this way, since a layout
 that fits only without it comes without it.
@@ -470,7 +470,7 @@ let same : ∀ (a : type) -> a -> a :=
 
 A comment keeps its bytes and so does a string, also the expressions in
 its holes. A symbol takes one column. It can take a byte more than its
-ASCII spelling, so a layout may pass 65,535 bytes where its source does
+ASCII spelling, so a layout may pass 131,071 bytes where its source does
 not, and that stops the filter. The S0 formatter leaves every spelling as
 it is.
 
@@ -519,7 +519,7 @@ already placed their strings this way.
 
 The filter writes the layout first, reads it as source again and writes
 it a second time with the strings moved. A layout that the move takes
-past 65,535 bytes fails like any other, with no partial text.
+past 131,071 bytes fails like any other, with no partial text.
 
 ### Line width
 
@@ -617,11 +617,11 @@ let combined :=
 A single pattern, result type or guard longer than the limit keeps its
 line. So does an expression without a group in a clause or a local binding.
 
-The pass reads at most 65,536 token steps per source. Each line it
+The pass reads at most 131,072 token steps per source. Each line it
 measures, each header it fills and each body it moves pays for the
 tokens it read, and once the steps run out the remaining lines keep the
 layout's breaks. A source of 58 KB from the syntax library takes fewer
-than half of them, while 5,000 groups of `(a)` on one line used to make
+than a quarter of them, while 5,000 groups of `(a)` on one line used to make
 each break measure most of the line again until the filter ran out of
 fuel and printed nothing.
 
