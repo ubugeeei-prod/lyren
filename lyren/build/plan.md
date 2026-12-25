@@ -31,7 +31,7 @@ A shared target appears once. A library can be planned independently.
 Only libraries can be imported. The walk looks for cycles before any edge
 kind is checked, so a cycle through a binary is reported as a cycle (E4).
 Every acyclic edge to a non-library, reachable or not, is then E5. The
-prototype accepts up to 65534 input bytes including the label. Names are
+planner accepts up to 524,286 input bytes including the label. Names are
 case sensitive. Empty path segments, backslashes, absolute paths and dot
 segments are invalid. Only a member path may be exactly `.`, which a
 standalone package uses. A source is `NAME.lyr` or a
@@ -112,7 +112,7 @@ product can consume a generated file yet.
 
 | Diagnostic | Meaning |
 | --- | --- |
-| E1 | Malformed record, label, path or input length |
+| E1 | Malformed record, label or path |
 | E2 | Missing member or target |
 | E3 | Duplicate member name or target within a package |
 | E4 | Cycle reachable from the requested target |
@@ -120,3 +120,4 @@ product can consume a generated file yet.
 | E6 | Unknown profile or output format |
 | E7 | Member or source path enters a development scope |
 | E8 | The requested target is a generator |
+| E9 | The request and the graph have more bytes than the planner reads |
