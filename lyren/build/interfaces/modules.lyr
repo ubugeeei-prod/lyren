@@ -87,9 +87,9 @@ let {super} name_files :=
 let write_package :=
   | (b : bytes) (name to : u32) : (u32, u32) -> match get (b, name) with
     | 58 -> (to + 1, to)
-    | _  -> match is_word b name "std" with
-      | true  -> (to, write_word b name to)
-      | false -> (to, write_word b name (write_bytes b to "deps." 0))
+    | _  -> match name with
+      | _ when is_word b name "std" -> (to, write_word b name to)
+      | _ -> (to, write_word b name (write_bytes b to "deps." 0))
 
 // Write the names of the path at i, each behind a dot. The last one is left
 // out when it repeats the one before.
@@ -109,17 +109,17 @@ let write_names :=
   )
 
 let write_word :=
-  | (b : bytes) (i to : u32) : u32 -> match part (get (b, i)) with
-    | false -> to
-    | true  -> (
+  | (b : bytes) (i to : u32) : u32 -> match i with
+    | _ when part (get (b, i)) -> (
       let _ := put (b, to, get (b, i));
       write_word b (i + 1) (to + 1)
     )
+    | _                        -> to
 
 let write_bytes :=
-  | (b : bytes) (to : u32) (text : bytes) (i : u32) : u32 -> match i = size text with
-    | true  -> to
-    | false -> (
+  | (b : bytes) (to : u32) (text : bytes) (i : u32) : u32 -> match i with
+    | _ when i = size text -> to
+    | _ -> (
       let _ := put (b, to, get (text, i));
       write_bytes b (to + 1) text (i + 1)
     )
@@ -141,9 +141,9 @@ let check_paths :=
 let file_of :=
   | (b : bytes) (path end q : u32) : u32 -> match q with
     | 0 -> 0
-    | _ -> match same_path b path end (load b (q + 15)) with
-      | true  -> q
-      | false -> file_of b path end (load b q)
+    | _ -> match q with
+      | _ when same_path b path end (load b (q + 15)) -> q
+      | _                                             -> file_of b path end (load b q)
 
 // Refuse the file p and name the one that comes first.
 let second_file :=
@@ -186,12 +186,12 @@ let enter_imports :=
   )
 
 let enter_names :=
-  | (b : bytes) (p i scope from : u32) : u32 -> match initial (get (b, i)) with
-    | false -> 0
-    | true  -> (
+  | (b : bytes) (p i scope from : u32) : u32 -> match i with
+    | _ when initial (get (b, i)) -> (
       let _ := enter b p i 2 scope from;
       enter_names b p (next_name b i) scope from
     )
+    | _                           -> 0
 
 // Enter the declarations from start on. depth counts the open brackets, and
 // edge is the column of a block outside of them. After the header of a sum each
@@ -214,22 +214,19 @@ let enter_declarations :=
         enter_declarations b p (finish b name) depth edge variants state
       )
       | _ when initial x -> (
-        let end    := finish b i;
-        let header := match depth + edge with
-          | 0 -> is_let b i end
-          | _ -> false;
-        match header with
-          | false -> enter_declarations b p end depth edge variants state
-          | true  -> (
+        let end := finish b i;
+        match depth + edge with
+          | 0 when is_let b i end -> (
             let scope := scope_at b p i;
             let name  := after_scope b (skip b end);
             let after := finish b name;
             let _     := enter b p name 1 scope 0;
-            let sum   := match is_sum b (skip b after) with
-              | true  -> scope + 1
-              | false -> 0;
+            let sum   := match after with
+              | _ when is_sum b (skip b after) -> scope + 1
+              | _                              -> 0;
             enter_declarations b p after 0 0 sum state
           )
+          | _ -> enter_declarations b p end depth edge variants state
       )
       | _ -> (
         let next := steps.past_sign b i;
@@ -270,17 +267,18 @@ let name_row :=
 
 let probe_name :=
   | (b : bytes) (p name h n : u32) : u32 -> (
-    let _     := require (n < 8192);
-    let row   := at_names + h % 8192 * 16;
-    let place := load b row;
-    let found := match place with
-      | 0 -> true
-      | _ when load b (row + 3) = p -> equal b name place
-      | _                           -> false;
-    match found with
-      | true  -> row
-      | false -> probe_name b p name (h + 1) (n + 1)
+    let _   := require (n < 8192);
+    let row := at_names + h % 8192 * 16;
+    match load b row with
+      | 0 -> row
+      | _ when holds_name b p name row -> row
+      | _                              -> probe_name b p name (h + 1) (n + 1)
   )
+
+let holds_name :=
+  | (b : bytes) (p name row : u32) : bool -> match row with
+    | _ when load b (row + 3) = p -> equal b name (load b row)
+    | _                           -> false
 
 let check_files :=
   | (b : bytes) (p : u32) : u32 -> match p with
@@ -302,9 +300,9 @@ let check_imports :=
         let end  := path_end b path;
         let from := file_at b p path end 12;
         let list := names_at b end;
-        let _    := match depends b p from with
-          | true  -> 0
-          | false -> hidden b p (last_name b end);
+        let _    := match from with
+          | _ when depends b p from -> 0
+          | _                       -> hidden b p (last_name b end);
         let _ := match list with
           | 0 -> 0
           | _ -> check_names b p from list (scope_at b p (skip b i));
@@ -313,15 +311,15 @@ let check_imports :=
   )
 
 let check_names :=
-  | (b : bytes) (p from i scope : u32) : u32 -> match initial (get (b, i)) with
-    | false -> 0
-    | true  -> (
+  | (b : bytes) (p from i scope : u32) : u32 -> match i with
+    | _ when initial (get (b, i)) -> (
       let _ := reach b p from i;
-      let _ := match passes (load b (name_row b from i + 7)) scope with
-        | true  -> 0
-        | false -> hidden b p i;
+      let _ := match i with
+        | _ when passes (load b (name_row b from i + 7)) scope -> 0
+        | _                                                    -> hidden b p i;
       check_names b p from (next_name b i) scope
     )
+    | _                           -> 0
 
 // A name that a file passes on reaches no further than where it is from.
 let passes :=
@@ -366,26 +364,30 @@ let check_member :=
 // Refuse the name at i in the file p unless the file from offers it there.
 let reach :=
   | (b : bytes) (p from i : u32) : u32 -> (
-    let row   := name_row b from i;
+    let row := name_row b from i;
+    match row with
+      | _ when offers b p from row -> 0
+      | _                          -> hidden b p i
+  )
+
+let offers :=
+  | (b : bytes) (p from row : u32) : bool -> (
     let scope := load b (row + 7);
-    let open  := match get (b, row + 6) with
+    match get (b, row + 6) with
       | 0                -> false
       | 3                -> false
       | _ when p = from  -> true
       | _ when scope < 2 -> scope = 1
-      | _                -> inside b (load b (from + 15)) (load b (p + 15)) (scope - 2);
-    match open with
-      | true  -> 0
-      | false -> hidden b p i
+      | _                -> inside b (load b (from + 15)) (load b (p + 15)) (scope - 2)
   )
 
 // Whether the path to leads into the first n bytes of the path from.
 let inside :=
-  | (b : bytes) (from to n : u32) : bool -> match common_prefix b from to n with
-    | false -> false
-    | true  -> match part (get (b, to + n)) with
-      | true  -> false
-      | false -> true
+  | (b : bytes) (from to n : u32) : bool -> match n with
+    | _ when common_prefix b from to n -> match n with
+      | _ when part (get (b, to + n)) -> false
+      | _                             -> true
+    | _                                -> false
 
 // Within a package the import itself is the dependency.
 let {super} depends :=
@@ -404,9 +406,9 @@ let has_edge :=
 let {super} file_at :=
   | (b : bytes) (p i end q : u32) : u32 -> match q with
     | 0 -> 0
-    | _ -> match names_file b p i end q with
-      | true  -> q
-      | false -> file_at b p i end (load b q)
+    | _ -> match q with
+      | _ when names_file b p i end q -> q
+      | _                             -> file_at b p i end (load b q)
 
 // The word package stands for the package of p.
 let names_file :=
@@ -414,24 +416,24 @@ let names_file :=
     let own  := load b (p + 15);
     let path := load b (q + 15);
     let n    := package_length b own;
-    match is_word b i "package" with
-      | false -> same_path b i end path
-      | true  -> match common_prefix b own path n with
-        | true  -> same_path b (i + 7) end (path + n)
-        | false -> false
+    match i with
+      | _ when is_word b i "package" -> match i with
+        | _ when common_prefix b own path n -> same_path b (i + 7) end (path + n)
+        | _                                 -> false
+      | _                            -> same_path b i end path
   )
 
 let same_path :=
-  | (b : bytes) (i end j : u32) : bool -> match true with
+  | (b : bytes) (i end j : u32) : bool -> match i with
     | _ when i = end                 -> get (b, j) = 10
     | _ when get (b, i) = get (b, j) -> same_path b (i + 1) end (j + 1)
     | _                              -> false
 
 // The length of std or deps.NAME, with which the path starts.
 let {super} package_length :=
-  | (b : bytes) (path : u32) : u32 -> match is_word b path "deps" with
-    | true  -> finish b (path + 5) - path
-    | false -> finish b path - path
+  | (b : bytes) (path : u32) : u32 -> match path with
+    | _ when is_word b path "deps" -> finish b (path + 5) - path
+    | _                            -> finish b path - path
 
 // The scope that the let at i gives to its names.
 let scope_at :=
@@ -450,7 +452,7 @@ let scope_at :=
 let named_scope :=
   | (b : bytes) (p i : u32) : (u32, u32) -> (
     let path := load b (p + 15);
-    match true with
+    match i with
       | _ when is_word b i "self"    -> (0, i + 4)
       | _ when is_word b i "public"  -> (1, i + 6)
       | _ when is_word b i "package" -> (2 + package_length b path, i + 7)
@@ -463,7 +465,7 @@ let parent :=
   | (b : bytes) (p i n : u32) : (u32, u32) -> (
     let path := load b (p + 15);
     let up   := last_name b (path + n) - 1 - path;
-    match true with
+    match n with
       | _ when n = package_length b path -> (hidden b p i, i)
       | _ when is_word b i "super" -> match get (b, i + 5) with
         | 46 -> parent b p (i + 6) up
@@ -479,12 +481,12 @@ let ancestor :=
     let root  := package_length b path;
     let start := i + 11;
     let end   := path_end b i;
-    let own   := match is_word b (i + 4) "package" with
-      | true  -> inside b start (path + root) (end - start)
-      | false -> false;
-    match own with
-      | true  -> (2 + root + end - start, end)
-      | false -> (hidden b p i, i)
+    match i with
+      | _ when is_word b (i + 4) "package" -> match end with
+        | _ when inside b start (path + root) (end - start) ->
+          (2 + root + end - start, end)
+        | _                                                 -> (hidden b p i, i)
+      | _                                  -> (hidden b p i, i)
   )
 
 // The public functions of the file from this row on, one on each line. No other
@@ -494,12 +496,12 @@ let print_functions :=
     | 0 -> write 10
     | _ -> (
       let name := declaration b row 255;
-      let _    := match is_function b (skip b (finish b name)) with
-        | false -> 0
-        | true  -> (
+      let _    := match name with
+        | _ when is_function b (skip b (finish b name)) -> (
           let _ := scan.emit_name b name;
           write 10
-        );
+        )
+        | _                                             -> 0;
       print_functions b (load b (row + 13))
     )
 
@@ -528,9 +530,9 @@ let imports :=
       | 0 -> false
       | _ -> (
         let end := path_end b path;
-        match file_at b p path end 12 = root with
-          | true  -> true
-          | false -> imports b p (import_end b end) root
+        match root with
+          | _ when file_at b p path end 12 = root -> true
+          | _                                     -> imports b p (import_end b end) root
       )
   )
 
@@ -543,9 +545,9 @@ let {super} print_files :=
       let start := load b (p + 9);
       let _     := write 10;
       let _     := print_file b p start start;
-      match p = open with
-        | true  -> 0
-        | false -> (
+      match p with
+        | _ when p = open -> 0
+        | _ -> (
           let _ := close_file b p;
           print_files b open (load b p)
         )
@@ -564,7 +566,7 @@ let print_file :=
   | (b : bytes) (p i from : u32) : u32 -> (
     let path := import_at b i;
     let next := import_end b (path_end b path);
-    match true with
+    match path with
       | _ when path = 0 -> scan.verbatim b from
       | _ when is_word b path "package" -> (
         let own := load b (p + 15);
@@ -577,9 +579,9 @@ let print_file :=
 
 // A closed file has one more line than its own and the LF before it.
 let lines_above :=
-  | (b : bytes) (p root n : u32) : u32 -> match p = root with
-    | true  -> n
-    | false -> (
+  | (b : bytes) (p root n : u32) : u32 -> match p with
+    | _ when p = root -> n
+    | _ -> (
       let own := 2 + scan.feeds b (load b (p + 9)) 0;
       lines_above b (load b p) root (n + own)
     )
