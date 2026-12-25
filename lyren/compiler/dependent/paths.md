@@ -36,8 +36,8 @@ let id_path :=
   inputs that its domain names as carrier or endpoints, as in
   `| {u : level} {a : type u} {x y : a} (h : x = y) : x = y -> h`.
 - **Usage.** Endpoints index a type, so neither former demands a runtime
-  value, even of an `@ 0` input. A proof is an ordinary value: an `@ 0`
-  proof cannot be returned.
+  value, even of an `@ 0` input. Whoever reads an end [uses it](#usage-of-an-end).
+  A proof is an ordinary value: an `@ 0` proof cannot be returned.
 
 The [kernel](kernel_paths.lyr) derives `type u` for a path type from its carrier's
 universe and checks every endpoint against the carrier. `refl` keeps its point x
@@ -87,7 +87,7 @@ let along :
 - **Implicit inputs.** An argument of a path type over a line fixes both ends and the
   type at 0, but not the line.
 - **Usage.** A dimension has no usage. A clause is one value, so it uses `x @ 1` once
-  in `| i -> x`.
+  in `| i -> x`. `p 0` uses p and also [the end](#usage-of-an-end) that it gives.
 - **Code.** The point of `refl` or of a clause is computed. An induction along a clause
   is a [transport](#transport). It has no code (E47) if that stays.
 
@@ -176,6 +176,32 @@ let carry :=
   types, x must have the type at the start, and on each cell of the face the line must
   not change. The cases for [transport](../../.x/tests/evidence/paths/transport.lyr) and
   the [damaged evidence](../../../tests/compiler/evidence/mutations.md) test this.
+
+## Usage of an end
+
+`refl` is a path from n to n also for an `@ 0` input n. So the end of a path can give a
+value that nobody was allowed to use, and the count has to come where the end is read:
+
+```lyren
+let same : ∀ (n @ 0 : nat) -> n = n :=
+  | (n @ 0 : nat) -> refl
+
+let read :=
+  | (n : nat) : nat -> same n 0
+```
+
+- **An end.** For `p : x = y`, `p 0` uses p and all that x uses, `p 1` p and all that y
+  uses. With `n @ 0` in `read` it is rejected (E49). In a type and in an argument for an
+  `@ 0` input it uses nothing, as everything there.
+- **Another place.** `p i` uses only p. It belongs to a clause around it, which is a
+  path with ends of its own.
+- **A transport.** One that stays uses its element and each path whose points its line
+  goes through. The rest of the line is a type.
+- **Normal forms.** The checker counts in the normal form of the end. So `m * 0` does not
+  use m, while `m * (n + k)` uses it twice and is rejected for `m @ 1`. Two
+  [joined paths](#composition) hold their ends, so they use them.
+
+Only [the count](uses.lyr) knows this. The kernel does not look at usage in a body.
 
 ## Composition
 
