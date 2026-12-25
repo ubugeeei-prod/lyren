@@ -53,7 +53,9 @@ let region_change := (
 // The type of a use of a declaration. Chapter 26 lets a call choose the regions of a
 // signature, also one in the body of that same declaration. There they are bound, so the
 // use has others in their place. One that a callback names stays, since the callback
-// that the body has takes loans of this region alone.
+// that the body has takes loans of this region alone. So does one inside an input, as in
+// option (ref {r} t), if the result or a row names it, too: a call reads no region there,
+// so nothing would say what the new one is.
 let used_regions :=
   | (b e : bytes) (index ty : u32) : u32 -> match declaration_state e index with
     | 2 -> ty
@@ -172,6 +174,7 @@ let region_of_clause :=
   | (e : bytes) (result region : u32) : u32 -> match true with
     | _ when region_bound e region              -> region
     | _ when region = region_ends               -> 0
+    | _ when region = region_untold             -> 0
     | _ when later_names_region e result region -> region
     | _                                         -> 0
 
@@ -181,6 +184,7 @@ let region_of_use :=
     match true with
       | _ when opposite (region_bound e region) -> region
       | _ when callback_names e whole region    -> region
+      | _ when untold_claim e whole region      -> region
       | _                                       -> region + shift
   )
 
@@ -192,16 +196,19 @@ let region_of_call :=
   | (b e : bytes) (call : (u32, u32, u32)) (region : u32) : u32 -> (
     let (callee, argument, result) := call;
     match true with
-      | _ when region_bound e region -> region
-      | _ when region = region_ends  -> region
+      | _ when region_bound e region  -> region
+      | _ when region = region_ends   -> region
+      | _ when region = region_untold -> region
       | _ -> (
         let told := region_told b e callee argument region;
         match told with
           | 1 -> region
           | _ when later_names_region e result region -> match told with
             | 0 -> region_ends
+            | 2 -> region_untold
             | _ -> kept_for told
           | 0 -> region
+          | 2 -> region_untold
           | _ -> told
       )
   )
@@ -226,10 +233,14 @@ let region_told :=
 
 let same_region :=
   | (first second : u32) : u32 -> match true with
-    | _ when first = no_argument  -> second
-    | _ when second = no_argument -> first
-    | _ when first = second       -> first
-    | _                           -> 0
+    | _ when first = no_argument      -> second
+    | _ when second = no_argument     -> first
+    | _ when first = second           -> first
+    | _ when first = 0                -> 0
+    | _ when second = 0               -> 0
+    | _ when first = untold_argument  -> untold_argument
+    | _ when second = untold_argument -> untold_argument
+    | _                               -> 0
 
 // The row of a function that the call gives. The arguments have told the state behind a
 // region that they were loans of, and a later one may add to it.
@@ -260,7 +271,12 @@ let name_after :=
   | (b e : bytes) (change : region_change) (name : u32) : u32 -> (
     let ty := type_of_name e name;
     match ty with
-      | 0 -> region_after b e change name
+      | 0 -> (
+        let after := region_after b e change name;
+        match after = region_untold with
+          | true  -> name
+          | false -> after
+      )
       | _ -> retyped e name (with_regions b e change ty) 0
   )
 
@@ -288,10 +304,13 @@ let told_effects :=
     | by_use _    -> 0
 
 // The one region that the arguments give to that of the callee, or zero where they do
-// not agree. no_argument says that none has a loan of it. Where a type letter of an input
+// not agree. no_argument says that none has a loan of it, and untold_argument that an
+// input names it inside, where a call does not read the region of an argument. Where a type letter of an input
 // stands for a part of a function, the regions there are those of the argument. They mean
 // the same in the result, and another function has to agree with them, see keeps_kept.
-let no_argument := 1
+let no_argument     := 1
+
+let untold_argument := 2
 
 let argument_region :=
   | (b e : bytes) (callee argument region : u32) : u32 -> (
@@ -300,10 +319,8 @@ let argument_region :=
     let names := match type_kind e input - type_ref < 2 with
       | true  -> type_second e input = region
       | false -> false;
-    let within := match names with
-      | true  -> resolve e (type_first e input)
-      | false -> input;
-    let same := match written_names e (type_first e f) region with
+    let within := below_loan e input region;
+    let same   := match written_names e (type_first e f) region with
       | true  -> false
       | false -> functions_name e input region;
     match true with
@@ -312,7 +329,7 @@ let argument_region :=
       | _ when opposite (elaborate_step e 0)         -> 0
       | _ when same -> argument_region b e (type_second e f) (next_sibling b argument)
         region
-      | _ when mentions_region e within region -> 0
+      | _ when mentions_region e within region -> untold_argument
       | _ -> (
         let rest := argument_region b e (type_second e f) (next_sibling b argument)
           region;
@@ -340,7 +357,8 @@ let lent_region :=
       | true  -> projects b node
       | false -> false;
     match true with
-      | _ when region = 0 -> 0
+      | _ when region = 0             -> 0
+      | _ when region = region_untold -> untold_argument
       | _ when opposite (region_bound e region) -> 0
       | _ when type_kind e inner - type_ref < 2 -> 0
       | _ when stored -> 0
@@ -416,6 +434,45 @@ let row_mentions :=
         | _ when mentions_region e ty region -> true
         | _ -> row_mentions e (later_names e names) region
     )
+
+// Whether an input of the declared function f names the region inside, and the result or
+// a row of f names it as well.
+let untold_claim :=
+  | (e : bytes) (f region : u32) : bool -> match names_inside e f region with
+    | true  -> claims_region e f region
+    | false -> false
+
+let names_inside :=
+  | (e : bytes) (f region : u32) : bool -> (
+    let t := resolve e f;
+    match true with
+      | _ when opposite (type_kind e t = type_arrow) -> false
+      | _ when opposite (elaborate_step e 0)         -> true
+      | _ -> match mentions_region e (below_loan e (type_first e t) region) region with
+        | true  -> true
+        | false -> names_inside e (type_second e t) region
+  )
+
+let claims_region :=
+  | (e : bytes) (f region : u32) : bool -> (
+    let t := resolve e f;
+    match true with
+      | _ when opposite (type_kind e t = type_arrow) -> mentions_region e t region
+      | _ when opposite (elaborate_step e 0)         -> true
+      | _ when row_mentions e (names_of (latent_effects e t)) region -> true
+      | _ -> claims_region e (type_second e t) region
+  )
+
+// An input without the loan of the region that it takes itself, if it does.
+let below_loan :=
+  | (e : bytes) (ty region : u32) : u32 -> (
+    let input := resolve e ty;
+    match type_kind e input - type_ref < 2 with
+      | false -> input
+      | true  -> match type_second e input = region with
+        | true  -> resolve e (type_first e input)
+        | false -> input
+  )
 
 // Whether a function that a declared one of type f takes names the region.
 let callback_names :=
