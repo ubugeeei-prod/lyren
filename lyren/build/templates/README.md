@@ -66,7 +66,7 @@ Join the following files, relative to `lyren/`, in this order. The join puts the
 process imports of the first one in front, see [join.sh](../../../.x/join.sh).
 
 1. `build/native/records.lyr`
-2. `lsp/common.lyr`, `compiler/dependent/dialect.lyr` and `build/messages.lyr`
+2. `lsp/common.lyr`, `compiler/dependent/tokens.lyr` and `build/messages.lyr`
 3. `build/templates/{stage,driver,diagnostic,program}.lyr`
 
 Use the [process binder and linker](../native_darwin.md) for your host.

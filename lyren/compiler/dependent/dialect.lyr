@@ -1,5 +1,6 @@
 // Choose a grammar before parsing. Work on bounded slices, including
-// incomplete editor buffers. Neither quoted bytes nor comments are tokens.
+// incomplete editor buffers.
+let env.package.dependent.tokens.(dialect_digit, dialect_token, follows)
 
 let {public} dependent_source :=
   | (b : bytes) (start end : u32) ->
@@ -46,109 +47,6 @@ let dialect_scan :=
         | false -> dialect_scan b next end k uses levels pis rows
       | _                -> dialect_scan b next end k uses levels pis rows
   )
-
-// Keep the span and base-37 hash of each name for the forward call scan. The sign
-// || of two dimensions chooses no grammar, unlike the bar of a clause. Neither do
-// the other signs of dimensions, whose bytes stand alone.
-let dialect_token :=
-  | (b : bytes) (i end : u32) : (u32, u32, u32, u32) -> match i = end with
-    | true  -> (0, end, end, 0)
-    | false -> (
-      let c    := get (b, i);
-      let next := i + 1;
-      match c with
-        | _ when c < 9 -> (255, next, i, 0)
-        | 9            -> dialect_token b next end
-        | 10           -> dialect_token b next end
-        | 13           -> dialect_token b next end
-        | 32           -> dialect_token b next end
-        | 47 when follows b next end 47 -> (
-          let stop := dialect_skip b next end 47;
-          dialect_token b stop end
-        )
-        | 34 -> (34, dialect_skip b next end 34, i, 0)
-        | 58 when follows b next end 61   -> (7,  next + 1, i, 0)
-        | 124 when follows b next end 124 -> (33, next + 1, i, 0)
-        | 226 -> (
-          let (k, width) := dialect_symbol b i end;
-          (k, i + width, i, 0)
-        )
-        | _ when c - 48 < 10 -> (2, next, i, 0)
-        | _ when c < 95      -> (c, next, i, 0)
-        | _ -> (
-          let (stop, h) := dialect_word b i end 1;
-          match stop = i with
-            | true  -> (c, next, i, 0)
-            | false -> (dialect_key (stop - i) h, stop, i, h)
-        )
-    )
-
-let follows :=
-  | (b : bytes) (i end expected : u32) : bool -> match i = end with
-    | true  -> false
-    | false -> get (b, i) = expected
-
-let dialect_skip :=
-  | (b : bytes) (i end mode : u32) : u32 -> match true with
-    | _ when i = end -> end
-    | _ -> (
-      let c := get (b, i);
-      match mode with
-        | 47 when c = 10 -> i + 1
-        | 47 when c = 13 -> i + 1
-        | 34 when c = 34 -> i + 1
-        | 34 when c = 92 -> dialect_skip b (i + 1) end 92
-        | 92             -> dialect_skip b (i + 1) end 34
-        | _              -> dialect_skip b (i + 1) end mode
-    )
-
-// The kind and width of a mathematical symbol whose first byte is at i: 5
-// for the sign of forall and 23 for the arrow, whose ASCII spelling chooses
-// no grammar either. Any other byte stands alone.
-let dialect_symbol :=
-  | (b : bytes) (i end : u32) : (u32, u32) -> match end with
-    | _ when end < i + 3 -> (226, 1)
-    | _ -> match get (b, i + 1) * 256 + get (b, i + 2) with
-      | 34944 -> (5,  3)
-      | 34450 -> (23, 3)
-      | _     -> (226, 1)
-
-let dialect_word :=
-  | (b : bytes) (i end hash : u32) : (u32, u32) -> match i = end with
-    | true  -> (i, hash)
-    | false -> (
-      let digit := dialect_digit (get (b, i));
-      match digit with
-        | 37 -> (i, hash)
-        | _  -> dialect_word b (i + 1) end (hash * 37 + digit)
-    )
-
-let dialect_digit :=
-  | (c : u32) : u32 -> match true with
-    | _ when c - 97 < 26 -> c - 96
-    | _ when c - 48 < 10 -> c - 21
-    | _ when c = 95      -> 0
-    | _                  -> 37
-
-// The same base-37 spelling as the dependent lexer. Check lengths too.
-// 1 name, 2 literal, 3 type, 5 forall, 6 let, 7 :=. 4 is level or one of
-// the prelude types nat and usage, which S0 lacks unless the unit binds
-// them. 9 marks S0 wildcards, bytes, read and write in ambiguous overloads.
-let dialect_key :=
-  | (n h : u32) : u32 -> match n with
-    | 3 when h = 67286      -> 6
-    | 3 when h = 69876      -> 4
-    | 5 when h = 109665378  -> 4
-    | 4 when h = 2912645    -> 2
-    | 5 when h = 80656712   -> 2
-    | 4 when h = 2922043    -> 3
-    | 5 when h = 92117469   -> 4
-    | 6 when h = 3010816145 -> 5
-    | 1 when h = 37         -> 9
-    | 5 when h = 74386188   -> 9
-    | 4 when h = 2792801    -> 9
-    | 5 when h = 113374480  -> 9
-    | _                     -> 1
 
 // A second typed row may also be S0. Keep it pending until we know
 // whether this unit has literal patterns, products or imperative code.
