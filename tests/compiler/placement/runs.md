@@ -12,6 +12,9 @@ The [value programs](values.md) of what the generator's guide says about
 | runs_many | 60 leaves that live to the end. | limit 6 at `leaf` |
 | runs_moved | A long block that is the value of a binding takes a leaf from outside. | limit 7 at the `let` that starts the part |
 | runs_products | Two boxes in a pair that no name takes, and a record with three, live over the end of a part. | the names go first, then the pair, then `value 51` |
+| runs_nested | The scope of one arena lies in that of another one, with writes through elements that own boxes. | the inner vector goes before the inner arena ends, then the outer one, then `value (3, 2, 3, 40, 6)`, in parts |
+| runs_scope_fails | The last expression behind an arena fails in a part. | the vector goes, then the arena ends, then `fail bounds`, in parts |
+| runs_scope_owner | The value behind an arena is a box from outside. | the vector goes and the arena ends, and the box lives on until `value 7244`, in parts |
 | words_past | Five values of 14 words that all live to the end. | limit 6 at `row` |
 | last_reads | The last element makes seven values, and each read in it can fail. | `value (5000000001, 5000000009, 10, 5000000010, 5000000011, 10000000010, 8)`, in parts |
 | last_kept | A box lives over seven reads that can fail, the most that fit. | `heap+50 heap-50`, then `value 42`, without a part |
