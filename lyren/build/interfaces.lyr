@@ -9,7 +9,7 @@ let env.package.interfaces.modules
 let env.package.interfaces.places
 let env.package.interfaces.scan
 let env.package.interfaces.scan.(common_prefix, equal, finish, hash, initial, quoted)
-let env.package.interfaces.scan.(skip, starts, is_let)
+let env.package.interfaces.scan.(block_at, nested, skip, starts, is_let)
 let env.package.interfaces.scan.(accept, hidden, refuse)
 let env.package.interfaces.single
 
@@ -169,49 +169,51 @@ let constructor :=
     store b (symbol b name + 7) scope
   )
 
-// Scan a unit for top-level lets. depth counts open brackets. nominal is
-// one more than the scope of the sum whose header came last, so each name
-// after a bar defines a constructor, or zero after any other header.
+// Scan a unit for top-level lets. depth counts open brackets, and edge is the
+// column of a block outside of them. nominal is one more than the scope of the
+// sum whose header came last, so each name after a bar defines a constructor,
+// or zero after any other header.
 let index :=
-  | (b : bytes, p : u32, start : u32, nominal : u32, depth : u32) : u32 -> (
-    let i := skip b start;
-    let x := get (b, i);
+  | (b : bytes) (p start nominal depth last : u32) : u32 -> (
+    let i    := skip b start;
+    let x    := get (b, i);
+    let edge := match depth with
+      | 0 -> block_at b start i last
+      | _ -> last;
     match x with
       | 0   -> 0
-      | 40  -> index (b, p, i + 1, nominal, depth + 1)
-      | 41  -> index (b, p, i + 1, nominal, depth - 1)
-      | 34  -> index (b, p, quoted b (i + 1), nominal, depth)
+      | 34  -> index b p (quoted b (i + 1)) nominal depth edge
       | 35  -> refuse b p "E10" i
       | 124 -> (
         let _ := match nominal with
           | 0 -> 0
           | _ -> constructor b p (skip b (i + 1)) (nominal - 1);
-        index (b, p, i + 1, nominal, depth)
+        index b p (i + 1) nominal depth edge
       )
       | _ when initial x -> (
         let end    := finish b i;
         let header := skip b end;
         match is_let b i end with
-          | false -> index (b, p, end, nominal, depth)
+          | false -> index b p end nominal depth edge
           | true  -> match get (b, header) with
             | 123 -> (
-              let _ := accept b p i (depth = 0);
+              let _ := accept b p i (depth + edge = 0);
               let (scope, name) := scoped_name b p header;
               let _   := put (b, package_flag b p, 1);
               let sum := marked_binding b p name scope;
-              index (b, p, name, sum, depth)
+              index b p name sum depth edge
             )
-            | _ when depth = 0 -> index (b, p, end, binding b p end, depth)
-            | _                -> index (b, p, end, 0, depth)
+            | _ when depth + edge = 0 -> index b p end (binding b p end) 0 0
+            | _                       -> index b p end 0 depth edge
       )
-      | _                -> index (b, p, i + 1, nominal, depth)
+      | _                -> index b p (i + 1) nominal (nested x depth) edge
   )
 
 let declarations :=
   | (b : bytes) (p : u32) : u32 -> match p with
     | 0 -> 0
     | _ -> (
-      let symbols := index (b, p, load b (p + 9), 0, 0);
+      let symbols := index b p (load b (p + 9)) 0 0 0;
       declarations b (load b p)
     )
 
