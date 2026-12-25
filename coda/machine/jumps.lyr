@@ -10,14 +10,18 @@ let env.package.graph.cells
 
 let env.package.machine.tables
 
-let env.package.machine.arm64
+let env.package.machine.branches
 
-// An address is the number of an instruction, counted from 1.
+// An address is the number of a step in the code, counted from 1.
 let number :=
-  | (at : u32) : u32 -> (at - places.other_code) / 4 + 1
+  | (at : u32) : u32 -> steps at + 1
 
 let place :=
-  | (n : u32) : u32 -> places.other_code + 4 * (n - 1)
+  | (n : u32) : u32 -> places.other_code + branches.step * (n - 1)
+
+// How many steps the code in front of a place has.
+let {public} steps :=
+  | (at : u32) : u32 -> (at - places.other_code) / branches.step
 
 let goal := (
   | stands u32
@@ -78,14 +82,7 @@ let settle :=
 let aim :=
   | (b : bytes) (n target : u32) : u32 -> match n with
     | 0 -> target
-    | _ -> (
-      let at   := place n;
-      let w    := cells.load4 b at;
-      let link := arm64.link_of w;
-      let bare := 0 - link |> arm64.with_link w;
-      let _    := arm64.aimed bare at target |> cells.store4 b at;
-      aim b link target
-    )
+    | _ -> aim b (branches.aim b (place n) target) target
 
 let {public} to_function :=
   | (b : bytes) (w f to : u32) : u32 -> branch b w (of_function f) to
@@ -95,21 +92,14 @@ let {public} to_block :=
 
 let branch :=
   | (b : bytes) (w cell to : u32) : u32 -> match goal_of b cell with
-    | stands n    -> arm64.word b (place n |> arm64.aimed w to) to
+    | stands n    -> branches.back b w (place n) to
     | wanted last -> (
-      let _ := cells.store4 b cell (2 * number to);
-      arm64.word b (arm64.with_link w last) to
+      let next := branches.wait b w last to;
+      let _    := cells.store4 b cell (2 * number (next - 4));
+      next
     )
 
 // The number in the tables says where the target stands.
 let {public} to_known :=
-  | (b : bytes) (w target to : u32) : u32 -> back b w (cells.load4 b target) to
-
-// The target is code that is already there. If a branch with a condition does
-// not get so far, the opposite one goes around a branch that does.
-let {public} back :=
-  | (b : bytes) (w target to : u32) : u32 -> match arm64.way_of w to target with
-    | arm64.direct   -> arm64.word b (arm64.aimed w to target) to
-    | arm64.too_long ->
-      arm64.word b (arm64.aimed (arm64.unless w) to (to + 8)) to
-        |> back b arm64.jump target
+  | (b : bytes) (w target to : u32) : u32 ->
+    branches.back b w (cells.load4 b target) to

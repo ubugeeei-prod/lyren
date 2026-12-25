@@ -1,5 +1,5 @@
 // Lower the actions and the charges of a program. Its state is in x26, x27 and
-// x28, see registers.lyr. An operand that is a literal needs no spot here.
+// x28, see bank.arm64.lyr. An operand that is a literal needs no spot here.
 let env.package.graph.places
 
 let env.package.graph.cells
@@ -9,6 +9,8 @@ let env.package.graph.words
 let env.package.graph.text
 
 let env.package.graph.code
+
+let env.package.machine.bank
 
 let env.package.machine.registers
 
@@ -20,11 +22,15 @@ let env.package.machine.forms
 
 let env.package.machine.arm64
 
-let env.package.machine.frame
+let env.package.machine.branches
 
 let env.package.machine.jumps
 
+let env.package.machine.steps
+
 let env.package.machine.witness
+
+let env.package.machine.bring
 
 let env.package.machine.compute
 
@@ -44,8 +50,8 @@ let {public} instruction :=
       | words.load8     -> load b at v one  to
       | words.load32    -> load b at v four to
       | words.input     ->
-        jumps.to_known b arm64.call tables.input to |> given b v streams.byte
-      | words.room_left -> given b v registers.room to
+        jumps.to_known b branches.call tables.input to |> given b v streams.byte
+      | words.room_left -> given b v bank.room to
       | words.check     -> check b at to
       | words.output    -> output b at to
       | words.store8    -> store b at one  to
@@ -71,8 +77,8 @@ let load :=
     match tables.spot b v with
       | 0 -> next
       | _ -> (
-        let d := compute.target b v;
-        fetch b d many from next |> compute.keep b v d
+        let d := bring.target b v;
+        fetch b d many from next |> bring.keep b v d
       )
   )
 
@@ -80,11 +86,11 @@ let fetch :=
   | (b : bytes) (d : u32) (many : width) (from : place) (to : u32) : u32 ->
     match many with
       | one  -> match from with
-        | number n   -> arm64.load_byte    b d registers.memory n to
-        | register x -> arm64.load_byte_at b d registers.memory x to
+        | number n   -> arm64.load_byte    b d bank.memory n to
+        | register x -> arm64.load_byte_at b d bank.memory x to
       | four -> match from with
-        | number n   -> arm64.load_half b d registers.memory (n / 4) to
-        | register x -> arm64.load_half_at b d registers.memory x to
+        | number n   -> arm64.load_half b d bank.memory (n / 4) to
+        | register x -> arm64.load_half_at b d bank.memory x to
 
 let store :=
   | (b : bytes) (at : u32) (many : width) (to : u32) : u32 -> (
@@ -92,11 +98,11 @@ let store :=
     let (x, next)      := stored b (cells.load b (at + 4)) then;
     match many with
       | one  -> match target with
-        | number n   -> arm64.store_byte    b x registers.memory n next
-        | register y -> arm64.store_byte_at b x registers.memory y next
+        | number n   -> arm64.store_byte    b x bank.memory n next
+        | register y -> arm64.store_byte_at b x bank.memory y next
       | four -> match target with
-        | number n   -> arm64.store_half b x registers.memory (n / 4) next
-        | register y -> arm64.store_half_at b x registers.memory y next
+        | number n   -> arm64.store_half b x bank.memory (n / 4) next
+        | register y -> arm64.store_half_at b x bank.memory y next
   )
 
 // In a store register 31 is a zero.
@@ -104,8 +110,8 @@ let stored :=
   | (b : bytes) (v to : u32) : (u32, u32) -> match v with
     | _ when constants.is_known b v -> match constants.low b v with
       | 0 -> (31, to)
-      | _ -> compute.bring b v compute.other to
-    | _                             -> compute.bring b v compute.other to
+      | _ -> bring.value b v bank.other to
+    | _                             -> bring.value b v bank.other to
 
 // Find the address of an access, and trap if one of its bytes is outside of
 // the memory.
@@ -113,7 +119,7 @@ let reach :=
   | (b : bytes) (v : u32) (many : width) (to : u32) : (place, u32) -> match v with
     | _ when constants.is_known b v -> fixed b (constants.low b v) many to
     | _ -> (
-      let (x, next) := compute.bring b v compute.spare to;
+      let (x, next) := bring.value b v bank.spare to;
       (register x, inside b x many next)
     )
 
@@ -121,7 +127,7 @@ let fixed :=
   | (b : bytes) (n : u32) (many : width) (to : u32) : (place, u32) -> (
     let next := match n with
       | _ when n < memory_size b - beyond many -> to
-      | _ -> jumps.to_known b arm64.jump tables.trap to;
+      | _ -> jumps.to_known b branches.jump tables.trap to;
     match n with
       | _ when n < 4096 -> match n % (1 + beyond many) with
         | 0 -> (number n, next)
@@ -131,7 +137,7 @@ let fixed :=
 
 let anywhere :=
   | (b : bytes) (n to : u32) : (place, u32) ->
-    (register compute.spare, arm64.literal b compute.spare n 0 to)
+    (register bank.spare, arm64.literal b bank.spare n 0 to)
 
 let memory_size :=
   | (b : bytes) : u32 -> 65536 * cells.load b places.memory
@@ -149,9 +155,9 @@ let inside :=
     let next  := match many with
       | one  -> arm64.compare_number b 1 x pages to
       | four ->
-        arm64.add_number b 1 compute.other x 3 to
-          |> arm64.compare_number b 1 compute.other pages;
-    jumps.to_known b (arm64.jump_if arm64.not_below) tables.trap next
+        arm64.add_number b 1 bank.other x 3 to
+          |> arm64.compare_number b 1 bank.other pages;
+    jumps.to_known b (branches.jump_if arm64.not_below) tables.trap next
   )
 
 // A result that a register already has.
@@ -160,14 +166,14 @@ let given :=
     match tables.spot b v |> registers.home_of with
       | registers.nowhere    -> to
       | registers.register d -> arm64.move b d from to
-      | registers.slot     n -> frame.keep b from n to
+      | registers.slot     n -> steps.keep b from n to
 
 // A check right behind its comparison only needs the flags.
 let check :=
   | (b : bytes) (at to : u32) : u32 -> match witness.subject_of b at with
     | forms.flags -> (
       let from := at - 6;
-      let w    := compute.condition b from |> arm64.jump_if |> arm64.unless;
+      let w    := compute.condition b from |> branches.jump_if |> branches.unless;
       compute.flags b from to |> jumps.to_known b w tables.trap
     )
     | forms.value -> cells.load b (at + 2) |> not_zero b to
@@ -175,20 +181,20 @@ let check :=
 let not_zero :=
   | (b : bytes) (to v : u32) : u32 -> match v with
     | _ when constants.is_known b v -> match constants.low b v with
-      | 0 -> jumps.to_known b arm64.jump tables.trap to
+      | 0 -> jumps.to_known b branches.jump tables.trap to
       | _ -> to
     | _ -> (
-      let (x, next) := compute.bring b v compute.spare to;
-      jumps.to_known b (arm64.jump_if_zero 0 x) tables.trap next
+      let (x, next) := bring.value b v bank.spare to;
+      jumps.to_known b (branches.jump_if_zero 0 x) tables.trap next
     )
 
 let output :=
   | (b : bytes) (at to : u32) : u32 -> (
-    let (x, there) := compute.operand b (at + 2) streams.byte to;
+    let (x, there) := bring.operand b (at + 2) streams.byte to;
     let next := match x with
       | _ when x = streams.byte -> there
       | _                       -> arm64.move b streams.byte x there;
-    jumps.to_known b arm64.call tables.output next
+    jumps.to_known b branches.call tables.output next
   )
 
 let {public} charge :=
@@ -197,12 +203,12 @@ let {public} charge :=
     let n := cells.load4 b (at + 2);
     match code.operation b at |> words.charge_of with
       | words.spend ->
-        take b 1 registers.budget n to
-          |> jumps.to_known b (arm64.jump_if arm64.below) tables.exhausted
+        take b 1 bank.budget n to
+          |> jumps.to_known b (branches.jump_if arm64.below) tables.exhausted
       | words.enter ->
-        take b 0 registers.room n to
-          |> jumps.to_known b (arm64.jump_if arm64.below) tables.trap
-      | words.leave -> give b registers.room n to
+        take b 0 bank.room n to
+          |> jumps.to_known b (branches.jump_if arm64.below) tables.trap
+      | words.leave -> give b bank.room n to
   )
 
 // How an instruction can hold a number: as it is, as pages, or not at all.
@@ -223,10 +229,10 @@ let take :=
   | (b : bytes) (type x n to : u32) : u32 -> match amount_of n with
     | held k -> arm64.take_number b type x x k to
     | wide   ->
-      arm64.literal b compute.spare n 0 to |> arm64.take b type x x compute.spare
+      arm64.literal b bank.spare n 0 to |> arm64.take b type x x bank.spare
 
 let give :=
   | (b : bytes) (x n to : u32) : u32 -> match amount_of n with
     | held k -> arm64.add_number b 0 x x k to
     | wide   ->
-      arm64.literal b compute.spare n 0 to |> arm64.add b 0 x x compute.spare
+      arm64.literal b bank.spare n 0 to |> arm64.add b 0 x x bank.spare
