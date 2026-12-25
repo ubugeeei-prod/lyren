@@ -33,7 +33,7 @@ Use a TMPDIR that permits execution. Stop on the first error.
 
 ```sh
 set -e
-LOWER0=lyren/bootstrap/b0/mlir/linux0.static
+LOWER0=lyren/bootstrap/b0/native/linux0.static
 C=lyren/bootstrap/c0/core
 N=lyren/compiler/backends/native
 T=tests/compiler/llvm

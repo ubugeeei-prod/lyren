@@ -551,7 +551,7 @@ checker and evaluator come from the last [boot](../../elaborate/README.md#run-th
 ```bash
 set -eo pipefail
 work=$(mktemp -d)
-seed=lyren/bootstrap/b0/mlir/linux0.static
+seed=lyren/bootstrap/b0/native/linux0.static
 "$seed" < lyren/bootstrap/c0/core/compiler.b0 > "$work/c0"
 chmod 700 "$work/c0"
 "$work/c0" < lyren/build/native/bind_input.lyr | "$seed" > "$work/trim"

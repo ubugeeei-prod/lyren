@@ -81,7 +81,7 @@ on the length, so check them before you raise a number of the table.
 
 ## Native first boot
 
-Use the [fixed Linux lowerer](mlir/#first-boot-with-the-fixed-linux-seed)
+Use the [fixed Linux lowerer](native/#first-boot-on-linux)
 or [bootstrap on Apple silicon](native/). Both paths turn
 the [C0 image](../c0/core/compiler.b0) into a native compiler and check
 the regenerated images and native output. See the [standalone tools](../../compiler/standalone/)

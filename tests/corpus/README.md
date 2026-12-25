@@ -41,7 +41,7 @@ brace expansion to list the source files in compilation order.
 
 ```
 work=$(mktemp -d)
-seed=lyren/bootstrap/b0/mlir/linux0.static
+seed=lyren/bootstrap/b0/native/linux0.static
 c=lyren/bootstrap/c0/core
 n=lyren/compiler/backends/native
 "$seed" < "$c/compiler.b0" > "$work/c0"

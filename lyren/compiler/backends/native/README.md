@@ -46,7 +46,7 @@ charge makes it negative. `code_report` in
 writes the line in one `writev` call. The [compact
 programs](#compact-linux-programs) below carry the report. The programs of
 lower_entry.lyr stay silent, because the checked-in
-[Linux seed](../../../bootstrap/b0/mlir/#linux-x86-64) is an image of that
+[Linux seed](../../../bootstrap/b0/native/#where-the-seeds-come-from) is an image of that
 emitter.
 
 Run from `lyren/compiler/backends/native` on Linux x86-64. The tree
@@ -57,7 +57,7 @@ makes itself and C0 again.
 ```
 set -e
 work=$(mktemp -d)
-seed=../../../bootstrap/b0/mlir/linux0.static
+seed=../../../bootstrap/b0/native/linux0.static
 "$seed" < ../../../bootstrap/c0/core/compiler.b0 > "$work/c0"
 chmod 700 "$work/c0"
 cat linux_x64.lyr lower_entry.lyr > "$work/lower.lyr"
@@ -75,7 +75,7 @@ chmod 700 "$work/tree"
 
 ### Native bootstrap check
 
-The [Linux bootstrap](../../../bootstrap/b0/mlir/#first-boot-with-the-fixed-linux-seed)
+The [Linux bootstrap](../../../bootstrap/b0/native/#first-boot-on-linux)
 rebuilds both the compiler and backend and compares their B0 images
 and ELF executables with the initial versions.
 

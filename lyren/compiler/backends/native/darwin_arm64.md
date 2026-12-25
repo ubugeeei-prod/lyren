@@ -16,7 +16,7 @@ That entry accepts LRP1 through LRP5. The plain lowerer here accepts only B0.
 ## Build and run on Apple silicon
 
 Run from `lyren/compiler/backends/native` with the native `compiler` and
-`lower` from the [Apple silicon handoff](../../../bootstrap/b0/mlir/#apple-silicon).
+`lower` [of a boot](../../../build/native_darwin.md#build-lyren).
 Set `tools` to their absolute directory. Proceed only after each command succeeds.
 
 ```

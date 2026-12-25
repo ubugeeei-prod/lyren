@@ -19,7 +19,7 @@ set -euo pipefail
 w=$1
 c=lyren/bootstrap/c0/core
 n=lyren/compiler/backends/native
-seed=lyren/bootstrap/b0/mlir/linux0.static
+seed=lyren/bootstrap/b0/native/linux0.static
 
 # C0 reads at most 122,879 source bytes. Comment lines do not count.
 join() { bash .x/join.sh "$@" | sed '/^[[:space:]]*\/\//d'; }

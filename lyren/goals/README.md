@@ -115,7 +115,7 @@ set -eo pipefail
 work=$(mktemp -d)
 ext="$work/lyren-goals"
 mkdir "$ext"
-seed=lyren/bootstrap/b0/mlir/linux0.static
+seed=lyren/bootstrap/b0/native/linux0.static
 dependent=lyren/compiler/dependent
 goals=lyren/goals
 wasm=lyren/compiler/backends/wasm

@@ -107,7 +107,7 @@ This profiles the steps that build the [next checker](../../../lyren/elaborate/)
 and one check through it. Keep `$PROFILE_DIR` outside tracked paths.
 
 ```bash
-seed=lyren/bootstrap/b0/mlir/linux0.static s=lyren/syntax e=lyren/elaborate
+seed=lyren/bootstrap/b0/native/linux0.static s=lyren/syntax e=lyren/elaborate
 n=lyren/compiler/backends/native in="$PROFILE_DIR/inputs"
 mkdir -p "$in"
 "$work/c0" < lyren/build/native/bind_input.lyr | "$seed" > "$work/trim"
@@ -208,27 +208,6 @@ od -An -v -tu1 -w5 -j4 "$in/c0_wide.b0" |
 ```
 
 Opcodes are listed in the [B0 draft](../../../lyren/bootstrap/b0/README.md).
-
-## Profile the seed
-
-Follow the [Linux x86-64 build](../../../lyren/bootstrap/b0/mlir/README.md#linux-x86-64)
-with LLVM 17, for example the Debian packages mlir-17-tools, clang-17 and
-lld-17. Drop `-s` from the ld.lld command and write `$sym/linux0.sym`
-in a scratch directory `$sym`. Check that the backend
-image matches the fixture. Another clang does not reproduce the pinned
-bytes, so check that the rebuilt seed writes the same ELF as the pinned
-one for your input and that its Ir stays close. Generated functions are
-named `f` followed by the record of their first instruction. The
-runtime operations are always inlined into them. To see the cost of an
-operation, rebuild without `alwaysinline` in runtime.mlir.
-
-```bash
-valgrind --tool=callgrind --callgrind-out-file="$PROFILE_DIR/seed.cl" \
-  "$sym/linux0.sym" < "$in/parse.b0" > "$PROFILE_DIR/seed.elf"
-cmp "$PROFILE_DIR/seed.elf" "$work/parse"
-callgrind_annotate "$PROFILE_DIR/seed.cl" | head -30
-callgrind_annotate --inclusive=yes "$PROFILE_DIR/seed.cl" | head -30
-```
 
 ## Compare revisions
 

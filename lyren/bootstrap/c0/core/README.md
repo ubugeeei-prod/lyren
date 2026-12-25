@@ -20,7 +20,7 @@ functions, including forward calls between expressions and clauses.
 
 Append [b0_entry.lyr](b0_entry.lyr) to the core to translate [S0](../../../.x/spec/s0/)
 to a B0 image. From this directory in Bash on Linux x86-64, translate the
-[initial image](compiler.b0) with the [fixed lowerer](../../b0/mlir/).
+[initial image](compiler.b0) with the [fixed lowerer](../../b0/native/#first-boot-on-linux).
 Compare two successive generations and execute the example. With its comments the
 core is longer than a program that C0 reads, so drop the lines that hold nothing
 else. The fixed lowerer does not know the [routines](calling-convention.md#runtime)
@@ -31,7 +31,7 @@ those that [the lowerer of the tree](../../../compiler/backends/native/) makes.
 ```
 set -e
 work=$(mktemp -d)
-seed=../../b0/mlir/linux0.static
+seed=../../b0/native/linux0.static
 sed '/^[[:space:]]*\/\//d' {layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr b0_entry.lyr > "$work/c0.lyr"
 "$seed" < compiler.b0 > "$work/c0"
 chmod 700 "$work/c0"

@@ -3,8 +3,7 @@
 **Beauty and readability are required for every change.** Fix clarity
 problems before merging, even when the program runs and every test passes.
 
-This standard covers the bootstrap and MLIR, the compiler and standard
-library, tooling, tests, examples, generated output and the experience of
+This standard covers the bootstrap, the compiler and standard library, tooling, tests, examples, generated output and the experience of
 using Lyren.
 
 Before merging, read the full diff in context. Follow one successful path

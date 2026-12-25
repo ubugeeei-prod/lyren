@@ -9,7 +9,7 @@
 Default standalone native programs and the compiler core require no
 external runtime dependencies. Link statically with no language runtime,
 dynamic loader, libc (including static libc) or CRT startup objects. Keep
-the MLIR seed and self-hosting bootstrap freestanding with direct kernel
+the native seeds and the self-hosting bootstrap freestanding with direct kernel
 services, bounded storage, no allocator and no third-party crates. Explicit
 application FFI is opt-in. Wasm imports are explicit. Host build tools
 and temporary test adapters have separate dependencies.

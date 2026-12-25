@@ -40,7 +40,7 @@ Set BUILD and DIR to distinct, fresh directories.
 and the linker from the seed. The runner starts the last three in the checkout.
 
 ```sh
-LOWER0=lyren/bootstrap/b0/mlir/linux0.static
+LOWER0=lyren/bootstrap/b0/native/linux0.static
 BUILD=$(mktemp -d)
 DIR=$(mktemp -d)
 bash .x/first_stage.sh "$BUILD"

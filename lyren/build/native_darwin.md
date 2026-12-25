@@ -18,12 +18,16 @@ LRP2 through LRP5 for trusted tools. For repository tasks, build the
 
 ## Build lyren
 
-Follow the [MLIR seed and native handoff](../bootstrap/b0/mlir/#apple-silicon)
-through the native compiler and lowerer. Keep the absolute `work` directory
-from that build and return to the repository root. With an existing native
-pair, use a fresh private `work` directory and replace `tools=$work` below
-with the absolute path to the directory containing `compiler` and `lower`.
-Use a shell which stops on errors and discard any output of a failed tool.
+Take the native compiler and lowerer of a boot. They are `c0` and `darwin_arm64`
+in its `workspace-tools`. Use a shell which stops on errors and discard any output
+of a failed tool. Run this from the repository root.
+
+```sh
+work=$(mktemp -d)
+boot=$(dirname "$(cat .work/boot-path)")/workspace-tools
+ln -s "$boot/c0" "$work/compiler"
+ln -s "$boot/darwin_arm64" "$work/lower"
+```
 
 Keep the standalone Darwin lowerer's declarations up to its plain B0
 entry. Append the host module and process entry in that order. The binder

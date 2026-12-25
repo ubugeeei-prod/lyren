@@ -15,7 +15,7 @@ image and emits an executable. Keep these artifacts distinct.
 For an unchanged compiler on Linux x86-64 after boot, check the baseline.
 
 ```bash
-(cd lyren/bootstrap/b0/mlir && sha256sum -c native.sha256)
+(cd lyren/bootstrap/b0/native && sha256sum -c linux.sha256)
 ./x build
 cmp .work/dev/bootstrap/compiler.b0 lyren/bootstrap/c0/core/compiler.b0
 ```
