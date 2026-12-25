@@ -198,7 +198,7 @@ carries its evidence.
 ```lyren
 let ranked :=
   | (before : a -> a -> prop) (x y : a) -> (
-    | first (before x y)
+    | first  (before x y)
     | second (before y x, ¬(before x y))
   )
 
@@ -296,8 +296,8 @@ constructor by name.
 ```lyren
 let expr := (
   | number nat
-  | add (expr, expr)
-  | times (expr, expr)
+  | add    (expr, expr)
+  | times  (expr, expr)
 )
 
 let value : expr -> nat :=
@@ -372,7 +372,7 @@ shrunk value still satisfies whatever the generator guarantees.
 ```lyren
 let outcome :=
   | (claim : a -> prop) -> (
-    | held nat
+    | held   nat
     | broken (x : a, ¬(claim x))
   )
 
@@ -431,7 +431,7 @@ items, and `flat` makes any two proofs of one such equality equal.
 let bag :=
   | (a : type) -> (
     | empty
-    | add (a, bag a)
+    | add  (a, bag a)
     | swap (x : a, y : a, r : bag a) : add (x, add (y, r)) = add (y, add (x, r))
     | flat (x : bag a, y : bag a, p : x = y, q : x = y) : p = q
   )
