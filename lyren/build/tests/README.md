@@ -86,7 +86,9 @@ that place. Both programs share [copies.lyr](copies.lyr).
 anything is built there. It gives `lyren check`, `lyren types`, `lyren exec`
 and `lyren test` one file and a lint task one rule. Their imports must lead to
 the other files, and an error must stand at its place in the file that it is
-about. One of the imported files is larger than the plain C0 reads.
+about. One of the imported files is larger than the plain C0 reads. The files of
+a [`.x` directory](modules/tools/.x/) import from each other, and no other file
+can import from them.
 
 [darwin_units.lyr](darwin_units.lyr) compiles on Linux what a boot on Apple
 silicon binds, because no Mac runs in CI. It reads the

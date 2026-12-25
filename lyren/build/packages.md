@@ -147,6 +147,9 @@ from a build:
   first directory of its path in the workspace. In `tools/run.lyr`,
   `env.package.words` is the file `tools/words.lyr`, and any file can import it
   as `env.tools.words`.
+- A `.x` directory is a package of its own, also inside a member. In
+  `tools/.x/run.lyr`, `env.package.words` is the file `tools/.x/words.lyr`, and
+  no file outside of `tools/.x` can import it.
 - No other file can import one outside of the workspace, or one with a name that
   no module can have. It still imports from others.
 
