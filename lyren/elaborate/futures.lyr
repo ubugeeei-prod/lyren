@@ -2,8 +2,8 @@
 // expressions.lyr checks future e and the postfix await, and types.lyr says
 // what a future's type holds.
 
-// The word of the prelude that heads a call which makes a future: future,
-// join, race or zero.
+// The word of the prelude that heads a call which makes a future or a task:
+// future, join, race, fork or zero.
 let making_word :=
   | (b e : bytes) (head : u32) : u32 -> (
     let code := word_code b head;
@@ -11,6 +11,7 @@ let making_word :=
       | 0 -> 0
       | _ when opposite (prelude_head b e head code) -> 0
       | _ when code = word_future -> code
+      | _ when code = word_fork   -> code
       | _ when scope_word code    -> code
       | _                         -> 0
   )
@@ -21,14 +22,18 @@ let make_future :=
   | (b e : bytes) (word head argument : u32) : u32 -> match word with
     | _ when word = word_future -> retain b e argument
     | _ -> (
-      let given := resolve e (synth b e argument use_consume);
-      let made  := scope_of b e word head argument given;
+      let made := match word = word_fork with
+        | true  -> fork_task b e head argument
+        | false -> (
+          let given := resolve e (synth b e argument use_consume);
+          scope_of b e word head argument given
+        );
       apply_all b e head made (next_sibling b argument)
     )
 
-// The future of a scope over the product given. The input of either word is a
-// product, also of one future. Only join takes unit, since a race has to have a
-// winner.
+// The future of a scope over the product given, or a task where a child is one.
+// The input of either word is a product, also of one future. Only join takes
+// unit, since a race has to have a winner.
 let scope_of :=
   | (b e : bytes) (word head argument given : u32) : u32 -> (
     let at    := node_start b argument;
@@ -39,8 +44,9 @@ let scope_of :=
     let joins := word = word_join;
     match type_kind e given with
       | _ when elaborate_failed e -> 0
-      | 44 when joins             -> join_results b e first given 0 0 0 at
-      | 44           -> race_result b e first given 0 0 at
+      | 44 when joins -> bound_to e (task_scope e given)
+        (join_results b e first given 0 0 0 at) at
+      | 44 -> bound_to e (task_scope e given) (race_result b e first given 0 0 at) at
       | 4 when joins -> new_type e type_future given 0 0 at
       | 4            -> reject_rule e rule_type (node_start b head)
       | 11           -> unsupported e missing_expression at
@@ -72,6 +78,7 @@ let child_of :=
       | _ -> node_start b element;
     let found := match type_kind e child with
       | 14 -> child
+      | 51 -> child
       | 11 -> unsupported e missing_expression place
       | _  -> reject_rule e rule_type place;
     (found, place)
@@ -104,7 +111,8 @@ let race_result :=
       )
 
 // Whether a call only makes a future: future e retains e, and join and race do
-// not run the futures that their input makes or names.
+// not run the futures that their input makes or names. fork gives its scope one
+// to run.
 let only_makes :=
   | (b e : bytes) (call : u32) : bool -> (
     let head  := first_child b call;
@@ -112,6 +120,7 @@ let only_makes :=
     let word  := making_word b e head;
     match node_kind b input with
       | _ when word = 0           -> false
+      | _ when word = word_fork   -> false
       | _ when word = word_future -> true
       | _ when opposite (elaborate_step e (node_start b call)) -> false
       | 9 -> all_run_later b e (first_child b input)

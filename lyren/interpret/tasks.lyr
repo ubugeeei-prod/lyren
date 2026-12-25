@@ -1,0 +1,156 @@
+// Scopes of tasks, chapter 29. with scope (body) runs the body, and fork in it
+// gives the scope a future to run and is the task. The scope runs the tasks that
+// wait once the body awaits one of them, and those that are left once the body
+// has given its value, in the order of their forks. Nothing suspends here, so
+// each task completes in its turn.
+//
+// A task holds its future until it has run and its result from then on, its
+// scope and the next task that waits. A scope holds the first and the last task
+// that wait, the scope around it and, as a node does, the provider that serves
+// it.
+let value_task  := 37
+
+let value_tasks := 38
+
+// The byte after the kind of a task tells whether its result is there, and
+// whether it runs for its effects alone since its owner was dropped before.
+// That of a scope tells whether the failure of a task is ending it.
+let task_done    := 1
+
+let task_left    := 2
+
+let scope_failed := 1
+
+// A failure of the body or of a task ends the scope. The value of the body and
+// the tasks that wait are dropped, and none of these starts.
+let tasks_within :=
+  | (b v : bytes) (body at : u32) : u32 -> (
+    let around := load_word v run_open_tasks;
+    let scope  := new_value v value_tasks 0 0 around at;
+    match run_halted v with
+      | true  -> 0
+      | false -> (
+        let _     := mark_node v scope;
+        let _     := store_word v run_open_tasks scope;
+        let value := evaluate b v body take_consume;
+        let _     := wait_for_tasks b v scope at;
+        let _     := store_word v run_open_tasks around;
+        match run_halted v with
+          | false -> value
+          | true  -> (
+            let _ := match value with
+              | 0 -> 0
+              | _ -> drop_value v value at;
+            drop_waiting v (value_first v scope) at
+          )
+      )
+  )
+
+// Runs nothing after a failure. A handler around the fork or the await does not
+// serve a task, but those around the scope do. Here that is the provider of its
+// storage.
+let wait_for_tasks :=
+  | (b v : bytes) (scope at : u32) : u32 -> match value_first v scope with
+    | 0 -> 0
+    | _ when run_enter v at -> (
+      let provider := load_word v 72;
+      let _        := store_word v 72 (node_provider v scope);
+      let _        := run_waiting b v scope at;
+      let _        := store_word v 72 provider;
+      run_leave v 0
+    )
+    | _                     -> 0
+
+// An arena that a task made is left to the run, see claim.
+let run_waiting :=
+  | (b v : bytes) (scope at : u32) : u32 -> (
+    let task := value_first v scope;
+    match true with
+      | _ when run_halted v -> 0
+      | _ when task = 0     -> 0
+      | _ -> (
+        let _      := store_word v (scope + 4) (value_third v task);
+        let before := load_word v 76;
+        let result := run_future b v (value_first v task) at;
+        let _      := claim v before;
+        let _      := end_task v task result at;
+        run_waiting b v scope at
+      )
+  )
+
+let end_task :=
+  | (v : bytes) (task result at : u32) : u32 -> match true with
+    | _ when run_halted v -> put (v, value_second v task + 1, scope_failed)
+    | _ when get (v, task + 1) = task_left -> drop_value v result at
+    | _ -> (
+      let _ := store_word v (task + 4) result;
+      put (v, task + 1, task_done)
+    )
+
+let drop_waiting :=
+  | (v : bytes) (task at : u32) : u32 -> match task with
+    | 0 -> 0
+    | _ -> (
+      let _ := drop_value v (value_first v task) at;
+      drop_waiting v (value_third v task) at
+    )
+
+let fork_future :=
+  | (v : bytes) (future at : u32) : u32 -> (
+    let scope := load_word v run_open_tasks;
+    let task  := match scope with
+      | 0 -> lacking v lacking_call at
+      | _ -> new_value v value_task future scope 0 at;
+    match run_halted v with
+      | true  -> 0
+      | false -> (
+        let _ := match value_first v scope with
+          | 0 -> store_word v (scope + 4) task
+          | _ -> store_word v (value_second v scope + 12) task;
+        let _ := store_word v (scope + 8) task;
+        task
+      )
+  )
+
+// The await of a task takes its result. When a later task fails before the await
+// has it, the result has no owner left and drops here.
+let await_task :=
+  | (b v : bytes) (task at : u32) : u32 -> (
+    let _ := match get (v, task + 1) = task_done with
+      | true  -> 0
+      | false -> wait_for_tasks b v (value_second v task) at;
+    match run_halted v with
+      | false -> value_first v task
+      | true  -> (
+        let _ := drop_task v task at;
+        0
+      )
+  )
+
+// The owner of a task has its result. Dropping it never stops the task.
+let drop_task :=
+  | (v : bytes) (task at : u32) : u32 -> match get (v, task + 1) = task_done with
+    | true  -> drop_value v (value_first v task) at
+    | false -> put (v, task + 1, task_left)
+
+// Whether a task of the scope or of one around it waits and keeps value, see
+// awaits_loan. Its owner may be gone.
+let tasks_keep :=
+  | (b v : bytes) (scope value : u32) : bool -> match scope with
+    | 0 -> false
+    | _ when waiting_keeps b v (value_first v scope) value -> true
+    | _ -> tasks_keep b v (value_third v scope) value
+
+let waiting_keeps :=
+  | (b v : bytes) (task value : u32) : bool -> match task with
+    | 0 -> false
+    | _ when awaits_loan b v (value_first v task) value -> true
+    | _ -> waiting_keeps b v (value_third v task) value
+
+// Whether the failure of a task is ending the scope or one around it. It
+// belongs to that scope, so no attempt inside it catches the failure.
+let ends_scope :=
+  | (v : bytes) (scope : u32) : bool -> match scope with
+    | 0 -> false
+    | _ when get (v, scope + 1) = scope_failed -> true
+    | _                                        -> ends_scope v (value_third v scope)

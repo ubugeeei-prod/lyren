@@ -1,0 +1,355 @@
+// EFF.TASK - chapter 29, Scope arbitration, and chapter 21, Sharing and
+// asynchronous work: what with scope and fork accept, and the types and effects
+// that they give. A written signature states those of a target.
+
+// A task has the result of its future. Its await and the scope around it wait, so both
+// have async.
+let forked_result := (
+  id := "EFF.TASK.007",
+  source := raw """
+    let target : () -> u16 / async :=
+      | () -> with scope (
+        let job := fork (future (u16 3));
+        job.await
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    context := "() -> u16 / async",
+    verdict := accept,
+    inferred := "() -> u16 / async",
+  ),
+)
+
+// A scope without a task waits for nothing.
+let childless_scope := (
+  id := "EFF.TASK.008",
+  source := raw """
+    let target : u8 -> u8 :=
+      | n -> with scope (n)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    context := "u8 -> u8",
+    verdict := accept,
+    inferred := "u8 -> u8",
+  ),
+)
+
+// The scope waits for a task that nothing awaits, so async stands in the row all the
+// same.
+let unawaited_task := (
+  id := "EFF.TASK.009",
+  source := raw """
+    let target : () -> u8 :=
+      | () -> with scope (
+        let _ := fork (future (u16 1));
+        u8 2
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 1, text := ": () -> u8"),
+    message := "The signature leaves out async.",
+  ),
+)
+
+// What a task does belongs to the scope and not to an await.
+let scope_effects := (
+  id := "EFF.TASK.010",
+  source := raw """
+    let target : () -> u8 / async :=
+      | () -> with scope (
+        let _ := fork (future (log "a"; u16 1));
+        u8 2
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 1, text := ": () -> u8 / async"),
+    message := "The signature leaves out the log of the task.",
+  ),
+)
+
+// The value of the scope is the task, which would outlive it.
+let escaping_task := (
+  id := "EFF.TASK.011",
+  source := raw """
+    let target :=
+      | () -> with scope (fork (future (u8 1)))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := region,
+    at := (line := 2, text := "with scope"),
+    message := "The task leaves its scope.",
+  ),
+)
+
+// A task does not leave its scope as a part of a product either.
+let escaping_component := (
+  id := "EFF.TASK.012",
+  source := raw """
+    let target :=
+      | () -> with scope (
+        let job := fork (future (u8 1));
+        (job, u8 2)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := region,
+    at := (line := 2, text := "with scope"),
+    message := "The first component is a task of the scope.",
+  ),
+)
+
+// The scope around the inner one does not take over its task.
+let inner_escape := (
+  id := "EFF.TASK.013",
+  source := raw """
+    let target :=
+      | () -> with scope (
+        let job := with scope (fork (future (u8 1)));
+        job.await
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := region,
+    at := (line := 3, text := "with scope"),
+    message := "The task leaves the inner scope.",
+  ),
+)
+
+// A task of the outer scope may leave the inner one.
+let outer_task := (
+  id := "EFF.TASK.014",
+  source := raw """
+    let target : () -> u8 / async :=
+      | () -> with scope (
+        let job  := fork (future (u8 1));
+        let same := with scope (job);
+        same.await
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    context := "() -> u8 / async",
+    verdict := accept,
+    inferred := "() -> u8 / async",
+  ),
+)
+
+// An await consumes the task.
+let awaited_twice := (
+  id := "EFF.TASK.015",
+  source := raw """
+    let target :=
+      | () -> with scope (
+        let job := fork (future (u8 1));
+        let _   := job.await;
+        job.await
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 5, text := "job"),
+    message := "The first await consumed the task.",
+  ),
+)
+
+// fork takes the future.
+let forked_away := (
+  id := "EFF.TASK.016",
+  source := raw """
+    let target :=
+      | () -> with scope (
+        let later := future (u8 1);
+        let job   := fork later;
+        later.await
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := moved_future,
+    at := (line := 5, text := "later"),
+    message := "The scope has the future.",
+  ),
+)
+
+// fork takes a future and no value.
+let forked_value := (
+  id := "EFF.TASK.017",
+  source := raw """
+    let target :=
+      | () -> with scope (
+        let _ := fork (u8 1);
+        u8 2
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := input_mismatch,
+    at := (line := 3, text := "(u8 1)"),
+    message := "A value is no future.",
+  ),
+)
+
+// join and race take tasks as they take futures.
+let joined_tasks := (
+  id := "EFF.TASK.018",
+  source := raw """
+    let target : () -> (u8, u16) / async :=
+      | () -> with scope (
+        let first  := fork (future (u8  1));
+        let second := fork (future (u16 2));
+        (join (first, second)).await
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    context := "() -> (u8, u16) / async",
+    verdict := accept,
+    inferred := "() -> (u8, u16) / async",
+  ),
+)
+
+// The join of a task belongs to the scope of the task.
+let escaping_join := (
+  id := "EFF.TASK.019",
+  source := raw """
+    let target :=
+      | () -> with scope (
+        let job := fork (future (u8 1));
+        join (job, future (u8 2))
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := region,
+    at := (line := 2, text := "with scope"),
+    message := "The join leaves the scope of its first child.",
+  ),
+)
+
+// The task runs once the body has given its value, and the local of the body that it
+// borrows is gone by then.
+let task_with_loan := (
+  id := "EFF.TASK.020",
+  source := raw """
+    let handle := new u32
+
+    let read :=
+      | (h : ref handle) -> 7
+
+    let target :=
+      | () -> with scope (
+        let h := handle 1;
+        let _ := fork (future (read h));
+        u8 2
+      )
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 9, text := "h"),
+    message := "A task may outlive what it borrows from the body.",
+  ),
+)
+
+// A declaration of the unit wins over a word of the prelude.
+let own_fork := (
+  id := "EFF.TASK.021",
+  source := raw """
+    let fork :=
+      | (x y : u8) -> x
+
+    let target : u8 -> u8 :=
+      | x -> fork x x
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    context := "u8 -> u8",
+    verdict := accept,
+    inferred := "u8 -> u8",
+  ),
+)
+
+// The provider around a scope serves its tasks. So the box that this one stores lies in
+// the arena, and the cell is older. Chapter 25 lets no box outlive its arena.
+let task_store := (
+  id := "EFF.TASK.022",
+  source := raw """
+    let target :=
+      | () -> (
+        let c := cell (box 0);
+        with (alloc (arena 1)) (
+          with scope (
+            let _ := fork (future (cell.set c (box 1)));
+            u8 3
+          )
+        )
+      )
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := region,
+    at := (line := 4, text := "with"),
+    message := "A box may not outlive the arena that serves it.",
+  ),
+)
+
+// The await gives a box that the arena around the scope served.
+let awaited_box := (
+  id := "EFF.TASK.023",
+  source := raw """
+    let target :=
+      | () -> (
+        let c := cell (box 0);
+        let p := arena 1;
+        with (alloc p) (
+          with scope (
+            let job := fork (future (box 1));
+            cell.set c job.await;
+            u8 3
+          )
+        )
+      )
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := region,
+    at := (line := 5, text := "with"),
+    message := "A box may not outlive the arena that serves it.",
+  ),
+)

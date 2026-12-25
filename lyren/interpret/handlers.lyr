@@ -4,68 +4,78 @@
 // owners still hold, and the scope gives err of the failure's payload, as
 // a body that completes gives ok of its value. Where a sequence discards
 // the result, the scope gives v or x itself, since dropping ok v or err x
-// drops v or x. A handler alloc p selects storage, see with_storage, and
-// any other handler is unsupported.
+// drops v or x. A handler alloc p selects storage, see with_storage, scope runs
+// tasks, see tasks.lyr, and any other handler is unsupported.
 let tree_scope := 28
 
+// What a sequence does with the value that a scope in it gives.
+let result_use := (
+  | result_kept
+  | result_dropped
+)
+
 // An element of a sequence, discarded when another follows it or a
-// trailing semicolon ends it. A discarded scope makes no result, and any
+// trailing semicolon ends it. A discarded attempt makes no result, and any
 // other element evaluates as it is.
 let sequence_element :=
-  | (b v : bytes) (element later trailing : u32) : u32 -> (
-    let discarded := match later with
-      | 0 -> trailing = 1
-      | _ -> true;
-    let handled := match node_kind b element = tree_scope with
-      | true  -> discarded
-      | false -> false;
-    match true with
-      | _ when handled -> attempted b v element take_consume false
+  | (b v : bytes) (element later trailing : u32) : u32 ->
+    match node_kind b element with
+      | 28 when 0 < later + trailing ->
+        run_scoped b v element take_consume result_dropped
       | _ when node_kind b element = tree_binding -> evaluate_local b v element
       | _                                         -> evaluate b v element take_consume
-  )
 
-// Whether the handler of a scope is the prelude's attempt, which it is
-// unless a local or a declaration takes the name.
-let attempts :=
-  | (b v : bytes) (scope : u32) : bool -> (
-    let handler := inside_parentheses b (first_child b scope);
-    match true with
-      | _ when opposite (word_code b handler = word_attempt) -> false
-      | _ when local_place b v handler -> false
-      | _                              -> lookup_declaration b v handler = 0
-  )
-
-// with h (body) for attempt, whose result is built when it is kept, or for
-// another handler, which gives the value of its body.
-let attempted :=
-  | (b v : bytes) (scope how : u32) (kept : bool) : u32 -> (
+// with h (body) for attempt, whose result is built when it is kept, for scope or
+// for another handler, which gives the value of its body.
+let run_scoped :=
+  | (b v : bytes) (scope how : u32) (use : result_use) : u32 -> (
     let body := next_sibling b (first_child b scope);
-    match attempts b v scope with
-      | false -> with_storage b v scope how
-      | true  ->
-        caught v (evaluate b v body take_consume) kept (node_start b scope)
+    let at   := node_start b scope;
+    match named_handler b v scope with
+      | 40 -> caught v (evaluate b v body take_consume) use at
+      | 79 -> tasks_within b v body at
+      | _  -> with_storage b v scope how
+  )
+
+// The prelude word that a scope names as its handler, which it does unless a
+// local or a declaration takes the name, or zero.
+let named_handler :=
+  | (b v : bytes) (scope : u32) : u32 -> (
+    let handler := inside_parentheses b (first_child b scope);
+    let code    := word_code b handler;
+    match code with
+      | 0 -> 0
+      | _ when local_place b v handler            -> 0
+      | _ when 0 < lookup_declaration b v handler -> 0
+      | _                                         -> code
   )
 
 // What a protected body gave: its value, or the failure that it raised,
 // which the scope catches, so the run goes on after the scope. An outcome
 // found while the body ran ends the run all the same.
 let caught :=
-  | (v : bytes) (value : u32) (kept : bool) (at : u32) : u32 -> (
+  | (v : bytes) (value : u32) (use : result_use) (at : u32) : u32 -> (
     let failure := raised v;
-    let _       := match failure with
-      | 0 -> 0
-      | _ when run_failed v -> 0
-      | _ -> (
-        let _ := store_word v 56 0;
-        let _ := store_word v 60 0;
-        put (v, 1, 0)
-      );
+    let (word, payload) := match failure with
+      | 0 -> (word_ok, value)
+      | _ -> (word_err, failure);
     match true with
-      | _ when run_failed v  -> 0
-      | _ when opposite kept -> match failure with
-        | 0 -> value
-        | _ -> failure
-      | _ when failure = 0   -> made_result v word_ok  value   at
-      | _                    -> made_result v word_err failure at
+      | _ when run_failed v -> 0
+      | _ when ends_scope v (load_word v run_open_tasks) -> 0
+      | _ -> (
+        let _ := match failure with
+          | 0 -> 0
+          | _ -> resume v;
+        match use with
+          | result_kept    -> made_result v word payload at
+          | result_dropped -> payload
+      )
+  )
+
+// Go on after a failure that a handler has caught.
+let resume :=
+  | (v : bytes) : u32 -> (
+    let _ := store_word v 56 0;
+    let _ := store_word v 60 0;
+    put (v, 1, 0)
   )

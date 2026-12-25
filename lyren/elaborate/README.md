@@ -83,10 +83,11 @@ files. The second starts with the first six of them.
     patterns that take one apart.
 28. [futures.lyr](futures.lyr) checks `join` and `race` over a product of
     futures.
-29. [regions.lyr](regions.lyr), [storage.lyr](storage.lyr),
+29. [tasks.lyr](tasks.lyr) checks `with scope (e)` and `fork f` in it.
+30. [regions.lyr](regions.lyr), [storage.lyr](storage.lyr),
     [writes.lyr](writes.lyr) and [arenas.lyr](arenas.lyr), in this order,
     reject a box that outlives its [arena](regions.md).
-30. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
+31. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
     writes the checked image.
 
 The settling filter goes on after masks.lyr with these files.
@@ -121,7 +122,7 @@ Trim each unit with
 [bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 655,359 bytes and 163,838 tokens. Trimmed, the checker takes
-219,500 bytes and 55,200 tokens, the settling filter 94,100 bytes
+223,200 bytes and 56,100 tokens, the settling filter 94,300 bytes
 and 25,300 tokens, and the parse filter 114,800 bytes and 31,300 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
@@ -288,10 +289,10 @@ with `<`, `>`, `≤` or `≥`, a conjunction `a ∧ b`, a disjunction `a ∨ b`,
 negation `¬a`, the decision `decide_bool (a = b)`, `()`, a parenthesized
 expression, a product `(a, b)` or `(a,)`, a sequence `(a; b)`, a clause value
 such as `(| (h : ref handle) -> true)`, a future `future e`, `join (f, g)` or
-`race (f, g)`, its postfix await `f.await`, the propagation `e?` of a result, a
-field projection `p.name`, a match, a handler scope `with h (e)` or a
-[layout query](#layout-queries). An arm's pattern is a name for what it
-matches, `_`, `none`, `true`, `false`, `some p` with a pattern `p` for the
+`race (f, g)`, a task `fork f`, the postfix await `f.await`, the propagation
+`e?` of a result, a field projection `p.name`, a match, a handler scope
+`with h (e)` or a [layout query](#layout-queries). An arm's pattern is a name
+for what it matches, `_`, `none`, `true`, `false`, `some p` with a pattern `p` for the
 payload, as in `some (some n)` or `some none`, `ok p` or `err p` for a result,
 a numeral such as `0xff` or `(-5)` for a subject of an integer type, a
 constructor of a declared sum with a pattern for its payload, a pattern
@@ -563,11 +564,12 @@ Effect rows of several variables, recursion without a signature, type
 parameters of several clauses without a pattern, of clause values and of values
 other than functions, copy and drop obligations on a parameter, the group filter's
 certificates in the checker, reading a cell, `sync`, written future types,
-a kept `attempt` of several failure types, handler values outside a scope, the
-regions of providers, the sequence form `let _ := with h;`, randomness,
-usage annotations, linear values, one-shot clause values, destructors,
-products with labels that no record declares, positional and spread record arguments,
-projections that move a field or lend it exclusively, the leading-dot
+a kept `attempt` of several failure types, handler values outside a scope, a
+task in any value but a product, the regions of providers, the sequence form
+`let _ := with h;`, randomness, usage annotations, linear values, one-shot
+clause values, destructors, products with labels that no record declares,
+positional and spread record arguments, projections that move a field or lend it
+exclusively, the leading-dot
 projection function `.name`, sums of several parameters, labeled or
 `lazy` payloads, copying a sum, selections inside an import list, a selected
 name in a pattern that is no constructor, scopes beyond one module and on local
