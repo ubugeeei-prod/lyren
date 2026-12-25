@@ -117,7 +117,7 @@ stage contract of the [dependent checker](../../compiler/dependent/README.md):
 - Two variables or calls still convert only as terms. So `refl` does not prove
   that two functions are equal because their values are. That needs
   [a path by its points](#paths-by-points).
-- Pairs and paths have no such rule.
+- [Pairs](#dependent-pairs) have such a rule, and paths have none.
 
 ## Paths by points
 
@@ -213,9 +213,8 @@ tr {| i -> (y : b i, c i y)} [f] (x, z)
   them. Its result is the same constructor at the parameters at 1.
 - **What stays.** The term is neutral over a variable or another neutral type, over a
   path type or an order, and for an element of a sum with parameters that is no
-  constructor. It is so for a pair that is not given by its components, since a pair
-  has no eta rule, and for each element of a family with an index, since an input that
-  moves can change the index.
+  constructor. It is so for each element of a family with an index, since an input that
+  moves can change the index. A pair that is a variable moves by its projections.
 - **Conversion.** A transport that stays converts to one with the same face, a line
   that has the same types and an equal x. It does not convert to x, even if the line is
   one type at every i. Such a line is not known to be constant, as `| i -> x`
@@ -244,8 +243,10 @@ p.1          : b p.0
   pairs without a label if both components are types. Otherwise it is a
   pair of such a type. No pair guesses a dependent fiber.
 - `(l, r).0` is l and `(l, r).1` is r by conversion. A projection of a
-  neutral pair is neutral. This stage has no eta rule, so `(p.0, p.1)`
-  does not convert to an assumed p.
+  neutral pair is neutral.
+- `(l, r)` converts to any p of its type if l converts to `p.0` and r to `p.1`. So
+  `(p.0, p.1)` is p, also for an assumed p. Two pairs that are both assumed convert
+  only as terms.
 - The label x belongs to the [identity of the type](02-language.md#labels-spread-and-assignment),
   so `(x : a, b)`, `(y : a, b)` and `(a, b)` do not convert to each other.
 - The kernel keeps the type with each pair, since the components do not

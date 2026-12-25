@@ -48,6 +48,7 @@ For each row a copy of the checker got the fault, and accepted the statement.
 | | `refuted` lets every order pass | A value of any type from `n ≤ 0` |
 | | Two proofs always agree | `p 2 refl` from `p 1 refl` |
 | [Transport](paths.md#transport), transport.lyr | `moved` takes every line for a constant one | A path from a type to itself changes no value |
+| Pairs, substitution.lyr | `same_components` skips the second ones | `(p.0, p.0) = p` |
 | Projections, substitution.lyr | `project` takes the other component | `(1, 2).0 = 2` |
 | Induction, [kernel_sums.lyr](kernel_sums.lyr) | A method gets its own claim | Any claim about the elements of a sum |
 | Positivity, kernel_sums.lyr | `misplaced` skips the inputs of functions | A sum of functions on itself, so a term without a value |

@@ -464,8 +464,8 @@ more:
   `(a -> b / e) -> option a -> option b / e`.
 - `eta`: `| x -> f x` converts to `f`, and a pair to the pair of its
   projections. Without it, function composition is not a checked monoid. The
-  dependent checker has the [rule for functions](../.x/spec/12-kernel.md#eta-for-functions),
-  but not the one for pairs.
+  dependent checker has the rules for [functions](../.x/spec/12-kernel.md#eta-for-functions)
+  and [pairs](../.x/spec/12-kernel.md#dependent-pairs).
 - `quotients`: the kernel admits higher inductive types such as `bag`.
 
 | Module | Holds | Needs | Step | Today |
