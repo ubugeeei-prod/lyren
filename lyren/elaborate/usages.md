@@ -2,14 +2,15 @@
 
 An input may say how often its clause uses it, as
 [chapter 4](../.x/spec/04-typed-clauses.md#usage-annotations) writes it.
-[usages.lyr](usages.lyr) counts the uses. An input that says nothing may be used
-as its type allows, and the checker infers no usage for it yet.
+[usages.lyr](usages.lyr) and [erasure.lyr](erasure.lyr) count the uses and
+record erased inputs. An unannotated copyable, loan-free input with no runtime
+demand is inferred as zero in `zero (...)` output of `lsp_settle` request `Z`.
 
 | Written | Meaning |
 | --- | --- |
 | `(x @ 0 : t)` | Erased: no use at run time, and no word in the generated program. |
 | `(x @ 1 : t)` | Used exactly once on every path to the end of the clause. |
-| `(x @ q : t)` | Unsupported. |
+| `(x @ q : t)` | Bound to an earlier `{q : usage}` parameter and forwarded once at `q`. |
 
 A signature may write them too, as in `let f : (x @ 0 : u32) -> u32`, and a clause
 under it takes them over. The name in a signature is for its reader: no index of
@@ -23,9 +24,10 @@ use. `x` may go to an input that is erased itself. An input without a usage is
 ignores it, and so is an argument that computes with `x`.
 
 A call evaluates what it gives to an erased input and drops the value, so the log
-and a failure of the argument stay. `t` copies and holds no loan, as by
-[chapter 10](../.x/spec/10-elaboration.md#checking-relevance) nothing may skip a
-destruction. Any other `t` is `unsupported binder`.
+and a failure of the argument stay. `t` copies or is `linear` and holds no loan;
+passing a `linear` local at `@ 0` does not discharge its linear duty, and passing
+a fresh `linear` temporary is rejected as `unused_linear`. Any other `t` is
+`unsupported binder`.
 
 ## An input that is used once
 
