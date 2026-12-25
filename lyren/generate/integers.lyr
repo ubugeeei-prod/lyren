@@ -32,30 +32,29 @@ let unsigned_number :=
 // orders words, since it moves the negative ones below the others.
 let half_range := " + 2147483648"
 
-// Two to the width of a type of less than 32 bits, or zero.
+// Two to the bits of the highest word of an integer type, or zero when they fill it.
 let type_span :=
-  | (ty : u32) : u32 -> match true with
-    | _ when ty = type_u8  -> 256
-    | _ when ty = type_i8  -> 256
-    | _ when ty = type_u16 -> 65536
-    | _ when ty = type_i16 -> 65536
-    | _                    -> 0
+  | (ty : u32) : u32 -> match integer_bits ty % 32 with
+    | 0 -> 0
+    | _ -> two_to (integer_bits ty % 32)
 
 // The type that expect wrote into a number's record, or zero. It takes the
 // byte of the node's height, which the parser alone reads and which is 1
-// for a leaf, and adds 128, so no height passes for a type. A fin is type_fin_base
-// here, whose bound marked_type knows.
+// for a leaf, and adds 128, so no height passes for a type.
 let expected_type :=
-  | (b : bytes) (numeral : u32) : u32 -> (
-    let mark := node_height b (unsigned_number b numeral);
+  | (g b : bytes) (numeral : u32) : u32 -> noted_mark g b (unsigned_number b numeral)
+
+let noted_mark :=
+  | (g b : bytes) (node : u32) : u32 -> (
+    let mark := node_height b node;
     match true with
       | _ when mark < 128 -> 0
       | _ when mark < 160 -> mark - 128
-      | _                 -> type_fin_base
+      | _                 -> marked_type g b node
   )
 
-// The code of a fin or of an array has no room in the byte, which holds its place
-// among the types that literals were checked against.
+// The code of another type has no room in the byte, which holds its place among the
+// types that literals were checked against.
 let type_mark :=
   | (g : bytes) (ty at : u32) : u32 -> match ty < type_sum_base with
     | true  -> 128 + ty
@@ -75,7 +74,7 @@ let mark_place :=
     | _ when load_word g (mark_word place) = ty     -> place
     | _                                             -> mark_place g ty (place + 1) at
 
-// The fin or the array that a literal was checked against, or zero.
+// The type without room in the byte that a literal was checked against, or zero.
 let marked_type :=
   | (g b : bytes) (literal : u32) : u32 -> match node_height b literal < 160 with
     | true  -> 0
@@ -95,7 +94,7 @@ let open_operand :=
       | _ when wrapping operator -> true
       | _                        -> joins_bits operator;
     match true with
-      | _ when numeral_node b inner -> expected_type b inner = 0
+      | _ when numeral_node b inner -> node_height b (unsigned_number b inner) < 128
       | _ when node_kind b inner = tree_prefix -> match operator with
         | 126 -> open_operand b left
         | _   -> false
@@ -194,25 +193,33 @@ let numeral_bits :=
 // ever cut. Zero is no negative number, whatever its sign. The answer is
 // literal_value's: a number that ty does not hold is too wide for it.
 let numeral_fit :=
-  | (b : bytes) (ty numeral : u32) : u32 -> (
-    let negative := node_kind b numeral = tree_prefix;
-    let (status, word) := numeral_bits b numeral;
-    let amount := match negative with
-      | true  -> 0 - word
-      | false -> word;
-    let span := type_span ty;
-    let room := match signed_integer ty with
-      | true  -> (span - 1) / 2
-      | false -> span - 1;
-    let most := match true with
-      | _ when opposite negative -> room
-      | _ when signed_integer ty -> room + 1
-      | _                        -> 0;
+  | (g b : bytes) (ty numeral : u32) : u32 -> (
+    let status   := read_number g b numeral;
+    let negative := 2147483647 < number_word_at g (generate_number_words - 1);
+    let filled   := match negative with
+      | true  -> 4294967295
+      | false -> 0;
+    let bits := match signed_integer ty with
+      | true  -> integer_bits ty - 1
+      | false -> integer_bits ty;
     match true with
-      | _ when wide_type ty  -> wide_fit b ty numeral
-      | _ when 0 < status    -> status
-      | _ when most < amount -> literal_wide
-      | _                    -> literal_fits
+      | _ when 0 < status        -> status
+      | _ when signed_integer ty -> numeral_beyond g bits filled
+      | _ when negative          -> literal_wide
+      | _                        -> numeral_beyond g bits 0
+  )
+
+// Whether a bit of the numeral that was read, from the bit on, differs from those of
+// filled.
+let numeral_beyond :=
+  | (g : bytes) (bit filled : u32) : u32 -> (
+    let word  := bit / 32;
+    let scale := two_to (bit % 32);
+    match true with
+      | _ when word = generate_number_words -> literal_fits
+      | _ when number_word_at g word / scale = filled / scale ->
+        numeral_beyond g (word * 32 + 32) filled
+      | _                                                     -> literal_wide
   )
 
 // The program spells a negative numeral as its word.
@@ -227,7 +234,7 @@ let emit_negative :=
 // unsupported, as is any that is not spelled in decimal digits.
 let numeral_value :=
   | (g b : bytes) (node : u32) : (u32, u32) -> (
-    let ty := expected_type b node;
+    let ty := expected_type g b node;
     let at := node_start b node;
     match ty with
       | 0 -> match node_kind b node = tree_prefix with
@@ -237,11 +244,8 @@ let numeral_value :=
           (type_word, literal_operand g b node)
         )
       | _ when float_type ty -> (ty, node)
-      | _ when is_fin ty     -> (
-        let fin := marked_type g b (unsigned_number b node);
-        (fin, bounded_numeral g b node (fin_bound g fin) at)
-      )
-      | _ -> match numeral_fit b ty node with
+      | _ when is_fin ty     -> (ty, bounded_numeral g b node (fin_bound g ty) at)
+      | _ -> match numeral_fit g b ty node with
         | 0 -> (ty, node)
         | 1 -> failed_pair (outside_type g b node ty)
         | _ -> not_lowered g at
@@ -381,7 +385,7 @@ let outside_type :=
     | _ when ty = type_word -> mismatched g b node ty ty
     | _                     -> refuse g violated_type (node_start b node)
 
-// a + b, a - b and a * b of the type ty wrap at its width, as chapter 14
+// a + b, a - b and a * b of a type of one word wrap at its width, as chapter 14
 // asks. The remainder by span keeps the bits of a u8 or a u16. For a signed
 // type the same bits become a number from -half to half - 1: adding half
 // before the remainder and taking it away after copies the sign bit up. An
@@ -401,7 +405,8 @@ let sized_operation :=
     (ty, result)
   )
 
-// The end of a group whose value is cut to the width of a type.
+// The end of a group whose value is cut to the bits that a type has in its
+// highest word.
 let emit_cut :=
   | (g : bytes) (ty : u32) : u32 -> (
     let span := type_span ty;

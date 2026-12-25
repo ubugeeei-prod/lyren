@@ -115,6 +115,17 @@ value. Status 1 means it failed and already dropped what it held.
   A field of a constructor may hold one, and a name copies its two words, but no
   numeral tests it there. A box holds one word, so one of a wide integer stays
   unsupported.
+- **Longer integers.** A `u128` or an `i128` is four words of its bits, the lowest
+  first, and passes as a `u64` does. A program writes the functions that it needs
+  after its own, one for each type or number of words, as `sum_u128`, `below_4`
+  and `same_4`. A sum and a difference hand a carry from word to word with
+  `word_sum`, and the lowest words of a product are the rows of one number by each
+  word of the other, added from the top: `row_4 a0 a1 a2 a3 b0 (row_4 ...)`. A row
+  by a zero only moves the words. `below_4` compares from the highest word down,
+  and a signed comparison moves both highest words by 2147483648 first. A numeral
+  stands as its words, `lr_f m 3 0 0 0`, which the generator reads from its
+  digits. To show a number the program writes its words into the machine, where
+  `divide_words` divides them by ten once for each digit.
 - **Values of several words.** An option uses the status and the value of a
   group for its two words. A wide integer and a function value that holds more
   have no word that is free to mean a failure, and the type of a group is not
@@ -214,8 +225,8 @@ value. Status 1 means it failed and already dropped what it held.
   give `n` its value take that type. Without a row, and where `n` has another
   type here, as a `u32` that a numeral became, the conversion is unsupported. So
   none ever changes a number, and a number that two types hold has the same word
-  in both, a signed one with copies of its sign. Only a word that becomes a
-  `u64` or an `i64` takes a step, for its high half:
+  in both, a signed one with copies of its sign. Only a number that takes more
+  words takes a step, for the ones above its own:
   `let (v5, v6) := (v4, 0);`, or `0 - v4 / 2147483648` for a signed one.
 - **Bits.** S0 has no operator on bits, so they become its arithmetic.
   `~a` is `4294967295 - a`, `a << 3` is `a * 8`, `a >> 3` is `a / 8` and a
@@ -227,10 +238,11 @@ value. Status 1 means it failed and already dropped what it held.
   `a + b - word_and a b`, and `a ^ b` takes the shared bits off twice.
   See their [cost](README.md#limits-and-cost). A smaller type wraps `<<` as it
   does a product, `~a` of a `u8` is `255 - a`, and the copies of a sign join like
-  other bits. A `u64` and an `i64` join their halves one by one, so
-  `a & 0x7ff0000000000000` is `(0, word_and v2 2146435072)`, and `a >> 7` is
-  `(v1 / 128 + v2 * 33554432, v2 / 128)`. A count of the width or more is a type
-  error, as in the checker. `>>` of a signed number is unsupported there and here. A count that is no numeral is unsupported: it
+  other bits. A longer number joins word by word, so `a & 0x7ff0000000000000` of a
+  `u64` is `(0, word_and v2 2146435072)`, and its shift takes bits from the word
+  beside: `a >> 7` is `(v1 / 128 + v2 * 33554432, v2 / 128)`. A count of the width
+  or more is a type error, as in the checker. `>>` of a signed number is
+  unsupported there and here. A count that is no numeral is unsupported: it
   needs the check of
   [chapter 30](../.x/spec/30-execution.md#operation-preconditions), whose
   failure this generator does not raise yet.
@@ -260,7 +272,10 @@ value. Status 1 means it failed and already dropped what it held.
   nothing divides by zero. For another type a function of
   [runtime_integers.lyr](runtime_integers.lyr) such as `wide_sum_side` gives the
   side of the result, 0 within the type, 1 above and 2 below, and then the
-  result. A match on the side takes the arm of the family. None of them can
+  result. A match on the side takes the arm of the family. A `u128` and an `i128`
+  call functions that the program writes for each, as `checked_sum_i128`. A product
+  there is made with twice the words by `row_8` and fits when the upper ones are
+  zero or copies of the sign. None of them can
   fail or request a slot. The operands run and take their types as those of
   the operator do, but `b |> checked.add a` runs `b` before `a`, as
   [chapter 02](../.x/spec/02-language.md#projections-and-pipelines) asks.

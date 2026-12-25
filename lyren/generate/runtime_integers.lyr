@@ -17,16 +17,22 @@ let report_signed :=
       )
       | _ -> 0
 
-// A minus at the end of the text being built.
-let put_minus :=
-  | (m : bytes) : u32 -> (
+// Bytes of the machine at the end of the text being built.
+let put_bytes :=
+  | (m : bytes) (from length : u32) : u32 -> (
     let used := word_at m 28;
-    match machine_built_capacity < used + 1 with
+    match machine_built_capacity < used + length with
       | true  -> machine_full m "text space"
       | false -> (
-        let _ := put (m, machine_built_bytes + used, 45);
-        set_word m 28 (used + 1)
+        let _ := copy_bytes m from (machine_built_bytes + used) length;
+        set_word m 28 (used + length)
       )
+  )
+
+let put_minus :=
+  | (m : bytes) : u32 -> (
+    let _ := put (m, machine_number_base, 45);
+    put_bytes m machine_number_base 1
   )
 
 // A signed number as a hole renders it.
@@ -474,3 +480,102 @@ let say_wide_signed :=
       let _ := machine_write m 45;
       say_wide m amount amount_high after
     )
+
+// A number of more words waits at machine_number_base, the lowest word first, to be
+// shown. Its digits end 200 bytes after that, which leaves room for 14 words and the
+// 135 digits and the minus of the least number that they hold.
+let print_number :=
+  | (m : bytes) (count : u32) (signed : bool) : u32 ->
+    print_bytes m (number_start m count signed) (machine_number_base + 200)
+
+let print_bytes :=
+  | (m : bytes) (i stop : u32) : u32 -> match i < stop with
+    | false -> 0
+    | true  -> (
+      let _ := machine_write m (get (m, i));
+      print_bytes m (i + 1) stop
+    )
+
+let put_number :=
+  | (m : bytes) (count : u32) (signed : bool) : u32 -> (
+    let start := number_start m count signed;
+    put_bytes m start (machine_number_base + 200 - start)
+  )
+
+// Write a number in decimal and return where it starts.
+let number_start :=
+  | (m : bytes) (count : u32) (signed : bool) : u32 -> (
+    let below := match signed with
+      | true  -> negative (word_at m (machine_number_base + count * 4 - 4))
+      | false -> false;
+    let _ := match below with
+      | true  -> negate_words m count 0 1
+      | false -> 0;
+    let start := number_digits m count (machine_number_base + 200);
+    match below with
+      | false -> start
+      | true  -> (
+        let _ := put (m, start - 1, 45);
+        start - 1
+      )
+  )
+
+let negate_words :=
+  | (m : bytes) (count i carry : u32) : u32 -> match i = count with
+    | true  -> 0
+    | false -> (
+      let place := machine_number_base + i * 4;
+      let (word, next) := word_sum (4294967295 - word_at m place) 0 carry;
+      let _ := set_word m place word;
+      negate_words m count (i + 1) next
+    )
+
+// The digits before place, the last one first. count words are not zero yet.
+let number_digits :=
+  | (m : bytes) (count place : u32) : u32 -> match count with
+    | 0 when place = machine_number_base + 200 -> (
+      let _ := put (m, place - 1, 48);
+      place - 1
+    )
+    | 0 -> place
+    | _ -> match word_at m (machine_number_base + count * 4 - 4) with
+      | 0 -> number_digits m (count - 1) place
+      | _ -> (
+        let _ := put (m, place - 1, 48 + divide_words m count 0);
+        number_digits m count (place - 1)
+      )
+
+// Divide the first count words by ten and return the remainder.
+let divide_words :=
+  | (m : bytes) (count rest : u32) : u32 -> match count with
+    | 0 -> rest
+    | _ -> (
+      let place  := machine_number_base + count * 4 - 4;
+      let word   := word_at m place;
+      let first  := rest * 65536 + word / 65536;
+      let second := first % 10 * 65536 + word % 65536;
+      let _      := set_word m place (first / 10 * 65536 + second / 10);
+      divide_words m (count - 1) (second % 10)
+    )
+
+// A word of a sum of longer numbers and what the next one takes over.
+let word_sum :=
+  | (x y carry : u32) : (u32, u32) -> (
+    let part := x + y;
+    let sum  := part + carry;
+    (sum, word_wrapped part x + word_wrapped sum part)
+  )
+
+// Whether a sum with a number of one word wrapped.
+let word_wrapped :=
+  | (sum part : u32) : u32 -> match sum < part with
+    | true  -> 1
+    | false -> 0
+
+// The same for x times y plus t: the largest result, 2^64 - 1, still has two words.
+let word_row :=
+  | (x y t carry : u32) : (u32, u32) -> (
+    let (low, high) := word_product x y;
+    let (sum, over) := word_sum low t carry;
+    (sum, high + over)
+  )
