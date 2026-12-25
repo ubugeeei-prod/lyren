@@ -138,8 +138,8 @@ text.
 
 A run of three or more quotes followed by a line break opens a multiline
 string. It ends on the first line that holds optional spaces and tabs,
-exactly as many quotes and then a space, a line break, the end of input
-or one of `) ] } , ;`. Shorter and longer runs inside are text, so
+exactly as many quotes and then a space, a tab, a line break, the end of
+input or one of `) ] } , ;`. Shorter and longer runs inside are text, so
 `""""` can enclose `a"""b`. Every nonblank line in between, one with more
 than spaces, tabs and carriage returns, must start with the closing
 line's indentation, byte for byte, or the whole literal is one error
