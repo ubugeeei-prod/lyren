@@ -23,8 +23,12 @@
 //       | _ -> request_7 m top (block_word m link 0) v1
 //
 // The answer runs outside of its handler, so word 36 names the link around it until the
-// answer is there. The inputs of a handler and of an operation, and its answer, are
-// values that copy here. An operation that never comes back is in leaving.lyr.
+// answer is there. The inputs of an operation and its answer are values that copy here.
+// An operation that never comes back is in leaving.lyr.
+//
+// The link owns what the inputs of the handler own while c () runs. A clause takes them
+// and gives the ones for the next request. It cannot fail before that, so no exit finds
+// the link without them.
 //
 // The table at generate_answer_base starts with the number of calls of ANSWERS, that of
 // the rows and 1 once the program needs links. Each row has six words: the operation,
@@ -70,16 +74,25 @@ let note_links :=
       | false -> set_answer_register g 2 1
   )
 
-// Lower a value that copies. Its words wait on the unwind stack. Return its type and
-// how many words there are.
-let wait_copy :=
+// Lower a value whose words wait on the unwind stack. Return its type and how many
+// words there are.
+let wait_value :=
   | (g b : bytes) (node : u32) : (u32, u32) -> (
     let at := node_start b node;
     let (ty, operand) := lower g b node;
     match true with
-      | _ when generation_failed g     -> (0, 0)
-      | _ when opposite (printable ty) -> failed_pair (lacking g lacking_input at)
-      | _                              -> (ty, push_words g ty operand 0 0 at)
+      | _ when generation_failed g    -> (0, 0)
+      | _ when opposite (holdable ty) -> failed_pair (lacking g lacking_input at)
+      | _ -> (ty, push_words g ty operand (held_action ty) 0 at)
+  )
+
+// The same for a value that copies.
+let wait_copy :=
+  | (g b : bytes) (node : u32) : (u32, u32) -> (
+    let (ty, words) := wait_value g b node;
+    match owned ty with
+      | true  -> failed_pair (lacking g lacking_input (node_start b node))
+      | false -> (ty, words)
   )
 
 // The body of the function that an operation declares. Register 112 has the type that
@@ -122,8 +135,8 @@ let wait_inputs :=
     | _ when inputs = 0          -> count
     | _ when generation_failed g -> count
     | _ -> (
-      let (ty, words) := wait_copy g b node;
-      let _ := keep_part g ty lacking_input (node_start b node);
+      let (ty, words) := wait_value g b node;
+      let _ := hold_part g ty lacking_input (node_start b node);
       wait_inputs g b (next_sibling b node) (inputs - 1) (count + words)
     )
 
@@ -141,16 +154,15 @@ let lower_answers :=
     let kept   := generate_product_words - load_word g (generate_product_base + 4) - 1;
     let before := unwind_count g;
     let words  := wait_inputs g b (next_sibling b run) inputs 0;
-    let states := match inputs with
-      | 0 -> 0
-      | _ -> words + 1;
-    let call := answer_register g 0 + 1;
-    let _    := match generation_quiet g with
+    let states := states_type g kept inputs at;
+    let start  := waiting_region g (before + 1) words;
+    let call   := answer_register g 0 + 1;
+    let _      := match generation_quiet g with
       | true  -> 0
       | false -> set_answer_register g 0 call;
     let first := input_after b (next_sibling b run) inputs;
-    let _     := wait_functions g b asked first call states before;
-    let link  := open_link g b call before at;
+    let more  := wait_functions g b asked first call states before;
+    let link  := open_link g b call before states at;
     let (ty, operand) := match left with
       | 0 -> lower g b run
       | _ -> lower_answered g b node link call kept inputs words at;
@@ -168,24 +180,39 @@ let lower_answers :=
       | _ -> (
         let ended := read_link g link link_inputs words at;
         let _     := close_link g link at;
-        let _     := wait_words g ended words 0 at;
-        let all   := words + push_words g ty operand 0 0 at;
-        let _     := keep_part g ty lacking_input at;
+        let _     := match holds_owner states with
+          | true  -> spread_region g states 0 ended (union_of start more)
+          | false -> 0;
+        let _     := push_words g states ended (held_action states) 0 at;
+        let all   := words + push_words g ty operand (held_action ty) 0 at;
+        let _     := hold_part g ty lacking_input at;
         let whole := close_product g 0 (inputs + 1) lacking_input at;
         (whole, gather_words g b all at)
       )
   )
 
-let wait_words :=
-  | (g : bytes) (first count i at : u32) : u32 -> match i = count with
-    | true  -> count
-    | false -> (
-      let _ := push_unwind g 0 (first + i) at;
-      wait_words g first count (i + 1) at
+// The product of the inputs, whose types wait from kept on and stay there, or zero for
+// a handler without inputs.
+let states_type :=
+  | (g : bytes) (kept inputs at : u32) : u32 -> match inputs with
+    | 0 -> 0
+    | _ -> (
+      let _ := keep_again g kept inputs 0 at;
+      close_product g 0 inputs lacking_input at
+    )
+
+// What the words that wait from entry on reach.
+let waiting_region :=
+  | (g : bytes) (entry count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let more := waiting_region g (entry + 1) (count - 1);
+      union_of (region_of g (unwind_operand g entry)) more
     )
 
 // The words that each function holds wait behind the inputs. An operation that main
-// never asks for is no declaration here, and nothing calls its function.
+// never asks for is no declaration here, and nothing calls its function. Return what
+// the functions may give the next inputs beside what the inputs reach already.
 let wait_functions :=
   | (g b : bytes) (asked clause call states before : u32) : u32 -> match true with
     | _ when asked = 0           -> 0
@@ -193,12 +220,13 @@ let wait_functions :=
     | _ when prelude_code b asked = word_lost ->
       wait_functions g b (next_sibling b asked) clause call states before
     | _ -> (
-      let found := find_declared g b asked;
-      let _     := match found with
+      let found   := find_declared g b asked;
+      let reached := match found with
         | 0 -> 0
         | _ -> wait_function g b (found - 1) clause call states before;
       let next := next_sibling b asked;
-      wait_functions g b next (next_sibling b clause) call states before
+      let more := wait_functions g b next (next_sibling b clause) call states before;
+      union_of reached more
     )
 
 let wait_function :=
@@ -213,16 +241,21 @@ let wait_function :=
       | _ when generation_failed g -> 0
       | _ when owned known         -> lacking g lacking_input at
       | _ -> (
-        let index := shape_code g known - 1;
-        let given := function_type g b index at;
-        let _     := note_call g index at;
-        let _     := mark_callee g index;
-        let held  := push_words g known operand 0 0 at;
-        match true with
+        let index  := shape_code g known - 1;
+        let given  := function_type g b index at;
+        let _      := note_call g index at;
+        let _      := mark_callee g index;
+        let held   := push_words g known operand 0 0 at;
+        let inputs := match states with
+          | 0 -> 0
+          | _ -> words_of states + 1;
+        let _ := match true with
           | _ when generation_failed g -> 0
           | _ when gives_answer g b operation given states at ->
-            note_answer g operation call index place held states at
-          | _ -> lacking g lacking_result at
+            note_answer g operation call index place held inputs at
+          | _ -> lacking g lacking_result at;
+        let summary := declared_field g index 3;
+        call_regions g summary (unwind_count g - held + 1) held 0
       )
   )
 
@@ -237,8 +270,30 @@ let gives_answer :=
     match true with
       | _ when wanted = 0 -> false
       | _ when states = 0 -> given = wanted
-      | _ when opposite (is_product given) -> false
+      | _ when opposite (is_product given)            -> false
+      | _ when opposite (gives_inputs g given states) -> false
       | _ -> part_type g given (part_count g given - 1) = wanted
+  )
+
+// Whether the function gives the inputs for the next request, which take the places of
+// these.
+let gives_inputs :=
+  | (g : bytes) (given states : u32) : bool ->
+    match part_count g given = part_count g states + 1 with
+      | true  -> same_places g given states 0
+      | false -> false
+
+let same_places :=
+  | (g : bytes) (given states index : u32) : bool -> (
+    let own  := part_type g states index;
+    let next := part_type g given  index;
+    match true with
+      | _ when index = part_count g states -> true
+      | _ when own = next -> same_places g given states (index + 1)
+      | _ when owned own  -> false
+      | _ when owned next -> false
+      | _ when opposite (words_of own = words_of next) -> false
+      | _ -> same_places g given states (index + 1)
   )
 
 let note_answer :=
@@ -260,9 +315,10 @@ let note_answer :=
   )
 
 // Open a link with the words that wait above the entry before. Return its variable. An
-// entry of the unwind stack closes it if c () fails.
+// entry of the unwind stack closes it if c () fails. If it owns something, the action
+// is the type of the inputs in the place of a result's, see close_action.
 let open_link :=
-  | (g b : bytes) (call before at : u32) : u32 -> (
+  | (g b : bytes) (call before states at : u32) : u32 -> (
     let count := unwind_count g - before;
     match generation_failed g with
       | true  -> 0
@@ -276,7 +332,7 @@ let open_link :=
         let _    := emit_link_words g b before count 0;
         let _    := emit_byte g 59;
         let _    := pop_unwind g count;
-        let _    := push_unwind g unwind_link link at;
+        let _    := push_unwind g (close_action states) link at;
         link
       )
   )
@@ -290,6 +346,49 @@ let emit_link_words :=
       let _ := emit_byte g 32;
       let _ := emit_operand g b (unwind_operand g (before + i + 1));
       emit_link_words g b before count (i + 1)
+    )
+
+let close_action :=
+  | (states : u32) : u32 -> match holds_owner states with
+    | true  -> type_result_base + states
+    | false -> unwind_link
+
+// Drop what the inputs own in the link of a computation that failed, and close it.
+let emit_link_drop :=
+  | (g : bytes) (states link : u32) : u32 -> (
+    let _ := call_helper g helper_close (product_place states);
+    let _ := emit_text g " m ";
+    emit_variable g link
+  )
+
+let emit_closer :=
+  | (g : bytes) (place : u32) : u32 -> (
+    let ty := type_product_base + place * 32;
+    let _  := emit_text g "m : bytes) (link : u32) : u32 -> (";
+    let _  := emit_link_owners g ty 0 link_inputs 0;
+    let _  := emit_drops g ty 0 0;
+    emit_text g "\n    link_close m link\n  )\n"
+  )
+
+// Read the owners among the words of a link from word on. The first one becomes the
+// variable number. Return the number after the last one.
+let emit_link_owners :=
+  | (g : bytes) (ty index word number : u32) : u32 -> match index = part_count g ty with
+    | true  -> number
+    | false -> (
+      let part := part_type g ty index;
+      let next := match true with
+        | _ when holds_owner part      -> emit_link_owners g part 0 word number
+        | _ when opposite (owned part) -> number
+        | _ -> (
+          let _ := emit_text     g "\n    let ";
+          let _ := emit_variable g number;
+          let _ := emit_text     g " := block_word m link ";
+          let _ := emit_decimal  g word;
+          let _ := emit_byte     g 59;
+          number + 1
+        );
+      emit_link_owners g ty (index + 1) (word + words_of part) next
     )
 
 let close_link :=
@@ -453,9 +552,12 @@ let emit_replaced :=
   | (g : bytes) (index inputs : u32) : u32 -> (
     let whole  := declared_meaning g index;
     let answer := part_type g whole (part_count g whole - 1);
-    let _      := emit_text g "\n      match status with\n        | 1 -> (1, 0)";
-    let _      := emit_text g "\n        | _ -> (";
-    let _      := match inputs with
+    let _      := emit_text g "\n      match status with\n        | 1 -> ";
+    let _      := match holds_owner whole with
+      | false -> emit_text g "(1, 0)"
+      | true  -> emit_text g "(0, machine_fault m \"a clause failed\")";
+    let _ := emit_text g "\n        | _ -> (";
+    let _ := match inputs with
       | 0 -> 0
       | _ -> (
         let _ := emit_text g "\n          let _ := 0";
