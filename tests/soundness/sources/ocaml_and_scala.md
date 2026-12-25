@@ -35,7 +35,7 @@ feature, and what has to hold once it comes.
 | --- | --- | --- |
 | A guard or a lazy value changes what the match has already read | ocaml/ocaml#7241, ocaml/ocaml#5992 | Refused: `guard_clears_value`, `guard_clears_cell`. A guard is pure and moves nothing |
 | Alternatives teach the arm the type of only one of them | scala/scala3#22805, scala/bug#13090 | Absent. A sum has no constructor for one type only |
-| A match on types takes `f a = f b` for `a = b` | scala/scala3#27113, scala/scala3#13080, scala/scala3#5658 | Refused: `type_function_injective`, `type_function_constant` |
+| A match on types takes `f a = f b` for `a = b` | scala/scala3#27113, scala/scala3#13080, scala/scala3#5658 | Refused: `type_function_injective`, `type_function_constant`, `constructor_invented` |
 | A pattern with one label opens the value instead of the record | scala/scala3#23131, scala/scala3#22900, scala/scala3#27884 | Refused: `one_field_pattern`, `one_field_as_value`, `one_tuple_as_value` |
 | A constructor that a module keeps for itself is left out of the coverage | purescript/purescript#3869 | Refused: `module_constructor_not_imported` |
 
