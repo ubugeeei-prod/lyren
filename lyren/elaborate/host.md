@@ -42,6 +42,7 @@ at its colon, as [EFF.HOST.002](../.x/tests/effects/host/operations.lyr) shows.
 | `save_text` | `u32 -> string -> string -> result () u32 / fs.write` | The text becomes the file, goes to its end or becomes a new file: 0, 1 or 2 |
 | `save_bytes` | `u32 -> string -> bytes -> result () u32 / fs.write` | The same for bytes |
 | `copy_path` | `string -> string -> result () u32 / fs.read, fs.write` | The second path gets the bytes and the mode of the first |
+| `give_turn` | `() -> () / async` | The other tasks of the scope run before the caller goes on, see [turns](../interpret/ownership.md#turns-of-tasks) |
 
 - An `err` holds the number that the system gives the error.
 - The name chooses the operation, in whatever module it stands. The declaration
@@ -58,9 +59,13 @@ at its colon, as [EFF.HOST.002](../.x/tests/effects/host/operations.lyr) shows.
 [host.lyr](host.lyr) refuses a `main` whose row has `unsafe`, see
 [EFF.HOST.011](../.x/tests/effects/host/operations.lyr).
 
+`give_turn` is no request to the machine: the scheduler of the program answers it. So
+no recorded run has it, and nothing else than its order shows that a task gave its turn.
+
 ## Where they run
 
-A [native program](../generate/program.md) asks the system. The
+A [native program](../generate/program.md) asks the system, though the
+[generator](../generate/host.lyr) does not support `give_turn` yet. The
 [evaluator](../interpret/) and the generated program of a test read the answers from
 a [recorded run](../interpret/record.md), so they give the same result on every
 machine. Without one they stop at the first operation.

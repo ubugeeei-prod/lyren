@@ -79,8 +79,8 @@ frame ends, in reverse order of acquisition, and a view never does.
   own and gives its value. An owner that the future took and its run did
   not use, as `h` in `future (false ∧ close h)`, drops as the run ends.
 - `join` and `race` keep the futures of a product. `.await` runs these
-  children in input order, each one to its end, since nothing here waits for
-  an event. `join` holds each result until all children have one. The first
+  children in input order, each one to its end, so none of them may give its
+  turn. `join` holds each result until all children have one. The first
   failure ends the scope, which then drops the results that it holds and what
   the children after the failing one captured. The first child of a `race`
   reports before any other could, with its value or its failure, so no other
@@ -98,7 +98,7 @@ frame ends, in reverse order of acquisition, and a view never does.
   that still wait never start, and the scope drops what they captured in the
   order of the forks. No attempt inside a scope that the failure of its task ends
   catches that failure. An inner scope that it ends as well drops what waits
-  there first.
+  there first. See [turns](#turns-of-tasks) for a task that pauses.
 - A clause value or a future captures the places it may use where it is
   made, as [functions](../.x/spec/28-computation.md#functions) retain
   places. See [captures](README.md#captures).
@@ -170,3 +170,28 @@ invalid 6@324
 In `reserve h (close h)`, `close` takes `h` while `reserve`'s exclusive
 loan of it is pending, and `reserve` never reads `h` afterwards, so
 before moves asked for pending loans this run completed with `value 8`.
+
+## Turns of tasks
+
+A task that calls [`give_turn`](../elaborate/host.md) pauses. It waits behind the tasks
+that wait already and goes on where it was, so two tasks can alternate, as
+[RUN.UNIT.169](../.x/tests/evaluation/units/turns.lyr) shows:
+
+- An await in the body of the scope runs the waiting tasks in turn until the awaited
+  one is done. Tasks that come next and have not begun still begin, and the first one
+  that paused ends the run of the queue.
+- When the body itself calls `give_turn`, each task that waits then has one turn. The end
+  of the body runs them until none is left.
+- A failure drops what the waiting tasks hold in the order of their forks. One that
+  paused drops its bindings as a failure at its pause would, the innermost first.
+- Without a scope `give_turn` does nothing.
+
+The evaluator walks the tree, so a pause has to leave the native frames of the walk and
+make them again. [pauses.lyr](pauses.lyr) does so for the levels that can keep what they
+hold: a body, a sequence, the initializer of a local, an arm of a match, a call and the
+await of a future. A turn is `unsupported` elsewhere:
+
+- in an operand, an argument, a guard, the subject of a match and under a handler,
+- in a child of `join` or `race` that is no task, and in a scope inside a task, where
+  others that no queue has would have to run too,
+- while a binding of the task holds an arena.

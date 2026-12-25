@@ -144,6 +144,7 @@ an effect error at the declaration. Each effect of the host admits itself alone:
 | `process` | Another program, which may do anything that the system lets it do |
 | `clock` | The time |
 | `random` | Bytes that nobody can guess |
+| `async` | A turn for the other tasks of the scope, with `give_turn`. The scheduler answers it, see [chapter 29](29-concurrency.md) |
 
 The [program entry](30-execution.md#program-entry)
 says which requests may reach the host.

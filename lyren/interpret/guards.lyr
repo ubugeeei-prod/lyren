@@ -251,7 +251,7 @@ let commit_arm :=
     )
 
 let enter_arm :=
-  | (b v : bytes) (clause mark hidden last : u32) (guarded : bool) : u32 -> (
+  | (b v : bytes) (clause mark hidden last open : u32) (guarded : bool) : u32 -> (
     let at     := node_start b clause;
     let fields := fields_pattern b v (first_child b clause);
     let _      := commit_arm v mark hidden fields at;
@@ -260,15 +260,24 @@ let enter_arm :=
       | false -> 0;
     let body   := clause_body b clause;
     let _      := hand_last v last body;
+    let _      := hand_open v open body;
     let result := evaluate b v body take_consume;
-    let _      := release v mark at;
-    result
+    end_arm v clause mark result at
   )
+
+// An arm that pauses keeps its bindings, which the match takes with its own.
+let end_arm :=
+  | (v : bytes) (clause mark result at : u32) : u32 -> match paused v result with
+    | true  -> pause_step v step_arm clause result at
+    | false -> (
+      let _ := release v mark at;
+      result
+    )
 
 // Try the arms in source order. A mismatch skips the guard. A false guard
 // discards the views, never their values, and tries the next arm.
 let try_arms :=
-  | (b v : bytes) (clause subject hidden last at : u32) (guarded : bool) : u32 ->
+  | (b v : bytes) (clause subject hidden last open at : u32) (guarded : bool) : u32 ->
     match clause with
       | 0 -> broken v broken_uncovered at
       | _ -> (
@@ -280,12 +289,12 @@ let try_arms :=
           | _ when slot = 0         -> true
           | _                       -> guard_holds b v slot;
         match true with
-          | _ when passed       -> enter_arm b v clause mark hidden last guarded
+          | _ when passed       -> enter_arm b v clause mark hidden last open guarded
           | _ when run_halted v -> 0
           | _ -> (
             let _ := store_word v 16 mark;
             let _ := take_steps v 1;
-            try_arms b v (next_sibling b clause) subject hidden last at guarded
+            try_arms b v (next_sibling b clause) subject hidden last open at guarded
           )
       )
 
@@ -299,6 +308,7 @@ let evaluate_match :=
     let first        := first_child b (next_sibling b subject_node);
     let base         := run_binding_count v;
     let last         := last_node v node;
+    let open         := open_node v node;
     let before       := load_word v 76;
     let subject      := evaluate b v subject_node take_consume;
     let hidden       := bind_argument v subject held_owner at;
@@ -306,9 +316,8 @@ let evaluate_match :=
     let tested       := still_stored v (viewed_value v subject) at;
     let result       := match run_halted v with
       | true  -> 0
-      | false -> try_arms b v first tested hidden last at (guarded_match b first);
-    let _ := release v base at;
-    result
+      | false -> try_arms b v first tested hidden last open at (guarded_match b first);
+    end_scope v base result at
   )
 
 // An input typed ref t or mut t lends its argument. Any other input takes

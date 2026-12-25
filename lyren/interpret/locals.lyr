@@ -9,17 +9,18 @@ let local_sequence :=
   | (b v : bytes) (sequence : u32) : u32 -> (
     let base   := run_binding_count v;
     let last   := last_node v sequence;
+    let open   := open_node v sequence;
     let result := evaluate_sequence b v (first_child b sequence)
-      (node_detail b sequence) last;
-    let _ := release v base (node_start b sequence);
-    result
+      (node_detail b sequence) last open not_given;
+    end_scope v base (keep_sequence v sequence result) (node_start b sequence)
   )
 
 // Earlier elements are discarded, which drops what they hold. A trailing
 // semicolon discards the last one too. A later element runs only after
-// the earlier ones complete. A discarded scope runs its handler.
+// the earlier ones complete. A discarded scope runs its handler. An element that
+// goes on after a pause has its value already, which is given.
 let evaluate_sequence :=
-  | (b v : bytes) (element trailing last : u32) : u32 -> (
+  | (b v : bytes) (element trailing last open given : u32) : u32 -> (
     let protects := opens_attempt b v element;
     let later    := match protects with
       | true  -> 0
@@ -27,15 +28,19 @@ let evaluate_sequence :=
     let _ := match later + trailing with
       | 0 when opposite protects -> hand_last v last element
       | _                        -> 0;
-    let value := match protects with
-      | true  -> attempt_rest b v element trailing
-      | false -> sequence_element b v element later trailing;
+    let _     := hand_open v open element;
+    let value := match true with
+      | _ when opposite (given = not_given) -> given
+      | _ when protects -> attempt_rest b v element trailing
+      | _               -> sequence_element b v element later trailing;
     match true with
-      | _ when protects     -> value
-      | _ when run_halted v -> 0
+      | _ when protects       -> value
+      | _ when run_halted v   -> 0
+      | _ when paused v value ->
+        pause_element v element last value (node_start b element)
       | _ when 0 < later    -> (
         let _ := discard b v value element;
-        evaluate_sequence b v later trailing last
+        evaluate_sequence b v later trailing last open not_given
       )
       | _ when trailing = 1 -> discard b v value element
       | _                   -> value
@@ -47,9 +52,9 @@ let evaluate_sequence :=
 // names, a pattern and let _ := with h; for any h but unsafe are unsupported here,
 // as they are for the checker. evaluate_sequence runs one with attempt. The written type of let x : u8 := 3; gives the
 // number its width, see written_as. let x := mut (e); introduces a place that
-// holds e.
+// holds e. An initializer that goes on after a pause has its value already, which is given.
 let evaluate_local :=
-  | (b v : bytes) (binding : u32) : u32 -> (
+  | (b v : bytes) (binding given : u32) : u32 -> (
     let at       := node_start b binding;
     let patterns := first_child b binding;
     let name     := first_child b patterns;
@@ -58,22 +63,27 @@ let evaluate_local :=
     let written  := match typed with
       | true  -> first_child b after
       | false -> 0;
-    let given := match typed with
+    let source := match typed with
       | true  -> next_sibling b after
       | false -> after;
-    let initializer := initial_value b v given;
+    let initializer := initial_value b v source;
     let plain       := match true with
       | _ when 0 < node_detail b binding -> false
       | _ when 0 < next_sibling b name   -> false
       | _                                -> node_kind b name = tree_name;
     let before := load_word v 76;
+    let _      := hand_open v (open_node v binding) initializer;
     let made   := match true with
+      | _ when opposite (given = not_given) -> given
       | _ when plain -> evaluate b v initializer take_consume
       | _ when opens_unsafe b v binding initializer -> shared_value shared_unit
       | _                                           -> lacking v lacking_expression at;
-    let value := written_as b v written made;
+    let value := match paused v made with
+      | true  -> made
+      | false -> written_as b v written made;
     match true with
-      | _ when run_halted v    -> 0
+      | _ when run_halted v   -> 0
+      | _ when paused v value -> pause_step v step_local binding value at
       | _ when wildcard b name -> value
       | _ -> (
         let _ := name_local v name value at;
@@ -267,6 +277,7 @@ let evaluate_apply :=
     let at       := node_start b node;
     let base     := run_binding_count v;
     let last     := last_node v node;
+    let open     := open_node v node;
     let query    := query_word b v head;
     let early    := match query with
       | 0 -> early_input b v node
@@ -277,10 +288,11 @@ let evaluate_apply :=
     let result   := match resolved with
       | _ when run_halted v -> 0
       | 0 when writes_loan b (next_sibling b head) -> lacking v lacking_call at
-      | 0 when calls_operation b head              -> ask_host b v head argument at
-      | 0 when named -> apply_node b v last (evaluate b v head take_loan) argument at
+      | 0 when calls_operation b head -> run_operation b v head argument open at
+      | 0 when named                  ->
+        apply_node b v last open (evaluate b v head take_loan) argument at
       | 0 when 0 < query -> evaluate_query b v query argument at
-      | 0                -> apply_form b v last head argument at
+      | 0                -> apply_form b v last open head argument at
       | _                -> construct b v (resolved - 1) argument at;
     let _ := store_word v 68 outer;
     let _ := release v base at;
@@ -298,7 +310,7 @@ let calls_named :=
 
 // Any other call, whose head may be a form of the prelude.
 let apply_form :=
-  | (b v : bytes) (last head argument at : u32) : u32 -> (
+  | (b v : bytes) (last open head argument at : u32) : u32 -> (
     let division := division_named b v head;
     let viewed   := views_bits b v head;
     match argument with
@@ -319,7 +331,7 @@ let apply_form :=
       | _ when calls_lanes b v head -> evaluate_lanes b v head argument at
       | _ when reserves_storage b v head     -> evaluate_storage b v argument at
       | _ when lends_slice b v head argument -> evaluate b v argument take_loan
-      | _ -> apply_node b v last (evaluate b v head take_loan) argument at
+      | _ -> apply_node b v last open (evaluate b v head take_loan) argument at
   )
 
 // Whether a call's head is the prelude's drop.

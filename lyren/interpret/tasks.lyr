@@ -1,13 +1,13 @@
 // Scopes of tasks, chapter 29. with scope (body) runs the body, and fork in it
 // gives the scope a future to run and is the task. The scope runs the tasks that
 // wait once the body awaits one of them, and those that are left once the body
-// has given its value, in the order of their forks. Nothing suspends here, so
-// each task completes in its turn.
+// has given its value, in the order of their forks. A task that gives its
+// turn pauses, see pauses.lyr, and waits behind the others.
 //
-// A task holds its future until it has run and its result from then on, its
-// scope and the next task that waits. A scope holds the first and the last task
-// that wait, the scope around it and, as a node does, the provider that serves
-// it.
+// A task holds its future until it runs, its pause while it waits again and its
+// result once it is done, its scope and the next task that waits. A scope holds
+// the first and the last task that wait, the scope around it and, as a node does,
+// the provider that serves it.
 let value_task  := 37
 
 let value_tasks := 38
@@ -21,6 +21,21 @@ let task_left    := 2
 
 let scope_failed := 1
 
+// Who has a turn when the running code gives its own up, in run_turns: the tasks of
+// the innermost scope, whose body runs, the other tasks beside the one that runs,
+// or some that no queue has, as those around a scope inside a task and the other
+// children of a join or a race. The run is unsupported then.
+let turns_body := 0
+
+let turns_task := 1
+
+let turns_kept := 2
+
+// What wait_for_tasks waits for, unless it is a task: all of them, or one turn of each.
+let until_empty := 0
+
+let until_round := 1
+
 // A failure of the body or of a task ends the scope. The value of the body and
 // the tasks that wait are dropped, and none of these starts.
 let tasks_within :=
@@ -33,8 +48,13 @@ let tasks_within :=
       | false -> (
         let _     := mark_node v scope;
         let _     := store_word v run_open_tasks scope;
+        let turns := load_word v run_turns;
+        let _     := match turns with
+          | 0 -> 0
+          | _ -> store_word v run_turns turns_kept;
         let value := evaluate b v body take_consume;
-        let _     := wait_for_tasks b v scope at;
+        let _     := wait_for_tasks b v scope until_empty at;
+        let _     := store_word v run_turns turns;
         let _     := store_word v run_open_tasks around;
         match run_halted v with
           | false -> value
@@ -51,35 +71,107 @@ let tasks_within :=
 // serve a task, but those around the scope do. Here those are the provider of its
 // storage and what answers its requests, which the record before the scope holds.
 let wait_for_tasks :=
-  | (b v : bytes) (scope at : u32) : u32 -> match value_first v scope with
+  | (b v : bytes) (scope awaited at : u32) : u32 -> match value_first v scope with
     | 0 -> 0
     | _ when run_enter v at -> (
+      let turns    := load_word v run_turns;
       let provider := load_word v 72;
       let handlers := load_word v run_handlers;
       let _        := store_word v 72 (node_provider v scope);
       let _        := store_word v run_handlers (value_first v (scope - 16));
-      let _        := run_waiting b v scope at;
-      let _        := store_word v run_handlers handlers;
-      let _        := store_word v 72 provider;
+      let _        := match turns with
+        | 0 -> store_word v run_turns turns_task
+        | _ -> 0;
+      let _ := match awaited with
+        | 1 -> run_round b v scope (count_waiting v (value_first v scope) 0) at
+        | _ -> run_waiting b v scope awaited at;
+      let _ := store_word v run_turns turns;
+      let _ := store_word v run_handlers handlers;
+      let _ := store_word v 72 provider;
       run_leave v 0
     )
     | _                     -> 0
 
-// An arena that a task made is left to the run, see claim.
+// Once the awaited task is done, the tasks up to the next one that paused still start.
 let run_waiting :=
-  | (b v : bytes) (scope at : u32) : u32 -> (
+  | (b v : bytes) (scope awaited at : u32) : u32 -> (
     let task := value_first v scope;
+    let ends := match true with
+      | _ when task = 0    -> true
+      | _ when awaited = 0 -> false
+      | _ when get (v, awaited + 1) = task_done -> paused v (value_first v task)
+      | _                  -> false;
     match true with
       | _ when run_halted v -> 0
-      | _ when task = 0     -> 0
+      | _ when ends         -> 0
       | _ -> (
-        let _      := store_word v (scope + 4) (value_third v task);
-        let before := load_word v 76;
-        let result := run_future b v (value_first v task) at;
-        let _      := claim v before;
-        let _      := end_task v task result at;
-        run_waiting b v scope at
+        let _ := run_task b v scope task at;
+        run_waiting b v scope awaited at
       )
+  )
+
+let count_waiting :=
+  | (v : bytes) (task count : u32) : u32 -> match task with
+    | 0 -> count
+    | _ -> count_waiting v (value_third v task) (count + 1)
+
+let run_round :=
+  | (b v : bytes) (scope count at : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ when run_halted v          -> 0
+    | _ when value_first v scope = 0 -> 0
+    | _ -> (
+      let _ := run_task b v scope (value_first v scope) at;
+      run_round b v scope (count - 1) at
+    )
+
+// Run the first task that waits until it is done or pauses. An arena that a task
+// made is left to the run, see claim, but one of a task that paused has no owner yet.
+let run_task :=
+  | (b v : bytes) (scope task at : u32) : u32 -> (
+    let _      := store_word v (scope + 4) (value_third v task);
+    let before := load_word v 76;
+    let held   := value_first v task;
+    let result := match paused v held with
+      | true  -> resume_pause b v held at
+      | false -> run_future b v held in_open at;
+    match true with
+      | _ when opposite (paused v result) -> (
+        let _ := claim v before;
+        end_task v task result at
+      )
+      | _ -> (
+        let _ := store_word v (task + 4) result;
+        let _ := queue_task v scope task;
+        match load_word v 76 = before with
+          | true  -> 0
+          | false -> lacking v lacking_call at
+      )
+  )
+
+let queue_task :=
+  | (v : bytes) (scope task : u32) : u32 -> (
+    let _ := store_word v (task + 12) 0;
+    let _ := match value_first v scope with
+      | 0 -> store_word v (scope + 4) task
+      | _ -> store_word v (value_second v scope + 12) task;
+    store_word v (scope + 8) task
+  )
+
+// give_turn: the tasks that wait have a turn before the running code goes on.
+let give_turn :=
+  | (b v : bytes) (open at : u32) : u32 -> (
+    let scope := load_word v run_open_tasks;
+    let turns := load_word v run_turns;
+    let _     := match turns with
+      | 0 when scope = 0 -> 0
+      | 0 -> wait_for_tasks b v scope until_round at
+      | 1 when 0 < open  -> 0
+      | _ -> lacking v lacking_call at;
+    match true with
+      | _ when run_halted v -> 0
+      | _ when 0 < open     -> pause_step v step_turn 0 0 at
+      | _                   -> shared_value shared_unit
   )
 
 let end_task :=
@@ -99,13 +191,28 @@ let fail_scope :=
 let has_failed :=
   | (v : bytes) (scope : u32) : bool -> get (v, scope + 1) % 2 = scope_failed
 
+// The tasks that wait go in the order of their forks, which is that of their records,
+// though one that paused waits behind later ones. Its future is gone then.
 let drop_waiting :=
-  | (v : bytes) (task at : u32) : u32 -> match task with
-    | 0 -> 0
-    | _ -> (
-      let _ := drop_value v (value_first v task) at;
-      drop_waiting v (value_third v task) at
-    )
+  | (v : bytes) (task at : u32) : u32 -> (
+    let oldest := oldest_waiting v task 0;
+    match oldest with
+      | 0 -> 0
+      | _ -> (
+        let held := value_first v oldest;
+        let _    := store_word v (oldest + 4) 0;
+        let _    := drop_value v held at;
+        drop_waiting v task at
+      )
+  )
+
+let oldest_waiting :=
+  | (v : bytes) (task oldest : u32) : u32 -> match true with
+    | _ when task = 0                -> oldest
+    | _ when value_first v task = 0  -> oldest_waiting v (value_third v task) oldest
+    | _ when oldest = 0              -> oldest_waiting v (value_third v task) task
+    | _ when task < oldest           -> oldest_waiting v (value_third v task) task
+    | _                              -> oldest_waiting v (value_third v task) oldest
 
 let fork_future :=
   | (v : bytes) (future at : u32) : u32 -> (
@@ -117,21 +224,19 @@ let fork_future :=
     match run_halted v with
       | true  -> 0
       | false -> (
-        let _ := match value_first v scope with
-          | 0 -> store_word v (scope + 4) task
-          | _ -> store_word v (value_second v scope + 12) task;
-        let _ := store_word v (scope + 8) task;
+        let _ := queue_task v scope task;
         task
       )
   )
 
 // The await of a task takes its result. When a later task fails before the await
-// has it, the result has no owner left and drops here.
+// has it, the result has no owner left and drops here. No task awaits another one of
+// its scope, which the checker does not support yet, so an await never pauses itself.
 let await_task :=
   | (b v : bytes) (task at : u32) : u32 -> (
     let _ := match get (v, task + 1) = task_done with
       | true  -> 0
-      | false -> wait_for_tasks b v (value_second v task) at;
+      | false -> wait_for_tasks b v (value_second v task) task at;
     match run_halted v with
       | false -> value_first v task
       | true  -> (

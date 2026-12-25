@@ -1,0 +1,288 @@
+// RUN.UNIT - 29, Scope arbitration: tasks that give their turn. give_turn is an operation
+// of the host, which lets the other tasks run before its caller goes on. A task that
+// calls it waits behind the tasks that wait already.
+
+// The await of the first task lets both begin before either ends. The body goes on
+// once that one is done, and the second goes on when the body awaits it.
+let tasks_alternate := (
+  id := "RUN.UNIT.169",
+  source := raw """
+    let give_turn : () -> () / async
+
+    let main :=
+      | () -> with scope (
+        let a := fork (future (log "a1"; give_turn (); log "a2"; u8 1));
+        let b := fork (future (log "b1"; give_turn (); log "b2"; u8 2));
+        let x := a.await;
+        log "body";
+        x + b.await
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    trace := ("a1", "b1", "a2", "body", "b2"),
+    native := pending,
+  ),
+)
+
+// The pause lies in a call, with a local and an input that own a value. Both are
+// there when the task goes on, and each task has its own.
+let kept_owners := (
+  id := "RUN.UNIT.170",
+  source := raw """
+    let give_turn : () -> () / async
+
+    let handle := new u32
+
+    let spare := new u32
+
+    let close :=
+      | (h : handle) -> u8 1
+
+    let work :=
+      | (name : string) (h : handle) -> (
+        let rest := spare 7;
+        log "start";
+        give_turn ();
+        log name;
+        close h
+      )
+
+    let main :=
+      | () -> with scope (
+        let first  := handle 1;
+        let second := handle 2;
+        let a := fork (future (work "a" first));
+        let b := fork (future (let r := work "b" second; r + 1));
+        b.await + a.await
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    trace := ("start", "start", "a", "b"),
+    drops := ("close", "work", "close", "work"),
+    destroys := ("handle", "spare", "handle", "spare"),
+    native := pending,
+  ),
+)
+
+// A loop of calls in last position still runs in constant space.
+let turns_in_loop := (
+  id := "RUN.UNIT.171",
+  source := raw """
+    let give_turn : () -> () / async
+
+    let count : u32 -> u32 -> u32 / async :=
+      | n total -> match n with
+        | 0 -> total
+        | _ -> (give_turn (); count (n - 1) (total + n))
+
+    let main :=
+      | () -> with scope (
+        let a := fork (future (count 300 0));
+        let b := fork (future (count 100 0));
+        a.await - b.await
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "40100",
+    native := pending,
+  ),
+)
+
+// The second task fails after its turn. The first one waits behind the third by then,
+// and still drops what it holds before it, in the order of the forks.
+let dropped_pause := (
+  id := "RUN.UNIT.172",
+  source := raw """
+    let give_turn : () -> () / async
+
+    let early := new u32
+
+    let late := new u32
+
+    let close :=
+      | (h : late) -> give_turn ()
+
+    let run :=
+      | (x : result u8 u8) (h : late) -> with attempt (
+        with scope (
+          let a := fork (future (
+            let k := early 5;
+            log "a";
+            give_turn ();
+            give_turn ();
+            log "never"
+          ));
+          let _ := fork (future (give_turn (); log "b"; let _ := x?; ()));
+          let _ := fork (future (close h; log "never"));
+          a.await
+        )
+      )
+
+    let main :=
+      | () -> match run (err 9) (late 2) with
+        | ok _  -> 0
+        | err e -> e
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    trace := ("a", "b"),
+    drops := ("run", "close"),
+    destroys := ("early", "late"),
+    native := pending,
+  ),
+)
+
+// The body of a scope is no task. Its tasks have one turn each before it goes on.
+let body_turns := (
+  id := "RUN.UNIT.173",
+  source := raw """
+    let give_turn : () -> () / async
+
+    let main :=
+      | () -> with scope (
+        let _ := fork (future (
+          log "a1"; give_turn (); log "a2"; give_turn (); log "a3"
+        ));
+        let _ := fork (future (log "b1"));
+        log "body1";
+        give_turn ();
+        log "body2";
+        give_turn ();
+        log "body3"
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    trace := ("body1", "a1", "b1", "body2", "a2", "body3", "a3"),
+    native := pending,
+  ),
+)
+
+// The pause goes through the await of a future, an initializer with a written type, an
+// arm and a clause value.
+let nested_pauses := (
+  id := "RUN.UNIT.174",
+  source := raw """
+    let give_turn : () -> () / async
+
+    let step :=
+      | (n : u8) -> (log "in"; give_turn (); log "out"; n)
+
+    let main :=
+      | () -> with scope (
+        let a := fork (future (
+          let x := (future (step 4)).await;
+          let f := | () -> step 5;
+          let y : u8 := f ();
+          match some x with
+            | some 4 -> (give_turn (); y + x)
+            | _      -> 0
+        ));
+        let b := fork (future (log "b"; u8 1));
+        (join (a, b)).await
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    trace := ("in", "b", "out", "in", "out"),
+    native := pending,
+  ),
+)
+
+// Nobody else waits for a turn.
+let turn_alone := (
+  id := "RUN.UNIT.175",
+  source := raw """
+    let give_turn : () -> () / async
+
+    let main :=
+      | () -> (give_turn (); (future (give_turn (); u8 1)).await)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "1",
+    native := pending,
+  ),
+)
+
+// The evaluator cannot leave an operand and come back to it.
+let turn_in_operand := (
+  id := "RUN.UNIT.176",
+  source := raw """
+    let give_turn : () -> () / async
+
+    let main :=
+      | () -> with scope (
+        let a := fork (future (1 + (give_turn (); u8 4)));
+        a.await
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pending,
+    value := "5",
+  ),
+)
+
+// The second child reports first. The evaluator runs the children one after another,
+// so it cannot tell.
+let turn_in_race := (
+  id := "RUN.UNIT.177",
+  source := raw """
+    let give_turn : () -> () / async
+
+    let main :=
+      | () -> (race (future (give_turn (); u8 1), future (u8 2))).await
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pending,
+    value := "2",
+  ),
+)
