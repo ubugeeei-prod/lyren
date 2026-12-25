@@ -82,8 +82,8 @@ join these files in this order.
     `linear x`, which is `x`.
 25. [sums.lyr](sums.lyr) constructs values of declared sums and gives a
     payload the widths that its declaration writes.
-26. [results.lyr](results.lyr) makes the values `ok v` and `err x` and reads
-    the types that `result t e` writes.
+26. [results.lyr](results.lyr) makes the values `ok v` and `err x`, `inl v`
+    and `inr x`, and reads the types that `result t e` and `(t | e)` write.
 27. [products.lyr](products.lyr) makes products, names the inputs of a clause,
     binds the parts of products and records in patterns and takes them out of
     what a match or a call consumes.

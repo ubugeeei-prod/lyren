@@ -28,6 +28,31 @@ says, and the second use of one that may hold an owner is an ownership error. As
 a sum, no chapter gives a variance, so two results agree both ways.
 [TYP.MATCH](../.x/tests/types/matches/results.lyr) shows each rule.
 
+## Sums without a name
+
+`(a | b)` is the sum of
+[chapter 02](../.x/spec/02-language.md) whose alternatives have no name of their own.
+`inl` makes and matches the first one and `inr` the second one:
+
+```lyren
+let pick : (u16 | u32) -> u32 :=
+  | (inl _) -> 1
+  | (inr n) -> n
+
+let main := | () -> pick (inr 4)
+```
+
+All that this page says of the values of a result holds for such a sum: what its
+constructors leave open, the patterns and their coverage, a side of type `never`, the
+copies and the moves. But the two are different types. `ok` makes no sum, `inl` matches
+no result and `x?` of a sum is a type error. The order of the alternatives counts, and
+`(u8 | u8)` has two.
+
+No chapter says how three alternatives in a row group. So `(a | b | c)` is unsupported
+`type`, and `(a | (b | c))` is not. An alias of such a type is unsupported, as one of a
+result is. `inl` and `inr` are no keywords: a declaration or a local takes the name.
+[TYP.MATCH](../.x/tests/types/matches/alternatives.lyr) shows each rule.
+
 ## Propagation
 
 `x?` checks as `match x with | ok value -> value | err cause -> fail cause`
@@ -62,8 +87,8 @@ since [chapter 21](../.x/spec/21-resources.md#typed-failure-composition)
 finds the failures before it looks at what surrounds them. The same body is
 no `result u32 string`, a type error.
 
-A body may fail with several types. Its result would hold a union of them, which
-has no value here yet. [`attempt e`](#one-failure-of-several) takes them one at
+A body may fail with several types. Its result would hold a
+[sum](#sums-without-a-name) of them, which this checker does not build yet. [`attempt e`](#one-failure-of-several) takes them one at
 a time, and `let _ :=` drops the result whatever the failures are. A bare
 `/ fail` and the failure of a record's initializer leave the type unknown, and so
 does a type that is open where a function without a written row ends, as that of

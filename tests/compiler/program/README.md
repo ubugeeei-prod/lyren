@@ -16,6 +16,7 @@ An output of 4,096 bytes or more shows its length.
 | [reuse](reuse.lyr) | Slots that serve again after a fold and after a drop. |
 | [blocks](blocks.lyr) | The same for the blocks that hold fields of three words. |
 | [kept](kept.lyr) | The same for what lies behind such a block in a box, a sum, a cell and a vector. |
+| [alternatives](alternatives.lyr) | 200,000 rounds that match, swap, move and leave [sums without a name](../../../lyren/elaborate/results.md#sums-without-a-name) with a list or a box. |
 | [deep](deep.lyr) | The drop of a list with far more cells than B0 has frames. |
 | [output](output.lyr) | An output that is longer than the buffer. |
 | [lines](lines.lyr) | 10,000 rounds of a loop that logs before it calls itself. |

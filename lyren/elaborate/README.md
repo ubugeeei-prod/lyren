@@ -143,7 +143,7 @@ start with `lyren/syntax/arena.lyr`, [tree.lyr](tree.lyr) and the first six of t
 37. [sums.lyr](sums.lyr) checks declared sums and their constructors.
 38. [variants.lyr](variants.lyr) checks the patterns on a sum.
 39. [results.lyr](results.lyr) checks the type `result t e`, its constructors
-    `ok` and `err` and the patterns on them.
+    `ok` and `err` and the patterns on them, and so `(a | b)` with `inl` and `inr`.
 40. [products.lyr](products.lyr) checks products, their types and the
     patterns that take one apart.
 41. [futures.lyr](futures.lyr) checks `join` and `race` over a product of
@@ -393,7 +393,7 @@ used that way.
 
 A type is `bool`, an integer type, a floating type, `str`, `string`, `bytes`,
 `()`, a [product](products.md) `(t, u)` or `(t,)`, a nominal type, `option t`,
-`result t e`, `never`, which has no value, `ref t`, `mut t`, `cell t`,
+`result t e`, `(t | e)`, `never`, which has no value, `ref t`, `mut t`, `cell t`,
 `atomic t`, `array t n`, `slice t`, `slice t n`, `box t`, `vector t`, `ptr t`,
 `ptr_mut t`, a declared sum with its argument, `provider`, `fin n`,
 `layout packed t`, `layout c t` or `layout (align n) t` for a record `t` or a
@@ -406,7 +406,8 @@ result: `a -> b / log`. The effect names are `log`, `state`, `state r`,
 `a -> b / log, fail`. The [operations of the host](host.md) request `random` and the
 last five. The prelude
 supplies `true`, `false`, `some`, `none`, `ok : t -> result t e`,
-`err : e -> result t e`, `cell : a -> cell a`,
+`err : e -> result t e`, `inl : t -> (t | e)`, `inr : e -> (t | e)`,
+`cell : a -> cell a`,
 `cell.set : ref (cell a) -> a -> () / state`, with all their arguments
 `cell.get : ref (cell a) -> a / state`, for an `a` that copies, and
 `cell.replace : ref (cell a) -> a -> a / state`,
