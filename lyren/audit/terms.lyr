@@ -1,0 +1,486 @@
+// The terms of the second replay. It reads the commands of a session and the forms of
+// a certificate, see tono/README.md, and gives equal terms one row. So a form states
+// a fact or a goal if both have the same row, and nothing here compares words.
+//
+// Registers, then the rows of the variables by their slots, those of the terms by the
+// numbers of the session, the facts, the first row for each hash and the rows.
+//
+//   0   how many rows, 4 variables, 8 terms and 12 facts there are
+//   16  nonzero after a command, a sort or a rule that this replay does not know
+//   20  the number of the current mark
+//   24  the two slots of the current point
+let row_count           := 0
+
+let variable_count      := 4
+
+let term_count          := 8
+
+let fact_count          := 12
+
+let foreign             := 16
+
+let mark_register       := 20
+
+let {package} point     := 24
+
+let variable_base       := 32
+
+let term_base           := 96
+
+let fact_base           := 1120
+
+let hash_base           := 1632
+
+let hashes              := 512
+
+let row_base            := 3680
+
+let row_size            := 40
+
+let row_limit           := 1024
+
+let {package} table_end := 44640
+
+let {package} variable_limit := 16
+
+let term_limit               := 256
+
+let fact_limit               := 64
+
+// A form has at most this many levels, as in Tono.
+let {package} deepest := 64
+
+let {package} sort    := (
+  | natural
+  | integer
+  | statement
+)
+
+let {package} shape := (
+  | variable u32
+  | literal  u32
+  | total    (u32, u32)
+  | multiple (u32, u32)
+  | below    (u32, u32)
+  | upto     (u32, u32)
+  | either   (u32, u32)
+)
+
+// The value of a term at the current point, two places of numbers.lyr.
+let {package} value_of :=
+  | (t : bytes) (row : u32) : (u32, u32) -> (field t row 6, field t row 7)
+
+let field :=
+  | (t : bytes) (row n : u32) : u32 -> get4 (t, row_base + row * row_size + n * 4)
+
+let {package} set_value :=
+  | (t : bytes) (row more less : u32) : u32 -> (
+    let _ := set_field t row 6 more;
+    set_field t row 7 less
+  )
+
+let set_field :=
+  | (t : bytes) (row n value : u32) : u32 ->
+    put4 (t, row_base + row * row_size + n * 4, value)
+
+let {package} knows_all :=
+  | (t : bytes) : bool -> get4 (t, foreign) = 0
+
+let {package} open :=
+  | (t : bytes) : u32 -> (
+    let _ := blank t 0 variable_base;
+    let _ := blank t hash_base row_base;
+    0
+  )
+
+let blank :=
+  | (t : bytes) (at end : u32) : u32 -> match at < end with
+    | false -> 0
+    | true  -> (
+      let _ := put4 (t, at, 0);
+      blank t (at + 4) end
+    )
+
+// Read the commands before word stop, which must be those of signature 1 version 9.
+let {package} read_session :=
+  | (t words : bytes) (stop : u32) : bool -> match 2 < stop with
+    | false -> false
+    | true  -> (
+      let signature := both (word words 0 = 1) (word words 1 = 1);
+      match both signature (word words 2 = 9) with
+        | true  -> read_commands t words 3 stop
+        | false -> 0 < unknown t
+    )
+
+let {package} both :=
+  | (a b : bool) : bool -> match a with
+    | true  -> b
+    | false -> false
+
+let word :=
+  | (words : bytes) (at : u32) : u32 -> get4 (words, at * 4)
+
+let read_commands :=
+  | (t words : bytes) (at stop : u32) : bool -> match stop - at with
+    | 0 -> true
+    | _ -> (
+      let width := command_width (word words at);
+      match true with
+        | _ when width = 0          -> 0 < unknown t
+        | _ when stop - at < width  -> false
+        | _ when command t words at -> read_commands t words (at + width) stop
+        | _                         -> false
+    )
+
+let command_width :=
+  | (opcode : u32) : u32 -> match opcode with
+    | 2  -> 2
+    | 3  -> 3
+    | 4  -> 4
+    | 5  -> 4
+    | 6  -> 3
+    | 7  -> 3
+    | 8  -> 3
+    | 13 -> 4
+    | _  -> 0
+
+// Note that something is unknown to this replay, which confirms nothing then.
+let {package} unknown :=
+  | (t : bytes) : u32 -> (
+    let _ := put4 (t, foreign, 1);
+    0
+  )
+
+let command :=
+  | (t words : bytes) (at : u32) : bool -> (
+    let x := word words (at + 1);
+    let y := word words (at + 2);
+    match word words at with
+      | 2 -> declare_variable t (numeral_sort t x)
+      | 3 -> declare t (row_of t (numeral_sort t x) (literal y))
+      | 4 -> (
+        let l := term_at t y;
+        let r := term_at t (word words (at + 3));
+        declare t (arithmetic t (numeral_sort t x) l r (total (l, r)))
+      )
+      | 5 -> (
+        let l := term_at t y;
+        let r := term_at t (word words (at + 3));
+        declare t (arithmetic t (numeral_sort t x) l r (multiple (l, r)))
+      )
+      | 6 -> (
+        let (l, r) := (term_at t x, term_at t y);
+        declare t (compared t l r (below (l, r)))
+      )
+      | 7 -> (
+        let (l, r) := (term_at t x, term_at t y);
+        declare t (compared t l r (upto (l, r)))
+      )
+      | 8 -> assume t x (term_at t y)
+      | _ -> match x with
+        | 12 -> (
+          let l := term_at t y;
+          let r := term_at t (word words (at + 3));
+          declare t (joined t statement statement l r (either (l, r)))
+        )
+        | _  -> 0 < unknown t
+  )
+
+let declare_variable :=
+  | (t : bytes) (s : sort) : bool -> (
+    let n := get4 (t, variable_count);
+    match n < variable_limit with
+      | false -> false
+      | true  -> (
+        let row := row_of t s (variable n);
+        let _   := put4 (t, variable_base + n * 4, row);
+        let _   := put4 (t, variable_count, n + 1);
+        declare t row
+      )
+  )
+
+// The row of a term, an earlier one or a new one. Rows count from one, and zero is no
+// term. The operands of a term have lower rows.
+let {package} row_of :=
+  | (t : bytes) (s : sort) (form : shape) : u32 -> (
+    let (tag, l, r) := shape_words form;
+    let head := hash_base + (tag * 7 + l * 31 + r * 131) % hashes * 4;
+    let row  := same_row t tag l r (sort_code s) (get4 (t, head));
+    match row with
+      | 0 -> new_row t s form head
+      | _ -> row
+  )
+
+// The words that a row keeps of a shape.
+let shape_words :=
+  | (s : shape) : (u32, u32, u32) -> match s with
+    | variable slot   -> (1, slot,  0)
+    | literal value   -> (2, value, 0)
+    | total (l, r)    -> (3, l, r)
+    | multiple (l, r) -> (4, l, r)
+    | below (l, r)    -> (5, l, r)
+    | upto (l, r)     -> (6, l, r)
+    | either (l, r)   -> (7, l, r)
+
+let same_row :=
+  | (t : bytes) (tag l r : u32) (s row : u32) : u32 -> match row with
+    | 0 -> 0
+    | _ when differs t row 0 tag -> same_row t tag l r s (field t row 5)
+    | _ when differs t row 1 l   -> same_row t tag l r s (field t row 5)
+    | _ when differs t row 2 r   -> same_row t tag l r s (field t row 5)
+    | _ when differs t row 3 s   -> same_row t tag l r s (field t row 5)
+    | _                          -> row
+
+let differs :=
+  | (t : bytes) (row n value : u32) : bool -> match field t row n = value with
+    | true  -> false
+    | false -> true
+
+let {package} sort_code :=
+  | (s : sort) : u32 -> match s with
+    | natural   -> 1
+    | integer   -> 7
+    | statement -> 3
+
+let new_row :=
+  | (t : bytes) (s : sort) (form : shape) (head : u32) : u32 -> (
+    let row := rows t + 1;
+    match row < row_limit with
+      | false -> 0
+      | true  -> (
+        let (tag, l, r) := shape_words form;
+        let _ := put4 (t, row_count, row);
+        let _ := set_field t row 0 tag;
+        let _ := set_field t row 1 l;
+        let _ := set_field t row 2 r;
+        let _ := set_field t row 3 (sort_code s);
+        let _ := set_field t row 4 (new_degree t form);
+        let _ := set_field t row 5 (get4 (t, head));
+        let _ := set_field t row 8 0;
+        put4 (t, head, row)
+      )
+  )
+
+let {package} rows :=
+  | (t : bytes) : u32 -> get4 (t, row_count)
+
+let new_degree :=
+  | (t : bytes) (s : shape) : u32 -> match s with
+    | variable _    -> 2
+    | literal value -> match value with
+      | 0 -> 0
+      | _ -> 1
+    | total (l, r)  -> greater (degree t l) (degree t r)
+    | multiple (l, r) -> joined_degree (degree t l) (degree t r)
+    | below (l, r)    -> greater 1 (greater (degree t l) (degree t r))
+    | upto (l, r)     -> greater (degree t l) (degree t r)
+    | either (l, r)   -> greater 1 (greater (degree t l) (degree t r))
+
+let {package} greater :=
+  | (a b : u32) : u32 -> match a < b with
+    | true  -> b
+    | false -> a
+
+// How many variables a product in the term has at most, plus one. It is zero for zero
+// itself and 4 for each number above 3.
+let {package} degree :=
+  | (t : bytes) (row : u32) : u32 -> field t row 4
+
+let {package} joined_degree :=
+  | (a b : u32) : u32 -> match a with
+    | 0 -> 0
+    | _ -> match b with
+      | 0                -> 0
+      | _ when 4 < a + b -> 4
+      | _                -> a + b - 1
+
+let declare :=
+  | (t : bytes) (row : u32) : bool -> (
+    let n := get4 (t, term_count);
+    match row with
+      | 0 -> false
+      | _ -> match n < term_limit with
+        | false -> false
+        | true  -> (
+          let _ := put4 (t, term_base + n * 4, row);
+          let _ := put4 (t, term_count, n + 1);
+          true
+        )
+  )
+
+let numeral_sort :=
+  | (t : bytes) (code : u32) : sort -> match code with
+    | 1 -> natural
+    | 7 -> integer
+    | _ -> (
+      let _ := unknown t;
+      statement
+    )
+
+// The row of a term of the session by its number, or zero.
+let {package} term_at :=
+  | (t : bytes) (n : u32) : u32 -> match n < get4 (t, term_count) with
+    | true  -> get4 (t, term_base + n * 4)
+    | false -> 0
+
+let arithmetic :=
+  | (t : bytes) (s : sort) (l r : u32) (form : shape) : u32 -> joined t s s l r form
+
+// A term of two operands, if there are both and they have the sort that it asks for.
+let joined :=
+  | (t : bytes) (wanted made : sort) (l r : u32) (form : shape) : u32 ->
+    match l * r with
+      | 0 -> 0
+      | _ when differs t l 3 (sort_code wanted) -> 0
+      | _ when differs t r 3 (sort_code wanted) -> 0
+      | _                                       -> row_of t made form
+
+let compared :=
+  | (t : bytes) (l r : u32) (form : shape) : u32 -> match sort_of t l with
+    | natural   -> joined t natural statement l r form
+    | integer   -> joined t integer statement l r form
+    | statement -> 0
+
+let {package} sort_of :=
+  | (t : bytes) (row : u32) : sort -> match field t row 3 with
+    | 1 -> natural
+    | 7 -> integer
+    | _ -> statement
+
+let assume :=
+  | (t : bytes) (identity row : u32) : bool -> (
+    let n := get4 (t, fact_count);
+    match n < fact_limit with
+      | false -> false
+      | true  -> match row with
+        | 0 -> false
+        | _ when differs t row 3 (sort_code statement) -> false
+        | _ -> (
+          let _ := put4 (t, fact_base + n * 8, identity);
+          let _ := put4 (t, fact_base + n * 8 + 4, row);
+          let _ := put4 (t, fact_count, n + 1);
+          true
+        )
+  )
+
+// Whether the session assumes this statement under this name.
+let {package} is_fact :=
+  | (t : bytes) (identity row : u32) : bool ->
+    assumed t identity row (get4 (t, fact_count))
+
+let assumed :=
+  | (t : bytes) (identity row n : u32) : bool -> match n with
+    | 0 -> false
+    | _ -> (
+      let at := fact_base + n * 8 - 8;
+      match both (get4 (t, at) = identity) (get4 (t, at + 4) = row) with
+        | true  -> true
+        | false -> assumed t identity row (n - 1)
+    )
+
+// Mark a term with all that it is made of, so that only these get a value. The rows
+// are marked first, and then one way down reaches their operands.
+let {package} new_mark :=
+  | (t : bytes) : u32 -> put4 (t, mark_register, get4 (t, mark_register) + 1)
+
+let {package} mark_down :=
+  | (t : bytes) (row : u32) : u32 -> match row with
+    | 0 -> 0
+    | _ -> (
+      let _ := match marked t row with
+        | false -> 0
+        | true  -> mark_operands t (shape_of t row);
+      mark_down t (row - 1)
+    )
+
+let {package} marked :=
+  | (t : bytes) (row : u32) : bool -> field t row 8 = get4 (t, mark_register)
+
+let mark_operands :=
+  | (t : bytes) (form : shape) : u32 -> match form with
+    | variable _        -> 0
+    | literal _         -> 0
+    | total operands    -> mark_both t operands
+    | multiple operands -> mark_both t operands
+    | below operands    -> mark_both t operands
+    | upto operands     -> mark_both t operands
+    | either operands   -> mark_both t operands
+
+let mark_both :=
+  | (t : bytes) (l : u32, r : u32) : u32 -> (
+    let _ := mark t l;
+    mark t r
+  )
+
+let {package} mark :=
+  | (t : bytes) (row : u32) : u32 -> set_field t row 8 (get4 (t, mark_register))
+
+let {package} shape_of :=
+  | (t : bytes) (row : u32) : shape -> (
+    let l := field t row 1;
+    let r := field t row 2;
+    match field t row 0 with
+      | 1 -> variable l
+      | 2 -> literal l
+      | 3 -> total (l, r)
+      | 4 -> multiple (l, r)
+      | 5 -> below (l, r)
+      | 6 -> upto (l, r)
+      | _ -> either (l, r)
+  )
+
+// Read the form at a word of a certificate, which lists a term before its operands.
+// Give its row and the word behind it. A form that runs past stop has no row.
+let {package} read_form :=
+  | (t words : bytes) (at stop levels : u32) : (u32, u32) -> match levels with
+    | 0 -> (0, at)
+    | _ when stop < at + 3 -> (0, at)
+    | _ -> (
+      let first  := word words (at + 1);
+      let second := word words (at + 2);
+      match word words at with
+        | 1  -> (sorted_variable t (numeral_sort t first) second, at + 3)
+        | 2  -> (row_of t (numeral_sort t first) (literal second), at + 3)
+        | 3  -> (
+          let ((l, r), end) := read_operands t words (at + 2) stop (levels - 1);
+          (arithmetic t (numeral_sort t first) l r (total (l, r)), end)
+        )
+        | 4  -> (
+          let ((l, r), end) := read_operands t words (at + 2) stop (levels - 1);
+          (arithmetic t (numeral_sort t first) l r (multiple (l, r)), end)
+        )
+        | 6  -> (
+          let ((l, r), end) := read_operands t words (at + 1) stop (levels - 1);
+          (compared t l r (below (l, r)), end)
+        )
+        | 7  -> (
+          let ((l, r), end) := read_operands t words (at + 1) stop (levels - 1);
+          (compared t l r (upto (l, r)), end)
+        )
+        | 12 -> (
+          let ((l, r), end) := read_operands t words (at + 1) stop (levels - 1);
+          (joined t statement statement l r (either (l, r)), end)
+        )
+        | _  -> (unknown t, at)
+    )
+
+let sorted_variable :=
+  | (t : bytes) (s : sort) (slot : u32) : u32 -> (
+    let row := variable_at t slot;
+    match differs t row 3 (sort_code s) with
+      | true  -> 0
+      | false -> row
+  )
+
+// The row of the variable in a slot, or zero.
+let {package} variable_at :=
+  | (t : bytes) (slot : u32) : u32 -> match slot < get4 (t, variable_count) with
+    | true  -> get4 (t, variable_base + slot * 4)
+    | false -> 0
+
+let read_operands :=
+  | (t words : bytes) (at stop levels : u32) : ((u32, u32), u32) -> (
+    let (l, middle) := read_form t words at stop levels;
+    let (r, end)    := read_form t words middle stop levels;
+    ((l, r), end)
+  )
