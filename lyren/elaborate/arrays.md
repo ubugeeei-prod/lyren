@@ -68,9 +68,10 @@ of its function, which [chapter
 21](../.x/spec/21-resources.md#placement-and-costs) bounds and which no loan of
 it leaves. It is an `array t n`, so slices, loans and moves follow the rules
 above. No chapter says what the elements hold at first, so `t` is an integer
-type of a fixed width, for which every content is a value. A read of one is
-accepted, and the [evaluator](../interpret/README.md) ends there as unsupported,
-and at a write to an element of `let buf := mut (stack.array u8 4);`. Any other
-place for the call is unsupported, as in `f (stack.array u8 4)`, and so is a
-length that is no numeral. A local or a declaration named `stack` hides the word.
+type of a fixed width, for which every content is a value. After
+`let buf := mut (stack.array t n);` a write `buf[i] := e;` may name an element.
+A read of one that nothing wrote is accepted, and the
+[evaluator](../interpret/README.md) ends there as unsupported. Any other place
+for the call is unsupported, as in `f (stack.array u8 4)`, and so is a length
+that is no numeral. A local or a declaration named `stack` hides the word.
 [TYP.ARRAY](../.x/tests/types/arrays/storage.lyr) shows each case.

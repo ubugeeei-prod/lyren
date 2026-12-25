@@ -343,9 +343,12 @@ record of the element. A `mut` binding, a loan and a slice share the records of
 their owner, so each of them sees the write. A number that shows no scalar takes
 that of the element before it, and without one the run ends as unsupported.
 
-The array of `stack.array u8 16` has a length and no records, since no
-chapter says what its elements hold. It can be lent and sliced. Reading or
-writing an element and moving the array end the run as unsupported.
+The array of `stack.array u8 16` starts with a length and no records, since no
+chapter says what its elements hold. The first write to an element adds a record
+with its index, which a read of the array or of a slice of it finds, so 4,096
+elements cost only those written. A read or a write passes the records of the
+elements that were reached later, and each is a step. Reading an element that
+nothing wrote and moving the array end the run as unsupported.
 
 A slice `xs[a..b]` is a loan of an array value that shares the records of
 `xs` from `a` up to `b`, so making one copies no element, and `mut` changes
