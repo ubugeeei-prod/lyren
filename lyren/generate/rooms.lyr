@@ -1,7 +1,7 @@
 // How many words a function may hold in a place, see stored.lyr. Every place of the
 // unit has room for as many, so the collect filter looks for the function there that
-// holds the most locals before it reads the first type. A local counts as one word, as
-// most values are. The generator checks the words that a function really holds.
+// holds the most words before it reads the first type. measures.lyr tells how many a
+// local takes. The generator checks the words that a function really holds.
 //
 // The parser makes the parts of a node before the node itself. So the parts of a
 // function are the records before it, back to the first one that starts earlier.
@@ -29,11 +29,6 @@ let widest_places :=
       widest_places g b (node + 20) (larger held widest)
     )
 
-let larger :=
-  | (first second : u32) : u32 -> match first < second with
-    | true  -> second
-    | false -> first
-
 // Whether a call may make a value that keeps its argument, as some, ok, err and the
 // constructors do. Their names are not in the table yet, so any name that is no
 // function of the unit counts as one of them.
@@ -47,86 +42,91 @@ let keeps_argument :=
       | _ -> opposite (node_kind b (declared_value g (index - 1)) = tree_clauses)
   )
 
-// The most words that a function among node and those after it holds. A name may stand
-// for a function that the declaration bound before.
+// The most words that a function among node and those after it holds.
 let most_held :=
   | (g b : bytes) (node widest : u32) : u32 -> match node with
     | 0 -> widest
     | _ -> (
-      let inner := unwrapped b node;
-      let held  := match node_kind b inner with
-        | 1  -> named_held b inner (inner - 20)
-        | 12 -> locals_held b inner (inner - 20) 0
-        | 7  -> arguments_held g b inner
-        | _  -> 0;
+      let held := words_held g b node;
       most_held g b (next_sibling b node) (larger held widest)
     )
 
-let named_held :=
+// The words that a function holds: a clause, a call with too few arguments, or a name
+// that the declaration bound to one of them before.
+let words_held :=
+  | (g b : bytes) (node : u32) : u32 -> (
+    let inner := unwrapped b node;
+    match node_kind b inner with
+      | 1  -> match bound_function b inner (inner - 20) with
+        | 0 -> 0
+        | _ -> words_held g b (bound_function b inner (inner - 20))
+      | 12 -> locals_held g b inner (inner - 20) 0
+      | 7  -> arguments_held g b inner
+      | _  -> 0
+  )
+
+// The value of the last binding of a name before node, or zero.
+let bound_function :=
   | (b : bytes) (name node : u32) : u32 -> match true with
     | _ when node < syntax_node_base             -> 0
     | _ when node_kind b node = tree_declaration -> 0
     | _ when opposite (node_kind b node = tree_binding) ->
-      named_held b name (node - 20)
+      bound_function b name (node - 20)
     | _ when opposite (same_name_node b name (pattern_bound b node)) ->
-      named_held b name (node - 20)
-    | _ -> (
-      let value := unwrapped b (last_child b (first_child b node));
-      match node_kind b value = tree_clauses with
-        | true  -> locals_held b value (value - 20) 0
-        | false -> 0
-    )
+      bound_function b name (node - 20)
+    | _ -> last_child b (first_child b node)
 
 let pattern_bound :=
   | (b : bytes) (binding : u32) : u32 -> first_child b (first_child b binding)
 
-let last_child :=
-  | (b : bytes) (node : u32) : u32 -> match next_sibling b node with
-    | 0 -> node
-    | _ -> last_child b (next_sibling b node)
-
-// A call with too few arguments holds those that it has.
+// A call with too few arguments holds those that it has and what its function holds.
 let arguments_held :=
   | (g b : bytes) (node : u32) : u32 -> (
     let head  := first_child b node;
+    let local := bound_function b head (head - 20);
     let index := find_declared g b head;
-    let given := nodes_from b (next_sibling b head) 0;
-    match index with
-      | 0 -> 0
-      | _ -> (
-        let value  := declared_value g (index - 1);
-        let clause := first_child b value;
-        let asked  := nodes_from b (first_child b (first_child b clause)) 0;
-        match node_kind b value = tree_clauses with
-          | false -> 0
-          | true  -> match given < asked with
-            | true  -> given
-            | false -> 0
+    let value := match true with
+      | _ when 0 < local -> unwrapped b local
+      | _ when 0 < index -> declared_value g (index - 1)
+      | _                -> 0;
+    let given := next_sibling b head;
+    match true with
+      | _ when value = 0 -> 0
+      | _ when opposite (node_kind b value = tree_clauses) -> 0
+      | _ when nodes_from b given 0 < inputs_of b value    -> (
+        let own := match local with
+          | 0 -> 0
+          | _ -> locals_held g b value (value - 20) 0;
+        given_parts g b given measure_steps own
       )
+      | _                                                  -> 0
   )
+
+let inputs_of :=
+  | (b : bytes) (function : u32) : u32 ->
+    nodes_from b (first_child b (first_child b (first_child b function))) 0
 
 let nodes_from :=
   | (b : bytes) (node count : u32) : u32 -> match node with
     | 0 -> count
     | _ -> nodes_from b (next_sibling b node) (count + 1)
 
-// The names from node back to the start of the function that a pattern outside bound.
-// The first use of each counts, and a name whose first use binds it is no such local.
+// The words of the names from node back to the start of the function that a pattern
+// outside bound. The first use of each counts, and a name whose first use binds it is
+// no such local.
 let locals_held :=
-  | (b : bytes) (function node count : u32) : u32 -> match part_of b function node with
-    | false -> count
-    | true  -> (
-      let held := match true with
-        | _ when opposite (node_kind b node = tree_name) -> false
-        | _ when 0 < node_fact b node          -> false
-        | _ when binds_here b node (node + 20) -> false
-        | _ when named_before b function node (node - 20) -> false
-        | _ -> bound_before b node (node - 20);
-      let more := match held with
-        | true  -> 1
-        | false -> 0;
-      locals_held b function (node - 20) (count + more)
-    )
+  | (g b : bytes) (function node count : u32) : u32 ->
+    match part_of b function node with
+      | false -> count
+      | true  -> (
+        let more := match true with
+          | _ when opposite (node_kind b node = tree_name) -> 0
+          | _ when 0 < node_fact b node -> 0
+          | _ when 0 < pattern_around b node (node + 20)    -> 0
+          | _ when named_before b function node (node - 20) -> 0
+          | _ -> bound_words g b node (node - 20) measure_steps;
+        locals_held g b function (node - 20) (count + more)
+      )
 
 let part_of :=
   | (b : bytes) (function node : u32) : bool -> match node < syntax_node_base with
@@ -143,25 +143,3 @@ let same_name_node :=
   | (b : bytes) (name node : u32) : bool -> match node_kind b node = tree_name with
     | true  -> same_spelling b name node
     | false -> false
-
-// Whether a pattern of the declaration binds the name before node.
-let bound_before :=
-  | (b : bytes) (name node : u32) : bool -> match true with
-    | _ when node < syntax_node_base             -> false
-    | _ when node_kind b node = tree_declaration -> false
-    | _ when same_name_node b name node -> match binds_here b node (node + 20) with
-      | true  -> true
-      | false -> bound_before b name (node - 20)
-    | _                                 -> bound_before b name (node - 20)
-
-// Whether a name stands in a pattern. The next node that starts no later holds it.
-let binds_here :=
-  | (b : bytes) (name node : u32) : bool -> match true with
-    | _ when load_word b 20 < node + 1             -> false
-    | _ when node_start b name < node_start b node -> binds_here b name (node + 20)
-    | _ when node_kind b node = tree_patterns      -> true
-    | _ when node_kind b node = tree_apply         -> binds_here b name (node + 20)
-    | _ when node_kind b node = tree_group         -> binds_here b name (node + 20)
-    | _ when node_kind b node = tree_tuple         -> binds_here b name (node + 20)
-    | _ when node_kind b node = tree_ascription    -> binds_here b name (node + 20)
-    | _                                            -> false
