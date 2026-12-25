@@ -102,18 +102,28 @@ let shown_scalar :=
   | (v : bytes) (value : u32) : u32 -> match value_kind v value with
     | 2  -> value_second v value
     | 24 -> value_second v value
+    | 27 when shows_elements v value ->
+      shown_scalar v (value_first v (element_row v value 0))
     | _  -> 0
 
+// Whether a value is an array of a literal that has an element.
+let shows_elements :=
+  | (v : bytes) (value : u32) : bool -> match true with
+    | _ when stored_array v value -> false
+    | _                           -> 0 < value_second v value
+
 // The elements have one type, so a numeral beside u8 7 is an octet too, and
-// one beside f32 1.5 rounds to its format.
+// one beside f32 1.5 rounds to its format. So have those of arrays in an array.
 let size_elements :=
   | (v : bytes) (array i scalar at : u32) : u32 -> match i = value_second v array with
     | true  -> array
     | false -> (
       let value := value_first v (element_row v array i);
-      let _     := match unsettled_number v value with
-        | true  -> settled v value scalar at
-        | false -> 0;
+      let _     := match true with
+        | _ when unsettled_number v value -> settled v value scalar at
+        | _ when stored_array v value     -> 0
+        | _ when value_kind v value = value_array -> size_elements v value 0 scalar at
+        | _                               -> 0;
       size_elements v array (i + 1) scalar at
     )
 
@@ -335,9 +345,15 @@ let assign_element :=
 
 let write_element :=
   | (b v : bytes) (array row written at : u32) : u32 -> (
-    let value := evaluate b v written take_consume;
-    let _     := match true with
+    let given := evaluate b v written take_consume;
+    let value := match true with
+      | _ when run_halted v                   -> 0
+      | _ when opposite (whole_array v given) -> given
+      | _                                     -> copied_array v given at;
+    let _ := match true with
       | _ when run_halted v -> 0
+      | _ when value_kind v value = value_array ->
+        size_elements v value 0 (shown_scalar v (value_first v row)) at
       | _ when opposite (unsettled_number v value) -> 0
       | _ when stored_array v array ->
         settled v value (value_second v (value_third v array)) at
@@ -362,6 +378,13 @@ let check_height :=
       | false -> exceeded v exceeded_depth at
   )
 
+let each_shows :=
+  | (v : bytes) (array i : u32) : bool -> match i = value_second v array with
+    | true  -> true
+    | false -> match shows_scalars v (value_first v (element_row v array i)) with
+      | true  -> each_shows v array (i + 1)
+      | false -> false
+
 // Whether each number in a value that an element may hold shows its scalar. A
 // later addition would guess that of one that does not.
 let shows_scalars :=
@@ -376,4 +399,5 @@ let shows_scalars :=
       | 0 -> true
       | _ -> shows_scalars v (value_second v value)
     | 24 -> 0 < value_second v value
+    | 27 when shows_elements v value -> each_shows v value 0
     | _  -> false
