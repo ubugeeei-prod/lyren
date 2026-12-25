@@ -178,7 +178,8 @@ elements into the block that the array already has, see
   the block that the record names at the call.
 - **Elements of a field.** `p.xs[i] := e;` checks `i` first, since the type has the
   length, and runs `e`. Then it reads the record, as `e` may have given the field or all
-  of `p` another block. `p.g[i][j] := e;` does the same with the place of the inner array.
+  of `p` another block. `p.g[i][j] := e;` does the same with the place of the inner array,
+  and `p.xs[i].y := e;` with the words of the field alone.
 - **Rows.** `mem.replace g[i] e` makes a block of the old row and copies `e` over it, and
   `mem.swap` does so with both. `p.g[i]` and an element `p.xs[i]` go the same way. The
   block is the one that the field has before `e` runs, and the checker lets `e` give the
@@ -227,10 +228,9 @@ let main :=
   has them, and back into the block after the call, also where the call fails, see
   [lent_elements.lyr](lent_elements.lyr). `xs` may be a field `p.xs` of a local too, and
   a function value may lend either of a local around it. `xs[i].y := e;` stores the
-  words of the field at once: it checks i, runs e and writes last. Unsupported are such a
-  write where `xs` is a field, since `e` may replace the array there, a write of a field
-  without words, a part that is an array or a loan, a call that may pause and a partial
-  application that keeps the loan. `mem.swap xs[i].x xs[i].y` and `mem.replace xs[i].x e`
+  words of the field at once: it checks i, runs e and writes last. Unsupported are a
+  write of a field without words, a part that is an array or a loan, a call that may pause
+  and a partial application that keeps the loan. `mem.swap xs[i].x xs[i].y` and `mem.replace xs[i].x e`
   change the words where they lie.
 - **What the checker proves.** Two exclusive loans never share an element, an exclusive
   loan moves where it is bound again, and only a `ref` input reads through one. The
