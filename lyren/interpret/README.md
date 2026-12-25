@@ -66,8 +66,9 @@ join these files in this order.
 20. [arrays.lyr](arrays.lyr) makes arrays and reads their elements.
 21. [slices.lyr](slices.lyr) makes the slices `xs[a..b]` and runs `slice.get`.
 22. [locals.lyr](locals.lyr) runs sequences, binds their locals and drops
-    them when they end. An application runs there too, `drop x` among them,
-    since the input of a pipeline waits for it as a hidden local.
+    them when they end. An application runs there too, since the input
+    of a pipeline waits for it as a hidden local. `drop x` is one, and
+    `linear x`, which is `x`.
 23. [sums.lyr](sums.lyr) constructs values of declared sums and gives a
     payload the widths that its declaration writes.
 24. [results.lyr](results.lyr) makes the values `ok v` and `err x` and reads

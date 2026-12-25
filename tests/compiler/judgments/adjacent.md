@@ -219,6 +219,11 @@ The programs beside the scenarios of the [replay](README.md).
 | [sum_then_payload](cases/sum_then_payload.lyr) | judgments_sort | So does a payload that is not read here, while the constructor before it has a payload and no type yet. |
 | [drop_alone](cases/drop_alone.lyr) | judgments_max | `drop` as an argument: its type would ask what a letter may drop, so it is unsupported. |
 | [drop_typed](cases/drop_typed.lyr) | drop_alone | No chapter gives `drop` a type argument in braces, so it is unsupported. |
+| [linear_alone](cases/linear_alone.lyr) | drop_alone | `linear` as an argument: its type would let a letter stand for a value with a duty, so it is unsupported. |
+| [linear_part](cases/linear_part.lyr) | linear_alone | A pair with a linear part would have the duty of that part, which this fragment does not follow: unsupported. |
+| [linear_captured](cases/linear_captured.lyr) | linear_alone | A clause value that captures a linear value may run once, more often or never: unsupported. |
+| [linear_awaited](cases/linear_awaited.lyr) | linear_alone | An await while a linear value waits. A cancellation there may not consume it, so it is unsupported. |
+| [linear_lent](cases/linear_lent.lyr) | linear_alone | No chapter says whether `ref t` takes a loan of a `linear t`, so it is unsupported and no type error. |
 | [product_position](cases/product_position.lyr) | sum_pair_name | `p.0` is a component of a pair in full Lyren: unsupported, never a type error. A pattern takes the pair apart. |
 | [layout_budget](cases/layout_budget.lyr) | judgments_max | The offset of a field after 8^4 bytes takes more steps than a layout query has: unsupported, and never the number of a walk that was cut short. |
 | [layout_queries](cases/layout_queries.lyr) | layout_budget | 64 queries of a nested record take more steps than those of a unit have together: `limit steps`, where the checker used to run out of native fuel and print nothing. |

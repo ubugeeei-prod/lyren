@@ -1,0 +1,355 @@
+// MEM.OWN - 21, Usage and lifetime, and 26, Exit paths: linear x gives x a duty that
+// one action on each path has to consume: a drop, a call that takes it or the result
+// that hands it on. The end of a scope, a discard and a failure do not. A loan leaves
+// the duty where it is.
+
+let duty_dropped := (
+  id := "MEM.OWN.094",
+  source := raw """
+    let handle := new u32
+
+    let make :=
+      | (n : u32) : linear handle -> linear (handle n)
+
+    let main :=
+      | () -> (
+        let t := make 1;
+        drop t;
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "3",
+    drops := ("main",),
+  ),
+)
+
+// The end of a scope drops an ordinary owner, which is no consuming action here.
+let duty_forgotten := (
+  id := "MEM.OWN.095",
+  source := raw """
+    let handle := new u32
+
+    let make :=
+      | (n : u32) : linear handle -> linear (handle n)
+
+    let main :=
+      | () -> (
+        let t := make 1;
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := unused_linear,
+    at := (line := 9, text := "3"),
+    message := "t still has its duty at the end.",
+  ),
+)
+
+// A call that takes the value has its duty.
+let duty_passed := (
+  id := "MEM.OWN.096",
+  source := raw """
+    let handle := new u32
+
+    let make :=
+      | (n : u32) : linear handle -> linear (handle n)
+
+    let shut :=
+      | (t : linear handle) : u32 -> (
+        drop t;
+        7
+      )
+
+    let main :=
+      | () -> (
+        let t := make 1;
+        shut t
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "7",
+    drops := ("shut",),
+  ),
+)
+
+let duty_dropped_twice := (
+  id := "MEM.OWN.097",
+  source := raw """
+    let handle := new u32
+
+    let make :=
+      | (n : u32) : linear handle -> linear (handle n)
+
+    let main :=
+      | () -> (
+        let t := make 1;
+        drop t;
+        drop t
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 10, text := "t"),
+    message := "The first drop consumed t.",
+  ),
+)
+
+// An input has its duty in the body, whether anything calls it or not.
+let input_forgotten := (
+  id := "MEM.OWN.098",
+  source := raw """
+    let handle := new u32
+
+    let make :=
+      | (n : u32) : linear handle -> linear (handle n)
+
+    let ignore :=
+      | (t : linear handle) : u32 -> 7
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := unused_linear,
+    at := (line := 7, text := "7"),
+    message := "ignore ends with the duty of t.",
+  ),
+)
+
+let input_unnamed := (
+  id := "MEM.OWN.099",
+  source := raw """
+    let handle := new u32
+
+    let make :=
+      | (n : u32) : linear handle -> linear (handle n)
+
+    let ignore :=
+      | (_ : linear handle) : u32 -> 7
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := unused_linear,
+    at := (line := 7, text := "_"),
+    message := "No name could consume the input.",
+  ),
+)
+
+// let _ := e; discards e, which drops it as the end of a scope does.
+let duty_discarded := (
+  id := "MEM.OWN.100",
+  source := raw """
+    let handle := new u32
+
+    let make :=
+      | (n : u32) : linear handle -> linear (handle n)
+
+    let main :=
+      | () -> (
+        let _ := make 1;
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := unused_linear,
+    at := (line := 8, text := "make 1"),
+    message := "A discard is no consuming action.",
+  ),
+)
+
+let duty_in_sequence := (
+  id := "MEM.OWN.101",
+  source := raw """
+    let handle := new u32
+
+    let make :=
+      | (n : u32) : linear handle -> linear (handle n)
+
+    let main :=
+      | () -> (
+        make 1;
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := unused_linear,
+    at := (line := 8, text := "make 1"),
+    message := "A sequence discards every value but its last.",
+  ),
+)
+
+// A function that may drop its input in silence takes no value with a duty.
+let duty_hidden := (
+  id := "MEM.OWN.102",
+  source := raw """
+    let handle := new u32
+
+    let plain :=
+      | (h : handle) : u32 -> 7
+
+    let main :=
+      | () -> (
+        let t := linear (handle 1);
+        plain t
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 9, text := "t"),
+    message := "plain takes a handle without a duty.",
+  ),
+)
+
+// The result hands the duty to the caller.
+let duty_forwarded := (
+  id := "MEM.OWN.103",
+  source := raw """
+    let handle := new u32
+
+    let make :=
+      | (n : u32) : linear handle -> linear (handle n)
+
+    let shut :=
+      | (t : linear handle) : u32 -> (
+        drop t;
+        7
+      )
+
+    let forward : linear a -> linear a :=
+      | x -> x
+
+    let main :=
+      | () -> (
+        let t := forward (make 1);
+        shut t
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "7",
+    drops := ("shut",),
+  ),
+)
+
+let forwarded_forgotten := (
+  id := "MEM.OWN.104",
+  source := raw """
+    let handle := new u32
+
+    let make :=
+      | (n : u32) : linear handle -> linear (handle n)
+
+    let shut :=
+      | (t : linear handle) : u32 -> (
+        drop t;
+        7
+      )
+
+    let forward : linear a -> linear a :=
+      | x -> x
+
+    let main :=
+      | () -> (
+        let t := forward (make 1);
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := unused_linear,
+    at := (line := 18, text := "3"),
+    message := "The caller has the duty that forward returned.",
+  ),
+)
+
+// A clause value may take a value with a duty as its input.
+let closure_own := (
+  id := "MEM.OWN.115",
+  source := raw """
+    let handle := new u32
+
+    let make :=
+      | (n : u32) : linear handle -> linear (handle n)
+
+    let shut :=
+      | (t : linear handle) : u32 -> (
+        drop t;
+        7
+      )
+
+    let main :=
+      | () -> (
+        let f := | (n : u32) : u32 -> shut (make n);
+        f 2
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "7",
+    drops := ("shut",),
+  ),
+)
+
+// A declaration hides the word of the prelude.
+let own_linear := (
+  id := "MEM.OWN.116",
+  source := raw """
+    let linear :=
+      | (n : u32) : u32 -> n + 1
+
+    let main :=
+      | () -> linear 3
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "4",
+    native := pass,
+  ),
+)

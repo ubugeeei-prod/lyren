@@ -91,6 +91,17 @@ have the rules for [guards and patterns](guards.md) and for
   evaluates `e` once and shares it, and `let _ := e;` consumes the value.
   So does `drop e`, see [chapter 21](../.x/spec/21-resources.md#usage-and-lifetime),
   which gives unit. `drop` alone, as an argument or a value, is unsupported.
+  `linear e` gives a value of type `linear t` for `e` of type `t`, which each
+  path has to consume by one action: `drop`, a call that takes a `linear t` or
+  the result of the function. The end of a scope, `_`, a discard, a second use
+  and a failure while a name or an argument has the value are ownership errors.
+  A loan of type `ref (linear t)` consumes nothing. No `linear t` stands for a
+  `t`, so a function that may drop its input in silence takes none.
+  Unsupported are a linear value in a pair, a payload, a field or another
+  linear value, one that a letter would stand for, a capture or a partial
+  application of one, an await with one around, a match on one, a result of
+  `main`, a loan of one for `ref t`, and `linear` of a loan, a function, a
+  box, a vector or a value whose type is a letter.
   `e` cannot see the new binding, so `let x := x;` names an unknown `x`
   unless an outer one exists. `let n : u8 := 3;` checks the value against
   the written type first, so `256` there is a type error at the numeral.
