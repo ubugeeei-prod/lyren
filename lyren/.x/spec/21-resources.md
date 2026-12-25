@@ -205,7 +205,7 @@ An inferred state effect records an operation, never grants permission.
 
 Infer regions from use and outlives constraints. Release a borrow at last use. State input-to-result relationships explicitly as `ref {r} a` when the public signature leaves multiple possibilities. Returning one of two references requires a usable common region. Never return a reference to a dead local. A function that lends only `nodes` does not prevent another function from updating separate `errors` when their published access sets establish disjointness. Treat unknown overlap conservatively. Erase region parameters after checking.
 
-Capture only used places. Read-only access can capture a shared borrow. Mutation requires exclusive permission and sequential use. Moving a captured value out makes the closure one-shot. Verify the actual invocation bound: a known singleton can accept a one-shot function, a repeated traversal cannot, and an empty traversal still requires legal disposal. A closure, future or suspended continuation must not retain borrows past their regions.
+Capture only used places. Read-only access can capture a shared borrow. Mutation requires exclusive permission and sequential use. Moving a captured value out makes the closure one-shot, and [chapter 28](28-computation.md#functions) says which inputs take it. Verify the actual invocation bound: a known singleton can accept a one-shot function, a repeated traversal cannot, and an empty traversal still requires legal disposal. A closure, future or suspended continuation must not retain borrows past their regions.
 
 ## Placement and costs
 
