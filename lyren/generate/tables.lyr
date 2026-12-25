@@ -183,7 +183,7 @@ let keep_table :=
     match true with
       | _ when element = 0 -> false
       | _ when opposite (words_agree g b first element) -> false
-      | _ -> place_table g node element (count * words_of element)
+      | _ -> place_table g node element ((elements_size g element count + 3) / 4)
   )
 
 let stated_element :=
@@ -322,15 +322,17 @@ let emit_tables :=
       let node    := load_word g record;
       let element := load_word g (record + 8);
       let first   := first_listed b node;
-      let words   := count_nodes b first 0 * words_of element;
+      let extent  := elements_size g element (count_nodes b first 0);
       let _       := start_filler g "m";
       let _       := emit_text g "\n    let _ := table_open m ";
       let _       := emit_decimal g (load_word g (record + 4));
       let _       := emit_byte    g 32;
-      let _       := emit_decimal g words;
+      let _       := emit_decimal g extent;
       let _       := emit_byte    g 59;
       let row     := enter_row g environment_open;
-      let _       := fill_elements g b index first 0;
+      let _       := match packed_bytes g element with
+        | 0 -> fill_elements g b index first 0
+        | _ -> fill_packed   g b index first 0;
       let _       := enter_row g row;
       let _       := end_filler g;
       emit_tables g b (index + 1)
@@ -422,6 +424,51 @@ let fill_arm :=
     let next   := fill_words g b index (constant_operand number) place (place + 1);
     fill_words g b index 0 next (place + words_of ty)
   )
+
+// Elements of less than a word, as many of them as fit in one number.
+let fill_packed :=
+  | (g b : bytes) (index node place : u32) : u32 -> match node with
+    | 0 -> pad_line g place
+    | _ -> (
+      let element := load_word g (table_record index + 8);
+      let (next, word) := packed_word g b element node 0 1;
+      let _ := match place % 8 with
+        | 0 -> start_line g index place
+        | _ -> 0;
+      let _ := emit_byte    g 32;
+      let _ := emit_decimal g word;
+      let _ := match place % 8 with
+        | 7 -> emit_byte g 59
+        | _ -> 0;
+      fill_packed g b index next (place + 1)
+    )
+
+// The number of the elements from node on, the first one in its lowest bytes, and the
+// node after them. scale is 256 to the power of the bytes that are done, which is zero
+// after four of them.
+let packed_word :=
+  | (g b : bytes) (element node word scale : u32) : (u32, u32) -> match true with
+    | _ when node = 0  -> (0, word)
+    | _ when scale = 0 -> (node, word)
+    | _ -> (
+      let (_, operand) := constant_words g b node element;
+      let value := constant_value g b operand;
+      let (low, above) := match packed_bytes g element with
+        | 1 -> (value % 256, scale * 256)
+        | _ -> (value % 65536, scale * 65536);
+      packed_word g b element (next_sibling b node) (word + low * scale) above
+    )
+
+// The word that emit_operand writes for the operand of a constant of one word.
+let constant_value :=
+  | (g b : bytes) (operand : u32) : u32 -> match true with
+    | _ when operand = 0                       -> 0
+    | _ when constant_base < operand + 1       -> operand - constant_base
+    | _ when node_kind b operand = tree_name   -> 1
+    | _ -> (
+      let (_, value) := numeral_bits b operand;
+      value
+    )
 
 let fill_words :=
   | (g b : bytes) (index operand place stop : u32) : u32 -> match place = stop with

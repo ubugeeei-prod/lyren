@@ -96,9 +96,10 @@ let main :=
   unsupported `expression`, as in the [checker](../elaborate/slices.md).
 - **Octets.** `bytes`, which is `slice u8`, comes from a literal, the host or an array. So it
   names no block: its two words are where the octets start in the machine and their
-  length. `b[i]` is `get (m, v1 + v3)`, and a part is two sums. An element of an
-  `array u8` takes a word, so `xs[a..b]` copies its octets behind the texts where
-  `bytes` are expected, each time it runs. [octets.lyr](octets.lyr) lowers them.
+  length. `b[i]` is `get (m, v1 + v3)`, and a part is two sums. Where `bytes` are
+  expected, a slice of an `array u8` gives the address of its first
+  [element](#elements-of-less-than-a-word), without a copy. [octets.lyr](octets.lyr)
+  lowers them.
   `mut (slice u8)` stays a slice of a block, since a write goes through its header.
 - **Captures.** A clause value and a future may hold a shared slice.
 
@@ -166,6 +167,27 @@ let main :=
 - **Cost.** Making the array writes a zero to each of its words, also where the program
   writes the element before it reads one.
 
+## Elements of less than a word
+
+[Chapter 24](../.x/spec/24-layout.md) gives `u8`, `i8` and `bool` one byte, `u16` and
+`i16` two and a `fin n` as many as cover `n` codes. So an element of one of these types
+takes one or two bytes of its block, also in a slice, a table, `stack.array` and a
+[vector](vectors.md). Any other element takes the words of its value.
+
+- **One form.** A place and a length count elements whatever they take, so slices, loans
+  and proofs of an index know nothing of this. Only the load and the store differ:
+  `xs[i]` is `octet_word m v1 (v2 + 1)` where it is `block_word` for a `u32`. A block
+  takes whole words. [elements.lyr](elements.lyr) decides, and
+  [runtime_elements.lyr](runtime_elements.lyr) has the operations.
+- **Signs.** The word of a negative number repeats its sign, so `octet_signed` and
+  `half_signed` restore it.
+- **Cost.** 100,000 `u8` take 100,000 bytes, where they took 400,000. In a loop over a
+  slice each turn takes 1,480 steps of the fuel for a `u8`, 2,690 for a `u16` and 2,490
+  for a `u32`.
+- **Not yet.** A tuple, a record, an option and a sum take a word for each part and tag,
+  a `fin` of 65,537 to 16,777,216 codes a whole word and a `fin 1` a byte, more than
+  `mem.size_of` says.
+
 ## Constant tables
 
 An array that a value of the unit holds is a table if each element is a numeral, one
@@ -194,8 +216,8 @@ time](../interpret/stages.md). [tables.lyr](tables.lyr) finds these.
   blocks, in front of all that the program makes there. In the machine of a user the
   built texts start behind the tables. The generator counts the places. So the handle, 32
   here, is a number of the program. No operation writes to a table.
-- **Limits.** Tables share the room of the [arrays](#runtime). Each element of a table
-  takes a word or more, also a `u8`, as in every array. The generator takes 256
+- **Limits.** Tables share the room of the [arrays](#runtime). A line holds
+  four `u8` in one number. The generator takes 256
   declarations of a unit, so its list of tables, as long, never fills up first.
 
 ## What proves an index
@@ -234,7 +256,7 @@ word holds. No instance takes a word for `n`.
 
 ## Runtime
 
-A block holds the words of an array behind a header, and its room without the header
+A block holds the elements of an array behind a header, and its room without the header
 is a power of two words. A dropped block serves the next array of its size. The user's
 machine has 8 MiB for them and the built texts together, and the machine of a test
 64 KiB for them alone. A machine without room for a block ends with `array space full`.

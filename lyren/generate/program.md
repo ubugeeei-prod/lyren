@@ -25,7 +25,8 @@ has it, the program prints no value. The entry ends with
 Join [program.lyr](program.lyr), [program_host.lyr](program_host.lyr),
 [program_files.lyr](program_files.lyr), `process.lyr`, `host_process.lyr`,
 `report_process.lyr` and `file_process.lyr` of the [native backends](../compiler/backends/native/), runtime.lyr,
-runtime_integers.lyr, runtime_quotients.lyr, runtime_vectors.lyr, runtime_utf8.lyr,
+runtime_integers.lyr, runtime_quotients.lyr, runtime_elements.lyr, runtime_vectors.lyr,
+runtime_utf8.lyr,
 the files of [floats.files](floats.files) if the first
 line of the program ends in `with floats`, and the program, and build a
 [process image](../build/native/README.md#write-another-trusted-host) from

@@ -7,7 +7,7 @@
 //   3   the provider that empty_in fixed
 //   4   what an element owns: nothing, a slot or a cell
 //
-// The words of the elements stand one after another. The runtime of a test and that
+// The elements stand one after another, as in an array. The runtime of a test and that
 // of a user each say how a provider grants the slots, see grant_room.
 let vector_new :=
   | (m : bytes) (provider : u32) : u32 -> (
@@ -30,19 +30,19 @@ let vector_buffer :=
 let vector_capacity :=
   | (m : bytes) (vector : u32) : u32 -> block_word m vector 2
 
-// Make room for one more element of width words. The answer is the tag of the result
+// Make room for one more element of size bytes. The answer is the tag of the result
 // that a push gives: 0 for ok and 1 for a provider that refused, which leaves the
 // vector as it was. An element without size asks for nothing, so the first one takes
 // the greatest capacity.
 let vector_room :=
-  | (m : bytes) (vector width : u32) : u32 -> (
+  | (m : bytes) (vector extent : u32) : u32 -> (
     let length   := vector_length   m vector;
     let capacity := vector_capacity m vector;
     match true with
       | _ when length < capacity -> 0
-      | _ when 0 < width    -> match capacity with
-        | 0 -> grow_vector m vector width 1
-        | _ -> grow_vector m vector width (capacity * 2)
+      | _ when 0 < extent   -> match capacity with
+        | 0 -> grow_vector m vector extent 1
+        | _ -> grow_vector m vector extent (capacity * 2)
       | _ when capacity = 0 -> (
         let _ := block_put m vector 2 4294967295;
         0
@@ -51,17 +51,23 @@ let vector_room :=
   )
 
 // The provider grants the new buffer before the old one goes, so a refusal changes
-// nothing. The elements move in order and none of them is dropped.
+// nothing. The elements move in order and none of them is dropped. The space for blocks
+// has 8 MiB at most, so the bytes of twice a buffer fit a word.
 let grow_vector :=
-  | (m : bytes) (vector width count : u32) : u32 -> (
+  | (m : bytes) (vector extent count : u32) : u32 -> (
     let provider := block_word m vector 3;
     match grant_room m provider count with
       | false -> 1
       | true  -> (
         let old    := block_word m vector 0;
         let length := vector_length m vector;
-        let new    := block_new m (count * width);
-        let _      := move_words m old new 0 (length * width);
+        let new    := bytes_new m (count * extent);
+        let _      := match length with
+          | 0 -> 0
+          | _ -> (
+            let from := block_start m old;
+            move_words m from (block_start m new) 0 (length * extent)
+          );
         let _      := end_buffer m vector;
         let _      := block_put m vector 0 new;
         let _      := block_put m vector 2 count;
@@ -69,12 +75,13 @@ let grow_vector :=
       )
   )
 
+// The words that hold so many bytes.
 let move_words :=
-  | (m : bytes) (from to i count : u32) : u32 -> match i < count with
+  | (m : bytes) (from to i extent : u32) : u32 -> match i < extent with
     | false -> 0
     | true  -> (
-      let _ := block_put m to i (block_word m from i);
-      move_words m from to (i + 1) count
+      let _ := set_word m (to + i) (word_at m (from + i));
+      move_words m from to (i + 4) extent
     )
 
 let end_buffer :=
@@ -102,10 +109,29 @@ let vector_added :=
 
 // An element of one word, and one without size.
 let vector_push :=
-  | (m : bytes) (vector owns word : u32) : u32 -> match vector_room m vector 1 with
+  | (m : bytes) (vector owns word : u32) : u32 -> match vector_room m vector 4 with
     | 0 -> (
       let _ := vector_put m vector 1 0 word;
       let _ := vector_added m vector owns;
+      0
+    )
+    | _ -> 1
+
+// An element of one byte, and one of two.
+let vector_push_octet :=
+  | (m : bytes) (vector word : u32) : u32 -> match vector_room m vector 1 with
+    | 0 -> (
+      let _ := octet_put m (vector_buffer m vector) (vector_length m vector) word;
+      let _ := vector_added m vector 0;
+      0
+    )
+    | _ -> 1
+
+let vector_push_half :=
+  | (m : bytes) (vector word : u32) : u32 -> match vector_room m vector 2 with
+    | 0 -> (
+      let _ := half_put m (vector_buffer m vector) (vector_length m vector) word;
+      let _ := vector_added m vector 0;
       0
     )
     | _ -> 1
@@ -143,6 +169,30 @@ let vector_get :=
   | (m : bytes) (vector index : u32) : (u32, u32) ->
     match index < vector_length m vector with
       | true  -> (0, vector_word m vector index)
+      | false -> bounds_failed m
+
+let vector_octet :=
+  | (m : bytes) (vector index : u32) : (u32, u32) ->
+    match index < vector_length m vector with
+      | true  -> (0, octet_word m (vector_buffer m vector) index)
+      | false -> bounds_failed m
+
+let vector_octet_signed :=
+  | (m : bytes) (vector index : u32) : (u32, u32) ->
+    match index < vector_length m vector with
+      | true  -> (0, octet_signed m (vector_buffer m vector) index)
+      | false -> bounds_failed m
+
+let vector_half :=
+  | (m : bytes) (vector index : u32) : (u32, u32) ->
+    match index < vector_length m vector with
+      | true  -> (0, half_word m (vector_buffer m vector) index)
+      | false -> bounds_failed m
+
+let vector_half_signed :=
+  | (m : bytes) (vector index : u32) : (u32, u32) ->
+    match index < vector_length m vector with
+      | true  -> (0, half_signed m (vector_buffer m vector) index)
       | false -> bounds_failed m
 
 let vector_word :=

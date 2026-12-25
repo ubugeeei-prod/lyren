@@ -37,6 +37,7 @@ An output of 4,096 bytes or more shows its length.
 | [unwritten](unwritten.lyr) | An element of `stack.array` that nothing wrote is 0, also where the block was that of an array before it. |
 | [asked](asked.lyr) | 20,000 requests that a handler with a state answers, one of them from inside another handler. |
 | [tables](tables.lyr) | Two vectors of 524,288 numbers, and a third one that has no room. |
+| [packed](packed.lyr) | A vector of 2,097,152 octets, whose view is read as `bytes` ten times. |
 | [shared](shared.lyr) | A vector and texts that grow towards each other in one space, and a text that has no room. |
 
 The checker accepts all of them. The

@@ -311,18 +311,23 @@ let push_kept :=
     let _     := emit_binding g tag;
     let _     := match width with
       | 0 -> emit_text g "vector_count m "
-      | 1 -> emit_text g "vector_push m "
+      | 1 -> match packed_bytes g element with
+        | 0 -> emit_text g "vector_push m "
+        | 1 -> emit_text g "vector_push_octet m "
+        | _ -> emit_text g "vector_push_half m "
       | _ -> emit_text g "vector_room m ";
     let _ := emit_variable g vector;
     let _ := match width with
       | 0 -> 0
       | 1 -> (
-        let _ := emit_kind g element;
+        let _ := match packed_bytes g element with
+          | 0 -> emit_kind g element
+          | _ -> emit_byte g 32;
         emit_operand g b value
       )
       | _ -> (
         let _ := emit_byte g 32;
-        emit_decimal g width
+        emit_decimal g (width * 4)
       );
     let _      := emit_byte g 59;
     let result := match unused with
@@ -444,7 +449,7 @@ let index_vector :=
       | _ when lent_away copies (is_vector found) -> not_lowered g at
       | _ -> (
         let value := match width with
-          | 1 -> check_place g b "vector_get m " vector word at
+          | 1 -> check_place g b (vector_reader g element) vector word at
           | _ -> check_place g b "vector_index m " vector word at;
         let words := match width with
           | 0 -> 0
@@ -459,6 +464,19 @@ let index_vector :=
           | true  -> (element, sole_element g element words at)
           | false -> (loan_type element, words)
       )
+  )
+
+let vector_reader :=
+  | (g : bytes) (element : u32) : bytes -> (
+    let signed := signed_element element;
+    match packed_bytes g element with
+      | 0 -> "vector_get m "
+      | 1 -> match signed with
+        | true  -> "vector_octet_signed m "
+        | false -> "vector_octet m "
+      | _ -> match signed with
+        | true  -> "vector_half_signed m "
+        | false -> "vector_half m "
   )
 
 let lent_away :=
@@ -594,7 +612,18 @@ let write_vector :=
 let store_element :=
   | (g b : bytes) (element vector place width value : u32) : u32 ->
     match owned element with
-      | false -> store_words g b vector place width value 0
+      | false -> match packed_bytes g element with
+        | 0 -> store_words g b vector place width value 0
+        | _ -> (
+          let _ := emit_writing g element;
+          let _ := emit_text    g "(vector_buffer m ";
+          let _ := emit_operand g b vector;
+          let _ := emit_text    g ") (";
+          let _ := emit_operand g b place;
+          let _ := emit_text    g ") ";
+          let _ := emit_operand g b value;
+          emit_byte g 59
+        )
       | true  -> (
         let _ := match is_cell element with
           | true  -> emit_text g "end_cell m ("
