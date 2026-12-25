@@ -492,7 +492,8 @@ after one space where a line break would open a multiline string, as in
 - A level is two spaces. A clause list puts each bar on its own line one level
   below the line of the token before the first bar, the `:=` of a declaration or
   the `with` of a match or callback, or at the level of a group element or the
-  margin. A lone clause in parentheses with nothing to break stays inline.
+  margin. A lone clause in parentheses or braces with nothing to break stays
+  inline, as in `path {| i -> a} x y`.
 - A block puts its steps one level below the line of the arrow or the `:=` in
   front of it. A comment behind its last step stays with the steps. A source
   that spells a sequence with signs keeps them, and its group breaks as below.
