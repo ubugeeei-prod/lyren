@@ -121,12 +121,16 @@ let main :=
 ## What it reaches
 
 Each word has its own [region](README.md). Of two boxes from different arenas in one
-pair, the one of the longer arena may leave the shorter one. Only a call and a match
-join what their results reach, since they give one value for all paths. If such a result
-has several owners, `region_shared` marks what they reach. One of them may reach less,
+pair, the one of the longer arena may leave the shorter one. The result of a call, of
+a match and of a part of a function keeps a region for each word too, each joined over
+all paths, see [result_places.lyr](result_places.lyr). A function that calls itself is
+lowered again until none of them grows.
+
+A result of more than 40 words has one region for all of its owners, and so has one
+that finds no room: the masks of nested matches take 512 words and those of the
+functions 2,048. Then `region_shared` marks what they reach. One owner may reach less,
 so if it leaves an arena of that set, the program is unsupported and not rejected. No
-owner reaches more, so a cell that reaches the whole set takes any of them, as in
-`let (a, b) := two 3; cell.set c a;`.
+owner reaches more, so a cell that reaches the whole set takes any of them.
 
 ## Not yet
 

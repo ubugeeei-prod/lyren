@@ -397,8 +397,8 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | record_owner | `main` gives a record with a box. | unsupported result at `main` |
 | lent_count_long | A function that lends a field of a record of 51 words. | unsupported field at the declaration's `(` |
 | lent_count | The same with 11 words. | `heap+1 heap-1`, then `value 7` |
-| call_shared | One call gives boxes of two arenas, and the one of the longer arena leaves the shorter one. | unsupported expression at the arena `s` |
-| call_shared_on | The same through a function that gives one of the two boxes on. | unsupported expression at the arena `s` |
+| call_shared | One call gives boxes of two arenas, and the one of the longer arena leaves the shorter one. | `r+1 s+2 s-2 r-1`, then `value 1` |
+| call_shared_on | The same through a function that gives one of the two boxes on. | the same |
 | call_escape | A call gives a number and a box of the arena that closes, and the box leaves. | rejected region at the arena `s` |
 | tail_steps | 100,000 calls that end a sequence, a match inside an arm or both. | `value 50000` |
 | tail_typed | The literals at the end of a function lend their texts to its `str`, and those of a match that a binding names stay strings. | `log one more` and four more entries, then `value "more"` |
