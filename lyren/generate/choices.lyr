@@ -1,0 +1,115 @@
+// Options, results and sums in a constant table, see tables.lyr: a tag, the words of
+// what it carries and zeros up to those of the longest case.
+
+// The tag that a value of type ty has, plus one, and what it carries, or zero for
+// nothing. Two zeros stand for a value of no such type and for one that no constructor
+// makes.
+let chosen_case :=
+  | (g b : bytes) (node ty : u32) : (u32, u32) -> match true with
+    | _ when is_option ty  -> match option_of g b node with
+      | makes_none   -> (option_none + 1, 0)
+      | makes_some e -> (option_some + 1, e)
+      | makes_other  -> (0, 0)
+    | _ when is_outcome ty -> (
+      let (tag, argument) := carried_value g b node;
+      match argument with
+        | 0 -> (0, 0)
+        | _ -> (tag + 1, argument)
+    )
+    | _ when is_variant ty -> chosen_variant g b node ty
+    | _                    -> (0, 0)
+
+// expect tells a constructor of a template its instance.
+let chosen_variant :=
+  | (g b : bytes) (node ty : u32) : (u32, u32) -> (
+    let _ := expect g b node ty;
+    let (member, argument) := made_variant g b node;
+    match member with
+      | 0 -> (0, 0)
+      | _ -> (
+        let meaning := declared_meaning g (member - 1);
+        match sum_type g (constructor_sum meaning) = ty with
+          | true  -> (constructor_tag meaning + 1, argument)
+          | false -> (0, 0)
+      )
+  )
+
+let has_cases :=
+  | (ty : u32) : bool -> match true with
+    | _ when is_option ty  -> true
+    | _ when is_outcome ty -> true
+    | _                    -> is_variant ty
+
+// Whether what an option, a result or a constructor of the unit carries is constant.
+// The type that the table gives it settles later whether it copies.
+let constant_case :=
+  | (g b : bytes) (node : u32) : bool -> match option_of g b node with
+    | makes_none   -> true
+    | makes_some e -> constant_element g b (unwrapped b e)
+    | makes_other  -> (
+      let (_, carried) := carried_value g b node;
+      let argument     := match node_kind b node = tree_apply with
+        | true  -> next_sibling b (first_child b node)
+        | false -> 0;
+      match true with
+        | _ when 0 < carried -> constant_element g b (unwrapped b carried)
+        | _ when opposite (names_constructor g b node) -> false
+        | _ when argument = 0                -> true
+        | _ when 0 < next_sibling b argument -> false
+        | _ -> constant_element g b (unwrapped b argument)
+    )
+
+let names_constructor :=
+  | (g b : bytes) (node : u32) : bool -> (
+    let head := match node_kind b node = tree_apply with
+      | true  -> first_child b node
+      | false -> node;
+    let named := match node_kind b head = tree_name with
+      | false -> 0
+      | true  -> match find_local g b head with
+        | 0 -> find_declared g b (meant_name g b head)
+        | _ -> 0;
+    match named with
+      | 0 -> false
+      | _ -> declared_kind g (named - 1) = kind_constructor
+  )
+
+// The sum without parameters whose constructor a node names, for a table without a
+// written type, or zero.
+let settled_sum :=
+  | (g b : bytes) (node : u32) : u32 -> (
+    let head := match node_kind b node = tree_apply with
+      | true  -> first_child b node
+      | false -> node;
+    match names_constructor g b node with
+      | false -> 0
+      | true  -> (
+        let index := find_declared g b (meant_name g b head) - 1;
+        let sum   := constructor_sum (declared_meaning g index);
+        match is_template g sum with
+          | true  -> 0
+          | false -> sum_type g sum
+      )
+  )
+
+let case_agrees :=
+  | (g b : bytes) (node ty : u32) : bool -> (
+    let (case, argument) := chosen_case g b node ty;
+    match case with
+      | _ when owned ty -> false
+      | 0 -> false
+      | _ -> match argument with
+        | 0 -> opposite (generation_failed g)
+        | _ -> constant_agrees g b argument (carried_type g ty (case - 1))
+  )
+
+let fill_case :=
+  | (g b : bytes) (index node ty place : u32) : u32 -> (
+    let (case, argument) := chosen_case g b node ty;
+    let tag  := constant_operand (case - 1);
+    let next := fill_words g b index tag place (place + 1);
+    let last := match argument with
+      | 0 -> next
+      | _ -> fill_constant g b index argument (carried_type g ty (case - 1)) next;
+    fill_words g b index 0 last (place + words_of ty)
+  )
