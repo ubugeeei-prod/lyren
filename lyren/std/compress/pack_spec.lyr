@@ -1,0 +1,136 @@
+let env.memory := 15
+
+let env.package.checksum.crc32
+
+let env.package.cmp.(same)
+
+let env.package.collections.words
+
+let env.package.compress.deflate
+
+let env.package.compress.huffman
+
+let env.package.text.copy
+
+// Numbers below a kind, one in each byte, in an order without a pattern. The
+// sizes in the tests are those of zlib 1.2.12 for the same bytes, and the
+// checksums are Python's.
+let noise :=
+  | (kinds count : u32) : bytes -> scattered (alloc count) kinds 7 0
+
+let scattered :=
+  | (region : bytes) (kinds state at : u32) : bytes -> match at with
+    | _ when at = size region -> region
+    | _ -> (
+      let next := state * 1103515245 + 12345;
+      let _    := put (region, at, next / 65536 % kinds);
+      scattered region kinds next (at + 1)
+    )
+
+let check :=
+  | (data : bytes) : u32 -> crc32.of (crc32.prepare 0) data
+
+// How many bytes the packed form takes, or 0 if it stands for something else.
+let packed_size :=
+  | (data : bytes) : u32 -> (
+    let packed := deflate.encode data;
+    match deflate.decode (size data) packed with
+      | deflate.wrong _    -> 0
+      | deflate.means back -> match same data back with
+        | true  -> size packed
+        | false -> 0
+  )
+
+let at_most :=
+  | (limit count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ when limit < count -> 0
+    | _                    -> 1
+
+// How many of the first parts of a text, each one byte longer than the one
+// before, do not come back.
+let lost :=
+  | (text : bytes) (count sum : u32) : u32 -> match count with
+    | _ when count = size text -> sum
+    | _ -> match copy.take count text |> packed_size with
+      | 0 -> lost text (count + 1) (sum + 1)
+      | _ -> lost text (count + 1) sum
+
+let lost_one :=
+  | (text : bytes) : u32 -> match packed_size text with
+    | 0 -> 1
+    | _ -> 0
+
+// The number of bits that a code takes for symbols of these counts. No symbol
+// has more than most.
+let cost :=
+  | (most : u32) (counts : [u32]) : u32 -> (
+    let room    := alloc 4000;
+    let symbols := listed room counts 0;
+    let _       := huffman.make room 100 most 0 symbols 50;
+    taken room most symbols 0 0
+  )
+
+let listed :=
+  | (room : bytes) (counts : [u32]) (at : u32) : u32 -> match counts with
+    | []              -> at
+    | [count, ..rest] -> words.store room count at |> listed room rest
+
+let taken :=
+  | (room : bytes) (most symbols symbol sum : u32) : u32 -> match symbol with
+    | _ when symbol = symbols -> sum
+    | _ -> match words.load room (50 + symbol) % 16 with
+      | _ when most < words.load room (50 + symbol) % 16 -> 0
+      | _ -> (
+        let bits := words.load room (50 + symbol) % 16 * words.load room symbol;
+        taken room most symbols (symbol + 1) (sum + bits)
+      )
+
+let fibonacci :=
+  | (_ : u32) : [u32] -> [
+    1, 1, 2, 3, 5, 8, 13, 21, 34, 55, 89, 144, 233, 377, 610, 987, 1597, 2584, 4181,
+    6765,
+  ]
+
+env.test (
+  let env.test.(expect, to_be);
+
+  | it "makes the bytes that zlib expects"
+    | expect (check (noise 256 70000)) to_be 2672625986
+    | expect (check (noise 4   5000))  to_be 3715944521
+
+  | it "gives every text back"
+    | expect (lost (noise 2 300) 0 0) to_be 0
+    // What is the same stands 33000 bytes apart, more than a stream can say.
+    | expect (copy.append (noise 256 33000) (noise 256 300) |> lost_one) to_be 0
+    | expect (lost (noise 256 60) 0 0) to_be 0
+    | expect (lost "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" 0 0) to_be 0
+
+  // zlib needs the number of bytes in each comment. Up to 2% more is fine.
+  | it "is about as small as zlib"
+    // 2
+    | expect (packed_size "" |> at_most 2) to_be 1
+    // 3
+    | expect (packed_size "a" |> at_most 3) to_be 1
+    // 7
+    | expect (packed_size "abcabcabc" |> at_most 7) to_be 1
+    // 114
+    | expect (packed_size (alloc 100000) |> at_most 116) to_be 1
+    // 843
+    | expect (packed_size (noise 2 5000) |> at_most 859) to_be 1
+    // 1625
+    | expect (packed_size (noise 4 5000) |> at_most 1657) to_be 1
+    // 3197
+    | expect (packed_size (noise 30 5000) |> at_most 3260) to_be 1
+    // 3005
+    | expect (packed_size (noise 256 3000) |> at_most 3065) to_be 1
+    // 70025
+    | expect (packed_size (noise 256 70000) |> at_most 71425) to_be 1
+
+  | it "makes the shortest code within a limit"
+    | expect (cost 15 (fibonacci 0)) to_be 46348
+    | expect (cost 7  (fibonacci 0)) to_be 47115
+    | expect (cost 7 [1, 2, 4, 8, 16, 32, 64, 128, 256, 512]) to_be 2057
+    | expect (cost 15 [0, 9, 0]) to_be 9
+    | expect (cost 15 [0, 0, 0]) to_be 0
+)

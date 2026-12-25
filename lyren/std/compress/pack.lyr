@@ -1,0 +1,389 @@
+// Writing DEFLATE of RFC 1951. Programs use it through env.std.compress.deflate
+// and the formats that frame it, such as gzip and ZIP.
+//
+// The data becomes a row of tokens, bytes and repeats of earlier bytes. A
+// block holds up to 16384 of them, in the cheapest of the three forms that the
+// format has: the bytes as they are, codes that the format fixes, or codes
+// made for the block.
+let env.package.cmp.(smaller)
+
+let env.package.collections.words.(load, store)
+
+let env.package.compress.huffman
+
+let env.package.compress.inflate
+
+let env.package.compress.low
+
+let env.package.compress.repeats
+
+let env.package.encoding.little
+
+let env.package.text.copy
+
+// How much room the packed form of so many bytes can take. It is not much
+// more than the bytes, since a block can hold them as they are.
+let {public} bound :=
+  | (count : u32) : u32 -> count + count / 1024 + 24
+
+// Pack the data into a region from an index on, which needs room for the
+// bound. The answer is the index after the stream.
+let {public} stream :=
+  | (data region : bytes) (at : u32) : u32 -> (
+    let room   := alloc (room_size * 4) |> low.prepare;
+    let tokens := alloc (smaller 16384 (size data + 1) * 4);
+    let rows   := repeats.rows_for (size data);
+    let _      := put (region, at, 0);
+    let last   := blocks room tokens rows data region 0 (at * 8);
+    (last + 7) / 8
+  )
+
+// The room holds words, of which the powers of two come first. A code has the
+// number of times that each symbol occurs, and then its bits. The runs are the
+// lengths of the codes of a block, with their repeats.
+let at_literals : u32 := 16
+
+let literal_codes : u32 := at_literals + 288
+
+let at_distances : u32 := at_literals + 576
+
+let distance_codes : u32 := at_distances + 32
+
+let at_lengths : u32 := at_distances + 64
+
+let length_codes : u32 := at_lengths + 19
+
+let at_runs : u32 := at_lengths + 38
+
+let at_scratch : u32 := at_runs + 320
+
+let room_size : u32 := at_scratch + huffman.room_for 288
+
+let blocks :=
+  | (room tokens : bytes) (rows : repeats.rows) (data region : bytes) (from bit : u32)
+    : u32 -> (
+      let (to, used) := gathered rows data tokens from 0 0 0;
+      match to with
+        | _ when to = size data -> block room tokens data region from to used 1 bit
+        | _ -> block room tokens data region from to used 0 bit
+          |> blocks room tokens rows data region to
+    )
+
+// Turn the data from an index on into tokens until it ends or the tokens are
+// full. The answer is the next index and how many tokens there are. A repeat
+// that was found on the way to this index has a count above 0.
+let gathered :=
+  | (rows : repeats.rows) (data tokens : bytes) (at used found back : u32)
+    : (u32, u32) -> match at with
+      | _ when at = size data         -> (at, used)
+      | _ when used = size tokens / 4 -> (at, used)
+      | _ -> (
+        let (count, distance) := match found with
+          | 0 -> repeats.longest rows data at
+          | _ -> (found, back);
+        let _ := repeats.note rows data (at + 1) at;
+        let (later, farther) := match count with
+          | _ when 31 < count -> (0, 0)
+          | 0                 -> (0, 0)
+          | _                 -> repeats.longest rows data (at + 1);
+        // A byte stands alone if no repeat starts here or a longer one is next.
+        let chosen := match count with
+          | _ when count < later -> 0
+          | _                    -> count;
+        match chosen with
+          | 0 -> (
+            let _ := store tokens (get (data, at)) used;
+            gathered rows data tokens (at + 1) (used + 1) later farther
+          )
+          | _ -> (
+            let _ := store tokens (distance * 512 + count) used;
+            let _ := repeats.note rows data (at + count) (at + 1);
+            gathered rows data tokens (at + count) (used + 1) 0 0
+          )
+      )
+
+// Write the tokens, which stand for the data from one index up to another. The
+// last block has a 1 in front.
+let block :=
+  | (room tokens data region : bytes) (from to used last bit : u32) : u32 -> (
+    let _     := huffman.cleared room 288 at_literals;
+    let _     := huffman.cleared room 32  at_distances;
+    let _     := store room 1 (at_literals + 256);
+    let more  := counted room tokens used 0 0;
+    let _     := huffman.make room at_scratch 15 at_literals  286 literal_codes;
+    let _     := huffman.make room at_scratch 15 at_distances 30  distance_codes;
+    let known := fixed_size room 0 0;
+    let parts := outline room;
+    let own   := heading_size room parts + coded_size room;
+    match smaller own known with
+      | _ when stored_size (to - from) bit < smaller own known + more + 3 ->
+        stored room region data from to last bit
+      | _ when known < own + 1 -> (
+        let _ := fix_codes room;
+        low.store room region (last + 2) 3 bit |> body room tokens region used 0
+      )
+      | _ -> low.store room region (last + 4) 3 bit
+        |> heading room region parts
+        |> body room tokens region used 0
+  )
+
+// Count the symbols of the tokens. The answer is how many bits stand behind
+// them to place a length or a distance in its range.
+let counted :=
+  | (room tokens : bytes) (used at more : u32) : u32 -> match at with
+    | _ when at = used -> more
+    | _ -> (
+      let token := load tokens at;
+      match token / 512 with
+        | 0 -> (
+          let _ := huffman.raise room 1 (at_literals + token);
+          counted room tokens used (at + 1) more
+        )
+        | _ -> (
+          let (symbol, longer, _) := length_of (token % 512);
+          let (other, farther, _) := spread 2 (token / 512 - 1) 0 0 1;
+          let _ := huffman.raise room 1 (at_literals  + symbol);
+          let _ := huffman.raise room 1 (at_distances + other);
+          counted room tokens used (at + 1) (more + longer + farther)
+        )
+    )
+
+// The symbol of a length, how many bits follow it, and what they are.
+let length_of :=
+  | (count : u32) : (u32, u32, u32) -> match count with
+    | 258 -> (285, 0, 0)
+    | _   -> (
+      let (symbol, more, rest) := spread 4 (count - 3) 0 0 1;
+      (symbol + 257, more, rest)
+    )
+
+// The symbol of the range that a number stands in, how many bits the place in
+// the range takes, and the place. The ranges double in size after every few
+// symbols, which steps counts.
+let spread :=
+  | (steps number more rest unit : u32) : (u32, u32, u32) -> match number with
+    | _ when number < steps * 2 -> (more * steps + number, more, rest)
+    | _ -> spread steps (number / 2) (more + 1) (rest + number % 2 * unit) (unit * 2)
+
+// What stands in front of a block with its own codes: how many symbols each
+// code has, how many runs their lengths make, and how many lengths the code of
+// the runs has.
+let plan := new (literals : u32, distances : u32, runs : u32, outer : u32)
+
+let outline :=
+  | (room : bytes) : plan -> (
+    let literals  := symbols_of room literal_codes  286;
+    let distances := symbols_of room distance_codes 30;
+    let stop      := at_runs + literals + distances;
+    let _         := lengths room literal_codes literals at_runs;
+    let _         := lengths room distance_codes distances (at_runs + literals);
+    let _         := huffman.cleared room 19 at_lengths;
+    let runs      := runs_of room stop at_runs 16 at_runs;
+    let _         := huffman.make room at_scratch 7 at_lengths 19 length_codes;
+    plan (
+      literals  := literals,
+      distances := distances,
+      runs      := runs,
+      outer     := outer_of room 19,
+    )
+  )
+
+// How many symbols a code has up to the last one that occurs.
+let symbols_of :=
+  | (room : bytes) (codes symbols : u32) : u32 ->
+    match load room (codes + symbols - 1) with
+      | 0 -> symbols_of room codes (symbols - 1)
+      | _ -> symbols
+
+let lengths :=
+  | (room : bytes) (codes count to : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let _ := store room (load room codes % 16) to;
+      lengths room (codes + 1) (count - 1) (to + 1)
+    )
+
+// Put the runs of a row of lengths in its place and count their symbols. A
+// run is a symbol and 32 times what stands behind it: how often the last length
+// or a zero occurs again. The answer is how many runs there are.
+let runs_of :=
+  | (room : bytes) (stop at last to : u32) : u32 -> match at with
+    | _ when at = stop -> to - at_runs
+    | _ -> (
+      let length := load room at;
+      let equal  := same_length room (smaller stop (at + 138)) length at - at;
+      let (symbol, count, rest) := match length with
+        | 0 when 10 < equal    -> (18, equal, equal - 11)
+        | 0 when 2  < equal    -> (17, equal, equal - 3)
+        | _ when length = last -> match equal with
+          | _ when 2 < equal -> (16, smaller equal 6, smaller equal 6 - 3)
+          | _                -> (length, 1, 0)
+        | _                    -> (length, 1, 0);
+      let _ := huffman.raise room 1 (at_lengths + symbol);
+      let _ := store room (rest * 32 + symbol) to;
+      runs_of room stop (at + count) length (to + 1)
+    )
+
+let same_length :=
+  | (room : bytes) (stop length at : u32) : u32 -> match at with
+    | _ when at = stop             -> at
+    | _ when load room at = length -> same_length room stop length (at + 1)
+    | _                            -> at
+
+// The lengths of the third code stand in the order of the format, and those at
+// the end that are 0 are left out. At least four are there.
+let outer_of :=
+  | (room : bytes) (count : u32) : u32 -> match count with
+    | 4 -> 4
+    | _ -> match load room (length_codes + get (inflate.order, count - 1)) with
+      | 0 -> outer_of room (count - 1)
+      | _ -> count
+
+let heading_size :=
+  | (room : bytes) (plan (outer := outer, ..) : plan) : u32 -> (
+    let copies := load room (at_lengths + 16) * 2 + load room (at_lengths + 17) * 3;
+    let zeros  := load room (at_lengths + 18) * 7;
+    let runs   := priced room at_lengths length_codes 19 0;
+    14 + outer * 3 + copies + zeros + runs
+  )
+
+// How many bits the symbols of a code take in all.
+let priced :=
+  | (room : bytes) (counts codes left sum : u32) : u32 -> match left with
+    | 0 -> sum
+    | _ -> (
+      let bits := load room counts * (load room codes % 16);
+      priced room (counts + 1) (codes + 1) (left - 1) (sum + bits)
+    )
+
+let coded_size :=
+  | (room : bytes) : u32 -> priced room at_distances distance_codes 30 0
+    |> priced room at_literals literal_codes 286
+
+let fixed_size :=
+  | (room : bytes) (symbol sum : u32) : u32 -> match symbol with
+    | 288 -> total room at_distances 30 0 * 5 + sum
+    | _   -> (
+      let bits := load room (at_literals + symbol) * fixed_length symbol;
+      fixed_size room (symbol + 1) (sum + bits)
+    )
+
+let total :=
+  | (room : bytes) (at left sum : u32) : u32 -> match left with
+    | 0 -> sum
+    | _ -> total room (at + 1) (left - 1) (sum + load room at)
+
+// How many bits the fixed code has for a byte or a length.
+let fixed_length :=
+  | (symbol : u32) : u32 -> match symbol with
+    | _ when symbol < 144 -> 8
+    | _ when symbol < 256 -> 9
+    | _ when symbol < 280 -> 7
+    | _                   -> 8
+
+let fix_codes :=
+  | (room : bytes) : u32 -> (
+    let _ := fixed_lengths room 0;
+    let _ := filled room 5 32 distance_codes;
+    let _ := huffman.number room at_scratch literal_codes 288;
+    huffman.number room at_scratch distance_codes 32
+  )
+
+let fixed_lengths :=
+  | (room : bytes) (symbol : u32) : u32 -> match symbol with
+    | 288 -> 0
+    | _   -> (
+      let _ := store room (fixed_length symbol) (literal_codes + symbol);
+      fixed_lengths room (symbol + 1)
+    )
+
+let filled :=
+  | (room : bytes) (word count at : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> store room word at |> filled room word (count - 1)
+
+// How many bits so many bytes take as they are, behind the bit that is next.
+let stored_size :=
+  | (count bit : u32) : u32 -> (
+    let start := (bit + 10) / 8 * 8 - bit;
+    start + 32 + count * 8
+  )
+
+// Write the data as it is. One block of this kind holds up to 65535 bytes,
+// and never needs more: the fixed code makes each repeat smaller than its bytes
+// and a byte at most one bit larger, so 16384 tokens for which it is no better
+// stand for less than 41000 bytes.
+let stored :=
+  | (room region data : bytes) (from to last bit : u32) : u32 -> (
+    let at    := (low.store room region last 3 bit + 7) / 8;
+    let start := little.store_half region (to - from) at
+      |> little.store_half region (65535 + from - to);
+    let end := copy.part_into region data from to start;
+    let _   := put (region, end, 0);
+    end * 8
+  )
+
+let heading :=
+  | (room region : bytes)
+    (plan (literals := literals, distances := distances, runs := runs, outer := outer)
+      : plan) (bit : u32) : u32 -> (
+        let sizes := literals - 257 + (distances - 1) * 32 + (outer - 4) * 1024;
+        low.store room region sizes 14 bit
+          |> outer_lengths room region outer 0
+          |> all_runs room region (at_runs + runs) at_runs
+  )
+
+let outer_lengths :=
+  | (room region : bytes) (count at bit : u32) : u32 -> match at with
+    | _ when at = count -> bit
+    | _ -> (
+      let code := load room (length_codes + get (inflate.order, at));
+      low.store room region (code % 16) 3 bit
+        |> outer_lengths room region count (at + 1)
+    )
+
+let all_runs :=
+  | (room region : bytes) (stop at bit : u32) : u32 -> match at with
+    | _ when at = stop -> bit
+    | _ -> (
+      let run    := load room at;
+      let symbol := run % 32;
+      let more   := match symbol with
+        | 16 -> 2
+        | 17 -> 3
+        | 18 -> 7
+        | _  -> 0;
+      coded room region (length_codes + symbol) (run / 32) more bit
+        |> all_runs room region stop (at + 1)
+    )
+
+// Write a symbol and what stands behind it.
+let coded :=
+  | (room region : bytes) (code rest more bit : u32) : u32 -> (
+    let entry := load room code;
+    let count := entry % 16;
+    low.store room region (rest * low.two_to room count + entry / 16) (count + more) bit
+  )
+
+let body :=
+  | (room tokens region : bytes) (used at bit : u32) : u32 -> match at with
+    | _ when at = used -> coded room region (literal_codes + 256) 0 0 bit
+    | _ -> (
+      let token := load tokens at;
+      match token / 512 with
+        | 0 -> coded room region (literal_codes + token) 0 0 bit
+          |> body room tokens region used (at + 1)
+        | _ -> (
+          let (symbol, longer, rest) := length_of (token % 512);
+          let (other, farther, place) := spread 2 (token / 512 - 1) 0 0 1;
+          coded room region (literal_codes + symbol) rest longer bit
+            |> distant room region (distance_codes + other) place farther
+            |> body room tokens region used (at + 1)
+        )
+    )
+
+// Write a distance. Its code and its place in the range can take 28 bits, so
+// the place goes on its own.
+let distant :=
+  | (room region : bytes) (code rest more bit : u32) : u32 ->
+    coded room region code 0 0 bit |> low.store room region rest more

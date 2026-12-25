@@ -5,7 +5,8 @@ Smaller forms of bytes, and what they stand for. Each format is a module, as
 
 | Function | Answer |
 | --- | --- |
-| `deflate.decode limit packed` | What a whole stream of RFC 1951 stands for |
+| `deflate.encode data` | A stream of RFC 1951, about as small as `gzip -6` makes it |
+| `deflate.decode limit packed` | What a whole stream stands for |
 
 Nobody has to trust packed bytes. Unpacking answers with one of these, and it
 never stops the program:
@@ -40,8 +41,9 @@ let tell :=
 
 let main :=
   | (_ : u32) : u32 -> (
-    let _ := tell "KT(\xca/NU\xc8,VHDc\x01\x00";
-    let _ := tell "KT(\xca/NU";
+    let packed := deflate.encode "a rose is a rose is a rose";
+    let _      := tell packed;
+    let _      := copy.take 8 packed |> tell;
     tell "\x07"
   )
 ```
@@ -53,3 +55,14 @@ a rose is a rose is a rose
 The rest is missing.
 Damaged at byte 0
 ```
+
+## How it works
+
+[inflate.lyr](inflate.lyr) reads a stream and [pack.lyr](pack.lyr) writes one.
+A program uses them through the formats. [repeats.lyr](repeats.lyr) finds what
+stood in the data before, [huffman.lyr](huffman.lyr) makes the shortest codes
+within the limit of 15 bits, and [low.lyr](low.lyr) reads and writes bits.
+
+Each block takes the smallest of the three forms that the format has, so bytes
+without a pattern grow by 5 for each 16384. Packing takes room for the data
+twice, and up to 340 KiB beside it.

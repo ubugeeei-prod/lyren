@@ -14,7 +14,7 @@ joins before its own code.
 | [checksum](checksum/README.md) | CRC-32, Adler-32 and FNV-1a |
 | [cmp](cmp/README.md) | The order of words and texts |
 | [collections](collections/README.md) | Vectors, slices, deques, maps and sets of words, sorting |
-| [compress](compress/README.md) | DEFLATE, reading |
+| [compress](compress/README.md) | DEFLATE |
 | [doc](doc/README.md) | Document trees, search and HTML |
 | [encoding](encoding/README.md) | Words in bytes, LEB128, Base64 and hexadecimal text |
 | [flags](flags/README.md) | The options of a command line |

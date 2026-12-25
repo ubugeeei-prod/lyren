@@ -1,0 +1,176 @@
+// Huffman codes for writing: the lengths that make a text shortest, and the
+// bits that go with them. All tables stand in one region of words, and every
+// index counts words.
+let env.package.collections.words.(load, sort, store)
+
+// How many words making a code takes, beside its tables.
+let {public} room_for :=
+  | (symbols : u32) : u32 -> symbols * 13 + 32
+
+// Make a code from the number of times that each symbol occurs, up to 8388607.
+// No symbol gets more than so many bits, 15 at most, and at least two get some,
+// since a few readers refuse a code of one symbol. No other code within this
+// limit is shorter. The table gets a word for each symbol: its bits, the first
+// one lowest, times 16 and how many they are, or 0 for a symbol that never
+// occurs.
+//
+// This is the package-merge method of Larmore and Hirschberg. Think of a coin
+// for each symbol and each number of bits. A row holds the coins of one number
+// of bits in the order of their weight, together with pairs from the row before.
+// The lightest things of the last row then say how often each symbol counts.
+let {public} make :=
+  | (region : bytes) (scratch most counts symbols table : u32) : u32 -> (
+    let order := scratch + 32;
+    let rows  := order + symbols;
+    let kinds := (rows + symbols * 4) * 4;
+    let some  := occurring region counts symbols order 0 0;
+    let used  := with_two region counts order 0 some;
+    let _     := sort region order (order + used);
+    let _     := cleared region symbols table;
+    let _     := paired region order used rows (rows + symbols * 2) 0 kinds most;
+    let last  := kinds + (most - 1) * used * 2;
+    let _     := lengthened region order table used last (used * 2 - 2) most;
+    number region scratch table symbols
+  )
+
+// List the symbols that occur, each with its count in front, so that the
+// order of the words is the order of the counts.
+let occurring :=
+  | (region : bytes) (counts symbols order symbol used : u32) : u32 ->
+    match symbol with
+      | _ when symbol = symbols -> used
+      | _ -> match load region (counts + symbol) with
+        | 0 -> occurring region counts symbols order (symbol + 1) used
+        | _ -> (
+          let word := load region (counts + symbol) * 512 + symbol;
+          let _    := store region word (order + used);
+          occurring region counts symbols order (symbol + 1) (used + 1)
+        )
+
+// Add the first symbols that do not occur until there are two.
+let with_two :=
+  | (region : bytes) (counts order symbol used : u32) : u32 -> match used with
+    | _ when 1 < used -> used
+    | _ -> match load region (counts + symbol) with
+      | 0 -> (
+        let _ := store region symbol (order + used);
+        with_two region counts order (symbol + 1) (used + 1)
+      )
+      | _ -> with_two region counts order (symbol + 1) used
+
+// Make as many rows as a code has bits at most. Only the weights of the last
+// one stay, but all rows leave behind which of their things are coins.
+let paired :=
+  | (region : bytes) (order used before row length kinds left : u32) : u32 ->
+    match left with
+      | 0 -> 0
+      | _ -> (
+        let next := merged region order used before (length / 2) row kinds 0 0;
+        paired region order used row before next (kinds + used * 2) (left - 1)
+      )
+
+// Put the coins and the pairs of the row before in order. The answer is how
+// many there are.
+let merged :=
+  | (region : bytes) (order used before pairs row kinds coin pair : u32) : u32 -> (
+    let at    := coin + pair;
+    let light := load region (order + coin) / 512;
+    let both  := load region (before + pair * 2) + load region (before + pair * 2 + 1);
+    let kind  := match pair with
+      | _ when coin = used  -> 0
+      | _ when pair = pairs -> 1
+      | _ when both < light -> 0
+      | _                   -> 1;
+    let _ := match at with
+      | _ when at = used + pairs -> 0
+      | _ -> (
+        let _ := store region (light * kind + both * (1 - kind)) (row + at);
+        put (region, kinds + at, kind)
+      );
+    match at with
+      | _ when at = used + pairs -> at
+      | _ -> merged region order used before pairs row kinds (coin + kind)
+        (pair + 1 - kind)
+  )
+
+// Take the first things of a row. Each coin makes its symbol a bit longer, and
+// the pairs say how many things to take from the row before.
+let lengthened :=
+  | (region : bytes) (order table used kinds count left : u32) : u32 ->
+    match left with
+      | 0 -> 0
+      | _ -> (
+        let coins := coins_of region kinds count 0;
+        let _     := lengthen region order table coins;
+        lengthened region order table used (kinds - used * 2) ((count - coins) * 2)
+          (left - 1)
+      )
+
+let coins_of :=
+  | (region : bytes) (kinds count sum : u32) : u32 -> match count with
+    | 0 -> sum
+    | _ -> coins_of region (kinds + 1) (count - 1) (sum + get (region, kinds))
+
+let lengthen :=
+  | (region : bytes) (order table coins : u32) : u32 -> match coins with
+    | 0 -> 0
+    | _ -> (
+      let symbol := load region (order + coins - 1) % 512;
+      let _      := raise region 1 (table + symbol);
+      lengthen region order table (coins - 1)
+    )
+
+let {public} cleared :=
+  | (region : bytes) (count at : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> store region 0 at |> cleared region (count - 1)
+
+let {public} raise :=
+  | (region : bytes) (by at : u32) : u32 -> store region (load region at + by) at
+
+// Turn a table that has the length of each symbol into a code. The codes of
+// one length are a row of numbers in the order of the symbols.
+let {public} number :=
+  | (region : bytes) (scratch table symbols : u32) : u32 -> (
+    let _ := cleared region 16 scratch;
+    let _ := measured region scratch table symbols 0;
+    let _ := first_codes region scratch 1 0;
+    coded region scratch table symbols 0
+  )
+
+let measured :=
+  | (region : bytes) (tallies table symbols symbol : u32) : u32 ->
+    match symbol with
+      | _ when symbol = symbols -> store region 0 tallies
+      | _ -> (
+        let _ := raise region 1 (tallies + load region (table + symbol));
+        measured region tallies table symbols (symbol + 1)
+      )
+
+// The first number of each length goes behind the counts.
+let first_codes :=
+  | (region : bytes) (tallies length code : u32) : u32 -> match length with
+    | 16 -> 0
+    | _  -> (
+      let next := (code + load region (tallies + length - 1)) * 2;
+      let _    := store region next (tallies + 16 + length);
+      first_codes region tallies (length + 1) next
+    )
+
+let coded :=
+  | (region : bytes) (tallies table symbols symbol : u32) : u32 -> match symbol with
+    | _ when symbol = symbols -> 0
+    | _ -> match load region (table + symbol) with
+      | 0 -> coded region tallies table symbols (symbol + 1)
+      | _ -> (
+        let length := load region (table + symbol);
+        let code   := load region (tallies + 16 + length);
+        let _      := raise region 1 (tallies + 16 + length);
+        let _ := store region (turned length code 0 * 16 + length) (table + symbol);
+        coded region tallies table symbols (symbol + 1)
+      )
+
+let turned :=
+  | (left word result : u32) : u32 -> match left with
+    | 0 -> result
+    | _ -> turned (left - 1) (word / 2) (result * 2 + word % 2)

@@ -1,0 +1,87 @@
+// Finding what a text repeats. A row leads from each index back to the ones
+// where the same three bytes may stand, the nearest first, and each step goes
+// at most 32768 bytes back from where the search starts.
+let env.package.cmp.(smaller)
+
+let env.package.collections.words.(load, store)
+
+// The start of the row for each kind of three bytes, and the next step behind
+// each index. An index has 1 added, so 0 ends a row.
+let {public} rows := new (starts : bytes, steps : bytes)
+
+let {public} rows_for :=
+  | (count : u32) : rows -> (
+    let span := covering count 256 * 4;
+    rows (starts := alloc span, steps := alloc span)
+  )
+
+// A power of two that is as large as the count, up to 32768.
+let covering :=
+  | (count power : u32) : u32 -> match power with
+    | 32768                -> 32768
+    | _ when power < count -> covering count (power * 2)
+    | _                    -> power
+
+// Put the indices from at up to stop into their rows.
+let {public} note :=
+  | (chains : rows) (data : bytes) (stop at : u32) : u32 -> match at with
+    | _ when at = stop          -> 0
+    | _ when size data < at + 3 -> 0
+    | _ -> (
+      let rows (starts := starts, steps := steps) := chains;
+      let slot := kind data at (size starts / 4);
+      let _    := store steps (load starts slot) (at % (size steps / 4));
+      let _    := store starts (at + 1) slot;
+      note chains data stop (at + 1)
+    )
+
+let kind :=
+  | (data : bytes) (at count : u32) : u32 -> (
+    let word := get (data, at) + get (data, at + 1) * 256 + get (data, at + 2) * 65536;
+    word * 2654435761 / (65536 / count * 65536)
+  )
+
+// The longest repeat of the bytes from an index on: how many they are, from 3
+// to 258, and how far back they stand. No repeat is worth it gives 0. The rows
+// have every index before this one.
+let {public} longest :=
+  | (chains : rows) (data : bytes) (at : u32) : (u32, u32) -> match at with
+    | _ when size data < at + 3 -> (0, 0)
+    | _ -> (
+      let rows (starts := starts, steps := steps) := chains;
+      let first := load starts (kind data at (size starts / 4));
+      let most  := smaller 258 (size data - at);
+      let (count, back) := followed steps data at most first 128 2 0;
+      match count with
+        | 2 -> (0, 0)
+        | 3 when 4096 < back -> (0, 0)
+        | _                  -> (count, back)
+    )
+
+let followed :=
+  | (steps data : bytes) (at most next left count back : u32) : (u32, u32) ->
+    match left with
+      | _ when next = 0 -> (count, back)
+      | 0               -> (count, back)
+      | _ -> (
+        let from := next - 1;
+        let then := load steps (from % (size steps / 4));
+        match count with
+          | _ when size steps / 4 < at - from -> (count, back)
+          | _ when get (data, from + count) = get (data, at + count) -> (
+            let equal := alike data from at most 0;
+            match equal with
+              | _ when equal = most  -> (equal, at - from)
+              | _ when count < equal ->
+                followed steps data at most then (left - 1) equal (at - from)
+              | _ -> followed steps data at most then (left - 1) count back
+          )
+          | _ -> followed steps data at most then (left - 1) count back
+      )
+
+let alike :=
+  | (data : bytes) (a b most count : u32) : u32 -> match count with
+    | _ when count = most -> count
+    | _ when get (data, a + count) = get (data, b + count) ->
+      alike data a b most (count + 1)
+    | _                                                    -> count
