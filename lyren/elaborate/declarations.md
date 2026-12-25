@@ -260,6 +260,17 @@ overload sets. The [other rules](rules.md) hold inside them.
   label given twice, a value of another type and a required field left
   out are type errors. A field left out runs its initializer, whose
   effects join the call, and a given field suppresses it.
+- **Records with type parameters.** One clause may bind type parameters for the
+  fields, as in `| a -> (compare : a -> a -> u32, name : string)`. The rules for
+  the parameters are those of a sum. Each label is a name of its own. So where a
+  label is an input of the clause, as in `| x y -> (x : u32, y : u32)`, the body
+  is a product of values. `order u32` is a type and `order` alone is none. A
+  construction finds the arguments from the values and from the type expected of
+  it, and a projection or a pattern has them in the place of the parameters. A
+  field that holds a loan or a cell by its declaration is unsupported `type`, as
+  in the payload of a sum, while an argument may be one, as in
+  `held (ref string)`. A field that holds the record itself is unsupported
+  `recursion`. [TYP.MATCH](../.x/tests/types/matches/families.lyr) shows each.
 - **Record patterns.** A record pattern follows the declaration order as
   construction does, as
   [chapter 02](../.x/spec/02-language.md#labels-spread-and-assignment)
