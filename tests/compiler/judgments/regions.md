@@ -27,17 +27,19 @@ In the others a value holds the arena or the box, as in the
 [values](../../../lyren/.x/tests/ownership/allocation/values.lyr). A callee
 may raise a box of its caller's arena in case region_raised, store one in an
 older cell in cases region_lent and region_await, and give one in cases
-region_applied, region_field and region_partial. The box that a call gives
-may lie in the arena or not in cases region_two, region_older, region_given,
+region_applied, region_field and region_partial. The box that a call gives may
+lie in the arena or not in cases region_two, region_older, region_given,
 region_nested and region_result, and so may the one that the function of
 region_arms gives. In case region_second another arena serves something in
-between. In case region_passed a call returns the arena that it was given,
-and in cases region_hidden and region_initial no type shows that a call
-makes one. In case region_task nobody awaits a task that uses an arena of its
-scope's body, and in case region_forked a failure may leave a task to the
-scope before a box moves that the task uses.
+between. In case region_passed a call returns the arena that it was given, and
+in cases region_hidden and region_initial no type shows that a call makes one.
+In case region_task nobody awaits a task that uses an arena of its scope's
+body, and in case region_forked a failure may leave a task to the scope before
+a box moves that the task uses. In cases region_joined, region_raced and
+region_failed an inner scope drops a task of the scope around it, and a handle
+moves that the task uses.
 
-region_made, region_consumed, region_replaced, region_counter and region_far
-are correct programs that the checker cannot tell from wrong ones. In the
-second and the third the box leaves the older cell before the arena ends, as
-the cell moves or another box takes its place.
+region_made, region_consumed, region_replaced, region_counter, region_paired
+and region_far are correct programs that the checker cannot tell from wrong
+ones. In the second and the third the box leaves the older cell before the
+arena ends, as the cell moves or another box takes its place.
