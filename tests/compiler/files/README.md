@@ -20,5 +20,9 @@ send it the signals, also two at once and one while it waits.
 [wait](../../../lyren/compiler/backends/native/poll_process.lyr) that LRP9 adds, with
 pipes that are empty, full of room or written to later, and as a sleep.
 
+[queues.lyr](queues.lyr) asks for the
+[queue](../../../lyren/compiler/backends/native/queue_process.lyr) that LRPA adds, which is
+epoll on Linux. macOS has none and says so, see [no_queues.txt](no_queues.txt).
+
 An LRP6 program has the same calls without those for reports. The
 [file module](../../../lyren/std/next/fs.md) of the next dialect runs on it.
