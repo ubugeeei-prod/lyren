@@ -436,6 +436,7 @@ Each case changes one thing next to a row or another case.
 | [ptr_part_ended](cases/ptr_part_ended.lyr) | ptr_part_array | The array ends with its group: `invalid 8`. |
 | [ptr_payload_ended](cases/ptr_payload_ended.lyr) | ptr_bound_payload | The copy `n` ends with its arm: `invalid 8`. |
 | [ptr_box](cases/ptr_box.lyr) | ptr_bound_payload | A pointer to a value with an owner in it is not followed yet: `unsupported 1`. |
+| [slice_owner](cases/slice_owner.lyr) | sequence_complete | The option lends an element with a box in it, so the vector alone drops each box. The run ended as `invalid 2` where the option held the element itself. |
 
 ## Controls
 
