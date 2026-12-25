@@ -341,11 +341,11 @@ have the rules for [guards and patterns](guards.md) and for
   a scope runs no child, so it has no effect, and it consumes every future of
   its product. Awaiting it has the effects of all children, also of those that
   lose a race. `join` gives the product of their results, each at the place of
-  its child, and unit for `join ()`. `race` gives one of the results, so its
-  children have one type. A child of another type is a type error there, and
-  so is `race ()`, which has no winner, at the call. A component that is no
-  future is a type error at it. `join` or `race` as a value of its own and a
-  product with labels are unsupported.
+  its child and with its label, and unit for `join ()`. `race` gives one of the
+  results, so its children have one type. A child of another type is a type
+  error there, and so is `race ()`, which has no winner, at the call. A
+  component that is no future is a type error at it. `join` or `race` as a value
+  of its own is unsupported.
 - **Scopes of tasks.** `with scope (e)` runs `e`, and `fork f` in `e` gives the
   scope a future to run. The scope ends once its tasks have, so none outlives
   it, see [chapter 29](../.x/spec/29-concurrency.md#scope-arbitration).

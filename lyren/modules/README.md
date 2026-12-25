@@ -34,7 +34,7 @@ place of the form, as `unsupported type@40`. The writer never guesses.
 | `+`, `-` and `*` on fewer than 32 bits | The operation in `u32` and `%` by the span of the type |
 | `<` and `>` on signed numbers | Both sides with half a span added, which orders the patterns as the numbers |
 | `≤`, `≥`, `∧`, `∨`, `¬` | Matches on `<`, `>` or the first operand |
-| A tuple | A tuple |
+| A tuple without labels | A tuple |
 | A record, `new t` | A product with the same labels, `new t`. A field is read through a pattern. |
 | A sum | A sum with the same constructors |
 | `ref (array u8 n)`, `slice u8` | `bytes`. An array by itself is refused, since a `bytes` does not copy. |

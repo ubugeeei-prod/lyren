@@ -522,9 +522,10 @@ certificates in the checker, reading a cell, the obligation `sync`, written
 future types, a kept `attempt` of several failure types, handler values outside
 a scope, a task in any value but a product, the regions of providers, the
 sequence form `let _ := with h;` of any handler but `unsafe`, randomness, usage
-annotations, linear values in parts, captures and awaits, destructors, products
-with labels that no record declares, positional and spread record arguments, projections that move a field
-or lend it exclusively, the leading-dot projection function `.name`, labeled or
+annotations, linear values in parts, captures and awaits, destructors,
+projections, patterns and updates of [products with labels](products.md) that no
+record declares, positional and spread record arguments, projections that move a
+field or lend it exclusively, the leading-dot projection function `.name`, labeled or
 `lazy` payloads, copying a sum, a record with parameters that holds one of its
 own type, a loan or a cell by its declaration, selections inside an import list,
 a selected name in a pattern that is no constructor, scopes beyond one module

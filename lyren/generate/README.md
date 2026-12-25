@@ -261,8 +261,9 @@ result as `ok 7` or `err "zero"`, a tuple as its parts between parentheses,
 `(74, (true, ()))` or `(3,)`, a record with its name and labels,
 `point (x 3, y 4)`, and an array as its literal, but only after a success. A
 value of another type has no report yet, so `V` leaves such a `result`
-unsupported. Requests `G`, `H` and `A` print no value, and the programs they
-give are the same as before `V` existed.
+unsupported. No request makes a product with labels, as `(a := 1, b := 2)`. Requests
+`G`, `H` and `A` print no value, and the programs they give are the same as before `V`
+existed.
 
 The evaluator's [panic-free fallback](../.x/tests/execution/interpret/panic_free_fallback.lyr)
 matches an option of a word, and its `payload none` reports `value 0`

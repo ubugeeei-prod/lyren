@@ -1,6 +1,6 @@
 # Products in the next-dialect checker
 
-What the [checker](README.md) asks of products without labels, beside the
+What the [checker](README.md) asks of products that no record declares, beside the
 [other rules](rules.md). [products.lyr](products.lyr) checks them.
 
 `(t, u)` is the type of `(a, b)`, and `(t,)` that of `(a,)`, as
@@ -13,6 +13,22 @@ a `(u8, u32)`, and a component of another type is a type error at that
 component, as [TYP.PROD](../.x/tests/types/products/components.lyr) shows. A
 product copies when each of its components does.
 
+`(x := a, y := b)` is a product with labels and `(x : t, y : u)` its type, as
+[chapter 2](../.x/spec/02-language.md#labels-spread-and-assignment) says. The
+labels, their order and whether there are any are a part of the type, as
+[named.lyr](../.x/tests/types/products/named.lyr) shows: no expected type moves
+a component to its label, and `(1, 2)` is no `(x : u8, y : u8)`. A component
+with another label, or without one where the type has it, is a type error at
+that component. So is a second component with a label in a value. In a type it
+is a second name, which is a scope error. A type parameter in such a type stands
+for types alone. A record is a type of its own, so neither `point (x := 1)` nor
+its type is a product with the same labels. `join` keeps the labels of its
+children, see [rules.md](rules.md).
+
+A record of a component in [types.lyr](types.lyr) holds the node that spelled
+its label first in the unit. So two labels are one when their words are, and a
+type compares and prints without a walk over the source.
+
 A pattern `(p, q)` has a pattern for each component, in an arm, under a
 constructor and as an input, as the
 [cases of patterns](../.x/tests/types/products/patterns.lyr) show. As an input
@@ -23,7 +39,7 @@ Without one each has to state its type or stand in a pattern that does, as
 tests nothing, as
 [chapter 4](../.x/spec/04-typed-clauses.md#pattern-annotations) says. A pattern
 of another length is a type error, and so are labels against a product without
-them.
+them and positions against one with labels.
 
 The type of such an input is made of what its parts state. A part that takes a
 function with fewer effects than the signature gives it is an effect error, as
@@ -52,10 +68,18 @@ A product may be the payload of a constructor of a
 No chapter says how a product matches through a loan, nor whether a component
 that has to be a loan borrows a place by itself, as an argument does, so both
 are unsupported. So are `=` on products, a component by its position, as `p.0`,
-where a pattern takes the product apart, a product with labels that no record
-declares, and labels in an input without a signature, as in
-`| ((x := n, y := m) : point) -> n`: a match takes a record apart, which such a
-clause is not. `let pair := (u8, u8)` is a product of two constructors, which
+where a pattern takes the product apart, and labels in an input without a
+signature, as in `| ((x := n, y := m) : point) -> n`: a match takes a record
+apart, which such a clause is not.
+
+A product with labels is made, passed and given back, but not taken apart: a
+component by its label, as `p.x`, a pattern with labels and an update of one are
+unsupported. So are components of which only some have a label, a type whose
+component names an earlier label, as `(n : nat, i : fin n)`, and a top-level
+`let p : (x : u8, y : u8) := (x := 1, y := 2)`, whose value the other filters
+read as the declaration of a record.
+
+`let pair := (u8, u8)` is a product of two constructors, which
 full Lyren also reads as a type, so `pair` as a type is unsupported.
 
 A type may hold one component many times over, as when each local is a pair of

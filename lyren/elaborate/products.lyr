@@ -1,15 +1,15 @@
-// Products without labels, as (a, b) and (a,): the types and the values that
-// are written so and the patterns that take one apart. types.lyr says how a
-// product type keeps its components. records.lyr reads the fields of a
-// declared record. Any other product with labels, as (x := 1, y := 2) and the
-// type (x : u8, y : u8), is not read yet.
+// Products, as (a, b) and (a,), and with labels (x := a, y := b): the types and
+// the values that are written so and the patterns that take one apart. types.lyr
+// says how a product type keeps its components. records.lyr reads the fields of a
+// declared record. No pattern takes a product with labels apart yet.
 
-// Add a component of the type ty after the record last of the product that
-// starts at first, or start one where both are zero. Return the two for the
-// next component. A long product is made in a loop, which nests no frames.
+// Add a component of the type ty, with a label or zero, after the record last of
+// the product that starts at first, or start one where both are zero. Return the
+// two for the next component. A long product is made in a loop, which nests no
+// frames.
 let with_component :=
-  | (e : bytes) (first last ty at : u32) : (u32, u32) -> (
-    let made := new_type e type_product ty 0 0 at;
+  | (e : bytes) (first last ty label at : u32) : (u32, u32) -> (
+    let made := new_type e type_product ty 0 label at;
     let _    := match last with
       | 0 -> 0
       | _ -> store_word e (last + 8) made;
@@ -18,39 +18,154 @@ let with_component :=
       | _ -> (first, made)
   )
 
-// The type (t, u) from its component element on.
+// A label is the name that spelled it first, so two products can compare theirs
+// without the source. The names form a chain from the newest on.
+let type_label := 60
+
+let label_of :=
+  | (b e : bytes) (name : u32) : u32 ->
+    known_label b e name (load_word e elaborate_labels)
+
+let known_label :=
+  | (b e : bytes) (name known : u32) : u32 -> match true with
+    | _ when opposite (elaborate_step e (node_start b name)) -> 0
+    | _ when known = 0 -> (
+      let newest := load_word e elaborate_labels;
+      let made   := new_type e type_label name newest 0 (node_start b name);
+      let _      := store_word e elaborate_labels made;
+      name
+    )
+    | _ when same_name b name (type_first e known) -> type_first e known
+    | _ -> known_label b e name (type_second e known)
+
+// The name before the := of a component of a value, or zero, and the expression.
+let labeled_value :=
+  | (b : bytes) (element : u32) : (u32, u32) -> (
+    let name := first_child b element;
+    match true with
+      | _ when opposite (node_kind b element = tree_assignment) -> (0, element)
+      | _ when opposite (node_kind b name = tree_name)          -> (0, element)
+      | _ -> (name, next_sibling b name)
+  )
+
+let component_value :=
+  | (b : bytes) (element : u32) : u32 -> (
+    let (_, value) := labeled_value b element;
+    value
+  )
+
+// The same for a component x : t of a type.
+let labeled_type :=
+  | (b : bytes) (element : u32) : (u32, u32) -> (
+    let name := first_child b element;
+    match true with
+      | _ when opposite (node_kind b element = tree_ascription) -> (0, element)
+      | _ when opposite (node_kind b name = tree_name)          -> (0, element)
+      | _ -> (name, next_sibling b name)
+  )
+
+// The label of the next component of the product from first to last. No chapter
+// says what a product means that has a label at some components only, and a
+// second component with a label breaks the given rule.
+let next_label :=
+  | (b e : bytes) (name first last rule missing at : u32) : u32 -> (
+    let alike := match last with
+      | 0               -> true
+      | _ when name = 0 -> component_label e last = 0
+      | _               -> 0 < component_label e last;
+    let label := match name with
+      | 0 -> 0
+      | _ -> label_of b e name;
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when opposite alike     -> unsupported e missing at
+      | _ when name = 0           -> 0
+      | _ when labeled_before e first label -> reject_rule e rule at
+      | _                                   -> label
+  )
+
+// Whether a component of the product from the record component on has the label.
+let labeled_before :=
+  | (e : bytes) (component label : u32) : bool -> match true with
+    | _ when component = 0                 -> false
+    | _ when opposite (elaborate_step e 0) -> false
+    | _ when component_label e component = label -> true
+    | _ -> labeled_before e (type_second e component) label
+
+// The type (t, u) or (x : t, y : u) from its component element on. A second
+// label x is a scope error, as in a record.
 let product_type :=
   | (b e : bytes) (element first last : u32) : u32 -> match element with
     | 0 -> first
     | _ when elaborate_failed e -> 0
     | _ -> (
-      let ty := type_of_tree b e element;
-      let (start, on) := with_component e first last ty (node_start b element);
+      let at := node_start b element;
+      let (name, written) := labeled_type b element;
+      let label := next_label b e name first last rule_scope missing_type_form at;
+      let ty    := match names_label b e first written with
+        | true  -> unsupported e missing_type_form (node_start b written)
+        | false -> type_of_tree b e written;
+      let (start, on) := with_component e first last ty label at;
       product_type b e (next_sibling b element) start on
     )
 
+// Whether a type names an earlier component of the product that starts at first,
+// as (n : nat, xs : array u8 n) does. Such a product is not read yet. The label of
+// a product inside the type names no component of this one.
+let names_label :=
+  | (b e : bytes) (first node : u32) : bool -> match true with
+    | _ when node = 0  -> false
+    | _ when first = 0 -> false
+    | _ when component_label e first = 0   -> false
+    | _ when opposite (elaborate_step e 0) -> false
+    | _ when node_kind b node = tree_name  -> match spells_label b e first node with
+      | true  -> true
+      | false -> names_label b e first (next_sibling b node)
+    | _ when branch e 0 -> (
+      let (_, inner) := labeled_type b node;
+      let from := match inner = node with
+        | true  -> first_child b node
+        | false -> inner;
+      match ascended e (names_label b e first from) with
+        | true  -> true
+        | false -> names_label b e first (next_sibling b node)
+    )
+    | _                 -> false
+
+let spells_label :=
+  | (b e : bytes) (component name : u32) : bool -> match true with
+    | _ when component = 0                 -> false
+    | _ when opposite (elaborate_step e 0) -> false
+    | _ when same_name b name (component_label e component) -> true
+    | _ -> spells_label b e (type_second e component) name
+
 // (x, y) evaluates its components from left to right and owns each, with its
 // loans. A set of clauses, kind 12, has no type until something chooses one of
-// them. n counts the components from one.
+// them. n counts the components from one. A second label x is a type error, as in
+// the construction of a record.
 let synth_product :=
   | (b e : bytes) (element first last n : u32) : u32 -> match element with
     | 0 -> first
     | _ when elaborate_failed e -> 0
     | _ -> (
-      let at   := node_start b element;
-      let base := loan_count e;
-      let ty   := synth b e element use_consume;
-      let _    := hold_part e base (into_part (part_digit n));
-      let _    := match type_kind e (resolve e ty) with
+      let (name, value) := labeled_value b element;
+      let start := node_start b element;
+      let label := next_label b e name first last rule_type missing_expression start;
+      let at    := node_start b value;
+      let base  := loan_count e;
+      let ty    := synth b e value use_consume;
+      let _     := hold_part e base (into_part (part_digit n));
+      let _     := match type_kind e (resolve e ty) with
         | 12 -> unsupported e missing_clause_set at
         | _  -> 0;
-      let (start, on) := with_component e first last ty at;
-      synth_product b e (next_sibling b element) start on (n + 1)
+      let (whole, on) := with_component e first last ty label at;
+      synth_product b e (next_sibling b element) whole on (n + 1)
     )
 
 // (x, y) against a product type, which gives each component its own, so a
 // numeral has the width asked for. A product of another length is a type
-// error of the whole, which the caller reports.
+// error of the whole, which the caller reports. A component with another label
+// than its type, or with one where the type has none, is a type error there.
 let check_product :=
   | (b e : bytes) (tuple product : u32) : bool ->
     match descend e (node_start b tuple) with
@@ -67,11 +182,20 @@ let check_components :=
     | 0 -> product = 0
     | _ when product = 0 -> false
     | _ -> (
+      let (name, value) := labeled_value b element;
       let base := loan_count e;
-      let _    := check_component b e element (resolve e (type_first e product));
-      let _    := hold_part e base (into_part (part_digit n));
+      let _    := match has_label b name (component_label e product) with
+        | true  -> check_component b e value (resolve e (type_first e product))
+        | false -> reject_rule e rule_type (node_start b element);
+      let _ := hold_part e base (into_part (part_digit n));
       check_components b e (next_sibling b element) (type_second e product) (n + 1)
     )
+
+let has_label :=
+  | (b : bytes) (name label : u32) : bool -> match true with
+    | _ when name = 0  -> label = 0
+    | _ when label = 0 -> false
+    | _                -> same_name b name label
 
 // No chapter says whether a component that has to be a loan borrows a place
 // by itself, as an argument does, so one that is no loan yet is unsupported.
@@ -117,6 +241,7 @@ let plain_fields :=
 // record, see check_fields. Labels and positions never stand for each other,
 // so each is a type error at what the other matches. No chapter says how a
 // product matches through a loan, and a subject still unknown tells no parts.
+// No pattern takes a product with labels apart yet.
 let tuple_pattern :=
   | (b e : bytes) (tuple subject at : u32) : u32 -> (
     let element := first_child b tuple;
@@ -125,8 +250,10 @@ let tuple_pattern :=
     let kind    := type_kind e s;
     match kind with
       | _ when elaborate_failed e -> 0
-      | 44 when labeled           -> reject_rule e rule_type (node_start b element)
-      | 44 when descend e at      -> ascend e (component_patterns b e element s at)
+      | 44 when one_labeled e s labeled ->
+        reject_rule e rule_type (node_start b element)
+      | 44 when labeled      -> unsupported e missing_pattern at
+      | 44 when descend e at -> ascend e (component_patterns b e element s at)
       | 44             -> 0
       | _ when labeled -> check_fields b e tuple subject at
       | _ when 0 < fields_of e s   -> check_fields b e tuple subject at
@@ -134,6 +261,12 @@ let tuple_pattern :=
       | 11 -> unsupported e missing_pattern at
       | _  -> reject_rule e rule_type at
   )
+
+// Whether only one of the product and a pattern for it has labels.
+let one_labeled :=
+  | (e : bytes) (product : u32) (labeled : bool) : bool -> match labeled with
+    | true  -> component_label e product = 0
+    | false -> 0 < component_label e product
 
 let component_patterns :=
   | (b e : bytes) (element product at : u32) : u32 -> (
@@ -172,10 +305,12 @@ let bind_product :=
     let t       := resolve e accepted;
     let mark    := binding_count e;
     let ty      := match type_kind e t with
-      | _ when t = 0    -> match descend e at with
+      | _ when t = 0 -> match descend e at with
         | false -> 0
         | true  -> ascend e (stated_components b e element 0 0)
-      | 44 when labeled -> reject_rule e rule_type (node_start b element)
+      | 44 when one_labeled e t labeled ->
+        reject_rule e rule_type (node_start b element)
+      | 44 when labeled -> unsupported e missing_binder_type at
       | 44 when descend e at -> (
         let whole := ascend e (bind_components b e element t 0 0);
         match whole with
@@ -227,7 +362,7 @@ let bind_components :=
       let accepted := type_first e product;
       let domain   := bind_parameter b e element accepted;
       let _        := meet_input e domain accepted at;
-      let (start, on) := with_component e first last domain at;
+      let (start, on) := with_component e first last domain 0 at;
       let rest := type_second e product;
       bind_components b e (next_sibling b element) rest start on
     )
@@ -238,6 +373,6 @@ let stated_components :=
     | _ when elaborate_failed e -> 0
     | _ -> (
       let ty := bind_parameter b e element 0;
-      let (start, on) := with_component e first last ty (node_start b element);
+      let (start, on) := with_component e first last ty 0 (node_start b element);
       stated_components b e (next_sibling b element) start on
     )
