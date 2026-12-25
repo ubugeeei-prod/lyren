@@ -1,0 +1,136 @@
+// The texts of the literals, for the collect filter: collect_unit in collect.lyr
+// calls this once, and write_table writes what it keeps.
+
+// The string of a byte literal, bytes "...", stands in the tree before the call. It
+// gets a mark, in the place of the fact that a string does not have, so that the
+// walk of the records reads it by the rules of octets.
+let octets_mark := 1
+
+let mark_byte_literals :=
+  | (b : bytes) (node : u32) : u32 -> match node < load_word b 20 with
+    | false -> 0
+    | true  -> (
+      let string := octets_literal b node;
+      let _      := match string with
+        | 0 -> 0
+        | _ -> put (b, string + 3, octets_mark);
+      mark_byte_literals b (node + 20)
+    )
+
+// The string that a call of the word bytes takes, or zero for any other node. A
+// declaration of the unit named bytes is no such word.
+let octets_literal :=
+  | (b : bytes) (node : u32) : u32 -> (
+    let head := match node_kind b node with
+      | 7 -> first_child b node
+      | _ -> 0;
+    let string := sibling_of b head;
+    match true with
+      | _ when head = 0   -> 0
+      | _ when string = 0 -> 0
+      | _ when opposite (prelude_code b head = word_bytes) -> 0
+      | _ when opposite (node_kind b string = tree_string) -> 0
+      | _                                                  -> string
+  )
+
+let marked_octets :=
+  | (b : bytes) (node : u32) : bool -> match node_kind b node with
+    | 3 -> node_fact b node = octets_mark
+    | _ -> false
+
+let collect_octets :=
+  | (g b out : bytes) (node : u32) : u32 -> (
+    let start := node_start b node;
+    let end   := node_end   b node;
+    let known := match source_byte b start with
+      | 114 -> syntax_contents b out start end
+      | _   -> syntax_byte_contents b out start end;
+    match true with
+      | _ when 0 < load_word out 4 -> exceeded g exceeded_texts start
+      | _ when known               -> keep_text g out node start
+      | _                          -> 0
+  )
+
+// The text of every fragment of every literal, as lyren/syntax/fragments.lyr
+// decodes it, its escapes read, a multiline literal's framing removed and a
+// raw literal's bytes kept, in the order of the node records, each record
+// read once. A literal without holes is one fragment, under its node. A
+// literal with holes has one more fragment than holes: the one before each
+// hole is under the hole's node and the last under the literal's. A
+// fragment with an escape that the text rules reject has no text here, so
+// the generator leaves its literal unsupported. The runtime holds 64 texts
+// in 4,096 bytes, so a text beyond either reaches limit 12 before any
+// program is written, and no program fills the runtime's table. This pass
+// meets every node, so it also refuses a comptime expression that the
+// evaluator's request K has not replaced by its value.
+let collect_texts :=
+  | (g b out : bytes) (node : u32) : u32 -> match true with
+    | _ when generation_failed g              -> 0
+    | _ when opposite (node < load_word b 20) -> 0
+    | _ when stage_mark b node = stage_value ->
+      lacking g lacking_expression (node_start b node)
+    | _ when marked_octets b node -> (
+      let _ := collect_octets g b out node;
+      collect_texts g b out (node + 20)
+    )
+    | _ when node_kind b node = tree_string -> (
+      let start := node_start b node;
+      let _     := collect_fragments g b out node (first_child b node) start;
+      collect_texts g b out (node + 20)
+    )
+    | _                                     -> collect_texts g b out (node + 20)
+
+// The fragment from from to hole, or to the literal's end when hole is
+// zero, then the rest.
+let collect_fragments :=
+  | (g b out : bytes) (node hole from : u32) : u32 -> (
+    let finish := node_end b node;
+    let stop   := match hole with
+      | 0 -> finish
+      | _ -> node_start b hole;
+    let key := match hole with
+      | 0 -> node
+      | _ -> hole;
+    let _     := store_word out 0 8;
+    let _     := store_word out 4 0;
+    let start := node_start b node;
+    let (reason, _) := syntax_fragment b out start finish from stop;
+    let _ := match true with
+      | _ when reason = fragment_decoded -> keep_text g out key start
+      | _ when reason = fragment_full    -> exceeded g exceeded_texts start
+      | _                                -> 0;
+    match true with
+      | _ when generation_failed g -> 0
+      | _ when hole = 0            -> 0
+      | _ -> collect_fragments g b out node (next_sibling b hole) (node_end b hole)
+  )
+
+// Keep the text that out holds under key, or reach limit 12 at the
+// literal at at.
+let keep_text :=
+  | (g out : bytes) (key at : u32) : u32 -> (
+    let count  := load_word g 116;
+    let used   := load_word g 120;
+    let length := load_word out 0 - 8;
+    let record := generate_text_base + count * 12;
+    match true with
+      | _ when count = generate_text_limit -> exceeded g exceeded_texts at
+      | _ when generate_text_capacity < used + length ->
+        exceeded g exceeded_texts at
+      | _ -> (
+        let _ := store_word g record key;
+        let _ := store_word g (record + 4) used;
+        let _ := store_word g (record + 8) length;
+        let _ := copy_text g out (generate_text_bytes + used) 8 (length + 8);
+        let _ := store_word g 116 (count + 1);
+        store_word g 120 (used + length)
+      )
+  )
+
+let copy_text :=
+  | (g out : bytes) (to i stop : u32) : u32 -> match i < stop with
+    | false -> 0
+    | true  -> (
+      let _ := put (g, to, get (out, i));
+      copy_text g out (to + 1) (i + 1) stop
+    )
