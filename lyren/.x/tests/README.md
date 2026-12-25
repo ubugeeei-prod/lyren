@@ -50,7 +50,7 @@ effects still have to do, and counts them.
 | INF.PROJ | [Projection checking](../spec/02-language.md#projections-and-pipelines) | [Receivers](inference/patterns/projections.lyr), [record fields](inference/patterns/records.lyr), [lending](inference/patterns/lending.lyr) |
 | SYN.APP | [Application](../spec/02-language.md#positional-application) | [Tree product](../runner/matrix.lyr) |
 | SYN.INPUT | [One application rule](../spec/04-typed-clauses.md#one-application-rule) | [Clause inputs](syntax/inputs/arity.lyr), [annotations](syntax/inputs/components.lyr) |
-| SYN.BIND | [Binding, update and equality](../spec/10-elaboration.md#binding-update-and-equality) | [Paths](syntax/bindings/paths.lyr), [fields](syntax/bindings/fields.lyr), [updates](syntax/bindings/updates.lyr) |
+| SYN.BIND | [Binding, update and equality](../spec/10-elaboration.md#binding-update-and-equality) | [Paths](syntax/bindings/paths.lyr), [fields](syntax/bindings/fields.lyr), [updates](syntax/bindings/updates.lyr), [writes](syntax/bindings/writes.lyr), [writes of a field](syntax/bindings/written_fields.lyr), [blocked writes](syntax/bindings/blocked.lyr) |
 | INF.PAT | [Pattern annotations](../spec/04-typed-clauses.md#pattern-annotations) | [Components](inference/patterns/components.lyr), [contexts and previews](inference/patterns/contexts.lyr), [signatures](inference/patterns/signatures.lyr), [groups](inference/patterns/groups.lyr) |
 | MEM.RES | [Resource boundaries](../spec/31-cost.md#resource-boundaries) | [No root](ownership/resources/none.lyr), [Owner A](ownership/resources/own_a.lyr), [Owner B](ownership/resources/own_b.lyr), [Weak A](ownership/resources/weak_a.lyr), [Frames](ownership/resources/frames.lyr), [Reuse](ownership/resources/reuse.lyr) |
 | INF.APP | [Inference across an application](../spec/42-inference.md#inference-across-an-application) | [Shapes](inference/application/shapes.lyr), [constraints](inference/application/constraints.lyr), [boundaries](inference/application/boundaries.lyr) |
@@ -380,14 +380,15 @@ fails shows its exit status, never a verdict.
   INF.PROJ.025 observes. A linear value that a path leaves is `ownership` where
   it is left, so `unused_linear` and `linear_exit` are ownership, as MEM.OWN.095
   and EFF.FAIL.063 observe. A failure payload that keeps a loan of the frame
-  it leaves is `ownership` at the payload, so `escaping_loan` is
-  ownership, as EFF.FAIL.073 observes. A write to a place that `mut` did not
-  bind is `ownership` at the write, so `immutable_place` is ownership, as
-  TYP.ARRAY.092 observes. A read of a cell whose contents do not copy is `ownership` at
-  the call, so `missing_copy` is ownership, as RUN.PROG.113 observes. A cell that a task
-  would share is `ownership` at its name in the future, so `missing_sync` is ownership,
-  as EFF.TASK.025 observes. A box that leaves the scope of its arena and a task that
-  leaves its scope are `region` at that scope, as MEM.ALLOC.025 and EFF.TASK.011
+  it leaves is `ownership` at the payload, so `escaping_loan` is ownership, as
+  EFF.FAIL.073 observes. A write to a place that `mut` did not bind is `ownership` at
+  the write, so `immutable_place` is ownership, as TYP.ARRAY.092 observes, and one
+  through a shared loan is `type` there, so `shared_place` is type, as RUN.PROG.131
+  observes. A read of a cell whose contents do not copy is `ownership` at the call, so
+  `missing_copy` is ownership, as RUN.PROG.113 observes. A cell that a task would share
+  is `ownership` at its name in the future, so `missing_sync` is ownership, as
+  EFF.TASK.025 observes. A box that leaves the scope of its arena and a task that leaves
+  its scope are `region` at that scope, as MEM.ALLOC.025 and EFF.TASK.011
   observe. A field of an external binding that chapter 35 does not admit is `type` at
   its value, so `abi_symbol`, `abi_direction`, `abi_target`, `abi_convention`,
   `abi_failure`, `abi_subject` and `abi_signature` are type, and `abi_duplicate` is type

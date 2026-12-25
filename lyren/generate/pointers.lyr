@@ -112,18 +112,21 @@ let write_pointer :=
         match true with
           | _ when generation_failed g -> (0, 0)
           | _ when checked_type g b contents found held = 0 -> (0, 0)
-          | _ -> (
-            let _ := note_effect g;
-            let _ := note_cells  g;
-            let _ := reserve_wildcard g (node_start b node);
-            let _ := emit_on_line g 0 "let _ := cell_set m ";
-            let _ := emit_variable g record;
-            let _ := emit_byte     g 32;
-            let _ := emit_operand g b operand;
-            let _ := emit_byte g 59;
-            (type_unit, 0)
-          )
+          | _ -> set_record g b record operand (node_start b node)
       )
+  )
+
+let set_record :=
+  | (g b : bytes) (record operand at : u32) : (u32, u32) -> (
+    let _ := note_effect g;
+    let _ := note_cells  g;
+    let _ := reserve_wildcard g at;
+    let _ := emit_on_line g 0 "let _ := cell_set m ";
+    let _ := emit_variable g record;
+    let _ := emit_byte     g 32;
+    let _ := emit_operand g b operand;
+    let _ := emit_byte g 59;
+    (type_unit, 0)
   )
 
 // The type of the value that a use of a local gives.
@@ -191,11 +194,31 @@ let may_write :=
     | _ when first = 0             -> false
     | _ when opposite (names_writers g b) -> false
     | _ -> (
-      let last := last_sibling b first;
-      handed_on b name (node_start b first) (node_end b last) syntax_node_base
+      let start := node_start b first;
+      let stop  := node_end b (last_sibling b first);
+      match assigned b name start stop syntax_node_base with
+        | true  -> true
+        | false -> handed_on b name start stop syntax_node_base
     )
 
-// Whether the unit names from_mut anywhere. The answer is kept, see arena.lyr.
+// Whether name := e; stands between the offsets start and stop.
+let assigned :=
+  | (b : bytes) (name start stop node : u32) : bool -> match true with
+    | _ when opposite (node < load_word b 20) -> false
+    | _ when opposite (writes_local b node)   -> assigned b name start stop (node + 20)
+    | _ when node_start b node < start        -> assigned b name start stop (node + 20)
+    | _ when stop < node_end b node           -> assigned b name start stop (node + 20)
+    | _ when same_spelling b (unwrapped b (first_child b node)) name -> true
+    | _ -> assigned b name start stop (node + 20)
+
+let writes_local :=
+  | (b : bytes) (node : u32) : bool ->
+    match node_with b node tree_assignment role_update with
+      | false -> false
+      | true  -> node_kind b (unwrapped b (first_child b node)) = tree_name
+
+// Whether the unit names from_mut or writes a local anywhere. The answer is kept, see
+// arena.lyr.
 let names_writers :=
   | (g b : bytes) : bool -> match load_word g generate_writers with
     | 1 -> false
@@ -212,6 +235,7 @@ let finds_word :=
   | (b : bytes) (word node : u32) : bool -> match true with
     | _ when opposite (node < load_word b 20) -> false
     | _ when prelude_code b node = word       -> true
+    | _ when writes_local b node              -> true
     | _                                       -> finds_word b word (node + 20)
 
 // Whether a call between the offsets start and stop has the name as an argument.

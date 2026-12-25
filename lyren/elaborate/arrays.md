@@ -61,7 +61,8 @@ a place that no `mut` made, see [mutable places](rules.md#mutable-places).
 
 Writing to an owned input, a name of a pattern or what a clause value or a future
 captured is unsupported, and so are an element that is a loan or keeps storage of
-an arena, `xs[a..b] := e`, `xs[0][1] := e`, `r.xs[0] := e` and `x := e`.
+an arena, `xs[a..b] := e`, `xs[0][1] := e` and `r.xs[0] := e`.
+For `x := e` see [writes of a place](updates.md).
 [TYP.ARRAY](../.x/tests/types/arrays/writes.lyr) shows each case.
 
 ## Storage in a frame

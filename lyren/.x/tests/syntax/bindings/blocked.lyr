@@ -1,0 +1,435 @@
+// SYN.BIND - 02, 10 and 26: the writes x := e; and p.y := e; that the checker rejects:
+// one that a loan with a later use blocks, one that takes away what a guard found, one
+// that its signature hides, and one of a place that nobody may write.
+
+// A shared loan with a later use blocks the write.
+let live_loan := (
+  id := "SYN.BIND.048",
+  source := raw """
+    let view : ref {r} u32 -> ref {r} u32 :=
+      | n -> n
+
+    let main :=
+      | () ->
+        let i := mut (u32 1)
+        let v := view i
+        i := 5
+        v + 1
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 8, text := "i := 5"),
+    message := "v still borrows i.",
+  ),
+)
+
+// So does an exclusive one.
+let live_exclusive := (
+  id := "SYN.BIND.049",
+  source := raw """
+    let edit : mut {r} u32 -> mut {r} u32 :=
+      | n -> n
+
+    let main :=
+      | () ->
+        let i := mut (u32 1)
+        let m := edit i
+        i := 5
+        m := 6
+        i
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 8, text := "i := 5"),
+    message := "m still borrows i.",
+  ),
+)
+
+// A function that reads a place has a shared loan of it, by chapter 28. A copy would
+// hide the write.
+let live_function := (
+  id := "SYN.BIND.050",
+  source := raw """
+    let main :=
+      | () ->
+        let i := mut (u32 1)
+        let f := | (k : u32) -> i + k
+        i := 5
+        f 1
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 5, text := "i := 5"),
+    message := "f still reads i.",
+  ),
+)
+
+// The function may stand in another one.
+let live_outer_function := (
+  id := "SYN.BIND.051",
+  source := raw """
+    let main :=
+      | () ->
+        let i := mut (u32 1)
+        let f := | (k : u32) -> i + k
+        let g := | (k : u32) -> f k
+        i := 5
+        g 1
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 6, text := "i := 5"),
+    message := "g still reads i through f.",
+  ),
+)
+
+// And so has a future.
+let live_future := (
+  id := "SYN.BIND.052",
+  source := raw """
+    let main :=
+      | () ->
+        let i := mut (u32 1)
+        let f := future (i + 1)
+        i := 5
+        f.await
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 5, text := "i := 5"),
+    message := "f still reads i.",
+  ),
+)
+
+// The same holds for a write through a pointer.
+let pointer_function := (
+  id := "SYN.BIND.053",
+  source := raw """
+    let main :=
+      | () ->
+        let i := mut (u32 1)
+        let f := | (k : u32) -> i + k
+        let _ := with unsafe (ptr.write (ptr.from_mut i) 5)
+        f 1
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 5, text := "i) 5)"),
+    message := "f still reads i.",
+  ),
+)
+
+// A write ends what a guard found of the place, so the index may fail.
+let lost_bound := (
+  id := "SYN.BIND.054",
+  source := raw """
+    let f : array u8 4 -> u8 :=
+      | xs -> (
+        let i := mut (u32 2);
+        match true with
+          | _ when i < 4 -> (i := 9; xs[i])
+          | _            -> 0
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := unhandled_failure,
+    at := (line := 5, text := "i])"),
+    message := "The guard said nothing of 9.",
+  ),
+)
+
+// So does one of a field.
+let lost_field_bound := (
+  id := "SYN.BIND.055",
+  source := raw """
+    let point := (
+      x : u32,
+      y : u32
+    )
+
+    let f : array u8 4 -> u8 :=
+      | xs -> (
+        let p := mut (point (x := 1, y := 2));
+        match true with
+          | _ when p.y < 4 -> (p.y := 9; xs[p.y])
+          | _              -> 0
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := unhandled_failure,
+    at := (line := 10, text := "p.y])"),
+    message := "The guard said nothing of 9.",
+  ),
+)
+
+// One arm is enough.
+let lost_in_arm := (
+  id := "SYN.BIND.056",
+  source := raw """
+    let f : array u8 4 -> u8 :=
+      | xs -> (
+        let i := mut (u32 2);
+        match true with
+          | _ when i < 4 -> (
+            match xs[0] with
+              | 1 -> (i := 9; ())
+              | _ -> ();
+            xs[i]
+          )
+          | _ -> 0
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := unhandled_failure,
+    at := (line := 9, text := "i]"),
+    message := "i may be 9.",
+  ),
+)
+
+// A divisor may have become zero.
+let lost_divisor := (
+  id := "SYN.BIND.057",
+  source := raw """
+    let f : () -> u32 :=
+      | () -> (
+        let i := mut (u32 2);
+        match i with
+          | 0 -> 1
+          | _ -> (i := 0; mod 8 i)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := unhandled_failure,
+    at := (line := 6, text := "i)"),
+    message := "i is 0.",
+  ),
+)
+
+// A write through a mut input is state of the region that it lends.
+let hidden_effect := (
+  id := "SYN.BIND.058",
+  source := raw """
+    let set : mut u32 -> () :=
+      | n -> (n := 9; ())
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 1, text := ":"),
+    message := "The signature leaves out state.",
+  ),
+)
+
+// The region is that of the written input.
+let other_region := (
+  id := "SYN.BIND.059",
+  source := raw """
+    let set : mut {r} u32 -> mut {s} u32 -> () / state s :=
+      | a b -> (a := 9; ())
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 1, text := ":"),
+    message := "The signature leaves out state r.",
+  ),
+)
+
+// An input is a place that nobody writes.
+let input_place := (
+  id := "SYN.BIND.060",
+  source := raw """
+    let f : u32 -> u32 :=
+      | n -> (n := 3; n)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := immutable_place,
+    at := (line := 2, text := "n := 3"),
+    message := "n has no mut.",
+  ),
+)
+
+// So is a name of a pattern.
+let pattern_place := (
+  id := "SYN.BIND.061",
+  source := raw """
+    let f : option u32 -> u32 :=
+      | none   -> 0
+      | some n -> (n := 3; n)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := immutable_place,
+    at := (line := 3, text := "n := 3"),
+    message := "n has no mut.",
+  ),
+)
+
+// And so is a top-level value.
+let declared_place := (
+  id := "SYN.BIND.062",
+  source := raw """
+    let k := u32 2
+
+    let main :=
+      | () ->
+        k := 3
+        k
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := immutable_place,
+    at := (line := 5, text := "k := 3"),
+    message := "k has no mut.",
+  ),
+)
+
+// A field is as mutable as its record.
+let fixed_field := (
+  id := "SYN.BIND.063",
+  source := raw """
+    let point := (
+      x : u32,
+      y : u32
+    )
+
+    let main :=
+      | () ->
+        let p := point (x := 1, y := 2)
+        p.y := 9
+        p.y
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := immutable_place,
+    at := (line := 9, text := "p.y := 9"),
+    message := "p has no mut.",
+  ),
+)
+
+// The new value has the type of the place.
+let other_type := (
+  id := "SYN.BIND.064",
+  source := raw """
+    let main :=
+      | () ->
+        let i := mut (u32 1)
+        i := true
+        i
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 4, text := "true"),
+    message := "i is a u32.",
+  ),
+)
+
+// A numeral takes the type of the place.
+let wide_numeral := (
+  id := "SYN.BIND.065",
+  source := raw """
+    let main :=
+      | () ->
+        let i := mut (u8 1)
+        i := 256
+        i
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 4, text := "256"),
+    message := "i is a u8.",
+  ),
+)
+
+// The label names no field.
+let no_field := (
+  id := "SYN.BIND.066",
+  source := raw """
+    let point := (
+      x : u32,
+      y : u32
+    )
+
+    let main :=
+      | () ->
+        let p := mut (point (x := 1, y := 2))
+        p.z := 9
+        p.y
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := missing_field,
+    at := (line := 9, text := "z"),
+    message := "point has no field z.",
+  ),
+)
+
+// Nothing has the name.
+let no_name := (
+  id := "SYN.BIND.067",
+  source := raw """
+    let main :=
+      | () ->
+        j := 3
+        1
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := unbound_name,
+    at := (line := 3, text := "j := 3"),
+    message := "j is not bound.",
+  ),
+)

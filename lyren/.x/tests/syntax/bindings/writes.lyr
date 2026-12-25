@@ -1,0 +1,556 @@
+// SYN.BIND - 02, 10 and 26: x := e; and p.y := e; write a place that mut made, or what
+// a mut input lends. e runs first. A copy keeps what it had, a loan with a later use
+// blocks the write, and what a guard found of the place holds no longer. RUN.PROG.127
+// to 131 are whole programs with them, updates.lyr has the trees and blocked.lyr what
+// the checker rejects.
+
+// A copy, a part of a product and what a constructor holds keep the old value.
+let kept_copies := (
+  id := "SYN.BIND.023",
+  source := raw """
+    let main :=
+      | () ->
+        let i := mut (u32 1)
+        let j := i
+        let t := (i, some i)
+        i := 9
+        (i, j, t)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(9, 1, (1, some 1))",
+    native := pass,
+  ),
+)
+
+// Each operand sees what the ones before it left.
+let read_order := (
+  id := "SYN.BIND.024",
+  source := raw """
+    let main :=
+      | () ->
+        let i := mut (u32 1)
+        (i, (i := 3; i), i + (i := i * 2; i))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(1, 3, 9)",
+    native := pass,
+  ),
+)
+
+// The new value may come from the old one, through a loan that ends with it.
+let old_value := (
+  id := "SYN.BIND.025",
+  source := raw """
+    let twice : ref u32 -> u32 :=
+      | n -> n * 2
+
+    let main :=
+      | () ->
+        let i := mut (u32 4)
+        i := twice i + i
+        i
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "12",
+    native := pass,
+  ),
+)
+
+// Each name that mut makes is a place of its own, also of a name that it hides.
+let own_places := (
+  id := "SYN.BIND.026",
+  source := raw """
+    let main :=
+      | () ->
+        let i := mut (u32 1)
+        let j := mut i
+        j := 5
+        let r := (
+          let i := mut j;
+          i := i + 1;
+          i
+        )
+        (i, j, r)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(1, 5, 6)",
+    native := pass,
+  ),
+)
+
+// A write of the local leaves the top-level value that it started from.
+let declared_start := (
+  id := "SYN.BIND.027",
+  source := raw """
+    let start := u32 4
+
+    let main :=
+      | () ->
+        let i := mut start
+        i := 9
+        i * 10 + start
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "94",
+    native := pass,
+  ),
+)
+
+// A record, an option and a product are written as a whole.
+let whole_values := (
+  id := "SYN.BIND.028",
+  source := raw """
+    let point := (
+      x : u32,
+      y : u32
+    )
+
+    let main :=
+      | () ->
+        let p := mut (point (x := 1, y := 2))
+        let o := mut (some (u32 1))
+        let t := mut (u32 1, true)
+        let (q, u) := (p, t)
+        p := point (x := 7, y := 8)
+        o := none
+        t := (2, false)
+        let n := match o with
+          | none   -> u32 0
+          | some n -> n
+        (p.y, q.y, n, t, u)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(8, 2, 0, (2, false), (1, true))",
+    native := pending,
+  ),
+)
+
+// A match may write its subject, whose old value the arm has.
+let subject := (
+  id := "SYN.BIND.029",
+  source := raw """
+    let main :=
+      | () ->
+        let o := mut (some (u32 4))
+        match o with
+          | none   -> 0
+          | some n -> (
+            o := some (n + 1);
+            match o with
+              | none   -> 0
+              | some m -> n * 10 + m
+          )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "45",
+    native := pending,
+  ),
+)
+
+// What an arm writes stays written after the match.
+let arms := (
+  id := "SYN.BIND.030",
+  source := raw """
+    let main :=
+      | () ->
+        let i := mut (u32 1)
+        match i with
+          | 1 -> (i := 5; ())
+          | _ -> (i := 6; ())
+        i
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "5",
+    native := pass,
+  ),
+)
+
+// The right operand of && may write, if it runs.
+let right_operand := (
+  id := "SYN.BIND.031",
+  source := raw """
+    let main :=
+      | () ->
+        let i := mut (u32 1)
+        let a := i < 2 && (i := 5; 4 < i)
+        let b := i < 2 && (i := 7; true)
+        (a, b, i)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(true, false, 5)",
+    native := pass,
+  ),
+)
+
+// A mut input writes the place of the caller at each call.
+let repeated := (
+  id := "SYN.BIND.032",
+  source := raw """
+    let add : mut {r} u32 -> u32 -> () / state r :=
+      | _ 0       -> ()
+      | total n -> (
+        total := total + n;
+        add total (n - 1)
+      )
+
+    let main :=
+      | () ->
+        let total := mut (u32 0)
+        add total 100
+        add total (total - 5046)
+        total
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "5060",
+    native := pass,
+  ),
+)
+
+// A new value for a mut input is a place that ends with the call.
+let new_place := (
+  id := "SYN.BIND.033",
+  source := raw """
+    let next : mut {r} u32 -> u32 / state r :=
+      | n -> (n := n + 1; u32 n)
+
+    let main :=
+      | () ->
+        let i := u32 4
+        let a := next (i + 1)
+        a * 10 + i
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "64",
+    native := pending,
+  ),
+)
+
+// A name that holds an exclusive loan writes what the loan lends.
+let through_loan := (
+  id := "SYN.BIND.034",
+  source := raw """
+    let edit : mut {r} u32 -> mut {r} u32 :=
+      | n -> n
+
+    let main :=
+      | () ->
+        let i := mut (u32 1)
+        let m := edit i
+        m := 6
+        m := m + 1
+        i
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "7",
+    native := pending,
+  ),
+)
+
+// A loan without a later use blocks nothing.
+let ended_loan := (
+  id := "SYN.BIND.035",
+  source := raw """
+    let view : ref {r} u32 -> ref {r} u32 :=
+      | n -> n
+
+    let main :=
+      | () ->
+        let i := mut (u32 1)
+        let v := view i
+        let a := v + 1
+        i := 5
+        (a, i)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(2, 5)",
+    native := pass,
+  ),
+)
+
+// A function that reads the place and a future of it have run before the write.
+let ended_function := (
+  id := "SYN.BIND.036",
+  source := raw """
+    let main :=
+      | () ->
+        let i := mut (u32 1)
+        let f := | (k : u32) -> i + k
+        let g := future (i + 3)
+        let a := f 1
+        let b := g.await
+        i := 5
+        (a, b, i)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(2, 4, 5)",
+    native := pass,
+  ),
+)
+
+// A function that leaves the scope of the place holds a copy of the last value.
+let leaving_function := (
+  id := "SYN.BIND.037",
+  source := raw """
+    let make :=
+      | () -> (
+        let i := mut (u32 1);
+        i := 4;
+        | (k : u32) -> i + k
+      )
+
+    let main :=
+      | () ->
+        (make ()) 2
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "6",
+    native := pass,
+  ),
+)
+
+// A function that lends the place to a mut input changes it at each call.
+let writing_function := (
+  id := "SYN.BIND.038",
+  source := raw """
+    let add : mut {r} u32 -> () / state r :=
+      | n -> (n := n + 5; ())
+
+    let main :=
+      | () ->
+        let i := mut (u32 1)
+        let f := | () -> add i
+        f ()
+        f ()
+        i
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "11",
+    native := pending,
+  ),
+)
+
+// A pointer that a unit makes from the place and an assignment write one place.
+let beside_pointer := (
+  id := "SYN.BIND.039",
+  source := raw """
+    let main :=
+      | () ->
+        let i := mut (u32 1)
+        i := i + 1
+        let _ := with unsafe (ptr.write (ptr.from_mut i) 9)
+        i := i + 1
+        i
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "10",
+    native := pass,
+  ),
+)
+
+// u32 r copies the number behind r, so the write after it does not show.
+let converted_loan := (
+  id := "SYN.BIND.040",
+  source := raw """
+    let conv : ref u32 -> u32 := | r -> u32 r
+
+    let main :=
+      | () ->
+        let i := mut (u32 4)
+        let j := conv i
+        i := 9
+        (i, j)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(9, 4)",
+    native := pass,
+  ),
+)
+
+// A pattern looks at the number that a loan lends, also where a pointer wrote it.
+let matched_loan := (
+  id := "SYN.BIND.041",
+  source := raw """
+    let named : ref u32 -> u32 :=
+      | 0 -> 7
+      | _ -> 8
+
+    let main :=
+      | () ->
+        let i := mut (u32 4)
+        let _ := with unsafe (ptr.write (ptr.from_mut i) 0)
+        named i
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "7",
+    native := pass,
+  ),
+)
+
+// What a match found of the place counts up to the write.
+let known_divisor := (
+  id := "SYN.BIND.042",
+  source := raw """
+    let f : () -> u32 :=
+      | () -> (
+        let i := mut (u32 3);
+        match i with
+          | 0 -> 1
+          | _ -> (
+            let r := mod 8 i;
+            i := 0;
+            r
+          )
+      )
+
+    let main :=
+      | () ->
+        f ()
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "2",
+    native := pass,
+  ),
+)
+
+// A function may write what it captured. The checker answers unsupported expression.
+let inside_function := (
+  id := "SYN.BIND.043",
+  source := raw """
+    let main :=
+      | () ->
+        let i := mut (u32 1)
+        let f := | (k : u32) -> (i := i + k; ())
+        f 2
+        f 3
+        i
+    """,
+  check := (
+    status := pending,
+    verdict := accept,
+  ),
+  execute := (
+    status := pending,
+    value := "6",
+    native := pending,
+  ),
+)

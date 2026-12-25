@@ -173,8 +173,8 @@ let read_numeral :=
 
 // A local holds one value as long as nobody can write to it. So a loan, and a local
 // that was lent exclusively once, gives another value each time that the program reads
-// it. A shared loan of a slice or a text has one length. Any other local gives the step that its binder names, which the first use of an
-// input makes.
+// it. A shared loan of a slice or a text has one length. Any other local gives the step
+// that its binder names, which the first use of an input makes.
 let read_name :=
   | (b e p : bytes) (node : u32) : u32 -> (
     let meaning := marked_meaning e node;
@@ -428,18 +428,34 @@ let read_sequence :=
       )
   )
 
-// xs[i] := e; reads e, then i. The checker lets no other place be written. If it
-// ever does, a local would hold several values, so no question gets an answer.
+// xs[i] := e; reads e, then i. The local that x := e; or x.y := e; writes was lent
+// exclusively, so each use of it reads another value, see read_name. If one ever were
+// not, a local would hold several values, so no question gets an answer.
 let read_write :=
   | (b e p : bytes) (node : u32) : u32 -> (
     let place := unwrapped b (first_child b node);
     let _     := read_value b e p (next_sibling b (first_child b node));
     let _     := match node_kind b place = tree_index with
       | true  -> 0
-      | false -> steps.spoil p;
+      | false -> match writes_steady b e place with
+        | true  -> steps.spoil p
+        | false -> forget_lengths e p;
     let _ := read_value b e p place;
     steps.add_unread p
   )
+
+// Whether the root of a written place would keep one value for all of its uses.
+let writes_steady :=
+  | (b e : bytes) (place : u32) : bool -> match node_kind b place with
+    | 26 -> writes_steady b e (unwrapped b (first_child b place))
+    | 1  -> (
+      let meaning := marked_meaning e place;
+      match true with
+        | _ when meaning = 0 -> true
+        | _ when opposite (meaning < declared_meaning) -> true
+        | _ -> steady b e (syntax_node_base + (meaning - 1) * 20)
+    )
+    | _  -> true
 
 // The clauses of a function. Each use of an input reads the value that its call gave
 // it. What is known around a function holds in it too, since it is about values.

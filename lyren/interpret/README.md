@@ -50,7 +50,8 @@ join these files in this order.
    `ieee.equal` and `bits.equal`, and gives the bits of a number.
 10. [records.lyr](records.lyr) constructs nominal values, through their
     constructor clauses or, for a record, field by field, reads fields and
-    drops values. [cells.lyr](cells.lyr) reads and writes cells.
+    drops values. [cells.lyr](cells.lyr) reads and writes cells, and
+    [updates.lyr](updates.lyr) writes [places](#places-that-change).
 11. [handlers.lyr](handlers.lyr) finds the handler of a scope `with h (e)` and
     runs `with attempt (e)`.
 12. [requests.lyr](requests.lyr) runs the [operations of a program and their
@@ -259,6 +260,18 @@ failure `oom`, the drops, what ends with an arena and how a `vector t` grows.
 `ptr.from_ref`, `ptr.from_mut`, `ptr.read` and `ptr.write` run, and each access
 is checked against the [origin of its pointer](pointers.md). A misuse ends the
 run as invalid 7, 8 or 9.
+
+## Places that change
+
+Values are shared, so `let j := i;` and a tuple with `i` hold the record of `i`. In a
+unit that writes `x := e;` or `p.y := e;` each local of `mut` has a record of its own,
+and a consuming use copies it. The write replaces what that record says. Nothing below
+it changes: a write of a field makes the records on the way to it anew, so an older
+copy of `p` keeps its fields. A `mut` input takes a loan that names the record.
+
+Such a run trusts the checker that no loan conflicts. A unit that names pointers checks
+each access instead, and there only a number or a truth value is written. An owner is
+never replaced.
 
 ## Captures
 
