@@ -393,6 +393,7 @@ let lends_as :=
 // unsupported and no type error.
 let fits_loan :=
   | (b e : bytes) (loan lent argument base : u32) : bool -> match true with
+    | _ when strays b e loan lent argument     -> false
     | _ when reads_only b e loan lent argument ->
       match type_kind e (resolve e (type_first e loan)) with
         | 28 -> false
@@ -403,6 +404,36 @@ let fits_loan :=
     | _ when hides_loan e loan lent  ->
       0 < unsupported e missing_generic (node_start b argument)
     | _                              -> false
+
+// Whether an input that names a region of the signature, as g in g : ref {r} t -> u32
+// does, gets a place that no loan of this region leads to. One of this computation ends
+// with it, and nothing notes the loan of a place that another region of a caller lends.
+// The types tell for an argument that is a loan itself.
+let strays :=
+  | (b e : bytes) (loan lent argument : u32) : bool -> (
+    let region := type_second e loan;
+    match type_kind e lent with
+      | 8  -> false
+      | 9  -> false
+      | 28 -> false
+      | _ when opposite (region_bound e region) -> false
+      | _ -> opposite (lies_behind b e (lent_node b e argument) lent region)
+  )
+
+// Whether the last loan on the way to a place has this region. An exclusive one that
+// lies in another value only holds as long as that, whose loan the walk does not see.
+let lies_behind :=
+  | (b e : bytes) (node ty region : u32) : bool -> match type_kind e ty with
+    | 8 -> type_second e ty = region
+    | 9 when projects b node -> false
+    | 9  -> type_second  e ty = region
+    | 28 -> type_effects e ty = region
+    | _ when opposite (projects b node)    -> false
+    | _ when opposite (elaborate_step e 0) -> false
+    | _ -> (
+      let receiver := lent_node b e (first_child b node);
+      lies_behind b e receiver (selected_type b e receiver) region
+    )
 
 // Whether an exclusive input gets a slice that is lent for reading, as each is
 // but the range that the input takes itself. A mut of a slice is an exclusive
