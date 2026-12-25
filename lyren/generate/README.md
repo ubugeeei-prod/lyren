@@ -66,7 +66,7 @@ output and a verdict. These files follow.
 | | [instances.lyr](instances.lyr) finds or makes the instance of a generic function that a call needs. |
 | | [closures.lyr](closures.lyr) makes function values, holds what they need and applies them. |
 | | [arrows.lyr](arrows.lyr) matches a function value with the arrow that is written for its place, or leaves it open for a [polymorphic input](polymorphic.md). |
-| | [stored.lyr](stored.lyr) reads the arrow of a [place that keeps functions](stored.md), and [dispatch.lyr](dispatch.lyr) puts them there and calls them. |
+| | [stored.lyr](stored.lyr) reads the arrow of a [place that keeps functions](stored.md), and [dispatch.lyr](dispatch.lyr) puts them there and calls them. [rooms.lyr](rooms.lyr) counts the words that a place needs. |
 | | [futures.lyr](futures.lyr) lowers `.await`, which runs what a future retains. [pauses.lyr](pauses.lyr) lets a function [pause](turns.md), [resumes.lyr](resumes.lyr) writes the one that goes on, [tasks.lyr](tasks.lyr) keeps the tasks of its scopes, and [joins.lyr](joins.lyr) the children of a `join` or a `race` that pause. [loops.lyr](loops.lyr) writes the event loop. |
 | | [regions.lyr](regions.lyr) tracks which providers a value reaches and opens and closes local providers. |
 | | [boxes.lyr](boxes.lyr) lowers `box e` and the direct initializer `box.init e`. |
@@ -99,11 +99,11 @@ output and a verdict. These files follow.
 | | [main.lyr](main.lyr) is the filter. |
 
 Join both units with [join.sh](../../.x/join.sh), as the workspace builder does. The
-collect filter reads an image on standard input and writes the table: the bytes `LTD4`,
-the numbers of declarations and of declared providers as words, the declaration records,
-the name buckets, the numbers of texts and of their bytes as words, the text records,
-the text bytes, the product types of the constructors' fields and the types that the
-parameters of sums stand for, as they lie in the generator's arena. A recovered tree or
+collect filter reads an image on standard input and writes the table: the bytes `LTD5`,
+how many words a function in a place has, the numbers of declarations and of declared
+providers as words, the declaration records, the name buckets, the numbers of texts and
+of their bytes as words, the text records, the text bytes, the product types of the
+constructors' fields and the types that the parameters of sums stand for, as they lie in the generator's arena. A recovered tree or
 one without declarations gives an empty table, so the generator reports it. The
 generator reads a request byte, the image and the table, and prints the program. What
 request `E` of the [settling filter](../elaborate/settle.lyr) wrote for the same unit

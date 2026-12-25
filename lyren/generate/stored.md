@@ -27,8 +27,12 @@ in places of one arrow are such a choice.
 - The type of a place says the arrow alone, each input and the result, so `inc` and the
   closure above have one type there. [stored.lyr](stored.lyr) makes it from the written
   arrow. Where none is written, as in `[inc, double]`, the function tells it.
-- The value has four words: the number of a function, up to three words that it holds,
-  and zeros. `mul` above is the row `1 3 0 0`. Nothing is requested for one.
+- The value is a row of words: the number of a function, the words that it holds, and
+  zeros. `mul` above is the row `1 3 0 0`. Nothing is requested for one.
+- Every place of a unit has the same number of words, which is four unless a function
+  needs more. [rooms.lyr](rooms.lyr) counts the locals that each function in a place
+  names, or the arguments of a call with too few of them, before any type is known. So
+  a function that holds five numbers makes every place of its unit six words wide.
 - It copies, so it goes to another name, into a second place and through a loan of its
   sum. A captured owner stays with its scope and is dropped there once, since the
   function only holds a loan of it.
@@ -53,7 +57,9 @@ in places of one arrow are such a choice.
 | Form | Verdict |
 | --- | --- |
 | A function that takes a captured owner, so that it may run only once | unsupported `expression` |
-| A function that holds more than three words, or another place with a function | unsupported `expression` |
+| A function that holds more than three words and more words than locals, as two of type `u64` | unsupported `expression` |
+| One that holds more than eight locals | limit 14 |
+| A function that holds another place with a function | unsupported `expression` |
 | A call of one with too few arguments, as `f 3` for `f : u32 -> u32 -> u32` | unsupported `input` |
 | A main that gives one | unsupported `result` |
 | A letter that stands for a function which its own function puts in a place, as `wrap inc` with `wrap : a -> option a` | unsupported `input` |
@@ -63,9 +69,9 @@ may be called again, and accepts it where none is written and one call follows, 
 `match some (| (n : u32) -> n + eat b) with | some f -> f 1 | none -> 0`. An option, a
 tuple and a record hold no other owner here either.
 
-A unit has at most 512 functions in places, or limit 14 ends it. A place takes four of
-the 57 words of names that limit 6 gives a function, and putting a function there four
-more, so a local literal of a table is short. A [constant
+A unit has at most 512 functions in places, or limit 14 ends it. A place takes four
+or more of the 57 words of names that limit 6 gives a function, and putting a function
+there as many again, so a local literal of a table is short. A [constant
 table](arrays.md#constant-tables) that the unit declares takes no names:
 
 ```lyren
