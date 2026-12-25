@@ -1,0 +1,142 @@
+// Which parts of a type count: all of them, those of a value that is no function, those
+// of functions and futures, or what functions take.
+let counted_parts := (
+  | anywhere
+  | in_values
+  | in_functions
+  | in_inputs
+)
+
+let mentions_region :=
+  | (e : bytes) (ty region : u32) : bool -> names_region e ty region anywhere
+
+// Whether a part of the type that counts names this region, as a loan or in the row of a
+// function. The walk has two numbers. A part that types share is marked with the second
+// one if all in it counted, and with the first one if only later parts did.
+let names_region :=
+  | (e : bytes) (ty region : u32) (parts : counted_parts) : bool -> (
+    let _ := begin_walk e;
+    let _ := next_walk e;
+    region_named e ty region parts
+  )
+
+let region_named :=
+  | (e : bytes) (ty region : u32) (parts : counted_parts) : bool -> (
+    let t      := resolve e ty;
+    let kind   := type_kind e t;
+    let counts := parts_at kind parts;
+    let number := walk_number e counts;
+    match true with
+      | _ when ends_there kind counts        -> false
+      | _ when named_there e t region counts -> true
+      | _ when opposite (holds_part kind)    -> false
+      | _ when marked_since e ty number      -> false
+      | _ when opposite (branch e 0)         -> true
+      | _ -> (
+        let _     := mark_walked e ty number;
+        let input := parts_taken kind counts;
+        match true with
+          | _ when ascended e (region_named e (type_first e t) region input) -> true
+          | _ when holds_second kind -> region_named e (type_second e t) region counts
+          | _                        -> false
+      )
+  )
+
+// What counts at a type of this kind, and in what it takes if it is a function.
+let parts_at :=
+  | (kind : u32) (parts : counted_parts) : counted_parts -> match parts with
+    | anywhere     -> parts
+    | in_values    -> parts
+    | in_inputs    -> parts
+    | in_functions -> match kind with
+      | 10 -> anywhere
+      | 14 -> anywhere
+      | _  -> parts
+
+let parts_taken :=
+  | (kind : u32) (parts : counted_parts) : counted_parts -> match parts with
+    | anywhere     -> parts
+    | in_values    -> parts
+    | in_functions -> parts
+    | in_inputs    -> match kind with
+      | 10 -> anywhere
+      | _  -> parts
+
+// A value of a function type holds no loan that the type names.
+let ends_there :=
+  | (kind : u32) (counts : counted_parts) : bool -> match counts with
+    | anywhere     -> false
+    | in_functions -> false
+    | in_inputs    -> false
+    | in_values    -> kind = type_arrow
+
+let walk_number :=
+  | (e : bytes) (counts : counted_parts) : u32 -> match counts with
+    | anywhere     -> load_word e 56
+    | in_values    -> load_word e 56
+    | in_functions -> load_word e 56 - 1
+    | in_inputs    -> load_word e 56 - 1
+
+let marked_since :=
+  | (e : bytes) (ty number : u32) : bool -> match type_kind e ty with
+    | 11 -> type_second e ty - number < 2
+    | _  -> false
+
+let mark_walked :=
+  | (e : bytes) (ty number : u32) : u32 -> match type_kind e ty with
+    | 11 -> store_word e (ty + 8) number
+    | _  -> 0
+
+let named_there :=
+  | (e : bytes) (t region : u32) (counts : counted_parts) : bool -> match counts with
+    | in_functions -> false
+    | in_inputs    -> false
+    | in_values    -> loan_region e t = region
+    | anywhere     -> match loan_region e t = region with
+      | true  -> true
+      | false -> row_named e (names_of (latent_effects e t)) region
+
+// Whether a name of a row is the region, or holds a type that names it.
+let row_mentions :=
+  | (e : bytes) (names region : u32) : bool -> (
+    let _ := begin_walk e;
+    let _ := next_walk e;
+    row_named e names region
+  )
+
+let row_named :=
+  | (e : bytes) (names region : u32) : bool -> match names with
+    | 0 -> false
+    | _ -> (
+      let name := first_name e names;
+      let ty   := type_of_name e name;
+      match true with
+        | _ when name = region -> true
+        | _ when ty = 0        -> row_named e (later_names e names) region
+        | _ when region_named e ty region anywhere -> true
+        | _ -> row_named e (later_names e names) region
+    )
+
+// Whether the type of an input names the region itself, and not a letter in it. Types do
+// not share what is written.
+let written_names :=
+  | (e : bytes) (t region : u32) : bool -> (
+    let kind := type_kind e t;
+    match true with
+      | _ when kind = type_meta         -> false
+      | _ when loan_region e t = region -> true
+      | _ when row_mentions e (names_of (latent_effects e t)) region -> true
+      | _ when opposite (holds_part kind) -> false
+      | _ when opposite (branch e 0)      -> true
+      | _ when ascended e (written_names e (type_first e t) region) -> true
+      | _ when holds_second kind -> written_names e (type_second e t) region
+      | _                        -> false
+  )
+
+// Whether a type names the region, and only in functions. So no value of it holds a loan
+// that the type calls one of that region.
+let functions_name :=
+  | (e : bytes) (ty region : u32) : bool ->
+    match names_region e ty region in_values with
+    | true  -> false
+    | false -> mentions_region e ty region
