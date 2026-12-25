@@ -123,19 +123,53 @@ let quoted_text := 3
 let quoted_literal :=
   | (b v : bytes) (at value : u32) : u32 -> (
     let (from, length) := read_text b v value at;
+    spelled_literal b v at from length false
+  )
+
+// bytes "a\xff".
+let octets_literal :=
+  | (b v : bytes) (at value : u32) : u32 -> (
+    let (from, length) := read_octets b v value at;
+    let head := name_literal b v at word_bytes "bytes";
+    let text := spelled_literal b v at from length true;
+    join_application b v at head text
+  )
+
+// The text literal of the bytes from one on, of which each may be any octet.
+let spelled_literal :=
+  | (b v : bytes) (at from length : u32) (octets : bool) : u32 -> (
     let used := text_used v;
     match take_room v (length * 6 + 2) at with
       | false -> 0
       | true  -> (
         let first := byte_place used;
+        let stop  := byte_place (from + length);
         let _     := put (v, first, 34);
-        let last  := quote_text v (byte_place from) (byte_place (from + length))
-          (first + 1);
+        let last  := match octets with
+          | true  -> quote_octets v (byte_place from) stop (first + 1)
+          | false -> quote_text   v (byte_place from) stop (first + 1);
         let _     := put (v, last, 34);
         let start := join_span b v at v first (last + 1 - first);
         new_record b v at (quoted_text + 65536) start (source_length b) 0
       )
   )
+
+// An octet that is no ASCII character in print is \xff, in four bytes.
+let quote_octets :=
+  | (v : bytes) (i stop to : u32) : u32 -> match i < stop with
+    | false -> to
+    | true  -> (
+      let c    := get (v, i);
+      let next := match c - 32 < 95 with
+        | true  -> quote_byte v to c
+        | false -> (
+          let place := quote_escape v to 120;
+          let _     := put (v, place, spelled_digit (c / 16));
+          let _     := put (v, place + 1, spelled_digit (c % 16));
+          place + 2
+        );
+      quote_octets v (i + 1) stop next
+    )
 
 // The bytes of a text from i on, spelled as print_spelled does. Give the place behind
 // them. A byte takes six at most, as in \u{1f}.
