@@ -1,85 +1,26 @@
 // Machine code assertions complement the execution cases. Every interior
 // record must remain a possible jump target with its own one-tick charge.
-let block_start :=
-  | (pc : u32) : u32 -> 320 + pc * 64
 
-let fuel_cost :=
-  | (elf : bytes) (pc cost : u32) : u32 -> (
-    let at  := block_start pc;
-    let sub := require (half elf at = 33609) "sub r8";
-    let imm := require (get (elf, at + 2) = 232) "tick opcode";
-    require (get (elf, at + 3) = cost) "tick cost"
+let mix_checks :=
+  | (dir : bytes) : u32 -> (
+    let compiler := append_bytes dir "c3";
+    let input    := ".x/bench/mix.lyr";
+    let output   := append_bytes dir "mix.b0";
+    let compiled := run dir compiler input output 0;
+    let buf      := alloc 65536;
+    let n        := checked (read_file output buf) output;
+    let image    := block_image buf 0 ((n - 4) / 5);
+    let elf      := alloc 262144;
+    let emitted  := lower_fragment dir image elf;
+    let layout   := mix_layout elf 0 ((n - 4) / 5);
+    mix_changes dir image elf 0
   )
 
-let generic_range :=
-  | (elf : bytes) (pc end : u32) : u32 -> match pc with
-    | _ when pc = end -> 0
-    | _ -> (
-      let tick := fuel_cost elf pc 1;
-      generic_range elf (pc + 1) end
-    )
-
-let skip_target :=
-  | (elf : bytes) (start pos : u32) : u32 -> match pos with
-    | _ when pos = start -> fail "no fused jump"
-    | _ when get (elf, pos) = 233 -> (
-      let valid := require (pos < start + 60) "partial jump";
-      let delta := word elf (pos + 1);
-      let fits  := require (delta < 4096) "jump displacement";
-      pos + 5 + delta
-    )
-    | _                           -> skip_target elf start (pos - 1)
-
-let fused_block :=
-  | (elf : bytes) (pc span : u32) : u32 -> (
-    let tick   := fuel_cost elf pc span;
-    let start  := block_start pc;
-    let target := skip_target elf start (start + 63);
-    let end    := pc + span;
-    require (target = block_start end) "jump target"
+let block_image :=
+  | (image : bytes) (pc span : u32) : bytes -> (
+    let n := 4 + 5 * span;
+    image_part image (5 * pc) (blank_image n) 4 n
   )
-
-let old_block :=
-  | (elf : bytes) (pc span : u32) : u32 -> (
-    let fused := fused_block elf pc span;
-    let room  := match span with
-      | 18 -> 20
-      | _  -> 9;
-    let at    := block_start pc + room;
-    let cmp   := require (half elf at = 64385) "cmp ebx";
-    let peak  := require (word elf (at + 2) = 17842160) "slot peak";
-    let guard := require (get (elf, at + 6) = 118) "jbe";
-    generic_range elf (pc + 1) (pc + span)
-  )
-
-let old_layout :=
-  | (elf : bytes) : u32 -> (
-    let first  := old_block elf 3  18;
-    let second := old_block elf 21 18;
-    let third  := old_block elf 39 18;
-    let fourth := old_block elf 57 18;
-    old_block elf 81 61
-  )
-
-let mix_span :=
-  | (pc : u32) : u32 -> match pc with
-    | 7  -> 14
-    | 21 -> 16
-    | 37 -> 16
-    | 53 -> 11
-    | 65 -> 30
-    | _  -> 1
-
-let mix_layout :=
-  | (elf : bytes) (pc end : u32) : u32 -> match pc with
-    | _ when pc = end -> require (94 < end) "short mix"
-    | _ -> (
-      let span     := mix_span pc;
-      let verified := match span with
-        | 1 -> fuel_cost elf pc 1
-        | _ -> fused_block elf pc span;
-      mix_layout elf (pc + 1) end
-    )
 
 let image_part :=
   | (src : bytes) (start : u32) (dst : bytes) (at end : u32) : bytes -> match at with
@@ -88,12 +29,6 @@ let image_part :=
       let byte := put (dst, at, get (src, start + at));
       image_part src start dst (at + 1) end
     )
-
-let block_image :=
-  | (image : bytes) (pc span : u32) : bytes -> (
-    let n := 4 + 5 * span;
-    image_part image (5 * pc) (blank_image n) 4 n
-  )
 
 let lower_fragment :=
   | (dir image elf : bytes) : u32 -> (
@@ -107,11 +42,56 @@ let lower_fragment :=
     require (length = 323 + 64 * n) "ELF length"
   )
 
-let change_literal :=
-  | (image : bytes) (at : u32) : u32 -> match at with
-    | _ when at < 4              -> fail "missing Const"
-    | _ when get (image, at) = 1 -> put (image, at + 4, 1)
-    | _                          -> change_literal image (at - 5)
+let mix_layout :=
+  | (elf : bytes) (pc end : u32) : u32 -> match pc with
+    | _ when pc = end -> require (94 < end) "short mix"
+    | _ -> (
+      let span     := mix_span pc;
+      let verified := match span with
+        | 1 -> fuel_cost elf pc 1
+        | _ -> fused_block elf pc span;
+      mix_layout elf (pc + 1) end
+    )
+
+let mix_span :=
+  | (pc : u32) : u32 -> match pc with
+    | 7  -> 14
+    | 21 -> 16
+    | 37 -> 16
+    | 53 -> 11
+    | 65 -> 30
+    | _  -> 1
+
+let fuel_cost :=
+  | (elf : bytes) (pc cost : u32) : u32 -> (
+    let at  := block_start pc;
+    let sub := require (half elf at = 33609) "sub r8";
+    let imm := require (get (elf, at + 2) = 232) "tick opcode";
+    require (get (elf, at + 3) = cost) "tick cost"
+  )
+
+let block_start :=
+  | (pc : u32) : u32 -> 320 + pc * 64
+
+let fused_block :=
+  | (elf : bytes) (pc span : u32) : u32 -> (
+    let tick   := fuel_cost elf pc span;
+    let start  := block_start pc;
+    let target := skip_target elf start (start + 63);
+    let end    := pc + span;
+    require (target = block_start end) "jump target"
+  )
+
+let skip_target :=
+  | (elf : bytes) (start pos : u32) : u32 -> match pos with
+    | _ when pos = start -> fail "no fused jump"
+    | _ when get (elf, pos) = 233 -> (
+      let valid := require (pos < start + 60) "partial jump";
+      let delta := word elf (pos + 1);
+      let fits  := require (delta < 4096) "jump displacement";
+      pos + 5 + delta
+    )
+    | _                           -> skip_target elf start (pos - 1)
 
 let mix_changes :=
   | (dir image elf : bytes) (pc : u32) : u32 -> match pc with
@@ -137,20 +117,11 @@ let mix_changes :=
       mix_changes dir image elf (pc + 1)
     )
 
-let mix_checks :=
-  | (dir : bytes) : u32 -> (
-    let compiler := append_bytes dir "c3";
-    let input    := ".x/bench/mix.lyr";
-    let output   := append_bytes dir "mix.b0";
-    let compiled := run dir compiler input output 0;
-    let buf      := alloc 65536;
-    let n        := checked (read_file output buf) output;
-    let image    := block_image buf 0 ((n - 4) / 5);
-    let elf      := alloc 262144;
-    let emitted  := lower_fragment dir image elf;
-    let layout   := mix_layout elf 0 ((n - 4) / 5);
-    mix_changes dir image elf 0
-  )
+let change_literal :=
+  | (image : bytes) (at : u32) : u32 -> match at with
+    | _ when at < 4              -> fail "missing Const"
+    | _ when get (image, at) = 1 -> put (image, at + 4, 1)
+    | _                          -> change_literal image (at - 5)
 
 let legacy_checks :=
   | (dir : bytes) : u32 -> (
@@ -178,12 +149,34 @@ let legacy_checks :=
     fuel_cost elf 81 1
   )
 
-let all_ops :=
-  | (image : bytes) (op : u32) : bytes -> match op with
-    | 20 -> image
-    | _  -> (
-      let inserted := record (image, op, op, 0);
-      all_ops image (op + 1)
+let old_layout :=
+  | (elf : bytes) : u32 -> (
+    let first  := old_block elf 3  18;
+    let second := old_block elf 21 18;
+    let third  := old_block elf 39 18;
+    let fourth := old_block elf 57 18;
+    old_block elf 81 61
+  )
+
+let old_block :=
+  | (elf : bytes) (pc span : u32) : u32 -> (
+    let fused := fused_block elf pc span;
+    let room  := match span with
+      | 18 -> 20
+      | _  -> 9;
+    let at    := block_start pc + room;
+    let cmp   := require (half elf at = 64385) "cmp ebx";
+    let peak  := require (word elf (at + 2) = 17842160) "slot peak";
+    let guard := require (get (elf, at + 6) = 118) "jbe";
+    generic_range elf (pc + 1) (pc + span)
+  )
+
+let generic_range :=
+  | (elf : bytes) (pc end : u32) : u32 -> match pc with
+    | _ when pc = end -> 0
+    | _ -> (
+      let tick := fuel_cost elf pc 1;
+      generic_range elf (pc + 1) end
     )
 
 let opcode_layout :=
@@ -195,6 +188,39 @@ let opcode_layout :=
     let headers  := inspect path;
     let sections := require (quad_is elf 40 0) "unexpected sections";
     generic_range elf 0 20
+  )
+
+let all_ops :=
+  | (image : bytes) (op : u32) : bytes -> match op with
+    | 20 -> image
+    | _  -> (
+      let inserted := record (image, op, op, 0);
+      all_ops image (op + 1)
+    )
+
+let slot_depth :=
+  | (dir : bytes) : u32 -> (
+    let path  := generate dir (append_bytes dir "slots") 1;
+    let src   := alloc 8192;
+    let len   := checked (read_file path src) path;
+    let saved := save path (depth_image src len);
+    let lower := append_bytes dir "lower3";
+    let exe   := append_bytes dir "depth";
+    let built := build dir lower path exe;
+    observe dir exe (alloc 0) 1 "X\x01Z"
+  )
+
+let depth_image :=
+  | (src : bytes) (len : u32) : bytes -> (
+    let n      := (len - 4) / 5;
+    let halt   := first_halt src 0 n;
+    let image  := image_part src 0 (alloc (len + 4095 * 5)) 0 len;
+    let jump   := record (image, halt, 12, n);
+    let pc     := drop_values image n 4091;
+    let marker := record (image, pc, 1, 90);
+    let shown  := record (image, pc + 1, 19, 0);
+    let trap   := record (image, pc + 2, 2,  0);
+    image
   )
 
 // Replace the first Halt with a jump past the load helper. Observe the
@@ -212,28 +238,3 @@ let drop_values :=
       let dropped := record (image, pc, 2, 0);
       drop_values image (pc + 1) (left - 1)
     )
-
-let depth_image :=
-  | (src : bytes) (len : u32) : bytes -> (
-    let n      := (len - 4) / 5;
-    let halt   := first_halt src 0 n;
-    let image  := image_part src 0 (alloc (len + 4095 * 5)) 0 len;
-    let jump   := record (image, halt, 12, n);
-    let pc     := drop_values image n 4091;
-    let marker := record (image, pc, 1, 90);
-    let shown  := record (image, pc + 1, 19, 0);
-    let trap   := record (image, pc + 2, 2,  0);
-    image
-  )
-
-let slot_depth :=
-  | (dir : bytes) : u32 -> (
-    let path  := generate dir (append_bytes dir "slots") 1;
-    let src   := alloc 8192;
-    let len   := checked (read_file path src) path;
-    let saved := save path (depth_image src len);
-    let lower := append_bytes dir "lower3";
-    let exe   := append_bytes dir "depth";
-    let built := build dir lower path exe;
-    observe dir exe (alloc 0) 1 "X\x01Z"
-  )
