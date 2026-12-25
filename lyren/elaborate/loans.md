@@ -47,6 +47,13 @@ which then retains no loan of it. If the body only reads a part that copies,
 as in `| () : u32 -> v.count` or `| () : u32 -> v[0]`, the value lends `v`
 while `v` is in scope and leaves with a copy of the part.
 
+A clause value may run again, so a name that its body uses must keep its loans
+through the whole body. For `let v := view x;` the value `| () -> size v + edit x` is
+an ownership error at `x`, since the second call would use `v` after the first one
+took `x`. So it is if another arm of the body uses `v`, and for
+`future (size v + shut x)`, which takes `x` along while `v` borrows it. A body may
+lend `x` itself in turn, as in `| () -> size x + edit x`.
+
 What a call of a clause value or an await gives is another matter: it holds
 only the loans of the body's value. For
 `after : u32 -> ref {r} t -> ref {r} t` and
@@ -255,7 +262,8 @@ the [values](../.x/tests/ownership/borrows/values.lyr) that keep a loan, the
 [results](../.x/tests/ownership/borrows/results.lyr) of calls, the
 [parts](../.x/tests/ownership/borrows/parts.lyr) of values, what the
 [elements](../.x/tests/ownership/borrows/elements.lyr) of arrays hold, what
-functions and futures [give](../.x/tests/ownership/borrows/given.lyr), the
+functions and futures [give](../.x/tests/ownership/borrows/given.lyr) and what
+their bodies [hold](../.x/tests/ownership/borrows/held.lyr) at once, the
 loans of [tasks](../.x/tests/ownership/borrows/tasks.lyr), also those that
 nobody [awaits](../.x/tests/ownership/borrows/drops.lyr), the parts that a call
 [passes on](../.x/tests/ownership/borrows/passed.lyr), what may leave their

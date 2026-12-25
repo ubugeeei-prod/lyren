@@ -165,7 +165,10 @@ let capture_place :=
     let ty := binding_type e index;
     let _  := match loan_free e ty with
       | true  -> 0
-      | false -> copy_loans e index held_by_capture;
+      | false -> (
+        let _ := note_captured e index;
+        copy_loans e index held_by_capture
+      );
     let flags := match how = use_exclusive with
       | true  -> loan_taken + loan_exclusive
       | false -> loan_taken;
@@ -175,6 +178,34 @@ let capture_place :=
       | 1 -> lend_elements e (index + 1) part held_by_capture flags
       | 2 -> lend_elements e (index + 1) part held_by_capture flags
       | _ -> 0
+  )
+
+let note_captured :=
+  | (e : bytes) (index : u32) : u32 ->
+    put (e, binding_row index + 8, with_flag (name_state e index) state_captured)
+
+// A clause value may run again, and it holds all that it captured at once, as a
+// future does. So a loan that a captured name keeps has to outlast the body, also
+// where the body uses the name before it ends the loan, or in another arm. The
+// names from i up to stop stand around a body that has been checked. One from
+// beyond the enclosing body is judged again where that ends.
+let judge_captures :=
+  | (e : bytes) (i stop : u32) : u32 -> match i < stop with
+    | false -> 0
+    | true  -> (
+      let _ := match mask_has (name_state e i) state_captured with
+        | false -> 0
+        | true  -> judge_capture e i;
+      judge_captures e (i + 1) stop
+    )
+
+let judge_capture :=
+  | (e : bytes) (index : u32) : u32 -> (
+    let _ := use_held e index;
+    match index < capture_floor e with
+      | true  -> 0
+      | false -> put
+        (e, binding_row index + 8, without_flag (name_state e index) state_captured)
   )
 
 // A body that runs later has read a part that copies of a name, counted from
