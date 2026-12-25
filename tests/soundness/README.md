@@ -131,3 +131,25 @@ delete it if the program runs natively now.
 Suite 41 and the suite of [program](../compiler/program/README.md) run their own programs
 natively. A text for which the evaluator has no room is `other` in its line, and then
 only the ends are compared.
+
+## Faults of the prover
+
+An attack is worth most if a mistake in a checker lets it through. So small mistakes
+went into the [prover](../../lyren/prove/README.md) and into what reads programs for
+it, one at a time: two operands swapped, an arm with the answer of another one, a line
+left out, a number off by one. There were 163 drawn ones and some more by hand. Ten
+of them made it accept what is false, and no program of the repository noticed:
+
+| Mistake | Noticed by, in `numbers` |
+| --- | --- |
+| `a << k` is `a * a` | `index_times_power` |
+| `a >> k` is `k >> k` | `index_halved` |
+| `a ^ b` is `a << b` | `index_crossed` |
+| `a ^ b` is at most `a + a`, or at most `b + b` | `index_crossed`, `index_crossed_high` |
+| `8 % (n + 5)` is computed although only one side is known | `index_of_constant` |
+| A signed number of 8 bits goes down to -256 | `refinement_wraps_below` |
+| A predicate `a ∧ b` holds if `a` does | `refinement_first_half` |
+| A claim `¬(a ∨ b)` holds if `¬a` does, or if `¬b` does | `claim_misses_one`, `claim_misses_other` |
+
+If you change a rule of the prover, make it wrong on purpose once and run suite 70. If
+that stays green, the attack that is missing belongs to your change.
