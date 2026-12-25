@@ -22,12 +22,30 @@ let bind_origin :=
   | (g b : bytes) (name ty operand : u32) : u32 -> (
     let at     := node_start b name;
     let record := get (g, origin_place g operand);
-    let place  := part_in_place g ty;
+    let place  := match record with
+      | 0 -> 0
+      | _ -> part_in_place g ty;
     match true with
       | _ when wildcard_name b name -> 0
-      | _ when record = 0           -> lacking g lacking_expression at
-      | _ when place = 0            -> lacking g lacking_expression at
-      | _                           -> push_place g name place record at
+      | _ when 0 < place            -> push_place g name place record at
+      | _ when names_block ty       ->
+        push_local g name (exclusive_type ty) operand 0 at
+      | _                           -> lacking g lacking_expression at
+  )
+
+// Whether a part is an array or a vector. Its word is the number of a block, which stays
+// where it is while a write changes the elements or the length in it. So an exclusive
+// loan of such a part may be this word, as for f p.xs. An array has no other one, and a
+// vector has a place where its words have records, so that v := e; can replace it.
+let names_block :=
+  | (ty : u32) : bool -> changes_in_place (owner_of ty)
+
+// A name for what the word at a place of the value in handle names, which stays there.
+let lend_word :=
+  | (g b : bytes) (name ty handle place at : u32) : u32 -> (
+    let value := read_word g b handle place at;
+    let _     := set_region g value (region_of g handle);
+    push_local g name ty value 0 at
   )
 
 let push_place :=
@@ -38,15 +56,10 @@ let push_place :=
 // The type of the place of a part, or zero for one whose words may not be written there.
 let part_in_place :=
   | (g : bytes) (ty : u32) : u32 -> (
-    let own := match true with
-      | _ when shows_product ty -> ty - lent_mark + owner_mark
-      | _ when is_loan ty       -> lent_inside ty
-      | _                       -> ty;
-    match true with
-      | _ when holds_owner own   -> place_of_type own
-      | _ when slot_in_place own -> place_of_type own
-      | _ when holds_words g own -> place_of_type own
-      | _                        -> 0
+    let own := owner_of ty;
+    match has_records g own with
+      | true  -> place_of_type own
+      | false -> 0
   )
 
 // Places inside a slot or a block. The part of a list or a box that a pattern names with
@@ -66,7 +79,10 @@ let bind_inside :=
     match true with
       | _ when above = 0 -> lacking g lacking_expression at
       | _ when count = 0 -> bind_copy g b name ty 0
-      | _ when place = 0 -> lacking g lacking_expression at
+      | _ when place = 0 -> match names_block ty with
+        | true  ->
+          lend_word g b name (exclusive_type ty) handle (place_at g above word) at
+        | false -> lacking g lacking_expression at
       | _ -> (
         let first := load_word g 36 + 1;
         let _     := note_cell_use g uses_read;
