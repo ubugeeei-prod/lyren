@@ -30,7 +30,7 @@ one line holds any text: a quote, a backslash and a `$` take a
 backslash, a tab, a line break, a carriage return and NUL take `\t`,
 `\n`, `\r` and `\0`, any other control takes `\u{H}`, and every other
 byte, UTF-8 beyond ASCII included, stands for itself. A text lives in a
-table of 64 texts and 4,096 bytes, into which `load_text` copies the text
+table of 256 texts and 16,384 bytes, into which `load_text` copies the text
 of each literal before `main` runs, so a literal in a loop takes
 no more room. Limit 12 keeps every generated program within the table,
 so a full table, which would be a fault, stays out of reach. A text that
@@ -39,7 +39,8 @@ bytes, and a part that `str.slice` gives takes one of the 256 and none of the by
 and the 257th built text or the 16,385th byte is a fault: `log "${n}"`
 builds one text a turn, so 256 turns fit and a 257th stops with
 `fault: text space full`. A text that goes on where the newest one ends shares its
-bytes. A cell keeps its contents in a third table, of
+bytes. The program of a user, which `exec --native` runs, has
+[more room](program.lyr): 262,144 built texts with 6,291,456 bytes. A cell keeps its contents in a third table, of
 1,024 records, and its drop gives the record back. One cell more at the same
 time is a fault: `fault: cell space full`.
 [Arrays](arrays.md#runtime) have a space of their own, too.
