@@ -34,6 +34,8 @@ An output of 4,096 bytes or more shows its length.
 | [texts](texts.lyr) | A limit of the program, with status 3. |
 | [unwritten](unwritten.lyr) | An element of `stack.array` that nothing wrote is 0, also where the block was that of an array before it. |
 | [asked](asked.lyr) | 20,000 requests that a handler with a state answers, one of them from inside another handler. |
+| [tables](tables.lyr) | Two vectors of 524,288 numbers, and a third one that has no room. |
+| [shared](shared.lyr) | A vector and texts that grow towards each other in one space, and a text that has no room. |
 
 The checker accepts all of them. The
 [placement replay](../placement/README.md#value-programs) and the
@@ -54,3 +56,6 @@ Each of these changes makes the suite fail:
 - A call that ends a sequence but gives no tail call: lines ends with status 3
   before its last line.
 - A `stack.array` that keeps the words of its block: unwritten ends with `value 6`.
+- Texts that do not count the blocks of arrays: shared completes.
+- A block that has the word of its size within its power of two: tables stops before
+  its first entry.
