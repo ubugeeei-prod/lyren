@@ -164,13 +164,15 @@ changed, of one that has and of a damaged program.
 
 [transcript.lyr](transcript.lyr) replays [next/transcript.txt](../../../tests/next/transcript.txt)
 in the directory of its sources. Each line `$ ARGS` runs `lyren ARGS`, and
-its stdout, stderr and exit status must be the lines that follow. The
+its stdout, stderr and exit status must be the lines that follow. A library
+module with many runs has a transcript beside its programs, as
+[next/num](../../../tests/next/num/transcript.txt). The
 [lanes](../../../tests/lanes/transcript.txt) of `lyren test` and the
 [examples](../../compiler/examples/README.md) of the next dialect and of the
 dependent checker have a transcript too. An empty transcript fails. The
 [driver](../../../.x/cli_tests.lyr) of [check.lyr](check.lyr) also profiles the suite
 of [modules](modules/.config.lyr), where each function must keep its file and line.
-Then it replays all four transcripts, on Linux and on a
+Then it replays all transcripts, on Linux and on a
 [Mac](../../../tests/compiler/darwin/README.md#run-it). typed.lyr reads its
 transcript with the same functions.
 

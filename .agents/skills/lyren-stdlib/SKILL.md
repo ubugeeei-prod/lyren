@@ -25,7 +25,10 @@ subset [actually ships](../../../lyren/std/). An inventory entry can be a plan.
    Preserve the stage's syntax and explicit dependency boundaries.
    A module of the next dialect goes to
    [lyren/std/next](../../../lyren/std/next/README.md), with a run and a
-   refused program in the [transcript](../../../tests/next/transcript.txt).
+   refused program in the [transcript](../../../tests/next/transcript.txt). A
+   module with many runs gets a directory with a transcript of its own, as
+   [num](../../../tests/next/num/transcript.txt), and a line in
+   [cli_tests.lyr](../../../.x/cli_tests.lyr).
    State its laws in chapter 43 and run them in a program such as
    [option_laws.lyr](../../../tests/next/option_laws.lyr). It compares two
    functions with the helpers of [laws.lyr](../../../tests/next/laws.lyr).

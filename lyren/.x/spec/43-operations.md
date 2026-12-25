@@ -372,6 +372,54 @@ the effects of the callbacks, as those of an option do. The
 [laws](../../../tests/next/result_laws.lyr) of the
 [module](../../std/next/README.md#results) run in the reference evaluator.
 
+## Integers
+
+T is one of u8, u16, u32, u64, i8, i16, i32 and i64, and each has a module of its
+name under env.std.num. U is the type of the same width without a sign. An
+operation gives the exact number or a cause. None wraps, fails or allocates.
+
+| Path | Inputs | Result | Types |
+| --- | --- | --- | --- |
+| num.overflow | | too_large or too_small | |
+| num.T.lowest, highest | | T | all |
+| num.T.least, greatest | T, T | T | all |
+| num.T.clamp | T, T, T | T | all |
+| num.T.distance | T, T | U | all |
+| num.T.power | u32, T | result T overflow | all |
+| num.T.gcd | T, T | T | without a sign |
+| num.T.lcm | T, T | result T overflow | without a sign |
+| num.T.root | T | T | without a sign |
+| num.T.digits | T | u32 | without a sign |
+| num.T.size | T | U | with a sign |
+
+Clamp gives the number between its first two inputs that is nearest to the third,
+and those two come in either order. Power takes the exponent first. An overflow is
+too_small only where the exact result is below the least number of T. The laws are
+equations between exact numbers, and one with a result holds where that is ok:
+
+```text
+least highest = same
+greatest lowest = same
+clamp a b x = greatest (least a b) (least (greatest a b) x)
+clamp a b = clamp b a
+least x y + distance x y = greatest x y
+size x = distance x 0
+
+power 0 x = 1
+power (n + 1) x = power n x * x
+
+gcd x 0 = x
+gcd x y divides x and y, and every n that divides both divides gcd x y
+gcd x y * lcm x y = x * y
+
+root x * root x ≤ x < (root x + 1) * (root x + 1)
+digits x ≤ n + 1 if and only if x < power (n + 1) 10
+```
+
+The [laws](../../../tests/next/num/unsigned_laws.lyr) of the
+[modules](../../std/next/README.md#numbers) run on every pair of a u8 and,
+[with a sign](../../../tests/next/num/signed_laws.lyr), of an i8.
+
 ## Storage, text and services
 
 [Bracket indexing](30-execution.md#indexing) may request `fail bounds`.
