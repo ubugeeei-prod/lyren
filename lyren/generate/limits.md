@@ -15,7 +15,7 @@
 | 9 | 15 providers |
 | 10 | 24 functions typed within one another, which only a cycle, what stands above it and a chain of generic functions need |
 | 11 | 16 local providers per function |
-| 12 | 256 decoded text literals with 16,384 bytes of text |
+| 12 | 2,048 decoded text literals with 32,768 bytes of text |
 | 13 | 256 arms of a match on a bool, an option, a result or a sum, whose patterns look at 128 places |
 | 14 | 192 instances of functions and sums and calls choosing one, with 8 type parameters and functions each, 512 kinds of function values, 512 functions in places and 2,048 words for the types of tuples and records |
 | 15 | 96 types of options, results, [arrays and `fin`s](arrays.md#limits) that a `none` and literals are checked against |
@@ -63,8 +63,10 @@ callee up. Only a cycle has no last one, so its fifth function reaches limit
 10 at its name. The collect filter leaves out what `main` does not name, itself or
 through others, unless the unit has no `main`, see [reach.lyr](reach.lyr). So a module
 costs a program what it uses of it. The filter counts every literal of the rest that
-decodes, run or not, before any program is written, so limit 12 is its verdict: 256
-texts of 64 bytes fit, and a 257th text or a 16,385th byte reaches it at that literal.
+decodes, run or not, before any program is written, so limit 12 is its verdict: 2,048
+texts of 16 bytes fit, and a 2,049th text or a 32,769th byte reaches it at that literal.
+A text of 16 bytes takes some 250 bytes of the executable, since S0 has no data beside
+its instructions.
 
 A decision takes a level of depth for each place that it tests one inside
 another, and one variable however deep it is. Limit 7 counts those places
