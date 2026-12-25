@@ -149,6 +149,15 @@ that comes in with it.
 - In a cell that this computation owns it would have to keep `h` in place, and
   no name takes on a loan after it was bound yet. So there it is unsupported.
 - A loan that a caller gave may go into a cell that this computation owns.
+- The type of a function does not say what it captured. So a cell with room for
+  one may keep any loan that comes in with the call, also under a declared type:
+  `keep c (| () -> size h)` is unsupported for
+  `keep : ref (cell (() -> u32)) -> (() -> u32) -> () / state`.
+- The caller of `| (k : () -> u32) -> cell.set c k` does not see `c`. Such a store
+  is unsupported in a unit that also calls, with the loan of a place of its own, a
+  function that may be this clause value or run it. That is any call with the
+  effect `state` whose callee is no declared function or takes a function that
+  writes.
 - A function that waits for the rest of its inputs has no type that tells of
   such a store. So `cell.set c` is unsupported for a cell with room for a loan.
 
@@ -254,4 +263,5 @@ nobody [awaits](../.x/tests/ownership/borrows/drops.lyr), the parts that a call
 [slices](../.x/tests/ownership/borrows/slices.lyr) and of the elements that a
 [call](../.x/tests/ownership/borrows/slice_calls.lyr) takes. The
 [stores](../.x/tests/ownership/borrows/stores.lyr) are those of a call that may
-put a loan into a cell.
+put a loan into a cell, and [others](../.x/tests/ownership/borrows/keepers.lyr)
+put a function there that lends something.
