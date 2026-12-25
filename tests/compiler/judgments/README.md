@@ -318,12 +318,12 @@ The programs over fixed-width vectors have [a page of their own](lanes.md).
 
 ## Types of `target`
 
-[spelled.lyr](spelled.lyr) checks 45 units with request `T` of the settling
+[spelled.lyr](spelled.lyr) checks 55 units with request `T` of the settling
 filter, which spells the type of the declaration `target` after `accepted`.
 The conformance runner compares that text with the `inferred` type of a
-case. Of these units 24 give the whole type, as in
-`accepted : (u8 -> bool) -> u8 -> bool`. Another 16 are accepted and show no
-type: an effect, a region, a type parameter, an unknown type, an overload
+case. Of these units 32 give the whole type, as in
+`accepted : (u8 -> bool) -> u8 -> bool`. Another 18 are accepted and show no
+type: two effects or `alloc`, an effect parameter, a region, a type parameter, an unknown type, an overload
 set, a layout, a bound, a floating format, a type as a value, a prelude word
 that the unit declares itself, or no `target`. The last five are refused and
 give the line of request `C`.

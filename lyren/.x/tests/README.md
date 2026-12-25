@@ -303,7 +303,8 @@ fails shows its exit status, never a verdict.
   the checker [can spell it](../../elaborate/spelling.lyr), as in
   `accepted : u8 -> u8` for INF.OP.014. An `inferred` type must then be
   that text, so a type that converts to it and is written otherwise fails.
-  Where no type follows, as for the effect of EFF.FAIL.067, only the
+  Where no type follows, as for the two failures of
+  EFF.FAIL.020, only the
   `context` may stand as `inferred`: the checker gives a declaration with a
   signature exactly that type, and the replay requires the signature of
   `target` to parse as the `context`. The checker shows no erased input, so
