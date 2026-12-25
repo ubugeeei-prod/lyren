@@ -203,6 +203,33 @@ let stays_owned :=
 // of in the place of each parameter. None of them may get out, as into the type
 // of a local around the argument.
 let check_polymorphic :=
+  | (b e : bytes) (node target how : u32) : bool ->
+    pass_polymorphic b e node target how (handed_on b e node target)
+
+let pass_polymorphic :=
+  | (b e : bytes) (node target how found : u32) : bool -> match found with
+      | 0 -> check_opened b e node target how
+      | _ -> (
+        let at    := node_start b node;
+        let whole := use_local b e (found - 1) whole_place how at;
+        match true with
+          | _ when unify_polymorphic e target (resolve e whole) -> true
+          | _ when lone_letters e target (resolve e whole)      -> false
+          | _ -> 0 < unsupported e missing_generic at
+      )
+
+// Whether two polymorphic types have one parameter each, of one sort. Then no other
+// order of the binders and no use of the second type makes the two agree.
+let lone_letters :=
+  | (e : bytes) (left right : u32) : bool -> (
+    let first := type_second e left;
+    let other := type_second e right;
+    match type_second e first + type_second e other with
+      | 0 -> parameter_sort e first = parameter_sort e other
+      | _ -> false
+  )
+
+let check_opened :=
   | (b e : bytes) (node target how : u32) : bool -> (
     let at    := node_start b node;
     let since := load_word e 12;
@@ -216,6 +243,24 @@ let check_polymorphic :=
           | true  -> opposite (letter_escapes e since at)
           | false -> false
       )
+  )
+
+// The local behind an argument that is a polymorphic input itself, counted from one,
+// or zero where opening both types serves as well. Such an input keeps its binders, so
+// it tells the constructors that the target leaves open, as t does in use t for a t of
+// type {a : type} -> f a -> g a. A use of t would leave a open, and then no chapter
+// says what f is.
+let handed_on :=
+  | (b e : bytes) (node target : u32) : u32 -> (
+    let found  := find_local b e (unwrapped b node);
+    let passes := match found with
+      | 0 -> false
+      | _ -> polymorphic e (binding_type e (found - 1));
+    match true with
+      | _ when opposite passes            -> 0
+      | _ when holds e target any_waiting -> found
+      | _ when sort_in_scope e sort_constructor (type_second e target) -> found
+      | _                                                              -> 0
   )
 
 // Two such types agree if their function types do for the same unknown types in
@@ -258,7 +303,10 @@ let pair_parameters :=
 
 // What a walk over a type seeks besides an unknown, whose address holds asks for:
 // one more than an address stands for the parameters that openings made from
-// there on, and two more for the unknown at the address or any polymorphic type.
+// there on, two more for the unknown at the address or any polymorphic type, and
+// any_waiting for an unknown that waits for its constructor.
+let any_waiting := 3
+
 let finds :=
   | (e : bytes) (t aim : u32) : bool -> match aim % 4 with
     | 0 -> t = aim
@@ -267,6 +315,7 @@ let finds :=
       | true  -> match type_effects e t = any_type with
         | true  -> aim < t + 2
         | false -> false
+    | 3 -> waits e t
     | _ -> match t = aim - 2 with
       | true  -> true
       | false -> type_kind e t = type_polymorphic
