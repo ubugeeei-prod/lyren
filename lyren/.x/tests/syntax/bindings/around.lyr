@@ -1,0 +1,276 @@
+// SYN.BIND - 02 and 28: a function value or a future may write a place around it. Each
+// call then needs that place alone, so nobody else uses it before the last call.
+
+// Each call finds what the one before left.
+let written_around := (
+  id := "SYN.BIND.086",
+  source := raw """
+    let main :=
+      | () -> (
+        let x : u32 := mut 1;
+        let add := | (n : u32) -> (x := x + n; x);
+        let a := add 2;
+        let b := add 7;
+        x * 100 + a * 10 + b
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "1040",
+    native := pass,
+  ),
+)
+
+// The function may go to a callee, which calls it any number of times.
+let writer_passed := (
+  id := "SYN.BIND.087",
+  source := raw """
+    let each : u32 -> (u32 -> () / state) -> () / state :=
+      | 0 _ -> ()
+      | n f -> (
+        f n;
+        each (n - 1) f
+      )
+
+    let main :=
+      | () -> (
+        let sum : u32 := mut 0;
+        each 4 (| (n : u32) -> (sum := sum + n;));
+        sum
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "10",
+    native := pass,
+  ),
+)
+
+// It has the field that it writes, and the other fields stay free.
+let field_written_around := (
+  id := "SYN.BIND.088",
+  source := raw """
+    let point := (a : u32, b : u32)
+
+    let main :=
+      | () -> (
+        let p : point := mut (a := 1, b := 2);
+        let set := | (n : u32) -> (p.a := n;);
+        p.b := 9;
+        set 5;
+        p.a * 10 + p.b
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "59",
+    native := pass,
+  ),
+)
+
+// A function may give one that writes through its input.
+let writer_returned := (
+  id := "SYN.BIND.089",
+  source := raw """
+    let writer : mut {r} u32 -> (u32 -> () / state r) :=
+      | p -> (| (n : u32) -> (p := n;))
+
+    let main :=
+      | () -> (
+        let x : u32 := mut 1;
+        let set := writer x;
+        set 5;
+        x
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "5",
+    native := pass,
+  ),
+)
+
+// An element is written the same way. Native code does not have it yet.
+let element_written_around := (
+  id := "SYN.BIND.090",
+  source := raw """
+    let main :=
+      | () -> (
+        let xs : array u32 2 := mut [1, 2];
+        let set := | (i : fin 2) (n : u32) -> (xs[i] := n;);
+        set 0 3;
+        set 1 7;
+        xs[0] * 10 + xs[1]
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "37",
+  ),
+)
+
+// A read before the last call would see one of its writes or miss it.
+let read_between := (
+  id := "SYN.BIND.091",
+  source := raw """
+    let main :=
+      | () -> (
+        let x : u32 := mut 1;
+        let set := | (n : u32) -> (x := n;);
+        let a := x;
+        set 5;
+        a
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 5, text := "x;"),
+    message := "set still writes x.",
+  ),
+)
+
+// The place has to be mutable, as for a write beside it.
+let fixed_around := (
+  id := "SYN.BIND.092",
+  source := raw """
+    let main :=
+      | () -> (
+        let x : u32 := 1;
+        let set := | (n : u32) -> (x := n;);
+        set 5;
+        x
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := immutable_place,
+    at := (line := 4, text := "x := n"),
+    message := "x has no mut.",
+  ),
+)
+
+// `mem.replace` writes a place around the function as `:=` does, and gives the old value.
+let replaced_around := (
+  id := "SYN.BIND.093",
+  source := raw """
+    let main :=
+      | () -> (
+        let x : u32 := mut 1;
+        let set := | (n : u32) -> mem.replace x n;
+        let a := set 2;
+        let b := set 7;
+        a * 100 + b * 10 + x
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "127",
+    native := pass,
+  ),
+)
+
+// `mem.swap` may take a field around the function and a place that a call gives.
+let swapped_around := (
+  id := "SYN.BIND.094",
+  source := raw """
+    let point := (a : u32, b : u32)
+
+    let main :=
+      | () -> (
+        let p : point := mut (a := 1, b := 2);
+        let z : u32 := mut 7;
+        let turn := | (q : mut u32) -> mem.swap p.a q;
+        turn z;
+        p.a * 100 + p.b * 10 + z
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "721",
+    native := pass,
+  ),
+)
+
+// The place is as much in use as for a write.
+let replaced_and_read := (
+  id := "SYN.BIND.095",
+  source := raw """
+    let main :=
+      | () -> (
+        let x : u32 := mut 1;
+        let set := | (n : u32) -> mem.replace x n;
+        let a := x;
+        set 5 + a
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 5, text := "x;"),
+    message := "set still writes x.",
+  ),
+)
+
+// A call must not give the place that the function swaps already.
+let swapped_with_itself := (
+  id := "SYN.BIND.096",
+  source := raw """
+    let main :=
+      | () -> (
+        let x : u32 := mut 1;
+        let turn := | (q : mut u32) -> mem.swap x q;
+        turn x;
+        x
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 5, text := "x;"),
+    message := "turn still writes x.",
+  ),
+)
