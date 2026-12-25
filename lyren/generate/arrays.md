@@ -334,7 +334,7 @@ word holds. No instance takes a word for `n`.
 
 A block holds the elements of an array behind a header, and its room without the header
 is a power of two words. A dropped block serves the next array of its size. The user's
-machine has 8 MiB for them and the built texts together, and the machine of a test
+machine has [158 MB](program.md) for them and the built texts together, and the machine of a test
 64 KiB for them alone. A machine without room for a block ends with `array space full`.
 
 In a test the header also counts how often the block changed hands, and the

@@ -117,7 +117,7 @@ machine. Without one they stop at the first operation.
 | A started program | Has the three streams of this one and an empty environment, unless `run_command` says otherwise. An input comes from a file without a name, so the program can read it late or not at all. Its path is used as it is, without a search. One that a signal ends has the status 128 and the number of the signal |
 | A program that does not start | An `err`, never a status that the program could have given |
 | Order | An entry of `log` is written out before an operation writes |
-| Room | All texts and bytes that a program builds or reads share 6 MiB, and it says that the text space is full after that |
+| Room | All texts and bytes that a program builds or reads share [158 MB](../generate/program.md) with its arrays, and it says that the text space is full after that |
 
 ## How it works
 

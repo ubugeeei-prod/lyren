@@ -53,6 +53,7 @@ output and a verdict. These files follow.
 | | [values.lyr](values.lyr) puts the words of a value in a row and hands on those that a step has no room for. |
 | | [tuples.lyr](tuples.lyr) lowers `(e, f)` and an arm that takes every value of a product, and writes the helper that prints one. [owners.lyr](owners.lyr) drops and takes apart those that [own something](owners.md). |
 | | [records.lyr](records.lyr) constructs a record and reads its fields. |
+| | [room.lyr](room.lyr) writes the places in the [machine](program.md) that the size of its memory decides. |
 | | [sealed.lyr](sealed.lyr) makes the constructor clauses of `new t with` a function and calls it. |
 | | [options.lyr](options.lyr) lowers `some e` and `none`, finds the type of a `none` and prints an option or a result. |
 | | [results.lyr](results.lyr) lowers `ok e` and `err e` of a [result](results.md). [holders.lyr](holders.lyr) drops and takes apart [options and results with owners](holders.md). |

@@ -5,7 +5,9 @@ The bootstrap job of CI runs [replay.lyr](replay.lyr) with the
 line `$ NAME` of [transcript.txt](transcript.txt) it writes the tree image of
 `NAME.lyr`, the table of its declarations and what the checker solved for it, asks
 the generator for the [program of a user](../../../lyren/generate/program.md)
-with request `P`, binds it with its runtime, links it and runs it. The lines up
+with request `P`, binds it with its runtime, links it and runs it. It has 16 MiB, so that
+a program soon reaches a limit, and for a line `$ NAME 256` it has 256 MiB, as one of `lyr`
+has. The lines up
 to the next one are its standard output, its standard error and its exit status.
 An output of 4,096 bytes or more shows its length.
 
@@ -24,7 +26,7 @@ An output of 4,096 bytes or more shows its length.
 | [output](output.lyr) | An output that is longer than the buffer. |
 | [lines](lines.lyr) | 10,000 rounds of a loop that logs before it calls itself. |
 | [arena](arena.lyr) | A request that an arena refuses, with the entry before it. |
-| [full](full.lyr) | A heap without a slot left, which fails with the same word. |
+| [full](full.lyr) | A heap without a slot left, which fails with the same word. With 256 MiB it has enough. |
 | [divide](divide.lyr) | A zero divisor after a refused request that was handled. |
 | [refined](refined.lyr) | Divisors of [refined types](../../../lyren/elaborate/refinements.md), whose generated program has no test for zero. That of divide has one. |
 | [fitting](fitting.lyr) | Conversions that the checker proved, whose evidence the generator reads. |
@@ -44,9 +46,9 @@ An output of 4,096 bytes or more shows its length.
 | [texts](texts.lyr) | A limit of the program, with status 3. |
 | [unwritten](unwritten.lyr) | An element of `stack.array` that nothing wrote is 0, also where the block was that of an array before it. |
 | [asked](asked.lyr) | 20,000 requests that a handler with a state answers, one of them from inside another handler. |
-| [tables](tables.lyr) | Two vectors of 524,288 numbers, and a third one that has no room. |
+| [tables](tables.lyr) | Three vectors of 524,288 numbers, and a fourth one that has no room in 16 MiB. |
 | [packed](packed.lyr) | A vector of 2,097,152 octets, whose view is read as `bytes` ten times. |
-| [shared](shared.lyr) | A vector and texts that grow towards each other in one space, and a text that has no room. |
+| [shared](shared.lyr) | A vector and texts that grow towards each other in one space, and a text that has no room in 16 MiB. |
 | [bits](bits.lyr) | Sums of `&`, `\|` and `^` of 100,000 drawn pairs of 32 bits and of 50,000 pairs of 64 bits. Python's integers gave them. The [linker](../../../lyren/compiler/backends/native/README.md#compact-linux-programs) has to know the function that joins bits. |
 | [placed](placed.lyr) | Elements of one, two, four and nine bytes, with and without a sign, in a table, an array and a slice. [Each load and store](../../../lyren/generate/arrays.md#loads-and-stores) stands in place, and the elements beside a store stay. |
 | [placed_vectors](placed_vectors.lyr) | The same in a vector, whose index at the length or past it fails with `bounds`. |

@@ -52,7 +52,7 @@ and the 257th built text or the 16,385th byte is a fault: `log "${n}"`
 builds one text a turn, so 256 turns fit and a 257th stops with
 `fault: text space full`. A text that goes on where the newest one ends shares its
 bytes. The program of a user, which `exec --native` runs, has
-[more room](program.lyr): 262,144 built texts with 6,291,456 bytes. A cell keeps its contents in a third table, of
+[more room](program.lyr): 4,194,304 built texts with up to 158 MB. A cell keeps its contents in a third table, of
 1,024 records, and its drop gives the record back. One cell more at the same
 time is a fault: `fault: cell space full`.
 [Arrays](arrays.md#runtime) have a space of their own, too, in which the buffers of
