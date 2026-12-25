@@ -1,0 +1,550 @@
+// The places that raw pointers name beside a number or a truth value in a local. Such a
+// place is a field or an element, or a whole record, product, option or array. It is a
+// root, the record that a local holds, and the steps from there. Two of them overlap if
+// one starts with the steps of the other, so chapter 18 has its projected ranges.
+//
+// In a unit that names a pointer, a local that holds such a value has records of its own
+// all the way down, see bind_traced. A write puts a new value into the field or the row,
+// and what the local holds is the only thing that shows it.
+
+// A step from an outer place: which component or element, and whether it is an element.
+let value_part   := 57
+
+let field_step   := 0
+
+let element_step := 1
+
+let traced_kind :=
+  | (v : bytes) (value : u32) : bool -> match value_kind v value with
+    | 5  -> true
+    | 6  -> true
+    | 7  -> true
+    | 22 -> true
+    | 23 -> true
+    | 35 -> true
+    | _ when array_loan v value -> false
+    | _  -> whole_array v value
+
+let traced_value :=
+  | (v : bytes) (value : u32) : bool -> match run_marked v mark_pointers with
+    | true  -> traced_kind v value
+    | false -> false
+
+// Bind a value whose parts pointers may name. Byte 9 of the row marks it. An owner is in
+// no other value.
+let bind_traced :=
+  | (v : bytes) (name value state at : u32) : u32 -> (
+    let own := match bears_resource v value with
+      | true  -> value
+      | false -> (
+        let made := copied_whole v value at;
+        match made = value with
+          | true  -> fresh_copy v value at
+          | false -> made
+      );
+    let index := bind_value v name own state at;
+    let _     := match run_halted v with
+      | true  -> 0
+      | false -> put (v, run_binding_row index + 9, 1);
+    index
+  )
+
+// A name in a pattern is a copy of its part with a scope of its own, by chapter 26. One
+// for a part that does not copy only shows it, so no pointer may name it.
+let bind_seen :=
+  | (v : bytes) (binder value at : u32) : u32 -> match true with
+    | _ when reachable v value -> bind_place v binder value held_owner 0 at
+    | _ when opposite (traced_value v value) -> bind_value v binder value held_view at
+    | _ when bears_resource v value          -> bind_value v binder value held_view at
+    | _ -> bind_traced v binder value held_owner at
+
+let traced_at :=
+  | (v : bytes) (index : u32) : bool -> match true with
+    | _ when opposite (run_marked v mark_pointers) -> false
+    | _ when get (v, run_binding_row index + 9) = 0 -> false
+    | _ -> traced_kind v (run_binding_value v index)
+
+// A use of the whole local reads all parts of it. A move is a write: nothing that named
+// a part before may reach it in its new place.
+let note_use :=
+  | (v : bytes) (index : u32) (moves : bool) : u32 -> match true with
+    | _ when opposite (traced_at v index)            -> 0
+    | _ when run_binding_state v index = held_moved -> 0
+    | _ -> end_conflicts v (newest_node v) (run_binding_value v index) 0 moves
+
+// The local of the running frame that a name means, plus one, if it is a root.
+let traced_name :=
+  | (b v : bytes) (name : u32) : u32 -> (
+    let found := lookup_binding b v name (run_binding_count v);
+    match found with
+      | 0 -> 0
+      | _ -> match traced_at v (found - 1) with
+        | true  -> found
+        | false -> 0
+  )
+
+// Whether an expression is a root or a path of fields and elements from one.
+let starts_traced :=
+  | (b v : bytes) (node : u32) : bool -> (
+    let inner     := inside_parentheses b node;
+    let first     := first_child b inner;
+    let (from, _) := range_bounds b inner;
+    match node_kind b inner with
+      | 1  -> 0 < traced_name b v inner
+      | 26 when word_code b (next_sibling b first) = word_await -> false
+      | 26 -> starts_traced b v first
+      | 30 when 0 < from -> false
+      | 30 -> starts_traced b v first
+      | _  -> false
+  )
+
+let traced_path :=
+  | (b v : bytes) (node : u32) : bool -> match run_marked v mark_pointers with
+    | true  -> starts_traced b v node
+    | false -> false
+
+let runs_index :=
+  | (b : bytes) (node : u32) : bool -> (
+    let inner := inside_parentheses b node;
+    match node_kind b inner with
+      | 30 -> true
+      | 26 -> runs_index b (first_child b inner)
+      | _  -> false
+  )
+
+// The place of such an expression. Its indices run here, from left to right, and one past
+// the length fails as xs[i] does.
+let traced_place :=
+  | (b v : bytes) (node : u32) : u32 -> (
+    let inner := inside_parentheses b node;
+    let at    := node_start b inner;
+    match node_kind b inner with
+      | 1 -> (
+        let index := traced_name b v inner - 1;
+        match run_binding_state v index = held_moved with
+          | true  -> broken v broken_moved at
+          | false -> run_binding_value v index
+      )
+      | 26 -> traced_field   b v inner at
+      | 30 -> traced_element b v inner at
+      | _  -> lacking v lacking_expression at
+  )
+
+let traced_field :=
+  | (b v : bytes) (node at : u32) : u32 -> (
+    let first := first_child b node;
+    let outer := traced_place b v first;
+    let held  := match run_halted v with
+      | true  -> 0
+      | false -> held_at v outer;
+    let link := match held with
+      | 0 -> 0
+      | _ -> field_link b v held (next_sibling b first);
+    match link with
+      | 0 -> lacking v lacking_expression at
+      | _ -> (
+        let step := links_before v (chain_of v held) link 0;
+        new_value v value_part outer step field_step at
+      )
+  )
+
+let traced_element :=
+  | (b v : bytes) (node at : u32) : u32 -> (
+    let first := first_child b node;
+    let outer := traced_place b v first;
+    let rows  := match run_halted v with
+      | true  -> 0
+      | false -> rows_of v (held_at v outer);
+    let index := match rows with
+      | 0 -> lacking v lacking_expression at
+      | _ -> evaluate b v (first_child b (next_sibling b first)) take_consume;
+    match true with
+      | _ when run_halted v -> 0
+      | _ when index_within v index (value_second v rows) ->
+        new_value v value_part outer (number_word v index 0) element_step at
+      | _ -> raise v (shared_value shared_bounds) at
+  )
+
+// What has the rows of the elements of an array or a vector, or zero.
+let rows_of :=
+  | (v : bytes) (held : u32) : u32 -> match held with
+    | 0 -> 0
+    | _ -> match value_kind v held with
+      | 27 -> held
+      | 35 -> value_first v held
+      | _  -> 0
+
+// The first of the records that hold the components of a record or a product, or zero.
+let chain_of :=
+  | (v : bytes) (held : u32) : u32 -> match value_kind v held with
+    | 5  -> match value_second v held with
+      | 0 -> 0
+      | _ -> chain_of v (value_second v held)
+    | 14 -> value_first v held
+    | 23 -> held
+    | _  -> 0
+
+let links_before :=
+  | (v : bytes) (chain link count : u32) : u32 -> match chain = link with
+    | true  -> count
+    | false -> links_before v (value_second v chain) link (count + 1)
+
+let link_at :=
+  | (v : bytes) (chain count : u32) : u32 -> match chain with
+    | 0 -> 0
+    | _ -> match count with
+      | 0 -> chain
+      | _ -> link_at v (value_second v chain) (count - 1)
+
+// The record whose first word holds the value of a part, or zero where the value of the
+// outer place has no such part any more.
+let slot_of :=
+  | (v : bytes) (place : u32) : u32 -> (
+    let outer := held_at v (value_first v place);
+    let step  := value_second v place;
+    let rows  := match value_third v place with
+      | 0 -> 0
+      | _ -> rows_of v outer;
+    match true with
+      | _ when outer = 0                   -> 0
+      | _ when value_third v place = field_step -> link_at v (chain_of v outer) step
+      | _ when rows = 0                    -> 0
+      | _ when step < value_second v rows  -> element_place v rows step 0
+      | _                                  -> 0
+  )
+
+// What a place holds now, or zero.
+let held_at :=
+  | (v : bytes) (place : u32) : u32 -> match value_kind v place = value_part with
+    | false -> place
+    | true  -> match slot_of v place with
+      | 0 -> 0
+      | _ -> value_first v (slot_of v place)
+
+let root_of :=
+  | (v : bytes) (place : u32) : u32 -> match value_kind v place = value_part with
+    | true  -> root_of v (value_first v place)
+    | false -> place
+
+let steps_of :=
+  | (v : bytes) (place : u32) : u32 -> match value_kind v place = value_part with
+    | true  -> steps_of v (value_first v place) + 1
+    | false -> 0
+
+let without_steps :=
+  | (v : bytes) (place count : u32) : u32 -> match count with
+    | 0 -> place
+    | _ -> without_steps v (value_first v place) (count - 1)
+
+let same_steps :=
+  | (v : bytes) (one other count : u32) : bool -> match true with
+    | _ when count = 0 -> one = other
+    | _ when opposite (value_second v one = value_second v other) -> false
+    | _ when opposite (value_third  v one = value_third  v other) -> false
+    | _ -> same_steps v (value_first v one) (value_first v other) (count - 1)
+
+let overlaps :=
+  | (v : bytes) (one other : u32) : bool -> (
+    let far  := steps_of v one;
+    let near := steps_of v other;
+    match far < near with
+      | true  -> same_steps v one (without_steps v other (near - far)) far
+      | false -> same_steps v (without_steps v one (far - near)) other near
+  )
+
+// p.x and xs[i] of a root read that part alone. A part that owns something moves out of a
+// field as in any other unit, unless a pointer may name something there.
+let read_part :=
+  | (b v : bytes) (node how : u32) : u32 -> (
+    let at    := node_start b node;
+    let place := traced_place b v node;
+    let value := match run_halted v with
+      | true  -> 0
+      | false -> held_at v place;
+    let owns := match value with
+      | 0 -> false
+      | _ -> bears_resource v value;
+    let moves := match true with
+      | _ when opposite (how = take_consume) -> false
+      | _ when node_kind b node = tree_index -> false
+      | _                                    -> owns;
+    match true with
+      | _ when run_halted v -> 0
+      | _ when value = 0    -> lacking v lacking_expression at
+      | _ when moves        -> match pointed_to v place with
+        | true  -> lacking v lacking_expression at
+        | false -> match runs_index b node with
+          | true  -> lacking v lacking_expression at
+          | false -> evaluate_select b v node how
+      | _ -> (
+        let _ := end_conflicts v (newest_node v) place 0 false;
+        match true with
+          | _ when owns            -> value
+          | _ when how = take_loan -> value
+          | _                      -> copied_whole v value at
+      )
+  )
+
+let pointed_to :=
+  | (v : bytes) (place : u32) : bool -> has_node v (newest_node v) (root_of v place)
+
+// A mut input, a push and a pop may change all of what they take, so this ends what names
+// a part of it. An index would run twice, so such a path is unsupported once a pointer
+// names something in the local.
+let note_change :=
+  | (b v : bytes) (argument : u32) : u32 -> (
+    let source := read_place b v argument;
+    match true with
+      | _ when run_halted v                       -> 0
+      | _ when opposite (traced_path b v source) -> 0
+      | _ when opposite (runs_index b source)    ->
+        end_conflicts v (newest_node v) (traced_place b v source) 0 true
+      | _ -> refuse_pointed b v source
+  )
+
+// Whether some pointer names a part of a captured value.
+let names_part :=
+  | (v : bytes) (value : u32) : bool -> match traced_value v value with
+    | true  -> has_node v (newest_node v) value
+    | false -> false
+
+let use_captured_array :=
+  | (v : bytes) (value how at : u32) : u32 -> match names_part v value with
+    | true  -> lacking v lacking_capture at
+    | false -> use_array v value how at
+
+// The place that ptr.from_ref and ptr.from_mut take, if a pointer may name it.
+let pointed_place :=
+  | (b v : bytes) (source : u32) : u32 -> (
+    let place := traced_place b v source;
+    let held  := match run_halted v with
+      | true  -> 0
+      | false -> held_at v place;
+    match true with
+      | _ when run_halted v       -> 0
+      | _ when held = 0           -> lacking v lacking_expression (node_start b source)
+      | _ when leads_out v place  -> lacking v lacking_expression (node_start b source)
+      | _ when pointable v held   -> place
+      | _                         -> lacking v lacking_expression (node_start b source)
+  )
+
+// Whether the way to a part goes through a loan of an array, whose rows are those of
+// another place.
+let leads_out :=
+  | (v : bytes) (place : u32) : bool -> match true with
+    | _ when array_loan v (held_at v place)               -> true
+    | _ when opposite (value_kind v place = value_part) -> false
+    | _ -> leads_out v (value_first v place)
+
+// ptr.write p x where p names such a place.
+let write_part :=
+  | (v : bytes) (pointer place given at : u32) : u32 ->
+    match admits_access v pointer place true at with
+      | true  -> fill_part v place given at
+      | false -> 0
+
+// A slice shares the rows of its array, and its accesses are not followed.
+let refuse_pointed :=
+  | (b v : bytes) (path : u32) : u32 -> match traced_path b v path with
+    | false -> 0
+    | true  -> (
+      let name  := path_name b path;
+      let index := traced_name b v name - 1;
+      match pointed_to v (run_binding_value v index) with
+        | true  -> lacking v lacking_loan (node_start b path)
+        | false -> 0
+    )
+
+let path_name :=
+  | (b : bytes) (node : u32) : u32 -> (
+    let inner := inside_parentheses b node;
+    match node_kind b inner with
+      | 1 -> inner
+      | _ -> path_name b (first_child b inner)
+  )
+
+// Whether a pointer may name such a value: numbers and truth values, and what records,
+// products, options and arrays make of these. A sum with a payload lies in a slot, which
+// the language owns even where this evaluator shares it.
+let pointable :=
+  | (v : bytes) (value : u32) : bool -> match value_kind v value with
+    | _ when reached_kind v value -> true
+    | 5  -> match value_second v value with
+      | 0 -> true
+      | _ -> pointable v (value_second v value)
+    | 6  -> true
+    | 7  -> pointable v (value_first v value)
+    | 14 -> links_pointable v (value_first v value)
+    | 22 -> value_second v value = 0
+    | 23 -> links_pointable v value
+    | 27 when array_loan   v value -> false
+    | 27 when stored_array v value -> true
+    | 27 -> rows_pointable v value 0
+    | _  -> false
+
+let links_pointable :=
+  | (v : bytes) (link : u32) : bool -> match true with
+    | _ when link = 0            -> true
+    | _ when value_first v link = 0 -> false
+    | _ when opposite (pointable v (value_first v link)) -> false
+    | _                          -> links_pointable v (value_second v link)
+
+let rows_pointable :=
+  | (v : bytes) (array i : u32) : bool -> match true with
+    | _ when i = value_second v array -> true
+    | _ when opposite (pointable v (value_first v (element_row v array i))) -> false
+    | _                               -> rows_pointable v array (i + 1)
+
+// Put a value into a place that an access was admitted to. Numbers take the scalar of
+// what was there. One that shows none is unsupported, as a later sum would guess it.
+let fill_part :=
+  | (v : bytes) (place given at : u32) : u32 -> (
+    let old   := held_at v place;
+    let value := match old with
+      | 0 -> 0
+      | _ -> scaled_as v given old at;
+    let part := value_kind v place = value_part;
+    match true with
+      | _ when run_halted v                    -> 0
+      | _ when old = 0                         -> broken v broken_pointer at
+      | _ when bears_resource v old            -> fill_owner v place old value at
+      | _ when opposite (pointable v old)      -> lacking v lacking_expression at
+      | _ when opposite (pointable v value)    -> lacking v lacking_expression at
+      | _ when opposite (shows_all v value)    -> lacking v lacking_expression at
+      | _ when most_levels < value_height v value -> lacking v lacking_expression at
+      | _ when whole_array v old -> fill_array v old value at
+      | _ when part -> (
+        let _ := store_word v (slot_of v place + 4) value;
+        shared_value shared_unit
+      )
+      | _ -> (
+        let _ := replace_storage v place value;
+        shared_value shared_unit
+      )
+  )
+
+// No pointer names a place whose value owns something. As in any other unit the old
+// value drops once the new one is there, and a field may not begin or cease to own.
+let fill_owner :=
+  | (v : bytes) (place old value at : u32) : u32 -> (
+    let part := value_kind v place = value_part;
+    match true with
+      | _ when opposite part                      -> lacking v lacking_expression at
+      | _ when opposite (same_owning v old value) -> lacking v lacking_expression at
+      | _ when most_levels < value_height v value -> lacking v lacking_expression at
+      | _ -> (
+        let _ := store_word v (slot_of v place + 4) value;
+        let _ := drop_value v old at;
+        shared_value shared_unit
+      )
+  )
+
+// A record above the place keeps the height that it had, so a value of many levels does
+// not come in.
+let most_levels := 8
+
+let scaled_as :=
+  | (v : bytes) (given old at : u32) : u32 -> match value_kind v given with
+    | 7 when value_kind v old = value_some -> (
+      let _ := scaled_as v (value_first v given) (value_first v old) at;
+      given
+    )
+    | _ when opposite (unsettled_number v given) -> given
+    | _ when shown_scalar v old = 0              -> given
+    | _ -> settled v given (shown_scalar v old) at
+
+let shows_all :=
+  | (v : bytes) (value : u32) : bool -> match value_kind v value with
+    | 5  -> match value_second v value with
+      | 0 -> true
+      | _ -> shows_all v (value_second v value)
+    | 7  -> shows_all v (value_first v value)
+    | 14 -> links_all v (value_first v value)
+    | 23 -> links_all v value
+    | 22 -> true
+    | 27 when stored_array v value -> true
+    | 27 -> rows_show v value 0
+    | _  -> shows_scalars v value
+
+let links_all :=
+  | (v : bytes) (link : u32) : bool -> match link with
+    | 0 -> true
+    | _ -> match shows_all v (value_first v link) with
+      | true  -> links_all v (value_second v link)
+      | false -> false
+
+let rows_show :=
+  | (v : bytes) (array i : u32) : bool -> match i = value_second v array with
+    | true  -> true
+    | false -> match shows_all v (value_first v (element_row v array i)) with
+      | true  -> rows_show v array (i + 1)
+      | false -> false
+
+// x := e;, p.x := e; and xs[i].y := e; of a root. An element is selected before e runs,
+// and any other place after it.
+let assign_traced :=
+  | (b v : bytes) (place written at : u32) : u32 -> match node_kind b place with
+    | 1  -> (
+      let result := write_place b v place written at;
+      let found  := traced_name b v place;
+      let _      := match true with
+        | _ when run_halted v -> 0
+        | _ when found = 0    -> 0
+        | _                   -> end_conflicts v (newest_node v)
+          (run_binding_value v (found - 1)) 0 true;
+      result
+    )
+    | 30 -> assign_row b v place written at
+    | _  -> (
+      let first := match runs_index b place with
+        | true  -> traced_place b v place
+        | false -> 0;
+      let given := match run_halted v with
+        | true  -> 0
+        | false -> evaluate b v written take_consume;
+      let part := match true with
+        | _ when run_halted v -> 0
+        | _ when 0 < first    -> first
+        | _                   -> traced_place b v place;
+      match run_halted v with
+        | true  -> 0
+        | false -> (
+          let _ := end_conflicts v (newest_node v) part 0 true;
+          fill_part v part given at
+        )
+    )
+
+// The right side may give the array other rows, so the row is found once more after it.
+// The checker lets it change no vector.
+let assign_row :=
+  | (b v : bytes) (place written at : u32) : u32 -> (
+    let part   := traced_place b v place;
+    let holder := match run_halted v with
+      | true  -> 0
+      | false -> held_at v (value_first v part);
+    let result := match true with
+      | _ when run_halted v -> 0
+      | _ when value_kind v holder = value_vector ->
+        replace_element b v holder (slot_of v part) written at
+      | _ -> fill_traced_row b v part written at;
+    let _ := match run_halted v with
+      | true  -> 0
+      | false -> end_conflicts v (newest_node v) part 0 true;
+    result
+  )
+
+let fill_traced_row :=
+  | (b v : bytes) (part written at : u32) : u32 -> (
+    let given := evaluate b v written take_consume;
+    let value := match true with
+      | _ when run_halted v                   -> 0
+      | _ when opposite (whole_array v given) -> given
+      | _                                     -> copied_array v given at;
+    let row := match run_halted v with
+      | true  -> 0
+      | false -> slot_of v part;
+    match true with
+      | _ when run_halted v -> 0
+      | _ when row = 0      -> lacking v lacking_expression at
+      | _ -> fill_row v (held_at v (value_first v part)) row value at
+  )

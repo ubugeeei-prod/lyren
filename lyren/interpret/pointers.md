@@ -4,10 +4,11 @@ How the [reference evaluator](README.md) runs `ptr.from_ref`, `ptr.from_mut`,
 `ptr.read` and `ptr.write`, which the [checker](../elaborate/rules.md) types,
 as [addresses and access authority](../.x/spec/23-provenance.md) and the
 [raw access model](../.x/spec/18-interfaces.md#raw-access-model) ask.
-[pointers.lyr](pointers.lyr) holds the rules. The
-[RUN.PTR](../.x/tests/evaluation/units/pointers.lyr) cases and the `ptr_`
-cases of the [execution suite](../../tests/compiler/execution/README.md)
-observe them.
+[pointers.lyr](pointers.lyr) holds the rules, and [part_places.lyr](part_places.lyr)
+those for a part of a place. The RUN.PTR cases, for
+[numbers](../.x/tests/evaluation/units/pointers.lyr) and
+[parts](../.x/tests/evaluation/units/pointer_parts.lyr), and the `ptr_` cases of the
+[execution suite](../../tests/compiler/execution/README.md) observe them.
 
 ```lyren
 let main :=
@@ -26,6 +27,17 @@ This run gives `value 7`. With `let y := x;` before the write it stops as
   their own, which is the storage that a pointer names. A later place never
   gets the same record, so an ended pointer never becomes valid again. Reading
   a place by value copies the number, so a write reaches no copy made before.
+- **Parts.** A local, an input and a name in a pattern may also hold a record, a tuple,
+  an option, an array or a vector. In a unit with pointers such a value has records of
+  its own all the way down. A pointer to a field, an element or the whole names the
+  local and the steps from there, as `rows`, 1, `left` for `q.rows[1].left`. The indices
+  run when the pointer is made, and one past the length fails as `xs[i]` does. Two
+  places overlap if the steps of one begin with those of the other, and only then does
+  an access of one conflict with a pointer to the other. A push, a pop and a call that
+  takes a `mut` loan count as a write of the whole, and so does a move.
+- **Names in patterns.** `n` of `some n` is a copy with a scope of its own, by
+  [chapter 26](../.x/spec/26-destruction.md). A pointer to it lasts as long as the arm, and a
+  write of the option does not reach it.
 - **Origin.** A loan of a place and a pointer to it form a tree under the
   owner. `ptr.from_ref` derives a pointer that reads and `ptr.from_mut` one that
   also writes. A copy of a pointer is the same origin.
@@ -47,13 +59,15 @@ This run gives `value 7`. With `let y := x;` before the write it stops as
 | `invalid 8` | through a pointer whose place ended |
 | `invalid 9` | through a pointer that a conflicting access ended |
 
-A pointer reaches whole numbers and truth values only, so no access of this
-fragment can be misaligned, out of bounds or of storage without a value.
+A pointer reaches numbers and truth values, and records, tuples, options, arrays and
+sums without a payload that are made of these. So no access of this fragment can be
+misaligned or of storage without a value.
 
-Unsupported are a pointer to a resource, a text, an option, a product or an
-array, to a field or an element, to a top-level value, and to a name that a
-pattern bound or a clause value captured. So is a captured place that is read
-where it runs after a pointer to it was made: the run cannot tell when the
+Unsupported are a pointer to a value with an owner in it, as a box or a vector, to a
+text, a sum with a payload or a failure, to a top-level value, to a part of what an input
+only lends, and to a name that a clause value captured. So are a slice of an array while
+a pointer names something in it, `mem.replace` and `mem.swap`, and a captured place that
+is read where it runs after a pointer to it was made: the run cannot tell when the
 capture lent it.
 
 A unit that names `ptr` or `ptr_mut` cannot run `fork`, `join` or `race` yet.

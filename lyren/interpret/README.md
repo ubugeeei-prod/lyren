@@ -65,7 +65,8 @@ join these files in this order.
 13. [storage.lyr](storage.lyr) makes boxes and arenas and runs the scope
     `with (alloc p) (e)`.
 14. [pointers.lyr](pointers.lyr) runs the members of `ptr` and asks each access
-    of a place that has a pointer or a loan whether it is valid.
+    of a place that has a pointer or a loan whether it is valid, and
+    [part_places.lyr](part_places.lyr) finds the fields and elements that they name.
 15. [operators.lyr](operators.lyr) runs the operators on integers and truth
     values.
 16. [overflow.lyr](overflow.lyr) runs `checked.add`, `overflowing.add` and

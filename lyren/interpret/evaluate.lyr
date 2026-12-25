@@ -30,6 +30,8 @@ let evaluate_node :=
     | 25 -> assign_place b v node
     | 26 when demands_loan v node -> lend_demanded b v node
     | 30 when demands_loan v node -> lend_demanded b v node
+    | 26 when traced_path b v node -> read_part b v node how
+    | 30 when traced_path b v node -> read_part b v node how
     | 26 -> taken_apart b v node how (evaluate_select b v node how)
     | 28 -> run_scoped b v node how result_kept
     | 29 -> evaluate_array b v node
@@ -95,52 +97,6 @@ let names_constant :=
       | _ -> opposite (node_kind b value = tree_alternative)
   )
 
-// The width of what a name reads, for an addition: the type written for
-// its local or capture, or the signature of the declared value it names,
-// as in let wrapped : u8 := u8 255 + 1.
-let name_width :=
-  | (b v : bytes) (name : u32) : u32 -> (
-    let binder := binder_of b v name;
-    let found  := match binder with
-      | 0 -> lookup_declaration b v name
-      | _ -> 0;
-    let signature := match found with
-      | 0 -> 0
-      | _ -> next_sibling b (run_declaration_name v (found - 1));
-    match true with
-      | _ when 0 < binder    -> written_width b v binder 0
-      | _ when signature = 0 -> 0
-      | _ when node_kind b signature = tree_signature ->
-        scalar_width b v (first_child b signature)
-      | _                                             -> 0
-  )
-
-// The width of a call of the declaration at index that the arguments
-// saturate: the width that the result annotation of every clause writes,
-// past any effects, as | (m : meters) : u8 / log -> ... does. Whichever
-// candidate of a set or clause of a group the call runs, its result has
-// that width.
-let result_width :=
-  | (b v : bytes) (index argument : u32) : u32 -> (
-    let clause := first_clause b (run_declaration_value v index);
-    let first  := match clause with
-      | 0 -> 0
-      | _ -> scalar_width b v (clause_result b clause);
-    match true with
-      | _ when first = 0 -> 0
-      | _ when opposite (saturates b (first_input b clause) argument) -> 0
-      | _ -> agreed_width b v (next_sibling b clause) first
-  )
-
-// The width of the first clause's result, when the result of every
-// clause from clause on has that width too, or zero.
-let agreed_width :=
-  | (b v : bytes) (clause width : u32) : u32 -> match clause with
-    | 0 -> width
-    | _ -> match scalar_width b v (clause_result b clause) = width with
-      | true  -> agreed_width b v (next_sibling b clause) width
-      | false -> 0
-
 // A consuming use of an owner moves a resource out of it, unless a loan
 // of it is pending for a call that has not started, as in
 // measure stream (close stream): that loan lasts as long as its call, so
@@ -155,7 +111,7 @@ let take_binding :=
     match run_binding_state v index with
       | 3 -> broken v broken_moved at
       | _ when changes_array v index    -> use_array v value how at
-      | _ when reachable v value        -> use_place    v index how at
+      | _ when reads_place v index moves -> use_place   v index how at
       | _ when may_change v index       -> use_changing v value how at
       | 2 when dropped_resource v value -> broken v broken_dangling at
       | 2 when moves          -> plain_value v value_loan value at
@@ -185,7 +141,7 @@ let take_capture :=
           value
         )
         | false -> value
-      | _ when captures_array v capture -> use_array v value how at
+      | _ when captures_array v capture -> use_captured_array v value how at
       | _ when opposite lent            -> use_captured v value how at
       | _ when dropped_resource v value -> broken v broken_dangling at
       | _ when how = take_consume       -> plain_value v value_loan value at
