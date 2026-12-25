@@ -67,16 +67,22 @@ let exchanged_place :=
   | (g b : bytes) (target : u32) : (u32, u32, u32, u32) -> (
     let place := unwrapped b target;
     let whole := whole_array_type g b place;
+    let index := node_kind b place = tree_index;
     match true with
-      | _ when node_kind b place = tree_index -> exchanged_element g b place
-      | _ when 0 < whole -> (whole, whole_block g b place, 0, 0)
-      | _ -> (
-        let (ty, record) := named_place g b place;
-        match true with
-          | _ when opposite (is_storage ty) ->
-            no_place g (node_start b target)
-          | _                             -> (owned_in ty, 0, 0, record)
-      )
+      | _ when 0 < whole      -> (whole, whole_block g b place, 0, 0)
+      | _ when opposite index -> named_exchange g b place
+      | _ when names_vector g b (first_child b place) ->
+        exchanged_in_buffer g b place
+      | _ -> exchanged_element g b place
+  )
+
+// A local or a field, which has records.
+let named_exchange :=
+  | (g b : bytes) (place : u32) : (u32, u32, u32, u32) -> (
+    let (ty, record) := named_place g b place;
+    match is_storage ty with
+      | true  -> (owned_in ty, 0, 0, record)
+      | false -> no_place g (node_start b place)
   )
 
 // Whether the owner in the place of a local, given as its index plus one, has moved away.
@@ -126,6 +132,28 @@ let exchanged_element :=
       | _ -> (
         let place := lower_proved g b node index (length_from extent block);
         (element, block, start, place)
+      )
+  )
+
+// An element of a vector lies in its buffer. The checker lets nothing push or pop until
+// the exchange is done, so the buffer stays where it is.
+let exchanged_in_buffer :=
+  | (g b : bytes) (node : u32) : (u32, u32, u32, u32) -> (
+    let operand := first_child b node;
+    let index   := child_of b (next_sibling b operand);
+    let at      := node_start b node;
+    let plain   := match true with
+      | _ when index = 0            -> false
+      | _ when selects_range b node -> false
+      | _                           -> next_sibling b index = 0;
+    match plain with
+      | false -> no_place g at
+      | true  -> (
+        let (element, block, start, place) := place_in_buffer g b operand index at;
+        match true with
+          | _ when generation_failed g              -> (0, 0, 0, 0)
+          | _ when opposite (holds_words g element) -> no_place g at
+          | _                                       -> (element, block, start, place)
       )
   )
 
