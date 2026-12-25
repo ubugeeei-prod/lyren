@@ -6,10 +6,6 @@
   outputs = { nixpkgs, ... }: {
     devShells = nixpkgs.lib.genAttrs [ "aarch64-darwin" "x86_64-linux" ] (system: {
       default = import ./shell.nix { pkgs = nixpkgs.legacyPackages.${system}; };
-      full = import ./shell.nix {
-        pkgs = nixpkgs.legacyPackages.${system};
-        withMLIR = true;
-      };
     });
     packages.aarch64-darwin = with nixpkgs.legacyPackages.aarch64-darwin; rec {
       # The pinned nixpkgs predates mold's Mach-O linker, which 3.1.0 adds.

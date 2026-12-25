@@ -12,7 +12,7 @@ and the Linux x86-64 seed, use a fresh output directory.
 bash .x/join.sh lyren/lsp/common.lyr lyren/lsp/json.lyr lyren/std/text/utf8.lyr \
   lyren/book/catalog.lyr lyren/book/rules.lyr > "$work/rules.lyr"
 "$work/c0" < "$work/rules.lyr" > "$work/rules.b0"
-lyren/bootstrap/b0/mlir/linux0.static < "$work/rules.b0" > "$work/rules"
+lyren/bootstrap/b0/native/linux0.static < "$work/rules.b0" > "$work/rules"
 chmod 700 "$work/rules"
 cp lyren/.x/book/language-design.html "$work/"
 "$work/rules" < lyren/.x/spec/index.json > "$work/rules.html"

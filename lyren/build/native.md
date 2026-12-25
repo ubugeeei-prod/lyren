@@ -47,7 +47,7 @@ private driver unit to stay within C0's
 ```
 set -e
 work=$(mktemp -d)
-seed=lyren/bootstrap/b0/mlir/linux0.static
+seed=lyren/bootstrap/b0/native/linux0.static
 core=lyren/bootstrap/c0/core
 native=lyren/compiler/backends/native
 cat "$native/linux_x64.lyr" "$native/lower_entry.lyr" > "$work/lower.lyr"

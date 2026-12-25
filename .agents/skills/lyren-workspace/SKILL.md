@@ -33,9 +33,8 @@ lyren=$(cat .work/boot-path)
   it before debugging an unexpected result. Reboot after changing packed
   tool sources or moving a checkout. Preserve the adjacent workspace-tools
   directory. A successful boot updates the marker at the end.
-- Use `./x dev` for SHA-256 checkouts. Use `./x dev --full` to run
-  `mlir-translate` directly. On Apple silicon check Xcode command line
-  tools. Normal boot needs no MLIR installation. A Linux target artifact cannot run on macOS.
+- Use `./x dev` for SHA-256 checkouts. On Apple silicon check Xcode command line
+  tools. A Linux target artifact cannot run on macOS.
 - Inspect [task definitions](../../../.config.lyr). The check group runs lint,
   a bootstrap build, smoke and selected suites. For a CLI, parser or LSP
   regression use the bootstrap job in [checks](../../../.github/workflows/check.yml).

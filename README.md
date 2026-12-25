@@ -43,8 +43,6 @@ and linker. Both hosts boot from [native seeds](lyren/bootstrap/b0/native/).
 The Nix shell also has [mold](https://github.com/rui314/mold), and `./x`
 links with it when `ld64.mold` is on the path. Its Mach-O linker is a beta.
 Set `LYREN_LD=` for Apple's linker or give another absolute path.
-Use `./x dev --full` on Apple silicon only for the optional MLIR 17
-reproduction path. On Linux x86-64 both commands enter the same shell.
 
 Without Nix, follow the prerequisites for [Linux x86-64](.x/checks.md)
 or [Apple silicon](lyren/build/native_darwin.md#workspace-integration).

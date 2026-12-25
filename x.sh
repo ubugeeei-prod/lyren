@@ -6,10 +6,7 @@ if [ "${1-}" = dev ]; then
     shift
     flake=path:./.x/nix
     features='nix-command flakes'
-    if [ "${1-}" = --full ]; then
-        shift
-        flake="$flake#full"
-    elif [ "$(uname -sm)" = 'Darwin arm64' ]; then
+    if [ "$(uname -sm)" = 'Darwin arm64' ]; then
         # nix develop also brings in a second SDK and Clang through stdenv.
         unset DEVELOPER_DIR SDKROOT
         if [ "$#" -eq 0 ]; then set -- -c bash --norc -i; fi

@@ -3,10 +3,10 @@
 A checked-in lowerer translates [compiler.b0](c0/core/compiler.b0) into a
 native compiler, which reads Lyren from stdin and writes B0 records on
 stdout. On Linux x86-64 the lowerer is a
-[static executable](b0/mlir/#first-boot-with-the-fixed-linux-seed). On
-Apple silicon it is an [object](b0/native/) for the system linker. The
-[MLIR recipe](b0/mlir/) builds both again, each from the sources of one
-older revision. `./x boot` does not need it.
+[static executable](b0/native/#first-boot-on-linux). On Apple silicon it is an
+[object](b0/native/) for the system linker. Each can be
+[built again](b0/native/#where-the-seeds-come-from) from the sources of one
+older revision.
 
 1. [Rebuild C0](c0/core/) twice and compare each image with the original.
 2. Compile the Linux backend and use it to reproduce both executables.
@@ -64,7 +64,7 @@ boot and the tasks and draw their progress, and the workflows contain Bash.
 The [language report](../../.x/languages.md) counts the source files of each
 language. Three small comparison inputs stay in
 [tests/bench](../../tests/bench/). Keep their orchestration and result
-checking in Lyren. MLIR belongs only in the initial seed. Retain workflow
+checking in Lyren. Retain workflow
 metadata for the CI provider and keep its logic in Lyren.
 
 Publish the machine-level starting artifact, its provenance and a

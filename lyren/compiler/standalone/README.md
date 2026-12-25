@@ -55,7 +55,7 @@ diagnostic. Only execute results built from trusted sources.
 
 ## Bootstrap without the harness
 
-The [fixed Linux seed](../../bootstrap/b0/mlir/) translates the C0 image
+The [fixed Linux seed](../../bootstrap/b0/native/#first-boot-on-linux) translates the C0 image
 to a native compiler. That compiler builds the backend image. The same
 seed translates it into the native backend.
 Intermediate B0 records are data for the backend. The direct compiler
@@ -73,7 +73,7 @@ work=$(mktemp -d)
 native=../backends/native
 { cat "$native/linux_x64.lyr"; echo; cat "$native/lower_entry.lyr"; } \
   > "$work/lower.lyr"
-seed=../../bootstrap/b0/mlir/linux0.static
+seed=../../bootstrap/b0/native/linux0.static
 "$seed" < ../../bootstrap/c0/core/compiler.b0 > "$work/c0"
 chmod 700 "$work/c0"
 "$work/c0" < "$work/lower.lyr" > "$work/seed-lower.b0"

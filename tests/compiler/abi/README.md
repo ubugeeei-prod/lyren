@@ -7,7 +7,7 @@ and the [Wasm boundary modules](../../../lyren/compiler/backends/wasm/abi/README
 each compiled by the suite's C0 and run once with
 [abi.jsonl](../../../lyren/.x/tests/abi.jsonl) on stdin. The object
 program's stdin continues with one NUL byte and the checked-in seed
-[linux0.static](../../../lyren/bootstrap/b0/mlir/), an ELF64 x86-64
+[linux0.static](../../../lyren/bootstrap/b0/native/#first-boot-on-linux), an ELF64 x86-64
 executable. That of the capability and view programs continues with one NUL
 byte and the modules that the two Wasm emitters write for a single Halt,
 each after its length in four bytes. Each run must exit 0 with empty stderr
@@ -532,7 +532,7 @@ The table of programs above gives the modules and files of the others, which
 are joined in the same order, and their listings. The modules of the Wasm
 backend lie in `lyren/compiler/backends/wasm` and follow the native ones. The
 object program reads `abi.jsonl`, one NUL byte and
-`lyren/bootstrap/b0/mlir/linux0.static`. For the capability and view
+`lyren/bootstrap/b0/native/linux0.static`. For the capability and view
 programs build `wasi1` and `wasm1` as
 [the backend](../../../lyren/compiler/backends/wasm/) says and give each the
 image `LB0\x01` with five zero bytes after it. The programs read

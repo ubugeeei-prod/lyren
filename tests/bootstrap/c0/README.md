@@ -70,7 +70,7 @@ use its rebuilt executable to encode the decimal compiler.
 ```
 set -e
 work=$(mktemp -d)
-seed=../../../lyren/bootstrap/b0/mlir/linux0.static
+seed=../../../lyren/bootstrap/b0/native/linux0.static
 "$seed" < pack.b0 > "$work/pack"
 chmod 700 "$work/pack"
 "$work/pack" < pack.words > "$work/pack.b0"

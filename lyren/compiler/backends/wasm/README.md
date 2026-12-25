@@ -21,7 +21,7 @@ On Linux x86-64, run these commands from the repository root. Check each command
 ```
 set -e
 work=$(mktemp -d)
-seed=lyren/bootstrap/b0/mlir/linux0.static
+seed=lyren/bootstrap/b0/native/linux0.static
 "$seed" < lyren/bootstrap/c0/core/compiler.b0 > "$work/c0"
 chmod 700 "$work/c0"
 bash .x/join.sh lyren/compiler/backends/wasm/wasm1.lyr > "$work/lower.lyr"

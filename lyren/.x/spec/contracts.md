@@ -9,7 +9,7 @@ See the [English specification](README.md) and [decision queue](39-open.md) for 
 ## Native distribution
 
 The default native toolchain and standalone executables, starting with the
-MLIR bootstrap seed, must be statically linked and free of libc, CRT startup
+bootstrap seed for Linux, must be statically linked and free of libc, CRT startup
 objects, external libraries and a required language runtime. Static libc
 also violates this contract. A kernel ABI is still required on hosted
 targets. Explicit application FFI is a separate opt-in boundary.

@@ -38,7 +38,7 @@ the first failure and keep `playground.html` only on success.
 ```sh
 set -eo pipefail
 work=$(mktemp -d)
-seed=lyren/bootstrap/b0/mlir/linux0.static
+seed=lyren/bootstrap/b0/native/linux0.static
 core=lyren/bootstrap/c0/core
 wasm=lyren/compiler/backends/wasm
 page=lyren/playground

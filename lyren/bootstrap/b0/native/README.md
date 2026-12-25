@@ -2,15 +2,71 @@
 
 Run `./x boot` from a trusted checkout. Apple silicon links
 `darwin-arm64.o` against libSystem using the installed macOS SDK and
-linker. Linux x86-64 uses [linux0.static](../mlir/linux0.static).
+linker. Linux x86-64 uses [linux0.static](linux0.static).
 Neither path downloads or runs a compiler from a release, invokes
-MLIR or Clang, or requires an existing lyren installation.
+another compiler, or requires an existing lyren installation.
 
 Both seeds read a B0 image on stdin. The Linux seed writes an executable.
 The Mac seed writes a Mach-O object. Start with
 [compiler.b0](../../c0/core/compiler.b0), link on Mac, then use C0 to
 compile the current backend. The checked-in Mac object is a frozen
 bootstrap input. Changes to the current backend need not change the seed.
+
+## Where the seeds come from
+
+Both seeds began as text for another toolchain. A program of 558 lines in the LLVM
+dialect of MLIR translated a B0 image to native functions, and MLIR 17 and Clang
+compiled it. Each seed is the output for the sources of one revision, which also
+has that program and its recipe in `lyren/bootstrap/b0/mlir`.
+
+| Seed | Sources and recipe |
+| --- | --- |
+| `linux0.static` | `1cb67b3e6` |
+| `darwin-arm64.o` | `4a46f545` |
+
+The program is no longer in the tree, because it only reproduces a seed at its own
+revision, and nothing else used it. To build a seed without trusting one, check
+out its revision and follow the recipe there. This still trusts
+[compiler.b0](../../c0/core/compiler.b0), whose independent review is open.
+
+## First boot on Linux
+
+Run from this directory on x86-64 Linux. The seed translates B0 records to ELF. It
+takes no path argument. Compile the backend with native C0, then reproduce both
+tools with the freshly built backend. The seed does not know the
+[routines](../../c0/core/calling-convention.md#runtime) that C0 writes today, so its
+programs differ from those of the backend, which reproduces itself from its second
+generation on. The [digests](linux.sha256) pin the seed and the compiler's image.
+
+```bash
+set -e
+sha256sum -c linux.sha256
+work=$(mktemp -d)
+core=../../c0/core
+native=../../../compiler/backends/native
+./linux0.static < "$core/compiler.b0" > "$work/c0"
+chmod 700 "$work/c0"
+cat "$native/linux_x64.lyr" "$native/lower_entry.lyr" > "$work/linux.lyr"
+"$work/c0" < "$work/linux.lyr" > "$work/linux.b0"
+cmp ../../../../tests/bootstrap/lower.b0 "$work/linux.b0"
+./linux0.static < "$work/linux.b0" > "$work/lower"
+chmod 700 "$work/lower"
+sed '/^[[:space:]]*\/\//d' "$core"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
+  "$core/b0_entry.lyr" > "$work/compiler.lyr"
+"$work/c0" < "$work/compiler.lyr" > "$work/rebuilt.b0"
+cmp "$core/compiler.b0" "$work/rebuilt.b0"
+"$work/lower" < "$work/linux.b0" > "$work/lower.next"
+chmod 700 "$work/lower.next"
+"$work/lower.next" < "$work/linux.b0" > "$work/lower.last"
+cmp "$work/lower.next" "$work/lower.last"
+"$work/lower.next" < "$work/rebuilt.b0" > "$work/c0.next"
+chmod 700 "$work/c0.next"
+"$work/c0.next" < "$work/compiler.lyr" > "$work/last.b0"
+cmp "$core/compiler.b0" "$work/last.b0"
+```
+
+The [standalone build](../../../../.x/standalone.lyr) checks the same fixed point
+before building the single-file driver and process replay.
 
 ## Verify the Mac object
 
@@ -35,9 +91,9 @@ too. The [replay](../../../../.x/replay.lyr) of each pull request compares
 both rows with the two manifests. It also checks that the second manifest is
 still the file `SHA256SUMS` of the release.
 
-For an independent build path, use the source at `4a46f545` and follow the
-[MLIR 17 recipe](../mlir/#apple-silicon) through creation of `lower.o`.
-Compare it to this directory's `darwin-arm64.o` with `cmp`.
+For an independent build path, use the source at `4a46f545` and follow the recipe
+for Apple silicon in its `lyren/bootstrap/b0/mlir/README.md` through creation of
+`lower.o`. Compare it to this directory's `darwin-arm64.o` with `cmp`.
 To check the native path at the same source revision, run in Bash from
 the root with the seed object available in this directory. That revision
 still used the extension `.lr`.

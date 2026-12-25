@@ -30,7 +30,6 @@ fi
 
 c=lyren/bootstrap/c0/core
 n=lyren/compiler/backends/native
-m=lyren/bootstrap/b0/mlir
 api=(lyren/build/native/records.lyr .x/native_host.lyr)
 # C0 reads at most 122,879 source bytes. Comment lines do not count.
 code() { sed '/^[[:space:]]*\/\//d' "$@"; }
@@ -301,7 +300,7 @@ if [[ $host == Darwin-arm64 ]]; then
     fi
     if [[ -n ${LYREN_LYRE:-} ]]; then darwin_lyre & fi
 else
-    seed="$m/linux0.static"
+    seed=lyren/bootstrap/b0/native/linux0.static
     step='Joining the first units'
     linux_units
     linux_tools
