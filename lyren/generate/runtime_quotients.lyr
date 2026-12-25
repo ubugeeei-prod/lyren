@@ -1,0 +1,182 @@
+// The division of a u128 or an i128 by another one that is not zero. It joins after
+// runtime_integers.lyr. Both sizes wait at machine_number_base, the lowest word first,
+// and divide one word of the quotient at a time, as on paper.
+//
+//   machine_number_base  five words, first the dividend and then what is left of it
+//   quad_divisor         four words
+//   quad_quotient        four words
+//
+// The file that defines machine_number_base joins later, so the other two places are
+// functions.
+let quad_divisor :=
+  | (_ : u32) : u32 -> machine_number_base + 20
+
+let quad_quotient :=
+  | (_ : u32) : u32 -> machine_number_base + 36
+
+// The operations count as in division.lyr: 1 is div, 2 mod, 3 quot and 4 rem. signed is
+// 1 for an i128 and 0 for a u128. div is one less than quot where the signs differ and
+// something remains, and mod is what the rest lacks to the divisor there. The least
+// number by -1 is its own size again, which keeps its bits.
+let quad_divided :=
+  | (m : bytes) (operation signed : u32)
+    (a0 a1 a2 a3 b0 b1 b2 b3 : u32) : (u32, u32, u32, u32) -> (
+    let below := a3 / 2147483648 * signed;
+    let other := b3 / 2147483648 * signed;
+    let _     := set_quad m machine_number_base (quad_turned below 1 a0 a1 a2 a3);
+    let _     := set_quad m (quad_divisor 0) (quad_turned other 1 b0 b1 b2 b3);
+    let _     := set_word m (machine_number_base + 16) 0;
+    let count := words_used m (quad_divisor 0) 4;
+    let scale := scale_of (word_at m (quad_divisor 0 + count * 4 - 4)) 1;
+    let _     := scale_row m machine_number_base scale 5 0;
+    let _     := scale_row m (quad_divisor 0) scale 4 0;
+    let _     := quotient_words m count 3;
+    let left  := match below = other with
+      | true  -> 0
+      | false -> words_used m machine_number_base 4;
+    match operation with
+      | 1 when 0 < left -> turned_at m (quad_quotient 0) 1 0
+      | 2 when 0 < left -> (
+        let _ := lack_words m 0 1;
+        let _ := lower_words m scale 0;
+        turned_at m machine_number_base other 1
+      )
+      | 1 -> turned_at m (quad_quotient 0) ((below + other) % 2) 1
+      | 3 -> turned_at m (quad_quotient 0) ((below + other) % 2) 1
+      | _ -> (
+        let _ := lower_words m scale 0;
+        turned_at m machine_number_base below 1
+      )
+  )
+
+// Four words as they are, or with other bits plus carry: the number of the other sign
+// for a carry of 1 and one less than that for 0.
+let quad_turned :=
+  | (turned carry a0 a1 a2 a3 : u32) : (u32, u32, u32, u32) -> match turned with
+    | 0 -> (a0, a1, a2, a3)
+    | _ -> (
+      let (b0, c0) := word_sum (4294967295 - a0) 0 carry;
+      let (b1, c1) := word_sum (4294967295 - a1) 0 c0;
+      let (b2, c2) := word_sum (4294967295 - a2) 0 c1;
+      (b0, b1, b2, 4294967295 - a3 + c2)
+    )
+
+let turned_at :=
+  | (m : bytes) (place turned carry : u32) : (u32, u32, u32, u32) -> (
+    let (a0, a1) := (word_at m place, word_at m (place + 4));
+    let (a2, a3) := (word_at m (place + 8), word_at m (place + 12));
+    quad_turned turned carry a0 a1 a2 a3
+  )
+
+let set_quad :=
+  | (m : bytes) (place : u32) (words : (u32, u32, u32, u32)) : u32 -> (
+    let (a0, a1, a2, a3) := words;
+    let _ := set_word m place a0;
+    let _ := set_word m (place + 4) a1;
+    let _ := set_word m (place + 8) a2;
+    set_word m (place + 12) a3
+  )
+
+// How many of the first count words are left without the zeros above them.
+let words_used :=
+  | (m : bytes) (place count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> match word_at m (place + count * 4 - 4) with
+      | 0 -> words_used m place (count - 1)
+      | _ -> count
+
+// Both numbers times the power of two that sets the highest bit of the divisor.
+let scale_row :=
+  | (m : bytes) (place scale count carry : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let (low, high) := word_row (word_at m place) scale 0 carry;
+      let _ := set_word m place low;
+      scale_row m (place + 4) scale (count - 1) high
+    )
+
+// Word i of the quotient and those below it. The divisor has count words.
+let quotient_words :=
+  | (m : bytes) (count i : u32) : u32 -> (
+    let digit := match i + count < 5 with
+      | true  -> quotient_word m count (machine_number_base + i * 4)
+      | false -> 0;
+    let _ := set_word m (quad_quotient 0 + i * 4) digit;
+    match i with
+      | 0 -> 0
+      | _ -> quotient_words m count (i - 1)
+  )
+
+// The two highest words of the rest by the highest one of the divisor give the word or
+// up to two more, since the highest bit of that one is set.
+let quotient_word :=
+  | (m : bytes) (count place : u32) : u32 -> (
+    let above := place + count * 4;
+    let top   := word_at m above;
+    let last  := word_at m (quad_divisor 0 + count * 4 - 4);
+    let guess := match top < last with
+      | false -> 4294967295
+      | true  -> (
+        let (found, _) := long_quotient (word_at m (above - 4)) top last;
+        found
+      );
+    let taken := take_row m place (quad_divisor 0) guess count 0;
+    let _     := set_word m above 0;
+    give_rows m count place guess (top - taken)
+  )
+
+// Take guess times the divisor from the rest and return what the word above lacks then.
+let take_row :=
+  | (m : bytes) (place from guess count carry : u32) : u32 -> match count with
+    | 0 -> carry
+    | _ -> (
+      let (low, high) := word_row (word_at m from) guess 0 carry;
+      let word := word_at m place;
+      let _    := set_word m place (word - low);
+      let next := match word < low with
+        | true  -> high + 1
+        | false -> high;
+      take_row m (place + 4) (from + 4) guess (count - 1) next
+    )
+
+// The word above the rest is zero unless the guess took too much. Then the divisor
+// comes back once or twice.
+let give_rows :=
+  | (m : bytes) (count place guess above : u32) : u32 -> match above with
+    | 0 -> guess
+    | _ -> (
+      let carry := give_row m place (quad_divisor 0) count 0;
+      give_rows m count place (guess - 1) (above + carry)
+    )
+
+let give_row :=
+  | (m : bytes) (place from count carry : u32) : u32 -> match count with
+    | 0 -> carry
+    | _ -> (
+      let (word, next) := word_sum (word_at m place) (word_at m from) carry;
+      let _ := set_word m place word;
+      give_row m (place + 4) (from + 4) (count - 1) next
+    )
+
+// The divisor less the rest, as the divisor plus the other bits of the rest plus one.
+let lack_words :=
+  | (m : bytes) (i carry : u32) : u32 -> match i with
+    | 4 -> 0
+    | _ -> (
+      let place := machine_number_base + i * 4;
+      let part  := word_at m (quad_divisor 0 + i * 4);
+      let (word, next) := word_sum part (4294967295 - word_at m place) carry;
+      let _ := set_word m place word;
+      lack_words m (i + 1) next
+    )
+
+// The rest without the power of two.
+let lower_words :=
+  | (m : bytes) (scale i : u32) : u32 -> match i with
+    | 4 -> 0
+    | _ -> (
+      let place := machine_number_base + i * 4;
+      let above := word_at m (place + 4) * (2147483648 / scale) * 2;
+      let _     := set_word m place (word_at m place / scale + above);
+      lower_words m scale (i + 1)
+    )

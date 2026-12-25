@@ -99,12 +99,16 @@ remainder 0. A divisor of 0 raises `zero_divisor` once both operands ran,
 and it unwinds as `fail` does. The [RUN.NUM quotients](../.x/tests/evaluation/numbers/quotients.lyr)
 pin these runs, and
 [division_widths](../../tests/compiler/execution/cases/division_widths.lyr)
-compares each width with a name up to 64 bits with Python's integers. At a
-type of more bits a division is unsupported 1.
+compares each width with a name up to 64 bits with Python's integers.
+[quotients.lyr](quotients.lyr) divides numbers of more bits by long division
+with digits of 16 bits, and
+[wide_division](../../tests/compiler/execution/cases/wide_division.lyr) compares
+seven of those widths. Two numbers of a type without a width, as `nat`, do not
+divide yet, which the checker refuses.
 
 ## Wide numbers
 
-Every operator but the divisions runs at each width from 1 to 65535, the
+Every operator runs at each width from 1 to 65535, the
 range of [numeric profile 1](../.x/spec/15-numeric.md), and wraps, compares
 and shifts as at the smaller widths: `u128 0 - 1` is 2^128 - 1 and
 `saturating.add (i128 1 << 127) (-1)` is -2^127. A number of a type of more
@@ -122,6 +126,7 @@ number too large for the run ends it with a limit, never with wrong bits:
 | Keeping a number | one record per four words | seven numbers of 65,535 bits, then `limit 5` |
 | `+`, `-`, `&`, `\|`, `^`, `~`, a shift, an order | one step per four words | about 78 at 65,535 bits, then `limit 6` |
 | `*` | one step per eight products of two words | one of two numbers of 18,000 bits, then `limit 6` |
+| A division | one step per two products of a word of the divisor and one of the quotient | one of a number of 16,000 bits by one of half as many, then `limit 6` |
 | Reading a numeral | one step per eight digits, and for a decimal one per eight products of a word | about 2,000 hex numerals of 160 digits, then `limit 6` |
 | Printing in decimal | 6n² + 20n of the observer's 4,750,000 units for n words, see [digits.lyr](digits.lyr) | 28,000 bits, then `value other` |
 

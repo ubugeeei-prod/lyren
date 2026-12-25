@@ -298,7 +298,9 @@ value. Status 1 means it failed and already dropped what it held.
   is -128. A `u64` or an `i64` is divided by the functions of the same names
   behind `wide_` and `wide_signed_`. They divide digits of 16 bits, with a
   quicker way for a divisor of one word, and check the divisor in a step of its
-  own.
+  own. A `u128` or an `i128` goes to `quad_divided` of
+  [runtime_quotients.lyr](runtime_quotients.lyr), which divides the sizes in the
+  memory of the machine, a word of the quotient at a time.
 - **Logical demand.** `a && b` and `a || b` match the word of `a`. The
   arm that it decides is `(0, 0)` or `(0, 1)`, and the other one runs `b`
   in a group of its own, as a match arm runs, so nothing of a skipped `b`
