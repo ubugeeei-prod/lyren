@@ -63,12 +63,14 @@ finds the failures before it looks at what surrounds them. The same body is
 no `result u32 string`, a type error.
 
 A body may fail with several types. Its result would hold a union of them,
-which has no value here yet. A bare `/ fail`, the failure of a storage
-constructor and that of a record's initializer leave the type unknown, and so
-does a type that is open where a function without a written row ends, as that
-of `fail none`. A scope that is kept is then unsupported `effects`. So is one whose value or payload may hold a loan or
-a function, since the result outlives what the body dropped. A record or a
-declared sum of plain parts, such as numbers, holds neither.
+which has no value here yet. A bare `/ fail` and the failure of a record's
+initializer leave the type unknown, and so does a type that is open where a
+function without a written row ends, as that of `fail none`. A scope that is
+kept is then unsupported `effects`. So is one whose value or payload may hold a
+loan or a function, since the result outlives what the body dropped. A record or
+a declared sum of plain parts, such as numbers, holds neither. Storage fails with
+[`oom`](effects.md) and a division with `zero_divisor`, so `with attempt (box 3)` is
+a `result (box u32) oom`.
 
 Arms do [not join their types](README.md#not-yet). So where a function or a
 future of a known type must stand, as in the second arm of a match, one that

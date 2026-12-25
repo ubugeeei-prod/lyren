@@ -36,10 +36,9 @@ and the evaluator say of them.
 | join_returned | A function that gives a join. | unsupported expression at `join` |
 | join_owned | A child that gives a list. | unsupported expression at `join` |
 
-The checker accepts every future program but future_failure, whose handler it
-leaves unsupported. The evaluator gives the same values and logs. It gives 6, 1
-and 7 for future_choice, owner and join, reaches limit 7 at future_tail and
-leaves future_open unsupported.
+The checker accepts every future program. The evaluator gives the same values and
+logs. It gives 6, 1 and 7 for future_choice, owner and join, reaches limit 7 at
+future_tail and leaves future_open unsupported.
 
 It accepts task_order, task_held, task_failed, join_order, join_tasks, join_failed and
 race_first, whose runs give the same values and logs, and also task_arm, task_owned,

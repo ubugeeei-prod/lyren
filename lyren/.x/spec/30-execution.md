@@ -80,6 +80,13 @@ Apply this rule uniformly at every use, including generic bodies.
 | Fixed-width shift | Count is nonnegative and strictly below the bit width | `fail invalid_shift` |
 | Explicit range-restricted integer conversion | Source value fits the destination range | `fail out_of_range` |
 
+`bounds`, `zero_divisor`, `invalid_shift` and `out_of_range`, and `oom` of
+[storage](21-resources.md#placement-and-costs), are five nominal types of one value each.
+The value copies and says no more than its type. So `result u32 zero_divisor`
+is the type of `with attempt (div a b)`, a row may name several of them, and no
+handler of one catches another. They are names of the prelude and no keywords, so a
+declaration may hide one.
+
 1. Bind operands once in source order. Generate the condition on those
    values. Use checked [local evidence and deterministic search](13-solver.md#automatic-search),
    including valid branch refinements and loop invariants. A proof about

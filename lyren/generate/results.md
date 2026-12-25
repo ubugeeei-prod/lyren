@@ -56,10 +56,15 @@ let main :=
   and raise anything there.
 - Any other attempt is a value of type `result t e`: `t` is the type of its body and
   `e` that of the failures in it, or `never` without one.
-- `e` stands for the values only. A slot that a provider of the caller or the heap
-  refuses inside such an attempt fails what is around it as well. The checker asks
-  an attempt around an arena of its own for more than this, so that one is
-  unsupported `handler`, and so are failures of two types in one attempt.
+- `oom`, `zero_divisor` and the other three failures of the language are types without
+  a word. The machine notes which one a step raised, and `err` keeps none. `box`
+  and the constructors of a sum that holds itself ask for storage in the type of the
+  program, so an attempt around them has `oom` for `e`.
+- Any other sum in a slot asks for one that the type does not tell of. If the
+  provider of the caller or the heap refuses it inside an attempt whose `e` is not
+  `oom`, what is around the attempt fails as well. Around an arena of the function
+  itself such an attempt is unsupported `handler`, and so are failures of two
+  types in one attempt that is kept.
 
 ## What is missing
 

@@ -39,7 +39,8 @@ a box moves that the task uses. In cases region_joined, region_raced and
 region_failed an inner scope drops a task of the scope around it, and a handle
 moves that the task uses.
 
-region_made, region_consumed, region_replaced, region_counter, region_paired
-and region_far are correct programs that the checker cannot tell from wrong
-ones. In the second and the third the box leaves the older cell before the
+region_made, region_consumed, region_replaced, region_counter and region_paired
+are correct programs that the checker cannot tell from wrong ones. region_far
+is one that it accepts, since the type of a box says that it fails with `oom`
+alone, so the storage that another function raises is no matter there. In the second and the third the box leaves the older cell before the
 arena ends, as the cell moves or another box takes its place.
