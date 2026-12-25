@@ -174,23 +174,21 @@ rows ask whether a product, a negation or an absolute value fits its type.
 ## Kernel checks
 
 [kernel.txt](kernel.txt) lists, per phase B frame, what the kernel adapter
-observed for its replay: `K` after kernel acceptance (closed, weaken,
-independent, explicit, symmetry, chain, proofs_joined, bounds_chain,
-bounds_strict, congruence, equal_functions, orbit, proofs_applied, long_chain,
-chain_three, chain_strict, chain_steep and every proof by induction), the checker diagnostic
-for another goal (E38) and the popped premise (E32), and refusals for a cyclic
-premise (U2), the unknown rule (U3), the large numerals of `double` (U7), the
-pair of `bounds_sum`, which is no chain (U4), and the missing case (U5).
-`chain_full` and `two_routes` are valid but fill the adapter's arena (E39). The
-goal of `chain_tight` leaves no room, so its inner node must state `j + 1 < n`,
-which the adapter does not rebuild (U4). `chain_strict` has room, and its inner
-node states only `j <= n`. The rows with `or` are valid but refused, because the
-adapter states no disjunction (U6). So are the rows about integers, which it does
-not state either. `join_escaped` has popped the disjunction, and rule 12 is unknown
-there (U3). So is rule 11 in the rows with bounds, unless a constant above 24 stops
-the adapter before (U7). `chain_three` needs 4.5, `chain_strict` 4.9 and
-`chain_steep` 5.5 of the 10 billion fuel units of a process. If a change makes the
-adapter much dearer, they may end without a line. The input is one little-endian
+observed for its replay. It accepts (`K`) the certificate of every comparison of
+naturals and of every path in the scenarios, by sums, products and induction. The other
+lines are:
+
+| Line | Rows |
+| --- | --- |
+| E38 and E32 | A certificate for another goal, and one whose premise has left with its scope |
+| E37 | The two rows with a wrong divisor, whose terms do not add up |
+| U2, U3 and U5 | A cyclic premise, an unknown rule and a missing case |
+| U6 | Integers, propositions, eight-bit cases and each row with `or`, which the adapter does not state |
+
+`join_escaped` has popped its disjunction, and rule 12 is unknown there (U3).
+`chain_full` cites 15 facts about 16 variables. The costliest row, `chain_full` or one by
+induction, takes 2.6 of the 10 billion fuel units of a process. If a change makes the
+adapter much dearer, a row may end without a line. The input is one little-endian
 frame index followed by the phase B frames.
 
 [forged.txt](forged.txt) holds the lines for the frames of
@@ -199,7 +197,10 @@ goal is larger than the room for a form (U8), and the certificate of the
 second goal proves another path. The kernel must still see the second goal
 as it was stated and refuse the proof (E38). The adapter once let the first
 form run over the second goal and answered `K`. Frame 1 declares a
-constructor that takes a function on its own carrier (U1).
+constructor that takes a function on its own carrier (U1). Frame 2 has five nodes of
+rule 11 for the false goal `x <= y`. Two of them do not add up (E37), two have a premise
+or a word that is not there (U5), and one names a variable that nobody declared (U1). Its
+last goal is `x <= x` with a proof of 17 terms (K).
 
 ## Wire checks
 

@@ -53,40 +53,25 @@ let path_line : u32 -> bytes :=
   | 8 -> "  (elim (| (z : a) (q : x = z) -> f x = f z) refl k) h\n"
   | _ -> ""
 
-// Naturals are Church numerals and order is the least relation closed
-// under reflexivity and successor. Only these definitions give the goal
-// its meaning; every lemma below is checked as an ordinary term.
+// Naturals are the checker's own numbers, and so is their order. given states what a
+// proof proves, since a sum can prove more. From other a proof of x <= y may assume that
+// y < x, as long as a contradiction follows. It decides by induction which one holds.
 let prelude_line : u32 -> bytes :=
-  | 0  -> "let nat : type 1 := forall (a : type 0) (s : a -> a) (z : a) -> a\n"
-  | 1  -> "let zero : nat := | (a : type 0) (s : a -> a) (z : a) : a -> z\n"
-  | 2  -> "let suc : nat -> nat :=\n"
-  | 3  -> " | (m : nat) (a : type 0) (s : a -> a) (z : a) : a -> s (m a s z)\n"
-  | 4  -> "let add : nat -> nat -> nat := | (m k : nat)\n"
-  | 5  -> " (a : type 0) (s : a -> a) (z : a) : a -> k a s (m a s z)\n"
-  | 6  -> "let mul : nat -> nat -> nat := | (m k : nat)\n"
-  | 7  -> " (a : type 0) (s : a -> a) (z : a) : a -> m a (k a s) z\n"
-  | 8  -> "let le : nat -> nat -> type 1 := | (m k : nat) : type 1 ->\n"
-  | 9  -> " forall (r : nat -> type 0) (base : r m)\n"
-  | 10 -> "  (step : forall (j : nat) -> r j -> r (suc j)) -> r k\n"
-  | 11 -> "let lt : nat -> nat -> type 1 :=\n"
-  | 12 -> " | (m k : nat) : type 1 -> le (suc m) k\n"
-  | 13 -> "let le_refl : forall (m : nat) -> le m m :=\n"
-  | 14 -> " | (m : nat) (r : nat -> type 0) (base : r m)\n"
-  | 15 -> " (step : forall (j : nat) -> r j -> r (suc j)) -> base\n"
-  | 16 -> "let le_step : forall (m k : nat) -> le m k -> le m (suc k) :=\n"
-  | 17 -> " | (m k : nat) (p : le m k) (r : nat -> type 0) (base : r m)\n"
-  | 18 -> " (step : forall (j : nat) -> r j -> r (suc j)) ->\n"
-  | 19 -> " step k (p r base step)\n"
-  | 20 -> "let le_down : forall (m k : nat) -> le (suc m) k -> le m k :=\n"
-  | 21 -> " | (m k : nat) (p : le (suc m) k) (r : nat -> type 0)\n"
-  | 22 -> " (base : r m) (step : forall (j : nat) -> r j -> r (suc j)) ->\n"
-  | 23 -> " p r (step m base) step\n"
-  | 24 -> "let le_trans :\n"
-  | 25 -> " forall (x y z : nat) -> le x y -> le y z -> le x z :=\n"
-  | 26 -> " | (x y z : nat) (p : le x y) (q : le y z)\n"
-  | 27 -> " (r : nat -> type 0) (base : r x)\n"
-  | 28 -> " (step : forall (j : nat) -> r j -> r (suc j)) ->\n"
-  | 29 -> " q r (p r base step) step\n"
+  | 0  -> "let given := | (a : type 0) (h : a) : a -> h\n"
+  | 1  -> "let either := | (x y : nat) : type 0 -> (| low (x <= y) | high (y < x))\n"
+  | 2  -> "let decide : forall (y x : nat) -> either x y :=\n"
+  | 3  -> " elim (| (y : nat) -> forall (x : nat) -> either x y)\n"
+  | 4  -> "  (elim (| (x : nat) -> either x 0) (low refl)\n"
+  | 5  -> "   (| (x : nat) (r : either x 0) -> high refl))\n"
+  | 6  -> "  (| (y : nat) (all : forall (x : nat) -> either x y) ->\n"
+  | 7  -> "   elim (| (x : nat) -> either x (y + 1)) (low refl)\n"
+  | 8  -> "    (| (x : nat) (r : either x (y + 1)) ->\n"
+  | 9  -> "     elim (| (e : either x y) -> either (x + 1) (y + 1))\n"
+  | 10 -> "      (| (h : x <= y) -> low h) (| (h : y < x) -> high h) (all x)))\n"
+  | 11 -> "let other := opaque\n"
+  | 12 -> " | (x y : nat) (no : y < x -> 1 <= 0) : x <= y ->\n"
+  | 13 -> " elim (| (e : either x y) -> x <= y) (| (h : x <= y) -> h)\n"
+  | 14 -> "  (| (h : y < x) -> elim (| (q : 1 <= 0) -> x <= y) (no h)) (decide y x)\n"
   | _  -> ""
 
 let {super} put_text :=
@@ -114,41 +99,11 @@ let {super} set :=
 
 // Refusals: 1 malformed, 2 premise not earlier, 3 unknown rule, 4 shape
 // without a reconstruction, 5 weight or premise count, 6 sort outside the
-// theory, such as wrapping words, 7 numeral beyond the kernel depth,
-// 8 text capacity.
+// theory, such as wrapping words, 8 text capacity.
 let {super} refuse :=
   | (b : bytes) (reason : u32) : u32 -> match word b 5 with
     | 0 -> set b 5 reason
     | _ -> 0
-
-// Numeral n is defined from its predecessor so each definition stays
-// shallow. The kernel normalizes it to n nested successors.
-let {super} numerals :=
-  | (b : bytes) (n last : u32) : u32 -> match last < n with
-    | true  -> 0
-    | false -> (
-      let _ := put_named b "let n" n;
-      let _ := put_text b " : nat := suc " 0;
-      let _ := match n with
-        | 1 -> put_text b "zero" 0
-        | _ -> put_named b "n" (n - 1);
-      let _ := put_byte b 10;
-      numerals b (n + 1) last
-    )
-
-let {super} put_named :=
-  | (b text : bytes) (n : u32) : u32 -> (
-    let _ := put_text b text 0;
-    put_number b n
-  )
-
-let put_number :=
-  | (b : bytes) (n : u32) : u32 -> (
-    let _ := match n < 10 with
-      | true  -> 0
-      | false -> put_number b (n / 10);
-    put_byte b (48 + n % 10)
-  )
 
 // Print a prefix form from words of the given buffer in the theory of
 // the obligation. Return the next position, or zero after a refusal.
@@ -161,17 +116,17 @@ let {super} form :=
     let operand := word b (at + 2);
     match true with
       | _ when limit < at + 3 -> refuse b 1
-      | _ when kind = 6       -> relation b "(lt " at limit
-      | _ when kind = 7       -> relation b "(le " at limit
+      | _ when kind = 6       -> relation b " < "  at limit
+      | _ when kind = 7       -> relation b " <= " at limit
       | _ when kind = 14      -> path.equation b at limit
       | _ when kind = 8       -> induction.law_form b at limit
       | _ when foreign        -> refuse b 6
       | _ when kind = 1       -> put_slot b operand at
-      | _ when kind = 5       -> pair b "(" (at + 2) limit
+      | _ when kind = 5       -> pair b " " (at + 2) limit
       | _ when word b 6 = 4   -> refuse b 4
       | _ when kind = 2       -> constant b operand at
-      | _ when kind = 3       -> pair b "(add " (at + 2) limit
-      | _ when kind = 4       -> pair b "(mul " (at + 2) limit
+      | _ when kind = 3       -> pair b " + " (at + 2) limit
+      | _ when kind = 4       -> pair b " * " (at + 2) limit
       | _                     -> refuse b 1
   )
 
@@ -183,17 +138,17 @@ let within :=
       | _ -> path.known_sort b sort_id
     | _ -> sort_id = 1
 
-// Comparisons print only in theory 1, whose prelude defines them.
+// Comparisons print only in theory 1. The other one has no natural numbers.
 let relation :=
-  | (b head : bytes) (at limit : u32) : u32 -> match word b 6 with
-    | 1 -> pair b head (at + 1) limit
+  | (b sign : bytes) (at limit : u32) : u32 -> match word b 6 with
+    | 1 -> pair b sign (at + 1) limit
     | _ -> refuse b 4
 
 let pair :=
-  | (b head : bytes) (at limit : u32) : u32 -> (
-    let _      := put_text b head 0;
+  | (b sign : bytes) (at limit : u32) : u32 -> (
+    let _      := put_byte b 40;
     let middle := form b at limit;
-    let _      := put_byte b 32;
+    let _      := put_text b sign 0;
     let next   := match middle with
       | 0 -> 0
       | _ -> form b middle limit;
@@ -216,12 +171,22 @@ let put_slot :=
       | false -> refuse b 1
   )
 
+let {super} put_named :=
+  | (b text : bytes) (n : u32) : u32 -> (
+    let _ := put_text b text 0;
+    put_number b n
+  )
+
+let {super} put_number :=
+  | (b : bytes) (n : u32) : u32 -> (
+    let _ := match n < 10 with
+      | true  -> 0
+      | false -> put_number b (n / 10);
+    put_byte b (48 + n % 10)
+  )
+
 let constant :=
-  | (b : bytes) (n at : u32) : u32 -> match true with
-    | _ when 24 < n -> refuse b 7
-    | _ -> (
-      let _ := match n with
-        | 0 -> put_text  b "zero" 0
-        | _ -> put_named b "n"    n;
-      at + 3
-    )
+  | (b : bytes) (n at : u32) : u32 -> (
+    let _ := put_number b n;
+    at + 3
+  )

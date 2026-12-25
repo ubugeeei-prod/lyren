@@ -16,8 +16,7 @@ let id_path :=
 ```
 
 - **Names.** Like `nat`, `path`, `refl` and `elim` are prelude names after every
-  lexical and global name, so a unit can define its own, as the solver's
-  kernel adapter does with a Leibniz `path`.
+  lexical and global name, so a unit can define its own.
 - **Notation.** `=` binds more tightly than an arrow and forms no chain
   (E31), so a nested path type needs parentheses. A numeral on its left
   takes the type of the right endpoint, as in `3 = n`. Messages and hover
