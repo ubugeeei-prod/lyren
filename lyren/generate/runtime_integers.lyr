@@ -79,6 +79,61 @@ let signed_div :=
     | true  -> signed_quot x y
     | false -> signed_quot x y - 1
 
+// Results that may lie outside their type, with the side first: 0 is within the
+// type, 1 above and 2 below. Only a result within it follows. The first two take the
+// exact result of a type of 8 or 16 bits, which has span numbers.
+let unsigned_side :=
+  | (result span : u32) : (u32, u32) -> match result < span with
+    | true  -> (0, result)
+    | false -> (1, 0)
+
+let signed_side :=
+  | (result span : u32) : (u32, u32) -> match result + span / 2 < span with
+    | true  -> (0, result)
+    | false -> match negative result with
+      | true  -> (2, 0)
+      | false -> (1, 0)
+
+let difference_side :=
+  | (x y : u32) : (u32, u32) -> match x < y with
+    | true  -> (2, 0)
+    | false -> (0, x - y)
+
+// An i32 plus a number that is not negative is no less than before, unless it
+// wrapped, and so on for the other signs.
+let signed_sum_side :=
+  | (x y : u32) : (u32, u32) -> match negative y with
+    | true  -> match word_below x (x + y) with
+      | true  -> (2, 0)
+      | false -> (0, x + y)
+    | false -> match word_below (x + y) x with
+      | true  -> (1, 0)
+      | false -> (0, x + y)
+
+let signed_difference_side :=
+  | (x y : u32) : (u32, u32) -> match negative y with
+    | true  -> match word_below (x - y) x with
+      | true  -> (1, 0)
+      | false -> (0, x - y)
+    | false -> match word_below x (x - y) with
+      | true  -> (2, 0)
+      | false -> (0, x - y)
+
+let word_below :=
+  | (x y : u32) : bool -> x + 2147483648 < y + 2147483648
+
+let signed_product_side :=
+  | (x y : u32) : (u32, u32) -> (
+    let (low, high) := word_product (size_of x) (size_of y);
+    match x / 2147483648 = y / 2147483648 with
+      | true  -> match wide_below low high 2147483648 0 with
+        | true  -> (0, low)
+        | false -> (1, 0)
+      | false -> match wide_below low high 2147483649 0 with
+        | true  -> (0, 0 - low)
+        | false -> (2, 0)
+  )
+
 // A u64 or an i64 is two words, its low and its high half.
 let wide_same :=
   | (low high other other_high : u32) : bool -> match low = other with
@@ -129,6 +184,82 @@ let wide_product :=
   | (low high other other_high : u32) : (u32, u32) -> (
     let (result, carried) := word_product low other;
     (result, carried + low * other_high + high * other)
+  )
+
+// The same results at 64 bits.
+let wide_sum_side :=
+  | (low high other other_high : u32) : (u32, u32, u32) -> (
+    let (sum, sum_high) := wide_sum low high other other_high;
+    match wide_below sum sum_high low high with
+      | true  -> (1, 0, 0)
+      | false -> (0, sum, sum_high)
+  )
+
+let wide_difference_side :=
+  | (low high other other_high : u32) : (u32, u32, u32) -> (
+    let (rest, rest_high) := wide_difference low high other other_high;
+    match wide_below low high other other_high with
+      | true  -> (2, 0, 0)
+      | false -> (0, rest, rest_high)
+  )
+
+// Two high halves that are not zero pass 2^64 at once. Otherwise one of them
+// remains, whose product with the other low half joins the high half.
+let wide_product_side :=
+  | (low high other other_high : u32) : (u32, u32, u32) -> (
+    let (result, carried) := word_product low other;
+    let (cross, beyond)   := match high with
+      | 0 -> word_product low  other_high
+      | _ -> word_product high other;
+    let (sum, over) := wide_sum cross beyond carried 0;
+    match true with
+      | _ when 0 < over       -> (1, 0, 0)
+      | _ when high = 0       -> (0, result, sum)
+      | _ when other_high = 0 -> (0, result, sum)
+      | _                     -> (1, 0, 0)
+  )
+
+let wide_signed_sum_side :=
+  | (low high other other_high : u32) : (u32, u32, u32) -> (
+    let (sum, sum_high) := wide_sum low high other other_high;
+    match negative other_high with
+      | true  -> match signed_below low high sum sum_high with
+        | true  -> (2, 0, 0)
+        | false -> (0, sum, sum_high)
+      | false -> match signed_below sum sum_high low high with
+        | true  -> (1, 0, 0)
+        | false -> (0, sum, sum_high)
+  )
+
+let wide_signed_difference_side :=
+  | (low high other other_high : u32) : (u32, u32, u32) -> (
+    let (rest, rest_high) := wide_difference low high other other_high;
+    match negative other_high with
+      | true  -> match signed_below rest rest_high low high with
+        | true  -> (1, 0, 0)
+        | false -> (0, rest, rest_high)
+      | false -> match signed_below low high rest rest_high with
+        | true  -> (2, 0, 0)
+        | false -> (0, rest, rest_high)
+  )
+
+let wide_signed_product_side :=
+  | (low high other other_high : u32) : (u32, u32, u32) -> (
+    let (amount, amount_high) := wide_size low high;
+    let (part, part_high)     := wide_size other other_high;
+    let (side, result, result_high) :=
+      wide_product_side amount amount_high part part_high;
+    match high / 2147483648 = other_high / 2147483648 with
+      | true  -> match side * 2147483648 + result_high < 2147483648 with
+        | true  -> (0, result, result_high)
+        | false -> (1, 0, 0)
+      | false -> match true with
+        | _ when side = 1 -> (2, 0, 0)
+        | _ when wide_below 0 2147483648 result result_high -> (2, 0, 0)
+        | _ -> (
+          let (least, least_high) := wide_difference 0 0 result result_high;
+          (0, least, least_high)
+        )
   )
 
 // The quotient of a u64 by another one that is not zero, and what remains. A

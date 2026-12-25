@@ -114,13 +114,15 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | sum_piped | The input of a pipeline logs before the stage that adds to it. | six logs in the order of the text, then `value 608` |
 | sum_partial | `checked.add (u32 1)`, a call with one operand. | unsupported input at `checked.add` |
 | sum_right | `checked.add (u32 1) true`. | rejected type at `true` |
-| sum_width | `checked.add (u8 255) 1`: sums are bounded at `u32` alone. | unsupported expression at `checked.add` |
+| sum_width | `checked.add (u8 255) 1`. | `value none` |
 | sum_hidden | `checked.add` where a parameter is named `checked`. | unsupported expression at `checked.add` |
 | difference_model | The same three forms of `sub`, on eight pairs of edge words and eight random ones. | the lines that Python's integers give |
 | difference_left | `checked.sub true (u32 1)`. | rejected type at `true` |
 | product_model | The same three forms of `mul`, with zero on either side and 65536 squared among the edge words. | the lines that Python's integers give |
-| product_width | `saturating.mul (u8 200) 2`: products are bounded at `u32` alone. | unsupported expression at `saturating.mul` |
+| product_width | `saturating.mul (u8 200) 2`. | `value 255` |
 | bounded_piped | The input of a pipeline logs before the stage that subtracts it or multiplies by it. | eight logs in the order of the text, then `value 215` |
+| bounded_widths | The three forms of a sum, a difference and a product at `u8`, `u16` and `u64`, on the last results that fit and the first that do not. | the lines that Python's integers give |
+| bounded_signs | The same at `i8`, `i16`, `i32` and `i64`, whose results leave the type on either side. | the lines that Python's integers give |
 | library_bits | Each function of [env.std.num.bits](../../../lyren/std/next/README.md#bits-of-a-word) on eight edge words and two random ones. | the lines that Python's integers give |
 | library_function | `compose`, `constant`, `flip`, `on` and `same` of [env.std.function](../../../lyren/std/next/README.md#functions) on words. | `log 7 15`, `log 50 9`, `log before`, `log after`, then `value 15` |
 | library_option | Each function of [env.std.option](../../../lyren/std/next/README.md#optional-values) but `filter` and `flatten`, on words. | `log 6 5`, `log 21 7` twice, each after `log spare`, then `value some 4` |
@@ -485,14 +487,15 @@ int_guessed, int_masked and int_parameter, whose runs give 3, 3, 4, 1 and `true`
 It accepts int_arms_open, int_subject_open and int_payload_open, whose runs give
 1, `false` and 4, and rejects int_arms_written at the same offset. It accepts
 int_alone and int_hole, whose runs give `false` and `"x=4294967296"`.
-It accepts sum_model, sum_order and sum_piped, whose runs give the same
-values and logs, and sum_width, whose run gives `none`. It rejects sum_right
-at the same offset and sum_hidden for type at `add`, since a `u32` has no
-such field, and leaves sum_partial unsupported. It accepts difference_model,
-product_model and bounded_piped, whose runs give the same values and logs, and
-product_width, whose run gives 255, and rejects difference_left at the same
-offset. It accepts library_bits, library_function and library_option after the
-file of their module, and the runs give the same values and logs.
+It accepts sum_model, sum_order and sum_piped, whose runs give the same values
+and logs, and sum_width, whose run gives `none`. It rejects sum_right at the
+same offset and sum_hidden for type at `add`, since a `u32` has no such field,
+and leaves sum_partial unsupported. It accepts difference_model, product_model
+and bounded_piped, whose runs give the same values and logs, and
+product_width, whose run gives 255, bounded_widths and bounded_signs, and
+rejects difference_left at the same offset. It accepts library_bits,
+library_function and library_option after the file of their module, and the
+runs give the same values and logs.
 It accepts wide_wrap, wide_order and
 wide_match, whose runs give the same values, wide_box, whose run gives
 `box 3`, and wide_option, wide_more, wide_field, wide_bits, wide_inputs and
