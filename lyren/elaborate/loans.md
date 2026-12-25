@@ -269,7 +269,9 @@ These uses are `unsupported region`, and never accepted.
   parameter of the function around cannot name the region of that loan, so a function
   may hand such a callback on, and the call that says what it stands for is judged.
 - How long a temporary that owns something lives once the call that borrowed
-  it has ended, as in `size (view (handle 1))`.
+  it has ended, as in `size (view (handle 1))`. A match on such a loan and
+  a pattern that looks through one are uses too, as in `match view (handle 1) with`. A
+  match on a value that only holds one looks at the value alone.
 - A call that may [store](#what-a-call-stores) a loan of a place of this
   computation in a cell of it, or one that no type tells about.
 - Some calls whose failure may [carry a loan](rules.md) of
