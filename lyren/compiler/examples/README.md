@@ -67,6 +67,7 @@ lyren check --dependent lyren/compiler/examples/dependent/reject/levels.lyr
 | [vectors](dependent/vectors.lyr) | A list whose type says how long it is | [An empty list where a value is needed](dependent/reject/vectors.lyr) |
 | [append](dependent/append.lyr) | A list append and the law of its length | [An append that drops words](dependent/reject/append.lyr) |
 | [insert](dependent/insert.lyr) | An insert into an ordered list, for every order | [The two cases of the comparison swapped](dependent/reject/insert.lyr) |
+| [numbers](dependent/numbers.lyr) | Laws of sums and products by counting, one by induction, and lists whose lengths add up | [A length that is multiplied](dependent/reject/numbers.lyr) |
 | [bounds](dependent/bounds.lyr) | A small library of laws about an order, each one [opaque](../dependent/README.md#opaque-definitions) | [A look into an opaque proof](dependent/reject/bounds.lyr) |
 
 A line such as `let same : twice swap grid = grid := refl` is a test. The
@@ -75,6 +76,7 @@ checker computes both sides and accepts `refl` only when they agree.
 The [transcript](dependent/transcript.txt) holds each command with its exact
 output, and the [tests of the command line](../../build/tests/README.md) replay
 it. The guide to the [dependent checker](../dependent/README.md) explains the
-rules, with pages for [pairs](../dependent/pairs.md), [sums](../dependent/sums.md)
-and [paths](../dependent/paths.md). [Another page](../dependent/polymorphism.md)
-shows what a compiled program keeps of functions like the first three.
+rules, with pages for [pairs](../dependent/pairs.md), [sums](../dependent/sums.md),
+[numbers](../dependent/numbers.md) and [paths](../dependent/paths.md). [Another
+page](../dependent/polymorphism.md) shows what a compiled program keeps of functions
+like the first three.

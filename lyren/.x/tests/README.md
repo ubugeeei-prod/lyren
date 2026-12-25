@@ -106,7 +106,7 @@ as covered. Cases from tests/cases keep their IDs and observations as
 | PRF.PAIR | [Dependent pairs](../spec/12-kernel.md#dependent-pairs) | [Pairs](evidence/pairs/dependent.lyr) |
 | PRF.SUM | [Declared sums](../spec/12-kernel.md#declared-sums) | [Sums](evidence/sums/declared.lyr), [induction](evidence/sums/induction.lyr), [families](evidence/sums/families.lyr), [groups](evidence/sums/groups.lyr), [functions](evidence/sums/functions.lyr) |
 | PRF.UNIT | [Declarations and scope](../spec/02-language.md#declarations-and-scope) | [Order](evidence/units/order.lyr) |
-| PRF.NUMBER | [Numbers](../spec/12-kernel.md#numbers) | [Laws](evidence/numbers/laws.lyr) |
+| PRF.NUMBER | [Numbers](../spec/12-kernel.md#numbers) | [Laws](evidence/numbers/laws.lyr) and [numbers in other terms](evidence/numbers/terms.lyr) |
 | PRF.OPAQUE | [Opaque definitions](../spec/12-kernel.md#opaque-definitions) | [Bodies](evidence/units/opaque.lyr) |
 | LIB.MOD | [Discovery and scope](../spec/17-library.md#discovery-and-scope), [binding visibility](../spec/18-interfaces.md#binding-visibility) | [Imports](library/modules/imports.lyr), [order](library/modules/order.lyr), [patterns](library/modules/patterns.lyr), [renames](library/modules/renames.lyr) |
 

@@ -6,15 +6,17 @@ that is damaged after the checker accepted it. These are the cases of
 
 [The kernel probe](../../../lyren/compiler/dependent/tests/mutations.lyr)
 takes a single raw byte. Compile the core followed by the probe's cases and the
-probe. The module `cases` has four variants:
+probe. The module `cases` has five variants:
 [cases.kernel.lyr](../../../lyren/compiler/dependent/tests/cases.kernel.lyr)
 imports `pairs.lyr` and has the bytes below 122,
 [cases.sums.lyr](../../../lyren/compiler/dependent/tests/cases.sums.lyr)
 imports `sums.lyr`, `groups.lyr` and `functions.lyr` for the others,
 [cases.records.lyr](../../../lyren/compiler/dependent/tests/cases.records.lyr)
-has the evidence that no source leads to and
+has the evidence that no source leads to,
 [cases.paths.lyr](../../../lyren/compiler/dependent/tests/cases.paths.lyr) that of
-paths. First the source must elaborate and pass
+paths and
+[cases.numbers.lyr](../../../lyren/compiler/dependent/tests/cases.numbers.lyr) that of
+numbers. First the source must elaborate and pass
 [the rechecker](../../../lyren/compiler/dependent/kernel.lyr). Then the probe
 can change the resulting graph before checking it again. Each rejection hides all
 occurrences and every run must restore the original arena cursor.
@@ -338,6 +340,49 @@ compares two points by their paths and dimensions alone and not by their ends.
 The path of case 7 is x at both ends and p in between. Only transport will use such a
 claim, so the kernel accepts none yet. A kernel that put each line in `type 0` would
 refuse case 19. Every other rejected case gives K without the check that it is for.
+
+The last filter holds the
+[evidence of numbers](../../../lyren/compiler/dependent/tests/cases.numbers.lyr), for the
+[rules of chapter 12](../../../lyren/.x/spec/12-kernel.md#numbers). The first program
+proves `2 * m + n + 3 = n + 3 + 2 * m` with refl. In cases 3 to 8 and 10 both ends of the
+path are one damaged number, so conversion finds no fault.
+
+| Byte | Evidence | Exit and stdout |
+| --- | --- | --- |
+| 0 | The proof as it is | 0, K |
+| 1–2 | Let one side count m three times, or end in 4 | 1, E38@4 and LF |
+| 3–4 | Count a product with the variable m, or with a `u32` | 1, E38@4 and LF |
+| 5–6 | Put `true` in place of the product or of the rest of a sum | 1, E38@4 and LF |
+| 7–8 | Put `true` in place of the second factor or of the first | 1, E38@4 and LF |
+| 9 | Compare two numerals whose numbers name no limb | 1, E38@0 and LF |
+| 10 | Let a sum list m twice | 0, K |
+| 11 | Claim that `m + m + 1`, listed like that, is `m + 1` | 1, E38@4 and LF |
+| 12 | The proof of `n ≤ n + 2` by refl | 0, K |
+| 13 | Turn the order around in the claim and in its proof | 1, E38@4 and LF |
+| 14 | Turn it around in the claim alone | 1, E38@4 and LF |
+| 15 | Let the order be `0 ≤ true` | 1, E38@4 and LF |
+| 16 | Give the type `true ≤ 0` itself as a value of `type 0` | 1, E38@4 and LF |
+| 17 | Let the proof prove the type `nat` | 1, E38@4 and LF |
+| 18 | An induction with an unknown motive p, methods z and s and number n | 0, K |
+| 19 | Exchange its methods | 1, E38@4 and LF |
+| 20 | Claim `p (n + 1)` for it | 1, E38@4 and LF |
+| 21 | An induction whose motive gives `nat` for each number | 0, K |
+| 22 | Let its number be 3, although it could compute | 0, K |
+| 23 | Let its number be `true` | 1, E38@4 and LF |
+| 24–25 | Let `true` be its first method, or the motive its second | 1, E38@4 and LF |
+| 26 | Put its methods into a record of another kind | 1, E38@4 and LF |
+| 27 | Let its motive take a `u32` | 1, E38@4 and LF |
+
+A sum that lists a product twice is no normal form, but it is still a number. So the
+kernel accepts case 10. It refuses case 11 since each product of one side takes a place
+of its own on the other. Without that the case gives K.
+
+A copy of the kernel without the check of one of these gives K for its case: the first
+and the second part of a sum or a product (5 and 8, 4 and 7), the numeral that counts
+(3), the rest (6), both sides of an order (16 and 15), the counts of a proof (13), its
+type (17), the number, both methods, the link and the motive of an induction (23 to 27).
+Case 9 gives K if a number without a limb reads as zero. No case shows the check of the
+order inside of its proof: the kernel compares it with a type that it has checked.
 
 The kernel checks both arms before comparing their signatures. It opens
 the right prefix under the left binder identities, including named levels.

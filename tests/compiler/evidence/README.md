@@ -46,7 +46,7 @@ Under `lyren/compiler/dependent/`, core consists of `arena.lyr`, `syntax.lyr`,
 | rejection | pass, `tests/rejection.lyr` |
 | cli | `dialect.lyr`, pass, `executable.lyr` |
 | render | editor prefix, core, `lyren/lsp/render.lyr` |
-| numbers | core, `tests/arithmetic.lyr` |
+| drawn | core, `tests/arithmetic.lyr` |
 
 The editor prefix joins `lyren/lsp/common.lyr` and `lyren/lsp/response.lyr`.
 
@@ -354,3 +354,7 @@ part and writes K.
 The parts were tried on 22 faults written by hand, such as a carry that is lost, a count
 that is dropped, a product that takes the place of another one or a factor that is used
 twice. Each is noticed.
+
+The rules of the kernel for these numbers have [damaged
+evidence](mutations.md#rechecking-closed-evidence) and the sources of
+[PRF.NUMBER](../../../lyren/.x/tests/evidence/numbers/terms.lyr).

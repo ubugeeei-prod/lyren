@@ -25,7 +25,8 @@ That the records say what the source says is the word of the elaborator alone.
 ## Code that both halves use
 
 One fault here deceives both halves at once, so this is where a mistake costs most. It
-is about 900 of the 1,560 lines that the kernel runs, without comments and blank lines.
+is about 1,140 of the 1,850 lines that the kernel runs, without comments and blank lines.
+The normal form of numbers has 210 of them.
 For each row a copy of the checker got the fault, and accepted the statement.
 
 | Part | A fault | Both halves accept |
@@ -37,14 +38,19 @@ For each row a copy of the checker got the fault, and accepted the statement.
 | Lines of types, terms.lyr | `carrier_at` always takes the start | An end of another type for a path |
 | Conversion, [substitution.lyr](substitution.lyr) | Two calls always agree | `f 1 = f 2` |
 | | Two points of a path always agree | A loop is its own reverse |
+| | Two products always agree | `m * n = m * m` |
 | | `same_input` skips the usage | An erased input for one that is used |
+| Normal forms, [arithmetic.lyr](arithmetic.lyr) | `at_most` lets a smaller numeral pass | `5 ≤ 3` |
+| | `recur` takes an unknown number for 0 | `twice n = 0` |
 | Projections, substitution.lyr | `project` takes the other component | `(1, 2).0 = 2` |
 | Induction, [kernel_sums.lyr](kernel_sums.lyr) | A method gets its own claim | Any claim about the elements of a sum |
 | Positivity, kernel_sums.lyr | `misplaced` skips the inputs of functions | A sum of functions on itself, so a term without a value |
 | Overloads, kernel.lyr | `distinct_heads` lets `u32` differ from `u32` | Two results for one input |
 
 The [dimension terms](faces.md#terms-and-faces) of faces.lyr belong here too. They have
-[tables and laws](../../../tests/compiler/faces/README.md) of their own.
+[tables and laws](../../../tests/compiler/faces/README.md) of their own. The normal forms
+are compared with [exact arithmetic](../../../tests/compiler/evidence/README.md#numbers-of-the-kernel)
+at drawn points.
 
 [shared.lyr](../../../tests/compiler/evidence/shared.lyr) has sources that must fail for
 the lines that no other test needs. A change of shared code adds one there, unless the
@@ -53,8 +59,8 @@ conformance case already notice the fault.
 
 ## Code of the kernel alone
 
-The other 670 lines, in kernel.lyr, [kernel_paths.lyr](kernel_paths.lyr) and
-kernel_sums.lyr. The elaborator has the same rules in code of its own. So a fault here
+The other 720 lines, in kernel.lyr, [kernel_paths.lyr](kernel_paths.lyr),
+kernel_sums.lyr and arithmetic.lyr. The elaborator has the same rules in code of its own. So a fault here
 lets damaged records pass, but no source.
 
 | Functions | They ask |
@@ -65,6 +71,8 @@ lets damaged records pass, but no source.
 | `derive_step` and the rules below it | Which type has the term? There is one rule for each kind of term. |
 | `extend_scope`, `assumption`, `verify_cells` | Is each variable, level and dimension in scope, and each key there once? |
 | `verify_chain`, `derive_step` | Has an opaque definition its type, and was it verified before the term that uses it? |
+| `derive_number`, `derive_order`, `derive_bound` | Are all parts of a sum, a product and an order numbers, and does an order hold by its counts? |
+| `derive_recursion` | Has an induction over nat a motive, two methods and a number of the right types? |
 | `verify_sum`, `derive_induction` | Is the sum well formed, and has an induction one motive for each sum and one method for each constructor? |
 
 ## What the kernel cannot see
