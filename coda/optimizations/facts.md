@@ -408,7 +408,7 @@ and no closure is made. The next checker accepts the example.
 | | |
 | --- | --- |
 | Fact | A match names every constructor. A type such as `fin 0` has no value. |
-| Today | The checker proves [coverage](../../lyren/elaborate/rules.md). |
+| Today | The checker proves [coverage](../../lyren/elaborate/guards.md#coverage). |
 | Missing | Sums and a switch in Coda. |
 | In Coda | A switch on a sum type without a default. A block whose parameter has an empty type needs no code. |
 | Recheck | The verifier counts the cases against the type. |

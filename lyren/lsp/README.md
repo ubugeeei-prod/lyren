@@ -260,7 +260,7 @@ symbol over its whole span that selects its name, after a scope such as
 `new` a Struct, a group of constructors an Enum, a selection such as
 `let env.std.default.(default)` a Module, and any other value a
 Constant. A module header and an import from a module of the same source
-have left the [linked tree](../elaborate/README.md#modules), so they are
+have left the [linked tree](../elaborate/modules.md), so they are
 no symbols. A declaration over several lines folds after its first line.
 A reply lists at most 4,096 entries.
 
