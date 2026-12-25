@@ -34,16 +34,24 @@ evaluator say of them.
 | result_discard | Attempts that drop an array, raised or given. | `value 5` |
 | result_block | Attempts that a sequence around them discards, in four forms. | `r+1 r-1` to `r+3 r-3`, then `r!4`, `value 15` |
 | result_untyped | `ok 7` with no type around it. | unsupported expression at `ok` |
-| result_items | An `err` of an array. | unsupported input at the result |
-| result_owned | A result of a tree. | unsupported input at the result |
+| result_items | `main` gives an `err` of an array. | unsupported result at `main` |
+| result_owned | A function takes a result of a tree and gives one. An arm takes a leaf out. | `heap+1 heap+2 heap+N heap-2 heap-1`, then `value 1` |
+| result_ways | Two boxes and a list live at a caught failure, at one that goes on to `main` and at none. | Each box once, then `value (ok 20, err 6, ok 70)` |
+| result_unread | A scope drops the results that nobody reads, the newest first. | `heap+1 heap+2 heap-2 heap+3 heap-3 heap-1`, then `value 5` |
+| result_room | A kept attempt around an arena that is full. | `r+N` twice, `r!N`, `r-N` twice, then `value 100` |
+| result_moved | A match takes the box of a result, and another one reads the result. | rejected ownership at the second use |
+| result_left | The box in a result reaches the arena of the function that gives it. | rejected region at the arena |
+| result_captured | A clause takes a result that owns a box. | `heap+3 heap-3`, then `value 1` |
+| result_twofold | A kept attempt around a result that owns a box. | `heap+3 heap-3`, then `value 4` |
+| result_shown | `main` gives a result that owns a box. | unsupported result at `main` |
 | result_opened | A constructor holds a result, which `x?` opens. | `heap+0 heap+1 heap+5 heap-0 heap-1 heap-5`, then `value (ok 3, err "bad", ok 5)` |
 | result_fields | Patterns look into results that constructors hold. | `log 12`, 100, 3, 7, 8, 205, 6, 6 and 9 |
 | result_proved | Attempts around divisors that the checker proved, and around one that a letter of a row lets fail. | `log counted`, then `value (100, 15, 15, 100, 300, 400)` |
 | result_discarded | A sequence discards attempts that give tuples with boxes and cells, fail before or halfway, and ask a full arena. | after `log nested`: `heap+6 heap-6`, then `value 1` |
 | result_field | A constructor holds a result of an array. | unsupported field at the result |
 | result_tree | `fail` of a sum that names itself. | unsupported expression at `fail` |
-| result_storage | A kept attempt around a request of an arena. | unsupported handler at `with` |
-| result_served | The same through the provider of a caller. | unsupported handler at `with` |
+| result_storage | A kept attempt around a request of an arena. | `r+3 r-3`, then `value 1` |
+| result_served | The same through the provider of a caller, with no arm for `err`. | rejected coverage at `match` |
 | result_mixed | A kept attempt around failures of two types. | unsupported handler at `with` |
 | result_operand | `1 + fail "x"`. | unsupported expression at `fail` |
 | result_cover | No arm takes `err`. | rejected coverage at `match` |
@@ -55,6 +63,6 @@ The checker accepts the programs of results that pass but result_release and blo
 and their runs give the same values and logs, and `failed` with the same value for
 result_fail and dropped. The run of result_loop reaches limit 7, so its value comes
 from the rules, as do the values and events of those two and the events of the
-others. It rejects result_cover, foreign, plain and payload at the same offsets and
-accepts result_untyped, items, owned, field, tree and served, which run there. It
-leaves result_storage, mixed and operand unsupported.
+others. It rejects result_cover, foreign, plain, payload, moved and served with the same
+rules and accepts result_untyped, items, field, tree, captured, twofold and shown,
+which run there. It leaves result_left, mixed and operand unsupported.

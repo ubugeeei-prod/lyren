@@ -44,7 +44,8 @@ value (2, 2, 7, 11)
   buffer is there before the old one goes, so a refused push changes nothing. An arena
   gets no slot back. An arena of 7 slots therefore serves the capacities 1, 2 and 4.
 - **A refusal.** A push gives `ok ()`, or `err (e, oom)` with the element again.
-  A match, `?` and a report read it. The provider is the only one that refuses here.
+  A match, `?` and a report read it, and discarded it drops an element that owns
+  something. The provider is the only one that refuses here.
 - **Reading.** `xs[i]` copies an element that copies and lends any other one where it
   stands. The program compares i with the length and fails with `bounds`, which
   `with attempt (xs[i])` gives as `err bounds`. An index may be of any integer type.
@@ -90,11 +91,6 @@ local provider is a fault while a vector that it serves lives, see
 
 ## Not yet
 
-- A push of an owned element whose result anything reads, as a match or `?`: no
-  [result](results.md#what-is-missing) holds an owner. Discarded, a refused one drops
-  the element.
-- A pop of an owned element whose result anything reads, since no option holds an owner
-  either. Discarded, the element goes at once.
 - A view of elements that own something, since no slice reads them.
 - An element that is a vector, an array, a loan or a function, and a vector in a
   record, a sum, a box, a cell or an option.
