@@ -26,8 +26,10 @@ entries 0 body - drops main,main,main,main destroys second,box,first,box value 3
 - **Boxes.** A box is a resource that owns its payload and one slot. It
   moves like a handle, a `ref` input borrows it, and its owner's frame
   drops it. Dropping it destroys the payload first and then returns the
-  slot, which the run records as the drop of a `box`. main's value prints
-  as its constructor applies, as `value box 7` or `value some (box 7)`.
+  slot, which the run records as the drop of a `box`. The pattern `box p` takes what
+  it names out of the box, whose own drop follows at the end of the arm.
+  main's value prints as its constructor applies, as `value box 7` or
+  `value some (box 7)`.
 - **Order of a request.** `box e` runs `e` and then requests the slot, so
   a failed request drops the payload. `box.init e` requests the slot
   first, so a failed request skips `e`.

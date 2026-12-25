@@ -19,7 +19,10 @@ let lower_match :=
       | false -> 0;
     let borrowed := match local with
       | 0 -> false
-      | _ -> sum_kind (local_type g (local - 1));
+      | _ -> (
+        let first := child_of b (sibling_of b (first_child b node));
+        opened_slot g b (local_type g (local - 1)) first
+      );
     match borrowed with
       | true  -> match_sum g b node (local - 1)
       | false -> match_value g b node
@@ -40,7 +43,9 @@ let match_value :=
     let shaped := match true with
       | _ when ty = type_bool   -> true
       | _ when ty = type_option -> true
+      | _ when ty = type_unit   -> true
       | _ when in_line ty       -> true
+      | _ when is_box ty        -> opened_slot g b ty first
       | _                       -> has_constructors ty;
     let bound := match true with
       | _ when shaped         -> false
@@ -61,7 +66,7 @@ let match_value :=
       | _ when takes_product g b ty first -> lower_only_arm g b ty operand first
       | _ when bound       -> lower_only_arm g b ty operand first
       | _ when lent        -> select_tag g b ty operand first at false decided
-      | _ when sum_kind ty -> match_held g b ty operand first at decided
+      | _ when opens_slot ty -> match_held g b ty operand first at decided
       | _ when decided     -> select_decided g b ty operand first at
       | _                  -> select_arm g b ty operand operand first at 0
   )
@@ -73,7 +78,7 @@ let shows_sum :=
   | (g b : bytes) (ty clause : u32) : bool -> match clause with
     | 0 -> false
     | _ when opposite (is_loan ty)                -> false
-    | _ when opposite (sum_kind (lent_inside ty)) -> false
+    | _ when opposite (opens_slot (lent_inside ty)) -> false
     | _ -> (
       let (own, _) := pattern_head g b (child_of b clause);
       match own with
@@ -93,13 +98,19 @@ let named_only :=
     | _ when owned ty        -> false
     | _                      -> is_function ty
 
-// Whether the only arm of a match on a product takes every value.
+// Whether the only arm of a match on a product or on () takes every value.
 let takes_product :=
   | (g b : bytes) (ty clause : u32) : bool -> match true with
-    | _ when opposite (is_product ty)  -> false
+    | _ when opposite (has_parts ty)   -> false
     | _ when 0 < next_sibling b clause -> false
     | _ when 0 < arm_guard b clause    -> false
     | _                                -> open_place g b (child_of b clause) ty 0 0 = 0
+
+// Whether a pattern may take a value apart into parts, of which () has none.
+let has_parts :=
+  | (ty : u32) : bool -> match ty = type_unit with
+    | true  -> true
+    | false -> is_product ty
 
 let unread_match :=
   | (g : bytes) (at : u32) : bool -> 0 < lacking g lacking_expression at
@@ -480,7 +491,7 @@ let lower_arm :=
     let flat      := load_word g generate_flat_words;
     let mark      := local_count g;
     let outer     := held_entries g;
-    let consuming := match sum_kind subject with
+    let consuming := match opens_slot subject with
       | false -> holds_owner subject
       | true  -> load_word g 108 = operand;
     let _ := emit_on_line g 2 "| ";

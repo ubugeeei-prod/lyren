@@ -87,7 +87,7 @@ let visible_word :=
 // _, which match every value, and the head that the value must have: a
 // number, a constructor as its declaration, or a prelude word's value. ok and err are
 // binders like any other name unless a payload follows. Their type here,
-// type_outcome_base, is that of every result.
+// type_outcome_base, is that of every result, and that of box p is type_box_base.
 let pattern_head :=
   | (g b : bytes) (pattern : u32) : (u32, u32) -> match pattern with
     | 0 -> (0, 0)
@@ -96,6 +96,7 @@ let pattern_head :=
       let tag := prelude_code b head - word_ok;
       match true with
         | _ when payload = 0        -> head_value g b head
+        | _ when box_word b head    -> opened_box g b head
         | _ when opposite (tag < 2) -> head_value g b head
         | _ when 0 < pattern_constructor g b head -> head_value g b head
         | _ -> visible_word g b head type_outcome_base tag
@@ -109,9 +110,13 @@ let typed_head :=
     let member := match has_constructors own with
       | true  -> constructor_in g ty index
       | false -> 0;
+    let boxed := match own = type_box_base with
+      | true  -> is_box ty
+      | false -> false;
     match member with
-      | 0 -> (own, index)
-      | _ -> (ty, member - 1)
+      | _ when boxed -> (ty, box_head + ty - type_box_base)
+      | 0            -> (own, index)
+      | _            -> (ty, member - 1)
   )
 
 let head_value :=
@@ -249,6 +254,7 @@ let check_plain :=
       | _ when hidden               -> lacking g lacking_expression at
       | _ when opposite fits        -> mismatched g b head ty own
       | _ when is_variant own       -> check_carried g b own index payload root at
+      | _ when is_box own           -> check_fields g b index payload root at
       | _ when has_constructors own -> check_fields g b index payload root at
       | _ when is_outcome ty -> check_pattern g b (part_type g ty index) payload root
       | _ when index = option_some -> match payload with
@@ -354,7 +360,7 @@ let check_arm_patterns :=
       | _ -> (
         let _    := put (g, arm_mark index, 0);
         let fits := match guarded with
-          | true  -> opposite (sum_kind ty)
+          | true  -> opposite (opens_slot ty)
           | false -> true;
         let _ := match fits with
           | true  -> check_pattern g b ty patterns patterns
@@ -368,7 +374,7 @@ let tests_payload :=
   | (g b : bytes) (ty pattern : u32) : bool -> (
     let (own, index) := typed_head g b ty pattern;
     let (_, payload) := pattern_parts b pattern;
-    let (left, right) := match sum_kind own with
+    let (left, right) := match opens_slot own with
       | true  -> constructor_fields g b index pattern
       | false -> (payload, 0);
     match true with
@@ -464,8 +470,8 @@ let bind_arm :=
         | true  -> bind_product g b pattern ty operand
         | false -> show_product g b pattern ty operand
       | _ when consuming   -> bind_owned g b pattern ty operand
-      | _ when sum_kind ty -> bind_place g b pattern ty operand (place_at g 0 0)
-      | _                  -> bind_copies g b pattern ty operand
+      | _ when opens_slot ty -> bind_place g b pattern ty operand (place_at g 0 0)
+      | _                    -> bind_copies g b pattern ty operand
   )
 
 // Bind what a pattern names in a value whose words are the variables from operand
@@ -610,7 +616,7 @@ let bind_field :=
     let at := node_start b head;
     match true with
       | _ when pattern = 0 -> 0
-      | _ when sum_kind ty -> bind_place g b pattern ty handle (place_at g above word)
+      | _ when opens_slot ty -> bind_place g b pattern ty handle (place_at g above word)
       | _ when 0 < part    -> bind_field_parts g b part ty 0 handle above word
       | _ when own = type_option ->
         bind_field g b payload (option_payload g ty) handle above (word + 1)

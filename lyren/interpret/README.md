@@ -189,7 +189,7 @@ There `let x := first 1; let y := second 2; let z := x;` left `z` as the
 last owner bound, so the first handle goes before the second one.
 `let (a, b) := e;` binds its names for the rest of the sequence, as the
 [rule](../elaborate/rules.md#bindings-of-a-pattern) says, so a part that no name takes
-drops at the end of the sequence.
+drops at the end of the sequence. So does a box that [`box p`](storage.md) opened.
 
 ## Calls
 
