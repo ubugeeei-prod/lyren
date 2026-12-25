@@ -1,11 +1,9 @@
 // TYP.MATCH - 02, Grouping and evaluation, and Labels, spread and
 // assignment: a record pattern gives the fields of the subject's record in
 // declaration order, each label with a pattern for that field, and the
-// match owns the subject. The next-dialect checker binds a name or _ to
-// each field and reads such a pattern as one that matches every record. A
-// field with a pattern of its own, which coverage would have to check
-// field by field, stays pending. Each execution value follows from the
-// fields by hand, and the reference evaluator binds views of the fields.
+// match owns the subject. A record matches when each field matches the pattern
+// behind its label, and coverage reads the arms field by field. Each execution
+// value follows from the fields by hand.
 
 // w and h bind width and height, so main gives 512 + 3.
 let record_fields := (
@@ -223,10 +221,11 @@ let field_patterns := (
       | () -> limit_of (rule (title := "lines", limit := some (u8 88),))
     """,
   check := (
-    status := pending,
+    status := pass,
+    checker := next,
     verdict := accept,
   ),
-  execute := (status := pending, value := "88"),
+  execute := (status := pass, value := "88"),
 )
 
 // The arm binds the handle, so it moves out of s alone: close takes it,
@@ -289,5 +288,328 @@ let resource_out_of_new_type := (
     drops := ("close", "use"),
     destroys := ("handle", "stream"),
     native := pass,
+  ),
+)
+
+// A numeral tests its own field at each of the three places, and the names beside it
+// bind theirs. The first arm that matches runs, so three sevens take the first one.
+let numeral_in_field := (
+  id := "TYP.MATCH.286",
+  source := raw """
+    let row := (x : u32, y : u32, z : u32)
+
+    let see : row -> u32 :=
+      | (x := 7, y := b, z := c) -> 1000 + b * 10 + c
+      | (x := a, y := 7, z := c) -> 2000 + a * 10 + c
+      | (x := a, y := b, z := 7) -> 3000 + a * 10 + b
+      | (x := a, y := b, z := c) -> a * 100 + b * 10 + c
+
+    let ask :=
+      | (x y z : u32) : u32 -> see (row (x := x, y := y, z := z))
+
+    let main :=
+      | () -> (ask 7 2 3, ask 1 7 3, ask 1 2 7, ask 1 2 3, ask 7 7 7)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(1023, 2013, 3012, 123, 1077)",
+    native := pass,
+  ),
+)
+
+// The same through a loan of the record, as chapter 26 lets every pattern but a name
+// look through one.
+let numeral_in_lent_field := (
+  id := "TYP.MATCH.287",
+  source := raw """
+    let row := (x : u32, y : u32, z : u32)
+
+    let see : ref row -> u32 :=
+      | (x := 7, y := b, z := c) -> 1000 + b * 10 + c
+      | (x := a, y := 7, z := c) -> 2000 + a * 10 + c
+      | (x := a, y := b, z := 7) -> 3000 + a * 10 + b
+      | (x := a, y := b, z := c) -> a * 100 + b * 10 + c
+
+    let ask :=
+      | (x y z : u32) : u32 -> (
+        let r := row (x := x, y := y, z := z);
+        see r
+      )
+
+    let main :=
+      | () -> (ask 7 2 3, ask 1 7 3, ask 1 2 7, ask 1 2 3, ask 7 7 7)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(1023, 2013, 3012, 123, 1077)",
+    native := pass,
+  ),
+)
+
+// Fields of several words stand before the one that decides, and a record, a sum and a
+// product are fields too. 5 * 10 + 6, then 1000 + 6, 9, 4, 40 and 1000 + 5.
+let field_behind_wide_fields := (
+  id := "TYP.MATCH.288",
+  source := raw """
+    let shape := (| dot | disc u32 | rect (u32, u32))
+
+    let row := (wide : u128, form : shape, pair : (u8, bool), n : u32)
+
+    let see : ref row -> u32 :=
+      | (wide := _, form := rect (3, h), pair := (1, true), n := n) -> h * 10 + n
+      | (wide := _, form := disc r, pair := (_, true), n := 2) -> r
+      | (wide := _, form := dot, pair := _, n := n) -> n
+      | (wide := _, form := _, pair := (_, false), n := 4) -> 40
+      | (wide := _, form := _, pair := _, n := n) -> 1000 + n
+
+    let ask :=
+      | (form : shape) (a : u8) (b : bool) (n : u32) : u32 -> (
+        let r := row (wide := 77, form := form, pair := (a, b), n := n);
+        see r
+      )
+
+    let main :=
+      | () -> (
+        ask (rect (3, 5)) 1 true 6,
+        ask (rect (4, 5)) 1 true 6,
+        ask (disc 9) 3 true 2,
+        ask dot 0 false 4,
+        ask (disc 9) 3 false 4,
+        ask (disc 9) 3 false 5,
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(56, 1006, 9, 4, 40, 1005)",
+    native := pass,
+  ),
+)
+
+// A record in a field takes a record pattern. The first row has some 4, the second
+// some 5 with n = 1, and the third none: 3, 10 + 5 and 20 + 5.
+let record_in_field := (
+  id := "TYP.MATCH.289",
+  source := raw """
+    let inner := (name : string, q : option u32)
+
+    let row := (i : inner, n : u32)
+
+    let see : row -> u32 :=
+      | (i := (name := _, q := some 4), n := n) -> n
+      | (i := (name := _, q := some q), n := 1) -> 10 + q
+      | (i := _, n := n) -> 20 + n
+
+    let ask :=
+      | (q : option u32) (n : u32) : u32 ->
+        see (row (i := inner (name := "ab", q := q), n := n))
+
+    let main :=
+      | () -> (ask (some 4) 3, ask (some 5) 1, ask none 5)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(3, 15, 25)",
+    native := pass,
+  ),
+)
+
+// A record with type parameters gives its patterns the types that it was given.
+let family_field_patterns := (
+  id := "TYP.MATCH.290",
+  source := raw """
+    let pair :=
+      | a -> (left : a, right : option a)
+
+    let see :=
+      | (p : ref (pair u32)) : u32 -> match p with
+        | (left := 1, right := some n)      -> 10 + n
+        | (left := m, right := none)        -> 20 + m
+        | pair (left := m, right := some 3) -> 30 + m
+        | pair (left := _, right := _)      -> 0
+
+    let ask :=
+      | (l : u32) (r : option u32) : u32 -> (
+        let p := pair (left := l, right := r);
+        see p
+      )
+
+    let main :=
+      | () -> (ask 1 (some 5), ask 2 none, ask 4 (some 3), ask 4 (some 4))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(15, 22, 34, 0)",
+    native := pass,
+  ),
+)
+
+// Nothing moves out of a lent record, so main sees it twice, 14 + 14, and drops the
+// record with its two boxes once.
+let boxes_in_lent_fields := (
+  id := "TYP.MATCH.291",
+  source := raw """
+    let row := (left : box u32, right : box u32)
+
+    let see : ref row -> u32 :=
+      | (left := (box a), right := (box b)) -> a * 10 + b
+
+    let main :=
+      | () -> (
+        let r := row (left := box 1, right := box 4);
+        see r + see r
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "28",
+    drops := ("main", "main", "main"),
+    native := pass,
+  ),
+)
+
+// The match owns the record, so see drops it with its two boxes.
+let boxes_in_owned_fields := (
+  id := "TYP.MATCH.292",
+  source := raw """
+    let row := (left : box u32, right : box u32)
+
+    let see : row -> u32 :=
+      | (left := (box a), right := (box b)) -> a * 10 + b
+
+    let main :=
+      | () -> see (row (left := box 1, right := box 4))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "14",
+    drops := ("see", "see", "see"),
+    native := pass,
+  ),
+)
+
+// A let whose pattern covers its value opens the fields of a field.
+let fields_opened_by_let := (
+  id := "TYP.MATCH.293",
+  source := raw """
+    let inner := (p : u32, q : u32)
+
+    let row := (i : inner, n : u32)
+
+    let main :=
+      | () -> (
+        let r := row (i := inner (p := 4, q := 5), n := 6);
+        let (i := (p := x, q := y), n := z) := r;
+        x * 100 + y * 10 + z
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "456",
+    native := pass,
+  ),
+)
+
+// No arm takes a record with a := false and b := some false.
+let field_shape_left_out := (
+  id := "TYP.MATCH.294",
+  source := raw """
+    let row := (a : bool, b : option bool)
+
+    let see :=
+      | (r : row) : u32 -> match r with
+        | (a := true, b := _)      -> 1
+        | (a := _, b := some true) -> 2
+        | (a := _, b := none)      -> 3
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := missing_case,
+    at := (line := 4, text := "match"),
+    message := "(a := false, b := some false) matches no arm.",
+  ),
+)
+
+// Behind the loan of the record t is a loan too, and the box keeps its list.
+let list_out_of_lent_field := (
+  id := "TYP.MATCH.295",
+  source := raw """
+    let list := (| nil | cons (u32, list))
+
+    let row := (n : u32, items : box list)
+
+    let rest :=
+      | (r : ref row) : list -> match r with
+        | (n := _, items := (box (cons (_, t)))) -> t
+        | (n := _, items := _)                   -> nil
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 7, text := "-> t"),
+    message := "t is a ref list and rest gives a list.",
+  ),
+)
+
+// true stands for no u32.
+let pattern_of_other_type := (
+  id := "TYP.MATCH.296",
+  source := raw """
+    let row := (a : u32, b : u32)
+
+    let see : row -> u32 :=
+      | (a := true, b := n) -> n
+      | (a := _, b := _)    -> 1
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 4, text := "true"),
+    message := "a holds a u32.",
   ),
 )

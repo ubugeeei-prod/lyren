@@ -135,9 +135,9 @@ frame ends, in reverse order of acquisition, and a view never does.
   views it when the subject is a loan. An arm's binder is a view of what
   its pattern matches, the payload under `some`, also nested, or the
   whole subject for a lone name. A record pattern, as `(width := w)`,
-  binds views of its fields and `_` none, and the hidden owner keeps the
-  record. A pattern `t p` of a nominal type matches `p` with the
-  representation in the same way. A numeral pattern matches the number it names and binds nothing:
+  matches when the pattern behind each label matches its field, binds views of
+  what the names there match and leaves the record to the hidden owner. A pattern
+  `t p` of a nominal type matches `p` with the representation in the same way. A numeral pattern matches the number it names and binds nothing:
   the signs and all words of the two are compared, since an `i128` -1 and
   18446744073709551615 share their first two words. A numeral that the
   evaluator does not read as a value either, as `1e2`, is unsupported 1

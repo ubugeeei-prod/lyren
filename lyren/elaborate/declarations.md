@@ -288,18 +288,20 @@ overload sets. The [other rules](rules.md) hold inside them.
   construction does, as
   [chapter 02](../.x/spec/02-language.md#labels-spread-and-assignment)
   asks of both: `(width := w, height := h)` gives every field of the
-  subject's record, each label with a name that binds that field, or
-  `_`. The match owns the subject, so the names own their fields, and a
-  later use of a subject that does not copy is an ownership error. An
+  subject's record, each label with a pattern for that field, as in
+  `(title := _, limit := some n)`. The match owns the subject, so the names
+  own what they match, and a later use of a subject that does not copy is an
+  ownership error. Behind a `ref` nothing moves out: a name binds a part that
+  copies by value and any other as a loan. Coverage reads the arms field by
+  field, as it reads the components of a product, so an arm that no value
+  reaches is unsupported. One name for two fields is too. An
   unknown or repeated label and a positional element are type errors, as
   in construction. A field left out, also by a label out of order, is
   unsupported for now: chapter 02 rejects a missing required field but
   does not say what a pattern without a field that has an initializer
-  means, and the checker does not tell the two apart yet. So is a field
-  with a pattern of its own, such as `limit := some n`, which coverage
-  would have to check field by field, and a subject that is no record, a
-  loan of one or still unknown, as
-  [TYP.MATCH](../.x/tests/types/matches/records.lyr) shows.
+  means, and the checker does not tell the two apart yet. So is a subject
+  that is no record, a `mut` loan of one or still unknown.
+  [TYP.MATCH](../.x/tests/types/matches/records.lyr) shows them.
 
 ## Copies of a type parameter
 
