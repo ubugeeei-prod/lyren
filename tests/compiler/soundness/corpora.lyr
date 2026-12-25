@@ -101,7 +101,7 @@ let same_run :=
       | false -> " ";
     let ends := append_bytes word ended;
     let logs := logs_of out 0 "";
-    match ends_with told ends with
+    match ends_alike told ends 0 with
       | false -> false
       | true  -> match true with
         | _ when holds line "other" 0 -> true
@@ -110,6 +110,90 @@ let same_run :=
           | false -> true
         | _                    -> ends_with told (append_bytes logs ends)
   )
+
+// Whether the evaluator's line ends as the native program did. Where its value has other,
+// the evaluator had no room for a piece, and any one piece of the native value may stand
+// there. All around it has to be the same.
+let ends_alike :=
+  | (told ends : bytes) (at : u32) : bool -> match ends_with told ends with
+    | true  -> true
+    | false -> match starts_with ends " value " with
+      | false -> false
+      | true  -> pieces_from told ends at
+
+// Small lines of both sorts, so that a comparison which lets everything pass is noticed.
+let {super} compares_pieces :=
+  | () : bool -> (
+    let told  := "logs other value ((\"a\", other), some other)";
+    let same  := " value ((\"a\", \"b),\"), some (1, [2, 3]))";
+    let early := " value ((\"c\", \"b),\"), some (1, [2, 3]))";
+    let more  := " value ((\"a\", \"b\", 4), some (1, [2, 3]))";
+    let fewer := " value ((\"a\", \"b\"))";
+    match ends_alike told same 0 with
+      | false -> false
+      | true  -> match ends_alike told early 0 with
+        | true  -> false
+        | false -> match ends_alike told more 0 with
+          | true  -> false
+          | false -> match ends_alike told fewer 0 with
+            | true  -> false
+            | false -> true
+  )
+
+let pieces_from :=
+  | (told ends : bytes) (at : u32) : bool -> match true with
+    | _ when at = size told -> false
+    | _ when same_pieces told ends at 0 -> true
+    | _ -> pieces_from told ends (at + 1)
+
+let same_pieces :=
+  | (told ends : bytes) (i j : u32) : bool -> match true with
+    | _ when i = size told -> j = size ends
+    | _ when j = size ends -> false
+    | _ when get (told, i) = get (ends, j) -> same_pieces told ends (i + 1) (j + 1)
+    | _ when at_other told i -> same_pieces told ends (i + 5) (after_piece ends j 0)
+    | _ -> false
+
+let at_other :=
+  | (line : bytes) (at : u32) : bool -> match size line - at < 5 with
+    | true  -> false
+    | false -> stands line "other" at 0
+
+// The place behind the piece of a value: the comma or the bracket after it, or the end.
+let after_piece :=
+  | (line : bytes) (at depth : u32) : u32 -> match size line with
+    | _ when at = size line -> at
+    | _ -> match get (line, at) with
+      | 34 -> after_piece line (after_text line (at + 1)) depth
+      | _  -> match ends_piece (get (line, at)) depth with
+        | true  -> at
+        | false -> after_piece line (at + 1) (depth_behind (get (line, at)) depth)
+
+let ends_piece :=
+  | (c depth : u32) : bool -> match depth with
+    | 0 -> match c with
+      | 44 -> true
+      | 41 -> true
+      | 93 -> true
+      | _  -> false
+    | _ -> false
+
+let depth_behind :=
+  | (c depth : u32) : u32 -> match c with
+    | 40 -> depth + 1
+    | 91 -> depth + 1
+    | 41 -> depth - 1
+    | 93 -> depth - 1
+    | _  -> depth
+
+// The place behind the quote that ends a text.
+let after_text :=
+  | (line : bytes) (at : u32) : u32 -> match size line with
+    | _ when at = size line -> at
+    | _ -> match get (line, at) with
+      | 34 -> at + 1
+      | 92 -> after_text line (at + 2)
+      | _  -> after_text line (at + 1)
 
 // The lines that a program logged, as the evaluator writes them. It writes other for a
 // text that it has no room for.
