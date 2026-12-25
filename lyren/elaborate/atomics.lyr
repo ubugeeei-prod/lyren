@@ -26,11 +26,11 @@ let atomic_type_of :=
 
 // Check a call of a member of atomic.
 let synth_atomic :=
-  | (b e : bytes) (head argument : u32) : u32 -> (
+  | (b e : bytes) (head argument expected : u32) : u32 -> (
     let at   := node_start b head;
     let call := atomic_member b (next_sibling b (first_child b head));
     match call with
-      | makes_atomic     -> make_atomic b e argument at
+      | makes_atomic     -> make_atomic b e head argument expected
       | loads_atomic     -> operate_atomic b e head call argument
       | stores_atomic    -> operate_atomic b e head call argument
       | updates_atomic _ -> operate_atomic b e head call argument
@@ -41,40 +41,35 @@ let synth_atomic :=
 
 // The last argument of an operation is the order, which is no value: the ones
 // before it follow the rules of any call, so a loan of the cell lasts until the
-// last of them has run. A call with fewer or more arguments is unsupported,
-// since an order cannot come later.
+// last of them has run. A call with fewer arguments is unsupported, since an
+// order cannot come later. One more argument goes to the result, as in any call,
+// and no result of an operation is a function.
 let operate_atomic :=
   | (b e : bytes) (head : u32) (call : atomic_call) (argument : u32) : u32 -> (
     let at    := node_start b head;
     let order := sibling_after b argument (atomic_operands call);
-    let whole := match order with
-      | 0 -> false
-      | _ -> next_sibling b order = 0;
-    match whole with
-      | false -> unsupported e missing_expression at
-      | true  -> (
+    match order with
+      | 0 -> unsupported e missing_expression at
+      | _ -> (
         let callee := atomic_callee e call at;
         let (result, lent) := apply_arguments b e head callee argument order 0 1;
         let ended := end_loans e lent result;
+        let cell  := type_first e (type_first e callee);
+        let _     := ask_cell e (type_first e cell);
         let _     := check_order b e call order;
-        ended
+        apply_all b e head ended (next_sibling b order)
       )
   )
 
 // atomic.fence takes an order alone, touches no cell and gives unit.
 let fence_atomic :=
-  | (b e : bytes) (head argument : u32) : u32 -> (
-    let single := match argument with
-      | 0 -> false
-      | _ -> next_sibling b argument = 0;
-    match single with
-      | false -> unsupported e missing_expression (node_start b head)
-      | true  -> (
-        let _ := add_effect_word e effect_sync;
-        let _ := check_order b e fences_memory argument;
-        prim type_unit
-      )
-  )
+  | (b e : bytes) (head argument : u32) : u32 -> match argument with
+    | 0 -> unsupported e missing_expression (node_start b head)
+    | _ -> (
+      let _ := add_effect_word e effect_sync;
+      let _ := check_order b e fences_memory argument;
+      apply_all b e head (prim type_unit) (next_sibling b argument)
+    )
 
 // compare_exchange and its weak form take the cell, the expected and the desired
 // number and the orders of success and of failure. Chapter 22 gives the old number
@@ -102,26 +97,39 @@ let compare_atomic :=
   )
 
 // atomic.new e makes a cell that holds the value of e. No other thread sees a
-// new cell, so this has no effect. The settling filter reads the finished type
-// of e. A numeral that nothing gives a width is an exact integer in full Lyren,
-// which no cell holds, so its type has to come from another use.
+// new cell, so this has no effect. The call follows the rules of any other, and a
+// type that is expected of the cell reaches e first. The settling filter reads the
+// finished type of e. A numeral that nothing gives a width is an exact integer in
+// full Lyren, which no cell holds, so its type has to come from another use.
 let make_atomic :=
-  | (b e : bytes) (argument at : u32) : u32 -> (
-    let single := match argument with
+  | (b e : bytes) (head argument expected : u32) : u32 -> (
+    let at     := node_start b head;
+    let held   := fresh_meta e at;
+    let made   := new_type e type_atomic held 0    0 at;
+    let callee := new_type e type_arrow  held made 0 at;
+    let _      := match expected with
       | 0 -> false
-      | _ -> next_sibling b argument = 0;
-    let held := match single with
-      | true  -> resolve e (synth b e argument use_consume)
-      | false -> unsupported e missing_expression at;
-    let _ := match true with
-      | _ when elaborate_failed e -> 0
-      | _ when is_open e held     -> (
-        let _ := ask_open e held asks_integer;
-        ask_open e held asks_width
-      )
-      | _                         -> 0;
+      | _ -> meet_result b e callee argument expected 64;
+    let result := match argument with
+      | 0 -> unsupported e missing_expression at
+      | _ -> apply_all b e head callee argument;
+    let _ := ask_cell e held;
     let _ := defer b e (fills_atomic argument) held;
-    new_type e type_atomic held 0 0 at
+    result
+  )
+
+// A cell holds a number of some width, so a numeral in it whose type is open has
+// to get one from another use.
+let ask_cell :=
+  | (e : bytes) (held : u32) : u32 -> (
+    let t := resolve e held;
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when is_open e t -> (
+        let _ := ask_open e t asks_integer;
+        ask_open e t asks_width
+      )
+      | _                  -> 0
   )
 
 // What an operation takes before its order, as the type of a function.
