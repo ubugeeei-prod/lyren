@@ -65,8 +65,8 @@ Reject cycles through helper compilation as well as target cycles.
 
 ## Planning and execution
 
-1. Start from a pinned request including target, host, profile, locked
-   tools and features. Load only reachable configurations. Distinguish
+1. Start from a pinned request including [target](35-abi.md#names-of-targets), host,
+   profile, locked tools and features. Load only reachable configurations. Distinguish
    the machine evaluating the plan from the machine running the product.
 2. Evaluate ordinary Lyren functions with the comptime effect checker.
    Grant only tracked observations of declared inputs. Record contents,

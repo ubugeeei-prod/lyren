@@ -69,7 +69,7 @@ darwin_units() {
     # The packer makes its filters with these three.
     join "$n/process.lyr" coda/lift/lift_main.lyr > "$1/lift.lyr"
     join "$n/process.lyr" coda/graph/optimize_main.lyr > "$1/optimize.lyr"
-    join "$n/process.lyr" coda/targets/aarch64_macos.files > "$1/program.lyr"
+    join "$n/process.lyr" coda/targets/aarch64_macos.files > "$1/aarch64_macos.lyr"
     join "${api[@]}" .x/old_installs.lyr > "$1/old_installs.lyr"
     display > "$1/task_display.lyr"
 }

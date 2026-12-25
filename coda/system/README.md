@@ -10,7 +10,7 @@ ends, how it asks the system for something, and the file that it comes in. The
 | [macos](macos/) | macOS 13 and later | [aarch64](../arch/aarch64/README.md) | An object file in the format Mach-O, for a linker |
 
 A program takes the files of one directory here and of one processor. The name of a
-target has both, the processor first. The [lists](../targets/) say which pairs there are.
+target has both, the processor first. The [table](../targets/README.md) says which pairs there are.
 None of this costs a program anything, since the choice is made when the lowerer is
 built.
 

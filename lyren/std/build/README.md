@@ -157,13 +157,15 @@ build runs.
 
 ### Backends
 
-The backends are `native`, `darwin_arm64`, `linux_x64`, `b0`, `wasm1`,
-`wasip1`, `wasip2`, `wasip3` and `llvm_ir`. A `wasip2` or `wasip3` profile
+The backends are `native`, `aarch64_macos`, `x64_linux`, `b0`, `wasm1`,
+`wasip1`, `wasip2`, `wasip3` and `llvm_ir`. The second and the third are the
+[targets of machine code](../../../coda/targets/README.md), and `native` is the one of
+the machine that builds. A `wasip2` or `wasip3` profile
 adapts its module with the listed tasks `adapt_wasip2` or `adapt_wasip3` and
 `component_wit`, each a [`run` task](../../build/wasm.md#webassembly-profiles)
 that waits for none.
 
-A profile for `native` or `linux_x64 ()` can ask for faster programs:
+A profile for `native` or `x64_linux ()` can ask for faster programs:
 
 ```lyren
 let release := profile (name := "release", backend := native, optimize := true)
@@ -174,13 +176,13 @@ binaries for Linux, which often run two or three times as fast. A program for a 
 is the same as without it. Suites do not change either. With any other backend, or
 with a linker of the profile, `optimize := true` is refused (C5).
 
-`linux_x64 ()` uses the built-in linker. A profile can name another one, a
+`x64_linux ()` uses the built-in linker. A profile can name another one, a
 program and its arguments:
 
 ```lyren
 let link    := ["lyren", "exec", "tools/link driver.lyr"]
 
-let release := profile (name := "release", backend := linux_x64 (linker := link))
+let release := profile (name := "release", backend := x64_linux (linker := link))
 ```
 
 A build with the profile runs the program in the root, without a shell. It
