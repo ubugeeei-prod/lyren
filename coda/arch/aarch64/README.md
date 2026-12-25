@@ -125,11 +125,26 @@ or a result. The work for a module can be up to 1,150,000.
 
 A program ends with a [status and a line](../../system/README.md#how-a-program-ends).
 
+### For Linux
+
+`//coda:aarch64_linux` writes a program that needs no linker and no library:
+
+```sh
+lyren build //coda:aarch64_linux --profile dev
+"$P/aarch64_linux" < coda/examples/reverse.json > "$P/reverse"
+chmod +x "$P/reverse"
+```
+
+[linux.lyr](linux.lyr) has the steps that only Linux needs, and
+[layout.lyr](layout.lyr) the fixed addresses of the parts below. The functions have the
+same code as for macOS.
+
 ### Memory and streams
 
-[start.lyr](../../system/macos/start.lyr) asks the system for one region of zeros. It has 8 MiB for
-the stack, then 64 KiB with the buffers, then the pages of the module. x28 holds
-the place where these pages begin.
+A program has one region of zeros. It has 8 MiB for the stack, then 64 KiB with the
+buffers, then the pages of the module. x28 holds the place where these pages begin. On
+macOS [start.lyr](../../system/macos/start.lyr) asks the system for the region. For Linux
+it is a part of the file, and it has 64 KiB more for the frame that x29 stands on.
 
 [actions.lyr](actions.lyr) compares each address with the size of the memory
 before it loads or stores. A word adds 3 to the address first, in 64 bits, so

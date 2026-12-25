@@ -1,0 +1,49 @@
+// What a program for Linux tells the system about signals. The system reads the
+// requests from three numbers of the layout, which nothing else uses.
+let env.package.arch.layout
+
+let env.package.arch.linux
+
+let env.package.system.addresses
+
+let env.package.system.calls
+
+// The system would stop a program that writes to a closed pipe. Without the
+// signal the write fails, and the program ends as after any other failure.
+let {public} no_broken_pipe :=
+  | (b : bytes) (to : u32) : u32 ->
+    linux.store_number b 1 (request 0) to
+      |> linux.store_number b 0 (request 16)
+      |> on_signal b 13
+
+// An access to an address that does not exist runs the code at this place. The flags
+// say that it gets the address, that it runs on the second stack and that a place to
+// return to follows, which it never uses.
+let {public} at_fault :=
+  | (b : bytes) (handler to : u32) : u32 ->
+    linux.store_number b (addresses.address_of handler) (request 0) to
+      |> linux.store_number b 201326596 (request 8)
+      |> on_signal b 11
+
+// The stack on which such code runs, since the first one can be full. The system gets
+// a place, no flags and a size.
+let {public} second_stack :=
+  | (b : bytes) (place count to : u32) : u32 ->
+    linux.store_number b place (request 0) to
+      |> linux.store_number b count (request 16)
+      |> linux.input b 0 layout.request
+      |> linux.input b 1 0
+      |> calls.choose b calls.second_stack
+      |> calls.enter  b calls.second_stack
+
+let on_signal :=
+  | (b : bytes) (signal to : u32) : u32 ->
+    linux.input b 0 signal to
+      |> linux.input b 1 layout.request
+      |> linux.input b 2 0
+      |> linux.input b 3 8
+      |> calls.choose b calls.on_signal
+      |> calls.enter  b calls.on_signal
+
+let request :=
+  | (n : u32) : u32 -> layout.request + n
