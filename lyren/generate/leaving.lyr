@@ -1,0 +1,324 @@
+// Operations that never come back, see requests.lyr. A request for one leaves as a
+// failure does, with the status 1, so each step on its way undoes what the computation
+// holds. Word 52 of the machine tells why: from immediate_base on it names the link of
+// the handler that takes the request. The kept words are those of the error that ANSWERS
+// gives there: a tag for each result in it, the inputs of the handler, those of the
+// operation, and zeros.
+//
+//   let request_4 :=
+//     | (m : bytes) (top link v1 : u32) : (u32, u32) -> match link_call m link with
+//       | 1 -> request_left m link (0 + keep m 0 v1)
+//       | _ -> request_4 m top (block_word m link 0) v1
+//
+// What a computation may fail with, see raised.lyr, has a type of its own for each such
+// operation: type_left_base plus the declaration. These lie below failure_mixed.
+let type_left_base := 1073741312
+
+// A row of the table for such an operation has in the place of the function this base
+// plus how many words the error has. Then come how many tags are 1, how many there are,
+// and how many words the inputs of the handler have.
+let left_answer := 2147483648
+
+let is_left :=
+  | (ty : u32) : bool -> ty - type_left_base < generate_declaration_limit
+
+// Whether a call asks for an operation that never comes back and gives it all inputs.
+// Its result is whatever the place expects, so it needs no instance.
+let leaves_for_good :=
+  | (g b : bytes) (declared argument : u32) : bool -> match declared with
+    | 0 -> false
+    | _ when operation_word g b (declared - 1) = word_lost ->
+      siblings b (first_input g b declared) 0 = siblings b argument 0
+    | _                                                    -> false
+
+let lower_leaving :=
+  | (g b : bytes) (operation argument at : u32) : (u32, u32) -> (
+    let _      := note_links g;
+    let first  := first_input g b (operation + 1);
+    let _      := check_inputs g b first at;
+    let count  := lower_arguments g b 0 0 first argument 0 at 0;
+    let last   := unwind_count g;
+    let direct := match load_word g 100 = argument with
+      | true  -> live_entries g (last - count) 0 = 0
+      | false -> false;
+    match generation_failed g with
+      | true  -> (0, 0)
+      | false -> (
+        let (status, _) := open_step g direct at;
+        let _ := emit_request_name g operation;
+        let _ := emit_text g " m (word_at m 36) (word_at m 36)";
+        let _ := emit_arguments g b (last - count) last;
+        let _ := pop_unwind g count;
+        let _ := mark_callee g operation;
+        let _ := note_raised g (type_left_base + operation);
+        let _ := note_never g;
+        let _ := close_step g direct status at;
+        (type_never, 0)
+      )
+  )
+
+let check_inputs :=
+  | (g b : bytes) (pattern at : u32) : u32 -> match true with
+    | _ when pattern = 0         -> 0
+    | _ when generation_failed g -> 0
+    | _ -> (
+      let (_, ty) := typed_input g b pattern;
+      let _ := match printable ty with
+        | true  -> 0
+        | false -> lacking g lacking_input at;
+      check_inputs g b (next_sibling b pattern) at
+    )
+
+// How many of the operations from name on never come back.
+let count_left :=
+  | (b : bytes) (name count : u32) : u32 -> match name with
+    | 0 -> count
+    | _ when prelude_code b name = word_lost ->
+      count_left b (next_sibling b name) (count + 1)
+    | _                                      -> count_left b (next_sibling b name) count
+
+// The type of the error, or zero without such an operation. The types of the inputs that
+// the handler keeps wait among those of a product, the first one at kept.
+let cause_type :=
+  | (g b : bytes) (name kept inputs at : u32) : u32 -> match name with
+    | 0 -> 0
+    | _ when generation_failed g -> 0
+    | _ -> (
+      let later := cause_type g b (next_sibling b name) kept inputs at;
+      let found := find_declared g b name;
+      match later with
+        | _ when opposite (prelude_code b name = word_lost) -> later
+        | _ when generation_failed g -> 0
+        | _ when found = 0           -> lacking g lacking_handler at
+        | 0 -> requested_type g b found kept inputs at
+        | _ -> (
+          let own := requested_type g b found kept inputs at;
+          outcome_type g own later lacking_handler at
+        )
+    )
+
+// What a handler knows of such a request: the inputs that it held and those of the
+// operation.
+let requested_type :=
+  | (g b : bytes) (declared kept inputs at : u32) : u32 -> (
+    let _     := keep_again g kept inputs 0 at;
+    let count := keep_asked g b (first_input g b declared) inputs at;
+    match count with
+      | _ when generation_failed g -> 0
+      | 1 -> taken_part g
+      | _ -> close_product g 0 count lacking_input at
+  )
+
+let keep_again :=
+  | (g : bytes) (kept inputs i at : u32) : u32 -> match i = inputs with
+    | true  -> 0
+    | false -> (
+      let _ := keep_part g (load_word g (product_word (kept - i))) lacking_input at;
+      keep_again g kept inputs (i + 1) at
+    )
+
+let keep_asked :=
+  | (g b : bytes) (pattern count at : u32) : u32 -> match pattern with
+    | 0 -> count
+    | _ when generation_failed g -> count
+    | _ -> (
+      let (_, ty) := typed_input g b pattern;
+      let _ := keep_part g ty lacking_input at;
+      keep_asked g b (next_sibling b pattern) (count + 1) at
+    )
+
+// The rows of the operations from name on. index of them came before.
+let note_left :=
+  | (g b : bytes) (name index call words states at : u32) : u32 -> match name with
+    | 0 -> 0
+    | _ when generation_failed g -> 0
+    | _ when opposite (prelude_code b name = word_lost) ->
+      note_left g b (next_sibling b name) index call words states at
+    | _ -> (
+      let next := next_sibling b name;
+      let tags := match count_left b next 0 with
+        | 0 -> index
+        | _ -> index + 1;
+      let operation := find_declared g b name - 1;
+      let _ := note_answer g operation call (left_answer + words) index tags states at;
+      note_left g b next (index + 1) call words states at
+    )
+
+// The computation of a handler for such operations, whose link is open. It runs in a
+// group, as what attempt protects does. A request for this handler ends there. Any other
+// one and a failure go on.
+let lower_answered :=
+  | (g b : bytes) (node link call kept inputs words at : u32) : (u32, u32) -> (
+    let asked := first_child b (first_child b node);
+    let run   := next_sibling b (first_child b node);
+    let cause := cause_type g b asked kept inputs at;
+    let _     := note_left g b asked 0 call (words_of cause) words at;
+    let (noted, reasons, outer, discarded) := enter_failures g (asked_failure g);
+    let (status, _) := begin_step g at;
+    let (ty, moved) := enclose g b run false status;
+    let raised := without_answered g b asked (raised_types g);
+    let told   := noted_reasons g;
+    let _      := leave_failures g noted reasons outer discarded;
+    let _      := note_raised g raised;
+    let _      := note_reasons g told 1;
+    let _      := note_effect g;
+    let (passed, _) := begin_step g at;
+    let _     := emit_text     g "left_past m ";
+    let _     := emit_variable g status;
+    let _     := emit_byte     g 32;
+    let _     := emit_variable g link;
+    let _     := end_step g passed at;
+    let whole := answered_type g ty cause inputs at;
+    match true with
+      | _ when generation_failed g -> (0, 0)
+      | _ when moved               -> not_lowered g (node_start b run)
+      | _ -> (
+        let first := load_word g 36 + 1;
+        let _     := emit_answered g ty cause words link status (words_of whole) 0 at;
+        (whole, first)
+      )
+  )
+
+// A result whose ok carries what the computation gives, behind the inputs of the handler
+// as it left them.
+let answered_type :=
+  | (g : bytes) (ty cause inputs at : u32) : u32 -> (
+    let given := match inputs with
+      | _ when generation_failed g -> 0
+      | 0 -> ty
+      | _ when ty = type_never -> lacking g lacking_handler at
+      | _ -> (
+        let _ := keep_part g ty lacking_input at;
+        close_product g 0 (inputs + 1) lacking_input at
+      );
+    match generation_failed g with
+      | true  -> 0
+      | false -> outcome_type g given cause lacking_handler at
+  )
+
+let without_answered :=
+  | (g b : bytes) (name raised : u32) : u32 -> match name with
+    | 0 -> raised
+    | _ when prelude_code b name = word_lost -> (
+      let operation := find_declared g b name - 1;
+      let others    := without_failure g raised (type_left_base + operation);
+      without_answered g b (next_sibling b name) others
+    )
+    | _ -> without_answered g b (next_sibling b name) raised
+
+let emit_answered :=
+  | (g : bytes) (ty cause states link status words i at : u32) : u32 ->
+    match i = words with
+      | true  -> 0
+      | false -> (
+        let _ := emit_binding g (fresh_variable g at);
+        let _ := emit_text     g "match ";
+        let _ := emit_variable g status;
+        let _ := emit_text     g " with | 1 -> ";
+        let _ := match i with
+          | 0 -> emit_byte g 49
+          | _ -> emit_kept_word g (i - 1) (words_of cause);
+        let _ := emit_text g " | _ -> ";
+        let _ := match i with
+          | 0                 -> emit_byte g 48
+          | _ when states < i -> emit_given_word g ty status (i - 1 - states)
+          | _ -> (
+            let _ := emit_text     g "block_word m ";
+            let _ := emit_variable g link;
+            let _ := emit_byte     g 32;
+            emit_decimal g (link_inputs + i - 1)
+          );
+        let _ := emit_byte g 59;
+        emit_answered g ty cause states link status words (i + 1) at
+      )
+
+// The arm of request_N for a handler that takes the request. words are those of the
+// inputs of the operation.
+let emit_left :=
+  | (g : bytes) (row words : u32) : u32 -> (
+    let whole  := load_word g (row + 8) - left_answer;
+    let ones   := load_word g (row + 12);
+    let tags   := load_word g (row + 16);
+    let states := load_word g (row + 20);
+    let _      := emit_text g "\n    | ";
+    let _      := emit_decimal g (load_word g (row + 4));
+    let _      := emit_text g " -> request_left m link (0";
+    let _      := emit_left_words g ones tags states words whole 0;
+    emit_byte g 41
+  )
+
+let emit_left_words :=
+  | (g : bytes) (ones tags states words whole i : u32) : u32 -> match i = whole with
+    | true  -> 0
+    | false -> (
+      let _ := emit_text    g " + keep m ";
+      let _ := emit_decimal g i;
+      let _ := emit_byte    g 32;
+      let _ := match true with
+        | _ when i < ones -> emit_byte g 49
+        | _ when i < tags -> emit_byte g 48
+        | _ when i < tags + states -> (
+          let _ := emit_text g "(block_word m link ";
+          let _ := emit_decimal g (link_inputs + i - tags);
+          emit_byte g 41
+        )
+        | _ when i < tags + states + words -> (
+          let _ := emit_byte g 118;
+          emit_decimal g (i - tags - states + 1)
+        )
+        | _                                -> emit_byte g 48;
+      emit_left_words g ones tags states words whole (i + 1)
+    )
+
+// An attempt takes no request that leaves for a handler around it. Return what it may
+// take of these types.
+let pass_left :=
+  | (g : bytes) (raised status at : u32) : u32 -> match first_left g raised 0 with
+    | 0 -> raised
+    | _ -> (
+      let kept := split_left g raised;
+      let _    := note_effect g;
+      let (passed, _) := begin_step g at;
+      let _ := emit_text     g "left_on m ";
+      let _ := emit_variable g status;
+      let _ := end_step g passed at;
+      kept
+    )
+
+let first_left :=
+  | (g : bytes) (raised index : u32) : u32 -> match index < raised_count g raised with
+    | false -> 0
+    | true  -> (
+      let ty := raised_at g raised index;
+      match is_left ty with
+        | true  -> ty
+        | false -> first_left g raised (index + 1)
+    )
+
+let split_left :=
+  | (g : bytes) (raised : u32) : u32 -> (
+    let ty := first_left g raised 0;
+    match ty with
+      | 0 -> raised
+      | _ -> (
+        let _ := note_raised g ty;
+        split_left g (without_failure g raised ty)
+      )
+  )
+
+// What the program needs for them, behind its request_N.
+let emit_leaving :=
+  | (g : bytes) : u32 -> (
+    let _ := emit_text g "\nlet request_left :=\n  | (m : bytes) (link _ : u32)";
+    let _ := emit_text g " : (u32, u32) -> failed_with m (immediate_base + link)\n";
+    let _ := emit_text g "\nlet left_past :=\n  | (m : bytes) (status link : u32)";
+    let _ := emit_text g " : (u32, u32) -> match status with\n    | 1 -> ";
+    let _ := emit_text g "match word_at m 52 = immediate_base + link with";
+    let _ := emit_text g "\n      | true  -> (0, 0)\n      | false -> (1, 0)";
+    let _ := emit_text g "\n    | _ -> (0, 0)\n";
+    let _ := emit_text g "\nlet left_on :=\n  | (m : bytes) (status : u32)";
+    let _ := emit_text g " : (u32, u32) -> match status with\n    | 1 -> ";
+    let _ := emit_text g "match immediate (word_at m 52) with";
+    let _ := emit_text g "\n      | true  -> (1, 0)\n      | false -> (0, 0)";
+    emit_text g "\n    | _ -> (0, 0)\n"
+  )

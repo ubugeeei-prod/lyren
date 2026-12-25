@@ -24,7 +24,7 @@
 //
 // The answer runs outside of its handler, so word 36 names the link around it until the
 // answer is there. The inputs of a handler and of an operation, and its answer, are
-// values that copy here.
+// values that copy here. An operation that never comes back is in leaving.lyr.
 //
 // The table at generate_answer_base starts with the number of calls of ANSWERS, that of
 // the rows and 1 once the program needs links. Each row has six words: the operation,
@@ -48,14 +48,19 @@ let calls_asking :=
 
 let lower_asking :=
   | (g b : bytes) (node : u32) : (u32, u32) -> (
-    let _ := note_effect g;
-    let _ := match generation_quiet g with
-      | true  -> 0
-      | false -> set_answer_register g 2 1;
+    let _ := note_links g;
     match prelude_code b (first_child b node) with
       | 240 -> lower_request g b node
       | 242 -> lower_answers g b node
       | _   -> not_lowered g (node_start b node)
+  )
+
+let note_links :=
+  | (g : bytes) : u32 -> (
+    let _ := note_effect g;
+    match generation_quiet g with
+      | true  -> 0
+      | false -> set_answer_register g 2 1
   )
 
 // Lower a value that copies. Its words wait on the unwind stack. Return its type and
@@ -123,7 +128,10 @@ let lower_answers :=
     let asked  := first_child b name;
     let run    := next_sibling b name;
     let at     := node_start b node;
-    let inputs := count_nodes b (next_sibling b run) 0 - count_nodes b asked 0;
+    let left   := count_left b asked 0;
+    let plain  := count_nodes b asked 0 - left;
+    let inputs := count_nodes b (next_sibling b run) 0 - plain;
+    let kept   := generate_product_words - load_word g (generate_product_base + 4) - 1;
     let before := unwind_count g;
     let words  := wait_inputs g b (next_sibling b run) inputs 0;
     let states := match inputs with
@@ -136,9 +144,15 @@ let lower_answers :=
     let first := input_after b (next_sibling b run) inputs;
     let _     := wait_functions g b asked first call states before;
     let link  := open_link g b call before at;
-    let (ty, operand) := lower g b run;
+    let (ty, operand) := match left with
+      | 0 -> lower g b run
+      | _ -> lower_answered g b node link call kept inputs words at;
     match true with
       | _ when generation_failed g -> (0, 0)
+      | _ when 0 < left   -> (
+        let _ := close_link g link at;
+        (ty, operand)
+      )
       | _ when inputs = 0 -> (
         let _ := close_link g link at;
         (ty, operand)
@@ -169,6 +183,8 @@ let wait_functions :=
   | (g b : bytes) (asked clause call states before : u32) : u32 -> match true with
     | _ when asked = 0           -> 0
     | _ when generation_failed g -> 0
+    | _ when prelude_code b asked = word_lost ->
+      wait_functions g b (next_sibling b asked) clause call states before
     | _ -> (
       let found := find_declared g b asked;
       let _     := match found with
@@ -312,6 +328,7 @@ let emit_links :=
     | _ when answer_register g 2 = 0 -> 0
     | _ -> (
       let _ := emit_requests g b 0;
+      let _ := emit_leaving g;
       let _ := emit_text g "\nlet link_open :=\n  | (m : bytes) (call words : u32)";
       let _ := emit_text g " : u32 -> (\n    let link := block_new m words;";
       let _ := emit_text g "\n    let _ := block_put m link 0 (word_at m 36);";
@@ -334,9 +351,11 @@ let emit_requests :=
   | (g b : bytes) (index : u32) : u32 -> match index < unit_count g with
     | false -> 0
     | true  -> (
-      let asks := match main_reaches g index with
-        | true  -> declares_operation g b index
-        | false -> false;
+      let asks := match operation_word g b index with
+        | _ when get (g, call_mark index index) = 0 -> false
+        | 240 -> declared_kind g index = kind_function
+        | 241 -> true
+        | _   -> false;
       let _ := match asks with
         | true  -> emit_request g b index
         | false -> 0;
@@ -365,13 +384,15 @@ let emit_answers :=
     | false -> (
       let row := answer_row i;
       let _   := match load_word g row = operation with
-        | true  -> emit_answer g b row words
+        | true  -> match load_word g (row + 8) < left_answer with
+          | true  -> emit_answer g b row words
+          | false -> emit_left g row words
         | false -> 0;
       emit_answers g b operation words (i + 1)
     )
 
-// The words that the function holds come first, then the inputs of the handler and those
-// of the operation. It has the provider of its handler.
+// The words that the function holds come first, then the inputs of the handler and
+// those of the operation. It has the provider of its handler.
 let emit_answer :=
   | (g b : bytes) (row words : u32) : u32 -> (
     let index  := load_word g (row + 8);
@@ -386,7 +407,10 @@ let emit_answer :=
     let _      := emit_text g " -> (\n      let _ := set_word m 36 ";
     let _      := emit_text g "(block_word m link 0);";
     let _      := match serves with
-      | true -> emit_text g "\n      let own := provider_select m (block_word m link 2);"
+      | true  -> (
+        let _ := emit_text g "\n      let own := provider_select m ";
+        emit_text g "(block_word m link 2);"
+      )
       | false -> 0;
     let _ := emit_text g "\n      let (status, value) := ";
     let _ := emit_callee g b index;
