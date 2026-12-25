@@ -3,10 +3,11 @@
 The bootstrap job of CI runs [replay.lyr](replay.lyr) with the
 [packaged tools](../../../lyren/generate/program.md#packaged-tools). For each
 line `$ NAME` of [transcript.txt](transcript.txt) it writes the tree image of
-`NAME.lyr` and the table of its declarations, asks the generator for the
-[program of a user](../../../lyren/generate/program.md)
-with request `P`, binds it with its runtime, links it and runs it. The lines up to the next one are its standard output, its standard
-error and its exit status. An output of 4,096 bytes or more shows its length.
+`NAME.lyr`, the table of its declarations and what the checker solved for it, asks
+the generator for the [program of a user](../../../lyren/generate/program.md)
+with request `P`, binds it with its runtime, links it and runs it. The lines up
+to the next one are its standard output, its standard error and its exit status.
+An output of 4,096 bytes or more shows its length.
 
 | Program | Shows |
 | --- | --- |
@@ -19,12 +20,13 @@ error and its exit status. An output of 4,096 bytes or more shows its length.
 | [arena](arena.lyr) | A request that an arena refuses, with the entry before it. |
 | [full](full.lyr) | A heap without a slot left, which fails with the same word. |
 | [divide](divide.lyr) | A zero divisor after a refused request that was handled. |
+| [fitting](fitting.lyr) | Conversions that the checker proved, whose evidence the generator reads. |
 | [floats](floats.lyr) | Floating numbers, whose program joins their runtime. |
 | [nested](nested.lyr) | The last call that has room, with the longest chain of the runtime below it, and one call more. |
 | [leaf](leaf.lyr) | The same for a call of a function that asks for no room itself. |
 | [texts](texts.lyr) | A limit of the program, with status 3. |
 
-The suite does not ask the checker, which accepts all of them. The
+The checker accepts all of them. The
 [placement replay](../placement/README.md#value-programs) and the
 [conformance shards](../../../lyren/.x/tests/) run programs of a test, whose
 events show what happened to each slot.

@@ -83,6 +83,8 @@ t=$(dirname "$(cat .work/boot-path)")/workspace-tools work=$(mktemp -d)
 printf I | cat - unit.lyr | "$t/lsp_parse" > "$work/image"
 printf K | cat - "$work/image" | "$t/next_run" > "$work/plain"
 "$t/next_collect" < "$work/plain" > "$work/table"
+printf C | cat - "$work/image" | "$t/lsp_check" > "$work/known"
+printf E | cat - "$work/known" "$work/image" | "$t/lsp_settle" >> "$work/table"
 printf P | cat - "$work/plain" "$work/table" | "$t/next_generate" > "$work/text"
 runtime=("$t/next_runtime")
 if head -n 1 "$work/text" | grep -q 'with floats$'; then runtime+=("$t/next_floats"); fi

@@ -128,7 +128,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | int_wide | `i8 128`. | rejected type at `128` |
 | int_negative | `u16 (-1)`. | rejected type at the numeral |
 | int_mixed | `i8 1 * u8 2`. | rejected type at `u8` |
-| int_word | `u8 (u32 3)`, a conversion. | unsupported expression at `u32` |
+| int_word | `u8 (u32 3)`, a conversion that the checker does not prove. | unsupported expression at `u32` |
 | int_two | `u8 (1 + 2)`. | unsupported expression at `1` |
 | int_alone | `1 < 2 - 3`, which exact integers make false. | unsupported expression at `1` |
 | int_hole | A hole with `4294967295 + 1`, which exact integers render as 4294967296. | unsupported expression at `4294967295` |

@@ -20,7 +20,7 @@ let widened_octet := (
     checker := next,
     verdict := accept,
   ),
-  execute := (status := pass, value := "200"),
+  execute := (status := pass, value := "200", native := pass),
 )
 
 // A wider signed type keeps the sign.
@@ -38,7 +38,7 @@ let widened_sign := (
     checker := next,
     verdict := accept,
   ),
-  execute := (status := pass, value := "-128"),
+  execute := (status := pass, value := "-128", native := pass),
 )
 
 // An i16 holds every u8.
@@ -56,7 +56,7 @@ let unsigned_into_signed := (
     checker := next,
     verdict := accept,
   ),
-  execute := (status := pass, value := "255"),
+  execute := (status := pass, value := "255", native := pass),
 )
 
 // The conversion makes a new number, so n, whose type only its value shows, is
@@ -79,7 +79,7 @@ let source_kept := (
     checker := next,
     verdict := accept,
   ),
-  execute := (status := pass, value := "256"),
+  execute := (status := pass, value := "256", native := pass),
 )
 
 // Two octets form a word of 16 bits: 1 * 256 + 2.
@@ -158,7 +158,7 @@ let guard_two_sides := (
     checker := next,
     verdict := accept,
   ),
-  execute := (status := pass, value := "-128"),
+  execute := (status := pass, value := "-128", native := pass),
 )
 
 // A mask of eight bits leaves an octet of any word.
@@ -176,7 +176,7 @@ let masked_octet := (
     checker := next,
     verdict := accept,
   ),
-  execute := (status := pass, value := "255"),
+  execute := (status := pass, value := "255", native := pass),
 )
 
 // A shift by 24 leaves the highest eight of 32 bits.
@@ -194,7 +194,7 @@ let shifted_octet := (
     checker := next,
     verdict := accept,
   ),
-  execute := (status := pass, value := "255"),
+  execute := (status := pass, value := "255", native := pass),
 )
 
 // The numerals of a match take the type that the call names.
@@ -216,7 +216,7 @@ let numeral_arms := (
     checker := next,
     verdict := accept,
   ),
-  execute := (status := pass, value := "255"),
+  execute := (status := pass, value := "255", native := pass),
 )
 
 // Law R126: a u8 is no u32 where one is expected.
@@ -276,7 +276,7 @@ let alias_widened := (
     checker := next,
     verdict := accept,
   ),
-  execute := (status := pass, value := "300"),
+  execute := (status := pass, value := "300", native := pass),
 )
 
 // The guard proves the range of an alias as it does for the type.
@@ -298,5 +298,200 @@ let alias_narrowed := (
     checker := next,
     verdict := accept,
   ),
-  execute := (status := pass, value := "0"),
+  execute := (status := pass, value := "0", native := pass),
+)
+
+// Each type into the ones that hold all of it: zeros or copies of the sign fill
+// the higher bits.
+let widened_words := (
+  id := "RUN.NUM.815",
+  source := raw """
+    let octets :=
+      | (a : u8) : string -> "${u16 a} ${i16 a} ${u64 a} ${i64 a}"
+
+    let signs :=
+      | (b : i8) (c : i32) : string -> "${i16 b} ${i32 b} ${i64 b} ${i64 c}"
+
+    let words :=
+      | (d : u32) : string -> "${u64 d} ${i64 d}"
+
+    let main :=
+      | () -> "${octets 255}, ${signs (-128) (-2147483648)}, ${words 4294967295}"
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "\"255 255 255 255, -128 -128 -128 -2147483648, 4294967295 4294967295\"",
+    native := pass,
+  ),
+)
+
+// The guards of a signed number at both ends of the destination and past them.
+let narrowed_signs := (
+  id := "RUN.NUM.816",
+  source := raw """
+    let octet :=
+      | (n : i32) : u8 -> match n with
+        | k when 0 ≤ k ∧ k < 256 -> u8 k
+        | _                      -> 7
+
+    let least :=
+      | (n : i64) : i8 -> match n with
+        | k when k ≥ -128 ∧ 127 ≥ k -> i8 k
+        | _                         -> 7
+
+    let octets :=
+      | () : string -> "${octet 255} ${octet 256} ${octet (-1)}"
+
+    let signs :=
+      | () : string -> "${least (-128)} ${least 128} ${least (-4294967296)}"
+
+    let main :=
+      | () -> "${octets ()}, ${signs ()}"
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "\"255 7 7, -128 7 7\"", native := pass),
+)
+
+// A number of 64 bits that fits gives its low half, and a guard at 2^63 - 1 lets
+// a u64 be an i64.
+let narrowed_halves := (
+  id := "RUN.NUM.817",
+  source := raw """
+    let low :=
+      | (n : u64) : u32 -> match n with
+        | k when k ≤ 4294967295 -> u32 k
+        | _                     -> 7
+
+    let signed :=
+      | (n : u64) : i64 -> match n with
+        | k when k ≤ 9223372036854775807 -> i64 k
+        | _                              -> -7
+
+    let main :=
+      | () -> (
+        let lows := "${low 4294967295} ${low 4294967296}";
+        "${lows}, ${signed 9223372036854775807} ${signed 9223372036854775808}"
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "\"4294967295 7, 9223372036854775807 -7\"",
+    native := pass,
+  ),
+)
+
+// The four octets of a word, by shifts and masks.
+let word_octets := (
+  id := "RUN.NUM.818",
+  source := raw """
+    let octets :=
+      | (n : u32) : (u8, u8, u8, u8) -> (
+        u8 (n >> 24),
+        u8 ((n >> 16) & 255),
+        u8 (255 & (n >> 8)),
+        u8 (n & 255),
+      )
+
+    let main :=
+      | () -> octets 4278321412
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(255, 2, 1, 4)", native := pass),
+)
+
+// The last arm gives the match its type, u8, and with it the numeral before.
+let later_arm := (
+  id := "RUN.NUM.819",
+  source := raw """
+    let chosen :=
+      | (n m : u8) : u64 -> u64 (match n with
+        | 3 -> 9
+        | _ -> m)
+
+    let main :=
+      | () -> chosen 3 200 * 1000 + chosen 4 200
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "9200", native := pass),
+)
+
+// Only the conversion asks n for a type, so n is a u64 and 3 - 4 wraps at 64 bits.
+// The generator reads n as a u32 and leaves the program out.
+let solved_source := (
+  id := "RUN.NUM.820",
+  source := raw """
+    let main :=
+      | () -> (
+        let n := 3;
+        let m := n - 4;
+        u64 m
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "18446744073709551615", native := pending),
+)
+
+// Fields, what a closure holds and the input of a pipeline are sources as well.
+let held_sources := (
+  id := "RUN.NUM.821",
+  source := raw """
+    let pair := (low : u32, sign : i8)
+
+    let sum :=
+      | (p : pair) : i64 -> i64 p.low + i64 p.sign
+
+    let main :=
+      | () -> (
+        let k   := u8 44;
+        let add := | (n : u8) : u32 -> u32 n + u32 k;
+        (sum (pair (low := 4294967295, sign := -5)), k |> add)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(4294967290, 88)", native := pass),
+)
+
+// A value that is known at build time converts as any other.
+let known_source := (
+  id := "RUN.NUM.822",
+  source := raw """
+    let main :=
+      | () -> u64 (comptime (u32 4294967295)) + 1
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "4294967296", native := pass),
 )

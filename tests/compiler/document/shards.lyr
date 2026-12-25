@@ -138,14 +138,15 @@ let typing_of :=
     | _ when is (slice checked 0 8) "accepted" -> well_typed
     | _                                        -> ill_typed
 
-// The tree image of a unit as the run filter reads it: if the checker accepted
-// the unit, what the settling filter solved with request E follows.
-let conformance_solved :=
+// What the settling filter solved with request E for a unit that the checker
+// accepted, or nothing. The run filter reads it after the tree image, and the
+// generator after the table of the declarations.
+let conformance_answer :=
   | (tools known image checked : u32) : u32 -> match typing_of checked with
-    | ill_typed  -> image
+    | ill_typed  -> literal ""
     | well_typed -> (
       let asked := cat (literal "E") known image;
-      append image (run_filter (under tools "case-settle") asked)
+      run_filter (under tools "case-settle") asked
     )
 
 // What the reference evaluator prints when it runs the solved image of a unit
@@ -235,11 +236,12 @@ let conformance_compiled :=
       | _ -> compile_line built image
   )
 
-// The program that the generator writes with request V for an image and
-// the table of its declarations, compiled and run, or its verdict.
+// The program that the generator writes with request V for an image, the table
+// of its declarations and what the checker solved, compiled and run, or its
+// verdict.
 let conformance_generated :=
-  | (tools generate image table : u32) : u32 -> (
-    let input := append (literal "V") (append image table);
+  | (tools generate image table answer : u32) : u32 -> (
+    let input := append (literal "V") (cat image table answer);
     let (code, generated) := conformance_output generate input;
     match code with
       | 0 -> conformance_compiled tools generated
@@ -252,14 +254,14 @@ let conformance_generated :=
 // the unit, as in rejected scope@25. Nothing runs a unit that the checker
 // refused, whose line reads unchecked.
 let conformance_native :=
-  | (tools generate image checked : u32) : u32 ->
+  | (tools generate image answer checked : u32) : u32 ->
     match typing_of checked with
       | ill_typed  -> literal "unchecked\n"
       | well_typed -> (
         let collect := under tools "case-collect";
         let (code, table) := conformance_output collect image;
         match code with
-          | 0 -> conformance_generated tools generate image table
+          | 0 -> conformance_generated tools generate image table answer
           | _ -> one_line code table
       )
 
@@ -315,10 +317,11 @@ let conformance_checks :=
         let grouped := conformance_line groups (append (literal "G") image);
         let known   := run_filter check (append (literal "C") image);
         let checked := conformance_verdict tools known image;
-        let solved  := conformance_solved tools known    image  checked;
-        let ran     := conformance_run    tools evaluate solved checked;
-        let staged  := conformance_staged evaluate image solved grouped checked;
-        let native  := conformance_native tools generate staged checked;
+        let answer  := conformance_answer tools known image checked;
+        let solved  := append image answer;
+        let ran     := conformance_run tools evaluate solved checked;
+        let staged  := conformance_staged evaluate image    solved grouped checked;
+        let native  := conformance_native tools    generate staged answer  checked;
         let lines   := cat (cat seen grouped checked) ran native;
         conformance_checks tools cases stages shard (case + 1) lines
       )

@@ -8,10 +8,11 @@
 // accepted, or the verdict with its detail and source offset. T prints the
 // same line and, after accepted, the type of the declaration target, see
 // spelling.lyr. E writes, for a unit that is accepted, what the reference
-// evaluator reads after the same tree image: the bytes "LTR2", the number of
-// default calls, then for each one its node and the name node of the nominal
-// declaration whose unit entry it runs, and after them the types of numerals,
-// see write_numerals, all as little-endian words. Any other unit writes nothing
+// evaluator reads after the same tree image and the generator after its table:
+// the bytes "LTR3", the number of default calls, then for each one its node and
+// the name node of the nominal declaration whose unit entry it runs, after them
+// the types of numerals, see write_numerals, and the conversions, see
+// write_conversions, all as little-endian words. Any other unit writes nothing
 // and traps, and so does an image that main.lyr did not write.
 //
 //   0   the bytes "LTC1"
@@ -386,6 +387,7 @@ let settle_check :=
     | lays_out modifier     -> settle_layout b e modifier about
     | lends_packed argument -> settle_loan   b e argument about
     | fills_atomic argument -> settle_atomic b e argument about
+    | converts_number _     -> 0
 
 // The check of a row, as unsettled_words split it.
 let unsettled_at :=
@@ -403,6 +405,7 @@ let unsettled_at :=
       | 9  -> reads_array start
       | 10 -> fills_atomic start
       | 11 -> escapes_octets start
+      | 12 -> converts_number start
       | _  -> reads_numeral (write 256)
   )
 
@@ -499,6 +502,24 @@ let number_form :=
 
 let floating_form := 262144
 
+// Each conversion of an integer from row i of the checks on: its argument, the
+// integer_form of the type that the argument has, and a zero after the last one.
+// The checker has proved that every value of the argument fits the type that the
+// conversion names, or it had not accepted the unit.
+let write_conversions :=
+  | (b e : bytes) (i count : u32) : u32 -> match i with
+    | _ when i = count -> write_word 0
+    | _ -> (
+      let row := unsettled_base + i * 12;
+      let _   := match load_word b row with
+        | 12 -> (
+          let _ := write_word (load_word b (row + 4));
+          resolve e (load_word b (row + 8)) |> integer_form e |> write_word
+        )
+        | _  -> 0;
+      write_conversions b e (i + 1) count
+    )
+
 let main :=
   | (_ : u32) -> (
     let request := read 0;
@@ -529,10 +550,11 @@ let main :=
         | 0 -> print_target b e
         | _ -> print_verdict e
       | 69 when verdict e = 0 -> (
-        let _ := print_text "LTR2" 0;
+        let _ := print_text "LTR3" 0;
         let _ := write_word calls;
         let _ := write_resolutions table 0;
-        write_numerals e elaborate_type_base
+        let _ := write_numerals e elaborate_type_base;
+        write_conversions b e 0 checks
       )
       | _                     -> write 256
   )
