@@ -1,0 +1,133 @@
+name: windows
+on:
+  pull_request:
+    paths:
+      - x
+      - x.sh
+      - x.ps1
+      - .x/boot.sh
+      - .x/tasks.sh
+      - .gitattributes
+      - .github/workflows/windows.yml
+  # Ubuntu, WSL and the image of the runner change without a commit here.
+  schedule: [{cron: '40 3 * * 1'}]
+  workflow_dispatch:
+permissions: {contents: read}
+concurrency:
+  group: windows-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+# What a new contributor meets on Windows, from the clone to ./x.ps1 check. The
+# runner is one of GitHub, which costs nothing for a public repository. Those of
+# Blacksmith cannot start WSL 2, which needs nested virtualization, and have no
+# WSL 1, where memfd_create would be missing.
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    defaults: {run: {shell: pwsh}}
+    steps:
+      - {uses: actions/checkout@v7, with: {persist-credentials: false}}
+      - name: Clone with the defaults of Git for Windows into a path with a blank
+        run: |
+          if ((git config core.autocrlf) -ne 'true') { throw 'autocrlf is not the default' }
+          $clone = "$env:RUNNER_TEMP/a clone"
+          git clone -q . $clone
+          "CLONE=$clone" >> $env:GITHUB_ENV
+          $changed = git -C $clone ls-files --eol | Select-String ' w/(crlf|mixed)'
+          if ($changed) { throw "Git changed line ends:`n$($changed -join "`n")" }
+      - name: Say what is missing without WSL and without a distribution
+        run: |
+          $path = $env:PATH
+          foreach ($shell in (Get-Command pwsh, powershell).Source) {
+            $env:PATH = ''
+            $said = & $shell -NoProfile -File "$env:CLONE/x.ps1" boot 2>&1 | Out-String
+            $env:PATH = $path
+            "status ${LASTEXITCODE}: $said"
+            if ($LASTEXITCODE -ne 127 -or $said -notmatch 'wsl --install') { exit 1 }
+            $said = & $shell -NoProfile -File "$env:CLONE/x.ps1" boot 2>&1 | Out-String
+            "status ${LASTEXITCODE}: $said"
+            if ($LASTEXITCODE -eq 0 -or $said -notmatch 'wsl.exe --install') { exit 1 }
+          }
+          exit 0
+      - name: Install the default distribution
+        timeout-minutes: 3
+        run: |
+          wsl.exe --install --distribution Ubuntu --no-launch
+          # Ubuntu asks for this user when somebody opens it for the first time.
+          wsl.exe --exec sh -c 'useradd -m dev && printf "[user]\ndefault=dev\n" >> /etc/wsl.conf'
+          wsl.exe --terminate Ubuntu
+          wsl.exe --exec sh -c 'id; uname -r; . /etc/os-release; echo "$PRETTY_NAME"'
+      - name: Boot
+        timeout-minutes: 2
+        run: '& "$env:CLONE/x.ps1" boot'
+      - name: Check
+        timeout-minutes: 3
+        run: '& "$env:CLONE/x.ps1" check'
+      - name: Hand over words, variables, texts and the status
+        run: |
+          # In place of the driver, this script shows what reaches it.
+          $driver = "$env:RUNNER_TEMP/a driver"
+          $lines = '#!/bin/sh',
+            'for word in "NO_COLOR=$NO_COLOR" "$@"; do echo "[$word]"; done',
+            'echo "∀ ≤" >&2', 'exit 37', ''
+          [IO.File]::WriteAllText($driver, ($lines -join "`n"))
+          $env:LYREN = wsl.exe --exec wslpath -a $driver
+          $env:NO_COLOR = 'yes'
+          $test = @'
+          $ErrorActionPreference = 'Stop'
+          function Same($name, $want, $got) {
+              if ("$got" -cne "$want") { throw "$name is <$got> and not <$want>" }
+              "ok $name"
+          }
+          # Many consoles start with a code page of their country.
+          [Console]::OutputEncoding = [Text.Encoding]::GetEncoding(437)
+          $words = 'a b', 'say "hi"', '"', '', '*', '$HOME', 'b\', 'a b\', '\"', '∀ ≤', '--flag'
+          $lines = & "$env:CLONE/x.ps1" run @words
+          Same 'status' 37 $LASTEXITCODE
+          Same 'words' ('[NO_COLOR=yes] [run] [run] [' + ($words -join '] [') + ']') $lines
+          $lines = & "$env:CLONE/x.ps1" run 2>&1
+          Same 'text on stderr' '∀ ≤' $lines[-1]
+          Same 'status with stderr' 37 $LASTEXITCODE
+          $lines = & "$env:CLONE/x.ps1" boot --jobs none 2>&1
+          Same 'usage' 'Usage: ./x boot [--jobs N], with N from 1 to 64' $lines
+          Same 'status of boot' 2 $LASTEXITCODE
+          Same 'code page' 437 ([Console]::OutputEncoding.CodePage)
+          Same 'WSLENV' '' $env:WSLENV
+          '@
+          # Windows PowerShell needs the mark that this encoding writes.
+          [IO.File]::WriteAllText("$env:RUNNER_TEMP/test.ps1", $test, [Text.Encoding]::UTF8)
+          foreach ($shell in 'pwsh', 'powershell') {
+            "== $shell"
+            & $shell -NoProfile -ExecutionPolicy Bypass -File "$env:RUNNER_TEMP/test.ps1"
+            if ($LASTEXITCODE) { exit 1 }
+          }
+      # See the recovery set in lyren/bootstrap/b0/native/README.md.
+      - name: Compile with the C0 for Windows of the release
+        timeout-minutes: 1
+        run: |
+          $release = 'https://github.com/ubugeeei-prod/lyren/releases/download/bootstrap-v1'
+          $sums = Get-Content lyren/bootstrap/b0/native/bootstrap-v1.sha256
+          Set-Location (New-Item -ItemType Directory "$env:RUNNER_TEMP/seed")
+          foreach ($name in 'c0-windows-x86_64.exe', 'c0-linux-x86_64', 'compiler.b0') {
+            curl.exe -sSfLO --retry 3 "$release/$name"
+            $sum = (Get-FileHash $name).Hash.ToLower()
+            if ($sums -notcontains "$sum  $name") { throw "$name has the digest $sum" }
+          }
+          $rev = '70b2abd6d7208be50dee58aa5f3f5a5826a33b2fd46e53bb02c0ce8a7398569e'
+          git -C $env:GITHUB_WORKSPACE fetch -q --depth 1 origin $rev
+          $files = 'lexer', 'image', 'signatures', 'expressions', 'variants', 'emit',
+            'clauses', 'b0_entry' | ForEach-Object { "${rev}:lyren/bootstrap/c0/core/$_.lr" }
+          cmd.exe /c "git -C %GITHUB_WORKSPACE% show $files > core.lr"
+          cmd.exe /c 'c0-windows-x86_64.exe < core.lr > windows.b0'
+          if ($LASTEXITCODE) { throw "c0 ended with status $LASTEXITCODE" }
+          wsl.exe --exec sh -c 'cat core.lr | ./c0-linux-x86_64 > /tmp/linux.b0'
+          wsl.exe --exec sh -c 'cmp windows.b0 /tmp/linux.b0 && cmp windows.b0 compiler.b0'
+          if ($LASTEXITCODE) { throw 'The images differ' }
+          'ok the same image from Windows, from Linux and in the release'
+      - name: Measure
+        if: ${{ !cancelled() }}
+        run: |
+          git -C $env:CLONE status --short
+          Copy-Item .github/probe/measure.sh $env:CLONE/.work/measure.sh
+          wsl.exe --cd "$env:CLONE" --exec bash .work/measure.sh
+          exit 0
