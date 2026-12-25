@@ -1,0 +1,187 @@
+// Jobs on worker threads. S0 passes no functions, so a program numbers its
+// jobs from 0 and asks for one step after the other: a job to do, the end of
+// one, or the end of all. Each job has a worker of its own. That is a thread
+// with a copy of the whole memory, so a job reads whatever the program knows,
+// and only its result comes back. The program hears of its jobs in their
+// order, however long each of them takes.
+let env.deps.compiler.backends.native.thread_process.(host_finish, host_join)
+let env.deps.compiler.backends.native.thread_process.(host_spawn)
+let env.package.cmp.(smaller, within)
+let env.package.collections.words.(load, store)
+let env.package.text.copy.(take)
+
+// The region that takes one result after the other, and the words below.
+let {public} team := new (region : bytes, state : bytes)
+
+// The limit says how many jobs may run at once. It is 0 in a worker, which has
+// no team. begun is the next job to start, and ended the next one that the
+// program hears of. The handle of a job stands at handles and the job modulo
+// 16, since no more than 16 can run.
+let limit   := 0
+
+let jobs    := 1
+
+let begun   := 2
+
+let ended   := 3
+
+let handles := 4
+
+// A team for the jobs below count, of which up to workers run at once. That is
+// at least one and at most 16.
+let {public} team_of :=
+  | (workers : u32) (region : bytes) (count : u32) : team -> (
+    let state := alloc 80;
+    let _     := store state (within 1 16 workers) limit;
+    let _     := store state count jobs;
+    team (region := region, state := state)
+  )
+
+// Why a job has no result: a trap or no fuel left, a status that it chose, a
+// Read or Write, which only the program can do, or no thread or no memory in
+// the system.
+let {public} fault := (
+  | stopped
+  | exited u32
+  | no_streams
+  | no_thread
+)
+
+// What comes next. Only a worker gets work, and it has to finish it. The
+// program gets the others: a result in the region up to stop, a job without a
+// result, and the end of all jobs.
+let {public} step := (
+  | work   u32
+  | done   (job : u32, stop : u32)
+  | failed (job : u32, fault : fault)
+  | over
+)
+
+let {public} next :=
+  | (crew : team) : step -> (
+    let team (region := region, state := state) := crew;
+    match move_of state with
+      | rest  -> over
+      | wait  -> oldest region state
+      | start -> match spawn () with
+        | here -> (
+          let _ := store state 0 limit;
+          work (load state begun)
+        )
+        | there handle -> (
+          let _ := admit state handle;
+          next crew
+        )
+        | refused -> (
+          let _ := match load state begun - load state ended with
+            | 0 -> admit state 0
+            | _ -> 0;
+          oldest region state
+        )
+  )
+
+// What a team can do: start a job, wait for one, or nothing more. A worker
+// that asks stops.
+let move := (
+  | start
+  | wait
+  | rest
+)
+
+let move_of :=
+  | (state : bytes) : move -> (
+    let running := load state begun - load state ended;
+    match load state limit with
+      | 0 -> (
+        let _ := write 256;
+        rest
+      )
+      | _ when running = load state limit         -> wait
+      | _ when load state begun < load state jobs -> start
+      | _ when 0 < running -> wait
+      | _                  -> rest
+  )
+
+// A spawn returns twice, here in the new worker and there in the program.
+let spawned := (
+  | here
+  | there u32
+  | refused
+)
+
+let spawn :=
+  | () : spawned -> (
+    let handle := host_spawn 0;
+    match handle with
+      | 0 -> here
+      | _ when handle < 17 -> there handle
+      | _                  -> refused
+  )
+
+// Keep the handle of the next job. No worker has the handle 0, which stands
+// for a job that got no thread.
+let admit :=
+  | (state : bytes) (handle : u32) : u32 -> (
+    let job := load state begun;
+    let _   := store state handle (handles + job % 16);
+    store state (job + 1) begun
+  )
+
+// Wait for the end of the oldest job.
+let oldest :=
+  | (region state : bytes) : step -> (
+    let job    := load state ended;
+    let handle := load state (handles + job % 16);
+    let (status, stop) := host_join (handle, region);
+    let _ := store state (job + 1) ended;
+    match status with
+      | 0 -> done (job := job, stop := stop)
+      | _ -> failed (job := job, fault := fault_of handle status)
+  )
+
+let fault_of :=
+  | (handle status : u32) : fault -> match status with
+    | _ when handle = 0 -> no_thread
+    | 1                 -> stopped
+    | 3                 -> no_streams
+    | _                 -> exited status
+
+// End the job of a worker. Its result is what the region of the worker holds
+// up to stop, and the program finds the same bytes in its own region. This
+// never returns. Outside of a worker it stops the program.
+let {public} finish :=
+  | (team (region := region, ..) : team) (stop : u32) : () -> (
+    let _ := match stop with
+      | _ when stop < size region -> take stop region |> host_finish
+      | _                         -> host_finish region;
+    let _ := write 256;
+    ()
+  )
+
+// Start no other job and wait for those that run. Their results are lost, and
+// the region stays as it is.
+let {public} close :=
+  | (crew : team) : () -> (
+    let team (state := state, ..) := crew;
+    let _ := store state (load state begun) jobs;
+    match move_of state with
+      | wait  -> (
+        let _ := oldest "" state;
+        close crew
+      )
+      | start -> ()
+      | rest  -> ()
+  )
+
+// The items of a job if count jobs share them evenly, from the first index up
+// to the second. The first jobs get one more if some are left over, and a job
+// past the last one gets none.
+let {public} share :=
+  | (items count job : u32) : (u32, u32) -> match job with
+    | _ when job < count ->
+      (first_item items count job, first_item items count (job + 1))
+    | _                  -> (items, items)
+
+let first_item :=
+  | (items count job : u32) : u32 ->
+    items / count * job + smaller job (items % count)

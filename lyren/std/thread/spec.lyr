@@ -1,0 +1,77 @@
+let env.package.thread
+
+// Suite 60 checks teams with jobs, since a worker needs a native program. Here
+// is what a team without jobs does, and how jobs share their items.
+
+let kind :=
+  | (team : thread.team) : u32 -> match thread.next team with
+    | thread.work _      -> 1
+    | thread.done   (..) -> 2
+    | thread.failed (..) -> 3
+    | thread.over        -> 4
+
+let kind_after_close :=
+  | (team : thread.team) : u32 -> (
+    let _ := kind team;
+    thread.close team;
+    kind team
+  )
+
+let start_of :=
+  | (items count job : u32) : u32 -> (
+    let (start, _) := thread.share items count job;
+    start
+  )
+
+let stop_of :=
+  | (items count job : u32) : u32 -> (
+    let (_, stop) := thread.share items count job;
+    stop
+  )
+
+// Both indexes of a job in one number.
+let part :=
+  | (items count job : u32) : u32 ->
+    start_of items count job * 1000 + stop_of items count job
+
+// How many of the first jobs, without job 0, start where the one before stops.
+let joined :=
+  | (items count job : u32) : u32 -> match job with
+    | 0 -> 0
+    | _ when start_of items count job = stop_of items count (job - 1) ->
+      1 + joined items count (job - 1)
+    | _ -> joined items count (job - 1)
+
+env.test (
+  let env.test.(expect, to_be);
+
+  | it "is over at once without jobs"
+    | expect (kind (thread.team_of 4 "" 0)) to_be 4
+    | expect (kind (thread.team_of 0 "" 0)) to_be 4
+    | expect (kind_after_close (thread.team_of 4 "" 0)) to_be 4
+
+  | it "shares items evenly, and the first jobs take those left over"
+    | expect (part 12 4 0) to_be 3
+    | expect (part 12 4 3) to_be 9012
+    | expect (part 10 4 0) to_be 3
+    | expect (part 10 4 1) to_be 3006
+    | expect (part 10 4 2) to_be 6008
+    | expect (part 10 4 3) to_be 8010
+
+  | it "leaves no item out"
+    | expect (joined 10  4  3)  to_be 3
+    | expect (joined 100 7  6)  to_be 6
+    | expect (joined 999 64 63) to_be 63
+
+  | it "gives nothing to a job without items"
+    | expect (part 2 4 1) to_be 1002
+    | expect (part 2 4 2) to_be 2002
+    | expect (part 0 4 3) to_be 0
+    | expect (part 9 4 4) to_be 9009
+    | expect (part 9 0 0) to_be 9009
+
+  | it "shares as many items as a word counts"
+    | expect (start_of 4294967295 16         15)         to_be 4026531840
+    | expect (stop_of  4294967295 16         15)         to_be 4294967295
+    | expect (start_of 4294967295 4294967295 4294967294) to_be 4294967294
+)
