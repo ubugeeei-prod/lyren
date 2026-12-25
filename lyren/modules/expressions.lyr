@@ -33,7 +33,8 @@ let say_node :=
       let _ := say_expression b e o (first_child b node);
       say o " with | true -> false | false -> true)"
     )
-    | _                               -> unsupported e missing_expression at
+    | 27 when node_detail b node = 126 -> say_complement b e o node at
+    | _                                -> unsupported e missing_expression at
 
 let say_value :=
   | (b e o : bytes) (node at : u32) : u32 -> match prelude_code b e node with
@@ -82,8 +83,116 @@ let say_infix :=
         let _ := say_expression b e o right;
         put_byte o 41
       )
-      | _  -> unsupported e missing_expression at
+      | 38  -> say_bits  b e o node left right at
+      | 124 -> say_bits  b e o node left right at
+      | 94  -> say_bits  b e o node left right at
+      | 20  -> say_shift b e o node left right at
+      | 21  -> say_shift b e o node left right at
+      | _   -> unsupported e missing_expression at
   )
+
+// ~a takes a from the word of all ones of its width. For a signed number the copies
+// of its sign bit flip with it.
+let say_complement :=
+  | (b e o : bytes) (node at : u32) : u32 -> (
+    let operand := first_child b node;
+    let t       := node_type b e node;
+    match is_fixed_word e t with
+      | false -> unsupported e missing_expression at
+      | true  -> (
+        let ones := match is_signed e t with
+          | true  -> 4294967295
+          | false -> word_span e t - 1;
+        let _ := put_byte o 40;
+        let _ := say_number o ones;
+        let _ := say o " - ";
+        let _ := say_atom b e o operand;
+        put_byte o 41
+      )
+  )
+
+// &, | and ^ join two words of one integer type. Upper zeros of an unsigned number
+// and sign copies of a signed one join as the value bits do.
+let say_bits :=
+  | (b e o : bytes) (node left right at : u32) : u32 -> (
+    let t := node_type b e node;
+    match is_fixed_word e t with
+      | false -> unsupported e missing_expression at
+      | true  -> (
+        let (bit, name) := match node_detail b node with
+          | 38  -> (8,  "word_and ")
+          | 124 -> (16, "word_or ")
+          | _   -> (32, "word_xor ");
+        let _ := use_helper o 8;
+        let _ := use_helper o bit;
+        let _ := say o name;
+        let _ := say_atom b e o left;
+        let _ := put_byte o 32;
+        say_atom b e o right
+      )
+  )
+
+// << and >> multiply or divide by a power of two. The checker has proved the count is
+// below the width. A narrower left shift wraps and sign-extends as + does.
+let say_shift :=
+  | (b e o : bytes) (node left right at : u32) : u32 -> (
+    let t        := node_type b e node;
+    let leftward := node_detail b node = 20;
+    let signed   := is_signed e t;
+    let refused  := match leftward with
+      | true  -> false
+      | false -> signed;
+    let count    := unwrapped b right;
+    let literal  := numeral_node b count;
+    let (ok_lit, amount) := match literal with
+      | true  -> module_word_value b (unsigned_number b count)
+      | false -> (false, 0);
+    let ok_count := match literal with
+      | true  -> ok_lit
+      | false -> is_word e (node_type b e right);
+    let ok := match true with
+      | _ when opposite (is_fixed_word e t) -> false
+      | _ when refused                      -> false
+      | _                                   -> ok_count;
+    match ok with
+      | false -> unsupported e missing_expression at
+      | true  -> (
+        let span := match leftward with
+          | true  -> word_span e t
+          | false -> 0;
+        let half := match signed with
+          | true  -> span / 2
+          | false -> 0;
+        let _ := match span with
+          | 0 -> put_byte o 40
+          | _ -> say o "((";
+        let _ := say_atom b e o left;
+        let _ := match leftward with
+          | true  -> say o " * "
+          | false -> say o " / ";
+        let _ := match literal with
+          | true  -> say_number o (two_to amount)
+          | false -> (
+            let _ := use_helper o 64;
+            let _ := say o "word_power ";
+            say_atom b e o right
+          );
+        let _ := match span with
+          | 0 -> 0
+          | _ -> (
+            let _ := say_offset o " + "  half;
+            let _ := say_offset o ") % " span;
+            say_offset o " - "  half
+          );
+        put_byte o 41
+      )
+  )
+
+// An integer of a fixed width of at most 32 bits, excluding fin and open numerals.
+let is_fixed_word :=
+  | (e : bytes) (t : u32) : bool -> match is_word e t with
+    | true  -> 0 < integer_form e t
+    | false -> false
 
 let say_wrapping :=
   | (b e o : bytes) (node left right at : u32) : u32 -> (
@@ -359,9 +468,43 @@ let say_numeral :=
     let fits   := match t with
       | 0 -> true
       | _ -> is_word e t;
+    let (ok, value) := module_word_value b number;
     match true with
       | _ when opposite fits -> unsupported e missing_expression at
-      | _ when opposite (plain_word b number) -> unsupported e missing_expression at
-      | _ when number = node -> say_number o (digits_of b number)
-      | _                    -> say_number o (0 - digits_of b number)
+      | _ when opposite ok   -> unsupported e missing_expression at
+      | _ when number = node -> say_number o value
+      | _                    -> say_number o (0 - value)
   )
+
+// The value of a decimal or 0x hex numeral that fits in a word.
+let module_word_value :=
+  | (b : bytes) (number : u32) : (bool, u32) ->
+    match number_size b number < 33 with
+      | false -> (false, 0)
+      | true  -> (
+        let start := node_start b number;
+        let end   := node_end   b number;
+        let hex   := match start + 1 < end with
+          | false -> false
+          | true  -> match source_byte b start with
+            | 48 -> source_byte b (start + 1) = 120
+            | _  -> false;
+        match hex with
+          | true  -> based_value b (start + 2) end 16 0
+          | false -> based_value b start       end 10 0
+      )
+
+let based_value :=
+  | (b : bytes) (i end base value : u32) : (bool, u32) -> match i < end with
+    | false -> (true, value)
+    | true  -> (
+      let c := source_byte b i;
+      match c with
+        | 95 -> based_value b (i + 1) end base value
+        | _  -> (
+          let digit := hex_value c;
+          match digit < base with
+            | false -> (false, 0)
+            | true  -> based_value b (i + 1) end base (value * base + digit)
+        )
+    )

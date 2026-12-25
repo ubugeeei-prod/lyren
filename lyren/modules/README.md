@@ -32,12 +32,14 @@ place of the form, as `unsupported type@40`. The writer never guesses.
 | `bool`, `()` | the same |
 | `u1` to `u32`, `i1` to `i32`, `fin n` | `u32`. A signed number has its sign bit in all bits above it, so `-1` is 4294967295 in each type. |
 | `+`, `-` and `*` on fewer than 32 bits | The operation in `u32` and `%` by the span of the type |
+| `&`, `\|`, `^`, `~`, `<<` and unsigned `>>` on integers of at most 32 bits | Helpers `word_and`, `word_or`, `word_xor` and `word_power` (added with the first use), subtraction from all ones for `~`, and `*` or `/` by a power of two for shifts, wrapping narrow `<<` |
 | `<` and `>` on signed numbers | Both sides with half a span added, which orders the patterns as the numbers |
 | `≤`, `≥`, `∧`, `∨`, `¬` | Matches on `<`, `>` or the first operand |
 | A tuple without labels | A tuple |
 | A record, `new t` | A product with the same labels, `new t`. A field is read through a pattern. |
 | A sum | A sum with the same constructors. A private one with a payload of several words is a `new` product of the number of the constructor and a place for each payload, up to 16 words, and its constructors are functions. |
 | `ref (array u8 n)`, `slice u8` | `bytes`. An array by itself is refused, since a `bytes` does not copy. |
+| `slice.len`, `len` on octets | `size` |
 | `option t` | The tuple `(bool, t)`. The bool of `some x` is true, and that of `none` is false and stands before some value of `t` that nobody reads. |
 | `result t e` | The tuple `(bool, t, e)` in the same way, with true for `ok`. A sum without a name, `(t \| e)`, is unsupported |
 | A match on numbers, a bool, a sum or an option with patterns of one level | The same match |
@@ -89,7 +91,7 @@ A caller in S0 can give 256 where the source says `u8`. So a public function who
 have fewer values than their S0 types becomes two: one with its name checks what it gets
 and ends the program with exit 1 if the type has no such value, and a private one with the
 body, which every call inside the module takes. The checks look into tuples, records, new
-types, options and sums, and ask an array for its length.
+types, options and sums, and ask an array or a fixed-length slice for its length.
 
 [border.lyr](border.lyr) refuses a public function that S0 could call in a way that the
 source forbids: with an erased input, or with two buffers if it writes to one of them, as

@@ -7,7 +7,7 @@ let say_call :=
     let argument := next_sibling b head;
     match node_kind b head with
       | _ when is_function e (node_type b e node) -> unsupported e missing_expression at
-      | 26 -> say_checked b e o head argument at
+      | 26 -> say_select b e o head argument at
       | 1  -> match call_piped = node_detail b node with
         | false -> say_headed b e o node head argument at
         | true  -> match next_sibling b argument with
@@ -16,24 +16,52 @@ let say_call :=
       | _  -> unsupported e missing_expression at
   )
 
-// checked.add and its like are functions that the module gets with its first use.
-let say_checked :=
+// A selected operation of the prelude: checked.add and its like, or slice.len.
+let say_select :=
   | (b e o : bytes) (head argument at : u32) : u32 -> (
     let family := first_child b head;
-    let from   := node_start b (next_sibling b family);
-    let bit    := match source_byte b from with
+    match prelude_code b e family with
+      | 44 -> say_slice   b e o family argument at
+      | 60 -> say_checked b e o family argument at
+      | _  -> unsupported e missing_expression at
+  )
+
+let say_slice :=
+  | (b e o : bytes) (family argument at : u32) : u32 ->
+    match slice_member_of b family with
+      | counts_elements    -> say_length b e o argument at
+      | finds_element      -> unsupported e missing_expression at
+      | lends_element      -> unsupported e missing_expression at
+      | no_slice_operation -> unsupported e missing_expression at
+
+// slice.len and len of octets become size in S0.
+let say_length :=
+  | (b e o : bytes) (argument at : u32) : u32 -> match true with
+    | _ when argument = 0                -> unsupported e missing_expression at
+    | _ when 0 < next_sibling b argument -> unsupported e missing_expression at
+    | _ when opposite (of_octets e (node_type b e argument)) ->
+      unsupported e missing_expression at
+    | _ -> (
+      let _ := say o "size ";
+      say_atom b e o argument
+    )
+
+// checked.add and its like are functions that the module gets with its first use.
+let say_checked :=
+  | (b e o : bytes) (family argument at : u32) : u32 -> (
+    let from := node_start b (next_sibling b family);
+    let bit  := match source_byte b from with
       | 97  -> 1
       | 115 -> 2
       | _   -> 4;
-    let whole := type_kind e (node_type b e argument) = type_u32;
-    match prelude_code b e family with
-      | 60 when whole -> (
+    match type_kind e (node_type b e argument) = type_u32 with
+      | true  -> (
         let _ := use_helper o bit;
         let _ := say o "checked_";
         let _ := say_spelled b o (next_sibling b family);
         say_arguments b e o argument
       )
-      | _             -> unsupported e missing_expression at
+      | false -> unsupported e missing_expression at
   )
 
 let use_helper :=
@@ -79,6 +107,9 @@ let say_headed :=
       | means_nothing        -> unsupported e missing_expression at
       | means_prelude -> match prelude_code b e head with
         | 0 when 0 < divides -> say_division b e o node divides argument at
+        | 0 when integer_scalar b head -> match is_word e (node_type b e node) with
+          | true  -> say_converted b e o argument at
+          | false -> unsupported e missing_expression at
         | 1  -> say_some b e o argument
         | 69 -> say_result b e o node word_ok  argument at
         | 70 -> say_result b e o node word_err argument at
@@ -89,6 +120,7 @@ let say_headed :=
         | 34 -> say_converted b e o argument at
         | 35 -> say_converted b e o argument at
         | 36 -> say_converted b e o argument at
+        | 90 -> say_length    b e o argument at
         | _  -> unsupported e missing_expression at
   )
 
@@ -175,7 +207,11 @@ let say_helpers :=
     let most := "4294967295 / (a + (match a with | 0 -> 1 | _ -> 0)) < b";
     let _    := say_helper o 1 "add" "a + b < a" "a + b";
     let _    := say_helper o 2 "sub" "a < b"     "a - b";
-    say_helper o 4 "mul" most "a * b"
+    let _    := say_helper o 4 "mul" most "a * b";
+    let _    := say_word_op o 16 "or"  "a + b - word_and a b";
+    let _    := say_word_op o 32 "xor" "a + b - 2 * word_and a b";
+    let _    := say_word_and o;
+    say_word_power o
   )
 
 let say_helper :=
@@ -191,5 +227,69 @@ let say_helper :=
         let _ := say o " with\n    | true  -> (false, 0)\n    | false -> (true, ";
         let _ := say o gives;
         say o ")\n"
+      )
+  )
+
+let say_word_op :=
+  | (o : bytes) (bit : u32) (word body : bytes) : u32 ->
+    match mask_has (load_word o 8) bit with
+      | false -> 0
+      | true  -> (
+        let _ := say o "\nlet word_";
+        let _ := say o word;
+        let _ := say o " :=\n  | (a b : u32) : u32 -> ";
+        let _ := say o body;
+        put_byte o 10
+      )
+
+// Matches word_and of lyren/generate/bits.lyr so linux_segments.lyr recognizes it.
+let say_word_and :=
+  | (o : bytes) : u32 -> match mask_has (load_word o 8) 8 with
+    | false -> 0
+    | true  -> (
+      let _ := say o "\nlet word_and :=\n  | (x y : u32) : u32 -> (\n";
+      let _ := say_and_digit o 1;
+      say o "  )\n"
+    )
+
+let say_and_digit :=
+  | (o : bytes) (weight : u32) : u32 -> (
+    let _ := say o "    177 % (x / ";
+    let _ := say_number o weight;
+    let _ := say o " % 4 * (y / ";
+    let _ := say_number o weight;
+    let _ := say o " % 4) + 1) % 4 * ";
+    let _ := say_number o weight;
+    match weight * 4 with
+      | 0 -> put_byte o 10
+      | _ -> (
+        let _ := say o " +\n";
+        say_and_digit o (weight * 4)
+      )
+  )
+
+// 2^n for an n below 32: a factor for each bit of n.
+let say_word_power :=
+  | (o : bytes) : u32 -> match mask_has (load_word o 8) 64 with
+    | false -> 0
+    | true  -> (
+      let _ := say o "\nlet word_power :=\n  | (n : u32) : u32 -> (\n";
+      let _ := say o "    (n % 2 + 1) *";
+      let _ := say_power_factor o 2 4;
+      say o "\n  )\n"
+    )
+
+let say_power_factor :=
+  | (o : bytes) (weight factor : u32) : u32 -> (
+    let _ := say o "\n    (n / ";
+    let _ := say_number o weight;
+    let _ := say o " % 2 * ";
+    let _ := say_number o (factor - 1);
+    let _ := say o " + 1)";
+    match weight with
+      | 16 -> 0
+      | _  -> (
+        let _ := say o " *";
+        say_power_factor o (weight * 2) (factor * factor)
       )
   )
