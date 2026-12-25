@@ -5,8 +5,8 @@ means for Lyren. Read on 25 December 2026:
 
 | Source | Read |
 | --- | --- |
-| The commit log of `ghc/ghc`, 70,208 commits | The 40 that say unsound or soundness: whole. Of 155 titles about wrong code, 18 whole. Of 96 that name Core Lint, 23 whole and the other titles. The 16 that say a program was wrongly accepted: titles |
-| Its tests | The 61 programs of `linear/should_fail`, and 12 programs of other directories that belong to a number below |
+| The commit log of `ghc/ghc`, 70,208 commits | The 40 that say unsound or soundness: whole. Of 155 titles about wrong code, 18 whole. Of 96 that name Core Lint, the beginning of 17 and the other titles. The 16 that say a program was wrongly accepted: titles, and the beginning of 5 |
+| Its tests | The 61 programs of `linear/should_fail`, and the beginning of 20 programs of other directories, most of them for a number below |
 
 Not read: the tracker. It answers a program with a page against robots, so an issue is
 known here by its commit and its test. Of the other tests only the number was counted,
