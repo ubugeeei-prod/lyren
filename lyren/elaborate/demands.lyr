@@ -45,8 +45,8 @@ let shared_part :=
       )
   )
 
-// The chapter asks this of a field alone, and no chapter says that an element is lent
-// outside a call, so one is unsupported. The value has the loans that lead to the field
+// Chapter 26 asks this of a field, and by chapter 30 an element is a place that is lent
+// under the same rules. The value has the loans that lead to the part
 // and one of the place itself, unless a loan in it leads there. A temporary that it is
 // read from ends with this expression, so the use of that value is judged as after a
 // call.
@@ -55,16 +55,17 @@ let lend_part :=
     let at     := node_start b node;
     let owner  := place_owner b e node;
     let behind := loan_before b e node;
-    let region := match type_kind e behind with
-      | 8  -> type_second  e behind
-      | 9  -> type_second  e behind
-      | 28 -> type_effects e behind
-      | _  -> 0;
-    let named := match is_region region with
+    let region := region_behind e behind;
+    let named  := match is_region region with
       | true  -> true
       | false -> opposite (region_bound e (type_second e target));
-    let element := node_kind b node = tree_index;
-    let within  := match type_kind e behind = type_mut with
+    let vector := match node_kind b node = tree_index with
+      | true  -> (
+        let receiver := lent_node b e (first_child b node);
+        opposite (type_kind e (noted_type e receiver |> lent_type e) = type_array)
+      )
+      | false -> false;
+    let within := match type_kind e behind = type_mut with
       | false -> false
       | true  -> stored_before b e node;
     let _ := match true with
@@ -74,7 +75,7 @@ let lend_part :=
     let _ := hold_part e base whole_value;
     let _ := drop_temporaries e base place_dropped;
     match true with
-      | _ when element        -> 0 < unsupported e missing_expression at
+      | _ when vector         -> 0 < unsupported e missing_expression at
       | _ when within         -> 0 < unsupported e missing_expression at
       | _ when opposite named -> 0 < unsupported e missing_region     at
       | _ -> (
@@ -85,6 +86,13 @@ let lend_part :=
         unify e target (new_type e type_ref part kept 0 at)
       )
   )
+
+let region_behind :=
+  | (e : bytes) (behind : u32) : u32 -> match type_kind e behind with
+    | 8  -> type_second  e behind
+    | 9  -> type_second  e behind
+    | 28 -> type_effects e behind
+    | _  -> 0
 
 // The type of the last loan on the way to a part, or that of the first receiver.
 let loan_before :=
@@ -112,19 +120,49 @@ let stored_before :=
       | _                                     -> false
   )
 
-// A mut is demanded. One that the field stores passes as any value does. An exclusive
-// loan of the field's own place is unsupported, as for a mut input. Shared access
-// never becomes exclusive, so behind a ref the types do not fit.
+// A mut is demanded. One that the field stores passes as any value does. Otherwise the
+// part is lent alone, out of what a mut input lends, so the other parts stay free. Shared
+// access never becomes exclusive, so behind a ref the types do not fit.
 let exclusive_part :=
   | (b e : bytes) (node target how : u32) : bool -> (
-    let part := resolve e (synth b e node how);
+    let base := loan_count e;
+    let own  := names_own_part b e node;
+    let use  := match own with
+      | true  -> use_exclusive
+      | false -> how;
+    let part := resolve e (synth b e node use);
     let at   := node_start b node;
     match true with
       | _ when elaborate_failed e           -> false
       | _ when type_kind e part = type_mut  -> unify e target part
       | _ when type_kind e part = type_meta -> unify e target part
       | _ when shown_before b e node        -> false
-      | _                                   -> 0 < unsupported e missing_expression at
+      | _ when own -> lend_exclusive_part b e node part target base
+      | _          -> 0 < unsupported e missing_expression at
+  )
+
+// The part of a local that is no loan ends with the body, so only what names a region
+// lends one. No call has to start first, so the loan takes effect here and ends every
+// other loan of the part. The evaluator learns from the answers that the place itself
+// is meant.
+let lend_exclusive_part :=
+  | (b e : bytes) (node part target base : u32) : bool -> (
+    let at     := node_start b node;
+    let behind := loan_before b e node;
+    let region := region_behind e behind;
+    let made   := new_type e type_mut part region 0 at;
+    let owner  := place_owner b e node - 1;
+    let _      := use_elements e owner (span_of b e node) claiming at;
+    let _      := borrow_elements e owner (span_of b e node) loan_exclusive;
+    let _      := hold_part e base whole_value;
+    let _      := drop_temporaries e base place_dropped;
+    match is_region region with
+      | false -> 0 < unsupported e missing_region at
+      | true  -> (
+        let _ := lend_place b e node;
+        let _ := defer b e (lends_part node) part;
+        unify e target made
+      )
   )
 
 // Whether a shared loan leads to a part.
