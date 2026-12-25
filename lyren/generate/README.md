@@ -309,10 +309,11 @@ own and write its binding scope, as `let {public} f := ...` does.
 
 An input's type is `u8`, `u16`, `u32`, `u64`, `u128`, `i8`, `i16`, `i32`, `i64`,
 `i128`, `f32`, `f64`, `float 32`, `float 64`, `bool`, `str`, `string`, `option
-t`, `provider`, a cell `cell t`, a loan of one, `ref (cell t)` or `ref {r} (cell
-t)`, or a declared sum, applied or not, or the input is `()`, which matches
-unit. The prelude's other types take no argument, so `str u32` is unsupported,
-as the checker reads it. A `u64`, an `i64` and an `f64` take two words, a `u128`
+t`, `provider`, a cell `cell t`, a box `box t` of a `u32`, an enumeration or an
+owner, or a declared sum, applied or not, or the input is `()`, which matches
+unit. A loan is `ref t` or `ref {r} t`, or `mut t` of anything but a cell. The
+prelude's other types take no argument, so `str u32` is unsupported, as the
+checker reads it. A `u64`, an `i64` and an `f64` take two words, a `u128`
 and an `i128` four, an option one more than what it holds, unit none and any
 other input one, and each input starts within the first 14 words of a function.
 The types `array t n`, `slice t` and `fin n`, the literal `[x, y]`, the index
@@ -326,7 +327,7 @@ word for its tag beside those of what it holds, which may be the same types. An
 input may name the parts: `((x, y) : (u32, bool))` and `(x : u32, y : bool)`
 write their types, and `(x, y)` or `(x := a, y := b)` has those of the
 signature. A loan `ref t` of a type that copies, as a word or a record is, takes
-a copy.
+a copy, and so does `mut t` unless `t` is a number or a bool.
 
 A letter that no declaration names, as `a` in `(x : a)`, is a type parameter in
 the inputs, the result and the signature of a function with one clause. It
@@ -645,8 +646,8 @@ but numbers and the other operators, `/` of integers, `float 16` and
 names an operation yet, a function that gives a loan of a cell back, a cell in
 a cell or in a field, new contents of a cell that reach a provider which its
 first ones do not, a piped write `e |> cell.set c` to a `c` that is no name, a
-guard that calls a function with a cell of its own, a loan of a slot or a box,
-explicit region annotations, a direct initializer that names its destination,
+guard that calls a function with a cell of its own, a letter that a loan of an owner
+would give its type, a pointer to an owner, explicit region annotations, a direct initializer that names its destination,
 pinning, cancellation and what [arrays](arrays.md) and
 [results](results.md#what-is-missing) lack are missing, and so are an option
 of an array or of another value that is owned, a `none` whose type only

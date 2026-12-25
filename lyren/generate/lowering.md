@@ -377,7 +377,7 @@ value. Status 1 means it failed and already dropped what it held.
   parameter took `string`, since the text may be a literal, which the checker
   lends as a `str`. In `ref a` the letter stands for what a copied loan lends, so
   `ref a -> ref a -> bool` takes a function of two `ref point`. A loan of a
-  cell or an array gives no parameter its type: the
+  cell, an array or another owner gives no parameter its type: the
   type of a loan holds no region here, so two loans that the checker tells
   apart in `(x : a) (y : a)` would pass as one type.
   A call that needs a further instance of a function while one of its
@@ -539,6 +539,13 @@ value. Status 1 means it failed and already dropped what it held.
   `c |> f 9`, is lent before the other arguments run. Regions have no meaning
   at run time, so `{r}` and the effect `state r` leave nothing in the
   program.
+- **Loans of an owner.** `ref list` and `mut (box t)` take the handle of the slot, whose
+  local keeps it and drops it. Nothing writes an owner through a loan, since a
+  pointer to one is unsupported, so the two kinds differ only in their type codes, and
+  an exclusive loan passes for a shared one. The caller keeps a value made for the call
+  and drops it afterwards, as it does with a cell. A function may give such a loan
+  back, but not one of a value made for the call, which would be gone. The checker
+  proves the rest: that no loan outlives its owner, and that an exclusive one is alone.
 - **Regions of a cell.** A cell reaches what its first contents reach, and
   a write whose contents reach another local provider, input or caller's
   provider is unsupported, since they might outlive it in the cell. A

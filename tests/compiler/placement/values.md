@@ -398,7 +398,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | record_tail | 100,000 calls that pass a record on. | `value counter (steps 0, total 200001)` |
 | record_scope | Initializers with calls, beside locals that have the names of the fields. | `log next` four times, then `value ((3, 71, 72), (3, 4, 5))` |
 | record_long | A record of 16 words. | unsupported field at the declaration's `(` |
-| record_owner | A field that is a box. | unsupported name at `box u32` |
+| record_owner | A field that is a box. | unsupported field at `held` |
 | tail_steps | 100,000 calls that end a sequence, a match inside an arm or both. | `value 50000` |
 | tail_typed | The literals at the end of a function lend their texts to its `str`, and those of a match that a binding names stay strings. | `log one more` and four more entries, then `value "more"` |
 | tail_owned | A leaf that the arm still holds goes after the call that ends the arm. | `heap+3 heap+2 heap+1 heap-1 heap-2 heap-3`, then `value 5` |
@@ -654,5 +654,6 @@ leaves enum_array and the other four open programs unsupported.
 
 The programs of [results and failures](results.md), of [slices](slices.md), of
 [wide integers](integers.md), of [writes](writes.md), of
-[futures and tasks](futures.md), of [pointers](pointers.md) and of
-[sums that copy](variants.md) stand on pages of their own.
+[futures and tasks](futures.md), of [pointers](pointers.md), of
+[sums that copy](variants.md) and of [lent owners](loans.md) stand on pages of
+their own.
