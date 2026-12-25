@@ -1,0 +1,215 @@
+// Compares the sweeps of linear.lyr with the evaluation of one assignment after the
+// other. A round makes two comparisons of eight-bit terms with up to nine leaves,
+// gives three slots a value and narrows a sweep by both, each to where it holds or to
+// where it fails. Then every value of the slot has to have the right mark.
+//
+// The leaves are three slots and constants, so the degree of a term in one slot goes
+// from 0 to 8. The program ends with the number of rounds, and how many of them left
+// no value, some values and all of them.
+let env.memory := 15
+
+let env.package.linear
+let env.package.words
+let env.package.words.(set_word, value_base, word_at)
+let env.std.io.print
+
+let rounds := 6000
+
+// Words 0 to 2 of the notes count the rounds with each end, and word 3 is the state of
+// the generator. Then come 256 bytes for the values that ought to be left.
+let state  := 3
+
+let wanted := 16
+
+let forms  := words.work_base
+
+let main :=
+  | (_ : u32) -> (
+    let arena := alloc (4 * words.minimum);
+    let notes := alloc 272;
+    let _     := write_form arena 0;
+    let _     := give_values arena notes 0;
+    let _     := compare arena notes forms 0 0 0;
+    let _     := compare arena notes forms 0 1 1;
+    let _     := round arena notes 0;
+    let _     := print.decimal rounds;
+    let _     := count notes 0;
+    let _     := count notes 1;
+    let _     := count notes 2;
+    write 10
+  )
+
+let count :=
+  | (notes : bytes) (i : u32) : u32 -> (
+    let _ := write 32;
+    print.decimal (word_at notes i)
+  )
+
+// x * (x + 255) + 2 <= x * (x + 255). The first two values of a side are the same, but
+// not the third. No round finds such a term.
+let rare_form :=
+  "\x07\x03\x02\x04\x02\x01\x02\x00\x03\x02\x01\x02\x00\x02\x02\xff\x02\x02\x02\x04\x02\x01\x02\x00\x03\x02\x01\x02\x00\x02\x02\xff"
+
+let write_form :=
+  | (arena : bytes) (i : u32) : u32 -> match size rare_form - i with
+    | 0 -> 0
+    | _ -> (
+      let _ := set_word arena (forms + i) (get (rare_form, i));
+      write_form arena (i + 1)
+    )
+
+let round :=
+  | (arena notes : bytes) (i : u32) : u32 -> match i with
+    | _ when i = rounds -> 0
+    | _ -> (
+      let second := comparison arena notes forms;
+      let _      := comparison arena notes second;
+      let _      := give_values arena notes 0;
+      let slot   := draw notes 3;
+      let truth  := draw notes 2;
+      let _      := compare arena notes second slot truth (draw notes 2);
+      round arena notes (i + 1)
+    )
+
+// Narrow by the first form, then by the second one.
+let compare :=
+  | (arena notes : bytes) (second slot truth second_truth : u32) : u32 -> (
+    let _    := expect_all notes 0;
+    let _    := expect arena notes forms slot truth 0;
+    let _    := expect arena notes second slot second_truth 0;
+    let _    := draw notes 256 |> set_word arena (value_base + slot);
+    let _    := linear.open_sweep arena;
+    let left := match linear.narrow arena forms slot truth with
+      | true  -> linear.narrow arena second slot second_truth
+      | false -> false;
+    let _ := match left with
+      | true  -> same_marks arena notes 0 + same_first arena notes
+      | false -> no_marks notes 0;
+    tally notes (sum_of notes 0 0)
+  )
+
+let draw :=
+  | (notes : bytes) (below : u32) : u32 -> (
+    let next := word_at notes state * 1664525 + 1013904223;
+    let _    := set_word notes state next;
+    next / 65536 % below
+  )
+
+// Write a comparison and return the position behind it. In every fourth one the sides
+// differ by a constant, so they go side by side until one of them wraps.
+let comparison :=
+  | (arena notes : bytes) (at : u32) : u32 -> (
+    let _      := set_word arena at (6 + draw notes 2);
+    let middle := term arena notes (at + 1) (draw notes 4);
+    match draw notes 4 with
+      | 0 -> (
+        let _    := set_word arena middle 3;
+        let _    := set_word arena (middle + 1) 2;
+        let last := words.copy arena (middle + 2) (at + 1) (middle - at - 1);
+        leaf arena notes last 2
+      )
+      | _ -> term arena notes middle (draw notes 4)
+  )
+
+let term :=
+  | (arena notes : bytes) (at depth : u32) : u32 -> (
+    let kind := match depth with
+      | 0 -> 1 + draw notes 5 / 3
+      | _ -> 1 + draw notes 4;
+    match kind < 3 with
+      | true  -> leaf arena notes at kind
+      | false -> (
+        let _      := set_word arena at kind;
+        let _      := set_word arena (at + 1) 2;
+        let middle := term arena notes (at + 2) (depth - 1);
+        term arena notes middle (depth - 1)
+      )
+  )
+
+let leaf :=
+  | (arena notes : bytes) (at kind : u32) : u32 -> (
+    let n := match kind with
+      | 1 -> draw notes 3
+      | _ -> constant notes;
+    let _ := set_word arena at kind;
+    let _ := set_word arena (at + 1) 2;
+    let _ := set_word arena (at + 2) n;
+    at + 3
+  )
+
+// Often a number close to one end.
+let constant :=
+  | (notes : bytes) : u32 -> match draw notes 3 with
+    | 0 -> draw notes 256
+    | 1 -> draw notes 4
+    | _ -> 255 - draw notes 4
+
+let give_values :=
+  | (arena notes : bytes) (slot : u32) : u32 -> match slot with
+    | 3 -> 0
+    | _ -> (
+      let _ := set_word arena (value_base + slot) (draw notes 256);
+      give_values arena notes (slot + 1)
+    )
+
+let expect_all :=
+  | (notes : bytes) (x : u32) : u32 -> match x with
+    | 256 -> 0
+    | _   -> (
+      let _ := put (notes, wanted + x, 1);
+      expect_all notes (x + 1)
+    )
+
+let expect :=
+  | (arena notes : bytes) (form slot truth x : u32) : u32 -> match x with
+    | 256 -> 0
+    | _   -> (
+      let _ := set_word arena (value_base + slot) x;
+      let _ := match linear.holds arena form = truth with
+        | true  -> 0
+        | false -> put (notes, wanted + x, 0);
+      expect arena notes form slot truth (x + 1)
+    )
+
+// The marks stand at the start of the table of numbers.
+let same_marks :=
+  | (arena notes : bytes) (x : u32) : u32 -> match x with
+    | 256 -> 0
+    | _   -> (
+      let mark := get (arena, 4 * words.table_base + x);
+      let _    := require (mark = get (notes, wanted + x));
+      same_marks arena notes (x + 1)
+    )
+
+let same_first :=
+  | (arena notes : bytes) : u32 ->
+    require (linear.first_left arena 0 = first_wanted notes 0)
+
+let first_wanted :=
+  | (notes : bytes) (x : u32) : u32 -> match x with
+    | 256 -> 256
+    | _   -> match get (notes, wanted + x) with
+      | 1 -> x
+      | _ -> first_wanted notes (x + 1)
+
+let no_marks :=
+  | (notes : bytes) (x : u32) : u32 -> require (sum_of notes 0 0 = 0)
+
+let sum_of :=
+  | (notes : bytes) (x sum : u32) : u32 -> match x with
+    | 256 -> sum
+    | _   -> sum_of notes (x + 1) (sum + get (notes, wanted + x))
+
+let require :=
+  | (is_right : bool) : u32 -> match is_right with
+    | true  -> 0
+    | false -> write 256
+
+let tally :=
+  | (notes : bytes) (sum : u32) : u32 -> (
+    let i := match sum with
+      | 0   -> 0
+      | 256 -> 2
+      | _   -> 1;
+    set_word notes i (word_at notes i + 1)
+  )

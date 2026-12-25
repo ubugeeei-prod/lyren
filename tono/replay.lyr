@@ -18,7 +18,8 @@
 let env.package.bounds
 let env.package.bounds.(premise_form)
 let env.package.forms
-let env.package.linear.(first_bytes, holds_byte, next_bytes, slot_mask)
+let env.package.linear
+let env.package.linear.(first_bytes, next_bytes, slot_mask)
 let env.package.replay_rules
 let env.package.terms.(assumption_word, find_assumption, laws, seeks_bounds, splits)
 let env.package.words
@@ -295,36 +296,42 @@ let premise_mask :=
       premise_mask arena (ps + 1) (count - 1) wider
     )
 
-let premises_hold :=
-  | (arena : bytes) (ps count : u32) : bool -> match count with
-    | 0 -> true
-    | _ -> match holds_byte arena (words.node_field arena (word_at arena ps) 0) with
-      | 1 -> premises_hold arena (ps + 1) (count - 1)
-      | _ -> false
-
-// Check every assignment of at most two eight-bit slots.
+// Check every assignment of at most two eight-bit slots, a sweep of the first one for
+// each value of the other.
 let cases :=
   | (arena : bytes) (ps count start : u32) : u32 -> (
     let (_, own) := slot_mask arena start 0;
     let mask := premise_mask arena ps count own;
+    let slot := linear.swept_slot mask;
     let _    := first_bytes arena;
     match true with
       | _ when unequal (forms.compared_sort arena start) 2 -> 5
       | _ when 2 < bits.count mask -> 5
       | _ when bounds.premises_compare arena 2 ps count ->
-        assignments arena ps count start mask
+        sweeps arena ps count start slot (bits.clear slot mask)
       | _                                               -> 5
   )
 
 // A case refutes the conclusion only when every premise holds in it.
-let assignments :=
-  | (arena : bytes) (ps count start mask : u32) : u32 -> (
-    let refuted := match holds_byte arena start with
-      | 1 -> false
-      | _ -> premises_hold arena ps count;
+let sweeps :=
+  | (arena : bytes) (ps count start slot others : u32) : u32 -> (
+    let _    := linear.open_sweep arena;
+    let left := match keep_premises arena ps count slot with
+      | true  -> linear.narrow arena start slot 0
+      | false -> false;
+    let refuted := match left with
+      | true  -> linear.first_left arena 0 < 256
+      | false -> false;
     match true with
       | _ when refuted -> 5
-      | _ when next_bytes arena mask 0 ->
-        assignments arena ps count start mask
-      | _                              -> 0
+      | _ when next_bytes arena others 0 ->
+        sweeps arena ps count start slot others
+      | _                                -> 0
   )
+
+let keep_premises :=
+  | (arena : bytes) (ps count slot : u32) : bool -> match count with
+    | 0 -> true
+    | _ -> match linear.narrow arena (premise_form arena ps 0) slot 1 with
+      | true  -> keep_premises arena (ps + 1) (count - 1) slot
+      | false -> false

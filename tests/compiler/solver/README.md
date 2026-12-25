@@ -10,7 +10,8 @@ empty stderr.
    [second client](../../solver/) as separate executables. The client
    includes no solver or compiler source.
 2. Build three files of the library with
-   [parts.lyr](../../../tono/tests/parts.lyr) and run its checks.
+   [parts.lyr](../../../tono/tests/parts.lyr) and four with
+   [sweeps.lyr](../../../tono/tests/sweeps.lyr), and run their checks.
 3. Pass the sessions of [wire.lyr](../../solver/wire.lyr), client phase W,
    through the solver process and let client phase C check the outputs.
 4. Pass client phases A and B through the solver process.
@@ -42,6 +43,6 @@ buffer, so their size does not depend on its arena. These limits remain:
 A larger file fails the suite with a line that names the file and the
 limit, such as `DIR/outputs holds more than 196608 bytes`.
 
-On failure inspect `DIR/parts-output`, `DIR/phase`, `DIR/frames`,
+On failure inspect `DIR/parts-output`, `DIR/sweeps-output`, `DIR/phase`, `DIR/frames`,
 `DIR/outputs`, `DIR/second`, `DIR/wire-cases`, `DIR/report`, `DIR/mutants`,
 `DIR/kernel-input`, `DIR/kernel`, `DIR/forged` and `DIR/sessions`.

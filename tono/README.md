@@ -471,6 +471,12 @@ because its replay tries every assignment anyway. Only when the replay refuses i
 search go through the assignments itself, to name the first one that refutes the goal.
 Neither verdict ever proves a negation.
 
+Both go through the assignments in sweeps of 256, in which one variable takes all of
+its values. A term is a polynomial in that variable. If its degree is at most two, its
+second difference is the same everywhere, also modulo 256. So
+[linear.lyr](linear.lyr) evaluates the term for the first three values, and each
+further one takes two sums. A term of a higher degree is evaluated for each value.
+
 ### Cached proofs
 
 A proof is cached under its rules, goal form and every fact in scope with
@@ -587,7 +593,7 @@ costliest of 947 took 19.6. A process that runs out of them exits with 1 and doe
 answer the frame. A goal with 60 levels of products and constants of 32 bits takes
 about 10 million units for each assignment, so with two disjunctions of 32 sides it
 can use up a process within 4,096 steps. The eight-bit enumeration stops at two
-variables, which take 0.6 to 1.0 billion.
+variables, which take 0.02 to 0.3 billion, or 1.2 with a product of three.
 
 Propositions have countermodels of at most three worlds and no proofs. Functions
 take and return elements, not naturals, words or proofs, so a path and a
@@ -603,5 +609,5 @@ than replay accepts.
 The solver is about 260 KB of source with 45,900 tokens. The wide compiler
 reads 1,310,719 bytes and 327,678 tokens, so a further theory fits in the same
 unit. [lyren build](../lyren/build/README.md#limits-of-a-target) has the same
-limits. The image of the solver has about 46,600 instructions, of which there
+limits. The image of the solver has about 49,700 instructions, of which there
 may be 455,000, and 65,536 for WebAssembly and LLVM.

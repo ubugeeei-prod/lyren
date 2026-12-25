@@ -5,8 +5,9 @@ let env.package.certificates
 let env.package.certificates.(goal_finish, goal_start, permits, room_for)
 let env.package.linear
 let env.package.search
-let env.package.search.(emit_countermodel, refutes_goal)
-let env.package.words.(assumption_count, set_word)
+let env.package.search.(emit_countermodel)
+let env.package.words.(assumption_count, set_word, value_base)
+let env.std.cmp
 let env.std.num.bits
 
 let {package} solve :=
@@ -71,12 +72,42 @@ let enumerate :=
     enumerate_from arena (budget - tried) tried mask 0
   )
 
-// Try the assignments in order. The present one is number k.
+// Try the assignments in order. The first slot of the mask counts fastest, so one sweep
+// of it tries 256 of them. The first one here is number k.
 let enumerate_from :=
-  | (arena : bytes) (budget spent mask k : u32) : (u32, u32, u32) ->
+  | (arena : bytes) (budget spent mask k : u32) : (u32, u32, u32) -> (
+    let slot  := linear.swept_slot mask;
+    let width := match mask with
+      | 0 -> 1
+      | _ -> 256;
+    let left := budget - k;
+    let x    := first_refuting arena slot;
     match true with
-      | _ when k = budget         -> (3, 1, spent + k)
-      | _ when refutes_goal arena -> emit_countermodel arena mask (spent + k + 1)
-      | _ when linear.next_bytes arena mask 0 ->
-        enumerate_from arena budget spent mask (k + 1)
-      | _                                     -> (3, 3, spent + k + 1)
+      | _ when x < cmp.smaller width left -> (
+        let _ := set_word arena (value_base + slot) x;
+        emit_countermodel arena mask (spent + k + x + 1)
+      )
+      | _ when left < width -> (3, 1, spent + budget)
+      | _ when linear.next_bytes arena (bits.clear slot mask) 0 ->
+        enumerate_from arena budget spent mask (k + width)
+      | _ -> (3, 3, spent + k + width)
+  )
+
+// The first value of a slot that refutes the goal and keeps every fact, or 256.
+let first_refuting :=
+  | (arena : bytes) (slot : u32) : u32 -> (
+    let _    := linear.open_sweep arena;
+    let left := match keep_facts arena 0 (assumption_count arena) slot with
+      | true  -> linear.narrow arena goal_start slot 0
+      | false -> false;
+    match left with
+      | true  -> linear.first_left arena 0
+      | false -> 256
+  )
+
+let keep_facts :=
+  | (arena : bytes) (j count slot : u32) : bool -> match count - j with
+    | 0 -> true
+    | _ -> match linear.narrow arena (certificates.fact_form arena j) slot 1 with
+      | true  -> keep_facts arena (j + 1) count slot
+      | false -> false

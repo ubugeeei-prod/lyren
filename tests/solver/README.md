@@ -303,6 +303,11 @@ arithmetic: sums and products of ten samples, exact quotients, divisors, the wor
 of 3^150 and the refusal of 2^240. A failure prints the name of the check to
 `DIR/parts-output`.
 
+[sweeps.lyr](../../tono/tests/sweeps.lyr) compares the
+[sweeps](../../tono/README.md#assignments) over eight-bit values, on which rule 3
+rests, with the evaluation of each value alone. It draws 6,000 pairs of comparisons
+with terms of degree 0 to 9. A wrong mark traps.
+
 ## Changed certificates
 
 [mutants.lyr](../../tono/tests/mutants.lyr) takes the whole library of Tono in
