@@ -208,18 +208,58 @@ let text_put :=
 
 let text_close :=
   | (m : bytes) : u32 -> (
+    let start := word_at m 32;
+    text_over m (machine_built_bytes + start) (word_at m 28 - start)
+  )
+
+// A text over bytes that the machine has already, as the text just built or a part of
+// another one.
+let text_over :=
+  | (m : bytes) (start length : u32) : u32 -> (
     let count  := word_at m 24;
-    let start  := word_at m 32;
     let record := machine_built_base + count * 8;
     match count = machine_built_limit with
       | true  -> machine_full m "text space"
       | false -> (
-        let _ := set_word m record (machine_built_bytes + start);
-        let _ := set_word m (record + 4) (word_at m 28 - start);
+        let _ := set_word m record start;
+        let _ := set_word m (record + 4) length;
         let _ := set_word m 24 (count + 1);
         built_key count
       )
   )
+
+let text_length :=
+  | (m : bytes) (key : u32) : u32 -> word_at m (text_record m key + 4)
+
+// The byte at an offset as an option: its tag, 2 for some, and the byte.
+let text_byte :=
+  | (m : bytes) (key offset : u32) : (u32, u32) -> (
+    let record := text_record m key;
+    match offset < word_at m (record + 4) with
+      | true  -> (2, get (m, word_at m record + offset))
+      | false -> (0, 0)
+  )
+
+// The part from first to last as a result: 0 and its key, or 1 and the offset that
+// breaks the first of the rules of chapter 14.
+let text_part :=
+  | (m : bytes) (key first last : u32) : (u32, u32) -> (
+    let record := text_record m key;
+    let start  := word_at m record;
+    let length := word_at m (record + 4);
+    match true with
+      | _ when length < last -> (1, last)
+      | _ when last < first  -> (1, first)
+      | _ when splits_scalar m start length first -> (1, first)
+      | _ when splits_scalar m start length last  -> (1, last)
+      | _ -> (0, text_over m (start + first) (last - first))
+  )
+
+// Whether a byte that continues a scalar stands at an offset.
+let splits_scalar :=
+  | (m : bytes) (start length offset : u32) : bool -> match offset < length with
+    | true  -> get (m, start + offset) - 128 < 64
+    | false -> false
 
 // A word as a hole renders it, in decimal, as a text of its own.
 let put_decimal :=

@@ -301,6 +301,11 @@ value. Status 1 means it failed and already dropped what it held.
   a quote, a backslash and every byte outside printable ASCII as `\xHH`,
   which C0 reads as that byte, so `"a\tb"` is loaded by
   `load_text m N "a\x09b"`.
+- **Reading a text.** `str.len`, `str.get` and `str.slice` call `text_length`,
+  `text_byte` and `text_part` of [runtime.lyr](runtime.lyr), which find the record of
+  the text and give a word, an option or a result. A part is one more record over the
+  same bytes, so a text stays one word and no byte moves. `string.view` is the word
+  that it takes. The offsets run before the text, and after it if a pipeline gives it.
 - **Holes.** A literal with holes makes a new `string` each time it runs,
   each hole's value rendered between its fragments, as chapter 14 asks.
   The values come first, left to right: an integer in decimal,

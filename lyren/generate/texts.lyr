@@ -1,0 +1,131 @@
+// The operations on texts of chapters 14 and 43. A text stays one word, the key of
+// its record in the machine, and a part of it is a record over the same bytes, so no
+// operation copies a byte. What each one does is in runtime.lyr, which never stops a
+// program over an offset.
+
+// str.len s, str.get i s, str.slice i j s and string.view s take all of their
+// arguments at once, as the evaluator does.
+let lower_text :=
+  | (g b : bytes) (node : u32) : (u32, u32) -> (
+    let head     := meant_head g b (first_child b node);
+    let argument := next_sibling b (first_child b node);
+    let at       := node_start b node;
+    match text_member_of b (first_child b head) with
+      | counts_bytes -> match arguments_left b argument with
+        | 1 -> (
+          let text  := text_operand g b argument type_str;
+          let count := fresh_variable g at;
+          let _     := emit_binding g count;
+          let _     := emit_text    g "text_length m ";
+          let _     := emit_operand g b text;
+          let _     := emit_byte g 59;
+          generated g type_word count
+        )
+        | _ -> failed_pair (lacking g lacking_input at)
+      | lends_text   -> match arguments_left b argument with
+        | 1 -> generated g type_str (text_operand g b argument type_string)
+        | _ -> failed_pair (lacking g lacking_input at)
+      | reads_byte   -> match arguments_left b argument with
+        | 2 -> (
+          let (offset, text) := cut_operands g b node argument 1;
+          let ty    := option_type g type_u8 lacking_expression at;
+          let first := text_step g b "text_byte m " text offset 1 at;
+          generated g ty first
+        )
+        | _ -> failed_pair (lacking g lacking_input at)
+      | cuts_part    -> match arguments_left b argument with
+        | 3 -> (
+          let (offset, text) := cut_operands g b node argument 2;
+          let ty    := outcome_type g type_str type_word lacking_expression at;
+          let first := text_step g b "text_part m " text offset 2 at;
+          generated g ty first
+        )
+        | _ -> failed_pair (lacking g lacking_input at)
+      | no_operation -> not_lowered g at
+  )
+
+let generated :=
+  | (g : bytes) (ty operand : u32) : (u32, u32) -> match generation_failed g with
+    | true  -> (0, 0)
+    | false -> (ty, operand)
+
+let arguments_left :=
+  | (b : bytes) (argument : u32) : u32 -> match argument with
+    | 0 -> 0
+    | _ -> 1 + arguments_left b (next_sibling b argument)
+
+// The count offsets before the text wait on the unwind stack while the text runs, or
+// the text while they do if a pipeline gives it, since what stands first runs first.
+// Give the entry of the first offset and the text.
+let cut_operands :=
+  | (g b : bytes) (node argument count : u32) : (u32, u32) -> (
+    let at   := node_start b node;
+    let last := last_argument b argument;
+    match piped_input b node with
+      | 0 -> (
+        let _    := push_offsets g b argument last;
+        let text := text_operand g b last type_str;
+        let _    := pop_unwind g count;
+        (unwind_count g + 1, text)
+      )
+      | _ -> (
+        let text := text_operand g b last type_str;
+        let _    := push_unwind  g 0 text     at;
+        let _    := push_offsets g b argument last;
+        let _    := pop_unwind g (count + 1);
+        (unwind_count g + 2, text)
+      )
+  )
+
+let last_argument :=
+  | (b : bytes) (argument : u32) : u32 -> match next_sibling b argument with
+    | 0 -> argument
+    | _ -> last_argument b (next_sibling b argument)
+
+let push_offsets :=
+  | (g b : bytes) (argument last : u32) : u32 -> match argument = last with
+    | true  -> 0
+    | false -> (
+      let _ := expect g b argument type_word;
+      let (ty, operand) := lower g b argument;
+      let _ := match generation_failed g with
+        | true  -> 0
+        | false -> checked_type g b argument ty type_word;
+      let _ := push_unwind g 0 operand (node_start b argument);
+      push_offsets g b (next_sibling b argument) last
+    )
+
+// A text of the type that the operation takes. string.view takes a loan of a string,
+// which has the word of the string that it lends.
+let text_operand :=
+  | (g b : bytes) (argument expected : u32) : u32 -> (
+    let (ty, operand) := lower g b argument;
+    let lent := match is_loan ty with
+      | true  -> lent_contents ty
+      | false -> ty;
+    let _ := match generation_failed g with
+      | true  -> 0
+      | false -> checked_type g b argument lent expected;
+    operand
+  )
+
+// Two words from a call of the runtime with a text and count offsets, of which the
+// first one waited at an entry of the unwind stack.
+let text_step :=
+  | (g b call : bytes) (text offset count at : u32) : u32 -> (
+    let first := begin_words g 2 at;
+    let _     := emit_text g call;
+    let _     := emit_operand g b text;
+    let _     := emit_offsets g b offset count;
+    let _     := emit_byte g 59;
+    first
+  )
+
+let emit_offsets :=
+  | (g b : bytes) (entry count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let _ := emit_byte g 32;
+      let _ := emit_operand g b (unwind_operand g entry);
+      emit_offsets g b (entry + 1) (count - 1)
+    )

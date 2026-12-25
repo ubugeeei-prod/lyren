@@ -377,6 +377,8 @@ the effects of the callbacks, as those of an option do. The
 [Bracket indexing](30-execution.md#indexing) may request `fail bounds`.
 For optional lookup use `slice.get`. For a statically bounded borrow
 use `slice.at`. Neither library operation adds that failure effect.
+The prelude has [operations on a `str`](14-data.md#operations-of-the-prelude)
+beside them.
 
 | Path | Inputs | Result or requirement |
 | --- | --- | --- |

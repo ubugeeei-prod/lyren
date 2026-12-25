@@ -144,6 +144,26 @@ it. Rebase by checked offset arithmetic through a known subview. Erase
 proofs and redundant checks after verification. No mandatory revision
 word, scalar index, allocation or UTF-8 rescan accompanies a cut.
 
+### Operations of the prelude
+
+Four operations need no import. They are total and allocate nothing, and the
+library's operations on texts are written with them. A value of type `str` is a
+loan already, so they take it as it is, and the text comes last, for a pipeline.
+Offsets and lengths have the index type.
+
+| Operation | Type | Answer |
+| --- | --- | --- |
+| str.len | `str -> index` | the bytes of the text, in constant time |
+| str.get | `index -> str -> option u8` | the byte at an offset, or `none` past the last one |
+| str.slice | `index -> index -> str -> result str index` | the part between two offsets, or the offset that breaks the first of the rules above |
+| string.view | `ref string -> str` | the same text as a loan of its owner |
+
+`str.get 0 s` reads a byte, and [bracket indexing](30-execution.md#indexing) of a
+text stays rejected. No operation lends an owned `string` where a `str` is
+needed unless the program says so with `string.view`. A `str` that one of them
+gives lives no longer than the text it was read from. A local or a declaration
+named `str` or `string` hides the operations as it hides the type.
+
 ### Traversal and chunking
 
 Chars emits Unicode scalars. Graphemes emits nonempty borrowed subviews
