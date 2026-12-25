@@ -130,6 +130,7 @@ NAME | MODULE | EDIT | REQUEST | ANSWER
 | --- | --- |
 | [rules](modules/rules.json), [rules_folded](modules/rules_folded.json) | Each rule of `fold`, and beside them operations that have to stay |
 | [known](modules/known.json), [known_used](modules/known_used.json) | What `ranges` finds after a comparison, a mask, a test of a test, a case and a default. Beside each decision stands a test that looks like it and has to stay |
+| [checked](modules/checked.json), [checked_less](modules/checked_less.json) | A check goes behind an equal or a stronger one, and decides a switch. One that only some ways to it have passed stays, and so does one that always fails |
 | [actions](modules/actions.json), [actions_kept](modules/actions_kept.json) | A load that nobody reads stays, and so do two equal loads with a store between. A function with actions is written in the place of its call. A byte is below 256 |
 | [repeated](modules/repeated.json), [repeated_shared](modules/repeated_shared.json) | Equal values below each other are shared. Those of two sides, of another type and of calls are not |
 | [carried](modules/carried.json), [carried_dropped](modules/carried_dropped.json) | Inputs of a loop that never change go. Two that swap stay |

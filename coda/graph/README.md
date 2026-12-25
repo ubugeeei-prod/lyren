@@ -344,7 +344,7 @@ then the passes in their order. With `report` it prints what they did. With
 | `fold` | Computes operations on literals. Replaces one that always gives an input or the same number, such as `x * 1` or `x - x`. A switch on a literal becomes a jump | S1, S2 |
 | `dead` | Leaves out instructions and inputs of blocks that nothing needs | S5 |
 | `share` | Uses an earlier value again if it has the same operation and operands and its block dominates this one. The order of the operands of `add` and the like does not matter. It compares at most three unequal pairs for each value of the function, so an equal value may stay in a function where many have one hash | S4 |
-| `ranges` | Finds the least and the greatest number that a value can have, and decides operations and switches by them | S7, S12, C4, K1 |
+| `ranges` | Finds the least and the greatest number that a value can have, and decides operations, checks and switches by them | S7, S12, C4, K1 |
 | `inputs` | Drops an input of a block if every edge gives it the same value or literal. An edge around a loop can also give it back to itself | C3 |
 | `line` | Makes a switch with equal edges a jump. Joins a block to the only jump that leads to it. Leaves out an empty block that only jumps on | C1 |
 
@@ -366,8 +366,9 @@ that.
   earlier one if that did not trap.
 - A call stays also when nobody reads its results. It may trap or never come
   back, and no pass knows yet which functions do neither.
-- An [action](#actions) stays, and so does the order of the actions. A load that
-  nobody reads may trap. Two equal loads can have a store between them.
+- An [action](#actions) stays, and so does the order of the actions. Only a check that
+  never fails goes. A load that nobody reads may trap. Two equal loads can have a store
+  between them.
 - A switch or a loop that decides nothing stays. It may run forever.
 
 No pass runs another one. `line` and `inputs` show more to `fold` and
@@ -432,7 +433,8 @@ give for the bounds of its inputs, and an edge of a switch tells more:
   operations back. After `x < 10` has given 1, x is at most 9.
 - On the last edge it has read none of the cases.
 
-A `load8` gives a number from 0 to 255.
+A `load8` gives a number from 0 to 255. Behind a `check` its word is not 0, which says
+as much as a case of a switch.
 
 This holds in the block behind the edge if no other edge leads there, and in
 all blocks below that one. An input of a block can be what any of its edges
@@ -444,6 +446,7 @@ number.
 | An operation has only one possible result | The literal takes its place |
 | An operation gives one of its inputs, such as `x & 15` or `x % 16` for x below 10 | The input takes its place |
 | A sum of x cannot wrap | `x + n < x`, the test for that, is 0 |
+| The word of a `check` is not 0 | The check goes |
 | A number of a switch is left out | Its edge does not count. If one edge is left, the switch takes it |
 
 So a check goes away behind an equal or a stronger one. A division stays as

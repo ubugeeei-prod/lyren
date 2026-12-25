@@ -48,7 +48,7 @@ need no memory model.
 
 | # | Optimization | Found in | Needs | Promise in the original, and what replaces it | Today | Size |
 | --- | --- | --- | --- | --- | --- | --- |
-| K1 | **Repeated checks**<br>dominated by an equal or stronger one | [V8 known node aspects], [V8 wasm gc], [JSC DFG CSE], [LLVM constraint-elimination], [Cranelift skeleton.isle] | SSA, facts | None. The stronger check must dominate and nothing may invalidate it. | Partial: as C4 | S |
+| K1 | **Repeated checks**<br>dominated by an equal or stronger one | [V8 known node aspects], [V8 wasm gc], [JSC DFG CSE], [LLVM constraint-elimination], [Cranelift skeleton.isle] | SSA, facts | None. The stronger check must dominate and nothing may invalidate it. | Partial: as C4, also for the `check` of an address | S |
 | K2 | **Range checks split from a loop**<br>first, checked, last part | [LLVM irce] | loops, facts | The bounds of the middle part come from counters that do not wrap. A counter of type `fin n` proves that. | Missing | M |
 | K3 | **Range checks moved out of a loop**<br>one early, wider check | [LLVM loop-predication], [LLVM guard-widening], [JSC check combining], [JSC type check hoisting] | loops, facts | These fail early because deoptimizing is always allowed. Coda keeps the checked loop and enters it when the wide test fails. | Missing | M |
 | K4 | **Null checks by page fault**<br>no compare at all | [LLVM implicit-null-checks] | – | The machine fault stands for the check. | No subject: a reference is [never null](../../lyren/compiler/layout/README.md) | – |
