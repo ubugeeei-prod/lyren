@@ -156,6 +156,8 @@ let main := | () -> with suite (
 ```
 
 As a `binary` of the package it also runs with `lyr test //app:spec`.
+[Branch coverage](../test/coverage.md#the-full-dialect) and
+[mutation tests](../test/mutation.md#the-full-dialect) take both.
 
 ### Expressions at compile time
 

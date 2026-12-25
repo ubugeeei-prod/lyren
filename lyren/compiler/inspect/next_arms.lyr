@@ -1,0 +1,428 @@
+// Find the arms of a unit in the full dialect and the changes that a mutation test tries
+// in it. This is arms.lyr for such units: it writes the same rows, so coverage.lyr and
+// mutation.lyr read both. The unit follows the parser of lyren/syntax, whose tree still
+// has each clause where the source has it. Standard input holds a request byte:
+//
+//   t  the length of the unit, four bytes, a byte for each of its places as request T
+//      of the evaluator writes them, and the unit: write a line for each function with
+//      arms and one for each arm, and h N behind the arm N if the run took it
+//   m  the unit: write the changes, see next_changes.lyr
+//
+// The evaluator runs another tree. It makes one function of clauses that share a
+// signature and takes a handler apart, but every body keeps its place. So the run took
+// an arm if a body started between the ends of this one's body.
+//
+// main belongs to the suite and has no arms here, and neither has a type with
+// parameters, whose clause no run enters.
+
+// The state of the walk, a word each: the request, how many arms and lists there are,
+// the name of the declaration until its first arm is written, and the last place that
+// was written with its line and where that starts. Then come the bytes of the run.
+let walk_request    := 0
+
+let walk_arms       := 4
+
+let walk_lists      := 8
+
+let walk_name       := 12
+
+let walk_seen       := 16
+
+let walk_line       := 20
+
+let walk_line_start := 24
+
+let walk_begun      := 32
+
+let arm_limit       := 16384
+
+// What a name says as a condition.
+let truth := (
+  | is_true
+  | is_false
+  | no_truth
+)
+
+let main :=
+  | (_ : u32) -> (
+    let request := read 0;
+    let b       := alloc syntax_parse_size;
+    let w       := alloc (walk_begun + syntax_source_limit + 1);
+    let _       := store_word w walk_request request;
+    let _       := match request with
+      | 109 -> 0
+      | 116 -> read_begun w (read_length 0) 0
+      | _   -> refuse_unit "malformed request";
+    let root := syntax_parse b (read_unit b 0);
+    match root with
+      | 0 -> refuse_unit "malformed unit"
+      | _ when 0 < repairs b -> refuse_unit "malformed unit"
+      | _                    -> walk_declarations b w (first_child b root)
+  )
+
+let refuse_unit :=
+  | (text : bytes) : u32 -> (
+    let _ := say text;
+    let _ := write 10;
+    write 256
+  )
+
+let say :=
+  | (text : bytes) : u32 -> say_from text 0
+
+let say_from :=
+  | (text : bytes) (i : u32) : u32 -> match i < size text with
+    | false -> 0
+    | true  -> (
+      let _ := write (get (text, i));
+      say_from text (i + 1)
+    )
+
+let read_length :=
+  | (_ : u32) : u32 -> (
+    let low  := read 0 + read 0 * 256;
+    let high := read 0 + read 0 * 256;
+    low + high * 65536
+  )
+
+let read_begun :=
+  | (w : bytes) (length i : u32) : u32 -> match i < length with
+    | false -> 0
+    | true  -> (
+      let _ := match i < syntax_source_limit with
+        | true  -> put (w, walk_begun + i, read 0)
+        | false -> refuse_unit "malformed run";
+      read_begun w length (i + 1)
+    )
+
+let read_unit :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let c := read 0;
+    match c with
+      | _ when 255 < c                 -> i
+      | _ when i = syntax_source_limit -> i + 1
+      | _ -> (
+        let _ := put (b, syntax_source_base + i, c);
+        read_unit b (i + 1)
+      )
+  )
+
+// An import and a header have no value, and their last part is a name. A unit can also be
+// one expression, which has no function.
+let walk_declarations :=
+  | (b w : bytes) (node : u32) : u32 -> match node with
+    | 0 -> 0
+    | _ when opposite (node_kind b node = tree_declaration) -> 0
+    | _ -> (
+      let head := first_child b node;
+      let name := match node_kind b head with
+        | 8 -> next_sibling b head
+        | _ -> head;
+      let value := last_sibling b name;
+      let _     := store_word w walk_name name;
+      let _     := match value with
+        | _ when is_word b name "main" -> 0
+        | _ when makes_type b value    -> 0
+        | _                            -> walk b w value 0 0;
+      walk_declarations b w (next_sibling b node)
+    )
+
+let is_word :=
+  | (b : bytes) (node : u32) (text : bytes) : bool ->
+    match node_end b node - node_start b node = size text with
+      | false -> false
+      | true  -> same_word b (syntax_source_base + node_start b node) text 0
+
+let same_word :=
+  | (b : bytes) (at : u32) (text : bytes) (i : u32) : bool -> match i < size text with
+    | false -> true
+    | true  -> match get (b, at + i) = get (text, i) with
+      | true  -> same_word b at text (i + 1)
+      | false -> false
+
+// Whether a value is a type with parameters: one clause that gives a sum or a product
+// whose parts have types, as | a -> (first : a, rest : list a).
+let makes_type :=
+  | (b : bytes) (value : u32) : bool -> match node_kind b value with
+    | 12 -> (
+      let only := first_child b value;
+      let made := last_sibling b (first_child b only);
+      let held := input_place b made;
+      match next_sibling b only with
+        | 0 -> match node_kind b held with
+          | 24 -> true
+          | 9  -> node_kind b (first_child b held) = tree_ascription
+          | _  -> false
+        | _ -> false
+    )
+    | _  -> false
+
+// at is twice one more than the number of the arm around the node, and one more in the
+// pattern and the condition of that arm. Outside of every arm it is 0. For a pattern or
+// a condition outer is one more than the arm around that arm. Types have no arms and no
+// changes.
+let walk :=
+  | (b w : bytes) (node at outer : u32) : u32 -> (
+    let first := first_child b node;
+    match node_kind b node with
+      | 1 -> change_truth  b w node at
+      | 2 -> change_number b w node at
+      | 6 -> walk_infix b w node at outer
+      | 7 -> (
+        let _ := change_name b w first at;
+        walk_all b w first at outer
+      )
+      | 8 when node_detail b node = 123 -> 0
+      | 10 -> walk_steps b w first (node_detail b node) at outer
+      | 11 -> walk b w first at outer
+      | 12 -> walk_clauses b w node at outer
+      | 17 -> walk_match   b w node at outer
+      | 22 -> walk b w (last_sibling b first) at outer
+      | 25 when node_detail b node = role_update -> walk_all b w first at outer
+      | 25 -> walk b w (last_sibling b first) at outer
+      | 26 -> walk b w first at outer
+      | 27 -> (
+        let _ := change_prefix b w node at;
+        walk b w first at outer
+      )
+      | 33 -> (
+        let _ := change_sign b w node (node_start b node) at;
+        walk_all b w first at outer
+      )
+      | _ when has_parts (node_kind b node) -> walk_all b w first at outer
+      | _                                   -> 0
+  )
+
+// A text with holes, a group, a product, and the kinds from a scope to a hole.
+let has_parts :=
+  | (kind : u32) : bool -> match kind with
+    | 3 -> true
+    | 8 -> true
+    | 9 -> true
+    | _ -> kind - 28 < 8
+
+let walk_all :=
+  | (b w : bytes) (node at outer : u32) : u32 -> match node with
+    | 0 -> 0
+    | _ -> (
+      let _ := walk b w node at outer;
+      walk_all b w (next_sibling b node) at outer
+    )
+
+let walk_infix :=
+  | (b w : bytes) (node at outer : u32) : u32 -> (
+    let left := first_child b node;
+    match node_detail b node with
+      | _ when node_detail b node = token_arrow -> 0
+      | _ -> (
+        let _    := walk b w left at outer;
+        let sign := sign_behind b (node_end b left);
+        let _    := match node_detail b node with
+          | 61 -> change_equation b w node sign at
+          | _  -> change_sign     b w node sign at;
+        walk b w (next_sibling b left) at outer
+      )
+  )
+
+// Where the sign after a place stands, behind spaces and comments.
+let sign_behind :=
+  | (b : bytes) (i : u32) : u32 -> match source_byte b i with
+    | 47 when source_byte b (i + 1) = 47 -> sign_behind b (line_behind b i)
+    | _ when source_byte b i = 0         -> i
+    | _ when source_byte b i < 33        -> sign_behind b (i + 1)
+    | _                                  -> i
+
+let line_behind :=
+  | (b : bytes) (i : u32) : u32 -> match source_byte b i with
+    | 0  -> i
+    | 10 -> i
+    | _  -> line_behind b (i + 1)
+
+// Each element but the last is a step, and that one too if a semicolon follows it.
+let walk_steps :=
+  | (b w : bytes) (element closed at outer : u32) : u32 -> match element with
+    | 0 -> 0
+    | _ -> (
+      let next := next_sibling b element;
+      let _    := match next + closed with
+        | 0 -> 0
+        | _ -> leave_step_out b w element at;
+      let _ := walk b w element at outer;
+      walk_steps b w next closed at outer
+    )
+
+let walk_match :=
+  | (b w : bytes) (node at outer : u32) : u32 -> (
+    let subject := first_child b node;
+    let set     := next_sibling b subject;
+    let chosen  := first_child b (first_child b (first_child b set));
+    let _       := match truth_of b chosen with
+      | no_truth -> 0
+      | is_true  -> change_condition b w node subject at
+      | is_false -> change_condition b w node subject at;
+
+    // A match on true chooses by its conditions only.
+    let _ := match truth_of b subject with
+      | no_truth -> walk b w subject at outer
+      | is_true  -> 0
+      | is_false -> 0;
+    walk_clauses b w set at outer
+  )
+
+let truth_of :=
+  | (b : bytes) (node : u32) : truth -> match node_kind b node with
+    | 1 -> match node with
+      | _ when is_word b node "true"  -> is_true
+      | _ when is_word b node "false" -> is_false
+      | _                             -> no_truth
+    | _ -> no_truth
+
+let walk_clauses :=
+  | (b w : bytes) (set at outer : u32) : u32 -> (
+    let list   := load_word w walk_lists;
+    let _      := store_word w walk_lists (list + 1);
+    let around := match at % 2 with
+      | 0 -> at / 2
+      | _ -> outer;
+    walk_each b w (first_child b set) list around
+  )
+
+let walk_each :=
+  | (b w : bytes) (clause list around : u32) : u32 -> match clause with
+    | 0 -> 0
+    | _ -> (
+      let n := load_word w walk_arms;
+      let _ := match n < arm_limit with
+        | true  -> 0
+        | false -> refuse_unit "too many arms";
+      let _        := store_word w walk_arms (n + 1);
+      let patterns := first_child b clause;
+      let body     := last_sibling b patterns;
+      let _        := match load_word w walk_request with
+        | 116 -> row_of_arm b w clause body n list around
+        | _   -> 0;
+      let head := n * 2 + 3;
+      let _    := walk_patterns b w (first_child b patterns) head;
+      let _    := walk_guard b w (next_sibling b patterns) head around;
+      let _    := walk b w body (head - 1) 0;
+      walk_each b w (next_sibling b clause) list around
+    )
+
+let walk_patterns :=
+  | (b w : bytes) (pattern at : u32) : u32 -> match pattern with
+    | 0 -> 0
+    | _ -> (
+      let first := first_child b pattern;
+      let _     := match node_kind b pattern with
+        | 2  -> change_number b w pattern at
+        | 6  -> walk_patterns b w first at
+        | 7  -> walk_patterns b w first at
+        | 8  -> walk_patterns b w first at
+        | 9  -> walk_patterns b w first at
+        | 11 -> match node_kind b first with
+          | 1 -> 0
+          | _ -> walk_patterns b w first at
+        | 25 -> walk_patterns b w (last_sibling b first) at
+        | 27 -> walk_patterns b w first at
+        | _  -> 0;
+      walk_patterns b w (next_sibling b pattern) at
+    )
+
+// The parts of a clause between its patterns and its body are the type of its result and
+// its condition.
+let walk_guard :=
+  | (b w : bytes) (slot at outer : u32) : u32 -> match node_kind b slot with
+    | 15 -> walk_guard b w (next_sibling b slot) at outer
+    | 16 -> (
+      let _ := change_condition b w slot (first_child b slot) at;
+      walk b w (first_child b slot) at outer
+    )
+    | _  -> 0
+
+let row_of_arm :=
+  | (b w : bytes) (clause body n list around : u32) : u32 -> (
+    let _ := row_of_function b w (load_word w walk_name);
+    let _ := write 97;
+    let _ := place_behind b w (node_start b clause);
+    let _ := number_behind list;
+    let _ := number_behind around;
+    let _ := write 10;
+    match has_begun w (node_start b body) (node_end b body) with
+      | false -> 0
+      | true  -> (
+        let _ := write 104;
+        let _ := number_behind n;
+        write 10
+      )
+  )
+
+let row_of_function :=
+  | (b w : bytes) (name : u32) : u32 -> match name with
+    | 0 -> 0
+    | _ -> (
+      let _ := write 102;
+      let _ := place_behind b w (node_start b name);
+      let _ := write 32;
+      let _ := say_source b (node_start b name) (node_end b name);
+      let _ := write 10;
+      store_word w walk_name 0
+    )
+
+let say_source :=
+  | (b : bytes) (i end : u32) : u32 -> match i < end with
+    | false -> 0
+    | true  -> (
+      let _ := write (source_byte b i);
+      say_source b (i + 1) end
+    )
+
+let has_begun :=
+  | (w : bytes) (i end : u32) : bool -> match i < end with
+    | false -> false
+    | true  -> match get (w, walk_begun + i) with
+      | 0 -> has_begun w (i + 1) end
+      | _ -> true
+
+// The line of a place, counted from 0, and its column, counted from 1. Most places are
+// behind the one before.
+let place_behind :=
+  | (b w : bytes) (at : u32) : u32 -> (
+    let _ := match at < load_word w walk_seen with
+      | false -> 0
+      | true  -> (
+        let _ := store_word w walk_seen 0;
+        let _ := store_word w walk_line 0;
+        store_word w walk_line_start 0
+      );
+    let _ := pass_lines b w (load_word w walk_seen) at;
+    let _ := store_word w walk_seen at;
+    let _ := number_behind (load_word w walk_line);
+    number_behind (at - load_word w walk_line_start + 1)
+  )
+
+let pass_lines :=
+  | (b w : bytes) (i to : u32) : u32 -> match i < to with
+    | false -> 0
+    | true  -> (
+      let _ := match source_byte b i with
+        | 10 -> (
+          let _ := store_word w walk_line (load_word w walk_line + 1);
+          store_word w walk_line_start (i + 1)
+        )
+        | _  -> 0;
+      pass_lines b w (i + 1) to
+    )
+
+let number_behind :=
+  | (n : u32) : u32 -> (
+    let _ := write 32;
+    say_number n
+  )
+
+let say_number :=
+  | (n : u32) : u32 -> (
+    let _ := match n < 10 with
+      | true  -> 0
+      | false -> say_number (n / 10);
+    write (48 + n % 10)
+  )

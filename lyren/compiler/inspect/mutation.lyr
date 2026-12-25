@@ -2,13 +2,14 @@
 // Standard input holds a request byte, then the results so far and a line with a dot.
 // A result has the place, the function and the change, each before a tab or LF:
 //
-//   K, T, S, R or U, a space, PATH:LINE:COLUMN, NAME, CHANGE
+//   K, T, S, L, R or U, a space, PATH:LINE:COLUMN, NAME, CHANGE
 //
-// A suite noticed the change K, or the run had no end T, or all suites passed S. C0
-// refused the change R, or no suite takes the arm that has it U.
+// A suite noticed the change K, or the run had no end T, or all suites passed S. The
+// checks refused the change R, or no suite takes the arm that has it U. A run in the
+// evaluator of the full dialect can also come to a limit L that tells nothing.
 //
 // Request c reads the record of a suite behind that, as coverage.lyr has it, and then
-// the changes of its unit from mutants.lyr. It writes those that lie in a file that
+// the changes of its unit from mutants.lyr or next_arms.lyr. It writes those that lie in a file that
 // counts and that no suite noticed yet: x FROM TO TEXT, a tab and the three fields of
 // the result, or the result U if the suite does not take the arm. Request r writes the
 // report.
@@ -53,6 +54,8 @@ let killed     := 75
 let endless    := 84
 
 let survived   := 83
+
+let unclear    := 76
 
 let rejected   := 82
 
@@ -170,7 +173,7 @@ let set_entry :=
     words.store b (entries + entry * entry_bytes + part) value
 
 // One suite that notices a change is enough, and one that takes its arm says more than
-// one that does not.
+// one that does not. A change survives only if every suite that takes it can tell.
 let keep_result :=
   | (b : bytes) (entry letter : u32) : u32 ->
     match rank_of (entry_field b entry 8) < rank_of letter with
@@ -182,7 +185,8 @@ let rank_of :=
     | 0 -> 0
     | _ when letter = untaken  -> 1
     | _ when letter = survived -> 2
-    | _                        -> 3
+    | _ when letter = unclear  -> 3
+    | _                        -> 4
 
 // The changes behind the record. The x of the first one is read.
 let choose :=
@@ -263,7 +267,7 @@ let add_name :=
 let write_change :=
   | (b : bytes) (entry from to end : u32) : u32 ->
     match rank_of (entry_field b entry 8) with
-      | 3 -> 0
+      | 4 -> 0
       | _ -> (
         let _ := say.text   "x ";
         let _ := say.number from;
@@ -301,6 +305,7 @@ let report :=
     let _ := write_count "endless "  (count_letter b endless  0 0);
     let _ := write_count "survived " (count_letter b survived 0 0);
     let _ := write_count "untaken "  (count_letter b untaken  0 0);
+    let _ := write_count "unclear "  (count_letter b unclear  0 0);
     let _ := write_count "rejected " (count_letter b rejected 0 0);
     let _ := write_part "mutants " noticed all;
     let _ := match all with
@@ -384,7 +389,7 @@ let write_files :=
         write_files b (k + 1) (noticed + n) (all + m)
       )
 
-// How many changes of the file a suite noticed, of all that C0 takes.
+// How many changes of the file a suite noticed, of all that ran to an answer.
 let count_noticed :=
   | (b : bytes) (file entry n all : u32) : (u32, u32) ->
     match entry < words.load b at_entries with
@@ -396,6 +401,8 @@ let count_noticed :=
             count_noticed b file (entry + 1) (n + 1) (all + 1)
           | _ when entry_field b entry 8 = endless  ->
             count_noticed b file (entry + 1) (n + 1) (all + 1)
+          | _ when entry_field b entry 8 = unclear  ->
+            count_noticed b file (entry + 1) n all
           | _ when entry_field b entry 8 = rejected ->
             count_noticed b file (entry + 1) n all
           | _ ->

@@ -16,6 +16,7 @@ for the images C0 emits, one declared function at a time.
 | [report.lyr](report.lyr) | a request, that sidecar, its image and a run's output | each subject's entries out of all, or the program's own output |
 | [arms.lyr](arms.lyr) | a request and an S0 unit | the unit with a probe in each case of a match and each clause, the table of these arms, or a list of changes |
 | [cover.lyr](cover.lyr) | a request, then an image with probes or a run's output | the image that writes each arm it takes, those arms, the program's own output, or the image that counts its arms |
+| [next_arms.lyr](next_arms.lyr) | a request and a unit in the full dialect, with the marks of the [evaluator](../../interpret/README.md) or without | the table of its arms with those that ran, or a list of changes |
 | [coverage.lyr](coverage.lyr) | a request and a record for each run | the report of [`lyr test --coverage`](../../test/coverage.md) or its facts in the format of lcov |
 | [mutation.lyr](mutation.lyr) | a request, results so far and the record of a run with a list of changes | the changes that need a run, or the report of [`lyr test --mutate`](../../test/mutation.md) |
 | [session.lyr](session.lyr) | the program's input; arguments name the tools, a source and an output file | the profile of one run and its exit status |
@@ -541,6 +542,13 @@ them, low byte first. For request `l` a line with a number stands before the ima
 result is an image that stops when it has taken that many times 65,536 arms, and the bytes
 255 and 0 are then its last ones. [steps.lyr](steps.lyr) has the routine.
 
+`next_arms` does both for the full dialect, on the tree of the
+[parser](../../syntax/). Request `t` is followed by what request `T` of the evaluator gives
+behind the steps, and by the source. It writes the table and the `h` lines at once, since
+the source has no probes. Request `m` is followed by the source, and
+[next_changes.lyr](next_changes.lyr) has the rules. Types with parameters and `main` have
+no rows.
+
 `mutation` takes request `c` with the results so far, a line with a dot, the record of
 the suite and its changes, and writes those that need a run. Request `r` takes all results
 and writes the report. The head of [mutation.lyr](mutation.lyr) has both formats.
@@ -612,6 +620,7 @@ files after the modules go behind `--`.
 | `report` | the reader, `memory functions codes` | `report.lyr` |
 | `arms` | | `arms.lyr`, `mutants.lyr`, the C0 core |
 | `cover` | `words say codes steps` | `cover.lyr` |
+| `next_arms` | | the files of [next_arms.files](next_arms.files) |
 | `coverage` | `words say hits lcov` | `coverage.lyr` |
 | `mutation` | `words say hits` | `mutation.lyr` |
 | `session` | | `process.lyr`, `host_process.lyr`, `lyren/build/native/host.lyr`, `session.lyr`, bound and linked |

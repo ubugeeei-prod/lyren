@@ -2,8 +2,9 @@
 
 [Tests](README.md)
 
-`lyr test --coverage TARGET...` runs [suites in S0](README.md) and shows which branches
-of the code under test none of them took. Take [the package store](../../tests/coverage/store/):
+`lyr test --coverage TARGET...` runs suites in [S0](README.md) or in the
+[full dialect](#the-full-dialect) and shows which branches of the code under test none of
+them took. Take [the package store](../../tests/coverage/store/):
 
 ```text
 $ lyr test --coverage //store:spec //store:more //store/inner:spec
@@ -53,6 +54,42 @@ libraries, so it counts its own functions, but never the cases of `env.test`. Th
 files of a suite have probes too and no line in the report. A file that no suite of the
 command links does not appear, so it is missing from the numbers.
 
+## The full dialect
+
+A suite of [`env.std.testing`](../std/next/testing.md) gives the same report, also next to
+suites in S0. [shelf](../../tests/coverage/full/shelf/) has two for one package:
+
+```text
+$ lyr test --coverage //full:spec //full:more
+== //full:spec
+ok keeps an even width
+1 passed
+== //full:more
+ok takes the lower bound
+1 passed
+missed branch of full/shelf/inner/parity.lyr:9:5
+missed branch width full/shelf/shelf.lyr:12:7
+missed branch clamp full/shelf/shelf.lyr:17:3
+file 1 of 2 full/shelf/inner/parity.lyr
+file 3 of 5 full/shelf/shelf.lyr
+functions 3 of 3 (100%)
+branches 4 of 7 (57%)
+targets: 2 passed
+```
+
+- **Branches** are also the clauses of a handler and of a function without a name. An
+  `&&` or `||` is none, though it can skip its right side.
+  [shapes.lyr](../../tests/coverage/full/shapes.lyr) has each form.
+- **The files that count** are those of the package of a label and of the ones below it.
+  For a file they are the modules in its directory and below. If there are none, those
+  count that the suite imports itself, and else the suite. The library that comes with
+  `lyr` and `main` never count.
+- **The evaluator runs the suite**, not a native program, so its
+  [limits](../interpret/README.md#limits-and-cost) hold: 2,000,000 steps, 120 nested
+  evaluations and no [host](../std/next/README.md). A suite that needs more passes under
+  `lyr test` alone. Here the report has what ran up to there, a row says which limit it
+  was, and the command fails. [deep.lyr](../../tests/coverage/full/deep.lyr) is one.
+
 ## Other tools
 
 `--lcov FILE` also writes the facts in the format of lcov, which editors and services for
@@ -61,22 +98,27 @@ or a case that starts there is.
 
 ## How it works
 
-[arms.lyr](../compiler/inspect/arms.lyr) finds the cases in the
+For a suite in S0, [arms.lyr](../compiler/inspect/arms.lyr) finds the cases in the
 [expanded suite](README.md#expansion) and puts a probe in front of each body. C0 compiles
 that, and [cover.lyr](../compiler/inspect/cover.lyr) turns the probes of the image into
 calls of a routine that writes each case once. [coverage.lyr](../compiler/inspect/coverage.lyr)
 joins what the suites wrote. All suites of the standard library together take about a
 second.
 
+The full dialect needs no probes. The [evaluator](../interpret/README.md) marks where the
+body of each clause that it runs starts, and
+[next_arms.lyr](../compiler/inspect/next_arms.lyr) finds the clauses in the tree of the
+parser and compares them with the marks.
+
 - An error of the compiler is shown for the suite without probes.
 - A suite that stops with a trap reports what it took up to there.
-- Under `LYREN_TEST_CASE` the report has what the chosen cases take.
+- Under `LYREN_TEST_CASE` the report has what the chosen cases take. A suite in the full
+  dialect is refused then.
 
 ## Limits
 
-- Suites of [`env.std.testing`](../std/next/testing.md) in the full dialect are refused.
-- A file suite that imports is refused, so give its label.
-- An expanded suite has at most 16,384 cases. The probes take fuel and space, so a suite
+- A file suite in S0 that imports is refused, so give its label.
+- An expanded suite in S0 has at most 16,384 cases. The probes take fuel and space, so a suite
   close to another [limit](../build/README.md#limits-of-a-target) can fail only here. One
   that asks for 15 MiB of memory has 16 KiB less.
 - A case that is taken says nothing about what the suite expects of it.

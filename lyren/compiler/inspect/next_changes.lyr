@@ -1,0 +1,281 @@
+// The changes that a mutation test tries in a unit of the full dialect. This file
+// belongs to the tool next_arms, which walks through the unit. Each change replaces a
+// part of the unit itself:
+//
+//   x LINE COLUMN ARM PART FROM TO TEXT, a tab, what it is
+//
+// Everything but the bytes FROM and TO is as mutants.lyr has it.
+//
+//   + - * < <= > >=          - + + <= < >= >
+//   && || & | ^ << >>        || && ^ & & >> <<
+//   a = b                    !(a = b), as the language has no other sign for it
+//   !a, -a                   a
+//   div mod quot rem         mod div rem quot, in front of their arguments
+//   a number                 the next one, which is 2.5 for 1.5
+//   true, false              the other one, but not in a pattern or behind match
+//   a condition              true and false, behind when and in a match on them
+//   a step for its effect    (), if the unit does not use what it gives
+
+let change_truth :=
+  | (b w : bytes) (node at : u32) : u32 -> match offers_changes w at with
+    | false -> 0
+    | true  -> match truth_of b node with
+      | no_truth -> 0
+      | is_true  -> change_word b w node at "false"
+      | is_false -> change_word b w node at "true"
+
+let offers_changes :=
+  | (w : bytes) (at : u32) : bool -> match load_word w walk_request with
+    | 109 -> 0 < at
+    | _   -> false
+
+let change_word :=
+  | (b w : bytes) (node at : u32) (other : bytes) : u32 -> (
+    let from := node_start b node;
+    let to   := node_end   b node;
+    let _    := change_from b w from at from to;
+    let _    := say other;
+    let _    := write 9;
+    let _    := say_source b from to;
+    let _    := say " becomes ";
+    let _    := say other;
+    write 10
+  )
+
+// The row up to its text.
+let change_from :=
+  | (b w : bytes) (place at from to : u32) : u32 -> (
+    let _ := write 120;
+    let _ := place_behind b w place;
+    let _ := number_behind (at / 2 - 1);
+    let _ := number_behind (at % 2);
+    let _ := number_behind from;
+    let _ := number_behind to;
+    write 32
+  )
+
+// The operations that divide are functions of the language.
+let change_name :=
+  | (b w : bytes) (head at : u32) : u32 -> match offers_changes w at with
+    | false -> 0
+    | true  -> match node_kind b head with
+      | 1 -> match head with
+        | _ when is_word b head "div"  -> change_word b w head at "mod"
+        | _ when is_word b head "mod"  -> change_word b w head at "div"
+        | _ when is_word b head "quot" -> change_word b w head at "rem"
+        | _ when is_word b head "rem"  -> change_word b w head at "quot"
+        | _                            -> 0
+      | _ -> 0
+
+// The sign of an infix or a link of a chain, which starts at from.
+let change_sign :=
+  | (b w : bytes) (node from at : u32) : u32 -> match offers_changes w at with
+    | false -> 0
+    | true  -> (
+      let (length, other) := other_sign (node_detail b node);
+      let to := match source_byte b from < 128 with
+        | true  -> from + length
+        | false -> from + 3;
+      match size other with
+        | 0 -> 0
+        | _ -> (
+          let _ := change_from b w from at from to;
+          let _ := say other;
+          let _ := write 9;
+          let _ := say_source b from to;
+          let _ := say " becomes ";
+          let _ := say other;
+          write 10
+        )
+    )
+
+// An equation in one line, which stands in the row.
+let change_equation :=
+  | (b w : bytes) (node sign at : u32) : u32 -> (
+    let from := node_start b node;
+    let to   := node_end   b node;
+    match offers_changes w at with
+      | false -> 0
+      | true  -> match goes_in_row b from to with
+        | false -> 0
+        | true  -> (
+          let _ := change_from b w sign at from to;
+          let _ := say "!(";
+          let _ := say_source b from to;
+          let _ := say ")\t= is negated";
+          write 10
+        )
+    )
+
+let goes_in_row :=
+  | (b : bytes) (i end : u32) : bool -> match i < end with
+    | false -> true
+    | true  -> match source_byte b i < 32 with
+      | true  -> false
+      | false -> goes_in_row b (i + 1) end
+
+// The sign in front of an operand that is no number, since a number changes itself.
+let change_prefix :=
+  | (b w : bytes) (node at : u32) : u32 -> (
+    let operand := first_child b node;
+    let from    := node_start b node;
+    let to      := node_start b operand;
+    match operand with
+      | _ when node_kind b operand = tree_number -> 0
+      | _ when opposite (offers_changes w at)    -> 0
+      | _ -> (
+        let _ := change_from b w from at from to;
+        let _ := write 9;
+        let _ := match node_detail b node with
+          | 33 -> say "!"
+          | _  -> say "-";
+        let _ := say " left out";
+        write 10
+      )
+  )
+
+// How long a sign is in ASCII and what takes its place. A symbol has three bytes.
+let other_sign :=
+  | (kind : u32) : (u32, bytes) -> match kind with
+    | 15  -> (2, "<")
+    | 16  -> (2, ">")
+    | 17  -> (2, "||")
+    | 11  -> (2, "&&")
+    | 20  -> (2, ">>")
+    | 21  -> (2, "<<")
+    | 38  -> (1, "^")
+    | 42  -> (1, "+")
+    | 43  -> (1, "-")
+    | 45  -> (1, "+")
+    | 60  -> (1, "<=")
+    | 62  -> (1, ">=")
+    | 94  -> (1, "&")
+    | 124 -> (1, "&")
+    | _   -> (0, "")
+
+// The digits in front of a point and an exponent count one up. Those of 0x1f count by
+// 16. A very long number stays.
+let change_number :=
+  | (b w : bytes) (node at : u32) : u32 -> match offers_changes w at with
+    | false -> 0
+    | true  -> (
+      let from := node_start b node;
+      let to   := node_end   b node;
+      let base := number_base b from;
+      let head := match base with
+        | 16 -> from + 2
+        | _  -> from;
+      let last := figures_end b head base;
+      match to - from < 48 with
+        | false -> 0
+        | true  -> (
+          let _ := change_from b w from at from to;
+          let _ := say_next b from head last to base;
+          let _ := write 9;
+          let _ := say_source b from to;
+          let _ := say " becomes ";
+          let _ := say_next b from head last to base;
+          write 10
+        )
+    )
+
+let number_base :=
+  | (b : bytes) (i : u32) : u32 -> match source_byte b i with
+    | 48 when source_byte b (i + 1) = 120 -> 16
+    | _                                   -> 10
+
+let figures_end :=
+  | (b : bytes) (i base : u32) : u32 -> match figure_of (source_byte b i) < base with
+    | true  -> figures_end b (i + 1) base
+    | false -> i
+
+// The value of a digit, or a number above every base.
+let figure_of :=
+  | (c : u32) : u32 -> match c with
+    | _ when c - 48 < 10 -> c - 48
+    | _ when c - 97 < 6  -> c - 87
+    | _ when c - 65 < 6  -> c - 55
+    | _                  -> 99
+
+// The number with its digits from head to last counted up. Behind the digit that grows
+// stand only the greatest ones, which become 0.
+let say_next :=
+  | (b : bytes) (from head last to base : u32) : u32 -> (
+    let grown := grown_figure b head last base;
+    let _     := say_source b from head;
+    let _     := match grown with
+      | _ when grown < head -> write 49
+      | _ -> (
+        let _ := say_source b head grown;
+        say_figure (figure_of (source_byte b grown) + 1)
+      );
+    let zeros := match grown with
+      | _ when grown < head -> last - head
+      | _                   -> last - grown - 1;
+    let _ := say_zeros zeros;
+    say_source b last to
+  )
+
+// The last digit that is not the greatest one, or the place in front of head.
+let grown_figure :=
+  | (b : bytes) (head i base : u32) : u32 -> match head < i with
+    | false -> head - 1
+    | true  -> match figure_of (source_byte b (i - 1)) = base - 1 with
+      | true  -> grown_figure b head (i - 1) base
+      | false -> i - 1
+
+let say_figure :=
+  | (n : u32) : u32 -> match n < 10 with
+    | true  -> write (48 + n)
+    | false -> write (87 + n)
+
+let say_zeros :=
+  | (n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ -> (
+      let _ := write 48;
+      say_zeros (n - 1)
+    )
+
+// The condition of a guard or a match, which shows the place.
+let change_condition :=
+  | (b w : bytes) (node condition at : u32) : u32 -> match offers_changes w at with
+    | false -> 0
+    | true  -> match truth_of b condition with
+      | no_truth -> (
+        let _ := set_condition b w node condition at "true";
+        set_condition b w node condition at "false"
+      )
+      | is_true  -> 0
+      | is_false -> 0
+
+let set_condition :=
+  | (b w : bytes) (node condition at : u32) (value : bytes) : u32 -> (
+    let from := node_start b condition;
+    let _    := change_from b w (node_start b node) at from (node_end b condition);
+    let _    := say value;
+    let _    := say "\tcondition becomes ";
+    let _    := say value;
+    write 10
+  )
+
+// let _ := e; keeps its name, and let _ := with h; gives the rest to h, so it stays.
+let leave_step_out :=
+  | (b w : bytes) (element at : u32) : u32 -> (
+    let patterns := first_child b element;
+    let gone     := match node_kind b element with
+      | 22 when node_detail b element = 7 -> 0
+      | 22 when is_word b patterns "_"    -> last_sibling b patterns
+      | 22 -> 0
+      | _  -> element;
+    match gone with
+      | 0 -> 0
+      | _ when is_word b gone "()"            -> 0
+      | _ when opposite (offers_changes w at) -> 0
+      | _ -> (
+        let place := node_start b element;
+        let _     := change_from b w place at (node_start b gone) (node_end b gone);
+        let _     := say "()\tstep left out";
+        write 10
+      )
+  )

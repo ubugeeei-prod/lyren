@@ -1,0 +1,267 @@
+// lyr test --coverage and --mutate on a suite in the full dialect. The reference
+// evaluator runs it, which knows each body that it starts, so the unit stays as it is.
+// next_arms of lyren/compiler/inspect finds the arms and the changes in the joined source,
+// and the reports are those of coverage.lyr and mutation.lyr.
+//
+// The evaluator has limits and no machine around it, see lyren/interpret. A suite that
+// needs more runs as a native program only, under lyr test alone.
+
+// A suite that ran: its files, the joined source, the bodies that started as next_arms
+// reads them, the rows that say why the run stopped, and its steps.
+let followed := new (bytes, u32, u32, u32, u32)
+
+let change_verdict := (
+  | is_checked accepted
+  | no_unit
+)
+
+// target is the label of the suite, or 0 for a file.
+let inspect_full :=
+  | (runs : run_choice) (path target : u32) : u32 -> match runs with
+    | plain_runs    -> 0
+    | profiled_runs -> fail "lyr test --profile reads suites in S0 only."
+    | covered_runs records -> (
+      let run := follow_suite path;
+      let _   := keep_record records (full_record run target);
+      must_pass run "Test failed."
+    )
+    | mutated_runs common  -> (
+      let run := follow_suite path;
+      let _   := must_pass run changes_need_pass;
+      let followed (_, source, _, _, taken) := run;
+      let changes := inspection "next_arms" "m" source;
+      let known   := cat (literal ".\n") (full_record run target) changes;
+      report_changes (in_source (source, taken < 1000000)) known common
+    )
+
+let follow_suite :=
+  | (path : u32) : followed -> (
+    let _      := every_case 0;
+    let named  := alloc 4;
+    let _      := store_word named 0 path;
+    let files  := unit_from named 0;
+    let source := joined_source files;
+    let trace  := ran (accepted_unit files source for_value) "T" (literal "");
+
+    // Behind the letter are the steps, the length of the source and a byte for each of
+    // its places.
+    let taken := load_word (buffer (slice trace 1 5)) 0;
+    let end   := 9 + length source;
+    let (given, rows) := reported (slice trace end (length trace));
+    let _ := out (whole_lines given);
+    followed (files, source, slice trace 5 end, rows, taken)
+  )
+
+// A wrong expectation ends the program with 1. What else stops a run is shown.
+let must_pass :=
+  | (followed (files, _, _, rows, _) : followed) (hint : bytes) : u32 -> (
+    let (status, found) := told_status rows;
+    match length found with
+      | 0 -> ensure (status = 0) hint
+      | _ -> explain files found
+  )
+
+// The places of the joined source are those of the record, so no line of it moves.
+let full_record :=
+  | (followed (files, source, begun, _, _) : followed) (target : u32) : u32 -> (
+    let root  := suite_row files 0;
+    let ours  := load_word files (root + 4);
+    let whose := file_package (load_word files root);
+    let (links, _) := links_of (buffer ours) 0 (literal "") (literal "");
+    let wanted := buffer (in_own_package links whose);
+    let around := counted_around (load_word files root) target;
+    let best   := best_reason files 0 (around, wanted);
+    let arms   := inspection "next_arms" "t" (append begun source);
+    cat (literal "map 0 0 0\n") (reason_rows files 0 (around, wanted) best) arms
+  )
+
+let suite_row :=
+  | (files : bytes) (row : u32) : u32 -> match load_word files (row + 12) with
+    | 0 -> row
+    | _ -> suite_row files (row + 12)
+
+// Where the modules lie that a suite tests: in the package of its label or in the
+// directory of its file, as the start of their names. A file outside of every package
+// has the empty one, since the names of its modules start at its own directory.
+let counted_around :=
+  | (path target : u32) : u32 -> match target with
+    | 0 -> match in_package path with
+      | in_member place -> module_names (parent_dir place) |> without_next
+      | on_its_own      -> literal ""
+    | _ -> (
+      let owner := slice target 2 (byte_from (buffer target) 0 58);
+      module_names (package_words owner)
+    )
+
+// The standard library in the full dialect lies in next, which its modules do not say.
+let without_next :=
+  | (module : u32) : u32 -> match equal_chunk (buffer module) 0 "std.next" 0 8 with
+    | true  -> append (literal "std") (slice module 8 (length module))
+    | false -> module
+
+// How well a file answers the question what the suite tests: 2 for one around it, 1 for
+// one that the suite imports itself, and 0 for any other. Those with the best answer
+// count, and the suite does if all have 0.
+let best_reason :=
+  | (files : bytes) (row : u32) (whose : (u32, bytes)) : u32 ->
+    match load_word files (row + 12) with
+      | 0 -> 0
+      | _ -> (
+        let here := file_reason files row whose;
+        let rest := best_reason files (row + 12) whose;
+        match here < rest with
+          | true  -> rest
+          | false -> here
+      )
+
+// The row that names the package of the root has no source.
+let file_reason :=
+  | (files : bytes) (row : u32) (whose : (u32, bytes)) : u32 -> (
+    let source := load_word files (row + 4);
+    let close  := load_word files (row + 8);
+    let path   := load_word files row;
+    let (around, wanted) := whose;
+    match length source with
+      | 0 -> 0
+      | _ when is_packaged path -> 0
+      | _ -> match length close with
+        | 0 -> (
+          let (_, own) := links_of (buffer source) 0 (literal "") (literal "");
+          modules_reason around wanted own
+        )
+        | _ -> (
+          let head := length (header_of (literal ""));
+          let own  := append (slice close head (length close)) (lf 0);
+          modules_reason around wanted own
+        )
+  )
+
+// The library beside lyr is nobody's code under test.
+let is_packaged :=
+  | (path : u32) : bool -> starts_text path (sibling_path (literal "std/"))
+
+let starts_text :=
+  | (text head : u32) : bool -> match length text < length head with
+    | true  -> false
+    | false -> equal_chunk (buffer text) 0 (buffer head) 0 (length head)
+
+let modules_reason :=
+  | (around : u32) (wanted : bytes) (own : u32) : u32 -> match length own with
+    | 0 -> 0
+    | _ -> (
+      let end    := line_end (buffer own) 0;
+      let module := slice own 0 end;
+      let rest   := slice own (end + 1) (length own);
+      match module with
+        | _ when is module "std.testing"   -> modules_reason around wanted rest
+        | _ when lies_around around module -> 2
+        | _ when has_line wanted 0 (buffer module) 0 end -> 1
+        | _ -> modules_reason around wanted rest
+    )
+
+let lies_around :=
+  | (around module : u32) : bool -> match length around with
+    | 0 -> match starts_text module (literal "std.") with
+      | true  -> false
+      | false -> match starts_text module (literal "deps.") with
+        | true  -> false
+        | false -> true
+    | _ -> starts_text (append module (literal ".")) (append around (literal "."))
+
+let reason_rows :=
+  | (files : bytes) (row : u32) (whose : (u32, bytes)) (best : u32) : u32 -> (
+    let source := load_word files (row + 4);
+    let close  := buffer (load_word files (row + 8));
+    let text   := buffer source;
+    let lines  := line_feeds text  0 (size text)  1;
+    let taken  := line_feeds close 0 (size close) lines;
+    let next   := load_word files (row + 12);
+    let counts := match next with
+      | 0               -> best = 0
+      | _ when best = 0 -> false
+      | _               -> file_reason files row whose = best;
+    let shown := match counts with
+      | true  -> literal " 1 "
+      | false -> literal " 0 ";
+    let head := cat (literal "file ") (digits taken) shown;
+    let line := cat head (load_word files row) (lf 0);
+    match next with
+      | 0 -> line
+      | _ -> append line (reason_rows files (row + 12) whose best)
+  )
+
+// What becomes of a suite with a changed source: R if a check refuses it, K if a case
+// notices the change, S if none does, T if the run comes to no end and L if the evaluator
+// cannot tell. short says that the suite takes less than half of the steps that a run
+// may take.
+let tried_source :=
+  | (source : u32) (short : bool) : u32 -> match checked_change source with
+    | no_unit -> literal "R"
+    | is_checked unit -> (
+      let accepted (image, _, _, _) := unit;
+      match ask "next_run" "P" [image, solution unit] with
+        | stopped _ -> literal "L"
+        | finished trace -> (
+          let (_, rows) := reported trace;
+          letter_of (told_status rows) short
+        )
+    )
+
+// N34 is a failure that left main. The others say what the evaluator cannot do. Only its
+// limit on steps shows that a run is long. A program that comes to the one on depth may
+// still end.
+let letter_of :=
+  | (ending : (u32, u32)) (short : bool) : u32 -> (
+    let (status, found) := ending;
+    match length found with
+      | 0 -> match status with
+        | 0 -> literal "S"
+        | _ -> literal "K"
+      | _ when starts found "N34" -> literal "K"
+      | _ when spent_steps found  -> match short with
+        | true  -> literal "T"
+        | false -> literal "L"
+      | _                         -> literal "L"
+  )
+
+let spent_steps :=
+  | (row : u32) : bool -> (
+    let b     := buffer row;
+    let words := "Not completed: the evaluator's limit on steps";
+    equal_chunk b (byte_after b 0 32) words 0 (size words)
+  )
+
+// The checks of accepted_unit for a source that may be wrong, with nothing shown.
+let checked_change :=
+  | (source : u32) : change_verdict -> match ask "lsp_parse" "I" [source] with
+    | stopped _ -> no_unit
+    | finished image -> (
+      let line := accepted_by "next_groups" [image];
+      match line with
+        | 0 -> no_unit
+        | _ -> match ask "lsp_check" "C" [image] with
+          | stopped _      -> no_unit
+          | finished found -> settled_change image line [found, image]
+    )
+
+// What the check says of a unit that it accepts, and otherwise 0.
+let accepted_by :=
+  | (check : bytes) (known : [u32]) : u32 -> match ask check "W" known with
+    | stopped _ -> 0
+    | finished verdict -> match starts verdict "accepted" with
+      | true  -> verdict
+      | false -> 0
+
+let settled_change :=
+  | (image line : u32) (known : [u32]) : change_verdict ->
+    match accepted_by "lsp_settle" known with
+      | 0 -> no_unit
+      | _ -> (
+        let solved := finish_tool (start_tool "lsp_settle" "E" known);
+        let unit   := accepted (image, line, solved, 0);
+        match staged unit with
+          | false -> is_checked unit
+          | true  -> match is (ran unit "S" (literal "")) "accepted\n" with
+            | true  -> is_checked unit
+            | false -> no_unit
+      )

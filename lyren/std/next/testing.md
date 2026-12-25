@@ -65,9 +65,14 @@ ones, [none.lyr](../../../tests/next/testing/none.lyr) has no case, and
 [effects.lyr](../../../tests/next/testing/effects.lyr) has a state and a failure. The
 [transcript](../../../tests/next/testing/transcript.txt) shows what they print.
 
+`lyr test --coverage` shows which [branches](../../test/coverage.md#the-full-dialect) of
+the code under test no case takes, and `lyr test --mutate` which
+[changes](../../test/mutation.md#the-full-dialect) of it no case notices. Both run the
+suite in the evaluator.
+
 ## Not yet
 
-- `LYREN_TEST_CASE`, `--profile`, `--coverage` and `--mutate`, which `lyr test` has for
+- `LYREN_TEST_CASE` and `--profile`, which `lyr test` has for
   [suites in S0](../../test/README.md), are errors for a suite of this module.
 - About 30 cases fit in one function of a native program, see its
   [limits](../../generate/limits.md). Put more into functions of their own, which `suite`

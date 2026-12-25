@@ -2,9 +2,9 @@
 
 [Tests](README.md)
 
-`lyr test --mutate TARGET...` finds out what [suites in S0](README.md) notice. It changes
-the code under test in one place, runs the suites and takes the change back, for one place
-after the other. A change that every suite passes *survived*: either no case looks at what
+`lyr test --mutate TARGET...` finds out what suites in [S0](README.md) or in the
+[full dialect](#the-full-dialect) notice. It changes the code under test in one place, runs
+the suites and takes the change back, for one place after the other. A change that every suite passes *survived*: either no case looks at what
 that place gives, or the change makes no difference. [Branch coverage](coverage.md) shows
 what the suites run, and this shows what they check. Take
 [the package store](../../tests/coverage/store/):
@@ -47,7 +47,9 @@ without a change, so a survivor is no failure.
 - `endless N` counts changes with which a run came to no end. They are noticed.
 - `untaken N` counts changes in branches that no suite takes. They count as not noticed,
   but have no row, since `--coverage` names their branches.
-- `rejected N` counts changes that do not compile. They are left out of the other numbers.
+- `unclear N` counts changes with which the evaluator of the full dialect came to a limit
+  that tells nothing. They are left out of `file` and `mutants`.
+- `rejected N` counts changes that do not compile. They are left out in the same way.
 - `mutants N of M` has the sums of the files.
 
 A survivor is a question, not an error. Read the place, and then add a case that fails
@@ -72,18 +74,46 @@ It gives the same with `<=`, so that change survives any suite.
 [changes.lyr](../../tests/coverage/changes.lyr) has each of them. A row says
 `1 becomes 2`, `< becomes <=`, `condition becomes true` or `step left out`.
 
+## The full dialect
+
+A suite of [`env.std.testing`](../std/next/testing.md) gives the same report. The
+[files that count](coverage.md#the-full-dialect) are those of its coverage. It has more
+kinds of changes, and [full/changes.lyr](../../tests/coverage/full/changes.lyr) has most of
+them:
+
+| Place | Change |
+| --- | --- |
+| `a + b`, `a - b` | the other sign |
+| `a * b` | `a + b` |
+| `div a b`, `mod a b`, `quot a b`, `rem a b` | the other one of the pair |
+| `a < b`, `a <= b`, `a > b`, `a >= b` | with or without equality |
+| `a = b` | not equal |
+| `a && b`, `a \|\| b` | the other one |
+| `a & b`, `a \| b`, `a ^ b`, `a << b`, `a >> b` | another one of them |
+| `-a`, `!a` | the operator is left out |
+| a number, `true` or `false`, a condition | as in S0 |
+| a step before `;` whose value nobody takes | nothing happens |
+
+The [evaluator](../interpret/README.md) runs every change. With a wrong sign a recursion
+often gets deeper instead of longer, and then it comes to the limit of 120 nested
+evaluations. A program that ends can do that too, so such a change is `unclear`. A run is
+`endless` when it takes 2,000,000 steps and the suite without a change took less than half
+of them.
+
 ## How it works
 
-[mutants.lyr](../compiler/inspect/mutants.lyr) lists the changes of the
+For a suite in S0, [mutants.lyr](../compiler/inspect/mutants.lyr) lists the changes of the
 [expanded suite](README.md#expansion) by the tokens and arms that it already finds for
 the coverage, and [mutation.lyr](../compiler/inspect/mutation.lyr) chooses those that are
 worth a run: they lie in a file that counts, in an arm that this suite takes, and no
 earlier suite noticed them. The driver puts each into the unit, compiles that with C0 and
 runs it. `--jobs N` says how many of these runs go on at once, and does not change the
-report.
+report. For the full dialect [next_changes.lyr](../compiler/inspect/next_changes.lyr) lists
+the changes of the joined source, and the driver runs the checks and the evaluator again
+for each.
 
-- A run ends at the first expectation that fails.
-- Each arm that a run takes is counted. A run is endless when it takes more than twice as
+- A run in S0 ends at the first expectation that fails.
+- Each arm that a run in S0 takes is counted. A run is endless when it takes more than twice as
   many as the suite without a change, and a million on top.
 
 A change costs a compilation and a run of the suite. `//std/cmp:spec` with its 65 changes
@@ -95,6 +125,6 @@ and `std/text/unicode`.
 
 - The limits of the [coverage](coverage.md#limits) hold here too.
 - Texts, and constants outside of functions, are not changed.
-- A suite that writes or reads does so for each change. S0 suites have no other effects.
-- Under `LYREN_TEST_CASE` only the chosen cases run.
+- An S0 suite that writes or reads does so for each change. It has no other effects.
+- Under `LYREN_TEST_CASE` only the chosen cases of S0 suites run.
 - A command takes at most 65,536 changes.

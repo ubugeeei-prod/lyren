@@ -3,7 +3,7 @@
 // filters are those of lyren/compiler/inspect: arms lists the changes of the expanded
 // suite, cover counts the arms of a run and stops one without an end, and mutation
 // chooses the changes that are worth a run and writes the report. The files that count
-// are those of coverage.lyr.
+// are those of coverage.lyr. For suites in the full dialect see full_suites.lyr.
 
 // common is the file for the results of all suites and the number of lanes. A suite
 // alone has 0 there and shows its report at once.
@@ -21,15 +21,26 @@ let mutated_suite :=
     let _        := out (whole_lines (inspection "cover" "o" run));
     let _        := match end_of outcome with
       | finished _ -> 0
-      | stopped _  -> fail "A suite has to pass before --mutate changes the code.";
+      | stopped _  -> fail changes_need_pass;
     let record  := suite_record unit files first module run;
     let changes := cat (literal ".\n") record (inspection "arms" "m" unit);
+    let trial   := in_image (failing_early guarded, run_limit image cases, cases);
+    report_changes trial changes common
+  )
+
+let changes_need_pass : bytes := (
+  "A suite has to pass before --mutate changes the code."
+)
+
+// Try the changes of a suite, which stand behind its record, and show what became of
+// them or keep that for the other suites.
+let report_changes :=
+  | (trial : changed_suite) (changes : u32) (common : (u32, u32)) : u32 -> (
     let (fd, lanes) := common;
     let known := match fd with
       | 0 -> literal ""
       | _ -> copy_fd fd;
     let offered := inspection "mutation" "c" (append known changes);
-    let trial   := changed_suite (failing_early guarded, run_limit image cases, cases);
     let results := try_changes trial offered lanes;
     match fd with
       | 0 -> show_changes results
@@ -112,14 +123,26 @@ let write_results :=
 // What becomes of one change: x FROM TO TEXT, a tab and its name. The letter goes to
 // the output of its lane.
 let try_change :=
-  | (changed_suite (guarded, limit, cases) : changed_suite) (row : u32) : u32 -> (
+  | (trial : changed_suite) (row : u32) : u32 -> match trial with
+    | in_image (guarded, limit, cases) -> (
+      let unit := changed_unit guarded row;
+      try_image unit limit cases
+    )
+    | in_source (source, short) -> out (tried_source (changed_unit source row) short)
+
+let changed_unit :=
+  | (unit row : u32) : u32 -> (
     let b := buffer row;
     let (from, second) := number_at b 2 0;
     let (to, third) := number_at b (second + 1) 0;
     let other := slice row (third + 1) (stop b 0);
-    let unit  := cat (slice guarded 0 from) other (slice guarded to (length guarded));
+    cat (slice unit 0 from) other (slice unit to (length unit))
+  )
+
+let try_image :=
+  | (unit limit cases : u32) : u32 ->
     match end_of (run_image (tool "c0_wide") unit) with
-      | stopped _ -> out (literal "R")
+      | stopped _      -> out (literal "R")
       | finished image -> (
         let head    := append (digits limit) (lf 0);
         let bounded := inspection "cover" "l" (append head image);
@@ -127,7 +150,6 @@ let try_change :=
           | finished _  -> out (literal   "S")
           | stopped run -> out (reason_of run)
       )
-  )
 
 // 255 and 0 say that the run came to its limit.
 let reason_of :=
