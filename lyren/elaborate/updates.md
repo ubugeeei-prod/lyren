@@ -19,6 +19,8 @@ whole local exclusively, see [updates.lyr](updates.lyr). `x` is a place that `mu
 or a `mut` input, whose write has the effect `state`. A write through a `ref` is a type
 error, and one of any other name an ownership error.
 
+- A write to a field with a [refinement](refinements.md) needs a proof, although a read
+  of the field gives a value of the carrier.
 - What a guard or a match found of the local holds no longer, also after one arm that
   writes it, so `xs[i]` needs a new guard.
 - A loan with a later use blocks the write. A function or a future that reads a place of
