@@ -37,10 +37,12 @@ binder() {
         "$n/process_entry.lyr" "${@:2}"
 }
 
-# C0 has just enough room for the source of the binder, so the space in front of each
-# line goes, and so do lines that hold nothing. No string of it goes over a line.
+# C0 has just enough room for the source of the binder, so half of the space in front of
+# each line goes, and so do lines that hold nothing. A block of steps ends by its column.
+# Half of the space keeps the order of all columns, none would not. No string of the
+# source goes over a line.
 dense() {
-    sed 's/^[[:space:]]*//; /^$/d'
+    sed 's/^\( *\)\1/\1/; /^[[:space:]]*$/d'
 }
 
 # The program that shows the tasks of ./x. Its files are in one scope.
