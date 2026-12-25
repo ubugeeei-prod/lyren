@@ -110,10 +110,12 @@ let check_symbol :=
 // this checker cannot tell. Chapter 35 permits integers of 8 to 64 bits,
 // f32, f64, thin pointers and records of those. It takes a u8 for a
 // Boolean and no generic, so a type parameter, here the unknown that
-// instantiates it, has no place. A loan, a slice, a text, a box and a
-// function cross through an adapter, which is unsupported, as is a
-// wrapper. Chapter 36 gives the board integers up to 32 bits and pointers
-// alone, and leaves the wider scalars open.
+// instantiates it, has no place, also below a pointer. layout c gives a
+// record its C places and layout packed others, while an alignment of its
+// own is open. A loan, a slice, a text, a box and a function cross through
+// an adapter, which is unsupported, as is a wrapper. Chapter 36 gives the
+// board integers up to 32 bits and pointers alone, and leaves the wider
+// scalars open.
 let c_placed  := 0
 
 let c_refused := 1
@@ -136,8 +138,9 @@ let c_scalar :=
         | 1  -> c_refused
         | 7  -> c_refused
         | 11 -> c_refused
-        | 34 -> c_placed
-        | 35 -> c_placed
+        | 27 when layout_code e t = layout_packed -> c_refused
+        | 34 -> c_pointer e (type_first e t)
+        | 35 -> c_pointer e (type_first e t)
         | 36 -> c_refused
         | 37 -> c_refused
         | 38 when opposite board -> c_placed
@@ -146,13 +149,49 @@ let c_scalar :=
         | _  -> c_unknown
   )
 
+// A pointer has a place when it is thin, as thin_loan of settle.lyr says for
+// the fields of layout c too, and its type names no type parameter.
+let c_pointer :=
+  | (e : bytes) (pointee : u32) : u32 -> match leaves_open e pointee with
+    | true  -> c_refused
+    | false -> match thin_loan e pointee with
+      | admitted  -> c_placed
+      | refused   -> c_refused
+      | left_open -> c_unknown
+
+// Whether a type holds an unknown, which stands for a type parameter here. The
+// parts that holds_part names are all that a use instantiates.
+let leaves_open :=
+  | (e : bytes) (ty : u32) : bool -> (
+    let t      := resolve e ty;
+    let kind   := type_kind e t;
+    let second := match holds_second kind with
+      | false -> false
+      | true  -> match branch e 0 with
+        | true  -> ascended e (leaves_open e (type_second e t))
+        | false -> false;
+    match true with
+      | _ when kind = type_meta -> true
+      | _ when second           -> true
+      | _ when opposite (holds_part kind) -> false
+      | _ when elaborate_step e 0         -> leaves_open e (type_first e t)
+      | _                                 -> false
+  )
+
+// The first field of a record whose fields stand where C puts them, a plain
+// one or one under layout c, or zero.
+let c_record :=
+  | (e : bytes) (t : u32) : u32 -> match type_kind e t with
+    | 27 when layout_code e t = layout_c -> type_first e (type_second e t)
+    | _                                  -> fields_of e t
+
 // A record has a place when each field has one. The record's second word
 // keeps the answer for the native profile and its third the one for the
 // board, plus one, so records that share fields are walked once.
 let c_type :=
   | (e : bytes) (ty : u32) (board : bool) : u32 -> (
     let t     := resolve e ty;
-    let first := fields_of e t;
+    let first := c_record e t;
     let word  := match board with
       | true  -> 12
       | false -> 8;
