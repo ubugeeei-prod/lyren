@@ -69,6 +69,9 @@ On Linux `mixed` also runs with memory for two workers only, which gives the
 same lines, and as a user who may have one thread only, where each job gets no
 thread.
 
+[primes.lyr](primes.lyr) is an example of a program with a team. It has to write
+the same lines with one worker and with four.
+
 ## Run it
 
 A hang in an emulator says little. Under `qemu-x86_64` a forked child can wait
