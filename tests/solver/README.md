@@ -296,8 +296,8 @@ rule 2 concludes nothing about them. The other sessions fix the words of a proof
 search finds, of a natural and of an integer value of two words, and the refusal of
 sort 7 under version 8.
 
-[parts.lyr](../../tono/tests/parts.lyr) takes three files of the library in a
-unit of its own. It checks what no session can show. An arena below the minimum
+[parts.lyr](../../tono/tests/parts.lyr) takes the numbers of the library in a unit of
+its own. It checks what no session can show. An arena below the minimum
 is refused, and the [numbers](../../tono/bounds.md#numbers) keep the laws of
 arithmetic: sums and products of ten samples, exact quotients, divisors, the words
 of 3^150 and the refusal of 2^240. A failure prints the name of the check to

@@ -93,7 +93,7 @@ forms may multiply two variables.
 
 ## Search
 
-Under version 9 [simplex.lyr](simplex.lyr) looks for one node of rule 11. It gets
+Under version 9 [simplex.lyr](search/simplex.lyr) looks for one node of rule 11. It gets
 every goal about integers, and a goal about naturals that neither the
 [candidates](README.md#search) nor the [chains](README.md#differences) prove. The goal
 and the facts can have any shape and any constant.
@@ -105,7 +105,7 @@ and the facts can have any shape and any constant.
    only products whose monomials all occur in earlier rows. The second one also
    takes each product that shares a product of two variables with an earlier row,
    and repeats this until it finds no more.
-3. The [pivots](pivots.lyr) of the simplex method look for values that satisfy
+3. The [pivots](search/pivots.lyr) of the simplex method look for values that satisfy
    every row. If there are none, one row shows it, and its numbers are the weights
    of the proof. No number is ever rounded.
 4. The values that satisfy every row can be fractions. Search tries them rounded
