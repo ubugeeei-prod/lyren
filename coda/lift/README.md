@@ -34,6 +34,7 @@ function `main` for the entry, `alloc` for the routine that takes memory, and
 | A place where several ways meet | A block. Its inputs are the words of the stack that are not the same on all ways |
 | A jump back to the start of the function | An edge back to a block, so a loop |
 | A jump to another function, behind the end of the frame | `tail` |
+| A call of a function that never returns, also as the last one of a function that can | `call`, and the block ends with `trap` |
 | A branch to the trap | `check` |
 | The index of `get` or `put` | `lt_u` with the size, `check`, `add`, and then `load8` or `store8` |
 | The index p of `get4` or `put4` | p + 3 as an `i64`, `lt_u` with the size, `check`, `add`, and then `load32` or `store32` |
@@ -42,6 +43,10 @@ function `main` for the entry, `alloc` for the routine that takes memory, and
 | A word of a sum or a list in the arena | `load32` or `store32` |
 | The two bytes at address 0 that count the free bytes for frames | A room of 64,512 bytes, with `enter N` and `leave N` for a frame of N bytes, and `room` where `slack ()` reads them |
 | The units that the records take | One `spend` for each segment |
+
+No function of an image says how many words it gives back. The lifter follows its records
+to the end. If each way there calls a function for which that is not known either, none
+of these functions ever returns, and they have no results.
 
 A segment is a piece of code that runs as a whole unless it traps. It begins
 with a function or a block, behind a call and behind a byte that was read or
