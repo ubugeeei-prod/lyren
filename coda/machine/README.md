@@ -218,7 +218,7 @@ printf 'hello, world' | "$P/reverse"
 
 The answers of the tool are those of `//coda:lower`, with two differences.
 `unsupported exports` means that `main` is not the only export or has an input
-or a result. The work for a module can be up to 225,000.
+or a result. The work for a module can be up to 500,000.
 
 ### How a program ends
 
