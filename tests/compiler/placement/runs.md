@@ -11,6 +11,7 @@ The [value programs](values.md) of what the generator's guide says about
 | runs_inner | A block that is the value of a binding holds a run, and so does the rest behind a local arena. | the leaf in the arena goes before the arena closes, then `value 128` |
 | runs_many | 60 leaves that live to the end. | limit 6 at `leaf` |
 | runs_moved | A long block that is the value of a binding takes a leaf from outside. | limit 7 at the `let` that starts the part |
+| runs_products | Two boxes in a pair that no name takes, and a record with three, live over the end of a part. | the names go first, then the pair, then `value 51` |
 | words_past | Five values of 14 words that all live to the end. | limit 6 at `row` |
 
 The checker accepts them all but runs_arms, which it leaves unsupported `recursion`,
