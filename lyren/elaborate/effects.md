@@ -93,7 +93,9 @@ What the [checker](README.md) asks of effect rows, handlers and failures.
   says when a scope anywhere else is supported. `attempt e` handles the failures
   of [one type](results.md#one-failure-of-several). A body whose effects
   hold an effect variable is unsupported too, since the variable may
-  stand for failures that the result would tell apart. A place moved
+  stand for failures that the result would tell apart. `attempt u8` may protect
+  a body whose variables stand
+  [beside `fail u8`](results.md#one-failure-of-several). A place moved
   inside the scope counts as moved after it, as
   [EFF.FAIL](../.x/tests/effects/failure/discards.lyr) and
   [EFF.HANDLE](../.x/tests/effects/handlers/values.lyr) show.

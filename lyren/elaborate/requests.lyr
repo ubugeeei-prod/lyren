@@ -216,9 +216,10 @@ let names_code :=
 //   let give : u32 -> (() -> a / (ask, e)) -> a / e
 //
 // the function answers every ask of its input, also one that e would hide. So e must
-// not stand for a row with ask, and neither for a letter that may hold it. The word
-// tells whether the type being read is within an input of a function. That holds for
-// the input of an input, too: in
+// not stand for a row with ask, and neither for a letter that may hold it. The same
+// holds for u8 in (fail u8, e), which attempt u8 takes. The word tells whether the type
+// being read is within an input of a function. That holds for the input of an input,
+// too: in
 //
 //   let apply : ((() -> u32 / (ask, e)) -> u32 / e) -> (() -> u32 / e) -> u32 / e
 //
@@ -256,9 +257,10 @@ let leave_input :=
 let stand_beside :=
   | (e : bytes) (given word : u32) : u32 -> match load_word e side_word with
     | 0 -> word
-    | _ when opposite (names_asks e (names_of word)) -> word
     | _ -> (
-      let _ := note_letters e 0 given;
+      let _ := match names_asks e (names_of word) with
+        | true  -> note_letters e 0 given
+        | false -> 0;
       let _ := match holds_letter e word with
         | true  -> pair_letters e (names_of word) (names_of word)
         | false -> 0;
@@ -268,6 +270,29 @@ let stand_beside :=
 // Whether a name is something that a handler answers.
 let names_asks :=
   | (e : bytes) (names : u32) : bool -> tells e names effect_asks
+
+// Whether a letter beside this name cannot hold it: an entry, or a failure whose type
+// is the same for every use. attempt e refuses to choose among any other failures.
+let kept_out :=
+  | (e : bytes) (name : u32) : bool -> match is_payload name with
+    | true  -> loan_free e (named_payload name)
+    | false -> told_effect name = effect_asks
+
+// Whether attempt e, whose failure is caught, stands around a letter that may hold that
+// failure. Without a type attempt takes them all, so there any letter may.
+let hides_failure :=
+  | (e : bytes) (names caught : u32) : bool -> match names with
+    | 0 -> false
+    | _ -> (
+      let name := first_name e names;
+      match true with
+        | _ when opposite (told_effect name = 0) ->
+          hides_failure e (later_names e names) caught
+        | _ when caught = 0 -> true
+        | _ when stands_apart e (binder_of e name) (first_name e caught) 0 ->
+          hides_failure e (later_names e names) caught
+        | _ -> true
+    )
 
 let pair_letters :=
   | (e : bytes) (names all : u32) : u32 -> match names with
@@ -287,8 +312,8 @@ let pair_entries :=
       let name  := plain_entry e (first_name e names);
       let count := load_word e beside_count;
       let _     := match true with
-        | _ when opposite (told_effect name = effect_asks) -> 0
-        | _ when stands_apart e letter name 0              -> 0
+        | _ when opposite (kept_out e name)   -> 0
+        | _ when stands_apart e letter name 0 -> 0
         | _ when count = beside_limit -> unsupported e missing_effect_set nowhere
         | _ -> (
           let _ := store_word e (beside_rows + count * 8) letter;
@@ -311,9 +336,9 @@ let stands_apart :=
       match true with
         | _ when opposite (load_word e row = letter) ->
           stands_apart e letter entry (i + 1)
-        | _ when opposite (load_word e (row + 4) = entry) ->
-          stands_apart e letter entry (i + 1)
-        | _                                               -> true
+        | _ when load_word e (row + 4) = entry -> true
+        | _ when same_named e (load_word e (row + 4)) entry -> true
+        | _ -> stands_apart e letter entry (i + 1)
     )
 
 // A call has found the effects of word for a letter of its callee, or a region for one.
@@ -322,18 +347,26 @@ let keep_apart :=
     | 0 -> 0
     | _ when opposite (is_row letter)     -> 0
     | _ when word = letter_effects letter -> 0
-    | _ -> hold_apart e (binder_of e letter) (names_of word) 0
+    | _ -> hold_apart e (binder_of e letter) word 0
 
 let hold_apart :=
-  | (e : bytes) (letter names i : u32) : u32 -> match i < load_word e beside_count with
+  | (e : bytes) (letter word i : u32) : u32 -> match i < load_word e beside_count with
     | false -> 0
     | true  -> (
-      let row := beside_rows + i * 8;
-      let _   := match load_word e row = letter with
-        | true  -> lies_apart e names (load_word e (row + 4))
-        | false -> 0;
-      hold_apart e letter names (i + 1)
+      let row   := beside_rows + i * 8;
+      let entry := load_word e (row + 4);
+      let _     := match true with
+        | _ when opposite (load_word e row = letter) -> 0
+        | _ when may_fail_as e word entry -> unsupported e missing_effect_set nowhere
+        | _                               -> lies_apart e (names_of word) entry;
+      hold_apart e letter word (i + 1)
     )
+
+// Whether a word has a failure of any type and the entry is a failure.
+let may_fail_as :=
+  | (e : bytes) (word entry : u32) : bool -> match is_payload entry with
+    | true  -> unnamed e word effect_fail
+    | false -> false
 
 // A letter of a function around this call that is open yet may turn out to hold the
 // entry, so that is no error.
@@ -344,6 +377,7 @@ let lies_apart :=
       let name := first_name e names;
       let _    := match true with
         | _ when name = entry -> reject_rule e rule_effect nowhere
+        | _ when is_payload name -> fails_apart e name entry
         | _ when plain_entry e name = entry ->
           unsupported e missing_effect_set nowhere
         | _ when opposite (is_row name)     -> 0
@@ -352,3 +386,11 @@ let lies_apart :=
         | _                      -> reject_rule e rule_effect nowhere;
       lies_apart e (later_names e names) entry
     )
+
+// The same for a failure. One that may still become the entry has no verdict yet.
+let fails_apart :=
+  | (e : bytes) (name entry : u32) : u32 -> match true with
+    | _ when opposite (is_payload entry) -> 0
+    | _ when same_named e name entry -> reject_rule e rule_effect nowhere
+    | _ when apart e (named_payload name) (named_payload entry) -> 0
+    | _ -> unsupported e missing_effect_set nowhere

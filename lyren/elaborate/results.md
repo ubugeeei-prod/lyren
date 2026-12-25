@@ -102,6 +102,24 @@ is not known yet, a text or a loan that differs, or a parameter of the declarati
 which a use of it could replace by `e`. A failure that passes the scope and may hold
 storage of an arena is unsupported `region`.
 
+An effect variable in the body may stand for `fail e`, and then the scope is unsupported
+`effects`. It may not if some input names the failure beside it:
+
+```lyren
+let retry : (u32 -> u32 / (fail u8, e)) -> u32 -> u32 / fail u8, e :=
+  | f n -> match with (attempt u8) (f n) with
+    | ok x  -> x
+    | err _ -> f (n + 5)
+```
+
+By rule 8 of [chapter 28](../.x/spec/28-computation.md#handlers-by-clauses) a letter
+holds none of the entries beside it. So a call of `retry` may not put `fail u8` into
+`e`, by another argument or by a letter of its own that could hide one. That is an
+effect error at the call, as for the [letters](handlers.md#how-it-works) of a handler
+by clauses. A bare `fail` there is unsupported `effects`. This holds for a payload
+whose type is the same in every use, so not for `(fail a, e)`.
+[EFF.FAIL](../.x/tests/effects/failure/letters.lyr) shows these.
+
 `let _ := with attempt;` and `let _ := with (attempt e);` protect the rest of their
 sequence, which is a sequence of its own, as `with unsafe` does. The names bound there
 end with it, and what stands before it is not protected.
