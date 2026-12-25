@@ -334,7 +334,7 @@ used that way.
 | `let same : a -> a := \| x -> x` | The same with a written signature, which introduces `a` for the whole declaration and gives `x` its type. A [binder](declarations.md) in braces, as in `{item : type} -> item -> item`, may give a longer name. |
 | `let run : (a -> b / e) -> a -> b / e := \| f x -> f x` | A function that passes on the effects `e` of the one that it takes. |
 | `let describe := \| (m : meters) -> 1 \| (s : seconds) -> true` | An overload set: one candidate per head of the first input, selected by it. |
-| `let v : t := e` | A value. Top-level initialization has no effect. |
+| `let v : t := e` | A value, also where `e` is `(x := 1, y := 2)`, which declares a record without `: t`, see [products](products.md). Top-level initialization has no effect. |
 | `let env.std.default.(default)` | Imports `default`, which no module of the unit has to declare. |
 | `let env.module := env.std.option` | Closes the module of the declarations before it, see [modules](modules.md). |
 | `let env.std.option.(some, map)`, `let env.std.option` | Import names of a closed module, or the module itself for `option.map`. |

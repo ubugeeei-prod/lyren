@@ -657,10 +657,10 @@ number, a bool, unit, text or an option, a result, a product, an array or a sum 
 these, the other prelude words that the checker reads, as `nat`, an integer with a
 point or an exponent, a box of anything but a `u32`, an enumeration or an owner, a
 match or a sequence checked against `str`, a hole of another type than an integer or a
-text, as a bool, and freeing a built text. Recursion through a function without a
-written result type is unsupported, as is an effect other than `log`, `state`, `fail
-e`, `async`, `diverge`, `unsafe`, those of the host and a parameter that a signature
-writes, and an implicit input `{e : effect}`. The checker asks for `diverge`, as in
-`u32 -> u32 / diverge`, of recursion that nothing certifies. Termination is not
-checked here, and the program of a test does not bound its call depth. See the
-[placement replay](../../tests/compiler/placement/README.md).
+text, as a bool, a product with labels and freeing a built text. Recursion through a
+function without a written result type is unsupported, as is an effect other than `log`,
+`state`, `fail e`, `async`, `diverge`, `unsafe`, those of the host and a parameter that
+a signature writes, and an implicit input `{e : effect}`. The checker asks for
+`diverge`, as in `u32 -> u32 / diverge`, of recursion that nothing certifies.
+Termination is not checked here, and the program of a test does not bound its call
+depth. See the [placement replay](../../tests/compiler/placement/README.md).
