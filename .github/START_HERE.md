@@ -60,7 +60,11 @@ covered at that time. Look for new ones first, for example with
 | [Conformance cases](../lyren/.x/tests/) | The cases that claim a pass, replayed by every stage that they name. A report shows for [each draft rule](../.x/coverage.md#rules-and-their-evidence) the case that it accepts and the one that it rejects | A pending case, or a rule that lacks a side in that report, after checking its intent, see [which dialect to use](../tests/README.md#which-dialect-to-use) |
 | [Fuzzing](../lyren/fuzz/) | `lyren fuzz lsp_parse\|lsp_check\|fmt_next` on drawn sources, 64 runs per target in CI | More seeds outside CI, a smaller source from a failing one, and the evaluator against the generator as a target |
 
-The [issues](https://github.com/ubugeeei-prod/lyren/issues) hold the larger
+Ownership, dependent types and effects come first. The
+[roadmap](../lyren/.x/roadmap.md) says in which order they are finished and then
+used in the tools, and [the ticks](../lyren/.x/tests/finish.md) say what has to
+work. One command there counts how far each of the three is. The
+[issues](https://github.com/ubugeeei-prod/lyren/issues) hold the other larger
 goals. For work outside this table, follow the
 [profile-to-test map](../lyren/.x/spec/01-profile.md) to the relevant contract
 and examples. [CI coverage](../.x/coverage.md) describes how to read adapter

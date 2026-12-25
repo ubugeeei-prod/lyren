@@ -28,6 +28,9 @@ as covered. Cases from tests/cases keep their IDs and observations as
 
 ## Finding work
 
+[finish.md](finish.md) groups cases by what ownership, dependent types and
+effects still have to do, and counts them.
+
 | Family | Owner | Inputs |
 | --- | --- | --- |
 | RUN.EGC | [Grapheme model](models.md#grapheme-model) | [Edges](operations/unicode/edges.lyr), [Hangul](operations/unicode/hangul.lyr), [Joining](operations/unicode/joining.lyr), [Emoji](operations/unicode/emoji.lyr), [Flags](operations/unicode/flags.lyr), [Contexts](operations/unicode/contexts.lyr) |
