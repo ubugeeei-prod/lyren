@@ -174,10 +174,10 @@ Each case changes one thing next to a row or another case.
 | [lend_then_move](cases/lend_then_move.lyr) | capture_lend | The owner still holds the handle after the clause ran, and moves it on. |
 | [lend_escape](cases/lend_escape.lyr) | capture_lend | A returned lending clause reads the handle its maker's frame dropped: `invalid 5`. The checker rejects it. |
 | [lend_shadow](cases/lend_shadow.lyr) | capture_lend | The clause's input spells the callee, so it stays `unsupported 5`. |
-| [lend_match](cases/lend_match.lyr) | capture_lend | An arm's pattern inside the body could bind the callee, so it stays `unsupported 5`. |
+| [lend_match](cases/lend_match.lyr) | capture_lend | An arm's pattern inside the body binds the callee, so it stays `unsupported 5`. |
 | [lend_cell](cases/lend_cell.lyr) | cell_view | A clause writes an owner's cell through `cell.set`, which only lends it. |
 | [future_lend](cases/future_lend.lyr) | future_view | A future that only lends an owner's handle is awaited while the handle lives. |
-| [lend_nested](cases/lend_nested.lyr) | capture_lend | A use five expressions deep is beyond the walk: `unsupported 5`. |
+| [lend_nested](cases/lend_nested.lyr) | capture_lend | A use thirteen expressions deep is beyond the walk: `unsupported 5`. |
 | [capture_kept_reader](cases/capture_kept_reader.lyr) | capture_lend | A clause value that reads `h` goes to `reserve` beside `h` for a `mut` input, so the call never starts: `invalid 6`. The checker rejects it. |
 | [capture_unnamed_reader](cases/capture_unnamed_reader.lyr) | capture_kept_reader | The clause value captures `h` but never names it, so it keeps no reader, and `reserve` runs: `value 5`. |
 | [future_kept_reader](cases/future_kept_reader.lyr) | future_lend | `bump h` while the future that reads `h` is pending: `invalid 6` at the call. The checker rejects it. |
