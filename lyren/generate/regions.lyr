@@ -52,6 +52,43 @@ let region_of :=
     | _ when syntax_node_base < operand + 1 -> 0
     | _                                     -> load_word g (region_record g operand)
 
+// Each word of a product with owners has a region of its own, so a part that a pattern
+// takes brings along what it reaches. Together they are what the value reaches. A step
+// that gives its pair on as it is has no variables for the words after the first one.
+let value_region :=
+  | (g : bytes) (ty operand : u32) : u32 -> match holds_owner ty with
+    | true  -> joined_regions g operand (words_of ty)
+    | false -> region_of g operand
+
+let joined_regions :=
+  | (g : bytes) (word count : u32) : u32 -> match true with
+    | _ when count = 0             -> 0
+    | _ when load_word g 36 < word -> 0
+    | _ -> union_of (region_of g word) (joined_regions g (word + 1) (count - 1))
+
+// What a call or a match gives may reach the same from each of its owners.
+let spread_region :=
+  | (g : bytes) (ty index word region : u32) : u32 -> match index = part_count g ty with
+    | true  -> 0
+    | false -> (
+      let part := part_type g ty index;
+      let _    := match true with
+        | _ when words_of part = 0 -> 0
+        | _ when holds_owner part  -> spread_region g part 0 word region
+        | _ when owned part        -> set_region g word region
+        | _                        -> set_region g word 0;
+      spread_region g ty (index + 1) (word + words_of part) region
+    )
+
+// Each owner of an input reaches what the caller gave with it.
+let admit_regions :=
+  | (g : bytes) (number count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let _ := set_region g number (region_bit (15 + number));
+      admit_regions g (number + 1) (count - 1)
+    )
+
 // The regions of a call's result: the callee's summary names its inputs
 // and its caller's provider, which the arguments and the selected
 // provider replace. entry is the unwind entry of the first argument.
@@ -82,7 +119,7 @@ let open_local :=
         let _      := push_local g pattern kind opened 0 at;
         let (ty, operand) := lower_sequence g b rest;
         let _ := store_word g 20 mark;
-        let _ := close_provider g opened operand bit at;
+        let _ := close_provider g opened (value_region g ty operand) bit at;
         (ty, operand)
       )
   )
@@ -96,7 +133,7 @@ let open_unnamed :=
       | false -> (
         let opened := open_provider g b 0 capacity bit at;
         let (ty, operand) := provide g b opened body false at;
-        let _ := close_provider g opened operand bit at;
+        let _ := close_provider g opened (value_region g ty operand) bit at;
         (ty, operand)
       )
   )
@@ -166,8 +203,8 @@ let open_provider :=
   )
 
 let close_provider :=
-  | (g : bytes) (opened operand bit at : u32) : u32 -> (
-    let _ := match mask_has (region_of g operand) bit with
+  | (g : bytes) (opened reached bit at : u32) : u32 -> (
+    let _ := match mask_has reached bit with
       | true  -> refuse g violated_region at
       | false -> emit_statement g unwind_close opened at;
     pop_unwind g 1

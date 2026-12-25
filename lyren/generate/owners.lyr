@@ -1,0 +1,196 @@
+// Products with parts that own something. Such a value lies in a row of variables like
+// any product: a part that owns a slot, a block or a vector is the word that names it.
+// The type of the product says so in a bit, see owner_mark in products.lyr, so no place
+// takes it for a value that copies.
+//
+// The whole value has one entry on the unwind stack. Its action is the type itself and
+// its operand the first variable, so whoever holds the value drops all that it owns,
+// the last part first. A pattern takes the value apart: each name owns its part from
+// then on, and what no name takes is one entry for each part, below those of the names.
+// So the names go first and then the rest, each group from the last to the first.
+
+// The words of a product's owners from the variable word on, as inputs of its helper.
+let emit_owners :=
+  | (g : bytes) (ty index word : u32) : u32 -> match index = part_count g ty with
+    | true  -> 0
+    | false -> (
+      let part := part_type g ty index;
+      let _    := match true with
+        | _ when holds_owner part -> emit_owners g part 0 word
+        | _ when owned part -> (
+          let _ := emit_byte g 32;
+          emit_variable g word
+        )
+        | _                 -> 0;
+      emit_owners g ty (index + 1) (word + words_of part)
+    )
+
+// How many owners the parts from index on hold.
+let count_owners :=
+  | (g : bytes) (ty index : u32) : u32 -> match index = part_count g ty with
+    | true  -> 0
+    | false -> owners_of g (part_type g ty index) + count_owners g ty (index + 1)
+
+let owners_of :=
+  | (g : bytes) (ty : u32) : u32 -> match holds_owner ty with
+    | true  -> count_owners g ty 0
+    | false -> owned_count ty
+
+// Drop what a product owns. One owner goes as it does alone, and more of them take a
+// helper, so that each entry of the unwind stack is one statement.
+let emit_product_drop :=
+  | (g : bytes) (ty word : u32) : u32 -> match count_owners g ty 0 with
+    | 1 -> (
+      let (part, first) := sole_owner g ty 0 word;
+      emit_action g (drop_action part) first
+    )
+    | _ -> (
+      let _ := emit_text g "let _ := ";
+      let _ := call_helper g helper_drop (product_place ty);
+      let _ := emit_text g " m";
+      let _ := emit_owners g ty 0 word;
+      emit_byte g 59
+    )
+
+// The type of the one owner in the parts from index on, and its variable.
+let sole_owner :=
+  | (g : bytes) (ty index word : u32) : (u32, u32) -> (
+    let part := part_type g ty index;
+    match owners_of g part with
+      | 0 -> sole_owner g ty (index + 1) (word + words_of part)
+      | _ -> match holds_owner part with
+        | true  -> sole_owner g part 0 word
+        | false -> (part, word)
+  )
+
+// The helper of the product at a place of the table takes its owners in their order and
+// drops them from the last to the first.
+let emit_dropper :=
+  | (g : bytes) (place : u32) : u32 -> (
+    let ty    := type_product_base + place * 32;
+    let count := count_owners g ty 0;
+    let _     := emit_text g "m : bytes) (";
+    let _     := emit_letters g " " 118 count 0;
+    let _     := emit_text g " : u32) : u32 -> (";
+    let _     := emit_drops g ty 0 0;
+    emit_text g "\n    0\n  )\n"
+  )
+
+let emit_drops :=
+  | (g : bytes) (ty index number : u32) : u32 -> match index = part_count g ty with
+    | true  -> 0
+    | false -> (
+      let part := part_type g ty index;
+      let _    := emit_drops g ty (index + 1) (number + owners_of g part);
+      match true with
+        | _ when holds_owner part      -> emit_drops g part 0 number
+        | _ when opposite (owned part) -> 0
+        | _ -> (
+          let _ := emit_text g "\n    ";
+          emit_action g (drop_action part) number
+        )
+    )
+
+// Take apart a value that a pattern owns from here on.
+let bind_product :=
+  | (g b : bytes) (pattern ty operand : u32) : u32 -> (
+    let _ := hold_rest g b pattern ty operand;
+    name_owned g b pattern ty operand
+  )
+
+// What no name takes stays with the arm or the function, whose end drops it.
+let hold_rest :=
+  | (g b : bytes) (pattern ty operand : u32) : u32 -> (
+    let part := parts_named g b pattern ty;
+    let at   := node_start b pattern;
+    let (name, _) := pattern_parts b pattern;
+    match true with
+      | _ when generation_failed g -> 0
+      | _ when opposite (owned ty) -> 0
+      | _ when 0 < part            -> hold_parts g b part ty 0 operand
+      | _ when opposite (wildcard_name b name) -> 0
+      | _ -> push_unwind g (drop_action ty) operand at
+  )
+
+let hold_parts :=
+  | (g b : bytes) (part ty index operand : u32) : u32 -> match part with
+    | 0 -> 0
+    | _ -> (
+      let own  := part_type g ty index;
+      let _    := hold_rest g b part own operand;
+      let next := operand + words_of own;
+      hold_parts g b (next_sibling b part) ty (index + 1) next
+    )
+
+// The parts of a pattern for a product, or zero for any other pattern or type.
+let parts_named :=
+  | (g b : bytes) (pattern ty : u32) : u32 -> match is_product ty with
+    | true  -> pattern_tuple g b pattern
+    | false -> 0
+
+let name_owned :=
+  | (g b : bytes) (pattern ty operand : u32) : u32 -> (
+    let part := parts_named g b pattern ty;
+    let (name, _) := pattern_parts b pattern;
+    let at    := node_start b name;
+    let named := node_kind b name = tree_name;
+    match true with
+      | _ when generation_failed g  -> 0
+      | _ when opposite (owned ty)  -> bind_copies g b pattern ty operand
+      | _ when 0 < part             -> name_parts g b part ty 0 operand
+      | _ when wildcard_name b name -> 0
+      | _ when opposite named       -> lacking g lacking_expression at
+      | _ -> push_local g name ty operand (push_unwind g (drop_action ty) operand at) at
+  )
+
+let name_parts :=
+  | (g b : bytes) (part ty index operand : u32) : u32 -> match part with
+    | 0 -> 0
+    | _ -> (
+      let own  := part_type g ty index;
+      let _    := name_owned g b part own operand;
+      let next := operand + words_of own;
+      name_parts g b (next_sibling b part) ty (index + 1) next
+    )
+
+// A guard reads what a pattern names and moves nothing: it has a loan of each part that
+// a slot, a block or a vector holds. A name for a product with owners stands for a
+// value that stays where it is, so only its fields can be read.
+let show_product :=
+  | (g b : bytes) (pattern ty operand : u32) : u32 -> (
+    let part := parts_named g b pattern ty;
+    let (name, _) := pattern_parts b pattern;
+    let at    := node_start b name;
+    let named := node_kind b name = tree_name;
+    match true with
+      | _ when generation_failed g  -> 0
+      | _ when opposite (owned ty)  -> bind_copies g b pattern ty operand
+      | _ when 0 < part             -> show_parts g b part ty 0 operand
+      | _ when wildcard_name b name -> 0
+      | _ when opposite named       -> lacking g lacking_expression at
+      | _ when holds_owner ty -> push_local g name ty operand (local_storage + 1) at
+      | _                     -> push_local g name (loan_type ty) operand 0 at
+  )
+
+let show_parts :=
+  | (g b : bytes) (part ty index operand : u32) : u32 -> match part with
+    | 0 -> 0
+    | _ -> (
+      let own := part_type g ty index;
+      let _   := show_product g b part own operand;
+      show_parts g b (next_sibling b part) ty (index + 1) (operand + words_of own)
+    )
+
+// Drop what a scope still holds above an entry, the newest first, and end it.
+let drop_above :=
+  | (g : bytes) (base at : u32) : u32 -> match base < unwind_count g with
+    | false -> 0
+    | true  -> (
+      let entry  := unwind_count g;
+      let action := unwind_action g entry;
+      let _      := match action with
+        | 0 -> 0
+        | _ -> emit_statement g action (unwind_operand g entry) at;
+      let _ := pop_unwind g 1;
+      drop_above g base at
+    )

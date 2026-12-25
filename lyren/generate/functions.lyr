@@ -251,7 +251,11 @@ let bind_input :=
     let _ := match true with
       | _ when name = 0 -> 0
       | _ when node_kind b name = tree_name -> push_local g name ty first entry at
-      | _                                   -> bind_copies g b name ty first;
+      | _ when owned ty -> (
+        let _ := forget_entry g entry;
+        bind_product g b name ty first
+      )
+      | _               -> bind_copies g b name ty first;
     words
   )
 
@@ -271,7 +275,10 @@ let admit_words :=
     let regions := match plain with
       | true  -> 0
       | false -> region_bit (15 + number);
-    let fits := match number < input_region_limit + 1 with
+    let last_word := match holds_owner ty with
+      | true  -> number + words - 1
+      | false -> number;
+    let fits := match last_word < input_region_limit + 1 with
       | true  -> number + words < input_region_limit + 3
       | false -> false;
     let last := region_record g (number + words);
@@ -279,7 +286,9 @@ let admit_words :=
       | false -> lacking g lacking_input at
       | true  -> (
         let _ := clear_registers g (region_record g number) last;
-        set_region g number regions
+        match holds_owner ty with
+          | true  -> admit_regions g number words
+          | false -> set_region g number regions
       );
     entry
   )
@@ -298,22 +307,6 @@ let emit_parameters :=
         | true  -> emit_text g " : u32)"
         | false -> 0;
       emit_parameters g (number + 1) count
-    )
-
-// An owned input still held when the body is done is dropped then, after
-// the value of the body is computed, the last input first.
-let drop_inputs :=
-  | (g : bytes) (top floor at : u32) : u32 -> match floor < top with
-    | false -> 0
-    | true  -> (
-      let index := top - 1;
-      let _     := match local_entry g index with
-        | 0 -> 0
-        | _ -> (
-          let action := drop_action (local_type g index);
-          emit_statement g action (local_operand g index) at
-        );
-      drop_inputs g index floor at
     )
 
 // Close the groups above base, innermost first.
@@ -353,8 +346,8 @@ let emit_function :=
     let _    := store_word g 100 (last_step b body);
     let _    := keep_inputs g b floor body;
     let (ty, operand) := lower g b body;
-    let _ := declare_regions g index (region_of g operand);
-    let _ := drop_inputs g (local_count g) floor (node_start b body);
+    let _ := declare_regions g index (value_region g ty operand);
+    let _ := drop_live g (unwind_count g) (node_start b body);
     let _ := store_word g 20 floor;
     let _ := store_word g 28 (unwind_floor g);
     let _ := finish_group g b ty operand 0;
