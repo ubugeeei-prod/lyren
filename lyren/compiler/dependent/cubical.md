@@ -2,9 +2,9 @@
 
 The [checker](README.md) has dimensions, [paths by points](paths.md#points-of-a-path),
 [transport](paths.md#transport), [composition](paths.md#composition) and
-[sums with paths](sums.md#sums-with-paths), which were the first steps of this plan. This
-page says which rules come next, in which order
-and what the kernel has to check.
+[sums with paths](sums.md#sums-with-paths), which were the first steps of this plan, and
+[paths between types](paths.md#equal-types) that move nothing yet. This page says which
+rules come next, in which order and what the kernel has to check.
 Each step moves its part into [chapter 12](../../.x/spec/12-kernel.md#cubical-core)
 and [paths.md](paths.md). The rules are those of
 [CCHM](https://arxiv.org/abs/1611.02108v1) and of
@@ -49,8 +49,9 @@ stay until a later step or for good:
 
 - An element of a family with an index does not move or compose, because an input that
   moves can change the index of its constructor.
-- A box in a universe stays until step 5. It is not its base, even if no side holds or
+- A box in a universe stays until step 8. It is not its base, even if no side holds or
   all sides are constant. With Glue the box is a type of its own there.
+- A transport along a line of glued types and a box in one stay until steps 6 and 7.
 - A box over an assumed type stays for good, and so does one without a side. Only the
   numbers have a rule for sides that do not change, because each path in them is
   constant.
@@ -73,19 +74,20 @@ and boxes chapter 12 says which premises it asks.
 - **Shared code.** Reductions and conversion stay in `substitution.lyr`, which
   the kernel shares with the checker.
 
-The kernel has 890 lines of its own and shares 1,740 with the checker.
+The kernel has 970 lines of its own and shares 1,760 with the checker.
 [The trusted base](trusted.md) says what a fault there proves. Transport added 60 lines
-to the kernel and 145 to the shared ones, composition 70 and 290, and sums with paths
-120 to the shared ones. For the others it is an estimate:
+to the kernel and 145 to the shared ones, composition 70 and 290, sums with paths
+120 to the shared ones, and glued types 80 and 20. For the others it is an estimate:
 
 | Step | Kernel | Shared lines |
 | --- | --- | --- |
 | 4 | 40 | 30 |
-| 5 | 100 | 200 |
+| 6 | 50 | 80 |
+| 7 | 0 | 150 |
+| 8 | 0 | 60 |
 
-Glue adds equivalences, a face for all i and the six-part composition of section 6.2.
-It gets files of its own, so that a reader can see which laws depend on it. Univalence
-is then a program and not a rule.
+Glue is in files of its own, so that a reader can see which laws depend on it.
+Univalence is then a program and not a rule.
 
 No proof of normalization covers this exact calculus. The limits on depth and
 records (E39) stop a conversion that does not end.
@@ -105,9 +107,36 @@ rejected (E49). It does no harm while paths leave no data, and two things keep i
 
 - No rule takes an erased input for irrelevant. `f 1 = f 2` has no proof by `refl`,
   also for `f : ∀ (k @ 0 : nat) -> nat`.
-- A path moves no number to another one. With Glue it does. So step 5 has to refuse a
+- A path moves no number to another one. With step 7 it does. So that has to refuse a
   line of functions with an erased input whose result depends on that input and on the
   place, unless the result takes the input as an erased one.
+
+## Glued types
+
+The [types are in](paths.md#equal-types), with their equations at the faces. The rules
+of CCHM section 6 leave these choices:
+
+- **Any faces.** A glued type has a list of sides on any faces, as in CCHM. A type
+  for `ua` alone, as in cartesian systems, would be smaller. But a box in a universe is
+  a glued type with a side for each of its own, and it would need the general one again.
+- **Parts instead of a pair.** An equivalence is a map and four proofs, and no element
+  of a declared type. So the rule of the kernel names all it asks for, and no program
+  can give the checker an equivalence that means something else.
+- **One name.** Only `ua` gives a glued type, because no program writes a face. What it
+  takes is checked like the arguments of a function.
+
+Three steps are left. Each one is sound without the next, since a term without a rule
+stays.
+
+- **Elements and boxes.** `glue` makes an element from one of b and one of each t that
+  its map takes there, and `unglue` gives the one of b again. A box in a glued type is
+  the glued box of b, where the box of each t is on its face.
+- **Transport.** It takes an element to b, moves it there and corrects it with the
+  proofs c and d of the equivalences at 1. On the faces that hold for all i it is the
+  transport in t. Along `ua f g s c d` an element x comes to f x, up to a transport
+  along the constant line b.
+- **Boxes of types.** A box in a universe is the glued type of its base with a side for
+  each of its own. The equivalence there is the identity, moved back along the side.
 
 ## Quotients
 
@@ -148,7 +177,9 @@ h            : ... -> path {| j -> path {| i -> p (flat j i)} k l} m n
 | Step | Accepted | Rejected |
 | --- | --- | --- |
 | 4. Quotient | Maps into a set that take related elements to one | A map that tells two related elements apart |
-| 5. Glue | `not` as a path from `bool` to `bool` that takes `true` to `false` | A path from a map that is no equivalence |
+| 6. Elements and boxes of glued types | An element between two ends that f joins | One whose parts do not meet |
+| 7. Transport along them | `not` as a path from `bool` to `bool` that takes `true` to `false` | The same path as one that moves nothing |
+| 8. Boxes in a universe | Two such paths, one after the other, move a value twice | A box of types that is its base |
 
 Each step has its cases, an example in the package and the rows of
 [kernel.jsonl](../../.x/tests/kernel.jsonl) and

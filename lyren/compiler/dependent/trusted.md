@@ -28,7 +28,8 @@ That the records say what the source says is the word of the elaborator alone.
 ## Code that both halves use
 
 One fault here deceives both halves at once, so this is where a mistake costs most. It
-is about 1,740 of the 2,630 lines that the kernel runs, without comments and blank lines.
+is about 1,760 of the 2,730 lines that the kernel runs, without comments and blank
+lines.
 Normal forms of numbers and the orders of proofs have 230 of them, and
 [composition.lyr](composition.lyr) and [transport.lyr](transport.lyr) have 345.
 For each row a copy of the checker got the fault, and accepted the statement.
@@ -52,6 +53,8 @@ For each row a copy of the checker got the fault, and accepted the statement.
 | | `refuted` lets every order pass | A value of any type from `n ≤ 0` |
 | | Two proofs always agree | `p 2 refl` from `p 1 refl` |
 | [Transport](paths.md#transport), transport.lyr | `moved` takes every line for a constant one | A path from a type to itself changes no value |
+| [Glued types](paths.md#equal-types), [glue.lyr](glue.lyr) | `glued` takes the first side also where its face does not hold | An element of two equal types is one of every type between them |
+| | `same_glued` in substitution.lyr always agrees | `ua f` and `ua h` are one path |
 | Pairs, substitution.lyr | `same_components` skips the second ones | `(p.0, p.0) = p` |
 | Projections, substitution.lyr | `project` takes the other component | `(1, 2).0 = 2` |
 | Induction, [kernel_sums.lyr](kernel_sums.lyr) | A method gets its own claim | Any claim about the elements of a sum |
@@ -71,9 +74,11 @@ conformance case already notice the fault.
 
 ## Code of the kernel alone
 
-The other 890 lines, in kernel.lyr, [kernel_paths.lyr](kernel_paths.lyr),
-kernel_sums.lyr and arithmetic.lyr. The elaborator has the same rules in code of its own. So a fault here
-lets damaged records pass, but no source.
+The other 970 lines, in kernel.lyr, [kernel_paths.lyr](kernel_paths.lyr),
+kernel_sums.lyr, [kernel_glue.lyr](kernel_glue.lyr) and arithmetic.lyr. The elaborator
+has the same rules in code of its own. So a fault here lets damaged records pass, but no
+source. Only glued types need kernel_glue.lyr and glue.lyr, so a unit without `ua` rests
+on neither.
 
 | Functions | They ask |
 | --- | --- |
@@ -82,6 +87,7 @@ lets damaged records pass, but no source.
 | `call_scope`, `verify_input`, `replay_reduction` | Do function, argument and result of a call match in the scope of the call? |
 | `derive_step` and the rules below it | Which type has the term? There is one rule for each kind of term. |
 | `verify_side`, `verify_overlap`, `scope_on` | Is each side of a box a point of its type that starts at the base, and do two sides agree, on each cell and in its scope? |
+| `verify_map`, `verify_equivalence`, `verify_uniqueness` | Is each side of a glued type an equivalence to its type, on each cell and in its scope? |
 | `extend_scope`, `assumption`, `verify_cells` | Is each variable, level and dimension in scope, and each key there once? |
 | `verify_chain`, `derive_step` | Has an opaque definition its type, and was it verified before the term that uses it? |
 | `derive_number`, `derive_order` | Are all parts of a sum, a product and an order numbers? |

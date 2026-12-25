@@ -110,6 +110,7 @@ effects still have to do, and counts them.
 | PRF.POINT | [Paths by points](../spec/12-kernel.md#paths-by-points) | [Points](evidence/paths/points.lyr), [lines](evidence/paths/lines.lyr) |
 | PRF.MOVE | [Transport](../spec/12-kernel.md#transport) | [Induction along points](evidence/paths/transport.lyr) |
 | PRF.COMP | [Composition](../spec/12-kernel.md#composition) | [Joined paths](evidence/paths/composition.lyr) |
+| PRF.GLUE | [Glued types](../spec/12-kernel.md#glued-types) | [Paths between types](evidence/paths/glue.lyr) |
 | PRF.PATH | [Path induction](../spec/12-kernel.md#path-induction) | [Induction](evidence/paths/induction.lyr) |
 | PRF.PAIR | [Dependent pairs](../spec/12-kernel.md#dependent-pairs) | [Pairs](evidence/pairs/dependent.lyr), [structures](evidence/pairs/structures.lyr) |
 | PRF.SUM | [Declared sums](../spec/12-kernel.md#declared-sums) | [Sums](evidence/sums/declared.lyr), [induction](evidence/sums/induction.lyr), [families](evidence/sums/families.lyr), [groups](evidence/sums/groups.lyr), [functions](evidence/sums/functions.lyr) |
@@ -584,9 +585,9 @@ bash .x/join.sh lyren/generate/generate.files |
   "$work/c0_wide" | "$work/lower" > "$work/generate"
 d=lyren/compiler/dependent
 bash .x/join.sh "$d"/{dialect,arena,syntax,terms,faces,substitution,arithmetic}.lyr \
-  "$d"/{composition,transport,kernel,kernel_paths,kernel_sums}.lyr \
-  "$d"/{higher,uses,numbers,paths,modules,pairs,sums,groups,check}.lyr \
-  "$d"/{declarations,facts,display,specialize,executable}.lyr |
+  "$d"/{composition,transport,glue,kernel,kernel_paths,kernel_sums,higher}.lyr \
+  "$d"/{kernel_glue,uses,numbers,paths,univalence,modules,pairs,sums}.lyr \
+  "$d"/{groups,check,declarations,facts,display,specialize,executable}.lyr |
   "$work/c0_wide" | "$work/lower" > "$work/dependent"
 chmod 700 "$work"/{cases,replay,matrix,collect,generate,dependent}
 "$work/matrix"
@@ -654,13 +655,12 @@ done 3< lyren/.x/runner/shards.txt
 "$work/cases" < "$work/lists"
 ```
 
-Count unique obligations by phase, including pending ones. The last
-request prints them, as in
-`phases: syntax 82 pass and 0 pending, check 1321 pass and 538 pending, ...`.
+Count unique obligations by phase, including pending ones. The last request prints them,
+as in `phases: syntax 82 pass and 0 pending, check 1321 pass and 538 pending, ...`.
 The document runner compares that text with the count of
 [tally.lyr](../runner/tally.lyr) and writes no total down. It pins how many
-[rules have evidence](../../../.x/coverage.md#rules-and-their-evidence).
-Report failed, unsupported, missing and interrupted observations separately. Do not
-divide passing examples by examples selected for execution and call that
-language coverage. Keep the [historical report](../../../.x/coverage.md)
-separate until adapter identities and denominators match.
+[rules have evidence](../../../.x/coverage.md#rules-and-their-evidence). Report failed,
+unsupported, missing and interrupted observations separately. Do not divide passing
+examples by examples selected for execution and call that language coverage. Keep the
+[historical report](../../../.x/coverage.md) apart until adapter identities and
+denominators match.

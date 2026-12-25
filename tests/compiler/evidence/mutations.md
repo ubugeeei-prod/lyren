@@ -6,7 +6,7 @@ that is damaged after the checker accepted it. These are the cases of
 
 [The kernel probe](../../../lyren/compiler/dependent/tests/mutations.lyr)
 takes a single raw byte. Compile the core followed by the probe's cases and the
-probe. The module `cases` has eight variants:
+probe. The module `cases` has ten variants:
 [cases.kernel.lyr](../../../lyren/compiler/dependent/tests/cases.kernel.lyr)
 imports `pairs.lyr` and has the bytes below 122,
 [cases.sums.lyr](../../../lyren/compiler/dependent/tests/cases.sums.lyr)
@@ -22,9 +22,11 @@ proofs of orders,
 [cases.transports.lyr](../../../lyren/compiler/dependent/tests/cases.transports.lyr)
 that of transports,
 [cases.compositions.lyr](../../../lyren/compiler/dependent/tests/cases.compositions.lyr)
-that of compositions and
+that of compositions,
 [cases.higher.lyr](../../../lyren/compiler/dependent/tests/cases.higher.lyr) that of
-sums with paths. First the source must elaborate and pass
+sums with paths and
+[cases.glue.lyr](../../../lyren/compiler/dependent/tests/cases.glue.lyr) that of glued
+types. First the source must elaborate and pass
 [the rechecker](../../../lyren/compiler/dependent/kernel.lyr). Then the probe
 can change the resulting graph before checking it again. Each rejection hides all
 occurrences and every run must restore the original arena cursor.
@@ -238,7 +240,7 @@ declaration of `nil`. Several checks refuse case 146.
 
 A filter of its own holds [evidence that no source leads to](../../../lyren/compiler/dependent/tests/cases.records.lyr), so
 that a fault of the elaborator could not pass either. Each run must exit 1 with
-E38 at the position that [replay.lyr](replay.lyr) lists and LF, apart from case 31.
+E38 at the position that [damaged.lyr](damaged.lyr) lists and LF, apart from case 31.
 
 | Byte | Evidence |
 | --- | --- |
@@ -492,7 +494,7 @@ them. A base in a family with an index has moved and is a transport, so it is no
 constructor. The constructors of a base and its side cannot differ, and neither can the
 types of two boxes with equal bases and sides.
 
-The last filter has the
+The next filter has the
 [evidence of sums with paths](../../../lyren/compiler/dependent/tests/cases.higher.lyr),
 for the [rule of chapter 12](../../../lyren/.x/spec/12-kernel.md#sums-with-paths). Below
 9 the program maps a circle with a point next to it to its points, and loop to a path
@@ -513,6 +515,44 @@ that stays at base. The other two copy a truncation.
 
 Without a premise of the kernel one of them gives K: 2 to 4 for the declaration and 8 and
 10 for the methods. The sources PRF.HIGHER.011 to 018 ask the same of both halves.
+
+The last filter has the
+[evidence of glued types](../../../lyren/compiler/dependent/tests/cases.glue.lyr), for
+the [rule of chapter 12](../../../lyren/.x/spec/12-kernel.md#glued-types). The program
+takes types a and b, a map f from a to b, all proofs that it is an equivalence, and x in
+a. Each case moves x along a line of glued types over b that it builds from these
+inputs. The first side is f where the dimension of the line is 0.
+
+| Byte | Evidence | Exit and stdout |
+| --- | --- | --- |
+| 0–1 | x as it is, and moved to b without a side | 0, K |
+| 2–6 | Take a map, an inverse or one of the three proofs that asks for its input once | 1, E38@4 and LF |
+| 7 | Let a live in a higher universe than b | 1, E38@4 and LF |
+| 8 | A face about a dimension that nothing binds | 1, E38@4 and LF |
+| 9 | Two sides on one face whose last proofs differ | 1, E38@4 and LF |
+| 10 | The same side twice | 0, K |
+| 11 | A second side, at 1, with the map of case 2 | 1, E38@4 and LF |
+| 12 | The first side at both ends | 0, K |
+| 13 | One side at both ends over a line of types from b to another one | 1, E38@4 and LF |
+| 14 | It at the start alone, over that line | 0, K |
+| 15 | A map that is f only at the start | 0, K |
+| 16 | Claim b, although the glued type without a side is not b | 1, E38@4 and LF |
+| 17 | Claim a, which is the type at the other end | 1, E38@4 and LF |
+| 18 | Put the map in place of the equivalence | 1, E38@4 and LF |
+| 19 | Put the equivalence in place of the sides | 1, E38@0 and LF |
+| 20 | Claim a glued type over another type, both without a side | 1, E38@4 and LF |
+| 21 | A constructor that takes a glued type over the functions of numbers | 0, K |
+| 22 | The same over functions from the sum itself | 1, E38@4 and LF |
+| 23 | Such functions as the type of a side that holds nowhere | 1, E38@4 and LF |
+
+Without a premise of the kernel one of them gives another answer: 2 to 7 for the parts
+of an equivalence, 8 for a face, 9 for two sides that hold together, 11 for the second
+side and 13 for the second cell. In 14 and 15 the type and the map have a meaning on the
+cell alone, so the kernel would refuse them if it did not go there. The sources
+PRF.GLUE.008 to 013 ask the same of both halves.
+
+That a side holds an equivalence at all has no such case. A side with another record
+gives no type where it holds, and every line of types is read at its ends.
 
 The kernel checks both arms before comparing their signatures. It opens
 the right prefix under the left binder identities, including named levels.

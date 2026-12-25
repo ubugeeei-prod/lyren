@@ -38,13 +38,15 @@ from a later one, and all share the same arena. Other packages can import the
    It shares substitution and conversion with the checker. Before it come
    [arithmetic.lyr](arithmetic.lyr), which has its rules for numbers with their normal
    forms, [composition.lyr](composition.lyr), which [closes boxes](paths.md#composition),
-   and [transport.lyr](transport.lyr), which [moves values](paths.md#transport) along
-   lines of types.
-   Those for paths are in [kernel_paths.lyr](kernel_paths.lyr), those for sums in
-   [kernel_sums.lyr](kernel_sums.lyr) and [higher.lyr](higher.lyr).
+   [transport.lyr](transport.lyr), which [moves values](paths.md#transport), and
+   [glue.lyr](glue.lyr), which makes [glued types](paths.md#equal-types). Those for paths
+   are in [kernel_paths.lyr](kernel_paths.lyr), those for sums in
+   [kernel_sums.lyr](kernel_sums.lyr) and [higher.lyr](higher.lyr), and those for glued
+   types in [kernel_glue.lyr](kernel_glue.lyr).
 6. [uses.lyr](uses.lyr) counts the uses of each input. [numbers.lyr](numbers.lyr)
    reads and types [sums, products and orders](numbers.md). [paths.lyr](paths.lyr)
-   reads `x = y` and types [path, refl, points and elim](paths.md).
+   reads `x = y` and types [path, refl, points and elim](paths.md), and
+   [univalence.lyr](univalence.lyr) types [ua](paths.md#equal-types).
 7. [modules.lyr](modules.lyr) reads the [imports](modules.md) of a unit.
    [pairs.lyr](pairs.lyr) types [dependent pairs](pairs.md), structures and projections,
    then [sums.lyr](sums.lyr) declares [sums](sums.md) and types induction.
@@ -652,15 +654,13 @@ as it is when no binding can occur in it, since a key is allocated before
 every term that contains it. Opening `a -> a` with a fresh key therefore
 keeps a shared `a`. A substitution that reaches the variable still copies
 each use, and the kernel reconstructs the type of a shared term at each
-use. When `wrap a = a -> a` is applied through `twice`, the work doubles
-with each application: fifteen check in 0.08 s on darwin-01 and
-sixteen exhaust the arena (E39). The kernel also stops with E39 after 16,000
-declarations and calls, since it numbers them for its cache. The
-[level replay](../../../tests/compiler/levels/README.md) pins both.
+use. When `wrap a = a -> a` is applied through `twice`, the work doubles with each
+application: fifteen check in 0.08 s on darwin-01 and sixteen exhaust the arena (E39).
+The kernel also stops with E39 after 16,000 declarations and calls, since it numbers them
+for its cache. The [level replay](../../../tests/compiler/levels/README.md) pins both.
 
 This fragment requires written universe levels, apart from the one-letter
-level names that a signature or a declaration's clause inputs leave
-unbound. It omits bare `type` inference, usage inference beyond zero, eta
-for paths, local lets, patterns, tactics, recursive functions,
-arithmetic on values and code for more than
+level names that a signature or a declaration's clause inputs leave unbound. It omits
+bare `type` inference, usage inference beyond zero, eta for paths, local lets, patterns,
+tactics, recursive functions, arithmetic on values and code for more than
 [scalar programs](specialize.md).

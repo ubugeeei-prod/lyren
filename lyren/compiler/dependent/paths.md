@@ -236,6 +236,43 @@ let join :=
   and the [damaged evidence](../../../tests/compiler/evidence/mutations.md) test each rule
   and each premise of the kernel.
 
+## Equal types
+
+`ua` takes an equivalence between two types to a path from one to the other. An
+equivalence is a map f with an inverse g and three proofs. They say that each y comes
+from one x alone, which is g y.
+
+```lyren
+let itself :=
+  | (a : type 0) : a = a -> (
+    ua (| (x : a) -> x) (| (x : a) -> x) (| (y : a) -> refl)
+      (| (y x : a) (q : y = x) -> q)
+      (| (y x : a) (q : y = x) -> elim (
+        | (z : a) (r : y = z) -> path {| i -> y = r i} refl r
+      ) refl q)
+  )
+
+let start :=
+  | (a : type 0) : itself a 0 = a -> refl
+```
+
+- **The proofs.** [Chapter 12](../../.x/spec/12-kernel.md#glued-types) has their types.
+  [An example](../examples/dependent/equivalence.lyr) makes the last two from the usual
+  laws `y = f (g y)` and `g (f x) = x`, if these fit together.
+- **Between the ends.** `itself a` starts and ends at a, but between them it is a type
+  of its own. So it is not `refl` by conversion. A glued type prints as
+  `(glue {i -> (t, f)} a)`, with the map f from t to a on the face i. No program can
+  write that.
+- **What computes.** `ua f g s c d` is a at 0 and b at 1. Nothing moves along it yet. An
+  induction along it is accepted, but its transport stays, and `refl` does not prove that
+  the result is f x. [The plan](cubical.md#glued-types) has the rule.
+- **Implementation.** [glue.lyr](glue.lyr) makes a glued type for the checker and the
+  kernel, [univalence.lyr](univalence.lyr) has the type of `ua` and
+  [kernel_glue.lyr](kernel_glue.lyr) the rule of the kernel. The
+  [cases](../../.x/tests/evidence/paths/glue.lyr), the
+  [attacks](../../../tests/soundness/README.md) and the
+  [damaged evidence](../../../tests/compiler/evidence/mutations.md) test each premise.
+
 ## Limits
 
 These programs are rejected, although their paths are well formed:
