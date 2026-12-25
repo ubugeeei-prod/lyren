@@ -87,10 +87,11 @@ let line_of :=
 | `text_of document value` | What a string means. Any other value has its source as text. |
 | `text_width document value`, `text_into region document value at` | How many bytes that takes, and the same into a region of the caller |
 | `is words document value` | Whether the value is a string that means these words |
-| `is_true document value` | Whether the value is `true` |
+| `is_true`, `is_null`, `is_string`, `is_array document value` | Whether the value is `true`, `null`, a string or an array |
 | `is_same document a b` | Whether two values stand in the text with the same bytes |
 | `integer_of document value` | `natural word`, `negative word` or `other` |
 | `source_of document value` | Where the value starts and stops in the text |
+| `print_source document value` | 0, after it wrote the value to the output as it stands in the text |
 | `member name document value` | `found value` for a name of an object, or `missing` |
 | `find pointer document value` | The same for a JSON Pointer of RFC 6901, such as `"/params/line"` or `"/items/0"` |
 | `inside document value` | The first row that a container holds and the row after its last one |
