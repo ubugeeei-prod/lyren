@@ -1,7 +1,7 @@
 // Products, as (a, b) and (a,), and with labels (x := a, y := b): the types and
 // the values that are written so and the patterns that take one apart. types.lyr
 // says how a product type keeps its components. records.lyr reads the fields of a
-// declared record. No pattern takes a product with labels apart yet.
+// declared record.
 
 // Add a component of the type ty, with a label or zero, after the record last of
 // the product that starts at first, or start one where both are zero. Return the
@@ -226,7 +226,7 @@ let plain_fields :=
 // A pattern (p, q) takes a product apart and a pattern (x := p, y := q) a
 // record, see check_fields. Labels and positions never stand for each other,
 // so each is a type error at what the other matches. A subject still unknown tells
-// no parts. No pattern takes a product with labels apart yet.
+// no parts. A product with labels asks for each of them, in the order of its type.
 let tuple_pattern :=
   | (b e : bytes) (tuple subject at : u32) : u32 -> (
     let element := first_child b tuple;
@@ -240,7 +240,6 @@ let tuple_pattern :=
       | _ when elaborate_failed e -> 0
       | 44 when one_labeled e held labeled ->
         reject_rule e rule_type (node_start b element)
-      | 44 when labeled -> unsupported e missing_pattern at
       | 44 when descend e at ->
         ascend e (component_patterns b e element s held at)
       | 44             -> 0
@@ -268,34 +267,42 @@ let component_patterns :=
 
 // Whether the patterns from element on are as many as the components of a
 // product from the one numbered n on. A part behind a loan may hold each loan of
-// the whole.
+// the whole. A label that is not the next one of the product is a type error there.
 let match_components :=
   | (b e : bytes) (element whole product n : u32) : bool -> match element with
     | 0 -> product = 0
     | _ when product = 0 -> false
+    | _ when opposite (has_component b e element product) ->
+      reject_rule e rule_type (node_start b element) = 1
     | _ when type_kind e whole = type_ref -> (
       let part := shown_part e whole (type_first e product) (node_start b element);
       let _    := match part with
         | 0 -> 0
-        | _ -> check_pattern b e element part;
+        | _ -> check_pattern b e (component_value b element) part;
       match_components b e (next_sibling b element) whole (type_second e product)
         (n + 1)
     )
     | _ -> (
       let part := type_first e product;
       let (first, stop) := enter_part e whole (part_digit n) part;
-      let _ := check_pattern b e element part;
+      let _ := check_pattern b e (component_value b element) part;
       let _ := watch_rows e first stop;
       match_components b e (next_sibling b element) whole (type_second e product)
         (n + 1)
     )
+
+let has_component :=
+  | (b e : bytes) (element product : u32) : bool -> (
+    let (name, _) := labeled_value b element;
+    has_label b name (component_label e product)
+  )
 
 // An input (p, q) binds the parts of one product, as chapter 04 says. The
 // type that its function accepts, if any is known, gives each part its own,
 // and a part that states a type has to agree. Else each part states one. The
 // type of the input is made of what its parts state, so one that states
 // fewer effects shows where the function meets its signature. Labels take a
-// record apart in a match only, see tuple_pattern.
+// record apart in a match only, see tuple_pattern, and a product also here.
 let bind_product :=
   | (b e : bytes) (tuple accepted at : u32) : u32 -> (
     let element := first_child b tuple;
@@ -308,7 +315,6 @@ let bind_product :=
         | true  -> ascend e (stated_components b e element 0 0)
       | 44 when one_labeled e t labeled ->
         reject_rule e rule_type (node_start b element)
-      | 44 when labeled -> unsupported e missing_binder_type at
       | 44 when descend e at -> (
         let whole := ascend e (bind_components b e element t 0 0);
         match whole with
@@ -355,12 +361,15 @@ let bind_components :=
     | 0 -> 0
     | _ when product = 0        -> 0
     | _ when elaborate_failed e -> 0
+    | _ when opposite (has_component b e element product) ->
+      reject_rule e rule_type (node_start b element)
     | _ -> (
       let at       := node_start b element;
+      let label    := component_label e product;
       let accepted := type_first e product;
-      let domain   := bind_parameter b e element accepted;
+      let domain   := bind_parameter b e (component_value b element) accepted;
       let _        := meet_input e domain accepted at;
-      let (start, on) := with_component e first last domain 0 at;
+      let (start, on) := with_component e first last domain label at;
       let rest := type_second e product;
       bind_components b e (next_sibling b element) rest start on
     )

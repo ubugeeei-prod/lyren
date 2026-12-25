@@ -81,7 +81,10 @@ Without one each has to state its type or stand in a pattern that does, as
 tests nothing, as
 [chapter 4](../.x/spec/04-typed-clauses.md#pattern-annotations) says. A pattern
 of another length is a type error, and so are labels against a product without
-them and positions against one with labels.
+them and positions against one with labels. `(x := p, y := q)` takes a product with
+labels apart, in a match, an input or a `let`. It names every label in the order of the
+type, as [chapter 2](../.x/spec/02-language.md#labels-spread-and-assignment) asks:
+another label, one too many and a second `x` are type errors.
 
 The type of such an input is made of what its parts state. A part that takes a
 function with fewer effects than the signature gives it is an effect error, as
@@ -128,7 +131,7 @@ value holds has no known part in the type of a function's result, so a move of w
 lends is unsupported while the value lives. A default in `new (w : u8, h : u8 := 3)` is
 unsupported in the type itself.
 
-A pattern with labels and an update of a component are unsupported. So are moving
+An update of a component is unsupported. So are moving
 a component that does not copy out of `p`, a `mut` input of one, one lent from a
 product in a packed record, and components of which only some have a label, a type whose
 component names an earlier label, as `(n : nat, i : fin n)`, and a component that
