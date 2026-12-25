@@ -10,6 +10,8 @@ them give two answers in one pass:
 $ cat season.lyr
 let env.std.algebra.(gather, largest, monoid, pairs, sum)
 let env.std.cmp.(by, ordering, reversed, texts, then, words)
+let env.std.list
+let env.std.list.(cons, nil)
 
 let player := (
   name  : string,
@@ -24,7 +26,7 @@ let main :=
     let bob     := player (name := "Bob", score := 72);
     let grace   := player (name := "Grace", score := 90);
     let team    := cons (ada, cons (bob, cons (grace, nil)));
-    team |> gather fold answers look
+    team |> gather list.fold answers look
   )
 
 // The score for the sum, and the player for the best one.
@@ -39,17 +41,7 @@ let score : ref player -> u32 :=
 
 let name : ref player -> str :=
   | p -> string.view p.name
-
-let list :=
-  | a -> (
-    | nil
-    | cons (a, list a)
-  )
-
-let fold : (a -> b -> b / e) -> b -> list a -> b / e :=
-  | _ last nil               -> last
-  | step last (cons (x, xs)) -> step x (fold step last xs)
-$ lyren exec --next lyren/std/next/{cmp,algebra}.lyr season.lyr
+$ lyren exec --next lyren/std/next/{cmp,algebra,list}.lyr season.lyr
 value (some 252, some (player (name "Ada", score 90)))
 ```
 
@@ -63,8 +55,8 @@ value (some 252, some (player (name "Ada", score 90)))
 | `pairs m n` | The first parts with `m` and the second ones with `n` | A pair of both |
 
 - `gather fold m f items` turns each item into a value with `f` and combines them in the
-  order of the items. `fold` is the one of the collection, so `gather` needs no type of
-  list. Its effects are those of `f`.
+  order of the items. `fold` is the one of the collection, as `list.fold`, so any type
+  that a program can fold will do. The effects are those of `f`, the first item first.
 - A program makes its own monoid with `monoid (empty := .., combine := ..)`. Its laws are
   that `empty ()` changes nothing on either side and that the grouping of three values
   does not matter. `starts`, `ends` and `regroups` give both sides of each one.
