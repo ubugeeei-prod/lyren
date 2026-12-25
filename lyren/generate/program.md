@@ -39,16 +39,17 @@ Output waits in 64 KiB. Each log entry sends it out, so a program that stops
 later has shown its entries, and so does its end.
 
 A slot serves again once it is dropped. `slot_drop` only puts it on a list,
-and the request that takes it from there drops what it owned. So a drop takes
-the same short time for a leaf and for a long list and needs no nested calls.
+and the request that takes it from there drops what it owned and gives back the
+blocks of its fields. So a drop takes the same short time for a leaf and for a long list and needs no nested calls.
 An arena counts every request and gets no slot back, as
 [chapter 25](../.x/spec/25-placement.md) lets a bump arena do and as in a
 test. The heap serves as long as a slot is left and fails with `oom` then.
 
 The machine takes 15 MiB, the most that a program may ask for, and touches
 only what it uses. It holds 262,144 slots, 262,144 built texts with 6 MiB of
-bytes, 2 MiB of [arrays](arrays.md), 65,536 cells and 256 providers. A full table is a limit, but a heap
-without slots is `oom`, which an `attempt` handles.
+bytes, 2 MiB of [arrays](arrays.md) and of fields that do not fit in a slot, 65,536
+cells and 256 providers. A full table is a limit, but a heap without slots is `oom`,
+which an `attempt` handles.
 
 Two limits of B0 stay whatever the memory. The
 [frames of all calls](../.x/spec/s0/nested-calls.md) share 64,512 bytes, so about

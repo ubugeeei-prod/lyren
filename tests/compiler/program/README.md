@@ -14,6 +14,7 @@ An output of 4,096 bytes or more shows its length.
 | [tree](tree.lyr) | A value of a program that completed. |
 | [logs](logs.lyr) | Log entries, spelled as values of text are, before the value. |
 | [reuse](reuse.lyr) | Slots that serve again after a fold and after a drop. |
+| [blocks](blocks.lyr) | The same for the blocks that hold fields of three words. |
 | [deep](deep.lyr) | The drop of a list with far more cells than B0 has frames. |
 | [output](output.lyr) | An output that is longer than the buffer. |
 | [lines](lines.lyr) | 10,000 rounds of a loop that logs before it calls itself. |
@@ -35,6 +36,7 @@ Each of these changes makes the suite fail:
 
 - A drop that forgets the slot: reuse prints `main failed with oom`.
 - A slot from the list that drops nothing: reuse prints the same.
+- A slot from the list that keeps its block: blocks says that the array space is full.
 - A drop that calls itself for each field: deep prints nothing and ends with
   status 1. Only deep notices it.
 - A buffer that starts over when it is full: output prints its last 9 bytes.

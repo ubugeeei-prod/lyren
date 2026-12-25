@@ -444,7 +444,8 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | marks_past | One type of `none` more. | limit 15 at the last `none` |
 | fields_plain | Constructors that hold integers, a bool, a type of its own, an option and a record. | `value ((9, 4, 7), (6, 8, 12), 5000000000)` |
 | fields_tested | Patterns that look into such fields, and a name for a whole pair. | `value (((3, 4), (5, 5)), (1, 8, 3), (1, 3))` |
-| fields_beyond | A field of three words. | unsupported field at `u64` |
+| fields_wide | Fields of more than two words, whose words lie in blocks. | `value ((2, 6, 2), (6, 8))` |
+| fields_refused | A request that an arena refuses after the block was filled. | `value 8` |
 | clauses_guarded | Clauses that only guards tell apart, with several, owned, generic and captured inputs. | `value ((true, false, false), (2, 8, 5), (ticket 1, ticket 12), 4, (true, false))` |
 | nominal_opened | Patterns that open types of their own around numerals, a text, a tuple and a record. | `value ((10, 9), ("none", "Ada"), (2, 7), 56)` |
 
@@ -633,5 +634,4 @@ unsupported.
 
 It accepts the programs of options, marks and fields, nominal_opened and
 clauses_guarded, whose runs give the same values, and also option_guessed,
-option_array, option_wider, marks_past and fields_beyond, whose verdicts are the
-generator's own.
+option_array, option_wider and marks_past, whose verdicts are the generator's own.
