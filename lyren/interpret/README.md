@@ -325,13 +325,14 @@ arrays. So the way to the element is walked once for the indices and once more a
 [array_paths.lyr](array_paths.lyr).
 
 Of any other place `mem.replace` and `mem.swap` copy the record of the old contents and
-then write as above, also where an input lends an element or a field. They may move an
-owner. The copy has the same resource, and the place has another one from then on, so
-each drops once. `x := e;` does the same where either value is an owner, and drops the
-copy after the write. A vector and a cell are such owners as a box is. Unsupported are
-an owner in an element for the first two, a field that owns something only before or
-only after the write if a value around it has a resource of its own, and all three in a
-unit that names pointers.
+then write as above, also where an input lends an element or a field. Where a call gives
+the place, as in `mem.swap (row xs 0) n`, they write the record that its loan names. They
+may move an owner. The copy has the same resource, and the place has another one from
+then on, so each drops once. `x := e;` does the same where either value is an owner, and
+drops the copy after the write. A vector and a cell are such owners as a box is.
+Unsupported are an owner in an element or behind such a call for the first two, a field
+that owns something only before or only after the write if a value around it has a
+resource of its own, and all three in a unit that names pointers.
 
 ## Captures
 
