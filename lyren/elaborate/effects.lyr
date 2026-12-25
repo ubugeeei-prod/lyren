@@ -10,29 +10,12 @@
 // the effects unresolved, see masks.lyr. A nested declaration or guard
 // saves them, starts empty and restores them.
 
-// Effect variables from here up are regions. A word that names one has the
-// state effect of that region alone, and a word with the state effect and
-// no region has the state of any region.
-let first_region := 131072
-
-let is_region :=
-  | (variable : u32) : bool -> variable - first_region < first_payload - first_region
-
 // fail : e -> a / fail e, for any payload and any result.
 let failing :=
   | (e : bytes) : u32 -> (
     let payload := fresh_meta e 0;
-    let latent  := with_payload effect_fail payload;
+    let latent  := failure_of payload;
     new_type e type_arrow payload (fresh_meta e 0) latent 0
-  )
-
-// The variable of a word that is no payload, or zero.
-let open_variable :=
-  | (word : u32) : u32 -> (
-    let variable := effect_variable word;
-    match is_payload variable with
-      | true  -> 0
-      | false -> variable
   )
 
 let fresh_region :=
@@ -50,25 +33,15 @@ let fresh_region :=
 let is_place :=
   | (region : u32) : bool -> region - 1 < elaborate_binding_limit
 
-// The effect state r, or the state of any region for zero.
-let state_of :=
-  | (region : u32) : u32 -> effect_state + region * effect_span
-
 let body_effects :=
   | (e : bytes) : u32 -> load_word e 28
-
-let effects :=
-  | (e : bytes) : u32 -> effect_bits (body_effects e)
-
-let effect_variable_of :=
-  | (e : bytes) : u32 -> effect_variable (body_effects e)
 
 // The computation's effects take a word as merge_words joins two words, so
 // a second variable leaves them unresolved. A mask alone is a word without
 // a variable. What adds fail may leave the computation here.
 let add_effect_word :=
   | (e : bytes) (word : u32) : u32 -> (
-    let _ := match mask_has (effect_bits word) effect_fail with
+    let _ := match row_has word effect_fail with
       | true  -> leave_early e
       | false -> 0;
     store_word e 28 (merge_words e (body_effects e) word)
@@ -102,10 +75,6 @@ let solvable :=
     | false -> false
     | true  -> opposite (bound_here e variable (scope_floor e))
 
-// Whether a variable stands for the effects of a function, not for a region.
-let is_row :=
-  | (variable : u32) : bool -> variable - 1 < first_region - 1
-
 // The row of the variable's solution for the call being checked, or zero.
 let find_solution :=
   | (e : bytes) (variable i : u32) : u32 -> match true with
@@ -123,6 +92,17 @@ let same_index :=
         | false -> false
         | true  -> same_type e (left - first_payload) (right - first_payload)
 
+// Whether two words name two things, which no word has room for.
+let names_clash :=
+  | (e : bytes) (first second : u32) : bool -> (
+    let left  := effect_variable first;
+    let right := effect_variable second;
+    match left with
+      | 0                -> false
+      | _ when right = 0 -> false
+      | _                -> opposite (same_index e left right)
+  )
+
 // The variable that a word keeps when it joins another. A region stays
 // only beside the same region or a word without state and variable, and
 // otherwise the joined state is that of any region. A payload stays beside
@@ -138,13 +118,13 @@ let joined_variable :=
       | _                          -> 0;
     let beside := match indexed = effect_fail with
       | true  -> effect_variable other
-      | false -> open_variable other;
+      | false -> open_variable e other;
     match true with
       | _ when indexed = 0 -> variable
       | _ when same_index e variable beside -> variable
-      | _ when 0 < beside -> 0
-      | _ when mask_has (effect_bits other) indexed -> 0
-      | _                                           -> variable
+      | _ when 0 < beside            -> 0
+      | _ when row_has other indexed -> 0
+      | _                            -> variable
   )
 
 // Two effect words together: their masks and the one variable they name.
@@ -189,10 +169,10 @@ let solve :=
 // Whether found effects lie within the expected ones. The state of any
 // region covers that of one region, and never the other way around.
 let word_fits :=
-  | (found expected : u32) : bool -> (
-    let given    := open_variable found;
-    let wanted   := open_variable expected;
-    let stateful := mask_has (effect_bits found) effect_state;
+  | (e : bytes) (found expected : u32) : bool -> (
+    let given    := open_variable e found;
+    let wanted   := open_variable e expected;
+    let stateful := row_has found effect_state;
     match true with
       | _ when opposite (mask_within (effect_bits found) (effect_bits expected) 1) ->
         false
@@ -218,11 +198,11 @@ let left_out :=
 // keeps none, and a literal or a loan might have met the known type.
 let payload_fits :=
   | (e : bytes) (found expected at : u32) : bool -> (
-    let wanted := payload_of expected;
-    let given  := payload_of found;
+    let wanted := payload_of e expected;
+    let given  := payload_of e found;
     let agreed := match true with
       | _ when wanted = 0 -> true
-      | _ when opposite (mask_has (effect_bits found) effect_fail) -> true
+      | _ when opposite (row_has found effect_fail) -> true
       | _ when given = 0 -> false
       | _                -> unify e wanted given;
     match agreed with
@@ -236,7 +216,7 @@ let payload_fits :=
 // refuse the next, and the function fails with a type that is not known.
 let inferred_effects :=
   | (e : bytes) (word : u32) : u32 -> (
-    let payload := payload_of word;
+    let payload := payload_of e word;
     match true with
       | _ when payload = 0 -> word
       | _ when holds_kind e payload type_meta -> effect_bits word
@@ -262,7 +242,7 @@ let unify_effects :=
           let _ := solve e wanted (left_out e known expected);
           true
         )
-        | false -> word_fits known expected;
+        | false -> word_fits e known expected;
       let _ := match open with
         | true  -> (
           let _ := solve e given 0;
@@ -284,14 +264,14 @@ let admits :=
     | _ when opposite (elaborate_steps e 32 nowhere) -> false
     | _ -> (
       let bound  := load_word e (i + 4);
-      let found  := call_effects e ((load_word e i - allowance) * effect_span);
+      let found  := call_effects e (letter_effects (load_word e i - allowance));
       let wanted := effect_variable bound;
-      let known  := call_effects e (wanted * effect_span);
+      let known  := call_effects e (letter_effects wanted);
       let grown  := merge_words e known (left_out e found bound);
       let open   := solvable e wanted;
       let fits   := match open with
         | true  -> grown = known
-        | false -> word_fits found bound;
+        | false -> word_fits e found bound;
       match true with
         | _ when open -> match fits with
           | true  -> admits e (i + 8)
@@ -307,9 +287,9 @@ let admits :=
 // Whether effects within a bound fail with its payload, if it has one. Both
 // payloads are compared as they stand.
 let payload_kept :=
-  | (e : bytes) (found bound : u32) : bool -> match payload_of bound with
+  | (e : bytes) (found bound : u32) : bool -> match payload_of e bound with
     | 0 -> true
-    | _ when opposite (mask_has (effect_bits found) effect_fail) -> true
+    | _ when opposite (row_has found effect_fail) -> true
     | _ -> same_index e (effect_variable found) (effect_variable bound)
 
 // The effects of saturating an arrow at this call. A solved variable is
@@ -327,7 +307,7 @@ let call_effects :=
       | _ when variable < first_region -> type_first e (variable * 16)
       | _                              -> variable;
     let others := match is_region variable with
-      | true  -> effect_bits word - effect_state
+      | true  -> row_without e word effect_state
       | false -> effect_bits word;
     match found with
       | 0 -> effect_bits word + settled * effect_span
@@ -384,7 +364,7 @@ let settle_word :=
   | (e : bytes) (t inputs at : u32) : u32 -> (
     let word     := type_effects e t;
     let variable := effect_variable word;
-    let own      := variable * effect_span;
+    let own      := letter_effects variable;
     let base     := load_word e 64;
     let bound    := find_solution e (allowance + variable) base;
     let closed   := match bound with
@@ -460,7 +440,7 @@ let prelude_handler :=
 
 // The mark of the computation being checked, or zero, see arena_body.
 let arena_mark :=
-  | (e : bytes) : u32 -> effects e / arena_body % 2 * arena_body
+  | (e : bytes) : u32 -> body_effects e / arena_body % 2 * arena_body
 
 // The body of a protected scope starts with the mark of the enclosing
 // computation and no effects, and then adds its remaining effects to that
@@ -482,13 +462,10 @@ let handled_scope :=
   | (e : bytes) (marker saved ty at effect : u32) : u32 -> (
     let latent  := body_effects e - marker;
     let _       := restore_effects e saved;
-    let handled := match effect with
-      | _ when opposite (mask_has (effect_bits latent) effect) -> latent
-      | _ when effect = effect_fail -> effect_bits latent - effect
-      | _                           -> latent - effect;
+    let handled := row_without e latent effect;
     match true with
-      | _ when elaborate_failed e       -> 0
-      | _ when 0 < open_variable latent -> unsupported e missing_effect_set at
+      | _ when elaborate_failed e         -> 0
+      | _ when 0 < open_variable e latent -> unsupported e missing_effect_set at
       | _ -> (
         let _ := add_effect_word e handled;
         match handled with
@@ -518,11 +495,11 @@ let scope_body :=
 // never when it does not fail, the one payload when it is known, and an
 // unknown otherwise.
 let caught_type :=
-  | (e : bytes) (latent at : u32) : u32 -> match payload_of latent with
-    | _ when opposite (mask_has (effect_bits latent) effect_fail) ->
+  | (e : bytes) (latent at : u32) : u32 -> match payload_of e latent with
+    | _ when opposite (row_has latent effect_fail) ->
       new_type e type_never 0 0 0 at
     | 0 -> fresh_meta e at
-    | _ -> payload_of latent
+    | _ -> payload_of e latent
 
 // An unsafe boundary protects a body as chapter 21 asks: the body may
 // perform unchecked pointer operations, which request unsafe, and the
