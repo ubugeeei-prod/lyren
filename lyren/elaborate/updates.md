@@ -101,7 +101,8 @@ let take : mut (option (box u32)) -> option (box u32) / state :=
 - `mem.swap xs[i] xs[j]` is unsupported unless both indices are numerals, since no
   proof that they differ is read yet.
 - The new contents may not lie in an arena that ends before the place, also where a
-  callee puts them there. A swap of values from an arena is unsupported.
+  callee puts them there. A swap may put the contents of each place into the other one,
+  so both have to end before the arenas of both, as `x` and `y` with an older arena.
 - Contents that may hold a loan or a function, a linear value, a future, a provider and
   an atomic are unsupported, also in a field or a payload.
 - A type parameter may stand for the contents, as in
