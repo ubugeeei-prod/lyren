@@ -63,7 +63,7 @@ output and a verdict. These files follow.
 | | [recursion.lyr](recursion.lyr) finds the functions that call each other and writes each such group as one S0 function. |
 | | [instances.lyr](instances.lyr) finds or makes the instance of a generic function that a call needs. |
 | | [closures.lyr](closures.lyr) makes function values, holds what they need and applies them. |
-| | [arrows.lyr](arrows.lyr) matches a function value with the arrow that is written for its place. |
+| | [arrows.lyr](arrows.lyr) matches a function value with the arrow that is written for its place, or leaves it open for a [polymorphic input](polymorphic.md). |
 | | [stored.lyr](stored.lyr) reads the arrow of a [place that keeps functions](stored.md), and [dispatch.lyr](dispatch.lyr) puts them there and calls them. |
 | | [futures.lyr](futures.lyr) lowers `.await`, which runs what a future retains. |
 | | [regions.lyr](regions.lyr) tracks which providers a value reaches and opens and closes local providers. |
