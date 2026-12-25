@@ -1,0 +1,212 @@
+// MEM.BORROW - chapter 26, Environments, and chapter 28, Functions: a function that
+// changes what it captured has one user at a time.
+
+let two_futures := (
+  id := "MEM.BORROW.277",
+  source := raw """
+    let handle := new u32
+
+    let bump :=
+      | (h : mut handle) : u32 -> 6
+
+    let main :=
+      | () -> (
+        let h := handle 1;
+        let f :=
+          | () -> bump h;
+        let a := future (f ());
+        let b := future (f ());
+        a.await + b.await
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 12, text := "f ()"),
+    message := "The first future may wait while the second one changes h.",
+  ),
+)
+
+// The first future has ended, so f is free for the next one.
+let future_again := (
+  id := "MEM.BORROW.278",
+  source := raw """
+    let handle := new u32
+
+    let bump :=
+      | (h : mut handle) : u32 -> 6
+
+    let main :=
+      | () -> (
+        let h := handle 1;
+        let f :=
+          | () -> bump h;
+        let a := future (f ());
+        let n := a.await;
+        let b := future (f ());
+        n + b.await
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "12",
+    native := pass,
+  ),
+)
+
+let two_tasks := (
+  id := "MEM.BORROW.279",
+  source := raw """
+    let handle := new u32
+
+    let bump :=
+      | (h : mut handle) : u32 -> 6
+
+    let main :=
+      | () -> (
+        let h := handle 1;
+        let f :=
+          | () -> bump h;
+        with scope (
+          let a := fork (future (f ()));
+          let b := fork (future (f ()));
+          a.await + b.await
+        )
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 13, text := "f ()"),
+    message := "Two tasks would change h at once.",
+  ),
+)
+
+let second_name := (
+  id := "MEM.BORROW.280",
+  source := raw """
+    let handle := new u32
+
+    let bump :=
+      | (h : mut handle) : u32 -> 6
+
+    let main :=
+      | () -> (
+        let h := handle 1;
+        let f :=
+          | () -> bump h;
+        let g := f;
+        f () + g ()
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 12, text := "f ()"),
+    message := "g is f under another name, which this call takes back.",
+  ),
+)
+
+// g is not used again, so f has h alone once more.
+let name_given_back := (
+  id := "MEM.BORROW.281",
+  source := raw """
+    let handle := new u32
+
+    let bump :=
+      | (h : mut handle) : u32 -> 6
+
+    let main :=
+      | () -> (
+        let h := handle 1;
+        let f :=
+          | () -> bump h;
+        let g := f;
+        g () + f ()
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "12",
+    native := pass,
+  ),
+)
+
+let given_twice := (
+  id := "MEM.BORROW.282",
+  source := raw """
+    let handle := new u32
+
+    let bump :=
+      | (h : mut handle) : u32 -> 6
+
+    let both :=
+      | (f : () -> u32) (g : () -> u32) : u32 -> f () + g ()
+
+    let main :=
+      | () -> (
+        let h := handle 1;
+        let f :=
+          | () -> bump h;
+        let g := f;
+        both g f
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 15, text := "f"),
+    message := "A call needs each function alone that changes something.",
+  ),
+)
+
+// A function that only reads has as many users as one likes.
+let reader_twice := (
+  id := "MEM.BORROW.283",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let both :=
+      | (f : () -> u32) (g : () -> u32) : u32 -> f () + g ()
+
+    let main :=
+      | () -> (
+        let h := handle 1;
+        let f :=
+          | () -> size h;
+        let g := f;
+        both f g
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "6",
+    native := pass,
+  ),
+)

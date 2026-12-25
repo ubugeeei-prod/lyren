@@ -75,6 +75,11 @@ borrows the function too. After `let f := edit x;` the results of `f 1` and `f 2
 are never in use at once, but `f 2` may follow the last use of `f 1`. A function
 owns nothing, so what its last call gave may outlive it.
 
+The same holds for a function that changes what it captured, as
+`| () -> bump x`. Another name for it, an argument, a function and a future that
+use it borrow it exclusively. So after `let a := future (f ());` the use of `f` in
+`let b := future (f ());` ends the loan of `a`, and `both f f` is an ownership error.
+
 ### Tasks that nobody awaits
 
 A scope may run a task until it ends, after the names of its body are gone. So
@@ -268,7 +273,8 @@ the [values](../.x/tests/ownership/borrows/values.lyr) that keep a loan, the
 [parts](../.x/tests/ownership/borrows/parts.lyr) of values, what the
 [elements](../.x/tests/ownership/borrows/elements.lyr) of arrays hold, what
 functions and futures [give](../.x/tests/ownership/borrows/given.lyr) and what
-their bodies [hold](../.x/tests/ownership/borrows/held.lyr) at once, the
+their bodies [hold](../.x/tests/ownership/borrows/held.lyr) at once, who may use a
+function that [changes](../.x/tests/ownership/borrows/alone.lyr) something, the
 loans of [tasks](../.x/tests/ownership/borrows/tasks.lyr), also those that
 nobody [awaits](../.x/tests/ownership/borrows/drops.lyr), the parts that a call
 [passes on](../.x/tests/ownership/borrows/passed.lyr), what may leave their

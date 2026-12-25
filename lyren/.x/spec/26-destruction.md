@@ -329,7 +329,10 @@ from an edge of the control flow, never from the body of a callee.
   [environment](28-computation.md#functions) of the function alone. If its
   result keeps an exclusive loan of that place, the environment stays lent as
   long as the result is used. With `let f := edit x`, the results of `f 1` and
-  `f 2` are never usable at once.
+  `f 2` are never usable at once. What holds such a function holds it alone too:
+  another name, the argument of a call, another function and a future until it ends
+  or is dropped. After `let a := future (f 1);` a second `future (f 2)` waits until
+  nobody uses a again. A function that only reads has as many users as one likes.
 - **Callbacks.** A loan type without a region in the input of a function
   input, as `f : ref t -> b`, has a region that ends with each call of f.
   The type b cannot name that region, so it may not stand for a type that
