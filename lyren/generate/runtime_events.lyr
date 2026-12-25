@@ -123,9 +123,40 @@ let block_live :=
 let block_place :=
   | (m : bytes) (handle index : u32) : u32 -> match block_live m handle with
     | false -> machine_fault m "use of an array that is not live"
-    | true  -> match index < word_at m (block_record handle + 4) with
+    | true  -> match index < block_length m handle with
       | true  -> block_record handle + 8 + index * 4
       | false -> machine_fault m "index past the end of an array"
+
+// The block of stack.array has a byte for each word behind the words, which is 1 once
+// something wrote the word. Its record holds how many words it has and, times 65536,
+// how many of them are the array's.
+let block_length :=
+  | (m : bytes) (handle : u32) : u32 -> (
+    let held := word_at m (block_record handle + 4);
+    match held / 65536 with
+      | 0 -> held
+      | _ -> held / 65536
+  )
+
+let block_storage :=
+  | (m : bytes) (count : u32) : u32 -> (
+    let words  := count + (count + 3) / 4;
+    let handle := block_new m words;
+    let _      := block_clear m handle count words;
+    let _      := set_word m (block_record handle + 4) (words + count * 65536);
+    handle
+  )
+
+let block_mark :=
+  | (m : bytes) (handle index : u32) : u32 -> (
+    let place := block_place m handle index;
+    match word_at m (block_record handle + 4) < 65536 with
+      | true  -> 0
+      | false -> place + (block_length m handle - index) * 4 + index
+  )
+
+let block_unread :=
+  | (m : bytes) : u32 -> machine_fault m "read of an element that nothing wrote"
 
 let block_word :=
   | (m : bytes) (handle index : u32) : u32 -> word_at m (block_place m handle index)
@@ -139,7 +170,7 @@ let block_drop :=
     | false -> machine_fault m "drop of an array that is not live"
     | true  -> (
       let record := block_record handle;
-      let power  := block_size (word_at m (record + 4) + 2) 0 1;
+      let power  := block_size (word_at m (record + 4) % 65536 + 2) 0 1;
       let head   := machine_block_base + power * 4;
       let _      := set_word m record (word_at m record + 1);
       let _      := set_word m (record + 4) (word_at m head);

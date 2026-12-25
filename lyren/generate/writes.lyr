@@ -6,19 +6,33 @@
 // shared one. The checker proves that nothing else uses its elements meanwhile and
 // that it moves instead of copying. The generator relies on both.
 
-// What let x := written; evaluates, and whether it makes x a mutable place: mut e
-// gives the value of a call or of an array literal e. Any other mut lends a place.
+// What let x := written; evaluates, and what it adds to the entry of x: mut e gives
+// the value of a call or of an array literal e and makes x a mutable place, and
+// stack.array makes storage. Any other mut lends a place.
 let initial_value :=
-  | (g b : bytes) (written : u32) : (u32, bool) -> (
+  | (g b : bytes) (written : u32) : (u32, u32) -> (
     let given := match lends_exclusively g b written with
       | true  -> unwrapped b (sibling_of b (first_child b written))
       | false -> 0;
     match true with
-      | _ when given = 0 -> (written, false)
-      | _ when node_kind b given = tree_apply -> (given, true)
-      | _ when node_kind b given = tree_array -> (given, true)
-      | _                                     -> (written, false)
+      | _ when given = 0 -> (written, storage_mark g b (unwrapped b written))
+      | _ when node_kind b given = tree_apply -> (
+        given,
+        local_changes + storage_mark g b given
+      )
+      | _ when node_kind b given = tree_array -> (given, local_changes)
+      | _                                     -> (written, 0)
   )
+
+let storage_mark :=
+  | (g b : bytes) (node : u32) : u32 -> match reserves_storage g b node with
+    | true  -> local_storage
+    | false -> 0
+
+let lower_initial :=
+  | (g b : bytes) (value marks : u32) : (u32, u32) -> match marks < local_storage with
+    | true  -> lower g b value
+    | false -> lower_storage g b (unwrapped b value)
 
 // Whether a node applies the prelude's mut to one operand.
 let lends_exclusively :=
@@ -183,7 +197,7 @@ let write_words :=
       let _ := match i with
         | 0 -> 0
         | _ -> emit_on_line g 2 "+ ";
-      let _ := emit_text g "block_put m ";
+      let _ := emit_writer g;
       let _ := emit_place g b block start place width i;
       let _ := emit_byte g 32;
       let _ := emit_operand g b (value + i);

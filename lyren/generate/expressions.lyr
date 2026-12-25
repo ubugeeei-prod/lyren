@@ -303,6 +303,7 @@ let use_local :=
       | _ when is_place ty            -> read_place g ty (local_operand g index) at
       | _ when opposite (owned ty)    -> (ty, local_operand g index)
       | _ when entry = 0              -> failed_pair (moved_away g ty at)
+      | _ when local_stored g index   -> not_lowered g at
       | _ -> (
         let last := load_word g (record + 12);
         let _    := note_moved g index last (unwind_action g entry) at;
@@ -544,12 +545,15 @@ let bind_value :=
       | _                            -> (unnamed, type_alloc);
     match arena with
       | 0 -> (
-        let (value, changes) := initial_value g b written;
-        let _ := note_guess g b value;
-        let (ty, operand) := match wildcard_name b pattern with
+        let (value, marks) := initial_value g b written;
+        let _      := note_guess g b value;
+        let unused := match wildcard_name b pattern with
+          | true  -> marks = 0
+          | false -> false;
+        let (ty, operand) := match unused with
           | true  -> lower_unused g b value
-          | false -> lower g b value;
-        bind_lowered g b pattern ty operand changes rest
+          | false -> lower_initial g b value marks;
+        bind_lowered g b pattern ty operand marks rest
       )
       | _ -> open_local g b pattern arena kind rest
   )
@@ -559,28 +563,27 @@ let bind_value :=
 // provider takes no written type yet.
 let bind_typed :=
   | (g b : bytes) (pattern signature rest : u32) : (u32, u32) -> (
-    let (value, changes) := initial_value g b (next_sibling b signature);
+    let (value, marks) := initial_value g b (next_sibling b signature);
     let written := written_type g b (first_child b signature) lacking_expression;
     match true with
       | _ when generation_failed g -> (0, 0)
       | _ when arena_value b value -> not_lowered g (node_start b value)
       | _ -> (
         let _ := expect g b value written;
-        let (ty, operand) := lower g b value;
+        let (ty, operand) := lower_initial g b value marks;
         let bound := match generation_failed g with
           | true  -> 0
           | false -> checked_type g b value ty written;
-        bind_lowered g b pattern bound operand changes rest
+        bind_lowered g b pattern bound operand marks rest
       )
   )
 
 let bind_lowered :=
-  | (g b : bytes) (pattern ty operand : u32) (changes : bool) (rest : u32)
-    : (u32, u32) -> (
+  | (g b : bytes) (pattern ty operand marks rest : u32) : (u32, u32) -> (
     let at    := node_start b pattern;
-    let fixed := match changes with
-      | true  -> opposite (is_array ty)
-      | false -> false;
+    let fixed := match marks with
+      | 0 -> false
+      | _ -> opposite (is_array ty);
     match true with
       | _ when generation_failed g -> (0, 0)
       | _ when fixed               -> not_lowered g at
@@ -591,17 +594,16 @@ let bind_lowered :=
       | _ when is_result ty   -> failed_pair (lacking g lacking_handler at)
       | _ when is_function ty -> (
         let known := known_function g b ty at;
-        scope_local g b pattern known operand false rest
+        scope_local g b pattern known operand 0 rest
       )
-      | _                     -> scope_local g b pattern ty operand changes rest
+      | _                     -> scope_local g b pattern ty operand marks rest
   )
 
 // An owned local is on the unwind stack while it lives. One still held
 // when its scope ends is dropped there, after the value of the scope is
 // computed.
 let scope_local :=
-  | (g b : bytes) (pattern found value : u32) (changes : bool) (rest : u32)
-    : (u32, u32) -> (
+  | (g b : bytes) (pattern found value marks rest : u32) : (u32, u32) -> (
     let at   := node_start b pattern;
     let mark := local_count g;
     let (ty, operand) := kept_local g b pattern found value rest;
@@ -611,9 +613,7 @@ let scope_local :=
     let entry := match holds with
       | true  -> push_unwind g (drop_action ty) operand at
       | false -> 0;
-    let _ := push_local g pattern ty operand (match changes with
-      | true  -> entry + local_changes
-      | false -> entry) at;
+    let _ := push_local g pattern ty operand (entry + marks) at;
     let (result_type, result) := lower_sequence g b rest;
     let held := local_entry g mark;
     let _    := match held with
