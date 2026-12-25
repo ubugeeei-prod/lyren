@@ -10,7 +10,10 @@ a name and what comes of it, then the source up to the next such line:
 | `unsupported type: wide` | The writer refuses the module with these words, and the source goes on with `wide` at the place that it names. |
 
 All written modules are closed modules of one S0 program, which C0 compiles.
-[driver.lyr](driver.lyr) prints what each `answer` gives. The checker has to accept every
+[driver.lyr](driver.lyr) prints what each `answer` gives. A second run for each letter
+calls a function of the case `border` with a number, a part or a length that its type does
+not have, and has to end with exit 1. The calls with the last value of each type come
+before it, and a run with these alone has to end well. The checker has to accept every
 source, also those that the writer refuses.
 
 Each of these changes to the writer made the suite fail:
@@ -29,4 +32,7 @@ Each of these changes to the writer made the suite fail:
 | Accept every effect | `log_requested` |
 | Divide signed numbers | `signed_division` |
 | Leave out the clauses of `new t with` | `several_clauses` |
+| Leave out the check of any one kind of input | a run with a letter |
+| Check a signed number as an unsigned one | the last run |
+| Count no buffer that a function writes to | `buffers_at_border` |
 | Turn `≤` into `>` | `order_of_operands` |

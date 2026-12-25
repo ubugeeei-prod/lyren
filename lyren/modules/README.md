@@ -37,6 +37,7 @@ place of the form, as `unsupported type@40`. The writer never guesses.
 | A tuple | A tuple |
 | A record, `new t` | A product with the same labels, `new t`. A field is read through a pattern. |
 | A sum | A sum with the same constructors |
+| `ref (array u8 n)`, `slice u8` | `bytes`. An array by itself is refused, since a `bytes` does not copy. |
 | `option t` | `option` for numbers, `option_bool` or `option_name` for others |
 | `checked.add`, `checked.sub` and `checked.mul` of `u32` | A function `checked_add` and so on, which the module gets with the first use |
 | `div`, `mod`, `quot` and `rem` of unsigned numbers | `/` and `%` |
@@ -51,17 +52,28 @@ other name changes when S0 would refuse or mistake it: when it hides another one
 word that S0 keeps, as `size`, has letters other than `a` to `z`, or looks like a name
 of the writer. It then ends in the number of its node, as `count_at41`.
 
+## The border
+
+A caller in S0 can give 256 where the source says `u8`. So a public function whose inputs
+have fewer values than their S0 types becomes two: one with its name checks what it gets
+and ends the program with exit 1 if the type has no such value, and a private one with the
+body, which every call inside the module takes. The checks look into tuples, records, new
+types, options and sums, and ask an array for its length.
+
+[border.lyr](border.lyr) refuses a public function that S0 could call in a way that the
+source forbids: with an erased input, or with two buffers if it writes to one of them, as
+a caller could give the same one twice. A function, an owner and a type parameter are
+refused as types, and a public record as well if S0 cannot read one of its labels.
+Everything but `let {self}` and a plain `let` is public here.
+
 ## Not yet
 
 Every form that the table leaves out: numbers of 64 and 128 bits, floating point, texts,
-functions as values, type parameters, slices, arrays, cells and stores, effects other than
+functions as values, type parameters, ranges, arrays by themselves, cells and stores, effects other than
 `diverge`, a pattern inside another one, a guard on a constructor, `new t with` and names
 from other modules. S0 has the [limits](../bootstrap/c0/core/README.md) of C0, and a
 module that passes them is refused by C0 and not here: 62 words in the frame of a
 function and 48 levels of expressions.
-
-A public function takes a `u8` as a `u32` and does not check its range, so a caller in S0
-has to give a number that its type has.
 
 ## Files
 
@@ -77,6 +89,7 @@ then `marked.lyr`, `scope.lyr` and `report.lyr` from there and these files.
 5. [calls.lyr](calls.lyr) writes calls and the forms of the prelude.
 6. [records.lyr](records.lyr) writes constructions and reads fields.
 7. [matches.lyr](matches.lyr) writes matches and patterns.
-8. [main.lyr](main.lyr) writes the declarations and is the filter.
+8. [border.lyr](border.lyr) writes the checks of public functions.
+9. [main.lyr](main.lyr) writes the declarations and is the filter.
 
 [Suite 67](../../tests/compiler/modules/README.md) runs written modules in S0.
