@@ -45,6 +45,23 @@ needs a name in the function. [TYP.SLICE](../.x/tests/types/slice/lengths.lyr) r
 what is proved, and the [judgment
 replay](../../tests/compiler/judgments/adjacent.md) has what is not.
 
+## An element that is there
+
+`slice.at i xs` lends the element at `i : fin n` of a `slice t n`, so nothing is left to
+prove or to fail:
+
+```lyren
+let fourth : slice u32 -> u32 -> u32 :=
+  | xs i when i ≤ slice.len xs ∧ 4 ≤ slice.len xs - i ->
+    slice.at 3 xs[i..i + 4] + 0
+  | _  _ -> 0
+```
+
+The result is a `ref t` and keeps the element borrowed. `n` comes from the type of the
+name that `xs` is, or from a range whose bounds tell its length. Any other `xs`, one
+that hides its length and `slice.at` without both arguments are unsupported.
+[TYP.SLICE](../.x/tests/types/slice/bounded.lyr) shows it.
+
 ## General length
 
 After `let env.std.sized.(len)`, `len xs` and `xs |> len` count what any value with a
@@ -117,7 +134,7 @@ Each of these is unsupported.
   [chapter 10](../.x/spec/10-elaboration.md#borrowed-views) withholds that view
   until user views exist, and a slice where a result states a `ref` of one.
 - A range of a field, of a text or of an array without a name,
-  `slice.at`, `slice.split_at` and `xs[a..b] := e`.
+  `slice.split_at` and `xs[a..b] := e`.
 - A slice of a local that a call puts into a cell, as `cell.set c ys[0..2]`,
   see [what a call stores](loans.md#what-a-call-stores). The evaluator runs no
   cell that holds a slice.

@@ -88,7 +88,8 @@ let main :=
   [general `len`](../elaborate/slices.md#general-length) costs what the path of its type
   does, and of an array it is a number. [general.lyr](general.lyr) lowers it.
 - **Lookup.** `slice.get i s` compares `i` with the length and gives an option, whose
-  words are those of the element behind a tag.
+  words are those of the element behind a tag. `slice.at i s` compares nothing, since
+  the type of `i` is below the length in the type of `s`, and reads the element.
 - **Bounds.** `xs` is selected, then `a` and `b` run. The checker names each range that
   it proved, as it names [an index](#what-proves-an-index). One past the
   length and a range that runs backwards are type errors, and any other range is

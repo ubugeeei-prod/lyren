@@ -109,6 +109,9 @@ let lower_slice :=
       | finds_element   -> match arguments_left b argument with
         | 2 -> find_element g b node argument at
         | _ -> not_lowered g at
+      | lends_element   -> match arguments_left b argument with
+        | 2 -> select_element g b node argument at
+        | _ -> not_lowered g at
       | no_slice_operation -> not_lowered g at
   )
 
@@ -124,18 +127,8 @@ let length_word :=
 // has the words of the element behind its tag.
 let find_element :=
   | (g b : bytes) (node index at : u32) : (u32, u32) -> (
-    let piped := 0 < piped_input b node;
-    let xs    := next_sibling b index;
-    let early := match piped with
-      | true  -> lower g b xs
-      | false -> (0, 0);
-    let place := match generation_failed g with
-      | true  -> 0
-      | false -> proved_count g b index;
-    let (ty, whole) := match true with
-      | _ when generation_failed g -> (0, 0)
-      | _ when piped               -> early
-      | _                          -> lower g b xs;
+    let xs := next_sibling b index;
+    let (place, ty, whole) := index_and_slice g b node index;
     let length  := length_word g ty whole (node_start b xs);
     let element := match true with
       | _ when generation_failed g -> 0
@@ -164,6 +157,43 @@ let find_element :=
         let _ := emit_absent g words;
         let _ := emit_text   g ");";
         (found, first)
+      )
+  )
+
+// The word of the index, the type of the slice and its value, in the order in which they
+// run.
+let index_and_slice :=
+  | (g b : bytes) (node index : u32) : (u32, u32, u32) -> (
+    let piped := 0 < piped_input b node;
+    let xs    := next_sibling b index;
+    let early := match piped with
+      | true  -> lower g b xs
+      | false -> (0, 0);
+    let place := match generation_failed g with
+      | true  -> 0
+      | false -> proved_count g b index;
+    let (ty, whole) := match true with
+      | _ when generation_failed g -> (0, 0)
+      | _ when piped               -> early
+      | _                          -> lower g b xs;
+    (place, ty, whole)
+  )
+
+// slice.at i xs selects xs[i], where the type fin n of i is that of the slice t n.
+let select_element :=
+  | (g b : bytes) (node index at : u32) : (u32, u32) -> (
+    let (place, ty, whole) := index_and_slice g b node index;
+    match true with
+      | _ when generation_failed g      -> (0, 0)
+      | _ when opposite (is_slice ty)   -> not_lowered g at
+      | _ when slice_extent g ty = 0    -> not_lowered g at
+      | _ -> (
+        let written := unwrapped b index;
+        let _       := match numeral_node b written with
+          | true  -> bounded_numeral g b written (slice_extent g ty - 1) at
+          | false -> place;
+        let element := slice_element g ty;
+        generated g element (read_element g b whole (whole + 1) place element at)
       )
   )
 
