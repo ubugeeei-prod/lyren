@@ -86,7 +86,9 @@ and these modules write the instructions. For a processor
 | `access` | `reach` | Test an address, and say how an instruction gets to it |
 | | `load`, `store`, `stored` | The access itself, and the register whose value a store takes |
 | `charges` | `spend`, `enter`, `leave` | Units and room |
-| `branches` | `jump`, `call`, `jump_if_zero`, `unless` | Branches as numbers, and the one for the opposite case |
+| `branches` | `jump`, `call`, `unless` | Branches as numbers, and the one for the opposite case |
+| `decide` | `zero` | The branch that goes if a register is zero, behind what has to stand in front of it |
+| | `equal`, `below`, `not_positive` | The same for other questions, which only the shared [frame](../machine/frame.lyr) and [streams](../machine/streams.lyr) ask |
 | `frame` | `enter`, `leave`, `return` | Open and close the frame of a function |
 
 ## What a module means

@@ -128,6 +128,12 @@ them. It brings the operands into registers, and then the processor
 [writes its instruction](../arch/README.md#with-the-shared-lowerer). Each choice is made
 when the lowerer is built.
 
+Such a processor can also take three files that others share: [links.lyr](links.lyr) for
+branches with a short reach, [frame.lyr](frame.lyr) and [streams.lyr](streams.lyr). They do
+not know whether it has flags. They ask its module `decide` which branch goes for an answer
+and what has to stand in front of it. For Linux [steps.lyr](../system/linux/steps.lyr) goes
+with them.
+
 x86-64 can compute with a value in memory and has only two registers in most
 instructions. So it has a lowerer of its own.
 
@@ -135,9 +141,8 @@ instructions. So it has a lowerer of its own.
 
 Some of these processors have no register for flags: a comparison writes 0 or 1 into a
 register, and a branch compares two registers itself. riscv64 and loongarch64 are such
-processors. What they have in common is in the directory [flagless](flagless/), and
-[flagless.lyr](../system/linux/flagless.lyr) has the steps for Linux. The files of the same
-names in the directory of the processor pass their names on.
+processors. What they have in common is in the directory [flagless](flagless/). The files of
+the same names in the directory of the processor pass their names on.
 
 - An i32 in a register or a slot has copies of its sign above it, since every instruction
   for 32 bits leaves its result like that. So `extend_s` is a move, and one comparison
@@ -181,6 +186,7 @@ of the program. The last two also import its
 | [sizes.lyr](sizes.lyr) | How much of the stack a function needs |
 | [jumps.lyr](jumps.lyr) | Branches to blocks and functions that may have no address yet |
 | [nearby.lyr](nearby.lyr) | Which branches forward can be short |
+| [links.lyr](links.lyr), [kinds.lyr](kinds.lyr) | Branches with a condition that do not get as far as a jump |
 | [order.lyr](order.lyr) | The order of moves that happen at once |
 | [moves.lyr](moves.lyr) | These moves as steps between registers and slots |
 | [bring.lyr](bring.lyr) | Where an instruction finds its operands and leaves its result |
@@ -188,6 +194,8 @@ of the program. The last two also import its
 | [widths.lyr](widths.lyr) | How many bytes an access takes |
 | [actions.lyr](actions.lyr) | Memory, streams, checks and charges of a program |
 | [lower.lyr](lower.lyr) | The functions: their blocks, calls and edges |
+| [frame.lyr](frame.lyr) | The part of the stack that a function uses |
+| [streams.lyr](streams.lyr) | The buffers for input and output |
 | [main.lyr](main.lyr) | The function that a program starts |
 | [budget.lyr](budget.lyr) | The units of a program, and the line for one that has spent them |
 | [texts.lyr](texts.lyr) | Bytes between the code |
