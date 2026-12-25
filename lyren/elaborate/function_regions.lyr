@@ -147,25 +147,40 @@ let named_region :=
     | true  -> word
     | false -> 0
 
-// Whether a type names a region that no signature in scope binds.
+// Whether a type names a region that no signature in scope binds. Every call asks, so a
+// unit without a region skips the walk, and a part that types share is walked once, see
+// next_walk.
 let leaves_region :=
+  | (e : bytes) (ty : u32) : bool -> match load_word e 84 with
+    | 0 -> false
+    | _ -> (
+      let _ := match next_walk e with
+        | 0 -> store_word e 56 1
+        | _ -> 0;
+      region_left e ty
+    )
+
+let region_left :=
   | (e : bytes) (ty : u32) : bool -> (
     let t      := resolve e ty;
     let kind   := type_kind e t;
     let region := named_region (loan_region e t);
+    let open   := match region with
+      | 0 -> false
+      | _ -> opposite (region_bound e region);
     match true with
-      | _ when region = 0            -> parts_leave e t kind
-      | _ when region_bound e region -> parts_leave e t kind
-      | _                            -> true
+      | _ when open                       -> true
+      | _ when opposite (holds_part kind) -> false
+      | _ when walked e ty                -> false
+      | _ when opposite (branch e 0)      -> true
+      | _                                 -> (
+        let _ := keep_walked e ty 0;
+        match true with
+          | _ when ascended e (region_left e (type_first e t)) -> true
+          | _ when holds_second kind -> region_left e (type_second e t)
+          | _                        -> false
+      )
   )
-
-let parts_leave :=
-  | (e : bytes) (t kind : u32) : bool -> match true with
-    | _ when opposite (holds_part kind) -> false
-    | _ when opposite (branch e 0)      -> true
-    | _ when ascended e (leaves_region e (type_first e t)) -> true
-    | _ when holds_second kind -> leaves_region e (type_second e t)
-    | _                        -> false
 
 // Whether a letter of the first function would hold a loan that ends with a call of the
 // second one. In
