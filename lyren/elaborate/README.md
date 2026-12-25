@@ -121,6 +121,7 @@ files. The second starts with the first six of them.
     futures.
 42. [tasks.lyr](tasks.lyr) checks `with scope (e)`, `fork f` in it and `drop x`.
     [crossing.lyr](crossing.lyr) tells what may cross to such a task.
+    [duties.lyr](duties.lyr) behind them follows the values of `linear x`.
 43. [atomics.lyr](atomics.lyr) checks atomic cells and the orders of operations.
 44. [vectors.lyr](vectors.lyr) checks the operations on a
     [vector](vectors.md) and what an element may hold.
@@ -492,8 +493,8 @@ certificates in the checker, reading a cell, the obligation `sync`, written
 future types, a kept `attempt` of several failure types, handler values outside
 a scope, a task in any value but a product, the regions of providers, the
 sequence form `let _ := with h;` of any handler but `unsafe`, randomness, usage
-annotations, linear values, destructors, products with labels that no record
-declares, positional and spread record arguments, projections that move a field
+annotations, linear values in parts, captures and awaits, destructors, products
+with labels that no record declares, positional and spread record arguments, projections that move a field
 or lend it exclusively, the leading-dot projection function `.name`, labeled or
 `lazy` payloads, copying a sum, a record with parameters that holds one of its
 own type, a loan or a cell by its declaration, selections inside an import list,

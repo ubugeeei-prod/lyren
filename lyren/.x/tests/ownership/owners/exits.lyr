@@ -1,0 +1,371 @@
+// MEM.OWN - 21, Usage and lifetime: a value of type linear t is consumed once on each
+// path, so the arms of a match, a loan and each failure are judged apart. See
+// duties.lyr for the actions that consume it.
+
+// Each path has the duty for itself.
+let one_arm := (
+  id := "MEM.OWN.105",
+  source := raw """
+    let handle := new u32
+
+    let make :=
+      | (n : u32) : linear handle -> linear (handle n)
+
+    let shut :=
+      | (t : linear handle) : u32 -> (
+        drop t;
+        7
+      )
+
+    let main :=
+      | () -> (
+        let t := make 1;
+        match true with
+          | true  -> shut t
+          | false -> 0
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := unused_linear,
+    at := (line := 15, text := "match true"),
+    message := "The second arm leaves t with its duty.",
+  ),
+)
+
+let each_arm := (
+  id := "MEM.OWN.106",
+  source := raw """
+    let handle := new u32
+
+    let make :=
+      | (n : u32) : linear handle -> linear (handle n)
+
+    let shut :=
+      | (t : linear handle) : u32 -> (
+        drop t;
+        7
+      )
+
+    let main :=
+      | () -> (
+        let t := make 1;
+        match false with
+          | true  -> shut t
+          | false -> (
+            drop t;
+            0
+          )
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "0",
+    drops := ("main",),
+  ),
+)
+
+// A loan consumes nothing, so t is there after both arms.
+let arm_borrows := (
+  id := "MEM.OWN.107",
+  source := raw """
+    let handle := new u32
+
+    let make :=
+      | (n : u32) : linear handle -> linear (handle n)
+
+    let shut :=
+      | (t : linear handle) : u32 -> (
+        drop t;
+        7
+      )
+
+    let look :=
+      | (t : ref (linear handle)) : u32 -> 5
+
+    let main :=
+      | () -> (
+        let t := make 1;
+        let n := match true with
+          | true  -> look t
+          | false -> 0;
+        drop t;
+        n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "5",
+    drops := ("main",),
+  ),
+)
+
+let borrow_forgotten := (
+  id := "MEM.OWN.108",
+  source := raw """
+    let handle := new u32
+
+    let make :=
+      | (n : u32) : linear handle -> linear (handle n)
+
+    let shut :=
+      | (t : linear handle) : u32 -> (
+        drop t;
+        7
+      )
+
+    let look :=
+      | (t : ref (linear handle)) : u32 -> 5
+
+    let main :=
+      | () -> (
+        let t := make 1;
+        look t
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := unused_linear,
+    at := (line := 18, text := "look t"),
+    message := "A loan of t does not consume it.",
+  ),
+)
+
+// The call that borrows a value without a name would drop it.
+let borrow_unnamed := (
+  id := "MEM.OWN.109",
+  source := raw """
+    let handle := new u32
+
+    let make :=
+      | (n : u32) : linear handle -> linear (handle n)
+
+    let shut :=
+      | (t : linear handle) : u32 -> (
+        drop t;
+        7
+      )
+
+    let look :=
+      | (t : ref (linear handle)) : u32 -> 5
+
+    let main :=
+      | () -> (
+        look (make 1)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := unused_linear,
+    at := (line := 17, text := "make 1"),
+    message := "No name keeps the value for a consuming action.",
+  ),
+)
+
+// A failure leaves the function before the drop.
+let failure_skips := (
+  id := "MEM.OWN.110",
+  source := raw """
+    let handle := new u32
+
+    let make :=
+      | (n : u32) : linear handle -> linear (handle n)
+
+    let shut :=
+      | (t : linear handle) : u32 -> (
+        drop t;
+        7
+      )
+
+    let risky :=
+      | (n : u32) : u32 / fail u32 -> fail n
+
+    let work :=
+      | (n : u32) : u32 / fail u32 -> (
+        let t := make 1;
+        let m := risky n;
+        drop t;
+        m
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := unused_linear,
+    at := (line := 18, text := "risky n"),
+    message := "The failure exit leaves t with its duty.",
+  ),
+)
+
+let failure_after := (
+  id := "MEM.OWN.111",
+  source := raw """
+    let handle := new u32
+
+    let make :=
+      | (n : u32) : linear handle -> linear (handle n)
+
+    let shut :=
+      | (t : linear handle) : u32 -> (
+        drop t;
+        7
+      )
+
+    let risky :=
+      | (n : u32) : u32 / fail u32 -> fail n
+
+    let work :=
+      | (n : u32) : u32 / fail u32 -> (
+        let t := make 1;
+        drop t;
+        risky n
+      )
+
+    let main :=
+      | () -> match with attempt (work 4) with
+        | ok n  -> n
+        | err n -> n
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "4",
+    drops := ("work",),
+  ),
+)
+
+// A call has taken t and does not run yet when a later argument fails.
+let failure_between := (
+  id := "MEM.OWN.112",
+  source := raw """
+    let handle := new u32
+
+    let make :=
+      | (n : u32) : linear handle -> linear (handle n)
+
+    let shut :=
+      | (t : linear handle) : u32 -> (
+        drop t;
+        7
+      )
+
+    let risky :=
+      | (n : u32) : u32 / fail u32 -> fail n
+
+    let both :=
+      | (t : linear handle) (n : u32) : u32 -> n + shut t
+
+    let work :=
+      | (n : u32) : u32 / fail u32 -> both (make 1) (risky n)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := unused_linear,
+    at := (line := 19, text := "risky n"),
+    message := "The failure exit leaves the first argument with its duty.",
+  ),
+)
+
+// The attempt handles the failure, so t is there behind it.
+let failure_handled := (
+  id := "MEM.OWN.113",
+  source := raw """
+    let handle := new u32
+
+    let make :=
+      | (n : u32) : linear handle -> linear (handle n)
+
+    let shut :=
+      | (t : linear handle) : u32 -> (
+        drop t;
+        7
+      )
+
+    let risky :=
+      | (n : u32) : u32 / fail u32 -> fail n
+
+    let main :=
+      | () -> (
+        let t := make 1;
+        let r := with attempt (risky 4);
+        drop t;
+        match r with
+          | ok n  -> n
+          | err n -> n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "4",
+    drops := ("main",),
+  ),
+)
+
+// The path that fails leaves the attempt with t, the other one without it.
+let attempt_perhaps := (
+  id := "MEM.OWN.114",
+  source := raw """
+    let handle := new u32
+
+    let make :=
+      | (n : u32) : linear handle -> linear (handle n)
+
+    let shut :=
+      | (t : linear handle) : u32 -> (
+        drop t;
+        7
+      )
+
+    let risky :=
+      | (n : u32) : u32 / fail u32 -> fail n
+
+    let main :=
+      | () -> (
+        let t := make 1;
+        let r := with attempt (
+          let n := risky 4;
+          drop t;
+          n
+        );
+        match r with
+          | ok n  -> n
+          | err n -> n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := unused_linear,
+    at := (line := 23, text := "match r"),
+    message := "One path to here did not consume t.",
+  ),
+)

@@ -141,6 +141,7 @@ let local_scope :=
     let _ := match mark < binding_count e with
       | true  -> leave_bindings e ty mark at
       | false -> 0;
+    let _ := end_duties e mark at;
     let _ := drop_stale e mark (binding_count e);
     let _ := drop_names e mark (binding_count e) (current_scope e) at;
     let _ := pop_bindings e mark;
@@ -331,6 +332,7 @@ let prelude_value :=
       | _ when 0 < division_word b node -> unsupported e missing_expression at
       | _ when fast_word b node         -> unsupported e missing_expression at
       | _ when drop_word b node         -> unsupported e missing_expression at
+      | _ when linear_word b node       -> unsupported e missing_expression at
       | _ when scalar = 0               -> unknown_name b e node at
       | _ when numeral_type e scalar    -> scalar_constructor e scalar scalar at
       | _                               -> unknown_name b e node at
@@ -449,34 +451,6 @@ let ptr_member :=
       | _  -> reject_rule e rule_type at
   )
 
-// future e retains the computation e without running it, so creating a
-// future has no effect. The effects of e stay latent until an await. Its
-// moves happen now, since the future owns what it captures.
-let retain :=
-  | (b e : bytes) (body : u32) : u32 -> (
-    let at            := node_start b body;
-    let saved_effects := own_effects e;
-    let flow          := own_flow    e;
-    let floor         := enter_capture e;
-    let base          := loan_count e;
-    let crossed       := open_crossing e;
-    let around        := open_body     e;
-    let ty            := match next_sibling b body with
-      | 0 -> merged b e (synth b e body use_consume) at
-      | _ -> unsupported e missing_expression at;
-    let word   := close_body e around;
-    let latent := body_effects e;
-    let _      := leave_body e base (binding_count e) ty at;
-    let _      := end_value e base held_by_body (opposite (loan_free e ty));
-    let answer := close_crossing e crossed (capture_floor e);
-    let _      := store_word e 88 floor;
-    let _      := end_capture e base loan_owing;
-    let _      := store_word e elaborate_flow flow;
-    let _      := judge_captures e (scope_floor e) (binding_count e);
-    let _      := restore_effects e saved_effects;
-    captured_type b e (new_type e type_future ty answer latent at) word at
-  )
-
 // Whether a member is spelled with the given length and first word. A
 // member of three letters leaves the word's last byte zero.
 let member_spells :=
@@ -575,6 +549,7 @@ let synth_apply :=
   | (b e : bytes) (node expected : u32) : u32 -> (
     let around   := open_call e;
     let duty     := lay_aside e;
+    let duties   := open_duties e;
     let head     := first_child b node;
     let argument := next_sibling b head;
     let _        := mark_head b e head;
@@ -598,10 +573,12 @@ let synth_apply :=
     let atomics  := names_atomic b e head;
     let grows    := vector_head b e head;
     let drops    := drop_head b e head;
+    let binds    := linear_head b e head;
     let (callee, result) := match true with
       | _ when 0 < operator -> (0, synth_named    b e node operator)
       | _ when divides      -> (0, synth_division b e node argument)
       | _ when drops        -> (0, synth_drop     b e head argument)
+      | _ when binds        -> (0, synth_linear   b e head argument)
       | _ when atomics   -> (
         let _ := store_word e 64 top;
         (0, synth_atomic b e head argument expected)
@@ -650,6 +627,7 @@ let synth_apply :=
       | _ when atomics -> true
       | _              -> generic;
     let _ := hand_over b e node named callee result duty stores;
+    let _ := close_duties e duties result (node_start b node);
     let _ := settle_rows e result top (node_start b node);
     let _ := store_word e 64 base;
     leave_call b e head result around
