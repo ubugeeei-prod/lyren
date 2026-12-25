@@ -1,0 +1,364 @@
+// Room for frames that a function has taken and not subtracted yet. r14 has the room
+// that is left only where someone else reads it: in a function that is called or that
+// this one returns to. In between the lowerer knows how much is missing. So `enter`
+// only compares, and `leave` costs nothing.
+//
+// All of this counts from the start of the function. At each place it has taken so
+// many bytes, r14 has lost so many of them, and so many are known to be there, since an
+// `enter` on every path has asked for them. What is known to be there needs no second
+// question. r14 never loses more than that, so it does not go below zero.
+//
+// This holds only if every function gives back what it took before each return and each
+// tail call, and has taken as much at a block whichever way led there. The programs of
+// C0 are like that. If one function of a module is not, r14 follows every `enter` and
+// `leave` of the module.
+let env.package.graph.places
+
+let env.package.graph.cells
+
+let env.package.graph.words
+
+let env.package.graph.code
+
+let env.package.graph.flow
+
+let env.package.graph.check
+
+let env.package.arch.bank
+
+let env.package.machine.tables
+
+let env.package.arch.encoder
+
+let env.package.arch.branches
+
+let env.package.arch.debts
+
+// The three numbers at the place that is written now, the block with this place, and
+// whether r14 can wait.
+let taken   := tables.rooms
+
+let lost    := tables.rooms + 4
+
+let there   := tables.rooms + 8
+
+let here    := tables.rooms + 12
+
+let is_lazy := tables.rooms + 16
+
+let most    := 65535
+
+let unknown := 65535
+
+// Eight bytes for each block: what is taken and lost at its start, what is known to
+// be there at its end, and whether all ways from it lead to a call before they give
+// room back. The values have their spots by now, so nobody needs their wishes.
+let row :=
+  | (n : u32) : u32 -> tables.wishes + 8 * n
+
+let {public} choose :=
+  | (b : bytes) : u32 -> each b places.code |> cells.store4 b is_lazy
+
+// 1 if every function from a place on gives back what it takes.
+let each :=
+  | (b : bytes) (at : u32) : u32 -> match at with
+    | _ when at = cells.load4 b places.code_end -> 1
+    | _ -> (
+      let next := check.function b at;
+      match flow.order b 0 |> follow b with
+        | true  -> each b next
+        | false -> 0
+    )
+
+let {public} plan :=
+  | (b : bytes) (reached : u32) : u32 -> match cells.load4 b is_lazy with
+    | 0 -> 0
+    | _ -> match follow b reached with
+      | true  -> 0
+      | false -> 0
+
+// Find the numbers for every block. Return false if a block does not have the same
+// room on all ways or an end does not give back what the function took.
+let follow :=
+  | (b : bytes) (reached : u32) : bool -> (
+    let _ := forget b reached;
+    let _ := foresee b reached;
+    let _ := start_with b 0 0 0;
+    blocks b reached 0
+  )
+
+let forget :=
+  | (b : bytes) (reached : u32) : u32 -> match reached with
+    | 0 -> 0
+    | _ -> (
+      let at := cells.load b (places.sequence + 2 * (reached - 1)) |> row;
+      let _  := cells.store4 b at unknown;
+      let _  := cells.store4 b (at + 4) 0;
+      forget b (reached - 1)
+    )
+
+// The last block comes first, so a block knows about those behind it. A way back in
+// a loop counts as one without a call.
+let foresee :=
+  | (b : bytes) (left : u32) : u32 -> foresee_from b 0 left
+
+let foresee_from :=
+  | (b : bytes) (k count : u32) : u32 -> match k with
+    | _ when k = count -> 0
+    | _ -> (
+      let n := cells.load b (places.sequence + 2 * k);
+      let _ := match flow.start b n |> code.after_list b |> comes_to_call b with
+        | true  -> cells.store b (row n + 6) 1
+        | false -> 0;
+      foresee_from b (k + 1) count
+    )
+
+// Whether all ways from a place lead to a call before they give room back.
+let comes_to_call :=
+  | (b : bytes) (at : u32) : bool -> match code.form b at with
+    | words.literal  -> code.after b at |> comes_to_call b
+    | words.pair     -> code.after b at |> comes_to_call b
+    | words.single   -> code.after b at |> comes_to_call b
+    | words.acting   -> code.after b at |> comes_to_call b
+    | words.calling  -> true
+    | words.charging -> match code.operation b at |> words.charge_of with
+      | words.spend -> code.after b at |> comes_to_call b
+      | words.enter -> code.after b at |> comes_to_call b
+      | words.leave -> false
+    | words.formless -> match code.finish b at with
+      | words.return  -> false
+      | words.tail    -> false
+      | words.jump    -> all_come b at
+      | words.switch  -> all_come b at
+      | words.trap    -> true
+      | words.endless -> true
+
+let all_come :=
+  | (b : bytes) (at : u32) : bool -> (
+    let (way, left) := code.first_edge b at;
+    ways_come b way left
+  )
+
+let ways_come :=
+  | (b : bytes) (way left : u32) : bool -> match left with
+    | 0 -> true
+    | _ -> match cells.load b way |> row |> flag_of b with
+      | 0 -> false
+      | _ -> (
+        let (following, rest) := code.next_edge b way left;
+        ways_come b following rest
+      )
+
+let flag_of :=
+  | (b : bytes) (at : u32) : u32 -> cells.load b (at + 6)
+
+let start_with :=
+  | (b : bytes) (n e p : u32) : u32 -> (
+    let _ := cells.store b (row n) e;
+    cells.store b (row n + 2) p
+  )
+
+let blocks :=
+  | (b : bytes) (reached k : u32) : bool -> match k with
+    | _ when k = reached -> true
+    | _ -> (
+      let n    := flow.nth b reached k;
+      let last := flow.ending b n;
+      let _    := start_block b n;
+      match flow.start b n |> code.after_list b |> walk b last with
+        | false -> false
+        | true  -> (
+          let _ := cells.load4 b there |> cells.store b (row n + 4);
+          match at_end b last with
+            | true  -> blocks b reached (k + 1)
+            | false -> false
+        )
+    )
+
+// Every way to this block has taken what is taken here, so that much is there too.
+let {public} start_block :=
+  | (b : bytes) (n : u32) : u32 -> (
+    let e := cells.load b (row n);
+    let m := match n with
+      | 0 -> 0
+      | _ -> cells.load b (row (flow.parent b n) + 4);
+    let _ := cells.store4 b taken e;
+    let _ := cells.load b (row n + 2) |> cells.store4 b lost;
+    let _ := cells.store4 b here n;
+    match m with
+      | _ when m < e -> cells.store4 b there e
+      | _            -> cells.store4 b there m
+  )
+
+let walk :=
+  | (b : bytes) (last at : u32) : bool -> match at with
+    | _ when at = last -> true
+    | _ -> match step b at with
+      | true  -> code.after b at |> walk b last
+      | false -> false
+
+let step :=
+  | (b : bytes) (at : u32) : bool -> match code.form b at with
+    | words.calling  -> level b
+    | words.charging -> charge b at
+    | words.acting   -> match code.operation b at |> words.action_of with
+      | words.room_left -> level b
+      | words.load8     -> true
+      | words.load32    -> true
+      | words.input     -> true
+      | words.output    -> true
+      | words.check     -> true
+      | words.store8    -> true
+      | words.store32   -> true
+    | words.literal  -> true
+    | words.pair     -> true
+    | words.single   -> true
+    | words.formless -> true
+
+let level :=
+  | (b : bytes) : bool -> (
+    let _ := cells.load4 b taken |> cells.store4 b lost;
+    true
+  )
+
+let charge :=
+  | (b : bytes) (at : u32) : bool -> (
+    let e := cells.load4 b taken;
+    let n := cells.load4 b (at + 2);
+    match code.operation b at |> words.charge_of with
+      | words.spend -> true
+      | words.enter -> match n with
+        | _ when most - e < n -> false
+        | _ -> (
+          let _ := take b at (e + n);
+          true
+        )
+      | words.leave -> match e with
+        | _ when e < n -> false
+        | _ -> (
+          let _ := cells.store4 b taken (e - n);
+          true
+        )
+  )
+
+// What an `enter` has to do.
+let question := (
+  | none
+  | compares
+  | subtracts
+)
+
+let take :=
+  | (b : bytes) (at e : u32) : question -> (
+    let _ := cells.store4 b taken e;
+    match cells.load4 b there < e with
+      | false -> none
+      | true  -> (
+        let _ := cells.store4 b there e;
+        match code.after b at |> comes_to_call b with
+          | false -> compares
+          | true  -> (
+            let _ := cells.store4 b lost e;
+            subtracts
+          )
+      )
+  )
+
+let at_end :=
+  | (b : bytes) (at : u32) : bool -> match code.finish b at with
+    | words.return  -> cells.load4 b taken = 0
+    | words.tail    -> cells.load4 b taken = 0
+    | words.trap    -> true
+    | words.endless -> true
+    | words.jump    -> all_agree b at
+    | words.switch  -> all_agree b at
+
+let all_agree :=
+  | (b : bytes) (at : u32) : bool -> (
+    let (way, left) := code.first_edge b at;
+    agree b (cells.load4 b taken) way left
+  )
+
+// A block starts with what r14 has lost on the first way to it, unless that is more
+// than what is known to be there on all of them.
+let agree :=
+  | (b : bytes) (e way left : u32) : bool -> match left with
+    | 0 -> true
+    | _ -> (
+      let to := cells.load b way;
+      let (following, rest) := code.next_edge b way left;
+      let found := cells.load b (row to);
+      match found with
+        | _ when found = unknown -> (
+          let known := cells.load b (row (flow.parent b to) + 4);
+          let p     := cells.load4 b lost;
+          let _     := match known < p with
+            | true  -> start_with b to e e
+            | false -> start_with b to e p;
+          agree b e following rest
+        )
+        | _ when found = e -> agree b e following rest
+        | _                -> false
+    )
+
+// The code for a charge of room.
+let {public} enter :=
+  | (b : bytes) (at to : u32) : u32 -> (
+    let n := cells.load4 b (at + 2);
+    match cells.load4 b is_lazy with
+      | 0 -> subtract b n to
+      | _ -> (
+        let e    := cells.load4 b taken + n;
+        let more := e - cells.load4 b lost;
+        match take b at e with
+          | none      -> to
+          | subtracts -> subtract b more to
+          | compares ->
+            encoder.change_number b words.eq 0 (encoder.register bank.room) more to
+              |> debts.trap b (branches.jump_if encoder.below)
+      )
+  )
+
+let subtract :=
+  | (b : bytes) (n to : u32) : u32 ->
+    encoder.change_number b words.sub 0 (encoder.register bank.room) n to
+      |> debts.trap b (branches.jump_if encoder.below)
+
+let {public} leave :=
+  | (b : bytes) (n to : u32) : u32 -> match cells.load4 b is_lazy with
+    | 0 -> encoder.change_number b words.add 0 (encoder.register bank.room) n to
+    | _ -> (
+      let _ := cells.store4 b taken (cells.load4 b taken - n);
+      to
+    )
+
+// Someone else reads r14 next.
+let {public} settle :=
+  | (b : bytes) (to : u32) : u32 -> match cells.load4 b is_lazy with
+    | 0 -> to
+    | _ -> (
+      let had := cells.load4 b lost;
+      let e   := cells.load4 b taken;
+      let _   := cells.store4 b lost e;
+      change b had e to
+    )
+
+let change :=
+  | (b : bytes) (had p to : u32) : u32 -> (
+    let room := encoder.register bank.room;
+    match had with
+      | _ when had = p -> to
+      | _ when had < p -> encoder.change_number b words.sub 0 room (p   - had) to
+      | _              -> encoder.change_number b words.add 0 room (had - p)   to
+  )
+
+// Whether an edge has to change r14, and the code for that.
+let {public} is_level :=
+  | (b : bytes) (n : u32) : bool -> match cells.load4 b is_lazy with
+    | 0 -> true
+    | _ -> cells.load b (row n + 2) = cells.load4 b lost
+
+let {public} cross :=
+  | (b : bytes) (n to : u32) : u32 -> match cells.load4 b is_lazy with
+    | 0 -> to
+    | _ -> change b (cells.load4 b lost) (cells.load b (row n + 2)) to

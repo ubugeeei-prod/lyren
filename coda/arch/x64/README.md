@@ -118,6 +118,16 @@ debt goes over a stub that pays first, and if the units are not there, the run h
 ended before the trap. An access has no branch, so a table behind the code says
 which debt holds from which address on, and the handler looks it up.
 
+## Room
+
+The [room](../../graph/README.md#actions) that is left matters only to a function that
+is called or returned to. So r14 [follows](rooms.lyr) `enter` and `leave` no earlier
+than that. An `enter` compares, and only if the function has not yet asked for as many
+bytes on the same path. A function that calls nothing never changes r14.
+
+This takes for granted that every function gives back what it took. The programs of C0
+do. For a module with another function r14 follows each `enter` and `leave`.
+
 ## Measurements
 
 The same images through the lowerer of a build, which writes
@@ -148,6 +158,7 @@ the unit.
 | [branches.lyr](branches.lyr) | Branches, and how one gets its distance |
 | [layout.lyr](layout.lyr) | The addresses of a program |
 | [debts.lyr](debts.lyr) | Units that the code has not paid yet |
+| [rooms.lyr](rooms.lyr) | Room that the code has not subtracted yet |
 | [frame.lyr](frame.lyr) | The part of the stack that a function uses |
 | [values.lyr](values.lyr) | Where an instruction finds its operands |
 | [zeros.lyr](zeros.lyr) | Operations that read a word where a longer one is asked for |
