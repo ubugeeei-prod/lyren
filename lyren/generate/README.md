@@ -364,6 +364,12 @@ be, as in `( | dot point | named string | bits (bool, u8) )`. A field of
 the parameter holds one word, so the parameter is instantiated at `u32`
 only, and a written type such as `tree bool` is unsupported.
 
+A sum whose constructors all have no payload, as `( | red | green )`, is an
+enumeration. It is one plain word, so a tuple, a record, an option, a result, an
+array, a box and a cell may hold it, `main` may give it, and its constructor's name
+is what the program prints. A match may take two of them at once, as
+`match (a, b) with | (red, red) -> 1 | _ -> 0`.
+
 An expression is an integer literal, a text literal, ordinary, multiline or
 raw, whose holes hold an integer or a text, a `string`, `()`, a local, a
 declared provider,

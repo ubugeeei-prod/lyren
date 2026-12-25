@@ -15,6 +15,9 @@ value. Status 1 means it failed and already dropped what it held.
   no slot: its value is an immediate tag, as chapter 25 permits, so
   `cons (1, nil)` costs one slot and `nil` alone none, even under
   `no_alloc`.
+- **Enumerations.** A sum whose constructors all have no payload owns
+  nothing. Its value is the number of its constructor, counted from zero in the
+  order of the sum, and it copies as a `u32` does.
 - **Unwinding.** An owned field, an owned local and an installed
   provider each push an entry. A request or a call that fails opens a
   group whose first arm undoes the live entries newest first: it drops
