@@ -32,15 +32,15 @@ let settled :=
 // Another tool reports a place in the unit. The linker knows whose it is.
 let show_single :=
   | (single (_, rows, files) : single) (detail : u32) : u32 -> (
-    let mapped := match rows with
-      | 0 -> false
-      | _ -> has_place (buffer detail) 0;
-    match mapped with
-      | false -> rejected (load_word files 0) (load_word files 4) detail
-      | true  -> (
+    let path := load_word files 0;
+    let data := load_word files 4;
+    match rows with
+      | 0 -> rejected path data detail
+      | _ when has_place (buffer detail) 0 -> (
         let query := cat rows (lf 0) detail;
         show_place files (ask_linker "@" query files)
       )
+      | _                                  -> rejected path data detail
   )
 
 let has_place :=
@@ -96,9 +96,8 @@ let single_unit :=
 
 // Reports about the file itself name it as shown.
 let shown_unit :=
-  | (shown path source : u32) : single -> match spells_env (buffer source) 0 with
-    | false -> alone shown source
-    | true  -> (
+  | (shown path source : u32) : single -> match source with
+    | _ when spells_env (buffer source) 0 -> (
       let (around, own) := home_of path source;
       let files := alloc 65536;
       let _     := list_file files 0 shown source;
@@ -107,6 +106,7 @@ let shown_unit :=
         | 0 -> alone shown source
         | _ -> single (ask_linker "S" rows files, rows, files)
     )
+    | _                                   -> alone shown source
 
 // Every import has env. in it, outside of comments and quotes. Most files do
 // not, and need no linker.
@@ -115,9 +115,9 @@ let spells_env :=
     | 0  -> false
     | 34 -> spells_env b (quote_end b (i + 1))
     | 47 when get (b, i + 1) = 47   -> spells_env b (line_end b i)
-    | 101 when get (b, i + 1) = 110 -> match equal_chunk b i "env." 0 4 with
-      | true  -> true
-      | false -> spells_env b (i + 1)
+    | 101 when get (b, i + 1) = 110 -> match i with
+      | _ when equal_chunk b i "env." 0 4 -> true
+      | _                                 -> spells_env b (i + 1)
     | _                             -> spells_env b (i + 1)
 
 let quote_end :=
@@ -186,7 +186,7 @@ let copy_names :=
     | 47 -> copy_names short b (i + 1) to
     | _  -> (
       let end  := component_end b i;
-      let next := match true with
+      let next := match i with
         | _ when equal_name b i end "."  -> to
         | _ when equal_name b i end ".." -> leaf_start short to - 1
         | _ -> (
@@ -198,9 +198,9 @@ let copy_names :=
     )
 
 let equal_name :=
-  | (b : bytes) (i end : u32) (text : bytes) : bool -> match end - i = size text with
-    | true  -> equal_chunk b i text 0 (size text)
-    | false -> false
+  | (b : bytes) (i end : u32) (text : bytes) : bool -> match end with
+    | _ when end - i = size text -> equal_chunk b i text 0 (size text)
+    | _                          -> false
 
 // A row has no edges, so the linker takes each import for a dependency.
 let unit_row :=
@@ -227,9 +227,9 @@ let own_row :=
     let (owner, from) := match scope with
       | 0 -> place_below owners path
       | _ -> (0, scope);
-    let leaf := match spells_module path from with
-      | true  -> slice below from (length below)
-      | false -> literal "-.lyr";
+    let leaf := match from with
+      | _ when spells_module path from -> slice below from (length below)
+      | _                              -> literal "-.lyr";
     unit_row 0 owner leaf source
   )
 
@@ -255,29 +255,29 @@ let member_around :=
     | 10 -> best
     | _  -> (
       let next := line_end owners i + 1;
-      match column_is owners i "member" with
-        | false -> member_around owners path next best
-        | true  -> (
+      match i with
+        | _ when column_is owners i "member" -> (
           let leaf  := stop owners i    + 1;
           let place := stop owners leaf + 1;
           let found := depth_in owners place path;
           let (_, depth) := best;
-          match depth < found with
-            | true  -> member_around owners path next (leaf, found)
-            | false -> member_around owners path next best
+          match depth with
+            | _ when depth < found -> member_around owners path next (leaf, found)
+            | _                    -> member_around owners path next best
         )
+        | _                                  -> member_around owners path next best
     )
 
 // Zero for a directory that is not around the path.
 let depth_in :=
   | (owners : bytes) (place : u32) (path : bytes) : u32 -> (
     let n := stop owners place - place;
-    match true with
+    match place with
       | _ when column_is owners place "." -> 1
       | _ when size path < n + 2          -> 0
-      | _ when get (path, n) = 47 -> match equal_chunk owners place path 0 n with
-        | true  -> n + 2
-        | false -> 0
+      | _ when get (path, n) = 47 -> match place with
+        | _ when equal_chunk owners place path 0 n -> n + 2
+        | _                                        -> 0
       | _                         -> 0
   )
 
@@ -297,7 +297,7 @@ let spells_module :=
 let word_end :=
   | (b : bytes) (i : u32) : u32 -> (
     let x := get (b, i);
-    match true with
+    match x with
       | _ when x - 97 < 26 -> word_end b (i + 1)
       | _ when x - 48 < 10 -> word_end b (i + 1)
       | _ when x = 95      -> word_end b (i + 1)
@@ -312,7 +312,7 @@ let gather :=
     let all    := append rows own;
     let wanted := ask_linker "?" all files;
     let (more, next) := add_files around files (buffer wanted) 0 rows count;
-    match true with
+    match wanted with
       | _ when length wanted + rows = 0 -> 0
       | _ when next = count             -> all
       | _                               -> gather around own files more next
@@ -358,7 +358,7 @@ let find_module :=
   | (around : surroundings) (owner module : u32) : found_module -> (
     let surroundings (dir, owners, front) := around;
     let key    := cat (literal "member\t") owner (literal "\t");
-    let folder := match true with
+    let folder := match dir with
       | _ when dir = 0          -> no_folder
       | _ when 0 < length owner -> folder_of owners (buffer key) 0
       | _ when length front = 0 -> in_folder 0
@@ -380,9 +380,9 @@ let folder_of :=
     | 10 -> no_folder
     | _ when equal_chunk owners i key 0 (size key - 1) -> (
       let place := i + size key - 1;
-      match column_is owners place "." with
-        | true  -> in_folder 0
-        | false -> in_folder (append (column owners place) (literal "/"))
+      match place with
+        | _ when column_is owners place "." -> in_folder 0
+        | _ -> in_folder (append (column owners place) (literal "/"))
     )
     | _ -> folder_of owners key (line_end owners i + 1)
 
