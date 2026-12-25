@@ -21,8 +21,9 @@ the place. It also accepts such a place where the row of effects lets it
 [fail](../elaborate/effects.md#checks), and the program checks it when it runs.
 
 The library knows no syntax and no types. The [settling
-filter](../elaborate/README.md) links it, writes the steps of a declaration and reads
-the answers, see [reading.lyr](../elaborate/reading.lyr).
+filter](../elaborate/README.md) links it, writes the steps of a declaration in
+[reading.lyr](../elaborate/reading.lyr) and reads the answers in
+[asking.lyr](../elaborate/asking.lyr).
 
 | File | What it holds |
 | --- | --- |
@@ -75,9 +76,13 @@ is asked again once more is known.
 
 | Answer | When |
 | --- | --- |
-| proved | Tono proves the goal and replays its certificate. |
+| proved | Tono proves the goal and replays its certificate, and the [second replay](../audit/README.md) confirms it. |
 | refuted | Tono proves the opposite, and some values satisfy every fact. The session said all that is known: no result in it was in doubt and no fact was left out. |
 | open | Anything else, also a search that reached a limit |
+
+If the second replay does not confirm a certificate, one of the two is wrong. Then the
+goal stays open, and `disputed` tells the reader, who gives the unit the verdict
+`internal proof` whatever else holds.
 
 A statement is refuted otherwise: some values satisfy every fact and not the statement.
 None of them may stand for a result, as that of a call, which the program may know better
