@@ -32,9 +32,10 @@ It builds the tools of Coda with the packaged `lyr` and runs each of them on
 an example.
 
 The workspace fixture runs [projects.lyr](projects.lyr) as its own
-program. It creates both templates with `lyr new` and `lyr init`, runs
-their check task and answers the `lyr new` prompts on stdin. The minimal
-template must explain and plan `check` exactly like the app template. Each
+program. It creates the three templates with `lyr new` and `lyr init`, runs
+their check task and answers the `lyr new` prompts on stdin. The program of the minimal
+template must print the same in the evaluator as natively. The other suites here make
+their S0 projects with the template `s0`. Each
 rejected request, including a closed stdin, an empty or overlong answer
 and an unknown template, must create nothing. Like the request checks
 below it observes only exit status, streams and files, so it also runs

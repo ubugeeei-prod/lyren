@@ -372,14 +372,18 @@ the failure cases with a decoy on PATH.
 
 ## Native binaries in new projects
 
-Run `lyr new` to choose a name and template. The default `app` includes
-cross-compilation profiles. Choose `minimal` for a native development
-profile, the same example and tests. Both support `lyr run check`.
+Run `lyr new` to choose a name and a template. The first two are in the
+[full dialect](next.md).
 
-Both templates write a [workspace](../std/build/#workspaces) in the root
+| Template | Content |
+| --- | --- |
+| `app`, the default | A program, a module `greeting` of its own and a [suite](../std/next/testing.md) for that |
+| `minimal` | A program of one file |
+| `s0` | A program and a suite in [S0](../.x/spec/s0/README.md), with the profiles below for other machines, WebAssembly and bytecode |
+
+Each template writes a [workspace](../std/build/#workspaces) in the root
 `.config.lyr` and a package in `app/.config.lyr`. The workspace lists the
-tasks `check`, `lint`, `build` and `test`, and `lyr run check --explain`
-prints the same plan for both templates.
+tasks `check`, `lint` and `build`, and `test` where there is a suite.
 
 For scripts use `lyr new demo` or `lyr new demo --template minimal`.
 Use `lyr init demo` in an existing
@@ -387,10 +391,11 @@ directory. Both commands create `app/main.lyr` for `//app:main` and refuse
 to overwrite existing files. From the project directory, run
 
 ~~~
+lyr exec app/main.lyr
 lyr build //app:main
 .work/dev/app/main
 lyr test //app:main
-lyr test tests/example.lyr
+lyr test tests/greeting.lyr
 lyr run check
 ~~~
 
@@ -401,7 +406,10 @@ workspace's `dev` profile. The generated build task names the same value.
 let dev := profile (name := "dev", backend := native)
 ~~~
 
-| Generated profile | Binary output under `.work/PROFILE/app/` |
+The template `s0` has more profiles, since a package in the full dialect has native
+products only.
+
+| Profile of `s0` | Binary output under `.work/PROFILE/app/` |
 | --- | --- |
 | `dev`, `release` | `main` for the build host, selected on each invocation |
 | `aarch64_macos` | `main` as arm64 Mach-O on Darwin arm64 |
@@ -494,7 +502,7 @@ For this example, let [.x/join.sh](../../.x/join.sh) join `linux_x64.lyr`,
 `linux_code.lyr`, `linux_records.lyr`, `linux_segments.lyr` and
 `program_entry.lyr` of the [native backend](../compiler/backends/native/) into
 `native driver.lyr` at the workspace root. Run
-`lyr build //app:main --profile custom` in a scaffolded project.
+`lyr build //app:main --profile custom` in a project of the template `s0`.
 
 The list is the program and its arguments. The CLI runs it like the `run`
 action of a task: in the workspace root with ordinary process permissions,
@@ -600,7 +608,7 @@ an env.test block and ordinary library dependencies. Run lyr test
 resolved dependencies and source all contribute to the cache key. A binary
 cannot depend on a suite. With native dev, label suites use the same output
 paths as binaries. File suites such as `lyr test tests/example.lyr` and
-the generated test task compile under `.work/dev/.suites/`. Outside a
+the test task of the template `s0` compile under `.work/dev/.suites/`. Outside a
 workspace, lyr lowers the file suite to a native program that runs from
 memory. `lyr --linked test FILE` runs it from a file in `.work/linked`,
 which a profiler or a debugger can open. The option also works for `exec`,
