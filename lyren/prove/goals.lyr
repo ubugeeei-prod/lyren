@@ -1,0 +1,475 @@
+// Follow the steps of a unit and answer its questions. A question is one or two
+// goals in the words of Tono, which searches for a proof and checks each one that it
+// finds before it says so. A search that ends without a proof, at whatever limit,
+// leaves the question open.
+//
+// The answer is refuted only if the opposite is proved and some values satisfy all
+// facts, by chapter 13. Facts that contradict each other prove everything, so a
+// question in an arm that never runs is proved.
+let env.deps.tono.session.(run_words)
+let env.package.facts
+let env.package.facts.(affirmed, exact, in_doubt, no_scope, not_asked, refused)
+let env.package.facts.(scope_opened)
+let env.package.steps
+let env.package.steps.(
+  answer, asks, below, closes, computed, crossed, difference, fails, fit, free, halved,
+  holds, index, joined, masked, no_operand, nonzero, number, one_operand, open, opens,
+  pair, product, proved, quiet, quotient, refuted, remainder, shifted, sum,
+  two_operands, unread,
+)
+let env.package.terms
+let env.package.terms.(choice, every, linked)
+
+// What the prover works in: its own tables, then the words of a session, the arena
+// and the output of Tono.
+let {public} prover := new (bytes, bytes, bytes, bytes)
+
+let {public} new_prover :=
+  | (_ : u32) : prover -> (
+    let own      := alloc (terms.region_end + steps.step_limit);
+    let commands := alloc (terms.command_limit * 4 + 32);
+    let arena    := alloc 163840;
+    prover (own, commands, arena, alloc 8272)
+  )
+
+let {public} steps_of :=
+  | (prover (own, _, _, _) : prover) : bytes -> own
+
+// What a goal speaks of: the value of a step as the session writes it, or what its
+// operation gives before the result wraps. While that is in question no fact may
+// take the two for one, so the step itself stays a variable of its own.
+let subject := (
+  | value_at    u32
+  | computed_at u32
+)
+
+// One comparison to prove.
+let goal := (
+  | below_number u32 // the subject is below the number
+  | below_value  u32 // it is below the value of a step
+  | from_value   u32 // it is at least the value of a step
+  | below_power  u32 // it is below the power of two
+  | from_power   u32 // it is at least the power of two
+  | above_power  u32 // it is at least the power of two less than zero
+  | under_power  u32 // it is less than that
+  | natural          // it is at least zero
+  | positive         // it is above zero
+  | negative         // it is below zero
+  | absurd           // the facts contradict each other
+)
+
+// The goal as a proposition, counted from one.
+let stated :=
+  | (p c : bytes) (about : subject) (g : goal) : u32 -> (
+    let value := match about with
+      | value_at step    -> terms.value_of    p c step
+      | computed_at step -> terms.exact_value p c step;
+    let less := terms.is_less;
+    let most := terms.is_most;
+    match g with
+      | below_number end -> terms.ordered p c less value (terms.constant p c end, 0)
+      | below_value  end -> terms.ordered p c less value (terms.value_of p c end)
+      | from_value end   -> terms.ordered p c most (terms.value_of p c end) value
+      | below_power bits -> terms.ordered p c less value (terms.power p c bits, 0)
+      | from_power bits  -> terms.ordered p c most (terms.power p c bits, 0) value
+      | above_power bits -> terms.ordered p c most (0, terms.power p c bits) value
+      | under_power bits -> terms.ordered p c less value (0, terms.power p c bits)
+      | natural          -> terms.ordered p c most (0, 0) value
+      | positive         -> terms.ordered p c less (0, 0) value
+      | negative         -> terms.ordered p c less value (0, 0)
+      | absurd           -> terms.relation p c less 0 0
+  )
+
+// What a search says: that the goal follows, that some values satisfy the facts but
+// not the goal, or nothing.
+let finding := (
+  | follows
+  | has_model
+  | nothing_found
+)
+
+// The rules of signature version 9 and the steps that one search may take. A goal of
+// tono/goals.md takes 5 to 200 of them.
+let all_rules := 16382
+
+let budget    := 512
+
+// The steps that all searches of a unit may take together. A step with numbers of 64
+// bits takes up to three million instructions, and a filter has five billion for each
+// MiB, so this keeps the settling filter from running out of them. Writing a session
+// and reading it counts as some steps too. Every question that comes later is open.
+let unit_budget  := 12288
+
+let session_cost := 16
+
+let spent :=
+  | (p : bytes) : u32 -> get4 (p, 60)
+
+// The solver nests about 215 calls, so a question that comes up deeper is open.
+let solver_calls := 220
+
+let search :=
+  | (tools : prover) (which : choice) (about : subject) (g : goal)
+    : (finding, bool) -> (
+    let prover (p, c, _, _) := tools;
+    let _    := terms.begin p c;
+    let term := stated p c about g;
+    let fits := terms.fits p;
+    let more := match fits with
+      | true  -> terms.state_facts p c which
+      | false -> false;
+    let said := match fits with
+      | false -> nothing_found
+      | true  -> match true with
+        | _ when slack () < solver_calls -> nothing_found
+        | _ when unit_budget < spent p   -> nothing_found
+        | _ -> solve_session tools (term - 1) (terms.length p);
+    (said, more)
+  )
+
+let solve_session :=
+  | (tools : prover) (term at : u32) : finding -> (
+    let prover (p, c, arena, output) := tools;
+    let _ := put4 (c, at * 4, 11);
+    let _ := put4 (c, at * 4 + 4,  term);
+    let _ := put4 (c, at * 4 + 8,  all_rules);
+    let _ := put4 (c, at * 4 + 12, budget);
+    let _ := put4 (c, at * 4 + 16, 0);
+    let _ := run_words arena c output (at + 5);
+    let _ := put4 (p, 60, spent p + session_cost + get4 (output, 16));
+    match get4 (output, 4) with
+      | 11 -> match get4 (output, 8) with
+        | 1 -> follows
+        | 2 -> has_model
+        | _ -> nothing_found
+      | _  -> nothing_found
+  )
+
+// First with the facts that speak of what the goal speaks of, then with all of them,
+// which may contradict each other.
+let proves :=
+  | (tools : prover) (about : subject) (g : goal) : bool -> (
+    let (said, more) := search tools linked about g;
+    match more with
+      | false -> is_proof said
+      | true  -> match is_proof said with
+        | true  -> true
+        | false -> (
+          let (again, _) := search tools every about g;
+          is_proof again
+        )
+  )
+
+let is_proof :=
+  | (said : finding) : bool -> match said with
+    | follows       -> true
+    | has_model     -> false
+    | nothing_found -> false
+
+// Whether values are known that satisfy every fact, and no fact was left out or
+// speaks of a number that the program computes in a way that the facts do not tell.
+let consistent :=
+  | (tools : prover) (step : u32) : bool -> (
+    let prover (p, _, _, _) := tools;
+    let (said, _) := search tools every (value_at step) absurd;
+    match said with
+      | has_model     -> terms.precise p
+      | follows       -> false
+      | nothing_found -> false
+  )
+
+// Whether a number is never below zero by what it is.
+let is_natural :=
+  | (p : bytes) (step : u32) : bool -> match steps.value_kind p step with
+    | number   -> true
+    | below    -> true
+    | free     -> never_negative (steps.form_of p step)
+    | computed -> never_negative (steps.form_of p step)
+    | pair     -> false
+    | unread   -> false
+
+let never_negative :=
+  | (form : u32) : bool -> match form = steps.exact_form with
+    | true  -> true
+    | false -> steps.natural_form form
+
+let counts_up :=
+  | (tools : prover) (about : subject) (step : u32) : bool -> (
+    let prover (p, _, _, _) := tools;
+    match is_natural p step with
+      | true  -> true
+      | false -> proves tools about natural
+  )
+
+// Whether a number fits a type, by the form of the type. It is known to lie on one
+// side of the range already where the caller says so.
+let known_side := (
+  | from_zero // it is no less than zero
+  | no_more   // it is no more than the greatest number of the type
+  | neither
+)
+
+let fits_form :=
+  | (tools : prover) (about : subject) (form : u32) (known : known_side) : bool -> (
+    let bits := form % steps.signed_form;
+    match form with
+      | 0 -> false
+      | _ when steps.exact_form < form -> true
+      | _ when form = steps.exact_form -> fits_natural tools about known
+      | _ when terms.widest < bits     -> false
+      | _ when steps.signed_form < form ->
+        fits_both tools about (above_power (bits - 1)) (below_power (bits - 1))
+      | _ -> match fits_natural tools about known with
+        | false -> false
+        | true  -> match known with
+          | no_more   -> true
+          | from_zero -> proves tools about (below_power bits)
+          | neither   -> proves tools about (below_power bits)
+    )
+
+let fits_both :=
+  | (tools : prover) (about : subject) (first second : goal) : bool ->
+    match proves tools about first with
+      | false -> false
+      | true  -> proves tools about second
+
+let fits_natural :=
+  | (tools : prover) (about : subject) (known : known_side) : bool -> match known with
+    | from_zero -> true
+    | no_more   -> proves tools about natural
+    | neither   -> proves tools about natural
+
+// Decide whether what a step computes is what its operation says of whole numbers. A
+// quotient and a remainder are that for a divisor above zero and a dividend that is
+// not below zero, however the four functions of chapter 16 round.
+let decide :=
+  | (tools : prover) (step : u32) : u32 -> (
+    let prover (p, _, _, _) := tools;
+    let form   := steps.form_of p step;
+    let about  := computed_at step;
+    let as_sum := match never_negative form with
+      | true  -> from_zero
+      | false -> neither;
+    let is_exact := match steps.operation_of p step with
+      | sum     -> fits_form tools about form as_sum
+      | product -> fits_form tools about form as_sum
+      | difference -> match as_sum with
+        | from_zero -> fits_form tools about form no_more
+        | no_more   -> false
+        | neither   -> fits_form tools about form neither
+      | shifted    -> match counts_shift p step with
+        | false -> false
+        | true  -> fits_form tools about form as_sum
+      | halved     -> match steps.natural_form form with
+        | false -> false
+        | true  -> counts_shift p step
+      | quotient   -> divides tools step
+      | remainder  -> divides tools step
+      | masked     -> false
+      | joined     -> false
+      | crossed    -> false;
+    match is_exact with
+      | true  -> facts.trust p step
+      | false -> facts.doubt p step
+  )
+
+// Whether the count of a shift is a number below the bits of the type.
+let counts_shift :=
+  | (p : bytes) (step : u32) : bool -> (
+    let count := steps.second p step;
+    match steps.value_kind p count with
+      | number   -> steps.first p count < steps.form_of p step % steps.signed_form
+      | unread   -> false
+      | free     -> false
+      | below    -> false
+      | pair     -> false
+      | computed -> false
+  )
+
+let divides :=
+  | (tools : prover) (step : u32) : bool -> (
+    let prover (p, _, _, _) := tools;
+    let dividend := steps.first  p step;
+    let divisor  := steps.second p step;
+    match counts_up tools (value_at dividend) dividend with
+      | false -> false
+      | true  -> proves tools (value_at divisor) positive
+  )
+
+// Mark the steps that the facts and the question speak of, one byte for each step,
+// and decide what they compute in the order of the program. A step names earlier ones
+// alone, so one way back marks all of them.
+let mark_base := terms.region_end
+
+let mark :=
+  | (p : bytes) (step : u32) : u32 -> put (p, mark_base + step, 1)
+
+let mark_facts :=
+  | (p : bytes) (i : u32) : u32 -> match i with
+    | 0 -> 0
+    | _ -> (
+      let (step, _) := facts.fact_at p (i - 1);
+      let _ := mark p step;
+      mark_facts p (i - 1)
+    )
+
+let mark_operands :=
+  | (p : bytes) (step : u32) : u32 -> match step with
+    | 0 -> 0
+    | _ -> (
+      let _ := match get (p, mark_base + step) with
+        | 0 -> 0
+        | _ -> match steps.operands_of p step with
+          | no_operand   -> 0
+          | one_operand  -> mark p (steps.first p step)
+          | two_operands -> (
+            let _ := mark p (steps.first p step);
+            mark p (steps.second p step)
+          );
+      mark_operands p (step - 1)
+    )
+
+let decide_marked :=
+  | (tools : prover) (step stop : u32) : u32 -> match step with
+    | _ when step = stop -> 0
+    | _ -> (
+      let prover (p, _, _, _) := tools;
+      let marked := get (p, mark_base + step);
+      let _      := put (p, mark_base + step, 0);
+      let _      := match marked with
+        | 0 -> 0
+        | _ -> decide_value tools step;
+      decide_marked tools (step + 1) stop
+    )
+
+let decide_value :=
+  | (tools : prover) (step : u32) : u32 -> (
+    let prover (p, _, _, _) := tools;
+    match steps.value_kind p step with
+      | computed -> match facts.standing_of p step with
+        | not_asked -> decide tools step
+        | exact     -> 0
+        | in_doubt  -> 0
+      | unread   -> 0
+      | number   -> 0
+      | free     -> 0
+      | below    -> 0
+      | pair     -> 0
+  )
+
+let settle_values :=
+  | (tools : prover) (question : u32) : u32 -> (
+    let prover (p, _, _, _) := tools;
+    let _ := mark_facts p (facts.count p);
+    let _ := mark p question;
+    let _ := mark_operands p question;
+    decide_marked tools 0 (question + 1)
+  )
+
+// Whether the condition of a question holds, and whether it fails.
+let discharged :=
+  | (tools : prover) (question : u32) : bool -> (
+    let prover (p, _, _, _) := tools;
+    let step  := steps.first  p question;
+    let limit := steps.second p question;
+    let about := value_at step;
+    let above := match is_natural p step with
+      | true  -> from_zero
+      | false -> neither;
+    match steps.question_of p question with
+      | index   -> match counts_up tools about step with
+        | false -> false
+        | true  -> proves tools about (below_value limit)
+      | fit     -> fits_form tools about limit above
+      | nonzero -> match proves tools about positive with
+        | true  -> true
+        | false -> match is_natural p step with
+          | true  -> false
+          | false -> proves tools about negative
+  )
+
+let contradicted :=
+  | (tools : prover) (question : u32) : bool -> (
+    let prover (p, _, _, _) := tools;
+    let step  := steps.first  p question;
+    let limit := steps.second p question;
+    let about := value_at step;
+    let bits  := limit % steps.signed_form;
+    match steps.question_of p question with
+      | index   -> fails_one tools about (from_value limit) negative
+      | fit     -> match limit with
+        | _ when limit = steps.exact_form -> proves tools about negative
+        | _ when steps.exact_form < limit -> false
+        | _ when terms.widest < bits      -> false
+        | _ when steps.signed_form < limit ->
+          fails_one tools about (from_power (bits - 1)) (under_power (bits - 1))
+        | _ -> fails_one tools about (from_power bits) negative
+      | nonzero -> match proves tools about (below_number 1) with
+        | true  -> counts_up tools about step
+        | false -> false
+  )
+
+let fails_one :=
+  | (tools : prover) (about : subject) (first second : goal) : bool ->
+    match proves tools about first with
+      | true  -> true
+      | false -> proves tools about second
+
+let ask :=
+  | (tools : prover) (question : u32) : u32 -> (
+    let prover (p, _, _, _) := tools;
+    let _    := settle_values tools question;
+    let said := match discharged tools question with
+      | true  -> proved
+      | false -> match contradicted tools question with
+        | false -> open
+        | true  -> match consistent tools (steps.first p question) with
+          | true  -> refuted
+          | false -> open;
+    steps.settle p question said
+  )
+
+// Answer every question of the list of steps, if the list is complete.
+let {public} answer_all :=
+  | (tools : prover) : u32 -> (
+    let prover (p, _, _, _) := tools;
+    let _ := facts.begin p;
+    match steps.complete p with
+      | true  -> follow tools 1
+      | false -> 0
+  )
+
+// Without room for a scope the run stops, and the questions that are left stay open.
+let follow :=
+  | (tools : prover) (step : u32) : u32 -> (
+    let prover (p, _, _, _) := tools;
+    match steps.count p < step with
+      | true  -> 0
+      | false -> match pass tools step with
+        | scope_opened -> follow tools (step + 1)
+        | no_scope     -> 0
+  )
+
+let pass :=
+  | (tools : prover) (step : u32) : facts.opened -> (
+    let prover (p, _, _, _) := tools;
+    let about := steps.first p step;
+    let _     := match steps.event_kind p step with
+      | holds  -> facts.know p about affirmed
+      | fails  -> facts.know p about refused
+      | closes -> facts.close_scope p
+      | asks   -> ask tools step
+      | opens  -> 0
+      | quiet  -> 0;
+    match steps.event_kind p step with
+      | opens  -> facts.open_scope p
+      | holds  -> scope_opened
+      | fails  -> scope_opened
+      | closes -> scope_opened
+      | asks   -> scope_opened
+      | quiet  -> scope_opened
+  )
+
+// Begin another part of the unit.
+let {public} restart :=
+  | (prover (p, _, _, _) : prover) : u32 -> steps.clear p

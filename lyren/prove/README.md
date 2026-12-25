@@ -1,0 +1,100 @@
+# The prover
+
+An index such as `xs[i + 1]` is safe where the program around it says so. This
+library finds that out: it follows what a program computes, compares and knows, and
+asks [Tono](../../tono/README.md) for a proof of each place.
+
+```lyren
+let xs : array u8 4 := [10, 20, 30, 40]
+
+let after : u32 -> u8 :=
+  | i when i < 3 -> xs[i + 1]
+  | _            -> 0
+```
+
+With `i < 4` in the guard the index can be 4, and `lyren check --next` names
+the place.
+
+The library knows no syntax and no types. The [settling
+filter](../elaborate/README.md) links it, writes the steps of a declaration and reads
+the answers, see [reading.lyr](../elaborate/reading.lyr).
+
+| File | What it holds |
+| --- | --- |
+| [steps.lyr](steps.lyr) | The table of steps: numbers, statements, events and questions |
+| [facts.lyr](facts.lyr) | The statements that hold at a step, and the results known to be exact |
+| [terms.lyr](terms.lyr) | One question in the words of a session of Tono |
+| [goals.lyr](goals.lyr) | The answers: proved, refuted or open |
+
+## Steps
+
+A step has a number and names earlier steps alone.
+
+- **Numbers.** A numeral, some number of a type, some number below a bound, a pair, or
+  an operation on two numbers. Each one is one value, so a place that a write can change
+  is another step at each read.
+- **Statements.** `<`, `≤` and `=` between numbers, `∧`, `∨` and `¬`.
+- **Events.** A statement holds or fails from here on, or a block begins or ends. What a
+  block learned ends with it. A guard holds in its arm, and each later arm knows that the
+  earlier ones failed. The right operand of `∧` runs only where the left one holds.
+- **Questions.** Whether a number is below another one, fits a type or is not zero.
+
+A value that the reader does not understand is some number of its type. A step that is
+missing would let two values pass for one, so a table without room for all steps answers
+no question.
+
+## Machine numbers and exact ones
+
+Tono computes with naturals, which never wrap. `i + 1` for `i : u32` wraps to 0 at the
+end of the type, so it is not one more than `i` until a proof says that the sum fits:
+
+- A sum, a difference, a product or `x << n` is the exact one where its exact value
+  lies in the range of its type. The facts at the place of the question prove that, or
+  the result stays some number of its type.
+- A quotient and a remainder are the exact ones if the divisor is proved to be above zero
+  and the dividend not to be below zero. Then all four functions of [chapter
+  16](../.x/spec/16-division.md#arithmetic) agree.
+- `x & y` is at most each operand, `x | y` is at least each one and at most their sum, and
+  `x ^ y` is at most their sum, for unsigned numbers.
+
+A signed number, and `x - y`, is the difference of two naturals. A comparison adds to each
+side what the other one takes away.
+
+What was exact under a fact is so until the block of that fact ends. A result that was not
+is asked again once more is known.
+
+## Answers
+
+| Answer | When |
+| --- | --- |
+| proved | Tono proves the goal and replays its certificate. |
+| refuted | Tono proves the opposite, and some values satisfy every fact. The session said all that is known: no result in it was in doubt and no fact was left out. |
+| open | Anything else, also a search that reached a limit |
+
+Facts that contradict each other prove every goal, so a place in an arm that never runs is
+proved. That is why the opposite alone refutes nothing, see [chapter
+13](../.x/spec/13-solver.md#contradictory-facts).
+
+A goal is tried first with the facts that speak of its numbers, directly or through other
+facts, and then with all of them.
+
+## Limits
+
+| Limit | Value |
+| --- | --- |
+| Steps of one declaration | 4,095 |
+| Facts at one place | 256 |
+| Blocks inside each other | 128 |
+| Steps of one search | 512 |
+| Steps of all searches of a unit, 16 more for each session | 12,288 |
+| Variables, terms and facts of a session | [Those of Tono](../../tono/README.md#limits) |
+
+A question past a limit is open. The count of all searches keeps the filter from running
+out of the instructions that its [memory](../bootstrap/b0/README.md#memory) pays for.
+
+## Checks
+
+[TYP.ARRAY](../.x/tests/types/arrays/proofs.lyr) holds programs with a proof, which run in
+the evaluator and as native code, and one that a proof refutes. The [judgment
+replay](../../tests/compiler/judgments/README.md) has the near ones without a proof, each
+with its place.

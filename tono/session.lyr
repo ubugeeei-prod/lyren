@@ -190,11 +190,11 @@ let run_command :=
     )
 
 // The words of the command at a position, or zero when its opcode is
-// unknown or it runs past the end. A replay length that wraps the position
+// unknown or it runs past the end at stop. A replay length that wraps the position
 // is as malformed as a short stream.
 let {package} command_width :=
-  | (input : bytes) (at opcode : u32) : u32 -> (
-    let left  := size input / 4 - at;
+  | (input : bytes) (stop at opcode : u32) : u32 -> (
+    let left  := stop - at;
     let arity := command_arity opcode;
     let more  := match opcode with
       | 12 -> operand_word input at 2
@@ -207,20 +207,22 @@ let {package} command_width :=
       | _                              -> arity + 1 + more
   )
 
-// One frame runs every command, so only the output bounds a session.
+// One frame runs every command, so only the output bounds a session. The words end
+// at stop.
 let run_commands :=
-  | (arena input output : bytes) (at out index : u32) : u32 -> (
+  | (arena input output : bytes) (stop at out index : u32) : u32 -> (
     let opcode := operand_word input at 0;
-    let width  := command_width input at opcode;
+    let width  := command_width input stop at opcode;
     match true with
-      | _ when at = size input / 4 -> record output out 14 index 0     2
-      | _ when width = 0           -> record output out 13 1     index 3
+      | _ when at = stop -> record output out 14 index 0     2
+      | _ when width = 0 -> record output out 13 1     index 3
       | _ -> (
         let written := run_command arena input output at out opcode;
         match words.failure arena with
           | 0 -> match written with
             | 0 -> 0
-            | _ -> run_commands arena input output (at + width) written (index + 1)
+            | _ ->
+              run_commands arena input output stop (at + width) written (index + 1)
           | _ -> record output out 13 (words.failure arena) index 3
       )
   )
@@ -233,6 +235,13 @@ let finish_output :=
 // Return the number of output words, or zero when the output region is
 // too small. An arena below the minimum size rejects the first command.
 let {public} run_session :=
-  | (arena input output : bytes) : u32 -> match terms.open_arena arena with
-    | 0 -> finish_output output (run_commands arena input output 0 1 0)
-    | _ -> finish_output output (record output 1 13 terms.failure_capacity 0 3)
+  | (arena input output : bytes) : u32 ->
+    run_words arena input output (size input / 4)
+
+// Run the first words of the input alone, as many as count, so that a client can
+// write one session after another to the same region.
+let {public} run_words :=
+  | (arena input output : bytes) (count : u32) : u32 ->
+    match terms.open_arena arena with
+      | 0 -> finish_output output (run_commands arena input output count 0 1 0)
+      | _ -> finish_output output (record output 1 13 terms.failure_capacity 0 3)

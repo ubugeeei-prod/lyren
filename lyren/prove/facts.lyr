@@ -1,0 +1,188 @@
+// What the program knows where a question stands: the statements that hold there,
+// innermost last, and which results are the exact ones.
+//
+// Arithmetic on machine numbers wraps, so i + 1 is one more than i only if the sum
+// fits its type. goals.lyr asks that like any other question, with the facts that
+// hold where a value is needed and not where it was computed: a value never changes,
+// and under i < 3 the sum i + 1 from before the guard did not wrap. The answer
+// holds as long as those facts do, so it ends with their scope.
+let env.package.steps
+let env.package.steps.(both, denied, either, related, truth, unstated)
+
+// The registers of this file, then its tables: a word for each fact, two for each
+// open scope, a word for each exact result and what is known of each step.
+//
+//   8   the facts in use
+//   12  the open scopes
+//   16  the exact results
+//   20  the number of the latest change of the facts, from 2 on
+let fact_base            := steps.step_end
+
+let {package} fact_limit := 256
+
+let scope_base           := fact_base + fact_limit * 4
+
+let scope_limit          := 128
+
+let exact_base           := scope_base + scope_limit * 8
+
+let exact_limit          := 1024
+
+let state_base           := exact_base + exact_limit * 4
+
+let {package} fact_end   := state_base + steps.step_limit * 4
+
+let {package} count :=
+  | (p : bytes) : u32 -> get4 (p, 8)
+
+// Whether the facts changed since a step failed, see is_open.
+let changed :=
+  | (p : bytes) : u32 -> put4 (p, 20, get4 (p, 20) + 1)
+
+// Start with no fact.
+let {package} begin :=
+  | (p : bytes) : u32 -> (
+    let _ := put4 (p, 8,  0);
+    let _ := put4 (p, 12, 0);
+    let _ := forget p 0 (get4 (p, 16));
+    match get4 (p, 20) with
+      | 0 -> put4 (p, 20, 2)
+      | _ -> changed p
+  )
+
+// How a fact states its step: that it holds or that it does not.
+let {package} side := (
+  | affirmed
+  | refused
+)
+
+let {package} turned :=
+  | (way : side) : side -> match way with
+    | affirmed -> refused
+    | refused  -> affirmed
+
+let {package} fact_at :=
+  | (p : bytes) (i : u32) : (u32, side) -> (
+    let word := get4 (p, fact_base + i * 4);
+    match word % 2 with
+      | 0 -> (word / 2, affirmed)
+      | _ -> (word / 2, refused)
+  )
+
+// Know a statement or its opposite from here on. Both sides of a conjunction are
+// facts of their own. A fact without room is left out, which proves less and never
+// more.
+let {package} know :=
+  | (p : bytes) (step : u32) (way : side) : u32 -> (
+    let left  := steps.first  p step;
+    let right := steps.second p step;
+    match slack () < 32 with
+      | true  -> 0
+      | false -> match steps.statement_kind p step with
+        | unstated -> push p step way
+        | truth    -> push p step way
+        | related  -> push p step way
+        | denied   -> know p left (turned way)
+        | both     -> match way with
+          | refused  -> push p step way
+          | affirmed -> know_two p left right way
+        | either   -> match way with
+          | affirmed -> push p step way
+          | refused  -> know_two p left right way
+  )
+
+let know_two :=
+  | (p : bytes) (left right : u32) (way : side) : u32 -> (
+    let _ := know p left way;
+    know p right way
+  )
+
+let push :=
+  | (p : bytes) (step : u32) (way : side) : u32 -> (
+    let i    := count p;
+    let code := match way with
+      | affirmed -> step * 2
+      | refused  -> step * 2 + 1;
+    match i < fact_limit with
+      | false -> 0
+      | true  -> (
+        let _ := put4 (p, fact_base + i * 4, code);
+        let _ := put4 (p, 8, i + 1);
+        changed p
+      )
+  )
+
+// Whether a scope found room. Without it nothing would end what is known in it, so
+// the run stops there and every later question stays open.
+let {package} opened := (
+  | scope_opened
+  | no_scope
+)
+
+let {package} open_scope :=
+  | (p : bytes) : opened -> (
+    let depth := get4 (p, 12);
+    let row   := scope_base + depth * 8;
+    match depth < scope_limit with
+      | false -> no_scope
+      | true  -> (
+        let _ := put4 (p, row, count p);
+        let _ := put4 (p, row + 4, get4 (p, 16));
+        let _ := put4 (p, 12, depth + 1);
+        scope_opened
+      )
+  )
+
+let {package} close_scope :=
+  | (p : bytes) : u32 -> (
+    let depth := get4 (p, 12) - 1;
+    let row   := scope_base + depth * 8;
+    let _     := forget p (get4 (p, row + 4)) (get4 (p, 16));
+    let _     := put4 (p, 8, get4 (p, row));
+    let _     := put4 (p, 12, depth);
+    changed p
+  )
+
+// The results from the one at stop on are exact no more.
+let forget :=
+  | (p : bytes) (stop i : u32) : u32 -> match i with
+    | _ when i = stop -> put4 (p, 16, stop)
+    | _ -> (
+      let step := get4 (p, exact_base + i * 4 - 4);
+      let _    := put4 (p, state_base + step * 4, 0);
+      forget p stop (i - 1)
+    )
+
+// What is known of the result of an operation: that it is the exact one, that the
+// facts of now do not show it, or nothing yet. The state of a step is 1, the number
+// of the latest change when the question failed, or an older one.
+let {package} standing := (
+  | exact
+  | in_doubt
+  | not_asked
+)
+
+let {package} standing_of :=
+  | (p : bytes) (step : u32) : standing -> (
+    let state := get4 (p, state_base + step * 4);
+    match state with
+      | 1 -> exact
+      | _ when state = get4 (p, 20) -> in_doubt
+      | _                           -> not_asked
+  )
+
+let {package} trust :=
+  | (p : bytes) (step : u32) : u32 -> (
+    let i := get4 (p, 16);
+    match i < exact_limit with
+      | false -> doubt p step
+      | true  -> (
+        let _ := put4 (p, exact_base + i * 4, step);
+        let _ := put4 (p, 16, i + 1);
+        put4 (p, state_base + step * 4, 1)
+      )
+  )
+
+let {package} doubt :=
+  | (p : bytes) (step : u32) : u32 ->
+    put4 (p, state_base + step * 4, get4 (p, 20))

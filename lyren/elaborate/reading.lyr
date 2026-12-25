@@ -1,0 +1,578 @@
+// What a proof about a place needs of the program around it. For each declaration
+// this file writes the steps of lyren/prove/steps.lyr in the order in which the
+// program runs: what it computes, what it compares and where it goes on only if a
+// comparison holds. The prover answers the questions among them, and the settling
+// filter asks for the answer of a place, see proof_of.
+//
+// Names and types come from the marks of the checker, see marks.lyr, so a spelling
+// decides nothing here. Whatever this file does not read is a value about which
+// nothing is known, and a place that it does not reach stays open.
+let env.deps.prover.goals
+let env.deps.prover.steps
+
+// What the note of a place says, see settle.lyr. The note of a binder is a step, whose
+// number is far below these.
+let note_wanted  := 65535
+
+let note_proved  := 65534
+
+let note_refuted := 65533
+
+let note_open    := 65532
+
+let note_row :=
+  | (node : u32) : u32 -> note_base + (node - syntax_node_base) / 10
+
+let note_of :=
+  | (e : bytes) (node : u32) : u32 -> load_half e (note_row node)
+
+let note :=
+  | (e : bytes) (node value : u32) : u32 -> store_half e (note_row node) value
+
+// The type that the checker found for an expression, or zero.
+let marked_type :=
+  | (b e : bytes) (written : u32) : u32 -> (
+    let node := unwrapped b written;
+    let n    := load_half e (marks_base + (node - syntax_node_base) / 5);
+    match n with
+      | 0 -> 0
+      | _ -> resolve e (elaborate_type_base + (n - 1) * 16)
+  )
+
+// What a name denotes, as marks.lyr writes it.
+let marked_meaning :=
+  | (e : bytes) (name : u32) : u32 ->
+    load_half e (marks_base + (name - syntax_node_base) / 5 + 2)
+
+let declared_meaning := 32768
+
+let prelude_meaning  := 49152
+
+let lent_meaning     := 65535
+
+// The form of a type whose values are integers that this file reads: any but fin n,
+// whose bound stands in its steps, and zero for every other type.
+let number_form_of :=
+  | (b e : bytes) (written : u32) : u32 -> (
+    let ty := marked_type b e written;
+    match ty with
+      | 0 -> 0
+      | _ -> integer_form e ty
+  )
+
+// Whether an expression gives an integer.
+let gives_integer :=
+  | (b e : bytes) (written : u32) : bool -> (
+    let ty := marked_type b e written;
+    match ty with
+      | 0 -> false
+      | _ when type_kind e ty = type_fin -> true
+      | _                                -> 0 < integer_form e ty
+  )
+
+// A value of which only the type is known.
+let some_value :=
+  | (b e p : bytes) (written : u32) : u32 -> (
+    let ty := marked_type b e written;
+    match ty with
+      | 0 -> steps.add_unread p
+      | _ when type_kind e ty = type_fin -> steps.add_below p (type_first   e ty)
+      | _ when 0 < integer_form e ty     -> steps.add_free  p (integer_form e ty)
+      | _                                -> steps.add_unread p
+  )
+
+// The calls that a level of an expression takes here, and what a question of
+// steps.lyr needs beside them.
+let reading_calls := 24
+
+// Read an expression and give the step of its value. One that nests too deep is some
+// value, and the places in it stay open.
+let read_value :=
+  | (b e p : bytes) (written : u32) : u32 -> (
+    let node := unwrapped b written;
+    match node_kind b node with
+      | _ when slack () < reading_calls -> steps.add_unread p
+      | 1  -> read_name    b e p node
+      | 2  -> read_numeral b e p node
+      | 6  -> read_infix   b e p node
+      | 7  -> read_call    b e p node
+      | 9  -> read_tuple     b e p (first_child b node)
+      | 10 -> read_sequence  b e p (first_child b node)
+      | 11 -> read_value     b e p (first_child b node)
+      | 12 -> read_functions b e p (first_child b node)
+      | 17 -> read_match      b e p node
+      | 25 -> read_write      b e p node
+      | 27 -> read_prefix     b e p node
+      | 30 -> read_element_of b e p node
+      | _  -> (
+        let _ := read_each b e p (first_child b node);
+        some_value b e p node
+      )
+  )
+
+// Read the parts of an expression for the places in them alone.
+let read_each :=
+  | (b e p : bytes) (node : u32) : u32 -> match node with
+    | 0 -> 0
+    | _ -> (
+      let _ := match written_child b node with
+        | 0 -> 0
+        | _ -> read_value b e p node;
+      read_each b e p (next_sibling b node)
+    )
+
+// A numeral in decimal digits. Any other one is some number of its type.
+let read_numeral :=
+  | (b e p : bytes) (node : u32) : u32 -> match plain_word b node with
+    | false -> some_value b e p node
+    | true  -> match gives_integer b e node with
+      | true  -> steps.add_number p (digits_of b node) (number_form_of b e node)
+      | false -> steps.add_unread p
+
+// A local holds one value as long as nobody can write to it. So a loan, and a local
+// that was lent exclusively once, gives another value each time that the program reads
+// it. Any other local gives the step that its binder names, which the first use of an
+// input makes.
+let read_name :=
+  | (b e p : bytes) (node : u32) : u32 -> (
+    let meaning := marked_meaning e node;
+    let binder  := syntax_node_base + (meaning - 1) * 20;
+    match meaning with
+      | 0 -> some_value b e p node
+      | _ when meaning < declared_meaning -> match steady b e binder with
+        | false -> some_value b e p node
+        | true  -> match note_of e binder with
+          | 0 -> (
+            let step := some_value b e p binder;
+            let _    := note e binder step;
+            step
+          )
+          | _ -> note_of e binder
+      | _ when meaning < prelude_meaning  ->
+        read_constant b e p node (declared_value e meaning) constant_depth
+      | _ -> match word_code b node with
+        | 3 -> steps.add_truth p 1
+        | 4 -> steps.add_truth p 0
+        | _ -> some_value b e p node
+  )
+
+// The value of the declaration that a name denotes, by its meaning.
+let declared_value :=
+  | (e : bytes) (meaning : u32) : u32 ->
+    declaration_value e (meaning - declared_meaning - 1)
+
+let steady :=
+  | (b e : bytes) (binder : u32) : bool -> (
+    let ty := marked_type b e binder;
+    match marked_meaning e binder with
+      | _ when ty = 0 -> false
+      | 0             -> 1 < type_kind e ty - type_ref
+      | _             -> false
+  )
+
+// How many names lead from a constant to its numeral at most.
+let constant_depth := 8
+
+// The value of a declared name that is a numeral or the name of another such one.
+let read_constant :=
+  | (b e p : bytes) (node value left : u32) : u32 -> (
+    let whole   := unwrapped b value;
+    let meaning := marked_meaning e whole;
+    match node_kind b whole with
+      | _ when left = 0 -> some_value b e p node
+      | 2 -> match plain_word b whole with
+        | false -> some_value b e p node
+        | true  -> match gives_integer b e node with
+          | true  -> steps.add_number p (digits_of b whole) (number_form_of b e node)
+          | false -> steps.add_unread p
+      | 1 when meaning - declared_meaning - 1 < prelude_meaning - declared_meaning ->
+        read_constant b e p node (declared_value e meaning) (left - 1)
+      | _ -> some_value b e p node
+  )
+
+// A minus right before a number makes a numeral, which is 0 less that number. The mark
+// of its type is on the whole. The prefix ! denies a truth value.
+let read_prefix :=
+  | (b e p : bytes) (node : u32) : u32 -> (
+    let operand := first_child b node;
+    match numeral_node b node with
+      | true  -> match gives_integer b e node with
+        | true  -> read_negative b e p node operand
+        | false -> steps.add_unread p
+      | false -> (
+        let given := read_value b e p operand;
+        match node_detail b node with
+          | 33 -> steps.deny p given
+          | _  -> some_value b e p node
+      )
+  )
+
+let read_negative :=
+  | (b e p : bytes) (node number : u32) : u32 -> match plain_word b number with
+    | false -> some_value b e p node
+    | true  -> (
+      let form := number_form_of b e node;
+      let none := steps.add_number p 0 form;
+      let made := steps.add_number p (digits_of b number) form;
+      steps.compute p steps.difference none made form
+    )
+
+let read_infix :=
+  | (b e p : bytes) (node : u32) : u32 -> (
+    let left  := first_child b node;
+    let right := next_sibling b left;
+    match operation_of (node_detail b node) with
+      | connective -> read_logical  b e p node left right
+      | shifting   -> read_shift    b e p node left right
+      | arithmetic -> read_operands b e p node left right
+      | bitwise    -> read_operands b e p node left right
+      | ordering   -> read_operands b e p node left right
+      | equality   -> read_operands b e p node left right
+      | dividing   -> read_operands b e p node left right
+      | foreign    -> read_operands b e p node left right
+  )
+
+let read_operands :=
+  | (b e p : bytes) (node left right : u32) : u32 -> (
+    let first  := read_value b e p left;
+    let second := read_value b e p right;
+    let form   := number_form_of b e node;
+    let whole  := match gives_integer b e left with
+      | true  -> gives_integer b e right
+      | false -> false;
+    match node_detail b node with
+      | 60 when whole     -> steps.compare p steps.less   first  second
+      | 62 when whole     -> steps.compare p steps.less   second first
+      | 15 when whole     -> steps.compare p steps.atmost first  second
+      | 16 when whole     -> steps.compare p steps.atmost second first
+      | 61 when whole     -> steps.compare p steps.equal  first  second
+      | 43 when 0 < form  -> steps.compute p steps.sum        first second form
+      | 45 when 0 < form  -> steps.compute p steps.difference first second form
+      | 42 when 0 < form  -> steps.compute p steps.product    first second form
+      | 38 when 0 < form  -> steps.compute p steps.masked     first second form
+      | 124 when 0 < form -> steps.compute p steps.joined     first second form
+      | 94 when 0 < form  -> steps.compute p steps.crossed    first second form
+      | _                 -> some_value b e p node
+  )
+
+// The right operand runs only if the left one holds, or does not hold for an or.
+let read_logical :=
+  | (b e p : bytes) (node left right : u32) : u32 -> (
+    let first := read_value b e p left;
+    let _     := steps.open_block p;
+    let joint := node_detail b node = operator_and;
+    let _     := match joint with
+      | true  -> steps.hold p first
+      | false -> steps.fail p first;
+    let second := read_value b e p right;
+    let _      := steps.close_block p;
+    match joint with
+      | true  -> steps.add_both   p first second
+      | false -> steps.add_either p first second
+  )
+
+// The checker gives a count in digits no type.
+let read_shift :=
+  | (b e p : bytes) (node left right : u32) : u32 -> (
+    let first  := read_value b e p left;
+    let count  := unwrapped b right;
+    let second := match node_kind b count = tree_number with
+      | false -> read_value b e p count
+      | true  -> match plain_word b count with
+        | true  -> steps.add_number p (digits_of b count) 0
+        | false -> steps.add_unread p;
+    let form := number_form_of b e node;
+    match node_detail b node with
+      | _ when form = 0 -> steps.add_unread p
+      | 20              -> steps.compute p steps.shifted first second form
+      | _               -> steps.compute p steps.halved  first second form
+  )
+
+// A call gives some value of its type. Two calls say more: the four divisions of
+// chapter 16, and the name of an integer type, which keeps the number as it is where
+// that fits the type.
+let read_call :=
+  | (b e p : bytes) (node : u32) : u32 -> (
+    let head     := first_child b node;
+    let argument := next_sibling b head;
+    let another  := match argument with
+      | 0 -> 0
+      | _ -> next_sibling b argument;
+    let form     := number_form_of b e node;
+    let division := match marked_meaning e head = prelude_meaning with
+      | true  -> division_word b head
+      | false -> 0;
+    match division with
+      | _ when form = 0     -> read_generic b e p node
+      | _ when argument = 0 -> read_generic b e p node
+      | 0 when another = 0  -> match note_of e argument with
+        | 65535 -> read_conversion b e p argument form
+        | _     -> read_generic b e p node
+      | 0 -> read_generic b e p node
+      | _ when another = 0                -> read_generic b e p node
+      | _ when 0 < next_sibling b another -> read_generic b e p node
+      | _ -> read_division b e p division argument another form
+  )
+
+let read_generic :=
+  | (b e p : bytes) (node : u32) : u32 -> (
+    let _ := read_each b e p (first_child b node);
+    some_value b e p node
+  )
+
+let read_division :=
+  | (b e p : bytes) (division dividend divisor form : u32) : u32 -> (
+    let first  := read_value b e p dividend;
+    let second := read_value b e p divisor;
+    match division with
+      | 2 -> steps.compute p steps.remainder first second form
+      | 4 -> steps.compute p steps.remainder first second form
+      | _ -> steps.compute p steps.quotient  first second form
+  )
+
+let read_conversion :=
+  | (b e p : bytes) (argument form : u32) : u32 -> read_value b e p argument
+
+// xs[i] is safe if i is below the length of xs. A range xs[a..b] has no such place.
+let read_element_of :=
+  | (b e p : bytes) (node : u32) : u32 -> (
+    let operand := first_child b node;
+    let written := place_index b node;
+    let _       := read_value b e p operand;
+    let step    := read_value b e p written;
+    let held    := marked_type b e operand;
+    let extent  := match held with
+      | 0 -> 0
+      | _ -> stated_extent e (lent_type e held);
+    let _ := match note_of e node with
+      | _ when extent = 0 -> 0
+      | 65535 when gives_integer b e written -> (
+        let end := steps.add_number p (extent - 1) 0;
+        steps.ask p steps.index step end node
+      )
+      | _                                    -> 0;
+    some_value b e p node
+  )
+
+// The components of a product, from the given one on. One with labels is some value.
+let read_tuple :=
+  | (b e p : bytes) (part : u32) : u32 -> match part with
+    | 0 -> 0
+    | _ -> (
+      let first := read_value b e p part;
+      let rest  := read_tuple b e p (next_sibling b part);
+      match field_name b part with
+        | 0 -> steps.add_pair p first rest
+        | _ -> steps.add_unread p
+    )
+
+// let x := e; names the value of e in what follows. The last part gives the value.
+let read_sequence :=
+  | (b e p : bytes) (part : u32) : u32 -> (
+    let next := next_sibling b part;
+    match node_kind b part with
+      | 22 -> (
+        let pattern := first_child b part;
+        let step    := read_value b e p (last_sibling b pattern);
+        let _       := read_pattern b e p pattern step;
+        match next with
+          | 0 -> step
+          | _ -> read_sequence b e p next
+      )
+      | _  -> (
+        let step := read_value b e p part;
+        match next with
+          | 0 -> step
+          | _ -> read_sequence b e p next
+      )
+  )
+
+// xs[i] := e; reads e, then i. The checker lets no other place be written. If it
+// ever does, a local would hold several values, so no question gets an answer.
+let read_write :=
+  | (b e p : bytes) (node : u32) : u32 -> (
+    let place := unwrapped b (first_child b node);
+    let _     := read_value b e p (next_sibling b (first_child b node));
+    let _     := match node_kind b place = tree_index with
+      | true  -> 0
+      | false -> steps.spoil p;
+    let _ := read_value b e p place;
+    steps.add_unread p
+  )
+
+// The clauses of a function. Each use of an input reads the value that its call gave
+// it. What is known around a function holds in it too, since it is about values.
+let read_functions :=
+  | (b e p : bytes) (clause : u32) : u32 -> match clause with
+    | 0 -> steps.add_unread p
+    | _ -> (
+      let _     := steps.open_block p;
+      let guard := clause_guard b clause;
+      let _     := match guard with
+        | 0 -> 0
+        | _ -> steps.hold p (read_value b e p (first_child b guard));
+      let _ := match node_kind b clause with
+        | 13 -> read_value b e p (last_sibling b (first_child b clause))
+        | _  -> 0;
+      let _ := steps.close_block p;
+      read_functions b e p (next_sibling b clause)
+    )
+
+// The guard of a clause or an arm, or zero.
+let clause_guard :=
+  | (b : bytes) (clause : u32) : u32 -> guard_among b (first_child b clause)
+
+let guard_among :=
+  | (b : bytes) (part : u32) : u32 -> match part with
+    | 0 -> 0
+    | _ -> match node_kind b part with
+      | 16 -> part
+      | _  -> guard_among b (next_sibling b part)
+
+// The arms of a match run in order, so an arm runs only where the earlier ones did
+// not match.
+let read_match :=
+  | (b e p : bytes) (node : u32) : u32 -> (
+    let subject := first_child b node;
+    let step    := read_value b e p subject;
+    let _       := steps.open_block p;
+    let _       := read_arms b e p (first_child b (next_sibling b subject)) step;
+    let _       := steps.close_block p;
+    some_value b e p node
+  )
+
+let read_arms :=
+  | (b e p : bytes) (arm step : u32) : u32 -> match arm with
+    | 0 -> 0
+    | _ -> (
+      let _     := steps.open_block p;
+      let fits  := read_pattern b e p (first_child b arm) step;
+      let _     := steps.hold p fits;
+      let guard := clause_guard b arm;
+      let taken := match guard with
+        | 0 -> fits
+        | _ -> (
+          let holding := read_value b e p (first_child b guard);
+          let _       := steps.hold p holding;
+          steps.add_both p fits holding
+        );
+      let _ := read_value b e p (last_sibling b (first_child b arm));
+      let _ := steps.close_block p;
+      let _ := steps.fail p taken;
+      read_arms b e p (next_sibling b arm) step
+    )
+
+// Give the names of a pattern the parts of the value that it matches, and return the
+// statement that it matches. One about which nothing is known is no statement.
+let read_pattern :=
+  | (b e p : bytes) (pattern step : u32) : u32 -> (
+    let stated := pattern_ascription b pattern;
+    let (head, argument) := pattern_parts b pattern;
+    match node_kind b head with
+      | _ when slack () < reading_calls -> steps.add_unread p
+      | _ when 0 < stated   -> read_pattern b e p (first_child b stated) step
+      | _ when 0 < argument -> steps.add_unread p
+      | 1 -> read_named_pattern b e p head step
+      | 9 -> read_components b e p (first_child b head) step
+      | _ when numeral_node b head -> match gives_integer b e head with
+        | true  -> steps.compare p steps.equal step (read_value b e p head)
+        | false -> steps.add_unread p
+      | _                          -> steps.add_unread p
+  )
+
+// true, false, _ and a name that binds. A constructor has a meaning.
+let read_named_pattern :=
+  | (b e p : bytes) (head step : u32) : u32 -> (
+    let code := word_code b head;
+    match marked_meaning e head with
+      | 0 when wildcard b head -> steps.add_truth p 1
+      | 0 when 0 < marked_type b e head -> (
+        let _ := match step with
+          | 0 -> 0
+          | _ -> note e head step;
+        steps.add_truth p 1
+      )
+      | 65535               -> steps.add_truth p 1
+      | 49152 when code = 3 -> step
+      | 49152 when code = 4 -> steps.deny p step
+      | _                   -> steps.add_unread p
+  )
+
+let read_components :=
+  | (b e p : bytes) (part step : u32) : u32 -> match part with
+    | 0 -> steps.add_truth p 1
+    | _ when 0 < field_name b part -> steps.add_unread p
+    | _ -> (
+      let (first, rest) := steps.components p step;
+      let fits := read_pattern b e p part first;
+      steps.add_both p fits (read_components b e p (next_sibling b part) rest)
+    )
+
+// Note the places that wait for a proof, one for each check from row i on.
+// Read the marks that follow the types of an image.
+let load_marks :=
+  | (e : bytes) (length : u32) : u32 -> match note_base - marks_base < length with
+    | true  -> write 256
+    | false -> read_image_bytes e marks_base (marks_base + length)
+
+let want_proofs :=
+  | (b e : bytes) (i count : u32) : u32 -> match i with
+    | _ when i = count -> 0
+    | _ -> (
+      let row := unsettled_base + i * 12;
+      let _   := match load_word b row with
+        | 9  -> note e (load_word b (row + 4)) note_wanted
+        | 12 -> note e (load_word b (row + 4)) note_wanted
+        | _  -> 0;
+      want_proofs b e (i + 1) count
+    )
+
+// Read each declaration from i on and note what the prover says of its places.
+let prove_unit :=
+  | (b e : bytes) (tools : goals.prover) (i : u32)
+    : u32 -> match declaration_count e - i with
+    | 0 -> 0
+    | _ -> (
+      let p := goals.steps_of tools;
+      let _ := goals.restart  tools;
+      let _ := match declaration_value e i with
+        | 0 -> 0
+        | _ -> read_value b e p (declaration_value e i);
+      let _ := match steps.asked p with
+        | false -> 0
+        | true  -> goals.answer_all tools;
+      let _ := note_answers e p (steps.count p);
+      prove_unit b e tools (i + 1)
+    )
+
+let note_answers :=
+  | (e p : bytes) (step : u32) : u32 -> match step with
+    | 0 -> 0
+    | _ -> (
+      let place := steps.place_of p step;
+      let _     := match place with
+        | 0 -> 0
+        | _ -> match steps.answer_of p step with
+          | steps.proved  -> note e place note_proved
+          | steps.refuted -> note e place note_refuted
+          | steps.open    -> note e place note_open;
+      note_answers e p (step - 1)
+    )
+
+// What the prover says of a place. The first question makes it read the unit. After a
+// verdict the checker marked only a part of it, and a loan may be missing. So nothing
+// is refuted then.
+let proof_of :=
+  | (b e : bytes) (node : u32) : steps.answer -> (
+    let _ := match load_word e prover_ran with
+      | 0 -> (
+        let _ := store_word e prover_ran 1;
+        let _ := want_proofs b e 0 (load_word e checks_left);
+        prove_unit b e (goals.new_prover 0) 0
+      )
+      | _ -> 0;
+    match note_of e node with
+      | 65534 -> steps.proved
+      | 65533 when load_word e checker_verdict = 0 -> steps.refuted
+      | _                                          -> steps.open
+  )

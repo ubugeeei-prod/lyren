@@ -134,11 +134,15 @@ let main :=
 
 ## What proves an index
 
-The checker finds the evidence that an index is below the length and does not
-hand it on, so [evidence.lyr](evidence.lyr) looks for it again. It takes less
-than the checker: an index that only the checker proves is unsupported
-`expression`, and no program checks one while it runs. One of these proves an
-index:
+The checker proves that an index is below the length and names each element with such
+an index, see [the table](../elaborate/README.md) that request `E` writes. So
+[conversions.lyr](conversions.lyr) marks these elements, and no program checks an index
+while it runs. Without the table an index needs what the bounds of a range need.
+
+The checker does not hand on what proves a range `xs[a..b]`, so
+[evidence.lyr](evidence.lyr) looks for it again. It takes less than the checker: a
+range that only the checker proves is unsupported `expression`. One of these proves a
+bound of a range:
 
 - It is a numeral. One from the length on is a type error, as is a negative
   one.
