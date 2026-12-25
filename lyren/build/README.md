@@ -257,14 +257,16 @@ two builds of one target cannot mix a product with the key of the other.
 The task runner keeps the validated plans for one invocation. It reads
 sources and outputs when each action runs, including after an exec task.
 
-Planning has its own cache. Each plan is stored in `.work/.config/plan.*`
-with a stamp over the planner, the request and the graph, and is
-published with the rows of the modules only when the command succeeds. A
-command reuses a stored plan without running the planner only when the rows
-of every module came from the cache. Any edit to a `.config.lyr` plans
-again, even one that keeps the rows, and the actions can still be reused.
-All plans that a command has to make come from [one run](plan.md#plan-a-build)
-of the planner. `lyren pkg` and `--frozen` lock checks always run the planner.
+Planning has its own cache. All plans are stored in `.work/.config/plans.key`,
+behind the digests of lyren and of the planner and the whole graph. A command
+compares all of that, since two graphs can have one hash, and then looks for the
+plan of its request. New plans are published with the rows of the modules only
+when the command succeeds, and those of another graph then go. A command reuses
+a stored plan without running the planner only when the rows of every module came
+from the cache. Any edit to a `.config.lyr` plans again, even one that keeps the
+rows, and the actions can still be reused. All plans that a command has to make
+come from [one run](plan.md#plan-a-build) of the planner. `lyren pkg` and
+`--frozen` lock checks always run the planner.
 
 A successful lint task records one digest per input in `.work/lint.key`,
 behind one for the lint tool.
@@ -299,12 +301,11 @@ can go:
 
 - a product with its key, once no target of the workspace has its name;
 - the rows of a package that the workspace no longer lists;
-- stored plans, the digests of a lint rule, and the programs of file suites and
-  of `--linked`.
+- the digests of a lint rule, and the programs of file suites and of `--linked`.
 
 Products of present targets, rows of present modules and files that lyren did not
-make always stay, even over the budget. A budget of 0 lets the rows go too and
-leaves only the products. Evicted files are made again when a command needs them,
+make always stay, even over the budget. A budget of 0 lets the rows and the plans
+go too and leaves only the products. Evicted files are made again when a command needs them,
 with the same bytes.
 
 `.work/.config/use.log` lists what the commands used, the latest last. A command

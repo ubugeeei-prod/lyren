@@ -1,13 +1,14 @@
 // Every request of one command plans against the same workspace directory,
-// graph and staging buffer. Stored plans are reusable only when the graph
-// came entirely from cached rows, so no tracked input changed. The ledger gets
-// a note for each product that a request names (budget.lyr).
+// graph and staging buffer. `plans` has those that earlier commands have kept, and
+// `fresh` the requests and the plans of this one, as `pending` has slots and entries.
+// The ledger gets a note for each product that a request names (budget.lyr).
 let planning := new (
-  dir      : u32,
-  graph    : u32,
-  pending  : bytes,
-  reusable : bool,
-  ledger   : ledger,
+  dir     : u32,
+  graph   : u32,
+  pending : bytes,
+  plans   : bytes,
+  fresh   : bytes,
+  ledger  : ledger,
 )
 
 // Only a command that has succeeded publishes its staged entries and its notes.
@@ -15,6 +16,7 @@ let commit :=
   | (planned : planning) : u32 -> (
     let planning (dir := dir, graph := graph, pending := pending, ..) := planned;
     let planning (ledger := book, ..) := planned;
+    let _ := stage_plans planned;
     let _ := publish dir pending (load_word pending 0);
     settle dir graph book
   )
@@ -45,7 +47,7 @@ let target_plan :=
     let planning (ledger := book, ..) := planned;
     let suffix := output_mode (record_byte plan 0);
     let target := slice request 1 (length request);
-    let _      := note_use book [cache_key request 0 0, target, suffix];
+    let _      := note_use book [target, suffix];
     match use with
       | to_build -> built_plan plan
       | to_test  -> tested_plan plan
@@ -59,35 +61,131 @@ let plan_alone :=
       | 0 -> (
         let planning (graph := graph, ..) := planned;
         let input := cat request (lf 0) graph;
-        keep_plan planned key request (invoke ("plan", input, request, input))
+        keep_plan planned request (invoke ("plan", input, request, input))
       )
       | _ -> kept
   )
 
-// Plans are cached like the rows of a module, under the planner and the graph and
-// with one slot for each request. A new plan is staged beside those rows and
-// published only when the command succeeds.
 let plan_key :=
   | (planning (graph := graph, ..) : planning) : (u32, u32) ->
-    hash_field graph (hash_start (tool "plan"))
+    hash_fields (plans_origin graph) (1, 1)
+
+let hash_fields :=
+  | (parts : [u32]) (state : (u32, u32)) : (u32, u32) -> match parts with
+    | []            -> state
+    | [one, ..rest] -> hash_field one state |> hash_fields rest
 
 let stored_plan :=
-  | (planning (dir := dir, reusable := reusable, ..) : planning) (key : (u32, u32))
-    (request : u32) : u32 -> match request with
-      | _ when reusable ->
-        kept_rows key (relative_path dir (plan_slot request)) request 0 (alloc 0)
-      | _               -> 0
+  | (planning (plans := plans, ..) : planning) (key : (u32, u32)) (request : u32)
+    : u32 -> find_plan plans key request (buffer request) 0
 
-let plan_slot :=
-  | (request : u32) : u32 ->
-    append (literal ".work/.config/plan.") (cache_key request 0 0)
+// The buffers end with a zero byte behind the text.
+let find_plan :=
+  | (plans : bytes) (key : (u32, u32)) (request : u32) (wanted : bytes) (i : u32)
+    : u32 -> (
+    let next := field_end plans i;
+    let end  := match next with
+      | 0 -> 0
+      | _ -> field_end plans next;
+    match end with
+      | 0 -> 0
+      | _ when is_field plans i wanted -> (
+        let plan := record_of plans (next + 20) end;
+        match equal_chunk plans (next + 4) (key_bytes key request plan) 0 16 with
+          | true  -> plan
+          | false -> 0
+      )
+      | _                              -> find_plan plans key request wanted end
+  )
+
+// Where the field at i ends, or zero if there is none.
+let field_end :=
+  | (plans : bytes) (i : u32) : u32 -> match size plans - 1 < i + 4 with
+    | true  -> 0
+    | false -> match size plans - i - 5 < load_word plans i with
+      | true  -> 0
+      | false -> i + 4 + load_word plans i
+
+let is_field :=
+  | (plans : bytes) (i : u32) (wanted : bytes) : bool -> (
+    let n := size wanted - 1;
+    match load_word plans i with
+      | _ when load_word plans i = n -> equal_chunk plans (i + 4) wanted 0 n
+      | _                            -> false
+  )
+
+let record_of :=
+  | (b : bytes) (i end : u32) : u32 -> (
+    let h := reserve (end - i);
+    let _ := write_all (data_fd 0) b i (end - i);
+    h
+  )
 
 let keep_plan :=
-  | (planning (pending := pending, ..) : planning) (key : (u32, u32))
-    (request plan : u32) : u32 -> (
-    let _ := stage pending (plan_slot request) (stamped key request 0 plan);
+  | (planning (fresh := fresh, ..) : planning) (request plan : u32) : u32 -> (
+    let _ := stage fresh request plan;
     plan
   )
+
+// All plans that lyren keeps stand in one slot behind what they come from: lyren, the
+// planner and the graph. The graph is there once, and a command compares all of it,
+// since anybody can write two graphs with one digest. Behind it each plan has two
+// fields: its request, and a stamp with the plan. The stamp covers the start of the
+// slot too, so it finds what a crash or two commands at once have mixed up. The last
+// ones come first, so a command finds its plans whatever is damaged behind them.
+let plans_origin :=
+  | (graph : u32) : [u32] -> [tool "lyren", tool "plan", graph]
+
+// A slot that takes more bytes counts as missing.
+let most_plans := 524288
+
+// The kept plans for this graph. They are reusable only if it came entirely from
+// cached rows, so no tracked input changed.
+let kept_plans :=
+  | (dir graph : u32) (unchanged : bool) : bytes -> (
+    let slot := match unchanged with
+      | true  -> relative_path dir (plans_path 0)
+      | false -> 0;
+    let old := match slot with
+      | 0 -> 0
+      | _ -> read_slot (path_bytes slot (alloc 0)) most_plans;
+    let start := fields_end old 0 (plans_origin graph);
+    match start with
+      | 0 -> alloc 1
+      | _ -> buffer (slice old start (length old))
+  )
+
+let plans_path :=
+  | (_ : u32) : u32 -> literal ".work/.config/plans.key"
+
+// Write the slot again if this command has made a plan. Those that were there stay,
+// unless they take too much room.
+let stage_plans :=
+  | (planned : planning) : u32 -> (
+    let planning (graph := graph, pending := pending, ..) := planned;
+    let planning (plans := plans, fresh := fresh, ..) := planned;
+    let n := load_word fresh 0;
+    match n with
+      | 0 -> 0
+      | _ -> (
+        let start := with_fields 0 (plans_origin graph);
+        let added := with_fields start (fresh_fields (plan_key planned) fresh n);
+        let old   := match size plans < most_plans / 2 with
+          | true  -> size plans - 1
+          | false -> 0;
+        stage pending (plans_path 0) (append added (record_of plans 0 old))
+      )
+  )
+
+let fresh_fields :=
+  | (key : (u32, u32)) (fresh : bytes) (i : u32) : [u32] -> match i with
+    | 0 -> []
+    | _ -> (
+      let request := load_word fresh (i - 4);
+      let plan    := load_word fresh i;
+      let entry   := append (literal (key_bytes key request plan)) plan;
+      [request, entry, ..fresh_fields key fresh (i - 8)]
+    )
 
 // Resolve N before task execution or cache lookup. M requires the local
 // Apple toolchain. Explicit Linux ELF output remains cross-compilable.
@@ -138,7 +236,7 @@ let plans_ahead :=
       | _ -> (
         let key := plan_key planned;
         let _   := stored_plans planned key requests plans 0;
-        plan_together planned key requests plans (next_missing requests plans 0)
+        plan_together planned requests plans (next_missing requests plans 0)
       )
   )
 
@@ -166,7 +264,7 @@ let stored_plans :=
 // Plan the requests from byte i on, as many in one run as its input has room for.
 // Each plan has a zero byte before its rows, and one more ends it.
 let plan_together :=
-  | (planned : planning) (key : (u32, u32)) (requests plans : bytes) (i : u32)
+  | (planned : planning) (requests plans : bytes) (i : u32)
     : bytes -> match size requests - i with
       | 0 -> plans
       | _ -> (
@@ -182,8 +280,8 @@ let plan_together :=
             let answer := run_image (tool "plan") input;
             match answer with
               | _ when complete answer (count * 2) -> (
-                let _ := take_plans planned key requests plans i answer 0;
-                plan_together planned key requests plans end
+                let _ := take_plans planned requests plans i answer 0;
+                plan_together planned requests plans end
               )
               | _                                  -> plans
           )
@@ -209,14 +307,14 @@ let add_requests :=
       )
 
 let take_plans :=
-  | (planned : planning) (key : (u32, u32)) (requests plans : bytes)
+  | (planned : planning) (requests plans : bytes)
     (i answer at : u32) : u32 -> match length answer - at with
       | 0 -> 0
       | _ -> (
         let rows := zero_in answer at (length answer) + 1;
         let end  := zero_in answer rows (length answer);
-        let plan := keep_plan planned key (load_word requests i) (slice answer at end);
+        let plan := keep_plan planned (load_word requests i) (slice answer at end);
         let _    := store_word plans i plan;
         let next := next_missing requests plans i;
-        take_plans planned key requests plans next answer (end + 1)
+        take_plans planned requests plans next answer (end + 1)
       )

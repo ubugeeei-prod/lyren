@@ -179,7 +179,9 @@ the build with one diagnostic, that a process without fuel says so and lyren
 names its target, and that a lint task sees what the task before it wrote. A
 task whose steps are these builds must end in the same way, and a build must
 wait for a lint task that it names. A wrong label between two others must be
-reported as if it came alone, before a target is built.
+reported as if it came alone, before a target is built. Two sources with
+[one hash](../../../tests/next/twins/README.md), and two graphs with one, must not
+get the product or the plan of each other.
 In a second workspace, [lanes](lanes/.config.lyr), this program is the linker
 too. It waits until as many targets are linked at once as `--jobs` allows and
 fails if there are more. One run of the planner must be enough for all of them.
