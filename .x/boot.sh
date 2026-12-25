@@ -17,6 +17,10 @@ if [[ $host != Darwin-arm64 && $host != Linux-x86_64 ]]; then
     echo 'Expected Apple silicon or Linux x86-64.' >&2
     exit 1
 fi
+if [[ $(uname -r) == *-Microsoft ]]; then
+    echo 'WSL 1 lacks memfd_create. Use WSL 2: wsl --set-version NAME 2' >&2
+    exit 1
+fi
 # On a terminal, show the plain output of a second run of this script.
 if [[ $host == Darwin-arm64 && -z $units ]] && source .x/boot-ui.sh; then
     set +e
@@ -94,18 +98,26 @@ stopped() {
     fi
 }
 
-# Compile the unit $1 with $2 and write what $3 makes of the image to $4. The
-# first programs have no buffers and make one system call for each byte. That
-# costs little on a pipe and much on a file, so cat writes their files.
+# The first programs have no buffers and make one system call for each byte. That
+# costs little on a pipe and much on a file, most of all on a Windows drive in
+# WSL. So cat reads their files, and collect writes them in one go. A cat alone
+# is not enough there: the one of Ubuntu 26.04 hands on each byte as it comes.
+compile() { cat "$w/$1.lyr" | "$2"; }
+collect() {
+    local whole
+    whole=$(mktemp) && cat > "$whole" && cat "$whole" > "$1" && rm "$whole"
+}
+
+# Compile the unit $1 with $2 and write what $3 makes of the image to $4.
 translate() {
-    "$2" < "$w/$1.lyr" | "$3" | cat > "$4" || refused "$1" "$2"
+    compile "$1" "$2" | "$3" | collect "$4" || refused "$1" "$2"
 }
 
 # A compiler answers a wrong unit with a code and an offset, such as E19@512, and
 # $3 expected an image. Ask it once more and show the line.
 refused() {
     local answer line
-    answer=$("$2" < "$w/$1.lyr" | LC_ALL=C grep -am 1 '^E[0-9]*@[0-9]*$' || true)
+    answer=$(compile "$1" "$2" | LC_ALL=C grep -am 1 '^E[0-9]*@[0-9]*$' || true)
     if [[ -n $answer ]]; then
         line=$(head -c "${answer#*@}" "$w/$1.lyr" | wc -l)
         echo "The unit $1 does not compile: $answer" >&2
@@ -185,7 +197,7 @@ darwin_tools() {
     (cd "${seed%/*}" && /usr/bin/shasum -a 256 -c darwin.sha256 >/dev/null)
     cp "$seed" "$w/seed.o"
     mach seed
-    "$w/seed" < "$c/compiler.b0" | cat > "$w/c0.o"
+    cat "$c/compiler.b0" | "$w/seed" | collect "$w/c0.o"
     mach c0
     step 'Compiling bind and link'
     darwin_make plain_bind c0 seed &
@@ -232,8 +244,9 @@ linux_make() {
     linux_ready "$1"
 }
 
+# Make the program $1 of the image $3 with $2.
 linux_program() {
-    "$2" > "$w/$1.new"
+    cat "$3" | "$2" | collect "$w/$1.new"
     linux_ready "$1"
 }
 
@@ -244,13 +257,13 @@ linux_ready() {
 
 linux_tools() {
     step 'Compiling c0'
-    linux_program c0 "$seed" < "$c/compiler.b0"
+    linux_program c0 "$seed" "$c/compiler.b0"
     # The seed does not know the routines of this C0, so its programs take about
     # eight times the instructions. The lowerer makes itself and C0 again. The
     # seed also refuses programs that ask for memory, such as the linker.
     linux_make lower "$w/c0" "$seed"
     linux_make lower "$w/c0" "$w/lower"
-    linux_program c0 "$w/lower" < "$c/compiler.b0"
+    linux_program c0 "$w/lower" "$c/compiler.b0"
     step 'Compiling bind and link'
     linux_make bind "$w/c0" "$w/lower" &
     linux_make link "$w/c0" "$w/lower"
