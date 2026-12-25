@@ -36,7 +36,10 @@ a tail call that would trap or go on. The module [filled](../graph/modules/fille
 fills the buffer of the output more than once, and
 [copied](../graph/modules/copied.json) that of the input. The line has `A times 300000`
 for a long input or output of one byte. The module [edges](../graph/modules/edges.json)
-writes a word and reads its bytes, and divides the smallest numbers by -1. Another program writes to a pipe that nobody reads.
+writes a word and reads its bytes, and divides the smallest numbers by -1. The module
+[streaks](../graph/modules/streaks.json) moves [several bytes at
+once](../../../../coda/arch/x64/README.md#streaks) until the units end between two of them, and
+goes over the ends of both buffers. Another program writes to a pipe that nobody reads.
 
 ```text
 NAME | MODULE | REQUEST | END

@@ -42,6 +42,7 @@ hold.
 | [charges](modules/charges.json) | Units and room in each size that an instruction of aarch64 can hold, and those that it cannot |
 | [places](modules/places.json) | Addresses that are literals, checks behind a comparison, and a routine for a byte with all registers in use |
 | [spent](modules/spent.json), [pages](modules/pages.json) | All units of a program, with no memory and with 17 pages |
+| [streaks](modules/streaks.json) | Several bytes of the input or the output in a row, as words, as halves, in the wrong order, and where units, room or bytes end in between |
 | [deep](modules/deep.json), [long](modules/long.json) | Many open calls, and more output than a buffer holds |
 | [unknown](modules/unknown.json) | An instruction that does not exist |
 

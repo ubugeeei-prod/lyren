@@ -1,0 +1,200 @@
+// The code of a streak, see streaks.lyr: first the one that pays and asks for all bytes
+// at once, then the one that does so for each.
+let env.package.graph.cells
+
+let env.package.graph.words
+
+let env.package.graph.code
+
+let env.package.arch.bank
+
+let env.package.machine.constants
+
+let env.package.machine.lasts
+
+let env.package.machine.witness
+
+let env.package.arch.encoder
+
+let env.package.arch.branches
+
+let env.package.arch.layout
+
+let env.package.arch.debts
+
+let env.package.arch.rooms
+
+let env.package.arch.values
+
+let env.package.arch.compute
+
+let env.package.arch.actions
+
+let env.package.arch.streaks
+
+let budget := encoder.register bank.budget
+
+let {public} twice :=
+  | (b : bytes) (n at stop v i to : u32) : u32 -> (
+    let (_, end)      := streaks.passed b at stop v i;
+    let (count, cost) := streaks.measure b at stop 0 0 0;
+    let _     := lasts.block b n;
+    let _     := streaks.mark b at stop v i end v 0;
+    let had   := debts.now b;
+    let held  := rooms.now b;
+    let input := match streaks.part_of b at with
+      | streaks.reads    -> true
+      | streaks.writes   -> false
+      | streaks.computes -> false
+      | streaks.costs _  -> false
+      | streaks.rents    -> false
+      | streaks.foreign  -> false;
+    let paid := encoder.change_number b words.sub 1 budget (had + cost) to
+      |> branches.wait b (branches.jump_if encoder.less) 0;
+    let there := ask b input count paid;
+    let _     := debts.owe b 0;
+    let first := begin b input there
+      |> quick b n at stop v i 0 count 0 true
+      |> finish b input count
+      |> branches.wait b branches.jump 0;
+    let _    := branches.aim b (paid  - 4) first;
+    let _    := branches.aim b (there - 4) first;
+    let _    := debts.owe b had;
+    let _    := rooms.go_on b held;
+    let last := encoder.change_number b words.add 1 budget (had + cost) first
+      |> steps b n at stop v i;
+    let _ := branches.aim b (first - 4) last;
+    last
+  )
+
+let spare := encoder.register bank.spare
+
+let place_in :=
+  | (input : bool) : encoder.place -> match input with
+    | true  -> encoder.fixed layout.input_next
+    | false -> encoder.fixed layout.output_next
+
+// Ask for all bytes. The output goes to the system as soon as its buffer is full, so
+// one byte has to stay free.
+let ask :=
+  | (b : bytes) (input : bool) (count to : u32) : u32 -> (
+    let place := encoder.load b 1 bank.spare (place_in input) to;
+    match input with
+      | true  ->
+        encoder.change_number b words.add 1 spare count place
+          |> encoder.operation_with b words.eq 1 bank.spare
+            (encoder.fixed layout.input_end)
+          |> branches.wait b (branches.jump_if encoder.above) 0
+      | false -> (
+        let last := layout.output + layout.buffer_size - count;
+        encoder.change_number b words.eq 1 spare last place
+          |> branches.wait b (branches.jump_if encoder.not_below) 0
+      )
+  )
+
+// The register of the lowerer has the place behind all bytes of the input, or that for
+// the first one of the output.
+let begin :=
+  | (b : bytes) (input : bool) (to : u32) : u32 -> match input with
+    | true  -> encoder.store b 1 bank.spare (place_in input) to
+    | false -> to
+
+let finish :=
+  | (b : bytes) (input : bool) (count to : u32) : u32 -> match input with
+    | true  -> to
+    | false -> encoder.change_number b words.add 1 (place_in input) count to
+
+let ready :=
+  | (b : bytes) (input has : bool) (to : u32) : u32 -> match has with
+    | true  -> to
+    | false -> encoder.load b 1 bank.spare (place_in input) to
+
+// The code that has paid for everything. `k` is the number of the next byte, `done` is
+// how many of the next ones a word has written, and `has` says whether the register of
+// the lowerer still has the place.
+let quick :=
+  | (b : bytes) (n at stop v i k count done : u32) (has : bool) (to : u32) : u32 ->
+    match at with
+      | _ when at = stop -> to
+      | _ -> (
+        let _    := witness.stand b n i;
+        let word := streaks.word_from b at stop i done;
+        let (keeps, end) := match streaks.part_of b at with
+          | streaks.foreign  -> (has, to)
+          | streaks.costs c  -> (has, owes b c (k = count) to)
+          | streaks.rents    -> (has, actions.charge b at to)
+          | streaks.writes   -> match done with
+            | 0 -> (true, ready b false has to |> write_at b at word k)
+            | _ -> (has, to)
+          | streaks.reads    -> match streaks.is_needed b v with
+            | true  -> fetch b v 1 (k - count) has to
+            | false -> (has, to)
+          | streaks.computes -> match streaks.is_needed b v with
+            | true  -> compute_at b at v count has to
+            | false -> (has, to);
+        let next := k + streaks.moved_at b at;
+        let left := streaks.left_by b at word done;
+        let then := v + code.defined b at;
+        quick b n (code.after b at) stop then (i + 1) next count left keeps end
+      )
+
+// What the block spends behind the last byte is not paid yet.
+let owes :=
+  | (b : bytes) (n : u32) (behind : bool) (to : u32) : u32 -> match behind with
+    | true  -> debts.spend b n to
+    | false -> to
+
+let write_at :=
+  | (b : bytes) (at word k to : u32) : u32 -> (
+    let v  := cells.load b (at + 2);
+    let it := encoder.at (bank.spare, k);
+    match word with
+      | 0 -> match constants.is_known b v with
+        | true  -> encoder.store_byte_number b (constants.low b v % 256) it to
+        | false -> encoder.store_byte b (values.register b v) it to
+      | _ -> encoder.store b 0 (values.register b (word - 1)) it to
+  )
+
+// Any computation may take the register of the lowerer.
+let compute_at :=
+  | (b : bytes) (at v count : u32) (has : bool) (to : u32) : (bool, u32) -> (
+    let note := streaks.note b v 0;
+    match streaks.width_of note with
+      | 0 -> (
+        let end := compute.instruction b at v to;
+        match end - to with
+          | 0 -> (has,   end)
+          | _ -> (false, end)
+      )
+      | _ -> fetch b v (streaks.width_of note) (note / 32 - count) has to
+  )
+
+// Take a value from the input. One in the frame comes through the register of the
+// lowerer.
+let fetch :=
+  | (b : bytes) (v width from : u32) (has : bool) (to : u32) : (bool, u32) -> (
+    let d    := values.target b v;
+    let it   := encoder.at (bank.spare, from);
+    let next := ready b true has to;
+    let end  := match width with
+      | 1 -> encoder.load_byte b d it next
+      | 2 -> encoder.load_half b d it next
+      | _ -> encoder.load b 0 d it next;
+    (values.register b v < 16, values.keep b v d end)
+  )
+
+// The code that asks before each byte.
+let steps :=
+  | (b : bytes) (n at stop v i to : u32) : u32 -> match at with
+    | _ when at = stop -> to
+    | _ -> (
+      let _   := witness.stand b n i;
+      let end := match streaks.part_of b at with
+        | streaks.foreign  -> to
+        | streaks.costs c  -> debts.spend b c to
+        | streaks.rents    -> actions.charge b at to
+        | streaks.reads    -> actions.instruction b at v to
+        | streaks.writes   -> actions.instruction b at v to
+        | streaks.computes -> compute.instruction b at v to;
+      steps b n (code.after b at) stop (v + code.defined b at) (i + 1) end
+    )

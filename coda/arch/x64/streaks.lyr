@@ -1,0 +1,461 @@
+// Several bytes of the input or the output in a row. Before each one the units have to
+// be paid and the buffer has to have it. Where a block reads or writes several bytes
+// and only computes in between, one question answers that for all of them.
+//
+// So the code of such a streak is there twice. The first one pays everything up to its
+// last byte and moves the place in the buffer once. Four bytes that become a word, or
+// that a word is divided into, move at once, and what only served to put them together
+// is left out. If units or bytes are missing, the code takes the payment back and goes
+// on with the second one, which is what actions.lyr writes for each instruction. Nothing
+// in a streak can trap, so nobody can tell which of the two has run.
+let env.package.graph.cells
+
+let env.package.graph.words
+
+let env.package.graph.code
+
+let env.package.machine.operands
+
+let env.package.machine.tables
+
+let env.package.machine.constants
+
+let env.package.machine.lasts
+
+let env.package.arch.forms
+
+let env.package.arch.rooms
+
+let env.package.arch.values
+
+// What an instruction means for a streak. A charge has its number of units, and one
+// for room needs no code.
+let {public} part := (
+  | computes
+  | costs u32
+  | rents
+  | reads
+  | writes
+  | foreign
+)
+
+let {public} part_of :=
+  | (b : bytes) (at : u32) : part -> match code.form b at with
+    | words.literal  -> computes
+    | words.single   -> computes
+    | words.pair     -> match can_trap b at with
+      | true  -> foreign
+      | false -> computes
+    | words.calling  -> foreign
+    | words.formless -> foreign
+    | words.charging -> match code.operation b at |> words.charge_of with
+      | words.spend -> cells.load4 b (at + 2) |> priced
+      | words.enter -> rents
+      | words.leave -> rents
+    | words.acting   -> match code.operation b at |> words.action_of with
+      | words.input     -> reads
+      | words.output    -> writes
+      | words.load8     -> foreign
+      | words.load32    -> foreign
+      | words.room_left -> foreign
+      | words.check     -> foreign
+      | words.store8    -> foreign
+      | words.store32   -> foreign
+
+// The sum for a streak has to fit into an instruction.
+let priced :=
+  | (n : u32) : part -> match n < 1048576 with
+    | true  -> costs n
+    | false -> foreign
+
+// A division, unless its divisor is a literal other than zero.
+let can_trap :=
+  | (b : bytes) (at : u32) : bool ->
+    match code.operation b at |> words.arithmetic_of with
+      | words.div_u -> may_be_zero b at
+      | words.rem_u -> may_be_zero b at
+      | words.div_s -> may_be_zero b at
+      | words.rem_s -> may_be_zero b at
+      | words.add   -> false
+      | words.sub   -> false
+      | words.mul   -> false
+      | words.and   -> false
+      | words.or    -> false
+      | words.xor   -> false
+      | words.shl   -> false
+      | words.shr_u -> false
+      | words.shr_s -> false
+      | words.eq    -> false
+      | words.ne    -> false
+      | words.lt_u  -> false
+      | words.lt_s  -> false
+
+let may_be_zero :=
+  | (b : bytes) (at : u32) : bool ->
+    match cells.load b (at + 4) |> constants.is_nonzero b with
+      | true  -> false
+      | false -> true
+
+// Two bytes for each value of a streak say how it is made of bytes of the input, times
+// two, and one more if the first code needs it. The bytes have numbers in the streak.
+// A value with the bytes from 8 * low up to 8 * high has the note
+//
+//   32 * number + 8 * low + high
+//
+// where the number is that of the byte that its lowest eight bits would be. Any other
+// value has 0.
+let notes := tables.newest
+
+let {public} note :=
+  | (b : bytes) (v first : u32) : u32 -> match v with
+    | _ when v < first -> 0
+    | _                -> cells.load b (notes + 2 * v) / 2
+
+let set_note :=
+  | (b : bytes) (v to : u32) : u32 -> cells.store b (notes + 2 * v) (2 * to)
+
+let {public} is_needed :=
+  | (b : bytes) (v : u32) : bool -> cells.load b (notes + 2 * v) % 2 = 1
+
+let need :=
+  | (b : bytes) (first v : u32) : u32 -> match v with
+    | _ when v < first     -> 0
+    | _ when is_needed b v -> 0
+    | _ -> (
+      let at := notes + 2 * v;
+      cells.load b at + 1 |> cells.store b at
+    )
+
+let need_all :=
+  | (b : bytes) (first at stop : u32) : u32 -> match at with
+    | _ when at = stop -> 0
+    | _ -> (
+      let _ := cells.load b at |> need b first;
+      need_all b first (at + 2) stop
+    )
+
+// Two or four bytes that stand in the input as they do in the value.
+let {public} width_of :=
+  | (n : u32) : u32 -> match n % 32 with
+    | 2 -> 2
+    | 4 -> 4
+    | _ -> 0
+
+// The note of a value that instruction defines, after so many bytes of the input.
+let made :=
+  | (b : bytes) (at first count : u32) : u32 -> match code.form b at with
+    | words.acting   -> 32 * count + 1
+    | words.pair     -> match code.type b at with
+      | 0 -> combined b at first
+      | _ -> 0
+    | words.literal  -> 0
+    | words.single   -> 0
+    | words.calling  -> 0
+    | words.charging -> 0
+    | words.formless -> 0
+
+let combined :=
+  | (b : bytes) (at first : u32) : u32 -> (
+    let x := note b (cells.load b (at + 2)) first;
+    let y := note b (cells.load b (at + 4)) first;
+    match code.operation b at |> words.arithmetic_of with
+      | words.add -> joined x y
+      | words.or  -> joined x y
+      | words.mul -> moved x (forms.of b at (at + 4)) + moved y (forms.of b at (at + 2))
+      | words.sub -> 0
+      | words.div_u -> 0
+      | words.rem_u -> 0
+      | words.div_s -> 0
+      | words.rem_s -> 0
+      | words.and   -> 0
+      | words.xor   -> 0
+      | words.shl   -> 0
+      | words.shr_u -> 0
+      | words.shr_s -> 0
+      | words.eq    -> 0
+      | words.ne    -> 0
+      | words.lt_u  -> 0
+      | words.lt_s  -> 0
+  )
+
+let joined :=
+  | (x y : u32) : u32 -> match true with
+    | _ when x = 0              -> 0
+    | _ when y = 0              -> 0
+    | _ when x / 32 < y / 32    -> 0
+    | _ when y / 32 < x / 32    -> 0
+    | _ when x % 8 = y % 32 / 8 -> x - x % 8 + y % 8
+    | _ when y % 8 = x % 32 / 8 -> y - y % 8 + x % 8
+    | _                         -> 0
+
+// A step of eight bits changes the number, the low and the high end.
+let moved :=
+  | (x : u32) (by : forms.form) : u32 -> match by with
+    | forms.absent   -> 0
+    | forms.right  _ -> 0
+    | forms.lowest _ -> 0
+    | forms.left   n -> match n % 8 with
+      | 0 -> moved_by x (n / 8)
+      | _ -> 0
+
+let moved_by :=
+  | (x n : u32) : u32 -> match true with
+    | _ when x = 0         -> 0
+    | _ when 4 < x % 8 + n -> 0
+    | _ when x / 32 < n    -> 0
+    | _                    -> x - 32 * n + 9 * n
+
+// How many bytes an instruction moves.
+let {public} moved_at :=
+  | (b : bytes) (at : u32) : u32 -> match part_of b at with
+    | reads    -> 1
+    | writes   -> 1
+    | computes -> 0
+    | costs _  -> 0
+    | rents    -> 0
+    | foreign  -> 0
+
+// Write the notes of all values up to there. Return the place behind the last one
+// that is a word or half of one, or 0.
+let describe :=
+  | (b : bytes) (at stop v first count : u32) : u32 -> match at with
+    | _ when at = stop -> 0
+    | _ -> (
+      let next := code.after b at;
+      match code.defined b at with
+        | 0 -> describe b next stop v first count
+        | _ -> (
+          let n    := made b at first count;
+          let _    := set_note b v n;
+          let rest := describe b next stop (v + 1) first (count + moved_at b at);
+          match rest with
+            | 0 when 0 < width_of n -> next
+            | _                     -> rest
+        )
+    )
+
+// How many instructions one streak may have, so every number fits into its note.
+let most := 200
+
+// Count the bytes from here on, up to an instruction that ends the streak. Return the
+// place behind the last one of them as well, and that where the streak ends.
+let run :=
+  | (b : bytes) (op at held left count last : u32) : (u32, u32, u32) -> (
+    let (goes, then) := match part_of b at with
+      | computes -> (1, held)
+      | costs _  -> (1, held)
+      | rents    -> rooms.after_charge b at held
+      | foreign  -> (0, held)
+      | reads    -> (is_like b op at, held)
+      | writes   -> (is_like b op at * (cells.load b (at + 2) |> is_at_hand b), held);
+    let next := code.after b at;
+    match goes * left with
+      | 0 -> (count, last, at)
+      | _ -> match is_like b op at with
+        | 0 -> run b op next then (left - 1) count last
+        | _ -> run b op next then (left - 1) (count + 1) next
+  )
+
+let is_like :=
+  | (b : bytes) (op at : u32) : u32 -> match code.operation b at with
+    | _ when code.operation b at = op -> 1
+    | _                               -> 0
+
+// A byte for the output that is in the frame would need another register.
+let is_at_hand :=
+  | (b : bytes) (v : u32) : u32 -> match v with
+    | _ when constants.is_known b v   -> 1
+    | _ when values.register b v < 16 -> 1
+    | _                               -> 0
+
+// The place behind the streak that starts with this instruction, which is the same
+// place if none does. Computations at its end belong to it if they make a word.
+let {public} end_of :=
+  | (b : bytes) (at v : u32) : u32 -> match part_of b at with
+    | computes -> at
+    | costs _  -> at
+    | rents    -> at
+    | foreign  -> at
+    | reads    -> stop_of b at v
+    | writes   -> stop_of b at v
+
+let stop_of :=
+  | (b : bytes) (at v : u32) : u32 -> (
+    let (count, last, stop) := run b (code.operation b at) at (rooms.now b) most 0 at;
+    match count with
+      | 0 -> at
+      | 1 -> at
+      | _ -> (
+        let whole := describe b at stop v v 0;
+        match last < whole with
+          | true  -> whole
+          | false -> last
+      )
+  )
+
+// A byte of a word that divisions make: the word and which byte that is, or 4 if the
+// value is something else.
+let byte_of :=
+  | (b : bytes) (v : u32) : (u32, u32) -> (
+    let (x, by, lowest) := parted b v;
+    match lowest with
+      | 8 -> (
+        let (y, more, _) := parted b x;
+        match more with
+          | 8  -> (y, 1)
+          | 16 -> (y, 2)
+          | 24 -> (y, 3)
+          | _  -> (x, 0)
+      )
+      | _ -> match by with
+        | 24 -> (x, 3)
+        | _  -> (v, 4)
+  )
+
+// What a word is divided into: the word, by how many bits it goes to the right and how
+// many of the lowest ones stay, where 0 stands for no such thing.
+let parted :=
+  | (b : bytes) (v : u32) : (u32, u32, u32) -> (
+    let at := constants.definition b v;
+    match at with
+      | 0 -> (v, 0, 0)
+      | _ -> match code.form b at with
+        | words.pair     -> parted_at b at v
+        | words.literal  -> (v, 0, 0)
+        | words.single   -> (v, 0, 0)
+        | words.calling  -> (v, 0, 0)
+        | words.acting   -> (v, 0, 0)
+        | words.charging -> (v, 0, 0)
+        | words.formless -> (v, 0, 0)
+  )
+
+let parted_at :=
+  | (b : bytes) (at v : u32) : (u32, u32, u32) -> match code.type b at with
+    | 0 -> match forms.of b at (at + 4) with
+      | forms.right  n -> (cells.load b (at + 2), n, 0)
+      | forms.lowest n -> (cells.load b (at + 2), 0, n)
+      | forms.left   _ -> (v, 0, 0)
+      | forms.absent   -> (v, 0, 0)
+    | _ -> (v, 0, 0)
+
+// The word plus one whose bytes this instruction and the next three ones for the output
+// write, or 0. It has to be in a register that nothing else has taken yet.
+let word_at :=
+  | (b : bytes) (at stop i : u32) : u32 -> (
+    let (x, which) := cells.load b (at + 2) |> byte_of b;
+    match which with
+      | 0 -> match true with
+        | _ when constants.is_known b x   -> 0
+        | _ when 15 < values.register b x -> 0
+        | _ when lasts.of b x < i + 1     -> 0
+        | _                               -> others b (code.after b at) stop x 1
+      | _ -> 0
+  )
+
+let others :=
+  | (b : bytes) (at stop x k : u32) : u32 -> match at with
+    | _ when k = 4     -> x + 1
+    | _ when at = stop -> 0
+    | _ -> (
+      let next := code.after b at;
+      match part_of b at with
+        | computes -> others b next stop x k
+        | costs _  -> others b next stop x k
+        | rents    -> others b next stop x k
+        | foreign  -> 0
+        | reads    -> 0
+        | writes   -> (
+          let (y, which) := cells.load b (at + 2) |> byte_of b;
+          match (4 * y + which) - (4 * x + k) with
+            | 0 -> others b next stop x (k + 1)
+            | _ -> 0
+        )
+    )
+
+// The same if the byte is not one of those that a word has written before. `done` says
+// how many of them are left.
+let {public} word_from :=
+  | (b : bytes) (at stop i done : u32) : u32 -> match done with
+    | 0 -> match part_of b at with
+      | writes   -> word_at b at stop i
+      | reads    -> 0
+      | computes -> 0
+      | costs _  -> 0
+      | rents    -> 0
+      | foreign  -> 0
+    | _ -> 0
+
+let {public} left_by :=
+  | (b : bytes) (at word done : u32) : u32 -> match done with
+    | 0 -> match word with
+      | 0 -> 0
+      | _ -> 3
+    | _ -> done - moved_at b at
+
+// Note which values the first code needs, from the last instruction to the first one:
+// those that live on behind it, and the operands of all that it keeps.
+let {public} mark :=
+  | (b : bytes) (at stop v i end first done : u32) : u32 -> match at with
+    | _ when at = stop -> 0
+    | _ -> (
+      let word := word_from b at stop i done;
+      let left := left_by b at word done;
+      let then := v + code.defined b at;
+      let _    := mark b (code.after b at) stop then (i + 1) end first left;
+      match part_of b at with
+        | costs _  -> 0
+        | rents    -> 0
+        | foreign  -> 0
+        | reads    -> outlives b v end first
+        | writes   -> mark_written b at first word done
+        | computes -> (
+          let _ := outlives b v end first;
+          mark_operands b at v first
+        )
+    )
+
+let mark_written :=
+  | (b : bytes) (at first word done : u32) : u32 -> match done with
+    | 0 -> match word with
+      | 0 -> cells.load b (at + 2) |> need b first
+      | _ -> need b first (word - 1)
+    | _ -> 0
+
+// A word that comes from the input at once needs none.
+let mark_operands :=
+  | (b : bytes) (at v first : u32) : u32 -> match is_needed b v with
+    | false -> 0
+    | true  -> match note b v first |> width_of with
+      | 0 -> (
+        let (from, last) := operands.of b at;
+        need_all b first from last
+      )
+      | _ -> 0
+
+// The uses in lasts.lyr count from 1.
+let outlives :=
+  | (b : bytes) (v end first : u32) : u32 -> match end < lasts.of b v with
+    | true  -> need b first v
+    | false -> 0
+
+// How many bytes the streak has, and how many units it costs up to the last one.
+let {public} measure :=
+  | (b : bytes) (at stop count sum open : u32) : (u32, u32) -> match at with
+    | _ when at = stop -> (count, sum)
+    | _ -> (
+      let next := code.after b at;
+      match part_of b at with
+        | reads    -> measure b next stop (count + 1) (sum + open) 0
+        | writes   -> measure b next stop (count + 1) (sum + open) 0
+        | costs n  -> measure b next stop count sum (open + n)
+        | computes -> measure b next stop count sum open
+        | rents    -> measure b next stop count sum open
+        | foreign  -> measure b next stop count sum open
+    )
+
+// The number of the value and that of the instruction behind the streak.
+let {public} passed :=
+  | (b : bytes) (at stop v i : u32) : (u32, u32) -> match at with
+    | _ when at = stop -> (v, i)
+    | _ ->
+      passed b (code.after b at) stop (v + code.defined b at) (i + 1)

@@ -116,6 +116,19 @@ debt goes over a stub that pays first, and if the units are not there, the run h
 ended before the trap. An access has no branch, so a table behind the code says
 which debt holds from which address on, and the handler looks it up.
 
+## Streaks
+
+To read or write a byte asks for units and looks at the buffer. Where a block moves
+several bytes and only computes in between, its code is there [twice](streaks.lyr). The
+[first one](bursts.lyr) pays for all of them and looks once whether the buffer has so many
+bytes, or room for them. If one of the two is missing, it takes nothing and the second
+one goes on byte by byte. So a program still ends at the same byte.
+
+Four bytes `a + 256 * b + 65536 * c + 16777216 * d` come from the buffer as one word
+there, and two as half of one. Four bytes that divisions take from a word go out as
+that word. What nobody else needs is not computed. To take 16 bytes from the input
+into the memory this way costs 44 instructions, and 184 without it.
+
 ## Room
 
 The [room](../../graph/README.md#actions) that is left matters only to a function that
@@ -164,6 +177,8 @@ the files of the unit.
 | [moves.lyr](moves.lyr) | Moves that happen at once |
 | [compute.lyr](compute.lyr) | Operations and comparisons |
 | [actions.lyr](actions.lyr) | Memory, streams, checks and charges |
+| [streaks.lyr](streaks.lyr) | Several bytes in a row: which instructions belong together, and which of them are left out |
+| [bursts.lyr](bursts.lyr) | The code for them |
 | [lower.lyr](lower.lyr) | The functions: their blocks, calls and edges |
 | [streams.lyr](streams.lyr) | The buffers for input and output. As long as the buffer has a next byte or room for one, no call is needed, see [actions.lyr](actions.lyr) |
 | [linux.lyr](linux.lyr) | What Linux has to know about the processor, and the handler for faults |
