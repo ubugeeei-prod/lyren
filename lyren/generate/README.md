@@ -92,7 +92,7 @@ output and a verdict. These files follow.
 | | [elements.lyr](elements.lyr) says how many bytes an element takes in a block. |
 | | [arrays.lyr](arrays.lyr) lowers `[x, y]` and `xs[i]` and writes the helper that prints an [array](arrays.md). |
 | | [slices.lyr](slices.lyr) lowers `xs[a..b]`, [octets.lyr](octets.lyr) `bytes`, `slice.len` and `slice.get`, [general.lyr](general.lyr) the general `len` and [vectors.lyr](vectors.lyr) what a program does with a [vector](vectors.md). |
-| | [writes.lyr](writes.lyr) lowers `x := e;`, `xs[i] := e;` and `mut xs[a..b]`, [storage.lyr](storage.lyr) lowers `stack.array t n` and [tables.lyr](tables.lyr) makes constant tables. |
+| | [writes.lyr](writes.lyr) lowers `x := e;`, `xs[i] := e;` and `mut xs[a..b]`, [storage.lyr](storage.lyr) lowers `stack.array t n` and [tables.lyr](tables.lyr) makes constant tables, whose options, results and sums [choices.lyr](choices.lyr) writes. |
 | | [texts.lyr](texts.lyr) lowers the operations of `str` and `string.view` and literals with holes. |
 | | [evidence.lyr](evidence.lyr) proves an index by the guards around it. |
 | | [queries.lyr](queries.lyr) lowers `mem.size_of`, `mem.align_of` and `mem.offset_of` to their numbers, after [extents.lyr](../compiler/layout/extents.lyr) and [layouts.lyr](../elaborate/layouts.lyr), which compute them. |

@@ -16,15 +16,20 @@ literal in the place of its expression, for the [generator](../generate/),
 which knows nothing of `comptime`. It writes the literals once every
 expression has its value, since an outer expression reads the scalar of an
 inner one. [built.lyr](built.lyr) writes `true`, `false`, a text, an integer of
-8 to 128 bits, and an array or a tuple of these. An integer of another type than
+8 to 128 bits, and an array or a tuple of these.
+[composed_literals.lyr](composed_literals.lyr) writes `()`, options, results, sums, records
+and functions of the unit, as a program would: `some 3`, `circle 2` or
+`point (x := 1, y := 2)`. A name in one stands for its declaration, whatever a local
+there is called. An integer of another type than
 `u32` stands after the name of its type, as in `u8 7`, and in an array the first
 element alone does, as in `[u8 7, 9]`. Under the written type of a `let` a number
-needs no name.
+needs no name, and neither does one in a record or a sum without type parameters, whose
+declaration tells its type.
 
 Any other value is unsupported there. One is a number that no type shows, as in
 `comptime [1, 2]`: [chapter 14](../.x/spec/14-data.md) makes it an integer of any
-size, which the generator does not have. Floating numbers, records, sums and
-functions are others. A value that owns a resource, a loan or a future is unsupported for
+size, which the generator does not have. Floating numbers, clause values, partial
+applications and a tuple with labels are others. A value that owns a resource, a loan or a future is unsupported for
 every request, since the program may use it many times. A function value can
 still keep a view of a resource that the build dropped. Resources get their
 numbers once for the build and `main`, so a call of it is `invalid 5`, as it

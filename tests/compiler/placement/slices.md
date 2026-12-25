@@ -20,6 +20,7 @@ evaluator say of them.
 | slice_longer | Two elements for a `slice u32 3`. | rejected type at `xs` |
 | slice_viewed | An array for a `slice u32 2`. | unsupported expression at `xs` |
 | slice_unit | A range of an array that the unit declares. | `value 5` |
+| table_cases | Tables of a sum, an enumeration, options and results, one behind another. | `value ((3, 1, 2), (75, 0, 12, 108), some (1, some 4294967296), err "no")` |
 | table_functions | A table of functions of the unit, one of them generic, and of clauses. | `value (49, 49)` |
 | table_kinds | [Constant tables](../../../lyren/generate/arrays.md#constant-tables) of numbers of one to four words, of truth values and of texts. | `value ((18446744073709551615, -4294967297, 255), ("add", "a\nb", false), 0x1p-1, 340282366920938463463374607431768211455)` |
 | table_lent | A table for a `ref (array u32 4)`, a slice of one that a function gives back, and an array beside it. | `value (6, 0, some 7, 0, 11)` |

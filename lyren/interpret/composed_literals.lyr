@@ -1,0 +1,146 @@
+// The literals of options, results, sums, records and functions, for built.lyr: what a
+// program writes for them, as some 3, circle 2 or point (x := 1, y := 2). A declared
+// name in one stands for its declaration as a selection from a module does, see
+// name_linked in lyren/syntax/arena.lyr. So no local around it takes the name.
+let composed_literal :=
+  | (b v : bytes) (at value word : u32) : u32 -> match value_kind v value with
+    | 4 -> group_literal b v at 0
+    | 6 -> name_literal  b v at word_none "none"
+    | 7 -> (
+      let head := name_literal b v at word_some "some";
+      applied_literal b v at head (value_first v value) word
+    )
+    | 8  -> declared_literal b v at (value_first v value)
+    | 5  -> record_literal   b v at value word
+    | 22 -> sum_literal      b v at value word
+    | _  -> lacking v lacking_expression at
+
+let word_none := 2
+
+// ok v, err x, or a constructor of the unit with what it carries or alone.
+let sum_literal :=
+  | (b v : bytes) (at value word : u32) : u32 -> (
+    let index := value_first  v value;
+    let held  := value_second v value;
+    let head  := match index - result_base with
+      | 69 -> name_literal b v at word_ok  "ok"
+      | 70 -> name_literal b v at word_err "err"
+      | _  -> declared_literal b v at index;
+    match held with
+      | 0 -> head
+      | _ -> applied_literal b v at head held (told_scalar b v index word)
+  )
+
+// The scalar to write inside a value of a declared type: the declaration tells that of
+// each number in it, unless it has type parameters. A result, which no declaration
+// makes, tells nothing.
+let told_scalar :=
+  | (b v : bytes) (index word : u32) : u32 -> (
+    let made := match index < run_declaration_count v with
+      | true  -> sum_of b v index 0
+      | false -> 0;
+    let declared := match true with
+      | _ when 0 < made                        -> made
+      | _ when index < run_declaration_count v -> index + 1
+      | _                                      -> 0;
+    match declared with
+      | 0 -> word
+      | _ -> match first_clause b (run_declaration_value v (declared - 1)) with
+        | 0 -> word_u32
+        | _ -> word
+  )
+
+// The name of a declaration of the unit. Its span starts at the space before it, so it
+// is spelled like no local.
+let declared_literal :=
+  | (b v : bytes) (at index : u32) : u32 -> match run_halted v with
+    | true  -> 0
+    | false -> (
+      let name   := denoted_name b (run_declaration_name v index);
+      let from   := syntax_source_base + node_start b name;
+      let start  := join_span b v at b from (node_end b name - node_start b name);
+      let module := name_module b name;
+      let kind   := tree_name + module * 256 + 65536 + name_linked * 16777216;
+      new_record b v at kind (start - 1) (source_length b) name
+    )
+
+// The name of a record before its fields, as in point (x := 1, y := 2). A nominal value
+// of another form is a resource or may have run a clause, so it has no literal.
+let record_literal :=
+  | (b v : bytes) (at value word : u32) : u32 -> (
+    let held := value_second v value;
+    match value_kind v held = value_record with
+      | false -> lacking v lacking_expression at
+      | true  -> (
+        let index := value_first v value;
+        let told  := told_scalar b v index word;
+        let head  := declared_literal b v at index;
+        let start := join_text b v at "(";
+        let first := field_literals b v at (value_first v held) told 0 0;
+        let end   := source_length b;
+        let _     := join_text b v at ")";
+        let inner := new_record b v at (tree_tuple + 131072) (start + 2) end first;
+        let kind  := tree_group + 40 * 256 + 196608;
+        let group := new_record b v at kind start (source_length b) inner;
+        join_application b v at head group
+      )
+  )
+
+// The detail of x := e in parentheses, see role_field in lyren/syntax/kinds.lyr.
+let given_role := 1
+
+// x := e for each field from field on, linked as the parts of a tuple are.
+let field_literals :=
+  | (b v : bytes) (at field word before first : u32) : u32 -> match field with
+    | _ when run_halted v -> 0
+    | 0 -> first
+    | _ -> (
+      let label   := value_third v field;
+      let from    := syntax_source_base + node_start b label;
+      let start   := join_span b v at b from (node_end b label - node_start b label);
+      let end     := source_length b;
+      let name    := new_record b v at (tree_name + 65536) start end 0;
+      let _       := join_text b v at ":=";
+      let value   := literal_of b v at (value_first v field) word;
+      let kind    := tree_assignment + given_role * 256 + 196608;
+      let element := new_record b v at kind start (source_length b) name;
+      let head    := match before with
+        | _ when run_halted v -> 0
+        | 0 -> element
+        | _ -> (
+          let _ := store_word b (before + 16) element;
+          first
+        );
+      let _ := match run_halted v with
+        | true  -> 0
+        | false -> store_word b (name + 16) value;
+      field_literals b v at (value_second v field) word element head
+    )
+
+// The function or constructor head before what the value held is.
+let applied_literal :=
+  | (b v : bytes) (at head held word : u32) : u32 -> (
+    let open     := join_text b v at "(";
+    let argument := literal_of b v at held word;
+    let _        := join_text b v at ")";
+    let kind     := tree_group + 40 * 256 + 196608;
+    let group    := new_record b v at kind open (source_length b) argument;
+    join_application b v at head group
+  )
+
+let join_application :=
+  | (b v : bytes) (at head argument : u32) : u32 -> match run_halted v with
+    | true  -> 0
+    | false -> (
+      let _    := store_word b (head + 16) argument;
+      let kind := tree_apply + 262144;
+      new_record b v at kind (node_start b head) (source_length b) head
+    )
+
+// The parentheses around what inner is, or ().
+let group_literal :=
+  | (b v : bytes) (at inner : u32) : u32 -> (
+    let start := join_text b v at "()";
+    let kind  := tree_group + 40 * 256 + 65536;
+    new_record b v at kind start (source_length b) inner
+  )

@@ -192,7 +192,7 @@ takes one or two bytes of its block, also in a slice, a table, `stack.array` and
 
 An array that a value of the unit holds is a table if each element is a numeral, one
 after its type as in `u8 7`, a truth value, a text without holes, a function of the unit,
-a clause, or a tuple or a record of these:
+a clause, or a tuple, a record, an option, a result or a sum of these:
 
 ```lyren
 let primes : array u32 5 := [2, 3, 5, 7, 11]
@@ -210,6 +210,13 @@ time](../interpret/stages.md). [tables.lyr](tables.lyr) finds these.
 - **Functions.** An element is the [number of the function](stored.md#value). A clause of
   a unit's value has no local around it, so it holds nothing. A record gives each field
   in the order of its declaration, or the array is made where its name stands.
+- **Cases.** `some e`, `err e` and a constructor take a tag, the words of what they carry
+  and zeros up to those of the longest case, as such a value has them anywhere. A sum
+  that owns a slot, as a recursive one, is no element of a table.
+  [choices.lyr](choices.lyr) writes them.
+- **Types.** Options, results, tuples and sums with type parameters need the type of the
+  table, as in `let found : array (option u32) 2 := [none, some 7]`. Without it such an
+  array is made where its name stands.
 - **Loans.** The table lends its elements to an index, a range, `slice.len` and a
   `ref (array t n)`. A slice of it may go anywhere, since the table never ends.
 - **Place.** S0 has no data beside its instructions, so a table lies in the space for
