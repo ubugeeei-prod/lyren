@@ -1,0 +1,107 @@
+// The types of places. mut t names the storage of a t that its holder may write, as a
+// local of let x := mut e; does. Each word of the value has a record of its own in the
+// table of the cells, so the place is as many words as the value: the numbers of these
+// records, in the order of the words. The place of a part is then some of the words of
+// the whole, and lending it needs nothing at run time. See pointers.lyr.
+//
+// The place of a number or a bool of one word has type_place_base plus its type. Any
+// other one has a code from type_spread_base on: for a type in the table of products
+// the row of its base times type_spread_row plus the rest, and else, in the last row,
+// the type itself.
+let type_spread_base := 285212672
+
+let type_spread_row  := 1048576
+
+let type_table_step  := 67108864
+
+let is_spread :=
+  | (ty : u32) : bool -> ty - type_spread_base < 9 * type_spread_row
+
+let is_storage :=
+  | (ty : u32) : bool -> match is_place ty with
+    | true  -> true
+    | false -> is_spread ty
+
+let place_of_type :=
+  | (ty : u32) : u32 -> match true with
+    | _ when in_line ty -> (
+      let code := ty - type_product_base;
+      let row  := code / type_table_step * type_spread_row;
+      type_spread_base + row + code % type_table_step
+    )
+    | _ when opposite (pointed ty) -> type_spread_base + 8 * type_spread_row + ty
+    | _ when 1 < words_of ty       -> type_spread_base + 8 * type_spread_row + ty
+    | _                            -> type_place_base + ty
+
+// The type of what lies in a place.
+let held_in :=
+  | (place : u32) : u32 -> (
+    let code := place - type_spread_base;
+    let row  := code / type_spread_row;
+    let rest := code % type_spread_row;
+    match true with
+      | _ when opposite (is_spread place) -> place - type_place_base
+      | _ when row = 8 -> rest
+      | _              -> type_product_base + row * type_table_step + rest
+  )
+
+// Whether a value is words alone, which a write may replace: a number, a bool, an
+// enumeration, a fin, unit and what options, results, sums and products make of these.
+let holds_words :=
+  | (g : bytes) (ty : u32) : bool -> match true with
+    | _ when is_sized ty           -> false
+    | _ when pointed ty            -> true
+    | _ when enum_kind ty          -> true
+    | _ when is_fin ty             -> true
+    | _ when ty = type_unit        -> true
+    | _ when ty = type_option      -> true
+    | _ when fixed_failure ty      -> true
+    | _ when opposite (in_line ty) -> false
+    | _ when is_stored ty          -> false
+    | _                            -> parts_hold_words g ty 0
+
+let parts_hold_words :=
+  | (g : bytes) (ty index : u32) : bool -> match true with
+    | _ when index = part_count g ty -> true
+    | _ when opposite (holds_words g (part_type g ty index)) -> false
+    | _ -> parts_hold_words g ty (index + 1)
+
+// Whether a node is x := e; or x.y := e;
+let writes_local :=
+  | (b : bytes) (node : u32) : bool ->
+    match node_with b node tree_assignment role_update with
+      | false -> false
+      | true  -> names_place b (first_child b node)
+
+// The name that a path of fields starts with, or what stands there instead.
+let rooted :=
+  | (b : bytes) (node : u32) : u32 -> (
+    let place := unwrapped b node;
+    match node_kind b place = tree_select with
+      | true  -> rooted b (first_child b place)
+      | false -> place
+  )
+
+let names_place :=
+  | (b : bytes) (node : u32) : bool -> node_kind b (rooted b node) = tree_name
+
+// Whether the unit names from_mut or writes a local anywhere. The answer is kept, see
+// arena.lyr.
+let names_writers :=
+  | (g b : bytes) : bool -> match load_word g generate_writers with
+    | 1 -> false
+    | 2 -> true
+    | _ -> (
+      let found := finds_word b word_from_mut syntax_node_base;
+      let _     := match found with
+        | true  -> store_word g generate_writers 2
+        | false -> store_word g generate_writers 1;
+      found
+    )
+
+let finds_word :=
+  | (b : bytes) (word node : u32) : bool -> match true with
+    | _ when opposite (node < load_word b 20) -> false
+    | _ when prelude_code b node = word       -> true
+    | _ when writes_local b node              -> true
+    | _                                       -> finds_word b word (node + 20)
