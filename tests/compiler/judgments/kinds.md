@@ -1,4 +1,4 @@
-# Adjacent cases of parameters of a higher kind
+# Adjacent cases of higher kinds and ranks
 
 The [judgment replay](README.md) checks these programs with its other adjacent
 cases. They show what a type parameter that stands for a constructor, as `f` in
@@ -21,3 +21,19 @@ say why.
 | [kind_held](cases/kind_held.lyr) | kind_region | A sum notes the arena that its value may keep, and so does `f a` for it: an older cell is unsupported. |
 | [kind_task](cases/kind_task.lyr) | kind_region | `f a` would hide the scope of a task, which it may not leave: unsupported, never a type error. |
 | [kind_passed](cases/kind_passed.lyr) | kind_region | Braces pass no value, so `store {a := box u32} b c` may keep the box of `b` in the older cell `c`, as `store b c` may: unsupported. |
+
+## Polymorphic inputs
+
+These show what an input with [type parameters of its
+own](../../../lyren/elaborate/declarations.md#polymorphic-inputs) leaves open.
+What it accepts and rejects is in
+[INF.RANK](../../../lyren/.x/tests/inference/rank/inputs.lyr).
+
+| Case | Next to | Shows |
+| --- | --- | --- |
+| [rank_lent](cases/rank_lent.lyr) | kind_copy | `a` would stand for a loan. A clause for `f` may write no type, and then nothing says that it lends: unsupported. |
+| [rank_typed](cases/rank_typed.lyr) | rank_lent | So an input that lends has to say so in its clause: unsupported at `x`. |
+| [rank_letter](cases/rank_letter.lyr) | rank_lent | The `a` of `id` would stand for a type with a polymorphic input: unsupported. |
+| [rank_option](cases/rank_option.lyr) | rank_letter | An `option` would hold a function that keeps its parameter: unsupported. |
+| [rank_unnamed](cases/rank_unnamed.lyr) | kind_open | The function type does not name `a`, so no use of `f` would tell it: unsupported. |
+| [rank_shared](cases/rank_shared.lyr) | kind_named | The later stages read a name in a type without its scope, so a second `a` is unsupported. |

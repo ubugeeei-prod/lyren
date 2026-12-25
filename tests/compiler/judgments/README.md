@@ -312,7 +312,7 @@ changes once the evaluator can run it.
 
 The cases of `nat` and `int` have [a page of their own](integers.md), and so do
 those of [atomic cells](atomics.md) and of
-[parameters of a higher kind](kinds.md).
+[parameters of a higher kind and polymorphic inputs](kinds.md).
 
 The programs over fixed-width vectors have [a page of their own](lanes.md).
 

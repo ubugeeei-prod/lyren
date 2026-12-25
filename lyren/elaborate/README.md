@@ -90,7 +90,9 @@ files. The second starts with the first six of them.
 30. [forms.lyr](forms.lyr) reads the type that a tree denotes.
 31. [calls.lyr](calls.lyr) and [limits.lyr](limits.lyr) tell
     [how often a function may run](calls.md).
-32. [kinds.lyr](kinds.lyr) binds the type parameters that braces name.
+32. [kinds.lyr](kinds.lyr) binds the type parameters that braces name, and
+    [polymorphic.lyr](polymorphic.lyr) reads the types of
+    [polymorphic inputs](declarations.md#polymorphic-inputs).
 33. [arguments.lyr](arguments.lyr) reads the type arguments that braces write.
 34. [binders.lyr](binders.lyr) binds the inputs of a clause.
 35. [declarations.lyr](declarations.lyr) checks clauses and declarations
@@ -163,10 +165,10 @@ reads the checked image, then the tree image. Its request `C` prints
 `accepted` or the verdict and its source offset. Its request `T` prints the
 same line and, after `accepted`, the type of the declaration `target`, as
 in `accepted : u8 -> u8 / fail u16`. A type that holds a region, a type
-parameter, two effects without an order or anything else without a
-faithful spelling, see [spelling.lyr](spelling.lyr), leaves `accepted`
-alone, so a line never shows part of a type. Its request `E` writes,
-for a unit that `C` accepts, what the reference evaluator reads after the
+parameter that no binder in it makes, two effects without an order or
+anything else without a faithful spelling, see [spelling.lyr](spelling.lyr),
+leaves `accepted` alone, so a line never shows part of a type. Its request `E`
+writes, for a unit that `C` accepts, what the reference evaluator reads after the
 tree image and the generator after its table: `LTR3`, the number of `default`
 calls, then each call's node and the name node of the nominal declaration whose
 unit entry it runs, then the node and the type of each numeral that was checked
@@ -262,7 +264,7 @@ used that way.
 | `let retry_count := new u8 with \| () -> 3 \| (n : u8) -> n` | A nominal type built only by its constructor clauses. |
 | `let alias := retry_count` | The same nominal type and constructors. |
 | `let word := u32`, `let maybe := option` | A transparent alias of a scalar type, so `word 3` is `u32 3`, or of a [constructor](declarations.md#higher-kinds), so `maybe u8` is `option u8`. |
-| `let step := u32 -> u32` | A transparent alias of a function type, effects included. It names no type parameter and no region, which are unsupported `generic` and `region`, and as a value it is unsupported `type`. |
+| `let step := u32 -> u32` | A transparent alias of a function type, effects included. It names no type parameter and no region, which are unsupported `generic` and `region`, and as a value it is unsupported `type`. One such as `{a : type} -> a -> a` is the type of a [polymorphic input](declarations.md#polymorphic-inputs). |
 | `let f := \| (x : t) : r -> body` | One clause with typed inputs. |
 | `let subtract := \| (x y : u32) -> x - y` | One clause with two inputs of the same type. |
 | `let shape := \| a -> ( \| leaf a \| empty )` | A sum of at most one type parameter. Each constructor has no payload or one, which may be a product. |
@@ -631,36 +633,34 @@ records over a [constructor](declarations.md#higher-kinds), type parameters of
 several clauses without a pattern, of clause values and of values other than
 functions, copy and drop obligations on a parameter, the group filter's
 certificates in the checker, reading a cell, the obligation `sync`, written
-future types, a kept `attempt` of several failure types, handler values
-outside a scope, a task in any value but a product, the regions of providers,
-the sequence form `let _ := with h;` of any handler but `unsafe`, randomness,
-usage annotations, linear values, destructors, products with labels that no
-record declares, positional and spread record arguments, projections that move
-a field or lend it exclusively, the leading-dot projection function `.name`,
-sums of several parameters, labeled or `lazy` payloads, copying a sum,
-selections inside an import list, a selected
-name in a pattern that is no constructor, scopes beyond one module and on local
-bindings, abstract types with default evidence, a constructor set used as
-a value, candidates that split after their first input, clauses by pattern
-without a signature or as an argument,
-numeral patterns of a `fin`, a floating type or a loan, an index that a build
-computes and joining effects
-inside a group's result are missing, although the parser reads several of
-them. Outside a comparison and a hole a numeral whose type nothing fixes is a
+future types, a kept `attempt` of several failure types, handler values outside
+a scope, a task in any value but a product, the regions of providers, the
+sequence form `let _ := with h;` of any handler but `unsafe`, randomness, usage
+annotations, linear values, destructors, products with labels that no record
+declares, positional and spread record arguments, projections that move a field
+or lend it exclusively, the leading-dot projection function `.name`, sums of
+several parameters, labeled or `lazy` payloads, copying a sum, selections inside
+an import list, a selected name in a pattern that is no constructor, scopes
+beyond one module and on local bindings, abstract types with default evidence, a
+constructor set used as a value, candidates that split after their first input,
+clauses by pattern without a signature or as an argument, numeral patterns of a
+`fin`, a floating type or a loan, an index that a build computes and joining
+effects inside a group's result are missing, although the parser reads several
+of them. Outside a comparison and a hole a numeral whose type nothing fixes is a
 `u32`, where full Lyren keeps an exact integer, and all uses of a local share
-its type, where full Lyren may generalize it, see [open numerals](rules.md). Nor do arms join their types:
-after an arm of a pure function one that logs is rejected where full Lyren
-would give the match the type that may log. The loans that values keep are
-followed inside one clause. Each is a loan of a whole name, or of some of its
-elements, and not of a field in it, and a call's result keeps loans by its
-type alone, see [kept loans](loans.md), which lists the uses that are
-unsupported. A clause value that owns a future and never runs still ends that
-future's loan unchecked. The checker never runs a program. The
-[reference evaluator](../interpret/), which runs what the checker accepted,
-cannot run every pointer operation. The
-[guard replay](../../tests/compiler/guards/README.md), the
-[construction replay](../../tests/compiler/defaults/README.md), the
-[judgment replay](../../tests/compiler/judgments/README.md) and the
-[destruction replay](../../tests/compiler/destruction/README.md) use both. The [inference replay](../../tests/compiler/inference/README.md)
-checks overload sets and binding scopes with the group filter and the
-checker and runs two of its cases.
+its type, where full Lyren may generalize it, see [open numerals](rules.md). Nor
+do arms join their types: after an arm of a pure function one that logs is
+rejected where full Lyren would give the match the type that may log. The loans
+that values keep are followed inside one clause. Each is a loan of a whole name,
+or of some of its elements, and not of a field in it, and a call's result keeps
+loans by its type alone, see [kept loans](loans.md), which lists the uses that
+are unsupported. A clause value that owns a future and never runs still ends
+that future's loan unchecked. The checker never runs a program. The [reference
+evaluator](../interpret/), which runs what the checker accepted, cannot run
+every pointer operation. The [guard
+replay](../../tests/compiler/guards/README.md), the [construction
+replay](../../tests/compiler/defaults/README.md), the [judgment
+replay](../../tests/compiler/judgments/README.md) and the [destruction
+replay](../../tests/compiler/destruction/README.md) use both. The [inference
+replay](../../tests/compiler/inference/README.md) checks overload sets and
+binding scopes with the group filter and the checker and runs two of its cases.
