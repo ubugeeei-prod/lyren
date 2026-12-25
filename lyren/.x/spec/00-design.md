@@ -2,7 +2,7 @@
 
 [Contents](README.md) · [01 · Development profiles](01-profile.md)
 
-**Extremely early development.** This document separates design goals from what can be exercised in this checkout. The [Japanese book](../book/language-design.pdf) contains the full discussion and examples. Its chapter 19 identifiers correspond to [the English rule index](index.json). The book and index are drafts. No edition has shipped.
+**Extremely early development.** This document separates design goals from what can be exercised in this checkout. The [Japanese book](../book/language-design.pdf) contains the full discussion and examples. Its chapter 19 identifiers correspond to [the English rule index](38-rules.md). The book and index are drafts. No edition has shipped.
 
 ## Language
 

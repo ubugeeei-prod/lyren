@@ -39,7 +39,7 @@ import contract. No stable compiler release exists.
 
 - S0 revision 7 accepts unsigned integer slash and traps on division by
   zero. [decimal.lyr](../../../tests/bootstrap/c0/decimal.lyr) uses this operation.
-  Full-language [R127](index.json) rejects slash on resolved
+  Full-language [R127](rules/11-division-and-precision.json#L18) rejects slash on resolved
   integers. Treat S0 slash as an explicit dialect exception until its
   [migration](16-division.md#bootstrap-transition) to an integer quotient. Do
   not infer general Lyren syntax from the S0 parser.
@@ -57,7 +57,7 @@ import contract. No stable compiler release exists.
 
 ## Coverage
 
-The [rule index](index.json) links to a finite [test corpus](../../../tests/).
+The [rule index](38-rules.md) links to a finite [test corpus](../../../tests/).
 The [audit](../../../.x/audit.lyr) checks identities and data shape, not semantic
 equivalence between prose and tests. [Issue 22](https://github.com/ubugeeei-prod/lyren/issues/22)
 tracks independent positive and negative evidence. The book contains proposals

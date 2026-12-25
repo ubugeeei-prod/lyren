@@ -178,7 +178,7 @@ source, and the shard's comments define it, as for INF.USE. No adapter
 supplies an environment, so no checker sees that source either, but the
 replay still parses it.
 
-A case that shows a rule of [index.json](../spec/index.json) names it
+A case that shows a [rule](../spec/38-rules.md) of the specification names it
 after its ID and `legacy`, as `law := "R131"` in RUN.NUM.711 and 721. An
 accepted case names the rule without which its source would be refused or
 give another result. If the rule only forbids something, that is the nearest

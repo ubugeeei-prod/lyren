@@ -491,7 +491,8 @@ value. Status 1 means it failed and already dropped what it held.
   nothing else. It is a call or a match, also in parentheses or behind the
   other steps of a sequence, and the arms of such a match end in the same way.
   So a function that calls itself there makes an S0 tail call, which runs in
-  constant depth as [rule R044](../.x/spec/index.json#L264) asks of tail calls:
+  constant depth as
+  [rule R044](../.x/spec/rules/04-metaprogramming-and-staging.json#L48) asks of tail calls:
   `| (n : u32) : u32 -> match n with | 100000 -> n | _ -> count (n + 1)`
   returns, and so it does with `(log "${n}"; count (n + 1))` in its arm. A call
   that an arm outlives, as when the arm or the code around it holds an owner, lent
