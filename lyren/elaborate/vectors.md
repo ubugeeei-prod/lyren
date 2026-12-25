@@ -59,16 +59,38 @@ let main :=
 - **Bounds.** No type tells the length of a vector, so `xs[i]` adds the effect
   `fail` for the failure `bounds`, by
   [chapter 30](../.x/spec/30-execution.md#indexing). An index that a proof
-  settles must not request it, and nothing proves a bound on a length yet. So
-  the access is unsupported where the scope may tell the length: after a guard,
-  in an arm, and in a `let` that was not lent exclusively before. An index that is no integer,
-  or a negative one, is a type error, and so is `vector.len xs` or
+  settles must not request it. So where the scope may tell the length, after a guard,
+  in an arm, and in a `let` that was not lent exclusively before, the
+  [prover](../prove/README.md) has to show `i < vector.len xs`, and an access that it
+  leaves open is unsupported. See [proofs](#proofs-about-a-length). An index that is no
+  integer, or a negative one, is a type error, and so is `vector.len xs` or
   `vector.capacity xs` as an index of the same `xs`, since no element stands
   there. A numeral above the greatest `u32` is unsupported.
 - **Elements.** An element stays in the vector past the call that put it there.
   One that may hold a loan, a function, a future, a provider or another vector,
   also in a record, a sum or a cell, is unsupported, since the type of the
   vector has no place for its region.
+
+## Proofs about a length
+
+```lyren
+let double : mut (vector u32) -> u32 -> () / state, diverge :=
+  | xs i when i < vector.len xs -> (
+    xs[i] := xs[i] * 2;
+    double xs (i + 1)
+  )
+  | _ _ -> ()
+```
+
+No row of `double` names `fail`, since the guard proves both accesses. A vector behind
+a `ref`, or one that nobody lends exclusively, has one length. That of any other holds
+as long as its name stands only in `vector.len xs`, `xs[i]` and `xs[i] := e;`.
+[sized.lyr](sized.lyr) forgets it where the name stands anywhere else, as in
+`vector.pop xs`, behind a call or an arm in which it did, and where a function begins or
+ends, since its body may run again after the vector changed. The
+[guards](../.x/tests/evaluation/units/vector_guards.lyr) show what is proved, and the
+attacks `index_*` of the [soundness tests](../../tests/soundness/README.md) what is not.
+A place of `let xs := mut (e);` that a push changed requests `fail` also behind a guard.
 
 ## Not yet
 

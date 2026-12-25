@@ -158,9 +158,11 @@ start with `lyren/syntax/arena.lyr`, [tree.lyr](tree.lyr) and the first six of t
 
 The settling filter begins with [reading.lyr](reading.lyr), which imports the
 [prover](../prove/README.md) and tells it what a unit computes and compares. All other
-files of the filter are in one module with it. [measured.lyr](measured.lyr) follows the
-lengths of slices and texts for it, and [predicates.lyr](predicates.lyr) says what a
-refinement tells of a value. After masks.lyr come these.
+files of the filter are in one module with it. [declared.lyr](declared.lyr) reads the
+name of a constant for it. [measured.lyr](measured.lyr) follows the lengths of slices,
+vectors and texts, [sized.lyr](sized.lyr) that of a vector which may change, and
+[predicates.lyr](predicates.lyr) says what a refinement tells of a value. After
+masks.lyr come these.
 
 1. [scope.lyr](scope.lyr), the eleventh file above, finds the declaration that a
    name in a layout query refers to.

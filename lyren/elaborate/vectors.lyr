@@ -187,7 +187,9 @@ let mark_vector :=
 // no index type holds is refuted, and so is the length of the same vector, see
 // ends_vector. One past u32 is not read yet.
 let check_bounds :=
-  | (b e : bytes) (operand index at : u32) : u32 -> (
+  | (b e : bytes) (node index held : u32) : u32 -> (
+    let operand := first_child b node;
+    let at      := node_start b node;
     let whole   := unwrapped b index;
     let start   := node_start b index;
     let numeral := numeral_node b whole;
@@ -197,7 +199,7 @@ let check_bounds :=
     match true with
       | _ when elaborate_failed e -> 0
       | _ when numeral -> match numeral_holds b e whole ty with
-        | true  -> request_bounds b e operand at
+        | true  -> request_bounds b e node held held
         | false -> match numeral_holds b e whole (later_scalar type_target_index) with
           | true  -> unsupported e missing_expression start
           | false -> reject_rule e rule_type start
@@ -205,10 +207,10 @@ let check_bounds :=
       | _ when type_kind e ty = type_meta    -> unsupported e missing_expression start
       | _ when is_open e ty -> (
         let _ := ask_open e ty asks_integer;
-        request_bounds b e operand at
+        request_bounds b e node held ty
       )
-      | _ when type_kind e ty = type_fin -> request_bounds b e operand at
-      | _ when integer_type e ty         -> request_bounds b e operand at
+      | _ when type_kind e ty = type_fin -> request_bounds b e node held ty
+      | _ when integer_type e ty         -> request_bounds b e node held ty
       | _                                -> reject_rule e rule_type start
   )
 
@@ -239,12 +241,17 @@ let ends_vector :=
       | _ -> named_local b e (next_sibling b head) = held
   )
 
-// Where the scope may decide the index, after a guard or before the first push,
-// the element is unsupported.
+// Where the scope may decide the index, as after a guard, it waits for a proof, see
+// settle_index. An element that nothing proves there is unsupported.
 let request_bounds :=
-  | (b e : bytes) (operand at : u32) : u32 -> match length_open b e operand with
-    | true  -> add_effect_word e (raised_failure failure_bounds)
-    | false -> unsupported e missing_expression at
+  | (b e : bytes) (node held ty : u32) : u32 ->
+    match length_open b e (first_child b node) with
+      | true  -> add_effect_word e (raised_failure failure_bounds)
+      | false -> (
+        let _ := store_word e elaborate_unproved 1;
+        defer b e (reads_array node)
+          (new_type e type_arrow held ty 0 (node_start b node))
+      )
 
 // Whether nothing in scope can tell the length of the vector that an operand
 // names, so that no proof decides an index: an open input, see zero_state, or a
@@ -278,7 +285,7 @@ let store_element :=
       | true  -> 0
       | false -> reject_rule e rule_type at;
     let lent := end_argument b e callee operand 0 1 base;
-    let _    := check_bounds b e operand index at;
+    let _    := check_bounds b e (unwrapped b target) index held;
     let _    := match elaborate_failed e with
       | true  -> 0
       | false -> checked_as b e value element;
