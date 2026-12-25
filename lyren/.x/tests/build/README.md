@@ -78,7 +78,7 @@ the spelling here when the driver and build library settle it.
 | Use | Spelling |
 | --- | --- |
 | Requests | `lyr build`, `lyr plan` and `lyr test .x` from the package |
-| Worker count, product target | `--workers N`, `--target arm64` |
+| Worker count, product target | `--jobs N`, `--target arm64` |
 | Explicit output | `placed (target, path)` |
 | Existence | `source_exists path` |
 | Config helper import | `let env.package.MODULE.(name)` |
