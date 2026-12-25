@@ -1,0 +1,340 @@
+// Callback values, overload selection and recursive callback swaps:
+// - The prelude's log as a first-class function value string -> ().
+// - Multi-clause overload sets selected by the expected arrow domain.
+// - Recursive template calls that only swap a function input for a closed
+//   top-level function of the unit.
+// - Arrow-standing type parameters and known shape bindings for partial
+//   applications of higher-order functions.
+
+let builtin_log := 1
+
+let overload_clause := 3
+
+let is_builtin_log :=
+  | (g : bytes) (code : u32) : bool -> match true with
+    | _ when code = 0                  -> false
+    | _ when syntax_node_base - 1 < code -> false
+    | _                                -> declared_value g (code - 1) = builtin_log
+
+// The synthetic declaration that stands for prelude log as a value.
+let log_function :=
+  | (g b : bytes) (at : u32) : u32 ->
+    named_function g (find_builtin_log g b (unit_count g) at + 1) at
+
+let find_builtin_log :=
+  | (g b : bytes) (index at : u32) : u32 -> match index < declared_count g with
+    | true -> match declared_value g index = builtin_log with
+      | true  -> index
+      | false -> find_builtin_log g b (index + 1) at
+    | false -> match index = generate_declaration_limit with
+      | true  -> exceeded g exceeded_declarations at
+      | false -> (
+        let record := declaration_record index;
+        let _      := clear_registers g record (record + 28);
+        let _      := store_word g (record + 4) builtin_log;
+        let _      := declare_meaning g index kind_function type_unit;
+        let _      := store_word g 16 (index + 1);
+        let _      := lower_quietly g b index;
+        index
+      )
+
+let emit_builtin_log :=
+  | (g : bytes) : u32 -> (
+    let _ := note_effect g;
+    let _ := emit_text g "\nlet lrb_log :=\n  | (m : bytes) (v1 : u32)";
+    let _ := emit_text g " : (u32, u32) -> (\n    let _ := machine_log m v1;\n";
+    let _ := emit_text g "    (0, 0)\n  )\n";
+    type_unit
+  )
+
+let meet_builtin_log :=
+  | (g b : bytes) (row arrow ty at : u32) : u32 -> (
+    let left   := first_child b arrow;
+    let target := arrow_target b arrow;
+    match meet_target g b row left type_string at with
+      | false -> 0
+      | true  -> match meet_target g b row target type_unit at with
+        | true  -> ty
+        | false -> 0
+  )
+
+let fit_builtin_log :=
+  | (g : bytes) (ty wanted : u32) : u32 -> match part_count g wanted = 2 with
+    | false -> 0
+    | true  -> match part_type g wanted 0 = type_string with
+      | false -> 0
+      | true  -> match part_type g wanted 1 = type_unit with
+        | true  -> ty
+        | false -> 0
+
+let call_builtin_log :=
+  | (g b : bytes) (code argument early node : u32) : (u32, u32) -> (
+    let at := node_start b node;
+    match true with
+      | _ when argument = 0                -> failed_pair (lacking g lacking_input at)
+      | _ when 0 < next_sibling b argument -> failed_pair (lacking g lacking_input at)
+      | _ -> (
+        let _ := expect g b argument type_string;
+        let (given, operand) := argument_value g b argument type_string early;
+        let taken := match generation_failed g with
+          | true  -> 0
+          | false -> checked_type g b argument given type_string;
+        match taken with
+          | 0 -> (0, 0)
+          | _ -> (
+            let _ := push_words g taken operand 0 0 at;
+            step_into g b (code - 1) type_unit 0 argument 1 early true at
+          )
+      )
+  )
+
+// Whether a row differs from a lowering instance only on function-input keys
+// whose new values are closed, capture-free top-level functions of the unit.
+// There are finitely many such functions, so recursion across them terminates.
+let closed_callback_swap :=
+  | (g b : bytes) (first second i : u32) : bool -> (
+    let place := match i = generate_row_limit with
+      | true  -> 0
+      | false -> row_record first + i * 8;
+    let key := match place with
+      | 0 -> 0
+      | _ -> load_word g place;
+    let ty := match key with
+      | 0 -> 0
+      | _ -> load_word g (place + 4);
+    let other := match key with
+      | 0 -> 0
+      | _ -> kept_type g b second key;
+    match true with
+      | _ when place = 0 -> true
+      | _ when key = 0   -> load_word g (row_record second + i * 8) = 0
+      | _ when other = ty -> closed_callback_swap g b first second (i + 1)
+      | _ when opposite (key % 4 = 1) -> false
+      | _ when opposite (is_function other) -> false
+      | _ when opposite (closed_unit_function g ty) -> false
+      | _ -> closed_callback_swap g b first second (i + 1)
+  )
+
+let closed_unit_function :=
+  | (g : bytes) (ty : u32) : bool -> match chosen g ty with
+    | false -> false
+    | true  -> match words_of ty = 0 with
+      | false -> false
+      | true  -> match is_builtin_log g (shape_code g ty) with
+        | true  -> true
+        | false -> shape_code g ty < unit_count g + 1
+
+// Whether code names a multi-clause overload set of the unit.
+let multi_clause :=
+  | (g b : bytes) (code : u32) : bool -> match true with
+    | _ when code = 0                    -> false
+    | _ when syntax_node_base - 1 < code -> false
+    | _ when is_builtin_log g code       -> false
+    | _ when is_stored (declared_value g (code - 1)) -> false
+    | _ -> 0 < next_sibling b (first_child b (code_value g code))
+
+let is_overload_clause :=
+  | (g b : bytes) (index : u32) : bool -> (
+    let value := declared_value g index;
+    match true with
+      | _ when value < syntax_node_base -> false
+      | _ when is_stored value          -> false
+      | _ -> node_with b value tree_clauses overload_clause
+  )
+
+// Choose the single unguarded clause of an overload set whose first input has
+// the type that the expected arrow gives.
+let meet_overload :=
+  | (g b : bytes) (row arrow ty at : u32) : u32 -> (
+    let code   := shape_code g ty;
+    let wanted := known_type g b row (first_child b arrow);
+    let value  := code_value g code;
+    let picked := match true with
+      | _ when 0 < supplied_count g ty -> 0
+      | _ when wanted = 0              -> 0
+      | _ -> unique_clause g b (first_child b value) wanted 0;
+    match picked with
+      | 0 -> 0
+      | _ -> (
+        let index := overload_declaration g b (code - 1) picked at;
+        match generation_failed g with
+          | true  -> 0
+          | false -> meet_arrow g b row arrow (named_function g (index + 1) at) at
+      )
+  )
+
+let unique_clause :=
+  | (g b : bytes) (clause wanted found : u32) : u32 -> match clause with
+    | 0 -> found
+    | _ when clause_matches g b clause wanted -> match found with
+      | 0 -> unique_clause g b (next_sibling b clause) wanted clause
+      | _ -> 0
+    | _ -> unique_clause g b (next_sibling b clause) wanted found
+
+let clause_matches :=
+  | (g b : bytes) (clause wanted : u32) : bool -> (
+    let patterns := first_child b clause;
+    let first    := first_child b patterns;
+    let after    := next_sibling b patterns;
+    let body     := match node_kind b after = tree_result with
+      | true  -> next_sibling b after
+      | false -> after;
+    let written := input_written b first;
+    match true with
+      | _ when first = 0                     -> false
+      | _ when node_kind b body = tree_guard -> false
+      | _ when unit_group b first            -> wanted = type_unit
+      | _ when written = 0                   -> false
+      | _ when names_parameter g b written   -> false
+      | _ -> known_type g b 0 written = wanted
+  )
+
+let overload_declaration :=
+  | (g b : bytes) (owner clause at : u32) : u32 ->
+    find_overload g b (declared_name g owner) (declared_value g owner) clause
+      (unit_count g) at
+
+let find_overload :=
+  | (g b : bytes) (name whole clause index at : u32) : u32 ->
+    match index < declared_count g with
+      | true -> match same_overload g b name clause index with
+        | true  -> index
+        | false -> find_overload g b name whole clause (index + 1) at
+      | false -> make_overload g b name whole clause index at
+
+let same_overload :=
+  | (g b : bytes) (name clause index : u32) : bool ->
+    match is_overload_clause g b index with
+      | false -> false
+      | true  -> match declared_name g index = name with
+        | false -> false
+        | true  ->
+          node_start b (first_child b (declared_value g index)) = node_start b clause
+
+let make_overload :=
+  | (g b : bytes) (name whole clause index at : u32) : u32 ->
+    match index = generate_declaration_limit with
+      | true  -> exceeded g exceeded_declarations at
+      | false -> (
+        let single := node_like g b clause 0 (first_child b clause) 0;
+        let group  := node_like g b whole overload_clause single 0;
+        let record := declaration_record index;
+        let kind   := match names_letter g b 0 group with
+          | true  -> kind_template
+          | false -> match has_arrow_input b (first_child b (first_child b clause)) with
+            | true  -> kind_template
+            | false -> kind_function;
+        let _ := clear_registers g record (record + 28);
+        let _ := store_word g record name;
+        let _ := store_word g (record + 4) group;
+        let _ := declare_meaning g index kind 0;
+        let _ := store_word g 16 (index + 1);
+        index
+      )
+
+let has_arrow_input :=
+  | (b : bytes) (pattern : u32) : bool -> match pattern with
+    | 0 -> false
+    | _ when 0 < arrow_of b (input_written b pattern) -> true
+    | _ -> has_arrow_input b (next_sibling b pattern)
+
+// Whether a letter is already known either in the shape's enclosing row or in
+// its saved row of partial-application bindings.
+let shape_letter_bound :=
+  | (g b : bytes) (ty node : u32) : bool -> (
+    let row := load_word g (shape_of ty + 4);
+    match 0 < found_type g b row node with
+      | true  -> true
+      | false -> 0 < bound_type g b (shape_of ty + 84) node 0
+  )
+
+// Whether a shape still names an unbound type parameter in its inputs or result.
+let shape_names_letter :=
+  | (g b : bytes) (ty value : u32) : bool -> (
+    let (first, slot, _) := code_parts b value;
+    let rest := input_after b first (supplied_count g ty);
+    match shape_input_letter g b ty rest with
+      | true  -> true
+      | false -> shape_letter_inside g b ty (child_of b slot)
+  )
+
+let shape_input_letter :=
+  | (g b : bytes) (ty pattern : u32) : bool -> match pattern with
+    | 0 -> false
+    | _ when open_input b pattern ->
+      function_input g (shape_of ty + 84) (pattern + 2) 0 = 0
+    | _ -> match shape_letter_inside g b ty (input_written b pattern) with
+      | true  -> true
+      | false -> shape_input_letter g b ty (next_sibling b pattern)
+
+let shape_letter_inside :=
+  | (g b : bytes) (ty node : u32) : bool -> match true with
+    | _ when node = 0                        -> false
+    | _ when node_with b node tree_group 123 -> false
+    | _ when free_letter g b node            ->
+      opposite (shape_letter_bound g b ty node)
+    | _ when node_with b node tree_infix 47 ->
+      shape_letter_inside g b ty (first_child b node)
+    | _ when 0 < first_part b node -> shape_letter_among g b ty (first_part  b node)
+    | _                            -> shape_letter_among g b ty (first_child b node)
+
+let shape_letter_among :=
+  | (g b : bytes) (ty node : u32) : bool -> match node with
+    | 0 -> false
+    | _ -> match shape_letter_inside g b ty (part_written b node) with
+      | true  -> true
+      | false -> shape_letter_among g b ty (next_sibling b node)
+
+// An arrow type written at node or remembered for a letter in row, or zero.
+let arrow_of_side :=
+  | (g b : bytes) (row node : u32) : u32 -> (
+    let arrow := arrow_of b node;
+    let found := match free_letter g b node with
+      | true  -> found_type g b row node
+      | false -> 0;
+    match true with
+      | _ when 0 < arrow     -> type_arrow_base + arrow
+      | _ when is_arrow found -> found
+      | _                    -> 0
+  )
+
+// Remember that a letter stands for an arrow type while a call fills its row,
+// or hand a concrete function that the letter already stands for to the other side.
+let bind_arrow_letter :=
+  | (g b : bytes) (row node own other arrow at : u32) : bool -> (
+    let name  := unwrapped b node;
+    let found := match free_letter g b name with
+      | true  -> found_type g b row name
+      | false -> 0;
+    match true with
+      | _ when is_function found -> tell_letters g b own other found at
+      | _ when opposite (filling g row)        -> true
+      | _ when opposite (free_letter g b name) -> true
+      | _ when 0 < found                       -> true
+      | _ -> fill_row g (row_record row) name arrow at 0
+  )
+
+// Replace the existing type-parameter entry spelled like name in record.
+let replace_letter :=
+  | (g b : bytes) (record name ty at i : u32) : bool -> (
+    let place := record + i * 8;
+    let key   := match i = generate_row_limit with
+      | true  -> 0
+      | false -> load_word g place;
+    let ours  := match true with
+      | _ when key = 0     -> false
+      | _ when 0 < key % 4 -> false
+      | _                  -> same_spelling b key name;
+    match true with
+      | _ when i = generate_row_limit -> 0 < exceeded g exceeded_instances at
+      | _ when key = 0 -> (
+        let _ := store_word g place name;
+        let _ := store_word g (place + 4) ty;
+        true
+      )
+      | _ when ours -> (
+        let _ := store_word g (place + 4) ty;
+        true
+      )
+      | _ -> replace_letter g b record name ty at (i + 1)
+  )
