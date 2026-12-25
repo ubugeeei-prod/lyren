@@ -120,10 +120,11 @@ let all_constant :=
       | false -> false
 
 // Whether to lower an expression writes nothing: a numeral, one after the name of its
-// type, a truth value and a text without holes.
+// type, a truth value, a text without holes and a tuple of these.
 let constant_element :=
   | (g b : bytes) (node : u32) : bool -> match true with
-    | _ when numeral_node b node -> true
+    | _ when numeral_node b node           -> true
+    | _ when node_kind b node = tree_tuple -> all_constant g b (first_child b node)
     | _ when node_kind b node = tree_string -> match first_child b node with
       | 0 -> 0 < text_record g node
       | _ -> false
@@ -171,6 +172,7 @@ let found_element :=
     match true with
       | _ when first = 0 -> 0
       | _ when typed = 0 -> type_word
+      | _ when node_kind b (unwrapped b typed) = tree_tuple -> 0
       | _ -> (
         let (ty, _) := lower g b typed;
         ty
@@ -180,13 +182,33 @@ let found_element :=
 let words_agree :=
   | (g b : bytes) (node element : u32) : bool -> match node with
     | 0 -> opposite (generation_failed g)
-    | _ -> (
-      let (ty, _) := constant_words g b node element;
-      match true with
-        | _ when generation_failed g -> false
-        | _ when checked_type g b node ty element = 0 -> false
-        | _ -> words_agree g b (next_sibling b node) element
-    )
+    | _ -> match constant_agrees g b node element with
+      | true  -> words_agree g b (next_sibling b node) element
+      | false -> false
+
+// A tuple agrees part by part.
+let constant_agrees :=
+  | (g b : bytes) (node ty : u32) : bool -> (
+    let inner := unwrapped b node;
+    match node_kind b inner = tree_tuple with
+      | true  -> parts_agree g b (first_child b inner) ty 0
+      | false -> (
+        let (found, _) := constant_words g b node ty;
+        match generation_failed g with
+          | true  -> false
+          | false -> 0 < checked_type g b node found ty
+      )
+  )
+
+let parts_agree :=
+  | (g b : bytes) (part ty index : u32) : bool -> match true with
+    | _ when opposite (is_product ty) -> false
+    | _ when 0 < record_owner g ty    -> false
+    | _ when part = 0                 -> index = part_count g ty
+    | _ when opposite (index < part_count g ty) -> false
+    | _ when constant_agrees g b part (part_type g ty index) ->
+      parts_agree g b (next_sibling b part) ty (index + 1)
+    | _                                                      -> false
 
 // The type of an element and the operand of its first word. It writes nothing.
 let constant_words :=
@@ -289,9 +311,28 @@ let fill_elements :=
     | 0 -> pad_line g place
     | _ -> (
       let element := load_word g (table_record index + 8);
-      let (_, operand) := constant_words g b node element;
-      let next := fill_words g b index operand place (place + words_of element);
+      let next    := fill_constant g b index node element place;
       fill_elements g b index (next_sibling b node) next
+    )
+
+// Write the words of a constant and give the place behind them.
+let fill_constant :=
+  | (g b : bytes) (index node ty place : u32) : u32 -> (
+    let inner := unwrapped b node;
+    match node_kind b inner = tree_tuple with
+      | true  -> fill_parts g b index (first_child b inner) ty 0 place
+      | false -> (
+        let (_, operand) := constant_words g b node ty;
+        fill_words g b index operand place (place + words_of ty)
+      )
+  )
+
+let fill_parts :=
+  | (g b : bytes) (index part ty number place : u32) : u32 -> match part with
+    | 0 -> place
+    | _ -> (
+      let next := fill_constant g b index part (part_type g ty number) place;
+      fill_parts g b index (next_sibling b part) ty (number + 1) next
     )
 
 let fill_words :=

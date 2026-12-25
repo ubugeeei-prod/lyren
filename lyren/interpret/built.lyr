@@ -1,0 +1,306 @@
+// The literals that request K writes for the values at build time, see stages.lyr. Each
+// text goes behind the source, and each record behind all others.
+let word_true  := 3
+
+let word_false := 4
+
+// The literal of a value. A number needs its scalar, since the generator reads a number
+// alone as a u32. word is the scalar to write, u32 where something around the literal
+// tells it, or 0 for that of the value. A number of no scalar, or of one that is not
+// listed below, has no literal here. Neither has a value that is no number, no text, no
+// truth value and no array or tuple of these.
+let literal_of :=
+  | (b v : bytes) (at value word : u32) : u32 -> match value_kind v value with
+    | _ when run_halted v -> 0
+    | 1  -> truth_literal b v at (value_first v value)
+    | 2  -> match word with
+      | 0 -> number_literal b v at value (value_second v value)
+      | _ -> number_literal b v at value word
+    | 3  -> quoted_literal b v at value
+    | 27 -> array_literal b v at value word
+    | _ when value_kind v value = value_product -> tuple_literal b v at value word
+    | _                                         -> lacking v lacking_expression at
+
+let truth_literal :=
+  | (b v : bytes) (at value : u32) : u32 -> match value with
+    | 0 -> name_literal b v at word_false "false"
+    | _ -> name_literal b v at word_true  "true"
+
+let name_literal :=
+  | (b v : bytes) (at word : u32) (text : bytes) : u32 -> match true with
+    | _ when size text = 0 -> lacking v lacking_expression at
+    | _ when binds_word b word syntax_node_base -> lacking v lacking_expression at
+    | _ -> (
+      let start := join_text b v at text;
+      let kind  := tree_name + 65536 + word * 16777216;
+      new_record b v at kind start (source_length b) 0
+    )
+
+// The name of a scalar that a number needs before it, or nothing.
+let scalar_text :=
+  | (word : u32) : bytes -> match word with
+    | 18 -> "u8"
+    | 28 -> "u64"
+    | 33 -> "i8"
+    | 34 -> "i16"
+    | 35 -> "u16"
+    | 36 -> "i32"
+    | 37 -> "i64"
+    | 38 -> "i128"
+    | 39 -> "u128"
+    | _  -> ""
+
+// 7, or u8 7 for another scalar than u32.
+let number_literal :=
+  | (b v : bytes) (at value word : u32) : u32 -> match word = word_u32 with
+    | true  -> digits_literal b v at value
+    | false -> (
+      let name   := name_literal b v at word (scalar_text word);
+      let number := digits_literal b v at value;
+      let _      := match run_halted v with
+        | true  -> 0
+        | false -> store_word b (name + 16) number;
+      new_record b v at (tree_apply + 131072) (node_start b name) (source_length b) name
+    )
+
+// The digits that write_number puts among the texts of the run. A minus stands in a
+// record around that of its number.
+let digits_literal :=
+  | (b v : bytes) (at value : u32) : u32 -> (
+    let from  := text_used v;
+    let _     := write_number v value at;
+    let start := join_span b v at v (byte_place from) (text_used v - from);
+    let end   := source_length b;
+    let bits  := match value_third v value with
+      | 0 -> bits_of (value_first v value) 0
+      | _ -> 0;
+    let kind := tree_number + 65536 + bits * 16777216;
+    match number_negative v value with
+      | false -> new_record b v at kind start end 0
+      | true  -> (
+        let number := new_record b v at kind (start + 1) end 0;
+        new_record b v at (tree_prefix + 45 * 256 + 131072) start end number
+      )
+  )
+
+// The kind of a text in the tree.
+let quoted_text := 3
+
+let quoted_literal :=
+  | (b v : bytes) (at value : u32) : u32 -> (
+    let (from, length) := read_text b v value at;
+    let used := text_used v;
+    match take_room v (length * 6 + 2) at with
+      | false -> 0
+      | true  -> (
+        let first := byte_place used;
+        let _     := put (v, first, 34);
+        let last  := quote_text v (byte_place from) (byte_place (from + length))
+          (first + 1);
+        let _     := put (v, last, 34);
+        let start := join_span b v at v first (last + 1 - first);
+        new_record b v at (quoted_text + 65536) start (source_length b) 0
+      )
+  )
+
+// The bytes of a text from i on, spelled as print_spelled does. Give the place behind
+// them. A byte takes six at most, as in \u{1f}.
+let quote_text :=
+  | (v : bytes) (i stop to : u32) : u32 -> match i < stop with
+    | false -> to
+    | true  -> quote_text v (i + 1) stop (quote_byte v to (get (v, i)))
+
+let quote_byte :=
+  | (v : bytes) (to c : u32) : u32 -> match c with
+    | 34            -> quote_escape v to 34
+    | 92            -> quote_escape v to 92
+    | 36            -> quote_escape v to 36
+    | 10            -> quote_escape v to 110
+    | 13            -> quote_escape v to 114
+    | 9             -> quote_escape v to 116
+    | 0             -> quote_escape v to 48
+    | 127           -> quote_scalar v to c
+    | _ when c < 32 -> quote_scalar v to c
+    | _ -> (
+      let _ := put (v, to, c);
+      to + 1
+    )
+
+let quote_escape :=
+  | (v : bytes) (to c : u32) : u32 -> (
+    let _ := put (v, to, 92);
+    let _ := put (v, to + 1, c);
+    to + 2
+  )
+
+let quote_scalar :=
+  | (v : bytes) (to c : u32) : u32 -> (
+    let place := quote_escape v to 117;
+    let _     := put (v, place, 123);
+    let _     := put (v, place + 1, spelled_digit (c / 16));
+    let _     := put (v, place + 2, spelled_digit (c % 16));
+    let _     := put (v, place + 3, 125);
+    place + 4
+  )
+
+let spelled_digit :=
+  | (digit : u32) : u32 -> match digit < 10 with
+    | true  -> 48 + digit
+    | false -> 87 + digit
+
+// The brackets of [x, y] and in them its elements, which a tuple holds if there are
+// several. Only spaces part their texts, since the generator reads the nodes. All
+// elements have one scalar, and the first one names it.
+let array_literal :=
+  | (b v : bytes) (at value word : u32) : u32 -> (
+    let scalar := match word with
+      | 0 -> shared_scalar v value 0 at
+      | _ -> word;
+    let start := source_length b + 1;
+    let count := value_second v value;
+    let _     := join_text b v at "[";
+    let first := element_literals b v at value scalar 0 0 0;
+    let end   := source_length b;
+    let _     := join_text b v at "]";
+    let inner := match count < 2 with
+      | true  -> first
+      | false -> new_record b v at (tree_tuple + 131072) (start + 2) end first;
+    let kind := tree_array + 91 * 256 + 196608;
+    new_record b v at kind start (source_length b) inner
+  )
+
+// (x, y) in its parentheses. Each part names its own scalar. A product with labels or of
+// one part has no literal here yet.
+let tuple_literal :=
+  | (b v : bytes) (at value word : u32) : u32 -> match value_second v value with
+    | 0 -> lacking v lacking_expression at
+    | _ -> (
+      let start := join_text b v at "(";
+      let first := part_literals b v at value word 0 0;
+      let end   := source_length b;
+      let _     := join_text b v at ")";
+      let inner := new_record b v at (tree_tuple + 131072) (start + 2) end first;
+      let kind  := tree_group + 40 * 256 + 196608;
+      new_record b v at kind start (source_length b) inner
+    )
+
+let part_literals :=
+  | (b v : bytes) (at part word before first : u32) : u32 -> match part with
+    | _ when run_halted v -> 0
+    | 0 -> first
+    | _ when 255 < load_word v part -> lacking v lacking_expression at
+    | _ -> (
+      let literal := literal_of b v at (value_first v part) word;
+      let head    := match before with
+        | 0 -> literal
+        | _ -> (
+          let _ := store_word b (before + 16) literal;
+          first
+        );
+      part_literals b v at (value_second v part) word literal head
+    )
+
+// The scalar of the first element from i on that has one, or zero.
+let shared_scalar :=
+  | (v : bytes) (value i at : u32) : u32 -> match true with
+    | _ when run_halted v             -> 0
+    | _ when i = value_second v value -> 0
+    | _ -> (
+      let element := value_first v (element_place v value i at);
+      match value_kind v element with
+        | 2 when value_second v element = 0 -> shared_scalar v value (i + 1) at
+        | 2 -> value_second v element
+        | _ -> 0
+    )
+
+// The literals of the elements from i on, each one the sibling of the one before it,
+// and of all the first one, or zero for none.
+let element_literals :=
+  | (b v : bytes) (at value word i before first : u32) : u32 -> match true with
+    | _ when run_halted v             -> 0
+    | _ when i = value_second v value -> first
+    | _ -> (
+      let element := value_first v (element_place v value i at);
+      let literal := literal_of b v at element word;
+      let head    := match before with
+        | 0 -> literal
+        | _ -> (
+          let _ := store_word b (before + 16) literal;
+          first
+        );
+      let next := match word with
+        | 0 -> 0
+        | _ -> word_u32;
+      element_literals b v at value next (i + 1) literal head
+    )
+
+// Whether the unit binds a word of the prelude, which a literal would then not name.
+let binds_word :=
+  | (b : bytes) (wanted node : u32) : bool -> (
+    let first := first_child b node;
+    let name  := match node_kind b node with
+      | 11 -> first
+      | 18 when braced b first -> next_sibling b first
+      | 18 -> first
+      | 22 -> first_child b first
+      | _  -> 0;
+    let word := match name with
+      | 0 -> 0
+      | _ -> word_code b name;
+    match true with
+      | _ when opposite (node < load_word b 20) -> false
+      | _ when word = wanted -> true
+      | _                    -> binds_word b wanted (node + 20)
+  )
+
+let bits_of :=
+  | (number bits : u32) : u32 -> match number with
+    | 0 -> bits
+    | _ -> bits_of (number / 2) (bits + 1)
+
+// A space and the text go behind the source. Give where the text starts.
+let join_text :=
+  | (b v : bytes) (at : u32) (text : bytes) : u32 ->
+    join_span b v at text 0 (size text)
+
+let join_span :=
+  | (b v : bytes) (at : u32) (text : bytes) (from length : u32) : u32 -> (
+    let start := source_length b + 1;
+    let end   := start + length;
+    match true with
+      | _ when run_halted v              -> 0
+      | _ when syntax_source_limit < end -> exceeded v exceeded_values at
+      | _ -> (
+        let _ := put (b, syntax_source_base + start - 1, 32);
+        let _ := copy_source b text from (syntax_source_base + start) length;
+        let _ := store_word b 8 end;
+        start
+      )
+  )
+
+let copy_source :=
+  | (b text : bytes) (from at left : u32) : u32 -> match left with
+    | 0 -> put (b, at, 0)
+    | _ -> (
+      let _ := put (b, at, get (text, from));
+      copy_source b text (from + 1) (at + 1) (left - 1)
+    )
+
+// A record behind all others, which has no sibling yet. kind is its first word.
+let new_record :=
+  | (b v : bytes) (at kind start end child : u32) : u32 -> (
+    let node := load_word b 20;
+    let last := syntax_node_base + syntax_node_limit * 20;
+    match true with
+      | _ when run_halted v     -> 0
+      | _ when last < node + 20 -> exceeded v exceeded_values at
+      | _ -> (
+        let _ := store_word b 20 (node + 20);
+        let _ := store_word b node kind;
+        let _ := store_word b (node + 4)  start;
+        let _ := store_word b (node + 8)  end;
+        let _ := store_word b (node + 12) child;
+        let _ := store_word b (node + 16) 0;
+        node
+      )
+  )

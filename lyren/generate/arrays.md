@@ -166,7 +166,7 @@ let main :=
 ## Constant tables
 
 An array that a value of the unit holds is a table if each element is a numeral, one
-after its type as in `u8 7`, a truth value or a text without holes:
+after its type as in `u8 7`, a truth value, a text without holes or a tuple of these:
 
 ```lyren
 let primes : array u32 5 := [2, 3, 5, 7, 11]
