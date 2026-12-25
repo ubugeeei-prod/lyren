@@ -68,10 +68,11 @@ does so without the clause, which it does not run.
 | held_moved | A clause lends a list and then takes it. | `value 3` |
 | held_matched | A clause matches on a list, which takes it. | `value 3` |
 | held_element | A clause reads `xs[1]` and outlives the array. | unsupported expression at `xs` |
+| held_field_element | A clause reads `p.r[1]` and outlives the record. | unsupported expression at `p.r` |
 
 Each list that is only lent drops once, at the end of the scope that made it. The
-checker accepts all ten. The evaluator gives the same values, and `value 5` for
-held_made and `value 4` for held_element.
+checker accepts all eleven. The evaluator gives the same values, and `value 5` for
+held_made and `value 4` for the two on elements.
 
 ## Taken by functions and futures
 
