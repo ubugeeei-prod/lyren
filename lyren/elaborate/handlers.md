@@ -30,7 +30,7 @@ unit gets wrong.
 | A clause that works on after `k` or stores it | No | No |
 | An entry with parameters, `get s` | No | No |
 | An operation with `async` | No | No |
-| `let _ := with h;` for a function `h` | No | No |
+| `let _ := with h;` for any handler but `defer e` | Yes | Yes |
 
 *No* means a verdict `unsupported` at the place. Some more limits hold:
 
@@ -76,7 +76,7 @@ such operations the error is a result again, whose `ok` stands for the first of 
 | Part | Where |
 | --- | --- |
 | `REQUEST` or `LOST` in a declaration without a value, or a mark for one whose row does not name it | [operations.lyr](operations.lyr) |
-| `with h (body)` as `h (\| () -> body)`, but for `attempt`, `unsafe`, `scope` and `alloc p` | [bodies.lyr](bodies.lyr) |
+| `let _ := with h; rest` as `with h (rest)`, and `with h (body)` as `h (\| () -> body)`, but for `attempt`, `unsafe`, `scope` and `alloc p` | [bodies.lyr](bodies.lyr) |
 | `ANSWERS` and one function for each operation | [handlers.lyr](handlers.lyr) |
 | `k s v` as the end of a function becomes `(s, v)`. A `k` that is lost, stored or used twice leaves a mark | [rests.lyr](rests.lyr) |
 | A request in an arm of `match` or in an earlier column | [misplaced.lyr](misplaced.lyr) |
