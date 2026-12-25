@@ -97,8 +97,8 @@ of the program stay empty.
 | G, H | Runtime exit 1 | Argument underflow or full stack before clock |
 | I, J, K | Runtime exit 1 | Wrapped or out-of-arena scratch slice |
 | L | Runtime exit 0 | One byte at the last legal offset |
-| M | Runtime exit 0 | Exactly 262144 records |
-| N | Reject | 262145 records |
+| M | Runtime exit 0 | Exactly 458752 records |
+| N | Reject | 458753 records |
 
 The linker must also refuse the tables of the three programs above if they end
 one byte before the header of the image, at 63, 67 and 87 bytes, and if their tag

@@ -40,7 +40,7 @@ the other objects below. The linker uses the default entry point.
 
 ## Layout and execution
 
-The lowerer takes 1 to [262,144](../../../bootstrap/b0/README.md#length)
+The lowerer takes 1 to [458,752](../../../bootstrap/b0/README.md#length)
 records. Without the memory header the seed can build it too, and it takes
 65,536.
 

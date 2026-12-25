@@ -222,7 +222,7 @@ is the first record of a function, a Const with the size of its
 [frame](../bootstrap/c0/core/calling-convention.md#frames) below zero.
 Ordinary branches cannot name those extra entries. The table alone
 cannot establish source types or prove that a PC denotes a function.
-The linker takes an image of [262,144 instructions](../bootstrap/b0/README.md#length).
+The linker takes an image of [458,752 instructions](../bootstrap/b0/README.md#length).
 The header in [memory.lyr](../compiler/backends/native/memory.lyr) gives it
 the memory for that.
 

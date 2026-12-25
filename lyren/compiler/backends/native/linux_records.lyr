@@ -2,14 +2,14 @@
 //
 // Trap when an operand that goes to a byte does not fit.
 let code_fits :=
-  | (b : bytes) (at e : u32) : u32 -> match e < 262144 with
+  | (b : bytes) (at e : u32) : u32 -> match e < code_unit with
     | true  -> match code_value b e < 256 with
       | true  -> 0
       | false -> code_jump b at code_trap
-    | false -> match get (b, code_small + e % 262144) with
+    | false -> match get (b, code_small + e % code_unit) with
       | 1 -> 0
       | _ -> (
-        let _ := code_versus b (e % 262144) 255;
+        let _ := code_versus b (e % code_unit) 255;
         code_fail b at 7
       )
 
@@ -17,7 +17,7 @@ let code_load :=
   | (b : bytes) (at : u32) : u32 -> (
     let e := code_pop b;
     let _ := code_put_late b;
-    match e < 262144 with
+    match e < code_unit with
       | true  -> (
         let address := code_value b e;
         match address < code_limit b with
@@ -34,11 +34,11 @@ let code_load :=
           )
       )
       | false -> (
-        let _ := code_versus b (e % 262144) (code_limit b);
+        let _ := code_versus b (e % code_unit) (code_limit b);
         let _ := code_fail b at 3;
         let _ := code_free b e;
         let r := code_take b;
-        let n := 8 * code_number r + code_number (e % 262144);
+        let n := 8 * code_number r + code_number (e % code_unit);
         let _ := code_fs b;
         let _ := code_three b 15 182 (128 + n);
         let _ := code_word b (code_arena b);
@@ -60,9 +60,9 @@ let code_store :=
     let place := code_pop      b;
     let _     := code_put_late b;
     let _     := code_fits b at value;
-    let _     := match place < 262144 with
+    let _     := match place < code_unit with
       | true  -> code_store_at b at value (code_value b place)
-      | false -> code_store_in b at value (place % 262144);
+      | false -> code_store_in b at value (place % code_unit);
     let _ := code_free b value;
     let _ := code_free b place;
     code_forget b
@@ -73,12 +73,12 @@ let code_store_at :=
     | false -> code_jump b at code_trap
     | true  -> (
       let place := code_arena b + address;
-      let _     := match value < 262144 with
+      let _     := match value < code_unit with
         | true  -> code_set_byte b place (code_value b value % 256)
         | false -> (
           let _ := code_fs b;
           let _ := code_two b 64 136;
-          code_absolute b (code_number (value % 262144)) place
+          code_absolute b (code_number (value % code_unit)) place
         );
       match address < 2 with
         | true  -> code_call b at (elf_block 0)
@@ -91,13 +91,13 @@ let code_store_in :=
     let _ := code_versus b r (code_limit b);
     let _ := code_fail b at 3;
     let _ := code_fs b;
-    let _ := match value < 262144 with
+    let _ := match value < code_unit with
       | true  -> (
         let _ := code_six b 198 (128 + n) (code_arena b);
         code_one b (code_value b value % 256)
       )
       | false -> (
-        let source := 8 * code_number (value % 262144);
+        let source := 8 * code_number (value % code_unit);
         let _      := code_three b 64 136 (128 + source + n);
         code_word b (code_arena b)
       );
@@ -146,18 +146,18 @@ let code_slot_store :=
     let _    := match held with
       | 5 -> 0
       | _ -> put (b, code_tags + held, 255);
-    let _ := match e < 262144 with
+    let _ := match e < code_unit with
       | true  -> (
         let _ := code_memory b 199 0 5 (4 * slot);
         code_word b (code_value b e)
       )
       | false -> (
-        let r := e % 262144;
+        let r := e % code_unit;
         let _ := code_memory b 137 (code_number r) 5 (4 * slot);
         code_hold b r slot
       );
     let _ := code_free b e;
-    let _ := code_put_operand b (code_late + 1) e;
+    let _ := put4 (b, code_late + 1, e);
     put (b, code_late, slot)
   )
 
@@ -171,9 +171,9 @@ let code_put_late :=
       | 255 -> 0
       | _   -> (
         let _     := put (b, code_late, 255);
-        let value := code_read_operand b (code_late + 1);
+        let value := get4 (b, code_late + 1);
         let held  := code_holding b slot;
-        match value < 262144 with
+        match value < code_unit with
           | true  -> code_keep b value late
           | false -> match held with
             | 5 -> (
@@ -184,7 +184,7 @@ let code_put_late :=
               let _ := code_two b 68 137;
               code_absolute b 3 late
             )
-            | _ -> code_keep b (262144 + held) late
+            | _ -> code_keep b (code_unit + held) late
       )
   )
 
@@ -193,14 +193,14 @@ let code_index :=
   | (b : bytes) (at : u32) : u32 -> (
     let index  := code_pop b;
     let length := code_pop b;
-    let _      := match index < 262144 with
+    let _      := match index < code_unit with
       | true  -> code_within b at (code_value b index) length
       | false -> (
-        let r := index % 262144;
-        let _ := match length < 262144 with
+        let r := index % code_unit;
+        let _ := match length < code_unit with
           | true  -> code_versus b r (code_value b length)
           | false -> (
-            let n := code_number (length % 262144);
+            let n := code_number (length % code_unit);
             code_two b 59 (192 + 8 * code_number r + n)
           );
         code_fail b at 3
@@ -213,9 +213,9 @@ let code_index :=
 
 // Trap unless the number is less than a length.
 let code_within :=
-  | (b : bytes) (at number length : u32) : u32 -> match length < 262144 with
+  | (b : bytes) (at number length : u32) : u32 -> match length < code_unit with
     | false -> (
-      let _ := code_versus b (length % 262144) number;
+      let _ := code_versus b (length % code_unit) number;
       code_fail b at 6
     )
     | true  -> match number < code_value b length with
@@ -230,7 +230,7 @@ let code_field :=
     let _ := code_put_late b;
     let _ := code_versus b e (code_limit b - 4);
     let _ := code_fail b at 7;
-    let _ := code_free b (262144 + e);
+    let _ := code_free b (code_unit + e);
     let r := code_take b;
     let n := 8 * code_number r + code_number e;
     let _ := code_fs b;
@@ -255,7 +255,7 @@ let code_fill :=
     let _     := code_two b 118 7;
     let _     := code_call b at (elf_block 0 + 32);
     let fs    := get (b, code_threads);
-    let _     := match value < 262144 with
+    let _     := match value < code_unit with
       | true  -> (
         let _ := code_two b 235 (10 + fs);
         let _ := code_fs b;
@@ -265,12 +265,12 @@ let code_fill :=
       | false -> (
         let _ := code_two b 235 (6 + fs);
         let _ := code_fs b;
-        let m := 8 * code_number (value % 262144) + n;
+        let m := 8 * code_number (value % code_unit) + n;
         code_six b 137 (128 + m) (code_arena b)
       );
     let _ := code_free b value;
     let _ := code_forget b;
-    code_offset b (262144 + r) 4
+    code_offset b (code_unit + r) 4
   )
 
 // Move the frame pointer by the constant at i. The low half of ebp carries when
@@ -301,18 +301,18 @@ let code_step :=
 let code_condition :=
   | (b : bytes) (at to : u32) : u32 -> (
     let e := code_pop b;
-    match e / 262144 with
+    match e / code_unit with
       | 0 -> match code_value b e with
         | 0 -> code_jump b at to
         | _ -> 0
       | 1 -> (
-        let n := code_number (e % 262144);
+        let n := code_number (e % code_unit);
         let _ := code_free b e;
         let _ := code_two b 133 (192 + 9 * n);
         code_branch b at 4 to
       )
       | _ -> (
-        let condition := e % 262144;
+        let condition := e % code_unit;
         let _         := put (b, code_flag, 0);
         code_branch b at (condition + 1 - 2 * (condition % 2)) to
       )
@@ -320,8 +320,7 @@ let code_condition :=
 
 // The operand of a branch, and the address of what it names.
 let code_aim :=
-  | (b : bytes) (p : u32) : u32 ->
-    get (b, p + 1) + get (b, p + 2) * 256 + get (b, p + 3) * 65536
+  | (b : bytes) (p : u32) : u32 -> get4 (b, p + 1)
 
 let code_place :=
   | (b : bytes) (p : u32) : u32 ->
@@ -334,8 +333,8 @@ let code_zero :=
     let e := code_pop b;
     let _ := code_free b e;
     let _ := code_rest b;
-    let _ := match e / 262144 with
-      | 1 -> put (b, code_refs + e % 262144, get (b, code_refs + e % 262144) + 1)
+    let _ := match e / code_unit with
+      | 1 -> put (b, code_refs + e % code_unit, get (b, code_refs + e % code_unit) + 1)
       | _ -> 0;
     let _ := code_push b e;
     code_condition b at to
@@ -406,12 +405,12 @@ let code_write :=
     let _ := code_fits b at e;
     let _ := code_free b e;
     let _ := code_rest b;
-    let _ := match e < 262144 with
+    let _ := match e < code_unit with
       | true  -> (
         let _ := code_one b 184;
         code_word b (code_value b e)
       )
-      | false -> code_two b 139 (192 + code_number (e % 262144));
+      | false -> code_two b 139 (192 + code_number (e % code_unit));
     let _ := code_call b at (elf_block 4);
     code_forget b
   )
@@ -427,10 +426,10 @@ let code_drop :=
 let code_twice :=
   | (b : bytes) : u32 -> (
     let e := code_pop b;
-    let _ := match e < 262144 with
+    let _ := match e < code_unit with
       | true  -> 0
       | false -> (
-        let r := e % 262144;
+        let r := e % code_unit;
         put (b, code_refs + r, get (b, code_refs + r) + 1)
       );
     let _ := code_push b e;
