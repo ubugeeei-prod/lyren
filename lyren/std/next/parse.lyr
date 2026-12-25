@@ -1,0 +1,111 @@
+// env.std.parse: numbers from texts.
+//
+// A text is a number only if all of it is one: digits from the first byte to the last,
+// with a sign in front where the function reads one. Anything else is an error that
+// says where the text stops being a number, and no function gives a number that it only
+// guessed. The bounds of the number belong to the question, so a port or a percentage
+// needs no second check.
+//
+// Nothing here copies the text or has an effect. Blanks, underscores and prefixes as 0x
+// are no digits. text.trim, text.replace and text.drop_start take them off.
+let env.std.num.(base, decimal, overflow, radix, too_large, too_small)
+
+// What is wrong with a text that is no number between the bounds.
+let {public} problem := (
+  // The text ends where a digit has to stand, as "" and "-" do.
+  | unfinished
+  // The byte at this offset is no digit and no sign.
+  | stray   u32
+  // The text is a number, but it is above or below the bounds.
+  | outside overflow
+)
+
+// A number from 0 to highest, without a sign.
+let {public} natural : u64 -> str -> result u64 problem :=
+  | highest text -> based decimal highest text
+
+// A number from lowest to highest. It may start with - or +. If lowest is above
+// highest, no number fits.
+let {public} whole : i64 -> i64 -> str -> result i64 problem :=
+  | lowest highest text -> match str.get 0 text with
+    | some 45 -> digits 1 decimal text |> bounded lowest highest negative
+    | some 43 -> digits 1 decimal text |> bounded lowest highest positive
+    | _       -> digits 0 decimal text |> bounded lowest highest positive
+
+// A number from 0 to highest in a base. A digit above 9 is a letter in either case.
+let {public} based : base -> u64 -> str -> result u64 problem :=
+  | base highest text -> match digits 0 base text with
+    | err found -> err found
+    | ok (some n) when n ≤ highest -> ok n
+    | ok _ -> err (outside too_large)
+
+// What a problem is in words, to stand behind the name of the text.
+let {public} message : problem -> string :=
+  | unfinished          -> "ends without a digit"
+  | (stray at)          -> "has no digit at offset ${at}"
+  | (outside too_large) -> "is too large"
+  | (outside too_small) -> "is too small"
+
+// The number of the digits from an offset on, or none if u64 has no room for it.
+let digits : u32 -> base -> str -> result (option u64) problem :=
+  | at _ text when str.len text ≤ at -> err unfinished
+  | at base text -> read at (str.len text) (radix base) (some 0) text
+
+let read : u32 -> u32 -> u64 -> option u64 -> str -> result (option u64) problem :=
+  | at stop radix made text -> match (at < stop, digit radix (str.get at text)) with
+    | (false, _)     -> ok made
+    | (true, none)   -> err (stray at)
+    | (true, some d) -> read (at + 1) stop radix (longer radix d made) text
+
+let digit : u64 -> option u8 -> option u64 :=
+  | radix found -> match found with
+    | none   -> none
+    | some c -> below radix (worth c)
+
+let below : u64 -> u64 -> option u64 :=
+  | radix d when d < radix -> some d
+  | _ _ -> none
+
+// What a byte is worth as a digit. No base has a digit that is worth 99.
+let worth : u8 -> u64 :=
+  | c when c - 48 < 10 -> u64 (c - 48)
+  | c when c - 65 < 26 -> u64 (c - 55)
+  | c when c - 97 < 26 -> u64 (c - 87)
+  | _                  -> 99
+
+let longer : u64 -> u64 -> option u64 -> option u64 :=
+  | radix d made -> match made with
+    | none   -> none
+    | some n -> match checked.mul n radix with
+      | none      -> none
+      | some more -> checked.add more d
+
+let sign := (
+  | positive
+  | negative
+)
+
+let bounded : i64 -> i64 -> sign -> result (option u64) problem -> result i64 problem :=
+  | lowest highest side found -> match found with
+    | err what -> err what
+    | ok size  -> between lowest highest (signed side size)
+
+let between : i64 -> i64 -> result i64 problem -> result i64 problem :=
+  | lowest _ (ok n) when n < lowest   -> err (outside too_small)
+  | _ highest (ok n) when highest < n -> err (outside too_large)
+  | _ _ found -> found
+
+// The size with its sign. The least number is one further from 0 than the greatest one.
+let signed : sign -> option u64 -> result i64 problem :=
+  | side size -> match (side, size) with
+    | (positive, some n) when n < 9223372036854775808 -> ok (narrow n)
+    | (positive, _) -> err (outside too_large)
+    | (negative, some n) when n < 9223372036854775808 -> ok (0 - narrow n)
+    | (negative, some n) when n = 9223372036854775808 -> ok (-9223372036854775808)
+    | (negative, _) -> err (outside too_small)
+
+// The same number in i64. Its callers ask before whether it has room for it.
+let narrow : u64 -> i64 :=
+  | n -> i64 (n & 9223372036854775807)
+
+let env.module := env.std.parse

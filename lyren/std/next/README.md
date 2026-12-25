@@ -15,6 +15,7 @@ header of its module, and a program imports it by that path.
 | [num.lyr](num.lyr) | `env.std.num` |
 | [num/u8.lyr](num/u8.lyr) and its neighbors | `env.std.num.u8` to `u64` and `env.std.num.i8` to `i64` |
 | [text.lyr](text.lyr) and [two below it](text/) | `env.std.text`, `env.std.text.ascii` and `env.std.text.utf8`, see [texts](text.md) |
+| [parse.lyr](parse.lyr) | `env.std.parse`, see [numbers from texts](parse.md) |
 | [cmp.lyr](cmp.lyr) | `env.std.cmp` |
 | [algebra.lyr](algebra.lyr) | `env.std.algebra`, see [monoids](algebra.md) |
 | [num/bits.lyr](num/bits.lyr) and three neighbors | `env.std.num.bits`, `bits8`, `bits16` and `bits64` |
