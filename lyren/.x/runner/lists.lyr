@@ -4,31 +4,18 @@
 // phase are counted, pending ones included. cases.lyr comes first and
 // pairs.lyr after it.
 
-// The lists of every shard, one line per case beginning with its ID. Each
-// line contributes one ID to the bounded uniqueness check.
+// One line at a time of the lists of every shard, behind the IDs of the lines before
+// it, each with the space or LF after it. So the lists may be longer than this.
 let list_limit := 262144
 
 let unique_ids :=
   | (_ : u32) : u32 -> (
     let b     := alloc list_limit;
-    let n     := read_lists b 0;
     let slots := alloc 131072;
     let _     := clear_words slots 0;
     let tally := new_tally 0;
-    let count := check_lists slots tally b 0 n 0;
+    let count := check_lists slots tally b 0 0;
     put_summary tally count
-  )
-
-let read_lists :=
-  | (b : bytes) (i : u32) : u32 -> (
-    let c := read 0;
-    match c with
-      | 4294967295        -> i
-      | _ when i = size b -> case_fail "lists" "too large"
-      | _ -> (
-        let _ := put (b, i, c);
-        read_lists b (i + 1)
-      )
   )
 
 let id_use := (
@@ -37,19 +24,39 @@ let id_use := (
 )
 
 let check_lists :=
-  | (slots tally b : bytes) (s n count : u32) : u32 -> match s with
-    | _ when s = n -> count
-    | _ -> (
-      let w  := word_end b s n;
-      let id := slice_text b s w;
-      let _  := well_formed id;
-      let _  := match enter_id slots b (id_slot b s w 0) s (w - s) with
-        | first_use -> 0
-        | repeated  -> case_fail id "duplicate ID";
-      let next := next_line b s n;
-      let _    := count_phases tally b s next 0;
-      check_lists slots tally b next n (count + 1)
-    )
+  | (slots tally b : bytes) (s count : u32) : u32 -> (
+    let n := read_line b s;
+    match n with
+      | _ when n = s -> count
+      | _ -> (
+        let w  := word_end b s n;
+        let id := slice_text b s w;
+        let _  := well_formed id;
+        let _  := match enter_id slots b (id_slot b s w 0) s (w - s) with
+          | first_use -> 0
+          | repeated  -> case_fail id "duplicate ID";
+        let _    := count_phases tally b s n 0;
+        let kept := match w < n with
+          | true  -> w + 1
+          | false -> w;
+        check_lists slots tally b kept (count + 1)
+      )
+  )
+
+// Read a line to i and give the end of it, behind its LF, or i after the last one.
+let read_line :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let c := read 0;
+    match c with
+      | 4294967295        -> i
+      | _ when i = size b -> case_fail "lists" "too large"
+      | _ -> (
+        let _ := put (b, i, c);
+        match c with
+          | 10 -> i + 1
+          | _  -> read_line b (i + 1)
+      )
+  )
 
 // The end of the first word of the line at i, at its first space or LF.
 let word_end :=
@@ -87,16 +94,10 @@ let id_slot :=
     | _              -> id_slot b (i + 1) end (id_step h (get (b, i)))
 
 // At least eight ID bytes and one separator per line, except the last.
-// Even a full list contains fewer than 32768 distinct well-formed IDs.
+// Even a full buffer holds fewer than 32768 distinct well-formed IDs.
 // Store start + 1 so zero marks a free slot. Always compare the full ID.
 let id_step :=
   | (h x : u32) : u32 -> (h * 131 + x) % 32768
-
-let next_line :=
-  | (b : bytes) (i n : u32) : u32 -> match i with
-    | _ when i = n           -> i
-    | _ when get (b, i) = 10 -> i + 1
-    | _                      -> next_line b (i + 1) n
 
 let count_phases :=
   | (tally b : bytes) (s e phase : u32) : u32 -> match phase with
