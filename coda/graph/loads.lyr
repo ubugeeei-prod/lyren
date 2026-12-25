@@ -1,0 +1,195 @@
+// Intra-block memory forwarding and redundant load elimination (M6 in
+// coda/optimizations/memory.md).
+//
+// Within each basic block, keep a bounded table of known exact-address memory
+// facts `(kind, addr, val)` since the last store or call:
+// - `store32(addr, val)` clobbers all prior facts and records `(wide32, addr, val)`.
+// - `store8(addr, val)` clobbers all prior facts and records `(byte8, addr, val)`
+//   only when `val` is provably in `0..255` (because `store8` truncates mod 256).
+// - `load32(addr)` / `load8(addr)` with a matching fact replaces its result with
+//   the recorded value and drops the load; otherwise it records the load result.
+//   Soundness: the earlier same-width access at the exact same address in this
+//   block already proved all accessed bytes are in bounds of fixed-size memory,
+//   and no store or call occurred in between.
+// - `call` clobbers all facts because a callee may write memory.
+let env.package.graph.cells
+
+let env.package.graph.words
+
+let env.package.graph.code
+
+let env.package.graph.flow
+
+let env.package.graph.stand
+
+// Fact table in stand.numbers (8192 bytes available). Each row takes 8 bytes:
+// access width (byte8 or wide32), canonical address value id, and forwarded id.
+let byte8     := 1
+
+let wide32    := 2
+
+let max_facts := 64
+
+// Return how many redundant loads were forwarded and eliminated.
+let {public} function :=
+  | (b : bytes) (reached : u32) : u32 -> blocks b reached 0 0
+
+let blocks :=
+  | (b : bytes) (reached k found : u32) : u32 -> match k with
+    | _ when k = reached -> found
+    | _ -> (
+      let n    := flow.nth b reached k;
+      let list := flow.start b n;
+      let v    := flow.first_value b n + cells.load b list;
+      let last := flow.ending b n;
+      let more := instructions b (code.after_list b list) last v 0 found;
+      blocks b reached (k + 1) more
+    )
+
+// Linear scan over one basic block. Facts survive pure ops, divisions, charges,
+// checks, reads, writes and room queries: none of them writes flat memory, and
+// if any traps or exhausts budget the later load never executes.
+let instructions :=
+  | (b : bytes) (at last v count found : u32) : u32 -> match at with
+    | _ when at = last -> found
+    | _ -> (
+      let next := code.after   b at;
+      let def  := code.defined b at;
+      match code.form b at with
+        | words.literal  -> instructions b next last (v + def) count found
+        | words.pair     -> instructions b next last (v + def) count found
+        | words.single   -> instructions b next last (v + def) count found
+        | words.charging -> instructions b next last (v + def) count found
+        | words.calling  -> instructions b next last (v + def) 0     found
+        | words.formless -> instructions b next last (v + def) 0     found
+        | words.acting   -> (
+          let (next_count, more) := on_action b at v count;
+          instructions b next last (v + def) next_count (found + more)
+        )
+    )
+
+let on_action :=
+  | (b : bytes) (at v count : u32) : (u32, u32) ->
+    match code.operation b at |> words.action_of with
+      | words.load8     -> on_load b at v count byte8
+      | words.load32    -> on_load b at v count wide32
+      | words.store8    -> (on_store8  b at, 0)
+      | words.store32   -> (on_store32 b at, 0)
+      | words.input     -> (count, 0)
+      | words.room_left -> (count, 0)
+      | words.check     -> (count, 0)
+      | words.output    -> (count, 0)
+
+let on_load :=
+  | (b : bytes) (at v count kind : u32) : (u32, u32) -> (
+    let addr  := operand b (at + 2);
+    let known := lookup b kind addr 0 count;
+    match known with
+      | 0 -> (record b count kind addr v, 0)
+      | _ -> (
+        let _ := stand.set b v (known - 1);
+        let _ := stand.settle b at;
+        (count, 1)
+      )
+  )
+
+let on_store8 :=
+  | (b : bytes) (at : u32) : u32 -> (
+    let addr := operand b (at + 2);
+    let val  := operand b (at + 4);
+    match is_byte b val with
+      | true  -> record b 0 byte8 addr val
+      | false -> 0
+  )
+
+let on_store32 :=
+  | (b : bytes) (at : u32) : u32 -> (
+    let addr := operand b (at + 2);
+    let val  := operand b (at + 4);
+    record b 0 wide32 addr val
+  )
+
+let operand :=
+  | (b : bytes) (at : u32) : u32 -> cells.load b at |> stand.carrier b
+
+// Return the matching forwarded value id plus one, or 0 if none.
+let lookup :=
+  | (b : bytes) (kind addr i count : u32) : u32 -> match i with
+    | _ when i = count -> 0
+    | _ when matches_row b (row i) kind addr -> cells.load b (row i + 4) + 1
+    | _                                      -> lookup b kind addr (i + 1) count
+
+let matches_row :=
+  | (b : bytes) (slot kind addr : u32) : bool -> match cells.load b slot = kind with
+    | false -> false
+    | true  -> same_addr b addr (cells.load b (slot + 2))
+
+let same_addr :=
+  | (b : bytes) (a1 a2 : u32) : bool -> match a1 = a2 with
+    | true  -> true
+    | false -> same_literal b a1 a2
+
+let same_literal :=
+  | (b : bytes) (a1 a2 : u32) : bool -> (
+    let r1 := stand.resolve b a1;
+    match stand.meaning_of r1 with
+      | stand.other_value -> false
+      | stand.known       -> has_low b a2 (stand.low b r1)
+  )
+
+let has_low :=
+  | (b : bytes) (v want : u32) : bool -> (
+    let r := stand.resolve b v;
+    match stand.meaning_of r with
+      | stand.other_value -> false
+      | stand.known       -> stand.low b r = want
+  )
+
+let record :=
+  | (b : bytes) (count kind addr val : u32) : u32 -> match count < max_facts with
+    | false -> count
+    | true  -> (
+      let slot := row count;
+      let _    := cells.store b slot kind;
+      let _    := cells.store b (slot + 2) addr;
+      let _    := cells.store b (slot + 4) val;
+      count + 1
+    )
+
+let row :=
+  | (i : u32) : u32 -> stand.numbers + 8 * i
+
+// Whether an i32 value is provably in 0..255 so store8 does not truncate it.
+let is_byte :=
+  | (b : bytes) (v : u32) : bool -> match is_byte_literal b v with
+    | true  -> true
+    | false -> stand.definition b v |> is_byte_def b
+
+let is_byte_def :=
+  | (b : bytes) (def : u32) : bool -> match def with
+    | 0 -> false
+    | _ -> code.operation b def |> is_byte_op b def
+
+let is_byte_op :=
+  | (b : bytes) (def op : u32) : bool -> match op with
+    | 27 -> true
+    | 14 -> true
+    | 15 -> true
+    | 16 -> true
+    | 17 -> true
+    | 8  -> is_byte_and b def
+    | _  -> false
+
+let is_byte_and :=
+  | (b : bytes) (def : u32) : bool ->
+    match cells.load b (def + 2) |> is_byte_literal b with
+      | true  -> true
+      | false -> cells.load b (def + 4) |> is_byte_literal b
+
+let is_byte_literal :=
+  | (b : bytes) (v : u32) : bool -> (
+    let r := stand.resolve b v;
+    match stand.meaning_of r with
+      | stand.known       -> stand.low b r < 256
+      | stand.other_value -> false
+  )
