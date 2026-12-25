@@ -3,12 +3,19 @@
 // declaration takes as an input, as in {n : nat} -> ref (array u8 n) -> u8, is a type
 // parameter of the sort sort_index, and each use of the declaration gives it an
 // unknown, as it does the type parameters. The word is then index_open plus the place
-// of that record. Two of them are never compared as numbers: settled_index follows an
-// unknown to what it stands for, and closed_index tells which words are numbers.
+// of that record, and so is the word of a sum such as 2 * n + 1. Two of them are never
+// compared as numbers: settled_index follows an unknown to what it stands for, and
+// closed_index tells which words are numbers.
 let index_open := 4294963200
 
 // What an unknown index stands for once it is a number, in the record's first word.
 let type_index := 59
+
+// The first term of a sum and what follows it: the record of an input or an unknown,
+// the index behind it and how often the record is taken. The terms stand in the order
+// of their records and the number comes last. So a sum has one form, and equal sums
+// have equal terms.
+let type_terms := 60
 
 let closed_index :=
   | (index : u32) : bool -> index < index_open
@@ -16,19 +23,162 @@ let closed_index :=
 let index_record :=
   | (index : u32) : u32 -> elaborate_type_base + (index - index_open) * 16
 
+let record_index :=
+  | (record : u32) : u32 -> index_open + (record - elaborate_type_base) / 16
+
 // The word for the index of a record, whatever is known about it.
 let index_at :=
   | (e : bytes) (record : u32) : u32 -> (
     let t := resolve e record;
     match type_kind e t with
       | 59 -> type_first e t
-      | _  -> index_open + (t - elaborate_type_base) / 16
+      | _  -> record_index t
   )
 
+// The first term of an index: a record, how often it is taken and what follows. A
+// number has no term.
+let index_term :=
+  | (e : bytes) (index : u32) : (u32, u32, u32) -> match closed_index index with
+    | true  -> (0, 0, index)
+    | false -> (
+      let t := index_record index;
+      match type_kind e t with
+        | 60 -> (type_first e t, type_effects e t, type_second e t)
+        | _  -> (t, 1, 0)
+    )
+
+// An index with the number or the sum that each unknown stands for by now.
 let settled_index :=
-  | (e : bytes) (index : u32) : u32 -> match closed_index index with
-    | true  -> index
-    | false -> index_at e (index_record index)
+  | (e : bytes) (index : u32) : u32 -> match true with
+    | _ when index_stays e index -> index
+    | _ when branch e nowhere    -> (
+      let (record, count, rest) := index_term e index;
+      let known := settled_index e (index_at e record);
+      ascend e (added_index e (scaled_index e known count) (settled_index e rest))
+    )
+    | _                          -> 0
+
+let index_stays :=
+  | (e : bytes) (index : u32) : bool -> match closed_index index with
+    | true  -> true
+    | false -> (
+      let (record, _, rest) := index_term e index;
+      match resolve e record = record with
+        | true  -> index_stays e rest
+        | false -> false
+    )
+
+// The sum of two indexes. A word holds the value of each index here.
+let added_index :=
+  | (e : bytes) (left right : u32) : u32 -> (
+    let (first,  count, rest) := index_term e left;
+    let (second, other, more) := index_term e right;
+    match true with
+      | _ when first + second = 0 -> match index_open - right < left + 1 with
+        | true  -> unsupported e missing_type_form nowhere
+        | false -> left + right
+      | _ when opposite (branch e nowhere) -> 0
+      | _ when first = second -> match index_open - other < count + 1 with
+        | true  -> unsupported e missing_type_form nowhere
+        | false ->
+          ascend e (index_with e first (count + other) (added_index e rest more))
+      | _ when goes_first first second ->
+        ascend e (index_with e first count (added_index e rest right))
+      | _ -> ascend e (index_with e second other (added_index e left more))
+  )
+
+// Whether a term comes before another one, or before a number, which has none.
+let goes_first :=
+  | (first second : u32) : bool -> first - 1 < second - 1
+
+// The index of a term with what follows it.
+let index_with :=
+  | (e : bytes) (record count rest : u32) : u32 -> match count with
+    | 0               -> rest
+    | 1 when rest = 0 -> record_index record
+    | _ -> (
+      let made := new_type e type_terms record rest count nowhere;
+      match made with
+        | 0 -> 0
+        | _ -> record_index made
+    )
+
+let scaled_index :=
+  | (e : bytes) (index count : u32) : u32 -> (
+    let (record, taken, rest) := index_term e index;
+    let whole := match record with
+      | 0 -> rest
+      | _ -> taken;
+    match true with
+      | _ when count = 0 -> 0
+      | _ when count = 1 -> index
+      | _ when (index_open - 1) / count < whole ->
+        unsupported e missing_type_form nowhere
+      | _ when record = 0 -> index * count
+      | _ when opposite (branch e nowhere) -> 0
+      | _ ->
+        ascend e (index_with e record (taken * count) (scaled_index e rest count))
+  )
+
+// Two indexes without what both of them hold. Equal ones leave two zeros. An index is
+// at most another one, whatever the inputs are, if it leaves zero, since no input is
+// below zero.
+let cancelled_index :=
+  | (e : bytes) (left right : u32) : (u32, u32) -> (
+    let (first,  count, rest) := index_term e left;
+    let (second, other, more) := index_term e right;
+    match true with
+      | _ when first + second = 0          -> (beyond left right, beyond right left)
+      | _ when opposite (branch e nowhere) -> (0, 1)
+      | _ when first = second -> (
+        let (one, two) := cancelled_index e rest more;
+        let over  := index_with e first (beyond count other) one;
+        let under := index_with e first (beyond other count) two;
+        let _     := ascend e 0;
+        (over, under)
+      )
+      | _ when goes_first first second -> (
+        let (one, two) := cancelled_index e rest right;
+        let over := index_with e first count one;
+        let _    := ascend e 0;
+        (over, two)
+      )
+      | _ -> (
+        let (one, two) := cancelled_index e left more;
+        let under := index_with e second other two;
+        let _     := ascend e 0;
+        (one, under)
+      )
+  )
+
+let beyond :=
+  | (a b : u32) : u32 -> match b < a with
+    | true  -> a - b
+    | false -> 0
+
+let same_index :=
+  | (e : bytes) (left right : u32) : bool -> (
+    let (over, under) := cancelled_index e
+      (settled_index e left) (settled_index e right);
+    match over with
+      | 0 -> under = 0
+      | _ -> false
+  )
+
+let index_within :=
+  | (e : bytes) (low high : u32) : bool -> (
+    let (over, _) := cancelled_index e (settled_index e low) (settled_index e high);
+    over = 0
+  )
+
+// The least value of an index, which it has where each input is zero.
+let least_index :=
+  | (e : bytes) (index : u32) : u32 -> (
+    let (record, _, rest) := index_term e index;
+    match record with
+      | 0 -> rest
+      | _ -> least_index e rest
+  )
 
 // The index of an array or a fin.
 let index_of :=
@@ -36,9 +186,9 @@ let index_of :=
     | 46 -> settled_index e (type_second e t)
     | _  -> settled_index e (type_first  e t)
 
-// The record of the index of an array or a fin, or zero for a number and for any
-// other type.
-let open_record :=
+// The index of an array or a fin that is no number yet, or zero for a number and for
+// any other type.
+let open_index :=
   | (e : bytes) (t : u32) : u32 -> (
     let indexed := match type_kind e t with
       | 36 -> true
@@ -49,11 +199,19 @@ let open_record :=
       | false -> 0;
     match closed_index index with
       | true  -> 0
-      | false -> index_record index
+      | false -> index
   )
 
-// Whether a type has an index whose record is of this kind, an input or an unknown.
+// Whether a type has an index with a record of this kind, an input or an unknown.
 let indexed_by :=
-  | (e : bytes) (t kind : u32) : bool -> match open_record e t with
-    | 0 -> false
-    | _ -> type_kind e (open_record e t) = kind
+  | (e : bytes) (t kind : u32) : bool -> 0 < terms_of e (open_index e t) kind
+
+// How many terms of an index are of this kind.
+let terms_of :=
+  | (e : bytes) (index kind : u32) : u32 -> (
+    let (record, _, rest) := index_term e index;
+    match true with
+      | _ when record = 0                -> 0
+      | _ when type_kind e record = kind -> 1 + terms_of e rest kind
+      | _                                -> terms_of e rest kind
+  )

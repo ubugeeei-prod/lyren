@@ -50,6 +50,44 @@ let at : {n : nat} -> ref (array u32 n) -> fin n -> u32 :=
 - `{n @ 0 : nat}` says the same and lets no value of `n` reach the body, see
   [usages](usages.md). `{n @ 1 : nat}` is `unsupported binder`.
 
-An index of this kind is a bare name so far. A sum or a product with one, as
-`array u8 (n + 1)`, the length of a `slice` or of `stack.array`, and `n` as a value are
+The length of a `slice` or of `stack.array` with `n` in it and `n` as a value are
 unsupported. [Its cases](../.x/tests/types/indices/inputs.lyr) show what runs.
+
+## Sums and products
+
+`n` may stand in a sum and in a product with a number, as in `array u8 (2 * n + 1)`:
+
+```lyren
+let first : {n : nat} -> ref (array u32 (n + 1)) -> u32 :=
+  | xs -> xs[0]
+```
+
+- [lengths.lyr](lengths.lyr) keeps such an index as the inputs, each with the number of
+  times that it is taken, and a number. So `n + m + m` and `2 * m + n` are one length,
+  and `n + 1` and `n + 2` are two.
+- A call solves for `n`. An array of three elements gives 2 to `first`, and an empty one
+  is `rejected type`. For `array u8 (2 * n)` so is an array with an odd length.
+- `array u8 (n + m)` alone does not tell two inputs. The sum waits until another argument
+  tells one of them, in either order, or until a second sum with the same two does. What
+  still waits when the declaration ends is `unsupported generic` at the name of the
+  function. `n + m = 0` makes both zero.
+- No input is below zero. So `xs[0]` is in range where the length is `n + 1`, and so is an
+  `i : fin n`. `xs[0]` for the length `n` is `unsupported expression`.
+- The product of two inputs and a difference with an input are `unsupported type`, and
+  so is a sum whose numbers no word holds.
+
+[TYP.INDEX.034](../.x/tests/types/indices/sums.lyr) and the cases after it show each.
+
+## Functions for every length
+
+An input of a function may ask for a function that takes every length, as another one
+may ask for every type, see
+[polymorphic inputs](declarations.md#polymorphic-inputs):
+
+```lyren
+let both : ({n : nat} -> array u8 n -> u32) -> u32 :=
+  | f -> f [1, 2, 3] + f [4]
+```
+
+Each use of `f` finds its own `n`, and `f {n := 3}` gives it. A function for arrays of
+three elements alone does not fit. The generator has no instance for such an input yet.

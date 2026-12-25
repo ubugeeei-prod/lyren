@@ -1,0 +1,111 @@
+// Write out the names of types in the claim of a check. The checker spells the type of
+// target without them, and a name such as shape is the type it stands for. cases.lyr
+// comes first, and pairs.lyr after this file compares the two types.
+
+// The claim with each function type that the source names, such as
+// let shape := {n @ 0 : nat} -> array u8 (2 * n) -> array u8 n, in parentheses.
+let unfolded_claim :=
+  | (source claimed : bytes) (i : u32) : bytes -> match i with
+    | _ when i = size claimed -> ""
+    | _ -> (
+      let end   := piece_stop claimed i;
+      let word  := slice_text claimed i end;
+      let named := named_type source word 0;
+      let text  := match size named with
+        | 0 -> word
+        | _ -> check_join "(" (check_join named ")");
+      check_join text (unfolded_claim source claimed end)
+    )
+
+// The end of the word at i, or the place after a byte that no name holds.
+let piece_stop :=
+  | (text : bytes) (i : u32) : u32 -> match outside_name text i with
+    | true  -> i + 1
+    | false -> name_stop text i
+
+let name_stop :=
+  | (text : bytes) (i : u32) : u32 -> match outside_name text i with
+    | true  -> i
+    | false -> name_stop text (i + 1)
+
+// What follows let, the word and := on a line from i on, if it has an arrow, or empty
+// text.
+let named_type :=
+  | (source word : bytes) (i : u32) : bytes -> match i with
+    | _ when i = size source -> ""
+    | _ -> (
+      let head  := check_join "let " (check_join word " :=");
+      let from  := i + size head;
+      let end   := meaning_end source i;
+      let named := match occurs_at source head i 0 with
+        | true  -> arrow_within source from end
+        | false -> false;
+      let next := match end with
+        | _ when end = size source -> end
+        | _                        -> end + 1;
+      match named with
+        | true  -> plain_type source (blank_stop source from) end
+        | false -> named_type source word next
+    )
+
+// The end of a declaration, at an LF that no line of its own follows.
+let meaning_end :=
+  | (source : bytes) (i : u32) : u32 -> match i with
+    | _ when i = size source       -> i
+    | _ when ends_meaning source i -> i
+    | _                            -> meaning_end source (i + 1)
+
+let ends_meaning :=
+  | (source : bytes) (i : u32) : bool -> match get (source, i) with
+    | 10 -> match i + 1 with
+      | _ when i + 1 = size source -> true
+      | _ -> match get (source, i + 1) with
+        | 32 -> false
+        | _  -> true
+    | _  -> false
+
+let arrow_within :=
+  | (source : bytes) (i end : u32) : bool -> match true with
+    | _ when end < i + 4                 -> false
+    | _ when occurs_at source " -> " i 0 -> true
+    | _                                  -> arrow_within source (i + 1) end
+
+let blank_stop :=
+  | (source : bytes) (i : u32) : u32 -> match i with
+    | _ when i = size source -> i
+    | _ -> match get (source, i) with
+      | 10 -> blank_stop source (i + 1)
+      | 32 -> blank_stop source (i + 1)
+      | _  -> i
+
+// The text from i to end with one space for each run of blanks and no parentheses
+// around a word that is alone in them.
+let plain_type :=
+  | (source : bytes) (i end : u32) : bytes -> match i with
+    | _ when i = end -> ""
+    | _ -> (
+      let next := blank_stop source i;
+      let stop := word_alone source i;
+      let part := match true with
+        | _ when i < next -> " "
+        | _ when i < stop -> slice_text source (i + 1) (stop - 1)
+        | _               -> slice_text source i (piece_stop source i);
+      let after := match true with
+        | _ when i < next -> next
+        | _ when i < stop -> stop
+        | _               -> piece_stop source i;
+      check_join part (plain_type source after end)
+    )
+
+// The place after (word) at i, or zero.
+let word_alone :=
+  | (source : bytes) (i : u32) : u32 -> (
+    let stop := match get (source, i) with
+      | 40 -> name_stop source (i + 1)
+      | _  -> size source;
+    match true with
+      | _ when stop = size source      -> 0
+      | _ when stop = i + 1            -> 0
+      | _ when get (source, stop) = 41 -> stop + 1
+      | _                              -> 0
+  )

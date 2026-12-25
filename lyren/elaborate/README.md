@@ -209,9 +209,10 @@ numeral, the names of the divisions whose divisor needed a proof and the shifts 
 count is no numeral, and a zero. Each index is below the length, each divisor is no zero
 and each count is below the width. Last comes what each use of a
 declaration gave its inputs `{n : nat}`, four words each, and a zero: where the name of
-the use starts, the name node of `n`, and either a zero and the number or the name node
-of an input of the declaration around the use and a zero. Any other unit makes `E`
-write nothing and trap.
+the use starts and the name node of `n`, then the name node of an input of the
+declaration around the use and how often it is taken. One row for each such input comes
+first, and a row with a zero and the number to add ends each index. Any other unit makes
+`E` write nothing and trap.
 
 ```text
 $ printf I | cat - lyren/.x/tests/guards/log.lyr | parse > log.image

@@ -4,8 +4,8 @@
 // where it starts and returns the place after it. Zero stands for a type
 // that has no spelling here, so a part that is missing leaves none for the
 // whole: some effects, see spell_effects, a region, an applied parameter, an
-// unknown type, an overload set, a layout, a bound of fin and a length of an
-// array or a slice. An effect binder that no arrow uses is not in the type. A
+// unknown type, an overload set, a layout, an unknown length and the length of a
+// slice. An effect binder that no arrow uses is not in the type. A
 // target with type parameters of its own is not spelled, so each other one has
 // its binder in the type of an input.
 let spelling_size := 512
@@ -109,6 +109,8 @@ let spell_type :=
         | 41 -> spell_integer out i (integer_form e t)
         | 42 -> spell_node b out i (type_first e t)
         | 57 -> spell_polymorphic b e out i t (0 < place)
+        | 36 -> spell_indexed b e out i t place "fin" 0
+        | 46 -> spell_indexed b e out i t place "array" (type_first e t)
         | 65 -> spell_text out i (failure_word (type_first e t)) 0
         | 44 -> spell_product b e out i t
         | _  -> spell_head b e out i t place)
@@ -121,6 +123,42 @@ let failure_word :=
     | 3 -> "bounds"
     | 4 -> "invalid_shift"
     | _ -> "out_of_range"
+
+// fin and its bound, or array, the type of its elements and its length. A sum
+// takes parentheses.
+let spell_indexed :=
+  | (b e out : bytes) (i t place : u32) (word : bytes) (part : u32) : u32 -> (
+    let nested := place = place_argument;
+    let open   := spell_paren out i 40 nested;
+    let named  := spell_part b e out (spell_text out open word 0) part;
+    let index  := index_of e t;
+    let (_, count, rest) := index_term e index;
+    let sum   := 1 < count + rest;
+    let whole := match closed_index index with
+      | true  -> false
+      | false -> sum;
+    let first := spell_paren out (spell_byte out named 32) 40 whole;
+    let last  := spell_paren out (spell_index b e out first index) 41 whole;
+    spell_paren out last 41 nested
+  )
+
+// A number, or the terms of a sum in the order of their inputs and its number.
+let spell_index :=
+  | (b e out : bytes) (i index : u32) : u32 -> (
+    let (record, count, rest) := index_term e index;
+    let taken := match count with
+      | 0 -> i
+      | 1 -> i
+      | _ -> spell_text out (spell_number out i count) " * " 0;
+    let named := match type_kind e record with
+      | _ when record = 0 -> spell_number out i rest
+      | 42                -> spell_node b out taken (type_first e record)
+      | _                 -> 0;
+    match true with
+      | _ when record = 0 -> named
+      | _ when rest = 0   -> named
+      | _                 -> spell_index b e out (spell_text out named " + " 0) rest
+  )
 
 // An integer type that has no word above: nat, int or the letter of a width.
 let spell_integer :=
@@ -368,8 +406,12 @@ let spell_binders :=
       let earlier := spell_binders b e out i (type_second e parameter);
       let open    := spell_byte out earlier 123;
       let named   := spell_node b out open (type_first e parameter);
-      let sort    := binder_text (get (e, parameter + 1));
-      spell_text out named sort 0
+      let written := quantity_of b (next_sibling b (type_first e parameter));
+      let usage   := match written with
+        | 16 -> spell_text out named " @ 0" 0
+        | _  -> named;
+      let sort := binder_text (get (e, parameter + 1));
+      spell_text out usage sort 0
     )
 
 // The sort of a parameter is the second byte of its record, see kinds.lyr.
@@ -377,6 +419,7 @@ let binder_text :=
   | (sort : u32) : bytes -> match sort with
     | 1 -> " : type 0} -> "
     | 3 -> " : type -> type} -> "
+    | 4 -> " : nat} -> "
     | _ -> " : type} -> "
 
 // The components of a product stand in its parentheses, where a comma follows

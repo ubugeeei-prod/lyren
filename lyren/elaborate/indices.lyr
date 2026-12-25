@@ -4,18 +4,63 @@
 // which stands for its value. A value fits a word here. One that does not, or
 // that lies below zero, is unsupported. generate/indices.lyr computes the same.
 //
-// An input of the declaration, as in {n : nat}, is an index alone and not yet in
-// a sum or another term. lengths.lyr says how a type keeps it.
+// An input of the declaration, as in {n : nat}, may stand in a sum and in a product
+// with a number. lengths.lyr says how a type keeps it.
 let index_value :=
   | (b e : bytes) (index : u32) : u32 -> (
-    let input := index_input b e (unstaged b index);
-    let _     := match node_kind b (unwrapped b index) with
-      | 2                -> 0
-      | _ when 0 < input -> 0
-      | _                -> note_numerals b e index;
-    match input with
-      | 0 -> closed_value b e index (index_open - 1)
-      | _ -> index_at e input
+    let bare := match node_kind b (unwrapped b index) with
+      | 2 -> true
+      | _ -> 0 < index_input b e (unstaged b index);
+    let _ := match bare with
+      | true  -> 0
+      | false -> note_numerals b e index;
+    match holds_input b e index with
+      | false -> closed_value b e index (index_open - 1)
+      | true  -> summed_value b e index
+  )
+
+// Whether an index has an input of the declaration in it.
+let holds_input :=
+  | (b e : bytes) (index : u32) : bool -> (
+    let node := unstaged b index;
+    match node_kind b node with
+      | 1 -> 0 < index_input b e node
+      | 6 when branch e (node_start b node) -> (
+        let first := first_child b node;
+        let _     := ascend e 0;
+        match holds_input b e first with
+          | true  -> true
+          | false -> holds_input b e (next_sibling b first)
+      )
+      | _                                   -> false
+  )
+
+// A sum with an input. The evaluator has no value for one at comptime.
+let summed_value :=
+  | (b e : bytes) (index : u32) : u32 -> (
+    let node := unwrapped b index;
+    let at   := node_start b node;
+    match true with
+      | _ when opposite (holds_input b e node) ->
+        closed_value b e node (index_open - 1)
+      | _ when 0 < stage_mark b node        -> unsupported e missing_type_form at
+      | _ when node_kind b node = tree_name -> index_at e (index_input b e node)
+      | _ when opposite (branch e at)       -> 0
+      | _ -> (
+        let first := first_child b node;
+        let left  := summed_value b e first;
+        let right := summed_value b e (next_sibling b first);
+        let value := match node_detail b node with
+          | _ when elaborate_failed e -> 0
+          | 43 -> added_index e left right
+          | 42 when closed_index left  -> scaled_index e right left
+          | 42 when closed_index right -> scaled_index e left  right
+          | _                          -> unsupported e missing_type_form at;
+        let _ := ascend e 0;
+        match elaborate_failed e with
+          | true  -> unsupported e missing_type_form at
+          | false -> value
+      )
   )
 
 // The record of an input that stands for an index, or zero for any other term.
@@ -30,28 +75,193 @@ let index_input :=
       | _                                          -> 0
   )
 
-// Whether two indexes agree. An unknown one, which a use leaves to its arguments,
-// takes what the other says. An input of the declaration that is being checked stands
-// for any number, so it agrees with itself alone.
+// Whether two indexes agree, without what both of them hold. An input of the
+// declaration that is being checked stands for any number, so a term with one agrees
+// with itself alone. An unknown takes what is left on the other side. A sum of several
+// unknowns waits until all but one are known.
 let unify_index :=
   | (e : bytes) (left right : u32) : bool -> (
-    let first  := settled_index e left;
-    let second := settled_index e right;
+    let one := settled_index e left;
+    let two := settled_index e right;
+    let (over, under) := cancelled_index e one two;
+    let unknown := terms_of e over type_meta + terms_of e under type_meta;
     match true with
-      | _ when first = second         -> true
-      | _ when unknown_index e first  -> settles_as e first  second
-      | _ when unknown_index e second -> settles_as e second first
-      | _                             -> false
+      | _ when elaborate_failed e -> true
+      | _ when one = two          -> true
+      | _ when unknown = 0 -> match over with
+        | 0 -> under = 0
+        | _ -> false
+      | _ when is_unknown e over  -> settles_as e over  under
+      | _ when is_unknown e under -> settles_as e under over
+      | _ when unknown = 1 -> match terms_of e over type_meta with
+        | 0 -> divides_into e under over
+        | _ -> divides_into e over  under
+      | _ when over = 0    -> all_vanish e under
+      | _ when under = 0   -> all_vanish e over
+      | _                  -> waits_for e over under
   )
 
-let unknown_index :=
+let is_unknown :=
   | (e : bytes) (index : u32) : bool -> match closed_index index with
     | true  -> false
     | false -> type_kind e (index_record index) = type_meta
 
 let settles_as :=
-  | (e : bytes) (unknown index : u32) : bool ->
-    0 < store_word e (index_record unknown + 4) (index_type e index)
+  | (e : bytes) (unknown index : u32) : bool -> (
+    let _ := store_word e (index_record unknown + 4) (index_type e index);
+    ask_waiting e
+  )
+
+// c * x is a whole index: x is the part of it that c takes from each term. No number
+// solves it where c leaves something or where another term stands beside c * x.
+let divides_into :=
+  | (e : bytes) (product whole : u32) : bool -> (
+    let (record, count, rest) := index_term e product;
+    match true with
+      | _ when 0 < rest -> false
+      | _ when opposite (parted_by e whole count) -> false
+      | _ -> settles_as e (record_index record) (part_index e whole count)
+  )
+
+let parted_by :=
+  | (e : bytes) (index count : u32) : bool -> (
+    let (record, taken, rest) := index_term e index;
+    match record with
+      | 0 -> rest % count = 0
+      | _ when taken % count = 0 -> parted_by e rest count
+      | _                        -> false
+  )
+
+let part_index :=
+  | (e : bytes) (index count : u32) : u32 -> (
+    let (record, taken, rest) := index_term e index;
+    match record with
+      | 0 -> rest / count
+      | _ -> index_with e record (taken / count) (part_index e rest count)
+  )
+
+// A sum is zero only if each term is, and no input of the declaration has to be.
+let all_vanish :=
+  | (e : bytes) (sum : u32) : bool -> (
+    let (record, _, rest) := index_term e sum;
+    match true with
+      | _ when record = 0 -> rest = 0
+      | _ when type_kind e record = type_meta -> match all_vanish e rest with
+        | true  -> settles_as e (record_index record) 0
+        | false -> false
+      | _                                     -> false
+  )
+
+// The equations that wait, the latest one first: the places of their records, counted
+// from one, in half a word and in the third word of each. An input of a clause for a
+// polymorphic type may not get out of it, which letter_escapes looks for at its end, so
+// no equation with one waits past that.
+let index_waiting := 139534
+
+let waits_for :=
+  | (e : bytes) (left right : u32) : bool -> (
+    let first := load_half e index_waiting;
+    let inner := term_finds e left 1;
+    let t     := match true with
+      | _ when inner                -> unsupported e missing_generic nowhere
+      | _ when term_finds e right 1 -> unsupported e missing_generic nowhere
+      | _                           -> new_type e 0 left right first nowhere;
+    let number := (t - elaborate_type_base) / 16 + 1;
+    match t with
+      | 0 -> true
+      | _ -> (
+        let _ := store_half e index_waiting number;
+        join_each e left right first number
+      )
+  )
+
+// Two equations with an unknown in common may tell another one without it, as 2 * n + m
+// = 21 and n + m = 16 tell n. Once one is known, all that wait have been asked again and
+// number is no longer the latest one.
+let join_each :=
+  | (e : bytes) (left right other number : u32) : bool -> match true with
+    | _ when other = 0 -> true
+    | _ when opposite (elaborate_step e nowhere) -> true
+    | _ -> (
+      let t := elaborate_type_base + (other - 1) * 16;
+      match join_two e left right (type_first e t) (type_second e t) with
+        | false -> false
+        | true  -> match load_half e index_waiting = number with
+          | true  -> join_each e left right (type_effects e t) number
+          | false -> true
+    )
+
+let join_two :=
+  | (e : bytes) (left right one two : u32) : bool -> (
+    let ours  := shared_unknown e left  one two;
+    let other := shared_unknown e right one two;
+    match true with
+      | _ when 0 < ours  -> without_unknown e left  right one two ours
+      | _ when 0 < other -> without_unknown e right left  one two other
+      | _                -> true
+  )
+
+// The first unknown of an index that stands in one of two others too, or zero.
+let shared_unknown :=
+  | (e : bytes) (index one two : u32) : u32 -> (
+    let (record, _, rest) := index_term e index;
+    let shares := match type_kind e record = type_meta with
+      | true  -> 0 < taken_in e one record + taken_in e two record
+      | false -> false;
+    match true with
+      | _ when record = 0 -> 0
+      | _ when shares     -> record
+      | _                 -> shared_unknown e rest one two
+  )
+
+// How often a sum takes a record.
+let taken_in :=
+  | (e : bytes) (index record : u32) : u32 -> (
+    let (first, count, rest) := index_term e index;
+    match first with
+      | 0 -> 0
+      | _ when first = record -> count
+      | _                     -> taken_in e rest record
+  )
+
+// left = right and one = two, of which left holds the unknown, without it: as many times
+// the first equation as the second takes the unknown, and the other way round.
+let without_unknown :=
+  | (e : bytes) (left right one two record : u32) : bool -> (
+    let here  := taken_in e left record;
+    let there := taken_in e one  record;
+    let count := there + taken_in e two record;
+    let (taker, bare) := match there with
+      | 0 -> (two, one)
+      | _ -> (one, two);
+    let sum := added_index e (scaled_index e left  count) (scaled_index e bare  here);
+    let end := added_index e (scaled_index e right count) (scaled_index e taker here);
+    let (over, under) := cancelled_index e sum end;
+    match terms_of e over type_meta + terms_of e under type_meta < 2 with
+      | true  -> unify_index e over under
+      | false -> true
+  )
+
+// An unknown became known, so each equation that waited may solve another one.
+let ask_waiting :=
+  | (e : bytes) : bool -> (
+    let first := load_half e index_waiting;
+    let _     := store_half e index_waiting 0;
+    ask_each e first
+  )
+
+let ask_each :=
+  | (e : bytes) (number : u32) : bool -> match true with
+    | _ when number = 0 -> true
+    | _ when branch e nowhere -> (
+      let t    := elaborate_type_base + (number - 1) * 16;
+      let fits := unify_index e (type_first e t) (type_second e t);
+      let _    := ascend e 0;
+      match fits with
+        | true  -> ask_each e (type_effects e t)
+        | false -> false
+    )
+    | _                       -> true
 
 // The record that stands for an index.
 let index_type :=
@@ -61,14 +271,21 @@ let index_type :=
 
 // What a use of a declaration makes of an index in its type, see instantiate.
 let used_index :=
-  | (e : bytes) (index base at : u32) : u32 -> match closed_index index with
-    | true  -> index
-    | false -> index_at e (instantiate e (index_record index) base at)
+  | (e : bytes) (written base at : u32) : u32 -> (
+    let index := settled_index e written;
+    let (record, count, rest) := index_term e index;
+    match record with
+      | 0 -> index
+      | _ -> (
+        let used := index_at e (instantiate e record base at);
+        added_index e (scaled_index e used count) (used_index e rest base at)
+      )
+  )
 
 let used_fin :=
   | (e : bytes) (t base at : u32) : u32 -> (
     let bound := used_index e (type_first e t) base at;
-    match bound = index_of e t with
+    match same_index e bound (type_first e t) with
       | true  -> t
       | false -> new_type e (noted_word e t) bound 0 0 at
   )
@@ -89,9 +306,18 @@ let ask_indices :=
 
 // Whether the unknown that a walk looks for is the index of this type, see finds.
 let index_finds :=
-  | (e : bytes) (t unknown : u32) : bool -> match open_record e t with
-    | 0 -> false
-    | _ -> finds e (open_record e t) unknown
+  | (e : bytes) (t unknown : u32) : bool -> match type_kind e t with
+    | 60 -> term_finds e (record_index t) unknown
+    | _  -> term_finds e (open_index e t) unknown
+
+let term_finds :=
+  | (e : bytes) (index unknown : u32) : bool -> (
+    let (record, _, rest) := index_term e index;
+    match record with
+      | 0 -> false
+      | _ when finds e record unknown -> true
+      | _                             -> term_finds e rest unknown
+  )
 
 // {n @ 0 : nat} gives n to types alone, and each use at run time is an error.
 let bind_counted :=
@@ -211,7 +437,8 @@ let named_index :=
       | _                                   -> unknown_name b e name at
   )
 
-// An input in a sum or another term, or a parameter that is a type.
+// An input in a conversion or in a term that no input may stand in, or a parameter
+// that is a type.
 let bound_index :=
   | (b e : bytes) (name at : u32) : u32 -> match index_input b e name with
     | 0 -> reject_rule e rule_type at

@@ -162,9 +162,10 @@ type `fin n`, since a row holds types. [indices.lyr](indices.lyr) reads a length
 from there.
 
 The checker finds the number of each use, see [indices.md](../elaborate/indices.md),
-and request `E` hands it over: a number, or the input of the function around the use,
-whose own instance has it. This filter looks for none itself, so without the table such
-a call is unsupported `instance`. No instance takes a word for `n`.
+and request `E` hands it over: a number and the inputs of the function around the use
+that it adds, whose own instance has theirs. This filter looks for none itself, so
+without the table such a call is unsupported `instance`, and so is one whose number no
+word holds. No instance takes a word for `n`.
 
 ## Runtime
 
