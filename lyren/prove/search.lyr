@@ -1,25 +1,30 @@
 // Search for one goal in the words of Tono, which checks each proof that it finds before
-// it says so. A search that ends without a proof, at whatever limit, says nothing.
+// it says so. A goal follows only if the second replay of lyren/audit confirms that
+// proof as well. A search that ends without a proof, at whatever limit, says nothing.
+let env.deps.audit.replay
+let env.deps.audit.replay.(confirmed, judge, refused, unknown)
 let env.deps.tono.session.(run_words)
-let env.package.facts.(affirmed, refused)
+let env.package.facts
+let env.package.facts.(affirmed)
 let env.package.steps
 let env.package.terms
 let env.package.terms.(choice, every, linked)
 
 // What the prover works in: its own tables, then the words of a session, the arena
-// and the output of Tono.
-let {public} prover := new (bytes, bytes, bytes, bytes)
+// and the output of Tono and the tables of the second replay.
+let {public} prover := new (bytes, bytes, bytes, bytes, judge)
 
 let {public} new_prover :=
   | (_ : u32) : prover -> (
     let own      := alloc (terms.region_end + steps.step_limit);
     let commands := alloc (terms.command_limit * 4 + 32);
     let arena    := alloc 163840;
-    prover (own, commands, arena, alloc 8272)
+    let output   := alloc 8272;
+    prover (own, commands, arena, output, replay.new_judge 0)
   )
 
 let {public} steps_of :=
-  | (prover (own, _, _, _) : prover) : bytes -> own
+  | (prover (own, _, _, _, _) : prover) : bytes -> own
 
 // What a goal speaks of: the value of a step as the session writes it, or what its
 // operation gives before the result wraps. While that is in question no fact may
@@ -73,7 +78,7 @@ let stated :=
       | negative         -> terms.ordered p c lower value (0, 0)
       | absurd           -> terms.relation p c lower 0 0
       | affirms claim    -> terms.claim p c claim affirmed
-      | denies claim     -> terms.claim p c claim refused
+      | denies claim     -> terms.claim p c claim facts.refused
   )
 
 // What a search says: that the goal follows, that some values satisfy the facts but
@@ -94,9 +99,9 @@ let budget    := 512
 // bits takes up to three million instructions, and a filter has five billion for each
 // MiB, so this keeps the settling filter from running out of them. Writing a session
 // and reading it counts as some steps too. Every question that comes later is open.
-let {package} unit_budget  := 12288
+let {package} unit_budget := 12288
 
-let session_cost := 16
+let session_cost          := 16
 
 let {package} spent :=
   | (p : bytes) : u32 -> get4 (p, 60)
@@ -107,7 +112,7 @@ let {package} solver_calls := 220
 let {package} search :=
   | (tools : prover) (which : choice) (about : subject) (g : goal)
     : (finding, bool) -> (
-    let prover (p, c, _, _) := tools;
+    let prover (p, c, _, _, _) := tools;
     let _    := terms.begin p c;
     let term := stated p c about g;
     let fits := terms.fits p;
@@ -126,7 +131,7 @@ let {package} search :=
 
 let solve_session :=
   | (tools : prover) (term at : u32) : finding -> (
-    let prover (p, c, arena, output) := tools;
+    let prover (p, c, arena, output, _) := tools;
     let _ := put4 (c, at * 4, 11);
     let _ := put4 (c, at * 4 + 4,  term);
     let _ := put4 (c, at * 4 + 8,  all_rules);
@@ -136,11 +141,35 @@ let solve_session :=
     let _ := put4 (p, 60, spent p + session_cost + get4 (output, 16));
     match get4 (output, 4) with
       | 11 -> match get4 (output, 8) with
-        | 1 -> follows
+        | 1 -> confirmed_by_both tools term at
         | 2 -> has_model
         | _ -> nothing_found
       | _  -> nothing_found
   )
+
+// This is the only place that takes a proof of Tono for one. The second replay reads
+// the same commands and the certificate behind the four words of the answer. If it does
+// not confirm the proof, one of the two is wrong, and nobody knows which. Then the goal
+// does not follow, and the unit gets no verdict but that, see disputed.
+let confirmed_by_both :=
+  | (tools : prover) (term at : u32) : finding -> (
+    let prover (p, c, _, output, second) := tools;
+    let stop := 5 + get4 (output, 12);
+    match replay.judged second c at term output 5 stop with
+      | confirmed -> follows
+      | refused   -> dispute p
+      | unknown   -> dispute p
+  )
+
+let dispute :=
+  | (p : bytes) : finding -> (
+    let _ := put4 (p, 76, 1);
+    nothing_found
+  )
+
+// Whether the two replays ever disagreed about a proof in this unit.
+let {public} disputed :=
+  | (prover (p, _, _, _, _) : prover) : bool -> 0 < get4 (p, 76)
 
 // First with the facts that speak of what the goal speaks of, then with all of them,
 // which may contradict each other.
