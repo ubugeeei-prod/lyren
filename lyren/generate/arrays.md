@@ -132,6 +132,35 @@ let main :=
 - `(a; b;)` gives `()`. One whose last value owns storage is unsupported, since that
   would have to drop before the locals do.
 
+## Storage
+
+`stack.array t n` makes an array of `n` integers for the local that a `let` binds:
+
+```lyren
+let main :=
+  | () -> (
+    let buf := mut (stack.array u32 4);
+    buf[2] := 9;
+    buf[3] := buf[2] + 1;
+    buf[3]
+  )
+```
+
+`main` gives 10. [storage.lyr](storage.lyr) lowers the call.
+
+- **Block.** It is a block as that of a literal, which the end of the scope drops, and
+  requests nothing. A slice of it, a loan and a write are those of any array.
+- **It stays.** The array may not leave its scope, so a move of the local is unsupported
+  `expression`, as in the evaluator. A shared slice, an index and a `ref` read it.
+- **Elements that nothing wrote.** No chapter says what they hold. The book calls the
+  array initialized and names no value. [Chapter 30](../.x/spec/30-execution.md) lets no
+  uninitialized read give a value, and the checker accepts a read before any write. So
+  the block keeps a mark for each word, and a read of an unmarked one ends the program
+  with status 3 and `Not completed: an element was read that nothing wrote`. In a test it
+  is a fault. The evaluator answers unsupported there.
+- **Cost.** Only a program that names `stack.array` looks at marks, and it does so at each
+  read and write of any array.
+
 ## What proves an index
 
 The checker proves that an index is below the length and names each element with such
@@ -196,7 +225,8 @@ limit 14.
   loop that makes an array in each turn is as deep as it has turns. One whose
   array moves into a call that ends before the next turn is not.
 - An index in hex.
-- Arrays of arrays and of owned elements, and `stack.array`.
+- Arrays of arrays and of owned elements.
+- `stack.array` of anything but integers, a move of one, and one that no `let` binds.
 - `mut xs` of a local, `mut e` of a call that gives no array, and a write through a
   loan that a clause or a future captures.
 - A range of an array that no local holds, as of a value of the unit, whose array

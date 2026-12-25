@@ -32,6 +32,7 @@ An output of 4,096 bytes or more shows its length.
 | [saved](saved.lyr) | A file that the program writes, reads and removes. |
 | [started](started.lyr) | Other programs with their status, a clock and random bytes. |
 | [texts](texts.lyr) | A limit of the program, with status 3. |
+| [unwritten](unwritten.lyr) | A read of an element of `stack.array` that nothing wrote, in the block of an array whose last elements were read before. |
 
 The checker accepts all of them. The
 [placement replay](../placement/README.md#value-programs) and the
@@ -51,3 +52,4 @@ Each of these changes makes the suite fail:
 - Functions that all ask for room: leaf stops before its first entry.
 - A call that ends a sequence but gives no tail call: lines ends with status 3
   before its last line.
+- A `stack.array` that keeps the marks of its block: unwritten ends with a value.

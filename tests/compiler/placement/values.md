@@ -659,7 +659,7 @@ are the generator's own. It rejects enum_cover and enum_other at the same offset
 leaves enum_array and the other four open programs unsupported.
 
 The programs of [results and failures](results.md), of [slices](slices.md), of
-[wide integers](integers.md), of [writes](writes.md), of
+[wide integers](integers.md), of [writes](writes.md), of [storage](storage.md), of
 [futures and tasks](futures.md), of [pointers](pointers.md), of
 [sums that copy](variants.md) and of [lent owners](loans.md) stand on pages of
 their own.
