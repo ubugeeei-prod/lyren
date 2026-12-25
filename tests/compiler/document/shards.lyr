@@ -3,43 +3,52 @@
 // its cases. runner.lyr follows and runs it with the syntax tests.
 
 // lyren/.x/runner/shards.txt names every shard that the suite replays, one
-// path from lyren/.x/tests/ per line, in order, so a shard costs this unit
-// no instructions. Append a new one: the runs of corpora in runner.lyr name
-// their first shard by its line.
+// path from lyren/.x/tests/ per line, in alphabetical order, so a shard costs
+// this unit no instructions and two new ones seldom meet in a conflict.
 let shard_list :=
   | (_ : u32) : u32 -> file (literal "lyren/.x/runner/shards.txt")
-
-// The offset of the line k lines after the one at i.
-let shard_line :=
-  | (text : bytes) (i k : u32) : u32 -> match k with
-    | 0 -> i
-    | _ -> shard_line text (line_end text i + 1) (k - 1)
 
 // The path of the shard whose line starts at i, from the repository root.
 let shard_path :=
   | (list : u32) (text : bytes) (i : u32) : u32 ->
     append (literal "lyren/.x/tests/") (slice list i (line_end text i))
 
-// The lines of the usage, erasure and rank shards, which replace the
-// binder, erasure and rank corpora of tests/elaboration, each the first of
-// its run. The runtime index shard after the rank shards, the three binding
-// shards and the relation, name and term shards after them, and the
-// identity shard replace the rows of the former
-// tests/elaboration/cases.jsonl, the two usage inference shards those of
-// its usage.jsonl and the three view shards those of its views.jsonl.
-let usage_shard          := 51
+// Each line of the list from the one at i comes after the line before it, so
+// no shard stands in it twice.
+let check_order :=
+  | (text : bytes) (i : u32) : u32 -> (
+    let next := line_end text i + 1;
+    match get (text, next) with
+      | 0 -> 0
+      | _ -> (
+        let _ := ensure (comes_after text i next) "shards.txt is out of order.\n";
+        check_order text next
+      )
+  )
 
-let erasure_shard        := 53
+let comes_after :=
+  | (text : bytes) (i j : u32) : bool -> (
+    let before := get (text, i);
+    let behind := get (text, j);
+    match before with
+      | _ when before < behind -> true
+      | _ when behind < before -> false
+      | 10 -> false
+      | _  -> comes_after text (i + 1) (j + 1)
+  )
 
-let rank_shard           := 58
-
-let binding_shard        := 64
-
-let identity_shard       := 75
-
-let inferred_usage_shard := 79
-
-let view_shard           := 81
+// The text of every shard of the list from the line at at, one behind the
+// other, after texts.
+let shard_texts :=
+  | (shards : (u32, bytes)) (at texts : u32) : u32 -> (
+    let (list, text) := shards;
+    match get (text, at) with
+      | 0 -> texts
+      | _ -> (
+        let more := append texts (file (shard_path list text at));
+        shard_texts shards (line_end text at + 1) more
+      )
+  )
 
 // Run cases.lyr with a request on the shard at a path, in a fresh process
 // so the arena holds a single shard.
@@ -452,21 +461,18 @@ let conformance_suite :=
     let models    :=
       literal "lyren/.x/runner/storage.lyr\tlyren/.x/runner/resources.lyr\t";
     let inputs_ready := append algebra models;
-    let replay   := conformance_program tools inputs_ready "case-replay" "replay.lyr";
-    let list     := shard_list 0;
-    let shards   := (list, buffer list);
-    let start    := literal "U";
-    let lists    := conformance_shards tools cases checkers replay shards 0 start;
-    let unique   := run_filter cases lists;
-    let _        := out unique;
-    let ids      := literal "conformance: 2598 unique IDs\nphases: syntax 85 pass, ";
-    let checks   := literal "check 1458 pass and 540 pending, ";
-    let runs     := literal "execute 654 pass and 143 pending, ";
-    let compiled := literal "native 223 pass and 172 pending, ";
-    let others   := literal "editor 9 pending, model 530 pass\n";
-    let counted  := cat (cat ids checks runs) compiled others;
-    let _        := ensure (same unique counted) "Conformance case IDs changed.\n";
-    let _        := rule_suite tools (slice lists 1 (length lists));
+    let replay  := conformance_program tools inputs_ready "case-replay" "replay.lyr";
+    let list    := shard_list 0;
+    let shards  := (list, buffer list);
+    let _       := check_order (buffer list) 0;
+    let start   := literal "U";
+    let lists   := conformance_shards tools cases checkers replay shards 0 start;
+    let unique  := run_filter cases lists;
+    let _       := out unique;
+    let tally   := conformance_program tools (summary_files 0) "case-tally" "tally.lyr";
+    let counted := run_filter tally (shard_texts shards 0 (literal ""));
+    let _       := ensure (same unique counted) "The reader lost a case or a claim.\n";
+    let _       := rule_suite tools (slice lists 1 (length lists));
     cases
   )
 
@@ -486,6 +492,12 @@ let rule_sample :=
     let _      := rules_refused table (slice sample second (length sample));
     rules_refused table (append short beyond)
   )
+
+// The offset of the line k lines after the one at i.
+let shard_line :=
+  | (text : bytes) (i k : u32) : u32 -> match k with
+    | 0 -> i
+    | _ -> shard_line text (line_end text i + 1) (k - 1)
 
 let rules_refused :=
   | (table input : u32) : u32 -> (

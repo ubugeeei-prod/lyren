@@ -1,0 +1,139 @@
+// Count the cases of the shards and the claims of each phase by the lines
+// that begin them, without the lexer. The text of every shard comes in, one
+// behind the other, and out goes the summary that request U of the reader
+// gives over the cases that it decoded. A case that the reader loses and a
+// claim that it skips make the two differ, so no total stands in the suite.
+//
+// A case writes its id and its phases two columns from the margin, where no
+// line of a source stands. The first status behind the name of a phase is its
+// own, and native belongs to the execute before it.
+let main :=
+  | (_ : u32) -> (
+    let begun := "  id := \"";
+    let known := texts (phase_names 0, " := (", begun, "status := ", "native := ");
+    let tally := new_tally 0;
+    let cases := count_lines tally known (alloc (line_limit + 1)) 0 no_phase;
+    put_summary tally cases
+  )
+
+// The texts that a line is compared with: the names of the phases, what
+// follows a name, the start of a case and the words before a status. A
+// literal takes room each time it runs, so each of these runs once.
+let texts := new (bytes, bytes, bytes, bytes, bytes)
+
+// The names of the phases in eight bytes each, filled with blanks.
+let phase_names :=
+  | (_ : u32) : bytes -> "syntax  check   execute native  editor  model   "
+
+// Where the lines of a case stand: in no phase, or in one whose status did
+// not come yet.
+let claim_place := (
+  | no_phase
+  | phase_of u32
+)
+
+let count_lines :=
+  | (tally : bytes) (known : texts) (line : bytes) (cases : u32) (open : claim_place)
+    : u32 -> (
+    let n := read_line line 0;
+    match n with
+      | _ when n = input_end -> cases
+      | _ -> (
+        let texts (_, _, id, _, _) := known;
+        let behind := count_claims tally known line n (opened known line open);
+        let begun  := match occurs_at line id 0 0 with
+          | true  -> 1
+          | false -> 0;
+        count_lines tally known line (cases + begun) behind
+      )
+  )
+
+let line_limit := 4096
+
+let input_end  := 4294967295
+
+// Read a line up to its LF, put NUL for it, and give its length. What stands
+// past the limit is dropped, so a claim there is missed and shows.
+let read_line :=
+  | (line : bytes) (n : u32) : u32 -> (
+    let c := read 0;
+    match c with
+      | 10 -> closed line n
+      | 4294967295 when n = 0 -> input_end
+      | 4294967295            -> closed line n
+      | _ when n = line_limit -> read_line line n
+      | _ -> (
+        let _ := put (line, n, c);
+        read_line line (n + 1)
+      )
+  )
+
+let closed :=
+  | (line : bytes) (n : u32) : u32 -> (
+    let _ := put (line, n, 0);
+    n
+  )
+
+// A line two columns from the margin opens another field of the case. One
+// further right belongs to the field before it.
+let opened :=
+  | (known : texts) (line : bytes) (open : claim_place) : claim_place ->
+    match blanks_before line 0 with
+      | 0 -> no_phase
+      | 1 -> no_phase
+      | 2 -> phase_opened known line 0
+      | _ -> open
+
+// The blanks before a line, counted up to three.
+let blanks_before :=
+  | (line : bytes) (i : u32) : u32 -> match i with
+    | 3 -> 3
+    | _ when get (line, i) = 32 -> blanks_before line (i + 1)
+    | _                         -> i
+
+let phase_opened :=
+  | (known : texts) (line : bytes) (phase : u32) : claim_place -> match phase with
+    | _ when phase = phase_count -> no_phase
+    | _ -> (
+      let texts (names, opening, _, _, _) := known;
+      let end := 2 + name_length line names (8 * phase) 0;
+      match end with
+        | 2 -> phase_opened known line (phase + 1)
+        | _ when occurs_at line opening end 0 -> phase_of phase
+        | _                                   -> phase_opened known line (phase + 1)
+    )
+
+// The length of the name at a slot when the line has it from column two, or
+// zero.
+let name_length :=
+  | (line names : bytes) (slot j : u32) : u32 -> (
+    let c := get (names, slot + j);
+    match c with
+      | 32 -> j
+      | _ when get (line, 2 + j) = c -> name_length line names slot (j + 1)
+      | _                            -> 0
+  )
+
+let count_claims :=
+  | (tally : bytes) (known : texts) (line : bytes) (n : u32) (open : claim_place)
+    : claim_place -> match open with
+    | no_phase -> no_phase
+    | phase_of phase -> (
+      let texts (_, _, _, status, native) := known;
+      let words := match phase with
+        | 3 -> native
+        | _ -> status;
+      let said := claim_behind line words 0 n;
+      let _    := add_claim tally phase said;
+      match said with
+        | silent       -> open
+        | says_pass    -> after_status tally known line n phase
+        | says_pending -> after_status tally known line n phase
+    )
+
+// A run also says whether its native form holds, on this line or later.
+let after_status :=
+  | (tally : bytes) (known : texts) (line : bytes) (n phase : u32) : claim_place ->
+    match phase with
+      | 2 -> count_claims tally known line n (phase_of 3)
+      | _ -> no_phase
