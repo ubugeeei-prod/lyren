@@ -1,0 +1,182 @@
+// What a proof knows of the length of a vector, a slice or a text that a field holds, as
+// in i < vector.len p.xs. A path of fields has no binder of its own, so a short table has
+// the first node of each path and the step of its length. A path in the table is the same
+// place as another one if both start at the same local and name the same fields.
+//
+// Behind a ref, or in a local that nobody lends exclusively, the length stays. Any other
+// p may change it. While the unit reads only the lengths and the elements of such paths
+// and numbers in other fields of p, nothing does, see sized.lyr. The rows of p go where p
+// stands anywhere else, as in vector.pop p.xs or f p, and the step has to lie behind
+// sized_floor, as that of a name.
+
+// How many rows are in use, and then the node and the step of each.
+let field_count := 747936
+
+let field_rows  := 747940
+
+let field_limit := 8
+
+let field_row :=
+  | (i : u32) : u32 -> field_rows + i * 8
+
+let forget_fields :=
+  | (e : bytes) : u32 -> store_word e field_count 0
+
+// Whether an expression is p.x, p.x.y and so on of a local, where no step passes a loan
+// but the one that p may be, and the last one is measured by its length.
+let measured_field :=
+  | (b e : bytes) (written : u32) : bool -> (
+    let node := unwrapped b written;
+    let ty   := marked_type b e node;
+    match node_kind b node = tree_select with
+      | false -> false
+      | true  -> match type_kind e ty with
+        | _ when ty = 0 -> false
+        | 8             -> false
+        | 9             -> false
+        | _ when is_measured e ty -> 0 < field_root b e node
+        | _                       -> false
+  )
+
+// The binder of the local that a path of fields starts at, or zero.
+let field_root :=
+  | (b e : bytes) (node : u32) : u32 -> (
+    let receiver := unwrapped b (first_child b node);
+    let ty       := marked_type b e receiver;
+    match node_kind b receiver with
+      | 1 -> local_binder e receiver
+      | 26 -> match type_kind e ty with
+        | _ when ty = 0 -> 0
+        | 8             -> 0
+        | 9             -> 0
+        | _             -> field_root b e receiver
+      | _ -> 0
+  )
+
+let local_binder :=
+  | (e : bytes) (name : u32) : u32 -> (
+    let meaning := marked_meaning e name;
+    match true with
+      | _ when meaning = 0 -> 0
+      | _ when meaning < declared_meaning -> syntax_node_base + (meaning - 1) * 20
+      | _                                 -> 0
+  )
+
+// Whether what a local holds or lends stays as it is.
+let lasting :=
+  | (b e : bytes) (binder : u32) : bool -> (
+    let ty := marked_type b e binder;
+    match marked_meaning e binder with
+      | _ when ty = 0 -> false
+      | 0             -> opposite (type_kind e ty = type_mut)
+      | _             -> false
+  )
+
+let read_field_length :=
+  | (b e p : bytes) (written : u32) : u32 -> (
+    let node  := unwrapped b written;
+    let known := find_field b e node (load_word e field_count);
+    match known with
+      | 0 -> (
+        let step := steps.add_free p length_form;
+        let _    := keep_field_length e node step;
+        step
+      )
+      | _ -> known
+  )
+
+let keep_field_length :=
+  | (e : bytes) (node step : u32) : u32 -> (
+    let count := match load_word e field_count < field_limit with
+      | true  -> load_word e field_count
+      | false -> 0;
+    let _ := store_word e (field_row count)     node;
+    let _ := store_word e (field_row count + 4) step;
+    store_word e field_count (count + 1)
+  )
+
+let find_field :=
+  | (b e : bytes) (node count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let row  := field_row (count - 1);
+      let step := load_word e (row + 4);
+      let last := match lasting b e (field_root b e node) with
+        | true  -> true
+        | false -> load_word e sized_floor < step;
+      match true with
+        | _ when step = 0        -> find_field b e node (count - 1)
+        | _ when opposite last   -> find_field b e node (count - 1)
+        | _ when same_path b e node (load_word e row) -> step
+        | _                      -> find_field b e node (count - 1)
+    )
+
+let same_path :=
+  | (b e : bytes) (left right : u32) : bool -> (
+    let one   := unwrapped b left;
+    let other := unwrapped b right;
+    let first := first_child b one;
+    let last  := first_child b other;
+    match node_kind b one with
+      | _ when opposite (node_kind b other = node_kind b one) -> false
+      | 1  -> local_binder e one = local_binder e other
+      | 26 -> match same_name b (next_sibling b first) (next_sibling b last) with
+        | true  -> same_path b e first last
+        | false -> false
+      | _  -> false
+  )
+
+// The name of a local stands where what it holds may change. How often that happened lies
+// above the count of the names, see end_passing.
+let pass_fields :=
+  | (b e : bytes) (node : u32) : u32 -> match node_kind b node = tree_name with
+    | false -> 0
+    | true  -> (
+      let binder := local_binder e node;
+      match true with
+        | _ when binder = 0         -> 0
+        | _ when lasting b e binder -> 0
+        | _ when opposite (holds_fields b e binder) -> 0
+        | _ -> (
+          let _ := store_word e sized_passed (load_word e sized_passed + field_passed);
+          drop_fields b e binder (load_word e field_count)
+        )
+    )
+
+let field_passed := 65536
+
+// Whether a local may have fields: its type is no number and no vector, slice or text.
+let holds_fields :=
+  | (b e : bytes) (binder : u32) : bool -> (
+    let ty := lent_type e (marked_type b e binder);
+    match true with
+      | _ when is_measured e ty       -> false
+      | _ when 0 < integer_form e ty  -> false
+      | _ when type_kind e ty = type_bool -> false
+      | _                             -> true
+  )
+
+// Drop the rows of a local, or for zero those of each one that may change.
+let drop_fields :=
+  | (b e : bytes) (binder count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let row   := field_row (count - 1);
+      let root  := field_root b e (load_word e row);
+      let drops := match binder with
+        | 0 -> opposite (lasting b e root)
+        | _ -> root = binder;
+      let _ := match drops with
+        | false -> 0
+        | true  -> store_word e (row + 4) 0;
+      drop_fields b e binder (count - 1)
+    )
+
+// A number or a truth value in a field of a local holds no length, so a use of it leaves
+// the others as they are, also a mut input that takes it.
+let plain_field :=
+  | (b e : bytes) (node : u32) : bool -> match field_root b e node with
+    | 0 -> false
+    | _ -> match gives_integer b e node with
+      | true  -> true
+      | false -> type_kind e (marked_type b e node) = type_bool
