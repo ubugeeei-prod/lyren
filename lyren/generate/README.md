@@ -31,6 +31,7 @@ writes the program. Both units start with the same files:
 [arena.lyr](arena.lyr), which holds the registers, tables, limits and
 verdicts, [declarations.lyr](declarations.lyr), which finds names and
 reads written types, literals and the prelude's words,
+[products.lyr](products.lyr), which keeps the types of a product's parts,
 [letters.lyr](letters.lyr), which reads what a type parameter stands for, and
 [report.lyr](report.lyr), which writes the output and a verdict. These
 files follow in this order, one LF between files.
@@ -41,8 +42,9 @@ files follow in this order, one LF between files.
 | [collect.lyr](collect.lyr) collects names, reads sums, constructors, their fields and providers, decodes the literals, writes the table and is the filter. | |
 | | [expressions.lyr](expressions.lyr) lowers names, literals, groups and sequences, and emits the steps that can fail. |
 | | [values.lyr](values.lyr) puts the words of a value in a row and hands on those that a step has no room for. |
-| | [applications.lyr](applications.lyr) lowers constructors, options, calls, integer types and `alloc.in`, and installs and restores providers. |
-| | [handlers.lyr](handlers.lyr) lowers handler values, scopes and bindings with a handler, and discards their results. |
+| | [tuples.lyr](tuples.lyr) lowers `(e, f)` and an arm that takes every value of one, and writes the helper that prints one. |
+| | [applications.lyr](applications.lyr) lowers constructors, options, calls and integer types. |
+| | [handlers.lyr](handlers.lyr) lowers handler values, scopes, bindings with a handler and `alloc.in`, installs and restores providers and discards results. |
 | | [functions.lyr](functions.lyr) loads the table, types and emits functions and the entry, and provides `generate_unit`. |
 | | [recursion.lyr](recursion.lyr) finds the functions that call each other and writes each such group as one S0 function. |
 | | [instances.lyr](instances.lyr) finds or makes the instance of a generic function that a call needs. |
@@ -51,8 +53,8 @@ files follow in this order, one LF between files.
 | | [futures.lyr](futures.lyr) lowers `.await`, which runs what a future retains. |
 | | [regions.lyr](regions.lyr) tracks which providers a value reaches and opens and closes local providers. |
 | | [boxes.lyr](boxes.lyr) lowers `box e` and the direct initializer `box.init e`. |
-| | [matches.lyr](matches.lyr) lowers matches on an integer, a bool, an option or a sum, read in place or consumed, one group per arm. |
-| | [patterns.lyr](patterns.lyr) checks the patterns of a bool, an option or a sum and binds an arm's names. |
+| | [matches.lyr](matches.lyr) lowers matches on an integer, a bool, an option, a product or a sum, read in place or consumed, one group per arm. |
+| | [patterns.lyr](patterns.lyr) checks the patterns of a bool, an option, a product or a sum and binds an arm's names. |
 | | [decisions.lyr](decisions.lyr) decides between arms that look inside a payload. |
 | | [comparisons.lyr](comparisons.lyr) lowers `<`, `>`, `<=` and `>=` of integers, `&&`, `\|\|` and `!`, `decide_bool` of an equality and the guards of match arms. |
 | | [bits.lyr](bits.lyr) lowers `&`, `\|`, `^`, `~`, `<<` and `>>` of words and writes the helpers they call. |
@@ -222,8 +224,9 @@ let main :=
 The program prints `heap 0`, `success` and `value 5`. A value is
 reported as the evaluator prints it, an integer in decimal, a bool as `true`
 or `false`, unit as `()`,
-text between quotes, as `value "hello Lyren"` for RUN.UNIT.002, and an
-option of a word as its constructor applies, `none` or `some 3`, and
+text between quotes, as `value "hello Lyren"` for RUN.UNIT.002, an
+option of a word as its constructor applies, `none` or `some 3`, and a
+tuple as its parts between parentheses, `(74, (true, ()))` or `(3,)`, but
 only after a success. A value of another type has no report yet, so `V`
 leaves such a `result` unsupported. Requests `G`, `H` and `A` print no
 value, and the programs they give are the same as before `V` existed.
@@ -276,6 +279,11 @@ take no argument, so `str u32` is unsupported, as the checker reads it. An
 option, a `u64` and an `i64` take two words, unit none and any other input
 one, and each input starts within the first 14 words of a function.
 
+The parts of a tuple type, `(t, u)` or `(t,)`, are integers, `bool`, `()`,
+`str`, `string`, `option u32` and tuples of these, in at most 15 words. An input
+may name the parts: `((x, y) : (u32, bool))` and `(x : u32, y : bool)` write
+their types, and `(x, y)` has those of the signature.
+
 A letter that no declaration names, as `a` in `(x : a)`, is a type
 parameter in the inputs, the result and the signature of a function with
 one clause. It stands for an integer type, `bool`, `str`, `string`, unit,
@@ -327,7 +335,7 @@ An expression is an integer literal, a text literal, ordinary, multiline or
 raw, whose holes hold an integer or a text, a `string`, `()`, a local, a
 declared provider,
 `c e` or `c (e, e)` for a constructor, `none` and `some e` of a word
-`e`, `log t` of a string `t`, whose value is unit,
+`e`, a tuple `(e, e)` or `(e,)`, `log t` of a string `t`, whose value is unit,
 `f ()` or `f a b` with every argument and no more,
 as `f () 3` for a nullary `f` would apply a word, a pipeline `b |> f a`,
 which runs `b` before `a`,
@@ -378,8 +386,9 @@ A sum that no local holds, such as `find 3` in
 `match find 3 with | some x -> leaf x | none -> leaf 0`, is matched the
 same way. A match on an option of a word takes `some` with a numeral, a
 name or `_` for the payload, `none` and a final `_` or name. A match on a
-bool takes `true`, `false` and a final `_` or name. Any arm of either may
-have a guard. A constructor of another type is a type error in any of them
+bool takes `true`, `false` and a final `_` or name, and one on a tuple a
+pattern for each part, as `(0, (_, some n))`, a name or `_`. Any arm of these
+may have a guard. A constructor of another type is a type error in any of them
 and in a match on a word. Arms are tried in order, so several may name one
 constructor:
 
@@ -391,8 +400,8 @@ let last :=
     | nil            -> 0
 ```
 
-The arms of a bool, an option and a sum must cover every value, or the
-match is rejected for coverage where the checker rejects it: `leaf 0`
+The arms of a bool, an option, a tuple and a sum must cover every value, or
+the match is rejected for coverage where the checker rejects it: `leaf 0`
 leaves `leaf 1` over, and `cons (x, nil)` a list of two. A guarded arm
 covers nothing. A local that has a constructor's name hides the constructor
 in a pattern, as in the checker.
@@ -527,7 +536,7 @@ where a program names it, since no call of foreign code is lowered yet.
 | 11 | 16 local providers per function |
 | 12 | 64 decoded text literals with 4,096 bytes of text |
 | 13 | 256 arms of a match on a bool, an option or a sum, whose patterns look at 128 places |
-| 14 | 64 instances and calls choosing one, with 8 type parameters and functions each, and 128 kinds of function values |
+| 14 | 64 instances and calls choosing one, with 8 type parameters and functions each, 128 kinds of function values and 2,048 words for the types of tuples |
 
 B0 code has 255 native frames. A level of depth takes at most six and a
 nested typing about eight, so the depth and nesting limits keep the
@@ -580,10 +589,10 @@ so eight arms that each test other places of three levels reach limit 4. Each
 numeral arm of a match is compared with every earlier one, which counts as
 eight steps, so 158 of them generate and one more reaches limit 4.
 
-The arena takes 97,456 bytes beside the syntax arena in each filter.
-The generator's trimmed unit has 201,000 of the 655,359 input bytes and
-about 53,000 of the 163,838 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
-reads, and the collect filter's 58,000 bytes and about 15,600 tokens with the
+The arena takes 106,684 bytes beside the syntax arena in each filter.
+The generator's trimmed unit has 215,000 of the 655,359 input bytes and
+about 58,100 of the 163,838 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
+reads, and the collect filter's 60,600 bytes and about 16,500 tokens with the
 text and fragment decoders. In one unit, before the collect filter took the declarations,
 generation had 81,152 bytes and 21,964
 tokens, so the next feature had no room. The parser's node builders,
@@ -606,7 +615,9 @@ a written type of a local provider, as in `let p : provider := arena 3;`,
 inputs of handler type, a value of a record, of `new t` or of `layout t`,
 a declaration that only names a type, as `let word := u16`, results kept or
 returned, several clauses without a pattern, what [function values](lowering.md)
-lack, `join`, `race`, `fork` and the handler `scope`, which make and run futures
+lack, a tuple with a part that is owned, a provider or a function, one of more
+than 15 words, one in an option, a field or a box and a generic function over
+one, `join`, `race`, `fork` and the handler `scope`, which make and run futures
 beside others, a constructor or a prelude word as a function, other instantiations of
 a sum's type parameter, an instance chosen by the type around a call, as
 `greet (same "Lyren")` for a `str` input, a type parameter that stands for a
@@ -628,7 +639,7 @@ region annotations, a direct initializer that names its
 destination, pinning, cancellation and direct arrays are missing, and so
 are options of anything but a `u32`, as `some (some 3)` and
 `some (u8 3)`, which the checker accepts, a report of a value other than an
-integer, a bool, unit, text or an option of a word,
+integer, a bool, unit, text, an option of a word or a tuple of these,
 the other prelude words that the checker reads, as `u128`, a numeral in hex
 or with a point or an exponent, a field of `bool`, `str`, `string` or an
 integer type beside `u32`, a box of one, a match or a sequence checked

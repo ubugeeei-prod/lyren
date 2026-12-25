@@ -111,6 +111,18 @@ value. Status 1 means it failed and already dropped what it held.
   failure stays `(1, 0)`, and a tail call passes its callee's pair on
   untouched. The value of a match whose arms made variables is copied, so that
   its words are neighbors: `let v9 := v4;`.
+- **Tuples.** The value of `(e, f)` is the words of its parts in a row, so making
+  one, passing it and taking it apart request nothing. The parts run left to
+  right, and the words of each wait on the unwind stack, as those of a call's
+  arguments do. Then the tuple is an argument and its words are the next
+  parameters, `lr_turn m 3 v1 1`, or they get variables in a row, unless they lie
+  in one. A pattern `(x, y)` of an input or an arm names these words and copies
+  none. So an arm that takes every value tests nothing, and its body stands where
+  the match does: `match split 47 with | (tens, ones) -> ones * 10 + tens` is
+  `let v4 := v3 * 10; let v5 := v4 + v2;` after the call. Any other arm tests its
+  parts left to right, as [decisions](#lowering) do the fields of a sum. Each tuple
+  type has one record with the types of its parts, so two that are written apart
+  are equal words. A program that prints one ends with its own `report_product`.
 - **Numerals.** A numeral has the type it is checked against, and its sign
   counts before the range, as chapter 14 asks: `i8 (-128)` is a value,
   while `i8 128`, `u8 256` and `u8 (-1)` are type errors. A written result,

@@ -35,7 +35,7 @@
 let decide :=
   | (g b : bytes) (clause index : u32) : u32 -> (
     let (open, number) := open_arm g b clause index;
-    let place := open_place g b (child_of b open) 0 0;
+    let place := open_place g b (child_of b open) (decision_word g 4) 0 0;
     let at    := decision_word g 12;
     match true with
       | _ when generation_failed g -> 0
@@ -96,10 +96,30 @@ let pattern_at :=
     let (left, right) := pattern_fields b payload;
     match word with
       | _ when upper = 0 -> 0
-      | 0 when above = 0 -> upper
-      | _ when above = 0 -> payload
+      | _ when above = 0 -> pattern_of_word g b upper (decision_word g 4) word
       | 0                -> left
       | _                -> right
+  )
+
+// The pattern for a word of a value of type ty. An option's payload is the word
+// after its tag, and the words of a product are those of its parts.
+let pattern_of_word :=
+  | (g b : bytes) (pattern ty word : u32) : u32 -> (
+    let (_, payload) := pattern_parts b pattern;
+    match word with
+      | _ when is_product ty -> part_of_word g b (pattern_tuple b pattern) ty 0 word
+      | 0 -> pattern
+      | _ -> payload
+  )
+
+let part_of_word :=
+  | (g b : bytes) (part ty index word : u32) : u32 -> (
+    let own   := part_type g ty index;
+    let words := words_of own;
+    match true with
+      | _ when part = 0     -> 0
+      | _ when word < words -> pattern_of_word g b part own word
+      | _ -> part_of_word g b (next_sibling b part) ty (index + 1) (word - words)
   )
 
 // The place of a word of the value at the place above, or of the subject itself
@@ -147,28 +167,43 @@ let place_depth :=
     | 0 -> 0
     | _ -> place_depth g (place_above g place) + 1
 
-// The first place at or below a word, left to right, whose head the pattern
-// names and no fact settles, or zero when the arm matches.
+// The first place at or below a word of a value of type ty, left to right, whose
+// head the pattern names and no fact settles, or zero when the arm matches.
 let open_place :=
-  | (g b : bytes) (pattern above word : u32) : u32 -> (
-    let (ty, _) := pattern_head g b pattern;
+  | (g b : bytes) (pattern ty above word : u32) : u32 -> (
+    let (own, index) := pattern_head g b pattern;
     let (_, payload) := pattern_parts b pattern;
     let (left, right) := pattern_fields b payload;
-    let place := match true with
-      | _ when pattern = 0 -> 0
-      | _ when ty = 0      -> 0
-      | _                  -> place_at g above word;
+    let place := match own with
+      | 0 -> 0
+      | _ -> place_at g above word;
     match true with
-      | _ when place = 0           -> 0
+      | _ when is_product ty ->
+        open_part g b (pattern_tuple b pattern) ty 0 above word
+      | _ when place = 0     -> 0
       | _ when unsettled g place 0 -> place
-      | _ when ty = type_option    -> open_place g b payload above (word + 1)
-      | _ -> (
-        let found := open_place g b left place 0;
+      | _ when own = type_option   ->
+        open_place g b payload type_word above (word + 1)
+      | _ when sum_kind own -> (
+        let found := open_place g b left (declared_field g index 1) place 0;
         match found with
-          | 0 -> open_place g b right place 1
+          | 0 -> open_place g b right (declared_field g index 2) place 1
           | _ -> found
       )
+      | _                   -> 0
   )
+
+let open_part :=
+  | (g b : bytes) (part ty index above word : u32) : u32 -> match part with
+    | 0 -> 0
+    | _ -> (
+      let own   := part_type g ty index;
+      let next  := word + words_of own;
+      let found := open_place g b part own above word;
+      match found with
+        | 0 -> open_part g b (next_sibling b part) ty (index + 1) above next
+        | _ -> found
+    )
 
 // Whether no fact from fact on tells the head at a place.
 let unsettled :=

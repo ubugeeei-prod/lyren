@@ -1,0 +1,174 @@
+// Products. A tuple (t, u) keeps its parts in line: a value is the words of its
+// parts, one after another in consecutive variables, and making one requests
+// nothing. A part is a value that copies and reaches no provider.
+//
+// Each product type has one record, in both filters, so equal types are equal
+// words: the place of the record times 32 and how many words a value takes. The
+// table starts at generate_product_base:
+//
+//   0    how many words the records take
+//   4    how many types of parts wait at the far end, see keep_part
+//   8    the records: how many parts, then the type of each
+let type_product_base := 536870912
+
+let is_product :=
+  | (ty : u32) : bool -> ty - type_product_base < type_result_base - type_product_base
+
+let part_count :=
+  | (g : bytes) (ty : u32) : u32 -> load_word g (product_record ty)
+
+let part_type :=
+  | (g : bytes) (ty index : u32) : u32 ->
+    load_word g (product_record ty + 4 + index * 4)
+
+let product_record :=
+  | (ty : u32) : u32 -> product_word ((ty - type_product_base) / 32)
+
+let product_word :=
+  | (place : u32) : u32 -> generate_product_base + 8 + place * 4
+
+// What a product may hold and a program prints: an integer, a bool, unit, text, an
+// option of a word or a product of these. They copy and reach no provider, so a
+// function value may hold them too.
+let printable :=
+  | (ty : u32) : bool -> match true with
+    | _ when integer_type ty  -> true
+    | _ when ty = type_bool   -> true
+    | _ when ty = type_option -> true
+    | _ when is_text ty       -> true
+    | _ when is_product ty    -> true
+    | _                       -> ty = type_unit
+
+// The first part of a product that is written as a value, a type or a pattern, or
+// zero for any other node.
+let first_part :=
+  | (b : bytes) (node : u32) : u32 -> match node with
+    | 0 -> 0
+    | _ -> (
+      let inner := unwrapped b node;
+      match node_kind b inner = tree_tuple with
+        | true  -> first_child b inner
+        | false -> 0
+    )
+
+// The type that a product writes, or that its pattern does as an input: each part of
+// that is (x : t), or a name that has its type as its child, see input_type in
+// lyren/syntax/arena.lyr. feature is unsupported when a part has another type.
+let product_type :=
+  | (g b : bytes) (node feature : u32) : u32 -> (
+    let at := node_start b node;
+    match generation_descend g at with
+      | false -> 0
+      | true  -> (
+        let count := written_parts g b (first_part b node) feature 0;
+        let ty    := close_product g count feature at;
+        generation_ascend g ty
+      )
+  )
+
+let written_parts :=
+  | (g b : bytes) (part feature count : u32) : u32 -> match true with
+    | _ when part = 0            -> count
+    | _ when generation_failed g -> count
+    | _ -> (
+      let ty := written_type g b (part_written b part) feature;
+      let _  := keep_part g ty feature (node_start b part);
+      written_parts g b (next_sibling b part) feature (count + 1)
+    )
+
+let part_written :=
+  | (b : bytes) (part : u32) : u32 -> (
+    let kind   := node_kind b part;
+    let first  := first_child b part;
+    let linked := node_fact b part = name_linked;
+    match true with
+      | _ when kind = tree_ascription      -> next_sibling b first
+      | _ when opposite (kind = tree_name) -> part
+      | _ when first = 0 -> part
+      | _ when linked    -> part
+      | _                -> first
+  )
+
+// The type that an input writes or that a signature gives its name, or for a product
+// of names the pattern itself, or zero.
+let input_written :=
+  | (b : bytes) (pattern : u32) : u32 ->
+    match node_kind b (input_place b pattern) = tree_tuple with
+      | true  -> pattern
+      | false -> input_type b pattern
+
+// The name that an input binds or the pattern of its product, or zero.
+let input_bound :=
+  | (b : bytes) (pattern : u32) : u32 ->
+    match node_kind b (input_place b pattern) = tree_tuple with
+      | true  -> pattern
+      | false -> input_name b pattern
+
+// The type of a part waits until the last part has its own, since a part may be a
+// product as well.
+let keep_part :=
+  | (g : bytes) (ty feature at : u32) : u32 -> (
+    let waiting := load_word g (generate_product_base + 4) + 1;
+    let place   := generate_product_words - waiting;
+    let _       := match printable ty with
+      | true  -> 0
+      | false -> lacking g feature at;
+    match place < load_word g generate_product_base with
+      | true  -> exceeded g exceeded_instances at
+      | false -> (
+        let _ := store_word g (generate_product_base + 4) waiting;
+        store_word g (product_word place) ty
+      )
+  )
+
+// The product of the last count types that wait. Its record is written after the
+// others, then found among them or kept.
+let close_product :=
+  | (g : bytes) (count feature at : u32) : u32 -> (
+    let used    := load_word g generate_product_base;
+    let waiting := load_word g (generate_product_base + 4) - count;
+    let _       := store_word g (generate_product_base + 4) waiting;
+    let end     := used + 1 + count;
+    match true with
+      | _ when generation_failed g -> 0
+      | _ when generate_product_words - waiting < end + count ->
+        exceeded g exceeded_instances at
+      | _ -> (
+        let _     := store_word g (product_word used) count;
+        let words := take_parts g (used + 1) waiting count 0;
+        let place := find_product g used 0;
+        let _     := spend_steps g (used / 8);
+        let _     := match place = used with
+          | true  -> store_word g generate_product_base end
+          | false -> 0;
+        match 15 < words with
+          | true  -> lacking g feature at
+          | false -> type_product_base + place * 32 + words
+      )
+  )
+
+// Write the types in the order of the parts. Return how many words they take.
+let take_parts :=
+  | (g : bytes) (to waiting count words : u32) : u32 -> match count with
+    | 0 -> words
+    | _ -> (
+      let ty := load_word g (product_word (generate_product_words - waiting - 1));
+      let _  := store_word g (product_word to) ty;
+      take_parts g (to + 1) (waiting + 1) (count - 1) (words + words_of ty)
+    )
+
+// The draft equals itself, so the search ends there.
+let find_product :=
+  | (g : bytes) (draft place : u32) : u32 -> (
+    let words := 1 + load_word g (product_word place);
+    match same_words g (product_word draft) (product_word place) 0 (words * 4) with
+      | true  -> place
+      | false -> find_product g draft (place + words)
+  )
+
+let same_words :=
+  | (g : bytes) (first second i stop : u32) : bool -> match true with
+    | _ when i = stop -> true
+    | _ when load_word g (first + i) = load_word g (second + i) ->
+      same_words g first second (i + 4) stop
+    | _                                                         -> false

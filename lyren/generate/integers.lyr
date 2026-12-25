@@ -76,30 +76,39 @@ let open_operand :=
       | _                          -> false
   )
 
-// Check the value of node against the integer type ty: each numeral that
-// gives it, through parentheses, the end of a sequence, the body of a
-// scope and the arms of a match, takes that type. Another type leaves the
-// numerals alone. The walk is part of lowering, so it counts its depth.
+// Check the value of node against the type ty, an integer type or a product: each
+// numeral that gives it, through parentheses, the end of a sequence, the body of a
+// scope, the arms of a match and the parts of a product, takes its type there.
+// Another type leaves the numerals alone. The walk is part of lowering, so it
+// counts its depth.
 let expect :=
-  | (g b : bytes) (node ty : u32) : u32 -> match integer_type ty with
-    | false -> 0
-    | true  -> match generation_descend g (node_start b node) with
-      | false -> 0
-      | true  -> generation_ascend g (expect_within g b (unwrapped b node) ty)
+  | (g b : bytes) (node ty : u32) : u32 -> (
+    let tells := match integer_type ty with
+      | true  -> true
+      | false -> is_product ty;
+    match true with
+      | _ when opposite tells -> 0
+      | _ when generation_descend g (node_start b node) ->
+        generation_ascend g (expect_within g b (unwrapped b node) ty)
+      | _                                               -> 0
+  )
 
 let expect_within :=
   | (g b : bytes) (node ty : u32) : u32 -> (
     let kind  := node_kind b node;
     let first := child_of b node;
     match true with
-      | _ when numeral_node b node  -> put (b, unsigned_number b node + 2, 128 + ty)
       | _ when kind = tree_sequence -> match node_detail b node with
         | 0 -> expect g b (last_sibling b first) ty
         | _ -> 0
       | _ when kind = tree_match    ->
         expect_arms g b (child_of b (sibling_of b first)) ty
       | _ when kind = tree_scope    -> expect g b (sibling_of b first) ty
-      | _ when ty = type_word -> 0
+      | _ when is_product ty -> match kind = tree_tuple with
+        | true  -> expect_parts g b first ty 0
+        | false -> 0
+      | _ when numeral_node b node -> put (b, unsigned_number b node + 2, 128 + ty)
+      | _ when ty = type_word      -> 0
       | _ when open_operand b node ->
         lacking g lacking_expression (node_start b node)
       | _                          -> 0

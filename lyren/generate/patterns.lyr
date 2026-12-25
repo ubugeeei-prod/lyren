@@ -1,8 +1,9 @@
-// Patterns of a match on a bool, an option or a sum, to any depth. An arm
+// Patterns of a match on a bool, an option, a sum or a product, to any depth. An arm
 // is a pattern: a binder, true, false, none, some with a pattern for the
-// word, or a constructor with a pattern for each of its fields. A field's
-// pattern is a numeral where a word is and one of these where a sum is.
-// Parentheses change nothing. A bool's or an option's arm may have a guard.
+// word, a constructor with a pattern for each of its fields, or a pattern for each
+// part of a product. A field's pattern is a numeral where a word is and one of these
+// where a sum is, and a part's is any that its type has. Parentheses change nothing.
+// Any arm but a sum's may have a guard.
 // decisions.lyr decides between the arms, and this file binds the names of the
 // arm that it selects.
 
@@ -11,7 +12,7 @@
 // like an application, are alike.
 let pattern_parts :=
   | (b : bytes) (pattern : u32) : (u32, u32) -> (
-    let inner   := unwrapped b pattern;
+    let inner   := bare_pattern b pattern;
     let head    := child_of b inner;
     let payload := sibling_of b head;
     let kind    := node_kind b inner;
@@ -23,11 +24,21 @@ let pattern_parts :=
       | _                  -> (head, payload)
   )
 
+// A pattern without its parentheses and the type that (p : t) writes, which the
+// checker compared with the value's.
+let bare_pattern :=
+  | (b : bytes) (pattern : u32) : u32 -> (
+    let inner := unwrapped b pattern;
+    match node_kind b inner = tree_ascription with
+      | true  -> bare_pattern b (first_child b inner)
+      | false -> inner
+  )
+
 // The patterns of the fields: a parenthesized pair gives two, and any
 // other payload is the first.
 let pattern_fields :=
   | (b : bytes) (payload : u32) : (u32, u32) -> (
-    let inner := unwrapped b payload;
+    let inner := bare_pattern b payload;
     let first := child_of b inner;
     match true with
       | _ when payload = 0 -> (0, 0)
@@ -104,21 +115,58 @@ let names_value :=
     0 < ty
   )
 
+// The first part of a pattern for a product, or zero for any other pattern.
+let pattern_tuple :=
+  | (b : bytes) (pattern : u32) : u32 -> (
+    let (head, _) := pattern_parts b pattern;
+    first_part b head
+  )
+
 // Check a pattern against the type of the value it meets. A pattern of
 // another type is a type error, and one this generator does not read, as a
 // payload that does not fit its constructor, is unsupported.
 let check_pattern :=
   | (g b : bytes) (ty pattern root : u32) : u32 -> (
+    let part := match is_product ty with
+      | true  -> pattern_tuple b pattern
+      | false -> 0;
+    match part with
+      | 0 -> check_plain g b ty pattern root
+      | _ -> check_parts g b ty 0 part root
+  )
+
+// A product takes a pattern for each of its parts, from part on, the number index.
+let check_parts :=
+  | (g b : bytes) (ty index part root : u32) : u32 -> (
+    let more := index < part_count g ty;
+    match true with
+      | _ when generation_failed g -> 0
+      | _ when part = 0 -> match more with
+        | true  -> refuse g violated_type (node_start b root)
+        | false -> 0
+      | _ when opposite more -> refuse g violated_type (node_start b part)
+      | _ -> (
+        let _ := check_pattern g b (part_type g ty index) part root;
+        check_parts g b ty (index + 1) (next_sibling b part) root
+      )
+  )
+
+let check_plain :=
+  | (g b : bytes) (ty pattern root : u32) : u32 -> (
     let (head, payload) := pattern_parts b pattern;
     let (own, index) := pattern_head g b pattern;
     let at     := node_start b head;
     let number := numeral_node b head;
-    let word   := match ty = type_parameter with
-      | true  -> true
-      | false -> ty = type_word;
+    let held   := match ty = type_parameter with
+      | true  -> type_word
+      | false -> ty;
+    let word := match wide_type held with
+      | true  -> false
+      | false -> integer_type held;
     let fit := match number with
-      | true  -> numeral_fit b type_word head
+      | true  -> numeral_fit b held head
       | false -> literal_fits;
+    let unit   := ty = type_unit;
     let named  := node_kind b head = tree_name;
     let hidden := match own = type_option with
       | true  -> 0 < find_local g b head
@@ -128,11 +176,15 @@ let check_pattern :=
       | _ when 0 < sibling_of b payload -> lacking g lacking_expression at
       | _ when number -> match true with
         | _ when 0 < payload        -> lacking g lacking_expression at
+        | _ when wide_type held     -> lacking g lacking_expression at
         | _ when opposite word      -> refuse g violated_type at
         | _ when fit = literal_fits -> 0
         | _ when fit = literal_wide -> refuse g violated_type at
         | _                         -> lacking g lacking_expression at
-      | _ when opposite named      -> lacking g lacking_expression at
+      | _ when unit_group b head -> match unit with
+        | true  -> 0
+        | false -> refuse g violated_type at
+      | _ when opposite named    -> lacking g lacking_expression at
       | _ when own = 0             -> check_binder g b head payload root
       | _ when hidden              -> lacking g lacking_expression at
       | _ when opposite (own = ty) -> refuse g violated_type at
@@ -224,6 +276,7 @@ let check_arm_patterns :=
     let guarded := 0 < arm_guard b clause;
     let deeper  := match sibling_of b clause with
       | _ when nested                -> true
+      | _ when is_product ty         -> true
       | _ when guarded               -> true
       | _ when names_value g b left  -> true
       | _ when names_value g b right -> true
@@ -303,20 +356,43 @@ let names_handle :=
 let bind_arm :=
   | (g b : bytes) (pattern ty operand : u32) (consuming : bool) : u32 -> (
     let (head, payload) := pattern_parts b pattern;
-    let (own, _) := pattern_head g b pattern;
     match true with
       | _ when generation_failed g -> 0
       | _ when consuming           -> bind_owned g b pattern ty operand
       | _ when sum_kind ty         -> bind_place g b pattern ty operand (place_at g 0 0)
-      | _ when own = 0             -> bind_copy g b head ty operand
-      | _ when payload = 0         -> 0
-      | _ -> (
-        let (inner, _) := pattern_parts b payload;
-        match node_kind b inner = tree_name with
-          | true  -> bind_copy g b inner type_word (operand + 1)
-          | false -> 0
-      )
+      | _                          -> bind_copies g b pattern ty operand
   )
+
+// Bind what a pattern names in a value whose words are the variables from operand
+// on: the whole value, the payload of an option or a part of a product. A value
+// without words has the operand zero.
+let bind_copies :=
+  | (g b : bytes) (pattern ty operand : u32) : u32 -> (
+    let (head, payload) := pattern_parts b pattern;
+    let (own, _) := pattern_head g b pattern;
+    let part := match is_product ty with
+      | true  -> pattern_tuple b pattern
+      | false -> 0;
+    match true with
+      | _ when generation_failed g -> 0
+      | _ when 0 < part            -> bind_parts g b part ty 0 operand
+      | _ when own = type_option -> match payload with
+        | 0 -> 0
+        | _ -> bind_copies g b payload type_word (operand + 1)
+      | _ when 0 < own -> 0
+      | _ when opposite (node_kind b head = tree_name) -> 0
+      | _ when words_of ty = 0 -> bind_copy g b head ty 0
+      | _                      -> bind_copy g b head ty operand
+  )
+
+let bind_parts :=
+  | (g b : bytes) (part ty index operand : u32) : u32 -> match part with
+    | 0 -> 0
+    | _ -> (
+      let own := part_type g ty index;
+      let _   := bind_copies g b part own operand;
+      bind_parts g b (next_sibling b part) ty (index + 1) (operand + words_of own)
+    )
 
 let bind_copy :=
   | (g b : bytes) (name ty operand : u32) : u32 -> match wildcard_name b name with

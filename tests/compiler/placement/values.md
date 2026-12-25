@@ -210,7 +210,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | clause_order | A clause that names a part of its first input makes the match take that input, so it drops before the second one. | `heap-4 heap-N heap-3 heap-2` without such a clause, `heap-6 heap-5 heap-7` with one, then `value 11` |
 | clause_piped | The last stage of a pipeline is a function by clauses that calls itself. | `heap-2 heap-5`, then `value 21` |
 | clause_log | Clauses with a guard, of which only the selected one logs. | `log large`, `log small`, `log none`, then `value 720` |
-| clause_pair | Patterns in two inputs, which are a match on a product. | unsupported expression at the second pattern |
+| clause_pair | Patterns in two inputs, which are a match on a tuple. | `value 3` |
 | clause_missing | No clause takes `none`. | rejected coverage at the first bar |
 | equal_words | `decide_bool` of words and of bools, true and false, with a wrapped sum, a call and a comparison as operands. | `value true` |
 | equal_guards | Guards on a `u32` match: an equality, a guarded numeral before the same unguarded one, and a call. | `value 1345` |
@@ -360,6 +360,9 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | future_owner | A future that names an owned tree. | unsupported input at `t` |
 | future_join | `join` of two futures. | unsupported name at `join` |
 | future_open | A numeral whose type only the await tells. | unsupported expression at `(future 255).await` |
+| tuple_tail | 100,000 calls that pass a tuple on. | `value 200001` |
+| tuple_long | A tuple of 16 words. | unsupported expression at `1` |
+| tuple_owner | A part that is a slot. | unsupported expression at `held 1` |
 | tail_steps | 100,000 calls that end a sequence, a match inside an arm or both. | `value 50000` |
 | tail_typed | The literals at the end of a function lend their texts to its `str`, and those of a match that a binding names stay strings. | `log one more` and four more entries, then `value "more"` |
 | tail_owned | A leaf that the arm still holds goes after the call that ends the arm. | `heap+3 heap+2 heap+1 heap-1 heap-2 heap-3`, then `value 5` |
@@ -472,8 +475,8 @@ pattern_steps, whose runs give 0 and 9999, since the limits are the
 generator's own.
 It accepts pattern_subject, whose run gives the same value.
 It accepts clause_numeral, clause_list, clause_between, clause_order,
-clause_piped and clause_log, whose runs give the same values and logs, and
-clause_pair, whose run gives 3. It rejects clause_missing at the same offset.
+clause_piped, clause_log and clause_pair, whose runs give the same values and
+logs. It rejects clause_missing at the same offset.
 The checker accepts name_float, float_relation, name_input, name_held and
 name_passed, whose run gives a function, which prints as `other`. It leaves
 name_exact unsupported and rejects name_member and name_value at the same
@@ -517,6 +520,9 @@ The checker accepts every future program but future_failure, whose handler it
 leaves unsupported. The evaluator gives the same values and logs. It gives 6, 1
 and 7 for future_choice, owner and join, reaches limit 7 at future_tail and
 leaves future_open unsupported.
+
+It accepts tuple_tail, tuple_long and tuple_owner. The evaluator reaches limit 7
+at the first and gives the 16 numbers of the second and 3 for the third.
 
 The checker accepts tail_steps and tail_typed. The run of tail_typed gives the
 same value and logs, and that of tail_steps reaches limit 7. The checker leaves
