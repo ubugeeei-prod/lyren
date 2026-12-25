@@ -1,0 +1,278 @@
+// Functions of the program for integers of more than two words and for results that
+// may overflow. The generator writes one for each type or number of words that needs
+// it, after the functions that call them.
+//
+// A helper is its kind times 262,144 plus what it is for: a number of words up to
+// helper_row and the form of a type from helper_sum on, see integer_form. The table at
+// generate_helper_base lists those that the program calls. A helper may call others,
+// which join the table while it is written.
+let helper_below      := 1
+
+let helper_same       := 2
+
+let helper_row        := 3
+
+let helper_sum        := 4
+
+let helper_difference := 5
+
+let helper_product    := 6
+
+// Those of checked.add and the other forms: the kind of checked.add plus 3 for each
+// family and 1 for sub and 2 for mul.
+let helper_bounded := 7
+
+let helper_say     := 16
+
+let helper_put     := 17
+
+let helper_name :=
+  | (kind : u32) : bytes -> match kind with
+    | 1  -> "below_"
+    | 2  -> "same_"
+    | 3  -> "row_"
+    | 4  -> "sum_"
+    | 5  -> "difference_"
+    | 6  -> "product_"
+    | 7  -> "checked_sum_"
+    | 8  -> "checked_difference_"
+    | 9  -> "checked_product_"
+    | 10 -> "overflowing_sum_"
+    | 11 -> "overflowing_difference_"
+    | 12 -> "overflowing_product_"
+    | 13 -> "saturating_sum_"
+    | 14 -> "saturating_difference_"
+    | 15 -> "saturating_product_"
+    | 16 -> "say_"
+    | _  -> "put_"
+
+let emit_helper_name :=
+  | (g : bytes) (kind of : u32) : u32 -> (
+    let _ := emit_text g (helper_name kind);
+    let _ := match true with
+      | _ when kind < helper_sum -> 0
+      | _ when 65535 < of        -> emit_byte g 105
+      | _                        -> emit_byte g 117;
+    emit_decimal g (of % 65536)
+  )
+
+// Write the name of a helper that the program calls and note that it does.
+let call_helper :=
+  | (g : bytes) (kind of : u32) : u32 -> (
+    let _ := match generation_quiet g with
+      | true  -> 0
+      | false -> note_helper g (kind * 262144 + of) 0;
+    emit_helper_name g kind of
+  )
+
+let helper_entry :=
+  | (i : u32) : u32 -> generate_helper_base + 4 + i * 4
+
+let note_helper :=
+  | (g : bytes) (helper i : u32) : u32 -> match true with
+    | _ when i = generate_helper_limit -> exceeded g exceeded_instances 0
+    | _ when i = load_word g generate_helper_base  -> (
+      let _ := store_word g (helper_entry i) helper;
+      store_word g generate_helper_base (i + 1)
+    )
+    | _ when load_word g (helper_entry i) = helper -> 0
+    | _                                            -> note_helper g helper (i + 1)
+
+let emit_helpers :=
+  | (g : bytes) (i : u32) : u32 -> match i < load_word g generate_helper_base with
+    | false -> 0
+    | true  -> (
+      let helper := load_word g (helper_entry i);
+      let kind   := helper / 262144;
+      let of     := helper % 262144;
+      let _      := emit_text g "\nlet ";
+      let _      := emit_helper_name g kind of;
+      let _      := emit_text g " :=\n  | (";
+      let _      := match kind with
+        | 1  -> emit_order g of kind
+        | 2  -> emit_order g of kind
+        | 3  -> emit_row g of
+        | 16 -> emit_shower     g (formed_type of) true
+        | 17 -> emit_shower     g (formed_type of) false
+        | _  -> emit_arithmetic g (formed_type of) kind;
+      emit_helpers g (i + 1)
+    )
+
+// Names of a letter and the numbers from 0, each after what stands between them.
+let emit_letters :=
+  | (g between : bytes) (letter count i : u32) : u32 -> match i = count with
+    | true  -> 0
+    | false -> (
+      let _ := match i with
+        | 0 -> 0
+        | _ -> emit_text g between;
+      let _ := emit_letter g letter i;
+      emit_letters g between letter count (i + 1)
+    )
+
+let emit_letter :=
+  | (g : bytes) (letter i : u32) : u32 -> (
+    let _ := emit_byte g letter;
+    emit_decimal g i
+  )
+
+// The names of a value's words as one value, in parentheses unless it is alone.
+let emit_tuple :=
+  | (g : bytes) (letter count : u32) : u32 -> (
+    let _ := emit_comma g count 0;
+    let _ := emit_letters g ", " letter count 0;
+    end_list g count
+  )
+
+let emit_word_types :=
+  | (g : bytes) (count i : u32) : u32 -> match i = count with
+    | true  -> end_list g count
+    | false -> (
+      let _ := emit_comma g count i;
+      let _ := emit_text g "u32";
+      emit_word_types g count (i + 1)
+    )
+
+// The inputs a0, a1 and so on and b0, b1 and so on, the words of two numbers.
+let emit_two_numbers :=
+  | (g : bytes) (words : u32) : u32 -> (
+    let _ := emit_letters g " " 97 words 0;
+    let _ := emit_byte g 32;
+    let _ := emit_letters g " " 98 words 0;
+    emit_text g " : u32) : "
+  )
+
+// Whether a is below b, or the same, from the highest word down.
+let emit_order :=
+  | (g : bytes) (words kind : u32) : u32 -> (
+    let _ := emit_two_numbers g words;
+    let _ := emit_text g "bool -> ";
+    let _ := emit_order_from g (words - 1) kind;
+    emit_byte g 10
+  )
+
+let emit_order_from :=
+  | (g : bytes) (i kind : u32) : u32 -> (
+    let below := kind = helper_below;
+    match i with
+      | 0 -> match below with
+        | true  -> emit_text g "a0 < b0"
+        | false -> emit_text g "a0 = b0"
+      | _ -> (
+        let _ := emit_text g "match ";
+        let _ := emit_pair g " = " i;
+        let _ := emit_text g " with\n    | false -> ";
+        let _ := match below with
+          | true  -> emit_pair g " < " i
+          | false -> emit_text g "false";
+        let _ := emit_text g "\n    | true -> ";
+        emit_order_from g (i - 1) kind
+      )
+  )
+
+let emit_pair :=
+  | (g between : bytes) (i : u32) : u32 -> (
+    let _ := emit_letter g 97 i;
+    let _ := emit_text g between;
+    emit_letter g 98 i
+  )
+
+// A row of a product: a times the word y plus t moved up by a word, without what
+// leaves the words of a. A y of zero only moves t.
+let emit_row :=
+  | (g : bytes) (words : u32) : u32 -> (
+    let _ := emit_letters g " " 97 words 0;
+    let _ := emit_text g " y : u32) (";
+    let _ := emit_tuple g 116 words;
+    let _ := emit_text g " : ";
+    let _ := emit_word_types g words 0;
+    let _ := emit_text g ") : ";
+    let _ := emit_word_types g words 0;
+    let _ := emit_text g " -> match y with\n    | 0 -> (0, ";
+    let _ := emit_letters g ", " 116 (words - 1) 0;
+    let _ := emit_text g ")\n    | _ -> (";
+    let _ := emit_row_words g words 0;
+    let _ := emit_text g "\n      ";
+    let _ := emit_tuple g 114 words;
+    emit_text g "\n    )\n"
+  )
+
+// Word i of t moves up to word i + 1, and the highest word needs no carry out.
+let emit_row_words :=
+  | (g : bytes) (words i : u32) : u32 -> match i = words with
+    | true  -> 0
+    | false -> (
+      let last := i + 1 = words;
+      let _    := emit_text g "\n      ";
+      let _    := match last with
+        | true  -> begin_result g i false
+        | false -> begin_result g i true;
+      let _ := match last with
+        | true  -> 0
+        | false -> emit_text g "word_row ";
+      let _ := emit_letter g 97 i;
+      let _ := match last with
+        | true  -> emit_text g " * y + "
+        | false -> emit_text g " y ";
+      let _ := match i with
+        | 0 -> emit_byte g 48
+        | _ -> emit_letter g 116 (i - 1);
+      let _ := match last with
+        | true  -> emit_text g " + "
+        | false -> emit_byte g 32;
+      let _ := match i with
+        | 0 -> emit_byte g 48
+        | _ -> emit_letter g 99 (i - 1);
+      let _ := emit_byte g 59;
+      emit_row_words g words (i + 1)
+    )
+
+// let r0 := or, with what the next word takes over, let (r0, c0) :=.
+let begin_result :=
+  | (g : bytes) (i : u32) (carries : bool) : u32 -> (
+    let _ := emit_text g "let ";
+    let _ := match carries with
+      | false -> emit_letter g 114 i
+      | true  -> (
+        let _ := emit_byte g 40;
+        let _ := emit_letter g 114 i;
+        let _ := emit_text g ", ";
+        let _ := emit_letter g 99 i;
+        emit_byte g 41
+      );
+    emit_text g " := "
+  )
+
+// Print a number and the text after it, or put it at the end of the text being built.
+let emit_shower :=
+  | (g : bytes) (ty : u32) (prints : bool) : u32 -> (
+    let words := words_of ty;
+    let _     := emit_text g "m : bytes) (";
+    let _     := emit_letters g " " 97 words 0;
+    let _     := match prints with
+      | true  -> emit_text g " : u32) (after : bytes) : u32 -> ("
+      | false -> emit_text g " : u32) : u32 -> (";
+    let _ := emit_stores g words 0;
+    let _ := match prints with
+      | true  -> emit_text g "\n    let _ := print_number m "
+      | false -> emit_text g "\n    put_number m ";
+    let _ := emit_decimal g words;
+    let _ := match signed_integer ty with
+      | true  -> emit_text g " true"
+      | false -> emit_text g " false";
+    match prints with
+      | true  -> emit_text g ";\n    say m after\n  )\n"
+      | false -> emit_text g "\n  )\n"
+  )
+
+let emit_stores :=
+  | (g : bytes) (words i : u32) : u32 -> match i = words with
+    | true  -> 0
+    | false -> (
+      let _ := emit_text g "\n    let _ := set_word m (machine_number_base + ";
+      let _ := emit_decimal g (i * 4);
+      let _ := emit_text g ") ";
+      let _ := emit_letter g 97 i;
+      let _ := emit_byte g 59;
+      emit_stores g words (i + 1)
+    )

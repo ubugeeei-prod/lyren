@@ -5,7 +5,7 @@ This library translates a complete next-dialect unit from the
 the native backends to machine code. It covers the fragment that
 [construction in place](../.x/spec/25-placement.md) needs: recursive
 sums, constructors, functions of typed inputs that may call
-themselves, local bindings, integers of 8, 16, 32 and 64 bits, `bool`,
+themselves, local bindings, integers of 8, 16, 32, 64 and 128 bits, `bool`,
 unit, providers as values, preallocated providers and the
 [first-class handlers](../.x/spec/28-computation.md#handler-values)
 `alloc p` and `attempt` with their scopes `with h (e)` and
@@ -70,9 +70,11 @@ output and a verdict. These files follow in this order, one LF between files.
 | | [bits.lyr](bits.lyr) lowers `&`, `\|`, `^`, `~`, `<<` and `>>` of integers and writes the helpers they call. |
 | | [integers.lyr](integers.lyr) gives a numeral the type it is checked against and lowers what integers beside `u32` need. |
 | | [conversions.lyr](conversions.lyr) lowers an integer type applied to a number, as the checker proved it. |
-| | [wide.lyr](wide.lyr) lowers what a `u64` and an `i64` need, whose values are two words. |
+| | [wide.lyr](wide.lyr) reads the numerals of numbers of more than one word and lowers what these numbers need. |
+| | [helpers.lyr](helpers.lyr) lists the functions that the operations of long integers call, and writes each once. |
+| | [bounds.lyr](bounds.lyr) writes those that add, subtract and multiply. |
 | | [floats.lyr](floats.lyr) rounds the numerals of an `f32` and an `f64` with [literals.lyr](../interpret/literals.lyr) of the evaluator, which joins after it, and lowers `+`, `-`, `*`, `/`, the orders, `ieee.equal` and `bits.equal`. `bits.u64 x` and its siblings give the variables of the number another type. |
-| | [division.lyr](division.lyr) lowers `div`, `mod`, `quot` and `rem` of integers. |
+| | [division.lyr](division.lyr) lowers `div`, `mod`, `quot` and `rem` of integers of at most 64 bits. |
 | | [overflow.lyr](overflow.lyr) lowers `checked.add`, `overflowing.add` and `saturating.add` of integers and the same forms of `sub` and `mul`. |
 | | [cells.lyr](cells.lyr) lowers `cell e`, `cell.set` and the loans of a cell, and writes the helpers they call. |
 | | [host.lyr](host.lyr) calls the [operations of the host](../elaborate/host.md) and finds the `exit` of a `main`. |
@@ -304,17 +306,17 @@ describes for options.
 Any of these may have a [module](../elaborate/modules.md) of its
 own and write its binding scope, as `let {public} f := ...` does.
 
-An input's type is `u8`, `u16`, `u32`, `u64`, `i8`, `i16`, `i32`, `i64`, `f32`,
-`f64`, `float 32`, `float 64`, `bool`, `str`, `string`, `option t`, `provider`,
-a cell `cell t`, a loan of one, `ref (cell t)` or `ref {r} (cell t)`, or a
-declared sum, applied or not, or the input is `()`, which matches unit. The
-prelude's other types take no argument, so `str u32` is unsupported, as the
-checker reads it. A `u64`, an `i64` and an `f64` take two words, an option one
-more than what it holds, unit none and any other input one, and each input
-starts within the first 14 words of a function. The types `array t n`, `slice t`
-and `fin n`, the literal `[x, y]`, the index `xs[i]` and the range `xs[a..b]` have
-[a page of their own](arrays.md), and so have [`result t e`, `ok x`, `err x`,
-`fail e` and `x?`](results.md).
+An input's type is `u8`, `u16`, `u32`, `u64`, `u128`, `i8`, `i16`, `i32`, `i64`,
+`i128`, `f32`, `f64`, `float 32`, `float 64`, `bool`, `str`, `string`, `option
+t`, `provider`, a cell `cell t`, a loan of one, `ref (cell t)` or `ref {r} (cell
+t)`, or a declared sum, applied or not, or the input is `()`, which matches
+unit. The prelude's other types take no argument, so `str u32` is unsupported,
+as the checker reads it. A `u64`, an `i64` and an `f64` take two words, a `u128`
+and an `i128` four, an option one more than what it holds, unit none and any
+other input one, and each input starts within the first 14 words of a function.
+The types `array t n`, `slice t` and `fin n`, the literal `[x, y]`, the index
+`xs[i]` and the range `xs[a..b]` have [a page of their own](arrays.md), and so
+have [`result t e`, `ok x`, `err x`, `fail e` and `x?`](results.md).
 
 The parts of a tuple type, `(t, u)` or `(t,)`, and the fields of a record, as
 `let point := (x : u32, y : u32)`, are numbers, `bool`, `()`, `str`, `string`,
@@ -402,7 +404,7 @@ and `a * b` of two integers of one type, which wrap at its width as
 chapter 14 asks, so `0 - 1` is 4294967295 and `i8 100 + 100` is -56,
 `checked.add a b`, `overflowing.add a b` and `saturating.add a b` of two
 integers of one type and the same forms of `sub` and `mul`, `div a b`,
-`mod a b`, `quot a b` and `rem a b`, whose `b` is no numeral 0, a
+`mod a b`, `quot a b` and `rem a b` of at most 64 bits, whose `b` is no numeral 0, a
 [layout query](../elaborate/layouts.md#layout-queries) as `mem.size_of t`,
 which is a `u64` numeral in the program, `a & b`, `(a | b)`, `a ^ b` and
 `~a` of two integers of one type, `a << 3` and, where they have no sign, `a >> 3`
@@ -500,7 +502,7 @@ A name that no local, declaration or word of this generator gives a
 meaning is rejected for `scope`, as `missing 3` is, at the same offset
 where the checker rejects it. A word of the
 [prelude](../elaborate/words.lyr) that this generator does not read yet,
-as `u128` or `await`, is unsupported `name` instead, never out of
+as `nat` or `await`, is unsupported `name` instead, never out of
 scope, and so is an integer type of another width, as `u24`. The parse filter
 leaves the code of its prelude word with each name, so a new word is
 unsupported here without a list to extend. Only a word that means nothing
@@ -572,7 +574,9 @@ machine. A table of 256 nibble pairs in the machine took as long, and a
 loop over the 32 bits more than ten times as many instructions. So a
 format that packs disjoint fields is much cheaper with `+` than with `|`.
 The three helpers take 1.2 KB of the output, and `word_and` 371 B0
-instructions of a program that calls it.
+instructions of a program that calls it. Bits of a `u128` call it four times.
+Each value of a `u128` takes four words of its function, so one of three such
+inputs has room for eleven results.
 Fifteen declared providers fit, and a sixteenth reaches limit 9 at its
 capacity. A function is typed on its first call, within its caller, unless a
 chain of calls is longer than four. Then the functions are typed from the last
@@ -599,7 +603,7 @@ of the steps.
 [memory.lyr](memory.lyr) asks for 4 MiB, which bring 20 billion instructions.
 The generator keeps the program and copies each text that goes into it, so one
 as large as limit 8 allows takes at most 512 KiB of them. A unit of 240 small
-functions gives 98 KB. The arena takes 57 KiB beside the syntax arena in each
+functions gives 98 KB. The arena takes 60 KiB beside the syntax arena in each
 filter, and the program follows it in the generator. The
 generator's trimmed unit has about a fifth of the 1,310,719 input bytes and of
 the 327,678 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
@@ -614,7 +618,7 @@ lyren/syntax/tokens.lyr. The second filter reads the image again: on
 darwin-01 a unit of 240 functions, a 77,824-byte image, took 0.07 s to
 collect and 0.15 s to generate, as long as one filter took for both.
 The runtime of a test holds 4,096 slots, 64 literal texts, 256 built ones and
-64 KiB of arrays in 163,256 bytes and walks trees recursively for drops and the
+64 KiB of arrays in 164,032 bytes and walks trees recursively for drops and the
 final check.
 
 ## Not yet
@@ -632,7 +636,7 @@ instance chosen by the type around a call, as `greet (same "Lyren")` for a
 argument gives `a` its type, guarded arms of a sum that owns a slot, `decide`, an equality of
 anything but integers and bools or as a value, an arm that moves an owned value
 from outside the match, reading a handle field through a loan without consuming
-the value, `==` and `!=`, since
+the value, a division of 128 bits, `>>` of a signed integer, `==` and `!=`, since
 [chapter 10](../.x/spec/10-elaboration.md#binding-update-and-equality) gives
 this dialect no default `==`, a chain such as `a < b < c`, an order on anything
 but numbers and the other operators, `/` of integers, `float 16` and
@@ -647,7 +651,7 @@ pinning, cancellation and what [arrays](arrays.md) and
 of an array or of another value that is owned, a `none` whose type only
 a later arm or argument tells, a report of a value other than a number, a bool,
 unit, text or an option, a result, a product, an array or a sum of these,
-the other prelude words that the checker reads, as `u128`, an integer with a
+the other prelude words that the checker reads, as `nat`, an integer with a
 point or an exponent, a box
 of anything but a `u32`, an enumeration or an owner, a match or a sequence checked against
 `str`, a hole of another type than an integer or a text, as a bool, and freeing

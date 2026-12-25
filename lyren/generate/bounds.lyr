@@ -1,0 +1,349 @@
+// The helpers that compute with two numbers a and b of an integer type, see
+// helpers.lyr: a + b, a - b and a * b cut to the type, and what checked.add,
+// overflowing.add, saturating.add and the same forms of sub and mul give.
+//
+// The family of a kind, 0 for a plain result, 1 for checked, 2 for overflowing and 3
+// for saturating, and its operator, 0 for +, 1 for - and 2 for *.
+let helper_family :=
+  | (kind : u32) : u32 -> (kind - helper_sum) / 3
+
+let helper_operator :=
+  | (kind : u32) : u32 -> (kind - helper_sum) % 3
+
+let emit_arithmetic :=
+  | (g : bytes) (ty kind : u32) : u32 -> (
+    let words    := words_of ty;
+    let family   := helper_family kind;
+    let operator := helper_operator kind;
+    let _        := emit_two_numbers g words;
+    let _        := match family with
+      | 1 -> emit_word_types g (words + 1) 0
+      | 2 -> emit_text g "u32"
+      | _ -> emit_word_types g words 0;
+    let _ := emit_text g " -> (";
+    let _ := match family with
+      | 0 -> emit_plain g ty operator
+      | _ -> (
+        let _ := match operator with
+          | 2 -> emit_exact    g ty
+          | _ -> emit_distance g ty operator;
+        emit_bounded g ty family operator
+      );
+    emit_text g "\n  )\n"
+  )
+
+// The words of the result up to the type's last one, which is cut to its bits.
+let emit_plain :=
+  | (g : bytes) (ty operator : u32) : u32 -> (
+    let words := words_of ty;
+    let _     := match operator with
+      | 2 -> emit_product g words
+      | _ -> emit_sum_words g operator words 0;
+    let _ := emit_text g "\n    ";
+    emit_cut_tuple g ty 114 words 0
+  )
+
+let emit_cut_tuple :=
+  | (g : bytes) (ty letter words i : u32) : u32 -> match i = words with
+    | true  -> end_list g words
+    | false -> (
+      let _ := emit_comma g words i;
+      let _ := match i + 1 = words with
+        | false -> emit_letter g letter i
+        | true  -> emit_cut_letter g ty letter i;
+      emit_cut_tuple g ty letter words (i + 1)
+    )
+
+let emit_cut_letter :=
+  | (g : bytes) (ty letter i : u32) : u32 -> match type_span ty with
+    | 0 -> emit_letter g letter i
+    | _ -> (
+      let _ := emit_byte   g 40;
+      let _ := emit_letter g letter i;
+      emit_cut g ty
+    )
+
+// A difference adds the flipped bits of b and one. The highest word needs no carry
+// out.
+let emit_sum_words :=
+  | (g : bytes) (operator words i : u32) : u32 -> match i = words with
+    | true  -> 0
+    | false -> (
+      let last := i + 1 = words;
+      let _    := emit_text g "\n    ";
+      let _    := match last with
+        | true  -> begin_result g i false
+        | false -> begin_result g i true;
+      let _ := match last with
+        | true  -> 0
+        | false -> emit_text g "word_sum ";
+      let _ := emit_letter  g 97 i;
+      let _ := emit_between g last;
+      let _ := match operator with
+        | 0 -> emit_letter g 98 i
+        | _ -> (
+          let _ := emit_text   g "(4294967295 - ";
+          let _ := emit_letter g 98 i;
+          emit_byte g 41
+        );
+      let _ := emit_between g last;
+      let _ := match i with
+        | 0 -> emit_decimal g operator
+        | _ -> emit_letter  g 99 (i - 1);
+      let _ := emit_byte g 59;
+      emit_sum_words g operator words (i + 1)
+    )
+
+let emit_between :=
+  | (g : bytes) (last : bool) : u32 -> match last with
+    | true  -> emit_text g " + "
+    | false -> emit_byte g 32
+
+let emit_product :=
+  | (g : bytes) (words : u32) : u32 -> (
+    let _ := emit_text g "\n    let ";
+    let _ := emit_tuple g 114 words;
+    let _ := emit_text  g " := ";
+    let _ := match words with
+      | 1 -> emit_text g "a0 * b0"
+      | _ -> emit_rows g words words words 97 0;
+    emit_byte g 59
+  )
+
+// The rows of b from its word i on, the highest one innermost: rows of them, each of
+// wide words, of which count are words of a and b and the other ones copies of their
+// signs, x and y.
+let emit_rows :=
+  | (g : bytes) (wide rows count sign i : u32) : u32 -> (
+    let _ := call_helper g helper_row wide;
+    let _ := emit_byte    g 32;
+    let _ := emit_letters g " " 97 count 0;
+    let _ := emit_signs   g sign (wide - count);
+    let _ := emit_byte    g 32;
+    let _ := match i < count with
+      | true  -> emit_letter g 98 i
+      | false -> emit_byte g 121;
+    let _ := emit_text g " (";
+    let _ := match i + 1 = rows with
+      | true  -> emit_nothings g wide
+      | false -> emit_rows g wide rows count sign (i + 1);
+    emit_byte g 41
+  )
+
+let emit_signs :=
+  | (g : bytes) (sign count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let _ := emit_byte g 32;
+      let _ := emit_byte g sign;
+      emit_signs g sign (count - 1)
+    )
+
+// So many words of zero, a comma between them.
+let emit_nothings :=
+  | (g : bytes) (count : u32) : u32 -> match count with
+    | 1 -> emit_byte g 48
+    | _ -> (
+      let _ := emit_text g "0, ";
+      emit_nothings g (count - 1)
+    )
+
+let emit_names :=
+  | (g : bytes) (words : u32) : u32 -> (
+    let _ := emit_byte    g 32;
+    let _ := emit_letters g " " 97 words 0;
+    let _ := emit_byte    g 32;
+    emit_letters g " " 98 words 0
+  )
+
+// The exact product in twice the words is p, and r is its low half cut to the type. The
+// product passed the range when p has other words than the number r.
+let emit_exact :=
+  | (g : bytes) (ty : u32) : u32 -> (
+    let words  := words_of ty;
+    let signed := signed_integer ty;
+    let top    := words - 1;
+    let _      := match signed with
+      | false -> 0
+      | true  -> (
+        let _ := emit_sign g 120 97 top;
+        emit_sign g 121 98 top
+      );
+    let _ := emit_text  g "\n    let ";
+    let _ := emit_tuple g 112 (words * 2);
+    let _ := emit_text  g " := ";
+    let _ := match signed with
+      | true  -> emit_rows g (words * 2) (words * 2) words 120 0
+      | false -> emit_rows g (words * 2) words words 48 0;
+    let _ := emit_text  g ";\n    let ";
+    let _ := emit_tuple g 114 words;
+    let _ := emit_text  g " := ";
+    let _ := emit_cut_tuple g ty 112 words 0;
+    let _ := emit_byte g 59;
+    let _ := match signed with
+      | true  -> emit_sign g 122 114 top
+      | false -> 0;
+    let _ := emit_text g "\n    let passed := ";
+    let _ := emit_other_words g signed words top;
+    emit_byte g 59
+  )
+
+// let x := the word above a number whose highest word is named: the copies of its
+// sign.
+let emit_sign :=
+  | (g : bytes) (name letter i : u32) : u32 -> (
+    let _ := emit_text   g "\n    let ";
+    let _ := emit_byte   g name;
+    let _ := emit_text   g " := 0 - ";
+    let _ := emit_letter g letter i;
+    emit_text g " / 2147483648;"
+  )
+
+let emit_other_words :=
+  | (g : bytes) (signed : bool) (words i : u32) : u32 -> match i = words * 2 with
+    | true  -> emit_byte g 48
+    | false -> (
+      let _ := emit_text   g "match ";
+      let _ := emit_letter g 112 i;
+      let _ := emit_text   g " = ";
+      let _ := match true with
+        | _ when i < words -> emit_letter g 114 i
+        | _ when signed    -> emit_byte g 122
+        | _                -> emit_byte g 48;
+      let _ := emit_text g " with\n      | false -> 1\n      | true -> ";
+      emit_other_words g signed words (i + 1)
+    )
+
+// r is the sum or the difference cut to the type. An unsigned sum passed the range when
+// r is below a, and a difference when a is below b. A signed sum that fits lies below a
+// just when b is negative, and a signed difference above a.
+let emit_distance :=
+  | (g : bytes) (ty operator : u32) : u32 -> (
+    let words  := words_of ty;
+    let signed := signed_integer ty;
+    let _      := emit_text   g "\n    let ";
+    let _      := emit_tuple  g 114 words;
+    let _      := emit_text   g " := ";
+    let _      := call_helper g (helper_sum + operator) (integer_form ty);
+    let _      := emit_names  g words;
+    let _      := emit_text   g ";\n    let passed := match ";
+    let _      := match operator with
+      | 0 -> emit_lower g ty 114 97
+      | _ -> match signed with
+        | true  -> emit_lower g ty 97 114
+        | false -> emit_lower g ty 97 98;
+    match signed with
+      | false -> emit_text g " with | true -> 1 | false -> 0;"
+      | true  -> (
+        let _ := emit_text   g " with | true -> 1 - ";
+        let _ := emit_letter g 98 (words - 1);
+        let _ := emit_text   g " / 2147483648 | false -> ";
+        let _ := emit_letter g 98 (words - 1);
+        emit_text g " / 2147483648;"
+      )
+  )
+
+// Whether one number of the type is below another one, both named by their letters.
+let emit_lower :=
+  | (g : bytes) (ty first second : u32) : u32 -> (
+    let words := words_of ty;
+    match words with
+      | 1 -> (
+        let _ := emit_ranked g ty first;
+        let _ := emit_text   g " < ";
+        emit_ranked g ty second
+      )
+      | _ -> (
+        let _ := call_helper  g helper_below words;
+        let _ := emit_byte    g 32;
+        let _ := emit_letters g " " first (words - 1) 0;
+        let _ := emit_byte    g 32;
+        let _ := emit_ranked  g ty first;
+        let _ := emit_byte    g 32;
+        let _ := emit_letters g " " second (words - 1) 0;
+        let _ := emit_byte    g 32;
+        emit_ranked g ty second
+      )
+  )
+
+// The highest word of a number, as S0's < orders it.
+let emit_ranked :=
+  | (g : bytes) (ty letter : u32) : u32 -> (
+    let top := words_of ty - 1;
+    match signed_integer ty with
+      | false -> emit_letter g letter top
+      | true  -> (
+        let _ := emit_byte   g 40;
+        let _ := emit_letter g letter top;
+        let _ := emit_text   g half_range;
+        emit_byte g 41
+      )
+  )
+
+let emit_bounded :=
+  | (g : bytes) (ty family operator : u32) : u32 -> (
+    let words := words_of ty;
+    match family with
+      | 2 -> emit_text g "\n    passed"
+      | 1 -> (
+        let _ := emit_text    g "\n    match passed with\n      | 0 -> (2, ";
+        let _ := emit_letters g ", " 114 words 0;
+        let _ := emit_text    g ")\n      | _ -> (";
+        let _ := emit_nothings   g (words + 1);
+        emit_byte g 41
+      )
+      | _ -> (
+        let _ := emit_text  g "\n    match passed with\n      | 0 -> ";
+        let _ := emit_tuple g 114 words;
+        let _ := emit_text  g "\n      | _ -> ";
+        emit_passed_end g ty operator
+      )
+  )
+
+// The end of the range that a result passed. An unsigned difference passes zero and
+// the other two the greatest number. A signed sum passes the least number when b is
+// negative, a difference when b is not and a product when one of a and b is.
+let emit_passed_end :=
+  | (g : bytes) (ty operator : u32) : u32 -> (
+    let top := words_of ty - 1;
+    match signed_integer ty with
+      | false -> emit_end g ty (operator = 1) 0
+      | true  -> (
+        let _ := match operator with
+          | 2 -> (
+            let _ := emit_text   g "match a";
+            let _ := emit_decimal g top;
+            emit_text g " / 2147483648 = "
+          )
+          | _ -> emit_text g "match 0 = ";
+        let _ := emit_letter g 98 top;
+        let _ := emit_text   g " / 2147483648 with\n        | true -> ";
+        let _ := emit_end    g ty (operator = 1) 0;
+        let _ := emit_text   g "\n        | false -> ";
+        emit_end g ty (opposite (operator = 1)) 0
+      )
+  )
+
+// The least number of a type or its greatest one, from word i on.
+let emit_end :=
+  | (g : bytes) (ty : u32) (least : bool) (i : u32) : u32 -> (
+    let words := words_of ty;
+    match i = words with
+      | true  -> end_list g words
+      | false -> (
+        let scale := match signed_integer ty with
+          | true  -> two_to ((integer_bits ty - 1) % 32)
+          | false -> type_span ty;
+        let lowest := match true with
+          | _ when i + 1 < words -> 0
+          | _ when signed_integer ty -> 0 - scale
+          | _                        -> 0;
+        let word := match true with
+          | _ when least         -> lowest
+          | _ when i + 1 < words -> 4294967295
+          | _                    -> scale - 1;
+        let _ := emit_comma   g words i;
+        let _ := emit_decimal g word;
+        emit_end g ty least (i + 1)
+      )
+  )

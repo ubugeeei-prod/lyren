@@ -1,147 +1,173 @@
-// u64 and i64. S0 has no word of 64 bits, so a value of either type is two
-// words, the low and the high half of its bits, a signed one in two's
-// complement. Like an option it lands in two consecutive variables and its
-// operand names the first. A numeral's operand is its node, and the node
-// address plus one stands for its high half: nodes are 20 bytes apart, so
-// no address is another node's.
+// Numbers of more than one word. S0 has only words, so a u64, an i64, a u128, an i128
+// and an f64 are the words of their bits, the lowest first, a signed one in two's
+// complement. They lie in consecutive variables and the operand names the first. A
+// numeral's operand is its node, and the node address plus i stands for its word i:
+// nodes are 20 bytes apart, so no address is another node's.
 
-// The numeral that a high half's operand names, or zero for any other
-// operand.
-let high_numeral :=
-  | (operand : u32) : u32 -> match (operand - syntax_node_base) % 20 with
-    | 1 -> operand - 1
-    | _ -> 0
+// Which word of a numeral an operand names, or zero for any other operand.
+let word_place :=
+  | (operand : u32) : u32 -> (operand - syntax_node_base) % 20
 
-// The bits of a numeral as two halves, its minus applied. The
-// status is literal_value's, for a word of 64 bits.
-let wide_numeral :=
-  | (b : bytes) (numeral : u32) : (u32, (u32, u32)) -> (
-    let number := unsigned_number b numeral;
-    let start  := node_start b number;
-    let (status, (low, high)) := wide_literal b start (node_end b number) 0 0;
-    let borrow := match low with
-      | 0 -> 0
-      | _ -> 1;
-    match number = numeral with
-      | true  -> (status, (low, high))
-      | false -> (status, (0 - low, 0 - high - borrow))
-  )
+let number_word_at :=
+  | (g : bytes) (i : u32) : u32 -> load_word g (generate_number_base + 8 + i * 4)
 
-// Ten times the number so far plus a digit goes through the low half's two
-// parts of 16 bits, whose carry joins the high half.
-let wide_literal :=
-  | (b : bytes) (i stop low high : u32) : (u32, (u32, u32)) -> match i < stop with
-    | false -> (literal_fits, (low, high))
+let store_number_word :=
+  | (g : bytes) (i word : u32) : u32 ->
+    store_word g (generate_number_base + 8 + i * 4) word
+
+// Read the words of a numeral, its minus applied, and return the status that
+// literal_value has for a word. The registers keep the last numeral, whose words a
+// program needs one after the other.
+let read_number :=
+  | (g b : bytes) (numeral : u32) : u32 ->
+    match load_word g generate_number_base = numeral + 1 with
+      | true  -> load_word g (generate_number_base + 4)
+      | false -> (
+        let number := unsigned_number b numeral;
+        let words  := generate_number_base + 8;
+        let _      := clear_registers g words (words + generate_number_words * 4);
+        let status := read_digits g b (node_start b number) (node_end b number) 1 10;
+        let _      := match number = numeral with
+          | true  -> 0
+          | false -> negate_number g 0 1;
+        let _ := store_word g generate_number_base (numeral + 1);
+        let _ := store_word g (generate_number_base + 4) status;
+        status
+      )
+
+// The radix times the number so far plus a digit, for each digit. The x of 0x sets
+// the radix to 16. used words hold the number so far. The last word stays free, so
+// its highest bit is the sign.
+let read_digits :=
+  | (g b : bytes) (i stop used radix : u32) : u32 -> match i < stop with
+    | false -> literal_fits
     | true  -> (
-      let digit  := source_byte b i - 48;
-      let first  := low % 65536 * 10 + digit;
-      let second := low / 65536 * 10 + first / 65536;
-      let carry  := second / 65536;
-      let joined := second * 65536 + first % 65536;
+      let byte  := source_byte b i;
+      let digit := match radix with
+        | 10 -> byte - 48
+        | _  -> hex_digit byte;
+      let _     := spend_steps g (used / 4);
+      let carry := match digit < radix with
+        | true  -> append_digit g 0 used radix digit
+        | false -> 0;
       match true with
-        | _ when digit = hex_mark -> wide_hex b (i + 1) stop low high
-        | _ when 9 < digit        -> (2, (0, 0))
-        | _ when (4294967295 - carry) / 10 < high -> (literal_wide, (0, 0))
-        | _ -> wide_literal b (i + 1) stop joined (high * 10 + carry)
+        | _ when digit = hex_mark         -> read_digits g b (i + 1) stop used 16
+        | _ when opposite (digit < radix) -> 2
+        | _ when carry = 0                -> read_digits g b (i + 1) stop used radix
+        | _ when used = generate_number_words - 1 -> literal_wide
+        | _ -> (
+          let _ := store_number_word g used carry;
+          read_digits g b (i + 1) stop (used + 1) radix
+        )
     )
 
-let wide_hex :=
-  | (b : bytes) (i stop low high : u32) : (u32, (u32, u32)) -> match i < stop with
-    | false -> (literal_fits, (low, high))
-    | true  -> (
-      let digit := hex_digit (source_byte b i);
-      match true with
-        | _ when 15 < digit       -> (2, (0, 0))
-        | _ when 268435455 < high -> (literal_wide, (0, 0))
-        | _ -> wide_hex b (i + 1) stop (low * 16 + digit) (high * 16 + low / 268435456)
+// The digit goes through each word's two parts of 16 bits. Return what leaves the last
+// word.
+let append_digit :=
+  | (g : bytes) (i used radix carry : u32) : u32 -> match i = used with
+    | true  -> carry
+    | false -> (
+      let word := number_word_at g i;
+      let low  := word % 65536 * radix + carry;
+      let high := word / 65536 * radix + low / 65536;
+      let _    := store_number_word g i (high * 65536 + low % 65536);
+      append_digit g (i + 1) used radix (high / 65536)
     )
 
-// numeral_fit for a u64 or an i64. Zero fits with either sign, another
-// number below zero fits no u64, and a number fits an i64 when its bits
-// have the sign that it is written with: -9223372036854775808 has, and the
-// same number without its minus has not.
-let wide_fit :=
-  | (b : bytes) (ty numeral : u32) : u32 -> (
-    let (status, (low, high)) := wide_numeral b numeral;
-    let negative := opposite (unsigned_number b numeral = numeral);
-    let below    := match ty = type_i64 with
-      | true  -> 2147483647 < high
-      | false -> false;
-    let agrees := match negative with
-      | true  -> below
-      | false -> opposite below;
-    let zero := match low with
-      | 0 -> high = 0
-      | _ -> false;
+let negate_number :=
+  | (g : bytes) (i carry : u32) : u32 -> match i = generate_number_words with
+    | true  -> 0
+    | false -> (
+      let word := 4294967295 - number_word_at g i + carry;
+      let _    := store_number_word g i word;
+      let next := match word with
+        | 0 -> carry
+        | _ -> 0;
+      negate_number g (i + 1) next
+    )
+
+// The word of a numeral that an operand stands for.
+let numeral_part :=
+  | (g b : bytes) (operand : u32) : u32 -> (
+    let place   := word_place operand;
+    let numeral := operand - place;
     match true with
-      | _ when 0 < status -> status
-      | _ when zero       -> literal_fits
-      | _ when agrees     -> literal_fits
-      | _                 -> literal_wide
+      | _ when generation_quiet g -> 0
+      | _ when float_type (expected_type g b numeral) -> (
+        let (low, high) := float_numeral g b numeral;
+        match place with
+          | 0 -> low
+          | _ -> high
+      )
+      | _ -> (
+        let _ := read_number g b numeral;
+        number_word_at g place
+      )
   )
 
-let same_wide :=
-  | (b : bytes) (left right : u32) : bool -> (
-    let (_, (low, high))        := wide_numeral b left;
-    let (_, (other, other_high)) := wide_numeral b right;
-    match low = other with
-      | true  -> high = other_high
-      | false -> false
-  )
+let emit_part :=
+  | (g b : bytes) (operand : u32) : u32 -> emit_decimal g (numeral_part g b operand)
 
-// The two words of a numeral of 64 bits or of a floating one.
-let numeral_halves :=
-  | (g b : bytes) (numeral : u32) : (u32, u32) -> match true with
-    | _ when generation_quiet g -> (0, 0)
-    | _ when float_type (expected_type b numeral) -> float_numeral g b numeral
+// The words of a value after a space each, as a call takes them.
+let emit_values :=
+  | (g b : bytes) (operand count : u32) : u32 -> match count with
+    | 0 -> 0
     | _ -> (
-      let (_, halves) := wide_numeral b numeral;
-      halves
+      let _ := emit_byte    g 32;
+      let _ := emit_operand g b operand;
+      emit_values g b (operand + 1) (count - 1)
     )
 
-// The half of such a numeral that an operand stands for.
-let emit_half :=
-  | (g b : bytes) (operand : u32) : u32 -> (
-    let numeral := high_numeral operand;
-    let (low, high) := match numeral with
-      | 0 -> numeral_halves g b operand
-      | _ -> numeral_halves g b numeral;
-    match numeral with
-      | 0 -> emit_decimal g low
-      | _ -> emit_decimal g high
-  )
-
-// Both halves of a value after a space each, as a call of the runtime takes
-// them.
 let emit_halves :=
-  | (g b : bytes) (operand : u32) : u32 -> (
-    let _ := emit_byte g 32;
-    let _ := emit_operand g b operand;
-    let _ := emit_byte g 32;
-    emit_operand g b (operand + 1)
-  )
+  | (g b : bytes) (operand : u32) : u32 -> emit_values g b operand 2
 
-// a + b, a - b and a * b keep the low 64 bits, which are the same for a u64
-// and an i64.
+// a + b, a - b and a * b keep the bits of the type ty, which are the same for a
+// signed number.
 let wide_operation :=
   | (g b : bytes) (ty operator first second at : u32) : (u32, u32) -> (
-    let (low, _) := begin_step g at;
-    let _ := match operator with
-      | 43 -> emit_text g "wide_sum"
-      | 45 -> emit_text g "wide_difference"
-      | _  -> emit_text g "wide_product";
-    let _ := emit_halves g b first;
-    let _ := emit_halves g b second;
+    let words := words_of ty;
+    let low   := begin_words g words at;
+    let form  := integer_form ty;
+    let _     := match true with
+      | _ when is_sized ty -> match operator with
+        | 43 -> call_helper g helper_sum form
+        | 45 -> call_helper g helper_difference form
+        | _  -> call_helper g helper_product form
+      | _ -> match operator with
+        | 43 -> emit_text g "wide_sum"
+        | 45 -> emit_text g "wide_difference"
+        | _  -> emit_text g "wide_product";
+    let _ := emit_values g b first  words;
+    let _ := emit_values g b second words;
     let _ := emit_byte g 59;
     (ty, low)
   )
 
-// Whether low is below high, as a bool of S0.
+// Whether low is below high, as a bool of S0. Adding 2^31 to the highest words orders
+// signed numbers as unsigned ones.
 let emit_below :=
   | (g b : bytes) (ty low high : u32) : u32 -> (
-    let _ := match signed_integer ty with
-      | true  -> emit_text g "signed_below"
-      | false -> emit_text g "wide_below";
-    let _ := emit_halves g b low;
-    emit_halves g b high
+    let words := words_of ty;
+    match words with
+      | 2 -> (
+        let _ := match signed_integer ty with
+          | true  -> emit_text g "signed_below"
+          | false -> emit_text g "wide_below";
+        let _ := emit_halves g b low;
+        emit_halves g b high
+      )
+      | _ -> (
+        let _ := call_helper    g helper_below words;
+        let _ := emit_unshifted g b ty low;
+        emit_unshifted g b ty high
+      )
+  )
+
+let emit_unshifted :=
+  | (g b : bytes) (ty operand : u32) : u32 -> (
+    let last := words_of ty - 1;
+    let _    := emit_values  g b operand last;
+    let _    := emit_text    g " (";
+    let _    := emit_ordered g b ty (operand + last);
+    emit_byte g 41
   )

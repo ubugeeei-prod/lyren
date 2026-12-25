@@ -1,6 +1,6 @@
 // The bit operators &, |, ^ and ~ and the shifts << and >> of two integers of
 // one type, in S0's arithmetic, which has no operator on bits. A number of 64 bits
-// is joined by its halves. The lexer's codes: << is 20 and >> is 21, and the
+// or more is joined word by word. The lexer's codes: << is 20 and >> is 21, and the
 // others are their bytes.
 let operator_shift_left := 20
 
@@ -16,10 +16,10 @@ let shifts :=
     | true  -> true
     | false -> operator = 21
 
-// Both operands run left to right, then a helper of the program joins them. An
-// operand on the left that is no integer is not read, as in the checker. The words
-// of two smaller numbers join to the word of the result: a signed one has copies of
-// its sign above.
+// Both operands run left to right, then a helper of the program joins their words, one
+// pair at a time: the copies of a sign in a word join as the sign itself does. An
+// operand that is no integer is not read yet, as in the checker. A mask of low bits,
+// 2^k - 1, is a remainder instead and needs no helper.
 let lower_bits :=
   | (g b : bytes) (node : u32) : (u32, u32) -> (
     let left     := first_child b node;
@@ -32,23 +32,23 @@ let lower_bits :=
       | _ when opposite (integer_type left_type) -> not_lowered g at
       | _ when opposite (right_type = left_type) ->
         failed_pair (mismatched g b right right_type left_type)
-      | _ when wide_type left_type -> (
-        let result := begin_words g 2 at;
-        let _      := emit_byte g 40;
-        let _      := emit_joined g b operator first second;
-        let _      := emit_text g ", ";
-        let _      := emit_joined g b operator (first + 1) (second + 1);
-        let _      := emit_text g ");";
-        (left_type, result)
-      )
       | _ -> (
-        let result := fresh_variable g at;
-        let _      := emit_binding g result;
-        let _      := emit_joined g b operator first second;
-        let _      := emit_byte g 59;
+        let words  := words_of left_type;
+        let result := begin_words g words at;
+        let _      := join_parts  g b operator first second words 0;
+        let _      := emit_byte   g 59;
         (left_type, result)
       )
   )
+
+let join_parts :=
+  | (g b : bytes) (operator first second words i : u32) : u32 -> match i = words with
+    | true  -> end_list g words
+    | false -> (
+      let _ := emit_comma g words i;
+      let _ := emit_joined g b operator (first + i) (second + i);
+      join_parts g b operator first second words (i + 1)
+    )
 
 // Two words under the operator. A numeral on the right that has no bits, all of
 // them or for & only the lowest ones, as 2^k - 1, needs no helper.
@@ -78,29 +78,16 @@ let emit_joined_words :=
     put (g, 124, 1)
   )
 
-// Whether an operand is a numeral, or the high half of one, and its word.
+// Whether an operand is a numeral, or a further word of one, and its word.
 let operand_word :=
   | (g b : bytes) (operand : u32) : (bool, u32) -> (
-    let high    := high_numeral operand;
-    let numeral := match high with
-      | 0 -> operand
-      | _ -> high;
     let written := match true with
       | _ when operand < syntax_node_base  -> false
       | _ when constant_base < operand + 1 -> false
-      | _                                  -> numeral_node b numeral;
-    match true with
-      | _ when opposite written -> (false, 0)
-      | _ when wide_type (expected_type b numeral) -> (
-        let (low, upper) := numeral_halves g b numeral;
-        match high with
-          | 0 -> (true, low)
-          | _ -> (true, upper)
-      )
-      | _ -> (
-        let (_, word) := numeral_bits b numeral;
-        (true, word)
-      )
+      | _ -> numeral_node b (operand - word_place operand);
+    match written with
+      | true  -> (true, numeral_part g b operand)
+      | false -> (false, 0)
   )
 
 // Whether n is power or a later power of two that a word holds.
@@ -137,112 +124,89 @@ let emit_scaled :=
       )
   )
 
-// A shift by k is a product with 2^k, which wraps off the bits that leave the
-// number, or a quotient by it. A numeral of the width or more is no count: a type
-// error, as in the checker. Any other count needs the check that chapter 30 asks
-// for and is not read yet, and nor is >> of a signed number, which the checker
-// refuses too.
+// A numeral of the width or more is no count of a shift: a type error, as in the
+// checker. Any other count needs the check that chapter 30 asks for and is not read
+// yet. Neither is >> of a signed number, since no chapter says what it shifts in.
 let lower_shift :=
   | (g b : bytes) (node : u32) : (u32, u32) -> (
     let left  := first_child b node;
     let right := sibling_of b left;
-    let at    := node_start b node;
     let _     := note_guess g b left;
-    let (ty, first) := lower g b left;
+    let (ty, first)     := lower g b left;
     let (status, count) := numeral_word b right;
     let valid := match status with
-      | 0 -> count < type_width ty
+      | 0 -> count < integer_bits ty
       | _ -> false;
-    let up := node_detail b node = operator_shift_left;
+    let leftward := node_detail b node = operator_shift_left;
+    let unread   := match leftward with
+      | true  -> false
+      | false -> signed_integer ty;
     match true with
       | _ when generation_failed g        -> (0, 0)
       | _ when opposite (integer_type ty) -> not_lowered g (node_start b left)
-      | _ when status = 2                 -> not_lowered g (node_start b right)
-      | _ when opposite valid             -> failed_pair (outside_type g b right ty)
-      | _ when wide_type ty -> match up with
-        | true  -> wide_up g b ty first count at
-        | false -> match signed_integer ty with
-          | true  -> not_lowered g at
-          | false -> wide_down g b ty first count at
-      | _ when up                -> narrow_up g b ty first (two_to count) at
-      | _ when signed_integer ty -> not_lowered g at
+      | _ when status = 2     -> not_lowered g (node_start b right)
+      | _ when opposite valid -> failed_pair (outside_type g b right ty)
+      | _ when unread         -> not_lowered g (node_start b left)
       | _ -> (
-        let result := fresh_variable g at;
-        let _      := emit_binding g result;
-        let _      := emit_scaled g b first 47 (two_to count);
-        let _      := emit_byte g 59;
+        let at     := node_start b node;
+        let words  := words_of ty;
+        let result := begin_words g words at;
+        let _      := match leftward with
+          | true  -> shift_up g b ty first count words 0
+          | false -> shift_down g b first count words 0;
+        let _ := emit_byte g 59;
         (ty, result)
       )
   )
 
-let type_width :=
-  | (ty : u32) : u32 -> match type_span ty with
-    | 256   -> 8
-    | 65536 -> 16
-    | _     -> match wide_type ty with
-      | true  -> 64
-      | false -> 32
+// A shift by k is a product with 2^k, which wraps off the bits that leave a word, or a
+// quotient by it. Those bits enter the next word. A whole word of the count moves the
+// words. What leaves the highest one is cut off.
+let shift_up :=
+  | (g b : bytes) (ty operand count words i : u32) : u32 -> match i = words with
+    | true  -> end_list g words
+    | false -> (
+      let whole := count / 32;
+      let cuts  := match i + 1 = words with
+        | true  -> 0 < type_span ty
+        | false -> false;
+      let _ := emit_comma g words i;
+      let _ := match cuts with
+        | true  -> emit_byte g 40
+        | false -> 0;
+      let _ := match i < whole with
+        | true  -> emit_byte   g 48
+        | false -> emit_scaled g b (operand + i - whole) 42 (two_to (count % 32));
+      let _ := match true with
+        | _ when i < whole + 1  -> 0
+        | _ when count % 32 = 0 -> 0
+        | _ -> (
+          let _ := emit_text g " + ";
+          emit_scaled g b (operand + i - whole - 1) 47 (two_to (32 - count % 32))
+        );
+      let _ := match cuts with
+        | true  -> emit_cut g ty
+        | false -> 0;
+      shift_up g b ty operand count words (i + 1)
+    )
 
-// A product that keeps the low bits of a smaller type. A signed one gets the copies
-// of its sign back, as after a sum.
-let narrow_up :=
-  | (g b : bytes) (ty first scale at : u32) : (u32, u32) -> (
-    let result := fresh_variable g at;
-    let _      := emit_binding g result;
-    let _      := emit_byte    g 40;
-    let _      := emit_scaled g b first 42 scale;
-    let _      := emit_cut  g ty;
-    let _      := emit_byte g 59;
-    (ty, result)
-  )
-
-// The halves of a number of 64 bits, moved up by count: the bits that leave the low
-// half join the high one.
-let wide_up :=
-  | (g b : bytes) (ty first count at : u32) : (u32, u32) -> (
-    let result := begin_words g 2 at;
-    let _      := emit_byte g 40;
-    let _      := match true with
-      | _ when count < 32 -> (
-        let _ := emit_scaled g b first 42 (two_to count);
-        let _ := emit_text g ", ";
-        let _ := emit_scaled g b (first + 1) 42 (two_to count);
-        emit_moved g b first 47 count
-      )
-      | _ -> (
-        let _ := emit_text g "0, ";
-        emit_scaled g b first 42 (two_to (count - 32))
-      );
-    let _ := emit_text g ");";
-    (ty, result)
-  )
-
-let wide_down :=
-  | (g b : bytes) (ty first count at : u32) : (u32, u32) -> (
-    let result := begin_words g 2 at;
-    let _      := emit_byte g 40;
-    let _      := match true with
-      | _ when count < 32 -> (
-        let _ := emit_scaled g b first 47 (two_to count);
-        let _ := emit_moved g b (first + 1) 42 count;
-        let _ := emit_text g ", ";
-        emit_scaled g b (first + 1) 47 (two_to count)
-      )
-      | _ -> (
-        let _ := emit_scaled g b (first + 1) 47 (two_to (count - 32));
-        emit_text g ", 0"
-      );
-    let _ := emit_text g ");";
-    (ty, result)
-  )
-
-// The bits that one half gives the other in a shift by less than 32, if any.
-let emit_moved :=
-  | (g b : bytes) (operand operator count : u32) : u32 -> match count with
-    | 0 -> 0
-    | _ -> (
-      let _ := emit_text g " + ";
-      emit_scaled g b operand operator (two_to (32 - count))
+let shift_down :=
+  | (g b : bytes) (operand count words i : u32) : u32 -> match i = words with
+    | true  -> end_list g words
+    | false -> (
+      let from := i + count / 32;
+      let _    := emit_comma g words i;
+      let _    := match from < words with
+        | false -> emit_byte   g 48
+        | true  -> emit_scaled g b (operand + from) 47 (two_to (count % 32));
+      let _ := match true with
+        | _ when count % 32 = 0         -> 0
+        | _ when words < from + 2       -> 0
+        | _ -> (
+          let _ := emit_text g " + ";
+          emit_scaled g b (operand + from + 1) 42 (two_to (32 - count % 32))
+        );
+      shift_down g b operand count words (i + 1)
     )
 
 let two_to :=
@@ -250,38 +214,38 @@ let two_to :=
     | 0 -> 1
     | _ -> two_to (exponent - 1) * 2
 
-// ~a takes a from the number of all ones, which borrows nothing. For a signed one
-// that is the word of -1.
+// ~a takes each word of a from the word of all ones, which borrows nothing. The highest
+// word of an unsigned type has only the ones of its bits.
 let lower_complement :=
   | (g b : bytes) (node : u32) : (u32, u32) -> (
     let argument := first_child b node;
-    let at       := node_start b node;
     let (ty, operand) := lower g b argument;
-    let ones := match signed_integer ty with
-      | true  -> 4294967295
-      | false -> type_span ty - 1;
     match true with
       | _ when generation_failed g        -> (0, 0)
       | _ when opposite (integer_type ty) -> not_lowered g (node_start b argument)
-      | _ when wide_type ty -> (
-        let result := begin_words g 2 at;
-        let _      := emit_text g "(4294967295 - ";
-        let _      := emit_operand g b operand;
-        let _      := emit_text g ", 4294967295 - ";
-        let _      := emit_operand g b (operand + 1);
-        let _      := emit_text g ");";
-        (ty, result)
-      )
       | _ -> (
-        let result := fresh_variable g at;
-        let _      := emit_binding g result;
-        let _      := emit_decimal g ones;
-        let _      := emit_text    g " - ";
-        let _      := emit_operand g b operand;
-        let _      := emit_byte g 59;
+        let words  := words_of ty;
+        let result := begin_words g words (node_start b node);
+        let _      := flip_parts g b ty operand words 0;
+        let _      := emit_byte  g 59;
         (ty, result)
       )
   )
+
+let flip_parts :=
+  | (g b : bytes) (ty operand words i : u32) : u32 -> match i = words with
+    | true  -> end_list g words
+    | false -> (
+      let ones := match true with
+        | _ when i + 1 < words     -> 4294967295
+        | _ when signed_integer ty -> 4294967295
+        | _                        -> type_span ty - 1;
+      let _ := emit_comma   g words i;
+      let _ := emit_decimal g ones;
+      let _ := emit_text    g " - ";
+      let _ := emit_operand g b (operand + i);
+      flip_parts g b ty operand words (i + 1)
+    )
 
 // A program that joins bits ends with the helpers it calls, so any other
 // one does not pay for them. word_and adds the bits that its words share,

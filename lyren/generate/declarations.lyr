@@ -147,6 +147,13 @@ let type_exclusive_loan  := 524288
 
 let type_exclusive_slice := 2048
 
+// An integer type without a code of its own, which adds its form to the base: its
+// bits, and 65,536 more for a sign. Its values are as many words as its bits need.
+let type_sized_base := 268500992
+
+let is_sized :=
+  | (ty : u32) : bool -> ty - type_sized_base < 131072
+
 let is_function :=
   | (ty : u32) : bool -> ty - type_function_base < type_arrow_base - type_function_base
 
@@ -258,18 +265,38 @@ let cell_contents :=
 
 // An integer type of any width, u32 included.
 let integer_type :=
-  | (ty : u32) : bool -> match ty = type_word with
-    | true  -> true
-    | false -> ty - type_u8 < type_sum_base - type_u8
+  | (ty : u32) : bool -> match true with
+    | _ when ty = type_word -> true
+    | _ when is_sized ty    -> true
+    | _                     -> ty - type_u8 < type_sum_base - type_u8
 
 let signed_integer :=
-  | (ty : u32) : bool -> ty - type_i8 < type_sum_base - type_i8
+  | (ty : u32) : bool -> match is_sized ty with
+    | true  -> 65535 < ty - type_sized_base
+    | false -> ty - type_i8 < type_sum_base - type_i8
 
-// The number types whose values are two words.
+// The bits of an integer type, and 65,536 more for a sign.
+let integer_form :=
+  | (ty : u32) : u32 -> match true with
+    | _ when is_sized ty   -> ty - type_sized_base
+    | _ when ty = type_u8  -> 8
+    | _ when ty = type_u16 -> 16
+    | _ when ty = type_u64 -> 64
+    | _ when ty = type_i8  -> 65544
+    | _ when ty = type_i16 -> 65552
+    | _ when ty = type_i32 -> 65568
+    | _ when ty = type_i64 -> 65600
+    | _                    -> 32
+
+let integer_bits :=
+  | (ty : u32) : u32 -> integer_form ty % 65536
+
+// The number types whose values are more than one word.
 let wide_type :=
   | (ty : u32) : bool -> match true with
     | _ when ty = type_u64 -> true
     | _ when ty = type_i64 -> true
+    | _ when is_sized ty   -> 32 < integer_bits ty
     | _                    -> ty = type_f64
 
 let float_type :=
@@ -305,7 +332,7 @@ let sized_word :=
   )
 
 // The words that a value of the type passes to a call: none for unit, the
-// tag and the payload of an option, the halves of an integer of 64 bits, what a
+// tag and the payload of an option, the words of an integer or an f64, what a
 // function value holds, the block and the first element of a slice, and one word
 // otherwise.
 let words_of :=
@@ -319,6 +346,7 @@ let words_of :=
     | _ when ty = type_unit   -> 0
     | _ when ty = type_never  -> 0
     | _ when ty = type_option -> 2
+    | _ when is_sized ty      -> (integer_bits ty + 31) / 32
     | _ when wide_type ty     -> 2
     | _                       -> 1
 

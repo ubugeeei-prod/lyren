@@ -176,7 +176,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | wide_twice | The pattern `4294967299` twice. | unsupported expression at the second |
 | wide_option | `some (u64 3)`, whose payload takes two words. | `value some 3` |
 | wide_box | `box (i64 3)`. | unsupported expression at `box` |
-| wide_more | `u128 3`. | unsupported name at `u128` |
+| wide_more | `u128 3`. | `value 3` |
 | wide_field | A constructor's field of type `u64`. | `value 3` |
 | wide_bits | `u64 5 & 1`. | `value 1` |
 | wide_word | `u64 1 + n` after `let n := 4294967296;`. | unsupported expression at the numeral |
@@ -653,5 +653,6 @@ are the generator's own. It rejects enum_cover and enum_other at the same offset
 leaves enum_array and the other four open programs unsupported.
 
 The programs of [results and failures](results.md), of [slices](slices.md), of
-[writes](writes.md), of [futures and tasks](futures.md), of [pointers](pointers.md)
-and of [sums that copy](variants.md) stand on pages of their own.
+[wide integers](integers.md), of [writes](writes.md), of
+[futures and tasks](futures.md), of [pointers](pointers.md) and of
+[sums that copy](variants.md) stand on pages of their own.

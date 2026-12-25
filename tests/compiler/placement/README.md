@@ -324,6 +324,10 @@ Each of these changes made the replay fail when it was tried.
   `value false`.
 - `wide_same` compares the low halves alone: wide_match logs `10 20 10`.
 - `keep` keeps nothing: wide_flow logs `5` first.
+- `word_sum` forgets the carry of its second addition: the first line of
+  quad_unsigned starts with 0 and quad_flow logs another number first.
+- The rows of a signed product stop at the words of its operands: the edges of
+  quad_signed give `none` where the product is the least number.
 - `n <= 4` bounds an index as `n < 4` does, or a signed local needs no lower
   side: array_guard_wide and array_signed stop with `fault: index past the end
   of an array`.
