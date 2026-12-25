@@ -256,7 +256,10 @@ value. Status 1 means it failed and already dropped what it held.
   `saturating.add a b` the arms `4294967295` and `v1 + v2`. A difference is
   out of range when `v1 < v2`, and saturates at 0. A product is when
   `4294967295 / v2 < v1`, asked in a match on `v2` whose arm `0` fits, so
-  nothing divides by zero. None of them can
+  nothing divides by zero. At any other type the wrapped result comes first. A
+  function such as `signed_sum_side` of [runtime_integers.lyr](runtime_integers.lyr)
+  then says whether the exact one lies inside the type, above it or below it, and a
+  match on that gives the answer of each form. None of them can
   fail or request a slot. The operands run and take their types as those of
   the operator do, but `b |> checked.add a` runs `b` before `a`, as
   [chapter 02](../.x/spec/02-language.md#projections-and-pipelines) asks.
@@ -270,7 +273,11 @@ value. Status 1 means it failed and already dropped what it held.
   decides which divisors may fail. Its evidence does not reach the generator
   yet, so the test also stands where an arm for 0 has excluded zero and the
   chapter asks for none. The input of a pipeline is the divisor and runs
-  before the dividend. The other integer types are unsupported.
+  before the dividend. A `u8` and a `u16` divide as words do. The signed types and
+  the numbers of 64 bits call [runtime_integers.lyr](runtime_integers.lyr), as in
+  `word_mod v1 v2` or `wide_quotient v1 v2 v3 v4`. It divides their sizes and gives
+  the results their signs. For these types the test of `y` is a step of its own,
+  `match y with | 0 -> zero_failed m | _ -> (0, 0)`, since a step gives one word.
 - **Logical demand.** `a && b` and `a || b` match the word of `a`. The
   arm that it decides is `(0, 0)` or `(0, 1)`, and the other one runs `b`
   in a group of its own, as a match arm runs, so nothing of a skipped `b`

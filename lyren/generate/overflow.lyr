@@ -1,6 +1,6 @@
-// checked.add, overflowing.add and saturating.add of two words, which
-// chapter 14 names beside the wrapping +, and the same three forms of sub
-// and mul beside - and *. They give an option of a word, a bool and a word,
+// checked.add, overflowing.add and saturating.add of two integers of one type,
+// which chapter 14 names beside the wrapping +, and the same three forms of sub
+// and mul beside - and *. They give an option of a number, a bool and a number,
 // as the checker types them.
 
 // The prelude word before the dot in the head of a call, by the code that
@@ -36,8 +36,8 @@ let bounded_operator :=
       | _                                  -> 0
   )
 
-// Both operands are words. One of another integer type is unsupported, as is
-// a call with one operand or three, and one that is no integer a type error.
+// A call with one operand or three is unsupported, and an operand that is no
+// integer or not of the type of the first one a type error.
 let lower_bounded :=
   | (g b : bytes) (node family : u32) : (u32, u32) -> (
     let head  := first_child b node;
@@ -57,9 +57,11 @@ let lower_bounded :=
           | _ when float_type left_type               -> not_lowered g at
           | _ when opposite (integer_type left_type)  -> mistyped g b left
           | _ when opposite (integer_type right_type) -> mistyped g b right
-          | _ when opposite (left_type = type_word)   -> not_lowered g at
-          | _ when opposite (right_type = type_word)  -> not_lowered g at
-          | _ -> bounded_result g b family operator first second at
+          | _ when opposite (right_type = left_type) ->
+            failed_pair (mismatched g b right right_type left_type)
+          | _ when left_type = type_word ->
+            bounded_result g b family operator first second at
+          | _ -> sized_bounded g b left_type family operator first second at
       )
   )
 
@@ -146,3 +148,101 @@ let emit_computed :=
     let _ := emit_byte g 32;
     emit_operand g b second
   )
+
+// The same for the types beside u32. The wrapped result comes first, and a function of
+// runtime_integers.lyr says on which side of the type the exact one lies: 0 inside, 1
+// above its greatest number and 2 below its least one.
+let sized_bounded :=
+  | (g b : bytes) (ty family operator first second at : u32) : (u32, u32) -> (
+    let (_, wrapped) := match wide_type ty with
+      | true  -> wide_operation g b ty operator first second at
+      | false -> sized_operation g b ty operator first second at;
+    let side := begin_words g 1 at;
+    let _    := match true with
+      | _ when ty = type_u64 -> emit_text g "wide_"
+      | _ when ty = type_i64 -> emit_text g "signed_"
+      | _                    -> emit_text g "word_";
+    let _ := match operator with
+      | 42 -> emit_text g "product_side"
+      | 43 -> emit_text g "sum_side"
+      | _  -> emit_text g "difference_side";
+    let _ := emit_words_of g b ty first;
+    let _ := emit_words_of g b ty second;
+    let _ := emit_words_of g b ty wrapped;
+    let _ := emit_byte g 59;
+    match family with
+      | 60 -> checked_side g b ty side wrapped at
+      | 61 -> (
+        let past := begin_words g 1 at;
+        let _    := emit_match g side "0 | _ -> 1;";
+        (type_bool, past)
+      )
+      | _  -> saturated_side g b ty side wrapped at
+  )
+
+// The words of a number after a space each.
+let emit_words_of :=
+  | (g b : bytes) (ty operand : u32) : u32 -> match wide_type ty with
+    | true  -> emit_halves g b operand
+    | false -> (
+      let _ := emit_byte g 32;
+      emit_operand g b operand
+    )
+
+// The number itself between parentheses, or alone if it is one word.
+let emit_number :=
+  | (g b : bytes) (ty operand : u32) : u32 -> match wide_type ty with
+    | true  -> emit_pair    g b operand
+    | false -> emit_operand g b operand
+
+let emit_match :=
+  | (g : bytes) (side : u32) (arms : bytes) : u32 -> (
+    let _ := emit_text     g "match ";
+    let _ := emit_variable g side;
+    let _ := emit_text     g " with | 0 -> ";
+    emit_text g arms
+  )
+
+// some of the number inside, tag 2, or none.
+let checked_side :=
+  | (g b : bytes) (ty side wrapped at : u32) : (u32, u32) -> (
+    let optional := option_type g ty lacking_expression at;
+    let tag      := begin_words g (words_of optional) at;
+    let _        := emit_match   g side "(2, ";
+    let _        := emit_operand g b    wrapped;
+    let _        := match wide_type ty with
+      | true  -> (
+        let _ := emit_text g ", ";
+        let _ := emit_operand g b (wrapped + 1);
+        emit_text g ") | _ -> (0, 0, 0);"
+      )
+      | false -> emit_text g ") | _ -> (0, 0);";
+    (optional, tag)
+  )
+
+let saturated_side :=
+  | (g b : bytes) (ty side wrapped at : u32) : (u32, u32) -> (
+    let result := begin_words g (words_of ty) at;
+    let _      := emit_match g side "";
+    let _      := emit_number g b ty wrapped;
+    let _      := emit_text g " | 1 -> ";
+    let _      := match true with
+      | _ when ty = type_u64     -> emit_text g "(4294967295, 4294967295)"
+      | _ when ty = type_i64     -> emit_text g "(4294967295, 2147483647)"
+      | _ when signed_integer ty -> emit_decimal g (half_span ty - 1)
+      | _                        -> emit_decimal g (type_span ty - 1);
+    let _ := emit_text g " | _ -> ";
+    let _ := match true with
+      | _ when ty = type_u64     -> emit_text g "(0, 0)"
+      | _ when ty = type_i64     -> emit_text g "(0, 2147483648)"
+      | _ when signed_integer ty -> emit_decimal g (0 - half_span ty)
+      | _                        -> emit_byte g 48;
+    let _ := emit_byte g 59;
+    (ty, result)
+  )
+
+// How many numbers of a signed type of at most 32 bits are not negative.
+let half_span :=
+  | (ty : u32) : u32 -> match type_span ty with
+    | 0 -> 2147483648
+    | _ -> type_span ty / 2

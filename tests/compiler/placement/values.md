@@ -106,18 +106,20 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | divide_piped | `u32 7 \|> rem (3 \|> div (u32 100))`. | `value 5` |
 | divide_ordered | `say 3 \|> div (say 20)`, where `say` logs its input: the divisor runs first. | `log 3`, `log 20`, then `value 6` |
 | divide_guard | A guard that divides by an input, so it may fail. | unsupported expression at `div` |
-| divide_width | `div (u8 200) 7`. | unsupported expression at `div` |
+| divide_width | `div (u8 200) 7`. | `value 28` |
+| divide_unsigned, divide_signed | The four at the other widths, on edges, every pair of signs, the least number by -1, divisors around 2^16 and 2^32 and random pairs. | the lines that Python's integers give |
 | sum_model | `checked.add`, `overflowing.add` and `saturating.add` on eight pairs of edge words and eight random ones, of which half overflow. | the lines that Python's integers give |
 | sum_order | Both operands of `checked.add` log once, the left one first. | `log left`, `log right`, then `value none` |
 | sum_piped | The input of a pipeline logs before the stage that adds to it. | six logs in the order of the text, then `value 608` |
 | sum_partial | `checked.add (u32 1)`, a call with one operand. | unsupported input at `checked.add` |
 | sum_right | `checked.add (u32 1) true`. | rejected type at `true` |
-| sum_width | `checked.add (u8 255) 1`: sums are bounded at `u32` alone. | unsupported expression at `checked.add` |
+| sum_width | `checked.add (u8 255) 1`. | `value none` |
 | sum_hidden | `checked.add` where a parameter is named `checked`. | unsupported expression at `checked.add` |
 | difference_model | The same three forms of `sub`, on eight pairs of edge words and eight random ones. | the lines that Python's integers give |
 | difference_left | `checked.sub true (u32 1)`. | rejected type at `true` |
 | product_model | The same three forms of `mul`, with zero on either side and 65536 squared among the edge words. | the lines that Python's integers give |
-| product_width | `saturating.mul (u8 200) 2`: products are bounded at `u32` alone. | unsupported expression at `saturating.mul` |
+| product_width | `saturating.mul (u8 200) 2`. | `value 255` |
+| bounded_unsigned, bounded_signed, bounded_wide | The three forms of `add`, `sub` and `mul` at the other widths, on both sides of each end of the type. | the lines that Python's integers give |
 | bounded_piped | The input of a pipeline logs before the stage that subtracts it or multiplies by it. | eight logs in the order of the text, then `value 215` |
 | library_bits | Each function of [env.std.num.bits](../../../lyren/std/next/README.md#bits-of-a-word) on eight edge words and two random ones. | the lines that Python's integers give |
 | library_function | `compose`, `constant`, `flip`, `on` and `same` of [env.std.function](../../../lyren/std/next/README.md#functions) on words. | `log 7 15`, `log 50 9`, `log before`, `log after`, then `value 15` |
@@ -535,8 +537,8 @@ programs recurse on words, which nothing certifies, so without a signature
 that writes `/ diverge` the checker leaves them unsupported, and their values
 come from the rules, worked out by hand. With one it accepts cycle_main and cycle_five, whose runs give 4 and 5.
 
-It accepts divide_model, divide_dynamic, divide_piped and divide_width, whose
-runs give the same values and 28, and divide_failure and divide_refused, whose
+It accepts divide_model, divide_dynamic, divide_piped, divide_width,
+divide_unsigned and divide_signed, whose runs give the same values, and divide_failure and divide_refused, whose
 runs fail as the programs do. It rejects divide_zero and divide_truth at
 the same offsets, or at the parenthesis before one. divide_value and divide_guard are
 unsupported there too, and so is divide_ordered, whose divisor is a call:

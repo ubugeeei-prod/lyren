@@ -3,7 +3,6 @@
 // A divisor known to be zero is a type error, as in the checker, and one
 // known to be another number needs no test. Any other one is checked first,
 // and zero is a failure that the machine tells apart from a refused slot. The
-// other integer types are not divided yet, as for the operators on bits. The
 // operands run in the order of lower_in_order: the input of a pipeline is the
 // divisor and runs first.
 let lower_division :=
@@ -25,7 +24,10 @@ let lower_division :=
           | _ when opposite (integer_type left_type) -> mistyped g b left
           | _ when opposite (right_type = left_type) ->
             failed_pair (mismatched g b right right_type left_type)
-          | _ when opposite (left_type = type_word)  -> not_lowered g at
+          | _ when opposite (left_type = type_word)  -> (
+            let rounding := truncated_name b operator (first_child b node);
+            sized_division g b left_type operator rounding first second right
+          )
           | _ when status = 2 -> checked_division g b operator first second at
           | _ when number = 0 -> mistyped g b right
           | _ -> (
@@ -54,6 +56,103 @@ let checked_division :=
     let _ := emit_byte g 41;
     let _ := end_step g status at;
     (type_word, value)
+  )
+
+// Whether a head means quot or rem, which round toward zero, and not div or mod.
+let truncated_name :=
+  | (b : bytes) (operator head : u32) : bool -> match operator with
+    | 47 -> spelled b head 4 (packed 113 117 111 116) 0
+    | _  -> spelled b head 3 (packed 114 101 109 0)   0
+
+// Two numbers of an integer type beside u32. A numeral is its own evidence, and any
+// other divisor is tested in a step of its own, since a quotient of 64 bits is more
+// than the value of a step.
+let sized_division :=
+  | (g b : bytes) (ty operator : u32) (truncates : bool) (first second right : u32) :
+    (u32, u32) -> (
+    let at      := node_start b right;
+    let written := match syntax_node_base < second + 1 with
+      | true  -> numeral_node b second
+      | false -> false;
+    let zero := match written with
+      | true  -> (
+        let (_, (low, high)) := wide_numeral b second;
+        wide_zero low high
+      )
+      | false -> false;
+    let _ := match written with
+      | true  -> 0
+      | false -> refuse_zero g b ty second at;
+    match zero with
+      | true  -> mistyped g b right
+      | false -> divided g b ty operator truncates first second at
+  )
+
+let wide_zero :=
+  | (low high : u32) : bool -> match low with
+    | 0 -> high = 0
+    | _ -> false
+
+let refuse_zero :=
+  | (g b : bytes) (ty divisor at : u32) : u32 -> (
+    let _ := note_effect g;
+    let _ := note_untyped g 1;
+    let (status, _) := begin_step g at;
+    let _ := match wide_type ty with
+      | true  -> (
+        let _ := emit_text g "match wide_same";
+        let _ := emit_halves g b divisor;
+        emit_text g " 0 0 with | true -> zero_failed m | false -> (0, 0)"
+      )
+      | false -> (
+        let _ := emit_text g "match ";
+        let _ := emit_operand g b divisor;
+        emit_text g " with | 0 -> zero_failed m | _ -> (0, 0)"
+      );
+    end_step g status at
+  )
+
+// An unsigned word divides as S0 does. runtime_integers.lyr has the signed words and
+// the numbers of 64 bits. Only the least i8 or i16 by -1 leaves the width, and
+// emit_cut brings it back.
+let divided :=
+  | (g b : bytes) (ty operator : u32) (truncates : bool) (first second at : u32) :
+    (u32, u32) -> match true with
+    | _ when wide_type ty -> (
+      let low := begin_words g 2 at;
+      let _   := match signed_integer ty with
+        | true  -> emit_division g "wide_" operator truncates
+        | false -> match operator with
+          | 47 -> emit_text g "wide_quotient"
+          | _  -> emit_text g "wide_remainder";
+      let _ := emit_halves g b first;
+      let _ := emit_halves g b second;
+      let _ := emit_byte g 59;
+      (ty, low)
+    )
+    | _ when signed_integer ty -> (
+      let result := begin_words g 1 at;
+      let _      := emit_byte g 40;
+      let _      := emit_division g "word_" operator truncates;
+      let _      := emit_byte g 32;
+      let _      := emit_operand g b first;
+      let _      := emit_byte g 32;
+      let _      := emit_operand g b second;
+      let _      := emit_cut g ty;
+      (ty, result)
+    )
+    | _                        -> sized_operation g b ty operator first second at
+
+let emit_division :=
+  | (g prefix : bytes) (operator : u32) (truncates : bool) : u32 -> (
+    let _ := emit_text g prefix;
+    match operator with
+      | 47 -> match truncates with
+        | true  -> emit_text g "quot"
+        | false -> emit_text g "div"
+      | _  -> match truncates with
+        | true  -> emit_text g "rem"
+        | false -> emit_text g "mod"
   )
 
 // numeral_word, also for a numeral under the constructor u32.

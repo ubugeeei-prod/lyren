@@ -183,3 +183,296 @@ let say_wide_signed :=
       let _ := machine_write m 45;
       say_wide m amount amount_high after
     )
+
+// The quotient and the remainder of two unsigned numbers of 64 bits. The second
+// one is not zero. A divisor below 2^16 takes 16 bits at a time, as wide_tenth
+// does, and one of a word divides the high half first.
+let wide_divide :=
+  | (low high other other_high : u32) : ((u32, u32), (u32, u32)) -> match true with
+    | _ when 0 < other_high -> large_divide low high other other_high
+    | _ when 65535 < other  -> (
+      let (quotient, rest) := word_divide low (high % other) other;
+      ((quotient, high / other), (rest, 0))
+    )
+    | _ -> (
+      let first  := high % other * 65536 + low / 65536;
+      let second := first % other * 65536 + low % 65536;
+      ((first / other * 65536 + second / other, high / other), (second % other, 0))
+    )
+
+// Divide by a number whose high half is not zero, so the quotient is a word. The
+// divisor moves up until its highest bit is 1, and its new high half divides half
+// of the number. That gives the quotient or one more, so the guess less one is
+// right or one too small.
+let large_divide :=
+  | (low high other other_high : u32) : ((u32, u32), (u32, u32)) -> (
+    let up := room_above other_high 1;
+    let (_, top)      := wide_raise other other_high up;
+    let (guess, _)    := word_divide (low / 2 + high % 2 * 2147483648) (high / 2) top;
+    let whole := guess / (2147483647 / up + 1);
+    let least := match whole with
+      | 0 -> 0
+      | _ -> whole - 1;
+    let (taken, taken_high) := wide_product least 0 other other_high;
+    let (rest, rest_high)   := wide_difference low high taken taken_high;
+    match wide_below rest rest_high other other_high with
+      | true  -> ((least, 0), (rest, rest_high))
+      | false -> ((least + 1, 0), wide_difference rest rest_high other other_high)
+  )
+
+// The power of two that moves the highest 1 of a word to bit 31.
+let room_above :=
+  | (word power : u32) : u32 -> match word < 2147483648 with
+    | true  -> room_above (word * 2) (power * 2)
+    | false -> power
+
+// A number of 64 bits times a power of two that a word holds.
+let wide_raise :=
+  | (low high power : u32) : (u32, u32) -> match power with
+    | 1 -> (low, high)
+    | _ -> (low * power, high * power + low / (4294967295 / power + 1))
+
+// The quotient and the remainder of a number of 64 bits by a word of 2^16 or more
+// that is greater than its high half, so the quotient is a word. This is the long
+// division with two digits of 16 bits.
+let word_divide :=
+  | (low high other : u32) : (u32, u32) -> (
+    let up      := room_above other 1;
+    let divisor := other * up;
+    let (below, above)  := wide_raise low high up;
+    let (first, middle) := half_divide above  (below / 65536) divisor;
+    let (second, rest)  := half_divide middle (below % 65536) divisor;
+    (first * 65536 + second, rest / up)
+  )
+
+// One digit of the quotient, and what it leaves. The guess divides by the high
+// half of the divisor alone and is at most two too large. So it is 65537 or less, and
+// its product with 16 bits fits a word.
+let half_divide :=
+  | (above digit divisor : u32) : (u32, u32) -> (
+    let top   := divisor / 65536;
+    let guess := lowered_guess (above / top) (above % top) digit divisor;
+    (guess, above * 65536 + digit - guess * divisor)
+  )
+
+let lowered_guess :=
+  | (guess rest digit divisor : u32) : u32 -> match true with
+    | _ when 65535 < rest -> guess
+    | _ when rest * 65536 + digit < guess * (divisor % 65536) ->
+      lowered_guess (guess - 1) (rest + divisor / 65536) digit divisor
+    | _                                                       -> guess
+
+let wide_quotient :=
+  | (low high other other_high : u32) : (u32, u32) -> (
+    let (quotient, _) := wide_divide low high other other_high;
+    quotient
+  )
+
+let wide_remainder :=
+  | (low high other other_high : u32) : (u32, u32) -> (
+    let (_, rest) := wide_divide low high other other_high;
+    rest
+  )
+
+// Two signed numbers divide by their sizes. The quotient has a minus where their
+// signs differ and the remainder the sign of the first number. The least number
+// by -1 gives itself, as chapter 16 asks, since its size wraps to it.
+let signed_divide :=
+  | (low high other other_high : u32) : ((u32, u32), (u32, u32)) -> (
+    let (amount, amount_high) := wide_signed (negative high) low high;
+    let (divisor, divisor_high) := wide_signed (negative other_high) other other_high;
+    let ((quotient, quotient_high), (rest, rest_high)) :=
+      wide_divide amount amount_high divisor divisor_high;
+    (
+      wide_signed (opposite_signs high other_high) quotient quotient_high,
+      wide_signed (negative high) rest rest_high
+    )
+  )
+
+let wide_signed :=
+  | (minus : bool) (low high : u32) : (u32, u32) -> match minus with
+    | true  -> wide_difference 0 0 low high
+    | false -> (low, high)
+
+// Whether the floor lies one below the truncated quotient: something remains, and
+// its sign is not the one of the divisor.
+let floors :=
+  | (rest rest_high other_high : u32) : bool -> match true with
+    | _ when wide_same rest rest_high 0 0 -> false
+    | _ when negative rest_high           -> other_high < 2147483648
+    | _                                   -> negative other_high
+
+let wide_quot :=
+  | (low high other other_high : u32) : (u32, u32) -> (
+    let (quotient, _) := signed_divide low high other other_high;
+    quotient
+  )
+
+let wide_rem :=
+  | (low high other other_high : u32) : (u32, u32) -> (
+    let (_, rest) := signed_divide low high other other_high;
+    rest
+  )
+
+let wide_div :=
+  | (low high other other_high : u32) : (u32, u32) -> (
+    let ((quotient, quotient_high), (rest, rest_high)) :=
+      signed_divide low high other other_high;
+    match floors rest rest_high other_high with
+      | true  -> wide_difference quotient quotient_high 1 0
+      | false -> (quotient, quotient_high)
+  )
+
+let wide_mod :=
+  | (low high other other_high : u32) : (u32, u32) -> (
+    let (_, (rest, rest_high)) := signed_divide low high other other_high;
+    match floors rest rest_high other_high with
+      | true  -> wide_sum rest rest_high other other_high
+      | false -> (rest, rest_high)
+  )
+
+// The same four of two signed words.
+let word_size :=
+  | (n : u32) : u32 -> word_signed (negative n) n
+
+let word_signed :=
+  | (minus : bool) (n : u32) : u32 -> match minus with
+    | true  -> 0 - n
+    | false -> n
+
+let word_quot :=
+  | (first second : u32) : u32 ->
+    word_signed (opposite_signs first second) (word_size first / word_size second)
+
+let word_rem :=
+  | (first second : u32) : u32 ->
+    word_signed (negative first) (word_size first % word_size second)
+
+let word_div :=
+  | (first second : u32) : u32 -> (
+    let rest := word_rem first second;
+    match floors rest rest second with
+      | true  -> word_quot first second - 1
+      | false -> word_quot first second
+  )
+
+let word_mod :=
+  | (first second : u32) : u32 -> (
+    let rest := word_rem first second;
+    match floors rest rest second with
+      | true  -> rest + second
+      | false -> rest
+  )
+
+// The side of a type on which the exact sum, difference or product of two numbers
+// lies, once they and the wrapped result are given: 0 inside, 1 above and 2 below. For
+// a type of at most 32 bits that is no u32, 64 bits hold each exact result.
+let word_sum_side :=
+  | (first second wrapped : u32) : u32 -> (
+    let (low, high) := wide_sum first (sign_above first) second (sign_above second);
+    exact_side low high wrapped
+  )
+
+let word_difference_side :=
+  | (first second wrapped : u32) : u32 -> (
+    let (low, high) :=
+      wide_difference first (sign_above first) second (sign_above second);
+    exact_side low high wrapped
+  )
+
+let word_product_side :=
+  | (first second wrapped : u32) : u32 -> (
+    let (low, high) := wide_product first (sign_above first) second (sign_above second);
+    exact_side low high wrapped
+  )
+
+let exact_side :=
+  | (low high wrapped : u32) : u32 -> match true with
+    | _ when wide_same low high wrapped (sign_above wrapped) -> 0
+    | _ when negative high -> 2
+    | _                    -> 1
+
+// The copies of its sign that a word has above it as a number of 64 bits.
+let sign_above :=
+  | (word : u32) : u32 -> 0 - word / 2147483648
+
+let wide_sum_side :=
+  | (low high _ _ sum sum_high : u32) : u32 ->
+    match wide_below sum sum_high low high with
+      | true  -> 1
+      | false -> 0
+
+let wide_difference_side :=
+  | (low high other other_high _ _ : u32) : u32 ->
+    match wide_below low high other other_high with
+      | true  -> 2
+      | false -> 0
+
+// A product of two high halves is past 64 bits. Otherwise one of them is zero, and the
+// other one times the opposite low half has to fit above the carry.
+let wide_product_side :=
+  | (low high other other_high _ product_high : u32) : u32 -> (
+    let (cross, past) := match high with
+      | 0 -> word_product low  other_high
+      | _ -> word_product high other;
+    match true with
+      | _ when past = 0 -> match high with
+        | 0 -> carried_side product_high cross
+        | _ -> match other_high with
+          | 0 -> carried_side product_high cross
+          | _ -> 1
+      | _               -> 1
+  )
+
+let carried_side :=
+  | (product_high cross : u32) : u32 -> match product_high < cross with
+    | true  -> 1
+    | false -> 0
+
+// Two i64 of one sign have a sum of that sign, and two of different signs a difference
+// with the sign of the first one.
+let signed_sum_side :=
+  | (_ high _ other_high _ sum_high : u32) : u32 -> match true with
+    | _ when opposite_signs high other_high -> 0
+    | _ when opposite_signs high sum_high   -> side_of high
+    | _                                     -> 0
+
+let signed_difference_side :=
+  | (_ high _ other_high _ rest_high : u32) : u32 -> match true with
+    | _ when opposite_signs high rest_high -> match opposite_signs high other_high with
+      | true  -> side_of high
+      | false -> 0
+    | _                                    -> 0
+
+let opposite_signs :=
+  | (word other : u32) : bool -> match negative word with
+    | true  -> other < 2147483648
+    | false -> negative other
+
+let side_of :=
+  | (word : u32) : u32 -> match negative word with
+    | true  -> 2
+    | false -> 1
+
+// The sizes multiply as u64, and the size of a negative product may be 2^63.
+let signed_product_side :=
+  | (low high other other_high _ _ : u32) : u32 -> (
+    let minus := opposite_signs high other_high;
+    let (first, first_high)    := wide_signed (negative high) low high;
+    let (second, second_high)  := wide_signed (negative other_high) other other_high;
+    let (product, product_high) := wide_product first first_high second second_high;
+    let past :=
+      wide_product_side first first_high second second_high product product_high;
+    let (most, most_high) := match minus with
+      | true  -> (0, 2147483648)
+      | false -> (4294967295, 2147483647);
+    match true with
+      | _ when wide_below most most_high product product_high -> side_signed minus
+      | _ when past = 1 -> side_signed minus
+      | _               -> 0
+  )
+
+let side_signed :=
+  | (minus : bool) : u32 -> match minus with
+    | true  -> 2
+    | false -> 1
