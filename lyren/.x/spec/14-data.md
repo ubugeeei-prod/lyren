@@ -158,6 +158,12 @@ Offsets and lengths have the index type.
 | str.slice | `index -> index -> str -> result str index` | the part between two offsets, or the offset that breaks the first of the rules above |
 | string.view | `ref string -> str` | the same text as a loan of its owner |
 
+Two values of type `str`, or two of type `string`, are equal, and ordered by `<`,
+`<=`, `>` and `>=`, as [exact equality and compare](#comparison-and-normalization)
+say. An equality is a proposition that a guard or `decide_bool` decides. A literal
+beside a `str` is a `str`, on either side of the operator. A `str` beside a `string`
+is a type error.
+
 `str.get 0 s` reads a byte, and [bracket indexing](30-execution.md#indexing) of a
 text stays rejected. No operation lends an owned `string` where a `str` is
 needed unless the program says so with `string.view`. A `str` that one of them

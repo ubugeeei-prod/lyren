@@ -129,8 +129,10 @@ have the rules for [guards and patterns](guards.md) and for
 - **Comparisons.** `<`, `>`, `≤` and `≥` take their operands by the
   same rule and give a `bool`. On floating numbers they are the numeric
   comparison of [chapter 15](../.x/spec/15-numeric.md#floating-semantics),
-  unordered on NaN, so guards `x < y` and `x ≥ y` leave a case out. An
-  order of truth values or texts is unsupported, since no chapter gives
+  unordered on NaN, so guards `x < y` and `x ≥ y` leave a case out. Two texts of one
+  type have the order of their bytes, by
+  [chapter 14](../.x/spec/14-data.md#operations-of-the-prelude), and a literal beside
+  a `str` is a `str`. An order of truth values is unsupported, since no chapter gives
   these operators one, and so is a chain such as `a < b < c`, which shares its middle
   operand and stops at the first false comparison, by
   [chapter 2](../.x/spec/02-language.md#operators-and-extension-scopes).

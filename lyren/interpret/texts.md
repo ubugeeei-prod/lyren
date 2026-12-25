@@ -31,7 +31,8 @@ let stars : u32 -> string -> string :=
     | _ -> stars (n - 1) "${made}*"
 ```
 
-The bytes stay until the run ends, and all of them together have 262,144 bytes of
+The operators on two texts read them the same way and compare bytes, up to the first
+two that differ. The bytes stay until the run ends, and all of them together have 262,144 bytes of
 room. A read that needs more ends the run with `limit 8`, as in
 [text_room](../../tests/compiler/execution/cases/text_room.lyr). Sixteen bytes that
 are written count as one step.

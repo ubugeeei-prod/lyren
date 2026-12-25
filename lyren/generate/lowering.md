@@ -306,6 +306,9 @@ value. Status 1 means it failed and already dropped what it held.
   the text and give a word, an option or a result. A part is one more record over the
   same bytes, so a text stays one word and no byte moves. `string.view` is the word
   that it takes. The offsets run before the text, and after it if a pipeline gives it.
+- **Comparing texts.** An order calls `text_order`, which gives 0, 1 or 2, and an
+  equality calls `text_same`, which first compares the words and the lengths. A
+  literal beside a `str` lends its text on either side.
 - **Holes.** A literal with holes makes a new `string` each time it runs,
   each hole's value rendered between its fragments, as chapter 14 asks.
   The values come first, left to right: an integer in decimal,
