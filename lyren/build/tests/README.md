@@ -147,9 +147,9 @@ changed, of one that has and of a damaged program.
 in the directory of its sources. Each line `$ ARGS` runs `lyren ARGS`, and
 its stdout, stderr and exit status must be the lines that follow. The
 [lanes](../../../tests/lanes/transcript.txt) of `lyren test` and the
-[examples](../../compiler/examples/README.md#dependent-checker) of the
+[examples](../../compiler/examples/README.md) of the next dialect and of the
 dependent checker have a transcript too. An empty transcript fails. The driver
-of [check.lyr](check.lyr) replays all three after its own checks, on Linux in CI
+of [check.lyr](check.lyr) replays all four after its own checks, on Linux in CI
 and [by hand](../../../tests/compiler/darwin/README.md#workspace-commands) on a
 Mac. typed.lyr reads its transcript with the same functions.
 
