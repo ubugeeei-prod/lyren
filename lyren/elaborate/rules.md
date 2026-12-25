@@ -251,6 +251,14 @@ have the rules for [guards and patterns](guards.md) and for
   unsupported, and so is a call with one operand. `equal` counts by its own
   spelling as `sub` does: an import that renames it changes neither
   comparison, it stays free as a name, and alone it is a scope error.
+- **Bits of floating numbers.** `bits.u64 x` takes an `f64` and gives a `u64`,
+  `bits.f64 n` goes back, and `bits.u32` and `bits.f32` do the same with an
+  `f32`, as [chapter 15](../.x/spec/15-numeric.md#floating-semantics) says. The
+  operand is checked against its type as an argument is, so `bits.u64 (f32 1)` is
+  a type error at `f32` and `bits.f32 4294967296` one at the numeral.
+  [RUN.NUM](../.x/tests/evaluation/numbers/float_bits.lyr) shows each. Any other
+  type after the dot, a second operand and `bits.u64` without one are
+  unsupported.
 - **Text.** Both text types allow the escapes `\\`, `\"`, `\'`, `\$`,
   `\n`, `\r`, `\t`, `\0` and `\u{H}` with one to six hex digits that
   name a scalar, outside the surrogates. Any other escape, `\xHH`

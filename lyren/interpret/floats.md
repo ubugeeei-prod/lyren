@@ -92,14 +92,23 @@ zeros are equal, and a NaN equals nothing, not even itself. `bits.equal x y`
 compares every bit, so the zeros differ and a NaN equals one with the same
 sign and payload.
 
-A program cannot make two NaNs that differ yet. Arithmetic gives the one quiet
-NaN of [chapter 15](../.x/spec/15-numeric.md#floating-semantics), no numeral
-spells a NaN, and no operation turns bits into a number or changes a sign bit.
-`bits.equal` reads all words of a number, but no case can show that it
-tells two payloads apart. The
+Arithmetic gives the one quiet NaN of
+[chapter 15](../.x/spec/15-numeric.md#floating-semantics), and no numeral
+spells a NaN. Any other one comes from its bits, as in
+`bits.f64 9218868437227405313`, and `bits.equal` tells two payloads apart. The
 [float_equality](../../tests/compiler/execution/cases/float_equality.lyr) row
 and the [RUN.NUM relations](../.x/tests/evaluation/numbers/float_relations.lyr)
 pin both comparisons.
+
+## Bits
+
+`bits.u64 x` gives the bits of an `f64` and `bits.f64 n` the number with the bits
+`n`. `bits.u32` and `bits.f32` do so for an `f32`. The evaluator keeps a number
+and its bits in the same words, so [reals.lyr](reals.lyr) only makes a record of
+the other type, and a payload or a sign cannot change. A step up in the bits of
+a positive number is the next number, so
+`bits.f64 (bits.u64 1 + 1)` is `0x1.0000000000001p+0`. The
+[RUN.NUM bits](../.x/tests/evaluation/numbers/float_bits.lyr) pin these.
 
 ## Printing
 
