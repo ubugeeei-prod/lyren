@@ -204,7 +204,8 @@ zero, all as little-endian words. Every value of that type that reaches the
 argument fits the type that the conversion names. The type is its width, with
 65,536 more for a sign and 262,144 more for a floating one. A numeral of a `fin`
 or of a fast type has no row. Then come the elements `xs[i]` with an index that is no
-numeral, and a zero. Each index is below the length. Last comes what each use of a
+numeral and the names of the divisions whose divisor needed a proof, and a zero. Each
+index is below the length, and each divisor is no zero. Last comes what each use of a
 declaration gave its inputs `{n : nat}`, four words each, and a zero: where the name of
 the use starts, the name node of `n`, and either a zero and the number or the name node
 of an input of the declaration around the use and a zero. Any other unit makes `E`

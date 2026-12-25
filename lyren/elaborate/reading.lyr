@@ -76,10 +76,17 @@ let some_value :=
     let ty := marked_type b e written;
     match ty with
       | 0 -> steps.add_unread p
-      | _ when type_kind e ty = type_fin -> steps.add_below p (type_first   e ty)
-      | _ when 0 < integer_form e ty     -> steps.add_free  p (integer_form e ty)
+      | _ when type_kind e ty = type_fin -> read_fin p (index_of e ty)
+      | _ when 0 < integer_form e ty     -> steps.add_free p (integer_form e ty)
       | _                                -> steps.add_unread p
   )
+
+// A value of a fin n is below n. An n that a call gives says no more than that it is
+// a natural.
+let read_fin :=
+  | (p : bytes) (index : u32) : u32 -> match closed_index index with
+    | true  -> steps.add_below p index
+    | false -> steps.add_free p steps.exact_form
 
 // The calls that a level of an expression takes here, and what a question of
 // steps.lyr needs beside them.
@@ -306,12 +313,12 @@ let read_call :=
       | _ when form = 0     -> read_generic b e p node
       | _ when argument = 0 -> read_generic b e p node
       | 0 when another = 0  -> match note_of e argument with
-        | 65535 -> read_conversion b e p argument form
+        | 65535 -> read_conversion b e p head argument form
         | _     -> read_generic b e p node
       | 0 -> read_generic b e p node
       | _ when another = 0                -> read_generic b e p node
       | _ when 0 < next_sibling b another -> read_generic b e p node
-      | _ -> read_division b e p division argument another form
+      | _ -> read_division b e p head division argument another form
   )
 
 let read_generic :=
@@ -321,17 +328,29 @@ let read_generic :=
   )
 
 let read_division :=
-  | (b e p : bytes) (division dividend divisor form : u32) : u32 -> (
+  | (b e p : bytes) (head division dividend divisor form : u32) : u32 -> (
     let first  := read_value b e p dividend;
     let second := read_value b e p divisor;
+    let _      := match note_of e head with
+      | 65535 -> steps.ask p steps.nonzero second 0 head
+      | _     -> 0;
     match division with
       | 2 -> steps.compute p steps.remainder first second form
       | 4 -> steps.compute p steps.remainder first second form
       | _ -> steps.compute p steps.quotient  first second form
   )
 
+// The number stays the same where the type that the head names holds it. The checker
+// asks for a proof of that unless it found one itself, and the program goes on only
+// where it holds.
 let read_conversion :=
-  | (b e p : bytes) (argument form : u32) : u32 -> read_value b e p argument
+  | (b e p : bytes) (head argument form : u32) : u32 -> (
+    let step := read_value b e p argument;
+    let _    := match note_of e head with
+      | 65535 -> steps.ask p steps.fit step form head
+      | _     -> 0;
+    step
+  )
 
 // xs[i] is safe if i is below the length of xs. A range xs[a..b] has no such place.
 let read_element_of :=
@@ -344,11 +363,12 @@ let read_element_of :=
     let extent  := match held with
       | 0 -> 0
       | _ -> stated_extent e (lent_type e held);
-    let _ := match note_of e node with
+    let place := element_place b node;
+    let _     := match note_of e place with
       | _ when extent = 0 -> 0
       | 65535 when gives_integer b e written -> (
         let end := steps.add_number p (extent - 1) 0;
-        steps.ask p steps.index step end node
+        steps.ask p steps.index step end place
       )
       | _                                    -> 0;
     some_value b e p node
@@ -521,11 +541,18 @@ let want_proofs :=
     | _ -> (
       let row := unsettled_base + i * 12;
       let _   := match load_word b row with
-        | 9  -> note e (load_word b (row + 4)) note_wanted
+        | 9  -> want_element b e (load_word b (row + 4))
         | 12 -> note e (load_word b (row + 4)) note_wanted
+        | 15 -> note e (load_word b (row + 4)) note_wanted
         | _  -> 0;
       want_proofs b e (i + 1) count
     )
+
+// A row of arrays.lyr names an element or an array literal, which needs no proof.
+let want_element :=
+  | (b e : bytes) (node : u32) : u32 -> match node_kind b node = tree_index with
+    | true  -> note e (element_place b node) note_wanted
+    | false -> 0
 
 // Read each declaration from i on and note what the prover says of its places.
 let prove_unit :=

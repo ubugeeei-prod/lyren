@@ -207,8 +207,12 @@ have the rules for [guards and patterns](guards.md) and for
   that the destination hold the value. The types prove it when it holds
   every value of the source. By law R133 a guard may too, on a local that
   it compares with a numeral, perhaps under `∧`: `u8 n` after
-  `when n ≤ 255`. So may a mask or a shift: `u8 (x & 255)`. Any other
-  conversion needs a check that requests `fail out_of_range`, a name that
+  `when n ≤ 255`. So may a mask or a shift: `u8 (x & 255)`. For any other
+  conversion the [prover](../prove/README.md) looks for a proof in what the
+  program computes and compares around it, as for `u8 (b - a)` after
+  `b - a < 200`. If it shows that no number which comes there fits, as in `u8 n`
+  after `when 255 < n`, the conversion is a type error. Without a proof either
+  way it needs a check that requests `fail out_of_range`, a name that
   this fragment lacks, so it is unsupported, as is one of a `fin` or a
   floating number. An operand whose type is open, as a match of numerals or
   a name for one, takes the type that the conversion names, or `u32` where a
@@ -239,10 +243,12 @@ have the rules for [guards and patterns](guards.md) and for
   that the match reads, until the match ends or a loan may write to it. A
   division by a nonzero name needs no check. A clause value may run again, so
   once `| k -> div x n` relies on an arm for 0 around it, an exclusive loan of
-  `n` is unsupported, as after a conversion. Every other divisor is
-  unsupported, also one that the arm for 0 refutes. So are the names without
-  two operands. `/` and `%` between integers are operator errors at the
-  operator.
+  `n` is unsupported, as after a conversion. For every other divisor the
+  [prover](../prove/README.md) looks for a proof: `div x n` after `when 0 < n` needs
+  no check, `div x (n + 1)` after `when n < 9` neither, and a divisor that is always
+  zero there, as in the arm for 0, is a type error. Without a proof either way the
+  division is unsupported. So are the names without two operands. `/` and `%`
+  between integers are operator errors at the operator.
 - **Other operators.** `%` of other numbers and `**` are unsupported.
 - **Bounded results.** `checked.add x y`, `overflowing.add x y` and
   `saturating.add x y` take two integers by the rule of `+`.

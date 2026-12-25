@@ -214,12 +214,15 @@ unit with two matches inside each other, whose guards compare `n` with 32
 numerals each. Only the last comparison proves that a `u8` holds `n`, and the
 body under both converts `n` 3,000 times. When each conversion read the
 guards around it again, 3,000 conversions under one guard of 40 comparisons
-ran out of native fuel without a verdict. The checker keeps 64 comparisons,
-so with one more before the last the unit is unsupported.
+ran out of native fuel without a verdict. The checker keeps 64 comparisons.
+With one more before the last it leaves each conversion to the
+[prover](../../../lyren/prove/README.md#limits), which answers a question that comes
+again once. 1,200 different conversions there take more steps than a unit has, so the
+last ones stay open.
 
 ```text
-3000 conversions under 64 comparisons are accepted
-a comparison past the first 64 is no evidence
+3000 conversions under 64 comparisons are accepted, and under 65
+1200 different proofs end with a verdict
 ```
 
 Numerals of one literal share an open type until a use fixes it. When each
