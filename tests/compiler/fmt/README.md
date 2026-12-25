@@ -36,7 +36,7 @@ laid out and may pass 88 columns, so it is no `.lyr` source of the tree.
 | Layout limit | 2,099 elements of a sequence in 14 groups, 16 then 17 of them `ab;` | A 65,535-byte layout that formats to itself, then `lyren: Next-dialect layout exceeds 65535 bytes` |
 | Moved string limit | A top-level multiline string of 16,379 and then 16,380 lines at the margin | A 65,535-byte layout that formats to itself, then `lyren: Next-dialect layout exceeds 65535 bytes` |
 | Aligned layout limit | Two declarations and a comment whose layout takes 65,535 bytes aligned, then 65,536, and the two with 8,191 and then 8,192 lines | The aligned layout, then the layout without alignment, each the same again |
-| Marks of the alignment | The two declarations with a zero byte in a comment, then with a byte 255 in a broken declaration | The layout without alignment, the same again |
+| Marks of the alignment | The two declarations with a zero byte in a comment, then with a byte 254 and a byte 255 in a broken declaration | The layout without alignment, the same again |
 | Crowded line | `let x := f` and 5,459 groups `(a)` on one line, two tokens below the limit | A layout within the filter's fuel and the width pass's step budget that formats to itself |
 | Dialect | [sample.in](sample.in) without `--next`, and `lyren help fmt` | [sample.s0](sample.s0), the layout by the rules of S0, and the usage |
 | Arguments | `--next` after the file, no file, an extra argument | `lyren: Expected lyren fmt [--next] FILE.` |
@@ -132,7 +132,12 @@ value of more lines and at a type more than 16 columns wider. The last row of
 `colors` has no comma and that of `chosen` a semicolon of its own, and both stand
 in the columns of their tables. The last words in `report` differ much in width and
 end no table. In `fits` the alignment takes a line to exactly 88 columns, and
-`passes`, one column longer, stays as it is.
+`passes`, one column longer, stays as it is. The payloads of `shape` have a column
+of their own, where a name far wider than the others ends the list. `none` in
+`term` has no payload, so the type of its result stays behind the name. The calls
+of `drawn`, the elements of `laws` and the steps of `shown` align their words, as
+neighbors that call the same function do. A comment, another call and a string of
+more lines end their tables.
 
 The constructors fixture holds sums whose constructors state their
 result, which the parser reads since dfc5ccd7: the indexed `ilist` with

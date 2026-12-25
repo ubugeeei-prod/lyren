@@ -3,16 +3,19 @@
 // stands and how deep it is in parentheses.
 let env.package.table
 let env.package.table.(after_name, cell, fence_end, set_cell)
-let env.package.table.(arm_row, empty_line, let_row)
+let env.package.table.(arm_row, bar_row, empty_line, item_row, let_row)
 let env.package.table.(literal_row, other_line, type_row, typed_let_row, value_row)
 let env.std.encoding.little
 let env.std.text.ascii.(layout)
 let env.std.text.scan
 
-// Describe each line from p on. The text ends with a zero. Return the
-// number of lines, or zero when there are more than the rows hold.
+// Describe each line from p on, where last is the end of the code before it. The
+// text ends with a zero. Return the number of lines, or zero when there are more
+// than the rows hold.
 let {package} describe :=
-  | (text : bytes, rows : bytes, p : u32, row : u32, depth : u32) : u32 -> (
+  | (
+    text : bytes, rows : bytes, p : u32, row : u32, depth : u32
+  ) (last : u32) : u32 -> (
     let _ := set_cell rows row 0 p;
     match true with
       | _ when get (text, p) = 0         -> row
@@ -27,19 +30,67 @@ let {package} describe :=
         let _ := set_cell rows row 1 first;
         let (kind, sign) := match rest with
           | true  -> (literal_row, 0)
-          | false -> line_header text first (depth + (first - p));
-        let _   := set_cell rows row table.row_kind kind;
-        let _   := set_cell rows row 3 sign;
-        let end := read_line (text, rows, first, row, depth);
-        describe (text, rows, end, row + 1, table.depth_after rows row)
+          | false -> line_header text first last (depth + (first - p));
+        let _     := set_cell rows row table.row_kind kind;
+        let _     := set_cell rows row 3 sign;
+        let end   := read_line (text, rows, first, row, depth);
+        let found := cell rows row table.row_kind;
+        let _     := match true with
+          | _ when found = arm_row  -> read_bar text rows (row, first, end)
+          | _ when found = item_row -> read_item rows row first
+          | _                       -> 0;
+        let code := match kind = empty_line with
+          | true  -> last
+          | false -> cell rows row 1;
+        describe (text, rows, end, row + 1, table.depth_after rows row) code
+      )
+  )
+
+// Without an arrow, a bar stands before an alternative of a sum or a step of a
+// test. What follows the name there gets a column, as an operator does, unless it
+// is the type of a result. A line that only wraps has none.
+let read_bar :=
+  | (text rows : bytes) (row : u32, bar : u32, below : u32) : u32 -> (
+    let name  := scan.past 32 text (bar + 1);
+    let end   := after_name text name;
+    let word  := scan.past 32 text end;
+    let depth := cell rows row table.depth;
+    let wraps := match table.depth_after rows row = depth with
+      | true  -> bar - cell rows row 0 < scan.past 32 text below - below
+      | false -> false;
+    match true with
+      | _ when cell rows row table.lowest < depth -> 0
+      | _ when 0 < cell rows row 3                -> 0
+      | _ when cell rows row 1 < word + 1         -> 0
+      | _ when get (text, word) = 58              -> 0
+      | _ when name = end -> 0
+      | _ when end = word -> 0
+      | _ when wraps      -> 0
+      | _ -> (
+        let _ := set_cell rows row 3 word;
+        set_cell rows row table.row_kind bar_row
+      )
+  )
+
+// The code of an item stands where an operator would, behind a header that is one
+// column narrower than its indentation.
+let read_item :=
+  | (rows : bytes) (row first : u32) : u32 -> (
+    let indent := first - cell rows row 0;
+    match indent < 2 with
+      | true  -> set_cell rows row table.row_kind other_line
+      | false -> (
+        let _ := set_cell rows row 3 first;
+        set_cell rows row table.padded (indent - 1)
       )
   )
 
 // The kind of the line whose code starts at i and its operator. read_line finds
-// the arrow of an arm. A binding is a declaration if it stands at the margin
-// outside parentheses, where inside is zero.
+// the arrow of an arm, and last is the end of the code before the line. A binding
+// is a declaration if it stands at the margin outside parentheses, where inside
+// is zero.
 let line_header :=
-  | (text : bytes) (i inside : u32) : (u32, u32) -> (
+  | (text : bytes) (i last inside : u32) : (u32, u32) -> (
     let pair  := get (text, i) * 256 + get (text, i + 1);
     let end   := after_name text i;
     let named := scan.past 32 text end;
@@ -49,7 +100,7 @@ let line_header :=
       | _ when pair = 12079       -> (empty_line, 0)
       | _ when pair = 31806       -> (other_line, 0)
       | _ when pair / 256 = 124   -> (arm_row,    0)
-      | _ when end = i            -> (other_line, 0)
+      | _ when end = i            -> (item_kind text last, 0)
       | _ when is_let text i end -> (
         let name := after_scope text named |> after_name text;
         let sign := scan.past 32 text name;
@@ -65,8 +116,17 @@ let line_header :=
       | _ when get (text, named) = 58 -> match get (text, named + 1) with
         | 61 -> (value_row, named)
         | _  -> (type_row,  named)
-      | _                             -> (other_line, 0)
+      | _                             -> (item_kind text last, 0)
   )
+
+// A line that starts a step or an element and has no operator is an item. Any
+// other one goes on with the line before it.
+let item_kind :=
+  | (text : bytes) (last : u32) : u32 -> match last with
+    | 0 -> other_line
+    | _ -> match get (text, last - 1) with
+      | 254 -> item_row
+      | _   -> other_line
 
 // Whether the letters of let stand at i, as little.load packs them. A
 // literal to compare with would take space in the arena on every call.
@@ -167,10 +227,11 @@ let read_sign :=
     let kind := cell rows row table.row_kind;
     let x    := get (text, i);
     match x * 256 + get (text, i + 1) with
-      | _ when kind < arm_row     -> 0
-      | 11582 when kind = arm_row -> read_arrow rows i row
-      | 57990 when kind = arm_row -> read_arrow rows i row
-      | _ when kind = arm_row     -> 0
+      | _ when kind < arm_row      -> 0
+      | 11582 when kind = arm_row  -> read_arrow rows i row
+      | 57990 when kind = arm_row  -> read_arrow rows i row
+      | _ when kind = arm_row      -> 0
+      | 14909 when kind = item_row -> set_cell rows row table.row_kind other_line
       | 14909 when type_row - 1 < kind -> match cell rows row table.type_sign with
         | 0 -> set_cell rows row table.type_sign i
         | _ -> 0
@@ -196,6 +257,7 @@ let line_ends :=
       | 0               -> true
       | 10              -> true
       | 47              -> get (text, i + 1) = 47
+      | 254             -> line_ends text (i + 1)
       | _ when layout x -> line_ends text (i + 1)
       | _               -> false
   )

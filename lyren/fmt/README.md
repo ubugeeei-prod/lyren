@@ -94,6 +94,9 @@ workspace (
   Blank lines may separate them, and a comment or any other declaration ends
   the list.
 - **Arms** of one match, and the clauses of one function, align their `->`.
+- **Bars without an arrow**, before the constructors of a sum or the steps of a
+  test, align what follows the name there. A constructor without a payload ends no
+  list, and the `:` of a result type right behind the name stays in its place.
 - A value that goes on over more lines ends its list after that line.
 
 A type and a value then stand in columns like the fields of a struct in Go:
@@ -104,6 +107,12 @@ let {public} setup := new (
   children : u32        := 2,
   deadline : limit      := unlimited,
   data     : lock.state := lock.whole,
+)
+
+let shape := (
+  | empty
+  | circle    u32
+  | rectangle (u32, u32)
 )
 ```
 
@@ -145,12 +154,26 @@ Two parts belong together when they
   semicolon behind them, which the last line of a list may lack,
 - have at least one of these in common, apart from `_` and `when`, and
 - start with the same word, with names that share what stands before an
-  underscore, or both with a parenthesis.
+  underscore, or both with a parenthesis. What follows a name behind bars without
+  an arrow need not.
 
 The words of a column differ by at most 8 columns in width, or by 4 in a
 table of two lines. The last word of a line needs no room for a neighbor, so
 its width does not count. A line that would pass 88 columns starts another
 table. Words outside a table are one space apart.
+
+The steps of a sequence and the elements of a list have no operator. In the next
+dialect their words align by the same rules:
+
+```
+let laws := [
+  agree sums     (left 0)  (right 0),
+  agree products (left 10) (right 20),
+]
+```
+
+In S0, `lyren fmt` keeps the spaces between the words of such a line, so a table
+that somebody wrote by hand stays.
 
 ### One pass for both dialects
 
@@ -164,12 +187,14 @@ that byte. The pass takes all that stands between two of them for one word, neve
 changes it, and does not write the marks. A string that goes on over more lines
 ends the list of its first line. Each token of a declaration that did not parse
 stands between two marks as well, with the spaces before it, so the declaration
-keeps its bytes.
+keeps its bytes. A byte 254 at the end of a line says that a step or an element
+starts on the next one, since a [block](../syntax/README.md#blocks) leaves out the
+signs that would show it.
 
 Text that lays out to 256 KiB or more, or to 8,192 lines or more, is written
 without this step. So is a layout of the next dialect that alignment would
 take past the 65,535 bytes that `lyren fmt --next` reads, and one with a zero
-byte in a comment or a byte 255 in a declaration that did not parse.
+byte in a comment or a byte 254 or 255 in a declaration that did not parse.
 
 ## Next dialect
 
@@ -551,11 +576,11 @@ On Apple silicon the packaged filter took 0.095 s for
 expressions.lyr and numerals.lyr into 58,533 bytes, whose 59,726-byte layout
 formats to itself. Without the width pass these took 0.081 s and 0.20 s, and the
 layout kept 9 lines over 88 columns instead of none. Its trimmed unit is about
-129,000 of the 655,359 bytes that the [wide
+143,000 of the 655,359 bytes that the [wide
 compiler](../bootstrap/c0/core/README.md#units-with-more-tokens) reads, since
 the trim drops the spaces that separate no two tokens. The alignment pass, the
 modules of `std` that it imports and the third reading of the layout that it
-needs are 36,000 of them. With it lexer.lyr, now 24,606 bytes, takes 0.059 s of
+needs are 45,000 of them. With it lexer.lyr, now 24,606 bytes, takes 0.059 s of
 processor time instead of 0.040 s, and 60,005 bytes of local bindings 0.18 s
 instead of 0.11 s. Measured as each
 landed, the width pass took 7,204 bytes, the record rule 2,250, the local groups
@@ -568,7 +593,7 @@ costs no second parse. Moving multiline strings took 420 bytes and no token, as
 the change also reused the lexer's line ends and byte search and compared new and
 raw as packed words. Its second read and write took lexer.lyr and
 expressions.lyr, 43,207 bytes, from 0.21 s to 0.26 s, and 2,800 strings in
-61,633 bytes take 0.17 s. The unit binds about 36,700 of 163,838 tokens, its
+61,633 bytes take 0.17 s. The unit binds about 40,700 of 163,838 tokens, its
 process prefix included. The syntax library, which every next-dialect filter
 starts with, takes most of them, so a change there changes this count too.
 Measure it as the bound unit's tokens, `trim` output plus the 68 of the process
