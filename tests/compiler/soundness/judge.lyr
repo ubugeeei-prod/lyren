@@ -30,6 +30,13 @@ let {super} native      := 14
 
 let {super} wrong       := 15
 
+// A program of a corpus without an end to compare, which its own suite judges, and one
+// for which the list of those without a native run is old: it runs now, or the
+// generator says something else.
+let {super} elsewhere := 16
+
+let {super} listed    := 17
+
 // Send a proof to the dependent checker.
 let {super} proof :=
   | (part text : bytes) : u32 -> (
@@ -52,13 +59,13 @@ let proved_by :=
     | withholds -> stop part ["the dependent checker says ", line]
 
 // What the line of a checker says.
-let verdict := (
+let {super} verdict := (
   | accepts
   | rejects
   | withholds
 )
 
-let verdict_of :=
+let {super} verdict_of :=
   | (line : bytes) : verdict -> match true with
     | _ when starts_with line "accepted"  -> accepts
     | _ when starts_with line "rejected " -> rejects
@@ -93,7 +100,7 @@ let run_refused :=
     | no_expectation     -> stop part ["nobody knows what the head expects"]
 
 // The line of the group filter, or that of the checker for a unit whose groups are fine.
-let checked_line :=
+let {super} checked_line :=
   | (part : bytes) : bytes -> (
     let line := first_line part "groups" "G" "parse";
     match verdict_of line with
@@ -150,7 +157,7 @@ let one_of :=
       | true  -> true
       | false -> one_of rest words
 
-let words_of :=
+let {super} words_of :=
   | (line : bytes) : bytes -> slice line 0 (place_of line 64 0)
 
 // A head can ask for this verdict and no other.
@@ -192,7 +199,7 @@ let ended :=
   )
 
 // A failure ends with the place of the fail, behind an @.
-let words_before_last :=
+let {super} words_before_last :=
   | (line : bytes) : bytes -> slice line 0 (last_sign line (size line))
 
 let last_sign :=
@@ -207,7 +214,7 @@ let native_end :=
     | true  -> concat ["\nsuccess\n", words, "\n"]
     | false -> concat ["\nfail ", slice words 7 (size words), "\n"]
 
-let last_line :=
+let {super} last_line :=
   | (out : bytes) : bytes -> last_from out 0
 
 let last_from :=
@@ -220,22 +227,22 @@ let last_from :=
   )
 
 // The line of the observer. Request D also lists what the run destroyed.
-let evaluate :=
+let {super} evaluate :=
   | (part : bytes) : bytes -> (
     let settle := "../soundness-settle";
     let _      := finished_by part settle "solved" "E" "check parse";
-    let _      := must part "evaluate" "D" "parse solved";
+    let _      := run_whole part "evaluate" "D" "parse solved";
     line_at (must part "observe" "" "evaluate") 0
   )
 
 // What the native program of an accepted unit did, or why there is none.
-let native_run := (
+let {super} native_run := (
   | not_native bytes
   | ran_native (u32, bytes)
 )
 
 // A unit with comptime expressions gets their values from the evaluator first.
-let natively :=
+let {super} natively :=
   | (part : bytes) : native_run -> (
     let image := match ends_with (kept_line part "groups") " comptime" with
       | true  -> spliced part
@@ -314,18 +321,32 @@ let lowered :=
   )
 
 // How a filter ended: with what it wrote, or with a status and its first line.
-let filter_end := (
+let {super} filter_end := (
   | finished bytes
   | gave_up  bytes
 )
 
-let filter :=
+let {super} filter :=
   | (part name request inputs : bytes) : filter_end ->
     tool part (append_bytes "../soundness-" name) name request inputs
 
 let must :=
   | (part name request inputs : bytes) : bytes ->
     finished_by part (append_bytes "../soundness-" name) name request inputs
+
+// Run a filter whose output may be longer than read_text takes, as that of a run with
+// many events. The next filter reads it.
+let run_whole :=
+  | (part name request inputs : bytes) : u32 -> (
+    let exe  := append_bytes "../soundness-" name;
+    let code := match started_tool part exe name request inputs with
+      | exited n   -> n
+      | signaled _ -> 1
+      | failed _   -> 1;
+    match code with
+      | 0 -> 0
+      | _ -> stop part [exe, " ended early"]
+  )
 
 let first_line :=
   | (part name request inputs : bytes) : bytes ->
@@ -343,15 +364,10 @@ let finished_by :=
 // Run a tool on a request and the files with these names. What it writes goes to the
 // file output. A filter that a signal ends has written no verdict.
 let tool :=
-  | (part exe output request inputs : bytes) : filter_end -> (
-    let asked := append_bytes part "asked";
-    let _     := ask part asked request inputs;
-    let path  := append_bytes part output;
-    let error := append_bytes part "stderr";
-    let words := arg (append_bytes part exe, no_args);
-    match wait_process (spawn words asked path error false) with
+  | (part exe output request inputs : bytes) : filter_end ->
+    match started_tool part exe output request inputs with
       | exited n   -> (
-        let text := read_text path;
+        let text := read_text (append_bytes part output);
         match n with
           | 0 -> finished text
           | _ when size text = 0 -> gave_up (append_bytes "status " (digits n))
@@ -359,6 +375,15 @@ let tool :=
       )
       | signaled n -> gave_up (append_bytes "signal " (digits n))
       | failed n   -> gave_up (append_bytes "errno "  (digits n))
+
+let started_tool :=
+  | (part exe output request inputs : bytes) : process_result -> (
+    let asked := append_bytes part "asked";
+    let _     := ask part asked request inputs;
+    let path  := append_bytes part output;
+    let error := append_bytes part "stderr";
+    let words := arg (append_bytes part exe, no_args);
+    wait_process (spawn words asked path error false)
   )
 
 let ask :=

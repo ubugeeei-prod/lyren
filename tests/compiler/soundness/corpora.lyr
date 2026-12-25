@@ -1,0 +1,142 @@
+// The programs of other corpora. Their suites know what each one has to be, but most of
+// them ask the evaluator alone. So compare it with the native program here.
+let env.deps.driver.native.host.(append_bytes)
+let env.package.compiler.native.checks.(save)
+let env.package.compiler.soundness.judge
+let env.package.compiler.soundness.judge.(accepts, rejects, withholds)
+let env.package.compiler.soundness.judge.(finished, gave_up, not_native, ran_native)
+let env.package.compiler.soundness.texts.(concat, ends_with, line_at)
+let env.package.compiler.soundness.texts.(same_text, starts_with)
+let env.package.compiler.native.texts.(slice)
+
+// Where to look. Suite 41 runs the programs of placement natively itself, and so does
+// the suite of tests/compiler/program.
+let {super} roots : [bytes] := [
+  "lyren/.x/tests/defaults",
+  "lyren/.x/tests/destruction",
+  "lyren/.x/tests/execution",
+  "lyren/.x/tests/guards",
+  "lyren/.x/tests/inference",
+  "lyren/.x/tests/judgments",
+  "lyren/.x/tests/ownership",
+  "tests/compiler/clauses",
+  "tests/compiler/defaults",
+  "tests/compiler/destruction",
+  "tests/compiler/execution",
+  "tests/compiler/guards",
+  "tests/compiler/inference",
+  "tests/compiler/judgments",
+  "tests/next",
+]
+
+// Each line has the path of a program that ends with a value or a failure and has no
+// native run to compare, and what the generator or the program says instead.
+let without_run := "tests/compiler/soundness/evaluated.txt"
+
+let {super} compared :=
+  | (part path : bytes) : u32 -> (
+    let reason := reason_for (judge.read_text without_run) path 0;
+    let _      := save (append_bytes part "program") (judge.read_text path);
+    match judge.filter part "parse" "I" "program" with
+      | gave_up _  -> judge.elsewhere
+      | finished _ -> match judge.verdict_of (judge.checked_line part) with
+        | rejects   -> judge.elsewhere
+        | withholds -> judge.elsewhere
+        | accepts   -> compare_ends part (judge.evaluate part) reason
+  )
+
+// The reason in the list for this program, or nothing.
+let reason_for :=
+  | (list path : bytes) (at : u32) : bytes -> match size list with
+    | _ when at = size list -> ""
+    | _ -> (
+      let line := line_at list at;
+      match starts_with line (append_bytes path " ") with
+        | true  -> slice line (size path + 1) (size line)
+        | false -> reason_for list path (at + size line + 1)
+    )
+
+let compare_ends :=
+  | (part line reason : bytes) : u32 -> match starts_with line "entries " with
+    | false -> judge.elsewhere
+    | true  -> match judge.natively part with
+      | not_native why -> unless_stated reason part line why
+      | ran_native (_, out) -> match same_run line out with
+        | false -> match same_text reason (judge.last_line out) with
+          | true  -> judge.evaluated
+          | false -> differ part line (judge.last_line out)
+        | true  -> match size reason with
+          | 0 -> judge.native
+          | _ -> old_entry part "it runs natively"
+
+let unless_stated :=
+  | (reason part line why : bytes) : u32 -> match size reason with
+    | 0 -> differ part line why
+    | _ -> match same_text reason (judge.words_of why) with
+      | true  -> judge.evaluated
+      | false -> old_entry part (judge.words_of why)
+
+// Features come and go in other branches, so a list that is behind fails nothing.
+let old_entry :=
+  | (part now : bytes) : u32 -> (
+    let why := concat ["evaluated.txt is old, now: ", now];
+    let _   := save (append_bytes part "why") why;
+    judge.listed
+  )
+
+let differ :=
+  | (part line said : bytes) : u32 ->
+    judge.stop part ["the evaluator says ", line, "; natively: ", said]
+
+// Whether both runs logged the same and ended alike. The evaluator writes one line:
+// entries 0 body - drops - logs before,after value 7
+let same_run :=
+  | (line out : bytes) : bool -> (
+    let last := judge.last_line out;
+    let (told, ended) := match starts_with last "fail " with
+      | true  -> (judge.words_before_last line, slice last 5 (size last))
+      | false -> (line, last);
+    let word := match starts_with last "fail " with
+      | true  -> " failed "
+      | false -> " ";
+    let ends := append_bytes word ended;
+    let logs := logs_of out 0 "";
+    match ends_with told ends with
+      | false -> false
+      | true  -> match true with
+        | _ when holds line "other" 0 -> true
+        | _ when size logs = 0 -> match holds line " logs " 0 with
+          | true  -> false
+          | false -> true
+        | _                    -> ends_with told (append_bytes logs ends)
+  )
+
+// The lines that a program logged, as the evaluator writes them. It writes other for a
+// text that it has no room for.
+let logs_of :=
+  | (out : bytes) (at : u32) (said : bytes) : bytes -> match size out with
+    | _ when at = size out -> said
+    | _ -> (
+      let line := line_at out at;
+      let sign := match size said with
+        | 0 -> " logs "
+        | _ -> ",";
+      let more := match starts_with line "log " with
+        | true  -> concat [said, sign, slice line 4 (size line)]
+        | false -> said;
+      match size out with
+        | _ when at + size line = size out -> more
+        | _                                -> logs_of out (at + size line + 1) more
+    )
+
+let holds :=
+  | (line word : bytes) (at : u32) : bool -> match size line with
+    | _ when size line - at < size word -> false
+    | _ when stands line word at 0      -> true
+    | _                                 -> holds line word (at + 1)
+
+let stands :=
+  | (line word : bytes) (at i : u32) : bool -> match size word with
+    | _ when i = size word -> true
+    | _ when get (line, at + i) = get (word, i) -> stands line word at (i + 1)
+    | _                                         -> false
