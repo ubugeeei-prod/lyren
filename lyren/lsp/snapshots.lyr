@@ -2,16 +2,17 @@
 // and writes a snapshot only once the whole notification has passed, so a
 // failed range or a stale version cannot modify saved bytes.
 let env.deps.compiler.dependent.dialect.(dependent_source, imports)
-let env.package.common
-let env.package.common.(require)
-let env.package.hints.(skip_layout)
 let env.package.message.(array_at, doc_of, message)
 let env.package.next
+let env.package.packet
+let env.package.packet.(require)
 let env.package.position
 let env.std.encoding.json
 let env.std.io.print
 let env.std.text.copy
 let env.std.text.find
+let env.std.text.lines
+let env.std.text.scan
 
 // The most bytes that a text of the client can have.
 let {package} text_limit : u32 := 131072
@@ -26,24 +27,21 @@ let {package} stored := (
 // Read what the host sends up to the text, which has width bytes.
 let {package} stored_text :=
   | (_ : u32) : stored -> (
-    let n := common.read_word 0;
+    let n := packet.next_word 0;
     match n with
       | 0 -> absent
       | _ -> (
         let _ := require (n - 4 < text_limit + 1);
-        kept (version := common.read_word 0, width := n - 4)
+        kept (version := packet.next_word 0, width := n - 4)
       )
   )
 
 // Edits work on the text around a gap in a region with room for two texts.
 // So each one costs the lines between it and the one before and the text from
 // the start of its line to its end, but not the whole text. The bytes before
-// the gap lie at the start of the region, up to the first word, and those
-// after it at the end, from the second word on. The gap stands at the start of
-// a line, which the third word counts from zero.
-let text_gap := new (u32, u32, u32)
-
-let top      : u32 := 262144
+// the gap lie at the start of the region, up to left, and those after it at the
+// end, from right on. The gap stands at the start of a line.
+let gap := new (left : u32, right : u32, line : u32)
 
 // Apply the edits of a notification to the text of this width that the host
 // sends next. The version of that text is the previous one.
@@ -57,20 +55,19 @@ let {package} change :=
         let nonempty := require (item < last);
         match version with
           | _ when previous + 2147483648 < version + 2147483648 -> (
-            let region := alloc top;
-            let right  := top - width;
-            let _      := common.receive region right width;
-            let around := changes region doc last (text_gap (0, right, 0)) item;
-            let text_gap (left, rest, _) := around;
-            let end := copy.part_into region region rest top left;
-            snapshot request dialect version region end
+            let region := alloc (2 * text_limit);
+            let right  := size region - width;
+            let _      := packet.fill region right;
+            gap (left := 0, right := right, line := 0)
+              |> changes region doc last item
+              |> without_gap region
+              |> snapshot request dialect version
           )
           | _                                                   -> 0
       )
 
 let changes :=
-  | (region : bytes) (doc : json.document) (last : u32) (around : text_gap)
-    (item : u32) : text_gap ->
+  | (region : bytes) (doc : json.document) (last item : u32) (around : gap) : gap ->
     match item with
       | _ when item = last -> around
       | _ -> (
@@ -79,7 +76,7 @@ let changes :=
         let edited := match json.member "range" doc item with
           | json.missing     -> whole_text region doc text
           | json.found range -> patch region doc around range text;
-        changes region doc last edited (json.after doc item)
+        changes region doc last (json.after doc item) edited
       )
 
 let needed :=
@@ -90,32 +87,36 @@ let needed :=
 
 // The text of an edit without a range, below a gap at its top.
 let whole_text :=
-  | (region : bytes) (doc : json.document) (text : u32) : text_gap -> (
+  | (region : bytes) (doc : json.document) (text : u32) : gap -> (
     let width := json.text_width doc text;
     let _     := require (width < text_limit + 1);
-    let _     := json.text_into region doc text (top - width);
-    text_gap (0, top - width, 0)
+    let right := size region - width;
+    let _     := json.text_into region doc text right;
+    gap (left := 0, right := right, line := 0)
   )
 
-// Replace a range by a text. The gap opens at the first line of the range
-// and returns there. A text that starts with LF completes a CR before it,
-// so that line is then part of the one above.
+// Replace a range by a text. The gap opens at the first line of the range, and
+// what stands before the range on that line waits there while the text takes
+// its place. A text that starts with LF completes a CR before it, so that line
+// is then part of the one above.
 let patch :=
-  | (region : bytes) (doc : json.document) (around : text_gap) (range text : u32)
-    : text_gap -> (
+  | (region : bytes) (doc : json.document) (around : gap) (range text : u32) : gap -> (
     let (upper, first) := needed "start" doc range |> line_and_column doc;
     let (lower, last)  := needed "end" doc range   |> line_and_column doc;
     let ordered := require (upper < lower + 1);
-    let text_gap (left, right, _) := gap_at region around upper;
-    let start   := column_at region right first;
-    let stop    := range_end region start first (lower - upper) last;
-    let width   := json.text_width doc text;
-    let head    := copy.part_into region region right start left;
-    let bounded := require (head + width + (top - stop) < text_limit + 1);
-    let tail    := stop - width;
-    let _       := json.text_into region doc text tail;
-    let line    := upper - split_break region head tail;
-    raised region head tail line line
+    let gap (left := left, right := right, ..) := gap_at region around upper;
+    let start  := index_of region right first;
+    let stop   := range_end region start first (lower - upper) last;
+    let width  := json.text_width doc text;
+    let waits  := copy.part_into region region right start left;
+    let _      := require (waits + width + (size region - stop) < text_limit + 1);
+    let _      := json.text_into region doc text (stop - width);
+    let moved  := stop - width - (waits - left);
+    let _      := copy.part_into region region left waits moved;
+    let edited := gap (left := left, right := moved, line := upper);
+    match true with
+      | _ when splits_break region edited -> gap_at region edited (upper - 1)
+      | _                                 -> edited
   )
 
 let line_and_column :=
@@ -124,72 +125,62 @@ let line_and_column :=
       | position.point_at (line, column) -> (line, column)
       | position.no_point                -> (write 256, 0)
 
+// Move the gap to the start of a line, which carries the lines between to its
+// other side. The gap has room for all of them. A text without that line has no
+// place for the edit.
 let gap_at :=
-  | (region : bytes) (text_gap (left, right, line) : text_gap) (target : u32)
-    : text_gap ->
+  | (region : bytes) (around : gap) (target : u32) : gap -> (
+    let gap (left := left, right := right, line := line) := around;
     match line with
-      | _ when line < target -> lowered region left right line target
-      | _                    -> raised region left right line target
+      | _ when line < target -> (
+        let start := line_place right line |> below region target;
+        let end   := copy.part_into region region right start left;
+        gap (left := end, right := start, line := target)
+      )
+      | _ -> (
+        let start := line_place left line |> above region target;
+        let moved := right - (left - start);
+        let _     := copy.part_into region region start left moved;
+        gap (left := start, right := moved, line := target)
+      )
+  )
 
-// Carry text over the gap until it stands at the start of a line further
-// down. A text without that line has no place for the edit.
-let lowered :=
-  | (region : bytes) (left right line target : u32) : text_gap -> match line with
-    | _ when line = target -> text_gap (left, right, line)
-    | _ when right = top   -> text_gap (left, right, write 256)
-    | _ -> (
-      let _ := put (region, left, get (region, right));
-      let n := ended region (left + 1) (right + 1);
-      lowered region (left + 1) (right + 1) (line + n) target
-    )
+let line_place :=
+  | (at line : u32) : lines.place -> lines.place (at := at, line := line, start := at)
 
-// How many lines end right before the gap, none or one.
-let ended :=
-  | (region : bytes) (left right : u32) : u32 -> match get (region, left - 1) with
-    | 10 -> 1
-    | 13 -> 1 - split_break region left right
-    | _  -> 0
+let below :=
+  | (region : bytes) (target : u32) (from : lines.place) : u32 ->
+    match lines.down region from target with
+      | lines.found spot -> index_in spot
+      | lines.missing    -> write 256
 
-// Whether the gap splits a CRLF, as a count.
-let split_break :=
-  | (region : bytes) (left right : u32) : u32 -> match left with
-    | 0 -> 0
-    | _ when right = top -> 0
-    | _ when get (region, left - 1) = 13 -> match get (region, right) with
-      | 10 -> 1
-      | _  -> 0
-    | _                                  -> 0
+let above :=
+  | (region : bytes) (target : u32) (from : lines.place) : u32 ->
+    match lines.up region from target with
+      | lines.found spot -> index_in spot
+      | lines.missing    -> write 256
 
-// Carry text back over the gap until it stands at the start of the target,
-// which is this line or one further up.
-let raised :=
-  | (region : bytes) (left right line target : u32) : text_gap -> match left with
-    | 0 -> text_gap (left, right, line)
-    | _ -> (
-      let n := ended region left right;
-      match line with
-        | _ when line - n < target -> text_gap (left, right, line)
-        | _ -> (
-          let _ := put (region, right - 1, get (region, left - 1));
-          raised region (left - 1) (right - 1) (line - n) target
-        )
-    )
+let index_in :=
+  | (lines.place (at := at, ..) : lines.place) : u32 -> at
 
-// The index that is count UTF-16 units after another one on its line. The
-// protocol takes a column past the end of a line for that end. One inside a
-// surrogate pair has no index.
-let column_at :=
-  | (region : bytes) (at count : u32) : u32 -> match at with
-    | _ when at = top -> at
-    | _ -> (
-      let x := get (region, at);
-      match x with
-        | _ when count = 0 -> at
-        | 10               -> at
-        | 13               -> at
-        | _ when count < common.units x -> write 256
-        | _ -> column_at region (at + common.stride x) (count - common.units x)
-    )
+// Whether the gap stands between a CR and an LF, which are one break.
+let splits_break :=
+  | (region : bytes) (gap (left := left, right := right, ..) : gap) : bool ->
+    match left with
+      | 0 -> false
+      | _ when right = size region         -> false
+      | _ when get (region, left - 1) = 13 -> get (region, right) = 10
+      | _                                  -> false
+
+// The index of a column on the line that starts at an index. The protocol
+// takes a column past the end of a line for that end. One inside a surrogate
+// pair has no index.
+let index_of :=
+  | (region : bytes) (start column : u32) : u32 ->
+    match position.on_line region start column with
+      | position.column_at at   -> at
+      | position.past_line stop -> stop
+      | position.in_pair        -> write 256
 
 // The end of a range that starts at column first of its line, at index start,
 // and reaches n lines further down.
@@ -197,74 +188,55 @@ let range_end :=
   | (region : bytes) (start first n last : u32) : u32 -> match n with
     | 0 -> (
       let ordered := require (first < last + 1);
-      column_at region start (last - first)
+      index_of region start (last - first)
     )
-    | _ -> column_at region (line_below region start n) last
-
-// The start of the line n lines below the one at an index, after the gap.
-let line_below :=
-  | (region : bytes) (at n : u32) : u32 -> match n with
-    | 0               -> at
-    | _ when at = top -> write 256
     | _ -> (
-      let width := common.line_break region at top;
-      match width with
-        | 0 -> line_below region (at + 1) n
-        | _ -> line_below region (at + width) (n - 1)
+      let line := line_place start 0 |> below region n;
+      index_of region line last
     )
 
-// Give the host the first bytes of a region as the text of a document, with
-// the check that it needs.
+let without_gap :=
+  | (region : bytes) (gap (left := left, right := right, ..) : gap) : bytes -> (
+    let text := alloc (left + size region - right);
+    let _    := copy.part_into text region 0 left 0
+      |> copy.part_into text region right (size region);
+    text
+  )
+
+// Give the host the text of a document with the check that it needs.
 let {package} snapshot :=
   | (request : message) (dialect : next.reader) (version : u32) (text : bytes)
-    (end : u32) : u32 -> (
-    let check := match dialect with
+    : u32 -> (
+    let _ := operation request dialect text |> write;
+    let _ := packet.write_word version;
+    print.text text
+  )
+
+let operation :=
+  | (request : message) (dialect : next.reader) (text : bytes) : u32 ->
+    match dialect with
       | next.configuration -> 7
       | next.next_dialect  -> next.operation request
-      | next.first_dialect -> match end with
-        | _ when dependent_source text 0 end      -> 8
-        | _ when suite_at text 0 end "env.test (" -> 14
-        | _ when imports text 0 end               -> 20
-        | _                                       -> 6;
-    let _ := write check;
-    let _ := common.write_word version;
-    print.part text 0 end
-  )
+      | next.first_dialect -> match true with
+        | _ when dependent_source text 0 (size text) -> 8
+        | _ when holds_suite "env.test (" text 0     -> 14
+        | _ when imports text 0 (size text)          -> 20
+        | _                                          -> 6
 
-// Whether the marker is all that a line from i on holds.
-let suite_at :=
-  | (b : bytes) (i end : u32) (marker : bytes) : bool -> (
-    let start := skip_layout b i end;
-    match start with
-      | _ when start = end                 -> false
-      | _ when alone_at b start end marker -> true
-      | _ -> suite_at b (line_end b start end) end marker
-  )
+// Whether the marker is all that a line from an index on holds.
+let holds_suite :=
+  | (marker text : bytes) (at : u32) : bool -> match find.next marker text at with
+    | find.missing     -> false
+    | find.found start -> match true with
+      | _ when fills_line text start (start + size marker) -> true
+      | _ -> holds_suite marker text (start + 1)
 
-// Whether the marker stands at i and only blanks follow it on its line.
-let alone_at :=
-  | (b : bytes) (i end : u32) (marker : bytes) : bool -> (
-    let n := size marker;
-    match n with
-      | _ when end - i < n           -> false
-      | _ when find.is_at marker b i -> trailing_space b (i + n) end
-      | _                            -> false
-  )
-
-let trailing_space :=
-  | (b : bytes) (i end : u32) : bool -> match i with
-    | _ when i = end -> true
-    | _ -> match get (b, i) with
-      | 10 -> true
-      | 13 -> true
-      | 32 -> trailing_space b (i + 1) end
-      | 9  -> trailing_space b (i + 1) end
-      | _  -> false
-
-let line_end :=
-  | (b : bytes) (i end : u32) : u32 -> match i with
-    | _ when i = end -> end
-    | _ -> match get (b, i) with
-      | 10 -> i
-      | 13 -> i
-      | _  -> line_end b (i + 1) end
+// Whether only blanks stand on both sides of a part on its line. A line is read
+// from its start only once the part ends it.
+let fills_line :=
+  | (text : bytes) (start stop : u32) : bool -> match true with
+    | _ when scan.past_blanks text stop = lines.end_of text stop -> (
+      let first := lines.start_of text start |> scan.past_blanks text;
+      first = start
+    )
+    | _                                                          -> false

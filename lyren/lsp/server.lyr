@@ -9,6 +9,7 @@ let env.package.message.(
   string_at, success, success_in, unread, unready, value_at, whole, write_state,
 )
 let env.package.next
+let env.package.packet
 let env.package.position
 let env.package.response
 let env.package.snapshots
@@ -25,7 +26,7 @@ let env.std.text.find
 // queries here for their JSON-RPC replies.
 let main :=
   | (_ : u32) : u32 -> (
-    let tag := common.byte 0;
+    let tag := packet.next_byte 0;
     match tag with
       | 0  -> client_message unready   0
       | 2  -> client_message shut_down 0
@@ -76,17 +77,16 @@ let rows_size     : u32 := 240000
 // reply to one that is no UTF-8 or that stopped this program.
 let client_message :=
   | (state : lifecycle) (flags : u32) : u32 -> (
-    let phase := common.byte 0;
+    let phase := packet.next_byte 0;
     match phase with
       | 255 -> failure (unread state) 32700 "Parse error"
       | _   -> (
-        let width := common.read_word 0;
+        let width := packet.next_word 0;
         match width with
           | _ when message_limit < width ->
             failure (unread state) 32600 "Message exceeds the server limit"
           | _ -> (
-            let text := alloc width;
-            let _    := common.receive text 0 width;
+            let text := packet.take width;
             match json.parse_into (alloc rows_size) text 0 width with
               | json.wrong  _   -> failure (unread state) 32700 "Parse error"
               | json.parsed doc -> route phase state flags doc
@@ -206,15 +206,10 @@ let event :=
         | _                                -> 0
       | json.found _ -> match snapshots.stored_text 0 with
         | snapshots.absent -> failure request 32602 "Document is not open"
-        | snapshots.kept (width := width, ..) -> (
-          let text := alloc width;
-          let _    := common.receive text 0 width;
-          asked request dialect uri text
-        )
+        | snapshots.kept (width := width, ..) ->
+          packet.take width |> asked request dialect uri
   )
 
-// The source of a string is longer than what it means, so a region of that width
-// has room for the text.
 let opened :=
   | (request : message) (dialect : next.reader) : u32 ->
     match string_at "/params/textDocument/text" request with
@@ -222,12 +217,9 @@ let opened :=
       | json.found value -> match snapshots.stored_text 0 with
         | snapshots.kept (..) -> write 256
         | snapshots.absent    -> (
-          let doc := doc_of request;
-          let (start, stop) := json.source_of doc value;
-          let text := alloc (stop - start);
-          let end  := json.text_into text doc value 0;
-          let _    := common.require (end < text_limit + 1);
-          snapshots.snapshot request dialect (version_of request) text end
+          let text := json.text_of (doc_of request) value;
+          let _    := packet.require (size text < text_limit + 1);
+          snapshots.snapshot request dialect (version_of request) text
         )
 
 let version_of :=
@@ -389,7 +381,7 @@ let query :=
         | _ when cursor = size text -> success request "null"
         | _ -> (
           let _ := rows_operation text |> write;
-          let _ := common.write_word (cursor + query_flags request kind * 131072);
+          let _ := packet.write_word (cursor + query_flags request kind * 131072);
           let _ := identifier request;
           match kind with
             | _ when kind - 1 < 2 -> (
@@ -433,7 +425,7 @@ let hint_query :=
         | no_number  -> invalid_range request
         | whole last -> (
           let _ := rows_operation text |> write;
-          let _ := common.write_word (query_flags request 4 * 131072);
+          let _ := packet.write_word (query_flags request 4 * 131072);
           let _ := identifier request;
           let _ := write 9;
           let _ := print.decimal first;

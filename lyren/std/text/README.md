@@ -33,12 +33,12 @@ start. What it answers with is a new text or an index, never a view.
 | [text.copy](copy.lyr) | New texts: `slice`, `take`, `drop`, `append`, `concat`, `join`, `replace`, `repeat`, `filled`. Parts of a region: `into`, `part_into`, `fill`. |
 | [text.find](find.lyr) | The place of a part: `first`, `next`, `last`, `is_at`, `is_slice`, `after`, `count` |
 | [text.scan](scan.lyr) | The end of a run of bytes: `until`, `past` and their forms for some bytes or a class, `line_end`, `next_line`, `past_quoted`. Backwards: `back_until`. |
-| [text.lines](lines.lyr) | The line of an index and where it starts: `place_of`, `forward`. The other way: `down`, `end_of`. A line ends at LF, at CR LF or at a CR alone. |
+| [text.lines](lines.lyr) | The line of an index and where it starts: `place_of`, `forward`. The other way: `down`, `up`, `start_of`, `end_of`. A line ends at LF, at CR LF or at a CR alone. |
 | [text.split](split.lyr) | The parts of a text: `once`, `by`, `lines`, `fields`, `trim`, `trim_start`, `trim_end` |
 | [text.list](list.lyr) | Lists of texts: `length`, `reversed` |
 | [text.ascii](ascii.lyr) | The classes of `ctype.h`, such as `digit`, `name` and `space`, each a function to `bool`. `snake` and `layout` for the names of a Lyren source and what stands between its tokens. `to_lower`, `to_upper` |
 | [text.scalar](scalar.lyr) | One scalar in UTF-8: `width`, `into` for its bytes, `is_at`, `decode` for the one at an index, and `before` for the start of the one that ends there |
-| [text.utf16](utf16.lyr) | The units of UTF-16: `encode`, `decode`, and `units` and `place_of` for an index into UTF-8 |
+| [text.utf16](utf16.lyr) | The units of UTF-16: `encode`, `decode`, `units_of` a byte, and `units` and `place_of` for an index into UTF-8 |
 | [text.unicode](unicode/README.md) | What Unicode 17.0.0 says about text: the category and the classes of a code point, clusters, columns in a terminal, and upper and lower case. This is the nested package `//std/text/unicode`. |
 
 `find.is_at "let " text at` tells whether a part stands at an index, and
