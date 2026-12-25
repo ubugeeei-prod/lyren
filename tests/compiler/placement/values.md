@@ -381,17 +381,17 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | closure_effects | Signatures whose effect parameter stands for what a callback does. | `log 3`, `log 4`, `log 7`, `log 8`, then `value 59` |
 | tuple_tail | 100,000 calls that pass a tuple on. | `value 200001` |
 | tuple_long | A tuple of 16 words. | unsupported expression at `1` |
-| tuple_owner | A part that is a slot. | unsupported expression at `held 1` |
+| tuple_owner | A pattern opens a part that is a slot. | unsupported expression at `held` |
 | tuple_float | A tuple of an `f64`, an `f32` and an order, whose numerals take the types of the parts. | `value ((0x1.999999999999ap-4, false), -0, 0x1.99999ap-4)` |
 | unit_value | Values of the unit: a call, an octet, and a tuple with a literal that has a hole, which a local of the same name hides. | `log at most 6`, then `value (253, 6, 2)` |
 | unit_other | Names for `u32`, for a record and for a function, where an input has the name of the record. | `value (6, 9)` |
 | unit_doubled | Six values, each twice the one before, so `main` computes 127 of them. | limit 7 at `b` |
 | nominal_passed | Types of their own around a `u32`, an option and a record, in a field, through a function and at a parameter. | `value far trip (far meters 3, days 7, at name none)` |
-| nominal_owner | `new (box u32)`, which owns its box. | unsupported name at `box` |
+| nominal_owner | `main` gives a `new (box u32)`, which owns its box. | unsupported result at `main` |
 | record_tail | 100,000 calls that pass a record on. | `value counter (steps 0, total 200001)` |
 | record_scope | Initializers with calls, beside locals that have the names of the fields. | `log next` four times, then `value ((3, 71, 72), (3, 4, 5))` |
 | record_long | A record of 16 words. | unsupported field at the declaration's `(` |
-| record_owner | A field that is a box. | unsupported field at `held` |
+| record_owner | `main` gives a record with a box. | unsupported result at `main` |
 | tail_steps | 100,000 calls that end a sequence, a match inside an arm or both. | `value 50000` |
 | tail_typed | The literals at the end of a function lend their texts to its `str`, and those of a match that a binding names stay strings. | `log one more` and four more entries, then `value "more"` |
 | tail_owned | A leaf that the arm still holds goes after the call that ends the arm. | `heap+3 heap+2 heap+1 heap-1 heap-2 heap-3`, then `value 5` |

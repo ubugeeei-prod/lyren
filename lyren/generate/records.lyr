@@ -128,7 +128,8 @@ let run_given :=
     | _ when field = 0           -> lacking g lacking_expression (node_start b given)
     | _ when sets_field b field given -> (
       let operand := field_operand g b (explicit_value b given) (part_type g ty index);
-      let _       := push_unwind g 0 operand (node_start b given);
+      let action  := held_action (part_type g ty index);
+      let _       := push_unwind g action operand (node_start b given);
       let next    := next_sibling b field;
       run_given g b ty (index + 1) next (next_sibling b given) (count + 1)
     )
@@ -146,17 +147,24 @@ let name_fields :=
       let operand := match written with
         | true  -> unwind_operand g entry
         | false -> omitted_operand g b field own;
-      let _ := push_local g label own operand 0 (node_start b field);
+      let kept := match owned own with
+        | true  -> local_storage + 1
+        | false -> 0;
+      let _ := push_local g label own operand kept (node_start b field);
       match written with
         | true -> name_fields g b ty (index + 1) next (next_sibling b given) (entry + 1)
         | false -> name_fields g b ty (index + 1) next given entry
     )
 
 let omitted_operand :=
-  | (g b : bytes) (field own : u32) : u32 ->
-    match node_kind b field = tree_assignment with
+  | (g b : bytes) (field own : u32) : u32 -> (
+    let filled := match node_kind b field = tree_assignment with
+      | true  -> opposite (owned own)
+      | false -> false;
+    match filled with
       | true  -> field_operand g b (next_sibling b (first_child b field)) own
       | false -> lacking g lacking_expression (node_start b field)
+  )
 
 let field_operand :=
   | (g b : bytes) (value own : u32) : u32 -> (
@@ -174,7 +182,7 @@ let push_locals :=
     | _ -> (
       let at   := node_start b (local_name g index);
       let ty   := local_type g index;
-      let more := push_words g ty (local_operand g index) 0 0 at;
+      let more := push_words g ty (local_operand g index) (held_action ty) 0 at;
       push_locals g b (index + 1) stop (words + more)
     )
 
@@ -191,14 +199,36 @@ let project_field :=
     match named with
       | 0 -> not_lowered g at
       | _ -> (
-        let (ty, operand) := lower g b atom;
+        let kept := match node_kind b atom = tree_name with
+          | true  -> holds_owner (local_type g (named - 1))
+          | false -> false;
+        let (ty, operand) := match kept with
+          | true  -> read_owner g (named - 1) at
+          | false -> lower g b atom;
         match true with
-          | _ when generation_failed g -> (0, 0)
-          | _ when is_product ty ->
-            field_words g b ty 0 (first_field g b ty) label operand
-          | _                    -> not_lowered g at
+          | _ when generation_failed g      -> (0, 0)
+          | _ when opposite (is_product ty) -> not_lowered g at
+          | _ -> (
+            let (own, first) :=
+              field_words g b ty 0 (first_field g b ty) label operand;
+            let _ := match true with
+              | _ when kept     -> 0
+              | _ when owned ty -> discard g ty operand at
+              | _               -> 0;
+            match owned own with
+              | true  -> not_lowered g at
+              | false -> (own, first)
+          )
       )
   )
+
+// A product that owns something stays with its local while a field is read.
+let read_owner :=
+  | (g : bytes) (index at : u32) : (u32, u32) -> match true with
+    | _ when local_borrowed g index  -> not_lowered g at
+    | _ when local_entry g index = 0 ->
+      failed_pair (moved_away g (local_type g index) at)
+    | _                              -> (local_type g index, local_operand g index)
 
 let field_words :=
   | (g b : bytes) (ty index field label operand : u32) : (u32, u32) -> (

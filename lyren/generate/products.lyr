@@ -1,10 +1,11 @@
 // Products. A tuple (t, u) and a record of the unit keep their parts in line: a
 // value is the words of its parts, one after another in consecutive variables, and
 // making one requests nothing. A part is a value that copies and reaches no
-// provider.
+// provider, or one that owns a slot, a block or a vector, see owners.lyr.
 //
 // Each product type has one entry, in both filters, so equal types are equal
-// words: the place of the entry times 32 and how many words a value takes. A
+// words: the place of the entry times 32, owner_mark if some part owns something and
+// how many words a value takes. A
 // record is a type of its own, so its entry names its declaration. The table
 // starts at generate_product_base, and an array and a fin have entries there too,
 // see composed.lyr:
@@ -17,6 +18,14 @@ let type_product_base := 536870912
 
 let is_product :=
   | (ty : u32) : bool -> ty - type_product_base < type_stored_base - type_product_base
+
+let owner_mark := 16
+
+// Whether a value in a row of variables owns something, so that it moves.
+let holds_owner :=
+  | (ty : u32) : bool -> match in_line ty with
+    | true  -> ty / owner_mark % 2 = 1
+    | false -> false
 
 // The option of what a part of a product may be. Its value is a tag and the words of
 // what some holds, which are zero in none. Its entry has the owner option_owner and
@@ -128,9 +137,12 @@ let is_nominal :=
       | _ -> first_field g b ty = 0
 
 let product_entry :=
+  | (ty : u32) : u32 -> product_word (product_place ty)
+
+let product_place :=
   | (ty : u32) : u32 -> (
     let span := type_result_base - type_variant_base;
-    product_word ((ty - type_product_base) % span / 32)
+    (ty - type_product_base) % span / 32
   )
 
 // The values that lie in a row of variables, whose type tells how many.
@@ -152,9 +164,19 @@ let printable :=
     | _ when ty = type_option -> true
     | _ when is_text ty       -> true
     | _ when ty = type_bytes  -> true
-    | _ when in_line ty       -> true
+    | _ when in_line ty       -> opposite (holds_owner ty)
     | _ when fixed_failure ty -> true
     | _                       -> ty = type_unit
+
+// What a part of a tuple or a record may be: any of these, or an owner that one word
+// names, or a product that holds such owners.
+let holdable :=
+  | (ty : u32) : bool -> match true with
+    | _ when printable ty -> true
+    | _ when is_array ty  -> true
+    | _ when is_vector ty -> true
+    | _ when in_slot ty   -> true
+    | _                   -> holds_owner ty
 
 // The first part of a product that is written as a value, a type or a pattern, or
 // zero for any other node.
@@ -211,7 +233,7 @@ let record_type :=
 let nominal_part :=
   | (g b : bytes) (written : u32) : u32 -> (
     let ty := kept_written g b (unwrapped b written) lacking_name;
-    let _  := keep_part g ty lacking_name (node_start b written);
+    let _  := hold_part g ty lacking_name (node_start b written);
     1
   )
 
@@ -222,6 +244,7 @@ let find_record :=
       | _ when place = load_word g generate_product_base -> 0
       | _ when load_word g (product_word (place + 1)) = index + 1 ->
         type_product_base + place * 32 + words_between g (place + 2) next 0
+          + mark_between g (place + 2) next
       | _ -> find_record g index next
   )
 
@@ -232,6 +255,13 @@ let words_between :=
       let more := words_of (load_word g (product_word place));
       words_between g (place + 1) stop (words + more)
     )
+
+// owner_mark if one of the types from place on owns something, or zero.
+let mark_between :=
+  | (g : bytes) (place stop : u32) : u32 -> match true with
+    | _ when place = stop -> 0
+    | _ when owned (load_word g (product_word place)) -> owner_mark
+    | _                                               -> mark_between g (place + 1) stop
 
 // A field is x : t, or that with := and the value that it has where a construction
 // omits it. One that only its value types is not read yet.
@@ -245,7 +275,7 @@ let field_types :=
       let ty    := match node_kind b place = tree_ascription with
         | true  -> kept_written g b (next_sibling b (first_child b place)) lacking_field
         | false -> lacking g lacking_field at;
-      let _ := keep_part g ty lacking_field at;
+      let _ := hold_part g ty lacking_field at;
       field_types g b (next_sibling b field) (count + 1)
     )
 
@@ -268,7 +298,7 @@ let written_parts :=
     | _ when generation_failed g -> count
     | _ -> (
       let ty := kept_written g b (part_written b part) feature;
-      let _  := keep_part g ty feature (node_start b part);
+      let _  := hold_part g ty feature (node_start b part);
       written_parts g b (next_sibling b part) feature (count + 1)
     )
 
@@ -331,6 +361,12 @@ let keep_part :=
     wait_part g ty at
   )
 
+// The same for a part of a tuple or a field of a record, which may own something.
+let hold_part :=
+  | (g : bytes) (ty feature at : u32) : u32 -> match holdable ty with
+    | true  -> wait_part g ty at
+    | false -> keep_part g ty feature at
+
 let wait_part :=
   | (g : bytes) (ty at : u32) : u32 -> (
     let waiting := load_word g (generate_product_base + 4) + 1;
@@ -355,7 +391,10 @@ let close_product :=
     match true with
       | _ when generation_failed g -> 0
       | _ when 15 < words          -> lacking g feature at
-      | _                          -> type_product_base + place * 32 + words
+      | _ -> (
+        let mark := mark_between g (place + 2) (place + 2 + count);
+        type_product_base + place * 32 + mark + words
+      )
   )
 
 let entry_kept :=

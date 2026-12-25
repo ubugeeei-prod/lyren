@@ -1,0 +1,49 @@
+# Products that own something
+
+How the [generator](README.md) keeps a tuple or a record with a part that owns a slot, a
+block or a vector, and who drops it. [owners.lyr](owners.lyr) has the code.
+
+```lyren
+let keep := | (n : u32) -> (box n, n + 1)
+
+let main :=
+  | () -> (
+    let (b, n) := keep 4;
+    n
+  )
+```
+
+## Value
+
+- The value is the words of its parts in a row, as that of any product. The part `b` is
+  the word that names its slot. To make, pass or give such a value requests nothing.
+- The type tells that it moves: `owner_mark` stands in the code of the type if a part
+  owns something, also deep inside. `printable` is false for it, so whatever only takes
+  values that copy keeps refusing it.
+
+## Who drops it
+
+- The whole value has one entry on the unwind stack. The action of the entry is the
+  type, so each exit drops every owner in it, the last part first. A type with one owner
+  needs the statement of that owner alone. For one with more of them the program gets a
+  helper of its own, `drop_u4 m v1 v3`, which takes the owners and nothing else.
+- A pattern takes a value apart, in a `let`, an arm or an input. Each name owns its part
+  from then on. What no name takes keeps an entry for each part, below those of the
+  names. So the names go first and the rest after them, as the
+  [evaluator](../interpret/README.md) orders them.
+- A guard moves nothing. It has a loan of each part that it names.
+- `p.x` reads a field that copies and leaves `p` whole. A record made for one read goes
+  right after it.
+
+## What it reaches
+
+Each word has its own [region](README.md). Of two boxes from different arenas in one
+pair, the one of the longer arena may leave the shorter one. Only a call and a match
+join what their results reach, since they give one value for all paths.
+
+## Not yet
+
+A constructor pattern for a sum in a part, a loan of such a value or of an owned field,
+one in an option, a result, a sum, a box, a vector or a function value, one that
+`attempt` protects or that `main` gives, an owned field with a value of its own in the
+declaration, and a value of more than 15 words are unsupported.

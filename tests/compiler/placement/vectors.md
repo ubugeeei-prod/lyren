@@ -26,7 +26,7 @@ say of them. The expected events and values come from the rules of
 | vector_seen | A view of boxes. | unsupported expression at `vector.view` |
 | vector_given | A match reads the push of an owned element. | unsupported expression at `vector.push` |
 | vector_guessed | A generic function pushes into a `vector a`. | unsupported expression at `xs` |
-| vector_field | A record with a vector. | unsupported field at `rows` |
+| vector_field | A record with a vector, which goes with it. | `value 1` |
 | box_wide | Boxes of a `u64`, a bool, a `u8` and an `option u32`, which a slot holds in its two words. Each event shows the first one. | `r+2`, `r+1`, `r+7`, `r+2`, `r-2`, `r-7`, `r-1`, `r-2` |
 
 The checker accepts vector_words, failure, index, picked, loop, cells, given and

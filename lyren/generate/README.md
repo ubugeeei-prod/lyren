@@ -49,7 +49,7 @@ output and a verdict. These files follow.
 | [reach.lyr](reach.lyr) finds the declarations that `main` needs, and [collect.lyr](collect.lyr) collects their names, reads providers, writes the table and is the filter. | |
 | | [expressions.lyr](expressions.lyr) lowers names, literals, groups and sequences, and emits the steps that can fail. |
 | | [values.lyr](values.lyr) puts the words of a value in a row and hands on those that a step has no room for. |
-| | [tuples.lyr](tuples.lyr) lowers `(e, f)` and an arm that takes every value of a product, and writes the helper that prints one. |
+| | [tuples.lyr](tuples.lyr) lowers `(e, f)` and an arm that takes every value of a product, and writes the helper that prints one. [owners.lyr](owners.lyr) drops and takes apart those that [own something](owners.md). |
 | | [records.lyr](records.lyr) constructs a record and reads its fields. |
 | | [options.lyr](options.lyr) lowers `some e` and `none`, finds the type of a `none` and prints an option or a result. |
 | | [results.lyr](results.lyr) lowers `ok e` and `err e` of a [result](results.md). |
@@ -632,8 +632,8 @@ final check.
 Other handlers, naming a handler's input as in `let x := with h;`, a written type of a
 local provider, as in `let p : provider := arena 3;`, inputs of handler type, a value
 of `layout t`, several clauses without a pattern, what [function values](lowering.md) and
-[their places](stored.md#not-yet) lack, a tuple or a record with an owned part, one of
-more than 15 words and one in a box, a field whose type only its initializer tells,
+[their places](stored.md#not-yet) lack, what [products with owners](owners.md#not-yet)
+lack, a product in a box, a field whose type only its initializer tells,
 what [tasks and joins](lowering.md) lack, a constructor or a prelude word as a
 function, a parameter of a sum that only a later argument or a later use tells, a
 record with type parameters, a type parameter that stands for a loan, `cell a` before an argument gives `a` its type, guarded arms of a
