@@ -25,8 +25,8 @@ That the records say what the source says is the word of the elaborator alone.
 ## Code that both halves use
 
 One fault here deceives both halves at once, so this is where a mistake costs most. It
-is about 1,140 of the 1,850 lines that the kernel runs, without comments and blank lines.
-The normal form of numbers has 210 of them.
+is about 1,180 of the 1,940 lines that the kernel runs, without comments and blank lines.
+Normal forms of numbers and the orders of proofs have 230 of them.
 For each row a copy of the checker got the fault, and accepted the statement.
 
 | Part | A fault | Both halves accept |
@@ -42,6 +42,10 @@ For each row a copy of the checker got the fault, and accepted the statement.
 | | `same_input` skips the usage | An erased input for one that is used |
 | Normal forms, [arithmetic.lyr](arithmetic.lyr) | `at_most` lets a smaller numeral pass | `5 ≤ 3` |
 | | `recur` takes an unknown number for 0 | `twice n = 0` |
+| Proofs of orders, arithmetic.lyr | `joint` forgets the right side of a proof | `a + c ≤ b` from `a ≤ b` and `c ≤ d` |
+| | `area` forgets one half of its right side | `2 * a * b ≤ b * b` from `a ≤ b` |
+| | `refuted` lets every order pass | A value of any type from `n ≤ 0` |
+| | Two proofs always agree | `p 2 refl` from `p 1 refl` |
 | Projections, substitution.lyr | `project` takes the other component | `(1, 2).0 = 2` |
 | Induction, [kernel_sums.lyr](kernel_sums.lyr) | A method gets its own claim | Any claim about the elements of a sum |
 | Positivity, kernel_sums.lyr | `misplaced` skips the inputs of functions | A sum of functions on itself, so a term without a value |
@@ -59,7 +63,7 @@ conformance case already notice the fault.
 
 ## Code of the kernel alone
 
-The other 720 lines, in kernel.lyr, [kernel_paths.lyr](kernel_paths.lyr),
+The other 760 lines, in kernel.lyr, [kernel_paths.lyr](kernel_paths.lyr),
 kernel_sums.lyr and arithmetic.lyr. The elaborator has the same rules in code of its own. So a fault here
 lets damaged records pass, but no source.
 
@@ -71,7 +75,9 @@ lets damaged records pass, but no source.
 | `derive_step` and the rules below it | Which type has the term? There is one rule for each kind of term. |
 | `extend_scope`, `assumption`, `verify_cells` | Is each variable, level and dimension in scope, and each key there once? |
 | `verify_chain`, `derive_step` | Has an opaque definition its type, and was it verified before the term that uses it? |
-| `derive_number`, `derive_order`, `derive_bound` | Are all parts of a sum, a product and an order numbers, and does an order hold by its counts? |
+| `derive_number`, `derive_order` | Are all parts of a sum, a product and an order numbers? |
+| `derive_bound`, `derive_joint`, `derive_scaled` | Does an order follow from the proof that it names, and are the parts of a proof proofs? |
+| `derive_refuted` | Can no number satisfy the order, and is the motive about its proof? |
 | `derive_recursion` | Has an induction over nat a motive, two methods and a number of the right types? |
 | `verify_sum`, `derive_induction` | Is the sum well formed, and has an induction one motive for each sum and one method for each constructor? |
 

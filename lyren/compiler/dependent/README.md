@@ -163,7 +163,8 @@ a polymorphic identity at `p n`. Changing the index of the witness
 [negative example](../../../tests/dependent/reject/result.lyr) checks the
 outer signature even when the body satisfies its local annotation.
 Path types, `refl`, [paths by points](paths.md#points-of-a-path), `elim` and the
-[order of numbers](numbers.md) are the only proof [primitives](paths.md).
+[order of numbers](numbers.md) with the sums and products of its proofs are the only
+proof [primitives](paths.md).
 
 ## Grammar
 
@@ -203,7 +204,8 @@ editors start a new line too. The word `forall` reads as `∀` and `→` as
 `->`. `!`, `&&` and `||` read as `¬`, `∧` and `∨`, which are operations on
 [dimensions](paths.md#points-of-a-path) here, and a clause in braces is the line of
 types behind `path`. `<=` and `>=` read as `≤` and `≥`. The operations and the order
-belong to [natural numbers](numbers.md). No rule of this stage needs `∃` yet (E30).
+belong to [natural numbers](numbers.md), and `+` and `*` also to
+[proofs of an order](../../.x/spec/12-kernel.md#proofs-of-orders). No rule of this stage needs `∃` yet (E30).
 Keywords and a lone `_` are reserved.
 `x |> f a` is `f a x`. Application and pipes associate left, arrows right.
 Parenthesize an arrow in a clause result, as in `: (a -> a) -> f`.

@@ -11,7 +11,9 @@
 // (term, next, and the sum of a motive), 60 = declaration of the unit
 // (written type or zero, value, and what became of it, see declarations.lyr).
 // arithmetic.lyr has the numbers: 68 = sum, 69 = product, 70 = order, 71 = induction
-// (motive, methods, number), 72 = proof of an order.
+// (motive, methods, number), 72 = proof of an order (the order, and the proof that it
+// follows from or zero), 73 and 74 = sum and product of two proofs, 75 = refutation of
+// an order (motive, proof).
 //
 // A dimension i has the domain 56 and stands in the cells (55) and atoms (54) of
 // faces.lyr alone. 64 = | i -> t (i, zero, t), which is a path by its points or
@@ -22,6 +24,7 @@ let env.package.dependent.arena
 let env.package.dependent.arena.(first, load32, node, second, store32, tag_of, third)
 let env.package.dependent.kernel_sums.(goal_at, head_of, last_codomain)
 let env.package.dependent.numbers
+let env.package.dependent.substitution
 let env.package.dependent.substitution.(apply, convertible, instance, project)
 let env.package.dependent.syntax.(add_nat, compare_nat, same_name)
 
@@ -399,7 +402,8 @@ let {super} neutral_type :=
         | _  -> 0
     )
     | 70 -> universe b (level b 0 0)
-    | 71 -> apply b (first b term) (third b term)
+    | 71 -> apply b (first b term) (third  b term)
+    | 75 -> apply b (first b term) (second b term)
     | 48 -> (
       let pair := first b term;
       let ty   := neutral_type b env pair;
@@ -566,13 +570,15 @@ let {super} candidate :=
     | true  -> first b arms
     | false -> second b arms
 
-// A written usage limits the demand of the whole body: none for 0,
-// exactly one for 1 and one use at multiplier q for q.
+// A written usage limits the demand of the whole body for an input, whose entry sums
+// it: none for 0, exactly one for 1 and one use at multiplier q for q. The proof of an
+// order has no value to use up.
 let {super} honoured :=
-  | (b : bytes) (usage uses : u32) : bool -> match true with
-    | _ when usage = 0          -> true
-    | _ when tag_of b usage = 2 -> uses = first b usage
-    | _                         -> uses = usage
+  | (b : bytes) (usage local : u32) : bool -> match true with
+    | _ when usage = 0 -> true
+    | _ when tag_of b (second b local) = 70 -> true
+    | _ when tag_of b usage = 2             -> third b local = first b usage
+    | _                                     -> third b local = usage
 
 // Only an inhabitant of a universe can be used as an annotation.
 let {super} sort :=
@@ -592,3 +598,33 @@ let {super} alternatives :=
     let signatures := node b 29 0 (second b x) (second b y) n;
     typed b arms signatures
   )
+
+// A type read off one term, for others: the value of an implicit input or the
+// carrier of a path. An inferred zero says that one clause demands no input there,
+// which another term of the type can do.
+let {super} published :=
+  | (b : bytes) (ty : u32) : u32 -> match has_zero b ty with
+    | false -> ty
+    | true  -> (
+      let old    := first b ty;
+      let domain := published b (second b ty);
+      let key    := node b 1 0 0 (second b old) (third b old);
+      let flags  := arena.mark_braces b key (arena.braces b old);
+      let value  := substitution.parameter b key domain;
+      let rest   := published b (instance b ty value);
+      node b (tag_of b ty) 0 key domain rest
+    )
+
+// Whether an input of a function or pair type has an inferred zero.
+let has_zero :=
+  | (b : bytes) (ty : u32) : bool -> match tag_of b ty with
+    | 11 -> zero_inside b ty
+    | 17 -> zero_inside b ty
+    | 46 -> zero_inside b ty
+    | _  -> false
+
+let zero_inside :=
+  | (b : bytes) (ty : u32) : bool -> match true with
+    | _ when arena.zero_inferred b (first b ty) -> true
+    | _ when has_zero b (second b ty)           -> true
+    | _                                         -> has_zero b (third b ty)

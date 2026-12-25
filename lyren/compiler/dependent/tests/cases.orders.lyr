@@ -1,0 +1,130 @@
+// Changes to the proofs of orders: to sums and products of proofs, to a step that
+// follows by counting, to a refutation and to a proof inside of a type. The cases from
+// 64 on leave the kernel little room. Start from an accepted program so a parser or
+// elaborator error cannot satisfy a negative test. This variant needs none of the other
+// files.
+let env.package.dependent.arena
+let env.package.dependent.arena.(first, node, second, store32, third)
+let env.package.dependent.arithmetic.(numeral, plus, times)
+let env.package.dependent.tests.mutations.(copy_specimen, last_binder)
+
+let {super} copy_case :=
+  | (b : bytes) (id : u32) -> (
+    let (signature, body) := program id;
+    copy_specimen b body (copy_specimen b signature 0 0) 0
+  )
+
+let program :=
+  | (id : u32) : (bytes, bytes) -> match id with
+    | _ when id - 9 < 2 -> (
+      "let main := | (n : nat) (a : type 0) (x : a) (h : n + 1 <= 0) ",
+      ": a -> x"
+    )
+    | 11 -> (
+      "let main := | (n : nat) (a : type 0) (x : a) (h : n <= 0) ",
+      ": a -> x"
+    )
+    | _ when id - 12 < 2 -> (
+      "let main := | (p : forall (i : nat) -> 0 <= i -> type 0) ",
+      "(x : p 1 refl) : p 1 refl -> x"
+    )
+    | _ -> (
+      "let main := | (i j w h : nat) (p : i < h) (q : j < w) ",
+      ": i * w + j < h * w -> w * p + q"
+    )
+
+let {super} tamper :=
+  | (b : bytes) (id entry : u32) -> (
+    let value := last_binder b (first  b entry);
+    let claim := last_binder b (second b entry);
+    match true with
+      | _ when id < 9  -> changed_sum b id value claim
+      | _ when id < 12 -> refutation b id value claim
+      | _ when id < 14 -> other_proof b id claim
+      | _ -> (
+        let _ := match id < 128 with
+          | true  -> 0
+          | false -> changed_sum b 1 value claim;
+        store32 b 20 (arena.blocks - id % 64 * 160)
+      )
+  )
+
+// The claim is the order of w * p + q, whose parts state their orders too.
+let changed_sum :=
+  | (b : bytes) (id value claim : u32) : u32 -> (
+    let whole := third b value;
+    let sum   := second b whole;
+    let left  := first b sum;
+    let right := second b sum;
+    let w     := second b left |> first b;
+    let zero  := numeral b 0;
+    match id with
+      | 0 -> 0
+      // Turn the claim and its proof around.
+      | 1 -> (
+        let order := third b claim;
+        let back  := node b 70 0 (second b order) (first b order) 0;
+        proved b value claim back sum
+      )
+      | 2 -> store32 b (whole + 12) 0
+      | 3 -> store32 b (whole + 12) left
+      // A number is no proof, neither alone nor in a sum. Two are none in a product.
+      | 4 -> proved b value claim (node b 70 0 zero w 0) w
+      | 5 -> (
+        let order := first b right;
+        let more  := node b 70 0 (first b order) (plus b w (second b order)) 0;
+        proved b value claim more (node b 73 0 w right 0)
+      )
+      | 6 -> (
+        let square := node b 70 0 zero (times b w w) 0;
+        proved b value claim square (node b 74 0 w w 0)
+      )
+      // The first part claims more than p proves. The whole still follows from it.
+      | 7 -> (
+        let factor := second b left |> second b;
+        let order  := first b factor;
+        let more   := plus b (first b order) (numeral b 1);
+        store32 b (factor + 8) (node b 70 0 more (second b order) 0)
+      )
+      // The product is that of p and q, which proves another order.
+      | _ -> (
+        let factor := second b left |> second b;
+        store32 b (sum + 8) (node b 74 0 factor right 0)
+      )
+  )
+
+let proved :=
+  | (b : bytes) (value claim order proof : u32) : u32 -> (
+    let _ := store32 b (value + 16) (node b 72 0 order proof 0);
+    store32 b (claim + 16) order
+  )
+
+// Refute the last input h in place of the result x. The motive takes a proof of the
+// order of h and gives the type of x. In case 10 it takes one of n + 1 <= n, which is
+// false too. In case 11 h proves n <= 0, which holds for 0.
+let refutation :=
+  | (b : bytes) (id value claim : u32) : u32 -> (
+    let h     := first b value;
+    let order := second b value;
+    let about := match id with
+      | 10 -> (
+        let next := first b order;
+        node b 70 0 next (first b next) 0
+      )
+      | _  -> order;
+    let motive := node b 12 0 (node b 1 0 0 0 0) about (third b claim);
+    let proof  := node b 72 0 order h 0;
+    store32 b (value + 16) (node b 75 0 motive proof 0)
+  )
+
+// The claim holds another proof of 0 <= 1, once the first one, or in case 13 one of 0 <= 2.
+let other_proof :=
+  | (b : bytes) (id claim : u32) : u32 -> (
+    let call  := third b claim;
+    let proof := second b call;
+    let order := first b proof;
+    let given := match id with
+      | 12 -> node b 72 0 order (node b 74 0 (numeral b 1) proof 0) 0
+      | _  -> node b 72 0 (node b 70 0 (first b order) (numeral b 2) 0) 0 0;
+    store32 b (claim + 16) (node b 10 0 (first b call) given 0)
+  )

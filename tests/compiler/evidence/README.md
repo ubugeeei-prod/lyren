@@ -339,6 +339,7 @@ part and writes K.
 | 0–21 | 30 pairs of trees each, as below |
 | 22 | 60 pairs of numerals with up to seven limbs: their sums and products modulo 65521 and 251, and each numeral against its successor |
 | 23 | A factor that stands alone, then the squares of a numeral until the arena is full. Each square before that is right, and the last one is E39 |
+| 24–27 | 12 pairs of orders each, for the rules of their proofs |
 
 - **Equal.** Two trees are one number if and only if they agree at three drawn points
   modulo 65521.
@@ -351,9 +352,14 @@ part and writes K.
   library may miss that two of these are one number, but it must not say so of different
   ones.
 
+- **Proofs.** Where two drawn orders hold at one of the 64 points, so do the order of
+  their sum and that of their product. An order that follows from another one holds
+  where that one does, and an order with a refutation holds at no point.
+
 The parts were tried on 22 faults written by hand, such as a carry that is lost, a count
 that is dropped, a product that takes the place of another one or a factor that is used
-twice. Each is noticed.
+twice. Each is noticed. So is each of 9 faults in the rules for proofs that let one prove
+too much.
 
 The rules of the kernel for these numbers have [damaged
 evidence](mutations.md#rechecking-closed-evidence) and the sources of

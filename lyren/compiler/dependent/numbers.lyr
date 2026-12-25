@@ -5,7 +5,7 @@ let env.package.dependent.arena
 let env.package.dependent.arena.(first, node, second, store32, tag_of, third)
 let env.package.dependent.arithmetic
 let env.package.dependent.arithmetic.(motive_type, nat, numeral, plus, step_type, times)
-let env.package.dependent.check.(checked, fits)
+let env.package.dependent.check.(checked, contextual, fits, mismatch)
 let env.package.dependent.substitution.(apply)
 let env.package.dependent.syntax.(advance, compare_nat, negation)
 let env.package.dependent.terms
@@ -60,17 +60,61 @@ let multiplied :=
     )
     | _  -> left
 
-// Both operands of + and * are natural numbers (E37), and so is the result.
+// + and * take two natural numbers, whose result is one too, or two proofs of orders. A
+// product of a number and a proof takes the number for a proof that it is not negative.
+// Any other operand is a mismatch (E37).
 let {super} computed :=
   | (b : bytes) (env term : u32) : u32 -> (
-    let ty     := nat b;
-    let x      := checked b env (first  b term) ty 37;
-    let y      := checked b env (second b term) ty 37;
-    let result := match tag_of b term with
-      | 9 -> plus b x y
-      | _ -> times b x y;
-    typed b result ty
+    let left  := operand b env (first  b term);
+    let right := operand b env (second b term);
+    let ty    := second b left;
+    let other := second b right;
+    match tag_of b term with
+      | _ when arena.failed b -> 0
+      | 69 -> product b left right
+      | _ when tag_of b ty = tag_of b other -> total b left right
+      | _                                   -> mismatch b (second b term) other ty 37
   )
+
+let operand :=
+  | (b : bytes) (env term : u32) : u32 -> (
+    let entry := contextual b env term (nat b);
+    match tag_of b (second b entry) with
+      | 70 -> entry
+      | _  -> (
+        let _ := fits b term entry (nat b) 37;
+        entry
+      )
+  )
+
+let total :=
+  | (b : bytes) (left right : u32) : u32 -> (
+    let x  := first b left;
+    let y  := first b right;
+    let ty := second b left;
+    match tag_of b ty with
+      | 70 -> typed b (node b 73 0 x y 0) (arithmetic.joint b ty (second b right))
+      | _  -> typed b (plus b x y) ty
+  )
+
+let product :=
+  | (b : bytes) (left right : u32) : u32 -> (
+    let x  := first b left;
+    let y  := first b right;
+    let ty := second b left;
+    match tag_of b ty with
+      | 34 when tag_of b (second b right) = 34 -> typed b (times b x y) ty
+      | _ -> (
+        let area := arithmetic.area b (order_of b left) (order_of b right);
+        typed b (node b 74 0 x y 0) area
+      )
+  )
+
+// The order of a factor.
+let order_of :=
+  | (b : bytes) (entry : u32) : u32 -> match second b entry |> tag_of b with
+    | 70 -> second b entry
+    | _  -> arithmetic.above_zero b (first b entry)
 
 // Both sides of an order are natural numbers (E37). They index a type, so they are
 // erased.
@@ -96,6 +140,55 @@ let {super} reflexive :=
     entry
   )
 
+// Each proof states its order (72), since two proofs convert if their orders do. It is
+// the expected order if that follows, so the body of a clause can prove a weaker one.
+let {super} sealed :=
+  | (b : bytes) (entry expected : u32) : u32 -> (
+    let given := second b entry;
+    let order := match weaker b given expected with
+      | true  -> expected
+      | false -> given;
+    typed b (restated b entry order) order
+  )
+
+// The proof of an entry as one of another order that follows from it.
+let {super} restated :=
+  | (b : bytes) (entry order : u32) : u32 -> (
+    let proof := first b entry;
+    let given := match tag_of b proof with
+      | 72 -> second b proof
+      | _  -> proof;
+    node b 72 0 order given 0
+  )
+
+// Whether both types are orders and the second one follows from the first by counting.
+let {super} weaker :=
+  | (b : bytes) (given order : u32) : bool -> match tag_of b order with
+    | 70 when tag_of b given = 70 -> arithmetic.follows b given order
+    | _                           -> false
+
+// The prelude's elim applied to a motive p about the proofs of an order that no number
+// satisfies is the function | (h : x <= y) : p h -> elim p h. There is no method, since
+// nothing proves such an order. Any other order is a mismatch (E37).
+let {super} refutation :=
+  | (b : bytes) (head arg entry : u32) : u32 -> (
+    let motive := first b entry;
+    let family := second b entry;
+    let order  := second b family;
+    let rank   := terms.rank_in b (third b family);
+    let _      := match rank with
+      | 0 -> arena.reject_at b 37 arg
+      | _ when arithmetic.refuted b order ->
+        fits b arg entry (motive_type b order rank) 37
+      | _                                 -> arena.reject_at b 37 arg;
+
+    let h     := fresh b;
+    let proof := node b 72 0 order h 0;
+    let ty    := node b 11 0 h order (apply b motive proof);
+    let _     := terms.remember b head (node b 11 0 (fresh b) family ty);
+    typed b (node b 12 0 h order (node b 75 0 motive proof 0)) ty
+  )
+
 // The prelude's elim applied to a motive p of type nat -> type v is the function
 // | (z : p 0) (s : forall (n : nat) -> p n -> p (n + 1)) (n : nat) : p n -> elim p z s n.
 // The motive only indexes types, so it is erased. The step can run many times and the
@@ -108,7 +201,7 @@ let {super} induction :=
     let rank   := terms.rank_in b (third b family);
     let _      := match rank with
       | 0 -> arena.reject_at b 37 arg
-      | _ -> fits b arg entry (motive_type b rank) 37;
+      | _ -> fits b arg entry (motive_type b (nat b) rank) 37;
 
     let start := fresh b;
     let step  := fresh b;

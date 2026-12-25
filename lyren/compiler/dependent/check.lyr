@@ -29,7 +29,19 @@ let {super} infer :=
 // Every other use must select now, including a body that is never called.
 // Only a call head may also be the prelude's path, before its endpoint,
 // or elim, before its motive.
-let contextual :=
+//
+// An order has no value when the program runs. So its proof demands nothing.
+let {super} contextual :=
+  | (b : bytes) (env term expected : u32) : u32 -> match tag_of b expected with
+    | 70 -> (
+      let outer := uses.push b 0;
+      let entry := placed b env term expected;
+      let _     := uses.pop b outer;
+      entry
+    )
+    | _  -> placed b env term expected
+
+let placed :=
   | (b : bytes) (env term expected : u32) : u32 -> (
     let _     := probe b env term expected;
     let entry := synthesize b env term expected;
@@ -39,6 +51,7 @@ let contextual :=
       | 29 -> choose b term entry (domain_at b expected (third b ty)) (at_pos b term)
       | 38 -> reject_at b 36 term
       | 43 -> reject_at b 36 term
+      | 70 -> numbers.sealed b entry expected
       | _ when terms.implicit_input b ty -> instantiated b env term entry expected
       | _                                -> entry
   )
@@ -247,19 +260,23 @@ let {super} checked :=
     fits b term (contextual b env term expected) expected code
 
 // The value of the checked entry of term if its type converts to the
-// expected one, else a mismatch with that code.
+// expected one, else a mismatch with that code. A proof of an order also proves each
+// order that follows from it.
 let {super} fits :=
   | (b : bytes) (term entry expected code : u32) : u32 -> (
     let actual := second b entry;
     match true with
       | _ when substitution.convertible b actual expected -> first b entry
       | _ when arena.failed b -> 0
-      | _ -> (
-        let want := arena.store32 b 36 expected;
+      | _ when numbers.weaker b actual expected -> numbers.restated b entry expected
+      | _                                       -> mismatch b term actual expected code
+  )
 
-        let got := arena.store32 b 40 actual;
-        arena.reject b code (at_pos b term)
-      )
+let {super} mismatch :=
+  | (b : bytes) (term actual expected code : u32) : u32 -> (
+    let want := arena.store32 b 36 expected;
+    let got  := arena.store32 b 40 actual;
+    arena.reject b code (at_pos b term)
   )
 
 // A named argument {x := v} may skip an implicit level u when x is the
@@ -343,42 +360,12 @@ let inhabits :=
     let rank := terms.sort_of b env value;
     match tag_of b domain with
       | 3 when 0 < rank -> (
-        let plain := published b value;
+        let plain := terms.published b value;
         fits b arg (typed b plain (universe b rank)) domain 37
       )
       | 3 -> 0
       | _ -> value
   )
-
-// A type read off one term, for others: the value of an implicit input or the
-// carrier of a path. An inferred zero says that one clause demands no input there,
-// which another term of the type can do.
-let {super} published :=
-  | (b : bytes) (ty : u32) : u32 -> match has_zero b ty with
-    | false -> ty
-    | true  -> (
-      let old    := first b ty;
-      let domain := published b (second b ty);
-      let key    := node b 1 0 0 (second b old) (third b old);
-      let flags  := arena.mark_braces b key (arena.braces b old);
-      let value  := substitution.parameter b key domain;
-      let rest   := published b (substitution.instance b ty value);
-      node b (tag_of b ty) 0 key domain rest
-    )
-
-// Whether an input of a function or pair type has an inferred zero.
-let has_zero :=
-  | (b : bytes) (ty : u32) : bool -> match tag_of b ty with
-    | 11 -> zero_inside b ty
-    | 17 -> zero_inside b ty
-    | 46 -> zero_inside b ty
-    | _  -> false
-
-let zero_inside :=
-  | (b : bytes) (ty : u32) : bool -> match true with
-    | _ when arena.zero_inferred b (first b ty) -> true
-    | _ when has_zero b (second b ty)           -> true
-    | _                                         -> has_zero b (third b ty)
 
 // Infer the argument once at the multiplier of its input, since inference
 // records each occurrence, then fill the implicit inputs before it and
@@ -442,7 +429,7 @@ let passed :=
     let inner  := node b 18 0 (third b old) local env;
     let rest   := substitution.instance b expected value;
     let body   := telescope b head inner term prefix previous cached rest;
-    let met    := match terms.honoured b (second b old) (third b local) with
+    let met    := match terms.honoured b (second b old) local with
       | true  -> 0
       | false -> reject_at b 49 (first b term);
     let lambda := node b 12 0 key domain (first b body);
@@ -505,7 +492,7 @@ let bound :=
       | _ when kind = 12 -> clause_body b inner tail target
       | _                -> contextual b inner tail target;
     let met := match kind with
-      | 12 when terms.honoured b usage (third b local) -> 0
+      | 12 when terms.honoured b usage local -> 0
       | 12 -> reject_at b 49 id
       | _  -> 0;
 
