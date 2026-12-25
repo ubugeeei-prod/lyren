@@ -1,5 +1,5 @@
 // Declared sums such as ( | leaf | fork (tree, tree) ) and induction over
-// them. The parser calls declared after the first bar of a group, the
+// them. The parser calls declared after the first names of a group, the
 // declaration loop calls define_group and paths.lyr calls induction.
 let env.package.dependent.arena
 let env.package.dependent.arena.(first, node, reject_at, second, tag_of, third)
@@ -17,18 +17,29 @@ let env.package.dependent.terms.(typed)
 // alternative. Only the group's parenthesis ends the last one. A sum can have
 // more alternatives than calls can nest, so nothing here recurs over them.
 let {super} declared :=
-  | (b : bytes) : u32 -> (
-    let item := alternative b;
+  | (b : bytes) (names : u32) : u32 -> (
+    let item := first_alternative b names;
     let _    := more_alternatives b item;
     item
   )
 
-let alternative :=
-  | (b : bytes) : u32 -> (
-    let id := syntax.name b;
-    let ty := constructor_inputs b;
-    node b 52 (arena.at_pos b id) id ty 0
+// The parser has read all names after the first bar, the last one first. The
+// second name is the payload, or its start as in x.0, and a third is an error.
+let first_alternative :=
+  | (b : bytes) (names : u32) : u32 -> (
+    let before := second b names;
+    match second b before with
+      | _ when before = 0 -> alternative b (first b names) (constructor_inputs b)
+      | 0 -> (
+        let payload := syntax.projections b (first b names);
+        alternative b (first b before) (constructor_input b payload)
+      )
+      | _ when second b (second b before) = 0 -> reject_at b 31 names
+      | _                                     -> first_alternative b before
   )
+
+let alternative :=
+  | (b : bytes) (id ty : u32) : u32 -> node b 52 (arena.at_pos b id) id ty 0
 
 // The type of a constructor as a quantified type (11): implicit inputs
 // {n : a}, at most one payload, an atom, and the result. No written result
@@ -43,13 +54,15 @@ let constructor_inputs :=
         let (names, domain) := syntax.binders b close 0;
         syntax.bind_group b 11 close names domain (constructor_inputs b)
       )
-      | _ when syntax.starts_atom (arena.token b) -> (
-        let payload := syntax.atom b;
-        node b 11 (arena.at_pos b payload) 0 payload (constructor_result b)
-      )
+      | _ when syntax.starts_atom (arena.token b) ->
+        constructor_input b (syntax.atom b)
       | _                                         -> constructor_result b;
     arena.leave b ty
   )
+
+let constructor_input :=
+  | (b : bytes) (payload : u32) : u32 ->
+    node b 11 (arena.at_pos b payload) 0 payload (constructor_result b)
 
 let constructor_result :=
   | (b : bytes) : u32 -> match arena.token b with
@@ -64,7 +77,8 @@ let more_alternatives :=
     | 41  -> 0
     | 124 -> (
       let bar  := syntax.advance b;
-      let next := alternative b;
+      let id   := syntax.name    b;
+      let next := alternative b id (constructor_inputs b);
       let _    := arena.store32 b (last + 16) next;
       more_alternatives b next
     )

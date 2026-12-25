@@ -49,9 +49,8 @@ constant.
 | `path {\| i -> a i} x y` | Paths over a line of types, from `x : a 0` to `y : a 1` |
 
 - **Ends.** For `p : x = y` the point `p 0` is x and `p 1` is y by conversion.
-- **Binders.** A binder without a type takes it from the expected type. That is
-  a dimension where a path is expected, and an input where a function is. Without
-  an expected type it is an error (E36).
+- **Binders.** A name without a type is [an input](README.md#checking-rules)
+  where a function is expected. Where a path is expected it is a dimension.
 - **Dimensions.** They are neither values nor types and have no usage. A
   dimension where a value belongs is rejected, and so is the reverse (E37).
 - **Faces.** No program writes one. A face grows only when `elim` moves a path,
