@@ -40,6 +40,11 @@ It also runs a program refused for its [ownership](../../../lyren/elaborate/loan
 or a [storage region](../../../lyren/elaborate/regions.md), after `; `, as a witness of
 what the rule prevents. No other refused program runs.
 
+[fuel.lyr](fuel.lyr) runs [call_budget](cases/call_budget.lyr) once more, in an evaluator
+with 3% more steps. That one has to end with its limit too. Otherwise a step became so
+dear that a run may spend its native fuel first and end
+[without a result](../../../lyren/interpret/README.md#steps).
+
 ```text
 argument_failure accepted entries 0 body - drops explode,main failed "boom"@389
 box_escape rejected region@277; invalid 5@231

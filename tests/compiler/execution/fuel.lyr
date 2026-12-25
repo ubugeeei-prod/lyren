@@ -1,0 +1,73 @@
+// Suite 47 also checks that the evaluator has fuel left when its steps end a run. A
+// change that makes a step dearer takes from that room, and without it such a run ends
+// without a result. replay.lyr beside this file builds the filters.
+
+// The evaluator again with 3% more steps, made from the image that the last compilation
+// left in dir.
+let longer_evaluator :=
+  | (dir : bytes) : u32 -> (
+    let image  := append_bytes dir "program.b0";
+    let longer := append_bytes dir "longer.b0";
+    let from   := checked (open_file image  0   0)   image;
+    let to     := checked (open_file longer 577 384) longer;
+    let header := alloc 4;
+    let _      := require (host_read (from, 0, 4, header) = 4) "an image has a header";
+    let _      := write_part to header 0 4;
+    let found  := lengthened from to (alloc 40000) 0;
+    let _      := require (0 < found) "the evaluator does not name its step limit";
+    let _      := checked (host_close from) image;
+    let _      := checked (host_close to)   longer;
+    let lower  := append_bytes dir "compact";
+    build dir lower longer (append_bytes dir "execution-longer")
+  )
+
+// Copy the records behind the header, a buffer of them at a time, and give how many
+// had the limit.
+let lengthened :=
+  | (from to : u32) (records : bytes) (found : u32) : u32 -> (
+    let n := checked (host_read (from, 0, size records, records)) "read records";
+    let _ := require (n % 5 = 0) "the image ends inside of a record";
+    match n with
+      | 0 -> found
+      | _ -> (
+        let more := longer_records records 0 n 0;
+        let _    := write_part to records 0 n;
+        lengthened from to records (found + more)
+      )
+  )
+
+let longer_records :=
+  | (records : bytes) (i n found : u32) : u32 -> match n - i with
+    | 0 -> found
+    | _ when gives_limit records i -> (
+      let _ := put4 (records, i + 1, 2060000);
+      longer_records records (i + 5) n (found + 1)
+    )
+    | _                            -> longer_records records (i + 5) n found
+
+// A record is an opcode and a word, and opcode 1 gives its word.
+let gives_limit :=
+  | (records : bytes) (i : u32) : bool -> match get (records, i) with
+    | 1 -> get4 (records, i + 1) = 2000000
+    | _ -> false
+
+// The calls of call_budget take the most fuel for a step.
+let fuel_left :=
+  | (dir buffer : bytes) : bytes -> (
+    let path     := "tests/compiler/execution/cases/call_budget.lyr";
+    let image    := append_bytes dir "execution-image";
+    let said     := append_bytes dir "execution-said";
+    let traced   := append_bytes dir "execution-trace";
+    let parse    := append_bytes dir "execution-parse";
+    let longer   := append_bytes dir "execution-longer";
+    let observer := append_bytes dir "execution-observe";
+    let _        := run dir parse (request_input dir buffer "I" path) image 0;
+    let _        := check_image dir buffer "execution" image said;
+    let input    := solved_request dir buffer "execution" image;
+    let _        := run dir longer   input  traced 0;
+    let _        := run dir observer traced said   0;
+    let n        := checked (read_file said buffer) said;
+    let _        := require (8 < n) "a run with 3% more steps gives no result";
+    let _        := require (equal_prefix buffer "limit 6@" 8) "another end of the run";
+    "the evaluator has fuel for 3% more steps than its limit\n"
+  )
