@@ -527,8 +527,9 @@ unsupported here without a list to extend. Only a word that means nothing
 where it stands, as `add` alone or `some` as a type, stays out of scope.
 A type parameter that no argument gives a type, as `a` in
 `let empty := | () : option a -> none`, is unsupported `instance`, unless an
-[entry names it](../elaborate/handlers.md#entries-with-parameters), and so
-is an argument that does not fit what earlier ones gave, as `true` in
+[entry names it](../elaborate/handlers.md#entries-with-parameters) and the use tells
+it, which a function that only passes the entry on, as `u32 -> () / say s`, does not.
+So is an argument that does not fit what earlier ones gave, as `true` in
 `unwrap none true`: the checker may know the type from what surrounds the
 call, so the generator does not reject it. A function whose body is
 [foreign](../elaborate/bindings.md#foreign-functions) is unsupported `expression`
