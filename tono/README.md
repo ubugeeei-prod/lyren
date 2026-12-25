@@ -105,7 +105,7 @@ cache. `input` holds exactly the command words. `output` takes at most
 2,052 words per solve, 2 per replay and 3 at the end. The regions must not
 overlap. Their old contents do not matter, and nothing is kept between
 calls. Input that is malformed in any way gives a failure code. Only a
-host that calls `run_session` below more than about 100 frames of its own
+host that calls `run_session` below more than about 40 frames of its own
 can exhaust the frames of the runtime.
 
 1. **Translate.** Send the [signature](#signature-1-version-1), then each
@@ -578,8 +578,10 @@ values below 2^64, or from -2^63 to 2^63 - 1.
 for all of its frames. The costliest of 1,904 random problems with up to 60 facts
 took 6.4 of them within 4,096 steps, about 0.16 s. Within 16,384 steps the
 costliest of 947 took 19.6. A process that runs out of them exits with 1 and does not
-answer the frame. The eight-bit enumeration stops at two variables, which take 0.6
-to 1.0 billion.
+answer the frame. A goal with 60 levels of products and constants of 32 bits takes
+about 10 million units for each assignment, so with two disjunctions of 32 sides it
+can use up a process within 4,096 steps. The eight-bit enumeration stops at two
+variables, which take 0.6 to 1.0 billion.
 
 Propositions have countermodels of at most three worlds and no proofs. Functions
 take and return elements, not naturals, words or proofs, so a path and a
@@ -592,8 +594,8 @@ three variables are not implemented. The
 [kernel adapter](kernel.md#what-the-kernel-lacks) rebuilds fewer certificates
 than replay accepts.
 
-The solver is about 250 KB of source with 44,800 tokens. The wide compiler
+The solver is about 260 KB of source with 45,900 tokens. The wide compiler
 reads 655,359 bytes and 163,838 tokens, so a further theory fits in the same
 unit. [lyren build](../lyren/build/README.md#limits-of-a-target) has the same
-limits. The image of the solver has about 45,400 instructions, of which there
+limits. The image of the solver has about 46,600 instructions, of which there
 may be 260,000, and 65,536 for WebAssembly and LLVM.
