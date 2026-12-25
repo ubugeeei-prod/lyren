@@ -101,7 +101,7 @@ output and a verdict. These files follow.
 | | [lent_elements.lyr](lent_elements.lyr) lends `xs[i]` and `xs[i].y` to a `mut` input. |
 | | [arrays.lyr](arrays.lyr) lowers `[x, y]` and `xs[i]` and writes the helper that prints an [array](arrays.md). [nested.lyr](nested.lyr) does so for [arrays of arrays](arrays.md#inner-arrays), and [shown_arrays.lyr](shown_arrays.lyr) prints a tuple with arrays. |
 | | [slices.lyr](slices.lyr) lowers `xs[a..b]`, [octets.lyr](octets.lyr) `bytes`, `slice.len` and `slice.get`, [general.lyr](general.lyr) the general `len` and [vectors.lyr](vectors.lyr) what a program does with a [vector](vectors.md). |
-| | [writes.lyr](writes.lyr) lowers `x := e;`, `xs[i] := e;` and `mut xs[a..b]`, [storage.lyr](storage.lyr) lowers `stack.array t n` and [tables.lyr](tables.lyr) makes constant tables, whose options, results and sums [choices.lyr](choices.lyr) writes. |
+| | [writes.lyr](writes.lyr) lowers `x := e;`, `xs[i] := e;` and `mut xs[a..b]`, [whole_arrays.lyr](whole_arrays.lyr) does so for `a := e;` of a [whole array](arrays.md#whole-arrays), [storage.lyr](storage.lyr) lowers `stack.array t n` and [tables.lyr](tables.lyr) makes constant tables, whose options, results and sums [choices.lyr](choices.lyr) writes. |
 | | [texts.lyr](texts.lyr) lowers the operations of `str` and `string.view` and literals with holes. |
 | | [evidence.lyr](evidence.lyr) proves an index by the guards around it. |
 | | [queries.lyr](queries.lyr) lowers `mem.size_of`, `mem.align_of` and `mem.offset_of` to their numbers, after [extents.lyr](../compiler/layout/extents.lyr) and [layouts.lyr](../elaborate/layouts.lyr), which compute them. |
@@ -444,7 +444,8 @@ by a numeral below the width,
 `bits.u32 x`, `bits.u64 x`, `bits.f32 n` and `bits.f64 n`, `true`,
 `false`, `a && b`, `a || b` and `!a` of bools, `decide_bool (a = b)` of two
 integers of one type or two bools, `cell e`, `cell.set c e`, `cell.replace c e`,
-`mem.replace x e` and `mem.swap x y` of words and of options and results with owners,
+`mem.replace x e` and `mem.swap x y` of words, of arrays and of options and results with
+owners,
 `cell.get c` of one word, `box e`, `box.init e`, the handler `alloc p` for
 any provider expression `p`, the handler `attempt`, a scope `with h (e)`
 for any handler expression `h`, `alloc.in p e`, a parenthesized

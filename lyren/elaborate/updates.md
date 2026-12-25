@@ -53,8 +53,8 @@ error, and one of any other name an ownership error.
   or that it holds no loan. Write the type: `let s : option (box u32) := mut none;`.
 - Unsupported are a value that holds a loan, a function, a linear value, a future, a
   provider or an atomic, a value of a type parameter, a write through a loan in a field,
-  and `(x, y) := e`. A whole array and a vector pass here, yet neither the evaluator nor
-  the generator writes them.
+  and `(x, y) := e`. A whole vector passes here, yet neither the evaluator nor the
+  generator writes one.
 
 ## Writes in a function value
 
