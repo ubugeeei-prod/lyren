@@ -355,147 +355,11 @@ let same_value :=
   | (b : bytes) (left right : u32) : bool ->
     same_name b (bound_value b left) (bound_value b right)
 
-// What the signatures of an import and an export of one symbol say of each
-// other. Chapter 35 matches them without the names in them, and chapter 36
-// counts the sign of an integer and the layout. Pointers are one address, but
-// no chapter says whether two agree when what they point to differs.
-let pair_agrees  := 0
-
-let pair_differs := 1
-
-let pair_open    := 2
-
-// The classes of C values, or zero for a type of none of them.
-let c_class :=
-  | (e : bytes) (t : u32) : u32 -> match true with
-    | _ when 0 < c_record e t -> 1
-    | _ when integer_type e t -> 2
-    | _ -> match type_kind e t with
-      | 38 -> 3
-      | 39 -> 4
-      | 34 -> 5
-      | 35 -> 5
-      | 4  -> 6
-      | _  -> 0
-
-let agreed_types :=
-  | (e : bytes) (first second : u32) : u32 -> (
-    let left  := resolve e first;
-    let right := resolve e second;
-    let class := c_class e left;
-    let other := c_class e right;
-    match true with
-      | _ when left = right             -> pair_agrees
-      | _ when class = 0                -> pair_open
-      | _ when other = 0                -> pair_open
-      | _ when opposite (class = other) -> pair_differs
-      | _ -> match class with
-        | 1 -> agreed_fields e (c_record e left) (c_record e right)
-        | 2 -> match integer_form e left = integer_form e right with
-          | true  -> pair_agrees
-          | false -> pair_differs
-        | 5 -> agreed_pointers e left right
-        | _ -> pair_agrees
-  )
-
-let agreed_pointers :=
-  | (e : bytes) (left right : u32) : u32 -> match true with
-    | _ when opposite (type_kind e left = type_kind e right)         -> pair_open
-    | _ when same_pointee e (type_first e left) (type_first e right) -> pair_agrees
-    | _                                                              -> pair_open
-
-// Whether two pointers point to one type, which each signature may write for
-// itself below more pointers and options.
-let same_pointee :=
-  | (e : bytes) (first second : u32) : bool -> (
-    let left  := resolve e first;
-    let right := resolve e second;
-    let kind  := type_kind e left;
-    match kind with
-      | _ when left = right -> true
-      | _ when opposite (kind = type_kind e right) -> false
-      | _ when opposite (elaborate_step e 0)       -> false
-      | 7  -> same_pointee e (type_first e left) (type_first e right)
-      | 34 -> same_pointee e (type_first e left) (type_first e right)
-      | 35 -> same_pointee e (type_first e left) (type_first e right)
-      | _  -> false
-  )
-
-// Two records agree when their fields do in order, whatever their names.
-// Records that share fields are walked once for each use. A pair of fields
-// costs the fuel of many steps, so the limit has to stop such a walk first.
-let agreed_fields :=
-  | (e : bytes) (first second : u32) : u32 -> match true with
-    | _ when first + second = 0 -> pair_agrees
-    | _ when first = 0          -> pair_differs
-    | _ when second = 0         -> pair_differs
-    | _ when opposite (elaborate_steps e 16 0) -> pair_open
-    | _ -> (
-      let found := match descend e 0 with
-        | true  -> ascend e (agreed_types e (field_type e first) (field_type e second))
-        | false -> pair_open;
-      match found with
-        | 1 -> pair_differs
-        | _ when elaborate_failed e -> pair_open
-        | _ -> worse found (agreed_fields e (next_field e first) (next_field e second))
-    )
-
-// A difference decides, also beside a part that is open.
-let worse :=
-  | (found later : u32) : u32 -> match later with
-    | 0 -> found
-    | _ -> later
-
-// The result of one more arrow counts as its inputs do. Against a value it
-// has no class, so whether both are arrows comes before their types.
-let agreed_signatures :=
-  | (e : bytes) (left right : u32) : u32 -> (
-    let first  := resolve e (type_second e left);
-    let second := resolve e (type_second e right);
-    let longer := type_kind e second = type_arrow;
-    let input  := agreed_types e (type_first e left) (type_first e right);
-    let rest   := match type_kind e first = type_arrow with
-      | true  -> match longer with
-        | true  -> agreed_signatures e first second
-        | false -> pair_differs
-      | false -> match longer with
-        | true  -> pair_differs
-        | false -> agreed_types e first second;
-    match input with
-      | 1 -> pair_differs
-      | _ -> worse input rest
-  )
-
-// The type of the subject of a binding, its first field.
-let bound_subject_type :=
-  | (e : bytes) (index : u32) : u32 -> (
-    let field := fields_of e (resolve e (declaration_type e index));
-    match field with
-      | 0 -> 0
-      | _ -> resolve e (field_type e field)
-  )
-
-let check_agreement :=
-  | (e : bytes) (earlier index at : u32) : u32 -> (
-    let left  := bound_subject_type e earlier;
-    let right := bound_subject_type e index;
-    match true with
-      | _ when elaborate_failed e -> 0
-      | _ when opposite (type_kind e left = type_arrow)  ->
-        unsupported e missing_type_form at
-      | _ when opposite (type_kind e right = type_arrow) ->
-        unsupported e missing_type_form at
-      | _ -> match agreed_signatures e left right with
-        | 0 -> 0
-        | 1 -> reject_rule e rule_type at
-        | _ -> unsupported e missing_type_form at
-  )
-
 // Chapter 35 resolves one binding per target, direction and symbol, so a
 // second one is rejected at its symbol, whatever its subject. An import and
 // an export of one symbol have to agree instead.
 let check_unique :=
-  | (b e : bytes) (index direction i : u32) : u32 -> match i < index with
+  | (b e : bytes) (index direction bits i : u32) : u32 -> match i < index with
     | false -> 0
     | true  -> (
       let earlier := bound_direction b (declaration_value e i) direction;
@@ -503,9 +367,9 @@ let check_unique :=
       let _       := match true with
         | _ when earlier = 0 -> 0
         | _ when same_value b earlier direction -> reject_rule e rule_type at
-        | _                                     -> check_agreement e i index at;
+        | _                                     -> check_agreement e i index at bits;
       match elaborate_step e 0 with
-        | true  -> check_unique b e index direction (i + 1)
+        | true  -> check_unique b e index direction bits (i + 1)
         | false -> 0
     )
 
@@ -541,12 +405,12 @@ let check_binding :=
     let _          := one_of b e (bound_value b direction) "export" "import";
     let _          := check_symbol b e (bound_value b symbol);
     let _          := one_of b e selected "x86_64-linux-none" "thumbv7m-none-eabi";
-    let called     := match board with
-      | true  -> "aapcs32-base"
-      | false -> "sysv64";
+    let (called, bits) := match board with
+      | true  -> ("aapcs32-base", 32)
+      | false -> ("sysv64", 64);
     let _ := one_of b e (bound_value b convention) called called;
     let _ := one_of b e kept "infallible" "infallible";
-    check_unique b e index direction 0
+    check_unique b e index direction bits 0
   )
 
 let check_external :=

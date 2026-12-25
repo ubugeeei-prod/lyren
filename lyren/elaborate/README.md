@@ -122,7 +122,8 @@ The settling filter goes on after masks.lyr with these files.
 5. [coverage.lyr](coverage.lyr) checks that the arms of a match cover their
    subject and that each is reachable.
 6. [external.lyr](external.lyr) checks an external binding's metadata
-   record.
+   record, and [pairs.lyr](pairs.lyr) the import against the export of a
+   symbol.
 7. [bounds.lyr](bounds.lyr) checks that elements copy and that an index is
    below the length.
 8. [spelling.lyr](spelling.lyr) spells the type of the declaration `target`.
@@ -143,8 +144,8 @@ Trim each unit with
 [bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 655,359 bytes and 163,838 tokens. Trimmed, the checker takes
-342,000 bytes and 86,800 tokens, the settling filter 105,500 bytes
-and 28,300 tokens, and the parse filter 118,700 bytes and 32,400 tokens.
+357,900 bytes and 90,800 tokens, the settling filter 113,000 bytes
+and 30,200 tokens, and the parse filter 118,700 bytes and 32,400 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -540,7 +541,7 @@ at most eight constants, and one further away is `unsupported expression`. A
 walk through 118 of them trapped without a verdict, and since each step
 searches a name, many divisions by a long chain ran out of native fuel.
 
-The arena takes 137,472 bytes beside the syntax arena, and that of the
+The arena takes 137,488 bytes beside the syntax arena, and that of the
 settling filter 218,240. On Apple silicon a 54,776-byte unit of 400
 functions, each matching an option with a guarded arm, took 0.48 s of user
 time to read, parse and check in one process. Parsing alone took 0.30 s.
