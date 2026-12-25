@@ -45,7 +45,8 @@ files. The second starts with the first six of them.
 4. [types.lyr](types.lyr) builds and reads type records.
 5. [nodes.lyr](nodes.lyr) reads numerals, patterns and records in a tree,
    which needs no type.
-6. [masks.lyr](masks.lyr) holds effect sets.
+6. [masks.lyr](masks.lyr) holds effect sets and what the other files read and
+   make them with.
 7. [unify.lyr](unify.lyr) copies and unifies types.
 8. [numerals.lyr](numerals.lyr) solves the type of a numeral from what uses
    it, and gives it the default last.
