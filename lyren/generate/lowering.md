@@ -250,17 +250,18 @@ value. Status 1 means it failed and already dropped what it held.
   or two bools compares them as an order does, both halves of a 64-bit
   integer, and `&&`, `||` and `!` join such equalities. A guard is such a
   proposition or a bool. Guards run before the match, in the order of their
-  arms, each into a word `g` named after its offset. Beside a numeral that
-  word also says whether the subject is the numeral. Then the arms are tried
-  in order in a match of their own, as `| _ when g53 = 1 -> 0`, which gives
-  the number of the one that holds, and the match selects by that number. So
-  no guard stands beside a name that S0 would read as a declaration. Running
-  a guard whose arm is not reached changes nothing, since a guard, like an
-  operand of `decide_bool`, may not log, request memory, make or write a
-  cell, build a text, divide by anything but a numeral or call a function
-  that does or that calls itself: those are unsupported `expression`, as is
-  a guard that moves an owned value, inside `attempt` too. A guarded arm
-  covers nothing.
+  arms, each into a word `g` named after its offset. One whose pattern names a
+  constructor runs only for a value of it, so `name s when str.len s = 2` reads no text
+  where the payload is a number. A text in a pattern, as in `name "lyr"`, is a guard here
+  too. Beside a numeral that word also says whether the subject is the numeral. Then the
+  arms are tried in order in a match of their own, as `| _ when g53 = 1 -> 0`, which
+  gives the number of the one that holds, and the match selects by that number. So no
+  guard stands beside a name that S0 would read as a declaration. Running a guard whose
+  arm is not reached changes nothing, since a guard, like an operand of `decide_bool`,
+  may not log, request memory, make or write a cell, build a text, divide by anything but
+  a numeral or call a function that does or that calls itself: those are unsupported
+  `expression`, as is a guard that moves an owned value, inside `attempt` too. A guarded
+  arm covers nothing.
 - **Results that may overflow.** A sum of two words leaves the range just
   when the second one is more than `4294967295 - a`, which borrows
   nothing. `checked.add a b` is an option, whose tag and payload are
