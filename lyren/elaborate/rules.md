@@ -75,6 +75,17 @@ have the rules for [guards and patterns](guards.md) and for
   `float w e`. The checker does not round. The
   [evaluator](../interpret/floats.md) rounds a numeral to the type it has
   here, for every format but `float 128`.
+- **Fast types.** `fast t` is a type of its own for a floating format `t`, or
+  for an alias of one. Chapter 14 calls `fast f32` a contract, and the book puts
+  what the contract permits into the type, so it is no mode of a scope. It takes
+  numerals, `+`, `-`, `*`, `/`, the orders, `ieee.equal` and `bits.equal` as `t`
+  does. `fast f32` and `f32` do not mix: an operator or an input that meets
+  both is a type error, since chapter 2 converts no value silently. No chapter
+  names a conversion between them, so there is none. `fast u32` is a type error
+  at `u32`, and `fast a` of a parameter, `fast (fast f32)` and the constructor
+  `fast f32 e` are unsupported. `fast` is no reserved word, and a declaration
+  of that name hides it. The
+  [evaluator](../interpret/floats.md#fast-types) says which value it gives.
 - **Local bindings.** In a sequence, `let x := e;` checks `e` and binds
   `x` from the next element to the end of the sequence, as chapter 02
   evaluates `e` once and shares it, and `let _ := e;` consumes the value.
