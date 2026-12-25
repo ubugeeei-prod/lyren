@@ -1,0 +1,310 @@
+// The instructions of ppc64le that the lowerer writes, all from the version 2.07 of the
+// Power ISA. Every function here takes the place to write to last and returns the one after
+// it. A type of 1 means 64 bits, and a register is a number from 0 to 31. A few functions
+// write more than one instruction and say so.
+let env.package.graph.places
+
+let env.package.graph.cells
+
+let env.package.graph.words
+
+let env.package.graph.text
+
+let {public} word :=
+  | (b : bytes) (w to : u32) : u32 -> match to with
+    | _ when to < places.other_stop -> (
+      let _ := cells.store4 b to w;
+      to + 4
+    )
+    | _                             -> text.stop "unsupported size"
+
+// The first six bits, two registers, and a number of 16 bits.
+let on_number :=
+  | (op d x n : u32) : u32 -> 67108864 * op + 2097152 * d + 65536 * x + n % 65536
+
+// Three registers and the number of the operation among those that begin with 31.
+let on_three :=
+  | (op d x y : u32) : u32 -> on_number 31 d x (2048 * y + 2 * op)
+
+// The two forms of an instruction, for 32 bits and for 64.
+let either :=
+  | (type narrow wide : u32) : u32 -> match type with
+    | 0 -> narrow
+    | _ -> wide
+
+// The number of an operation. A remainder and a comparison have none.
+let code_of :=
+  | (op : words.arithmetic) (type : u32) : u32 -> match op with
+    | words.add   -> 266
+    | words.sub   -> 40
+    | words.mul   -> either type 235 233
+    | words.div_u -> either type 459 457
+    | words.div_s -> either type 491 489
+    | words.and   -> 28
+    | words.or    -> 444
+    | words.xor   -> 316
+    | words.shl   -> either type 24  27
+    | words.shr_u -> either type 536 539
+    | words.shr_s -> either type 792 794
+    | words.rem_u -> 0
+    | words.rem_s -> 0
+    | words.eq    -> 0
+    | words.ne    -> 0
+    | words.lt_u  -> 0
+    | words.lt_s  -> 0
+
+// Where the instruction has the result and the operands.
+let layout := (
+  | result_first
+  | turned
+  | operand_first
+)
+
+let layout_of :=
+  | (op : words.arithmetic) : layout -> match op with
+    | words.add   -> result_first
+    | words.sub   -> turned
+    | words.mul   -> result_first
+    | words.div_u -> result_first
+    | words.div_s -> result_first
+    | words.rem_u -> result_first
+    | words.rem_s -> result_first
+    | words.and   -> operand_first
+    | words.or    -> operand_first
+    | words.xor   -> operand_first
+    | words.shl   -> operand_first
+    | words.shr_u -> operand_first
+    | words.shr_s -> operand_first
+    | words.eq    -> result_first
+    | words.ne    -> result_first
+    | words.lt_u  -> result_first
+    | words.lt_s  -> result_first
+
+// The result of x and y in d. A shift for 32 bits takes six bits of y and one for 64 takes
+// seven. A division by zero, and the smallest number divided by -1, give any number.
+let {public} operation :=
+  | (b : bytes) (op : words.arithmetic) (type d x y to : u32) : u32 -> (
+    let n := code_of op type;
+    match layout_of op with
+      | result_first  -> word b (on_three n d x y) to
+      | turned        -> word b (on_three n d y x) to
+      | operand_first -> word b (on_three n x d y) to
+  )
+
+let {public} add :=
+  | (b : bytes) (type d x y to : u32) : u32 -> operation b words.add type d x y to
+
+let {public} take :=
+  | (b : bytes) (type d x y to : u32) : u32 -> operation b words.sub type d x y to
+
+let {public} negate :=
+  | (b : bytes) (d x to : u32) : u32 -> word b (on_three 104 d x 0) to
+
+// These also compare their result with zero, with a sign and for 64 bits.
+let {public} take_tested :=
+  | (b : bytes) (d x y to : u32) : u32 -> word b (on_three 40 d y x + 1) to
+
+let {public} add_tested :=
+  | (b : bytes) (d x n to : u32) : u32 -> word b (on_number 13 d x n) to
+
+let {public} move :=
+  | (b : bytes) (d x to : u32) : u32 -> match d with
+    | _ when d = x -> to
+    | _            -> operation b words.or 1 d x x to
+
+let {public} with_sign :=
+  | (b : bytes) (d x to : u32) : u32 -> word b (on_three 986 x d 0) to
+
+// A number has a lower part of 16 bits with a sign, and an upper part that makes up for
+// it.
+let {public} upper_size := 65536
+
+let {public} upper_of :=
+  | (n : u32) : u32 -> (n + 32768) / 65536
+
+let {public} upper :=
+  | (b : bytes) (d n to : u32) : u32 -> word b (on_number 15 d 0 n) to
+
+// Whether 16 bits hold a number with its sign.
+let {public} is_short :=
+  | (n : u32) : bool -> n + 32768 < 65536
+
+// Add a number of 32 bits with a sign, in one or two instructions. For 64 bits it has to be
+// below 2^31 - 2^15. Register 0 cannot be x.
+let {public} add_number :=
+  | (b : bytes) (_ d x n to : u32) : u32 -> match upper_of n with
+    | 0 -> word b (on_number 14 d x n) to
+    | _ -> (
+      let next := word b (upper_of n |> on_number 15 d x) to;
+      match n % 65536 with
+        | 0 -> next
+        | _ -> word b (on_number 14 d d n) next
+    )
+
+let {public} multiply_number :=
+  | (b : bytes) (d x n to : u32) : u32 -> word b (on_number 7 d x n) to
+
+// The operations on bits with a number of 32 bits and zeros above it, in one or two
+// instructions.
+let bits :=
+  | (b : bytes) (low high d x n to : u32) : u32 -> match n / 65536 with
+    | 0 -> word b (on_number low x d n) to
+    | _ -> (
+      let next := word b (on_number high x d (n / 65536)) to;
+      match n % 65536 with
+        | 0 -> next
+        | _ -> word b (on_number low d d n) next
+    )
+
+let {public} or_number :=
+  | (b : bytes) (d x n to : u32) : u32 -> bits b 24 25 d x n to
+
+let {public} xor_number :=
+  | (b : bytes) (d x n to : u32) : u32 -> bits b 26 27 d x n to
+
+// The number has 16 bits here. This one also compares the result with zero.
+let {public} and_number :=
+  | (b : bytes) (d x n to : u32) : u32 -> word b (on_number 28 x d n) to
+
+// Turn all 64 bits left by a count, and keep those from a place on or up to it. Both
+// numbers have six bits, which stand in three places.
+let turned_left :=
+  | (keeps x d count place : u32) : u32 -> (
+    let low := 2048 * (count % 32) + 64 * (place % 32) + 32 * (place / 32);
+    on_number 30 x d (low + 4 * keeps + 2 * (count / 32))
+  )
+
+// The same for the lower half, which keeps the bits between two places.
+let half_turned_left :=
+  | (x d count first last : u32) : u32 ->
+    on_number 21 x d (2048 * count + 64 * first + 2 * last)
+
+// Shift by a count below the width.
+let {public} shift_left :=
+  | (b : bytes) (type d x n to : u32) : u32 -> match type with
+    | 0 -> word b (half_turned_left x d n 0 (31 - n)) to
+    | _ -> word b (turned_left 1 x d n (63 - n)) to
+
+let {public} shift_right :=
+  | (b : bytes) (type d x n to : u32) : u32 -> match type with
+    | 0 -> word b (half_turned_left x d ((32 - n) % 32) n 31) to
+    | _ -> word b (turned_left 0 x d ((64 - n) % 64) n) to
+
+let {public} shift_signed :=
+  | (b : bytes) (type d x n to : u32) : u32 -> match type with
+    | 0 -> word b (on_three 824 x d n) to
+    | _ -> word b (on_three 826 x d (n % 32) + n / 32 * 2) to
+
+// Keep the n lowest bits of a register, at least one and less than 64.
+let {public} lowest :=
+  | (b : bytes) (d x n to : u32) : u32 -> word b (turned_left 0 x d 0 (64 - n)) to
+
+// A literal: its lower half and its upper one. It takes one to five instructions.
+let {public} literal :=
+  | (b : bytes) (d low high to : u32) : u32 -> match high with
+    | _ when high = 0 - low / 2147483648 -> signed b d low to
+    | 0 -> signed b d 0 to |> or_below b d low
+    | _ -> signed b d high to |> shift_left b 1 d d 32 |> or_below b d low
+
+let or_below :=
+  | (b : bytes) (d n to : u32) : u32 -> match n with
+    | 0 -> to
+    | _ -> or_number b d d n to
+
+// 32 bits with copies of the sign above them.
+let signed :=
+  | (b : bytes) (d n to : u32) : u32 -> match is_short n with
+    | true  -> word b (on_number 14 d 0 n) to
+    | false -> (
+      let next := upper b d (n / 65536) to;
+      match n % 65536 with
+        | 0 -> next
+        | _ -> or_number b d d (n % 65536) next
+    )
+
+// Memory at a register and 16 bits with a sign, or at two registers. A distance of eight
+// bytes is a multiple of four. Register 0 cannot be the first one.
+let {public} load :=
+  | (b : bytes) (d x n to : u32) : u32 -> word b (on_number 58 d x n) to
+
+let {public} store :=
+  | (b : bytes) (y x n to : u32) : u32 -> word b (on_number 62 y x n) to
+
+let {public} load_half :=
+  | (b : bytes) (d x n to : u32) : u32 -> word b (on_number 32 d x n) to
+
+let {public} load_byte :=
+  | (b : bytes) (d x n to : u32) : u32 -> word b (on_number 34 d x n) to
+
+let {public} store_half :=
+  | (b : bytes) (y x n to : u32) : u32 -> word b (on_number 36 y x n) to
+
+let {public} store_byte :=
+  | (b : bytes) (y x n to : u32) : u32 -> word b (on_number 38 y x n) to
+
+let {public} load_half_at :=
+  | (b : bytes) (d x y to : u32) : u32 -> word b (on_three 23 d x y) to
+
+let {public} load_byte_at :=
+  | (b : bytes) (d x y to : u32) : u32 -> word b (on_three 87 d x y) to
+
+let {public} store_half_at :=
+  | (b : bytes) (z x y to : u32) : u32 -> word b (on_three 151 z x y) to
+
+let {public} store_byte_at :=
+  | (b : bytes) (z x y to : u32) : u32 -> word b (on_three 215 z x y) to
+
+// Comparisons leave their answer in the first field of the flags, with a sign or without
+// one.
+let {public} compare :=
+  | (b : bytes) (type x y to : u32) : u32 -> word b (on_three 0 type x y) to
+
+let {public} compare_unsigned :=
+  | (b : bytes) (type x y to : u32) : u32 -> word b (on_three 32 type x y) to
+
+let {public} compare_number :=
+  | (b : bytes) (type x n to : u32) : u32 -> word b (on_number 11 type x n) to
+
+let {public} compare_number_unsigned :=
+  | (b : bytes) (type x n to : u32) : u32 -> word b (on_number 10 type x n) to
+
+// A condition is a flag and whether it is set: 0 for less, 1 for more, 2 for equal.
+let {public} less      := 384
+
+let {public} more      := 385
+
+let {public} equal     := 386
+
+let {public} not_less  := 128
+
+let {public} at_most   := 129
+
+let {public} different := 130
+
+// Put 1 into d if a condition holds, and 0 if not, in two or three instructions. The
+// processor chooses one of two registers by a flag, and register 0 is a zero as the first
+// of them.
+let {public} set_if :=
+  | (b : bytes) (d condition to : u32) : u32 -> (
+    let flag := condition % 32;
+    let next := word b (on_number 14 d 0 1) to;
+    match condition / 256 with
+      | 0 -> word b (on_three 15 d 0 d + 64 * flag) next
+      | _ -> word b (on_number 14 0 0 0) next |> word b (on_three 15 d d 0 + 64 * flag)
+  )
+
+// The return address and register 0.
+let {public} take_return :=
+  | (b : bytes) (to : u32) : u32 -> word b 2080899750 to
+
+let {public} give_return :=
+  | (b : bytes) (to : u32) : u32 -> word b 2080900006 to
+
+let {public} return :=
+  | (b : bytes) (to : u32) : u32 -> word b 1317011488 to
+
+// Linux says in a flag whether the answer is an error, so three instructions make that a
+// number below zero as on other processors.
+let {public} system_call :=
+  | (b : bytes) (to : u32) : u32 ->
+    word b 1140850690 to |> word b 1082327048 |> negate b 3 3

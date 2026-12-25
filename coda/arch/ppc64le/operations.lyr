@@ -1,0 +1,178 @@
+// The operations of ppc64le on operands that are in registers. An i32 is in the lower half
+// of one, and only an extension or an address looks at the upper half.
+let env.package.graph.cells
+
+let env.package.graph.words
+
+let env.package.graph.code
+
+let env.package.arch.bank
+
+let env.package.machine.constants
+
+let env.package.arch.forms
+
+let env.package.arch.encoder
+
+let env.package.arch.branches
+
+let {public} convert :=
+  | (b : bytes) (at d x to : u32) : u32 ->
+    match code.operation b at |> words.conversion_of with
+      | words.wrap     -> encoder.move b d x to
+      | words.extend_u -> encoder.lowest b d x 32 to
+      | words.extend_s -> encoder.with_sign b d x to
+
+let operation :=
+  | (b : bytes) (at : u32) : words.arithmetic ->
+    code.operation b at |> words.arithmetic_of
+
+let {public} on_registers :=
+  | (b : bytes) (at d x y to : u32) : u32 -> (
+    let op   := operation b at;
+    let type := code.type b at;
+    match op with
+      | words.add   -> encoder.operation b op type d x y to
+      | words.sub   -> encoder.operation b op type d x y to
+      | words.mul   -> encoder.operation b op type d x y to
+      | words.div_u -> encoder.operation b op type d x y to
+      | words.and   -> encoder.operation b op type d x y to
+      | words.or    -> encoder.operation b op type d x y to
+      | words.xor   -> encoder.operation b op type d x y to
+      | words.shl   -> shift b op type d x y to
+      | words.shr_u -> shift b op type d x y to
+      | words.shr_s -> shift b op type d x y to
+      | words.rem_u ->
+        encoder.operation b words.div_u type bank.third x y to |> rest_of b type d x y
+      | words.div_s -> match type with
+        | 0 -> divide_half b d x y to
+        | _ -> divide b at d x y to
+      | words.rem_s -> match type with
+        | 0 -> divide_half b bank.third x y to |> rest_of b type d bank.spare bank.other
+        | _ -> divide b at bank.third x y to |> rest_of b type d x y
+      | words.eq    -> compare b at x y to |> encoder.set_if b d (condition b at)
+      | words.ne    -> compare b at x y to |> encoder.set_if b d (condition b at)
+      | words.lt_u  -> compare b at x y to |> encoder.set_if b d (condition b at)
+      | words.lt_s  -> compare b at x y to |> encoder.set_if b d (condition b at)
+  )
+
+// The processor takes one bit more of the count than the width has.
+let shift :=
+  | (b : bytes) (op : words.arithmetic) (type d x y to : u32) : u32 ->
+    encoder.lowest b bank.third y (5 + type) to
+      |> encoder.operation b op type d x bank.third
+
+// What a division leaves, whose quotient is in the third register.
+let rest_of :=
+  | (b : bytes) (type d x y to : u32) : u32 ->
+    encoder.operation b words.mul type bank.third bank.third y to
+      |> encoder.operation b words.sub type d x bank.third
+
+// An i32 gets 64 bits for a division with a sign, so every quotient fits. The operands are
+// in the two free registers from here on.
+let divide_half :=
+  | (b : bytes) (d x y to : u32) : u32 ->
+    encoder.with_sign b bank.spare x to
+      |> encoder.with_sign b bank.other y
+      |> encoder.operation b words.div_s 1 d bank.spare bank.other
+
+// The processor promises nothing about the smallest number divided by -1. So a dividend
+// changes its sign instead.
+let divide :=
+  | (b : bytes) (at d x y to : u32) : u32 ->
+    match cells.load b (at + 4) |> is_minus_one b with
+      | false -> encoder.operation b words.div_s 1 d x y to
+      | true  -> (
+        let special := branches.jump_if encoder.equal |> branches.short_form;
+        let start   := encoder.compare_number b 1 y 4294967295 to
+          |> branches.wait b special 0;
+        let divided := encoder.operation b words.div_s 1 d x y start
+          |> branches.wait b branches.jump 0;
+        let _    := branches.aim b (start - 4) divided;
+        let next := encoder.negate b d x divided;
+        let _    := branches.aim b (divided - 4) next;
+        next
+      )
+
+// Whether a divisor can be -1.
+let is_minus_one :=
+  | (b : bytes) (v : u32) : bool -> match v with
+    | _ when constants.is_known b v -> match constants.low b v with
+      | 4294967295 -> constants.high b v = 4294967295
+      | _          -> false
+    | _                             -> true
+
+// The literal at the place `held` is in the instruction, and x is the other operand.
+let {public} on_number :=
+  | (b : bytes) (at held d x to : u32) : u32 -> (
+    let next := with_number b at held d x to;
+    match code.operation b at - words.first_comparison < 4 with
+      | true  -> encoder.set_if b d (turned b at held) next
+      | false -> next
+  )
+
+let with_number :=
+  | (b : bytes) (at held d x to : u32) : u32 -> (
+    let type := code.type b at;
+    match forms.of b at held with
+      | forms.absent         -> to
+      | forms.plus         n -> encoder.add_number b type d x n to
+      | forms.product      n -> encoder.multiply_number b d x n to
+      | forms.left         n -> encoder.shift_left   b type d x n to
+      | forms.right        n -> encoder.shift_right  b type d x n to
+      | forms.signed_right n -> encoder.shift_signed b type d x n to
+      | forms.lowest       n -> encoder.lowest         b d    x n to
+      | forms.masked       n -> encoder.and_number     b d    x n to
+      | forms.either       n -> encoder.or_number      b d    x n to
+      | forms.flips        n -> encoder.xor_number     b d    x n to
+      | forms.against      n -> encoder.compare_number b type x n to
+      | forms.above_zero   n -> encoder.compare_number_unsigned b type x n to
+  )
+
+let compare :=
+  | (b : bytes) (at x y to : u32) : u32 ->
+    match code.operation b at - words.first_comparison with
+      | 3 -> encoder.compare b (code.type b at) x y to
+      | _ -> encoder.compare_unsigned b (code.type b at) x y to
+
+// The condition that says yes after a comparison. Whether it has a sign is up to the
+// comparison itself.
+let condition :=
+  | (b : bytes) (at : u32) : u32 ->
+    match code.operation b at - words.first_comparison with
+      | 0 -> encoder.equal
+      | 1 -> encoder.different
+      | _ -> encoder.less
+
+// If the instruction holds the first operand, the other one is on the left.
+let turned :=
+  | (b : bytes) (at held : u32) : u32 -> (
+    let says := condition b at;
+    match held - at with
+      | 2 when says = encoder.less -> encoder.more
+      | _                          -> says
+  )
+
+// The branch that goes if a comparison says yes, behind the comparison.
+let {public} branch :=
+  | (b : bytes) (at x y to : u32) : (u32, u32) ->
+    (condition b at |> branches.jump_if, compare b at x y to)
+
+let {public} branch_number :=
+  | (b : bytes) (at held x to : u32) : (u32, u32) ->
+    (turned b at held |> branches.jump_if, with_number b at held bank.spare x to)
+
+// The branch that goes if a register has a number.
+let {public} is_number :=
+  | (b : bytes) (x n to : u32) : (u32, u32) -> (
+    let next := match n / 65536 with
+      | 0 -> encoder.compare_number_unsigned b 0 x n to
+      | _ -> match encoder.is_short n with
+        | true  -> encoder.compare_number b 0 x n to
+        | false -> (
+          let sign := 0 - n / 2147483648;
+          encoder.literal b bank.other n sign to
+            |> encoder.compare b 0 x bank.other
+        );
+    (branches.jump_if encoder.equal, next)
+  )

@@ -10,6 +10,7 @@ build tool. Here is what each one can do.
 | `aarch64_macos` | Supported | An object file for a linker | [List](aarch64_macos.files) |
 | `aarch64_linux` | Programs only | A static program | [List](aarch64_linux.files) |
 | `loongarch64_linux` | Programs only | A static program | [List](loongarch64_linux.files) |
+| `ppc64le_linux` | Programs only | A static program | [List](ppc64le_linux.files) |
 | `riscv64_linux` | Programs only | A static program | [List](riscv64_linux.files) |
 | `s390x_linux` | Programs only | A static program | [List](s390x_linux.files) |
 | `x64_linux` | Supported | A static program | [List](x64_linux.files) |
