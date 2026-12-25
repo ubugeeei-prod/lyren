@@ -1,0 +1,132 @@
+// Locals with type parameters of their own, as same in
+//
+//   let same : a -> a := | x -> x;
+//
+// A letter that the scope does not know yet belongs to the local, where the local is a
+// clause value that is written right there. It is one parameter for the whole value,
+// and each use gives it an unknown of its own, as a use of a declared function does. So
+// the type of the local is a polymorphic one, see polymorphic.lyr. A letter of the
+// surroundings stays theirs.
+//
+// Nothing else is general, as chapter 10 asks. A call, a cell, a box, a future or a
+// place that may be written holds one value for all uses.
+//
+// The parameters stand in front of those of the surroundings while the value is
+// checked, so nothing in it chooses them. After that no type from outside may name one.
+
+// The type of a local that is written as written, whose value has been checked
+// against it.
+let bind_written :=
+  | (b e : bytes) (value written state : u32) : u32 -> (
+    let outer   := load_word e 120;
+    let opens   := load_word e 124;
+    let since   := load_word e 12;
+    let bound   := binding_count e;
+    let at      := node_start b value;
+    let _       := store_word e 124 (may_generalize b value state);
+    let goal    := type_of_tree b e written;
+    let _       := store_word e 124 opens;
+    let newest  := load_word e 120;
+    let regions := match newest = outer with
+      | true  -> false
+      | false -> bound < binding_count e;
+    let _ := match regions with
+      | true  -> unsupported e missing_region (node_start b written)
+      | false -> 0;
+    let checked := close_value e (checked_as b e value (open_value e goal));
+    let _       := store_word e 120 outer;
+    match newest = outer with
+      | true  -> merged b e checked at
+      | false -> general_type b e checked since newest outer at
+  )
+
+let may_generalize :=
+  | (b : bytes) (value state : u32) : u32 -> match state with
+    | 0 -> match node_kind b (unwrapped b value) = tree_clauses with
+      | true  -> 1
+      | false -> 0
+    | _ -> 0
+
+// A function that runs once or that keeps an arena is one value, whatever its type is.
+// A polymorphic type says neither, so such a local is unsupported.
+let general_type :=
+  | (b e : bytes) (checked since newest outer at : u32) : u32 -> (
+    let fits  := ends_letters e newest outer;
+    let _     := mark_letters e newest any_type;
+    let leaks := letters_escape e since at;
+    let _     := mark_letters e newest 0;
+    let whole := merged b e checked at;
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when opposite fits      -> unsupported e missing_generic at
+      | _ when leaks              -> unsupported e missing_generic at
+      | _ when opposite (type_kind e (resolve e checked) = type_arrow) ->
+        unsupported e missing_generic at
+      | _ when limited e (resolve e checked) -> unsupported e missing_generic at
+      | _ when opposite (whole = checked)    -> unsupported e missing_region  at
+      | _ -> new_type e type_polymorphic (resolve e checked) newest 0 at
+  )
+
+// Cut the parameters of the local from those of the surroundings. Whether each stands
+// for a type or for effects.
+let ends_letters :=
+  | (e : bytes) (parameter outer : u32) : bool -> (
+    let earlier := type_second e parameter;
+    let plain   := match type_kind e parameter with
+      | 47 -> true
+      | _  -> parameter_sort e parameter = sort_type;
+    match true with
+      | _ when elaborate_failed e -> true
+      | _ when opposite plain     -> false
+      | _ when earlier = outer    -> store_word e (parameter + 8) 0 = 0
+      | _                         -> ends_letters e earlier outer
+  )
+
+// Write the mark by which finds knows a parameter: the third word of one that stands
+// for a type, and the second byte of the variable of one that stands for effects.
+let mark_letters :=
+  | (e : bytes) (parameter mark : u32) : u32 -> match parameter with
+    | 0 -> 0
+    | _ -> (
+      let _ := match type_kind e parameter with
+        | 47 -> put (e, type_effects e parameter * 16 + 1, mark)
+        | _  -> store_word e (parameter + 12) mark;
+      mark_letters e (type_second e parameter) mark
+    )
+
+// Whether a type from before since names a marked parameter now, or a row that a call
+// around the local has found.
+let letters_escape :=
+  | (e : bytes) (since at : u32) : bool -> match letter_escapes e since at with
+    | true  -> true
+    | false -> match effects_escape e elaborate_type_base since with
+      | true  -> true
+      | false -> found_escapes e elaborate_solution_base since
+
+let effects_escape :=
+  | (e : bytes) (t since : u32) : bool -> match t < since with
+    | false -> false
+    | true  -> match names_marked e (names_of (latent_effects e t)) with
+      | true  -> true
+      | false -> effects_escape e (t + 16) since
+
+let found_escapes :=
+  | (e : bytes) (row since : u32) : bool -> match row < load_word e 60 with
+    | false -> false
+    | true  -> match names_marked e (names_of (load_word e (row + 4))) with
+      | true  -> true
+      | false -> found_escapes e (row + 8) since
+
+// Whether an effect parameter of a local that is being checked stands among the names.
+let names_marked :=
+  | (e : bytes) (names : u32) : bool -> match names with
+    | 0 -> false
+    | _ -> (
+      let name  := first_name e names;
+      let known := match is_row name with
+        | false -> false
+        | true  -> get (e, name * 16 + 1) = any_type;
+      match known with
+        | true  -> true
+        | false -> names_marked e (later_names e names)
+    )

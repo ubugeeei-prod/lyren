@@ -48,7 +48,8 @@ unit gets wrong.
   `match` whose value goes on.
 - The work after `k` cannot fail and lends no local of its clause. In native code it
   holds no owner that a provider serves, and the handler gives plain data.
-- A handler by clauses has a signature, which says what the last column is.
+- A handler by clauses has a signature, which says what the last column is. A
+  [local function](declarations.md#local-functions) with one may read what is around it.
 - In native code the inputs that a handler keeps are plain data or
   [own something](../generate/owners.md), alone or in a tuple or a record. `keep a b`
   without its computation is a function value, which holds them until the computation

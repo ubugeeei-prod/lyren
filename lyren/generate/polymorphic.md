@@ -24,6 +24,26 @@ let main :=
 
 [arrows.lyr](arrows.lyr) decides this in `take_function`.
 
+## Local functions
+
+A [local function](../elaborate/declarations.md#local-functions) with letters of its own
+stays open in the same way, and each use finds its instance:
+
+```lyren
+let main : () -> (u32, bool) :=
+  | () -> (
+    let base := 5;
+    let count : a -> u32 := | _ -> base;
+    let same  : a -> a := | x -> x;
+    (count "x" + same 3, same true)
+  )
+```
+
+The local holds the words that its clause reads from around it, here `base`, and all
+instances take the same words. A local that no use names has no code. `is_general` in
+[locals.lyr](locals.lyr) tells such a local from one whose letters the function around
+has bound, which has one instance in each instance of that function.
+
 ## Not yet
 
 - A function that is one instance already is unsupported `instance`. The checker calls
@@ -32,7 +52,8 @@ let main :=
   `({a : type} -> a -> b) -> b`: only a call in the body could tell it.
 - A name for such a type, as `let poly := {a : type} -> a -> a`, is unsupported
   `declaration`.
-- `let g := f;` of such an input is unsupported `instance`, as for any generic function.
+- `let g := f;` of such an input or local is unsupported `instance`, as for any generic
+  function.
 - A clause that writes no type for its input, as `| x -> x`, takes no owner, so
   `f (box 1)` needs a declared function.
 

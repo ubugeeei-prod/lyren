@@ -8,7 +8,7 @@
 let lower_sequence :=
   | (g b : bytes) (first : u32) : (u32, u32) -> (
     let place := take_tail g first;
-    let mark  := local_count  g;
+    let mark  := local_count g;
     let entry := unwind_count g;
     let start := levels_taken g;
     let (ty, operand) := lower_steps g b first place entry start;
@@ -48,7 +48,7 @@ let drop_each :=
 let lower_steps :=
   | (g b : bytes) (element place entry start : u32) : (u32, u32) -> (
     let rest := next_sibling b element;
-    let at   := node_start   b element;
+    let at   := node_start b element;
     match true with
       | _ when opposite (generation_step g at) -> (0, 0)
       | _ when fills_function g b element place start -> match place with
@@ -66,7 +66,7 @@ let lower_steps :=
         )
       | _ -> (
         let _ := match node_kind b element = tree_binding with
-          | true  -> bind_element    g b element rest
+          | true  -> bind_element g b element rest
           | false -> discard_element g b element;
         lower_steps g b rest place entry start
       )
@@ -94,11 +94,11 @@ let nests_rest :=
     let pattern  := first_child b patterns;
     let value    := next_sibling b patterns;
     match true with
-      | _ when opposite (node_kind b element = tree_binding)     -> false
+      | _ when opposite (node_kind b element = tree_binding)   -> false
       | _ when opposite (node_detail b element = binding_with) ->
         0 < arena_within g b element
-      | _ when next_sibling b element = 0                        -> true
-      | _ when opposite (wildcard_name b pattern)                -> true
+      | _ when next_sibling b element = 0         -> true
+      | _ when opposite (wildcard_name b pattern) -> true
       | _ -> opposite (stands_for g b value word_unsafe)
   )
 
@@ -141,8 +141,8 @@ let open_scope :=
       | true  -> type_provider
       | false -> type_alloc;
     match true with
-      | _ when rest = 0                         -> not_lowered g at
-      | _ when node_kind b after = tree_signature -> not_lowered g at
+      | _ when rest = 0 -> not_lowered g at
+      | _ when node_kind b after = tree_signature   -> not_lowered g at
       | _ when node_detail b binding = binding_with ->
         handled_rest g b binding pattern after rest at
       | _ when opposite (node_kind b pattern = tree_name) -> not_lowered g at
@@ -164,7 +164,7 @@ let bind_element :=
         lacking g lacking_expression (node_start b binding)
       | _ when node_kind b after = tree_signature ->
         bind_typed g b pattern after rest
-      | _ -> bind_value g b pattern after rest
+      | _                                         -> bind_value g b pattern after rest
   )
 
 let bind_value :=
@@ -182,8 +182,22 @@ let bind_value :=
 
 let bind_typed :=
   | (g b : bytes) (pattern signature rest : u32) : u32 -> (
-    let (ty, operand, marks) := lower_typed g b signature;
-    bind_lowered g b pattern ty operand marks rest
+    let value := next_sibling b signature;
+    match is_general g b value (first_child b signature) with
+      | true  -> bind_general g b pattern value rest
+      | false -> (
+        let (ty, operand, marks) := lower_typed g b signature;
+        bind_lowered g b pattern ty operand marks rest
+      )
+  )
+
+let bind_general :=
+  | (g b : bytes) (pattern value rest : u32) : u32 -> (
+    let (ty, operand) := lower g b value;
+    match true with
+      | _ when generation_failed g     -> 0
+      | _ when wildcard_name b pattern -> discard g ty operand (node_start b pattern)
+      | _                              -> keep_value g b pattern ty operand 0 rest
   )
 
 // let x : t := e; checks e against the written type t, as a body is checked
@@ -192,6 +206,21 @@ let bind_typed :=
 let lower_typed :=
   | (g b : bytes) (signature : u32) : (u32, u32, u32) -> (
     let (value, marks) := initial_value g b (next_sibling b signature);
+    lower_against g b signature value marks
+  )
+
+// Whether a local function has type parameters of its own, as same in
+// let same : a -> a := | x -> x;. It stays open, and each call makes the instance that
+// its arguments ask for. Its inputs have the types that the parse filter gave them. A
+// letter that the function around knows has a type here.
+let is_general :=
+  | (g b : bytes) (value written : u32) : bool ->
+    match node_kind b (unwrapped b value) = tree_clauses with
+      | true  -> letter_inside g b (environment g) written
+      | false -> false
+
+let lower_against :=
+  | (g b : bytes) (signature value marks : u32) : (u32, u32, u32) -> (
     let written := written_type g b (first_child b signature) lacking_expression;
     let at      := node_start b value;
     let _       := match arena_value b value with
