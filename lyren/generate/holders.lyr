@@ -47,23 +47,14 @@ let reach_words :=
       reach_words g (word + 1) (count - 1) region
     )
 
-let hold_carried :=
+let take_carried :=
   | (g b : bytes) (pattern ty operand : u32) : u32 -> (
     let (_, tag) := typed_head g b ty pattern;
     let (_, payload) := pattern_parts b pattern;
     let own := open_carried g ty tag operand;
     match payload with
       | 0 -> 0
-      | _ -> hold_rest g b payload own (operand + 1)
-  )
-
-let name_carried :=
-  | (g b : bytes) (pattern ty operand : u32) : u32 -> (
-    let (_, tag) := typed_head g b ty pattern;
-    let (_, payload) := pattern_parts b pattern;
-    match payload with
-      | 0 -> 0
-      | _ -> name_owned g b payload (carried_type g ty tag) (operand + 1)
+      | _ -> take_value g b payload own (operand + 1)
   )
 
 let show_carried :=
@@ -76,18 +67,27 @@ let show_carried :=
       | _ -> show_product g b payload own (operand + 1)
   )
 
-// Whether a pattern looks into a sum in a slot and takes no owner out of it, so that
-// the sum stays whole.
-let opens_whole :=
-  | (g b : bytes) (ty pattern : u32) : bool -> match names_value g b pattern with
-    | false -> false
-    | true  -> opposite (names_handle g b ty pattern)
+// Whether a pattern has a name for an owner in a value of type ty, or for all of it.
+let names_owner :=
+  | (g b : bytes) (ty pattern : u32) : bool -> (
+    let (own, tag) := typed_head g b ty pattern;
+    let (head, payload) := pattern_parts b pattern;
+    let part := parts_named g b pattern ty;
+    match true with
+      | _ when pattern = 0         -> false
+      | _ when opposite (owned ty) -> false
+      | _ when in_slot ty          -> names_handle g b ty pattern
+      | _ when 0 < part            -> names_member g b ty part 0
+      | _ when own = 0             -> opposite (wildcard_name b head)
+      | _                          -> names_owner g b (carried_type g ty tag) payload
+  )
 
-let name_opened :=
-  | (g b : bytes) (pattern ty handle : u32) : u32 ->
-    match opens_whole g b ty pattern with
-      | true  -> bind_place g b pattern ty handle (place_at g 0 0)
-      | false -> bind_owned g b pattern ty handle
+let names_member :=
+  | (g b : bytes) (ty part index : u32) : bool -> match part with
+    | 0 -> false
+    | _ -> match names_owner g b (part_type g ty index) part with
+      | true  -> true
+      | false -> names_member g b ty (next_sibling b part) (index + 1)
 
 let emit_whole :=
   | (g : bytes) (word count : u32) : u32 -> match count with
@@ -137,4 +137,65 @@ let emit_case :=
       let _ := emit_text g "(\n      ";
       let _ := emit_action g (drop_action ty) 1;
       emit_text g "\n      0\n    )"
+    )
+
+// The number of the type of a field with owners: the place of its entry. One of a
+// single word, as a cell, is the only part of a tuple there.
+let kept_row :=
+  | (g : bytes) (ty at : u32) : u32 -> (
+    let row := match holds_owner ty with
+      | true  -> ty
+      | false -> (
+        let _ := wait_part g ty at;
+        close_product g 0 1 lacking_field at
+      );
+    let place := product_place row;
+    let _     := match true with
+      | _ when generation_failed g -> 0
+      | _ when generation_quiet g  -> 0
+      | _                          -> note_helper g (helper_kept * 262144 + place) 0;
+    place
+  )
+
+// The runtime calls drop_row for such a block, which starts with that number.
+let emit_kept_rows :=
+  | (g : bytes) : u32 -> (
+    let _ := emit_text g "\nlet drop_row :=\n  | (m : bytes) (block : u32) : u32 -> ";
+    let _ := emit_text g "match block_word m block 0 with\n";
+    let _ := emit_row_drops g 0;
+    emit_text g "    | _ -> 0\n"
+  )
+
+let emit_row_drops :=
+  | (g : bytes) (i : u32) : u32 -> match i < load_word g generate_helper_base with
+    | false -> 0
+    | true  -> (
+      let helper := load_word g (helper_entry i);
+      let _      := match helper / 262144 = helper_kept with
+        | false -> 0
+        | true  -> emit_row_drop g (helper % 262144);
+      emit_row_drops g (i + 1)
+    )
+
+let emit_row_drop :=
+  | (g : bytes) (place : u32) : u32 -> (
+    let ty := dropped_type g place;
+    let _  := emit_text    g "    | ";
+    let _  := emit_decimal g place;
+    let _  := emit_text    g " -> (";
+    let _  := emit_slot_words g 1 (words_of ty + 1);
+    let _  := emit_part_drop g ty 1;
+    emit_text g "\n      0\n    )\n"
+  )
+
+let emit_slot_words :=
+  | (g : bytes) (word stop : u32) : u32 -> match word = stop with
+    | true  -> 0
+    | false -> (
+      let _ := emit_text     g "\n      let ";
+      let _ := emit_variable g word;
+      let _ := emit_text     g " := block_word m block ";
+      let _ := emit_decimal  g word;
+      let _ := emit_byte     g 59;
+      emit_slot_words g (word + 1) stop
     )

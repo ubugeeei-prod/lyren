@@ -13,18 +13,23 @@ let list  := (| nil | cons (shape, list))
 | --- | --- | --- |
 | `hue`, whose constructors all have no payload | One word, the number of the constructor. | yes |
 | `shape`, whose payloads all copy | A tag and the words of the payload. | yes |
-| `list`, which names itself, and any sum that holds an owner | The handle of a slot. | no |
+| `list`, which names itself | The handle of a slot, which the provider gives. | no |
+| `held`, as `( \| none_yet \| one (box u32) )`, and any other sum that holds an owner | The handle of a slot that nobody asks for. | no |
 
 [Chapter 25](../.x/spec/25-placement.md) asks for a handle only where a sum names
 itself, and the checker counts `alloc` and `fail` for the constructors of such a sum
 alone. So `cons (dot, nil)` requests a slot, and `circle 3` requests nothing, also
-under `no_alloc`.
+under `no_alloc`. A sum like `held` has no recursive child, so its constructor asks for
+nothing either: only the box in `one (box 1)` does. The program still keeps the value in
+a slot, which no provider counts and no test prints. A program without a free slot ends
+with a limit there and not with `oom`.
 
 ## Fields
 
 A field is a type parameter, a declared sum, applied or not, an arrow, whose
 [functions](stored.md) copy, or what a part of a tuple may be, as in
-`( | dot point | named string | bits (bool, u8) )`.
+`( | dot point | named string | bits (bool, u8) )`. So a field may own a box, a cell, an
+array, a vector, or a tuple, a record, an option or a result with [owners](holders.md).
 
 ## Type parameters
 
@@ -62,7 +67,7 @@ let assoc  := | k v -> (| empty | entry ((k, v), assoc k v))
   payloads name no other sum, the next one those that hold them, and so on until a
   round finds none. A sum that reaches itself, by whatever types, is never found.
 - A value takes 15 words at most, as a tuple does. A sum that would need more stays in
-  a slot, although it holds no owner, and requests it.
+  a slot, although it holds no owner.
 - A tuple, a record, an option, a result, an array, a failure, a future and a function
   value may hold one. An arm may have a guard, may look into two of them at once, as
   `match (a, b) with | (dot, dot) -> 1 | _ -> 0` does, and may name the whole value.
@@ -75,6 +80,14 @@ let assoc  := | k v -> (| empty | entry ((k, v), assoc k v))
 
 A slot has two payload words. The fields of a constructor take them one after the
 other, and where they need more, a field of several words lies in a block of its own.
+So does a field that owns something but no slot, as a cell, a vector or a tuple of two
+boxes. The first word of that block is the number of its type, and `drop_row`, which the
+program writes, matches on it and drops what the other words tell of.
+
+An arm that takes an owner reads the fields and gives the slot back. Its names drop
+before the parts that have none, each group from the last to the first, as the evaluator
+orders them.
+
 A constructor without a payload is an immediate tag and requests no slot. The guide to
 [lowering](lowering.md) says when a value is dropped and what a match consumes. An arm
 with a guard is unsupported here, since its names would take a handle before the guard

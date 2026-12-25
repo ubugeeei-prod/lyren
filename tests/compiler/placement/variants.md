@@ -2,7 +2,7 @@
 
 The [value programs](values.md) of what the generator's guide says about
 [sums](../../../lyren/generate/sums.md), and what the checker and the evaluator say
-of them. No program but variant_listed and variant_broad requests a slot.
+of them. No program but variant_listed requests a slot.
 
 | Program | Shows | Observed |
 | --- | --- | --- |
@@ -16,7 +16,7 @@ of them. No program but variant_listed and variant_broad requests a slot.
 | variant_loan | A function value holds one. | `value 8` |
 | variant_twice | Two calls take the same one. | `value 12` |
 | variant_listed | A list holds them in the words of its slots and in a block. | `heap+N` four times, then `value 1030` |
-| variant_broad | A sum of 16 words stays in a slot. | `heap+N heap-N`, then `value 7` |
+| variant_broad | A sum of 16 words stays in a slot. | `heap 0`, then `value 7` |
 | variant_cell | `cell (circle 3)`. | unsupported expression at `circle` |
 
 The checker accepts them all. Their runs give the same values, and `failed` with the

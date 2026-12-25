@@ -48,7 +48,7 @@ evaluator say of them.
 | result_fields | Patterns look into results that constructors hold. | `log 12`, 100, 3, 7, 8, 205, 6, 6 and 9 |
 | result_proved | Attempts around divisors that the checker proved, and around one that a letter of a row lets fail. | `log counted`, then `value (100, 15, 15, 100, 300, 400)` |
 | result_discarded | A sequence discards attempts that give tuples with boxes and cells, fail before or halfway, and ask a full arena. | after `log nested`: `heap+6 heap-6`, then `value 1` |
-| result_field | A constructor holds a result of an array. | unsupported field at the result |
+| result_field | A constructor holds a result of an array. | `heap 0`, then `value 11734` |
 | result_tree | `fail` of a sum that names itself. | unsupported expression at `fail` |
 | result_storage | A kept attempt around a request of an arena. | `r+3 r-3`, then `value 1` |
 | result_served | The same through the provider of a caller, with no arm for `err`. | rejected coverage at `match` |

@@ -124,43 +124,39 @@ let emit_part_drop :=
 // Take apart a value that a pattern owns from here on.
 let bind_product :=
   | (g b : bytes) (pattern ty operand : u32) : u32 -> (
-    let _ := hold_rest g b pattern ty operand;
-    name_owned g b pattern ty operand
+    let mark := local_count g;
+    let _    := take_value g b pattern ty operand;
+    own_names g b mark
   )
 
-// What no name takes stays with the arm or the function, whose end drops it.
-let hold_rest :=
+// What no name takes gets its entry right away and stays with the arm or the function,
+// whose end drops it. The names get theirs behind all of these, see own_names.
+let take_value :=
   | (g b : bytes) (pattern ty operand : u32) : u32 -> (
     let part := parts_named g b pattern ty;
-    let at   := node_start b pattern;
     let (name, _) := pattern_parts b pattern;
+    let at    := node_start b name;
+    let named := node_kind b name = tree_name;
     match true with
-      | _ when generation_failed g -> 0
-      | _ when opposite (owned ty) -> 0
-      | _ when 0 < part            -> hold_parts g b part ty 0 operand
-      | _ when is_holder ty -> match names_value g b pattern with
-        | true  -> hold_carried g b pattern ty operand
-        | false -> hold_unnamed g b name    ty operand
-      | _ when in_slot ty   -> match opens_whole g b ty pattern with
-        | true  -> push_unwind g (drop_action ty) operand at
-        | false -> hold_unnamed g b name ty operand
-      | _                   -> hold_unnamed g b name ty operand
+      | _ when generation_failed g     -> 0
+      | _ when opposite (owned ty)     -> bind_copies g b pattern ty operand
+      | _ when 0 < part                -> take_members g b part ty 0 operand
+      | _ when names_value g b pattern -> match is_holder ty with
+        | true  -> take_carried g b pattern ty operand
+        | false -> take_sum     g b pattern ty operand
+      | _ when wildcard_name b name -> push_unwind g (drop_action ty) operand at
+      | _ when opposite named       -> lacking g lacking_expression at
+      | _                           -> push_local g name ty operand 0 at
   )
 
-// Without a name the value waits for the end of the arm.
-let hold_unnamed :=
-  | (g b : bytes) (name ty operand : u32) : u32 -> match wildcard_name b name with
-    | false -> 0
-    | true  -> push_unwind g (drop_action ty) operand (node_start b name)
-
-let hold_parts :=
+let take_members :=
   | (g b : bytes) (part ty index operand : u32) : u32 -> match part with
     | 0 -> 0
     | _ -> (
       let own  := part_type g ty index;
-      let _    := hold_rest g b part own operand;
+      let _    := take_value g b part own operand;
       let next := operand + words_of own;
-      hold_parts g b (next_sibling b part) ty (index + 1) next
+      take_members g b (next_sibling b part) ty (index + 1) next
     )
 
 // The parts of a pattern for a product, or zero for any other pattern or type.
@@ -169,32 +165,24 @@ let parts_named :=
     | true  -> pattern_tuple g b pattern
     | false -> 0
 
-let name_owned :=
-  | (g b : bytes) (pattern ty operand : u32) : u32 -> (
-    let part := parts_named g b pattern ty;
-    let (name, _) := pattern_parts b pattern;
-    let at    := node_start b name;
-    let named := node_kind b name = tree_name;
-    match true with
-      | _ when generation_failed g  -> 0
-      | _ when opposite (owned ty)  -> bind_copies g b pattern ty operand
-      | _ when 0 < part             -> name_parts g b part ty 0 operand
-      | _ when names_value g b pattern -> match is_holder ty with
-        | true  -> name_carried g b pattern ty operand
-        | false -> name_opened  g b pattern ty operand
-      | _ when wildcard_name b name -> 0
-      | _ when opposite named       -> lacking g lacking_expression at
-      | _ -> push_local g name ty operand (push_unwind g (drop_action ty) operand at) at
-  )
-
-let name_parts :=
-  | (g b : bytes) (part ty index operand : u32) : u32 -> match part with
-    | 0 -> 0
-    | _ -> (
-      let own  := part_type g ty index;
-      let _    := name_owned g b part own operand;
-      let next := operand + words_of own;
-      name_parts g b (next_sibling b part) ty (index + 1) next
+// The locals from index on own what they name, and the last one drops first.
+let own_names :=
+  | (g b : bytes) (index : u32) : u32 -> match index < local_count g with
+    | false -> 0
+    | true  -> (
+      let ty    := local_type g index;
+      let name  := local_name g index;
+      let waits := match owned ty with
+        | true  -> local_entry g index = 0
+        | false -> false;
+      let _ := match waits with
+        | false -> 0
+        | true  -> (
+          let operand := local_operand g index;
+          let entry   := push_unwind g (drop_action ty) operand (node_start b name);
+          store_word g (local_record index + 12) entry
+        );
+      own_names g b (index + 1)
     )
 
 // A guard reads what a pattern names and moves nothing: it has a loan of each part that
@@ -217,6 +205,19 @@ let show_product :=
       | _ when opposite named       -> lacking g lacking_expression at
       | _ when holds_owner ty -> push_local g name ty operand (local_storage + 1) at
       | _                     -> push_local g name (loan_type ty) operand 0 at
+  )
+
+// A name for something that stays where it is: a copy, a loan of an owner or a product
+// with owners, of which only the fields can be read.
+let show_whole :=
+  | (g : bytes) (name ty value region at : u32) : u32 -> (
+    let _ := match owned ty with
+      | true  -> reach_value g ty value region
+      | false -> 0;
+    match true with
+      | _ when holds_owner ty -> push_local g name ty value (local_storage + 1) at
+      | _ when owned ty       -> push_local g name (loan_type ty) value 0 at
+      | _                     -> push_local g name ty value 0 at
   )
 
 let show_parts :=

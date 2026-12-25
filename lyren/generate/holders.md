@@ -35,7 +35,6 @@ let first_or : u32 -> option (box u32) -> box u32 / alloc, fail oom :=
 
 ## Not yet
 
-- A declared sum with such a field, unless it copies: unsupported `field`.
 - A loan of such a value, as `ref (option (box u32))`: unsupported `name`.
 - `x?` where `err` carries an owner, and an owner that `fail` raises: unsupported
   `expression`.

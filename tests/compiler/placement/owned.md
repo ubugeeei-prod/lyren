@@ -1,7 +1,7 @@
-# Programs of options and results with owners
+# Programs of options, results and sums with owners
 
 The [value programs](values.md) of what the generator's guide says about [options and
-results with owners](../../../lyren/generate/holders.md), and what the checker and the
+results with owners](../../../lyren/generate/holders.md) and of [sums](../../../lyren/generate/sums.md), and what the checker and the
 evaluator say of them.
 
 | Program | Shows | Observed |
@@ -18,7 +18,7 @@ evaluator say of them.
 | owned_kinds | An option holds a vector or a cell. | `r-[1]`, `heap-6 heap-7 heap-5`, then `value (1, 2)` |
 | owned_record | A record has an option of a box as a field. | `heap-4`, then `value 3` |
 | owned_region | The option outlives the arena of its box. | rejected region at the arena |
-| owned_field | A sum that holds itself has a field of such a type. | unsupported field at the type |
+| owned_field | A sum that holds itself has a field of such a type. | `heap-N heap-3`, then `value 1` |
 | owned_lent | A loan of such an option. | unsupported name at `ref` |
 | owned_guard | An arm for such an option has a guard, which looks at the pair and moves nothing. | `heap-5` once, then `value 3` |
 | owned_shown | main gives such an option. | unsupported result at `main` |
@@ -28,5 +28,28 @@ evaluator say of them.
 
 The checker accepts all but two. It leaves owned_region unsupported `region` and
 owned_raised unsupported `effects`. Where a program passes the evaluator gives the same
-value, except that it runs neither owned_captured nor owned_state. It runs owned_field,
-owned_lent, owned_raised and owned_shown too: 1, 2, `err (box 7)` and `some (box 5)`.
+value, except that it runs neither owned_captured nor owned_state. It runs owned_lent,
+owned_raised and owned_shown too: 2, `err (box 7)` and `some (box 5)`.
+
+## Declared sums
+
+A sum that does not name itself asks for no slot, so these traces show the boxes alone.
+
+| Program | Shows | Observed |
+| --- | --- | --- |
+| owning_tuple | The fields are a tuple of boxes and an option of a box. | Each of the eight boxes once, then `value (1, 2)` |
+| owning_chain | A sum holds itself inside an option. | `heap-N heap-3 heap-2 heap-1`, then `value 3` |
+| owning_refused | An arena refuses a box while a tuple and a call hold two others. | `r!2`, then `value (1, 2)` |
+| owning_generic | A sum with parameters holds a vector, and then a tuple with a text. | `value (1, 3)` |
+| owning_lent | A loan reads the number beside a vector twice. | `value 10` |
+| owning_shown | A loan of the sum lends its vector. | `value 5` |
+| owning_view | A pattern on a loan looks into a tuple, an array and an option of a vector. | `value 109` |
+| owning_attempt | Of two attempts around an arena of one slot the first has room for its box, since the sum itself takes none. | `r+1 r-1 r!2`, then `value (1, 3)` |
+| owning_kinds | One constructor holds a cell, the other a vector and a box. | `r-[2] heap-2 heap-1`, then `value 12` |
+| owning_cell | An arm takes the cell out and writes it. | `heap-1 heap-2`, then `value 4` |
+| owning_order | An arm names one part. It drops before those without a name. | `heap-1 heap-N heap-2` in the first match, then `value 1` |
+| owning_region | The sum outlives the arena of its box. | rejected region at the arena |
+
+The checker accepts these but owning_kinds and owning_cell, whose cell in a field is an
+unsupported `type` there, and owning_region, unsupported `region`. The evaluator gives the
+same values.

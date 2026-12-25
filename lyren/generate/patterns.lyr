@@ -435,6 +435,7 @@ let names_handle :=
     let (head, _) := pattern_parts b pattern;
     match true with
       | _ when pattern = 0           -> false
+      | _ when own_block ty          -> names_owner g b ty pattern
       | _ when opposite (in_slot ty) -> false
       | _ when own = 0               -> opposite (wildcard_name b head)
       | _                            -> names_field g b index pattern
@@ -512,6 +513,13 @@ let bind_copy :=
 // Any other pattern leaves the value whole, and the arm's end drops it.
 let bind_owned :=
   | (g b : bytes) (pattern ty handle : u32) : u32 -> (
+    let mark := local_count g;
+    let _    := take_sum g b pattern ty handle;
+    own_names g b mark
+  )
+
+let take_sum :=
+  | (g b : bytes) (pattern ty handle : u32) : u32 -> (
     let (own, index) := typed_head g b ty pattern;
     let (head, _) := pattern_parts b pattern;
     let (left, right) := constructor_fields g b index pattern;
@@ -526,8 +534,7 @@ let bind_owned :=
         let _ := push_unwind g unwind_drop handle at;
         bind_place g b pattern ty handle whole
       )
-      | _ when own = 0 ->
-        push_local g head ty handle (push_unwind g unwind_drop handle at) at
+      | _ when own = 0 -> push_local g head ty handle 0 at
       | _ -> (
         let _ := take_field g b left  first  handle (payload_start g index 1);
         let _ := take_field g b right second handle (payload_start g index 2);
@@ -540,13 +547,19 @@ let bind_owned :=
 let take_field :=
   | (g b : bytes) (pattern ty handle word : u32) : u32 -> (
     let above := place_at g 0 0;
-    match in_slot ty with
-      | false -> bind_field g b pattern ty handle above word
-      | true  -> (
+    match true with
+      | _ when own_block ty -> (
+        let at    := node_start b pattern;
+        let value := read_field g b handle above word (words_of ty) at;
+        let _     := reach_value g ty value (region_of g handle);
+        take_value g b pattern ty value
+      )
+      | _ when opposite (in_slot ty) -> bind_field g b pattern ty handle above word
+      | _ -> (
         let place := place_at g above word;
         let value := read_word g b handle place (node_start b pattern);
         let _     := set_region g value (region_of g handle);
-        bind_owned g b pattern ty value
+        take_sum g b pattern ty value
       )
   )
 
@@ -607,7 +620,7 @@ let bind_field :=
       | _ when opposite (node_kind b head = tree_name) -> 0
       | _ -> (
         let value := read_field g b handle above word (words_of ty) at;
-        push_local g head ty value 0 at
+        show_whole g head ty value (region_of g handle) at
       )
   )
 

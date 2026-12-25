@@ -75,11 +75,9 @@ let main :=
 - An index that the checker did not prove fails with `bounds`, and `with attempt (at 9)`
   is `err bounds` then. So the count of a shift fails with `invalid_shift` and a
   conversion with `out_of_range`.
-- Any other sum in a slot asks for one that the type does not tell of. If the
-  provider of the caller or the heap refuses it inside an attempt whose `e` is not
-  `oom`, what is around the attempt fails as well. Around an arena of the function
-  itself such an attempt is unsupported `handler`, and so are failures of two
-  types in one `attempt` that is kept, whose result would need a union.
+- Any other sum in a slot asks for none, see [sums](sums.md).
+- Failures of two types in one `attempt` that is kept are unsupported `handler`, since
+  its result would need a union.
 - Any other division counts as a failure, even where the program excluded a divisor of
   zero. Beside a failure with a value it is left out, since the checker keeps no
   attempt that can fail in both ways.
