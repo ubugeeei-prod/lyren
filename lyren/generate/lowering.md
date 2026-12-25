@@ -335,7 +335,8 @@ value. Status 1 means it failed and already dropped what it held.
   value adds to it in source order and `text_close` ends it, so nothing else builds
   in between and the string lies in one piece. `text_put` copies a text, and
   `put_decimal`, `put_signed`, `put_wide` or `put_wide_signed` writes an integer in
-  decimal. A literal that starts with a text in a hole starts with `text_extend`
+  decimal. A `u128` goes through `put_u128`, which the program writes for itself. A
+  literal that starts with a text in a hole starts with `text_extend`
   instead: if that text is the newest one, its bytes are the last ones already and the
   new text goes on behind them. So a loop that gives `"${made}${part}"` to its next
   turn copies each byte once. A fragment is a text under
